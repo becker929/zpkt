@@ -1,7 +1,7 @@
 # zpkt: the core (zpkt.app, zpkt.live, zpkt.audio) is one uv project at the repo root; contrib and prototypes are their own.
 PYTEST   := uv run pytest -q -p no:cacheprovider
 
-.PHONY: setup remote-script format lint types test test-all check quick
+.PHONY: setup remote-script format lint types test test-all check quick fuzz fuzz-corpus
 
 setup: remote-script  ## install the core's environment (every extra) and the Live Remote Script
 	uv sync -q --all-extras
@@ -33,6 +33,15 @@ quick: lint types  ## the everyday local check (about 2 min): the core in parall
 	uv run --all-extras pytest -q -p no:cacheprovider $(TIMED)
 	$(PARALLEL) contrib/arranger/tests
 	$(PARALLEL) contrib/mixdesk/tests
+
+fuzz:  ## the app's fuzzers, long (about 10 min): every layer, many examples (tests/app/test_fuzz*.py)
+	FUZZ_EXAMPLES=1500 FUZZ_PAGE_STEPS=300 FUZZ_PAGE_SEEDS=10 $(PARALLEL) tests/app/test_fuzz.py tests/app/test_fuzz_history.py tests/app/test_fuzz_page.py
+
+fuzz-corpus:  ## record the commands the tests send, as the seeds the bus fuzzer mutates
+	rm -f tests/app/fuzz_corpus.raw.jsonl
+	FUZZ_CORPUS=$(CURDIR)/tests/app/fuzz_corpus.raw.jsonl $(PARALLEL) tests/app --deselect tests/app/test_fuzz.py || true
+	uv run python tests/app/fuzz_corpus.py tests/app/fuzz_corpus.raw.jsonl tests/app/fuzz_corpus.jsonl
+	rm -f tests/app/fuzz_corpus.raw.jsonl
 
 check: lint types test-all  ## everything, contrib and prototypes too: before touching the harness or a prototype
 

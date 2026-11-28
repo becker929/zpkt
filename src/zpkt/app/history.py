@@ -153,6 +153,54 @@ def same(a: Any, b: Any) -> bool:
     return math.isclose(float(a), float(b), abs_tol=1e-6)
 
 
+def _whole_move(m: Any) -> bool:
+    def side(v: Any) -> bool:
+        return isinstance(v, list) and len(v) == 2
+
+    return (
+        isinstance(m, dict)
+        and isinstance(m.get("key"), str)
+        and side(m.get("to"))
+        and (m.get("from") is None or side(m.get("from")))
+    )
+
+
+def _whole_entry(e: Any) -> bool:
+    """An entry the history can undo: an id, and moves (and device steps) of the shape it writes."""
+    return (
+        isinstance(e, dict)
+        and isinstance(e.get("id"), int)
+        and not isinstance(e.get("id"), bool)
+        and isinstance(e.get("moves"), list)
+        and all(_whole_move(m) for m in e["moves"])
+        and isinstance(e.get("devices", []), list)
+        and all(isinstance(d, dict) for d in e.get("devices", []))
+    )
+
+
+def read_file(file: Path) -> tuple[list[dict[str, Any]], int, int]:
+    """(entries, pos, seq) from a set's history file. A missing or broken file is an empty history; entries that
+    are not whole are left out (an undo must never trip on one), and pos and seq are brought within them."""
+    try:
+        d = json.loads(file.read_text())
+    except (OSError, ValueError):
+        return [], 0, 0
+    if not isinstance(d, dict) or not isinstance(d.get("entries"), list):
+        return [], 0, 0
+    raw = d["entries"]
+    pos = d.get("pos")
+    pos = pos if isinstance(pos, int) and not isinstance(pos, bool) else len(raw)
+    kept_before = sum(1 for e in raw[: max(0, min(pos, len(raw)))] if _whole_entry(e))
+    entries = [e for e in raw if _whole_entry(e)]
+    ids = [e["id"] for e in entries]
+    if len(set(ids)) != len(ids):  # ids name entries: two of one id cannot be told apart
+        return [], 0, 0
+    seq = d.get("seq")
+    top = max(ids, default=0)
+    seq = seq if isinstance(seq, int) and not isinstance(seq, bool) and seq >= top else max(top, len(entries))
+    return entries, kept_before, seq
+
+
 class History:
     def __init__(
         self,
@@ -185,11 +233,7 @@ class History:
         self.place: Callable[[str, Any], float | None] = lambda key, raw: None  # a raw value as a place 0..1
         self._tail: dict[int, dict[str, list[Any]]] = {}  # entry id -> {key: "to" as streamed}, for a step that grew
         self.file = self.directory / f"{set_name}.json"
-        try:
-            d = json.loads(self.file.read_text())
-            self.entries, self.pos, self.seq = d["entries"], d["pos"], d.get("seq", len(d["entries"]))
-        except (FileNotFoundError, ValueError, KeyError):
-            self.entries, self.pos, self.seq = [], 0, 0
+        self.entries, self.pos, self.seq = read_file(self.file)
         self._streamed = {e["id"] for e in self.entries}  # what was on disk before this run is not written again
 
     # ---- the label table the desk shares ------------------------------------------------------------------------
@@ -383,7 +427,10 @@ class History:
         with self.lock:
             now = self.clock()
             moves = []
-            for key, raw, *rest in pairs:
+            last: dict[str, list[Any]] = {}
+            for p in pairs:  # one move per control: its last value (the desk writes only that, see commands)
+                last[p[0]] = list(p)
+            for key, raw, *rest in last.values():
                 before = self.cur.get(key)
                 shown = str(rest[0]) if rest else str(raw)
                 if before is not None and same(before[1], raw):
@@ -712,6 +759,8 @@ class History:
         until = self.clock() + EXPECT_S
         out = []
         for m in moves:
+            if m.get(side) is None:  # a control first heard in this step: there is no value before it to go back to
+                continue
             raw = m[side][1]
             self._expect(m["key"], raw, until)
             self.cur[m["key"]] = list(m[side])  # what Live will have: counts are right before its echo comes back

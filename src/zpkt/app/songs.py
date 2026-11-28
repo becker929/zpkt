@@ -15,6 +15,7 @@ an agent cannot change which song is open (the agent rule refuses its moves).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import time
@@ -42,12 +43,24 @@ def read_index(path: Path | None = None) -> dict[str, Any]:
     """{"current": the song the desk is on (or None), "songs": [{"name", "title", "desk"}]}."""
     path = path or index_file()
     try:
-        data: dict[str, Any] = json.loads(path.read_text())
-    except FileNotFoundError:
-        data = {}
-    data.setdefault("current", None)
-    data.setdefault("songs", [])
-    return data
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError):  # none yet, or a broken file: no songs known (the sets themselves are untouched)
+        raw = {}
+        if path.is_file() and not path.with_suffix(".broken").exists():
+            with contextlib.suppress(OSError):  # kept once, before the next write replaces it
+                path.with_suffix(".broken").write_bytes(path.read_bytes())
+    raw = raw if isinstance(raw, dict) else {}
+    current = raw.get("current")
+    listed = raw.get("songs")
+    rows: list[Any] = listed if isinstance(listed, list) else []
+    seen: set[str] = set()
+    kept = []
+    for s in rows:  # only whole rows, each song once
+        if not isinstance(s, dict) or not isinstance(s.get("name"), str) or not s["name"] or s["name"] in seen:
+            continue
+        seen.add(s["name"])
+        kept.append({"name": s["name"], "title": str(s.get("title") or s["name"]), "desk": bool(s.get("desk"))})
+    return {"current": current if isinstance(current, str) else None, "songs": kept}
 
 
 def write_index(data: dict[str, Any], path: Path | None = None) -> None:

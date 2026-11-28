@@ -8,6 +8,7 @@ meter is a queue of made-up datagrams, and every file lives in tmp_path. Nothing
 from __future__ import annotations
 
 import json
+import os
 import queue
 import socket
 import time
@@ -372,3 +373,23 @@ def asked(rig: Rig, tmp_path: Path) -> Iterator[Asked]:
         yield Asked(rig, adapter.ask, adapter, providers)
     finally:
         adapter.stop()
+
+
+# FUZZ_CORPUS=<file>: every command the tests send through a bus is written there, one JSON line each, as the seeds
+# tests/app/test_fuzz.py mutates (the calls that work, so a mutation reaches past the first check).
+if os.environ.get("FUZZ_CORPUS"):
+    from zpkt.app import bus as _bus
+
+    _real_submit = _bus.Bus.submit
+
+    def _recording_submit(self: Any, cmd: Any) -> Any:
+        reply = _real_submit(self, cmd)
+        try:
+            line = json.dumps({"kind": cmd.kind, "who": cmd.who, "args": dict(cmd.args), "status": reply[0]})
+        except (TypeError, ValueError):
+            return reply
+        with open(os.environ["FUZZ_CORPUS"], "a") as f:
+            f.write(line + "\n")
+        return reply
+
+    _bus.Bus.submit = _recording_submit  # type: ignore[method-assign]

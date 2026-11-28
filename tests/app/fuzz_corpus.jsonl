@@ -1,0 +1,168 @@
+{"kind": "desk.state", "who": "agent", "args": {}}
+{"kind": "live.propose", "who": "agent", "args": {"why": "an ability", "steps": [{"code": "song.tempo = args['bpm']\nresult = {'tempo': args['bpm']}", "does": "Sets the tempo.", "name": "set_tempo", "params": {"bpm": {"type": "number", "description": "the tempo, in BPM"}}, "args": {"bpm": 91.0}}]}}
+{"kind": "live.propose", "who": "agent", "args": {"why": "an ability", "steps": [{"code": "song.tempo = args['bpm']\nresult = {'tempo': args['bpm']}", "does": "Sets the tempo.", "name": "set_tempo", "params": {"bpm": {"type": "number", "description": "the tempo, in BPM"}}, "args": {"bpm": 91.0}}], "always": true}}
+{"kind": "live.transport", "who": "cli", "args": {"action": "play"}}
+{"kind": "live.transport", "who": "cli", "args": {"action": "seek", "beat": 8.0}}
+{"kind": "live.transport", "who": "cli", "args": {"action": "loop", "start": 4.0, "length": 16.0}}
+{"kind": "ability.run", "who": "agent", "args": {"name": "set_tempo", "args": {"bpm": 133}}}
+{"kind": "history.undo", "who": "you", "args": {}}
+{"kind": "live.propose.check", "who": "agent", "args": {"why": "an ability", "steps": [{"code": "song.tempo = args['bpm']\nresult = {'tempo': args['bpm']}", "does": "Sets the tempo.", "name": "set_tempo", "params": {"bpm": {"type": "number", "description": "the tempo, in BPM"}}, "args": {"bpm": 91.0}}], "always": true}}
+{"kind": "ability.list", "who": "agent", "args": {}}
+{"kind": "ability.remove", "who": "you", "args": {"name": "set_tempo"}}
+{"kind": "live.propose.check", "who": "agent", "args": {"why": "an ability", "steps": [{"code": "result = song.tempo", "does": "Reads the tempo, now."}, {"code": "result = song.tempo", "does": "Reads the tempo, now."}]}}
+{"kind": "ability.list", "who": "you", "args": {}}
+{"kind": "live.read", "who": "agent", "args": {"code": "result = song.tempo"}}
+{"kind": "state.take", "who": "cli", "args": {}}
+{"kind": "state.take", "who": "cli", "args": {"only": ["kick"]}}
+{"kind": "live.change", "who": "agent", "args": {"why": "faster", "steps": [{"set": "Kick bus/volume", "to": 0.5}, {"use": "set_tempo", "args": {"bpm": 150}}, {"use": "read_tempo"}, {"device": "desk Glue", "track": "Kick bus", "on": false}]}}
+{"kind": "page.draft", "who": "agent", "args": {"page": {"title": "Kick: level", "groups": [{"name": "Level", "controls": [{"target": "Kick bus/volume"}]}]}}}
+{"kind": "x.do", "who": "you", "args": {}}
+{"kind": "live.run", "who": "booth", "args": {"code": "song.tempo"}}
+{"kind": "describe", "who": "cli", "args": {"keys": ["Kick bus/volume", "Nobody/volume"]}}
+{"kind": "mix.describe", "who": "you", "args": {"keys": ["Perc bus/volume", "Transitions bus/volume", "Hats bus/send Space", "Perc bus/send Space", "Chord and splash bus/send Space", "Break bus/send Space", "Break bus/send Echo", "Main/desk headroom/Output", "Kick bus/volume", "Hats bus/volume", "Break bus/volume", "Chord and splash bus/volume"]}}
+{"kind": "transport", "who": "you", "args": {"action": "play"}}
+{"kind": "mix.set", "who": "agent", "args": {"norms": [["Kick bus/volume", 0.1]]}}
+{"kind": "live.open_set", "who": "cli", "args": {"name": "other.als", "save_current": false}}
+{"kind": "x.do", "who": "agent", "args": {}}
+{"kind": "x.move", "who": "you", "args": {}}
+{"kind": "mix.set", "who": "you", "args": {"norms": [["Kick bus/volume", 0.3]]}}
+{"kind": "mix.set", "who": "minilab", "args": {"norms": [["Kick bus/volume", 0.6]]}}
+{"kind": "live.read", "who": "cli", "args": {"code": "result = song.tempo"}}
+{"kind": "live.run", "who": "cli", "args": {"code": "song.tempo = 101.0"}}
+{"kind": "x.do", "who": "minilab", "args": {}}
+{"kind": "x.do", "who": "booth", "args": {}}
+{"kind": "x.do", "who": "demo", "args": {}}
+{"kind": "x.do", "who": "cli", "args": {}}
+{"kind": "page.draft", "who": "agent", "args": {"spec": {"title": "Kick: level", "groups": [{"name": "Level", "controls": [{"target": "Kick bus/volume", "role": "level"}]}]}}}
+{"kind": "page.make", "who": "agent", "args": {"spec": {"title": "Lead", "groups": [{"name": "g", "controls": [{"target": "Kick bus/volume", "label": "Level"}, {"target": "Kick bus/desk EQ/1 Gain A", "label": "Tone"}, {"target": "Kick bus/desk Glue/Ratio", "label": "Grit"}, {"target": "Kick bus/mute", "label": "Space"}]}]}}}
+{"kind": "page.layout", "who": "you", "args": {"id": "kick-level"}}
+{"kind": "live.open_set", "who": "cli", "args": {"name": "x"}}
+{"kind": "history.back", "who": "you", "args": {"entry": 1}}
+{"kind": "live.set_tempo", "who": "cli", "args": {"bpm": 120, "expect_set": "booth_set.als"}}
+{"kind": "live.run", "who": "demo", "args": {"code": "result = 2 + 2"}}
+{"kind": "live.set_tempo", "who": "demo", "args": {"bpm": 111.0}}
+{"kind": "live.transport", "who": "demo", "args": {"action": "play"}}
+{"kind": "state.take", "who": "demo", "args": {}}
+{"kind": "describe", "who": "demo", "args": {"keys": ["Kick bus/volume"]}}
+{"kind": "live.render_loop", "who": "booth", "args": {"out": "loop.wav", "start": 0, "length": 32}}
+{"kind": "meter.install", "who": "you", "args": {}}
+{"kind": "live.read", "who": "booth", "args": {"code": "result = song.tempo"}}
+{"kind": "render.bounce", "who": "agent", "args": {"what": ["Kick bus", "a-space", "mix"], "bars": [1, 2], "name": "Before"}}
+{"kind": "render.bounce", "who": "agent", "args": {"what": "kick", "bars": [1, 1]}}
+{"kind": "render.bounce", "who": "agent", "args": {"bars": [1, 2]}}
+{"kind": "monitor.hear", "who": "you", "args": {"hearing": "ref"}}
+{"kind": "panel.apply", "who": "cli", "args": {"name": "p", "out": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw4/test_page_apply_runs_the_panel0", "state": {"a": 1}}}
+{"kind": "render.bounce", "who": "you", "args": {"bars": [1, 1]}}
+{"kind": "measurement.read", "who": "agent", "args": {}}
+{"kind": "render.measure", "who": "agent", "args": {}}
+{"kind": "history.checkpoint", "who": "you", "args": {"name": "mara clean kick", "new": true}}
+{"kind": "history.revert", "who": "you", "args": {"to": "mara clean kick"}}
+{"kind": "page.open", "who": "you", "args": {"id": "kick-hotter"}}
+{"kind": "desk.state", "who": "you", "args": {}}
+{"kind": "page.compare", "who": "you", "args": {"id": "kick-hotter", "state": 1}}
+{"kind": "history.redo", "who": "you", "args": {}}
+{"kind": "mix.set", "who": "you", "args": {"writes": [["Kick bus/volume", 0.6]]}}
+{"kind": "arrangement.read", "who": "you", "args": {}}
+{"kind": "render.measure", "who": "agent", "args": {"file": "20261128-105202-mix-bars-1-8.wav"}}
+{"kind": "render.measure", "who": "agent", "args": {"file": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw8/test_measure_gives_one_view_of0/renders/bounce/20261128-105202-mix-bars-1-8.wav", "bars": [3, 4]}}
+{"kind": "render.measure", "who": "agent", "args": {"file": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw8/test_measure_gives_one_view_of0/renders/bounce/20261128-105202-mix-bars-1-8.wav", "seconds": [0, 1.5], "detail": "spectrum"}}
+{"kind": "render.measure", "who": "agent", "args": {"file": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw8/test_measure_gives_one_view_of0/renders/bounce/20261128-105202-mix-bars-1-8.wav", "detail": "over_time"}}
+{"kind": "page.make", "who": "you", "args": {"spec": {"title": "Kick: hotter?", "groups": [{"name": "Kick", "controls": [{"target": "Kick bus/volume", "label": "Level"}, {"target": "Kick bus/desk EQ/1 Gain A", "label": "Sub"}]}], "compare": {"name": "Kick", "states": [{"name": "as it is"}, {"name": "hotter", "writes": [{"target": "Kick bus/volume", "to": 0.8}, {"target": "Kick bus/desk EQ/1 Gain A", "to": 0.7}]}, {"name": "drier", "writes": [{"target": "Kick bus/desk Glue/Dry/Wet", "to": 0.2}]}]}}}}
+{"kind": "transport", "who": "you", "args": {"action": "seek", "beat": 152.0}}
+{"kind": "pager.restart", "who": "you", "args": {}}
+{"kind": "page.arm", "who": "you", "args": {"page": 0}}
+{"kind": "page.compare", "who": "minilab", "args": {"page": 12, "slot": "b7"}}
+{"kind": "render.measure", "who": "agent", "args": {"file": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw8/test_measure_against_a_second_0/renders/bounce/20261128-105204-kick-bus-bars-1-8.wav", "against": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw8/test_measure_against_a_second_0/renders/bounce/20261128-105204-mix-bars-1-8.wav", "bars": [1, 4]}}
+{"kind": "monitor.pin", "who": "you", "args": {"name": "before the hats"}}
+{"kind": "monitor.pin", "who": "you", "args": {"clear": true}}
+{"kind": "history.checkpoint", "who": "you", "args": {"name": "v171518"}}
+{"kind": "key.get", "who": "you", "args": {}}
+{"kind": "key.set", "who": "you", "args": {"root": 9, "scale": "Minor"}}
+{"kind": "live.change", "who": "you", "args": {"why": "mine", "steps": [{"set": "Kick bus/volume", "to": 0.45}]}}
+{"kind": "surface.mixer", "who": "you", "args": {}}
+{"kind": "state.read", "who": "agent", "args": {}}
+{"kind": "monitor.pin", "who": "you", "args": {}}
+{"kind": "steps.new_track", "who": "you", "args": {"name": "Drums", "kit": "909 Core Kit"}}
+{"kind": "steps.toggle", "who": "you", "args": {"track": "Drums", "bar": 5, "bars": 1, "pitch": 36, "step": 0}}
+{"kind": "steps.focus", "who": "you", "args": {"track": "Drums", "bar": 5, "bars": 1, "pitch": 36}}
+{"kind": "steps.sounds", "who": "minilab", "args": {"track": "Drums"}}
+{"kind": "steps.toggle", "who": "minilab", "args": {"track": "Drums", "bar": 5, "bars": 1, "steps_per_bar": 16, "pitch": 36, "velocity": 100, "length": 1.0, "swing": 0.0, "step": 2}}
+{"kind": "steps.focus", "who": "you", "args": {}}
+{"kind": "page.set", "who": "minilab", "args": {"page": 0, "controls": [{"slot": "k3", "n": 0.15748}]}}
+{"kind": "page.arm", "who": "minilab", "args": {"page": 2}}
+{"kind": "monitor.hear", "who": "minilab", "args": {"hearing": "pin"}}
+{"kind": "transport", "who": "you", "args": {"action": "loop", "loop": "drop"}}
+{"kind": "steps.focus", "who": "minilab", "args": {"velocity": 77, "swing": 0.38}}
+{"kind": "steps.focus", "who": "minilab", "args": {"length": 16.0}}
+{"kind": "steps.focus", "who": "minilab", "args": {"pitch": 38}}
+{"kind": "mix.build", "who": "you", "args": {}}
+{"kind": "page.set", "who": "you", "args": {"page": 0, "controls": [{"slot": "k3", "n": 0.3}]}}
+{"kind": "page.organize", "who": "you", "args": {"action": "rename", "id": "desk:Buses", "name": "Renamed First"}}
+{"kind": "page.organize", "who": "you", "args": {"action": "move", "id": "desk:Match A/B", "by": -1}}
+{"kind": "page.organize", "who": "you", "args": {"action": "archive", "id": "desk:Buses"}}
+{"kind": "page.list", "who": "you", "args": {}}
+{"kind": "monitor.choose", "who": "you", "args": {"slot": "A", "ref": "C1"}}
+{"kind": "mix.reset", "who": "you", "args": {"keys": ["Hats bus/send Space"]}}
+{"kind": "tempo.set", "who": "you", "args": {"bpm": 150}}
+{"kind": "tempo.scale", "who": "you", "args": {"factor": 2}}
+{"kind": "page.organize", "who": "you", "args": {"action": "archive_all"}}
+{"kind": "history.undo", "who": "minilab", "args": {}}
+{"kind": "history.redo", "who": "minilab", "args": {}}
+{"kind": "render.bounce", "who": "agent", "args": {}}
+{"kind": "reference.list", "who": "you", "args": {}}
+{"kind": "page.organize", "who": "you", "args": {"action": "move", "id": "desk:Buses", "to": 0}}
+{"kind": "history.checkpoint", "who": "minilab", "args": {}}
+{"kind": "mix.reset", "who": "minilab", "args": {"keys": ["Perc bus/volume"]}}
+{"kind": "transport", "who": "minilab", "args": {"action": "play"}}
+{"kind": "transport", "who": "minilab", "args": {"action": "seek", "beat": 8.0}}
+{"kind": "tempo.set", "who": "minilab", "args": {"bpm": 200}}
+{"kind": "tempo.scale", "who": "minilab", "args": {"factor": 0.5}}
+{"kind": "monitor.choose", "who": "you", "args": {"slot": "A"}}
+{"kind": "page.lint", "who": "you", "args": {"spec": {"title": "Kick sub and knock", "groups": [{"name": "Sub", "controls": [{"target": "Kick bus/desk EQ/1 Gain A", "role": "level", "weight": 3}, {"target": "Kick bus/desk EQ/1 Frequency A", "role": "tone", "range": ["34 Hz", "42 Hz"]}]}, {"name": "Glue", "controls": [{"target": "Kick bus/desk Glue/Threshold"}, {"target": "Kick bus/mute"}]}]}}}
+{"kind": "page.lint", "who": "agent", "args": {"spec": {"title": "Kick sub and knock", "groups": [{"name": "Sub", "controls": [{"target": "Kick bus/desk EQ/1 Gain A", "role": "level", "weight": 3}, {"target": "Kick bus/desk EQ/1 Frequency A", "role": "tone", "range": ["34 Hz", "42 Hz"]}]}, {"name": "Glue", "controls": [{"target": "Kick bus/desk Glue/Threshold"}, {"target": "Kick bus/mute"}]}]}}}
+{"kind": "arrangement.read", "who": "agent", "args": {}}
+{"kind": "reference.add", "who": "you", "args": {"file": "My Ref.wav"}}
+{"kind": "arrangement.read", "who": "you", "args": {"fresh": true}}
+{"kind": "steps.kits", "who": "you", "args": {}}
+{"kind": "steps.kits", "who": "you", "args": {"fresh": true}}
+{"kind": "steps.kits", "who": "agent", "args": {}}
+{"kind": "steps.tracks", "who": "you", "args": {}}
+{"kind": "reference.remove", "who": "you", "args": {"id": "C1"}}
+{"kind": "steps.tracks", "who": "agent", "args": {}}
+{"kind": "steps.sounds", "who": "agent", "args": {"track": "Drums"}}
+{"kind": "steps.read", "who": "agent", "args": {"track": "Drums", "bar": 1, "bars": 1}}
+{"kind": "steps.toggle", "who": "cli", "args": {"track": "Drums", "bar": 1, "bars": 1, "pitch": 36, "step": 0}}
+{"kind": "steps.sounds", "who": "you", "args": {"track": "Drums"}}
+{"kind": "steps.read", "who": "you", "args": {"track": "Drums", "bar": 1, "bars": 1}}
+{"kind": "steps.write", "who": "you", "args": {"track": "Drums", "bar": 3, "pattern": {"bars": 2, "steps_per_bar": 16, "rows": [{"pitch": 36, "name": "Kick", "steps": [100, 0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 37, "name": "Rim", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 38, "name": "Snare", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 39, "name": "Clap", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 42, "name": "Hat", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 46, "name": "Open", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}], "length": 1.0, "swing": 0.0, "off_grid": 0}, "from_bars": 1}}
+{"kind": "steps.erase", "who": "you", "args": {"track": "Drums", "bars": [2], "length": 1}}
+{"kind": "steps.paint", "who": "you", "args": {"track": "Drums", "from_bar": 1, "bars": 1, "to": [2, 3, 4]}}
+{"kind": "steps.read", "who": "you", "args": {"track": "Drums", "bar": 5, "bars": 1, "total_bars": 40}}
+{"kind": "surface.make", "who": "you", "args": {"text": "the kick"}}
+{"kind": "page.make", "who": "you", "args": {"spec": {"title": "Kick sub and knock", "groups": [{"name": "Sub", "controls": [{"target": "Kick bus/desk EQ/1 Gain A", "role": "level", "weight": 3}, {"target": "Kick bus/desk EQ/1 Frequency A", "role": "tone", "range": ["34 Hz", "42 Hz"]}]}, {"name": "Glue", "controls": [{"target": "Kick bus/desk Glue/Threshold"}, {"target": "Kick bus/mute"}]}]}, "prompt": "the kick"}}
+{"kind": "steps.set", "who": "you", "args": {"track": "Drums", "bar": 5, "bars": 1, "pitch": 36, "step": 4, "velocity": 60}}
+{"kind": "steps.toggle", "who": "minilab", "args": {"track": "Drums", "bar": 5, "bars": 1, "pitch": 42, "step": 3}}
+{"kind": "page.make", "who": "agent", "args": {"spec": {"title": "Kick sub and knock", "groups": [{"name": "Sub", "controls": [{"target": "Kick bus/desk EQ/1 Gain A", "role": "level", "weight": 3}, {"target": "Kick bus/desk EQ/1 Frequency A", "role": "tone", "range": ["34 Hz", "42 Hz"]}]}, {"name": "Glue", "controls": [{"target": "Kick bus/desk Glue/Threshold"}, {"target": "Kick bus/mute"}]}]}, "prompt": "the kick"}}
+{"kind": "steps.toggle", "who": "you", "args": {"track": "Drums", "bar": 5, "bars": 1, "pitch": 36, "step": 4, "velocity": 90}}
+{"kind": "steps.focus", "who": "you", "args": {"track": "Drums", "bar": 5, "bars": 1, "pitch": 36, "velocity": 110, "length": 2.0, "swing": 0.0}}
+{"kind": "steps.toggle", "who": "minilab", "args": {"track": "Drums", "bar": 5, "bars": 1, "pitch": 36, "velocity": 110, "length": 2.0, "swing": 0.0, "step": 6}}
+{"kind": "steps.write", "who": "you", "args": {"track": "Drums", "bar": 1, "pattern": {"bars": 1, "steps_per_bar": 16, "rows": [{"pitch": 36, "name": "Kick", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 37, "name": "Rim", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 38, "name": "Snare", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 39, "name": "Clap", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 42, "name": "Hat", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 46, "name": "Open", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}], "length": 1.0, "swing": 0.0, "off_grid": 0}}}
+{"kind": "steps.paint", "who": "you", "args": {"track": "Drums", "from_bar": 1, "bars": 1, "to": [2, 3], "src": "page-9"}}
+{"kind": "steps.loop", "who": "you", "args": {"bar": 5, "bars": 2}}
+{"kind": "steps.loop", "who": "you", "args": {"was": {"on": false, "start": 0.0, "length": 64.0}}}
+{"kind": "steps.set", "who": "you", "args": {"track": "Drums", "bar": 1, "bars": 1, "pitch": 36, "step": 4, "length": 2.0}}
+{"kind": "steps.set", "who": "you", "args": {"track": "Drums", "bar": 1, "bars": 1, "pitch": 36, "step": 0, "velocity": 91, "swing": 0, "src": "page-kvznwa"}}
+{"kind": "steps.set", "who": "you", "args": {"track": "Drums", "bar": 1, "bars": 1, "pitch": 36, "step": 0, "length": 2, "swing": 0, "src": "page-kvznwa"}}
+{"kind": "steps.write", "who": "you", "args": {"track": "Drums", "bar": 1, "pattern": {"bars": 1, "steps_per_bar": 16, "length": 2, "swing": 0.23, "rows": [{"pitch": 36, "name": "Kick", "steps": [50, 0, 0, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 37, "name": "Rim", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 38, "name": "Snare", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 39, "name": "Clap", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 42, "name": "Hat", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 46, "name": "Open", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}]}, "src": "page-kvznwa"}}
+{"kind": "steps.paint", "who": "you", "args": {"track": "Drums", "from_bar": 1, "bars": 1, "to": [2, 3, 5, 1], "total_bars": 40}}
+{"kind": "live.set_tempo", "who": "cli", "args": {"bpm": 104.0}}
+{"kind": "live.set_tempo", "who": "booth", "args": {"bpm": 104.0}}
+{"kind": "steps.write", "who": "you", "args": {"track": "Drums", "bar": 1, "from_bars": 1, "src": "page-mpqyrm", "pattern": {"bars": 2, "steps_per_bar": 16, "rows": [{"pitch": 36, "name": "Kick", "steps": [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 37, "name": "Rim", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 38, "name": "Snare", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 39, "name": "Clap", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 42, "name": "Hat", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}, {"pitch": 46, "name": "Open", "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}], "length": 1, "swing": 0}}}
+{"kind": "live.read", "who": "demo", "args": {"code": "result = 1"}}
+{"kind": "live.set_tempo", "who": "booth", "args": {"bpm": 93.0, "expect_set": "booth_set"}}
+{"kind": "live.open_set", "who": "booth", "args": {"name": "booth_set"}}
+{"kind": "live.read", "who": "booth", "args": {"code": "result = 1", "expect_set": "booth_set"}}
+{"kind": "job.read", "who": "cli", "args": {}}
+{"kind": "job.move", "who": "cli", "args": {"expect_set": "other"}}
+{"kind": "steps.paint", "who": "you", "args": {"track": "Drums", "total_bars": 40, "src": "page-qep9re", "from_bar": 1, "bars": 1, "to": [4, 5, 6, 7]}}
+{"kind": "steps.erase", "who": "you", "args": {"track": "Drums", "total_bars": 40, "src": "page-antbg9", "bars": [6, 7], "length": 1}}

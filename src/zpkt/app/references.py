@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import soundfile as sf
 
-from zpkt.app import effects
+from zpkt.app import deskstate, effects
 from zpkt.app.bus import BadRequest, Command, Reply
 from zpkt.live import config, monitor_tracks
 
@@ -80,11 +80,11 @@ def read_analysis(folder: Path) -> dict[str, Any]:
     """analysis.json of a references folder; an empty one when there is none or it cannot be read."""
     try:
         data = json.loads((folder / "analysis.json").read_text())
-    except (FileNotFoundError, ValueError):
+    except (OSError, ValueError):
         return {"sources": {}}
     if not isinstance(data, dict) or not isinstance(data.get("sources"), dict):
         return {"sources": {}}
-    return data
+    return {**data, "sources": deskstate.whole_sources(data["sources"])}
 
 
 def ref_order(rid: str) -> int:
@@ -227,7 +227,8 @@ def band_db(x: np.ndarray, sr: int) -> list[float]:
 
     if len(x) < 8192:
         return [-120.0] * len(CENTERS)
-    f, p = welch(x, fs=sr, nperseg=16384, noverlap=8192, window="hann", scaling="spectrum")
+    seg = min(16384, len(x))  # a short cut gets a shorter window, half overlapped
+    f, p = welch(x, fs=sr, nperseg=seg, noverlap=seg // 2, window="hann", scaling="spectrum")
     out = []
     for lo, hi in zip(CENTERS / 2.0 ** (1 / 12), CENTERS * 2.0 ** (1 / 12), strict=True):
         m = (f >= lo) & (f < hi)
@@ -399,6 +400,12 @@ def save_upload(name: str, chunks: Any, length: int) -> str:
 
 
 # ---- the commands -------------------------------------------------------------------------------------------------
+def _seconds(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not np.isfinite(value):
+        return 0.0
+    return round(float(value), 1)
+
+
 def song_listing(desk: Desk) -> dict[str, Any]:
     sources = desk.analysis()["sources"]
     heard = desk.monitor_choice()["ref"]
@@ -407,8 +414,8 @@ def song_listing(desk: Desk) -> dict[str, Any]:
             "id": rid,
             "label": str(sources[rid].get("label") or rid),
             "what": str(sources[rid].get("what") or ""),
-            "seconds": round(float(sources[rid].get("duration_s") or 0.0), 1),
-            "lufs": (sources[rid].get("sections") or {}).get("drop", {}).get("lufs"),
+            "seconds": _seconds(sources[rid].get("duration_s")),
+            "lufs": deskstate.drop_lufs(sources[rid]),
             "heard": rid == heard,
         }
         for rid in desk.settings.references
