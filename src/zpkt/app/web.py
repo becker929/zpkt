@@ -540,6 +540,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(
                 error_body("a write needs a page of this site (Origin) or a Bearer token: use the API"), 401
             )
+        if urlparse(self.path).path == "/api/references/upload":
+            return self._upload_reference()
         kind = POST_ROUTES.get(self.path)
         try:
             n = body_length(self.headers.get("Content-Length"))
@@ -559,6 +561,35 @@ class Handler(BaseHTTPRequestHandler):
         except (LiveError, OSError) as exc:
             code, reply = 503, error_body(str(exc))
         self._json(reply, code)
+
+    def _upload_reference(self) -> None:
+        """POST /api/references/upload?name=<file name>: the raw file into the reference library
+        (zpkt.app.references). It changes nothing in Live; adding it to a song is `reference.add`."""
+        from zpkt.app import references
+
+        name = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}.get("name", "")
+        try:
+            raw = self.headers.get("Content-Length")
+            try:
+                n = int(raw or "")
+            except ValueError:
+                raise BadRequest("Content-Length is not a number") from None
+            if n > references.MAX_UPLOAD:
+                self.close_connection = True  # the body is not read: the connection cannot be used again
+                return self._json(error_body(f"the file is over {references.MAX_UPLOAD // 2**20} MB"), 413)
+            if n <= 0:
+                raise BadRequest("the upload is empty")
+            if not name:
+                self.rfile.read(n)
+                raise BadRequest("say the file's name (?name=...)")
+            saved = references.save_upload(name, self.rfile.read, n)
+        except BadRequest as exc:
+            self.close_connection = True
+            return self._json(error_body(str(exc)), 400)
+        except OSError as exc:
+            self.close_connection = True
+            return self._json(error_body(str(exc)), 503)
+        self._json({"ok": True, "file": saved})
 
 
 class DeskHTTPServer(ThreadingHTTPServer):

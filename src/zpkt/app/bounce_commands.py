@@ -271,9 +271,21 @@ def put_back(desk: Desk, loop: dict[str, Any] | None, was_hearing: str) -> None:
 # ---- measuring: which file, which window ---------------------------------------------------------------------------
 
 
-def references() -> dict[str, dict[str, Any]]:
-    """The desk's references and renders by id ("C1", "A"), from sources.json: {"file", "what", and the grid}."""
+def references(desk: Desk | None = None) -> dict[str, dict[str, Any]]:
+    """The references and renders by id ("C1", "A"): {"file", "what", and the grid}. A song of its own has its own
+    (zpkt.app.references: the cut it plays, at -14 LUFS); the desk's sets theirs, from sources.json."""
     from zpkt.app.desk import read_sources
+
+    if desk is not None and not desk.desk_song:
+        from zpkt.app import references as song_refs
+
+        folder = desk.settings.viz_dir
+        found = song_refs.read_analysis(folder)["sources"]
+        return {
+            rid.lower(): {"file": str(folder / f"{rid}.wav"), "what": f"{(info or {}).get('label') or rid} ({rid})"}
+            for rid, info in found.items()
+            if rid in desk.settings.references
+        }
 
     try:
         sources = read_sources()
@@ -290,13 +302,13 @@ def references() -> dict[str, dict[str, Any]]:
     return out
 
 
-def the_file(text: Any, name: str = "file") -> tuple[Path, dict[str, Any]]:
+def the_file(text: Any, name: str = "file", desk: Desk | None = None) -> tuple[Path, dict[str, Any]]:
     """(the audio file, what is known of it) for what a caller wrote: a bounce's name or path, a reference's id, or
     a path inside home. The second is {} for a file with no .json beside it."""
     if not isinstance(text, str) or not text.strip() or len(text) > 1000:
         raise BadRequest(f"{name!r} is a bounce's file, a reference's id such as \"C1\", or a path inside home")
     text = text.strip()
-    known = references().get(text.lower())
+    known = references(desk).get(text.lower())
     if known is not None:
         path = Path(known["file"]).expanduser()
         if not path.is_file():
@@ -389,7 +401,7 @@ def view(path: Path, meta: dict[str, Any], start: float, end: float | None, deta
 # ---- measuring -------------------------------------------------------------------------------------------------------
 
 
-def listing() -> dict[str, Any]:
+def listing(desk: Desk | None = None) -> dict[str, Any]:
     """The bounces kept, newest first: what each is, in a line."""
     where = folder()
     files = sorted((f for f in where.glob("*.wav") if f.is_file()), key=lambda f: f.stat().st_mtime, reverse=True)
@@ -406,7 +418,7 @@ def listing() -> dict[str, Any]:
         "bounces": rows,
         "count": len(files),
         "folder_mb": round(sum(f.stat().st_size for f in files) / 1e6),
-        "references": sorted(r["what"] for r in references().values()),
+        "references": sorted(r["what"] for r in references(desk).values()),
     }
 
 
@@ -415,18 +427,18 @@ def measure(desk: Desk, cmd: Command) -> Reply:
     (the first minus the second). With no file: the bounces kept."""
     args = cmd.args
     if args.get("file") is None:
-        return 200, listing()
+        return 200, listing(desk)
     detail = args.get("detail", "summary")
     if detail not in DETAILS:
         raise BadRequest(f"'detail' is one of {', '.join(DETAILS)}")
-    path, meta = the_file(args["file"])
+    path, meta = the_file(args["file"], desk=desk)
     start, end, said = the_window(args, path, meta)
     first = view(path, meta, start, end, detail)
     out: dict[str, Any] = {"ok": True, "file": str(path), **({"what": meta["what"]} if meta.get("what") else {})}
     out.update(said)
     out[detail] = first
     if args.get("against") is not None:
-        other, other_meta = the_file(args["against"], "against")
+        other, other_meta = the_file(args["against"], "against", desk)
         # the same bars of the song when both are bounces; a reference has bars of its own and is measured whole
         same_bars = "bars" in said and "start_beat" in meta and "start_beat" in other_meta
         o_start, o_end, o_said = the_window(args, other, other_meta) if same_bars else (0.0, None, {})

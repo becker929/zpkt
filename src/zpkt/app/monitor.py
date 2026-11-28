@@ -61,10 +61,11 @@ class Monitor:
 
     # ---- the monitor tracks ----------------------------------------------------------------------------------------
     def wanted_tracks(self) -> dict[str, tuple[Path, float]]:
-        """{monitor track: (its WAV, the beat it starts at)}: A and B at the start, the references at the drop."""
+        """{monitor track: (its WAV, the beat it starts at)}: A and B at the start, the references at the drop. A song
+        of its own has only its own references (zpkt.app.references), from bar 1."""
         s = self.desk.settings
-        if not getattr(self.desk, "desk_song", True):  # a song of its own has none of HW002's reference tracks
-            return {}
+        if not getattr(self.desk, "desk_song", True):
+            return {f"mon {ref}": (s.viz_dir / f"{ref}.wav", s.align_beat) for ref in s.references}
         want = {"mon A": (s.viz_dir / "A.wav", 0.0), "mon B": (s.viz_dir / "B.wav", 0.0)}
         for ref in s.references:
             want[f"mon {ref}"] = (s.viz_dir / f"{ref}.wav", s.align_beat)
@@ -165,7 +166,8 @@ class Monitor:
         place = self.place(st, slot, ref)
         with self._lock:
             saved = self.main_saved
-        out = monitor_tracks.switch(d.conn, slot, ref, self.gain_db(slot, ref), saved, place)
+        own = not getattr(d, "desk_song", True)  # a song of its own: all of Main is bypassed (its limiter too)
+        out = monitor_tracks.switch(d.conn, slot, ref, self.gain_db(slot, ref), saved, place, main_all=own)
         with self._lock:
             self.main_saved = out["main_saved"]
         with self._lock:

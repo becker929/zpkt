@@ -704,8 +704,24 @@ the songs the app knows, newest first, each with Open. They are `song.save`, `so
   Open on the song in front only moves the desk onto it.
 - **The desk follows the song** (`Desk.use_song`): History, checkpoints, surfaces, Pages and the change stream are
   the new song's, the wrong-set guard is held to it, the pager loads again, and the page is told (`{"t": "song"}`)
-  and reloads the desk. A song that is not a desk song gets no reference tracks and none of desk.json's pages.
+  and reloads the desk. A song that is not a desk song gets none of desk.json's pages, and its own references (below).
 - The app starts on `songs.json`'s current song, or on `sources.json`'s set when there is none.
+
+### References for a song of its own
+
+`references.py` (the persona walkthrough, 28 November 2026: no way to load a reference for a new song). The C key
+of a song with no reference opens the References sheet (so does References in the Songs sheet): the song's
+references, each with On C (what C plays) and remove, and the reference library with Add and Upload.
+
+- The library is `<sets_dir>/../references` (~/Music/zpkt/references), plain audio files. `POST
+  /api/references/upload?name=<file>` writes the raw body there (400 MB at most); nothing in Live changes.
+- `reference.add {file}` cuts the loudest 30 s of the file, brings it to -14 LUFS (its sample peak at most -1 dBFS),
+  and writes `<sets_dir>/refs/<song>/C<n>.wav` and that folder's `analysis.json` (analyze.py's shape), then adds
+  the monitor track "mon C<n>" with the clip at bar 1 and makes it what C plays. `reference.use {id}` chooses
+  which one C plays; `reference.remove {id}` deletes it and its track; `reference.list` reads it all. All but the
+  list are moves, the person's only. HW002's sets keep their four in `sources.json`.
+- While a song's own reference plays, every device on Main but the app's meters is bypassed (its limiter must not
+  colour the reference) and put back as it was when the mix is heard again.
 
 ## The Song
 
