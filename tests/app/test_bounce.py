@@ -67,8 +67,9 @@ def test_a_bounce_of_the_mix_answers_with_the_path_and_a_short_sheet(rig, export
     assert one["rms_db"] == pytest.approx(-9.0, abs=0.2) and one["bands_db"]["low"] == pytest.approx(-9.0, abs=0.2)
     assert set(one) == {
         "what", "file", "bars", "seconds", "lufs", "true_peak_db", "peak_db", "rms_db", "crest_db", "bands_db",
-        "stereo",
+        "stereo", "crush",
     }  # fmt: skip
+    assert set(one["crush"]) == {"ceiling_db", "near_ceiling_pct", "flat_tops_per_s", "crest_400ms_db"}
     assert len(json.dumps(got)) < 700  # a few numbers, never the audio
     assert got["hearing"] == "now" and got["tempo"] == 160 and "stopped_playback" not in got and "soloed" not in got
     # Live is as it was: the loop the export moved is back, no History row, no version, nothing of the mix written
@@ -247,6 +248,19 @@ def test_measure_against_a_second_file_gives_the_difference(rig, bounced):
     code, got = ask(rig, "render.measure", {"file": kick, "against": "plain.wav", "bars": [1, 2]})
     assert code == 200 and got["against"]["window"] == "whole"  # it says no bars: measured whole
     assert got["difference"]["rms_db"] == pytest.approx(0.0, abs=0.3)
+
+
+def test_measure_checks_reads_what_the_sheet_misses_and_what_a_change_added(rig, bounced):
+    mix, kick = bounced
+    code, got = ask(rig, "render.measure", {"file": mix, "detail": "checks", "bars": [1, 4]})
+    assert code == 200 and set(got["checks"]) >= {"crush", "kick", "bells", "holes"}
+    assert "added" not in got and len(json.dumps(got)) < 900
+    code, got = ask(rig, "render.measure", {"file": mix, "against": kick, "detail": "checks", "bars": [1, 4]})
+    assert code == 200 and ("lag_ms" in got["added"] or "error" in got["added"])
+    code, got = ask(rig, "render.measure", {"file": kick, "detail": "masking", "bars": [1, 4]})
+    assert code == 400 and "'masking' needs 'against'" in got["error"]
+    code, got = ask(rig, "render.measure", {"file": kick, "against": mix, "detail": "masking", "bars": [1, 4]})
+    assert code == 200 and got["against"]["file"] == mix and "masking" in got
 
 
 def test_a_reference_is_measured_by_its_id(rig, bounced, monkeypatch, tmp_path):
