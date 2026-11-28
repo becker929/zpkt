@@ -42,7 +42,7 @@ NEAR_DB, FLAT_DB = 0.5, 0.1
 KICK_BAND = (40.0, 120.0)
 FUZZ_BAND = (1000.0, 5000.0)
 HOLE_DB, AROUND_DB = -60.0, -40.0  # a 5 ms frame under HOLE_DB with the music around it over AROUND_DB
-CLICK_RATIO = 30.0  # a prediction error this many times its median
+CLICK_RATIO = 25.0  # a prediction error this many times its block's median (the clean HW002 song peaks at 19.4)
 MAX_TIMES = 8  # times listed per kind of event
 
 
@@ -201,7 +201,9 @@ def bells(x: np.ndarray, sr: int) -> dict[str, Any]:
 def holes(x: np.ndarray, sr: int) -> dict[str, Any]:
     """Sudden dropouts (5 ms under -60 dB with the music around it over -40 dB) and clicks (where a short linear
     prediction misses by far more than usual and the level 2 to 12 ms later is not up 6 dB on the level before,
-    as it is after a drum hit), with the first few times in seconds."""
+    as it is after a drum hit), with the first few times in seconds. On the HW002 evaluation set (Desktop/
+    hearing-eval, 28 Nov 2026) this finds 20 and 50 ms dropouts, not 5 ms ones, and single-sample clicks of 0.3
+    (-10 dBFS) in the drop, not 0.1; a render compared with an earlier render of the same bars finds both."""
     m = _mono(x)
     n = int(0.005 * sr)
     out: dict[str, Any] = {"dropouts": 0, "clicks": 0}
@@ -215,34 +217,34 @@ def holes(x: np.ndarray, sr: int) -> dict[str, Any]:
     out["dropouts"] = len(starts)
     if len(starts):
         out["dropout_at_s"] = [round(float(i * n / sr), 2) for i in starts[:MAX_TIMES]]
-    # clicks: a 16th-order prediction from one second of the file, its error against its own median
-    fit = m[: min(len(m), sr)].astype(np.float64)
-    r = np.correlate(fit, fit, mode="full")[len(fit) - 1 : len(fit) + 17]
-    if r[0] > 1e-12:
+    # clicks: a 24th-order prediction refitted every 2048 samples (one fit for the whole file mistook every hit of a
+    # dense mix for a click: 24 on the clean HW002 song), its error against the block's own median
+    order, block = 24, 2048
+    z = np.zeros(len(m))
+    for i in range(order, len(m) - block, block):
+        seg = m[i - order : i + block].astype(np.float64)
+        r = np.correlate(seg, seg, mode="full")[len(seg) - 1 : len(seg) + order + 1]
+        if r[0] < 1e-12:
+            continue
         try:
-            a = linalg.solve_toeplitz(r[:16], -r[1:17])
+            a = linalg.solve_toeplitz(r[:order], -r[1 : order + 1])
         except (np.linalg.LinAlgError, ValueError):
-            return out
-        err = np.abs(signal.lfilter(np.r_[1.0, a], [1.0], m))
-        spike = np.flatnonzero(err > CLICK_RATIO * (np.median(err) + 1e-12))
-        firsts = spike[np.r_[True, np.diff(spike) > int(0.01 * sr)]] if len(spike) else spike
-        # a hit's attack also misses the prediction; a click is over at once, a hit leaves the level up after it
-        w, gap = int(0.01 * sr), int(0.002 * sr)
+            continue
+        e = np.abs(signal.lfilter(np.r_[1.0, a], [1.0], seg))[order:]
+        z[i : i + block] = e / (np.median(e) + 1e-12)
+    peaks, _ = signal.find_peaks(z, distance=int(0.01 * sr), height=CLICK_RATIO)
+    # a hit's attack also misses the prediction; a click is over at once, a hit leaves the level up after it
+    w, gap = int(0.01 * sr), int(0.002 * sr)
 
-        def rms(a: np.ndarray) -> float:
-            return float(np.sqrt(np.mean(a**2))) if len(a) else 0.0
+    def rms(v: np.ndarray) -> float:
+        return float(np.sqrt(np.mean(v**2))) if len(v) else 0.0
 
-        firsts = np.array(
-            [
-                p
-                for p in firsts
-                if rms(m[p + gap : p + gap + w]) < 2.0 * rms(m[max(0, p - gap - w) : max(0, p - gap)]) + 1e-6
-            ],
-            dtype=int,
-        )
-        out["clicks"] = len(firsts)
-        if len(firsts):
-            out["click_at_s"] = [round(float(i / sr), 3) for i in firsts[:MAX_TIMES]]
+    firsts = [
+        p for p in peaks if rms(m[p + gap : p + gap + w]) < 2.0 * rms(m[max(0, p - gap - w) : max(0, p - gap)]) + 1e-6
+    ]
+    out["clicks"] = len(firsts)
+    if firsts:
+        out["click_at_s"] = [round(float(i / sr), 3) for i in firsts[:MAX_TIMES]]
     return out
 
 
