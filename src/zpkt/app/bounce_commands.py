@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any
 
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
-from zpkt.audio import brief
+from zpkt.audio import brief, checks
 from zpkt.live import bounce as live_bounce
 from zpkt.live import config, session, ui
 from zpkt.live import steps as live_steps
@@ -56,7 +56,7 @@ MAX_AUDIO_S = 600.0  # of one bounce, all its files together
 KEEP_BYTES = 2_000_000_000  # the folder's size; the oldest bounces go first
 LISTED = 12  # bounces in a listing
 AUDIO = (".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg")
-DETAILS = ("summary", "spectrum", "over_time")
+DETAILS = ("summary", "spectrum", "over_time", "checks", "masking")
 MIX_WORDS = ("mix", "main", "master")
 MONITOR_PREFIX = live_steps.MONITOR_PREFIX
 FAILED = 409  # the export did not write the file: the answer says why, and which files were written before
@@ -231,6 +231,10 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
             out.with_suffix(".json").write_text(json.dumps(meta))
             with measuring():
                 sheet = brief.brief(out)
+                crushed = checks.crush(*brief.read(out))
+            sheet["crush"] = crushed
+            if note := checks.crush_note(crushed):
+                sheet["notes"] = [note]
             files.append(
                 {
                     "what": what,
@@ -391,6 +395,8 @@ def view(path: Path, meta: dict[str, Any], start: float, end: float | None, deta
             return brief.brief(path, start, end)
         if detail == "spectrum":
             return {"third_octaves_db": brief.spectrum(path, start, end)}
+        if detail == "checks":
+            return checks.listen(*brief.read(path, start, end))
         length = (brief.seconds(path) if end is None else end) - start
         one = bar_seconds(meta) if "tempo" in meta else 1.0
         group = max(1, math.ceil(length / one / brief.MAX_STEPS - 1e-9))
@@ -433,6 +439,8 @@ def measure(desk: Desk, cmd: Command) -> Reply:
         raise BadRequest(f"'detail' is one of {', '.join(DETAILS)}")
     path, meta = the_file(args["file"], desk=desk)
     start, end, said = the_window(args, path, meta)
+    if detail == "masking":
+        return 200, masking(desk, args, path, meta, start, end, said)
     first = view(path, meta, start, end, detail)
     out: dict[str, Any] = {"ok": True, "file": str(path), **({"what": meta["what"]} if meta.get("what") else {})}
     out.update(said)
@@ -450,7 +458,33 @@ def measure(desk: Desk, cmd: Command) -> Reply:
             detail: second,
         }
         out["difference"] = brief.difference(first, second)
+        if detail == "checks":  # `against` is the file before the change: what the change added
+            with measuring():
+                b, sr_b = brief.read(other, o_start, o_end)
+                a, sr_a = brief.read(path, start, end)
+                if sr_a != sr_b:
+                    raise BadRequest(f"the two files have different sample rates ({sr_a} and {sr_b} Hz)")
+                out["added"] = checks.added(b, a, sr_a)
     return 200, out
+
+
+def masking(
+    desk: Desk, args: Any, path: Path, meta: dict[str, Any], start: float, end: float | None, said: dict[str, Any]
+) -> dict[str, Any]:
+    """`file` is the part that should be heard (a kick's bounce), `against` the part that may cover it (the horns'):
+    at the file's hits, how loud the other is in the file's bands."""
+    if args.get("against") is None:
+        raise BadRequest("'masking' needs 'against': the part that may cover the file's")
+    other, other_meta = the_file(args["against"], "against", desk)
+    same_bars = "bars" in said and "start_beat" in meta and "start_beat" in other_meta
+    o_start, o_end, _ = the_window(args, other, other_meta) if same_bars else (0.0, None, {})
+    with measuring():
+        target, sr_t = brief.read(path, start, end)
+        masker, sr_m = brief.read(other, o_start, o_end)
+        if sr_t != sr_m:
+            raise BadRequest(f"the two files have different sample rates ({sr_t} and {sr_m} Hz)")
+        got = checks.masking(target, masker, sr_t)
+    return {"ok": True, "file": str(path), "against": {"file": str(other)}, **said, "masking": got}
 
 
 # ---- on the bus ------------------------------------------------------------------------------------------------------

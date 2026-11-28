@@ -904,10 +904,15 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   on, else the song). Each file is a 24-bit WAV in `<renders_dir>/bounce` with a small `.json` beside it (what,
   bars, tempo). The answer never holds audio: per file the path and a short sheet of about twenty numbers
   (`zpkt.audio.brief`: LUFS, true peak, peak, RMS, crest, the Monitor's five bands as parts of the RMS, and the
-  stereo correlation and width). `measure_audio` (`render.measure`, a read) gives one more view of one window per
-  call: `detail` "summary", "spectrum" (third octaves) or "over_time" (RMS and peak per bar, grouped to at most
-  64 steps), a window in `bars` or `seconds`, and `against` for the difference to a second bounce (the same bars)
-  or a reference by its id (whole). With no `file` it lists the bounces kept. The agent plays a bounce to me with
+  stereo correlation and width), plus `crush` from `zpkt.audio.checks` (samples piling at the ceiling, flat tops,
+  crest in 400 ms windows) with `notes` when that looks like audible clipping. `measure_audio` (`render.measure`, a
+  read) gives one more view of one window per call: `detail` "summary", "spectrum" (third octaves), "over_time"
+  (RMS and peak per bar, grouped to at most 64 steps), "checks" (what the sheet misses and a person hears:
+  `crush`, the kick's fuzz against its body, narrow ringing tones, dropouts and clicks; with `against` the bounce
+  from before a change, `added`: what the change did beyond level and EQ) or "masking" (`against` is the part that
+  may cover the file's: its level in the file's bands at the file's hits); a window in `bars` or `seconds`, and
+  `against` for the difference to a second bounce (the same bars) or a reference by its id (whole). These checks
+  came from the faults Anthony heard after agents' changes (28 November 2026); their thresholds are provisional. With no `file` it lists the bounces kept. The agent plays a bounce to me with
   an `audio` block.
 
   | | |

@@ -133,7 +133,9 @@ TOOLS: tuple[Tool, ...] = (
         "fader and before Main's devices, so it can be louder than the mix: compare tracks with tracks. The reply has `files`, each with `what`, `file` (the "
         "path), `bars`, `seconds` and the short sheet: `lufs`, `true_peak_db`, `peak_db`, `rms_db`, `crest_db`, "
         "`bands_db` (sub under 60 Hz, low to 250, mid to 2000, high to 6000, air above; parts of the RMS) and "
-        "`stereo` (`correlation`, `side_vs_mid_db`). That is all you need to read: never open the WAV, and never "
+        "`stereo` (`correlation`, `side_vs_mid_db`), and `crush` (`near_ceiling_pct`, `flat_tops_per_s`: how hard "
+        "something holds it at its ceiling), with `notes` when that looks like audible clipping: tell the person. "
+        "That is all you need to read: never open the WAV, and never "
         "run an analysis of it in the shell. For more, call measure_audio on the file. To let the person hear it, "
         "put the path in an `audio` block. Nothing in the mix changes and there is no History row.",
         {
@@ -171,13 +173,23 @@ TOOLS: tuple[Tool, ...] = (
         "to]; default the whole file. `against`: a second file or reference, measured the same way, and "
         "`difference` (the first minus the second, number by number); a bounce is measured over the same bars, "
         "a reference whole. Levels are dB relative to full scale; compare shapes (band against band) rather than "
-        "absolute levels when the two files differ in loudness. Reads files only: nothing in Live is touched.",
+        "absolute levels when the two files differ in loudness. "
+        '"checks": what the sheet misses and a person hears (`crush`: samples piling at the ceiling and flat tops; '
+        "`kick`: how the kick's 1-5 kHz fuzz decays against its body, clearest on the kick's own bounce; `bells`: "
+        "narrow tones ringing above 3 kHz; `holes`: dropouts and clicks), with `notes` when one looks wrong. With "
+        "`against` the bounce from before a change (a master chain, a saturator, a limiter), `added` says what the "
+        "change did beyond level and EQ: `distortion_ratio_db` (under 25: the waveform was reshaped, listen for "
+        "clipping) and `hit_crest_lost_db` (over 2: the kick hits were flattened). Bounce before and after any "
+        'dynamics or distortion change and read `added` before saying it is better. "masking": `file` is the part '
+        "that should be heard (a kick's bounce), `against` the part that may cover it; at the file's hits, how loud "
+        "the other is in each of its bands. Notes are reasons to listen, not verdicts: say them to the person. "
+        "Reads files only: nothing in Live is touched.",
         {
             "type": "object",
             "properties": {
                 "file": {"type": "string", "description": "A bounce's path or name, a reference id, or a path."},
                 "against": {"type": "string", "description": "A second file or reference to take the difference to."},
-                "detail": {"type": "string", "enum": ["summary", "spectrum", "over_time"]},
+                "detail": {"type": "string", "enum": ["summary", "spectrum", "over_time", "checks", "masking"]},
                 "bars": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
                 "seconds": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
             },
