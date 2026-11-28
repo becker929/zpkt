@@ -255,7 +255,9 @@ def test_a_reference_is_measured_by_its_id(rig, bounced, monkeypatch, tmp_path):
     monkeypatch.setattr(
         bounce_commands,
         "references",
-        lambda: {"c1": {"file": str(ref), "what": "KSMS (C1)", "tempo": 160.0, "beats_per_bar": 4.0, "bars": [1, 4]}},
+        lambda desk=None: {
+            "c1": {"file": str(ref), "what": "KSMS (C1)", "tempo": 160.0, "beats_per_bar": 4.0, "bars": [1, 4]}
+        },
     )
     code, got = ask(rig, "render.measure", {"file": "C1", "bars": [2, 3]})
     assert code == 200 and got["what"] == "KSMS (C1)" and got["summary"]["seconds"] == 2 * BAR_S

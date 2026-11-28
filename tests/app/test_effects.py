@@ -22,6 +22,7 @@ READS = {
     "render.measure",
     "desk.state",
     "song.list",
+    "reference.list",
     "key.get",
     "state.read",
     "state.take",
@@ -42,6 +43,9 @@ MAKES = {
 }
 MOVES = {
     "song.new",
+    "reference.add",
+    "reference.use",
+    "reference.remove",
     "key.set",
     "song.open",
     "song.save",

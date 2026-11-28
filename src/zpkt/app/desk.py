@@ -143,6 +143,8 @@ class Settings:
     abilities_dir: Path = field(default_factory=lambda: config.rig().abilities_dir)
     hosts: tuple[str, ...] = ()  # more Host names the web server answers for (ZPKT_APP_HOSTS); see web.host_allowed
     home_set: str | None = None  # the set sources.json was written for (its pages, references); None: set_name
+    # the desk's own references (viz_dir, align_beat, references, reference_grids) while on a song of its own
+    home_refs: tuple[Path, float, tuple[str, ...], dict[str, tuple[float, float]]] | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -152,29 +154,46 @@ class Settings:
 
         current = songs.read_index().get("current")  # the song the desk was last on (zpkt.app.songs)
         set_name = current if current and config.rig().set_path(current).exists() else sources["set"]
-        return cls(
+        home = cls(
             home_set=sources["set"],
-            set_name=set_name,
+            set_name=sources["set"],
             viz_dir=Path(sources["dir"]).expanduser(),
             http_port=http_port,
             udp_port=http_port + 1,
             meter_port=meter.METER_PORT,
             live_port=None,
             history_dir=history.HISTORY_DIR,
-            checkpoints_dir=live_state.folder(set_name),
-            surfaces_dir=config.rig().sets_dir / "surfaces" / set_name,
-            pages_dir=config.rig().sets_dir / "pages" / set_name,
-            changes_file=changes.path_for(set_name),
+            checkpoints_dir=live_state.folder(sources["set"]),
+            surfaces_dir=config.rig().sets_dir / "surfaces" / sources["set"],
+            pages_dir=config.rig().sets_dir / "pages" / sources["set"],
+            changes_file=changes.path_for(sources["set"]),
             hosts=hosts_from_env(),
         )
+        return home if set_name == home.set_name else home.for_song(set_name)
 
     def for_song(self, name: str) -> Settings:
-        """The same desk, on another set: its History, checkpoints, surfaces, Pages and change stream are that set's."""
+        """The same desk, on another set: its History, checkpoints, surfaces, Pages and change stream are that set's.
+        So are its references: the desk's own for HW002's sets, `<sets_dir>/refs/<song>` for a song of its own
+        (zpkt.app.references)."""
+        from zpkt.app import references, songs
+
         sets = config.rig().sets_dir
+        home_set = self.home_set or self.set_name
+        home = self.home_refs or (self.viz_dir, self.align_beat, self.references, self.reference_grids)
+        if songs.is_desk_song(name, home_set):
+            viz, align, refs, grids = home
+        else:
+            place = references.place_for(name)
+            viz, align, refs, grids = place.viz_dir, place.align_beat, place.references, place.grids
         return dataclasses.replace(
             self,
             set_name=name,
-            home_set=self.home_set or self.set_name,
+            home_set=home_set,
+            home_refs=home,
+            viz_dir=viz,
+            align_beat=align,
+            references=refs,
+            reference_grids=dict(grids),
             checkpoints_dir=live_state.folder(name),
             surfaces_dir=sets / "surfaces" / name,
             pages_dir=sets / "pages" / name,
@@ -222,7 +241,7 @@ class Desk:
         self._meter_tool: Any = None
         self._ensured = self._started = False  # the supervisor's: monitor tracks made, start checkpoint taken
         self._stale_reload_at = 0.0  # when the supervisor last reloaded a pager Live raised from
-        self._analysis: tuple[float | None, dict[str, Any]] = (None, {"sources": {}})
+        self._analysis: tuple[tuple[Path, float] | None, dict[str, Any]] = (None, {"sources": {}})
         self.monitor = Monitor(self)
         self.abilities = abilities.Store(settings.abilities_dir)  # code you allowed an agent to run for good
         self.mounts = Mounts()  # the one seam for an adapter's pages: route sets under a path prefix (Ask, the Song)
@@ -230,7 +249,7 @@ class Desk:
         self.bus = self._make_bus()
 
     def _make_bus(self) -> Bus:
-        from zpkt.app import songs
+        from zpkt.app import references, songs
         from zpkt.app.commands import register_all
 
         def open_set() -> str:
@@ -247,6 +266,7 @@ class Desk:
         bounce_commands.register(bus, self)
         jobs.register(bus, self.conn, self.descriptions.clear)
         songs.register(bus, self)
+        references.register(bus, self)
         return bus
 
     # ---- reading the state -----------------------------------------------------------------------------------------
@@ -260,8 +280,9 @@ class Desk:
         """The state as the page gets it: a copy, with the loudness match's gains for every reference."""
         state = self.snapshot()
         song = {"name": state.get("set") or self.settings.set_name, **deskstate.song_facts(state)}
-        # the references (C) and their level match are the desk's own sets'; a song of its own has none yet
-        gains = deskstate.matched_gains(self.analysis()["sources"]) if self.desk_song else {}
+        # the references (C) and their level match: the desk's own for HW002, the song's own (zpkt.app.references)
+        sources = self.analysis()["sources"]
+        gains = {r: g for r, g in deskstate.matched_gains(sources).items() if r in self.settings.references}
         # "open_set" is what Live has in front ("" for a set with no file); "desk_set" the set this desk is for
         return {
             **state,
@@ -280,6 +301,35 @@ class Desk:
 
     def monitor_choice(self) -> deskstate.MonitorChoice:
         return self.snapshot()["monitor"]
+
+    def _fit_monitor_ref(self) -> None:
+        """C plays one of this song's references: the first, when the one chosen is not among them."""
+        refs = self.settings.references
+        with self.lock:
+            mon = self.state["monitor"]
+            if refs and mon["ref"] not in refs:
+                self.state = {**self.state, "monitor": {"slot": mon["slot"], "ref": refs[0]}}
+
+    def refresh_references(self) -> None:
+        """A reference was added to or taken off a song of its own (zpkt.app.references): read its folder again."""
+        if self.desk_song:
+            return
+        from zpkt.app import references
+
+        place = references.place_for(self.settings.set_name)
+        with self.lock:
+            self.settings = dataclasses.replace(
+                self.settings, viz_dir=place.viz_dir, references=place.references, reference_grids=dict(place.grids)
+            )
+        self._fit_monitor_ref()
+        self.push_full()  # the page's C key follows the references
+        self.push_app({"t": "refs"})  # and an open References sheet reads them again
+
+    def ensure_monitor_tracks(self) -> None:
+        """Make the monitor tracks this song wants that Live does not have (one call per step, short)."""
+        want = self.monitor.wanted_tracks()
+        if monitor_tracks.missing(self.conn, want):
+            monitor_tracks.ensure(self.conn, want, log=lambda *a: print(*a, flush=True))
 
     # ---- Live ------------------------------------------------------------------------------------------------------
     def call(self, expr: str) -> Any:
@@ -329,6 +379,7 @@ class Desk:
             self.guard.page_set = name
             self.guard.believe(name)
             self.guard.forget()
+        self._fit_monitor_ref()
         try:
             self.restart_pager()
         except (LiveError, OSError) as exc:
@@ -582,9 +633,7 @@ class Desk:
     def _ensure_monitor_tracks(self) -> bool:
         if self.snapshot()["live"] == "starting":
             return False
-        want = self.monitor.wanted_tracks()
-        if monitor_tracks.missing(self.conn, want):
-            monitor_tracks.ensure(self.conn, want, log=lambda *a: print(*a, flush=True))
+        self.ensure_monitor_tracks()
         return True
 
     def check_pager(self) -> None:
@@ -611,8 +660,14 @@ class Desk:
         except FileNotFoundError:
             return {"sources": {}}
         with self.lock:
-            if self._analysis[0] != mtime:
-                self._analysis = (mtime, json.loads(f.read_text()))
+            if self._analysis[0] != (f, mtime):  # the file and its time: another song's has another path
+                try:
+                    data = json.loads(f.read_text())
+                except ValueError:
+                    return {"sources": {}}
+                if not isinstance(data, dict) or not isinstance(data.get("sources"), dict):
+                    return {"sources": {}}
+                self._analysis = ((f, mtime), data)
             analysis: dict[str, Any] = self._analysis[1]
             return analysis
 

@@ -64,6 +64,10 @@ These lines are decisions worth their reason:
   `surface.mixer` is a make, like `page.make`: it writes a surface with every track's volume and Main's, for a
   song of its own, which has none of desk.json's pages (the persona walkthrough, 27 November 2026: "No mixer in
   the app, only Ask").
+- The `reference.*` commands that change a song's references (`reference.add`, `reference.use`,
+  `reference.remove`) are moves: they add or delete a monitor track in Live, or change what C plays (the persona
+  walkthrough, 28 November 2026: no way to load a reference for a new song). The person's only. `reference.list`
+  is a read. The page's upload (POST /api/references/upload) only writes a file into the reference library.
 - `steps.focus` is a move though it writes nothing into Live: it says what the sequencer has in hand, and with that
   what the MiniLab's pads will do, under your hands (as `page.arm` does). `steps.loop` moves the transport's loop.
 """
@@ -139,6 +143,10 @@ EFFECTS: dict[str, Effect] = {
     "live.run": "move",
     "live.read": "read",
     "live.open_set": "move",
+    "reference.list": "read",
+    "reference.add": "move",
+    "reference.use": "move",
+    "reference.remove": "move",
     "song.list": "read",
     "song.new": "move",
     "song.save": "move",

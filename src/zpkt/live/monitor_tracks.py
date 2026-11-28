@@ -110,6 +110,17 @@ def remove(live: McpTransport, pause: Callable[[float], None] = time.sleep) -> N
         pause(0.3)
 
 
+def delete(live: McpTransport, name: str) -> bool:
+    """Delete the one monitor track called `name` (a reference taken off a song). False when there is none."""
+    if not name.startswith(PREFIX):
+        raise ValueError(f"{name!r} is not a monitor track")
+    names = track_names(live)
+    if name not in names:
+        return False
+    live.run(f"song.delete_track({names.index(name)})\nresult = 'ok'")
+    return True
+
+
 def status(live: McpTransport) -> list[Any]:
     """[name, mute, solo, [(file, start, end, warping)]] for each monitor track."""
     return list(
@@ -138,15 +149,26 @@ def placed_beat(position: float, own_bar: float, tempo: float, place: Place) -> 
     return dst["origin"] + at, span
 
 
+KEEP_ON_MAIN = ("zpkt desk meter", "zpkt listen")  # the app's own ears on Main: never bypassed, they show what is heard
+
+
 def switch_code(
-    slot: str, ref: str, gain_db: float, main_saved: Mapping[str, float] | None, place: Place | None = None
+    slot: str,
+    ref: str,
+    gain_db: float,
+    main_saved: Mapping[str, float] | None,
+    place: Place | None = None,
+    main_all: bool = False,
 ) -> str:
     """The Live code that makes `slot` heard. The result is a Switched dict. If the mix desk's pager runs in Live, it
     is told the new choice too (so a pager reload carries it on) and its own listeners stay quiet for a moment.
 
     With a `place` the same call moves the playhead and sets the loop (`placed_beat`), so the switch lands on the
     beat: the position is read and written inside Live, in one go with the solo, and no second call is waited for
-    (a call from the app takes Live a few hundred milliseconds to get to)."""
+    (a call from the app takes Live a few hundred milliseconds to get to).
+
+    `main_all`: bypass every device on Main but the app's meters (KEEP_ON_MAIN) (a song of its own: its limiter must not colour the
+    reference), saved under "<index> <name>" so two devices of one name come back as they were."""
     target = track_name(slot, ref)
     body = f"""
 import sys, time
@@ -180,17 +202,23 @@ else:
             volume.value = value
         if not heard.solo:
             heard.solo = True
-    devs = [d for d in song.master_track.devices if d.name in {list(MAIN_DEVICES)!r}]
+    if {main_all!r}:
+        devs = [("%d %s" % (i, d.name), d) for i, d in enumerate(song.master_track.devices) if not d.name.startswith({KEEP_ON_MAIN!r})]
+    else:
+        devs = [(d.name, d) for d in song.master_track.devices if d.name in {list(MAIN_DEVICES)!r}]
     if slot != {WORKING_MIX!r}:
         if saved is None:
-            saved = dict((d.name, d.parameters[0].value) for d in devs)
-        for d in devs:
+            saved = dict((k, d.parameters[0].value) for k, d in devs)
+        for k, d in devs:
             if d.parameters[0].value != 0.0:
                 d.parameters[0].value = 0.0
     else:
         was = saved or {{}}
-        for d in devs:
-            d.parameters[0].value = was.get(d.name, 1.0)
+        for k, d in devs:
+            if k in was:
+                d.parameters[0].value = was[k]
+            elif not {main_all!r}:
+                d.parameters[0].value = 1.0
         saved = None
     if _desk is not None:
         _desk.monitor_slot, _desk.monitor_ref, _desk.main_saved = slot, ref, saved
@@ -230,9 +258,10 @@ def switch(
     gain_db: float,
     main_saved: Mapping[str, float] | None,
     place: Place | None = None,
+    main_all: bool = False,
 ) -> Switched:
     """Choose what is heard (W: the working mix; A, B, C: a monitor track) at `gain_db`, with Main's desk devices
     bypassed while a track plays. `main_saved` is what an earlier switch returned. `place` moves the playhead and
     sets the loop with it (`placed_beat`). One call to Live."""
-    out: Switched = live.run(switch_code(slot, ref, gain_db, main_saved, place))
+    out: Switched = live.run(switch_code(slot, ref, gain_db, main_saved, place, main_all))
     return out
