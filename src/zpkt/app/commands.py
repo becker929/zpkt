@@ -135,9 +135,18 @@ def mix_toggle(desk: Desk, cmd: Command) -> Reply:
     return OK
 
 
+def last_per_key(pairs: list[list[Any]]) -> list[list[Any]]:
+    """One write per control, its last, in the order the controls first came: Live may report only the last of two
+    quick writes, and an awaited echo of the first would swallow a hand's move to that value."""
+    last: dict[str, list[Any]] = {}
+    for p in pairs:
+        last[p[0]] = p
+    return list(last.values())
+
+
 def mix_set(desk: Desk, cmd: Command) -> Reply:
     """Move controls: [[state key, raw], ...] from you or an agent. One history entry (an agent's group is one)."""
-    return _move(desk, cmd, _pairs(desk, cmd.args))
+    return _move(desk, cmd, last_per_key(_pairs(desk, cmd.args)))
 
 
 def _move(desk: Desk, cmd: Command, pairs: list[list[Any]], compare: dict[str, Any] | None = None) -> Reply:

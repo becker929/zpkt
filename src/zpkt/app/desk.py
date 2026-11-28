@@ -667,6 +667,7 @@ class Desk:
                     return {"sources": {}}
                 if not isinstance(data, dict) or not isinstance(data.get("sources"), dict):
                     return {"sources": {}}
+                data = {**data, "sources": deskstate.whole_sources(data["sources"])}
                 self._analysis = ((f, mtime), data)
             analysis: dict[str, Any] = self._analysis[1]
             return analysis

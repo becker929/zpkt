@@ -107,3 +107,14 @@ def test_a_move_while_a_write_is_due_back_is_the_echo_and_a_later_one_counts(tmp
     clock[0] += 5  # past EXPECT_S
     assert not h.awaiting("A/volume")
     assert h.seen("A/volume", "-9 dB", 0.3, who="minilab") is True
+
+
+def test_undo_and_redo_of_a_control_first_heard_in_the_step(tmp_path):
+    """Found by the page monkey (28 November 2026): undo raised on a move whose control had no value before it."""
+    h, _, _ = make(tmp_path)
+    e = h.record([["New/send", 0.3], ["A/volume", 0.2]], "you")
+    assert e is not None and e["moves"][0]["from"] is None
+    writes, undone = h.undo("you")
+    assert undone is e and writes == [["A/volume", 0.85]]  # the new control stays: nothing is known to go back to
+    writes, redone = h.redo("you")
+    assert redone is e and sorted(writes) == [["A/volume", 0.2], ["New/send", 0.3]]

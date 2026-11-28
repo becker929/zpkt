@@ -8,6 +8,7 @@ mutable copy, its lock and the I/O.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from typing import Any, TypedDict
 
@@ -313,16 +314,33 @@ def labels(pages: list[dict[str, Any]], values: Mapping[str, Mapping[str, Any]])
     return out
 
 
+def drop_lufs(source: Any) -> float | None:
+    """A source's drop loudness from analysis.json, or None when it is not a finite number there."""
+    try:
+        value = source["sections"]["drop"]["lufs"]
+    except (KeyError, TypeError, IndexError):
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def whole_sources(sources: Mapping[str, Any]) -> dict[str, Any]:
+    """The analysis's sources that are objects, by text id: what the desk reads of a file it did not write itself."""
+    return {str(k): v for k, v in sources.items() if isinstance(v, dict)}
+
+
 def matched_gain_db(sources: Mapping[str, Any], slot: str, ref: str, match: bool) -> float:
     """Loudness match: bring A, B and the reference to the level of the quietest drop of the three. W (the working
     mix, live) is never changed, nor anything when the match is off or a source has not been analysed."""
     if not match or slot == "W":
         return 0.0
     ids = ["A", "B", ref]
-    if not all(i in sources for i in ids):
+    lufs = {i: drop_lufs(sources.get(i)) for i in ids}
+    if any(v is None for v in lufs.values()):
         return 0.0
-    lufs = {i: float(sources[i]["sections"]["drop"]["lufs"]) for i in ids}
-    return min(lufs.values()) - lufs[ref if slot == "C" else slot]
+    known = {i: v for i, v in lufs.items() if v is not None}
+    return min(known.values()) - known[ref if slot == "C" else slot]
 
 
 def matched_gains(sources: Mapping[str, Any]) -> dict[str, dict[str, float]]:

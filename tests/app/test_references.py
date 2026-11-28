@@ -280,3 +280,9 @@ def test_upload_add_hear_and_remove_on_a_song_of_its_own(rig: Any) -> None:
     assert code == 200, out
     assert out["references"] == [] and rig.desk.page_state()["gains"] == {}
     assert "mon C1" not in monitor_tracks.track_names(rig.desk.conn)
+
+
+def test_a_spectrum_of_any_length_from_the_shortest_up() -> None:
+    for n in (8191, 8192, 8193, 12000, 16384, 40000):
+        out = R.band_db(np.sin(np.arange(n) / 10.0), 8000)
+        assert len(out) == len(R.CENTERS) and all(np.isfinite(out))
