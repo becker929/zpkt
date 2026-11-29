@@ -43,7 +43,7 @@ different questions.
 | Where a mix sits against references, per section | `ears target`, `ears refs --peaks` | Calibrated windows and band integration; dB relative to each window's own LUFS. |
 | Which EQ moves bring stems to the references | `ears eqfit` | Recovers known moves on synthetic stems; reports its own model error. |
 | Premaster faults, word length, dither, DC | `ears premaster`, `ears bitdepth` | Planted-fault and analytic checks. |
-| Faults a person hears that levels miss: clipping held under the ceiling, a change that reshaped the waveform, one part covering another, a ringing tone, dropouts and clicks | [`checks.py`](checks.py) (`listen`, `added`, `masking`) | Planted-fault tests and one real case (the HW002 master Anthony heard clipping, 27 Nov 2026). Thresholds are provisional, numbers to listen by, not verdicts. |
+| Faults a person hears that levels miss: clipping held under the ceiling, a change that reshaped the waveform, one part covering another, a ringing tone, dropouts and clicks | [`checks.py`](checks.py) (`listen`, `added`, `masking`, `timeline`, `kick_note`) | Planted-fault tests, the HW002 master Anthony heard clipping (27 Nov 2026), and the HW002 evaluation set (Desktop/hearing-eval: the 14 Nov kick-design verdicts, planted timing faults). Thresholds are provisional, numbers to listen by, not verdicts. |
 | What a render is like, and how close to my corpus | `ears analyze`, `ears corpus distance` | A profile, not a meter: pyloudnorm loudness, 4x true peak, five coarse band shares, librosa spectra and an embedding. Good for ranking renders, not for mastering decisions. |
 
 For an agent that must not load audio into its conversation, [`brief.py`](brief.py) gives a short sheet of a

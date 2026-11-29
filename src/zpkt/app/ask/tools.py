@@ -175,11 +175,13 @@ TOOLS: tuple[Tool, ...] = (
         "a reference whole. Levels are dB relative to full scale; compare shapes (band against band) rather than "
         "absolute levels when the two files differ in loudness. "
         '"checks": what the sheet misses and a person hears (`crush`: samples piling at the ceiling and flat tops; '
-        "`kick`: how the kick's 1-5 kHz fuzz decays against its body, clearest on the kick's own bounce; `bells`: "
+        "`kick`: how noise-like the kick's 1-5 kHz fuzz is and whether its hiss sits on the hits, on the kick's own bounce; `bells`: "
         "narrow tones ringing above 3 kHz; `holes`: dropouts and clicks), with `notes` when one looks wrong. With "
         "`against` the bounce from before a change (a master chain, a saturator, a limiter), `added` says what the "
         "change did beyond level and EQ: `distortion_ratio_db` (under 25: the waveform was reshaped, listen for "
-        "clipping) and `hit_crest_lost_db` (over 2: the kick hits were flattened). Bounce before and after any "
+        "clipping) and `hit_crest_lost_db` (over 2: the kick hits were flattened); for two bounces of the same bars, "
+        "`timeline` says where each half bar sits in the earlier one (a jump: a restart, repeat or skip; a dip in "
+        "the match: something there changed). Bounce before and after any "
         'dynamics or distortion change and read `added` before saying it is better. "masking": `file` is the part '
         "that should be heard (a kick's bounce), `against` the part that may cover it; at the file's hits, how loud "
         "the other is in each of its bands. Notes are reasons to listen, not verdicts: say them to the person. "

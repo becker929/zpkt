@@ -908,8 +908,9 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   crest in 400 ms windows) with `notes` when that looks like audible clipping. `measure_audio` (`render.measure`, a
   read) gives one more view of one window per call: `detail` "summary", "spectrum" (third octaves), "over_time"
   (RMS and peak per bar, grouped to at most 64 steps), "checks" (what the sheet misses and a person hears:
-  `crush`, the kick's fuzz against its body, narrow ringing tones, dropouts and clicks; with `against` the bounce
-  from before a change, `added`: what the change did beyond level and EQ) or "masking" (`against` is the part that
+  `crush`, how noise-like the kick's fuzz is, narrow ringing tones, dropouts and clicks; with `against` the bounce
+  from before a change, `added`: what the change did beyond level and EQ, and for the same bars `timeline`: jumps,
+  silences and dips against the earlier bounce) or "masking" (`against` is the part that
   may cover the file's: its level in the file's bands at the file's hits); a window in `bars` or `seconds`, and
   `against` for the difference to a second bounce (the same bars) or a reference by its id (whole). These checks
   came from the faults Anthony heard after agents' changes (28 November 2026); their thresholds are provisional. With no `file` it lists the bounces kept. The agent plays a bounce to me with
