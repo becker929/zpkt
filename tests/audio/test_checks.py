@@ -113,9 +113,54 @@ def test_a_distorted_kick_body_shows_in_the_ratio_at_the_hits_and_in_its_fuzz():
     clean, fuzzy = loop(body), loop(np.tanh(6 * body))
     got = checks.added(clean, fuzzy, SR)
     assert got["distortion_ratio_at_hits_db"] < 10 and got["hit_highs_added_db"] > 20
-    texture = checks.kick(fuzzy, SR)  # descriptive, not yet calibrated: present and in range
-    assert texture["count"] == 16 and 0 < texture["fuzz_length_vs_body"] < 5
-    assert -1 <= texture["fuzz_follows_body"] <= 1 and abs(texture["fuzz_peak_lag_ms"]) < 150
+    assert checks.kick(fuzzy, SR)["count"] == 16
+
+
+def _kick_with(top: np.ndarray) -> np.ndarray:
+    """16 hits of a sine kick body with `top` added on each hit."""
+    beat, n = int(0.375 * SR), int(0.3 * SR)
+    t = np.arange(n) / SR
+    body = np.sin(2 * np.pi * np.cumsum(50 + 150 * np.exp(-t / 0.02)) / SR) * np.exp(-t / 0.12)
+    fade = np.minimum(1.0, (n - np.arange(n)) / (0.02 * SR))  # no step at the end of each hit
+    y = np.zeros(16 * beat + n)
+    for i in range(16):
+        y[i * beat : i * beat + n] += (body + top[:n]) * fade
+    return y[:, None]
+
+
+def test_noisy_fuzz_passes_and_a_tonal_click_does_not():
+    t = np.arange(int(0.3 * SR)) / SR
+    noise = np.random.default_rng(2).standard_normal(len(t))  # the same noise each hit, as a sample would play it
+    fuzz = 0.3 * noise * np.exp(-t / 0.03)
+    good = checks.kick(_kick_with(fuzz), SR)
+    tonal = checks.kick(_kick_with(0.3 * np.sin(2 * np.pi * 2200 * t) * np.exp(-t / 0.01)), SR)
+    assert good["fuzz_flatness"] > checks.FUZZ_FLATNESS > tonal["fuzz_flatness"]
+    assert good["fuzz_jaggedness_db"] > 0 and checks.kick_note(good) is None
+    assert "tonal" in checks.kick_note(tonal)
+
+
+def test_the_timeline_finds_a_restart_a_skip_and_a_silence_and_ignores_a_master_chain(clean):
+    bar = int(1.5 * SR)  # 160 BPM
+    x = clean[: 8 * bar]
+    restart = np.r_[x[: 2 * bar], x[: 6 * bar]]  # bars 1-2, then from the top again
+    skip = np.r_[x[: 4 * bar], x[5 * bar :], np.zeros((bar, 2))]
+    gone = np.r_[x[: 5 * bar], np.zeros((3 * bar, 2))]
+    mastered = np.tanh(2.0 * x) * 0.8
+    got_clean = checks.timeline(x, x, SR, 1.5)
+    assert got_clean == {
+        "block_bars": 0.5,
+        "jumps": [],
+        "silent_blocks": 0,
+        "typical_match": 1.0,
+        "worst_match": 1.0,
+        "worst_match_bar": got_clean["worst_match_bar"],
+    }
+    got = checks.timeline(x, restart, SR, 1.5, first_bar=9)
+    assert got["jumps"][0] == {"bar": 11.0, "by_bars": -2.0} and "restart" in got["notes"][0]
+    assert checks.timeline(x, skip, SR, 1.5)["jumps"][0] == {"bar": 5.0, "by_bars": 1.0}
+    got = checks.timeline(x, gone, SR, 1.5)
+    assert got["silent_from_bar"] in (6.0, 6.5) and got["silent_blocks"] >= 5 and got["jumps"] == []  # the tail rings
+    assert "notes" not in checks.timeline(x, mastered, SR, 1.5)
 
 
 def test_a_loud_part_in_the_kick_body_masks_it(clean):

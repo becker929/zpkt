@@ -41,6 +41,11 @@ BELL_PERSISTENCE = 0.8  # ...in at least this share of the frames (the HW002 dro
 NEAR_DB, FLAT_DB = 0.5, 0.1
 KICK_BAND = (40.0, 120.0)
 FUZZ_BAND = (1000.0, 5000.0)
+FUZZ_FLATNESS = 0.5  # the kick fuzz Anthony chose and KSMS: 0.62-0.74; the rejected tonal options: 0.16-0.41
+TIMELINE_STEP = 0.05  # a jump of more than this many bars between neighbouring blocks: a restart, repeat or skip
+TIMELINE_DIP = 0.005  # a block matching this much worse than the render's typical block: something in it changed
+TIMELINE_SURE = 0.5  # a block matching worse than this is not placed (a jump needs two placed blocks)
+TIMELINE_TIE = 0.02  # another place must match this much better than the current path to count as a jump
 HOLE_DB, AROUND_DB = -60.0, -40.0  # a 5 ms frame under HOLE_DB with the music around it over AROUND_DB
 CLICK_RATIO = 25.0  # a prediction error this many times its block's median (the clean HW002 song peaks at 19.4)
 MAX_TIMES = 8  # times listed per kind of event
@@ -139,45 +144,52 @@ def crush_note(c: dict[str, Any]) -> str | None:
 
 
 def kick(x: np.ndarray, sr: int) -> dict[str, Any]:
-    """The kick hits: how many, how long its 1-5 kHz band lasts against its 40-120 Hz body (the time centre of each
-    band's energy over the hit, as a ratio: fuzz that comes from distorting the body lasts about as long as the body,
-    near 1; a click or a noise layer dies first, well under 1), whether the two envelopes move together, how late the
-    fuzz peaks after the body, and how
-    deep the level falls between hits. Clearest on the kick's own bounce: in a full mix, hats and other parts share
-    the 1-5 kHz band. Each hit is read over 150 ms, short of the off-beat at any tempo under 200 BPM."""
+    """The kick hits: how many, how noise-like its fuzz is, how many sharp lines stand in it, and how deep the level
+    falls between hits. Read on the kick's own bounce: in a full mix, hats and other parts share the fuzz bands.
+
+    The hits are averaged over 150 ms from 5 ms before each (short of the off-beat at any tempo under 200 BPM), so
+    what repeats with the kick stays and the rest cancels. `fuzz_flatness` is the spectral flatness of 1-5 kHz over
+    that average: near 1 for noise, low for a tone or a click. `fuzz_jaggedness_db` is how far the 1-12 kHz spectrum
+    of the average stands off its own smoothed shape: tones and the images a sample-rate reducer folds down are sharp
+    lines. On the 14 November kick-design loops (Desktop/hearing-eval, 28 Nov 2026) the fuzz Anthony chose (punch
+    fuzz, and its KSMS match) and KSMS itself score 0.62-0.74 flat and 1.55-1.78 dB jagged. The rejected "echo of a
+    stick hit" options are tonal (0.16-0.45), and the bit crusher he also rejected is noisy (0.62) but jagged (2.13);
+    reducing the chosen fuzz's sample rate 8 times raises it to 2.11. Jaggedness has no note: one rejected noisy
+    option is little to set a cut on, and a short burst of white noise reads 2.4 (its own spectrum is ragged), so it
+    measures how smooth a distortion's products are as much as aliasing. Bit-depth reduction does not show in either:
+    its noise does not repeat with the hits and averages away. See FUZZ_FLATNESS.
+    """
     m = _mono(x)
     at = hits(m, sr)
     out: dict[str, Any] = {"count": len(at)}
     if len(at) < 2:
         return out
-    n = int(0.15 * sr)
-    body, fuzz = _envelope(_band(m, sr, *KICK_BAND), sr, 3), _envelope(_band(m, sr, *FUZZ_BAND), sr, 3)
+    n, pre = int(0.15 * sr), int(0.005 * sr)
     whole = _envelope(m, sr, 10)
-
-    times = np.arange(n) / sr
-
-    def centre_s(e: np.ndarray) -> float:  # where the hit's energy sits in time: a click's early, a body's later
-        return float(np.sum(times[: len(e)] * e**2) / (np.sum(e**2) + 1e-20))
-
-    ratios, corrs, lags, gaps = [], [], [], []
-    for i, p in enumerate(at):
-        if p + n <= len(m):
-            b, f = body[p : p + n], fuzz[p : p + n]
-            ratios.append(centre_s(f) / max(centre_s(b), 1e-4))
-            if b.std() > 0 and f.std() > 0:
-                corrs.append(float(np.corrcoef(b, f)[0, 1]))
-            lags.append((int(np.argmax(f)) - int(np.argmax(b))) / sr * 1000)
-        if i + 1 < len(at):
-            seg = whole[p : at[i + 1]]
-            gaps.append(_db(seg.max() ** 2) - _db(seg.min() ** 2))
-    if ratios:
-        out["fuzz_length_vs_body"] = round(float(np.median(ratios)), 2)
-        out["fuzz_peak_lag_ms"] = _r(np.median(lags))
-    if corrs:
-        out["fuzz_follows_body"] = round(float(np.median(corrs)), 2)
-    if gaps:
-        out["gap_depth_db"] = _r(np.median(gaps))
+    gaps = []
+    for p, q in itertools.pairwise(at):
+        seg = whole[p:q]
+        gaps.append(_db(seg.max() ** 2) - _db(seg.min() ** 2))
+    out["gap_depth_db"] = _r(np.median(gaps))
+    segs = [m[p - pre : p + n] for p in at if p >= pre and p + n <= len(m)]
+    if len(segs) >= 4:
+        f, power = signal.welch(np.mean(segs, axis=0), fs=sr, nperseg=1024)
+        band = power[(f >= FUZZ_BAND[0]) & (f <= FUZZ_BAND[1])] + 1e-20
+        out["fuzz_flatness"] = round(float(np.exp(np.mean(np.log(band))) / np.mean(band)), 2)
+        # sharp lines over the smooth spectrum, 1-12 kHz: tones, and the images a sample-rate reducer folds down
+        k = (f >= FUZZ_BAND[0]) & (f < min(12000.0, 0.45 * sr))
+        level = 10 * np.log10(power[k] + 1e-20)
+        out["fuzz_jaggedness_db"] = round(float(np.std(level - signal.medfilt(level, 15))), 2)
     return out
+
+
+def kick_note(k: dict[str, Any]) -> str | None:
+    """The note for a kick bounce whose fuzz is tonal like the options Anthony rejected, or None. Only for the kick's own
+    bounce: `listen` does not add it, since a mix's hats fill the same bands."""
+    flat = k.get("fuzz_flatness")
+    if flat is not None and flat < FUZZ_FLATNESS:
+        return f"the kick's fuzz is tonal or clicky (flatness {flat}): heard before as an echo of a stick hit."
+    return None
 
 
 def bells(x: np.ndarray, sr: int) -> dict[str, Any]:
@@ -282,6 +294,82 @@ def align(before: np.ndarray, after: np.ndarray, sr: int, most_s: float = 0.5) -
         before = before[-lag:]
     n = min(len(before), len(after))
     return before[:n], after[:n], lag
+
+
+def timeline(expected: np.ndarray, render: np.ndarray, sr: int, bar_s: float, first_bar: float = 1.0) -> dict[str, Any]:
+    """Where each half bar of `render` sits in `expected` (an earlier render of the same bars), in bars: a jump in
+    that offset is a restart, a repeated stretch or a skipped one, a block of silence is a part dropping out, and a
+    block that matches worse than the rest changed (a dropout, a missing part).
+
+    Each block is found by normalized waveform correlation at 4 kHz, so a level or EQ change matches as well as the
+    original. Repeated material (a section that copies an earlier one) matches equally in several places; the block
+    then stays on the current path. On the HW002 evaluation set (Desktop/hearing-eval, 28 Nov 2026) this found a
+    restart at bar 3, half a bar played twice at bar 20, bar 25 left out and silence from bar 31 at those bars, with
+    no jump on the clean song; 20 and 50 ms dropouts lowered a block's match to 0.992 and 0.968 (clean: 1.0)."""
+    fs = 4000
+    e = signal.resample_poly(_mono(expected), fs, sr)
+    r = signal.resample_poly(_mono(render), fs, sr)
+    n = int(bar_s / 2 * fs)
+    out: dict[str, Any] = {"block_bars": 0.5}
+    if n < 16 or len(r) < n or len(e) < n:
+        return out
+    e2 = np.r_[0.0, np.cumsum(e**2)]
+    window = e2[n:] - e2[:-n]
+    loud = float(np.max(window)) / n
+    offs: list[float | None] = []
+    matches: list[float] = []  # one per block, 0 for a silent one
+    for i in range(0, len(r) - n + 1, n):
+        blk = r[i : i + n]
+        power = float(np.sum(blk**2))
+        if power / n < loud * 1e-6:  # 60 dB under the loudest half bar of the expected render
+            offs.append(None)
+            matches.append(0.0)
+            continue
+        c = signal.correlate(e, blk, mode="valid", method="fft")
+        score = c / (np.sqrt(window[: len(c)] * power) + 1e-12)
+        k = int(np.argmax(score))
+        # stay on the current path unless another place matches clearly better: repeated material, and a render
+        # through a master chain (which lowers every match a little), match in several places almost equally
+        sure = [o for o, m in zip(offs, matches, strict=True) if o is not None and m >= TIMELINE_SURE]
+        on = i + round((sure[-1] if sure else 0.0) * bar_s * fs)  # the two renders start on the same bar
+        lo, hi = max(0, on - 2), min(len(score), on + 3)
+        if lo < hi and score[lo:hi].max() >= score[k] - TIMELINE_TIE:
+            k = lo + int(np.argmax(score[lo:hi]))
+        offs.append(round((k - i) / fs / bar_s, 2))
+        matches.append(float(score[k]))
+    # where a block's match is too poor to place it (half silent, or changed), it says nothing about jumps
+    placed = [o if o is not None and m >= TIMELINE_SURE else None for o, m in zip(offs, matches, strict=True)]
+    jumps = [
+        {"bar": round(first_bar + j / 2, 1), "by_bars": round(b - a, 2)}
+        for j, (a, b) in enumerate(itertools.pairwise(placed), start=1)
+        if a is not None and b is not None and abs(b - a) > TIMELINE_STEP
+    ]
+    silent = [round(first_bar + j / 2, 1) for j, o in enumerate(offs) if o is None]
+    out.update(jumps=jumps[:MAX_TIMES], silent_blocks=len(silent))
+    if silent:
+        out["silent_from_bar"] = silent[0]
+    # the first half bar is left out: a master chain's limiter and reverb tails settle there on every render
+    heard = [(m, j) for j, m in enumerate(matches) if offs[j] is not None and j > 0]
+    if heard:
+        worst, at = min(heard)
+        out["typical_match"] = round(float(np.median([m for m, _ in heard])), 3)
+        out["worst_match"] = round(worst, 3)
+        out["worst_match_bar"] = round(first_bar + at / 2, 1)
+    notes = []
+    if jumps:
+        j = jumps[0]
+        how = "back" if j["by_bars"] < 0 else "ahead"
+        notes.append(f"the render jumps {abs(j['by_bars'])} bar(s) {how} at bar {j['bar']}: a restart, repeat or skip.")
+    if silent:
+        notes.append(f"{len(silent)} half bar(s) silent, first at bar {silent[0]}.")
+    if heard and out["typical_match"] - out["worst_match"] > TIMELINE_DIP:
+        notes.append(
+            f"bar {out['worst_match_bar']} matches the earlier render {out['worst_match']} against "
+            f"{out['typical_match']} elsewhere: something there changed (a dropout, a missing part). Listen there."
+        )
+    if notes:
+        out["notes"] = notes
+    return out
 
 
 def distortion_ratio(before: np.ndarray, after: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray]:

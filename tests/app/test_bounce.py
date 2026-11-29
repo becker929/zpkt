@@ -257,6 +257,7 @@ def test_measure_checks_reads_what_the_sheet_misses_and_what_a_change_added(rig,
     assert "added" not in got and len(json.dumps(got)) < 900
     code, got = ask(rig, "render.measure", {"file": mix, "against": kick, "detail": "checks", "bars": [1, 4]})
     assert code == 200 and ("lag_ms" in got["added"] or "error" in got["added"])
+    assert got["timeline"]["block_bars"] == 0.5  # two bounces of the same bars: where this one sits in that one
     code, got = ask(rig, "render.measure", {"file": kick, "detail": "masking", "bars": [1, 4]})
     assert code == 400 and "'masking' needs 'against'" in got["error"]
     code, got = ask(rig, "render.measure", {"file": kick, "against": mix, "detail": "masking", "bars": [1, 4]})

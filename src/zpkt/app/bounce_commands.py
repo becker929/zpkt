@@ -396,7 +396,11 @@ def view(path: Path, meta: dict[str, Any], start: float, end: float | None, deta
         if detail == "spectrum":
             return {"third_octaves_db": brief.spectrum(path, start, end)}
         if detail == "checks":
-            return checks.listen(*brief.read(path, start, end))
+            got = checks.listen(*brief.read(path, start, end))
+            what = meta.get("what")
+            if isinstance(what, str) and "kick" in what.lower() and (note := checks.kick_note(got["kick"])):
+                got.setdefault("notes", []).append(note)  # the fuzz numbers mean something on the kick's own bounce
+            return got
         length = (brief.seconds(path) if end is None else end) - start
         one = bar_seconds(meta) if "tempo" in meta else 1.0
         group = max(1, math.ceil(length / one / brief.MAX_STEPS - 1e-9))
@@ -465,6 +469,9 @@ def measure(desk: Desk, cmd: Command) -> Reply:
                 if sr_a != sr_b:
                     raise BadRequest(f"the two files have different sample rates ({sr_a} and {sr_b} Hz)")
                 out["added"] = checks.added(b, a, sr_a)
+                if "tempo" in meta and same_bars:  # the same bars twice: where each half bar of this one sits in that
+                    first_bar = float(said["bars"][0])
+                    out["timeline"] = checks.timeline(b, a, sr_a, bar_seconds(meta), first_bar=first_bar)
     return 200, out
 
 
