@@ -16,7 +16,7 @@ import history
 
 @pytest.fixture()
 def h(tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "HISTORY_DIR", tmp_path / "hist")
+    monkeypatch.setattr(history, "history_dir", lambda: tmp_path / "hist")
     monkeypatch.setattr(history.live_state, "folder", lambda set_name: tmp_path / "state" / set_name)
     clock = [1000.0]
     x = history.History("SET", {"Kick bus/volume": "Kick bus volume"}, clock=lambda: clock[0])
