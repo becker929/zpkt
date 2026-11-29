@@ -21,6 +21,14 @@ from .util import r
 LAB = lab.ROOT  # reports/ and audio/renders/ go here
 
 
+def _reports() -> str:
+    """Where measure and review write their sheets: the lab's reports/, or ZPKT_REPORTS_DIR for a run that may not
+    write in the checkout (an agent in a read-only checkout)."""
+    d = os.environ.get("ZPKT_REPORTS_DIR") or os.path.join(LAB, "reports")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def _out(obj: Any, as_json: bool) -> Any:
     if as_json:
         print(json.dumps(obj, indent=2, default=aio._json_default))
@@ -37,7 +45,7 @@ def cmd_measure(a: argparse.Namespace) -> None:
     au = aio.load(a.file)
     sh = measure.sheet(au, codecs=a.codecs)
     md = measure.markdown(sh, os.path.basename(a.file))
-    base = os.path.join(LAB, "reports", _stem(a.file))
+    base = os.path.join(_reports(), _stem(a.file))
     aio.dump_json(sh, base + ".json")
     with open(base + ".md", "w") as f:
         f.write(md)
@@ -325,7 +333,7 @@ def cmd_eqfit(a: argparse.Namespace) -> None:
 def cmd_review(a: argparse.Namespace) -> None:
     from . import review
 
-    path, fb = review.run(a.file, a.refs, a.bpm, codecs=not a.no_codecs, reports_dir=os.path.join(LAB, "reports"))
+    path, fb = review.run(a.file, a.refs, a.bpm, codecs=not a.no_codecs, reports_dir=_reports())
     print("\n".join("- " + x for x in fb) or "nothing flagged")
     print(f"(full review: {os.path.relpath(path, LAB)})")
 

@@ -55,6 +55,15 @@ def test_measure(lab, files, capsys, masked) -> None:
     check("cli_measure_json", json.loads(run(capsys, masked, "measure", str(files["mix16"]), "--json")))
 
 
+def test_measure_reports_dir(lab, files, tmp_path, capsys, masked, monkeypatch) -> None:
+    """ZPKT_REPORTS_DIR moves the sheets out of the lab, for an agent in a read-only checkout."""
+    out = tmp_path / "elsewhere"
+    monkeypatch.setenv("ZPKT_REPORTS_DIR", str(out))
+    run(capsys, masked, "measure", str(files["mix"]), "--json")
+    assert (out / "mix.json").exists() and (out / "mix.md").exists()
+    assert not (lab / "reports").exists()
+
+
 def test_premaster(lab, files, capsys, masked) -> None:
     text("cli_premaster", run(capsys, masked, "premaster", str(files["mix16"])))
     check("cli_premaster_json", json.loads(run(capsys, masked, "premaster", str(files["mix"]), "--json")))
