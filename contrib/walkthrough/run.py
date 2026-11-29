@@ -24,9 +24,20 @@ import sys
 import time
 from pathlib import Path
 
+
+def _zpkt_home() -> Path:
+    """The folder that holds the rig's sets (zpkt's rig.toml), ~/Music/zpkt when zpkt cannot be imported."""
+    try:
+        from zpkt.live import config
+
+        return config.rig().sets_dir.parent
+    except Exception:  # run outside zpkt's environment
+        return Path("~/Music/zpkt").expanduser()
+
+
 HERE = Path(__file__).resolve().parent
-RUNS = Path(os.environ.get("WT_RUNS", "~/Music/zpkt/walkthrough/runs")).expanduser()
-SETS = Path(os.environ.get("WT_SETS", "~/Music/zpkt/sets")).expanduser()
+RUNS = Path(os.environ["WT_RUNS"]).expanduser() if os.environ.get("WT_RUNS") else _zpkt_home() / "walkthrough" / "runs"
+SETS = Path(os.environ["WT_SETS"]).expanduser() if os.environ.get("WT_SETS") else _zpkt_home() / "sets"
 MODEL = os.environ.get("WT_MODEL", "claude-sonnet-5-5")
 PY = sys.executable
 # every built-in tool but ToolSearch (which only loads the wt tools): the persona works through the browser alone

@@ -26,6 +26,9 @@ default:
                                                                 which beats the inventory's guess
     abilities_dir   ZPKT_ABILITIES_DIR   <sets_dir>/abilities   code for Live you allowed an agent to run for good
                                                                 (the app's abilities), one file each; not per set
+    scratch_dir     ZPKT_SCRATCH_DIR     ~/_agent_scratch       the desk's working files (History, surface jobs, the
+                                                                renders sources.json names): a "~/_agent_scratch/..."
+                                                                path in sources.json is read under it (scratch_path)
 
 A front set without one of the prefixes means someone else is using Live, so the session guards
 stop rather than act on it. A key that is retired (RETIRED) is still accepted in the file, and ignored.
@@ -38,7 +41,7 @@ import os
 import re
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -57,12 +60,14 @@ DEFAULTS = {
     "arranger_dir": "~/Music/zpkt/arranger",
     "ask_dir": "~/Music/zpkt/ask",
     "abilities_dir": "",
+    "scratch_dir": "~/_agent_scratch",
 }
 # Folders an older checkout of the app used when no setting names one; kept only so an existing rig carries on.
 LEGACY_DIRS = {
     "arranger_dir": "~/_agent_scratch/arranger",
     "ask_dir": "~/_agent_scratch/zpkt-app/ask",
 }
+SCRATCH_PREFIX = "~/_agent_scratch"
 RETIRED = {"plans_dir": "the plan render cache; hands plan was archived on 24 Nov 2026 (zpkt-archive)"}
 
 
@@ -81,6 +86,14 @@ class Rig:
     ask_dir: Path
     abilities_dir: Path
     mixdesk_dir: Path | None = None  # None: contrib/mixdesk of a source checkout
+    scratch_dir: Path = field(default_factory=lambda: Path(SCRATCH_PREFIX).expanduser())
+
+    def scratch_path(self, text: str) -> Path:
+        """A path as sources.json and older files write it: "~/_agent_scratch/..." is read under scratch_dir (which
+        may be on another disk); anything else as written, with ~ expanded."""
+        if text == SCRATCH_PREFIX or text.startswith(SCRATCH_PREFIX + "/"):
+            return self.scratch_dir / text[len(SCRATCH_PREFIX) :].lstrip("/")
+        return Path(text).expanduser()
 
     def set_path(self, name: str) -> Path:
         """The .als of a set named `name` in sets_dir."""
@@ -139,6 +152,7 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
         arranger_dir=Path(values["arranger_dir"]).expanduser(),
         ask_dir=Path(values["ask_dir"]).expanduser(),
         abilities_dir=Path(values["abilities_dir"] or Path(values["sets_dir"]) / "abilities").expanduser(),
+        scratch_dir=Path(values["scratch_dir"]).expanduser(),
     )
 
 

@@ -13,8 +13,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+
+def _zpkt_home() -> Path:
+    """The folder that holds the rig's sets (zpkt's rig.toml), ~/Music/zpkt when zpkt cannot be imported."""
+    try:
+        from zpkt.live import config
+
+        return config.rig().sets_dir.parent
+    except Exception:  # run outside zpkt's environment
+        return Path("~/Music/zpkt").expanduser()
+
+
 HERE = Path(__file__).resolve().parent
-RUNS = Path(os.environ.get("WT_RUNS", "~/Music/zpkt/walkthrough/runs")).expanduser()
+RUNS = Path(os.environ["WT_RUNS"]).expanduser() if os.environ.get("WT_RUNS") else _zpkt_home() / "walkthrough" / "runs"
 PORT = int(os.environ.get("WT_PORT", "8996"))
 ALLOWED = {"journal.jsonl", "run.json", "notes.md"}
 

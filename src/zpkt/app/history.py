@@ -19,7 +19,7 @@ Each entry says who made it ("who": you, minilab, agent or sys; protocol.Who). A
 monitor switch) is not a mix change and makes no entry, as before. An entry without "who" (every one written before
 the field) is "you"; it is read and written back as it is.
 
-The history itself is kept in HISTORY_DIR/<set>.json, so it outlives a server restart.
+The history itself is kept in history_dir()/<set>.json, so it outlives a server restart.
 
 Moves made through the app's command bus (`record`) are entries too, and carry the bus's "who" (any of
 zpkt.live.changes.WHO) and an optional "group": moves made together by one ask share a group and are one entry, so they
@@ -71,6 +71,7 @@ from typing import Any
 
 from zpkt.app import protocol
 from zpkt.live import changes as live_changes
+from zpkt.live import config
 from zpkt.live import state as live_state
 
 COALESCE_S = 2.0  # an entry not touched for this long is settled: it goes to the change stream
@@ -80,7 +81,14 @@ STEPS_RUN_S = 5.0  # edits of one step pattern by the same hand within this long
 TOGETHER_S = 0.3  # another control moved within this long of the step: the same gesture (a macro's parameters)
 EXPECT_S = 2.0  # a value the desk wrote itself (undo, redo, revert) is not a new move for this long
 KEEP = 500  # entries kept on disk
-HISTORY_DIR = Path("~/_agent_scratch/mixdesk/history").expanduser()
+HISTORY_SUBDIR = "mixdesk/history"  # under the rig's scratch_dir
+
+
+def history_dir() -> Path:
+    """Where History keeps <set>.json: <scratch_dir>/mixdesk/history."""
+    return config.rig().scratch_dir / HISTORY_SUBDIR
+
+
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,60}$")
 
 
@@ -211,7 +219,7 @@ class History:
         clock: Callable[[], float] = time.time,
         changes: live_changes.Stream | None = None,
     ) -> None:
-        """`directory` holds <set>.json (default HISTORY_DIR); `checkpoints` the set's hands states (default
+        """`directory` holds <set>.json (default history_dir()); `checkpoints` the set's hands states (default
         zpkt.live.state.folder(set_name)); `clock` gives seconds (tests pass their own); `changes` is the set's change
         stream (None: no stream is written)."""
         self.clock = clock
@@ -221,7 +229,7 @@ class History:
             str, list[Any]
         ] = {}  # key -> [shown, raw] as first seen: the starting point "changed" counts from
         self.set_name, self.labels = set_name, labels
-        self.directory = directory or HISTORY_DIR
+        self.directory = directory or history_dir()
         self.checkpoints_dir = checkpoints
         self.lock = threading.RLock()
         self.cur: dict[str, list[Any]] = {}  # key -> [shown, raw], as Live has it now

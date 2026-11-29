@@ -234,7 +234,7 @@ def ask_claude(prompt: str) -> str:
     tok = _token()
     if tok:
         env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
-    work = Path("~/_agent_scratch/mixdesk/surface-jobs").expanduser()
+    work = config.rig().scratch_dir / "mixdesk" / "surface-jobs"
     work.mkdir(parents=True, exist_ok=True)
     try:
         r = subprocess.run(

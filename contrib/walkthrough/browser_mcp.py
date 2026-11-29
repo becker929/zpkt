@@ -24,6 +24,17 @@ from urllib.parse import urlparse
 from playwright.sync_api import Error as PWError
 from playwright.sync_api import Page, sync_playwright
 
+
+def _zpkt_home() -> Path:
+    """The folder that holds the rig's sets (zpkt's rig.toml), ~/Music/zpkt when zpkt cannot be imported."""
+    try:
+        from zpkt.live import config
+
+        return config.rig().sets_dir.parent
+    except Exception:  # run outside zpkt's environment
+        return Path("~/Music/zpkt").expanduser()
+
+
 APP = os.environ.get("WT_APP", "http://127.0.0.1:8985")
 VIEW = {"width": 1180, "height": 800}
 SHOTS_PER_LEG = int(os.environ.get("WT_SHOTS", "12"))
@@ -209,7 +220,7 @@ class Harness:
 
     def t_checkpoint(self, label: str, summary: str) -> str:
         """Keep the song as it is saved now, with the notebook, so a later leg can start from here."""
-        sets = Path(os.environ.get("WT_SETS", "~/Music/zpkt/sets")).expanduser()
+        sets = Path(os.environ["WT_SETS"]).expanduser() if os.environ.get("WT_SETS") else _zpkt_home() / "sets"
         index = json.loads((sets / "songs.json").read_text())
         name = index.get("current")
         als = sets / f"{name}.als"
