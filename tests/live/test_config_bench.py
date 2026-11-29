@@ -32,6 +32,20 @@ def test_environment_beats_the_file(tmp_path):
     assert env.set_prefixes == ("X_", "Y_")
 
 
+def test_scratch_dir_moves_the_desks_working_files_and_the_paths_sources_json_names(tmp_path):
+    default = config.load(env={}, path=tmp_path / "missing.toml")
+    assert default.scratch_dir == Path("~/_agent_scratch").expanduser()
+    assert default.scratch_path("~/_agent_scratch/mixdesk/viz") == Path("~/_agent_scratch/mixdesk/viz").expanduser()
+    file = tmp_path / "rig.toml"
+    file.write_text('scratch_dir = "/Volumes/big/_agent_scratch"\n')
+    rig = config.load(env={}, path=file)
+    assert rig.scratch_path("~/_agent_scratch/mixdesk/viz") == Path("/Volumes/big/_agent_scratch/mixdesk/viz")
+    assert rig.scratch_path("~/_agent_scratch") == Path("/Volumes/big/_agent_scratch")
+    assert rig.scratch_path("~/_agent_scratchy/x") == Path("~/_agent_scratchy/x").expanduser()  # a prefix, not a word
+    assert rig.scratch_path("/abs/file.wav") == Path("/abs/file.wav")
+    assert config.load(env={"ZPKT_SCRATCH_DIR": "/env"}, path=file).scratch_dir == Path("/env")
+
+
 def test_unknown_keys_and_empty_prefixes_are_refused(tmp_path):
     file = tmp_path / "rig.toml"
     file.write_text('set_prefix = "typo_"\n')

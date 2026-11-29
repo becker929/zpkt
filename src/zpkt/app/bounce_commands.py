@@ -314,7 +314,7 @@ def the_file(text: Any, name: str = "file", desk: Desk | None = None) -> tuple[P
     text = text.strip()
     known = references(desk).get(text.lower())
     if known is not None:
-        path = Path(known["file"]).expanduser()
+        path = config.rig().scratch_path(known["file"])
         if not path.is_file():
             raise BadRequest(f"the file of {known['what']} is not on this Mac")
         return path, {k: v for k, v in known.items() if k != "file"}
