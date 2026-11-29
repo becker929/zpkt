@@ -120,7 +120,7 @@ basic-pitch, which ears does not install: `uv pip install madmom basic-pitch` if
 | `src/zpkt/audio/meters/` | The calibrated meters, one module per job: `loudness`, `dynamics`, `spectrum`, `bitdepth`, `sections`, `target`, `eqfit`, `premaster`, `delivery`, `compare`, `measure` (the sheet), `hypothesis`, `als`, `dsp` and `siggen` (reference processors and test signals). `bands`, `references`, `windows` hold those definitions once; `printouts` formats the long reports; `cli` is the `mlab` command. |
 | `src/zpkt/audio/` | The profile (`analyzer`, `features`, `loudness`, `embeddings`, `rhythm`, `pitch`, `models`), the corpus (`corpus`), pairwise comparison (`similarity`) and the `ears` command (`cli`). |
 | `src/ears/`, `src/mlab/` | The old names: `ears.X` is `zpkt.audio.X` and `mlab.X` is `zpkt.audio.meters.X`, the same modules (`zpkt._aliases`). |
-| `ears/mlab/` | The mastering lab's files: guides, hypotheses, reports, spikes, calibration. |
+| `ears/mlab/` | The mastering lab's files: guides, hypotheses, reports, spikes, calibration. `measure` and `review` write their sheets to its `reports/`, or to `ZPKT_REPORTS_DIR` when set (an agent in a read-only checkout). |
 | `ears/scripts/` | `fetch_model.sh`; `gen_schema.py` writes `lib/contracts/audio-profile.schema.json` from `models.py`. |
 
 zpkt.audio imports nothing from zpkt.live. zpkt.live runs the meters in a subprocess
