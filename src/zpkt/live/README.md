@@ -24,6 +24,7 @@ the command and a row.
 | Open a set (saving the one in front) | `zpkt live open NAME` (`--no-save` discards it: answers Don't Save) |
 | Load a set from its file again, even the one in front (discards unsaved changes) | `zpkt live reopen [NAME]` |
 | What mix does a saved set hold? What differs between two saved sets? | `zpkt live als mix FILE [--against OTHER]` (offline, Live untouched) |
+| Automate a knob or fader over some bars (a filter sweep, a kick scoop) in the Arrangement | `zpkt live als automate SET.als OUT.als --spec writes.json --undo undo.json` (offline: ramps and steps over bounded bars, `als check`ed; load OUT on a copy; `zpkt.live.als.automate`) |
 | Save the set (an explicit save, not Live's backup) | `zpkt live save [--as NAME] [--state NAME]` |
 | Keep the whole mix (every fader, send, mute, device value) | `zpkt live state take NAME` (about 3 s) |
 | What changed since then? / Does Live match a recipe? | `zpkt live state diff NAME [OTHER]` (a recipe .json with a `"desk"` works) |
@@ -77,7 +78,7 @@ the command and a row.
 | `panel.py` (+ `riff`, `panel_render`, `panel_blocks`, `mix`, `versions`, `song`) | `zpkt live panel` and `zpkt live song`: instrument and mix panels, grids of versions, songs over sections; `panel_blocks` prints what Zpkt web reads |
 | `rig.py`, `hold.py` | `zpkt live rig check/reset`; the one lock on Live and the notes that put an interrupted command's changes back |
 | `audio.py` | `check_audio(path, *, seconds)`, `slice_render`, `trim_take`, `best_lag`, `low_band`, `timeline_check` |
-| `als/` | the .als offline: `file.py` (load/save, `resolve`, `current_value`, `set_manual`, `set_steps`, `add_device_from_donor`, `xml_hash`), `check.py` (`check -> Report`, `list_params`), `mix.py` (`mix_state`, `mix_lines`); all as `zpkt.live.als.<name>` |
+| `als/` | the .als offline: `file.py` (load/save, `resolve`, `current_value`, `set_manual`, `set_steps`, `add_device_from_donor`, `xml_hash`), `check.py` (`check -> Report`, `list_params`), `mix.py` (`mix_state`, `mix_lines`), `automate.py` (`write` ramps and steps over a bar range, `read`, `restore`: zpkt#226); all as `zpkt.live.als.<name>` |
 | `probe_kit.py` | probe kits (`zpkt live kit`): `Kit`, `template`, `write_batch`, `render`, `merge_patterns`, `constant`, `scale`/`unscale`. Many variants of a section in one load and one export: the fast batch-render method |
 | `arrange/` | `fx` (clip edits), `autostate` (automation state, `restore` after Delete Time), `hats` |
 | `library/` | the WIP library, read-only: `inventory(...)` scores each track's seven steps (`contrib/docs/workflow.md`) |

@@ -4,6 +4,7 @@ must pass before Live loads it, and the mix a saved set holds.
     file.py   load and save, tracks and devices, knobs (`resolve`), donor devices, automation; how the .als is laid out
     check.py  `check` and `list_params` (`hands als check|params`)
     mix.py    `mix_state` and `mix_lines` (`hands als mix`)
+    automate.py  Arrangement ramps and steps over a bounded bar range, read back and undone (`als automate`)
 
 Everything is offered here as `zpkt.live.als.<name>`, as when this was one module.
 """
