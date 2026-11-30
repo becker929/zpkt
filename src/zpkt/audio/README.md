@@ -95,6 +95,19 @@ the number of corpus standard deviations from the corpus mean. Rows outside the 
 percentile are highlighted. The embedding lines say how close the render is to the centre of the
 corpus compared with the corpus's own tracks, and name the nearest ones.
 
+Since zpkt#224 (corpus version 2: rebuild older corpora) the calibrated meters also measure every
+track:
+- loudness, sample and true peak, PLR and block crest, DC;
+- stereo correlation below 120 Hz, 500-2000 Hz and 2-8 kHz;
+- mid bite (1-3.2 kHz over 60-250 Hz) and `checks.crush`;
+- rhythm (`meters/rhythm.py`, no madmom): BPM, `r4` and `r16` (how the 60-250 Hz level of each 16th repeats a beat
+  and a bar later), the depth of the 16th troughs, and the 16th-grid offset in ms.
+
+Their values replace the analyzer's of the same name. Each track keeps its provenance: codec, sample rate, bit depth,
+whether it is lossless, and a source URL from `--urls FILE` (JSON: a track's or a folder's path to its URL). A
+lossy file's peaks are the codec's, not the master's, so lossy tracks are left out of the peak, PLR and crush
+statistics (each measure says how many) unless `--include-lossy` is given. A corpus can be a folder of links.
+
 `--out` and `--corpus` choose another file; `EARS_CORPUS` sets the default. Use several corpora
 for several targets (a genre, a label, your own releases). With four tracks the percentiles mean
 little; a few dozen is where the ranges start to say something.

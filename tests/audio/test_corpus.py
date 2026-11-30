@@ -101,3 +101,54 @@ def test_missing_corpus_and_empty_folder_say_what_to_do(tmp_path) -> None:
     (tmp_path / "empty").mkdir()
     res = runner.invoke(app, ["corpus", "build", str(tmp_path / "empty"), "--out", str(tmp_path / "c.json")])
     assert res.exit_code == 1 and "no audio files" in " ".join(res.output.split())
+
+
+def test_lossy_tracks_leave_the_peak_statistics_but_keep_the_rest() -> None:
+    tracks = [
+        {
+            "path": f"w{i}.wav",
+            "features": {"true_peak_db": -1.0, "lufs_integrated": -9.0 + i},
+            "provenance": {"lossless": True},
+        }
+        for i in range(4)
+    ] + [
+        {
+            "path": "c.mp3",
+            "features": {"true_peak_db": 0.8, "lufs_integrated": -20.0},
+            "provenance": {"lossless": False},
+        }
+    ]
+    s = corpus._stats(tracks)
+    assert s["true_peak_db"]["n"] == 4 and s["true_peak_db"]["lossy_left_out"] == 1
+    assert s["true_peak_db"]["p90"] == pytest.approx(-1.0)
+    assert s["lufs_integrated"]["n"] == 5 and s["lufs_integrated"]["lossy_left_out"] == 0
+    assert corpus._stats(tracks, include_lossy=True)["true_peak_db"]["n"] == 5
+
+
+def test_build_keeps_calibrated_measures_and_provenance(tmp_path) -> None:
+    refs = tmp_path / "refs" / "album"
+    refs.mkdir(parents=True)
+    tone(refs / "a.wav", 110, 0.5)
+
+    def fake_craft(path, url):
+        return {"lufs_integrated": -8.5, "r4": 0.9}, {"codec": "pcm_16", "lossless": True, "url": url}
+
+    built = corpus.build(
+        tmp_path / "refs",
+        embeddings=False,
+        analyze=lambda p, run_embeddings: profile(-30.0, 500.0),
+        urls={"album": "https://example.invalid/album"},
+        measure_craft=fake_craft,
+    )
+    t = built["tracks"][0]
+    assert t["features"]["lufs_integrated"] == -8.5  # the calibrated value, not the analyzer's -30
+    assert t["features"]["r4"] == 0.9 and t["provenance"]["url"] == "https://example.invalid/album"
+    d = corpus.distance(profile(-30.0, 500.0), built, calibrated={"lufs_integrated": -8.5})
+    assert d["measures"]["lufs_integrated"]["value"] == -8.5
+
+
+def test_craft_on_a_real_file(tmp_path) -> None:
+    tone(tmp_path / "t.wav", 110, 0.5, seconds=4.0)
+    m, p = corpus.craft(tmp_path / "t.wav")
+    assert m["true_peak_db"] == pytest.approx(-6.02, abs=0.2) and m["stereo_corr_20_120"] == pytest.approx(1.0)
+    assert p == {"codec": "pcm_16", "sample_rate": SR, "bit_depth": 16, "lossless": True, "url": None}

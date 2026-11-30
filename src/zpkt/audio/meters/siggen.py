@@ -296,3 +296,58 @@ def section_track(
     y *= 0.5 / np.max(np.abs(y))
     truth: Json = {"boundaries": [9, 17, 21, 25, 33, 37], "ramp": [41, 48], "ramp_band": "high_2k_16k", "step_bar": 37}
     return np.repeat(y[:, None], ch, axis=1), truth
+
+
+def groove_track(
+    sr: int = 44100,
+    bpm: float = 128.0,
+    bars: int = 16,
+    low: str = "beat",
+    swing_ms: float | None = 0.0,
+    lead_s: float = 0.0,
+    ch: int = 2,
+    seed: int = 0,
+) -> FloatArray:
+    """A groove with known rhythm answers, for calibrating meters.rhythm (zpkt#224).
+
+    low="beat": a kick and a 90 Hz bass note on every beat, the same every beat (r4 and r16 near 1).
+    low="bar": no kick; a 90 Hz bass on steps 1, 4, 7, 11, 14 of the bar (a bar-long figure: r4 low, r16 near 1).
+    low="random": that bass on random steps, different every bar (r4 and r16 low).
+    Hats on every 16th, the second and fourth of each beat `swing_ms` late (None: hats on the 8ths only, so no
+    16ths to read). `lead_s` seconds of silence first."""
+    rng = np.random.default_rng(seed)
+    beat = 60.0 / bpm
+    step = beat / 4
+    n = int((lead_s + bars * 4 * beat) * sr) + sr
+    y = np.zeros(n)
+    k = int(0.2 * sr)
+    t = np.arange(k) / sr
+    kick = np.sin(2 * np.pi * np.cumsum(50 + 120 * np.exp(-t / 0.02)) / sr) * np.exp(-t / 0.08)
+    nn = int(step * 0.9 * sr)
+    bt = np.arange(nn) / sr
+    bass = np.sin(2 * np.pi * 90 * bt) * np.minimum(1.0, (nn - np.arange(nn)) / (0.005 * sr))
+    h = int(0.02 * sr)
+    hat = signal.sosfilt(signal.butter(4, 6000, "high", fs=sr, output="sos"), rng.standard_normal(h))
+    hat *= np.exp(-np.arange(h) / sr / 0.004)
+    figure = (0, 3, 6, 10, 13)
+    for b in range(bars):
+        on = (
+            range(0, 16, 4)
+            if low == "beat"
+            else figure
+            if low == "bar"
+            else sorted(rng.choice(16, size=5, replace=False).tolist())
+        )
+        for s in range(16):
+            a = int((lead_s + (b * 16 + s) * step) * sr)
+            if low == "beat" and s % 4 == 0:
+                y[a : a + k] += 0.6 * kick
+            if s in on:
+                y[a : a + nn] += 0.4 * bass
+            if swing_ms is None and s % 2:
+                continue
+            late = (swing_ms or 0.0) / 1000.0 if s % 2 else 0.0
+            o = int((lead_s + (b * 16 + s) * step + late) * sr)
+            y[o : o + h] += 0.08 * hat
+    y *= 0.5 / np.max(np.abs(y))
+    return np.repeat(y[:, None], ch, axis=1)

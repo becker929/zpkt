@@ -826,6 +826,44 @@ def check_sections():
     return rows
 
 
+def check_rhythm():
+    """Groove on the 16th grid (zpkt#224): r4, r16 and the 16th offset on siggen.groove_track."""
+    from zpkt.audio.meters import rhythm as RH
+
+    rows = []
+    sr = 44100
+    for bpm in (95.0, 128.0, 160.0):
+        beat = RH.analyze(siggen.groove_track(sr, bpm, low="beat"), sr, bpm)
+        rows.append(row("rhythm", f"r4, a low hit on every beat ({bpm} BPM)", 1.0, beat["r4"], 0.05, "analytic"))
+        rows.append(row("rhythm", f"r16, every bar the same ({bpm} BPM)", 1.0, beat["r16"], 0.05, "analytic"))
+        fig = RH.analyze(siggen.groove_track(sr, bpm, low="bar"), sr, bpm)
+        rows.append(
+            row("rhythm", f"r4 < 0.2 for a bar-long bass figure ({bpm} BPM)", True, fig["r4"] < 0.2, 0, "analytic")
+        )
+        rows.append(
+            row("rhythm", f"r16 of that figure, repeated every bar ({bpm} BPM)", 1.0, fig["r16"], 0.05, "analytic")
+        )
+        rnd = RH.analyze(siggen.groove_track(sr, bpm, low="random"), sr, bpm)
+        rows.append(
+            row("rhythm", f"r16 < 0.3 when every bar differs ({bpm} BPM)", True, rnd["r16"] < 0.3, 0, "planted fault")
+        )
+        for swing in (0.0, 20.0, -8.0):
+            got = RH.analyze(siggen.groove_track(sr, bpm, swing_ms=swing, lead_s=0.31), sr, bpm)["grid_offset_ms"]
+            rows.append(
+                row(
+                    "rhythm",
+                    f"16th offset {swing:+g} ms after a 0.31 s lead-in ({bpm} BPM)",
+                    swing,
+                    got,
+                    2.5,
+                    "analytic",
+                )
+            )
+    none = RH.analyze(siggen.groove_track(sr, 128.0, swing_ms=None), sr, 128.0)["grid_offset_ms"]
+    rows.append(row("rhythm", "no 16ths in the highs: no offset (None)", True, none is None, 0, "analytic"))
+    return rows
+
+
 def _region_gain(x, sr, lo, hi, gain_db, ramp_hz=6.0):
     """x with [lo, hi) Hz scaled by gain_db (FFT), ramping back to 0 dB over ramp_hz outside it.
     The ramp keeps Welch leakage at the region's edges from eating the offset."""
@@ -1276,6 +1314,7 @@ ALL = [
     check_compare_delivery,
     check_als,
     check_sections,
+    check_rhythm,
     check_target,
     check_eqfit,
 ]

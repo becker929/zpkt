@@ -1,7 +1,7 @@
 # Calibration report
 
-Generated 2026-11-30 12:49 by `python3 -m mlab calibrate`.
-**143 / 143 checks pass.**
+Generated 2026-11-30 13:12 by `python3 -m mlab calibrate`.
+**168 / 168 checks pass.**
 
 Basis: EBU-3341/3342 and BS.1770 = published test cases, re-synthesised; analytic = closed-form; self-consistency = recovers a known processor; cross-check = independent implementation; planted fault = a defect inserted on purpose.
 
@@ -116,6 +116,31 @@ Basis: EBU-3341/3342 and BS.1770 = published test cases, re-synthesised; analyti
 | sections | 8-bar phase: 15 boundaries all on bars 9, 17, ... of 128: p < 0.001 | True | True | 0 | ✅ | analytic |
 | sections | 8-bar phase: 10 boundaries on mixed phases: p > 0.1 | True | True | 0 | ✅ | analytic |
 | sections | peak window survives a one-bar kick dropout | [25, 43] | [25, 43] | 0 | ✅ | planted fault |
+| rhythm | r4, a low hit on every beat (95.0 BPM) | 1.0 | 1.0 | 0.05 | ✅ | analytic |
+| rhythm | r16, every bar the same (95.0 BPM) | 1.0 | 1.0 | 0.05 | ✅ | analytic |
+| rhythm | r4 < 0.2 for a bar-long bass figure (95.0 BPM) | True | True | 0 | ✅ | analytic |
+| rhythm | r16 of that figure, repeated every bar (95.0 BPM) | 1.0 | 0.985 | 0.05 | ✅ | analytic |
+| rhythm | r16 < 0.3 when every bar differs (95.0 BPM) | True | True | 0 | ✅ | planted fault |
+| rhythm | 16th offset +0 ms after a 0.31 s lead-in (95.0 BPM) | 0.0 | 0.0 | 2.5 | ✅ | analytic |
+| rhythm | 16th offset +20 ms after a 0.31 s lead-in (95.0 BPM) | 20.0 | 21.1 | 2.5 | ✅ | analytic |
+| rhythm | 16th offset -8 ms after a 0.31 s lead-in (95.0 BPM) | -8.0 | -7.9 | 2.5 | ✅ | analytic |
+| rhythm | r4, a low hit on every beat (128.0 BPM) | 1.0 | 1.0 | 0.05 | ✅ | analytic |
+| rhythm | r16, every bar the same (128.0 BPM) | 1.0 | 1.0 | 0.05 | ✅ | analytic |
+| rhythm | r4 < 0.2 for a bar-long bass figure (128.0 BPM) | True | True | 0 | ✅ | analytic |
+| rhythm | r16 of that figure, repeated every bar (128.0 BPM) | 1.0 | 0.984 | 0.05 | ✅ | analytic |
+| rhythm | r16 < 0.3 when every bar differs (128.0 BPM) | True | True | 0 | ✅ | planted fault |
+| rhythm | 16th offset +0 ms after a 0.31 s lead-in (128.0 BPM) | 0.0 | 0.0 | 2.5 | ✅ | analytic |
+| rhythm | 16th offset +20 ms after a 0.31 s lead-in (128.0 BPM) | 20.0 | 19.5 | 2.5 | ✅ | analytic |
+| rhythm | 16th offset -8 ms after a 0.31 s lead-in (128.0 BPM) | -8.0 | -7.8 | 2.5 | ✅ | analytic |
+| rhythm | r4, a low hit on every beat (160.0 BPM) | 1.0 | 1.0 | 0.05 | ✅ | analytic |
+| rhythm | r16, every bar the same (160.0 BPM) | 1.0 | 1.0 | 0.05 | ✅ | analytic |
+| rhythm | r4 < 0.2 for a bar-long bass figure (160.0 BPM) | True | True | 0 | ✅ | analytic |
+| rhythm | r16 of that figure, repeated every bar (160.0 BPM) | 1.0 | 0.983 | 0.05 | ✅ | analytic |
+| rhythm | r16 < 0.3 when every bar differs (160.0 BPM) | True | True | 0 | ✅ | planted fault |
+| rhythm | 16th offset +0 ms after a 0.31 s lead-in (160.0 BPM) | 0.0 | 0.0 | 2.5 | ✅ | analytic |
+| rhythm | 16th offset +20 ms after a 0.31 s lead-in (160.0 BPM) | 20.0 | 20.3 | 2.5 | ✅ | analytic |
+| rhythm | 16th offset -8 ms after a 0.31 s lead-in (160.0 BPM) | -8.0 | -7.8 | 2.5 | ✅ | analytic |
+| rhythm | no 16ths in the highs: no offset (None) | True | True | 0 | ✅ | analytic |
 | target | windows for drop 24 s, bar 1.5 s: build, drop (s) | [[0.0, 24.0], [24.0, 48.0]] | [[0.0, 24.0], [24.0, 48.0]] | 0 | ✅ | analytic |
 | target | layout {drop2: bars 16-24} adds 48-60 s | [48.0, 60.0] | [48.0, 60.0] | 0 | ✅ | analytic |
 | target | band power of a 1/f density, 25 Hz-16 kHz: worst error (dB) | 0.0 | 0.003 | 0.05 | ✅ | analytic |
