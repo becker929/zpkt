@@ -1,17 +1,29 @@
 mine.wav against 3 corpus tracks
- Measure                   Yours    Median       p10       p90     z 
- lufs_integrated           -10.9     -15.3     -18.1     -13.3  +1.9 
- true_peak_db              -6.09     -10.4     -13.2     -8.37  +1.9 
- band_sub                  0.647     0.648     0.647     0.648  -0.7 
- band_low                0.00155   0.00149   0.00142   0.00152  +1.4 
- band_mid                  0.299     0.298     0.298     0.299  +0.4 
- band_high                0.0262    0.0261    0.0261    0.0261  +2.1 
- band_air                 0.0263    0.0263    0.0261    0.0263  +0.7 
- spectral_centroid_hz   8.85e+03  8.85e+03  8.84e+03  8.85e+03  +1.1 
- spectral_rolloff_hz    1.78e+04  1.78e+04  1.78e+04  1.78e+04  -2.0 
- spectral_bandwidth_hz  6.96e+03  6.96e+03  6.96e+03  6.96e+03  -0.0 
- spectral_flatness        0.0428    0.0426    0.0425    0.0427  +2.2 
- onset_strength            0.917     0.917     0.915     0.924  -0.5 
+ Measure                    Yours    Median       p10       p90     z 
+ lufs_integrated            -10.9     -15.3     -18.1     -13.3  +1.9 
+ true_peak_db               -6.18     -10.5     -13.3     -8.33  +1.8 
+ band_sub                   0.647     0.648     0.647     0.648  -0.7 
+ band_low                 0.00155   0.00149   0.00142   0.00152  +1.4 
+ band_mid                   0.299     0.298     0.298     0.299  +0.4 
+ band_high                 0.0262    0.0261    0.0261    0.0261  +2.1 
+ band_air                  0.0263    0.0263    0.0261    0.0263  +0.7 
+ spectral_centroid_hz    8.85e+03  8.85e+03  8.84e+03  8.85e+03  +1.1 
+ spectral_rolloff_hz     1.78e+04  1.78e+04  1.78e+04  1.78e+04  -2.0 
+ spectral_bandwidth_hz   6.96e+03  6.96e+03  6.96e+03  6.96e+03  -0.0 
+ spectral_flatness         0.0428    0.0426    0.0425    0.0427  +2.2 
+ onset_strength             0.917     0.917     0.915     0.924  -0.5 
+ sample_peak_db             -6.42     -10.6     -13.6     -8.41  +1.7 
+ plr_db                      4.68      4.86      4.82      4.97  -2.6 
+ block_crest_median_db       7.97      8.17      8.02      8.23  -1.5 
+ dc_dbfs                    -74.6     -78.2     -93.3     -76.2  +1.0 
+ mid_bite_db                 -3.4     -3.43     -3.43     -3.41  +1.3 
+ crush_near_ceiling_pct      0.01      0.01     0.002      0.01  +0.7 
+ crush_flat_tops_per_s          0         0         0         0   n/a 
+ crush_flag                     0         0         0         0   n/a 
+ bpm                         95.3      94.8      76.4       117  -0.1 
+ stereo_corr_20_120        -0.037    -0.045    -0.061   -0.0186  +0.2 
+ stereo_corr_500_2000      -0.005     0.003   -0.0178     0.003  +0.1 
+ stereo_corr_2000_8000      0.001    -0.005    -0.013   -0.0026  +1.5 
 Yellow rows are outside the corpus's 10th to 90th percentile.
 
 No embedding distance (set EARS_DCLAP_MODEL and rebuild the corpus to get it).
