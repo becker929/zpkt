@@ -78,3 +78,50 @@ def als_mix(
         print(S.summarize(rows, limit=10**6 if full else 60))
     if rows:
         raise typer.Exit(1)
+
+
+@app.command("automate")
+def als_automate(
+    file: Path = typer.Argument(..., help="The saved set (.als) to start from; it is not changed."),
+    out: Path = typer.Argument(..., help="The new .als to write (must not exist)."),
+    spec: Path = typer.Option(..., "--spec", help="JSON: a list of writes (see zpkt.live.als.automate)."),
+    undo: Path = typer.Option(None, "--undo", help="Also write OUT's undo here: apply it with --spec to go back."),
+) -> None:
+    """Write Arrangement automation into a copy of a set: ramps and steps over bounded bar ranges (zpkt#226).
+
+    Each write is {"track", "device": "Mixer" | [tag, index] | ["plugin", name], "param", "bars": [first, last],
+    "points": [[beat from the first bar, value], ...], "shape": "ramp"|"steps", "units": "raw"|"shown"}. An undo
+    entry is {"track", "device", "param", "restore": <the envelope before>}. The copy must pass `als check`
+    against FILE or nothing is written. Load OUT in Live yourself, on a copy of the set."""
+    from zpkt.live import als
+    from zpkt.live.als import automate as A
+
+    tree = als.load(file)
+    back = []
+    for w in json.loads(spec.read_text()):
+        target = (w["track"], w["device"], w["param"])
+        if "restore" in w:
+            A.restore(tree, *target, w["restore"])
+            continue
+        got = A.write(
+            tree,
+            *target,
+            int(w["bars"][0]),
+            int(w["bars"][1]),
+            w["points"],
+            shape=w.get("shape", "ramp"),
+            units=w.get("units", "raw"),
+        )
+        back.append({"track": w["track"], "device": w["device"], "param": w["param"], "restore": got["before"]})
+        print(f"{w['track']} / {w['param']}: bars {w['bars'][0]}-{w['bars'][1]}, {len(w['points'])} points")
+    tmp = out.with_name(out.name + ".check.als")
+    als.save(tree, tmp)
+    report = als.check(tmp, file)
+    if report.problems:
+        tmp.unlink()
+        print(report)
+        raise typer.Exit(1)
+    tmp.rename(out)
+    if undo:
+        undo.write_text(json.dumps(list(reversed(back))))
+    print(f"wrote {out}" + (f" (undo: {undo})" if undo else ""))
