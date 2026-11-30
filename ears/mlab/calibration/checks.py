@@ -736,6 +736,21 @@ def check_sections():
                 "analytic",
             )
         )
+    # tempo across the EBM range (zpkt#223): half-time, dotted and straight-eighth bass, lead-in silence
+    for bpm, kw, what in (
+        (80.0, {}, "80 BPM"),
+        (105.0, {}, "105 BPM"),
+        (122.0, {"bass": "dotted"}, "122 BPM, dotted-eighth bass"),
+        (140.0, {"bass": "eighths"}, "140 BPM, straight-eighth bass"),
+        (160.0, {"lead_beats": 1.5}, "160 BPM after a 1.5-beat lead-in"),
+        (90.0, {"kick_every": 2}, "90 BPM, kick every other beat"),
+    ):
+        x = siggen.tempo_track(sr, bpm, **kw)
+        rows.append(row("sections", f"tempo of {what} (BPM)", bpm, SE.tempo(x, sr), 0.1, "analytic"))
+    x = siggen.tempo_track(sr, 160.0, lead_beats=1.5)
+    rows.append(
+        row("sections", "beat 1 after a 1.5-beat lead-in at 160 BPM (s)", 0.5625, SE.anchor(x, sr), 0.015, "analytic")
+    )
     # planted fault: a one-bar kick dropout inside the peak must not move the window
     x, truth = siggen.song_sections(sr, 150.0, dropout_bar=truth["peak"][0] + 5)
     a = SE.analyze(x, sr)

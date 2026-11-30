@@ -4,8 +4,19 @@ Whole tracks compare badly: intros, breaks and outros dilute every average.
 These instruments find each track's peak (the densest stretch while the kick
 plays) so a mix can be compared with references section to section.
 
-- tempo: onset autocorrelation scored at 1-32 beats, 0.01 BPM steps.
-- bars: per-bar low (< 100 Hz) and high (2-16 kHz) energy in dB.
+- tempo: 70-180 BPM. Onset autocorrelation scored at the 16th, 8th, beat and
+  2 and 4 beats (the subdivisions keep 4/5 and 4/3 relatives out: 128 scored
+  above 160 on HW002 when only 1-32 beat lags counted). Half against double,
+  which autocorrelation cannot tell apart, is settled by the kick band: the
+  tempo doubles while 35-120 Hz attacks also land halfway through the beat.
+  Then a 1-32 beat comb refines it within 1 %, 0.01 BPM steps. tempo_detail()
+  returns the evidence: relatives' scores, the half-beat ratios and kick IOIs.
+- anchor: where beat 1 falls (s): the first sound. A render starting on bar 1,
+  or after leading silence, reads right; a pickup, count-in or fade-in needs an
+  explicit anchor (the beat phase can't settle it: in HW002 the kick band and
+  the hats disagree by half a beat).
+- bars: per-bar low (< 100 Hz) and high (2-16 kHz) energy in dB, from anchor_s.
+- bar_table: per-bar dB in the bands of BAR_BANDS (sub, low, mid bite, highs).
 - kickless runs: bars whose low band is >= 8 dB under the track median.
 - peak window: ~30 s on the bar grid, kick in >= 90 % of bars, most high-band energy.
 
@@ -28,6 +39,15 @@ from .arrays import BoolArray, FloatArray, Json
 KICK_DROP_DB = 8.0
 PEAK_S = 30.0
 PEAK_KICK_FRACTION = 0.9
+TEMPO_RANGE = (70.0, 180.0)
+HALF_BEAT_RATIO = 0.5  # kick-band peak halfway through the beat, as a fraction of the main peak, that doubles
+KICK_BAND_HZ = (35.0, 120.0)
+BAR_BANDS: dict[str, tuple[float, float]] = {
+    "sub_20_120": (20.0, 120.0),
+    "low_60_250": (60.0, 250.0),
+    "bite_1k_3k2": (1000.0, 3200.0),
+    "high_2k_16k": (2000.0, 16000.0),
+}
 
 
 def onset_envelope(x: FloatArray, sr: int, hop: int = 256, n_fft: int = 1024) -> tuple[FloatArray, float]:
@@ -39,13 +59,99 @@ def onset_envelope(x: FloatArray, sr: int, hop: int = 256, n_fft: int = 1024) ->
     return flux - flux.mean(), sr / hop
 
 
-def tempo(x: FloatArray, sr: int, lo: float = 120.0, hi: float = 190.0, step: float = 0.01) -> float:
-    env, fps = onset_envelope(x, sr)
+def _autocorr(env: FloatArray) -> FloatArray:
     ac = np.correlate(env, env, "full")[len(env) - 1 :]
+    return ac / ac[0] if ac[0] > 0 else ac
+
+
+def _kick_attacks(x: FloatArray, sr: int, hop: int) -> FloatArray:
+    """Rises of 35-120 Hz energy per frame (dB, >= 0): where the kick band hits."""
+    m = x.mean(axis=1) if x.ndim == 2 else x
+    low = signal.sosfilt(signal.butter(4, KICK_BAND_HZ, "bandpass", fs=sr, output="sos"), m)
+    nf = len(low) // hop
+    if nf < 2:
+        return np.zeros(1)
+    e = 10 * np.log10(np.mean(low[: nf * hop].reshape(nf, hop) ** 2, axis=1) + 1e-10)
+    return np.maximum(np.diff(e), 0)
+
+
+def _fold(env: FloatArray, period: float, nb: int = 32) -> FloatArray:
+    """Mean of env at each of nb phases of a period (in frames), median removed."""
+    n = int(len(env) // period)
+    if n < 4:
+        return np.zeros(nb)
+    m = int(n * period)
+    ph = ((np.arange(m) % period) / period * nb).astype(int) % nb
+    prof = np.bincount(ph, weights=env[:m], minlength=nb) / np.maximum(np.bincount(ph, minlength=nb), 1)
+    return prof - np.median(prof)
+
+
+def _half_beat_ratio(attacks: FloatArray, fps: float, bpm: float) -> float:
+    """Kick-band attacks folded over one beat: the peak halfway through it over the main peak."""
+    prof = _fold(attacks, 60 * fps / bpm)
+    k = int(np.argmax(prof))
+    if prof[k] <= 0:
+        return 0.0
+    nb = len(prof)
+    return float(max(prof[(k + nb // 2 + j) % nb] for j in (-1, 0, 1)) / prof[k])
+
+
+def tempo_detail(
+    x: FloatArray, sr: int, lo: float = TEMPO_RANGE[0], hi: float = TEMPO_RANGE[1], step: float = 0.01
+) -> Json:
+    """Tempo with its evidence: {bpm, relatives: [[bpm, score vs pick]], half_beat: [[bpm, ratio]],
+    kick_ioi_modes_s: [[seconds, count]]}. See the module docstring for the method."""
+    env, fps = onset_envelope(x, sr)
+    ac = _autocorr(env)
     lag = np.arange(len(ac))
+
+    def score(bpm: FloatArray, ks: Sequence[tuple[float, float]]) -> FloatArray:
+        per = 60 * fps / bpm
+        out = np.zeros_like(per)
+        for k, w in ks:
+            out += w * np.interp(k * per, lag, ac)
+        return out
+
+    sub = ((0.25, 1.0), (0.5, 1.0), (1.0, 1.0), (2.0, 0.5), (4.0, 0.5))
     cands = np.arange(lo, hi, step)
-    score = sum(np.interp(k * 60 * fps / cands, lag, ac) for k in (1, 2, 4, 8, 16, 32))
-    return float(cands[int(np.argmax(score))])
+    sc = score(cands, sub)
+    pick = float(cands[int(np.argmax(sc))])
+    attacks = _kick_attacks(x, sr, round(sr / fps))
+    half = []
+    while pick * 2 <= hi:
+        r = _half_beat_ratio(attacks, fps, pick)
+        half.append([round(pick, 2), round(r, 2)])
+        if r < HALF_BEAT_RATIO:
+            break
+        pick *= 2
+    fine = np.arange(pick * 0.99, pick * 1.01, step)
+    pick = float(fine[int(np.argmax(score(fine, [(k, 1.0) for k in (1, 2, 4, 8, 16, 32)])))])
+    best = float(score(np.array([pick]), sub)[0])
+    rel = []
+    for f in (0.5, 0.75, 0.8, 1.25, 4 / 3, 2.0):
+        b = pick * f
+        if lo <= b <= hi:
+            rel.append([round(b, 2), round(float(score(np.array([b]), sub)[0]) / best, 3) if best else None])
+    pk, _ = signal.find_peaks(attacks, height=np.percentile(attacks, 95), distance=max(1, int(0.15 * fps)))
+    hist, edges = np.histogram(np.diff(pk) / fps, bins=np.arange(0.15, 1.5, 0.01))
+    modes = [[round(float(edges[i] + 0.005), 3), int(hist[i])] for i in np.argsort(hist)[::-1][:3] if hist[i]]
+    return {"bpm": round(pick, 2), "relatives": rel, "half_beat": half, "kick_ioi_modes_s": modes}
+
+
+def tempo(x: FloatArray, sr: int, lo: float = TEMPO_RANGE[0], hi: float = TEMPO_RANGE[1], step: float = 0.01) -> float:
+    """Tempo in BPM within [lo, hi). tempo_detail() gives the evidence behind it."""
+    return float(tempo_detail(x, sr, lo, hi, step)["bpm"])
+
+
+def anchor(x: FloatArray, sr: int, gate_db: float = -40.0) -> float:
+    """Time of beat 1 in seconds: the first sample within gate_db of the track's peak. Exact for a render that
+    starts on bar 1 or after leading silence. A pickup, a count-in or a fade-in needs an explicit anchor: the beat
+    phase is no help, since the kick band (kick, rumble swells, sidechain dips) and the hats disagree on it."""
+    m = np.abs(x).max(axis=1) if x.ndim == 2 else np.abs(x)
+    peak = float(m.max()) if len(m) else 0.0
+    if peak <= 0:
+        return 0.0
+    return round(int(np.argmax(m > peak * 10 ** (gate_db / 20))) / sr, 4)
 
 
 def bar_seconds(bpm: float) -> float:
@@ -53,9 +159,10 @@ def bar_seconds(bpm: float) -> float:
     return 4 * 60 / bpm
 
 
-def bars(x: FloatArray, sr: int, bpm: float) -> tuple[FloatArray, FloatArray]:
-    """Per-bar (low_db, high_db) arrays on a grid starting at sample 0."""
+def bars(x: FloatArray, sr: int, bpm: float, anchor_s: float = 0.0) -> tuple[FloatArray, FloatArray]:
+    """Per-bar (low_db, high_db) arrays on a grid starting at anchor_s (default sample 0)."""
     bar = bar_seconds(bpm)
+    x = x[int(anchor_s * sr) :]
     nb = int(len(x) / sr / bar)
     lo = signal.sosfilt(signal.butter(4, B.KICK_LOWPASS_HZ, "low", fs=sr, output="sos"), x.mean(axis=1))
     hi = signal.sosfilt(signal.butter(4, B.HATS_HZ, "bandpass", fs=sr, output="sos"), x.mean(axis=1))
@@ -65,6 +172,22 @@ def bars(x: FloatArray, sr: int, bpm: float) -> tuple[FloatArray, FloatArray]:
         low_db[b] = 10 * np.log10(np.mean(lo[a:e] ** 2) + 1e-12)
         high_db[b] = 10 * np.log10(np.mean(hi[a:e] ** 2) + 1e-12)
     return low_db, high_db
+
+
+def bar_table(x: FloatArray, sr: int, bpm: float, anchor_s: float = 0.0) -> Json:
+    """Per-bar level (dB) in each band of BAR_BANDS on the grid from anchor_s:
+    {bpm, anchor_s, bar_s, bands: {name: [dB per bar]}}. Bar n starts at anchor_s + (n - 1) * bar_s."""
+    bar = bar_seconds(bpm)
+    m = (x.mean(axis=1) if x.ndim == 2 else x)[int(anchor_s * sr) :]
+    nb = int(len(m) / sr / bar)
+    out: dict[str, list[float]] = {}
+    for name, (f1, f2) in BAR_BANDS.items():
+        y = signal.sosfilt(signal.butter(4, (f1, min(f2, 0.45 * sr)), "bandpass", fs=sr, output="sos"), m)
+        out[name] = [
+            round(float(10 * np.log10(np.mean(y[int(b * bar * sr) : int((b + 1) * bar * sr)] ** 2) + 1e-12)), 2)
+            for b in range(nb)
+        ]
+    return {"bpm": round(bpm, 2), "anchor_s": round(anchor_s, 4), "bar_s": round(bar, 6), "bands": out}
 
 
 def kick_mask(low_db: FloatArray) -> BoolArray:
