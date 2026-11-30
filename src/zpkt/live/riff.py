@@ -58,6 +58,7 @@ def riff(spec: dict[str, Any]) -> tuple[list[Note], float]:
             every=float(spec.get("every") or 1),
             gate=float(spec.get("gate") or 0.9),
             velocity=int(spec.get("velocity") or 100),
+            accent=int(spec.get("accent") or 127),
         )
         spec = {"pattern_beats": period, **spec}
     if not isinstance(raw, list) or not raw:
@@ -78,32 +79,56 @@ def riff(spec: dict[str, Any]) -> tuple[list[Note], float]:
     _check_beats(beats)
     if period <= 0:
         raise PanelError("pattern_beats must be above 0")
+    shifts = spec.get("transpose") or [0]
+    if not isinstance(shifts, list) or not all(isinstance(t, int) and not isinstance(t, bool) for t in shifts):
+        raise PanelError("transpose is a list of semitones, one per pass of the pattern: [0, 0, 5, 7]")
     out: list[Note] = []
     k = 0
     while k * period < beats - 1e-9:
+        shift = shifts[k % len(shifts)]
         for p, s, d, v in pattern:
             at = s + k * period
             if at < beats - 1e-9:
-                out.append((p, round(at, 6), round(min(d, beats - at), 6), v))
+                if not 0 <= p + shift <= 127:
+                    raise PanelError(f"pass {k + 1} transposed by {shift} takes {p} outside MIDI's 0..127")
+                out.append((p + shift, round(at, 6), round(min(d, beats - at), 6), v))
         k += 1
     return out, beats
 
 
 def sequence(
-    seq: str, *, every: float = 1.0, gate: float = 0.9, velocity: int = 100, octave: int = 2
+    seq: str,
+    *,
+    every: float = 1.0,
+    gate: float = 0.9,
+    velocity: int = 100,
+    octave: int = 2,
+    accent: int = 127,
 ) -> tuple[list[list[Any]], float]:
     """Notes from "A B C D": one every `every` beats, sounding for `gate` of the step; "-" is a rest. A name
     without an octave takes the pitch nearest the note before it (the first one sits in `octave`), so
-    "A B C D" climbs. Returns the notes and the length of one pass."""
+    "A B C D" climbs. A name ending in "!" is accented (velocity `accent`), and "~" holds the note before it for
+    one more step ("A! ~ - A" is an accented A held two steps). Returns the notes and the length of one pass."""
     steps = [t for t in re.split(r"[\s,]+", seq.strip()) if t]
     if not steps or not 0 < every <= 16 or not 0 < gate <= 1 or len(steps) > 128:
         raise PanelError(
             'seq is 1 to 128 notes ("A B C D", "-" for a rest), every is beats between notes (up to 16), gate is 0..1'
         )
-    notes, last = [], None
+    notes: list[list[Any]] = []
+    last: int | None = None
+    last_rest = False
     for k, step in enumerate(steps):
         if step in "-._":
+            last_rest = True
             continue
+        if step == "~":
+            if not notes or last_rest:
+                raise PanelError(f"step {k + 1} of seq is a tie (~) with no note before it to hold")
+            notes[-1][2] = round(notes[-1][2] + every, 6)
+            continue
+        last_rest = False
+        loud = step.endswith("!")
+        step = step.rstrip("!")
         m = re.fullmatch(r"([A-Ga-g])([#b]?)(-?\d)?", step)
         if not m:
             raise PanelError(
@@ -117,7 +142,7 @@ def sequence(
             prev: int | None = last
             n = pc + (octave + 2) * 12 if prev is None else min(near, key=lambda c: (abs(c - prev), -c))
         last = n
-        notes.append([n, k * every, every * gate, velocity])
+        notes.append([n, k * every, every * gate, accent if loud else velocity])
     if not notes:
         raise PanelError("seq has only rests")
     return notes, len(steps) * every

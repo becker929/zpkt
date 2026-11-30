@@ -682,6 +682,7 @@ def moves(track="Drums"):
         "steps.toggle": {**span, "pitch": KICK, "step": 2},
         "steps.set": {**span, "pitch": KICK, "step": 0, "velocity": 50},
         "steps.write": {"track": track, "bar": 1, "pattern": one},
+        "steps.line": {"track": track, "bar": 1, "line": {"bars": 1, "steps": [KICK] + [None] * 15}},
         "steps.paint": {"track": track, "from_bar": 1, "bars": 1, "to": [2]},
         "steps.erase": {"track": track, "bars": [1], "length": 1},
         "steps.focus": {**span, "pitch": KICK},
@@ -799,3 +800,31 @@ def test_the_steps_message_is_as_the_contract_says(drums):
         jsonschema.validate(message, schema)
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({"t": "steps", "focus": {"track": "Drums"}}, schema)
+
+
+# ---- a monophonic line (zpkt#227) -----------------------------------------------------------------------------------
+
+
+def test_line_writes_transposed_passes_and_undo_takes_it_back(drums):
+    rig = drums
+    cells = [None] * 16
+    cells[0] = {"pitch": 36, "velocity": 127}
+    cells[1] = "~"
+    cells[3] = 43
+    line = {"bars": 1, "steps": cells, "gate": 0.5}
+    code, got = ask(rig, "steps.line", {"track": "Drums", "bar": 1, "line": line, "transpose": [0, 5]})
+    assert code == 200 and got["bars"] == 2 and got["created"] is True, got
+    assert clips(rig) == [(0.0, 8.0)]
+    assert sorted((s, p, v) for _, p, s, v in notes(rig)) == [
+        (0.0, 36, 127),
+        (0.75, 43, 100),
+        (4.0, 41, 127),
+        (4.75, 48, 100),
+    ]
+    clip = rig.track("Drums").arrangement_clips[0]
+    assert sorted(n.duration for n in clip._notes)[-1] == pytest.approx(0.375)  # held one step plus half a step
+    assert ask(rig, "steps.line", {"track": "Drums", "bar": 1, "line": line}, who="agent")[0] == 403
+    assert ask(rig, "steps.line", {"track": "Drums", "bar": 1, "line": {"bars": 1, "steps": ["~"] * 16}})[0] == 400
+    assert ask(rig, "steps.line", {"track": "Drums", "bar": 1, "line": line, "transpose": "up"})[0] == 400
+    code, _ = undo(rig)
+    assert code == 200 and clips(rig) == []

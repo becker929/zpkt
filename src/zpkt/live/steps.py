@@ -11,6 +11,7 @@
     steps.painted(live, "Drums", 2, 64)              # which bars start a 2-bar clip, with a hash of its notes
     steps.restore(live, "Drums", 5, 2, notes)        # the span holds exactly these notes again (None: no clip); "was"
     steps.loop(live, 17, 2)                          # loop bars 17-18; what the loop was (steps.loop_put puts it back)
+    steps.write_line(live, "Bass", 1, line, [0, 0, 5, 7])  # a mono line, 4 passes, transposed (zpkt#227)
     steps.kits(live)                                 # the Drum Rack presets Live's browser offers, by name
     steps.new_drum_track(live, "Drums", "909 Core Kit")   # a MIDI track before the monitor tracks, with that kit
 
@@ -40,6 +41,7 @@ Arrangement view only: nothing here makes, launches or reads a Session clip or a
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -306,6 +308,176 @@ def from_notes(
         "length": length,
         "swing": swing,
         "off_grid": off_grid,
+    }
+
+
+# --------------------------------------------------------------------------- monophonic lines (zpkt#227)
+
+TIE = "~"  # a line step that holds the note before it for one more step
+DEFAULT_GATE = 0.5  # of a step: how long a line's note sounds on its last step
+
+
+class LineStep(TypedDict):
+    """One step of a line that starts a note: its pitch, velocity, and `gate` (of a step) when not the line's."""
+
+    pitch: int
+    velocity: int
+    gate: NotRequired[float]
+
+
+class Line(TypedDict):
+    """A monophonic line, one entry per step: a LineStep, None (a rest) or TIE (hold the note before). A note held
+    by k ties sounds for k steps and then its gate. `off_grid` and `overlaps` are set by `line_from_notes`."""
+
+    bars: int
+    steps_per_bar: int
+    steps: list[LineStep | str | None]
+    gate: float
+    off_grid: NotRequired[int]
+    overlaps: NotRequired[int]
+
+
+def check_gate(gate: object) -> float:
+    return _number(gate, "a gate (of a step)", 0.05, 1.0)
+
+
+def _line_step(v: object, at: int) -> LineStep | str | None:
+    if v is None or v in (0, "-", "rest"):
+        return None
+    if v in (TIE, "tie"):
+        if at == 0:
+            raise ValueError("a line cannot start with a tie: there is no note before it to hold")
+        return TIE
+    if isinstance(v, (int, str)) and not isinstance(v, bool):
+        return {"pitch": _line_pitch(v), "velocity": 100}
+    if isinstance(v, Mapping):
+        made: LineStep = {"pitch": _line_pitch(v.get("pitch")), "velocity": check_velocity(v.get("velocity", 100))}
+        if v.get("gate") is not None:
+            made["gate"] = check_gate(v["gate"])
+        return made
+    raise ValueError(
+        f"step {at + 1}: a step is a note ({{pitch, velocity, gate}} or a pitch), None for a rest or "
+        f"{TIE!r} for a tie, not {v!r}"
+    )
+
+
+def _line_pitch(v: object) -> int:
+    if isinstance(v, str):
+        from zpkt.live.riff import pitch as named
+
+        return named(v)
+    return check_pitch(v)
+
+
+def check_line(line: Mapping[str, Any]) -> Line:
+    """The line with its defaults filled in (16 steps a bar, gate DEFAULT_GATE, velocity 100); ValueError saying
+    what is wrong otherwise. A step may be a bare pitch (36 or "C1") for a note at velocity 100."""
+    total = check_grid(line.get("bars"), line.get("steps_per_bar", 16))
+    given = list(line.get("steps", ()))
+    if len(given) != total:
+        raise ValueError(
+            f"the line has {len(given)} steps; {line.get('bars')} bars of {line.get('steps_per_bar', 16)} is {total}"
+        )
+    steps: list[LineStep | str | None] = []
+    for k, v in enumerate(given):
+        made = _line_step(v, k)
+        if made == TIE and steps[-1] is None:
+            raise ValueError(f"step {k + 1}: a tie after a rest holds nothing")
+        steps.append(made)
+    return {
+        "bars": int(line["bars"]),
+        "steps_per_bar": int(line.get("steps_per_bar", 16)),
+        "steps": steps,
+        "gate": check_gate(line.get("gate", DEFAULT_GATE)),
+    }
+
+
+def line_to_notes(line: Mapping[str, Any], beats_per_bar: float = 4.0, transpose: int = 0) -> list[Note]:
+    """The line's notes as (pitch, start, duration, velocity) in beats from its start, `transpose` semitones up.
+    Straight: no swing. No two notes overlap: a note ends within its last step."""
+    checked = check_line(line)
+    size = beats_per_bar / checked["steps_per_bar"]
+    out: list[Note] = []
+    steps = checked["steps"]
+    for k, st in enumerate(steps):
+        if not isinstance(st, dict):
+            continue
+        held = 0
+        while k + held + 1 < len(steps) and steps[k + held + 1] == TIE:
+            held += 1
+        gate = st.get("gate", checked["gate"])
+        p = st["pitch"] + transpose
+        if not 0 <= p <= 127:
+            raise ValueError(f"step {k + 1} transposed by {transpose} is outside MIDI's 0..127")
+        out.append((p, round(k * size, 6), round((held + gate) * size, 6), st["velocity"]))
+    return out
+
+
+def line_across(line: Mapping[str, Any], transposes: Sequence[int], beats_per_bar: float = 4.0) -> list[Note]:
+    """The line played once per entry of `transposes`, back to back, each pass transposed by its entry (semitones):
+    [0, 0, 5, 7] is four passes, the third a fourth up and the last a fifth up. Beats from the first pass's start."""
+    checked = check_line(line)
+    if not transposes or len(transposes) > MAX_TARGETS:
+        raise ValueError(f"a line is played 1 to {MAX_TARGETS} times, not {len(transposes)}")
+    span = checked["bars"] * beats_per_bar
+    return [
+        (p, round(s + i * span, 6), d, v)
+        for i, t in enumerate(transposes)
+        for p, s, d, v in line_to_notes(checked, beats_per_bar, int(t))
+    ]
+
+
+def line_from_notes(
+    notes: Iterable[Sequence[float]], bars: int, steps_per_bar: int = 16, beats_per_bar: float = 4.0
+) -> Line:
+    """The line that notes (pitch, start, duration, velocity; beats from the line's start) make on a straight grid.
+
+    A note snaps to the nearest step; one more than a quarter step from every step, or a second note on a step that
+    is taken, counts in `off_grid`. A note that starts before the one before it ends counts in `overlaps` and cuts
+    that one's ties short (a mono synth retriggers there). The line's `gate` is the gate most notes have; a note
+    with another gets its own."""
+    total = check_grid(bars, steps_per_bar)
+    size = beats_per_bar / steps_per_bar
+    placed: dict[int, tuple[int, int, float]] = {}
+    off_grid = 0
+    for pitch, start, duration, velocity in sorted(notes, key=lambda n: (n[1], n[0])):
+        step = _step_of(start / size, total, 0.0)
+        if step is None or step in placed:
+            off_grid += 1
+            continue
+        placed[step] = (int(pitch), max(1, min(127, round(velocity))), duration / size)
+    steps: list[LineStep | str | None] = [None] * total
+    shape: dict[int, tuple[int, float]] = {}
+    overlaps = 0
+    order = sorted(placed)
+    for i, k in enumerate(order):
+        _, _, length = placed[k]
+        held = max(0, math.ceil(round(length, 4)) - 1)
+        nxt = order[i + 1] if i + 1 < len(order) else total
+        if length > nxt - k + 1e-4:
+            overlaps += 1
+        held = min(held, nxt - k - 1)
+        gate = round(min(1.0, max(0.05, length - held)), 4)
+        shape[k] = (held, gate)
+    gates = Counter(g for _, g in shape.values())
+    most = max(gates.values(), default=0)
+    line_gate = min((g for g, n in gates.items() if n == most), default=DEFAULT_GATE)
+    for k in order:
+        pitch, velocity, _ = placed[k]
+        held, gate = shape[k]
+        st: LineStep = {"pitch": pitch, "velocity": velocity}
+        if abs(gate - line_gate) > 1e-4:
+            st["gate"] = gate
+        steps[k] = st
+        for j in range(1, held + 1):
+            steps[k + j] = TIE
+    return {
+        "bars": bars,
+        "steps_per_bar": steps_per_bar,
+        "steps": steps,
+        "gate": line_gate,
+        "off_grid": off_grid,
+        "overlaps": overlaps,
     }
 
 
@@ -761,6 +933,24 @@ def restore(
         return {"error": str(did["error"]), "blocked": list(did["blocked"])}
     was = did["was"]
     return {"was": None if was is None else {"name": str(was["name"]), "notes": _as_notes(was["notes"])}}
+
+
+def write_line(
+    live: McpTransport,
+    track: TrackRef,
+    bar: int,
+    line: Mapping[str, Any],
+    transposes: Sequence[int] = (0,),
+    name: str | None = None,
+    beats_per_bar: float = 4.0,
+) -> Restored | Blocked:
+    """Make the span from `bar` hold exactly the line played once per entry of `transposes` (line_across), in one
+    MIDI clip covering the whole span: `restore` does the write, so clips are never cut, clips in the way block it,
+    and `was` is what the span held (None: free), enough to undo. One call. `beats_per_bar` must match the song's
+    signature (4.0 in 4/4): the notes are placed in beats."""
+    checked = check_line(line)
+    notes = line_across(checked, transposes, beats_per_bar)
+    return restore(live, track, bar, checked["bars"] * len(transposes), notes, name)
 
 
 class Loop(TypedDict):
