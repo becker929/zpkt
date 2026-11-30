@@ -86,6 +86,7 @@ MOVES = {
     "steps.set",
     "steps.toggle",
     "steps.write",
+    "steps.line",
     "surface.remove",
     "tempo.scale",
     "tempo.set",

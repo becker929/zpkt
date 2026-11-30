@@ -11,6 +11,7 @@ The page, the API and later the MiniLab all pass this one door:
     steps.toggle {track, bar, bars, pitch, step}   flip one step
     steps.set {track, bar, bars, pitch, step, ..}  another velocity or length for a step's note
     steps.write {track, bar, pattern}              the span holds exactly this pattern (swing, clear, another length)
+    steps.line {track, bar, line, transpose?}      a monophonic line (pitch, velocity, gate, ties), passes transposed
     steps.paint {track, from_bar, bars, to: [..]}  stamp the pattern's clip onto other bars
     steps.erase {track, bars: [..], length}        delete the clips of that length that start on those bars
     steps.new_track {name, kit}                    a MIDI track with that kit, in front of the monitor tracks
@@ -678,6 +679,36 @@ def new_track(desk: Desk, cmd: Command) -> Reply:
     }
 
 
+def line(desk: Desk, cmd: Command) -> Reply:
+    """Write a monophonic line (zpkt#227): {"track", "bar", "line": {"bars", "steps_per_bar"?, "steps": [{pitch,
+    velocity, gate?} | pitch | null | "~"], "gate"?}, "transpose"?: [semitones per pass], "name"?}. The span from
+    "bar" (the line's bars times the passes) then holds exactly those notes in one clip, through
+    zpkt.live.steps.write_line; 409 with "blocked" when clips are in the way (nothing has changed). One History
+    row: undo puts back what the span held."""
+    track, bar = the_track(cmd.args), whole(cmd.args, "bar")
+    given = cmd.args.get("line")
+    if not isinstance(given, dict):
+        raise BadRequest("the body needs 'line': {bars, steps: [{pitch, velocity, gate?} | pitch | null | '~']}")
+    shifts = cmd.args.get("transpose", [0])
+    if not isinstance(shifts, list) or not all(isinstance(t, int) and not isinstance(t, bool) for t in shifts):
+        raise BadRequest("'transpose' is a list of semitones, one per pass: [0, 0, 5, 7]")
+    name = cmd.args.get("name")
+    with asking():
+        checked = live_steps.check_line(given)
+        bars = checked["bars"] * len(shifts)
+        did = plain(
+            live_steps.write_line(desk.conn, track, bar, checked, shifts, str(name)[:MAX_NAME] if name else None)
+        )
+    if (refused := in_the_way(did)) is not None:
+        return refused
+    was = did["was"]
+    edited(desk, (track, bar, bars), "write", source_of(cmd.args), clips=was is None)
+    entry = row(
+        desk, cmd, track, "edit", (bar, bars), [(bar, bars, None if was is None else held(was["notes"], was["name"]))]
+    )
+    return 200, {"ok": True, "entry": entry, "track": track, "bar": bar, "bars": bars, "created": was is None}
+
+
 # ---- the table -----------------------------------------------------------------------------------------------------
 
 COMMANDS = {
@@ -688,6 +719,7 @@ COMMANDS = {
     "steps.toggle": toggle,
     "steps.set": set_step,
     "steps.write": write,
+    "steps.line": line,
     "steps.paint": paint,
     "steps.erase": erase,
     "steps.new_track": new_track,

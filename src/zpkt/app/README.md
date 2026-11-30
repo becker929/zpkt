@@ -797,6 +797,7 @@ page's set and the lock and refuses them from an agent. None reads or writes a m
 | `steps.toggle` | `track, bar, bars, pitch, step, velocity?, length?, swing?` | `on, velocity, created, entry` |
 | `steps.set` | `track, bar, bars, pitch, step, velocity?, length?, swing?` | `on, velocity, length, entry` |
 | `steps.write` | `track, bar, pattern, from_bars?` | what `steps.read` gives of the span, `created`, `entry` |
+| `steps.line` | `track, bar, line, transpose?, name?` | a monophonic line (per step: `{pitch, velocity, gate?}`, a pitch, `null` rest or `"~"` tie), one pass per `transpose` entry; `bars`, `created`, `entry` |
 | `steps.paint` | `track, from_bar, bars, to: [bars], total_bars?` | `painted, skipped, replaced, clips, entry` |
 | `steps.erase` | `track, bars: [bars], length, total_bars?` | `erased, skipped, clips, entry` |
 | `steps.new_track` | `name, kit` | `track, index, kit, device, no_undo, entry` |
