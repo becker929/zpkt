@@ -243,3 +243,56 @@ def tempo_track(
             p += step
     y *= 0.5 / np.max(np.abs(y))
     return np.repeat(y[:, None], ch, axis=1)
+
+
+def section_track(
+    sr: int = 44100,
+    bpm: float = 140.0,
+    step_db: float = 3.0,
+    ch: int = 2,
+    seed: int = 0,
+) -> tuple[FloatArray, Json]:
+    """48 bars with known section boundaries, for calibrating sections.boundaries / ramps (zpkt#225).
+
+    Bars 1-8 kick and hats; 9 a 55 Hz bass enters (layer cliff); 17 a 1.2 kHz stab enters (mid cliff); 21 white
+    noise enters over every band, the highs and mids rising a few dB (broadband entry); 25-32 a break, kick and bass
+    out; 33 they return; 37 the stab steps up by step_db (a small step in one band); 41-48 the hats rise 9 dB in a
+    straight line (a graded build, about 1.3 dB a bar). Returns (x, truth) with truth = {boundaries: [bar, ...],
+    ramp: [first, last], ramp_band, step_bar}."""
+    rng = np.random.default_rng(seed)
+    beat = 60 / bpm
+    nbars = 48
+    n = int(nbars * 4 * beat * sr) + sr
+    y = np.zeros(n)
+    k = int(0.25 * sr)
+    t = np.arange(k) / sr
+    kick = np.sin(2 * np.pi * np.cumsum(50 + 150 * np.exp(-t / 0.03)) / sr) * np.exp(-t / 0.1)
+    h = int(0.04 * sr)
+    hat = signal.sosfilt(signal.butter(4, 6000, "high", fs=sr, output="sos"), rng.standard_normal(h))
+    hat *= np.exp(-np.arange(h) / sr / 0.01)
+    nn = int(0.12 * sr)
+    bt = np.arange(nn) / sr
+    bass = np.sin(2 * np.pi * 55 * bt) * np.exp(-bt / 0.08)
+    stab = np.sin(2 * np.pi * 1200 * bt) * np.exp(-bt / 0.04)
+    for q in range(nbars * 4):
+        bar = q // 4 + 1
+        a = int(q * beat * sr)
+        brk = 25 <= bar <= 32
+        if not brk:
+            y[a : a + k] += 0.6 * kick
+        o = int((q + 0.5) * beat * sr)
+        ramp_db = 9.0 * (q - 40 * 4) / (8 * 4 - 1) if bar >= 41 else 0.0
+        y[o : o + h] += 0.2 * 10 ** (ramp_db / 20) * hat
+        if bar >= 9 and not brk:
+            for e in (0.0, 0.5):
+                b0 = int((q + e) * beat * sr)
+                y[b0 : b0 + nn] += 0.8 * bass
+        if bar >= 17:
+            g = 10 ** (step_db / 20) if bar >= 37 else 1.0
+            s0 = int((q + 0.75) * beat * sr)
+            y[s0 : s0 + nn] += 0.15 * g * stab
+    a21 = int(20 * 4 * beat * sr)
+    y[a21:] += 0.02 * rng.standard_normal(n - a21)
+    y *= 0.5 / np.max(np.abs(y))
+    truth: Json = {"boundaries": [9, 17, 21, 25, 33, 37], "ramp": [41, 48], "ramp_band": "high_2k_16k", "step_bar": 37}
+    return np.repeat(y[:, None], ch, axis=1), truth

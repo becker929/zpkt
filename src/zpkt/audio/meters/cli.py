@@ -50,7 +50,7 @@ def cmd_measure(a: argparse.Namespace) -> None:
     with open(base + ".md", "w") as f:
         f.write(md)
     if a.bars:
-        sh["bars"] = _bar_grid(au, a.bpm, a.anchor)
+        sh["bars"] = _bar_grid(au, a.bpm, a.anchor, a.min_jump)
         aio.dump_json(sh, base + ".json")
     if a.json:
         _out(sh, True)
@@ -61,8 +61,9 @@ def cmd_measure(a: argparse.Namespace) -> None:
         print(f"(saved {os.path.relpath(base, LAB)}.md / .json)")
 
 
-def _bar_grid(au: Audio, bpm: float | None, anchor_s: float | None) -> Json:
-    """Tempo (with its evidence), beat 1 and per-bar band levels: sections.tempo_detail, anchor, bar_table."""
+def _bar_grid(au: Audio, bpm: float | None, anchor_s: float | None, min_jump_db: float | None = None) -> Json:
+    """Tempo (with its evidence), beat 1, per-bar band levels and section structure: sections.tempo_detail,
+    anchor, bar_table, structure (boundaries, graded builds, 8-bar phase test)."""
     from . import sections as SE
 
     detail = SE.tempo_detail(au.x, au.sr)
@@ -72,6 +73,7 @@ def _bar_grid(au: Audio, bpm: float | None, anchor_s: float | None) -> Json:
     table["tempo"] = detail
     table["bpm_given"] = bpm is not None
     table["anchor_given"] = anchor_s is not None
+    table["structure"] = SE.structure(table, SE.MIN_JUMP_DB if min_jump_db is None else min_jump_db)
     return table
 
 
@@ -92,7 +94,22 @@ def _bars_markdown(t: Json) -> str:
     n = len(next(iter(t["bands"].values()), []))
     for b in range(n):
         lines.append(f"| {b + 1} | " + " | ".join(f"{v[b]:.1f}" for v in t["bands"].values()) + " |")
-    return "\n".join(lines)
+    return "\n".join(lines + _structure_markdown(t["structure"]))
+
+
+def _structure_markdown(st: Json) -> list[str]:
+    ph = st["phase"]
+    bd = ", ".join(f"{d['bar']} ({d['jump_db']:+.1f} dB {d['band']}, {d['kind']})" for d in st["boundaries"])
+    rp = ", ".join(f"bars {r['bars'][0]}-{r['bars'][1]} ({r['change_db']:+.1f} dB {r['band']})" for r in st["ramps"])
+    return [
+        "",
+        f"## Sections (boundary = a 2-bar step of at least {st['min_jump_db']} dB in one band)",
+        "",
+        f"Boundaries at bars: {bd or 'none'}.",
+        f"Graded builds and fades: {rp or 'none'}.",
+        f"8-bar phase: {ph['on_best_phase']} of {ph['boundaries']} on phase {ph['best_phase']}"
+        f" ({ph['on_phase_0']} on bars 1, 9, 17, ...), permutation p = {ph['p_value']}. Intervals (bars): {ph['intervals']}.",
+    ]
 
 
 def cmd_premaster(a: argparse.Namespace) -> None:
@@ -420,6 +437,13 @@ def parser(prog: str = "mlab") -> argparse.ArgumentParser:
         (["--bars"], {"action": "store_true", "help": "add tempo, beat 1 and per-bar band levels (dB)"}),
         (["--bpm"], {"type": float, "help": "with --bars: use this tempo instead of measuring it"}),
         (["--anchor"], {"type": float, "help": "with --bars: bar 1 starts here (s) instead of at the first sound"}),
+        (
+            ["--min-jump"],
+            {
+                "type": float,
+                "help": "with --bars: smallest 2-bar step (dB) that marks a section boundary (default 2.5)",
+            },
+        ),
         help="full measurement sheet",
     )
     add("premaster", cmd_premaster, F, J, help="Ch.14 premaster checklist")

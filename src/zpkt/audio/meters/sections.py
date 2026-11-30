@@ -17,6 +17,8 @@ plays) so a mix can be compared with references section to section.
   the hats disagree by half a beat).
 - bars: per-bar low (< 100 Hz) and high (2-16 kHz) energy in dB, from anchor_s.
 - bar_table: per-bar dB in the bands of BAR_BANDS (sub, low, mid bite, highs).
+- structure: section boundaries (a 2-bar step of >= MIN_JUMP_DB in any band, cliff or graded), graded
+  builds (straight-line runs of RAMP_BARS bars) and an 8-bar phase permutation test (zpkt#225).
 - kickless runs: bars whose low band is >= 8 dB under the track median.
 - peak window: ~30 s on the bar grid, kick in >= 90 % of bars, most high-band energy.
 
@@ -47,7 +49,12 @@ BAR_BANDS: dict[str, tuple[float, float]] = {
     "low_60_250": (60.0, 250.0),
     "bite_1k_3k2": (1000.0, 3200.0),
     "high_2k_16k": (2000.0, 16000.0),
+    "broad_20_20k": (20.0, 20000.0),  # broadband: an entry spread thinly over every band shows here
 }
+MIN_JUMP_DB = 2.5  # boundary threshold; calibration: a 3 dB step is caught, a 1.5 dB step is not
+CLIFF_FRACTION = 0.7  # a boundary is a cliff when one bar carries this much of the 2-bar step, else graded
+RAMP_BARS = 8  # graded builds: straight-line fits over this many bars
+RAMP_R = 0.9  # ... whose correlation with a line is at least this
 
 
 def onset_envelope(x: FloatArray, sr: int, hop: int = 256, n_fft: int = 1024) -> tuple[FloatArray, float]:
@@ -188,6 +195,106 @@ def bar_table(x: FloatArray, sr: int, bpm: float, anchor_s: float = 0.0) -> Json
             for b in range(nb)
         ]
     return {"bpm": round(bpm, 2), "anchor_s": round(anchor_s, 4), "bar_s": round(bar, 6), "bands": out}
+
+
+def boundaries(table: Json, min_jump_db: float = MIN_JUMP_DB) -> list[Json]:
+    """Section boundaries from a bar_table: bar n (1-based) starts a section when the mean of bars n, n+1 differs
+    from the mean of bars n-2, n-1 by >= min_jump_db in any band of BAR_BANDS (broadband included). Of
+    neighbouring candidates only the strongest is kept. Each boundary: {bar, jump_db (signed), band, kind}, where
+    kind is "cliff" if the single step into bar n carries >= CLIFF_FRACTION of the jump, else "graded".
+    Bars 1, 2 and the last bar cannot start a detected section (no two bars on each side)."""
+    lv = {k: np.asarray(v, float) for k, v in table["bands"].items()}
+    nb = len(next(iter(lv.values()), []))
+    cand: dict[int, tuple[float, str]] = {}
+    for n in range(2, nb - 1):
+        best = max(((lv[k][n : n + 2].mean() - lv[k][n - 2 : n].mean(), k) for k in lv), key=lambda t: abs(t[0]))
+        cand[n] = (float(best[0]), best[1])
+    out: list[Json] = []
+    for n, (j, k) in cand.items():
+        s = abs(j)
+        if s < min_jump_db:
+            continue
+        if s <= abs(cand.get(n - 1, (0.0, ""))[0]) or s < abs(cand.get(n + 1, (0.0, ""))[0]):
+            continue
+        one = float(lv[k][n] - lv[k][n - 1])
+        kind = "cliff" if one * j > 0 and abs(one) >= CLIFF_FRACTION * s else "graded"
+        out.append({"bar": n + 1, "jump_db": round(j, 2), "band": k, "kind": kind})
+    return out
+
+
+def ramps(table: Json, min_jump_db: float = MIN_JUMP_DB, bars_: int = RAMP_BARS, r_min: float = RAMP_R) -> list[Json]:
+    """Graded builds and fades: runs of RAMP_BARS-bar windows whose level in one band fits a straight line
+    (correlation >= r_min) and changes by >= min_jump_db end to end, without a boundary step inside.
+    Each: {bars: [first, last] 1-based, change_db, band}. Overlapping windows in a band merge."""
+    out: list[Json] = []
+    for k, v in table["bands"].items():
+        y = np.asarray(v, float)
+        t = np.arange(bars_)
+        runs: list[list[Any]] = []
+        for a in range(0, len(y) - bars_ + 1):
+            w = y[a : a + bars_]
+            if np.ptp(w) == 0:
+                continue
+            r = float(np.corrcoef(t, w)[0, 1])
+            slope = float(np.polyfit(t, w, 1)[0])
+            if abs(r) < r_min or abs(slope) * (bars_ - 1) < min_jump_db:
+                continue
+            if np.abs(np.diff(w)).max() >= min_jump_db:  # a cliff, not a ramp
+                continue
+            if runs and runs[-1][1] >= a and np.sign(runs[-1][2]) == np.sign(slope):
+                runs[-1][1] = a + bars_ - 1
+            else:
+                runs.append([a, a + bars_ - 1, slope])
+        for a, e, slope in runs:
+            # trim flat bars off both ends: a window fits a line even with a few level bars before the climb
+            while e - a > 1 and (y[a + 1] - y[a]) * np.sign(slope) < 0.3 * abs(slope):
+                a += 1
+            while e - a > 1 and (y[e] - y[e - 1]) * np.sign(slope) < 0.3 * abs(slope):
+                e -= 1
+            if e - a + 1 < bars_ // 2:
+                continue
+            out.append({"bars": [a + 1, e + 1], "change_db": round(float(y[e] - y[a]), 2), "band": k})
+    return out
+
+
+def phase_test(bars_: Sequence[int], n_bars: int, period: int = 8, n_perm: int = 2000, seed: int = 0) -> Json:
+    """Do boundaries fall on a period-bar phrase grid more than chance? The statistic is the count of boundaries
+    on the best phase ((bar - 1) % period); the p-value comes from placing the same number of boundaries at random
+    among the bars a boundary can fall on (3 .. n_bars - 1), so choosing the best phase is paid for. Fixed seed:
+    the same input always gives the same p. Also reports phase 0 (bars 1, 9, 17, ... for period 8) and the
+    intervals between boundaries."""
+    b = sorted(int(v) for v in bars_)
+    elig = np.arange(3, n_bars)
+    res: Json = {"period": period, "boundaries": len(b), "intervals": [int(d) for d in np.diff(b)]}
+    if not b or len(elig) < len(b):
+        return {**res, "best_phase": None, "on_best_phase": 0, "on_phase_0": 0, "p_value": None}
+    counts = np.bincount([(v - 1) % period for v in b], minlength=period)
+    obs = int(counts.max())
+    rng = np.random.default_rng(seed)
+    ph = (elig - 1) % period
+    ge = 0
+    for _ in range(n_perm):
+        pick = rng.choice(len(elig), size=len(b), replace=False)
+        ge += int(np.bincount(ph[pick], minlength=period).max() >= obs)
+    return {
+        **res,
+        "best_phase": int(counts.argmax()),
+        "on_best_phase": obs,
+        "on_phase_0": int(counts[0]),
+        "p_value": round((1 + ge) / (1 + n_perm), 4),
+    }
+
+
+def structure(table: Json, min_jump_db: float = MIN_JUMP_DB, period: int = 8) -> Json:
+    """boundaries + ramps + phase_test on one bar_table (zpkt#225)."""
+    bd = boundaries(table, min_jump_db)
+    nb = len(next(iter(table["bands"].values()), []))
+    return {
+        "min_jump_db": min_jump_db,
+        "boundaries": bd,
+        "ramps": ramps(table, min_jump_db),
+        "phase": phase_test([d["bar"] for d in bd], nb, period),
+    }
 
 
 def kick_mask(low_db: FloatArray) -> BoolArray:

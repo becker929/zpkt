@@ -751,6 +751,70 @@ def check_sections():
     rows.append(
         row("sections", "beat 1 after a 1.5-beat lead-in at 160 BPM (s)", 0.5625, SE.anchor(x, sr), 0.015, "analytic")
     )
+    # section boundaries (zpkt#225): layer cliffs, a broadband entry, an 8-bar break, a small step, a graded build
+    x, tr = siggen.section_track(sr, 140.0, step_db=3.0)
+    st = SE.structure(SE.bar_table(x, sr, 140.0, SE.anchor(x, sr)))
+    found = [d["bar"] for d in st["boundaries"]]
+    hit = len(set(found) & set(tr["boundaries"]))
+    for case, exp, got, tol in (
+        ("boundaries: recall on 6 planted (layers, broadband, break, 3 dB step)", 1.0, hit / len(tr["boundaries"]), 0),
+        ("boundaries: precision (nothing found that was not planted)", 1.0, hit / max(1, len(found)), 0),
+        ("boundaries: the broadband noise entry (bar 21) is found", True, 21 in found, 0),
+        (
+            "boundaries: every planted boundary is a one-bar cliff",
+            True,
+            all(d["kind"] == "cliff" for d in st["boundaries"]),
+            0,
+        ),
+        ("graded build is not reported as a boundary", True, not any(41 < b_ <= 48 for b_ in found), 0),
+    ):
+        rows.append(row("sections", case, exp, got, tol, "planted fault"))
+    rp = [r_ for r_ in st["ramps"] if r_["band"] == tr["ramp_band"]]
+    rows.append(
+        row(
+            "sections",
+            "graded build (hats +9 dB over bars 41-48): first bar",
+            tr["ramp"][0],
+            rp[0]["bars"][0] if rp else -1,
+            1,
+            "planted fault",
+        )
+    )
+    rows.append(
+        row("sections", "graded build: last bar", tr["ramp"][1], rp[0]["bars"][1] if rp else -1, 0, "planted fault")
+    )
+    x, _ = siggen.section_track(sr, 140.0, step_db=1.5)
+    st = SE.structure(SE.bar_table(x, sr, 140.0, SE.anchor(x, sr)))
+    rows.append(
+        row(
+            "sections",
+            f"minimum step: a 1.5 dB step is under min_jump {SE.MIN_JUMP_DB} dB (not found)",
+            False,
+            37 in [d["bar"] for d in st["boundaries"]],
+            0,
+            "planted fault",
+        )
+    )
+    x = siggen.tempo_track(sr, 140.0, bars=32, bass="eighths")
+    st = SE.structure(SE.bar_table(x, sr, 140.0, SE.anchor(x, sr)))
+    rows.append(row("sections", "steady 32-bar loop: no boundaries", 0, len(st["boundaries"]), 0, "planted fault"))
+    on8 = SE.phase_test(list(range(9, 128, 8)), 128)
+    rows.append(
+        row(
+            "sections",
+            "8-bar phase: 15 boundaries all on bars 9, 17, ... of 128: p < 0.001",
+            True,
+            on8["p_value"] < 0.001,
+            0,
+            "analytic",
+        )
+    )
+    rnd = SE.phase_test([4, 11, 19, 30, 46, 53, 70, 85, 99, 118], 128)
+    rows.append(
+        row(
+            "sections", "8-bar phase: 10 boundaries on mixed phases: p > 0.1", True, rnd["p_value"] > 0.1, 0, "analytic"
+        )
+    )
     # planted fault: a one-bar kick dropout inside the peak must not move the window
     x, truth = siggen.song_sections(sr, 150.0, dropout_bar=truth["peak"][0] + 5)
     a = SE.analyze(x, sr)

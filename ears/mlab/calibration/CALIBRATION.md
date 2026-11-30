@@ -1,7 +1,7 @@
 # Calibration report
 
-Generated 2026-11-30 10:11 by `python3 -m mlab calibrate`.
-**124 / 124 checks pass.**
+Generated 2026-11-30 12:49 by `python3 -m mlab calibrate`.
+**143 / 143 checks pass.**
 
 Basis: EBU-3341/3342 and BS.1770 = published test cases, re-synthesised; analytic = closed-form; self-consistency = recovers a known processor; cross-check = independent implementation; planted fault = a defect inserted on purpose.
 
@@ -104,6 +104,17 @@ Basis: EBU-3341/3342 and BS.1770 = published test cases, re-synthesised; analyti
 | sections | tempo of 160 BPM after a 1.5-beat lead-in (BPM) | 160.0 | 160.01 | 0.1 | ✅ | analytic |
 | sections | tempo of 90 BPM, kick every other beat (BPM) | 90.0 | 90.0 | 0.1 | ✅ | analytic |
 | sections | beat 1 after a 1.5-beat lead-in at 160 BPM (s) | 0.5625 | 0.5625 | 0.015 | ✅ | analytic |
+| sections | boundaries: recall on 6 planted (layers, broadband, break, 3 dB step) | 1.0 | 1.0 | 0 | ✅ | planted fault |
+| sections | boundaries: precision (nothing found that was not planted) | 1.0 | 1.0 | 0 | ✅ | planted fault |
+| sections | boundaries: the broadband noise entry (bar 21) is found | True | True | 0 | ✅ | planted fault |
+| sections | boundaries: every planted boundary is a one-bar cliff | True | True | 0 | ✅ | planted fault |
+| sections | graded build is not reported as a boundary | True | True | 0 | ✅ | planted fault |
+| sections | graded build (hats +9 dB over bars 41-48): first bar | 41 | 40 | 1 | ✅ | planted fault |
+| sections | graded build: last bar | 48 | 48 | 0 | ✅ | planted fault |
+| sections | minimum step: a 1.5 dB step is under min_jump 2.5 dB (not found) | False | False | 0 | ✅ | planted fault |
+| sections | steady 32-bar loop: no boundaries | 0 | 0 | 0 | ✅ | planted fault |
+| sections | 8-bar phase: 15 boundaries all on bars 9, 17, ... of 128: p < 0.001 | True | True | 0 | ✅ | analytic |
+| sections | 8-bar phase: 10 boundaries on mixed phases: p > 0.1 | True | True | 0 | ✅ | analytic |
 | sections | peak window survives a one-bar kick dropout | [25, 43] | [25, 43] | 0 | ✅ | planted fault |
 | target | windows for drop 24 s, bar 1.5 s: build, drop (s) | [[0.0, 24.0], [24.0, 48.0]] | [[0.0, 24.0], [24.0, 48.0]] | 0 | ✅ | analytic |
 | target | layout {drop2: bars 16-24} adds 48-60 s | [48.0, 60.0] | [48.0, 60.0] | 0 | ✅ | analytic |
@@ -131,3 +142,11 @@ Basis: EBU-3341/3342 and BS.1770 = published test cases, re-synthesised; analyti
 | eqfit | shelf frequency free in 4-12 kHz: octaves from the 8 kHz applied | 0.0 | -0.0005 | 0.3333333333333333 | ✅ | self-consistency |
 | eqfit | target = the unmodified sum: largest \|fitted gain\| (dB) | 0.0 | 0.0117 | 0.25 | ✅ | self-consistency |
 | eqfit | predicted LUFS change of the applied moves vs measured on the EQ'd sum (LU) | 1.7495 | 1.738 | 0.1 | ✅ | self-consistency |
+| loudness | integrated vs pyloudnorm: pink -20 dBFS | -18.8389 | -18.7973 | 0.1 | ✅ | cross-check |
+| loudness | integrated vs ffmpeg ebur128: pink -20 dBFS | -18.8 | -18.7973 | 0.2 | ✅ | cross-check |
+| loudness | LRA vs ffmpeg ebur128: pink -20 dBFS | 0.0 | 0.056 | 0.5 | ✅ | cross-check |
+| true peak | TP vs ffmpeg ebur128: pink -20 dBFS | -5.4 | -5.4213 | 0.3 | ✅ | cross-check |
+| loudness | integrated vs pyloudnorm: EBU 3342 case 4 | -24.5333 | -24.4919 | 0.1 | ✅ | cross-check |
+| loudness | integrated vs ffmpeg ebur128: EBU 3342 case 4 | -24.5 | -24.4919 | 0.2 | ✅ | cross-check |
+| loudness | LRA vs ffmpeg ebur128: EBU 3342 case 4 | 15.0 | 15.0 | 0.5 | ✅ | cross-check |
+| true peak | TP vs ffmpeg ebur128: EBU 3342 case 4 | -20.0 | -20.0 | 0.3 | ✅ | cross-check |
