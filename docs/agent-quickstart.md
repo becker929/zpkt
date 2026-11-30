@@ -19,7 +19,8 @@ Run them from the repo root with `uv run`.
 2. `zpkt live check` says which set is in front and whether a dialog is open. Run it before you act.
 3. `zpkt live exec "result = song.tempo"` runs Python against Live's object model. Keep each call short.
 4. `zpkt live export take.wav --start 8 --length 32` renders 32 beats from beat 8 through Live's Export dialog.
-5. `zpkt audio measure take.wav` measures the file. Add `--json` for data.
+5. `zpkt audio measure take.wav` measures the file. Add `--json` for data. Add `--bars` for the tempo, where bar 1 starts and each bar's level in four bands
+   (`--bpm` and `--anchor` set them by hand).
 
 `zpkt live ping` tests the connection. Reads and `ping` work without the app.
 

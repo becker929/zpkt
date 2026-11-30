@@ -198,3 +198,48 @@ def song_sections(
     y[a:e] += 0.01 * pad
     y *= 0.5 / np.max(np.abs(y))
     return np.repeat(y[:, None], ch, axis=1), truth
+
+
+def tempo_track(
+    sr: int = 44100,
+    bpm: float = 120.0,
+    bars: int = 24,
+    lead_beats: float = 0.0,
+    bass: str | None = None,
+    kick_every: int = 1,
+    ch: int = 2,
+    seed: int = 0,
+) -> FloatArray:
+    """A track with a known tempo and beat 1, for calibrating sections.tempo and anchor.
+
+    A 50-200 Hz kick every `kick_every` beats (2 = half-time feel: the tempo is still `bpm`), off-beat hats, and
+    optionally a 55 Hz bass on straight eighths (bass="eighths") or dotted eighths (bass="dotted"), after
+    `lead_beats` beats of silence. Beat 1 is at lead_beats * 60 / bpm seconds."""
+    rng = np.random.default_rng(seed)
+    beat = 60 / bpm
+    n = int((lead_beats + bars * 4) * beat * sr) + sr
+    y = np.zeros(n)
+    k = int(0.25 * sr)
+    t = np.arange(k) / sr
+    kick = np.sin(2 * np.pi * np.cumsum(50 + 150 * np.exp(-t / 0.03)) / sr) * np.exp(-t / 0.1)
+    h = int(0.04 * sr)
+    hat = signal.sosfilt(signal.butter(4, 6000, "high", fs=sr, output="sos"), rng.standard_normal(h))
+    hat *= np.exp(-np.arange(h) / sr / 0.01)
+    nb_ = int(0.12 * sr)
+    bt = np.arange(nb_) / sr
+    note = np.sin(2 * np.pi * 55 * bt) * np.exp(-bt / 0.05)
+    for q in range(bars * 4):
+        a = int((lead_beats + q) * beat * sr)
+        if q % kick_every == 0:
+            y[a : a + k] += 0.6 * kick
+        o = int((lead_beats + q + 0.5) * beat * sr)
+        y[o : o + h] += 0.05 * hat
+    if bass:
+        step = {"eighths": 0.5, "dotted": 0.75}[bass]
+        p = 0.0
+        while p < bars * 4:
+            a = int((lead_beats + p) * beat * sr)
+            y[a : a + nb_] += 0.3 * note
+            p += step
+    y *= 0.5 / np.max(np.abs(y))
+    return np.repeat(y[:, None], ch, axis=1)

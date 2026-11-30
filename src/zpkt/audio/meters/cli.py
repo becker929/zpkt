@@ -49,11 +49,50 @@ def cmd_measure(a: argparse.Namespace) -> None:
     aio.dump_json(sh, base + ".json")
     with open(base + ".md", "w") as f:
         f.write(md)
+    if a.bars:
+        sh["bars"] = _bar_grid(au, a.bpm, a.anchor)
+        aio.dump_json(sh, base + ".json")
     if a.json:
         _out(sh, True)
     else:
         print(md)
+        if a.bars:
+            print(_bars_markdown(sh["bars"]))
         print(f"(saved {os.path.relpath(base, LAB)}.md / .json)")
+
+
+def _bar_grid(au: Audio, bpm: float | None, anchor_s: float | None) -> Json:
+    """Tempo (with its evidence), beat 1 and per-bar band levels: sections.tempo_detail, anchor, bar_table."""
+    from . import sections as SE
+
+    detail = SE.tempo_detail(au.x, au.sr)
+    use = bpm or detail["bpm"]
+    at = SE.anchor(au.x, au.sr) if anchor_s is None else anchor_s
+    table = SE.bar_table(au.x, au.sr, use, at)
+    table["tempo"] = detail
+    table["bpm_given"] = bpm is not None
+    table["anchor_given"] = anchor_s is not None
+    return table
+
+
+def _bars_markdown(t: Json) -> str:
+    d = t["tempo"]
+    rel = ", ".join(f"{b} ({s})" for b, s in d["relatives"])
+    lines = [
+        "",
+        f"## Bar grid: {t['bpm']} BPM ({'given' if t['bpm_given'] else 'measured'}), "
+        f"bar 1 at {t['anchor_s']:.4f} s ({'given' if t['anchor_given'] else 'first sound'})",
+        "",
+        f"Measured {d['bpm']} BPM. Relatives scored against it: {rel or 'none in range'}. "
+        f"Half-beat kick ratios on the way up: {d['half_beat'] or 'none'}. Kick IOI modes (s, count): {d['kick_ioi_modes_s']}.",
+        "",
+        "| bar | " + " | ".join(t["bands"]) + " |",
+        "|---:|" + "---:|" * len(t["bands"]),
+    ]
+    n = len(next(iter(t["bands"].values()), []))
+    for b in range(n):
+        lines.append(f"| {b + 1} | " + " | ".join(f"{v[b]:.1f}" for v in t["bands"].values()) + " |")
+    return "\n".join(lines)
 
 
 def cmd_premaster(a: argparse.Namespace) -> None:
@@ -372,7 +411,17 @@ def parser(prog: str = "mlab") -> argparse.ArgumentParser:
     Arg = tuple[list[str], dict[str, Any]]
     F: Arg = (["file"], {})
     J: Arg = (["--json"], {"action": "store_true"})
-    add("measure", cmd_measure, F, J, (["--codecs"], {"action": "store_true"}), help="full measurement sheet")
+    add(
+        "measure",
+        cmd_measure,
+        F,
+        J,
+        (["--codecs"], {"action": "store_true"}),
+        (["--bars"], {"action": "store_true", "help": "add tempo, beat 1 and per-bar band levels (dB)"}),
+        (["--bpm"], {"type": float, "help": "with --bars: use this tempo instead of measuring it"}),
+        (["--anchor"], {"type": float, "help": "with --bars: bar 1 starts here (s) instead of at the first sound"}),
+        help="full measurement sheet",
+    )
     add("premaster", cmd_premaster, F, J, help="Ch.14 premaster checklist")
     add(
         "deliver",
