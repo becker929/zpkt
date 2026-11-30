@@ -6,6 +6,12 @@ how many corpus standard deviations away it is. With the DCLAP model it also rep
 similarity to the corpus centre and the nearest tracks.
 
 The corpus is yours: no audio or measurements ship with ears. Loudness, peak and spectra need no corpus.
+
+Version 2 (zpkt#224) keeps, besides the analyzer's spectral scalars, the calibrated meters' craft measures
+(`craft`: loudness, true peak, PLR, block crest, DC, stereo by band, mid bite, crush) and the rhythm meter's
+(bpm, r4, r16, 16th-grid offset), and each track's provenance (codec, sample rate, bit depth, lossless, URL). A
+lossy file's peaks and flat tops are the codec's, not the master's: LOSSY_SENSITIVE measures leave lossy tracks
+out of the corpus statistics unless `include_lossy` is set, and say how many were left out.
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ import numpy as np
 
 from .models import AudioProfile
 
-VERSION = 1
+VERSION = 2
 AUDIO = {".wav", ".aif", ".aiff", ".flac", ".mp3", ".m4a", ".ogg"}
 DEFAULT_PATH = "~/.cache/zpkt/corpus.json"
 
@@ -29,6 +35,63 @@ DEFAULT_PATH = "~/.cache/zpkt/corpus.json"
 def default_path() -> Path:
     """$EARS_CORPUS, else ~/.cache/zpkt/corpus.json."""
     return Path(os.environ.get("EARS_CORPUS") or DEFAULT_PATH).expanduser()
+
+
+LOSSY_SENSITIVE = frozenset(
+    {"sample_peak_db", "true_peak_db", "plr_db", "crush_near_ceiling_pct", "crush_flat_tops_per_s", "crush_flag"}
+)
+STEREO_BANDS = {"20_120": (20, 120), "500_2000": (500, 2000), "2000_8000": (2000, 8000)}
+BITE_HZ, BODY_HZ = (1000.0, 3200.0), (60.0, 250.0)
+
+
+def craft(path: str | Path, url: str | None = None) -> tuple[dict[str, float], dict[str, Any]]:
+    """The calibrated measures of one file (zpkt.audio.meters) and its provenance.
+
+    Measures: lufs_integrated, sample_peak_db, true_peak_db, plr_db, block_crest_median_db, dc_dbfs (the larger
+    channel), stereo_corr_20_120 / _500_2000 / _2000_8000, mid_bite_db (1-3.2 kHz power over 60-250 Hz, dB),
+    crush_near_ceiling_pct, crush_flat_tops_per_s, crush_flag (1 when checks.crush_note speaks), bpm, r4, r16,
+    trough_db and grid_offset_ms (meters.rhythm). Provenance: codec, sample_rate, bit_depth (None for lossy),
+    lossless, url."""
+    from . import checks
+    from .meters import dynamics, rhythm
+    from .meters import io as aio
+    from .meters import loudness as L
+    from .meters import spectrum as S
+    from .meters.util import dc_offset_db
+
+    au = aio.load(str(path))
+    x, sr = au.x, au.sr
+    lres = L.analyze(x, sr)
+    f, p = S.psd(x, sr)
+    bite = float(p[(f >= BITE_HZ[0]) & (f < BITE_HZ[1])].sum())
+    body = float(p[(f >= BODY_HZ[0]) & (f < BODY_HZ[1])].sum())
+    stereo = {f"{int(r['band_hz'][0])}_{int(r['band_hz'][1])}": r["correlation"] for r in S.stereo_by_band(x, sr)}
+    cr = checks.crush(x, sr)
+    rh = rhythm.analyze(x, sr)
+    out: dict[str, float | None] = {
+        "lufs_integrated": lres.integrated,
+        "sample_peak_db": lres.sample_peak,
+        "true_peak_db": lres.true_peak,
+        "plr_db": lres.plr,
+        "block_crest_median_db": dynamics.analyze(x, sr, lres).get("block_crest_median_db"),
+        "dc_dbfs": max(dc_offset_db(x, sr)),
+        "mid_bite_db": 10 * np.log10(bite / body) if bite > 0 and body > 0 else None,
+        "crush_near_ceiling_pct": cr.get("near_ceiling_pct"),
+        "crush_flat_tops_per_s": cr.get("flat_tops_per_s"),
+        "crush_flag": None if cr.get("ceiling_db") is None else float(checks.crush_note(cr) is not None),
+        **{k: rh.get(k) for k in ("bpm", "r4", "r16", "trough_db", "grid_offset_ms")},
+        **{f"stereo_corr_{name}": stereo.get(f"{lo}_{hi}") for name, (lo, hi) in STEREO_BANDS.items()},
+    }
+    meta = au.meta()
+    bits = {"PCM_16": 16, "PCM_24": 24, "PCM_32": 32, "FLOAT": 32, "DOUBLE": 64, "PCM_U8": 8, "PCM_S8": 8}
+    provenance = {
+        "codec": str(meta.get("subtype") or meta.get("format") or Path(path).suffix.lstrip(".")).lower(),
+        "sample_rate": int(sr),
+        "bit_depth": None if meta.get("lossy") else bits.get(str(meta.get("subtype") or "").upper()),
+        "lossless": not bool(meta.get("lossy")),
+        "url": url,
+    }
+    return {k: float(v) for k, v in out.items() if v is not None and np.isfinite(v)}, provenance
 
 
 def features(profile: AudioProfile) -> dict[str, float]:
@@ -51,7 +114,12 @@ def features(profile: AudioProfile) -> dict[str, float]:
 
 
 def audio_files(folder: Path) -> list[Path]:
-    return sorted(p for p in folder.rglob("*") if p.suffix.lower() in AUDIO and not p.name.startswith("."))
+    """Every audio file under `folder`, following linked folders (a corpus is often a folder of links)."""
+    found = []
+    for root, dirs, names in os.walk(folder, followlinks=True):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        found += [Path(root) / n for n in names if Path(n).suffix.lower() in AUDIO and not n.startswith(".")]
+    return sorted(found)
 
 
 def build(
@@ -60,9 +128,15 @@ def build(
     embeddings: bool = True,
     analyze: Callable[..., AudioProfile] | None = None,
     progress: Callable[[int, int, Path], None] | None = None,
+    urls: dict[str, str] | None = None,
+    include_lossy: bool = False,
+    measure_craft: Callable[..., tuple[dict[str, float], dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """Measure every audio file under `folder` and return the corpus (see `save`). Files that fail to load are
-    listed under "skipped" with the reason."""
+    listed under "skipped" with the reason. `urls` maps a track's path in the folder (or a folder above it) to
+    where it came from, kept in its provenance. `include_lossy` keeps lossy files in the LOSSY_SENSITIVE
+    statistics."""
+    craft_of = measure_craft or craft
     if analyze is None:
         from .analyzer import analyze as measure
     else:
@@ -78,6 +152,13 @@ def build(
             progress(i, len(files), path)
         profile = measure(str(path), run_embeddings=embeddings)
         feats = features(profile)
+        rel = str(path.relative_to(folder))
+        provenance: dict[str, Any] = {}
+        try:
+            calibrated, provenance = craft_of(path, _url_for(rel, urls))
+            feats.update(calibrated)  # the calibrated loudness and peak replace the analyzer's
+        except Exception as exc:  # a file the meters cannot read still keeps the analyzer's measures
+            profile.errors.append(f"craft: {exc}")
         if not feats:
             skipped.append({"path": str(path.relative_to(folder)), "why": "; ".join(profile.errors) or "no measures"})
             continue
@@ -86,6 +167,7 @@ def build(
                 "path": str(path.relative_to(folder)),
                 "seconds": round(profile.duration_seconds, 2),
                 "features": feats,
+                "provenance": provenance,
                 "embedding": profile.embedding,
             }
         )
@@ -97,14 +179,32 @@ def build(
         "root": str(folder),
         "tracks": tracks,
         "skipped": skipped,
-        "stats": _stats(tracks),
+        "include_lossy": include_lossy,
+        "stats": _stats(tracks, include_lossy),
     }
 
 
-def _stats(tracks: Iterable[dict[str, Any]]) -> dict[str, dict[str, float]]:
+def _url_for(rel: str, urls: dict[str, str] | None) -> str | None:
+    """The URL for a track: its own path's, else the nearest folder above it that has one."""
+    if not urls:
+        return None
+    parts = Path(rel).parts
+    for k in range(len(parts), 0, -1):
+        got = urls.get(str(Path(*parts[:k])))
+        if got:
+            return got
+    return None
+
+
+def _stats(tracks: Iterable[dict[str, Any]], include_lossy: bool = False) -> dict[str, dict[str, float]]:
     columns: dict[str, list[float]] = {}
+    left_out: dict[str, int] = {}
     for track in tracks:
+        lossy = track.get("provenance", {}).get("lossless") is False
         for name, value in track["features"].items():
+            if lossy and not include_lossy and name in LOSSY_SENSITIVE:
+                left_out[name] = left_out.get(name, 0) + 1
+                continue
             columns.setdefault(name, []).append(value)
     stats = {}
     for name, values in columns.items():
@@ -112,6 +212,7 @@ def _stats(tracks: Iterable[dict[str, Any]]) -> dict[str, dict[str, float]]:
         p10, p50, p90 = np.percentile(v, [10, 50, 90])
         stats[name] = {
             "n": len(v),
+            "lossy_left_out": left_out.get(name, 0),
             "mean": float(v.mean()),
             "std": float(v.std()),
             "p10": float(p10),
@@ -142,8 +243,11 @@ def _unit(vectors: np.ndarray) -> np.ndarray:
     return vectors / (np.linalg.norm(vectors, axis=-1, keepdims=True) + 1e-12)
 
 
-def distance(profile: AudioProfile, corpus: dict[str, Any], *, nearest: int = 3) -> dict[str, Any]:
-    """Where `profile` sits in `corpus`.
+def distance(
+    profile: AudioProfile, corpus: dict[str, Any], *, nearest: int = 3, calibrated: dict[str, float] | None = None
+) -> dict[str, Any]:
+    """Where `profile` sits in `corpus`. `calibrated` is the render's `craft` measures; they replace the
+    analyzer's of the same name, as in `build`.
 
     "measures": per measure, the render's value, the corpus median, p10 and p90, z (corpus standard deviations
     from the corpus mean; None when the corpus does not vary) and inside (within p10..p90).
@@ -151,7 +255,8 @@ def distance(profile: AudioProfile, corpus: dict[str, Any], *, nearest: int = 3)
     same similarity for the corpus's own tracks (median, p10) and the nearest tracks.
     """
     measures = {}
-    for name, value in features(profile).items():
+    values = {**features(profile), **(calibrated or {})}
+    for name, value in values.items():
         s = corpus["stats"].get(name)
         if not s:
             continue
@@ -162,6 +267,8 @@ def distance(profile: AudioProfile, corpus: dict[str, Any], *, nearest: int = 3)
             "p90": s["p90"],
             "z": (value - s["mean"]) / s["std"] if s["std"] > 0 else None,
             "inside": s["p10"] <= value <= s["p90"],
+            "n": s.get("n"),
+            "lossy_left_out": s.get("lossy_left_out", 0),
         }
     embedding = None
     with_vectors = [t for t in corpus["tracks"] if t.get("embedding")]

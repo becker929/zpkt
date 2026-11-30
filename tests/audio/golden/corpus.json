@@ -1,13 +1,13 @@
 {
  "built": {
-  "version": 1,
+  "version": 2,
   "tracks": [
    {
     "path": "a.wav",
     "seconds": 2.0,
     "features": {
-     "lufs_integrated": -16.90046478659883,
-     "true_peak_db": -12.244632908274124,
+     "lufs_integrated": -16.855493094623057,
+     "true_peak_db": -12.215048118630992,
      "band_sub": 0.6480437816149717,
      "band_low": 0.0013616147737443758,
      "band_mid": 0.29842200605022123,
@@ -17,7 +17,26 @@
      "spectral_rolloff_hz": 17751.326171875,
      "spectral_bandwidth_hz": 6946.9609375,
      "spectral_flatness": 0.042284123599529266,
-     "onset_strength": 0.9213545322418213
+     "onset_strength": 0.9213545322418213,
+     "sample_peak_db": -12.270782090876518,
+     "plr_db": 4.6404449759920645,
+     "block_crest_median_db": 8.05,
+     "dc_dbfs": -76.1135487713612,
+     "mid_bite_db": -3.430567071300743,
+     "crush_near_ceiling_pct": 0.01,
+     "crush_flat_tops_per_s": 0.0,
+     "crush_flag": 0.0,
+     "bpm": 89.1,
+     "stereo_corr_20_120": -0.048,
+     "stereo_corr_500_2000": 0.004,
+     "stereo_corr_2000_8000": -0.004
+    },
+    "provenance": {
+     "codec": "float",
+     "sample_rate": 44100,
+     "bit_depth": 32,
+     "lossless": true,
+     "url": null
     },
     "embedding": null
    },
@@ -25,8 +44,8 @@
     "path": "c.wav",
     "seconds": 2.0,
     "features": {
-     "lufs_integrated": -10.888482354400434,
-     "true_peak_db": -5.682105151946571,
+     "lufs_integrated": -10.843508539774259,
+     "true_peak_db": -5.723277414431766,
      "band_sub": 0.6470329970727676,
      "band_low": 0.0014973127736927362,
      "band_mid": 0.29971789614609146,
@@ -36,7 +55,26 @@
      "spectral_rolloff_hz": 17793.146484375,
      "spectral_bandwidth_hz": 6963.271484375,
      "spectral_flatness": 0.042224448174238205,
-     "onset_strength": 0.9193151593208313
+     "onset_strength": 0.9193151593208313,
+     "sample_peak_db": -6.010106905132149,
+     "plr_db": 5.120231125342493,
+     "block_crest_median_db": 8.03,
+     "dc_dbfs": -83.41894989087577,
+     "mid_bite_db": -3.4047791453342047,
+     "crush_near_ceiling_pct": 0.01,
+     "crush_flat_tops_per_s": 0.0,
+     "crush_flag": 0.0,
+     "bpm": 126.82,
+     "stereo_corr_20_120": -0.018,
+     "stereo_corr_500_2000": 0.005,
+     "stereo_corr_2000_8000": 0.002
+    },
+    "provenance": {
+     "codec": "float",
+     "sample_rate": 44100,
+     "bit_depth": 32,
+     "lossless": true,
+     "url": null
     },
     "embedding": null
    },
@@ -44,8 +82,8 @@
     "path": "deep/b.wav",
     "seconds": 2.0,
     "features": {
-     "lufs_integrated": -13.38742684092299,
-     "true_peak_db": -8.726714087275017,
+     "lufs_integrated": -13.342456142189773,
+     "true_peak_db": -8.737910737000234,
      "band_sub": 0.6477141270487926,
      "band_low": 0.001329190150220795,
      "band_mid": 0.29889483808106176,
@@ -55,7 +93,26 @@
      "spectral_rolloff_hz": 17766.38671875,
      "spectral_bandwidth_hz": 6950.43798828125,
      "spectral_flatness": 0.042259879410266876,
-     "onset_strength": 0.9088917970657349
+     "onset_strength": 0.9088917970657349,
+     "sample_peak_db": -8.737904121420733,
+     "plr_db": 4.604545405189539,
+     "block_crest_median_db": 7.94,
+     "dc_dbfs": -79.40479630821355,
+     "mid_bite_db": -3.4269605014356355,
+     "crush_near_ceiling_pct": 0.01,
+     "crush_flat_tops_per_s": 0.0,
+     "crush_flag": 0.0,
+     "bpm": 161.5,
+     "stereo_corr_20_120": -0.005,
+     "stereo_corr_500_2000": 0.006,
+     "stereo_corr_2000_8000": 0.001
+    },
+    "provenance": {
+     "codec": "float",
+     "sample_rate": 44100,
+     "bit_depth": 32,
+     "lossless": true,
+     "url": null
     },
     "embedding": null
    }
@@ -63,28 +120,32 @@
   "skipped": [
    {
     "path": "broken.flac",
-    "why": "audio load failed: Error opening '<refs>/broken.flac': Format not recognised."
+    "why": "audio load failed: Error opening '<refs>/broken.flac': Format not recognised.; craft: Error opening '<refs>/broken.flac': Format not recognised."
    }
   ],
+  "include_lossy": false,
   "stats": {
    "lufs_integrated": {
     "n": 3,
-    "mean": -13.725457993974084,
-    "std": 2.4659929692506317,
-    "p10": -16.197857197463662,
-    "median": -13.38742684092299,
-    "p90": -11.388271251704944
+    "lossy_left_out": 0,
+    "mean": -13.680485925529029,
+    "std": 2.465993737860853,
+    "p10": -16.152885704136402,
+    "median": -13.342456142189773,
+    "p90": -11.343298060257363
    },
    "true_peak_db": {
     "n": 3,
-    "mean": -8.884484049165236,
-    "std": 2.681462431683939,
-    "p10": -11.541049144074302,
-    "median": -8.726714087275017,
-    "p90": -6.29102693901226
+    "lossy_left_out": 0,
+    "mean": -8.892078756687665,
+    "std": 2.6524953726250042,
+    "p10": -11.51962064230484,
+    "median": -8.737910737000234,
+    "p90": -6.32620407894546
    },
    "band_sub": {
     "n": 3,
+    "lossy_left_out": 0,
     "mean": 0.647596968578844,
     "std": 0.0004208847253110135,
     "p10": 0.6471692230679726,
@@ -93,6 +154,7 @@
    },
    "band_low": {
     "n": 3,
+    "lossy_left_out": 0,
     "mean": 0.0013960392325526357,
     "std": 7.282438535707303e-05,
     "p10": 0.0013356750749255113,
@@ -101,6 +163,7 @@
    },
    "band_mid": {
     "n": 3,
+    "lossy_left_out": 0,
     "mean": 0.29901158009245815,
     "std": 0.0005354464231288935,
     "p10": 0.29851657245638935,
@@ -109,6 +172,7 @@
    },
    "band_high": {
     "n": 3,
+    "lossy_left_out": 0,
     "mean": 0.026142067770418807,
     "std": 0.0001581817350828288,
     "p10": 0.025995298415494538,
@@ -117,6 +181,7 @@
    },
    "band_air": {
     "n": 3,
+    "lossy_left_out": 0,
     "mean": 0.025853344325726415,
     "std": 0.00015142039086298066,
     "p10": 0.02572640966051267,
@@ -125,6 +190,7 @@
    },
    "spectral_centroid_hz": {
     "n": 3,
+    "lossy_left_out": 0,
     "mean": 8830.5234375,
     "std": 5.172569020890771,
     "p10": 8826.231640625,
@@ -133,6 +199,7 @@
    },
    "spectral_rolloff_hz": {
     "n": 3,
+    "lossy_left_out": 0,
     "mean": 17770.286458333332,
     "std": 17.29432683498217,
     "p10": 17754.33828125,
@@ -141,6 +208,7 @@
    },
    "spectral_bandwidth_hz": {
     "n": 3,
+    "lossy_left_out": 0,
     "mean": 6953.556803385417,
     "std": 7.014448924939467,
     "p10": 6947.65634765625,
@@ -149,6 +217,7 @@
    },
    "spectral_flatness": {
     "n": 3,
+    "lossy_left_out": 0,
     "mean": 0.042256150394678116,
     "std": 2.450466981159817e-05,
     "p10": 0.042231534421443936,
@@ -157,11 +226,120 @@
    },
    "onset_strength": {
     "n": 3,
+    "lossy_left_out": 0,
     "mean": 0.9165204962094625,
     "std": 0.005458177256609249,
     "p10": 0.9109764695167542,
     "median": 0.9193151593208313,
     "p90": 0.9209466576576233
+   },
+   "sample_peak_db": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": -9.006264372476467,
+    "std": 2.5629444477799153,
+    "p10": -11.56420649698536,
+    "median": -8.737904121420733,
+    "p90": -6.555666348389866
+   },
+   "plr_db": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": 4.788407168841365,
+    "std": 0.235092249095255,
+    "p10": 4.611725319350044,
+    "median": 4.6404449759920645,
+    "p90": 5.024273895472407
+   },
+   "block_crest_median_db": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": 8.006666666666666,
+    "std": 0.04784233364802434,
+    "p10": 7.958,
+    "median": 8.03,
+    "p90": 8.046000000000001
+   },
+   "dc_dbfs": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": -79.64576499015017,
+    "std": 2.9872809050491487,
+    "p10": -82.61611917434332,
+    "median": -79.40479630821355,
+    "p90": -76.77179827873167
+   },
+   "mid_bite_db": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": -3.4207689060235276,
+    "std": 0.01140193468157461,
+    "p10": -3.4298457573277217,
+    "median": -3.4269605014356355,
+    "p90": -3.409215416554491
+   },
+   "crush_near_ceiling_pct": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": 0.01,
+    "std": 0.0,
+    "p10": 0.01,
+    "median": 0.01,
+    "p90": 0.01
+   },
+   "crush_flat_tops_per_s": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": 0.0,
+    "std": 0.0,
+    "p10": 0.0,
+    "median": 0.0,
+    "p90": 0.0
+   },
+   "crush_flag": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": 0.0,
+    "std": 0.0,
+    "p10": 0.0,
+    "median": 0.0,
+    "p90": 0.0
+   },
+   "bpm": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": 125.80666666666666,
+    "std": 29.56586019193233,
+    "p10": 96.64399999999999,
+    "median": 126.82,
+    "p90": 154.564
+   },
+   "stereo_corr_20_120": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": -0.02366666666666667,
+    "std": 0.01800617178142601,
+    "p10": -0.042,
+    "median": -0.018,
+    "p90": -0.007599999999999999
+   },
+   "stereo_corr_500_2000": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": 0.005,
+    "std": 0.000816496580927726,
+    "p10": 0.0042,
+    "median": 0.005,
+    "p90": 0.0058000000000000005
+   },
+   "stereo_corr_2000_8000": {
+    "n": 3,
+    "lossy_left_out": 0,
+    "mean": -0.0003333333333333333,
+    "std": 0.0026246692913372703,
+    "p10": -0.003,
+    "median": 0.001,
+    "p90": 0.0018000000000000002
    }
   }
  },
@@ -176,19 +354,23 @@
   "measures": {
    "lufs_integrated": {
     "value": -10.886722901791378,
-    "median": -13.38742684092299,
-    "p10": -16.197857197463662,
-    "p90": -11.388271251704944,
-    "z": 1.1511529544406378,
-    "inside": false
+    "median": -13.342456142189773,
+    "p10": -16.152885704136402,
+    "p90": -11.343298060257363,
+    "z": 1.1329157008164683,
+    "inside": false,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "true_peak_db": {
     "value": -5.777612752757484,
-    "median": -8.726714087275017,
-    "p10": -11.541049144074302,
-    "p90": -6.29102693901226,
-    "z": 1.1586480793828087,
-    "inside": false
+    "median": -8.737910737000234,
+    "p10": -11.51962064230484,
+    "p90": -6.32620407894546,
+    "z": 1.1741645380696721,
+    "inside": false,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "band_sub": {
     "value": 0.6462281596513937,
@@ -196,7 +378,9 @@
     "p10": 0.6471692230679726,
     "p90": 0.6479778507017359,
     "z": -3.2522181137336323,
-    "inside": false
+    "inside": false,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "band_low": {
     "value": 0.0014505181600619349,
@@ -204,7 +388,9 @@
     "p10": 0.0013356750749255113,
     "p90": 0.001470173173703064,
     "z": 0.7480863345729275,
-    "inside": true
+    "inside": true,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "band_mid": {
     "value": 0.3003758209601542,
@@ -212,7 +398,9 @@
     "p10": 0.29851657245638935,
     "p90": 0.2995532845330855,
     "z": 2.547856907370993,
-    "inside": false
+    "inside": false,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "band_high": {
     "value": 0.025827215705122596,
@@ -220,7 +408,9 @@
     "p10": 0.025995298415494538,
     "p90": 0.02630193259014601,
     "z": -1.9904451366103937,
-    "inside": false
+    "inside": false,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "band_air": {
     "value": 0.026118285523267594,
@@ -228,7 +418,9 @@
     "p10": 0.02572640966051267,
     "p90": 0.026007615415157566,
     "z": 1.7497062055593464,
-    "inside": false
+    "inside": false,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "spectral_centroid_hz": {
     "value": 8847.48828125,
@@ -236,7 +428,9 @@
     "p10": 8826.231640625,
     "p90": 8835.789453125,
     "z": 3.279771363414011,
-    "inside": false
+    "inside": false,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "spectral_rolloff_hz": {
     "value": 17791.03125,
@@ -244,7 +438,9 @@
     "p10": 17754.33828125,
     "p90": 17787.79453125,
     "z": 1.1995142606363995,
-    "inside": false
+    "inside": false,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "spectral_bandwidth_hz": {
     "value": 6962.328125,
@@ -252,7 +448,9 @@
     "p10": 6947.65634765625,
     "p90": 6960.70478515625,
     "z": 1.2504648203221074,
-    "inside": false
+    "inside": false,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "spectral_flatness": {
     "value": 0.04226480424404144,
@@ -260,7 +458,9 @@
     "p10": 0.042231534421443936,
     "p90": 0.04227927476167679,
     "z": 0.3531510291655153,
-    "inside": true
+    "inside": true,
+    "n": 3,
+    "lossy_left_out": 0
    },
    "onset_strength": {
     "value": 0.9132672548294067,
@@ -268,7 +468,9 @@
     "p10": 0.9109764695167542,
     "p90": 0.9209466576576233,
     "z": -0.5960307309764384,
-    "inside": true
+    "inside": true,
+    "n": 3,
+    "lossy_left_out": 0
    }
   },
   "embedding": {

@@ -113,6 +113,13 @@ def corpus_build(
         typer.Option("--out", help="Corpus file to write (default $EARS_CORPUS, else ~/.cache/zpkt/corpus.json)."),
     ] = None,
     no_embeddings: Annotated[bool, typer.Option("--no-embeddings", help="Skip DCLAP embeddings.")] = False,
+    urls: Annotated[
+        Path | None,
+        typer.Option("--urls", help="JSON file mapping a track's or a folder's path in FOLDER to its source URL."),
+    ] = None,
+    include_lossy: Annotated[
+        bool, typer.Option("--include-lossy", help="Keep lossy files in the peak, PLR and crush statistics.")
+    ] = False,
 ) -> None:
     """Measure every track in FOLDER once and write the corpus file."""
     from . import corpus as _corpus
@@ -125,15 +132,22 @@ def corpus_build(
         err_console.print(f"[dim]{i + 1}/{n}[/dim] {path.name}")
 
     try:
-        built = _corpus.build(folder, embeddings=not no_embeddings, progress=progress)
+        sources = json.loads(urls.read_text()) if urls else None
+        built = _corpus.build(
+            folder, embeddings=not no_embeddings, progress=progress, urls=sources, include_lossy=include_lossy
+        )
     except ValueError as exc:
         err_console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1) from None
     path = _corpus.save(built, out or _corpus.default_path())
     with_vectors = sum(1 for t in built["tracks"] if t.get("embedding"))
+    lossy = sum(1 for t in built["tracks"] if t.get("provenance", {}).get("lossless") is False)
     console.print(
-        f"{len(built['tracks'])} tracks ({with_vectors} with embeddings, {len(built['skipped'])} skipped) -> {path}"
+        f"{len(built['tracks'])} tracks ({with_vectors} with embeddings, {lossy} lossy, "
+        f"{len(built['skipped'])} skipped) -> {path}"
     )
+    if lossy and not include_lossy:
+        console.print(f"[dim]The {lossy} lossy tracks are left out of the peak, PLR and crush statistics.[/dim]")
     if not no_embeddings and not with_vectors:
         console.print("[yellow]No embeddings: set EARS_DCLAP_MODEL (see the README). Measures still work.[/yellow]")
 
@@ -161,7 +175,8 @@ def corpus_distance(
         err_console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1) from None
     profile = _analyze(str(audio_path), run_embeddings=not no_embeddings)
-    result = _corpus.distance(profile, loaded)
+    calibrated, _ = _corpus.craft(audio_path)
+    result = _corpus.distance(profile, loaded, calibrated=calibrated)
     if json_out:
         print(json.dumps(result))
         return
