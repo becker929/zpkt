@@ -142,6 +142,10 @@ class Settings:
     # code you allowed an agent to run for good (zpkt.app.abilities): the rig's abilities_dir
     abilities_dir: Path = field(default_factory=lambda: config.rig().abilities_dir)
     hosts: tuple[str, ...] = ()  # more Host names the web server answers for (ZPKT_APP_HOSTS); see web.host_allowed
+    # the secret the app's own pages carry as a cookie, so a write "as you" needs a page this server served (or a
+    # Bearer token); None: an Origin of this site is enough (the tests). ZPKT_PAGE_SECRET_FILE moves it.
+    page_secret_file: Path | None = None
+    bus_log_file: Path | None = None  # every command the bus answered, one JSON line each; None keeps none
     home_set: str | None = None  # the set sources.json was written for (its pages, references); None: set_name
     # the desk's own references (viz_dir, align_beat, references, reference_grids) while on a song of its own
     home_refs: tuple[Path, float, tuple[str, ...], dict[str, tuple[float, float]]] | None = None
@@ -168,6 +172,10 @@ class Settings:
             pages_dir=config.rig().sets_dir / "pages" / sources["set"],
             changes_file=changes.path_for(sources["set"]),
             hosts=hosts_from_env(),
+            page_secret_file=Path(
+                os.environ.get("ZPKT_PAGE_SECRET_FILE", str(Path.home() / ".config" / "zpkt" / "page-secret"))
+            ),
+            bus_log_file=history.history_dir() / "bus-log.jsonl",
         )
         return home if set_name == home.set_name else home.for_song(set_name)
 
@@ -273,6 +281,7 @@ class Desk:
             lock=lambda: self.conn.exclusive(wait_s=5.0),
             version_before=self.version_before,
             gate=Gate(dialogs=_live_dialogs if self.real_live else None),
+            log_file=self.settings.bus_log_file,
         )
         register_all(bus, self)
         change.register(bus, self)

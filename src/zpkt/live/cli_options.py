@@ -54,6 +54,13 @@ def reach(factory: Callable[..., _T], host: str, port: int | None, **kwargs: Any
     return factory(host, port, **kwargs)
 
 
+DIRECT_OVER_APP = "ZPKT_DIRECT_OVER_APP"  # "1": a person knows the app is running and sends around it anyway
+DIRECT_WHILE_APP = (
+    "The app is running and holds Live, so a change cannot go around it (--direct / ZPKT_LIVE_VIA=direct). Send it "
+    "through the app (leave out --direct), stop the app first, or set ZPKT_DIRECT_OVER_APP=1 if you are sure."
+)
+
+
 def connect(
     factory: Callable[..., McpTransport],
     host: str,
@@ -77,12 +84,16 @@ def connect(
             return factory(host, port, **kwargs)
         client = make_client("cli")
         return AppTransport(client=client) if client.up() else factory(host, port, **kwargs)
+    client = make_client("cli")
+    if forced_direct and port is None and os.environ.get(DIRECT_OVER_APP) != "1" and client.up():
+        # The app holds Live under its own lock; a change sent around it could land between two of the app's calls
+        # (a render, a batch). One door while the app runs (supervisory audit, 30 Nov 2026).
+        fail(DIRECT_WHILE_APP)
     if direct:
         print(NOT_RECORDED, file=sys.stderr)
         return factory(host, port, **kwargs)
     if forced_direct:
         return factory(host, port, **kwargs)
-    client = make_client("cli")
     if not client.up():
         fail(APP_NOT_RUNNING)
     return AppTransport(client=client)

@@ -11,13 +11,17 @@ and POST /api/command takes any kind. The server holds no state of its own; the 
 
 from __future__ import annotations
 
+import contextlib
+import hmac
 import json
+import os
 import queue
 import re
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, ClassVar
@@ -69,6 +73,29 @@ SHARED_TYPES = {
     ".svg": "image/svg+xml",
 }
 SHARED_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
+
+
+PAGE_COOKIE = "zpkt_page"
+
+
+def page_secret(path: Path | None) -> str | None:
+    """The page secret kept in `path` (made the first time, readable by its owner only); None without a path."""
+    if path is None:
+        return None
+    try:
+        text = path.read_text().strip()
+        if text:
+            return text
+    except FileNotFoundError:
+        pass
+    import secrets
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = secrets.token_urlsafe(32)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    return text
 
 
 def pager_start_code(cfg: dict[str, Any], udp_port: int) -> str:
@@ -338,6 +365,12 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, code: int, body: bytes, ctype: str) -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if ctype.startswith("text/html"):
+            secret = page_secret(self.desk.settings.page_secret_file)
+            if secret:  # the app's own pages carry it back on every write (SameSite: never from another site)
+                self.send_header(
+                    "Set-Cookie", f"{PAGE_COOKIE}={secret}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
+                )
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -492,6 +525,18 @@ class Handler(BaseHTTPRequestHandler):
         if not self._mounted():
             self._json(error_body("not found"), 404)
 
+    def _from_our_page(self) -> bool:
+        """Did a page this server served send this write? Its cookie carries the page secret. An Origin alone can be
+        written by any program on this Mac, so it is not enough to act as you. No secret configured: Origin is."""
+        secret = page_secret(self.desk.settings.page_secret_file)
+        if not secret:
+            return True
+        cookies = SimpleCookie()
+        with contextlib.suppress(Exception):
+            cookies.load(self.headers.get("Cookie") or "")
+        got = cookies.get(PAGE_COOKIE)
+        return got is not None and hmac.compare_digest(got.value, secret)
+
     def _refuse_host(self) -> bool:
         """Answer 403 to a request for a name this server does not answer for (DNS rebinding); True when it did."""
         if host_allowed(self.headers.get("Host"), self.desk.settings.hosts):
@@ -539,6 +584,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self.headers.get("Origin") and not has_token(self.headers.get("Authorization")):
             return self._json(
                 error_body("a write needs a page of this site (Origin) or a Bearer token: use the API"), 401
+            )
+        if not has_token(self.headers.get("Authorization")) and not self._from_our_page():
+            return self._json(
+                error_body("a write as you needs a page this server served: reload the page (or use the API)"), 401
             )
         if urlparse(self.path).path == "/api/references/upload":
             return self._upload_reference()

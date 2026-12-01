@@ -52,6 +52,7 @@ APPROVED_BY_USER = "user"
 MUSIC_FLAG = "~/.config/zpkt/working-on-music"  # while this file exists, only you move Live
 PEOPLE: frozenset[str] = frozenset({"you", "minilab"})  # who the music flag lets through: hands on the controls
 KEEP_LOG = 200
+LOG_ARGS = 20_000  # characters of a command's arguments kept in the lasting log
 VERSIONED_KEEP = 500  # groups remembered as already checkpointed
 
 
@@ -274,6 +275,7 @@ class Bus:
         version_before: Callable[[str], None] | None = None,
         clock: Callable[[], float] = time.time,
         gate: Gate | None = None,
+        log_file: Any = None,
     ) -> None:
         """`guard` is the wrong-set guard (None: no check); `lock()` gives the context that holds Live for a command;
         `version_before(group)` saves an automatic version before an agent's first change of a group; `gate` makes
@@ -281,6 +283,7 @@ class Bus:
         self.table: dict[str, Spec] = {}
         self.guard, self._lock, self.version_before, self.clock = guard, lock, version_before, clock
         self.gate = gate
+        self.log_file = log_file  # a Path: every answered command appended as one JSON line (who, kind, args, status)
         self.log: deque[dict[str, Any]] = deque(maxlen=KEEP_LOG)
         self._versioned: dict[str, None] = {}  # recent groups, oldest first
         self._mutex = threading.Lock()
@@ -297,11 +300,34 @@ class Bus:
     def submit(self, cmd: Command) -> Reply:
         """Check the command, run its handler, log it. Never raises for a refused or failed command: it answers."""
         reply = self._run(cmd)
+        entry = {"at": self.clock(), "kind": cmd.kind, "who": cmd.who, "status": reply[0], "group": cmd.group}
         with self._mutex:
-            self.log.append(
-                {"at": self.clock(), "kind": cmd.kind, "who": cmd.who, "status": reply[0], "group": cmd.group}
-            )
+            self.log.append(entry)
+        if self.log_file is not None:
+            self._keep(entry, cmd, reply)
         return reply
+
+    def _keep(self, entry: dict[str, Any], cmd: Command, reply: Reply) -> None:
+        """Append the command to the lasting log: what was asked (arguments in full up to LOG_ARGS characters, so
+        the code a `live.run` ran is kept), by whom, and what came of it. A failure to write never stops a command."""
+        import hashlib
+        import json
+        from pathlib import Path
+
+        try:
+            args = json.dumps(cmd.args, sort_keys=True, default=str)
+            line = dict(
+                entry,
+                args=args[:LOG_ARGS],
+                args_sha256=hashlib.sha256(args.encode()).hexdigest(),
+                error=str(reply[1].get("error", ""))[:300] or None,
+            )
+            path = Path(self.log_file)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with self._mutex, path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(line) + "\n")
+        except Exception as exc:  # the log is for people afterwards; the command already happened
+            log.warning("app: could not keep the command log (%s)", type(exc).__name__)
 
     def _run(self, cmd: Command) -> Reply:
         spec = self.table.get(cmd.kind)
