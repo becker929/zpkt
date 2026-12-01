@@ -30,6 +30,7 @@ MOVES = {
     "live.set_tempo": {"bpm": 91.0},
     "live.transport": {"action": "play"},
     "live.render_loop": {"out": "x.wav"},
+    "live.save_set": {},  # names no set: refused by the guard before its own lab-only check
     "state.put": {"state": {}},
     "page.apply": {"name": "ghost"},
     "panel.apply": {"name": "ghost"},
