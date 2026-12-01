@@ -98,16 +98,20 @@ def watch(
         help="Answer a Live message box rig.answer_for calls plain (Return/Escape; never 'recover'). Default: off.",
     ),
     as_json: bool = typer.Option(False, "--json", help="Print the status as JSON."),
+    repair: bool = typer.Option(
+        True, "--repair/--no-repair", help="Choose Live's audio output again when it has none (the default)."
+    ),
 ) -> None:
     """One watchdog look (a LaunchAgent runs it every 120 s): rig check without playing, foreign prompts, Hammerspoon
     and osascript liveness, audio lines in Live's log. Writes ~/Library/Logs/zpkt/watch.json and pages new problems.
-    Never restarts, kills or presses anything (except the opt-in above). Exits 0: the status file is the answer."""
+    Never restarts or kills anything. It repairs one fault by itself: Live with no audio output device (it chooses
+    the last device that worked, as a soft `rig reset` does); it presses nothing else unless asked above. Exits 0: the status file is the answer."""
     import os
 
     os.environ.setdefault("ZPKT_UI_TIMEOUT", "15")  # the watchdog's GUI reads give up sooner than a step's
     from zpkt.live import rigwatch
 
-    status = rigwatch.run_once(answer_safe=answer_safe_dialogs)
+    status = rigwatch.run_once(answer_safe=answer_safe_dialogs, repair=repair)
     if as_json:
         print(json.dumps(status))
     elif status.get("skipped"):

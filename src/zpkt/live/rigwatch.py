@@ -168,7 +168,7 @@ def page(problems: list[Problem], topic: str | None, send: Sender) -> tuple[bool
     """(sent, note). The note never holds the topic, even when the sender's error quotes the URL."""
     if not topic:
         return False, f"no ntfy topic in the Keychain (service {KEYCHAIN_SERVICE}); nothing sent"
-    title = f"zpkt rig: {len(problems)} new problem(s)"
+    title = f"Rig watchdog (zpkt, not Mossy): {len(problems)} new problem(s)"
     body = "\n".join(f"- {p.text}" for p in problems)[:3500]
     body += "\nRunbook: src/zpkt/live/README.md, 'When the watchdog pages you'."
     try:
@@ -211,6 +211,7 @@ class Deps:
     send: Sender = send_ntfy
     answer: Callable[[rig.Report], None] = field(default_factory=lambda: lambda r: rig.answer_dialogs(r, rounds=1))
     holder: Callable[[], dict[str, Any]] = field(default_factory=lambda: _holder)
+    repair_device: Callable[[rig.Report], bool] = rig.choose_device
     clock: Callable[[], float] = time.time
 
 
@@ -256,8 +257,15 @@ def _safe_to_answer(h: rig.Health, prompts: list[sysprompts.Prompt], busy: dict[
     return None
 
 
-def run_once(*, answer_safe: bool = False, paths: Paths | None = None, deps: Deps | None = None) -> dict[str, Any]:
-    """One look at the rig; returns the status it wrote. Never raises for what it finds."""
+def run_once(
+    *, answer_safe: bool = False, repair: bool = True, paths: Paths | None = None, deps: Deps | None = None
+) -> dict[str, Any]:
+    """One look at the rig; returns the status it wrote. Never raises for what it finds.
+
+    With `repair` (the default) it fixes the one fault it can fix safely by itself: Live with no audio output device
+    ("Audio is disabled"), by choosing the last device that worked in Live's Settings (rig.choose_device, as a soft
+    `rig reset` does). Not while a prompt is up or another job holds Live. A repair that works is recorded and not
+    paged; one that fails is paged with the rest."""
     paths, deps = paths or Paths(), deps or Deps()
     now = deps.clock()
     state = _load(paths.state)
@@ -281,6 +289,22 @@ def run_once(*, answer_safe: bool = False, paths: Paths | None = None, deps: Dep
     probes: list[Probe] = guarded("supervisor", deps.supervisors, [])
     offset = state.get("log_offset")
     hits, new_offset = guarded("log", lambda: deps.audio_log(offset if isinstance(offset, int) else None), ([], offset))
+
+    repaired: dict[str, Any] = {"asked": repair}
+    if repair and h.live_running and h.device == rig.NO_DEVICE:
+        held = guarded("hold", deps.holder, {"what": "unknown"})
+        if prompts:
+            repaired["skipped"] = "a prompt is up: a person answers it first"
+        elif held:
+            repaired["skipped"] = f"Live is held ({held.get('what', 'unknown')})"
+        else:
+            report = rig.Report()
+            ok = bool(guarded("repair", lambda: deps.repair_device(report), False))
+            repaired.update(steps=report.steps, ok=ok)
+            if ok:
+                h = guarded("rig", deps.check, h)
+                if h.device != rig.NO_DEVICE:
+                    hits = [x for x in hits if "Audio is disabled" not in x and "No Device" not in x]
 
     # rig.check also lists the prompts (rig._foreign_prompts); the watchdog files them under their own kind
     problems += [Problem("prompt", f"foreign prompt: {p}") for p in prompts]
@@ -321,6 +345,7 @@ def run_once(*, answer_safe: bool = False, paths: Paths | None = None, deps: Dep
         supervisors=[p.as_dict() for p in probes],
         audio_log=hits[-10:],
         answer=answered,
+        repair=repaired,
         rig=h.as_dict(),
     )
     _write(paths, status, {"log_offset": new_offset, "paged": paged})
