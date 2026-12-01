@@ -1,0 +1,289 @@
+{
+  "file": {
+    "path": "/private/tmp/claude-501/-Users-anthonybecker-Desktop/a9e93065-d72f-4b85-b114-978e60ef6243/scratchpad/bass_4_3.wav",
+    "sr": 48000,
+    "channels": 2,
+    "duration_s": 8.054,
+    "subtype": "PCM_16",
+    "format": "WAV",
+    "lossy": false
+  },
+  "loudness": {
+    "integrated": -29.53,
+    "momentary_max": -27.22,
+    "short_term_max": -29.13,
+    "lra": 0.84,
+    "lra_low": -30.04,
+    "lra_high": -29.2,
+    "sample_peak": -11.06,
+    "true_peak": -11.05,
+    "plr": 18.48,
+    "psr_min": 17.86
+  },
+  "dynamics": {
+    "crest_db": 16.67,
+    "plr_db": 18.48,
+    "psr_min_db": 17.86,
+    "k20_rms_db": -4.72,
+    "k14_rms_db": -10.72,
+    "lra_lu": 0.84,
+    "short_term_p95_minus_p10": 0.84,
+    "short_term_max_minus_integrated": 0.39,
+    "block_crest_median_db": 15.61,
+    "block_crest_p10_db": 13.3,
+    "block_crest_p90_db": 17.28,
+    "onsets": 15,
+    "transient_contrast_median_db": 10.09
+  },
+  "tonal": {
+    "slope_db_per_oct": -8.46,
+    "centroid_hz": 115.0,
+    "group.sub": -2.21,
+    "group.bass": -5.96,
+    "group.low_mid": -9.25,
+    "group.mid": -17.34,
+    "group.upper_mid": -32.56,
+    "group.presence": -34.6,
+    "group.air": -35.24
+  },
+  "third_octave": [
+    [
+      25.1,
+      -37.86
+    ],
+    [
+      31.6,
+      -37.05
+    ],
+    [
+      39.8,
+      -42.08
+    ],
+    [
+      50.1,
+      -46.5
+    ],
+    [
+      63.1,
+      -47.46
+    ],
+    [
+      79.4,
+      -46.37
+    ],
+    [
+      100.0,
+      -43.93
+    ],
+    [
+      125.9,
+      -44.47
+    ],
+    [
+      158.5,
+      -41.62
+    ],
+    [
+      199.5,
+      -40.15
+    ],
+    [
+      251.2,
+      -42.18
+    ],
+    [
+      316.2,
+      -41.6
+    ],
+    [
+      398.1,
+      -44.04
+    ],
+    [
+      501.2,
+      -47.06
+    ],
+    [
+      631.0,
+      -49.23
+    ],
+    [
+      794.3,
+      -52.92
+    ],
+    [
+      1000.0,
+      -59.04
+    ],
+    [
+      1258.9,
+      -64.05
+    ],
+    [
+      1584.9,
+      -67.13
+    ],
+    [
+      1995.3,
+      -67.47
+    ],
+    [
+      2511.9,
+      -66.74
+    ],
+    [
+      3162.3,
+      -65.16
+    ],
+    [
+      3981.1,
+      -66.34
+    ],
+    [
+      5011.9,
+      -67.03
+    ],
+    [
+      6309.6,
+      -69.61
+    ],
+    [
+      7943.3,
+      -71.23
+    ],
+    [
+      10000.0,
+      -71.9
+    ],
+    [
+      12589.3,
+      -70.7
+    ],
+    [
+      15848.9,
+      -68.64
+    ],
+    [
+      19952.6,
+      -68.9
+    ]
+  ],
+  "stereo": [
+    {
+      "band_hz": [
+        20,
+        120
+      ],
+      "correlation": 0.998,
+      "side_minus_mid_db": -29.53
+    },
+    {
+      "band_hz": [
+        120,
+        500
+      ],
+      "correlation": 0.964,
+      "side_minus_mid_db": -17.42
+    },
+    {
+      "band_hz": [
+        500,
+        2000
+      ],
+      "correlation": 0.961,
+      "side_minus_mid_db": -16.98
+    },
+    {
+      "band_hz": [
+        2000,
+        8000
+      ],
+      "correlation": 0.919,
+      "side_minus_mid_db": -13.73
+    },
+    {
+      "band_hz": [
+        8000,
+        20000
+      ],
+      "correlation": 0.981,
+      "side_minus_mid_db": -20.28
+    }
+  ],
+  "word_length": {
+    "container": "PCM_16",
+    "sample_rate": 48000,
+    "lossy": false,
+    "effective_bits": 16,
+    "dc_offset_dbfs": [
+      -57.62,
+      -57.62
+    ],
+    "dc_steady": false,
+    "dc_max_dbfs": -57.62,
+    "digital_zero_blocks_100ms": 2,
+    "quietest_blocks_dbfs": -56.61,
+    "reference_floors_dbfs_at_16_bits": {
+      "none": -101.1,
+      "rpdf": -98.09,
+      "tpdf": -96.33
+    },
+    "quiet_region_tilt_db": -31.95,
+    "verdict": "digital silence present and no floor elsewhere: undithered, or dither gated in silence"
+  },
+  "delivery": {
+    "integrated": -29.53,
+    "true_peak": -11.05,
+    "normalization": {
+      "youtube": {
+        "gain_db": 0.0,
+        "playback_lufs": -29.53,
+        "playback_true_peak": -11.05,
+        "note": "observed; applies to uploads incl. Shorts (assumed)"
+      },
+      "spotify": {
+        "gain_db": 10.05,
+        "playback_lufs": -19.48,
+        "playback_true_peak": -1.0,
+        "note": "documented by Spotify; up-gain limited by peak headroom"
+      },
+      "apple_music": {
+        "gain_db": 10.05,
+        "playback_lufs": -19.48,
+        "playback_true_peak": -1.0,
+        "note": "Sound Check; reported"
+      },
+      "tidal": {
+        "gain_db": 0.0,
+        "playback_lufs": -29.53,
+        "playback_true_peak": -11.05,
+        "note": "reported"
+      },
+      "amazon_music": {
+        "gain_db": 0.0,
+        "playback_lufs": -29.53,
+        "playback_true_peak": -11.05,
+        "note": "reported, varies"
+      },
+      "soundcloud": {
+        "gain_db": 0.0,
+        "playback_lufs": -29.53,
+        "playback_true_peak": -11.05,
+        "note": "no normalisation reported"
+      },
+      "instagram": {
+        "gain_db": 0.0,
+        "playback_lufs": -29.53,
+        "playback_true_peak": -11.05,
+        "note": "undocumented; measure a real upload"
+      },
+      "tiktok": {
+        "gain_db": 0.0,
+        "playback_lufs": -29.53,
+        "playback_true_peak": -11.05,
+        "note": "undocumented; measure a real upload"
+      }
+    },
+    "advice": []
+  }
+}
