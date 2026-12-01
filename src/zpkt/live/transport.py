@@ -124,12 +124,13 @@ class LiveClient(Transport):
         )
 
     @staticmethod
-    def via_app(who: str = "cli") -> McpTransport:
+    def via_app(who: str = "cli", expect_set: str | None = None) -> McpTransport:
         """A transport that sends the code to the zpkt app instead of to Live: the app's one connection, its lock,
-        its log (who: cli, booth, demo or agent). One line to switch a caller; docs/app-clients.md."""
+        its log (who: cli, booth, demo or agent). One line to switch a caller; docs/app-clients.md. `expect_set`
+        names the set every move is for (a lab agent's `lab_` set)."""
         from zpkt.live.app_transport import AppTransport
 
-        return AppTransport(who)
+        return AppTransport(who, expect_set=expect_set)
 
     @staticmethod
     def default(who: str = "cli", **kwargs: Any) -> McpTransport:
