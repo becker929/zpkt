@@ -54,6 +54,21 @@ def test_hard_clipping_is_flat_tops(clean):
     assert got["flat_tops_per_s"] > checks.FLAT_TOPS_PER_S and checks.crush_note(got)
 
 
+def test_one_channel_limited_shows_on_that_channel():
+    """zpkt#233: a limiter's flat tops on one side are filled in on the mid by the other side."""
+    got = checks.crush(siggen.one_side_clipped(SR, side=1), SR)
+    assert got["by_channel"]["mid"]["flat_tops_per_s"] < checks.FLAT_TOPS_PER_S
+    assert got["by_channel"]["right"]["flat_tops_per_s"] > checks.FLAT_TOPS_PER_S
+    assert got["flat_tops_per_s"] == got["by_channel"]["right"]["flat_tops_per_s"] and got["worst"] == "right"
+    assert "right channel" in (checks.crush_note(got) or "")
+    assert checks.crush(siggen.one_side_clipped(SR, side=0), SR)["worst"] == "left"
+
+
+def test_mono_reads_the_mid_only():
+    got = checks.crush(siggen.one_side_clipped(SR)[:, 1], SR)
+    assert set(got["by_channel"]) == {"mid"} and got["worst"] == "mid"
+
+
 def test_level_and_eq_add_nothing_but_clipping_does(clean):
     eqd = dsp.eq(clean, SR, [{"type": "highshelf", "f": 4000, "gain_db": 4.0, "q": 0.707}]) * 0.5
     linear = checks.added(clean, eqd, SR)

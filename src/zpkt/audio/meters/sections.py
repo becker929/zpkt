@@ -8,9 +8,17 @@ plays) so a mix can be compared with references section to section.
   2 and 4 beats (the subdivisions keep 4/5 and 4/3 relatives out: 128 scored
   above 160 on HW002 when only 1-32 beat lags counted). Half against double,
   which autocorrelation cannot tell apart, is settled by the kick band: the
-  tempo doubles while 35-120 Hz attacks also land halfway through the beat.
-  Then a 1-32 beat comb refines it within 1 %, 0.01 BPM steps. tempo_detail()
-  returns the evidence: relatives' scores, the half-beat ratios and kick IOIs.
+  tempo doubles while 35-120 Hz attacks also land halfway through the beat,
+  and, unless they land there as hard as on it (HALF_BEAT_SURE), while the
+  full-band onsets do too (SUB_OCTAVE_RATIO): an 88 BPM track whose bass hits
+  every 8th read 176 before (zpkt#233). Then a 1-32 beat comb refines it
+  within 1 %, 0.01 BPM steps, never outside the range. tempo_detail() returns
+  the evidence: relatives' scores, the half-beat ratios, kick IOIs and pulse.
+- pulse: the share of the onset envelope's variance that repeats with the beat
+  (the envelope folded on the beat, 0-1, less what folding keeps of noise). Beat
+  tracks read 0.4-0.9, a drone or noise 0-0.01; under PULSE_MIN a track has no pulse and its tempo means
+  little (rhythm.analyze and the corpus's rhythm statistics leave it out). It is a
+  ratio, so a file with next to no onsets (a steady test tone) can read any value.
 - anchor: where beat 1 falls (s): the first sound. A render starting on bar 1,
   or after leading silence, reads right; a pickup, count-in or fade-in needs an
   explicit anchor (the beat phase can't settle it: in HW002 the kick band and
@@ -18,7 +26,8 @@ plays) so a mix can be compared with references section to section.
 - bars: per-bar low (< 100 Hz) and high (2-16 kHz) energy in dB, from anchor_s.
 - bar_table: per-bar dB in the bands of BAR_BANDS (sub, low, mid bite, highs).
 - structure: section boundaries (a 2-bar step of >= MIN_JUMP_DB in any band, cliff or graded), graded
-  builds (straight-line runs of RAMP_BARS bars) and an 8-bar phase permutation test (zpkt#225).
+  builds and fades (straight-line runs of RAMP_BARS bars, one per stretch however many bands move; terminal
+  fades marked fade_in / fade_out) and an 8-bar phase permutation test (zpkt#225).
 - kickless runs: bars whose low band is >= 8 dB under the track median.
 - peak window: ~30 s on the bar grid, kick in >= 90 % of bars, most high-band energy.
 
@@ -43,6 +52,12 @@ PEAK_S = 30.0
 PEAK_KICK_FRACTION = 0.9
 TEMPO_RANGE = (70.0, 180.0)
 HALF_BEAT_RATIO = 0.5  # kick-band peak halfway through the beat, as a fraction of the main peak, that doubles
+HALF_BEAT_SURE = 0.9  # ... and that doubles on its own; between the two the full-band onsets must agree:
+SUB_OCTAVE_RATIO = 0.9  # full-band onset peak halfway through the beat over the main one (8th bass at 85-90:
+# 0.71-0.80; true doubles 0.97-1.0), the onsets smoothed over an 8th of the beat so tempo drift does not move it
+PULSE_MIN = 0.1  # pulse under this: no beat (synthetic drone and noise 0-0.01, beat tracks 0.4-0.9)
+KICK_IOI_MIN_S = 0.25  # kick IOIs shorter than this are not counted (0.15 s caught 16th basslines, zpkt#233)
+PULSE_BINS = 64
 KICK_BAND_HZ = (35.0, 120.0)
 BAR_BANDS: dict[str, tuple[float, float]] = {
     "sub_20_120": (20.0, 120.0),
@@ -93,8 +108,14 @@ def _fold(env: FloatArray, period: float, nb: int = 32) -> FloatArray:
     return prof - np.median(prof)
 
 
+def _smooth(env: FloatArray, frames: float) -> FloatArray:
+    """env, floored at 0 and smoothed by a Hann window `frames` wide."""
+    k = max(1, round(frames))
+    return np.convolve(env - env.min(), np.hanning(k + 2)[1:-1], "same")
+
+
 def _half_beat_ratio(attacks: FloatArray, fps: float, bpm: float) -> float:
-    """Kick-band attacks folded over one beat: the peak halfway through it over the main peak."""
+    """An onset curve folded over one beat: the peak halfway through it over the main peak."""
     prof = _fold(attacks, 60 * fps / bpm)
     k = int(np.argmax(prof))
     if prof[k] <= 0:
@@ -103,11 +124,41 @@ def _half_beat_ratio(attacks: FloatArray, fps: float, bpm: float) -> float:
     return float(max(prof[(k + nb // 2 + j) % nb] for j in (-1, 0, 1)) / prof[k])
 
 
+def _pulse(env: FloatArray, fps: float, bpm: float) -> float:
+    """Share of the onset envelope's variance that repeats with the beat: the envelope folded on the beat into
+    PULSE_BINS phases, the variance of that profile over the envelope's own, less what folding noise keeps."""
+    period = 60 * fps / bpm
+    n = int(len(env) // period)
+    m = int(n * period)
+    if n < 4 or m <= 2 * PULSE_BINS:
+        return 0.0
+    e = env[:m]
+    v = float(e.var())
+    if v <= 0:
+        return 0.0
+    ph = ((np.arange(m) % period) / period * PULSE_BINS).astype(int) % PULSE_BINS
+    prof = np.bincount(ph, weights=e, minlength=PULSE_BINS) / np.maximum(np.bincount(ph, minlength=PULSE_BINS), 1)
+    chance = PULSE_BINS / m  # what folding keeps of an envelope with no beat at all: short files keep more
+    return float(max(0.0, (prof.var() / v - chance) / (1 - chance)))
+
+
+def pulse(x: FloatArray, sr: int, bpm: float) -> float:
+    """Pulse confidence at bpm, 0-1 (see the module docstring); under PULSE_MIN the track has no beat."""
+    env, fps = onset_envelope(x, sr)
+    return round(_pulse(env, fps, bpm), 3)
+
+
 def tempo_detail(
-    x: FloatArray, sr: int, lo: float = TEMPO_RANGE[0], hi: float = TEMPO_RANGE[1], step: float = 0.01
+    x: FloatArray,
+    sr: int,
+    lo: float = TEMPO_RANGE[0],
+    hi: float = TEMPO_RANGE[1],
+    step: float = 0.01,
+    ioi_min_s: float = KICK_IOI_MIN_S,
 ) -> Json:
-    """Tempo with its evidence: {bpm, relatives: [[bpm, score vs pick]], half_beat: [[bpm, ratio]],
-    kick_ioi_modes_s: [[seconds, count]]}. See the module docstring for the method."""
+    """Tempo with its evidence: {bpm, pulse, has_pulse, relatives: [[bpm, score vs pick]], half_beat: [[bpm,
+    kick-band ratio, full-band ratio]], kick_ioi_modes_s: [[seconds, count]]}. Kick IOIs under ioi_min_s are not
+    counted. See the module docstring for the method."""
     env, fps = onset_envelope(x, sr)
     ac = _autocorr(env)
     lag = np.arange(len(ac))
@@ -127,22 +178,31 @@ def tempo_detail(
     half = []
     while pick * 2 <= hi:
         r = _half_beat_ratio(attacks, fps, pick)
-        half.append([round(pick, 2), round(r, 2)])
-        if r < HALF_BEAT_RATIO:
+        whole = _half_beat_ratio(_smooth(env, 60 * fps / pick / 8), fps, pick)  # do all onsets split the beat?
+        half.append([round(pick, 2), round(r, 2), round(whole, 2)])
+        if r < HALF_BEAT_RATIO or (r < HALF_BEAT_SURE and whole < SUB_OCTAVE_RATIO):
             break
         pick *= 2
-    fine = np.arange(pick * 0.99, pick * 1.01, step)
-    pick = float(fine[int(np.argmax(score(fine, [(k, 1.0) for k in (1, 2, 4, 8, 16, 32)])))])
+    fine = np.arange(max(lo, pick * 0.99), min(hi, pick * 1.01), step)
+    pick = float(fine[int(np.argmax(score(fine, [(k, 1.0) for k in (1, 2, 4, 8, 16, 32)])))]) if len(fine) else pick
     best = float(score(np.array([pick]), sub)[0])
     rel = []
     for f in (0.5, 0.75, 0.8, 1.25, 4 / 3, 2.0):
         b = pick * f
         if lo <= b <= hi:
             rel.append([round(b, 2), round(float(score(np.array([b]), sub)[0]) / best, 3) if best else None])
-    pk, _ = signal.find_peaks(attacks, height=np.percentile(attacks, 95), distance=max(1, int(0.15 * fps)))
-    hist, edges = np.histogram(np.diff(pk) / fps, bins=np.arange(0.15, 1.5, 0.01))
+    pk, _ = signal.find_peaks(attacks, height=np.percentile(attacks, 95), distance=max(1, int(ioi_min_s * fps)))
+    hist, edges = np.histogram(np.diff(pk) / fps, bins=np.arange(ioi_min_s, 1.5, 0.01))
     modes = [[round(float(edges[i] + 0.005), 3), int(hist[i])] for i in np.argsort(hist)[::-1][:3] if hist[i]]
-    return {"bpm": round(pick, 2), "relatives": rel, "half_beat": half, "kick_ioi_modes_s": modes}
+    pl = round(_pulse(env, fps, pick), 3)
+    return {
+        "bpm": round(pick, 2),
+        "pulse": pl,
+        "has_pulse": pl >= PULSE_MIN,
+        "relatives": rel,
+        "half_beat": half,
+        "kick_ioi_modes_s": modes,
+    }
 
 
 def tempo(x: FloatArray, sr: int, lo: float = TEMPO_RANGE[0], hi: float = TEMPO_RANGE[1], step: float = 0.01) -> float:
@@ -224,11 +284,16 @@ def boundaries(table: Json, min_jump_db: float = MIN_JUMP_DB) -> list[Json]:
 
 def ramps(table: Json, min_jump_db: float = MIN_JUMP_DB, bars_: int = RAMP_BARS, r_min: float = RAMP_R) -> list[Json]:
     """Graded builds and fades: runs of RAMP_BARS-bar windows whose level in one band fits a straight line
-    (correlation >= r_min) and changes by >= min_jump_db end to end, without a boundary step inside.
-    Each: {bars: [first, last] 1-based, change_db, band}. Overlapping windows in a band merge."""
-    out: list[Json] = []
+    (correlation >= r_min) and changes by >= min_jump_db end to end, without a boundary step inside. Overlapping
+    windows in a band merge, and so do ramps in different bands that go the same way over the same bars (one fade
+    of the whole mix is one ramp, not one per band; zpkt#233). Each: {bars: [first, last] 1-based, change_db and
+    band (of the band that changes most), bands (every band in it), kind}. kind: "fade_in" (rises from bar 1 or 2),
+    "fade_out" (falls to the last bar or the one before), else "build" (rises) or "fall"."""
+    found: list[Json] = []
+    nb = 0
     for k, v in table["bands"].items():
         y = np.asarray(v, float)
+        nb = max(nb, len(y))
         t = np.arange(bars_)
         runs: list[list[Any]] = []
         for a in range(0, len(y) - bars_ + 1):
@@ -253,8 +318,39 @@ def ramps(table: Json, min_jump_db: float = MIN_JUMP_DB, bars_: int = RAMP_BARS,
                 e -= 1
             if e - a + 1 < bars_ // 2:
                 continue
-            out.append({"bars": [a + 1, e + 1], "change_db": round(float(y[e] - y[a]), 2), "band": k})
+            found.append({"bars": [a + 1, e + 1], "change_db": round(float(y[e] - y[a]), 2), "band": k, "bands": [k]})
+    return [_ramp_kind(r, nb) for r in _merge_ramps(found)]
+
+
+def _merge_ramps(found: list[Json]) -> list[Json]:
+    """Ramps going the same way whose bars overlap by at least half the shorter one, as one ramp over the union of
+    their bars, named after the band that changes most."""
+    out: list[Json] = []
+    for r in sorted(found, key=lambda r: (r["bars"][0], -abs(r["change_db"]))):
+        for m in out:
+            same = (m["change_db"] > 0) == (r["change_db"] > 0)
+            over = min(m["bars"][1], r["bars"][1]) - max(m["bars"][0], r["bars"][0]) + 1
+            short = min(m["bars"][1] - m["bars"][0], r["bars"][1] - r["bars"][0]) + 1
+            if same and over * 2 >= short:
+                m["bars"] = [min(m["bars"][0], r["bars"][0]), max(m["bars"][1], r["bars"][1])]
+                m["bands"] = list(dict.fromkeys([*m["bands"], r["band"]]))
+                if abs(r["change_db"]) > abs(m["change_db"]):
+                    m["change_db"], m["band"] = r["change_db"], r["band"]
+                break
+        else:
+            out.append(dict(r))
     return out
+
+
+def _ramp_kind(r: Json, nb: int) -> Json:
+    up = r["change_db"] > 0
+    if up and r["bars"][0] <= 2:
+        kind = "fade_in"
+    elif not up and r["bars"][1] >= nb - 1:
+        kind = "fade_out"
+    else:
+        kind = "build" if up else "fall"
+    return {**r, "kind": kind}
 
 
 def phase_test(bars_: Sequence[int], n_bars: int, period: int = 8, n_perm: int = 2000, seed: int = 0) -> Json:
@@ -286,13 +382,20 @@ def phase_test(bars_: Sequence[int], n_bars: int, period: int = 8, n_perm: int =
 
 
 def structure(table: Json, min_jump_db: float = MIN_JUMP_DB, period: int = 8) -> Json:
-    """boundaries + ramps + phase_test on one bar_table (zpkt#225)."""
-    bd = boundaries(table, min_jump_db)
+    """boundaries + ramps + phase_test on one bar_table (zpkt#225). A graded boundary inside a ramp going the same
+    way is that ramp's slope, not a section edge: it is left out (and out of the phase test)."""
+    rp = ramps(table, min_jump_db)
+    bd = [
+        d
+        for d in boundaries(table, min_jump_db)
+        if d["kind"] == "cliff"
+        or not any(r["bars"][0] < d["bar"] <= r["bars"][1] and (r["change_db"] > 0) == (d["jump_db"] > 0) for r in rp)
+    ]
     nb = len(next(iter(table["bands"].values()), []))
     return {
         "min_jump_db": min_jump_db,
         "boundaries": bd,
-        "ramps": ramps(table, min_jump_db),
+        "ramps": rp,
         "phase": phase_test([d["bar"] for d in bd], nb, period),
     }
 

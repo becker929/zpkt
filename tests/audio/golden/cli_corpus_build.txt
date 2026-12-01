@@ -2,3 +2,4 @@
 2/3 r1.wav
 3/3 r2.wav
 3 tracks (0 with embeddings, 0 lossy, 0 skipped) -> corpus.json
+The 2 tracks with no pulse are left out of the tempo and groove statistics.

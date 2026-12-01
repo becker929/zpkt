@@ -255,7 +255,7 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
                 with measuring():
                     sheet = brief.brief(out)
                     crushed = checks.crush(*brief.read(out))
-                sheet["crush"] = crushed
+                sheet["crush"] = {k: v for k, v in crushed.items() if k != "by_channel"}  # the worst read says enough
                 if note := checks.crush_note(crushed):
                     sheet["notes"] = [note]
             except BadRequest:

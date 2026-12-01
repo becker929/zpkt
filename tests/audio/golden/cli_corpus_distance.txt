@@ -17,10 +17,10 @@ mine.wav against 3 corpus tracks
  block_crest_median_db       7.97      8.17      8.02      8.23  -1.5 
  dc_dbfs                    -74.6     -78.2     -93.3     -76.2  +1.0 
  mid_bite_db                 -3.4     -3.43     -3.43     -3.41  +1.3 
- crush_near_ceiling_pct      0.01      0.01     0.002      0.01  +0.7 
+ crush_near_ceiling_pct      0.02      0.01      0.01     0.018  +1.4 
  crush_flat_tops_per_s          0         0         0         0   n/a 
  crush_flag                     0         0         0         0   n/a 
- bpm                         95.3      94.8      76.4       117  -0.1 
+ pulse_confidence               0         0         0    0.0864  -0.7 
  stereo_corr_20_120        -0.037    -0.045    -0.061   -0.0186  +0.2 
  stereo_corr_500_2000      -0.005     0.003   -0.0178     0.003  +0.1 
  stereo_corr_2000_8000      0.001    -0.005    -0.013   -0.0026  +1.5 
