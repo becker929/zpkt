@@ -3,7 +3,9 @@
 Only the app talks to Live. It opens these once, at start, and hands `LiveConnections` into every zpkt.live call (it
 is an McpTransport, so `state.take(connections)` works). zpkt.live and zpkt.audio never open a connection.
 
-The lock makes every call to Live take its turn. `exclusive()` holds it across several calls (one read of the whole
+The lock makes every call to Live take its turn. A call whose reply was lost (or that Live gave up on at 12 s) may
+still be running in Live, so the next call first waits, under the lock, until Live answers a probe again; until then
+every caller is told Live's state is unknown, and nothing else is sent. `exclusive()` holds it across several calls (one read of the whole
 mix; a render), and a command that cannot get it in time is refused with a reason rather than dropped. The meter's
 socket is read in its own thread and is not under the lock: a read blocks until the device sends.
 
@@ -15,14 +17,23 @@ from __future__ import annotations
 import contextlib
 import socket
 import threading
+import time
 from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
 from zpkt.live.meter import DatagramSource, read_levels
-from zpkt.live.transport import LiveClient, McpResult, McpTransport
+from zpkt.live.transport import LOST, LiveClient, LiveError, McpResult, McpTransport
 
 CALL_TIMEOUT_S = 10.0  # each call to Live; the Remote Script gives up at 12
 BUSY_WAIT_S = 5.0  # how long a command waits for Live before it says Live is busy
+SETTLE_WAIT_S = 20.0  # after a lost reply: how long the next call waits for Live to answer the probe
+PROBE = "result = 1"
+UNKNOWN = ("Timed out after",)  # Live's own words when it gave up waiting for code that may still run
+
+
+def lost(error: str | None) -> bool:
+    """Did this failure leave a call that may still run in Live (so Live's state is unknown)?"""
+    return bool(error) and (str(error).startswith(LOST) or any(w in str(error) for w in UNKNOWN))
 
 
 class LiveBusy(RuntimeError):
@@ -41,15 +52,60 @@ class LiveConnections:
         self.meter = meter
         self.lock = threading.RLock()
         self._closers = closers
+        self.unknown: tuple[float, str] | None = (
+            None  # (when, why) a call lost its reply and Live has not answered since
+        )
+        self.settle_wait_s = SETTLE_WAIT_S
+        self.sleep: Callable[[float], None] = time.sleep
+        self.clock: Callable[[], float] = time.monotonic
 
     # ---- McpTransport: every call to Live holds the lock ---------------------------------------------------------
     def execute(self, code: str) -> McpResult:
         with self.lock:
-            return self.live.execute(code)
+            self._settle()
+            res = self.live.execute(code)
+            if res.status != "ok" and lost(res.error):
+                self._lose(res.error or "")
+                res = McpResult(status="error", error=f"{res.error}. {self._unknown_note()}", warning=res.warning)
+            return res
 
     def run(self, code: str) -> Any:
         with self.lock:
-            return self.live.run(code)
+            self._settle()
+            try:
+                return self.live.run(code)
+            except LiveError as exc:
+                if lost(str(exc)):
+                    self._lose(str(exc))
+                    raise LiveError(f"{exc}. {self._unknown_note()}", exc.result) from exc
+                raise
+
+    # ---- a lost reply: hold Live until it answers again ------------------------------------------------------------
+    def _lose(self, why: str) -> None:
+        self.unknown = (time.time(), why)
+
+    def _unknown_note(self) -> str:
+        return "What that call did in Live is unknown: read back what it should have changed before trusting it"
+
+    def _settle(self) -> None:
+        """After a lost reply, wait (holding the lock) until Live answers the probe; raise LiveBusy if it does not.
+        Nothing else reaches Live while code that may still be running there has not finished."""
+        if self.unknown is None:
+            return
+        when, why = self.unknown
+        end = self.clock() + self.settle_wait_s
+        while True:
+            res = self.live.execute(PROBE)
+            if res.status == "ok":
+                self.unknown = None
+                return
+            if self.clock() >= end:
+                raise LiveBusy(
+                    f"Live has not answered since a call lost its reply at {time.strftime('%H:%M:%S', time.localtime(when))} "
+                    f"({why[:120]}); its state is unknown, so nothing was sent. Check Live (`zpkt live check`, "
+                    "`zpkt live rig check`) or ask a person at the rig."
+                )
+            self.sleep(0.5)
 
     def send(self, message: dict[str, Any]) -> dict[str, Any]:
         """One raw message that is not code ({"watch": ...}), under the lock (zpkt.live.watch.Sender)."""
