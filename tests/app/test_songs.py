@@ -68,3 +68,28 @@ def test_settings_for_song_moves_every_per_set_folder(tmp_path: Path) -> None:
     assert t.pages_dir is not None and t.pages_dir.name == "song_night"
     assert t.changes_file is None  # a desk that writes no change stream does not start one
     assert t.for_song("song_other").home_set == "HW002_home"
+
+
+def test_a_new_song_starts_from_lives_newest_default_set(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    for version in ("Live 12.4.6", "Live 12.4.16", "Live 12.4.7"):
+        base = tmp_path / "Library/Preferences/Ableton" / version / "BaseFiles"
+        base.mkdir(parents=True)
+        (base / "DefaultLiveSet.als").write_bytes(version.encode())
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert songs.default_set().read_bytes() == b"Live 12.4.16"
+
+
+def test_no_new_song_over_unsaved_work_in_no_file(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from zpkt.app.bus import Command
+
+    rig = SimpleNamespace(set_path=lambda n: tmp_path / f"{n}.als", is_ours=lambda n: True, sets_dir=tmp_path)
+    monkeypatch.setattr(songs, "config", SimpleNamespace(rig=lambda: rig))
+    monkeypatch.setattr(songs, "_front", lambda: "Untitled")
+    monkeypatch.setattr(songs.ui, "menu_enabled", lambda *a: True)
+    monkeypatch.setattr(songs, "_save_front", lambda: (_ for _ in ()).throw(AssertionError("touched Live")))
+    code, body = songs.song_new(SimpleNamespace(), Command("song.new", "agent", {"title": "mossy x9"}))
+    assert code == 409 and "a person decides" in body["error"]

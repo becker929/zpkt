@@ -177,6 +177,17 @@ def song_list(desk: Desk, cmd: Command) -> Reply:
     return 200, listing(desk)
 
 
+def default_set() -> Path | None:
+    """Live's own empty set (Preferences/Ableton/Live <newest>/BaseFiles/DefaultLiveSet.als), or None. A new song is
+    a copy of it, opened: no Save panel (whose Where popup cannot reach a sets folder on an external drive, 1 Dec
+    2026), so one step fewer that only a person could finish."""
+    found = sorted(
+        Path.home().glob("Library/Preferences/Ableton/Live */BaseFiles/DefaultLiveSet.als"),
+        key=lambda p: [int(x) if x.isdigit() else 0 for x in re.findall(r"\d+", p.parent.parent.name)],
+    )
+    return found[-1] if found else None
+
+
 def song_new(desk: Desk, cmd: Command) -> Reply:
     title = clean_title(cmd.args.get("title"))
     name = file_name(title)
@@ -185,11 +196,25 @@ def song_new(desk: Desk, cmd: Command) -> Reply:
         raise BadRequest(f"there is a song called {title} already; open it, or choose another name")
     if not rig.is_ours(name):
         raise BadRequest(f"the rig does not take {PREFIX}… sets as its own: add {PREFIX!r} to set_prefixes")
+    front = _front()
+    if not (front and rig.set_path(front).exists()) and ui.menu_enabled("File", "Save Live Set"):
+        return 409, {
+            "error": f"Live has {front or 'an unsaved set'} in front with changes that are in no file; a new song "
+            "would make Live ask what to do with them. Save or close it in Live first (a person decides)."
+        }
+    template = default_set()
     try:
         _save_front()
-        _new_empty_set(desk.conn)
-        export.save_as(rig.sets_dir, name, project=False)
-    except (session.Guard, ui.UiError) as exc:
+        if template is not None:
+            import shutil
+
+            rig.sets_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(template, rig.set_path(name))
+            session.open_set(desk.conn, name, save_current=True)
+        else:
+            _new_empty_set(desk.conn)
+            export.save_as(rig.sets_dir, name, project=False)
+    except (session.Guard, ui.UiError, OSError) as exc:
         return 409, {"error": str(exc)}
     remember(name, title, desk=False)
     desk.use_song(name)
