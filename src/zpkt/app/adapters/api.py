@@ -41,6 +41,7 @@ ROUTES: dict[str, str] = {
     "/live/read": "live.read",
     "/live/open-set": "live.open_set",
     "/live/render-loop": "live.render_loop",
+    "/live/save-set": "live.save_set",
     "/live/tempo": "live.set_tempo",
     "/live/transport": "live.transport",
     "/state/take": "state.take",

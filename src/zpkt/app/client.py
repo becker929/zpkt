@@ -125,6 +125,10 @@ class AppClient:
     def render_loop(self, out: str, **args: Any) -> Reply:
         return self.submit("live.render_loop", {"out": out, **args})
 
+    def save_set(self, expect_set: str) -> Reply:
+        """Save a lab set (live.save_set refuses any other)."""
+        return self.submit("live.save_set", {"expect_set": expect_set})
+
     def set_tempo(self, bpm: float, **args: Any) -> Reply:
         return self.submit("live.set_tempo", {"bpm": bpm, **args})
 

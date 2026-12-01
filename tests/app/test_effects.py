@@ -61,6 +61,7 @@ MOVES = {
     "live.propose",
     "live.render_loop",
     "live.run",
+    "live.save_set",
     "live.set_tempo",
     "live.transport",
     "meter.install",
@@ -116,7 +117,16 @@ def test_an_agent_may_make_exactly_these_moves_on_its_own(asked):
 
 # The lab's jobs, which an agent may run on its own on a lab set only (Anthony, 30 November 2026: "Yes on
 # permissions"). Adding a kind here is a decision.
-LAB_MAY = {"live.run", "live.open_set", "live.set_tempo", "live.transport", "live.render_loop", "state.put"}
+# live.save_set joined on 1 December 2026 (the rebuilds with the HW002 plugins: "Yes proceed").
+LAB_MAY = {
+    "live.run",
+    "live.open_set",
+    "live.set_tempo",
+    "live.transport",
+    "live.render_loop",
+    "live.save_set",
+    "state.put",
+}
 
 
 def test_the_lab_kinds_are_exactly_these_and_all_are_moves_for_the_api(asked):
@@ -166,3 +176,19 @@ def test_registering_by_the_table_takes_the_class_from_it():
     assert bus.table["mix.set"] == Spec(bus.table["mix.set"].handler, "move")
     with pytest.raises(ValueError, match=r"brand\.new"):
         effects.register(bus, "brand.new", lambda cmd: (200, {}))
+
+
+def test_save_set_saves_a_lab_set_and_no_other(monkeypatch):
+    import pytest
+
+    from zpkt.app import jobs
+    from zpkt.app.bus import BadRequest
+
+    saved: list[str] = []
+    monkeypatch.setattr(jobs.session, "save", lambda name: saved.append(name) or True)
+    code, body = jobs.save_set(None, Command("live.save_set", "agent", {"expect_set": "lab_rb01.als"}))
+    assert code == 200 and body["name"] == "lab_rb01" and saved == ["lab_rb01"]
+    for name in ("HW002_121_pp_finish", "song_lab_x"):
+        with pytest.raises(BadRequest):
+            jobs.save_set(None, Command("live.save_set", "agent", {"expect_set": name}))
+    assert saved == ["lab_rb01"]
