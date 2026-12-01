@@ -59,8 +59,11 @@ the command and a row.
 ## When the watchdog pages you
 
 `zpkt live rig watch` (zpkt.live.rigwatch, a LaunchAgent every 120 s: `lib/rig/README.md`) looks at the rig and
-pages through ntfy when it finds a problem it has not paged in the last hour. It never repairs: no restart, no kill,
-no key (except `--answer-safe-dialogs`, off by default). `~/Library/Logs/zpkt/watch.json` holds the latest look and
+pages through ntfy when it finds a problem it has not paged in the last hour. It repairs one fault by itself: Live
+with no audio output device ("Audio is disabled"), by choosing the last device that worked in Live's Settings, as a
+soft `rig reset` does, unless a prompt is up or another job holds Live (`--no-repair` turns it off); a repair that
+works is not paged. Otherwise no restart, no kill, no key (except `--answer-safe-dialogs`, off by default). Pages
+are titled "Rig watchdog (zpkt, not Mossy)": they share the phone topic with Mossy's sessions. `~/Library/Logs/zpkt/watch.json` holds the latest look and
 `watch.jsonl` the history. While `~/.config/zpkt/working-on-music` exists it skips every look.
 
 Every problem has two escape routes that always work: **an agent with computer use** (screenshot the rig's display,

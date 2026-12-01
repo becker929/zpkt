@@ -156,7 +156,17 @@ class World:
             answer=lambda report: self.answered.append(report),
             holder=lambda: {},
             clock=lambda: self.now,
+            repair_device=self.repair,
         )
+        self.repairs = 0
+        self.repair_works = True
+
+    def repair(self, report):
+        self.repairs += 1
+        if self.repair_works:
+            report.step("set Live's audio output to Mac mini Speakers")
+            self.health = rig.Health(live_running=True, lom=True, device="Mac mini Speakers")
+        return self.repair_works
 
     def run(self, **kw):
         return rigwatch.run_once(paths=self.paths, deps=self.deps, **kw)
@@ -268,7 +278,7 @@ def test_cli_watch_runs_once(monkeypatch, capsys):
     monkeypatch.setenv("ZPKT_UI_TIMEOUT", "30")  # the command sets a default; keep it out of the other tests
     seen = {}
 
-    def run_once(answer_safe):
+    def run_once(answer_safe, repair=True):
         seen["answer_safe"] = answer_safe
         return {"skipped": "working on music"}
 
@@ -277,3 +287,37 @@ def test_cli_watch_runs_once(monkeypatch, capsys):
 
     result = CliRunner().invoke(rig_cli.app, ["watch"])
     assert result.exit_code == 0 and "skipped" in result.output and seen == {"answer_safe": False}
+
+
+SILENT = "Live has no audio output device (it is silent): `hands rig output NAME`"
+DISABLED = "2026-11-30T16:04:16.7: info: Message Box: Audio is disabled. Please choose an audio output device"
+
+
+def _silent():
+    return rig.Health(live_running=True, lom=True, device=rig.NO_DEVICE, problems=[SILENT], needs="soft")
+
+
+def test_no_audio_device_is_repaired_and_not_paged(tmp_path):
+    w = World(tmp_path, health=_silent(), hits=[DISABLED])
+    status = w.run()
+    assert w.repairs == 1 and status["repair"]["ok"] is True and "Mac mini Speakers" in status["repair"]["steps"][0]
+    assert status["ok"] is True and w.sent == []
+
+
+def test_a_repair_that_fails_is_paged_and_named_not_mossy(tmp_path):
+    w = World(tmp_path, health=_silent(), hits=[DISABLED])
+    w.repair_works = False
+    status = w.run()
+    assert status["repair"]["ok"] is False and len(w.sent) == 1
+    assert "not Mossy" in w.sent[0][1] and "no audio output device" in w.sent[0][2]
+
+
+def test_no_repair_while_a_prompt_is_up_or_live_is_held_or_asked_not_to(tmp_path):
+    w = World(tmp_path, health=_silent(), prompts=[sysprompts.Prompt("SecurityAgent", "Allow?", "system")])
+    assert "prompt" in w.run()["repair"]["skipped"] and w.repairs == 0
+    w = World(tmp_path / "b", health=_silent())
+    w.deps.holder = lambda: {"what": "render"}
+    assert "held" in w.run()["repair"]["skipped"] and w.repairs == 0
+    w = World(tmp_path / "c", health=_silent())
+    w.run(repair=False)
+    assert w.repairs == 0 and len(w.sent) == 1
