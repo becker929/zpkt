@@ -1,6 +1,7 @@
 """Bounce and measure: how an agent hears. The app's two commands for rendered audio.
 
-    render.bounce {what, bars, name}      the mix, or up to four tracks, groups or returns, over a range of bars: one
+    render.bounce {what, bars, name, silent_ok}
+                                          the mix, or up to four tracks, groups or returns, over a range of bars: one
                                           WAV each in the bounce folder, and each file's short sheet in the answer
     render.measure {file, against, bars, seconds, detail}
                                           one view of one window of an audio file (a bounce, a reference, a file in
@@ -20,6 +21,12 @@ A bounce is always of Now. A reference that is heard solos its own track and byp
 writes other values into the mix: either would be bounced in place of what was asked for, so Now is heard first.
 Solos and mutes are left as they are, since they are part of the mix as it stands: the answer names the soloed
 tracks, and a file with next to nothing in it says `silent`.
+
+A bounce is refused, never only flagged: before Live is touched, when the disk has too little room
+(zpkt.live.render.room_for); after each export, when the file is unreadable or empty, holds NaN or inf, is not the
+length of the bars asked for (beats * 60 / tempo, within zpkt.live.audio.LENGTH_TOLERANCE_S) or is silent, unless
+the caller said silence is expected (`silent_ok`, e.g. a muted track). The answer is then REFUSED, its error names
+the file and what was wrong, and `files` still holds that file's sheet, so a person can see it.
 
 The bounces are kept in <renders folder>/bounce, each with a small .json beside it that says what it is (the bars,
 the tempo), so a later `render.measure` can be asked in bars. The oldest go when the folder holds more than
@@ -41,8 +48,9 @@ from typing import TYPE_CHECKING, Any
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
 from zpkt.audio import brief, checks
+from zpkt.live import audio as live_audio
 from zpkt.live import bounce as live_bounce
-from zpkt.live import config, session, ui
+from zpkt.live import config, render, session, ui
 from zpkt.live import steps as live_steps
 
 if TYPE_CHECKING:
@@ -59,7 +67,9 @@ AUDIO = (".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg")
 DETAILS = ("summary", "spectrum", "over_time", "checks", "masking")
 MIX_WORDS = ("mix", "main", "master")
 MONITOR_PREFIX = live_steps.MONITOR_PREFIX
-FAILED = 409  # the export did not write the file: the answer says why, and which files were written before
+FAILED = 409  # the export did not write the file, or the disk has no room: the answer says why
+REFUSED = 422  # the export wrote a file that is wrong (length, silence, NaN, unreadable): the answer says which
+BITS = 24  # a bounce's WAV (zpkt.live.bounce.bounce)
 
 
 def folder() -> Path:
@@ -188,6 +198,9 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
     label = args.get("name")
     if label is not None and not (isinstance(label, str) and label.strip()):
         raise BadRequest("'name' is a word or two for the file's name")
+    silent_ok = args.get("silent_ok", False)
+    if not isinstance(silent_ok, bool):
+        raise BadRequest("'silent_ok' is true when a silent file is expected (a muted or empty track), else false")
     began = time.monotonic()
     found = live_bounce.facts(desk.conn)
     chosen = the_tracks(names, found["tracks"])
@@ -206,6 +219,10 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
                 f"{len(chosen)} file(s) of {seconds:.0f} s are more than {MAX_AUDIO_S:g} s of audio in one bounce: "
                 "ask for fewer bars or fewer tracks"
             )
+        try:
+            render.room_for(folder(), render.render_bytes(seconds, bits=BITS) * len(chosen))
+        except session.Guard as exc:
+            return FAILED, {"error": f"the bounce was not started: {exc}", "files": files}
         if found["playing"]:
             live_bounce.facts(desk.conn, stop_playing=True)
         bars = bars_of(start, length, per_bar)
@@ -229,12 +246,22 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
                 "at": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
             out.with_suffix(".json").write_text(json.dumps(meta))
-            with measuring():
-                sheet = brief.brief(out)
-                crushed = checks.crush(*brief.read(out))
-            sheet["crush"] = crushed
-            if note := checks.crush_note(crushed):
-                sheet["notes"] = [note]
+            try:
+                live_audio.check_audio(out, seconds=seconds, silent_ok=silent_ok)
+                wrong = None
+            except live_audio.AudioError as exc:
+                wrong = str(exc)
+            try:
+                with measuring():
+                    sheet = brief.brief(out)
+                    crushed = checks.crush(*brief.read(out))
+                sheet["crush"] = crushed
+                if note := checks.crush_note(crushed):
+                    sheet["notes"] = [note]
+            except BadRequest:
+                if wrong is None:
+                    raise
+                sheet = {}  # unreadable or empty: there is nothing to measure
             files.append(
                 {
                     "what": what,
@@ -242,8 +269,12 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
                     "bars": bars,
                     **sheet,
                     **({"muted": True} if track and track["mute"] else {}),
+                    **({"refused": wrong} if wrong else {}),
                 }
             )
+            if wrong:
+                hint = " (if silence is expected, ask again with silent_ok)" if "silent" in wrong else ""
+                return REFUSED, {"error": f"the bounce of {what} was refused: {wrong}{hint}", "files": files}
     finally:
         put_back(desk, found["loop"] if exported else None, was_hearing)
     prune()

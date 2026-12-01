@@ -128,8 +128,10 @@ TOOLS: tuple[Tool, ...] = (
         "per second of audio (at most 4 files and 600 s of audio a call), Live's window is busy meanwhile, and "
         "playback stops (`stopped_playback`). Always Now is bounced: if a reference was heard it is left "
         "(`was_hearing`), the Pin comes back afterwards; the loop comes back. Solos and mutes are left as they "
-        "are: `soloed` lists soloed tracks (the mix then holds only those; a single track is still bounced), and "
-        "a file with next to nothing in it has `silent`. A track's or group's file is its own output, after its "
+        "are: `soloed` lists soloed tracks (the mix then holds only those; a single track is still bounced). "
+        "A wrong file is refused (status 422; `error` names the file and why; its sheet, with `refused`, is still "
+        "in `files`): the wrong length for the bars, NaN, unreadable, or silent. A muted or empty track bounces "
+        "silent, so pass `silent_ok: true` when you expect silence. A disk too full refuses too. A track's or group's file is its own output, after its "
         "fader and before Main's devices, so it can be louder than the mix: compare tracks with tracks. The reply has `files`, each with `what`, `file` (the "
         "path), `bars`, `seconds` and the short sheet: `lufs`, `true_peak_db`, `peak_db`, `rms_db`, `crest_db`, "
         "`bands_db` (sub under 60 Hz, low to 250, mid to 2000, high to 6000, air above; parts of the RMS) and "
@@ -156,6 +158,10 @@ TOOLS: tuple[Tool, ...] = (
                     ],
                 },
                 "name": {"type": "string", "description": "A word or two for the file's name."},
+                "silent_ok": {
+                    "type": "boolean",
+                    "description": "True when a silent file is expected (a muted or empty track); else it is refused.",
+                },
             },
         },
         takes_s=BOUNCE_TAKES_S,

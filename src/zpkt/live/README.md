@@ -106,6 +106,10 @@ render.export(live, out, start_beat=8, length_beats=32)
 audio.check_audio(out, seconds=32 * 60 / 160)
 ```
 
+Renders are refused, not flagged: every export refuses a disk with less free than max(twice the render, 500 MB),
+and a render whose length is known (`tempo=` to `render.export`, every `render.bounce`) is refused (Guard, or the
+app's 422) when it is the wrong length (more than 50 ms off), silent (unless `silent_ok`), NaN/inf or unreadable.
+
 Knob values are in the .als's units (the parameter's Manual), as in probe kits and knob readings; the mix state,
 panels and the mix desk use Live's raw values instead. `units.UNITS` converts to the LOM's units and only holds conversions measured on
 real devices; a knob without one is refused rather than guessed.

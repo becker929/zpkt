@@ -287,17 +287,24 @@ def export_by_menu(
     bits: int = 24,
     timeout_s: float = 300,
     panel: SavePanel | None = None,
+    tempo: float | None = None,
 ) -> Path:
     """Render Main for [start_beat, start_beat + length_beats) to `out` (.wav) by the menu and accessibility.
 
     The Save panel writes `staging/<out's name>` (a folder it can reach: see SavePanel), which then moves to `out`.
-    Both must be new. Runs the session guard first. Returns `out` once written.
+    Both must be new. Runs the session guard first. Returns `out` once written. A disk with too little room is
+    refused first (render.room_for); with the set's `tempo`, the file is verified (render.verify: length, silence,
+    NaN, readable) before it is handed back.
     """
     panel = panel or SavePanel()
     out = Path(out)
     staged = staging / out.name
     if staged.exists() or out.exists():
         stop(f"{staged} or {out} already exists")
+    estimate = render.render_bytes(length_beats * 60.0 / tempo, bits=bits) if tempo else 0
+    render.room_for(staging, estimate)
+    if out.parent != staging:
+        render.room_for(out.parent, estimate)
     session.check(client, f"export {out.name}")
     client.run("song.loop_start = 0.0\nsong.loop_length = 4.0\nresult = 'ok'")  # else a later start can pass the end
     timeops.select(client, start_beat, length_beats)
@@ -334,6 +341,8 @@ def export_by_menu(
     _settle(staged)
     out.parent.mkdir(parents=True, exist_ok=True)
     staged.replace(out)
+    if tempo:
+        render.verify([out], length_beats, tempo)
     return out
 
 
@@ -351,8 +360,10 @@ def export(
     mode: str = "Main",
     bits: int = 32,
     sample_rate: int = 44100,
+    tempo: float | None = None,
 ) -> list[Path]:
-    """Render the arrangement through Live's Export dialog; return the files written.
+    """Render the arrangement through Live's Export dialog; return the files written. With the set's `tempo` and a
+    range, each file is verified (zpkt.live.render.verify) and a wrong one stops the run.
 
     method="keys" is zpkt.live.render.export: any `mode` (Main, a track, every track), bit depth and rate, and
     without a range Live's own (the loop brace or the whole song). method="menu" is `export_by_menu`: Main at
@@ -360,9 +371,11 @@ def export(
     keystrokes.
     """
     if method == "keys":
-        return render.export(client, out, start_beat, length_beats, mode=mode, bits=bits, sample_rate=sample_rate)
+        return render.export(
+            client, out, start_beat, length_beats, mode=mode, bits=bits, sample_rate=sample_rate, tempo=tempo
+        )
     if staging is None or start_beat is None or length_beats is None:
         raise ValueError("an export by the menu needs a range (start_beat, length_beats) and a staging folder")
     if mode != "Main" or sample_rate != 44100:
         raise ValueError("an export by the menu renders Main at 44100 Hz; use method='keys' for the rest")
-    return [export_by_menu(client, out, start_beat, length_beats, staging=staging, bits=bits)]
+    return [export_by_menu(client, out, start_beat, length_beats, staging=staging, bits=bits, tempo=tempo)]

@@ -1,7 +1,8 @@
 """Checks and cuts on rendered audio, offline.
 
-- check_audio: is a render there, finite, the right length and not silent? A Live with no audio
-  clock, or a muted range, renders silence without any error, so every render is checked.
+- check_audio: is a render there, with frames, finite, the right length and not silent? A Live with no audio
+  clock, or a muted range, renders silence without any error, so every render is checked, and a bad one is refused
+  (AudioError), never only flagged. Silence passes only when the caller says it is expected (`silent_ok`).
 - slice_render: cut a packed render (zpkt.live.probe_kit) into one file per pattern.
 - trim_take, best_lag, low_band, timeline_check: real-time takes (zpkt.live.record) start
   ~0.9 s off the song timeline; trim them at song beat 0 and check they stay on it.
@@ -35,9 +36,10 @@ def stats(path: str | Path) -> dict[str, float | bool]:
     """Seconds, sample rate, channels, sample peak and RMS (dBFS), and whether all samples are finite."""
     x, sr = sf.read(path, always_2d=True, dtype="float64")
     finite = bool(np.isfinite(x).all())
-    level = x if finite else np.nan_to_num(x)
+    level = x if finite else np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
     return {
         "seconds": len(x) / sr,
+        "frames": len(x),
         "sample_rate": sr,
         "channels": x.shape[1],
         "peak_dbfs": _db(float(np.max(np.abs(level), initial=0.0))),
@@ -46,21 +48,46 @@ def stats(path: str | Path) -> dict[str, float | bool]:
     }
 
 
+# How far a render's length may stray from the range asked for. Live renders the range exactly (Render as Loop is off
+# and no tail is added: zpkt.live.export turns the options off, the keys method leaves them as the rig set them), so
+# a good file is off by at most a rounding of the last sample; 50 ms (2205 frames at 44.1 kHz) is more than one of
+# Live's audio blocks (at most 2048 frames) and far less than one beat at any tempo the rig plays (0.2 s at 300 BPM),
+# so a render that lost or gained even a beat is refused.
+LENGTH_TOLERANCE_S = 0.05
+SILENT_BELOW_DB = -60.0  # the same floor as zpkt.audio.brief.SILENT_BELOW_DB: an RMS under it did not render
+
+
+def expected_seconds(length_beats: float, tempo: float) -> float:
+    """How long a render of `length_beats` at `tempo` BPM is: the range only, no tail."""
+    if not tempo > 0:
+        raise ValueError(f"a tempo is more than 0 BPM, not {tempo!r}")
+    return float(length_beats) * 60.0 / float(tempo)
+
+
 def check_audio(
-    path: str | Path, *, seconds: float, tol_s: float = 0.05, min_rms_dbfs: float = -60.0
+    path: str | Path,
+    *,
+    seconds: float | None,
+    tol_s: float = LENGTH_TOLERANCE_S,
+    min_rms_dbfs: float = SILENT_BELOW_DB,
+    silent_ok: bool = False,
 ) -> dict[str, float | bool]:
-    """Raise AudioError unless the file reads, is finite, lasts `seconds` (within tol_s) and its
-    RMS is above min_rms_dbfs; return its stats."""
+    """Raise AudioError, naming the file and the reason, unless it reads as audio, has frames, is finite, lasts
+    `seconds` (within tol_s; None: any length) and its RMS is above min_rms_dbfs (unless `silent_ok`: the caller
+    expects silence, e.g. a muted track). Return its stats."""
+    name = Path(path).name
     try:
         s = stats(path)
     except (RuntimeError, OSError) as exc:  # soundfile's LibsndfileError is a RuntimeError
-        raise AudioError(f"{path}: unreadable ({exc})") from exc
+        raise AudioError(f"{name}: unreadable, not a WAV that can be read ({str(exc)[:120]})") from exc
+    if s["frames"] == 0:
+        raise AudioError(f"{name}: empty, it has no frames")
     if not s["finite"]:
-        raise AudioError(f"{path}: has NaN or infinite samples")
-    if abs(s["seconds"] - seconds) > tol_s:
-        raise AudioError(f"{path}: {s['seconds']:.3f} s long, expected {seconds:.3f} s")
-    if s["rms_dbfs"] < min_rms_dbfs:
-        raise AudioError(f"{path}: silent (RMS {s['rms_dbfs']:.1f} dBFS < {min_rms_dbfs:g})")
+        raise AudioError(f"{name}: has NaN or infinite samples")
+    if seconds is not None and abs(s["seconds"] - seconds) > tol_s:
+        raise AudioError(f"{name}: {s['seconds']:.3f} s long, expected {seconds:.3f} s (within {tol_s:g} s)")
+    if not silent_ok and s["rms_dbfs"] < min_rms_dbfs:
+        raise AudioError(f"{name}: silent (RMS {s['rms_dbfs']:.1f} dBFS < {min_rms_dbfs:g})")
     return s
 
 
