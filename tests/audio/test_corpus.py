@@ -125,6 +125,22 @@ def test_lossy_tracks_leave_the_peak_statistics_but_keep_the_rest() -> None:
     assert corpus._stats(tracks, include_lossy=True)["true_peak_db"]["n"] == 5
 
 
+def test_beatless_tracks_leave_the_rhythm_statistics_but_keep_the_rest() -> None:
+    """zpkt#233: drones read 174 BPM and a 14 ms grid offset and sat in the corpus's tempo statistics."""
+    beat = [{"path": f"b{i}.wav", "pulse": True, "features": {"bpm": 128.0, "lufs_integrated": -9.0}} for i in range(3)]
+    drone = {"path": "d.wav", "pulse": False, "features": {"bpm": 174.2, "lufs_integrated": -20.0}}
+    old = {"path": "o.wav", "features": {"bpm": 128.0}}  # a corpus written before the flag: counted
+    s = corpus._stats([*beat, drone, old])
+    assert s["bpm"]["n"] == 4 and s["bpm"]["no_pulse_left_out"] == 1 and s["bpm"]["p90"] == pytest.approx(128.0)
+    assert s["lufs_integrated"]["n"] == 4 and s["lufs_integrated"]["no_pulse_left_out"] == 0
+    assert corpus.has_pulse({"pulse_confidence": 0.002}) is False and corpus.has_pulse({}) is None
+    c = {"tracks": beat, "stats": s}
+    placed = corpus.distance(profile(-9.0, 1000.0), c, calibrated={"bpm": 175.0, "pulse_confidence": 0.01})
+    assert "bpm" not in placed["measures"] and "lufs_integrated" in placed["measures"]
+    placed = corpus.distance(profile(-9.0, 1000.0), c, calibrated={"bpm": 128.0, "pulse_confidence": 0.8})
+    assert placed["measures"]["bpm"]["no_pulse_left_out"] == 1
+
+
 def test_build_keeps_calibrated_measures_and_provenance(tmp_path) -> None:
     refs = tmp_path / "refs" / "album"
     refs.mkdir(parents=True)
@@ -143,6 +159,7 @@ def test_build_keeps_calibrated_measures_and_provenance(tmp_path) -> None:
     t = built["tracks"][0]
     assert t["features"]["lufs_integrated"] == -8.5  # the calibrated value, not the analyzer's -30
     assert t["features"]["r4"] == 0.9 and t["provenance"]["url"] == "https://example.invalid/album"
+    assert t["pulse"] is None  # pulse not measured: counted as before
     d = corpus.distance(profile(-30.0, 500.0), built, calibrated={"lufs_integrated": -8.5})
     assert d["measures"]["lufs_integrated"]["value"] == -8.5
 
@@ -151,4 +168,5 @@ def test_craft_on_a_real_file(tmp_path) -> None:
     tone(tmp_path / "t.wav", 110, 0.5, seconds=4.0)
     m, p = corpus.craft(tmp_path / "t.wav")
     assert m["true_peak_db"] == pytest.approx(-6.02, abs=0.2) and m["stereo_corr_20_120"] == pytest.approx(1.0)
+    assert 0.0 <= m["pulse_confidence"] <= 1.0
     assert p == {"codec": "pcm_16", "sample_rate": SR, "bit_depth": 16, "lossless": True, "url": None}

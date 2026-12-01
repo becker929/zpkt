@@ -148,6 +148,11 @@ def corpus_build(
     )
     if lossy and not include_lossy:
         console.print(f"[dim]The {lossy} lossy tracks are left out of the peak, PLR and crush statistics.[/dim]")
+    beatless = sum(1 for t in built["tracks"] if t.get("pulse") is False)
+    if beatless:
+        console.print(
+            f"[dim]The {beatless} tracks with no pulse are left out of the tempo and groove statistics.[/dim]"
+        )
     if not no_embeddings and not with_vectors:
         console.print("[yellow]No embeddings: set EARS_DCLAP_MODEL (see the README). Measures still work.[/yellow]")
 

@@ -50,7 +50,7 @@ def cmd_measure(a: argparse.Namespace) -> None:
     with open(base + ".md", "w") as f:
         f.write(md)
     if a.bars:
-        sh["bars"] = _bar_grid(au, a.bpm, a.anchor, a.min_jump)
+        sh["bars"] = _bar_grid(au, a.bpm, a.anchor, a.min_jump, phase_anchor=a.phase_anchor)
         aio.dump_json(sh, base + ".json")
     if a.json:
         _out(sh, True)
@@ -61,18 +61,33 @@ def cmd_measure(a: argparse.Namespace) -> None:
         print(f"(saved {os.path.relpath(base, LAB)}.md / .json)")
 
 
-def _bar_grid(au: Audio, bpm: float | None, anchor_s: float | None, min_jump_db: float | None = None) -> Json:
+def _bar_grid(
+    au: Audio,
+    bpm: float | None,
+    anchor_s: float | None,
+    min_jump_db: float | None = None,
+    phase_anchor: bool = False,
+) -> Json:
     """Tempo (with its evidence), beat 1, per-bar band levels and section structure: sections.tempo_detail,
-    anchor, bar_table, structure (boundaries, graded builds, 8-bar phase test)."""
+    anchor, bar_table, structure (boundaries, graded builds, 8-bar phase test). Beat 1 is anchor_s when given, else
+    with phase_anchor the first beat of the kick band's grid (rhythm.phase: for mastered or faded tracks, whose
+    first sound is not on a beat), else the first sound (sections.anchor: clean renders)."""
+    from . import rhythm as RH
     from . import sections as SE
 
     detail = SE.tempo_detail(au.x, au.sr)
     use = bpm or detail["bpm"]
-    at = SE.anchor(au.x, au.sr) if anchor_s is None else anchor_s
+    if anchor_s is not None:
+        at, source = anchor_s, "given"
+    elif phase_anchor:
+        at, source = RH.phase(au.x, au.sr, use), "beat phase"
+    else:
+        at, source = SE.anchor(au.x, au.sr), "first sound"
     table = SE.bar_table(au.x, au.sr, use, at)
     table["tempo"] = detail
     table["bpm_given"] = bpm is not None
     table["anchor_given"] = anchor_s is not None
+    table["anchor_from"] = source
     table["structure"] = SE.structure(table, SE.MIN_JUMP_DB if min_jump_db is None else min_jump_db)
     return table
 
@@ -83,10 +98,12 @@ def _bars_markdown(t: Json) -> str:
     lines = [
         "",
         f"## Bar grid: {t['bpm']} BPM ({'given' if t['bpm_given'] else 'measured'}), "
-        f"bar 1 at {t['anchor_s']:.4f} s ({'given' if t['anchor_given'] else 'first sound'})",
+        f"bar 1 at {t['anchor_s']:.4f} s ({t.get('anchor_from') or ('given' if t['anchor_given'] else 'first sound')})",
         "",
-        f"Measured {d['bpm']} BPM. Relatives scored against it: {rel or 'none in range'}. "
-        f"Half-beat kick ratios on the way up: {d['half_beat'] or 'none'}. Kick IOI modes (s, count): {d['kick_ioi_modes_s']}.",
+        f"Measured {d['bpm']} BPM, pulse {d.get('pulse')}"
+        f"{'' if d.get('has_pulse', True) else ' (no beat: the tempo and bar grid mean little)'}. "
+        f"Relatives scored against it: {rel or 'none in range'}. "
+        f"Half-beat ratios on the way up (BPM, kick band, all onsets): {d['half_beat'] or 'none'}. Kick IOI modes (s, count): {d['kick_ioi_modes_s']}.",
         "",
         "| bar | " + " | ".join(t["bands"]) + " |",
         "|---:|" + "---:|" * len(t["bands"]),
@@ -100,7 +117,12 @@ def _bars_markdown(t: Json) -> str:
 def _structure_markdown(st: Json) -> list[str]:
     ph = st["phase"]
     bd = ", ".join(f"{d['bar']} ({d['jump_db']:+.1f} dB {d['band']}, {d['kind']})" for d in st["boundaries"])
-    rp = ", ".join(f"bars {r['bars'][0]}-{r['bars'][1]} ({r['change_db']:+.1f} dB {r['band']})" for r in st["ramps"])
+    rp = ", ".join(
+        f"bars {r['bars'][0]}-{r['bars'][1]} ({r['change_db']:+.1f} dB {r['band']}"
+        + (f" and {len(r['bands']) - 1} other bands" if len(r.get("bands", [])) > 1 else "")
+        + f", {r.get('kind', 'ramp')})"
+        for r in st["ramps"]
+    )
     return [
         "",
         f"## Sections (boundary = a 2-bar step of at least {st['min_jump_db']} dB in one band)",
@@ -437,6 +459,14 @@ def parser(prog: str = "mlab") -> argparse.ArgumentParser:
         (["--bars"], {"action": "store_true", "help": "add tempo, beat 1 and per-bar band levels (dB)"}),
         (["--bpm"], {"type": float, "help": "with --bars: use this tempo instead of measuring it"}),
         (["--anchor"], {"type": float, "help": "with --bars: bar 1 starts here (s) instead of at the first sound"}),
+        (
+            ["--phase-anchor"],
+            {
+                "action": "store_true",
+                "help": "with --bars: bar 1 on the kick's beat grid (rhythm.phase), not the first sound: for mastered "
+                "or faded tracks",
+            },
+        ),
         (
             ["--min-jump"],
             {

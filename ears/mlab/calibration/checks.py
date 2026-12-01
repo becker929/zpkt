@@ -751,6 +751,33 @@ def check_sections():
     rows.append(
         row("sections", "beat 1 after a 1.5-beat lead-in at 160 BPM (s)", 0.5625, SE.anchor(x, sr), 0.015, "analytic")
     )
+    # zpkt#233: an 8th-note bass at 85-90 BPM must not double the tempo; a drone has no pulse and stays in range
+    for bpm in (85.0, 88.0, 90.0):
+        x = siggen.tempo_track(sr, bpm, bass="eighths")
+        rows.append(
+            row(
+                "sections",
+                f"{bpm} BPM, bass on every 8th: not read double (BPM)",
+                bpm,
+                SE.tempo(x, sr),
+                0.1,
+                "planted fault",
+            )
+        )
+    x = siggen.tempo_track(sr, 176.0)
+    rows.append(
+        row(
+            "sections", "176 BPM, kick every beat: still doubled from 88 (BPM)", 176.0, SE.tempo(x, sr), 0.1, "analytic"
+        )
+    )
+    d = SE.tempo_detail(siggen.drone(sr, 40.0), sr)
+    for case, exp, got in (
+        (f"beatless drone: pulse under {SE.PULSE_MIN} (no beat)", True, d["pulse"] < SE.PULSE_MIN),
+        ("beatless drone: tempo stays inside 70-180 BPM (181.78 before)", True, 70.0 <= d["bpm"] < 180.0),
+    ):
+        rows.append(row("sections", case, exp, got, 0, "planted fault"))
+    d = SE.tempo_detail(siggen.tempo_track(sr, 128.0), sr)
+    rows.append(row("sections", "128 BPM kick track: pulse over 0.5", True, d["pulse"] > 0.5, 0, "analytic"))
     # section boundaries (zpkt#225): layer cliffs, a broadband entry, an 8-bar break, a small step, a graded build
     x, tr = siggen.section_track(sr, 140.0, step_db=3.0)
     st = SE.structure(SE.bar_table(x, sr, 140.0, SE.anchor(x, sr)))
@@ -769,7 +796,7 @@ def check_sections():
         ("graded build is not reported as a boundary", True, not any(41 < b_ <= 48 for b_ in found), 0),
     ):
         rows.append(row("sections", case, exp, got, tol, "planted fault"))
-    rp = [r_ for r_ in st["ramps"] if r_["band"] == tr["ramp_band"]]
+    rp = [r_ for r_ in st["ramps"] if tr["ramp_band"] in r_["bands"]]
     rows.append(
         row(
             "sections",
@@ -798,6 +825,17 @@ def check_sections():
     x = siggen.tempo_track(sr, 140.0, bars=32, bass="eighths")
     st = SE.structure(SE.bar_table(x, sr, 140.0, SE.anchor(x, sr)))
     rows.append(row("sections", "steady 32-bar loop: no boundaries", 0, len(st["boundaries"]), 0, "planted fault"))
+    # zpkt#233: a fade of the whole mix over the last 8 bars is one ramp (not one per band), marked a fade-out
+    x = siggen.tempo_track(sr, 140.0, bars=32, bass="eighths", fade_bars=8)
+    st = SE.structure(SE.bar_table(x, sr, 140.0, SE.anchor(x, sr)))
+    rp = st["ramps"]
+    for case, exp, got, tol in (
+        ("12 dB fade-out in every band over bars 25-32: one ramp", 1, len(rp), 0),
+        ("that ramp is a fade_out", "fade_out", rp[0]["kind"] if rp else None, 0),
+        ("that ramp starts at bar 25", 25, rp[0]["bars"][0] if rp else -1, 1),
+        ("no section boundary inside the fade", 0, len(st["boundaries"]), 0),
+    ):
+        rows.append(row("sections", case, exp, got, tol, "planted fault"))
     on8 = SE.phase_test(list(range(9, 128, 8)), 128)
     rows.append(
         row(
@@ -861,6 +899,69 @@ def check_rhythm():
             )
     none = RH.analyze(siggen.groove_track(sr, 128.0, swing_ms=None), sr, 128.0)["grid_offset_ms"]
     rows.append(row("rhythm", "no 16ths in the highs: no offset (None)", True, none is None, 0, "analytic"))
+    # zpkt#233: a kick click ahead of the grid is not swing; a peak on the window's edge gives no offset; a drone no grid
+    for lead in (8.0, 15.0):
+        got = RH.analyze(siggen.groove_track(sr, 128.0, lead_s=0.31, click_lead_ms=lead), sr, 128.0)["grid_offset_ms"]
+        rows.append(
+            row("rhythm", f"straight 16ths, kick click {lead:g} ms ahead: offset 0 ms", 0.0, got, 1.0, "planted fault")
+        )
+    got = RH.analyze(siggen.groove_track(sr, 128.0, swing_ms=45.0, lead_s=0.31), sr, 128.0)
+    rows.append(
+        row(
+            "rhythm",
+            "16ths 45 ms late at 128 BPM, past the 42 ms window: edge, no offset",
+            True,
+            got["edge"] and got["grid_offset_ms"] is None,
+            0,
+            "planted fault",
+        )
+    )
+    got = RH.analyze(siggen.drone(sr, 30.0), sr)
+    rows.append(
+        row(
+            "rhythm",
+            "beatless drone: no pulse, no r4 and no offset",
+            True,
+            not got["has_pulse"] and got["r4"] is None and got["grid_offset_ms"] is None,
+            0,
+            "planted fault",
+        )
+    )
+    return rows
+
+
+def check_crush():
+    """checks.crush on a stereo mix limited on one channel only (zpkt#233): the mid hides it, the channel shows it."""
+    from zpkt.audio import checks as C
+
+    rows = []
+    sr = 44100
+    for side, name in ((1, "right"), (0, "left")):
+        got = C.crush(siggen.one_side_clipped(sr, side=side), sr)
+        mid = got["by_channel"]["mid"]["flat_tops_per_s"]
+        rows.append(
+            row(
+                "crush",
+                f"{name} channel clipped: mid alone reads under {C.FLAT_TOPS_PER_S} flat tops/s",
+                True,
+                mid < C.FLAT_TOPS_PER_S,
+                0,
+                "planted fault",
+            )
+        )
+        rows.append(
+            row("crush", f"{name} channel clipped: worst channel named", name, got["worst"], 0, "planted fault")
+        )
+        rows.append(
+            row(
+                "crush",
+                f"{name} channel clipped: the note speaks",
+                True,
+                C.crush_note(got) is not None,
+                0,
+                "planted fault",
+            )
+        )
     return rows
 
 
@@ -1315,6 +1416,7 @@ ALL = [
     check_als,
     check_sections,
     check_rhythm,
+    check_crush,
     check_target,
     check_eqfit,
 ]

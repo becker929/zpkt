@@ -1,7 +1,7 @@
 # Calibration report
 
-Generated 2026-11-30 13:12 by `python3 -m mlab calibrate`.
-**168 / 168 checks pass.**
+Generated 2026-11-30 22:48 by `python3 -m mlab calibrate`.
+**189 / 189 checks pass.**
 
 Basis: EBU-3341/3342 and BS.1770 = published test cases, re-synthesised; analytic = closed-form; self-consistency = recovers a known processor; cross-check = independent implementation; planted fault = a defect inserted on purpose.
 
@@ -104,6 +104,13 @@ Basis: EBU-3341/3342 and BS.1770 = published test cases, re-synthesised; analyti
 | sections | tempo of 160 BPM after a 1.5-beat lead-in (BPM) | 160.0 | 160.01 | 0.1 | ✅ | analytic |
 | sections | tempo of 90 BPM, kick every other beat (BPM) | 90.0 | 90.0 | 0.1 | ✅ | analytic |
 | sections | beat 1 after a 1.5-beat lead-in at 160 BPM (s) | 0.5625 | 0.5625 | 0.015 | ✅ | analytic |
+| sections | 85.0 BPM, bass on every 8th: not read double (BPM) | 85.0 | 85.0 | 0.1 | ✅ | planted fault |
+| sections | 88.0 BPM, bass on every 8th: not read double (BPM) | 88.0 | 87.99 | 0.1 | ✅ | planted fault |
+| sections | 90.0 BPM, bass on every 8th: not read double (BPM) | 90.0 | 90.0 | 0.1 | ✅ | planted fault |
+| sections | 176 BPM, kick every beat: still doubled from 88 (BPM) | 176.0 | 175.94 | 0.1 | ✅ | analytic |
+| sections | beatless drone: pulse under 0.1 (no beat) | True | True | 0 | ✅ | planted fault |
+| sections | beatless drone: tempo stays inside 70-180 BPM (181.78 before) | True | True | 0 | ✅ | planted fault |
+| sections | 128 BPM kick track: pulse over 0.5 | True | True | 0 | ✅ | analytic |
 | sections | boundaries: recall on 6 planted (layers, broadband, break, 3 dB step) | 1.0 | 1.0 | 0 | ✅ | planted fault |
 | sections | boundaries: precision (nothing found that was not planted) | 1.0 | 1.0 | 0 | ✅ | planted fault |
 | sections | boundaries: the broadband noise entry (bar 21) is found | True | True | 0 | ✅ | planted fault |
@@ -113,6 +120,10 @@ Basis: EBU-3341/3342 and BS.1770 = published test cases, re-synthesised; analyti
 | sections | graded build: last bar | 48 | 48 | 0 | ✅ | planted fault |
 | sections | minimum step: a 1.5 dB step is under min_jump 2.5 dB (not found) | False | False | 0 | ✅ | planted fault |
 | sections | steady 32-bar loop: no boundaries | 0 | 0 | 0 | ✅ | planted fault |
+| sections | 12 dB fade-out in every band over bars 25-32: one ramp | 1 | 1 | 0 | ✅ | planted fault |
+| sections | that ramp is a fade_out | fade_out | fade_out | 0 | ✅ | planted fault |
+| sections | that ramp starts at bar 25 | 25 | 24 | 1 | ✅ | planted fault |
+| sections | no section boundary inside the fade | 0 | 0 | 0 | ✅ | planted fault |
 | sections | 8-bar phase: 15 boundaries all on bars 9, 17, ... of 128: p < 0.001 | True | True | 0 | ✅ | analytic |
 | sections | 8-bar phase: 10 boundaries on mixed phases: p > 0.1 | True | True | 0 | ✅ | analytic |
 | sections | peak window survives a one-bar kick dropout | [25, 43] | [25, 43] | 0 | ✅ | planted fault |
@@ -141,6 +152,16 @@ Basis: EBU-3341/3342 and BS.1770 = published test cases, re-synthesised; analyti
 | rhythm | 16th offset +20 ms after a 0.31 s lead-in (160.0 BPM) | 20.0 | 20.3 | 2.5 | ✅ | analytic |
 | rhythm | 16th offset -8 ms after a 0.31 s lead-in (160.0 BPM) | -8.0 | -7.8 | 2.5 | ✅ | analytic |
 | rhythm | no 16ths in the highs: no offset (None) | True | True | 0 | ✅ | analytic |
+| rhythm | straight 16ths, kick click 8 ms ahead: offset 0 ms | 0.0 | 0.0 | 1.0 | ✅ | planted fault |
+| rhythm | straight 16ths, kick click 15 ms ahead: offset 0 ms | 0.0 | 0.0 | 1.0 | ✅ | planted fault |
+| rhythm | 16ths 45 ms late at 128 BPM, past the 42 ms window: edge, no offset | True | True | 0 | ✅ | planted fault |
+| rhythm | beatless drone: no pulse, no r4 and no offset | True | True | 0 | ✅ | planted fault |
+| crush | right channel clipped: mid alone reads under 1.0 flat tops/s | True | True | 0 | ✅ | planted fault |
+| crush | right channel clipped: worst channel named | right | right | 0 | ✅ | planted fault |
+| crush | right channel clipped: the note speaks | True | True | 0 | ✅ | planted fault |
+| crush | left channel clipped: mid alone reads under 1.0 flat tops/s | True | True | 0 | ✅ | planted fault |
+| crush | left channel clipped: worst channel named | left | left | 0 | ✅ | planted fault |
+| crush | left channel clipped: the note speaks | True | True | 0 | ✅ | planted fault |
 | target | windows for drop 24 s, bar 1.5 s: build, drop (s) | [[0.0, 24.0], [24.0, 48.0]] | [[0.0, 24.0], [24.0, 48.0]] | 0 | ✅ | analytic |
 | target | layout {drop2: bars 16-24} adds 48-60 s | [48.0, 60.0] | [48.0, 60.0] | 0 | ✅ | analytic |
 | target | band power of a 1/f density, 25 Hz-16 kHz: worst error (dB) | 0.0 | 0.003 | 0.05 | ✅ | analytic |

@@ -69,7 +69,7 @@ def test_a_bounce_of_the_mix_answers_with_the_path_and_a_short_sheet(rig, export
         "what", "file", "bars", "seconds", "lufs", "true_peak_db", "peak_db", "rms_db", "crest_db", "bands_db",
         "stereo", "crush",
     }  # fmt: skip
-    assert set(one["crush"]) == {"ceiling_db", "near_ceiling_pct", "flat_tops_per_s", "crest_400ms_db"}
+    assert set(one["crush"]) == {"ceiling_db", "near_ceiling_pct", "flat_tops_per_s", "crest_400ms_db", "worst"}
     assert len(json.dumps(got)) < 700  # a few numbers, never the audio
     assert got["hearing"] == "now" and got["tempo"] == 160 and "stopped_playback" not in got and "soloed" not in got
     # Live is as it was: the loop the export moved is back, no History row, no version, nothing of the mix written

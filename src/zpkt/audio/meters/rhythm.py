@@ -9,9 +9,15 @@
 - r16: the same one bar later. Near 1: the bar repeats; low: bars differ.
 - trough_db: in a kept bar, its loudest step minus its quietest, averaged: how deep the gaps between low hits go.
 - grid_offset_ms: how late the second and fourth 16ths of the beat land against the 8ths before them (ms), from
-  5-10 kHz onsets folded on the beat (hats, shakers). Positive is late: swing. None when the highs have no 16ths.
-  The fold is placed by the kick's phase; a track with no kick on the beat takes the phase from its bass, which
-  can be off, and then the offsets mean little.
+  5-10 kHz onsets folded on the beat (hats, shakers). Positive is late: swing. None when the highs have no 16ths
+  (any of the four peaks under SIXTEENTH_MIN), or when a peak sits on the edge of its +-0.09-beat search window
+  (`edge`: it belongs to something else, or the real one is outside). A kick's attack click reads in the highs
+  ahead of the beat; when the beat's peak leads the half beat's by more than CLICK_LEAD_MS, the half beat is the
+  8th both 16ths are read against (`click_lead_ms`). `steps_ms`: where each of the four peaks fell. The fold is
+  placed by the kick's phase; a track with no kick on the beat takes the phase from its bass, which can be off,
+  and then the offsets mean little.
+- pulse: sections.tempo_detail's pulse confidence. A track without one (a drone) has no grid: r4, r16,
+  trough_db and the 16th offsets are None.
 
 Known answers: calibration/checks.py (check_rhythm), on siggen.groove_track.
 """
@@ -30,7 +36,8 @@ HIGH_HZ = (5000.0, 10000.0)
 WRAP_S = 0.03  # s
 FLOOR_DB = 60.0  # step levels are floored this far under the loudest step (digital silence reads -120)
 FOLD_BINS = 240  # per beat, for grid_offset_ms
-SIXTEENTH_MIN = 1.5  # a 16th peak in the folded highs must be this many times the median to count
+SIXTEENTH_MIN = 1.5  # each peak in the folded highs (beat, 16ths, half beat) must be this many times the median
+CLICK_LEAD_MS = 5.0  # the beat's highs leading the half beat's by more than this: a kick click (zpkt#233)
 
 
 def _bands(m: FloatArray, sr: int, hop: int, n_fft: int) -> tuple[FloatArray, FloatArray, float]:
@@ -99,31 +106,48 @@ def grid_offset_ms(x: FloatArray, sr: int, bpm: float, phase_s: float) -> Json:
     hs = np.convolve(np.r_[fold, fold, fold], np.ones(3) / 3.0, "same")[FOLD_BINS : 2 * FOLD_BINS]
     base = float(np.median(hs)) + 1e-12
 
-    def near(frac: float, w: float = 0.09) -> tuple[float, float]:
+    def near(frac: float, w: float = 0.09) -> tuple[float, float, bool]:
         c = round(frac * FOLD_BINS)
-        idx = np.arange(c - int(w * FOLD_BINS), c + int(w * FOLD_BINS) + 1)
-        i = int(idx[int(np.argmax(hs[idx % FOLD_BINS]))])
-        return (i - c) / FOLD_BINS * beat * 1000.0, float(hs[i % FOLD_BINS]) / base
+        half = int(w * FOLD_BINS)
+        idx = np.arange(c - half, c + half + 1)
+        j = int(np.argmax(hs[idx % FOLD_BINS]))
+        i = int(idx[j])
+        return (i - c) / FOLD_BINS * beat * 1000.0, float(hs[i % FOLD_BINS]) / base, j in (0, len(idx) - 1)
 
-    (o0, _), (o1, a1), (o2, _), (o3, a3) = near(0.0), near(0.25), near(0.5), near(0.75)
-    on = min(a1, a3) >= SIXTEENTH_MIN
-    second, fourth = o1 - o0, o3 - o2  # each against the 8th before it, so an error in the phase cancels
+    (o0, a0, e0), (o1, a1, e1), (o2, a2, e2), (o3, a3, e3) = near(0.0), near(0.25), near(0.5), near(0.75)
+    on = min(a0, a1, a2, a3) >= SIXTEENTH_MIN
+    edge = e0 or e1 or e2 or e3  # a peak on the window's edge is something else's (or the true one is outside)
+    steps = [round(v, 1) for v in (o0, o1, o2, o3)]
+    lead = o2 - o0
+    clicked = lead > CLICK_LEAD_MS  # the beat's peak leads the half beat's: a kick's click, not the hats
+    eighth = o2 if clicked else o0
+    second, fourth = o1 - eighth, o3 - o2  # each against the 8th before it, so an error in the phase cancels
+    ok = on and not edge
     return {
-        "second_16th_ms": round(second, 1) if on else None,
-        "fourth_16th_ms": round(fourth, 1) if on else None,
-        "grid_offset_ms": round((second + fourth) / 2, 1) if on else None,
+        "second_16th_ms": round(second, 1) if ok else None,
+        "fourth_16th_ms": round(fourth, 1) if ok else None,
+        "grid_offset_ms": round((second + fourth) / 2, 1) if ok else None,
+        "steps_ms": steps,
+        "edge": edge,
+        "click_lead_ms": round(lead, 1) if clicked else None,
     }
 
 
 def analyze(x: FloatArray, sr: int, bpm: float | None = None) -> Json:
-    """bpm (sections.tempo unless given), phase_s, r4, r16, trough_db, bars_kept and the 16th offsets."""
+    """bpm (sections.tempo unless given), pulse (sections' pulse confidence) and has_pulse, phase_s, r4, r16,
+    trough_db, bars_kept and the 16th offsets. Without a pulse there is no grid to read: those are None."""
     from . import sections as SE
 
-    bpm = bpm or SE.tempo(x, sr)
+    if bpm:
+        pl = SE.pulse(x, sr, bpm)
+    else:
+        d = SE.tempo_detail(x, sr)
+        bpm, pl = float(d["bpm"]), float(d["pulse"])
+    has = pl >= SE.PULSE_MIN
     ph = phase(x, sr, bpm)
     bars = step_levels(x, sr, bpm, ph)
-    out: Json = {"bpm": round(bpm, 2), "phase_s": round(ph, 4)}
-    if len(bars) < 4:
+    out: Json = {"bpm": round(bpm, 2), "pulse": pl, "has_pulse": has, "phase_s": round(ph, 4)}
+    if len(bars) < 4 or not has:
         return {**out, "r4": None, "r16": None, "trough_db": None, "bars_kept": len(bars), "grid_offset_ms": None}
     mean = bars.mean(axis=1)
     kept = bars[mean > mean.max() - QUIET_BAR_DB]

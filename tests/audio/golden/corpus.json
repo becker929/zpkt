@@ -5,6 +5,7 @@
    {
     "path": "a.wav",
     "seconds": 2.0,
+    "pulse": false,
     "features": {
      "lufs_integrated": -16.855493094623057,
      "true_peak_db": -12.215048118630992,
@@ -26,6 +27,7 @@
      "crush_near_ceiling_pct": 0.01,
      "crush_flat_tops_per_s": 0.0,
      "crush_flag": 0.0,
+     "pulse_confidence": 0.0,
      "bpm": 89.1,
      "stereo_corr_20_120": -0.048,
      "stereo_corr_500_2000": 0.004,
@@ -43,6 +45,7 @@
    {
     "path": "c.wav",
     "seconds": 2.0,
+    "pulse": true,
     "features": {
      "lufs_integrated": -10.843508539774259,
      "true_peak_db": -5.723277414431766,
@@ -64,6 +67,7 @@
      "crush_near_ceiling_pct": 0.01,
      "crush_flat_tops_per_s": 0.0,
      "crush_flag": 0.0,
+     "pulse_confidence": 0.114,
      "bpm": 126.82,
      "stereo_corr_20_120": -0.018,
      "stereo_corr_500_2000": 0.005,
@@ -81,6 +85,7 @@
    {
     "path": "deep/b.wav",
     "seconds": 2.0,
+    "pulse": false,
     "features": {
      "lufs_integrated": -13.342456142189773,
      "true_peak_db": -8.737910737000234,
@@ -102,6 +107,7 @@
      "crush_near_ceiling_pct": 0.01,
      "crush_flat_tops_per_s": 0.0,
      "crush_flag": 0.0,
+     "pulse_confidence": 0.057,
      "bpm": 161.5,
      "stereo_corr_20_120": -0.005,
      "stereo_corr_500_2000": 0.006,
@@ -128,6 +134,7 @@
    "lufs_integrated": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": -13.680485925529029,
     "std": 2.465993737860853,
     "p10": -16.152885704136402,
@@ -137,6 +144,7 @@
    "true_peak_db": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": -8.892078756687665,
     "std": 2.6524953726250042,
     "p10": -11.51962064230484,
@@ -146,6 +154,7 @@
    "band_sub": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.647596968578844,
     "std": 0.0004208847253110135,
     "p10": 0.6471692230679726,
@@ -155,6 +164,7 @@
    "band_low": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.0013960392325526357,
     "std": 7.282438535707303e-05,
     "p10": 0.0013356750749255113,
@@ -164,6 +174,7 @@
    "band_mid": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.29901158009245815,
     "std": 0.0005354464231288935,
     "p10": 0.29851657245638935,
@@ -173,6 +184,7 @@
    "band_high": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.026142067770418807,
     "std": 0.0001581817350828288,
     "p10": 0.025995298415494538,
@@ -182,6 +194,7 @@
    "band_air": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.025853344325726415,
     "std": 0.00015142039086298066,
     "p10": 0.02572640966051267,
@@ -191,6 +204,7 @@
    "spectral_centroid_hz": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 8830.5234375,
     "std": 5.172569020890771,
     "p10": 8826.231640625,
@@ -200,6 +214,7 @@
    "spectral_rolloff_hz": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 17770.286458333332,
     "std": 17.29432683498217,
     "p10": 17754.33828125,
@@ -209,6 +224,7 @@
    "spectral_bandwidth_hz": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 6953.556803385417,
     "std": 7.014448924939467,
     "p10": 6947.65634765625,
@@ -218,6 +234,7 @@
    "spectral_flatness": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.042256150394678116,
     "std": 2.450466981159817e-05,
     "p10": 0.042231534421443936,
@@ -227,6 +244,7 @@
    "onset_strength": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.9165204962094625,
     "std": 0.005458177256609249,
     "p10": 0.9109764695167542,
@@ -236,6 +254,7 @@
    "sample_peak_db": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": -9.006264372476467,
     "std": 2.5629444477799153,
     "p10": -11.56420649698536,
@@ -245,6 +264,7 @@
    "plr_db": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 4.788407168841365,
     "std": 0.235092249095255,
     "p10": 4.611725319350044,
@@ -254,6 +274,7 @@
    "block_crest_median_db": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 8.006666666666666,
     "std": 0.04784233364802434,
     "p10": 7.958,
@@ -263,6 +284,7 @@
    "dc_dbfs": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": -79.64576499015017,
     "std": 2.9872809050491487,
     "p10": -82.61611917434332,
@@ -272,6 +294,7 @@
    "mid_bite_db": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": -3.4207689060235276,
     "std": 0.01140193468157461,
     "p10": -3.4298457573277217,
@@ -281,6 +304,7 @@
    "crush_near_ceiling_pct": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.01,
     "std": 0.0,
     "p10": 0.01,
@@ -290,6 +314,7 @@
    "crush_flat_tops_per_s": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.0,
     "std": 0.0,
     "p10": 0.0,
@@ -299,24 +324,27 @@
    "crush_flag": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.0,
     "std": 0.0,
     "p10": 0.0,
     "median": 0.0,
     "p90": 0.0
    },
-   "bpm": {
+   "pulse_confidence": {
     "n": 3,
     "lossy_left_out": 0,
-    "mean": 125.80666666666666,
-    "std": 29.56586019193233,
-    "p10": 96.64399999999999,
-    "median": 126.82,
-    "p90": 154.564
+    "no_pulse_left_out": 0,
+    "mean": 0.057,
+    "std": 0.04654030511288038,
+    "p10": 0.0114,
+    "median": 0.057,
+    "p90": 0.10260000000000001
    },
    "stereo_corr_20_120": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": -0.02366666666666667,
     "std": 0.01800617178142601,
     "p10": -0.042,
@@ -326,6 +354,7 @@
    "stereo_corr_500_2000": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": 0.005,
     "std": 0.000816496580927726,
     "p10": 0.0042,
@@ -335,11 +364,22 @@
    "stereo_corr_2000_8000": {
     "n": 3,
     "lossy_left_out": 0,
+    "no_pulse_left_out": 0,
     "mean": -0.0003333333333333333,
     "std": 0.0026246692913372703,
     "p10": -0.003,
     "median": 0.001,
     "p90": 0.0018000000000000002
+   },
+   "bpm": {
+    "n": 1,
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 2,
+    "mean": 126.82,
+    "std": 0.0,
+    "p10": 126.82,
+    "median": 126.82,
+    "p90": 126.82
    }
   }
  },
@@ -360,7 +400,8 @@
     "z": 1.1329157008164683,
     "inside": false,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "true_peak_db": {
     "value": -5.777612752757484,
@@ -370,7 +411,8 @@
     "z": 1.1741645380696721,
     "inside": false,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "band_sub": {
     "value": 0.6462281596513937,
@@ -380,7 +422,8 @@
     "z": -3.2522181137336323,
     "inside": false,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "band_low": {
     "value": 0.0014505181600619349,
@@ -390,7 +433,8 @@
     "z": 0.7480863345729275,
     "inside": true,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "band_mid": {
     "value": 0.3003758209601542,
@@ -400,7 +444,8 @@
     "z": 2.547856907370993,
     "inside": false,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "band_high": {
     "value": 0.025827215705122596,
@@ -410,7 +455,8 @@
     "z": -1.9904451366103937,
     "inside": false,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "band_air": {
     "value": 0.026118285523267594,
@@ -420,7 +466,8 @@
     "z": 1.7497062055593464,
     "inside": false,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "spectral_centroid_hz": {
     "value": 8847.48828125,
@@ -430,7 +477,8 @@
     "z": 3.279771363414011,
     "inside": false,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "spectral_rolloff_hz": {
     "value": 17791.03125,
@@ -440,7 +488,8 @@
     "z": 1.1995142606363995,
     "inside": false,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "spectral_bandwidth_hz": {
     "value": 6962.328125,
@@ -450,7 +499,8 @@
     "z": 1.2504648203221074,
     "inside": false,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "spectral_flatness": {
     "value": 0.04226480424404144,
@@ -460,7 +510,8 @@
     "z": 0.3531510291655153,
     "inside": true,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    },
    "onset_strength": {
     "value": 0.9132672548294067,
@@ -470,7 +521,8 @@
     "z": -0.5960307309764384,
     "inside": true,
     "n": 3,
-    "lossy_left_out": 0
+    "lossy_left_out": 0,
+    "no_pulse_left_out": 0
    }
   },
   "embedding": {

@@ -90,17 +90,9 @@ def _runs(mask: np.ndarray) -> np.ndarray:
 # ---- one file --------------------------------------------------------------------------------------------------------
 
 
-def crush(x: np.ndarray, sr: int) -> dict[str, Any]:
-    """How hard something holds the file down: samples near the ceiling, flat tops, and crest in short windows.
-
-    The ceiling is each 2-second window's own peak (the median over the windows is reported), so one louder hit
-    elsewhere in the file does not hide a limiter working hard everywhere else. It is read on the mid (the mean of
-    the channels): on the clipped HW002 master the mid piled 4.4 % of its samples within 0.5 dB of its ceiling while
-    each side's own peaks, riding on wide highs, hid that (0.002 %)."""
-    a = np.abs(_mono(x))[:, None]
-    peak = float(a.max())
-    if peak < 1e-6:
-        return {"ceiling_db": None}
+def _ceiling(a: np.ndarray, sr: int) -> tuple[float, float]:
+    """(near_ceiling_pct, flat_tops_per_s) of one rectified signal: medians over its 2-second windows, each
+    against that window's own peak."""
     step = min(len(a), 2 * sr)
     near_pct, flat_per_s = [], []
     for i in range(0, len(a) - step + 1, step):
@@ -109,9 +101,29 @@ def crush(x: np.ndarray, sr: int) -> dict[str, Any]:
         if top < 1e-6:
             continue
         near_pct.append(float((part >= top * 10 ** (-NEAR_DB / 20)).mean() * 100))
-        level = top * 10 ** (-FLAT_DB / 20)
-        flat_per_s.append(sum(int(np.sum(_runs(part[:, c] >= level) >= 3)) for c in range(part.shape[1])) / (step / sr))
-    near, flat = float(np.median(near_pct or [0.0])), float(np.median(flat_per_s or [0.0]))
+        flat_per_s.append(int(np.sum(_runs(part >= top * 10 ** (-FLAT_DB / 20)) >= 3)) / (step / sr))
+    return float(np.median(near_pct or [0.0])), float(np.median(flat_per_s or [0.0]))
+
+
+def crush(x: np.ndarray, sr: int) -> dict[str, Any]:
+    """How hard something holds the file down: samples near the ceiling, flat tops, and crest in short windows.
+
+    The ceiling is each 2-second window's own peak (the median over the windows is reported), so one louder hit
+    elsewhere in the file does not hide a limiter working hard everywhere else. It is read on the mid (the mean of
+    the channels) and on each channel, and the worst of them is reported (`worst`; each in `by_channel`). The mid
+    is needed: on the clipped HW002 master the mid piled 4.4 % of its samples within 0.5 dB of its ceiling while
+    each side's own peaks, riding on wide highs, hid that (0.002 %). So are the channels: a limiter flattening one
+    side's peaks barely shows in the mid, where the other side's waveform fills them in (zpkt#233: commercial
+    masters read 0.0 flat tops a second on the mid and 1.0-1.5 on L or R)."""
+    a = np.abs(_mono(x))
+    peak = float(a.max()) if len(a) else 0.0
+    if peak < 1e-6:
+        return {"ceiling_db": None}
+    reads = {"mid": _ceiling(a, sr)}
+    if x.ndim == 2 and x.shape[1] == 2:
+        reads |= {"left": _ceiling(np.abs(x[:, 0]), sr), "right": _ceiling(np.abs(x[:, 1]), sr)}
+    worst = max(reads, key=lambda k: max(reads[k][0] / NEAR_CEILING_PCT, reads[k][1] / FLAT_TOPS_PER_S))
+    near, flat = max(v[0] for v in reads.values()), max(v[1] for v in reads.values())
     m = _mono(x)
     n = int(0.4 * sr)
     crest = None
@@ -126,6 +138,8 @@ def crush(x: np.ndarray, sr: int) -> dict[str, Any]:
         "near_ceiling_pct": round(near, 2),
         "flat_tops_per_s": _r(flat),
         "crest_400ms_db": crest,
+        "worst": worst,
+        "by_channel": {k: {"near_ceiling_pct": round(v[0], 2), "flat_tops_per_s": _r(v[1])} for k, v in reads.items()},
     }
 
 
@@ -138,7 +152,7 @@ def crush_note(c: dict[str, Any]) -> str | None:
         return (
             f"{c['near_ceiling_pct']} % of samples sit within {NEAR_DB} dB of the ceiling and there are "
             f"{c['flat_tops_per_s']} flat tops a second: something is clipping or limiting hard. Listen for "
-            "flattened hits."
+            "flattened hits." + (f" Worst on the {c['worst']} channel." if c.get("worst") not in (None, "mid") else "")
         )
     return None
 

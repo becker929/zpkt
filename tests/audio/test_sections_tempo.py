@@ -63,3 +63,29 @@ def test_bars_default_grid_unchanged():
     lo0, hi0 = SE.bars(x, sr, 120.0)
     lo1, hi1 = SE.bars(x, sr, 120.0, anchor_s=0.0)
     assert np.array_equal(lo0, lo1) and np.array_equal(hi0, hi1)
+
+
+@pytest.mark.parametrize("bpm", [85.0, 88.0, 90.0])
+def test_eighth_bass_at_85_to_90_is_not_doubled(bpm):
+    """zpkt#233: a kick on the beat and a bass on every 8th read 170-180 BPM, the kick band alone splitting the beat."""
+    d = SE.tempo_detail(siggen.tempo_track(SR, bpm, bars=16, bass="eighths"), SR)
+    assert d["bpm"] == pytest.approx(bpm, abs=0.1)
+    assert d["half_beat"][0][2] < SE.SUB_OCTAVE_RATIO  # the full-band onsets do not split the beat
+
+
+def test_a_true_double_still_doubles():
+    assert SE.tempo(siggen.tempo_track(SR, 176.0, bars=16), SR) == pytest.approx(176.0, abs=0.1)
+
+
+def test_a_drone_has_no_pulse_and_stays_in_range():
+    d = SE.tempo_detail(siggen.drone(SR, 40.0), SR)
+    assert not d["has_pulse"] and d["pulse"] < SE.PULSE_MIN
+    assert SE.TEMPO_RANGE[0] <= d["bpm"] < SE.TEMPO_RANGE[1]  # the fine search no longer escapes (181.78 before)
+    beat = SE.tempo_detail(siggen.tempo_track(SR, 128.0, bars=16), SR)
+    assert beat["has_pulse"] and beat["pulse"] > 0.5
+
+
+def test_kick_ioi_floor_is_a_parameter():
+    x = siggen.tempo_track(SR, 128.0, bars=16, bass="eighths")
+    assert all(s >= SE.KICK_IOI_MIN_S for s, _ in SE.tempo_detail(x, SR)["kick_ioi_modes_s"])
+    assert all(s >= 0.4 for s, _ in SE.tempo_detail(x, SR, ioi_min_s=0.4)["kick_ioi_modes_s"])

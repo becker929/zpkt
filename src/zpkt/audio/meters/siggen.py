@@ -200,6 +200,34 @@ def song_sections(
     return np.repeat(y[:, None], ch, axis=1), truth
 
 
+def drone(sr: int = 44100, dur: float = 40.0, ch: int = 2, seed: int = 0) -> FloatArray:
+    """A beatless drone (zpkt#233): five detuned low sines, each swelling at its own slow rate (0.03-0.11 Hz), and
+    300-4000 Hz noise swelling at 0.05 Hz. No onset repeats, so it has no pulse at any tempo."""
+    rng = np.random.default_rng(seed)
+    n = int(dur * sr)
+    t = np.arange(n) / sr
+    y = np.zeros(n)
+    for i, f in enumerate((55.0, 55.4, 82.6, 110.3, 164.8)):
+        y += np.sin(2 * np.pi * f * t + i) * (0.6 + 0.4 * np.sin(2 * np.pi * rng.uniform(0.03, 0.11) * t + i))
+    nz = signal.sosfilt(signal.butter(2, [300, 4000], "bandpass", fs=sr, output="sos"), rng.standard_normal(n))
+    y += 0.5 * nz * (0.5 + 0.5 * np.sin(2 * np.pi * 0.05 * t))
+    y *= 0.5 / np.max(np.abs(y))
+    return np.repeat(y[:, None], ch, axis=1)
+
+
+def one_side_clipped(sr: int = 44100, bars: int = 8, side: int = 1, drive_db: float = 9.5) -> FloatArray:
+    """A stereo mix limited hard on one channel only (zpkt#233): kick_loop over a pink bed that differs left and
+    right, both channels peaking at -1 dBFS, then channel `side` driven drive_db into a hard clip at -1 dBFS. The
+    other channel fills the clipped one's flat tops in on the mid."""
+    kick = kick_loop(sr, bpm=160, bars=bars)
+    bed = pink(len(kick) / sr, sr, ch=2, seed=3, rms_dbfs=-30)
+    n = min(len(kick), len(bed))
+    x = kick[:n] + bed[:n]
+    x *= lin(-1.0) / np.max(np.abs(x), axis=0)
+    x[:, side] = np.clip(x[:, side] * lin(drive_db), -lin(-1.0), lin(-1.0))
+    return x
+
+
 def tempo_track(
     sr: int = 44100,
     bpm: float = 120.0,
@@ -209,12 +237,15 @@ def tempo_track(
     kick_every: int = 1,
     ch: int = 2,
     seed: int = 0,
+    fade_bars: int = 0,
+    fade_db: float = 12.0,
 ) -> FloatArray:
     """A track with a known tempo and beat 1, for calibrating sections.tempo and anchor.
 
     A 50-200 Hz kick every `kick_every` beats (2 = half-time feel: the tempo is still `bpm`), off-beat hats, and
     optionally a 55 Hz bass on straight eighths (bass="eighths") or dotted eighths (bass="dotted"), after
-    `lead_beats` beats of silence. Beat 1 is at lead_beats * 60 / bpm seconds."""
+    `lead_beats` beats of silence. Beat 1 is at lead_beats * 60 / bpm seconds. `fade_bars`: the whole mix fades out
+    over the last that many bars, falling fade_db in a straight line in dB (every band at once: one fade)."""
     rng = np.random.default_rng(seed)
     beat = 60 / bpm
     n = int((lead_beats + bars * 4) * beat * sr) + sr
@@ -241,6 +272,12 @@ def tempo_track(
             a = int((lead_beats + p) * beat * sr)
             y[a : a + nb_] += 0.3 * note
             p += step
+    if fade_bars:
+        a, e = int((lead_beats + (bars - fade_bars) * 4) * beat * sr), int((lead_beats + bars * 4) * beat * sr)
+        g = np.ones(n)
+        g[a:e] = 10 ** (-fade_db * np.arange(e - a) / (e - a) / 20)
+        g[e:] = 10 ** (-fade_db / 20)
+        y *= g
     y *= 0.5 / np.max(np.abs(y))
     return np.repeat(y[:, None], ch, axis=1)
 
@@ -307,6 +344,7 @@ def groove_track(
     lead_s: float = 0.0,
     ch: int = 2,
     seed: int = 0,
+    click_lead_ms: float | None = None,
 ) -> FloatArray:
     """A groove with known rhythm answers, for calibrating meters.rhythm (zpkt#224).
 
@@ -314,7 +352,8 @@ def groove_track(
     low="bar": no kick; a 90 Hz bass on steps 1, 4, 7, 11, 14 of the bar (a bar-long figure: r4 low, r16 near 1).
     low="random": that bass on random steps, different every bar (r4 and r16 low).
     Hats on every 16th, the second and fourth of each beat `swing_ms` late (None: hats on the 8ths only, so no
-    16ths to read). `lead_s` seconds of silence first."""
+    16ths to read). `lead_s` seconds of silence first. `click_lead_ms` (low="beat"): each kick also has a loud 5-10 kHz
+    click that many ms ahead of the grid, as a kick's attack click reads ahead of its body (zpkt#233)."""
     rng = np.random.default_rng(seed)
     beat = 60.0 / bpm
     step = beat / 4
@@ -330,6 +369,9 @@ def groove_track(
     hat = signal.sosfilt(signal.butter(4, 6000, "high", fs=sr, output="sos"), rng.standard_normal(h))
     hat *= np.exp(-np.arange(h) / sr / 0.004)
     figure = (0, 3, 6, 10, 13)
+    c = int(0.003 * sr)
+    click = signal.sosfilt(signal.butter(4, [5000, 10000], "bandpass", fs=sr, output="sos"), rng.standard_normal(c))
+    click *= np.exp(-np.arange(c) / sr / 0.001) / np.max(np.abs(click))
     for b in range(bars):
         on = (
             range(0, 16, 4)
@@ -342,6 +384,9 @@ def groove_track(
             a = int((lead_s + (b * 16 + s) * step) * sr)
             if low == "beat" and s % 4 == 0:
                 y[a : a + k] += 0.6 * kick
+                if click_lead_ms is not None:
+                    o = max(0, a - int(click_lead_ms / 1000.0 * sr))
+                    y[o : o + c] += 0.5 * click[: len(y) - o]
             if s in on:
                 y[a : a + nn] += 0.4 * bass
             if swing_ms is None and s % 2:

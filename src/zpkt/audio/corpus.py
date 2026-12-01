@@ -12,6 +12,11 @@ Version 2 (zpkt#224) keeps, besides the analyzer's spectral scalars, the calibra
 (bpm, r4, r16, 16th-grid offset), and each track's provenance (codec, sample rate, bit depth, lossless, URL). A
 lossy file's peaks and flat tops are the codec's, not the master's: LOSSY_SENSITIVE measures leave lossy tracks
 out of the corpus statistics unless `include_lossy` is set, and say how many were left out.
+
+Each track also carries `pulse` (zpkt#233): False when the rhythm meter found no beat (a drone, an ambient piece;
+its `pulse_confidence` under meters.sections.PULSE_MIN). Such a track's tempo is a guess at the edge of the range
+and its grid measures are meaningless, so RHYTHM measures leave it out of the statistics (`no_pulse_left_out`).
+A corpus written before the flag reads as if every track had a pulse; the version is unchanged.
 """
 
 from __future__ import annotations
@@ -40,6 +45,7 @@ def default_path() -> Path:
 LOSSY_SENSITIVE = frozenset(
     {"sample_peak_db", "true_peak_db", "plr_db", "crush_near_ceiling_pct", "crush_flat_tops_per_s", "crush_flag"}
 )
+RHYTHM = frozenset({"bpm", "r4", "r16", "trough_db", "grid_offset_ms"})
 STEREO_BANDS = {"20_120": (20, 120), "500_2000": (500, 2000), "2000_8000": (2000, 8000)}
 BITE_HZ, BODY_HZ = (1000.0, 3200.0), (60.0, 250.0)
 
@@ -49,8 +55,8 @@ def craft(path: str | Path, url: str | None = None) -> tuple[dict[str, float], d
 
     Measures: lufs_integrated, sample_peak_db, true_peak_db, plr_db, block_crest_median_db, dc_dbfs (the larger
     channel), stereo_corr_20_120 / _500_2000 / _2000_8000, mid_bite_db (1-3.2 kHz power over 60-250 Hz, dB),
-    crush_near_ceiling_pct, crush_flat_tops_per_s, crush_flag (1 when checks.crush_note speaks), bpm, r4, r16,
-    trough_db and grid_offset_ms (meters.rhythm). Provenance: codec, sample_rate, bit_depth (None for lossy),
+    crush_near_ceiling_pct, crush_flat_tops_per_s (the worst of mid, left and right), crush_flag (1 when
+    checks.crush_note speaks), pulse_confidence, bpm, r4, r16, trough_db and grid_offset_ms (meters.rhythm). Provenance: codec, sample_rate, bit_depth (None for lossy),
     lossless, url."""
     from . import checks
     from .meters import dynamics, rhythm
@@ -79,7 +85,8 @@ def craft(path: str | Path, url: str | None = None) -> tuple[dict[str, float], d
         "crush_near_ceiling_pct": cr.get("near_ceiling_pct"),
         "crush_flat_tops_per_s": cr.get("flat_tops_per_s"),
         "crush_flag": None if cr.get("ceiling_db") is None else float(checks.crush_note(cr) is not None),
-        **{k: rh.get(k) for k in ("bpm", "r4", "r16", "trough_db", "grid_offset_ms")},
+        "pulse_confidence": rh.get("pulse"),
+        **{k: rh.get(k) for k in sorted(RHYTHM)},
         **{f"stereo_corr_{name}": stereo.get(f"{lo}_{hi}") for name, (lo, hi) in STEREO_BANDS.items()},
     }
     meta = au.meta()
@@ -166,6 +173,7 @@ def build(
             {
                 "path": str(path.relative_to(folder)),
                 "seconds": round(profile.duration_seconds, 2),
+                "pulse": has_pulse(feats),
                 "features": feats,
                 "provenance": provenance,
                 "embedding": profile.embedding,
@@ -184,6 +192,14 @@ def build(
     }
 
 
+def has_pulse(feats: dict[str, float]) -> bool | None:
+    """Whether a track's measures show a beat: None when its pulse was not measured."""
+    from .meters.sections import PULSE_MIN
+
+    pc = feats.get("pulse_confidence")
+    return None if pc is None else bool(pc >= PULSE_MIN)
+
+
 def _url_for(rel: str, urls: dict[str, str] | None) -> str | None:
     """The URL for a track: its own path's, else the nearest folder above it that has one."""
     if not urls:
@@ -199,11 +215,16 @@ def _url_for(rel: str, urls: dict[str, str] | None) -> str | None:
 def _stats(tracks: Iterable[dict[str, Any]], include_lossy: bool = False) -> dict[str, dict[str, float]]:
     columns: dict[str, list[float]] = {}
     left_out: dict[str, int] = {}
+    no_pulse: dict[str, int] = {}
     for track in tracks:
         lossy = track.get("provenance", {}).get("lossless") is False
+        beatless = track.get("pulse") is False
         for name, value in track["features"].items():
             if lossy and not include_lossy and name in LOSSY_SENSITIVE:
                 left_out[name] = left_out.get(name, 0) + 1
+                continue
+            if beatless and name in RHYTHM:
+                no_pulse[name] = no_pulse.get(name, 0) + 1
                 continue
             columns.setdefault(name, []).append(value)
     stats = {}
@@ -213,6 +234,7 @@ def _stats(tracks: Iterable[dict[str, Any]], include_lossy: bool = False) -> dic
         stats[name] = {
             "n": len(v),
             "lossy_left_out": left_out.get(name, 0),
+            "no_pulse_left_out": no_pulse.get(name, 0),
             "mean": float(v.mean()),
             "std": float(v.std()),
             "p10": float(p10),
@@ -251,14 +273,16 @@ def distance(
 
     "measures": per measure, the render's value, the corpus median, p10 and p90, z (corpus standard deviations
     from the corpus mean; None when the corpus does not vary) and inside (within p10..p90).
+    A render without a pulse (`calibrated` pulse_confidence under PULSE_MIN) is not placed on the RHYTHM measures.
     "embedding": None without embeddings on both sides, else the cosine similarity to the corpus centre, the
     same similarity for the corpus's own tracks (median, p10) and the nearest tracks.
     """
     measures = {}
     values = {**features(profile), **(calibrated or {})}
+    beatless = has_pulse(values) is False  # a render with no beat has no tempo or groove to place
     for name, value in values.items():
         s = corpus["stats"].get(name)
-        if not s:
+        if not s or (beatless and name in RHYTHM):
             continue
         measures[name] = {
             "value": value,
@@ -269,6 +293,7 @@ def distance(
             "inside": s["p10"] <= value <= s["p90"],
             "n": s.get("n"),
             "lossy_left_out": s.get("lossy_left_out", 0),
+            "no_pulse_left_out": s.get("no_pulse_left_out", 0),
         }
     embedding = None
     with_vectors = [t for t in corpus["tracks"] if t.get("embedding")]
