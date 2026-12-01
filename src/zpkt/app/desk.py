@@ -38,7 +38,7 @@ from zpkt.app import (
     steps_minilab,
     surfaces,
 )
-from zpkt.app.bus import Bus, Command, SetGuard
+from zpkt.app.bus import Bus, Command, Gate, SetGuard
 from zpkt.app.connections import BUSY_WAIT_S, LiveConnections, bind_udp, open_connections
 from zpkt.app.monitor import Monitor
 from zpkt.app.mounts import Mounts
@@ -208,6 +208,13 @@ def meter_message(levels: list[float], hz: list[float]) -> dict[str, Any] | None
     return {"t": "meter", "hz": hz, "db": rms_to_db(levels)}
 
 
+def _live_dialogs() -> int:
+    """How many dialogs Live has open, for the bus's gate (raises when its windows cannot be read)."""
+    from zpkt.live import ui
+
+    return ui.dialogs()
+
+
 class Desk:
     """The running desk: the state Live reported, the page's event queues, the history. One owner, one lock."""
 
@@ -215,6 +222,7 @@ class Desk:
         self, settings: Settings, hist: history.History | None = None, connections: LiveConnections | None = None
     ) -> None:
         self.settings = settings
+        self.real_live = connections is None  # the app's own Live, on this Mac: the gate may look at its windows
         self.conn = connections or open_connections(settings.live_port, settings.meter_port)
         self.lock = threading.Lock()
         self.state: deskstate.DeskState = deskstate.initial()
@@ -256,9 +264,14 @@ class Desk:
             with self.conn.exclusive(wait_s=BUSY_WAIT_S):  # a render holds Live: say busy, do not hang the caller
                 return openset.open_set_name(self.conn)
 
-        guard = SetGuard(self.settings.set_name, open_set)
+        guard = SetGuard(self.settings.set_name, open_set, refuse_untitled=self.real_live)
         self.guard = guard
-        bus = Bus(guard=guard, lock=lambda: self.conn.exclusive(wait_s=5.0), version_before=self.version_before)
+        bus = Bus(
+            guard=guard,
+            lock=lambda: self.conn.exclusive(wait_s=5.0),
+            version_before=self.version_before,
+            gate=Gate(dialogs=_live_dialogs if self.real_live else None),
+        )
         register_all(bus, self)
         change.register(bus, self)
         propose.register(bus, self)
