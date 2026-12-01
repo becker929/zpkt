@@ -15,6 +15,10 @@ these checks first:
   are for the page's set. A job (zpkt.app.jobs) is for the set its caller names (`expect_set`), or else for the set
   the app last saw open. Only opening a set is let through.
 - the lock: Live takes one job at a time. A command that cannot get it in time is refused with a reason.
+- the gate, inside the lock, before every move that touches Live (`Gate`): no dialog open in Live, Live has a set
+  with a name (an untitled set is never the page's), and, for anyone but you, Anthony is not working on music
+  (the flag file `MUSIC_FLAG`). The wrong-set guard for the desk's moves runs here too, inside the lock, so nothing
+  can open another set between the check and the move.
 
 The bus holds no state about Live or the mix; the handlers and their services (zpkt.app.desk) do. It keeps a short log
 of what was asked and what came of it. Handlers return a reply: (HTTP-style status, JSON object).
@@ -45,6 +49,8 @@ Effect = Literal[
 OK: Reply = (200, {"ok": True})
 
 APPROVED_BY_USER = "user"
+MUSIC_FLAG = "~/.config/zpkt/working-on-music"  # while this file exists, only you move Live
+PEOPLE: frozenset[str] = frozenset({"you", "minilab"})  # who the music flag lets through: hands on the controls
 KEEP_LOG = 200
 VERSIONED_KEEP = 500  # groups remembered as already checkpointed
 
@@ -137,8 +143,12 @@ class SetGuard:
         open_set: Callable[[], str],
         ttl_s: float = 5.0,
         clock: Callable[[], float] = time.monotonic,
+        refuse_untitled: bool = False,
     ) -> None:
+        """`refuse_untitled`: a set with no name (an untitled set, or Live did not say) is never the page's. On for
+        the app's own Live; a fake Live in the tests has no file path."""
         self.page_set, self.open_set, self.ttl_s, self.clock = page_set, open_set, ttl_s, clock
+        self.refuse_untitled = refuse_untitled
         self.believed = page_set
         self._seen: tuple[float, str] | None = None
         self._forgot = 0  # counts forget() calls, so an answer asked for before one is not kept after it
@@ -153,6 +163,12 @@ class SetGuard:
         """Refuse when Live has another set open than the page's, or than `for_set` for a move that names its own."""
         want = for_set or self.page_set
         name = self._name()
+        if not name and self.refuse_untitled:
+            raise Refused(
+                f"Live's open set has no name (an untitled set, or Live did not say); this page is for {want}. "
+                "Open that set first.",
+                409,
+            )
         if name and name != want:
             raise Refused(f"Live has {name} open; this page is for {want}. Open that set first.", 409)
 
@@ -194,6 +210,60 @@ class SetGuard:
         return name
 
 
+class Gate:
+    """The checks a supervisor would make before a move, made by the bus itself (the determinism ladder: what an
+    agent or a person used to check by looking, the app checks every time).
+
+    `dialogs()` counts the dialogs open in Live (raises when Live's windows cannot be read). A clear answer is kept
+    for `ttl_s`, so a knob's stream of moves costs one look; a dialog, or a failure to look, is never kept.
+    `music_flag` is the file that says Anthony is working on music."""
+
+    def __init__(
+        self,
+        dialogs: Callable[[], int] | None = None,
+        music_flag: str = MUSIC_FLAG,
+        ttl_s: float = 2.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        import os
+
+        self.dialogs, self.ttl_s, self.clock = dialogs, ttl_s, clock
+        self.music_flag = os.path.expanduser(music_flag)
+        self._clear_at: float | None = None
+        self._lock = threading.Lock()
+
+    def check(self, cmd: Command) -> None:
+        import os
+
+        if cmd.who not in PEOPLE and os.path.exists(self.music_flag):
+            raise Refused(
+                "Anthony is working on music, so only he moves Live now (the flag "
+                f"{self.music_flag} is set). Try again later.",
+                423,
+            )
+        if self.dialogs is None:
+            return
+        with self._lock:
+            if self._clear_at is not None and self.clock() - self._clear_at < self.ttl_s:
+                return
+        try:
+            n = self.dialogs()
+        except Exception as exc:  # cannot look: a supervisor would not act blind either
+            raise Refused(f"cannot see whether Live has a dialog open ({exc}); nothing was sent", 503) from exc
+        if n:
+            raise Refused(
+                f"Live has {n} dialog(s) open, so nothing was sent. Answer it (`zpkt live dialogs`, "
+                "`zpkt live rig reset`) or ask a person at the rig.",
+                423,
+            )
+        with self._lock:
+            self._clear_at = self.clock()
+
+    def forget(self) -> None:
+        with self._lock:
+            self._clear_at = None
+
+
 class Bus:
     """The dispatch table and the checks. One per app."""
 
@@ -203,11 +273,14 @@ class Bus:
         lock: Callable[[], AbstractContextManager[Any]] | None = None,
         version_before: Callable[[str], None] | None = None,
         clock: Callable[[], float] = time.time,
+        gate: Gate | None = None,
     ) -> None:
         """`guard` is the wrong-set guard (None: no check); `lock()` gives the context that holds Live for a command;
-        `version_before(group)` saves an automatic version before an agent's first change of a group."""
+        `version_before(group)` saves an automatic version before an agent's first change of a group; `gate` makes
+        the checks before every move that touches Live (None: none)."""
         self.table: dict[str, Spec] = {}
         self.guard, self._lock, self.version_before, self.clock = guard, lock, version_before, clock
+        self.gate = gate
         self.log: deque[dict[str, Any]] = deque(maxlen=KEEP_LOG)
         self._versioned: dict[str, None] = {}  # recent groups, oldest first
         self._mutex = threading.Lock()
@@ -238,9 +311,11 @@ class Bus:
             check_who(cmd)
             check_caller(cmd, spec)
             check_agent(cmd, spec)
-            if spec.effect == "move" and spec.guarded and not spec.own_set and self.guard is not None:
-                self.guard.check(spec.for_set)
             with self._held(spec):
+                if spec.effect == "move" and spec.touches_live and self.gate is not None:
+                    self.gate.check(cmd)
+                if spec.effect == "move" and spec.guarded and not spec.own_set and self.guard is not None:
+                    self.guard.check(spec.for_set)
                 self._check_job_set(cmd, spec)
                 cmd = self._grouped(cmd, spec)
                 return spec.handler(cmd)
