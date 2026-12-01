@@ -20,6 +20,7 @@ the command and a row.
 
 | Ask | Command |
 |---|---|
+| Build a whole song from a spec, as an agent, and bounce it (a song of the agent's own, `song_mossy_<id>`) | `zpkt live build run SPEC.json --out DIR` (`check SPEC.json` first; the spec is in zpkt.app.songbuild) |
 | Is Live there, which set is in front? | `zpkt live check` |
 | Open a set (saving the one in front) | `zpkt live open NAME` (`--no-save` discards it: answers Don't Save) |
 | Load a set from its file again, even the one in front (discards unsaved changes) | `zpkt live reopen [NAME]` |

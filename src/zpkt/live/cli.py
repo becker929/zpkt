@@ -22,7 +22,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
-from zpkt.live import als_cli, kit_cli, project_cli
+from zpkt.live import als_cli, kit_cli, project_cli, song_cli
 from zpkt.live.cli_options import DIRECT, connect
 from zpkt.live.library.cli import app as library_app
 from zpkt.live.live_cli import app as live_app
@@ -39,6 +39,7 @@ app.add_typer(serum2_app, name="serum2")
 app.add_typer(als_cli.app, name="als")
 app.add_typer(kit_cli.app, name="kit")
 app.add_typer(panel_app, name="panel")
+app.add_typer(song_cli.app, name="build")
 app.add_typer(song_app, name="song")
 app.command("sweep")(sweep_command)
 app.add_typer(rig_app, name="rig")
