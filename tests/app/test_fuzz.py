@@ -271,7 +271,16 @@ def test_a_switch_lands_inside_the_target(position: Any, own_bar: float, tempo: 
 
 
 # ---- layer 2: the command bus ---------------------------------------------------------------------------------------
-UI_KINDS = {"song.new", "song.save", "song.save_as", "song.open", "render.bounce", "live.render_loop", "live.open_set", "live.save_set"}
+UI_KINDS = {
+    "song.new",
+    "song.save",
+    "song.save_as",
+    "song.open",
+    "render.bounce",
+    "live.render_loop",
+    "live.open_set",
+    "live.save_set",
+}
 WHO = st.sampled_from(["you", "agent", "minilab", "booth", "cli", "demo", "sys"])
 
 
