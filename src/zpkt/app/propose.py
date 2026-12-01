@@ -397,6 +397,31 @@ def keep(desk: Desk, cmd: Command, steps: list[Step], reply: dict[str, Any]) -> 
     reply["abilities"], reply["not_saved"] = saved, left
 
 
+def backup_set(desk: Desk) -> str | None:
+    """Copy the set's file before a batch that undo cannot take back (a removed device, a new track, code), to
+    <sets_dir>/set-backups/<set>.<time>.als: the set as last saved, the one way back from such a step. None when
+    there is no file to copy (an untitled set); a failure to copy is said in the log and does not stop the batch,
+    which the person has already said yes to."""
+    import shutil
+    import time as _time
+
+    from zpkt.live import config
+
+    try:
+        src = config.rig().set_path(desk.settings.set_name)
+        if not src.exists():
+            return None
+        dest = config.rig().sets_dir / "set-backups" / f"{src.stem}.{_time.strftime('%Y%m%d-%H%M%S')}.als"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        return str(dest)
+    except OSError as exc:
+        import logging
+
+        logging.getLogger(__name__).warning("app: no backup of the set before a batch undo cannot reverse (%s)", exc)
+        return None
+
+
 def live_propose(desk: Desk, cmd: Command) -> Reply:
     """Run a batch the person said yes to: check it whole again, save a version, run the steps in order. With
     "always" (the gate sets it after that tap; an agent cannot), the code steps that ran are kept as abilities."""
@@ -404,8 +429,11 @@ def live_propose(desk: Desk, cmd: Command) -> Reply:
     if problems:
         return refused(problems, asked=True)
     said = hints(desk, steps)
+    backup = backup_set(desk) if desk.real_live and any(s.op in NO_UNDO for s in steps) else None
     code, reply = change.run(desk, cmd, why, steps, found, KIND, RUNNERS)
     reply.setdefault("no_undo", [])
+    if backup is not None:
+        reply["backup"] = backup
     if cmd.args.get("always") is True:
         keep(desk, cmd, steps, reply)
     if said:
