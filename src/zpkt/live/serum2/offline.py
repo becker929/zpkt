@@ -89,18 +89,25 @@ class Serum:
 
     def render(
         self,
-        notes: Sequence[tuple[int, float, float]] = ((69, 0.0, 0.6), (72, 0.0, 0.6)),
-        dur: float = 2.0,
+        notes: Sequence[tuple[int, float, float] | tuple[int, float, float, int]] = ((69, 0.0, 0.6), (72, 0.0, 0.6)),
+        dur: float | None = 2.0,
         vel: int = 110,
+        tail: float = 0.5,
     ) -> np.ndarray:
+        """Notes (pitch, start s, length s[, velocity]); a note without a velocity gets `vel`. With dur None the
+        render lasts until the last note ends plus `tail` seconds."""
         from mido import Message
 
         msgs = []
-        for pitch, start, length in notes:
+        for n in notes:
+            pitch, start, length = int(n[0]), float(n[1]), float(n[2])
+            v = int(n[3]) if len(n) > 3 else vel
             msgs += [
-                Message("note_on", note=pitch, velocity=vel, time=start),
+                Message("note_on", note=pitch, velocity=max(1, min(127, v)), time=start),
                 Message("note_off", note=pitch, velocity=0, time=start + length),
             ]
+        if dur is None:
+            dur = max((float(n[1]) + float(n[2]) for n in notes), default=0.0) + tail
         msgs.sort(key=lambda m: m.time)
         self.p.reset()
         return self.p(msgs, duration=dur, sample_rate=SR, buffer_size=512)

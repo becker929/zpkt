@@ -2,6 +2,8 @@
 
     hands serum2 presets [QUERY]                          factory presets matching QUERY
     hands serum2 render PRESET [--notes 69,72] [--wav F]  offline check of a preset
+    hands serum2 render PRESET --line @LINE.json --bpm 124 [--transpose 0,0,0,1] [--wav F]
+                                                          the preset playing a steps line (#227) at tempo
     hands serum2 apply SET.als TRACK --preset P [--knob NAME ...] [--mod SPEC ...] [--param NAME=RAW ...]
 
 `apply` backs the set up (SET.als -> SET.<timestamp>.bak.als), writes the preset (plus edits) into
@@ -85,6 +87,35 @@ def _patched(preset: Path, mods: list[str], params: list[str]) -> Serum:
     return s
 
 
+def _find_line(obj: object, name: str | None) -> object:
+    """The line in obj: obj itself when it has steps and no name is asked for, else the value under key `name`
+    anywhere inside it."""
+    if name is None:
+        if isinstance(obj, dict) and "steps" in obj:
+            return obj
+        raise typer.BadParameter("the JSON is not a line (no steps); name the line with --line-name")
+    stack = [obj]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            if name in cur:
+                return cur[name]
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    raise typer.BadParameter(f"no line named {name!r} in the JSON")
+
+
+def line_seconds(line: object, bpm: float, transposes: list[int]) -> list[tuple[int, float, float, int]]:
+    """A steps line (#227) as (pitch, start s, length s, velocity), played once per transpose entry."""
+    from zpkt.live.steps import line_across
+
+    if not 20 <= bpm <= 400:
+        raise ValueError(f"a tempo of {bpm} BPM is outside 20..400")
+    spb = 60.0 / bpm
+    return [(p, s * spb, d * spb, v) for p, s, d, v in line_across(line, transposes)]  # type: ignore[arg-type]
+
+
 @app.command()
 def render(
     preset: str,
@@ -92,13 +123,33 @@ def render(
     wav: Path = typer.Option(None, help="Write the render here."),
     mod: list[str] = typer.Option([], help="Mod routing SPEC (repeatable)."),
     param: list[str] = typer.Option([], help="NAME=RAW (repeatable)."),
+    line: str = typer.Option(None, help="A steps line (#227): inline JSON or @FILE.json. Replaces --notes."),
+    line_name: str = typer.Option(None, help="The key of the line inside the JSON (searched at any depth)."),
+    bpm: float = typer.Option(None, help="Tempo for --line, in BPM."),
+    transpose: str = typer.Option("0", help="Semitones per pass of --line, e.g. 0,0,0,1 (four passes)."),
+    tail: float = typer.Option(0.5, help="Seconds rendered after the last note of --line ends."),
 ) -> None:
     """Render a preset offline and print peak / RMS / spectral centroid."""
+    import json
+
     from zpkt.live.serum2.offline import SR, check
 
     path = find_preset(preset)
-    s = _patched(path, mod, param)
-    a = s.render(tuple((int(n), 0.0, 1.2) for n in notes.split(",")), dur=2.5)
+    if line is not None:
+        if bpm is None:
+            raise typer.BadParameter("--line needs --bpm")
+        text = Path(line[1:]).expanduser().read_text() if line.startswith("@") else line
+        try:
+            timed = line_seconds(
+                _find_line(json.loads(text), line_name), bpm, [int(x) for x in transpose.split(",") if x.strip()]
+            )
+        except ValueError as e:
+            raise typer.BadParameter(str(e)) from e
+        s = _patched(path, mod, param)
+        a = s.render(timed, dur=None, tail=tail)
+    else:
+        s = _patched(path, mod, param)
+        a = s.render(tuple((int(n), 0.0, 1.2) for n in notes.split(",")), dur=2.5)
     print(path.name, check(a))
     if wav:
         import soundfile as sf
