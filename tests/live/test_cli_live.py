@@ -364,3 +364,21 @@ def test_execute_runs_the_steps_against_live(tmp_path, live, port):
     # the config's "bpm" is not a ProjectConfig field: the defaults run (140 BPM, one reference kick track)
     assert "[ 0/2] Set tempo to 140.0 BPM" in res.stdout and "Done — 3 steps completed." in res.stdout
     assert live.song.tempo == 140.0 and [t.name for t in live.song.tracks][-1] == "1-ref_kick"
+
+
+def test_a_direct_change_is_refused_while_the_app_runs(monkeypatch):
+    import typer
+
+    from zpkt.live import app_transport, cli_options
+
+    monkeypatch.delenv("ZPKT_DIRECT_OVER_APP")
+
+    class Up:
+        def up(self) -> bool:
+            return True
+
+    monkeypatch.setattr(app_transport, "make_client", lambda who: Up())
+    with pytest.raises(typer.Exit):
+        cli_options.connect(lambda *a, **k: None, "127.0.0.1", None, direct=True)
+    monkeypatch.setenv("ZPKT_DIRECT_OVER_APP", "1")
+    assert cli_options.connect(lambda *a, **k: "direct", "127.0.0.1", None, direct=True) == "direct"

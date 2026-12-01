@@ -1,4 +1,4 @@
-"""`zpkt live build ...`: build a song from a spec through the app, as an agent (zpkt.app.songbuild)."""
+"""`zpkt build ...`: build a song from a spec through the app, as an agent (zpkt.app.songbuild)."""
 
 from __future__ import annotations
 
@@ -35,3 +35,7 @@ def run(spec: Path, out: Path = typer.Option(..., help="Folder for build.json an
         print(f"build failed: {exc}")
         raise typer.Exit(1) from exc
     print(json.dumps({"song": data.get("song"), "files": [f.get("copied") for f in data.get("files", [])]}))
+
+
+def main() -> None:
+    app()

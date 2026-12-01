@@ -8,8 +8,8 @@ Live's object model cannot make them: a Serum 2 preset (zpkt.live.serum2) and Ar
 (zpkt.live.als.automate). For those the builder saves the song, backs the file up, edits it, and has the app open it
 again (song.reload).
 
-    zpkt live build run SPEC.json --out DIR       build, bounce, and write DIR/build.json with every step
-    zpkt live build check SPEC.json               check the spec only
+    zpkt build run SPEC.json --out DIR            build, bounce, and write DIR/build.json with every step
+    zpkt build check SPEC.json                    check the spec only
 
 The spec (JSON):
 
