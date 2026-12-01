@@ -155,6 +155,7 @@ EFFECTS: dict[str, Effect] = {
     "song.open": "move",
     "song.reload": "move",
     "live.render_loop": "move",
+    "live.save_set": "move",
     "live.set_tempo": "move",
     "live.transport": "move",
     "state.take": "read",
@@ -212,9 +213,13 @@ LAB_MAY: frozenset[str] = frozenset(
         "live.set_tempo",
         "live.transport",
         "live.render_loop",
+        "live.save_set",
         "state.put",
     }
 )
+# live.save_set joined on 1 December 2026, when Anthony said to rebuild the tutorials' sounds with the HW002 plugins
+# ("Yes proceed"): COLDFIRE, LFOTool and Serum 2 keep their settings in the set file, so the lab saves its own set,
+# edits the file and opens it again. It saves a lab set only (zpkt.app.jobs.save_set).
 
 
 def effect_of(kind: str) -> Effect:

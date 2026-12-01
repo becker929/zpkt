@@ -146,6 +146,22 @@ def render_loop(conn: LiveConnections, cmd: Command) -> Reply:
     return 200, {"ok": True, "files": [str(f) for f in written]}
 
 
+def save_set(conn: LiveConnections, cmd: Command) -> Reply:
+    """Save a lab set (File > Save Live Set). Only a lab set: the lab saves its own set so that it can edit the file
+    offline (a Serum 2 preset, a plugin's configured knobs) and open it again with live.open_set. Any other set is
+    saved by song.save, behind the user's word. The bus has checked already that Live has the set `expect_set` names."""
+    from zpkt.app.bus import EXPECT_SET
+
+    name = text(cmd.args, EXPECT_SET).removesuffix(".als")
+    if not name.startswith(effects.LAB_PREFIX):
+        raise BadRequest(f"live.save_set saves a lab set only (a name starting with {effects.LAB_PREFIX!r})")
+    try:
+        saved = session.save(name)
+    except session.Guard as exc:
+        return 409, {"error": str(exc)}
+    return 200, {"ok": True, "saved": saved, "name": name}
+
+
 def set_tempo(conn: LiveConnections, cmd: Command) -> Reply:
     bpm = number(cmd.args, "bpm")
     if not MIN_BPM <= bpm <= MAX_BPM:
@@ -238,6 +254,7 @@ JOBS: dict[str, Job] = {
     "live.run": live_run,
     "live.read": live_read,
     "live.render_loop": render_loop,
+    "live.save_set": save_set,
     "live.set_tempo": set_tempo,
     "live.transport": transport,
     "state.take": state_take,

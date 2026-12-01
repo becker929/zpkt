@@ -71,7 +71,8 @@ a command without a line there cannot be registered. The checks, in order:
   word (`approval`), still as `agent`. It is in the next section too ("A batch that waits for your tap").
 - **The lab** (Anthony, 30 November 2026: "Yes on permissions"). On a set whose name starts with `lab_`, and only
   there, an agent may run the lab's jobs on its own (`effects.LAB_MAY`: `live.run`, `live.open_set`,
-  `live.set_tempo`, `live.transport`, `live.render_loop`, `state.put`). The call names the set (`expect_set`, or
+  `live.set_tempo`, `live.transport`, `live.render_loop`, `live.save_set`, `state.put`). `live.save_set` (1 December
+  2026) saves a lab set only, so the lab can edit the file offline (a Serum 2 preset, a plugin's knobs) and open it again. The call names the set (`expect_set`, or
   `name` to open one), and inside the lock the bus asks Live that this exact set is open: an untitled set or any
   other is refused. Opening a lab set throws away the lab set it leaves and saves any other. Logged as `agent`;
   the music flag still stops it. Anthony's own sets keep the tap.
