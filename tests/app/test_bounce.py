@@ -101,8 +101,14 @@ def test_tracks_groups_and_returns_are_one_file_each_under_the_name_asked_for(ri
     assert sorted(p.name for p in (rig.tmp / "renders" / "bounce").glob("*.wav")) == sorted(names)  # Live's name gone
     assert got["files"][0]["bands_db"]["sub"] == pytest.approx(-15.0, abs=0.3)  # the 50 Hz tone of the Kick bus
     rig.track("kick").mute = True
-    quiet = ask(rig, "render.bounce", {"what": "kick", "bars": [1, 1]})[1]["files"][0]
-    assert quiet["silent"] is True and quiet["muted"] is True
+    # a muted track bounces silent: refused unless the caller said silence is expected, the sheet still shown
+    code, got = ask(rig, "render.bounce", {"what": "kick", "bars": [1, 1]})
+    assert code == 422 and "the bounce of kick was refused" in got["error"] and "silent" in got["error"], got
+    (quiet,) = got["files"]
+    assert quiet["silent"] is True and quiet["muted"] is True and "silent" in quiet["refused"]
+    code, got = ask(rig, "render.bounce", {"what": "kick", "bars": [1, 1], "silent_ok": True})
+    quiet = got["files"][0]
+    assert code == 200 and quiet["silent"] is True and quiet["muted"] is True and "refused" not in quiet
 
 
 def test_what_cannot_be_bounced_is_refused_before_live_is_touched(rig, exports, monkeypatch):
@@ -176,6 +182,58 @@ def test_an_export_that_fails_says_why_and_the_loop_still_comes_back(rig, export
     assert code == 409 and "the bounce of Kick bus failed" in got["error"] and "nothing written" in got["error"]
     assert [f["what"] for f in got["files"]] == ["mix"]  # what was written before is said
     assert (song.loop, song.loop_start, song.loop_length) == (True, 64.0, 96.0)
+
+
+@pytest.mark.parametrize(
+    ("spoil", "said"),
+    [
+        ("short", "s long, expected 3.000 s"),
+        ("nan", "NaN"),
+        ("junk", "unreadable"),
+        ("empty", "empty, it has no frames"),  # a WAV header and no frames
+    ],
+)
+def test_a_wrong_file_is_refused_with_its_reason_and_the_loop_comes_back(rig, exports, monkeypatch, spoil, said):
+    song = rig.live.song
+    song.loop, song.loop_start, song.loop_length = True, 64.0, 96.0
+    real = render.export
+
+    def spoiled(live, out, start, length, **kw):
+        (path,) = real(live, out, start, length, **kw)
+        x, sr = sf.read(str(path), always_2d=True)
+        if spoil == "short":
+            sf.write(str(path), x[: len(x) // 2], sr, subtype="PCM_24")
+        elif spoil == "nan":
+            x[10] = np.nan
+            sf.write(str(path), x, sr, subtype="FLOAT")
+        elif spoil == "junk":
+            path.write_bytes(b"not a wav")
+        else:
+            path.write_bytes(path.read_bytes()[:44])
+        return [path]
+
+    monkeypatch.setattr(render, "export", spoiled)
+    code, got = ask(rig, "render.bounce", {"what": ["mix", "Kick bus"], "bars": [1, 2]})
+    assert code == 422 and "the bounce of mix was refused" in got["error"] and said in got["error"], got
+    (one,) = got["files"]  # the first file stops the bounce: the second is never exported
+    assert Path(one["file"]).name in got["error"] and said in one["refused"]
+    assert len(exports) == 1 and (song.loop, song.loop_start, song.loop_length) == (True, 64.0, 96.0)
+    if spoil in ("short", "nan"):
+        assert "rms_db" in one  # measured: a person can see what came out
+
+
+def test_a_disk_too_full_refuses_the_bounce_before_live_exports(rig, exports, monkeypatch):
+    import shutil
+
+    from zpkt.live import sweep
+
+    usage = shutil.disk_usage("/")
+    monkeypatch.setattr(sweep.shutil, "disk_usage", lambda p: usage._replace(free=100 * 2**20))
+    code, got = ask(rig, "render.bounce", {"bars": [1, 2], "silent_ok": "yes"})
+    assert code == 400 and "'silent_ok'" in got["error"]
+    code, got = ask(rig, "render.bounce", {"bars": [1, 2]})
+    assert code == 409 and "not started" in got["error"] and "only 100 MB is free" in got["error"], got
+    assert exports == [] and got["files"] == []
 
 
 def test_who_may_bounce_and_the_wrong_set_is_held(rig, exports, monkeypatch):

@@ -49,6 +49,29 @@ def test_check_audio_catches_silence_length_and_garbage(tmp_path):
     assert audio.check_audio(write(tmp_path / "quiet.wav", quiet), seconds=1.0, min_rms_dbfs=-80.0)
 
 
+def test_check_audio_length_tolerance_empty_files_and_expected_silence(tmp_path):
+    assert audio.expected_seconds(16, 160) == 6.0
+    with pytest.raises(ValueError, match="tempo"):
+        audio.expected_seconds(16, 0)
+    # within one of Live's blocks (2048 frames) passes; a beat at 300 BPM (0.2 s) short is refused
+    edge = write(tmp_path / "edge.wav", tone(1.0)[: SR - 2048])
+    assert audio.check_audio(edge, seconds=1.0)["frames"] == SR - 2048
+    with pytest.raises(AudioError, match=r"^beat\.wav: 0\.800 s long, expected 1\.000 s"):
+        audio.check_audio(write(tmp_path / "beat.wav", tone(0.8)), seconds=1.0)
+    with pytest.raises(AudioError, match="long, expected"):
+        audio.check_audio(write(tmp_path / "long.wav", tone(1.2)), seconds=1.0)
+    # a header with no frames: libsndfile refuses it outright, or it reads as empty; refused either way
+    sf.write(tmp_path / "empty.wav", np.zeros((0, 2)), SR, subtype="FLOAT")
+    with pytest.raises(AudioError, match="^empty.wav: (unreadable|empty)"):
+        audio.check_audio(tmp_path / "empty.wav", seconds=None)
+    silent = write(tmp_path / "rest.wav", np.zeros((SR, 2)))
+    assert audio.check_audio(silent, seconds=1.0, silent_ok=True)["rms_dbfs"] == audio.SILENCE_DB
+    nan = tone(1.0)
+    nan[5] = np.inf
+    with pytest.raises(AudioError, match="NaN or infinite"):  # silence allowed is not garbage allowed
+        audio.check_audio(write(tmp_path / "inf.wav", nan), seconds=1.0, silent_ok=True)
+
+
 def test_slice_render_cuts_at_the_pattern_starts(tmp_path):
     # a 2 s lead and three 1 s patterns, each a different constant level
     x = np.concatenate([np.full((2 * SR, 2), 0.1)] + [np.full((SR, 2), v) for v in (0.2, 0.3, 0.4)])

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile as sf
 from typer.testing import CliRunner
 
-from zpkt.live import render, session, timeops, ui
+from zpkt.live import render, session, sweep, timeops, ui
 from zpkt.live.cli import app
 from zpkt.live.session import Guard
 from zpkt.live.transport import MockTransport
@@ -128,3 +131,55 @@ def test_cli_export_puts_bare_names_in_the_renders_folder(monkeypatch, rig):
     }
     bad = CliRunner().invoke(app, ["live", "export", "take.wav", "--start", "8"])
     assert bad.exit_code == 2
+
+
+class FakeRenderDialog(FakeExportDialog):
+    """As FakeExportDialog, but the file it writes is audio: `seconds` at `level` (NaN for garbage)."""
+
+    def __init__(self, monkeypatch, seconds, level=0.1):
+        super().__init__(monkeypatch, [(True, False)])
+        self.seconds, self.level = seconds, level
+
+    def osa_file(self, path, *args, timeout):
+        self.calls.append((path, args))
+        sf.write(args[0], np.full((int(self.seconds * 44100), 2), self.level), 44100, subtype="FLOAT")
+        return args[0]
+
+
+def test_with_the_tempo_a_render_of_the_wrong_length_silence_or_nan_is_refused(monkeypatch, tmp_path):
+    out = tmp_path / "ok.wav"
+    FakeRenderDialog(monkeypatch, seconds=6.0)  # 16 beats at 160
+    assert render.export(MockTransport(), out, 0.0, 16.0, tempo=160.0) == [out]
+    for name, seconds, level, said in (
+        ("short.wav", 5.0, 0.1, r"short\.wav: 5\.000 s long, expected 6\.000 s"),
+        ("silent.wav", 6.0, 0.0, r"silent\.wav: silent"),
+        ("nan.wav", 6.0, float("nan"), r"nan\.wav: has NaN"),
+    ):
+        FakeRenderDialog(monkeypatch, seconds=seconds, level=level)
+        with pytest.raises(Guard, match=f"render refused: {said}"):
+            render.export(MockTransport(), tmp_path / name, 0.0, 16.0, tempo=160.0)
+        assert (tmp_path / name).exists()  # left for a person to look at
+    FakeRenderDialog(monkeypatch, seconds=6.0, level=0.0)
+    assert render.export(MockTransport(), tmp_path / "rest.wav", 0.0, 16.0, tempo=160.0, silent_ok=True)
+    FakeRenderDialog(monkeypatch, seconds=6.0, level=0.0)  # one file per track: an empty track may be silent
+    assert render.export(MockTransport(), tmp_path / "all.wav", 0.0, 16.0, tempo=160.0, mode="All Individual Tracks")
+    FakeRenderDialog(monkeypatch, seconds=5.0)  # without the tempo the length is not known: not checked
+    assert render.export(MockTransport(), tmp_path / "free.wav", 0.0, 16.0) == [tmp_path / "free.wav"]
+
+
+def test_a_disk_too_full_refuses_the_export_before_the_dialog(monkeypatch, tmp_path):
+    usage = shutil.disk_usage(tmp_path)
+    free = {"bytes": 400 * 2**20}
+    monkeypatch.setattr(sweep.shutil, "disk_usage", lambda p: usage._replace(free=free["bytes"]))
+    fake = FakeExportDialog(monkeypatch, [(True, False)])
+    with pytest.raises(Guard, match="only 400 MB is free.*needs 500 MB"):
+        render.export(MockTransport(), tmp_path / "all.wav", 0.0, 16.0)
+    assert fake.calls == [] and fake.parked == 0  # refused before the dialog
+    # twice the render's size when that is more than the floor: an hour of 32-bit stereo is ~1.2 GB, 2.4 GB needed
+    assert render.render_bytes(3600.0) == 3600 * 44100 * 2 * 4
+    free["bytes"] = 2 * 2**30
+    render.room_for(tmp_path, render.render_bytes(600.0))  # 600 s: ~404 MB needed, under the 2 GB free
+    with pytest.raises(Guard, match="only 2.0 GB is free.*needs 2.4 GB"):
+        render.room_for(tmp_path, render.render_bytes(3600.0))
+    with pytest.raises(Guard, match="needs 2.4 GB"):
+        render.export(MockTransport(), tmp_path / "long.wav", 0.0, 9600.0, tempo=160.0)
