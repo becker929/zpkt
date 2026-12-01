@@ -48,6 +48,7 @@ MOVES = {
     "reference.remove",
     "key.set",
     "song.open",
+    "song.reload",
     "song.save",
     "song.save_as",
     "ability.run",

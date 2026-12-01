@@ -240,12 +240,46 @@ def song_open(desk: Desk, cmd: Command) -> Reply:
     return 200, {"ok": True, "name": name, "seconds": round(seconds, 2), **listing(desk)}
 
 
+def song_reload(desk: Desk, cmd: Command) -> Reply:
+    """Open the song Live has in front again from its file, after the file was edited offline (a Serum preset written
+    with zpkt.live.serum2, automation with zpkt.live.als.automate). Live's own unsaved changes are not saved: the
+    file is newer. Behind the countdown a person at the Mac can cancel (session.reload_set)."""
+    front = _front()
+    if front != desk.settings.set_name:
+        return 409, {"error": f"Live has {front or 'an unsaved set'} open, not {desk.settings.set_name}"}
+    path = config.rig().set_path(front)
+    if not path.exists():
+        return 409, {"error": f"there is no file for {front} to open again"}
+    try:
+        session.reload_set(path, live=desk.conn, save_first=False)
+    except session.Guard as exc:
+        return 409, {"error": str(exc)}
+    desk.forget_arrangement()
+    return 200, {"ok": True, "name": front}
+
+
+def owns(desk: Desk, cmd: Command) -> bool:
+    """Is the command on a song of the agent's own (zpkt.app.effects.OWN_SONG_PREFIX)? song.new and song.open by the
+    song they name; every other command by the song the desk is on."""
+    from zpkt.app.effects import OWN_SONG_PREFIX
+
+    try:
+        if cmd.kind == "song.new":
+            return file_name(clean_title(cmd.args.get("title"))).startswith(OWN_SONG_PREFIX)
+        if cmd.kind == "song.open":
+            return str(cmd.args.get("name") or "").removesuffix(".als").startswith(OWN_SONG_PREFIX)
+    except BadRequest:
+        return False
+    return desk.settings.set_name.startswith(OWN_SONG_PREFIX)
+
+
 COMMANDS = {
     "song.list": (song_list, False),
     "song.new": (song_new, True),
     "song.save": (song_save, True),
     "song.save_as": (song_save_as, True),
     "song.open": (song_open, True),
+    "song.reload": (song_reload, True),
 }
 
 

@@ -441,21 +441,55 @@ def kit_item(browser, kit: str):
     return None
 
 
-def new_track_look(song, browser, kit: str):
-    """What making a drum track needs to know first: the tracks' names in order, and whether Live has the kit."""
-    return {"names": [t.name for t in song.tracks], "kit": kit_item(browser, kit) is not None}
+PLUGIN_ENDS = (".vst3", ".vst", ".component")
 
 
-def kit_load(song, browser, select, index: int, name: str, kit: str) -> int:
+def _plain(name: str) -> str:
+    n = name.lower()
+    for end in PLUGIN_ENDS:
+        if n.endswith(end):
+            return n[: -len(end)]
+    return n
+
+
+def instrument_item(browser: Any, instrument: str) -> Any:
+    """The browser's item for an instrument: one of Live's own under Instruments (Operator, Wavetable, Drift: the
+    device, not a preset), else a plug-in under Plug-Ins (Serum 2), looked for at most three folders deep. None
+    when there is none. GUESS: Live lists its own instruments as loadable devices at the top of
+    browser.instruments, and a plug-in as a loadable item under its maker's folder in browser.plugins."""
+    want = _plain(instrument.strip())
+    for item in browser.instruments.children:
+        if item.is_loadable and _plain(item.name) == want:
+            return item
+    level = list(browser.plugins.children)
+    for _ in range(3):
+        for item in level:
+            if item.is_loadable and _plain(item.name) == want:
+                return item
+        level = [c for item in level if item.is_folder for c in item.children]
+    return None
+
+
+def _item(browser: Any, kit: str | None = None, instrument: str | None = None) -> Any:
+    return kit_item(browser, kit) if kit else instrument_item(browser, instrument or "")
+
+
+def new_track_look(song, browser, kit: str = "", instrument: str = ""):
+    """What making a track needs to know first: the tracks' names in order, and whether Live has the kit (Drums) or
+    the instrument."""
+    return {"names": [t.name for t in song.tracks], "kit": _item(browser, kit, instrument) is not None}
+
+
+def kit_load(song, browser, select, index: int, name: str, kit: str = "", instrument: str = "") -> int:
     """Load the kit onto the track at `index`, which must be called `name` (the track made for it a call ago).
     `select` is zpkt.live.agent's select_track: selecting a track arms it, and the arm states are put back. The
     answer is how many devices the track had; whether the kit arrived is read in a later call."""
     track = song.tracks[index]
     if track.name != name:
         raise ValueError(f"the track at {index} is {track.name!r}, not {name!r}: the tracks changed")
-    item = kit_item(browser, kit)
+    item = _item(browser, kit, instrument)
     if item is None:
-        raise ValueError(f"no kit {kit!r} under Drums in Live's browser")
+        raise ValueError(f"no kit {kit!r} under Drums in Live's browser" if kit else f"no instrument {instrument!r}")
     had = len(track.devices)
     select(track)
     browser.load_item(item)

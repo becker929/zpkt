@@ -153,6 +153,7 @@ EFFECTS: dict[str, Effect] = {
     "song.save": "move",
     "song.save_as": "move",
     "song.open": "move",
+    "song.reload": "move",
     "live.render_loop": "move",
     "live.set_tempo": "move",
     "live.transport": "move",
@@ -172,6 +173,27 @@ EFFECTS: dict[str, Effect] = {
 # The moves an agent may ask for on its own. The docstring above has the reason for each; tests/app/test_effects.py
 # writes this set out again.
 AGENT_MAY: frozenset[str] = frozenset({"live.change", "ability.run", "render.bounce"})
+
+# The moves an agent may also ask for on its own, but only on a song of its own: a song whose set is named
+# OWN_SONG_PREFIX (Mossy's, built through ZPKT: becker929/zpkt#234; Anthony, 30 November 2026, "proceed as written").
+# Anthony's own songs stay as protected as before. The bus asks the desk whether a command is on such a song
+# (Bus.owns): song.new and song.open by the song they name, the rest by the song the desk is on, which the gate and the
+# wrong-set guard hold Live to.
+OWN_SONG_PREFIX = "song_mossy_"
+OWN_SONG_MAY: frozenset[str] = frozenset(
+    {
+        "song.new",
+        "song.open",
+        "song.save",
+        "song.reload",
+        "tempo.set",
+        "steps.new_track",
+        "steps.write",
+        "steps.line",
+        "steps.paint",
+        "steps.erase",
+    }
+)
 
 
 # The lab (Anthony, 30 November 2026, asked "May lab agents make tracks and run code on lab_ sets without your tap?":
@@ -207,4 +229,6 @@ def effect_of(kind: str) -> Effect:
 
 def register(bus: Bus, kind: str, handler: Callable[[Command], Reply], **spec: Any) -> None:
     """Put `handler` on the bus as `kind`, with the class the table gives. `spec` is the rest of the Spec."""
-    bus.register(kind, Spec(handler, effect_of(kind), agent_may=kind in AGENT_MAY, **spec))
+    bus.register(
+        kind, Spec(handler, effect_of(kind), agent_may=kind in AGENT_MAY, own_song_may=kind in OWN_SONG_MAY, **spec)
+    )

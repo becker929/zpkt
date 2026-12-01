@@ -94,6 +94,7 @@ class Spec:
     callers: tuple[str, ...] | None = None  # who may ask for it; None is anyone (the web is "you", the API is not)
     for_set: str | None = None  # a move for another set than the page's (the Song builds the mix set): that one
     agent_may: bool = False  # an agent may ask for this move on its own (zpkt.app.effects.AGENT_MAY: the decision)
+    own_song_may: bool = False  # ... on a song of its own only (zpkt.app.effects.OWN_SONG_MAY; Bus.owns says which)
     checks_first: bool = False  # the handler checks the whole ask, then saves the version itself (Bus.version)
 
 
@@ -130,9 +131,12 @@ def lab_set_named(cmd: Command) -> str | None:
     return named
 
 
-def check_agent(cmd: Command, spec: Spec) -> None:
-    """The agent rule: an agent's move needs your word, unless the command is one an agent may ask for itself, or
-    a lab job held to a lab set (`lab_set_named`; the wrong-set guard then checks Live has that set open)."""
+def check_agent(cmd: Command, spec: Spec, owns: Callable[[Command], bool] | None = None) -> None:
+    """The agent rule: an agent's move needs your word, unless the command is one an agent may ask for itself, a
+    lab job held to a lab set (`lab_set_named`; the wrong-set guard then checks Live has that set open), or one it
+    may ask for on a song of its own and the command is on such a song (`owns`)."""
+    if cmd.who == "agent" and spec.effect == "move" and spec.own_song_may and owns is not None and owns(cmd):
+        return
     if cmd.who == "agent" and spec.effect == "move" and lab_set_named(cmd) is not None:
         return
     if cmd.who == "agent" and spec.effect == "move" and not spec.agent_may and not approved(cmd):
@@ -296,6 +300,7 @@ class Bus:
         clock: Callable[[], float] = time.time,
         gate: Gate | None = None,
         log_file: Any = None,
+        owns: Callable[[Command], bool] | None = None,
     ) -> None:
         """`guard` is the wrong-set guard (None: no check); `lock()` gives the context that holds Live for a command;
         `version_before(group)` saves an automatic version before an agent's first change of a group; `gate` makes
@@ -303,6 +308,7 @@ class Bus:
         self.table: dict[str, Spec] = {}
         self.guard, self._lock, self.version_before, self.clock = guard, lock, version_before, clock
         self.gate = gate
+        self.owns = owns  # is this command on a song of the agent's own (zpkt.app.effects.OWN_SONG_MAY)
         self.log_file = log_file  # a Path: every answered command appended as one JSON line (who, kind, args, status)
         self.log: deque[dict[str, Any]] = deque(maxlen=KEEP_LOG)
         self._versioned: dict[str, None] = {}  # recent groups, oldest first
@@ -356,7 +362,7 @@ class Bus:
         try:
             check_who(cmd)
             check_caller(cmd, spec)
-            check_agent(cmd, spec)
+            check_agent(cmd, spec, self.owns)
             with self._held(spec):
                 if spec.effect == "move" and spec.touches_live and self.gate is not None:
                     self.gate.check(cmd)

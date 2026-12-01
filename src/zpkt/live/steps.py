@@ -1010,7 +1010,17 @@ def _track_names(live: McpTransport) -> list[str]:
     return [str(name) for name in live.run("result = [t.name for t in song.tracks]")]
 
 
-def new_drum_track(live: McpTransport, name: str, kit: str, pause: Callable[[float], None] = time.sleep) -> NewTrack:
+def new_instrument_track(
+    live: McpTransport, name: str, instrument: str, pause: Callable[[float], None] = time.sleep
+) -> NewTrack:
+    """As `new_drum_track`, with an instrument in place of a kit: one of Live's own (Operator, Wavetable, Drift) or a
+    plug-in (Serum 2). The answer's "kit" names the instrument."""
+    return new_drum_track(live, name, "", pause, instrument=instrument)
+
+
+def new_drum_track(
+    live: McpTransport, name: str, kit: str, pause: Callable[[float], None] = time.sleep, *, instrument: str = ""
+) -> NewTrack:
     """Make a MIDI track called `name` with the kit `kit` (a name `kits` gives) on it. It is put in front of the
     first monitor track ("mon ...": the mix desk keeps those last), or last when the set has none.
 
@@ -1023,13 +1033,17 @@ def new_drum_track(live: McpTransport, name: str, kit: str, pause: Callable[[flo
     GUESS: `song.create_midi_track(i)` puts the new track at index i among the tracks; where it did land is read,
     and a track that landed somewhere else is still named and filled. GUESS: a track made at an index that
     follows a group's last track is outside the group."""
-    name, kit = str(name).strip(), str(kit).strip()
-    if not name or not kit:
-        raise ValueError("a new drum track needs a name and a kit")
-    look = _song_run(live, "new_track_look(song, browser, **_a)", kit=kit)
+    name, kit, instrument = str(name).strip(), str(kit).strip(), str(instrument).strip()
+    if not name or not (kit or instrument):
+        raise ValueError("a new track needs a name and a kit or an instrument")
+    look = _song_run(live, "new_track_look(song, browser, **_a)", kit=kit, instrument=instrument)
     before = [str(n) for n in look["names"]]
     if not look["kit"]:
-        raise ValueError(f"Live's browser has no kit {kit!r} under Drums")
+        raise ValueError(
+            f"Live's browser has no kit {kit!r} under Drums"
+            if kit
+            else f"Live's browser has no instrument {instrument!r}"
+        )
     if name in before:
         raise ValueError(f"the set already has a track called {name!r}")
     first_monitor = next((i for i, n in enumerate(before) if n.startswith(MONITOR_PREFIX)), None)
@@ -1045,12 +1059,20 @@ def new_drum_track(live: McpTransport, name: str, kit: str, pause: Callable[[flo
     index = next((i for i, n in enumerate(before) if after[i] != n), len(before))  # where the new one landed
     live.run(f"song.tracks[{index}].name = {name!r}\nresult = 'ok'")
     had = int(
-        _song_run(live, "kit_load(song, browser, select_track, **_a)", prelude=True, index=index, name=name, kit=kit)
+        _song_run(
+            live,
+            "kit_load(song, browser, select_track, **_a)",
+            prelude=True,
+            index=index,
+            name=name,
+            kit=kit,
+            instrument=instrument,
+        )
     )
     devices: list[str] = []
     for _ in range(POLLS):
         pause(SETTLE_S)
         devices = [str(d) for d in live.run(f"result = [d.name for d in song.tracks[{index}].devices]")]
         if len(devices) > had:
-            return {"name": name, "index": index, "kit": kit, "device": devices[0]}
-    raise StepsError(f"Live did not load the kit {kit!r} onto {name!r} (its devices: {devices})")
+            return {"name": name, "index": index, "kit": kit or instrument, "device": devices[0]}
+    raise StepsError(f"Live did not load {kit or instrument!r} onto {name!r} (its devices: {devices})")

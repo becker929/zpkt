@@ -14,7 +14,8 @@ The page, the API and later the MiniLab all pass this one door:
     steps.line {track, bar, line, transpose?}      a monophonic line (pitch, velocity, gate, ties), passes transposed
     steps.paint {track, from_bar, bars, to: [..]}  stamp the pattern's clip onto other bars
     steps.erase {track, bars: [..], length}        delete the clips of that length that start on those bars
-    steps.new_track {name, kit}                    a MIDI track with that kit, in front of the monitor tracks
+    steps.new_track {name, kit | instrument}       a MIDI track with that kit (or instrument: Operator, Serum 2, ..),
+                                                   in front of the monitor tracks
     steps.focus {track, bar, bars, pitch, ...}     what the sequencer is editing now ({}: nothing)
     steps.loop {bar, bars}                         loop those bars in Live; what the loop was comes back
 
@@ -655,17 +656,26 @@ def new_track(desk: Desk, cmd: Command) -> Reply:
     track (last, in a set with none). The answer is {"track", "index", "kit", "device"}. Nothing is made when the
     browser has no such kit or the set has a track of that name (400). The app does not undo a new track."""
     name = track_name(cmd.args)
-    kit = cmd.args.get("kit")
-    if not isinstance(kit, str) or not kit.strip():
-        raise BadRequest("the body needs 'kit', a kit's name (steps.kits lists them)")
+    kit, instrument = cmd.args.get("kit"), cmd.args.get("instrument")
+    has_kit = isinstance(kit, str) and bool(kit.strip())
+    has_inst = isinstance(instrument, str) and bool(instrument.strip())
+    if has_kit == has_inst:
+        raise BadRequest(
+            "the body needs 'kit' (a kit's name: steps.kits lists them) or 'instrument' (Operator, Serum 2, ..), "
+            "one of them"
+        )
     try:
         with asking():
-            made = live_steps.new_drum_track(desk.conn, name, kit)
+            made = (
+                live_steps.new_drum_track(desk.conn, name, str(kit))
+                if has_kit
+                else live_steps.new_instrument_track(desk.conn, name, str(instrument))
+            )
     except live_steps.StepsError as exc:
         return 502, {"error": str(exc)}
     finally:
         desk.forget_arrangement()
-    words = f"New drum track {made['name']} ({made['kit']})"
+    words = f"New {'drum' if has_kit else 'instrument'} track {made['name']} ({made['kit']})"
     stays = [{"op": "track", "kind": "midi", "name": made["name"], "words": words}]
     entry = row(desk, cmd, made["name"], "track", (1, 1), [], more={"stays": stays, "kit": made["kit"]})
     return 200, {
