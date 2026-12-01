@@ -113,6 +113,25 @@ def test_an_agent_may_make_exactly_these_moves_on_its_own(asked):
         assert code == 403 and "cannot change Live" in body["error"], kind
 
 
+# The lab's jobs, which an agent may run on its own on a lab set only (Anthony, 30 November 2026: "Yes on
+# permissions"). Adding a kind here is a decision.
+LAB_MAY = {"live.run", "live.open_set", "live.set_tempo", "live.transport", "live.render_loop", "state.put"}
+
+
+def test_the_lab_kinds_are_exactly_these_and_all_are_moves_for_the_api(asked):
+    assert effects.LAB_MAY == LAB_MAY and LAB_MAY <= MOVES and effects.LAB_PREFIX == "lab_"
+    table = asked.rig.desk.bus.table
+    for kind in sorted(LAB_MAY):
+        assert table[kind].callers is not None and "you" not in table[kind].callers, kind
+        assert table[kind].own_set or kind == "live.open_set", kind
+
+
+def test_an_agent_opens_only_a_lab_set_on_its_own(asked):
+    bus = asked.rig.desk.bus
+    code, body = bus.submit(Command("live.open_set", "agent", {"name": "HW002_121_pp_finish"}))
+    assert code == 403 and "cannot change Live" in body["error"]
+
+
 def test_the_table_is_exactly_this_list():
     listed = {**dict.fromkeys(READS, "read"), **dict.fromkeys(MAKES, "make"), **dict.fromkeys(MOVES, "move")}
     assert len(listed) == len(READS) + len(MAKES) + len(MOVES)  # no kind in two classes

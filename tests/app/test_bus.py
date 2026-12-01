@@ -241,3 +241,38 @@ def test_the_versioned_groups_are_bounded(monkeypatch):
     for n in range(6):
         bus.submit(Command("x.do", "agent", approval="user", group=f"g{n}"))
     assert list(bus._versioned) == ["g3", "g4", "g5"]
+
+
+# ---- the lab: lab jobs on lab sets (zpkt.app.effects.LAB_MAY, Anthony 30 November 2026) ----------------------------
+
+
+def lab_bus(have: str):
+    """A bus with the jobs' flags (own_set) for one lab kind, live.run, and a guard whose Live has `have` open."""
+    guard = SetGuard("HW002_121_pp_finish", lambda: have)
+    bus = Bus(guard=guard, lock=threading.Lock, clock=lambda: 100.0)
+    bus.register("live.run", Spec(ok, "move", touches_live=True, own_set=True))
+    bus.register("x.do", Spec(ok, "move", touches_live=True, own_set=True))
+    return bus
+
+
+def test_an_agent_runs_a_lab_job_on_the_lab_set_live_has_open():
+    code, reply = lab_bus("lab_duck_01").submit(Command("live.run", "agent", {"expect_set": "lab_duck_01"}))
+    assert code == 200 and reply["who"] == "agent" and reply["group"]
+
+
+def test_a_lab_job_is_refused_on_any_other_set():
+    bus = lab_bus("HW002_121_pp_finish")
+    code, reply = bus.submit(Command("live.run", "agent", {"expect_set": "lab_duck_01"}))
+    assert code == 409 and "HW002_121_pp_finish" in reply["error"]
+    for args in ({}, {"expect_set": "HW002_121_pp_finish"}, {"expect_set": "lab_"}, {"expect_set": "song_lab_x"}):
+        assert bus.submit(Command("live.run", "agent", args))[0] == 403, args
+
+
+def test_a_lab_job_is_refused_on_a_set_live_does_not_name():
+    code, reply = lab_bus("").submit(Command("live.run", "agent", {"expect_set": "lab_duck_01"}))
+    assert code == 409 and "no name" in reply["error"]
+
+
+def test_only_the_lab_kinds_get_the_lab_rule():
+    code, _ = lab_bus("lab_duck_01").submit(Command("x.do", "agent", {"expect_set": "lab_duck_01"}))
+    assert code == 403

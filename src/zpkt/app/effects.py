@@ -174,6 +174,27 @@ EFFECTS: dict[str, Effect] = {
 AGENT_MAY: frozenset[str] = frozenset({"live.change", "ability.run", "render.bounce"})
 
 
+# The lab (Anthony, 30 November 2026, asked "May lab agents make tracks and run code on lab_ sets without your tap?":
+# "Yes on permissions."). On a set whose name starts with LAB_PREFIX, and only there, an agent may run these jobs on
+# its own: code in Live (`live.run`, which also makes tracks and clips), opening a lab set, tempo, transport, a
+# render through the Export dialog, and putting a mix state back. The bus holds each one to the set the call
+# names (`expect_set`, or `name` for opening a set), which must start with LAB_PREFIX; the wrong-set guard then asks
+# Live, inside the lock, that this is the set it has open. Every one is still logged with who "agent", and the gate
+# still refuses while Anthony is working on music. Opening a lab set throws away the lab set it leaves, and saves
+# any other set it leaves, as `zpkt live open` does, so nothing of his is lost. tests/app/test_effects.py writes the set out again.
+LAB_PREFIX = "lab_"
+LAB_MAY: frozenset[str] = frozenset(
+    {
+        "live.run",
+        "live.open_set",
+        "live.set_tempo",
+        "live.transport",
+        "live.render_loop",
+        "state.put",
+    }
+)
+
+
 def effect_of(kind: str) -> Effect:
     """The class of a command kind. A kind with no line is an error that says where to add it."""
     try:

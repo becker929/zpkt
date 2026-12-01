@@ -105,8 +105,11 @@ def open_set(
 ) -> Reply:
     """Open a set. `believe` is told the set Live has open afterwards: the one the app holds unnamed jobs to."""
     name = text(cmd.args, "name").removesuffix(".als")
+    save = flag(cmd.args, "save_current", True)
+    if cmd.who == "agent":  # only a lab open gets here (zpkt.app.effects.LAB_MAY): a lab set is thrown away, any
+        save = not (openset.open_set_name(conn) or "").startswith(effects.LAB_PREFIX)  # other set is saved, never lost
     try:
-        seconds = session.open_set(conn, name, save_current=flag(cmd.args, "save_current", True))
+        seconds = session.open_set(conn, name, save_current=save)
     except session.Guard as exc:
         if openset.open_set_name(conn) == name:  # it was open already: Live would not reload it, but now we know
             believe(name)
