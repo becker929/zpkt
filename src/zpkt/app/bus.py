@@ -114,15 +114,35 @@ def check_caller(cmd: Command, spec: Spec) -> None:
         raise Refused(f"{cmd.kind!r} is not open to {cmd.who!r}; it is for {', '.join(spec.callers)}")
 
 
+def lab_set_named(cmd: Command) -> str | None:
+    """The lab set a command is held to, when it names one (zpkt.app.effects.LAB_MAY): `name` for opening a set,
+    `expect_set` for the other jobs. None when the kind is not a lab kind or the set named is not a lab set."""
+    from zpkt.app.effects import LAB_MAY, LAB_PREFIX
+
+    if cmd.kind not in LAB_MAY:
+        return None
+    named = cmd.args.get("name" if cmd.kind == "live.open_set" else EXPECT_SET)
+    if not isinstance(named, str):
+        return None
+    named = named.removesuffix(".als")
+    if not named.startswith(LAB_PREFIX) or "/" in named or len(named) <= len(LAB_PREFIX):
+        return None
+    return named
+
+
 def check_agent(cmd: Command, spec: Spec) -> None:
-    """The agent rule: an agent's move needs your word, unless the command is one an agent may ask for itself."""
+    """The agent rule: an agent's move needs your word, unless the command is one an agent may ask for itself, or
+    a lab job held to a lab set (`lab_set_named`; the wrong-set guard then checks Live has that set open)."""
+    if cmd.who == "agent" and spec.effect == "move" and lab_set_named(cmd) is not None:
+        return
     if cmd.who == "agent" and spec.effect == "move" and not spec.agent_may and not approved(cmd):
         raise Refused(
             f"An agent cannot change Live with {cmd.kind!r} on its own. To set values, or add, bypass or reorder "
             f"devices, use the app's change_live tool (the command live.change). To remove a device, make a track, "
             f"or change routing or clips with code, use the app's propose_live tool: the user sees the steps in "
             f"the chat and taps Do it, and only then does the app run them (live.propose). To let the user hear "
-            f"an alternative, make a page with the change as a compare state (page.draft) and give them its link."
+            f"an alternative, make a page with the change as a compare state (page.draft) and give them its link. "
+            f"On a lab set (a name starting with 'lab_') the lab's jobs may run with 'expect_set' naming that set."
         )
 
 
@@ -343,6 +363,7 @@ class Bus:
                 if spec.effect == "move" and spec.guarded and not spec.own_set and self.guard is not None:
                     self.guard.check(spec.for_set)
                 self._check_job_set(cmd, spec)
+                self._check_lab_set(cmd, spec)
                 cmd = self._grouped(cmd, spec)
                 return spec.handler(cmd)
         except BadRequest as exc:
@@ -370,6 +391,20 @@ class Bus:
             raise BadRequest(f"{EXPECT_SET!r} must be text: the name of the set this call is for")
         if named is not None or spec.effect == "move":
             self.guard.check_job(named)
+
+    def _check_lab_set(self, cmd: Command, spec: Spec) -> None:
+        """An agent's lab job runs only while Live has exactly that lab set open, asked inside the lock. Stricter than
+        the job guard: a set Live does not name (an untitled one) is refused, and with no guard there is no lab."""
+        if cmd.who != "agent" or spec.effect != "move" or cmd.kind == "live.open_set":
+            return
+        named = lab_set_named(cmd)
+        if named is None or approved(cmd) or spec.agent_may:
+            return
+        if self.guard is None:
+            raise Refused("a lab job needs the wrong-set guard, and this app has none", 403)
+        have = self.guard.open_set()
+        if have != named:
+            raise Refused(f"Live has {have or 'a set with no name'} open; this lab call is for {named}.", 409)
 
     def _held(self, spec: Spec) -> AbstractContextManager[Any]:
         if spec.touches_live and self._lock is not None:

@@ -69,6 +69,12 @@ a command without a line there cannot be registered. The checks, in order:
   remove a device, make a track or run code. An agent cannot send it on its own. In Ask its `propose_live` tool
   shows the batch as a card in the chat; after your tap on "Do it" the Ask gate sends `live.propose` with your
   word (`approval`), still as `agent`. It is in the next section too ("A batch that waits for your tap").
+- **The lab** (Anthony, 30 November 2026: "Yes on permissions"). On a set whose name starts with `lab_`, and only
+  there, an agent may run the lab's jobs on its own (`effects.LAB_MAY`: `live.run`, `live.open_set`,
+  `live.set_tempo`, `live.transport`, `live.render_loop`, `state.put`). The call names the set (`expect_set`, or
+  `name` to open one), and inside the lock the bus asks Live that this exact set is open: an untitled set or any
+  other is refused. Opening a lab set throws away the lab set it leaves and saves any other. Logged as `agent`;
+  the music flag still stops it. Anthony's own sets keep the tap.
 - **The wrong-set guard.** Every `move` is held to a set, and nothing is sent when Live has another open. The desk's
   moves are for the page's set; that answer is kept for five seconds. A job from the API is for the set its caller
   names (`expect_set`), or else for the set the app last saw open: the desk's at the start, then one the app opened

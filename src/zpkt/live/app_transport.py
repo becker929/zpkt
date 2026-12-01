@@ -53,17 +53,29 @@ def make_client(who: str = "cli") -> AppClientLike:
 class AppTransport(Transport):
     """`execute` sends the code to the app's live.run and returns what Live said, as an McpResult."""
 
-    def __init__(self, who: str = "cli", client: AppClientLike | None = None, group: str | None = None) -> None:
-        """`group` ties this caller's changes together in the app's history; the default is one per transport."""
+    def __init__(
+        self,
+        who: str = "cli",
+        client: AppClientLike | None = None,
+        group: str | None = None,
+        expect_set: str | None = None,
+    ) -> None:
+        """`group` ties this caller's changes together in the app's history; the default is one per transport.
+        `expect_set` names the set every call is for (the app refuses a move when Live has another open); a lab
+        agent names its `lab_` set so that its code may run without a tap (zpkt.app.effects.LAB_MAY)."""
         self.client = client or make_client(who)
         self.group = group or f"{self.client.who}-{uuid.uuid4().hex[:8]}"
+        self.expect_set = expect_set
 
     def execute(self, code: str) -> McpResult:
         """Code that certainly only reads goes as live.read, anything else as live.run. A read is not a move: an
         agent may ask it, and it is not held to a set, so a caller can wait for a set it has just opened."""
         kind = "live.read" if only_reads(code) else "live.run"
         try:
-            status, reply = self.client.submit(kind, {"code": code}, group=self.group)
+            args: dict[str, Any] = {"code": code}
+            if self.expect_set and kind == "live.run":
+                args["expect_set"] = self.expect_set
+            status, reply = self.client.submit(kind, args, group=self.group)
         except OSError as exc:  # zpkt.app.client.AppDown is an OSError
             return McpResult(status="error", error=f"{APP_DOWN}: {exc}")
         if status == 200 and isinstance(reply.get("reply"), dict):
