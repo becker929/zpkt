@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The rig's watchdog: one `zpkt live rig watch` every 120 s (zpkt.live.rigwatch). A template: replace __ZPKT__
+     (the zpkt checkout) and __HOME__ (your home folder) before installing; lib/rig/README.md says how. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>me.anthonybecker.zpkt-watch</string>
+  <key>ProgramArguments</key><array>
+    <string>__ZPKT__/.venv/bin/zpkt</string><string>live</string><string>rig</string><string>watch</string>
+  </array>
+  <key>WorkingDirectory</key><string>__ZPKT__</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>ZPKT_UI_TIMEOUT</key><string>15</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>120</integer>
+  <key>KeepAlive</key><false/>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/zpkt/watch.out.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/zpkt/watch.err.log</string>
+</dict></plist>

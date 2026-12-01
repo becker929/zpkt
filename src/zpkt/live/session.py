@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, NoReturn
 
-from zpkt.live import config, ui
+from zpkt.live import config, sysprompts, ui
 from zpkt.live.transport import LiveError, McpTransport
 
 _LOG_TAIL_BYTES = 4 << 20  # Log.txt grows by megabytes a day; the last connections are at its end
@@ -116,6 +116,8 @@ def check(client: McpTransport, where: str, *, expect_front: str | None = None, 
         stop(f"{where}: cannot read Live's windows ({exc})")
     if n:
         stop(f"{where}: {n} dialog(s) open in Live")
+    if prompts := sysprompts.open_prompts():  # a macOS or app prompt takes Live's keys or freezes it
+        stop(f"{where}: {sysprompts.describe(prompts)}; {sysprompts.HINT}")
     if expect_front and front != expect_front:
         stop(f"{where}: front set is {front!r}, expected {expect_front!r}")
     if ours and not config.rig().is_ours(front):
