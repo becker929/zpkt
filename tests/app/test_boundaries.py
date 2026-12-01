@@ -21,6 +21,7 @@ ALLOWED = {
     "live/transport.py": "it is the LiveClient: the one place a connection to Live is made",
     "audio/cli.py": "the `zpkt audio` command line",
     "live/rig.py": "setup and doctor stay direct: the rig check and reset build a client when none is given",
+    "live/rigwatch.py": "the watchdog's phone page (one ntfy POST); it runs with no app, and never connects to Live",
 }
 # Known debt, listed so it cannot grow: file -> how many places still build a LiveClient. None now: the reload loop's
 # probe in session.py uses the connection it is handed.

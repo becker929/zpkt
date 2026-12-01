@@ -53,6 +53,30 @@ the command and a row.
 | Set values by state key, on a page or not | `zpkt.live.writes.set_keys(live, [[key, raw], ...])` |
 | A dialog is stuck | `zpkt live modals --reap` |
 | Live is acting strange | `zpkt live rig check`, then `zpkt live rig reset` |
+| Is a macOS prompt or another app's alert in front of Live? | `zpkt.live.sysprompts.scan()` (read-only; `session.check` and `rig check` stop on one) |
+| Has the rig been healthy? What did the watchdog page? | `~/Library/Logs/zpkt/watch.json` (one look: `zpkt live rig watch`; runbook below) |
+
+## When the watchdog pages you
+
+`zpkt live rig watch` (zpkt.live.rigwatch, a LaunchAgent every 120 s: `lib/rig/README.md`) looks at the rig and
+pages through ntfy when it finds a problem it has not paged in the last hour. It never repairs: no restart, no kill,
+no key (except `--answer-safe-dialogs`, off by default). `~/Library/Logs/zpkt/watch.json` holds the latest look and
+`watch.jsonl` the history. While `~/.config/zpkt/working-on-music` exists it skips every look.
+
+Every problem has two escape routes that always work: **an agent with computer use** (screenshot the rig's display,
+read what is there, act on what it read), and **a person at the rig** (the Mac mini, or Screen Sharing over the
+tailnet). Answer the problem by its kind (the `kind` in watch.json):
+
+| Kind | What it means | What to do |
+|---|---|---|
+| `prompt` | A macOS prompt (UserNotificationCenter, CoreServicesUIAgent, SecurityAgent, universalAccessAuthWarn, CoreLocationAgent) or another app's alert is in front of Live. It takes the keys meant for Live, and some freeze Live. `session.check` stops every step until it is gone. | It is Anthony's to answer: a permission is his decision. Read it (screenshot) and answer it at the rig, or by computer use when Anthony says which answer. Never send Return or Escape blind. |
+| `rig`: Live is not running / does not answer hands | Live crashed, quit, or its Remote Script is silent (a hang, or a modal such as a Save panel wedging its main thread). | `zpkt live rig check`; if nothing holds Live, `zpkt live rig reset` (it saves first). A Live that is drawn but frozen: screenshot, then a person decides about Force Quit. |
+| `rig`: Live shows N dialog(s) | One of Live's own message boxes (named in its Log.txt) or a dialog is open. | `zpkt live rig reset --level soft` answers the plain ones; read any other in a screenshot first (`learn-tutorial` recovery.md, unnamed-dialog). |
+| `rig`: no audio output device / playhead does not move / macOS cannot play | Live is silent: renders would be silent too. | `zpkt live rig output NAME`, or `zpkt live rig reset`. A TV that is off as the default output is harmless when Live plays through the speakers. |
+| `rig`: busy / leftover Render tracks / an interrupted command | A command holds Live, or a killed one left changes. | Wait for the holder; otherwise `zpkt live rig reset --level soft` puts the notes back. |
+| `supervisor` | Hammerspoon did not answer `hs -c` (unresponsive, `ipc port is no longer valid`) or an osascript no-op did not return in 10 s (System Events stuck). GUI steps will hang or fail. | A person at the rig: reload or restart Hammerspoon; for osascript, look for orphaned `osascript` processes (`pgrep -fl osascript`) and a stuck System Events. The watchdog never kills either. |
+| `audio-log` | Live's Log.txt shows `Audio queue timeout` (its audio engine stalled) or audio-disabled lines since the last look. | `zpkt live rig check` (it plays a second); `zpkt live rig reset` when the playhead does not move. |
+| `watch` | One of the watchdog's own looks failed (an exception). | Run `zpkt live rig watch` by hand and read the error. |
 
 ## Modules
 
@@ -77,6 +101,7 @@ the command and a row.
 | `record.py` | `record_arrangement` (writes `<take>.timing.json`), `record_via_resampling`: real-time takes |
 | `panel.py` (+ `riff`, `panel_render`, `panel_blocks`, `mix`, `versions`, `song`) | `zpkt live panel` and `zpkt live song`: instrument and mix panels, grids of versions, songs over sections; `panel_blocks` prints what Zpkt web reads |
 | `rig.py`, `hold.py` | `zpkt live rig check/reset`; the one lock on Live and the notes that put an interrupted command's changes back |
+| `sysprompts.py`, `rigwatch.py` | `scan() -> (front app, [Prompt])`, `open_prompts()`; `run_once(answer_safe=False)` behind `zpkt live rig watch` (the watchdog) |
 | `audio.py` | `check_audio(path, *, seconds)`, `slice_render`, `trim_take`, `best_lag`, `low_band`, `timeline_check` |
 | `als/` | the .als offline: `file.py` (load/save, `resolve`, `current_value`, `set_manual`, `set_steps`, `add_device_from_donor`, `xml_hash`), `check.py` (`check -> Report`, `list_params`), `mix.py` (`mix_state`, `mix_lines`), `automate.py` (`write` ramps and steps over a bar range, `read`, `restore`: zpkt#226); all as `zpkt.live.als.<name>` |
 | `probe_kit.py` | probe kits (`zpkt live kit`): `Kit`, `template`, `write_batch`, `render`, `merge_patterns`, `constant`, `scale`/`unscale`. Many variants of a section in one load and one export: the fast batch-render method |

@@ -28,7 +28,9 @@ def check(
         print(json.dumps(h.as_dict()))
     elif h.problems:
         print("\n".join(f"- {p}" for p in h.problems))
-        if h.needs != "wait":
+        if h.needs == "you":
+            print("a prompt on screen needs a person (or computer use) first; a reset would press keys into it")
+        elif h.needs != "wait":
             print(f"`hands rig reset` would do a {h.needs} reset.")
     else:
         print("ready: Live answers, plays and has an audio device")
@@ -86,3 +88,31 @@ def output(
         time.sleep(0.5)
     print(f"chose {chosen}, but Live's log does not show it open", file=sys.stderr)
     raise typer.Exit(1)
+
+
+@app.command()
+def watch(
+    answer_safe_dialogs: bool = typer.Option(
+        False,
+        "--answer-safe-dialogs",
+        help="Answer a Live message box rig.answer_for calls plain (Return/Escape; never 'recover'). Default: off.",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Print the status as JSON."),
+) -> None:
+    """One watchdog look (a LaunchAgent runs it every 120 s): rig check without playing, foreign prompts, Hammerspoon
+    and osascript liveness, audio lines in Live's log. Writes ~/Library/Logs/zpkt/watch.json and pages new problems.
+    Never restarts, kills or presses anything (except the opt-in above). Exits 0: the status file is the answer."""
+    import os
+
+    os.environ.setdefault("ZPKT_UI_TIMEOUT", "15")  # the watchdog's GUI reads give up sooner than a step's
+    from zpkt.live import rigwatch
+
+    status = rigwatch.run_once(answer_safe=answer_safe_dialogs)
+    if as_json:
+        print(json.dumps(status))
+    elif status.get("skipped"):
+        print(f"skipped: {status['skipped']}")
+    else:
+        problems = status.get("problems") or []
+        print("\n".join(f"- [{p['kind']}] {p['text']}" for p in problems) or "ok: nothing wrong")
+        print(status.get("page_note", ""))

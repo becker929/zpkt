@@ -260,7 +260,7 @@ class Health:
     render_tracks: int = 0
     undone: int = 0  # notes of things an interrupted command did not put back (zpkt.live.hold)
     problems: list[str] = field(default_factory=list)
-    needs: str = "nothing"  # nothing | soft | restart | wait (another hands command is using Live)
+    needs: str = "nothing"  # nothing | soft | restart | wait (another hands command is using Live) | you (a prompt)
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -277,13 +277,25 @@ def check(client: McpTransport | None = None, *, play: bool = True) -> Health:
     """Look at every part of the rig, without changing anything (except a second of playback). Never raises:
     a check that cannot finish says so as a problem."""
     try:
-        return _check(client, play)
+        h = _check(client, play)
     except Exception as exc:
         return Health(
             live_running=live_running(),
             needs="restart",
             problems=[f"the check itself failed ({type(exc).__name__}: {str(exc)[:160]})"],
         )
+    return _foreign_prompts(h)
+
+
+# ---- foreign prompts (zpkt.live.sysprompts): a macOS or app prompt takes the keys a reset would press, so it
+# needs a person ("you"), whatever else the check found.
+def _foreign_prompts(h: Health) -> Health:
+    from zpkt.live import sysprompts
+
+    if prompts := sysprompts.open_prompts():
+        h.problems.append(f"{sysprompts.describe(prompts)}; {sysprompts.HINT}")
+        h.needs = "you"
+    return h
 
 
 def _check(client: McpTransport | None, play: bool) -> Health:

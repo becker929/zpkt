@@ -49,3 +49,12 @@ def plain_cli_help(monkeypatch: pytest.MonkeyPatch) -> None:
     import typer.core
 
     monkeypatch.setattr(typer.core, "HAS_RICH", False)
+
+
+@pytest.fixture(autouse=True)
+def no_foreign_prompts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An empty screen for zpkt.live.sysprompts in every test: session.check and rig.check list foreign prompts
+    through System Events, which no test may run. Tests of the detector replace `_read` again."""
+    from zpkt.live import sysprompts
+
+    monkeypatch.setattr(sysprompts, "_read", lambda: "front=Live")
