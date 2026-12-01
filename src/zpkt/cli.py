@@ -18,6 +18,7 @@ USAGE = """usage: zpkt COMMAND [ARGS]...
   audio   measure renders (the same commands as `ears`; the meters also as `mlab`)
   app     the one interface: the mix desk and the /app/ shell, the only door to Live
   page    make or check a page of controls (an agent hands the running app a spec)
+  build   build a song from a spec, as an agent, through the running app, and bounce it
 
 `zpkt live --help` and `zpkt audio --help` list each one's commands."""
 
@@ -58,7 +59,7 @@ def live_invocation(
 def main() -> None:
     args = sys.argv[1:]
     part = args[0] if args else ""
-    if part not in ("live", "audio", "app", "page"):
+    if part not in ("live", "audio", "app", "page", "build"):
         print(USAGE)
         sys.exit(0 if part in ("", "-h", "--help") else 2)
     sys.argv = [f"zpkt {part}", *args[1:]]
@@ -67,6 +68,11 @@ def main() -> None:
         from zpkt.app import main as app_main
 
         app_main()
+        return
+    if part == "build":
+        from zpkt.app.songbuild_cli import main as build_main
+
+        build_main()
         return
     if part == "page":
         from zpkt.app.page_cli import main as page_main

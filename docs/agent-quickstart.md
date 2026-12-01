@@ -38,6 +38,15 @@ To suggest an alternative to hear, make a page with compare states (Pages, Compa
    `zpkt_` by default).
 3. Never believe a render worked until you have measured its peak. A silent bounce looks fine in every log.
 
+## Building a song from a spec (an agent with no way into Live)
+
+An agent that cannot reach the app (a sandboxed one) still makes music through ZPKT: it writes a song spec (tempo,
+tracks with a kit or an instrument such as Serum 2 with a preset, step patterns and lines, bar-ranged automation,
+what to bounce), and the builder makes it on the Mac as the agent: `zpkt build run SPEC.json --out DIR`. The
+song is the agent's own (`song_mossy_<id>`), every step passes the app's checks, and DIR gets the bounced WAVs and
+`build.json`, every step and its answer. The spec's shape is in the docstring of `src/zpkt/app/songbuild.py`;
+`zpkt build check SPEC.json` checks one.
+
 ## Where the long docs are
 
 | Need | Read |

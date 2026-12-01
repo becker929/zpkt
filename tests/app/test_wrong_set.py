@@ -59,7 +59,7 @@ def test_every_move_on_the_bus_passes_the_wrong_set_check_but_opening_a_set(aske
     unguarded = {
         kind for kind, spec in asked.rig.desk.bus.table.items() if effects.EFFECTS[kind] == "move" and not spec.guarded
     }
-    assert unguarded == {"live.open_set", "song.new", "song.open", "song.save", "song.save_as"}
+    assert unguarded == {"live.open_set", "song.new", "song.open", "song.reload", "song.save", "song.save_as"}
 
 
 @pytest.mark.parametrize("kind", ["mix.set", "page.arm", "pager.restart", "tempo.set", "transport", "history.undo"])

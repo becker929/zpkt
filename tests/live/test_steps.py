@@ -788,3 +788,21 @@ def test_a_set_without_monitor_tracks_gets_its_drum_track_last(live):
     made = steps.new_drum_track(live, "Drums 2", "808 Core Kit.adg", pause=lambda s: None)
     assert made["index"] == len(live.song.tracks) - 1 and live.song.tracks[-1].name == "Drums 2"
     assert live.song.tracks[-1].devices[0].name == "808 Core Kit"
+
+
+def test_a_new_instrument_track_takes_lives_own_instrument_or_a_plug_in():
+    from zpkt.live.testing.lom import BrowserItem
+
+    spec = {"tracks": [{"name": "Kick"}, {"name": "mon A"}]}
+    with FakeLive(fake_set(spec)) as live:
+        made = steps.new_instrument_track(live, "Bass", "Operator", pause=lambda s: None)
+        assert made["name"] == "Bass" and made["index"] == 1 and made["kit"] == "Operator"
+        assert live.song.tracks[1].devices[0].name == "Operator"
+        vst3 = live.browser.plugins.children[0]
+        vst3._children.append(
+            BrowserItem("Xfer Records", [BrowserItem("Serum 2.vst3", loadable=True, device="Operator")])
+        )
+        made = steps.new_instrument_track(live, "Lead", "Serum 2", pause=lambda s: None)
+        assert made["kit"] == "Serum 2" and ("Serum 2.vst3", "Lead") in live.browser.loaded
+        with pytest.raises(ValueError, match="no instrument 'Nothing'"):
+            steps.new_instrument_track(live, "X", "Nothing", pause=lambda s: None)

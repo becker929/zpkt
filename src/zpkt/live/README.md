@@ -20,6 +20,7 @@ the command and a row.
 
 | Ask | Command |
 |---|---|
+| Build a whole song from a spec, as an agent, and bounce it (a song of the agent's own, `song_mossy_<id>`) | `zpkt build run SPEC.json --out DIR` (`check SPEC.json` first; the spec is in zpkt.app.songbuild) |
 | Is Live there, which set is in front? | `zpkt live check` |
 | Open a set (saving the one in front) | `zpkt live open NAME` (`--no-save` discards it: answers Don't Save) |
 | Load a set from its file again, even the one in front (discards unsaved changes) | `zpkt live reopen [NAME]` |
@@ -111,7 +112,7 @@ tailnet). Answer the problem by its kind (the `kind` in watch.json):
 | `arrange/` | `fx` (clip edits), `autostate` (automation state, `restore` after Delete Time), `hats` |
 | `library/` | the WIP library, read-only: `inventory(...)` scores each track's seven steps (`contrib/docs/workflow.md`) |
 | `bench.py`, `config.py` | `timing(step, seconds, **fields)` to `<data_dir>/bench.jsonl`; `rig()`, the settings below |
-| `models.py`, `codegen.py`, `builder.py`, `runner.py` | the first design: `ProjectConfig` → LOM steps → `StepRunner` (`zpkt live build / execute`). Its one user, a prototype, was removed on 24 Nov 2026; I keep it for now to see whether it folds into something. `models.py` is the source of two `lib/contracts` schemas (`hands/tools/gen_schemas.py`) |
+| `models.py`, `codegen.py`, `builder.py`, `runner.py` | the first design: `ProjectConfig` → LOM steps → `StepRunner` (`zpkt build / execute`). Its one user, a prototype, was removed on 24 Nov 2026; I keep it for now to see whether it folds into something. `models.py` is the source of two `lib/contracts` schemas (`hands/tools/gen_schemas.py`) |
 | `ab.py` | A/B against "REF …" tracks and the master Spectrum (Hammerspoon hotkeys) |
 | `testing/` | `FakeLive(song)`, an offline Live that runs the Remote Script's own code over a fake set; `fake_set(spec)`, `hw002_like()`, `MiniLab_3` ([README](testing/README.md)) |
 
@@ -206,7 +207,7 @@ zpkt live als mix FILE.als [--against OTHER.als]      # the mix a saved set hold
 zpkt live kit template KIT SRC KEEP_START KEEP_END P [--lead 8]
 zpkt live kit render BATCH_SET KIT [--out DIR]
 zpkt live record --arrangement --beats 80 --output take.wav
-zpkt live build --config project.json                # the first design: ProjectConfig → steps (dry run); execute runs them
+zpkt build --config project.json                # the first design: ProjectConfig → steps (dry run); execute runs them
 zpkt live library inventory [--root DIR] [--exports DIR] [--measure] [--json | --markdown]   # each WIP track's seven steps
 zpkt live ab toggle | next | status;  zpkt live spectrum
 ```

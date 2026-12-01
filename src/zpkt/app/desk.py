@@ -282,6 +282,7 @@ class Desk:
             version_before=self.version_before,
             gate=Gate(dialogs=_live_dialogs if self.real_live else None),
             log_file=self.settings.bus_log_file,
+            owns=lambda cmd: songs.owns(self, cmd),
         )
         register_all(bus, self)
         change.register(bus, self)
