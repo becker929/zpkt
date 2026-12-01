@@ -222,7 +222,9 @@ class Desk:
         self, settings: Settings, hist: history.History | None = None, connections: LiveConnections | None = None
     ) -> None:
         self.settings = settings
-        self.real_live = connections is None  # the app's own Live, on this Mac: the gate may look at its windows
+        # the app's own Live, on this Mac, at the rig's port: the gate may look at its windows. A test hands in fake
+        # connections, or names the port of a fake Live it serves.
+        self.real_live = connections is None and settings.live_port is None
         self.conn = connections or open_connections(settings.live_port, settings.meter_port)
         self.lock = threading.Lock()
         self.state: deskstate.DeskState = deskstate.initial()
