@@ -70,7 +70,7 @@ def test_importing_the_live_scripts_changes_no_environment():
 
 def test_apply_puts_a_written_desk_back_into_a_moved_set(modules, monkeypatch):
     recipe, _match = modules
-    # the set already has the desk's devices; FakeLive's Echo lacks the "Dry Wet" workspace.devices sets
+    # the set already has the desk's devices
     monkeypatch.setattr(recipe.W, "devices", lambda live: None)
     desk = json.loads((DATA / "recipe-desk.json").read_text())
     desk.pop("monitor")  # the monitor tracks' files are made up; monitor.ensure needs real ones

@@ -479,6 +479,7 @@ def _code(desk: Desk, batch: Batch, s: Step) -> None:
 
 
 # "code" is here for live.propose (zpkt.app.propose): the reader of live.change never lets a code step in.
+add_device = _add  # for zpkt.app.collage_commands: a move's device comes onto a lane as a batch's add does
 RUNNERS: dict[str, Runner] = {"add": _add, "move": _move_step, "use": _code, "code": _code}
 
 

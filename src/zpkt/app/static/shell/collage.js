@@ -10,6 +10,14 @@
 //   changed()     the song was read again (a clip moved in Live, another set): the collage reads its lanes again
 //   live()        Live's playhead or loop moved
 //
+// The chosen clip's sheet (its strip's Edit key, or a second tap on the clip) has two parts. Clip: the clip's source
+// as a waveform with the part that plays lit, and five things to grab: where it starts and ends in the source, the
+// fade in and the fade out (the corners of the drawn envelope) and the volume (the envelope's top). The one in hand
+// also has two step keys. Split, Duplicate, Reverse and Delete are keys. One collage.edit goes out when the hand
+// lets go, never while it moves. Effects: the lane's moves (collage.fx), a row each: its character keys and one
+// slider. Live cannot automate an effect per clip, so an effect is the lane's: the sheet says which lane, lights the
+// clips that share it, and "Own lane" moves the clip to an empty lane of its role.
+//
 // The lanes are the audio tracks in the set's Collage group, as rows grouped by role ("Synths 1", "Synths 2": the
 // role Synths, two thin sub-lanes), with time across. Clips are blocks with their waveform (collage.peaks) and name.
 // The snap switch (bar, beat, smooth; kept in localStorage) says where a dragged clip lands. A drag moves a clip in
@@ -24,8 +32,26 @@
   const SNAPS = ["bar", "beat", "smooth"];
   const SMOOTH_S = 0.01;  // seconds: a smooth nudge
   const DRAG_PX = 6;  // a hand that moves less than this is a tap
+  const MIN_S = 0.02;  // seconds: the shortest clip an edit leaves
+  const DB = [-24, 12];  // decibels the sheet's volume line offers (Live's clip gain goes from -inf to +24)
+  const VOL_Y = [12, 80];  // percent of the waveform's height: where +12 dB and -24 dB are drawn
+  const GRAB_PX = 30;  // a hand this near a grip takes it
+  const HANDS = [["start", "Start"], ["end", "End"], ["fin", "Fade in"], ["fout", "Fade out"], ["vol", "Volume"]];
+  const svg = (inner, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+  const ICON = {
+    edit: svg('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'),
+    split: svg('<path d="M12 3v18"/><path d="M4 8h5v8H4zM15 8h5v8h-5z"/>'),
+    dup: svg('<rect x="4" y="4" width="11" height="11" rx="2"/><path d="M9 20h9a2 2 0 0 0 2-2V9"/>'),
+    rev: svg('<path d="M20 12H5M11 6l-6 6 6 6"/>'),
+    own: svg('<path d="M4 6h16M4 18h16"/><rect x="8" y="10" width="8" height="4" rx="1" fill="currentColor" stroke="none"/>'),
+    start: svg('<path d="M6 4v16"/><path d="M10 12h10M15 8l5 4-5 4"/>'),
+    end: svg('<path d="M18 4v16"/><path d="M14 12H4M9 8l-5 4 5 4"/>'),
+    fin: svg('<path d="M3 19c7 0 9-14 18-14"/>'),
+    fout: svg('<path d="M3 5c9 0 11 14 18 14"/>'),
+    vol: svg('<path d="M4 12h16"/><path d="M12 3v5M9.5 5.5L12 3l2.5 2.5M12 21v-5M9.5 18.5L12 21l2.5-2.5"/>'),
+  };
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (err) { return null; } return null; };
-  const CG = {open: false, has: false, data: null, tray: [], peaks: {}, asked: new Set(), sel: null, pick: null, offer: null,
+  const CG = {open: false, has: false, data: null, tray: [], peaks: {}, asked: new Set(), sel: null, pick: null, offer: null, sheet: null, chars: {},
               snap: SNAPS.includes(store("zpkt.collage.snap")) ? store("zpkt.collage.snap") : "beat",
               zoom: store("zpkt.collage.zoom") !== null && ZOOMS.includes(+store("zpkt.collage.zoom")) ? +store("zpkt.collage.zoom") : 16,
               from: 1, trayAt: 0, busy: 0, stale: false, seq: 0, loopWas: null, looping: false, html: ""};
@@ -59,7 +85,8 @@
     if (CG.busy) { CG.stale = true; return; }  // a change of this page is in the air: its answer settles first
     const had = CG.has;
     CG.data = r.body; CG.has = !!r.body.has_collage;
-    if (CG.sel && !clipAt(CG.sel.track, CG.sel.start)) CG.sel = null;
+    if (CG.sel && !clipAt(CG.sel.track, CG.sel.start)) { CG.sel = null; CG.sheet = null; }
+    if (CG.sheet) CG.sheet.draft = null;
     if (CG.open) { if (!CG.has) return close(); render(); askPeaks(); }
     else if (had !== CG.has) app().renderSong();  // the key comes or goes
   }
@@ -71,7 +98,7 @@
   }
   // The waveforms of the clips in view and of the tray: each file once.
   async function askPeaks() {
-    const files = [...new Set([...lanes().flatMap((l) => l.clips.map((c) => c.file))])].filter((f) => f && !CG.asked.has(f));
+    const files = [...new Set([...lanes().flatMap((l) => l.clips.map((c) => sourceOf(c)))])].filter((f) => f && !CG.asked.has(f));
     for (const file of files) {
       CG.asked.add(file);
       const r = await app().command("collage.peaks", {file, n: 256}, undefined, true);
@@ -81,14 +108,18 @@
   function changed() { load(); }
 
   // ---- drawing -----------------------------------------------------------------------------------------------------
-  // A clip's waveform: the part of its file that plays (an unwarped clip's loop is in seconds), as one filled path.
+  // The file a clip's sound is cut from (an edited clip plays a prepared file; its sidecar names the source).
+  const sourceOf = (c) => (c.edit && c.edit.source) || c.file;
+  // A clip's waveform: the part of its source that plays (backwards when reversed), as one filled path.
   function wave(c) {
-    const p = CG.peaks[c.file];
+    const p = CG.peaks[sourceOf(c)];
     if (!p || !p.peaks || !p.peaks.length) return "";
     let list = p.peaks;
-    if (!c.warping && p.seconds > 0 && c.loop_end > c.loop_start) {
-      const a = Math.max(0, Math.floor(c.loop_start / p.seconds * list.length)), b = Math.min(list.length, Math.ceil(c.loop_end / p.seconds * list.length));
+    const e = c.edit;
+    if (e && p.seconds > 0 && e.out > e.in) {
+      const a = Math.max(0, Math.floor(e.in / p.seconds * list.length)), b = Math.min(list.length, Math.ceil(e.out / p.seconds * list.length));
       if (b - a >= 2) list = list.slice(a, b);
+      if (e.reversed) list = [...list].reverse();
     }
     const n = list.length, top = list.map((x, i) => `${i},${(-x[1]).toFixed(3)}`), bot = list.map((x, i) => `${n - 1 - i},${(-list[n - 1 - i][0]).toFixed(3)}`);
     return `<svg class="wv" viewBox="0 -1 ${n - 1} 2" preserveAspectRatio="none" aria-hidden="true"><path d="M${top.join("L")}L${bot.join("L")}Z"/></svg>`;
@@ -98,7 +129,8 @@
     if (c.end <= v0() || c.start >= end) return "";
     const sel = CG.sel && CG.sel.track === lane.index && Math.abs(CG.sel.start - c.start) < 1e-6;
     const colour = c.color || lane.color || roleColour(lane.role);
-    return `<div class="cg-clip ${sel ? "sel" : ""} ${c.muted ? "muted" : ""} ${c.pending ? "pend" : ""}" role="button" tabindex="0" aria-pressed="${!!sel}" aria-label="${esc(c.name || "Clip")}, ${where(c.start)}"
+    const share = !sel && sheetOn() && CG.sheet.tab === "fx" && CG.sel.track === lane.index;  // the effects are this clip's too
+    return `<div class="cg-clip ${sel ? "sel" : ""} ${share ? "share" : ""} ${c.muted ? "muted" : ""} ${c.pending ? "pend" : ""}" role="button" tabindex="0" aria-pressed="${!!sel}" aria-label="${esc(c.name || "Clip")}, ${where(c.start)}"
       data-track="${lane.index}" data-start="${c.start}" style="left:${pct(c.start)}%;width:${((c.end - c.start) / vb() * 100).toFixed(3)}%;${colour ? `--c:${esc(colour)}` : ""}">${wave(c)}<span>${esc(c.name)}</span></div>`;
   }
   function rulerHtml() {
@@ -139,7 +171,151 @@
       <button class="key sm" type="button" data-cg="nudge" data-by="-1" aria-label="Nudge earlier"><svg class="back" width="18" height="18" aria-hidden="true"><use href="#i-more"/></svg></button>
       <button class="key sm" type="button" data-cg="nudge" data-by="1" aria-label="Nudge later">${icon("more")}</button>
       <span class="cg-later" id="cg-later"></span>
-      <button class="key sm" type="button" data-cg="delete" aria-label="Delete this clip">${icon("erase")}Delete</button>`;
+      <button class="key sm" type="button" data-cg="edit" aria-label="Edit this clip">${ICON.edit}Edit</button>
+      <button class="key sm" type="button" data-cg="delete" aria-label="Delete this clip">${icon("erase")}<span class="kt">Delete</span></button>`;
+  }
+
+  // ---- the sheet ---------------------------------------------------------------------------------------------------
+  const selClip = () => (CG.sel ? clipAt(CG.sel.track, CG.sel.start) : null);
+  const sheetOn = () => !!(CG.sheet && !CG.offer && selClip());
+  const bps = () => tempo() / 60;  // beats in a second
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const r6 = (v) => Math.round(v * 1e6) / 1e6;
+  // How a clip is cut, as the sheet works on it: seconds into its source, and its gain (-Infinity: silent).
+  function editOf(c) {
+    const e = c.edit || {}, secs = e.source_seconds || (c.end - c.start) / bps();
+    return {in: e.in || 0, out: e.out || secs, fade_in: e.fade_in || 0, fade_out: e.fade_out || 0, reversed: !!e.reversed, secs,
+            gain_db: c.gain_db === null ? -Infinity : (c.gain_db === undefined ? 0 : c.gain_db)};
+  }
+  const cur = () => (CG.sheet && CG.sheet.draft) || editOf(selClip());
+  // Where the clip's two edges are on the timeline when it is cut as `d` (the sound stays where it is).
+  function edges(c, d) {
+    const e0 = editOf(c), left = c.start + (d.reversed ? e0.out - d.out : d.in - e0.in) * bps();
+    return [left, left + (d.out - d.in) * bps()];
+  }
+  // Move the start (which: "in") or the end ("out") of the cut to `t` seconds of the source: the edge it moves on the
+  // timeline lands on the snap unit; the fades shrink when the clip gets shorter than them.
+  function setEdge(c, d, which, t) {
+    const e0 = editOf(c), u = bps();
+    if (which === "in") {
+      t = d.reversed ? e0.in + (c.end - snapTo(c.end - (t - e0.in) * u)) / u : e0.in + (snapTo(c.start + (t - e0.in) * u) - c.start) / u;
+      d.in = r6(clamp(t, 0, d.out - MIN_S));
+    } else {
+      t = d.reversed ? e0.out - (snapTo(c.start - (t - e0.out) * u) - c.start) / u : e0.out + (snapTo(c.end + (t - e0.out) * u) - c.end) / u;
+      d.out = r6(clamp(t, d.in + MIN_S, d.secs));
+    }
+    const len = d.out - d.in, fades = d.fade_in + d.fade_out;
+    if (fades > len) { d.fade_in = Math.floor(d.fade_in * len / fades * 1000) / 1000; d.fade_out = Math.floor(d.fade_out * len / fades * 1000) / 1000; }
+    return d;
+  }
+  const dbText = (db) => (db === -Infinity ? "-inf dB" : `${db > 0 ? "+" : ""}${db.toFixed(1)} dB`);
+  const volY = (db) => VOL_Y[0] + (DB[1] - clamp(db, DB[0], DB[1])) / (DB[1] - DB[0]) * (VOL_Y[1] - VOL_Y[0]);
+  // Where the five grips are, in seconds of the source and percent of the height.
+  function grips(d) {
+    const y = volY(d.gain_db), fi = d.reversed ? d.out - d.fade_in : d.in + d.fade_in, fo = d.reversed ? d.in + d.fade_out : d.out - d.fade_out;
+    return {start: [d.in, 100], end: [d.out, 100], fin: [fi, y], fout: [fo, y], vol: [(fi + fo) / 2, y]};
+  }
+  function handText(c, d, hand) {
+    const [left, right] = edges(c, d);
+    if (hand === "start") return `Start  ${where(d.reversed ? right : left)}`;
+    if (hand === "end") return `End  ${where(d.reversed ? left : right)}`;
+    if (hand === "fin") return `Fade in  fade ${d.fade_in.toFixed(2)} s`;
+    if (hand === "fout") return `Fade out  fade ${d.fade_out.toFixed(2)} s`;
+    return `Volume  ${dbText(d.gain_db)}`;
+  }
+  // The split point in beats: the tapped point, else Live's playhead when it is inside the clip, else the middle.
+  function splitAt(c) {
+    const d = editOf(c), st = app().S.state, cut = CG.sheet && CG.sheet.cut;
+    let at = (c.start + c.end) / 2;
+    if (cut !== null && cut !== undefined) at = snapInside(c, c.start + (d.reversed ? d.out - cut : cut - d.in) * bps());
+    else if (st && st.pos > c.start && st.pos < c.end) at = st.pos;
+    const least = MIN_S * bps();
+    return at > c.start + least && at < c.end - least ? r6(at) : null;
+  }
+  function snapInside(c, beat) { const s = snapTo(beat); return s > c.start + 1e-3 && s < c.end - 1e-3 ? s : beat; }
+  // Put the picture where the cut `d` is: the lit part, the envelope (fades and volume), the grips, the words.
+  function placeSheet() {
+    const box = $("#cs-wave"), c = selClip();
+    if (!box || !c) return;
+    const d = cur(), X = (t) => t / d.secs * 100, g = grips(d), y = g.vol[1];
+    const lit = box.querySelector("#cs-lit"), env = box.querySelector("#cs-env");
+    lit.setAttribute("x", (X(d.in) * 10).toFixed(2)); lit.setAttribute("width", Math.max(0, (X(d.out) - X(d.in)) * 10).toFixed(2));
+    const xa = X(d.in) * 10, xb = X(d.out) * 10, L = (d.reversed ? d.fade_out : d.fade_in) / d.secs * 1000, R = (d.reversed ? d.fade_in : d.fade_out) / d.secs * 1000;
+    const pts = [];
+    for (let k = 0; k <= 8; k++) pts.push(`${(xa + L * k / 8).toFixed(1)},${(100 - (100 - y) * (0.5 - 0.5 * Math.cos(Math.PI * k / 8))).toFixed(1)}`);
+    for (let k = 8; k >= 0; k--) pts.push(`${(xb - R * k / 8).toFixed(1)},${(100 - (100 - y) * (0.5 - 0.5 * Math.cos(Math.PI * k / 8))).toFixed(1)}`);
+    env.setAttribute("d", "M" + pts.join("L"));
+    box.querySelector("#cs-sl").style.width = `${X(d.in).toFixed(3)}%`;
+    box.querySelector("#cs-sr").style.left = `${X(d.out).toFixed(3)}%`;
+    for (const el of box.querySelectorAll(".cs-g")) {
+      const at = g[el.dataset.h];
+      el.style.left = `${X(at[0]).toFixed(3)}%`; el.style.top = `${at[1].toFixed(2)}%`;
+      el.classList.toggle("on", CG.sheet.hand === el.dataset.h);
+    }
+    const cut = box.querySelector("#cs-cut"), at = CG.sheet.cut;
+    cut.hidden = at === null || at === undefined || at <= d.in || at >= d.out;
+    if (!cut.hidden) cut.style.left = `${X(at).toFixed(3)}%`;
+    const val = $("#cs-val");
+    if (val) val.textContent = handText(c, d, CG.sheet.hand);
+    const len = $("#cs-len");
+    if (len) len.textContent = `${(d.out - d.in).toFixed(2)} s${d.reversed ? " reversed" : ""}`;
+  }
+  function sheetWaveHtml(c) {
+    const p = CG.peaks[sourceOf(c)], list = p && p.peaks && p.peaks.length ? p.peaks : null;
+    let path = "";
+    if (list) {
+      const n = list.length, sx = 1000 / (n - 1 || 1);
+      const top = list.map((x, i) => `${(i * sx).toFixed(1)},${(50 - x[1] * 46).toFixed(1)}`), bot = list.map((x, i) => `${((n - 1 - i) * sx).toFixed(1)},${(50 - list[n - 1 - i][0] * 46).toFixed(1)}`);
+      path = `M${top.join("L")}L${bot.join("L")}Z`;
+    }
+    const grip = ([h, name]) => `<i class="cs-g ${h === "start" || h === "end" ? "edge" : h === "vol" ? "vol" : "fade"}" data-h="${h}" title="${name}"></i>`;
+    return `<div id="cs-wave" role="group" aria-label="The clip's sound: drag its start, end, fades and volume">
+      <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="cs-clip"><rect id="cs-lit" x="0" y="0" width="1000" height="100"/></clipPath></defs>
+        <path class="all" d="${path}"/><path class="lit" d="${path}" clip-path="url(#cs-clip)"/><path id="cs-env" d="" vector-effect="non-scaling-stroke"/></svg>
+      <i id="cs-sl" class="cs-shade"></i><i id="cs-sr" class="cs-shade"></i><i id="cs-cut" hidden></i>${HANDS.map(grip).join("")}</div>`;
+  }
+  function clipTabHtml(c) {
+    const d = editOf(c), hand = CG.sheet.hand;
+    const hk = ([h, name]) => `<button class="key sm ${hand === h ? "on" : ""}" type="button" data-cg="hand" data-v="${h}" aria-pressed="${hand === h}" aria-label="${name}">${ICON[h]}</button>`;
+    return `${sheetWaveHtml(c)}<div class="cs-line"><span id="cs-val" role="status"></span><span id="cs-len"></span></div>
+      <div class="cs-low"><div class="cg-row"><div class="seg" id="cs-hands" role="group" aria-label="What the step keys move">${HANDS.map(hk).join("")}</div>
+          <button class="key sm" type="button" data-cg="step" data-by="-1" aria-label="A step less"><svg class="back" width="18" height="18" aria-hidden="true"><use href="#i-more"/></svg></button>
+          <button class="key sm" type="button" data-cg="step" data-by="1" aria-label="A step more">${icon("more")}</button></div>
+        <div class="cg-row cs-keys"><button class="key sm" type="button" data-cg="split" aria-label="Split the clip" ${splitAt(c) === null ? "disabled" : ""}>${ICON.split}<span class="kt">Split</span></button>
+          <button class="key sm" type="button" data-cg="dup" aria-label="Duplicate the clip">${ICON.dup}<span class="kt">Copy</span></button>
+          <button class="key sm ${d.reversed ? "on" : ""}" type="button" data-cg="reverse" aria-pressed="${d.reversed}" aria-label="Reverse the clip">${ICON.rev}<span class="kt">Reverse</span></button>
+          <button class="key sm" type="button" data-cg="delete" aria-label="Delete this clip">${icon("erase")}<span class="kt">Delete</span></button></div></div>`;
+  }
+  const moves = () => (CG.data && CG.data.moves) || [];
+  const fxPer = () => (window.innerHeight >= 780 && $("#song").clientWidth >= 560 ? 4 : 3);  // effect rows on a page of the sheet
+  const fxOf = (lane, m) => (lane.fx && lane.fx[m.id]) || {amount: m.off, character: null, on: false};
+  const charOf = (lane, m) => { const f = fxOf(lane, m), kept = CG.chars[`${lane.index}/${m.id}`]; return (f.on && f.character) || kept || f.character || (m.characters[0] && m.characters[0].id) || null; };
+  const amountText = (m, a) => (Math.abs(a - m.off) < 1e-9 ? "off" : m.bipolar ? `${a > 50 ? "+" : ""}${Math.round((a - 50) * 2)}%` : `${Math.round(a)}%`);
+  function fxTabHtml(c, lane) {
+    const others = lane.clips.length - 1, role = lane.role;
+    const free = lanes().some((l) => l.role === role && !l.clips.length);
+    const why = !others ? "only this clip" : `with ${others} more clip${others === 1 ? "" : "s"}${free ? "" : `, no empty ${role} lane`}`;
+    const per = fxPer(), pages = Math.max(1, Math.ceil(moves().length / per));
+    CG.sheet.page = clamp(CG.sheet.page || 0, 0, pages - 1);
+    const rows = moves().slice(CG.sheet.page * per, CG.sheet.page * per + per).map((m) => {
+      const f = fxOf(lane, m), ch = charOf(lane, m), quiet = !f.on || Math.abs(f.amount - m.off) < 1e-9;
+      const keys = m.characters.map((k) => `<button class="key sm ${ch === k.id ? "on" : ""}" type="button" data-cg="char" data-move="${m.id}" data-v="${k.id}" aria-pressed="${ch === k.id}" aria-label="${esc(m.name)} ${esc(k.name)}">${esc(k.name)}</button>`).join("");
+      return `<div class="fx-row ${quiet ? "quiet" : ""}" data-move="${m.id}"><span class="fx-n">${esc(m.name)}</span>${keys ? `<div class="seg" role="group" aria-label="${esc(m.name)} character">${keys}</div>` : ""}
+        <input type="range" min="0" max="100" step="1" value="${Math.round(quiet ? m.off : f.amount)}" data-move="${m.id}" aria-label="${esc(m.name)} amount"><span class="fx-v">${amountText(m, quiet ? m.off : f.amount)}</span></div>`;
+    }).join("");
+    const pager = pages > 1 ? `<button class="key sm" type="button" data-cg="fxpage" data-by="-1" aria-label="Effects before" ${CG.sheet.page <= 0 ? "disabled" : ""}><svg class="back" width="18" height="18" aria-hidden="true"><use href="#i-more"/></svg></button>
+      <button class="key sm" type="button" data-cg="fxpage" data-by="1" aria-label="Effects after" ${CG.sheet.page >= pages - 1 ? "disabled" : ""}>${icon("more")}</button>` : "";
+    return `<div class="cg-row cs-lane"><span class="sn"><b id="cs-lanename">${esc(lane.name)}</b><span class="cg-pos" id="cs-share">${why}</span></span><span class="sp"></span>
+        <button class="key sm" type="button" data-cg="own" aria-label="Move the clip to a lane of its own" ${others && free ? "" : "disabled"}>${ICON.own}<span class="kt">Own lane</span></button>${pager}</div>
+      <div id="cs-fx" data-page="${CG.sheet.page}">${rows}</div>`;
+  }
+  function sheetHtml() {
+    const c = selClip(), lane = laneOf(CG.sel.track), tab = CG.sheet.tab;
+    const tk = (v, name) => `<button class="key sm ${tab === v ? "on" : ""}" type="button" data-cg="tab" data-v="${v}" aria-pressed="${tab === v}">${name}</button>`;
+    return `<div id="cg-sheet" role="group" aria-label="The chosen clip" data-tab="${tab}"><div class="cg-row cs-top"><div class="seg" id="cs-tabs" role="group" aria-label="The sheet's part">${tk("clip", "Clip")}${tk("fx", "Effects")}</div>
+        <span class="sn">${c.color || lane.color ? `<i class="cd" style="background:${esc(c.color || lane.color)}"></i>` : ""}<b>${esc(c.name || "Clip")}</b></span><span class="sp"></span>
+        <button class="key sm" type="button" data-cg="sheet-close" aria-label="Close the sheet">${icon("x")}</button></div>
+      ${tab === "fx" ? fxTabHtml(c, lane) : clipTabHtml(c)}</div>`;
   }
   function trayHtml() {
     const chips = CG.tray.map((s) => {
@@ -153,11 +329,11 @@
     const box = $("#song");
     if (!CG.data) { if (!$("#collage")) box.innerHTML = '<div id="collage"><div class="tag">Reading the collage…</div></div>'; return; }
     CG.from = Math.max(1, Math.min(CG.from, total() - viewBars() + 1));
-    const chosen = !!(CG.offer || (CG.sel && clipAt(CG.sel.track, CG.sel.start)));
-    const html = `<div id="collage" class="${chosen ? "chosen" : ""}" data-snap="${CG.snap}" data-zoom="${CG.zoom}">${headHtml()}<div id="cg-grid" class="${CG.pick ? "placing" : ""}">${rulerHtml()}<div id="cg-roles">${rolesHtml()}</div><div id="cg-head" hidden></div></div>
-      <div id="cg-sel" class="${CG.offer ? "offer" : ""}" role="group" aria-label="The chosen clip">${selHtml()}</div>${trayHtml()}</div>`;
+    const chosen = !!(CG.offer || (CG.sel && clipAt(CG.sel.track, CG.sel.start))), sheet = sheetOn();
+    const html = `<div id="collage" class="${chosen ? "chosen" : ""} ${sheet ? "cs-open" : ""}" data-snap="${CG.snap}" data-zoom="${CG.zoom}">${headHtml()}<div id="cg-grid" class="${CG.pick ? "placing" : ""}">${rulerHtml()}<div id="cg-roles">${rolesHtml()}</div><div id="cg-head" hidden></div></div>
+      ${sheet ? sheetHtml() : `<div id="cg-sel" class="${CG.offer ? "offer" : ""}" role="group" aria-label="The chosen clip">${selHtml()}</div>${trayHtml()}`}</div>`;
     if (html !== CG.html || !$("#collage")) { box.innerHTML = html; CG.html = html; box.__song = null; box.__st = null; }
-    fitTray(); live();
+    fitTray(); placeSheet(); live();
   }
   // As many tray sounds as the width holds; the rest are a page away.
   function fitTray() {
@@ -211,6 +387,7 @@
     try { r = await app().command(kind, args); } finally { CG.busy--; }
     if (r.ok && r.body.clip && kind !== "collage.delete") CG.sel = {track: laneIndexOf(r.body.clip.id), start: r.body.clip.start};
     if (!r.ok && offer && r.body && r.body.blocked) CG.offer = offerFor(offer);
+    if (CG.sheet) CG.sheet.draft = null;
     CG.stale = false;
     await load();
   }
@@ -251,15 +428,99 @@
   function remove() {
     const c = CG.sel && clipAt(CG.sel.track, CG.sel.start), track = CG.sel && CG.sel.track;
     if (!c) return;
-    change("collage.delete", {track, start: c.start}, () => { laneOf(track).clips = laneOf(track).clips.filter((x) => x !== c); CG.sel = null; });
+    change("collage.delete", {track, start: c.start}, () => { laneOf(track).clips = laneOf(track).clips.filter((x) => x !== c); CG.sel = null; CG.sheet = null; });
   }
   function takeOffer(track) {
     const o = CG.offer;
     if (!o) return;
     CG.offer = null;
     if (o.kind === "add") { CG.pick = o.args.sound; return place(track, o.args.at); }
+    if (o.kind === "duplicate") return duplicate(track, o.args);
     moveClip(o.args.track, o.args.start, o.args.to, track);
   }
+
+  // ---- the sheet's changes -------------------------------------------------------------------------------------------
+  // Send the cut `d` of the chosen clip: one collage.edit with what changed, shown at once.
+  function commit(d) {
+    const c = selClip(), track = CG.sel.track;
+    if (!c) return;
+    const e0 = editOf(c), args = {track, start: c.start};
+    for (const k of ["in", "out", "fade_in", "fade_out"]) if (Math.abs(d[k] - e0[k]) > 1e-6) args[k] = r6(d[k]);
+    if (d.reversed !== e0.reversed) args.reversed = d.reversed;
+    if (d.gain_db !== e0.gain_db && d.gain_db !== -Infinity) args.gain_db = Math.round(d.gain_db * 10) / 10;
+    CG.sheet.draft = null;
+    if (Object.keys(args).length === 2) return render();
+    const [left, right] = edges(c, d);
+    change("collage.edit", args, () => {
+      Object.assign(c, {start: Math.max(0, left), end: right, gain_db: d.gain_db === -Infinity ? null : d.gain_db, pending: true,
+                        edit: {...(c.edit || {}), source: sourceOf(c), in: d.in, out: d.out, fade_in: d.fade_in, fade_out: d.fade_out, reversed: d.reversed, source_seconds: d.secs}});
+      CG.sel = {track, start: c.start};
+    });
+  }
+  // A step of the handle in hand: the snap unit for the start and the end (10 ms when smooth), 10 ms for a fade,
+  // half a decibel for the volume.
+  function stepHand(by) {
+    const c = selClip();
+    if (!c) return;
+    const d = {...editOf(c)}, hand = CG.sheet.hand, len = d.out - d.in;
+    const dt = unit() ? unit() / bps() : SMOOTH_S;
+    if (hand === "start") setEdge(c, d, "in", d.in + by * dt);
+    else if (hand === "end") setEdge(c, d, "out", d.out + by * dt);
+    else if (hand === "fin") d.fade_in = r6(clamp(Math.round((d.fade_in + by * SMOOTH_S) * 100) / 100, 0, len - d.fade_out));
+    else if (hand === "fout") d.fade_out = r6(clamp(Math.round((d.fade_out + by * SMOOTH_S) * 100) / 100, 0, len - d.fade_in));
+    else d.gain_db = d.gain_db === -Infinity ? DB[0] : clamp(Math.round((d.gain_db + by * 0.5) * 2) / 2, DB[0], DB[1]);
+    commit(d);
+  }
+  function split() {
+    const c = selClip(), track = CG.sel && CG.sel.track, at = c && splitAt(c);
+    if (!c || at === null) return;
+    const d = editOf(c), t = (at - c.start) / bps();
+    CG.sheet.cut = null;
+    change("collage.split", {track, start: c.start, at}, () => {
+      const one = d.reversed ? {in: d.out - t} : {out: d.in + t}, two = d.reversed ? {out: d.out - t} : {in: d.in + t};
+      const right = {...c, start: at, pending: true, edit: {...c.edit, ...two, fade_in: 0}};
+      Object.assign(c, {end: at, pending: true, edit: {...c.edit, ...one, fade_out: 0}});
+      laneOf(track).clips.push(right);
+    });
+  }
+  function duplicate(toTrack, was) {
+    const c = was ? clipAt(was.track, was.start) : selClip(), track = was ? was.track : CG.sel && CG.sel.track;
+    if (!c) return;
+    const dest = toTrack === undefined ? track : toTrack, len = c.end - c.start, args = {track, start: c.start, ...(dest !== track ? {to_track: dest} : {})};
+    change("collage.duplicate", args, () => { laneOf(dest).clips.push({...c, start: c.end, end: c.end + len, pending: true}); },
+           {kind: "duplicate", track: dest, at: c.end, length: len, args: {track, start: c.start}});
+  }
+  function reverse() { const c = selClip(); if (c) commit({...editOf(c), reversed: !editOf(c).reversed}); }
+  function ownLane() {
+    const c = selClip(), track = CG.sel && CG.sel.track, from = c && laneOf(track);
+    const free = from && lanes().find((l) => l.role === from.role && !l.clips.length);
+    if (!c || !free) return;
+    change("collage.own_lane", {track, start: c.start}, () => {
+      from.clips = from.clips.filter((x) => x !== c);
+      free.clips.push({...c, pending: true});
+      CG.sel = {track: free.index, start: c.start};
+    });
+  }
+  // One move of the chosen clip's lane: its amount and its character, as one collage.fx.
+  function setFx(id, amount, character) {
+    const lane = CG.sel && laneOf(CG.sel.track), m = moves().find((x) => x.id === id);
+    if (!lane || !m) return;
+    const ch = character || charOf(lane, m);
+    if (ch) CG.chars[`${lane.index}/${m.id}`] = ch;
+    change("collage.fx", {track: lane.index, move: id, amount, ...(ch ? {character: ch} : {})}, () => {
+      lane.fx = {...(lane.fx || {}), [id]: {amount, character: ch, on: Math.abs(amount - m.off) > 1e-9}};
+    });
+  }
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (!t.matches || !t.matches("#cs-fx input[type=range]")) return;
+    const m = moves().find((x) => x.id === t.dataset.move), row = t.closest(".fx-row");
+    if (m && row) { row.querySelector(".fx-v").textContent = amountText(m, +t.value); row.classList.toggle("quiet", Math.abs(+t.value - m.off) < 1e-9); }
+  });
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.matches && t.matches("#cs-fx input[type=range]")) setFx(t.dataset.move, +t.value);
+  });
 
   // ---- the loop ----------------------------------------------------------------------------------------------------
   async function loopKey() {
@@ -291,12 +552,12 @@
   }
   function open() {
     if (window.zpktSteps && window.zpktSteps.shown()) window.zpktSteps.close();
-    Object.assign(CG, {open: true, sel: null, offer: null, html: "", looping: false, loopWas: null, from: startBar()});
+    Object.assign(CG, {open: true, sel: null, offer: null, sheet: null, html: "", looping: false, loopWas: null, from: startBar()});
     render(); load(); loadTray();
   }
   function close() {
     if (CG.loopWas) app().command("steps.loop", {was: CG.loopWas}, undefined, true);
-    Object.assign(CG, {open: false, sel: null, pick: null, offer: null, loopWas: null, looping: false, html: ""});
+    Object.assign(CG, {open: false, sel: null, pick: null, offer: null, sheet: null, loopWas: null, looping: false, html: ""});
     $("#song").innerHTML = ""; $("#song").__song = null;
     if (app().S.song.stale) { app().S.song.stale = false; app().readSong(); }  // clips changed while Collage showed
     else app().renderSong();
@@ -310,13 +571,31 @@
     else if (what === "zoom") { CG.zoom = +t.dataset.v; store("zpkt.collage.zoom", String(CG.zoom)); CG.from = CG.zoom ? Math.floor((CG.from - 1) / CG.zoom) * CG.zoom + 1 : 1; viewMoved(); }
     else if (what === "pan") { CG.from = Math.max(1, CG.from + (+t.dataset.by) * Math.max(1, viewBars() / 2)); viewMoved(); }
     else if (what === "loop") loopKey();
-    else if (what === "sound") { CG.pick = CG.pick === t.dataset.id ? null : t.dataset.id; CG.sel = null; CG.offer = null; render(); }
+    else if (what === "sound") { CG.pick = CG.pick === t.dataset.id ? null : t.dataset.id; CG.sel = null; CG.offer = null; CG.sheet = null; render(); }
+    else if (what === "edit") openSheet();
+    else if (what === "sheet-close") { CG.sheet = null; render(); }
+    else if (what === "tab") { CG.sheet.tab = t.dataset.v; CG.sheet.draft = null; render(); }
+    else if (what === "hand") { CG.sheet.hand = t.dataset.v; render(); }
+    else if (what === "step") stepHand(+t.dataset.by);
+    else if (what === "split") split();
+    else if (what === "dup") duplicate();
+    else if (what === "reverse") reverse();
+    else if (what === "own") ownLane();
+    else if (what === "char") { const lane = laneOf(CG.sel.track), m = moves().find((x) => x.id === t.dataset.move); setFx(m.id, fxOf(lane, m).on ? fxOf(lane, m).amount : m.off, t.dataset.v); }
+    else if (what === "fxpage") { CG.sheet.page = (CG.sheet.page || 0) + (+t.dataset.by); render(); }
     else if (what === "tray") { CG.trayAt += +t.dataset.by; fitTray(); }
     else if (what === "nudge") nudge(+t.dataset.by);
     else if (what === "delete") remove();
     else if (what === "offer") takeOffer(+t.dataset.track);
     else if (what === "unoffer") { CG.offer = null; render(); }
     return true;
+  }
+
+  function openSheet() {
+    if (!selClip()) return;
+    CG.sheet = {tab: (CG.sheet && CG.sheet.tab) || "clip", hand: "start", cut: null, draft: null, page: 0};
+    CG.pick = null;
+    render(); askPeaks();
   }
 
   // ---- hands on the lanes ------------------------------------------------------------------------------------------
@@ -328,7 +607,19 @@
   document.addEventListener("pointerdown", (e) => {
     if (!CG.open || e.button > 0 || !e.target.closest) return;
     const clip = e.target.closest("#collage .cg-clip"), lane = e.target.closest("#collage .cg-lane"), rt = e.target.closest("#cg-rt");
-    if (clip) {
+    const wv = e.target.closest("#cs-wave");
+    if (wv && selClip()) {
+      // a hand on the sheet's waveform: the nearest grip within reach, else the volume line, else a tap (the split point)
+      const r = wv.getBoundingClientRect(), d = {...cur()}, g = grips(d);
+      let best = null, near = GRAB_PX;
+      for (const [h] of HANDS) {
+        const dist = Math.hypot(e.clientX - (r.left + g[h][0] / d.secs * r.width), e.clientY - (r.top + g[h][1] / 100 * r.height));
+        if (dist < near) { near = dist; best = h; }
+      }
+      const x = (e.clientX - r.left) / r.width * d.secs, yv = r.top + g.vol[1] / 100 * r.height;
+      if (!best && x > d.in && x < d.out && Math.abs(e.clientY - yv) <= 18) best = "vol";
+      hand = {kind: "sheet", h: best, x: e.clientX, y: e.clientY, moved: false, d, r, c: selClip()};
+    } else if (clip) {
       const c = clipAt(+clip.dataset.track, +clip.dataset.start);
       if (!c) return;
       hand = {kind: "clip", el: clip, c, track: +clip.dataset.track, x: e.clientX, y: e.clientY, moved: false, to: c.start, toTrack: +clip.dataset.track};
@@ -347,6 +638,19 @@
       if (from !== CG.from) { CG.from = from; viewMoved(); }
       return;
     }
+    if (hand.kind === "sheet") {
+      if (!hand.h) return;
+      const d = hand.d, r = hand.r, t = clamp((e.clientX - r.left) / r.width, 0, 1) * d.secs, len = d.out - d.in;
+      if (hand.h === "start") setEdge(hand.c, d, "in", t);
+      else if (hand.h === "end") setEdge(hand.c, d, "out", t);
+      else if (hand.h === "fin") d.fade_in = clamp(Math.round((d.reversed ? d.out - t : t - d.in) * 100) / 100, 0, Math.floor((len - d.fade_out) * 1000) / 1000);
+      else if (hand.h === "fout") d.fade_out = clamp(Math.round((d.reversed ? t - d.in : d.out - t) * 100) / 100, 0, Math.floor((len - d.fade_in) * 1000) / 1000);
+      else d.gain_db = Math.round(clamp(DB[1] - ((e.clientY - r.top) / r.height * 100 - VOL_Y[0]) / (VOL_Y[1] - VOL_Y[0]) * (DB[1] - DB[0]), DB[0], DB[1]) * 10) / 10;
+      CG.sheet.hand = hand.h; CG.sheet.draft = d;
+      placeSheet();
+      for (const k of document.querySelectorAll("#cs-hands .key")) { k.classList.toggle("on", k.dataset.v === hand.h); k.setAttribute("aria-pressed", String(k.dataset.v === hand.h)); }
+      return;
+    }
     if (hand.kind !== "clip") return;
     const r = trackBox().getBoundingClientRect();
     hand.to = snapTo(hand.c.start + (e.clientX - hand.x) / r.width * vb());
@@ -357,21 +661,29 @@
     const pos = $("#cg-pos");
     if (pos && CG.sel && CG.sel.track === hand.track && Math.abs(CG.sel.start - hand.c.start) < 1e-6) pos.textContent = where(hand.to);
   });
-  document.addEventListener("pointercancel", () => { if (hand) { hand = null; CG.html = ""; render(); } });
+  document.addEventListener("pointercancel", () => { if (hand) { hand = null; if (CG.sheet) CG.sheet.draft = null; CG.html = ""; render(); } });
   document.addEventListener("pointerup", (e) => {
     const h = hand;
     hand = null;
     if (!h || h.kind === "pan") return;
+    if (h.kind === "sheet") {
+      if (h.moved && h.h) return commit(h.d);
+      if (h.h) CG.sheet.hand = h.h;  // a tap on a grip takes it in hand for the step keys
+      else { const t = (h.x - h.r.left) / h.r.width * h.d.secs; CG.sheet.cut = t > h.d.in && t < h.d.out ? t : null; }  // a tap on the sound: where Split cuts
+      CG.sheet.draft = null; CG.html = "";
+      return render();
+    }
     if (h.kind === "clip") {
       if (h.moved) return moveClip(h.track, h.c.start, h.to, h.toTrack);
       const same = CG.sel && CG.sel.track === h.track && Math.abs(CG.sel.start - h.c.start) < 1e-6;
-      CG.sel = same ? null : {track: h.track, start: h.c.start};
       CG.offer = null;
+      if (same && !CG.sheet) return openSheet();  // a second tap on the chosen clip opens its sheet
+      if (!same) { CG.sel = {track: h.track, start: h.c.start}; if (CG.sheet) { CG.sheet.draft = null; CG.sheet.cut = null; } askPeaks(); }
       return render();
     }
     if (h.moved) return;
     if (CG.pick) return place(h.track, snapTo(beatAt(e.clientX)));
-    if (CG.sel || CG.offer) { CG.sel = null; CG.offer = null; render(); }
+    if (CG.sel || CG.offer) { CG.sel = null; CG.offer = null; CG.sheet = null; render(); }
   });
   // The arrow keys nudge the chosen clip, as its strip's keys do.
   document.addEventListener("keydown", (e) => {
@@ -382,6 +694,7 @@
     else if (by) { e.preventDefault(); CG.sel = {track: +clip.dataset.track, start: +clip.dataset.start}; nudge(by); }
   });
   if (window.ResizeObserver) new ResizeObserver(() => { if (CG.open) fitTray(); }).observe($("#song")); else window.addEventListener("resize", () => { if (CG.open) fitTray(); });
+  window.addEventListener("resize", () => { if (CG.open && CG.sheet) render(); });  // the effects' rows on a page follow the width
 
   window.zpktCollage = {key, open, close, render, click, changed, live, shown: () => CG.open, state: CG};
   if (app() && app().S.song.loaded) changed();  // the Song was read before this file arrived

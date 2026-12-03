@@ -52,12 +52,13 @@ pattern by one hand within STEPS_RUN_S of each other are one entry (a run of tap
 control are. A new track stays after an undo (it is in the entry's "stays", as for a batch). Going back to before
 such an entry (`back`) carries the spans, so it too undoes as one.
 
-A change to the collage (zpkt.app.collage_commands: a clip placed, moved or deleted) is one entry of kind "collage":
-what was done ("add", "move", "delete"), the row's words ("Moved Synths clip to bar 9.2"), how many times
+A change to the collage (zpkt.app.collage_commands: a clip placed, moved, edited, split, copied or deleted) is one
+entry of kind "collage": what was done ("add", "move", "edit", "split", "duplicate", "delete"), the row's words ("Moved Synths clip to bar 9.2"), how many times
 ("count"), and "lanes": {"from": [...], "to": [...]}, a snapshot of each lane it touched before and after
 (zpkt.live.collage.snapshot). Undo makes the lanes hold "from" again, redo "to"; the history only keeps them, and
 zpkt.app.collage_commands writes them into Live (`swap`). Moves of one clip by one hand within STEPS_RUN_S of each
-other are one entry. Going back to before such an entry carries the lanes too.
+other are one entry, and so are edits of one clip. An effect on a lane (`collage.fx`) is an entry of kind "change"
+with "run": ["fx", lane, move]; such batches by one hand within STEPS_RUN_S join too (`change_run`). Going back to before such an entry carries the lanes too.
 
 The history is shared by the UDP thread, the web threads and the supervisor, so every method takes its one lock,
 including the label table it shares with the desk.
@@ -84,6 +85,7 @@ from zpkt.live import state as live_state
 COALESCE_S = 2.0  # an entry not touched for this long is settled: it goes to the change stream
 SAME_CONTROL_S = 30.0  # the same control changed again by the same person within this long: the same step
 JOINERS = ("you", "minilab")  # whose changes to one control join into one step (a hand); an agent's are by group
+COLLAGE_RUNS = ("move", "edit")  # the collage's changes that join into one entry when they follow one clip
 STEPS_RUN_S = 5.0  # edits of one step pattern by the same hand within this long of each other: the same step
 TOGETHER_S = 0.3  # another control moved within this long of the step: the same gesture (a macro's parameters)
 EXPECT_S = 2.0  # a value the desk wrote itself (undo, redo, revert) is not a new move for this long
@@ -497,6 +499,30 @@ class History:
             entry["group"] = group
         return entry
 
+    def change_run(self, who: protocol.Who | str, why: str, run: list[Any]) -> dict[str, Any]:
+        """An entry for a small batch that is one of a run about one thing (`run` names the thing: the collage's
+        ["fx", lane, move]): the entry on top when it is a batch of the same run by the same hand within
+        STEPS_RUN_S, with `why` as its words now; else a new one, as `new_change` gives it. So a slider let go a few
+        times in a row is one row and one undo, which goes back to before the first."""
+        if who not in live_changes.WHO:
+            raise ValueError(f"who is one of {', '.join(live_changes.WHO)}, not {who!r}")
+        with self.lock:
+            top = self.entries[-1] if self.entries and self.pos == len(self.entries) else None
+            if (
+                top is not None
+                and top["k"] == "change"
+                and top.get("run") == run
+                and who in JOINERS
+                and who_of(top) == who
+                and self.clock() - top["at"] < STEPS_RUN_S
+            ):
+                top["why"] = why
+                top["count"] = int(top.get("count", 1)) + 1
+                return top
+        entry = self.new_change(who, why)
+        entry["run"] = list(run)
+        return entry
+
     def _in(self, entry: dict[str, Any]) -> None:
         if "id" not in entry:
             self._push(entry)
@@ -653,7 +679,7 @@ class History:
         clip: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """A change to the collage that Live has made: one entry of kind "collage" (the module docstring has its
-        shape). A "move" of the clip the entry on top moved last ("clip": {"from", "to"}: [track, start]), by the
+        shape). A "move" (or an "edit") of the clip the entry on top moved (edited) last ("clip": {"from", "to"}: [track, start]), by the
         same hand and within STEPS_RUN_S of it, joins that entry: its count grows, its words say where the clip is
         now, and its "from" lanes stay, since they hold what was there before the first move of the run."""
         if who not in live_changes.WHO:
@@ -662,11 +688,11 @@ class History:
             now = self.clock()
             top = self.entries[-1] if self.entries and self.pos == len(self.entries) else None
             if (
-                what == "move"
+                what in COLLAGE_RUNS
                 and clip is not None
                 and top is not None
                 and top["k"] == "collage"
-                and top.get("what") == "move"
+                and top.get("what") == what
                 and who in JOINERS
                 and who_of(top) == who
                 and top.get("clip") is not None

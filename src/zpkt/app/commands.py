@@ -440,6 +440,8 @@ def _step(desk: Desk, cmd: Command, undo: bool) -> Reply:
         notes = [*notes, *steps_commands.swap(desk, e, forward=not undo)]
     if e and e.get("lanes"):  # the collage (zpkt.app.collage_commands): its lanes hold what they held
         notes = [*notes, *collage_commands.swap(desk, e, forward=not undo)]
+    elif e and (e.get("run") or [""])[0] == "fx":  # a lane's effect (collage.fx): the collage page reads it again
+        collage_commands.changed(desk)
     desk.push(desk.history.view())
     desk.push_app(desk.monitor.message())
     reply: dict[str, Any] = {"ok": True, "entry": e and e["id"], "missing": missing}
