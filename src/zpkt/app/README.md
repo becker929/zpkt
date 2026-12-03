@@ -20,6 +20,7 @@ are libraries and never open one.
 | The tempo and the key (Live 12's root and scale) | a tap on the tempo in the Song tab's ruler | Songs |
 | A mixer for a song of its own: every track's volume and Main | Mixer on an empty Desk (`surface.mixer`) | Songs |
 | A drum pattern on 16 pads, painted along its track | `/app/` Song tab: Steps and Paint | Steps |
+| An audio collage: tray sounds placed and moved on lanes by role | `/app/` Song tab: Collage | Collage |
 | Chat with Claude and Gemini | `/app/ask/` | Ask |
 | Live's sound in the browser | the Listen button; `/app/listen` | Listen |
 | The MiniLab 3 | `--adapters web,midi` | The MiniLab |
@@ -845,6 +846,69 @@ The page's code and styles are `static/shell/steps.js` and `steps.css` (`window.
 `render`, `click`, `message`, `live`, and for the Song `songKeys`, `newKey`, `painting`, `lane`, `songSel`).
 Tests: `tests/app/test_steps_bus.py` (every command, the rails, History and undo, the focus) and
 `tests/app/test_steps_page.py` (WebKit); the Live side in `tests/live/test_steps.py`.
+
+## Collage: sounds on lanes by role
+
+Anthony, 3 December 2026, asked for a phone page to lay out the audio collage under a techno Short in Live: lanes
+by role, a tray of chosen sounds, clips placed and moved by bar, beat or smoothly. It is a mode of the Song tab. The
+page makes no sound: every edit is a command that changes Live, Live plays, and Listen streams it. There is no
+density meter.
+
+- **The lanes** are the audio tracks inside a group track whose name starts with "Collage" (any case). A lane's
+  role is its name without a trailing number: "Synths 1" and "Synths 2" are two sub-lanes of Synths. No track
+  outside such a group, and no monitor track, is ever read or written (`zpkt.live.collage`, and the half that runs
+  in Live, `zpkt.live.inlive.collage`).
+- **The tray** is a file per song: `<sets_dir>/collage/<song>/tray.json`, `{"sounds": [{"id", "name", "role",
+  "file", "seconds"}]}`. Other keys are let be. A file named without a folder is in the tray's folder. No file: an
+  empty tray.
+- **Getting in.** When the set has a Collage group, the Song strip shows a Collage key. Collage then takes the
+  lanes' place: a block per role with its sub-lanes thin, time across, a ruler, Live's loop and its playhead.
+- **Zoom and pan.** The zoom keys show 4, 8, 16 or 32 bars, or the whole song. The arrows, or a drag on the ruler,
+  pan the view. Nothing scrolls, at 375 x 812, 812 x 375 and 1200 x 800. On a short screen the chosen clip's strip
+  and the tray take turns in one row.
+- **Snap: bar, beat, smooth** (kept in localStorage). A dragged clip lands on the unit; smooth lands anywhere. A
+  drag also moves a clip to the lane under the hand. A tap chooses a clip; its strip has its name and place ("bar 9
+  beat 2"), nudge keys (the unit; smooth is 10 ms at the tempo) and Delete. The strip keeps room for later controls.
+- **Placing.** A tap on a tray sound takes it in hand (its role's lanes are outlined). A tap on a lane places it
+  there, snapped. It stays in hand for the next tap; a second tap on the sound lets it go.
+- **Every change shows at once.** Live's answer settles it. A refusal puts the clip back, the toast says why, and
+  when another clip was in the way the strip offers the role's other sub-lanes where the clip is free.
+- **The loop key** loops the bars in view in Live (`steps.loop`), so Listen plays what is on screen. It follows the
+  view; the lit key again, or leaving Collage, puts the loop back.
+
+The commands are `collage_commands.py`. The reads are anyone's; the changes are moves, so the bus holds them to the
+page's set and the lock and refuses them from an agent. A lane is its track's index among the set's tracks; a clip
+is its lane and its start in beats (an id like `27@32`), matched within a millionth of a beat.
+
+| Command | Arguments | Answer |
+|---|---|---|
+| `collage.read` (read) | | `has_collage, tempo, beats_per_bar, bars, song_beats, lanes: [{index, name, role, color, clips: [{id, start, end, name, file, start_marker, end_marker, loop_start, loop_end, gain, warping, color, muted}]}]` |
+| `collage.tray` (read) | | `sounds: [{id, name, role, file, seconds}], file` |
+| `collage.peaks` (read) | `file, n?` | `peaks: [[min, max]]` (256 by default), `seconds`. Only a tray sound's file or a collage clip's file; any other is 403 |
+| `collage.add` | `track, sound` (a tray id), `at` (beat) | `clip, entry` |
+| `collage.move` | `track, start, to, to_track?` | `clip` (where it is now), `entry` |
+| `collage.delete` | `track, start` | `clip` (as it was), `entry` |
+
+An add or a move that would lie over another clip on the target lane answers 409 with `blocked`, and nothing has
+changed. I check this first because Live itself silently cuts the clip that was there.
+
+- **Undo.** Every change is one History row, an entry of kind `collage` (`history.py`): what was done, its words
+  ("Moved Synths clip to bar 9.2"), and `lanes: {from, to}`, a snapshot of each lane it touched before and after.
+  Undo makes the lanes hold `from` again, redo `to` (`zpkt.live.collage.restore`); "Go back" carries the lanes too.
+  A restore keeps the clips that are already in place, duplicates a clip back from where it went when it can, and
+  makes the rest from their files. Moves of one clip by one hand within five seconds are one row.
+- **Measured on Live 12** (3 December 2026): `create_audio_clip(file, at)` puts the clip at `at`; unwarped, it is
+  the file's seconds times tempo / 60 beats long, with a little float noise at its end (overlaps allow 1e-4 beats).
+  Live cuts a clip that a new or duplicated clip lies over. `duplicate_clip_to_arrangement` copies a clip onto
+  another audio track too. An unwarped clip's `loop_start` and `loop_end` are seconds into the file; its
+  `start_marker` is ignored when set. Warping is never switched on.
+- **Still GUESS on real Live** (marked in `zpkt.live.inlive.collage`): that `duplicate_clip_to_arrangement` returns
+  the copy; which clip is left of the old one after a move that overlaps itself; and, for a clip made again from
+  its file in an undo, that setting `loop_start` and `loop_end` trims it and its end follows.
+
+The page's code and styles are `static/shell/collage.js` and `collage.css` (`window.zpktCollage`: `key`, `open`,
+`close`, `render`, `click`, `changed`, `live`). Tests: `tests/app/test_collage_bus.py` (every command, the rails,
+History and undo) and `tests/app/test_collage_page.py` (WebKit); the Live side in `tests/live/test_collage.py`.
 
 ## Ask
 

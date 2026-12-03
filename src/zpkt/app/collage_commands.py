@@ -160,7 +160,7 @@ def tray(desk: Desk, cmd: Command) -> Reply:
 
 
 def peaks(desk: Desk, cmd: Command) -> Reply:
-    """{"file", "n"?}: [min, max] pairs across the file, to draw it. Only a tray sound's file or a collage clip's
+    """{"file", "n"?}: [min, max] pairs across the file ("peaks"), to draw it, and its length ("seconds"). Only a tray sound's file or a collage clip's
     file is read: any other path is refused (403). No Live, unless the file is not yet known: then the lanes are
     read once more."""
     file = cmd.args.get("file")
@@ -185,7 +185,7 @@ def peaks(desk: Desk, cmd: Command) -> Reply:
         raise BadRequest(str(exc)) from None
     except RuntimeError as exc:  # soundfile's: not a file it can read
         return 422, {"error": f"{path.name} could not be read: {exc}"}
-    return 200, {"ok": True, "file": file, "peaks": got}
+    return 200, {"ok": True, "file": file, "peaks": got, "seconds": seconds_of(path)}
 
 
 # ---- History -------------------------------------------------------------------------------------------------------

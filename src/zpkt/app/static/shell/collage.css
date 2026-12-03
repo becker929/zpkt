@@ -1,0 +1,75 @@
+/* Collage: sounds on lanes by role, on the Song tab. Served at /app/shell/collage.css; the code is collage.js. The
+   look is the app's: the tokens are shell.css's, the ruler is the Song's own (.ruler in app.html). Nothing here
+   scrolls: the lanes share the height that is left, the tray is paged. */
+#song>#collage{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+#collage>*{flex:none}
+#collage .key svg{flex:none}
+#collage .key svg.back{transform:rotate(180deg)}
+
+/* the head: the snap switch, the loop key and the way out; the bars in view and the pan keys */
+.cg-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cg-row{display:flex;align-items:center;gap:6px;min-height:44px}
+.cg-r1{flex:1 1 300px}
+.cg-row .sn{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px;min-width:0;overflow:hidden}
+.cg-row .sp{flex:1}
+.cg-row .seg .key{min-width:44px;padding:0 8px;font:700 14px ui-monospace,Menlo,monospace}
+#cg-zoom .key{padding:0 4px}
+@media (max-width:699px){.cg-head{gap:4px}.cg-row{gap:4px}.cg-row .sn b{display:none}.cg-row .seg .key{padding:0 6px}}
+
+/* the lanes: a block per role, its sub-lanes thin; the ruler over them; Live's playhead through all */
+#cg-grid{flex:1 1 auto !important;min-height:0;position:relative;display:flex;flex-direction:column;gap:3px;--lnw:72px}
+#cg-roles{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.cg-role{flex:1 1 0;min-height:10px;display:flex;gap:8px;align-items:stretch}
+.cg-rn{width:64px;flex:none;font:11px ui-monospace,Menlo,monospace;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:center}
+.cg-rn .cd{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px;vertical-align:1px}
+.cg-subs{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.cg-lane{flex:1 1 0;min-height:4px;display:flex}
+.cg-tr{flex:1;min-width:0;position:relative;overflow:hidden;background:var(--well);border-radius:4px;touch-action:none}
+.cg-role.fit .cg-tr{box-shadow:inset 0 0 0 1.5px var(--accd)}
+.cg-role.fit .cg-rn{color:var(--ink);font-weight:700}
+#cg-grid.placing .cg-tr{cursor:copy}
+#cg-head{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--pin);pointer-events:none;z-index:2}
+#cg-head[hidden]{display:none}
+#cg-rt{touch-action:none;cursor:grab}
+
+/* a clip: its waveform and its name, in its colour */
+.cg-clip{position:absolute;top:0;bottom:0;box-sizing:border-box;border-radius:3px;overflow:hidden;cursor:grab;touch-action:none;--c:var(--ink);
+  background:color-mix(in srgb,var(--c) 30%,var(--panel));border:1px solid color-mix(in srgb,var(--c) 70%,var(--ink));border-left:3px solid var(--c)}
+.cg-clip .wv{position:absolute;inset:1px 0;width:100%;height:calc(100% - 2px);fill:color-mix(in srgb,var(--c) 75%,var(--ink));opacity:.8}
+.cg-clip span{position:relative;display:block;font:9.5px/1 ui-monospace,Menlo,monospace;color:var(--ink);padding:2px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cg-clip.muted{opacity:.4}
+.cg-clip.sel{outline:2px solid var(--ink);outline-offset:-1px;z-index:1}
+.cg-clip.drag{z-index:3;box-shadow:0 2px 8px rgba(0,0,0,.3);cursor:grabbing}
+.cg-clip.pend{opacity:.7}
+.cg-clip:focus-visible{outline:2px solid var(--pin);outline-offset:-1px}
+
+/* the chosen clip's strip: its name and place, nudge, Delete; the middle is kept for what comes later */
+#cg-sel{display:flex;align-items:center;gap:6px;min-height:44px}
+#cg-sel .sn{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap;font-size:14px}
+#cg-sel .sn b{overflow:hidden;text-overflow:ellipsis}
+#cg-sel .sn .cd{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+#cg-sel .cg-pos{font:13px ui-monospace,Menlo,monospace;color:var(--mute)}
+#cg-sel .cg-later{flex:1;min-width:0}
+#cg-sel .sp{flex:1}
+#cg-sel .key{padding:0 8px;gap:4px}
+#cg-sel.offer .sn b{color:var(--bad)}
+@media (max-width:699px){#cg-sel{gap:4px}#cg-sel .sn{flex-direction:column;align-items:flex-start;gap:0;font-size:13px}#cg-sel .cg-pos{font-size:11px}}
+
+/* the tray: the sounds to place, a page at a time; the one in hand is lit */
+.cg-tray{display:flex;align-items:center;gap:6px;min-height:44px}
+.cg-tray .key[hidden]{display:none}
+.cg-chips{flex:1;min-width:0;display:flex;gap:6px;overflow:hidden}
+.cg-chip{flex:none;max-width:200px;height:44px;gap:6px;padding:0 10px;justify-content:flex-start}
+.cg-chip[hidden]{display:none}
+.cg-chip .cd{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;background:var(--mute)}
+.cg-chip .cd.none{background:none;border:1.5px solid var(--mute);box-sizing:border-box}
+.cg-chip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.cg-chip .ln{font:11px ui-monospace,Menlo,monospace;color:var(--mute);white-space:nowrap}
+.cg-chip.on .ln{color:var(--acc-ink)}
+
+/* a short screen (a phone on its side): the lanes keep their height. The strip and the tray take turns in one row:
+   the chosen clip's strip while a clip is chosen, else the tray; the ruler is lower. */
+@media (max-height:500px){
+  #collage.chosen .cg-tray,#collage:not(.chosen) #cg-sel{display:none}
+  #cg-grid .ruler .rt{height:26px}#cg-grid .ruler .rt .lp{top:17px;height:7px}
+}
