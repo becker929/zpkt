@@ -4,14 +4,15 @@ This file is the one place that says which device a move is and which of its par
 character set. Live cannot automate a parameter per arrangement clip (measured, 3 December 2026), so a move sits on
 a lane: the device is on the lane's track, and a clip that needs an effect of its own goes to a lane of its own.
 
-**Every device and parameter name below is a GUESS until it is probed on real Live.** Nothing is looked up before
-it is needed: a move resolves its parameters by name when it runs, and a name Live's device does not have fails
-with a sentence that names it and lists the names the device does have. To correct a move, change its line here.
+The device and parameter names below were read from Live 12's own devices (3 December 2026). Nothing is looked up
+before it is needed: a move resolves its parameters by name when it runs, and a name Live's device does not have
+fails with a sentence that names it and lists the names the device does have. To correct a move, change its line
+here.
 
 A setter is one parameter and where it goes:
 
     {"param": "Dry/Wet", "lo": 0.0, "hi": 0.6}     the amount, 0 to 100, runs from `lo` to `hi`
-    {"param": "Phase", "at": 0.0}                  always this value
+    {"param": "LFO Phase", "at": 0.0}              always this value
     {"param": "Type", "item": "Soft Sine"}         a list parameter's item, by the text Live shows (any case)
 
 `lo`, `hi` and `at` are fractions of the parameter's own range (0 is its minimum, 1 its maximum), so no raw unit has
@@ -32,7 +33,19 @@ from typing import Any
 Setter = dict[str, Any]
 Move = dict[str, Any]
 
-EIGHTH, DOTTED, QUARTER = "2", "3", "4"  # Echo's time in sixteenths
+EIGHTH, QUARTER = -3.0, -2.0  # Echo's "L Synced" / "R Synced", raw: -4 is 1/16, -3 is 1/8, -2 is 1/4, 0 is one bar
+PUMP_QUARTER, PUMP_EIGHTH = 12.0, 15.0  # Auto Pan-Tremolo's "LFO Synced", raw: 6 is one bar, 12 is 1/4, 15 is 1/8
+
+
+def _echo(time: float, mode: str) -> list[Setter]:
+    """Echo's both sides at one synced time."""
+    return [
+        {"param": "L Sync Mode", "item": mode},
+        {"param": "R Sync Mode", "item": mode},
+        {"param": "L Synced", "at": time, "unit": "raw"},
+        {"param": "R Synced", "at": time, "unit": "raw"},
+    ]
+
 
 MOVES: list[Move] = [
     {
@@ -57,24 +70,12 @@ MOVES: list[Move] = [
         "id": "delay",
         "name": "Delay",
         "device": "Echo",
-        "amount": [{"param": "Dry/Wet", "lo": 0.0, "hi": 0.6}, {"param": "Feedback", "lo": 0.2, "hi": 0.7}],
+        "amount": [{"param": "Dry Wet", "lo": 0.0, "hi": 0.6}, {"param": "Feedback", "lo": 0.1, "hi": 0.45}],
         "set": [{"param": "L Sync", "item": "On"}, {"param": "R Sync", "item": "On"}],
         "characters": [
-            {
-                "id": "8",
-                "name": "1/8",
-                "set": [{"param": "L 16th", "item": EIGHTH}, {"param": "R 16th", "item": EIGHTH}],
-            },
-            {
-                "id": "8d",
-                "name": "1/8.",
-                "set": [{"param": "L 16th", "item": DOTTED}, {"param": "R 16th", "item": DOTTED}],
-            },
-            {
-                "id": "4",
-                "name": "1/4",
-                "set": [{"param": "L 16th", "item": QUARTER}, {"param": "R 16th", "item": QUARTER}],
-            },
+            {"id": "8", "name": "1/8", "set": _echo(EIGHTH, "Synced")},
+            {"id": "8d", "name": "1/8.", "set": _echo(EIGHTH, "Dotted")},
+            {"id": "4", "name": "1/4", "set": _echo(QUARTER, "Synced")},
         ],
     },
     {
@@ -85,13 +86,13 @@ MOVES: list[Move] = [
             {
                 "id": "lp",
                 "name": "Low",  # low-pass: it closes as the amount rises
-                "set": [{"param": "Filter Type", "item": "Lowpass"}],
+                "set": [{"param": "Filter Type", "item": "Low-pass"}],
                 "amount": [{"param": "Frequency", "lo": 1.0, "hi": 0.3}],
             },
             {
                 "id": "hp",
                 "name": "High",  # high-pass: it opens as the amount rises
-                "set": [{"param": "Filter Type", "item": "Highpass"}],
+                "set": [{"param": "Filter Type", "item": "High-pass"}],
                 "amount": [{"param": "Frequency", "lo": 0.0, "hi": 0.7}],
             },
         ],
@@ -123,16 +124,20 @@ MOVES: list[Move] = [
         ],
     },
     {
-        # a duck on the beat. A collage has no drums yet, so there is no sidechain source: Auto Pan with both
-        # sides in phase is a tremolo, and synced it ducks in time
+        # a duck on the beat. A collage has no drums yet, so there is no sidechain source: Auto Pan-Tremolo as a
+        # tremolo, synced, ducks in time
         "id": "pump",
         "name": "Pump",
-        "device": "Auto Pan",
-        "amount": [{"param": "Amount", "lo": 0.0, "hi": 1.0}],
-        "set": [{"param": "Phase", "at": 0.0}, {"param": "LFO Type", "item": "Beats"}],
+        "device": "Auto Pan-Tremolo",
+        "amount": [{"param": "LFO Amount", "lo": 0.0, "hi": 1.0}],
+        "set": [
+            {"param": "Mode", "item": "Tremolo"},
+            {"param": "LFO Mode", "item": "Synced"},
+            {"param": "LFO Phase", "at": 0.0},
+        ],
         "characters": [
-            {"id": "4", "name": "1/4", "set": [{"param": "Sync Rate", "item": "1/4"}]},
-            {"id": "8", "name": "1/8", "set": [{"param": "Sync Rate", "item": "1/8"}]},
+            {"id": "4", "name": "1/4", "set": [{"param": "LFO Synced", "at": PUMP_QUARTER, "unit": "raw"}]},
+            {"id": "8", "name": "1/8", "set": [{"param": "LFO Synced", "at": PUMP_EIGHTH, "unit": "raw"}]},
         ],
     },
     {
@@ -154,7 +159,7 @@ MOVES: list[Move] = [
         "set": [
             {"param": "Drive", "at": 0.0},
             {"param": "Crunch", "at": 0.0},
-            {"param": "Boom Amount", "at": 0.0},
+            {"param": "Boom Amt", "at": 0.0},
         ],
         "characters": [],
     },

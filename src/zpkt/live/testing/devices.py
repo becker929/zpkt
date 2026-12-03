@@ -274,17 +274,23 @@ REVERB = Spec(
     ),
 )
 
+ECHO_SYNC_MODES = ("Synced", "Triplet", "Dotted", "16th")
+
 ECHO = Spec(
     "Echo",
     "Echo",
     DeviceType.audio_effect,
-    (  # GUESS: names, ranges and choices
+    (  # the names the collage's moves use are Live 12's (read 3 December 2026); the rest is a GUESS
         choice("Channel Mode", ("Stereo", "Ping Pong", "Mid/Side")),
         switch("L Sync", True),
-        choice("L 16th", tuple(str(n) for n in range(1, 17)), 2),
+        choice("L Sync Mode", ECHO_SYNC_MODES, 2),
+        number("L Synced", -6.0, 0.0, -3.0, " "),
+        number("L 16th", 1.0, 16.0, 3.0, " "),
         time_log("L Time", 1.0, 5000.0, 250.0),
         switch("R Sync", True),
-        choice("R 16th", tuple(str(n) for n in range(1, 17)), 2),
+        choice("R Sync Mode", ECHO_SYNC_MODES, 2),
+        number("R Synced", -6.0, 0.0, -3.0, " "),
+        number("R 16th", 1.0, 16.0, 3.0, " "),
         switch("Link", True),
         mix("Feedback", 0.5),
         switch("Filter On", True),
@@ -293,19 +299,18 @@ ECHO = Spec(
         gain("Input Gain", -36.0, 36.0),
         gain("Output Gain", -36.0, 36.0),
         mix("Stereo Width", 1.0),
-        mix("Dry/Wet", 0.5),
+        mix("Dry Wet", 0.5),
     ),
 )
 
-SYNC_RATES = ("1/64", "1/48", "1/32", "1/24", "1/16", "1/12", "1/8", "1/6", "3/16", "1/4", "5/16", "1/3", "3/8", "1/2")
-
-# The four below are the collage's moves' devices (zpkt.app.collage_moves). GUESS: every name, range and choice.
+# The four below are the collage's moves' devices (zpkt.app.collage_moves). The names the moves use are Live 12's
+# (read 3 December 2026); ranges, defaults and the other parameters are a GUESS.
 AUTO_FILTER = Spec(
     "Auto Filter",
     "AutoFilter",
     DeviceType.audio_effect,
     (
-        choice("Filter Type", ("Lowpass", "Highpass", "Bandpass", "Notch", "Morph")),
+        choice("Filter Type", ("Low-pass", "High-pass", "Band-pass", "Notch", "Morph")),
         freq("Frequency", 20.0, 20000.0, 20000.0),
         number("Resonance", 0.0, 1.25, 0.2, " "),
         mix("Dry/Wet"),
@@ -327,16 +332,15 @@ CHANNEL_EQ = Spec(
 )
 
 AUTO_PAN = Spec(
-    "Auto Pan",
-    "AutoPan",
+    "Auto Pan-Tremolo",
+    "AutoPan2",
     DeviceType.audio_effect,
     (
-        mix("Amount", 0.0),
-        number("Shape", 0.0, 1.0, 0.0, " "),
-        number("Phase", 0.0, 360.0, 180.0, " "),
-        choice("LFO Type", ("Frequency", "Beats")),
-        freq("Frequency", 0.01, 40.0, 1.0),
-        choice("Sync Rate", SYNC_RATES, 6),
+        choice("Mode", ("Panning", "Tremolo")),
+        mix("LFO Amount", 0.0),
+        choice("LFO Mode", ("Rate", "Time", "Synced", "Triplet", "Dotted", "16th")),
+        number("LFO Synced", 0.0, 21.0, 12.0, " "),
+        mix("LFO Phase", 0.5),
     ),
 )
 
@@ -350,7 +354,7 @@ DRUM_BUSS = Spec(
         choice("Drive Type", ("Soft", "Medium", "Hard")),
         mix("Crunch", 0.0),
         number("Transients", -1.0, 1.0, 0.0, " "),
-        mix("Boom Amount", 0.0),
+        mix("Boom Amt", 0.0),
         freq("Boom Freq", 30.0, 90.0, 50.0),
         mix("Dry/Wet"),
     ),

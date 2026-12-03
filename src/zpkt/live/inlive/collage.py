@@ -7,7 +7,8 @@ one, set its gain in dB, snapshot lanes or put them back, and read a lane's effe
 
 A clip is never trimmed here by its loop_start and loop_end, and no track is ever made: Live 12 crashed shortly
 after a probe that did both (3 December 2026). An edited clip plays a whole file of its own, which the app cut
-(zpkt.live.collage.prepare), so an edit is: the clip goes, a clip of the new file comes.
+(zpkt.live.collage.prepare), so an edit is: the clip goes, a clip of the new file comes. The one write to a loop
+edge is `whole`: it puts a new clip's end back at the end of its file when Live pulled it in.
 
 A collage lane is an audio track inside a group track whose name starts with "Collage" (any case). Nothing here
 reads or writes a track outside such a group, or a monitor track ("mon ..."). A lane's tracks are named by index
@@ -252,6 +253,7 @@ def make_clip(track, info) -> Any:
     clip = track.create_audio_clip(str(info["file"]), float(info["start"]))
     if not info.get("warping", False):
         clip.warping = False
+        whole(clip)
     put_props(clip, info)
     return clip
 
@@ -271,6 +273,7 @@ def clip_add(song, index: int, file: str, at: float, length: float, name: str):
     # sounds are rendered at the song's tempo, so they play as rendered
     clip = track.create_audio_clip(file, at)
     clip.warping = False
+    whole(clip)
     if name:
         clip.name = name
     found = in_the_way(track, float(clip.start_time), float(clip.end_time), skip=clip)
@@ -365,8 +368,23 @@ def fresh_clip(track, file: str, at: float, info) -> Any:
     """A clip of the whole of `file` at beat `at`, unwarped, with the name, colour, mute and gain of `info`."""
     clip = track.create_audio_clip(file, at)
     clip.warping = False
+    whole(clip)
     put_props(clip, info)
     return clip
+
+
+def whole(clip) -> None:
+    """Make an unwarped clip play its whole file. Live 12, measured (3 December 2026): a short file (2.7 s) came
+    in with its end pulled in to a whole number of beats of a tempo Live guessed, so the clip played 2.33 s of it.
+    Only then is the end written; a clip Live left whole is not touched."""
+    frames, rate = getattr(clip, "sample_length", None), getattr(clip, "sample_rate", None)
+    if not frames or not rate:
+        return
+    seconds = float(frames) / float(rate)
+    if float(clip.loop_start) > LOOP_EPS:
+        clip.loop_start = 0.0
+    if abs(float(clip.loop_end) - seconds) > LOOP_EPS:
+        clip.loop_end = seconds
 
 
 def clip_swap(song, index: int, start: float, file: str, to: float, length: float, expect: str = "", gain_db=None):

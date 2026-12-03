@@ -972,16 +972,16 @@ shaping, and said: "This is hard to do while keeping collage simple." He accepte
 | Move | Device | Amount | Character |
 |---|---|---|---|
 | Reverb | Reverb | `Dry/Wet`, 0 to 70% of its range | Small / Big: `Decay Time`, `Room Size` |
-| Delay | Echo | `Dry/Wet` (to 60%) and `Feedback` (20% to 70%); `L Sync`, `R Sync` on | 1/8, 1/8 dotted, 1/4: `L 16th`, `R 16th` at 2, 3, 4 |
-| Filter | Auto Filter | `Frequency`: low-pass closes as the amount rises, high-pass opens | Low / High: `Filter Type` Lowpass, Highpass |
+| Delay | Echo | `Dry Wet` (to 60%) and `Feedback` (10% to 45% of its range); `L Sync`, `R Sync` on | 1/8, 1/8 dotted, 1/4: `L Sync Mode`, `R Sync Mode` (Synced or Dotted) and `L Synced`, `R Synced` (raw -3 is 1/8, -2 is 1/4) |
+| Filter | Auto Filter | `Frequency`: low-pass closes as the amount rises, high-pass opens | Low / High: `Filter Type` Low-pass, High-pass |
 | EQ | Channel EQ | the chosen band's gain, both ways around 50; the other two bands flat | Low / Mid / High: `Low Gain`, `Mid Gain`, `High Gain` |
-| Pump | Auto Pan | `Amount`; `Phase` at its minimum, `LFO Type` Beats | 1/4, 1/8: `Sync Rate` |
+| Pump | Auto Pan-Tremolo | `LFO Amount`; `Mode` Tremolo, `LFO Mode` Synced, `LFO Phase` at its minimum | 1/4, 1/8: `LFO Synced` (raw 12, 15) |
 | Drive | Saturator | `Drive`, the upper half of its range | Soft / Hard: `Type` Soft Sine, Hard Curve |
-| Transients | Drum Buss | `Transients`, both ways around 50; `Drive`, `Crunch`, `Boom Amount` at their minimum | none |
+| Transients | Drum Buss | `Transients`, both ways around 50; `Drive`, `Crunch`, `Boom Amt` at their minimum | none |
 
-Pump is Auto Pan as a tremolo on the beat: a collage has no drums yet, so there is no sidechain source.
+Pump is Auto Pan-Tremolo as a tremolo on the beat: a collage has no drums yet, so there is no sidechain source.
 
-**Every device and parameter name in that table is a GUESS until it is probed on real Live.** A move finds its
+The device and parameter names in that table were read from Live 12 (3 December 2026). A move finds its
 parameters by name when it runs. A name Live's device does not have answers 422 with a sentence that names it,
 lists what the device has, and points at `collage_moves.py`; a device this added stays on the lane and undo takes
 it off. Amounts are fractions of each parameter's own range, so no unit has to be right; a line can say

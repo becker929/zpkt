@@ -507,7 +507,15 @@ def test_every_move_lands_in_the_tables_order_with_reverb_and_delay_last(coll, n
     ):
         code, got = ask(coll, "collage.fx", {"track": syn1, "move": move, "amount": amount})
         assert code == 200, (move, got)
-    assert chain_of(coll, syn1) == ["Auto Filter", "Channel EQ", "Auto Pan", "Saturator", "Drum Buss", "Reverb", "Echo"]
+    assert chain_of(coll, syn1) == [
+        "Auto Filter",
+        "Channel EQ",
+        "Auto Pan-Tremolo",
+        "Saturator",
+        "Drum Buss",
+        "Reverb",
+        "Echo",
+    ]
     fx = lane_fx(coll, syn1)
     assert {k: v["amount"] for k, v in fx.items()} == {
         "reverb": 30.0,
@@ -528,9 +536,11 @@ def test_every_move_lands_in_the_tables_order_with_reverb_and_delay_last(coll, n
         "drive": "soft",
         "transients": None,
     }
-    assert param(coll, syn1, "Echo", "Feedback").value == pytest.approx(0.45)
+    assert param(coll, syn1, "Echo", "Feedback").value == pytest.approx(0.275)
     assert param(coll, syn1, "Channel EQ", "Low Gain").value == pytest.approx(6.0)  # +40 % of a 15 dB band
-    assert param(coll, syn1, "Auto Pan", "Phase").value == 0.0
+    assert param(coll, syn1, "Auto Pan-Tremolo", "LFO Phase").value == 0.0
+    assert str(param(coll, syn1, "Auto Pan-Tremolo", "Mode")) == "Tremolo"
+    assert param(coll, syn1, "Auto Pan-Tremolo", "LFO Synced").value == 12.0
     assert coll.desk.history.view()["entries"][-2]["why"] == "EQ low +40% on Synths 1"
     # characters: the filter turns over, the EQ band moves and the old band is flat again, the delay's time
     for move, char in (("filter", "hp"), ("eq", "high"), ("delay", "8d"), ("pump", "8"), ("drive", "hard")):
@@ -549,7 +559,9 @@ def test_every_move_lands_in_the_tables_order_with_reverb_and_delay_last(coll, n
     }
     assert param(coll, syn1, "Channel EQ", "Low Gain").value == 0.0
     assert param(coll, syn1, "Channel EQ", "High Gain").value == pytest.approx(6.0)
-    assert str(param(coll, syn1, "Echo", "L 16th")) == "3"
+    assert str(param(coll, syn1, "Echo", "L Sync Mode")) == "Dotted"
+    assert param(coll, syn1, "Echo", "R Synced").value == -3.0
+    assert param(coll, syn1, "Auto Pan-Tremolo", "LFO Synced").value == 15.0
     # a move that goes both ways is off in the middle
     code, got = ask(coll, "collage.fx", {"track": syn1, "move": "transients", "amount": 50})
     assert code == 200 and got["fx"]["on"] is False and param(coll, syn1, "Drum Buss", "Transients").value == 0.0
