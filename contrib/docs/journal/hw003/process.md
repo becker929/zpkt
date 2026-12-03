@@ -4,8 +4,8 @@ What we actually did to start HW003, in order, so the next track can reuse the s
 HW002 is the template for the mix and the set. This is the template for the start.
 Written by Claude Code from the HW003 diary.
 
-**Status (3 December 2026):** steps 1-8 done. Next is the collage itself (step I of
-[the workflow](../../workflow.md)): the 13 chosen sounds go into Live to be laid out as the bed.
+**Status (3 December 2026):** steps 1-9 done. The collage editor (step 9) has its first part:
+placing and moving clips. Slicing (start, end, fades, volume) and effects come next.
 
 The diary is `~/hw003/data/diary.jsonl` on the Mac mini: one line per event, never rewritten.
 The apps write to it as things happen, including undos and what was played.
@@ -101,6 +101,28 @@ so one choice never undershoots. A group plays 6 s of each sound in turn. "Split
 
 **Why not let a model pick:** a classifier trained on the triage choices, tested on sources it had not seen,
 did no better than chance (AUC 0.38-0.63). Agents shrink the choices. The producer picks.
+
+### 9. The collage editor
+
+The collage is made in Live from the phone: the Song tab's Collage mode in the zpkt app
+(zpkt PR 253; `src/zpkt/app/README.md`, "Collage"). The page makes no sound. Every edit changes Live,
+and Listen streams what Live plays.
+
+- **The set:** the template plus a group "Collage" with a few empty lanes per role
+  (`~/hw003/scripts/build_collage.py`). Its name starts with `song_`, the prefix the app takes as its own.
+- **The tray:** the sounds halving kept, as WAV files in `<sets_dir>/collage/<set>/tray.json`.
+  Sounds rendered from Live lanes are cut on bar lines, so they land on the grid.
+- **Editing:** tap a sound, then a lane, to place it. Drag or nudge a clip by bar, beat or smooth.
+  Move it to another lane. Delete. Undo in History. Loop the bars in view.
+
+**Lessons from the real Live:**
+- Live cuts or splits a clip silently when another lands on it. The editor refuses overlaps.
+- Live hands out a new object on every read of a track's clips, so clips are matched by position.
+- An unwarped clip plays `loop_start` to `loop_end` of its file, in seconds. Never switch warping on:
+  Live re-warps with a tempo it guesses.
+- Live's API has no clip fades.
+- Each call into Live takes about 1.5 s. Read as little as possible.
+- In landscape the app's Hear column leaves the lanes too thin. Use portrait.
 
 ## Do differently next time
 
