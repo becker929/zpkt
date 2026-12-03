@@ -139,12 +139,18 @@ def clip_at(track, start: float):
     return None
 
 
+def same_clip(a, b) -> bool:
+    """Whether two of one track's clips are the same clip. Live 12 (measured) hands out a new wrapper object on every
+    read of arrangement_clips, so `is` never holds; on one track no two clips start at the same beat."""
+    return b is not None and abs(float(a.start_time) - float(b.start_time)) < EPS
+
+
 def in_the_way(track, start: float, end: float, skip=None) -> list[dict[str, Any]]:
-    """The clips of the track that lie over [start, end), but `skip`."""
+    """The clips of the track that lie over [start, end), but `skip` (a clip of the same track)."""
     return [
         {"start": float(c.start_time), "end": float(c.end_time), "name": str(c.name)}
         for c in track.arrangement_clips
-        if c is not skip and float(c.start_time) < end - TOUCH and float(c.end_time) > start + TOUCH
+        if not same_clip(c, skip) and float(c.start_time) < end - TOUCH and float(c.end_time) > start + TOUCH
     ]
 
 
@@ -234,14 +240,14 @@ def clip_move(song, index: int, start: float, to: float, to_index: int):
         return refused("clip", f"no clip starts at beat {start:g} on {track.name!s}")
     info = clip_info(clip)
     length = info["end"] - info["start"]
-    found = in_the_way(target, to, to + length, skip=clip)
+    found = in_the_way(target, to, to + length, skip=clip if to_index == index else None)
     if found:
         return blocked(str(target.name), found)
     moved = target.duplicate_clip_to_arrangement(clip, to)
     if moved is None:  # GUESS: Live returns the copy; if it does not, the copy is the clip that starts at `to`
         moved = clip_at(target, to)
     for c in audio_clips(track):
-        if c is moved or (target is track and abs(float(c.start_time) - float(moved.start_time)) < EPS):
+        if to_index == index and same_clip(c, moved):  # tracks are new wrappers on every read too: by index
             continue
         if float(c.start_time) < info["end"] - TOUCH and float(c.end_time) > info["start"] + TOUCH:
             track.delete_clip(c)
