@@ -2210,7 +2210,13 @@ function apply(m) {
   else if (m.t === "steps") { if (S.state) S.state.steps = m.focus; if (window.zpktSteps) window.zpktSteps.message(m); return; }  // the step sequencer's focus
   else if (m.t === "page" && S.state) S.state.page = m.page;
   else if (m.t === "mon" && S.state) S.state.monitor = {slot: m.slot, ref: m.ref};
-  else if (m.t === "arr") { if (S.song.loaded) readSong(); return; }  // a clip or a locator changed in Live
+  else if (m.t === "arr") {  // a clip or a locator changed in Live
+    // While Collage is in the lanes' place it reads only its own lanes (each read into Live takes a second or more);
+    // the Song is read again when Collage closes
+    if (window.zpktCollage && window.zpktCollage.shown()) { S.song.stale = true; window.zpktCollage.changed(); return; }
+    if (S.song.loaded) readSong();
+    return;
+  }
   else if (m.t === "desk") { S.layouts = {}; S.scales = {}; loadDesk(); if (S.sheet === "org") loadOrg(); return; }
   pageConfirmed(); wanted(); openingCheck();
   S.lockReason = S.state && !["attached", "starting", NO_MINILAB].includes(S.state.live) ? `Live: ${S.state.live}` : "";

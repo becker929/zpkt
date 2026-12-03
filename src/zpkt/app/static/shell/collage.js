@@ -284,8 +284,9 @@
     return CG.has && !CG.open ? `<button class="key sm" type="button" data-cg="open" aria-label="Collage">${icon("collage")}Collage</button>` : "";
   }
   function startBar() {
-    const lb = app().loopBars(), st = app().S.state;
-    const bar = lb ? lb[0] : Math.max(1, Math.floor(((st && st.pos) || 0) / per()) + 1);
+    // where the collage is: its first clip, else bar 1 (Live's loop and playhead may be anywhere in a new set)
+    const starts = (CG.data ? CG.data.lanes : []).flatMap(l => l.clips.map(c => c.start));
+    const bar = starts.length ? Math.floor(Math.min(...starts) / per()) + 1 : 1;
     return CG.zoom ? Math.max(1, Math.floor((bar - 1) / CG.zoom) * CG.zoom + 1) : 1;
   }
   function open() {
@@ -297,7 +298,8 @@
     if (CG.loopWas) app().command("steps.loop", {was: CG.loopWas}, undefined, true);
     Object.assign(CG, {open: false, sel: null, pick: null, offer: null, loopWas: null, looping: false, html: ""});
     $("#song").innerHTML = ""; $("#song").__song = null;
-    app().renderSong();
+    if (app().S.song.stale) { app().S.song.stale = false; app().readSong(); }  // clips changed while Collage showed
+    else app().renderSong();
   }
   function click(t) {
     const what = t.dataset.cg;
