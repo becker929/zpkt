@@ -237,3 +237,23 @@ def hw002_like() -> Song:
     returns A-Space (Reverb) and B-Echo (Echo), Main with desk Glue, desk Utility and desk headroom (-6 dB), and
     the muted monitor tracks mon A, mon B, mon C1-C4. Every value is neutral and made up."""
     return fake_set(hw002_like_spec())
+
+
+# --------------------------------------------------------------------------- a collage
+
+
+def add_collage(
+    song: Song, lanes: Sequence[str] = ("Synths", "Synths 2", "Drums"), group: str = "Collage"
+) -> list[int]:
+    """Put a Collage group with audio lanes (named `lanes`) at the end of `song`'s tracks, as zpkt.live.collage
+    reads them; their indexes come back. Hold `live.main_thread()` when the song is already being served."""
+    sends = len(song._returns)
+    head = Track(song, "group", group, sends)
+    song._tracks.append(head)
+    made = []
+    for name in lanes:
+        track = Track(song, "audio", name, sends)
+        track._group = head
+        song._tracks.append(track)
+        made.append(len(song._tracks) - 1)
+    return made

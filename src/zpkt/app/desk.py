@@ -27,6 +27,7 @@ from zpkt.app import (
     abilities,
     bounce_commands,
     change,
+    collage_commands,
     deskstate,
     history,
     jobs,
@@ -256,6 +257,9 @@ class Desk:
         self.steps_rev = 0  # counts the focus's changes
         self.steps_swing: dict[tuple[str, int, int], float] = {}  # (track, bar, bars) -> the swing it was written with
         self.steps_hand = steps_minilab.Hand(self)  # the MiniLab's pads as that focus's steps
+        self.collage_files: set[str] = (
+            set()
+        )  # the files of the collage's clips, as last read (collage.peaks may draw them)
         self._meter_tool: Any = None
         self._ensured = self._started = False  # the supervisor's: monitor tracks made, start checkpoint taken
         self._stale_reload_at = 0.0  # when the supervisor last reloaded a pager Live raised from
@@ -288,6 +292,7 @@ class Desk:
         change.register(bus, self)
         propose.register(bus, self)
         steps_commands.register(bus, self)
+        collage_commands.register(bus, self)
         bounce_commands.register(bus, self)
         jobs.register(bus, self.conn, self.descriptions.clear)
         songs.register(bus, self)
