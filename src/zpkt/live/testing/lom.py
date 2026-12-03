@@ -10,6 +10,7 @@ each LOM call's writes are one undo step. Where Live's exact behaviour is not kn
 from __future__ import annotations
 
 import functools
+import itertools
 import math
 import re
 import threading
@@ -633,7 +634,7 @@ class Clip(LiveObject):
     end_marker = Prop(4.0, check=_number)
     warping = Prop(True, check=_flag)
     warp_mode = Prop(0, check=lambda o, v: int(_number(o, v)))
-    gain = Prop(0.4, check=_number)  # GUESS: 0 dB on Live's clip gain scale
+    gain = Prop(0.4, check=_number)  # 0.4 is 0 dB on Live's clip gain scale (measured)
     pitch_coarse = Prop(0, check=lambda o, v: int(_number(o, v)))
     pitch_fine = Prop(0.0, check=_number)
 
@@ -669,9 +670,22 @@ class Clip(LiveObject):
 
     @property
     def gain_display_string(self) -> str:
-        """The clip gain as Live shows it. GUESS: dB against the 0.4 that Live shows as 0 dB; only the order matters."""
+        """The clip gain as Live shows it. Measured on Live 12 (3 December 2026): 0.4 shows 0 dB; above it the scale
+        is linear (+0.1 is +4 dB, 1.0 is +24 dB); below it is a curve through 0.35: -2.6, 0.3: -6.2, 0.2: -16.4,
+        0.1: -30.6, and 0 shows -inf. GUESS: the curve between and under those points (straight lines here, and a
+        steep fall under 0.1)."""
         g = float(self._values.get("gain", 0.4))
-        return "-inf dB" if g <= 0 else f"{20 * math.log10(g / 0.4):.2f} dB"
+        if g <= 0:
+            return "-inf dB"
+        if g >= 0.4:
+            return f"{40.0 * (g - 0.4):.2f} dB"
+        if g < 0.1:
+            return f"{-30.6 + 60.0 * math.log10(g / 0.1):.2f} dB"
+        points = ((0.1, -30.6), (0.2, -16.4), (0.3, -6.2), (0.35, -2.6), (0.4, 0.0))
+        for (x0, y0), (x1, y1) in itertools.pairwise(points):
+            if g <= x1:
+                return f"{y0 + (y1 - y0) * (g - x0) / (x1 - x0):.2f} dB"
+        return "0.00 dB"
 
     def _midi_only(self) -> None:
         if self._audio:

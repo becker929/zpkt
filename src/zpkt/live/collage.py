@@ -5,6 +5,13 @@
     collage.move(live, 5, 32.0, 36.5)          # the clip that starts at beat 32 to beat 36.5 (any beat: "smooth")
     collage.move(live, 5, 32.0, 36.0, 6)       # ... onto lane 6
     collage.delete(live, 5, 32.0)
+    collage.swap(live, 5, 32.0, cut, 33.0, 2.0)   # an edit: the clip plays the file `cut` now, from beat 33
+    collage.set_gain(live, 5, 32.0, -3.0)      # its gain in dB (Live's own clip gain)
+    collage.split(live, 5, 32.0, 34.0, left, right)  # two clips of two files, cut at beat 34
+    collage.duplicate(live, 5, 32.0)           # a copy right after it (on lane 6: duplicate(live, 5, 32.0, 6))
+    collage.fx_device(live, 5, "Reverb")       # the lane's name, chain and its Reverb's parameters, for a move
+    collage.prepare(src, folder, 0.5, 1.5, 0.1, 0.2)  # the file an edited clip plays: cut, faded (offline: no Live)
+    collage.edit_of(file, folder)              # what a clip's file is cut from: source, in, out, fades, reversed
     collage.snapshot(live, [5, 6])             # each lane's clips, enough to make them again
     collage.restore(live, snap)                # the lanes hold exactly those clips again (the app's undo)
     collage.peaks("/x/pad.wav", 256)           # min/max pairs to draw a waveform (offline: no Live)
@@ -18,6 +25,10 @@ Clips on a lane never overlap: an add or a move that would lie over another clip
 changes nothing (Live would cut the clip that was there). A clip of another lane, or no clip at that start, or a
 track that is no lane, is a ValueError.
 
+An edit never trims a clip in Live: a clip always plays a whole file, unwarped, and an edited clip plays a file of
+its own that `prepare` cut from the source (content-addressed, with a sidecar that says how it was cut). The LOM has
+no clip fades and no automation for arrangement clips, and Live 12 crashed after a native trim (3 December 2026).
+
 Every function that talks to Live takes the connection (the app hands it in) and makes one call: the code is
 zpkt.live.inlive.collage with one line under it. What was measured on Live 12 says so there; what is still taken
 on trust is marked GUESS.
@@ -26,6 +37,8 @@ Arrangement view only.
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import itertools
 import json
 import math
@@ -33,7 +46,7 @@ import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from zpkt.live.inlive import with_source
 from zpkt.live.transport import McpTransport
@@ -55,6 +68,7 @@ class Clip(TypedDict):
     loop_start: float  # an unwarped clip: seconds into the file where the part that plays starts (Live 12)
     loop_end: float
     gain: float
+    gain_db: float | None  # as Live shows it; None: -inf
     warping: bool
     color: str  # "#rrggbb", or ""
     muted: bool
@@ -66,6 +80,15 @@ class Lane(TypedDict):
     role: str
     color: str
     clips: list[Clip]
+    devices: dict[str, Any]  # the devices `read` was asked for: {name: {"on", "params": {name: {...}}}}
+
+
+class Changed(TypedDict):
+    """A change that brings its own undo: the clip as it is now, and the lanes it touched before and after."""
+
+    clip: Clip
+    before: list[LaneSnap]
+    after: list[LaneSnap]
 
 
 class Collage(TypedDict):
@@ -95,6 +118,7 @@ class LaneSnap(TypedDict):
 
 class Restored(TypedDict):
     missing: list[str]
+    lost: list[str]
 
 
 def role_of(name: str) -> str:
@@ -123,6 +147,7 @@ def _clip(index: int, c: Mapping[str, Any]) -> Clip:
         "loop_start": float(c["loop_start"]),
         "loop_end": float(c["loop_end"]),
         "gain": float(c["gain"]),
+        "gain_db": None if c.get("gain_db") is None else float(c["gain_db"]),
         "warping": bool(c["warping"]),
         "color": _colour(c["color"]),
         "muted": bool(c["muted"]),
@@ -158,10 +183,12 @@ def _answer(did: Mapping[str, Any], index: int) -> Done | Blocked:
     return {"clip": _clip(index, did["clip"])}
 
 
-def read(live: McpTransport) -> Collage:
+def read(live: McpTransport, fx: Mapping[str, Sequence[str]] | None = None) -> Collage:
     """The collage as Live has it: tempo, beats per bar, whether the set has a Collage group, its lanes (index,
-    name, role, colour) with their audio clips in beats, and how long the song is in beats. One call."""
-    found = _run(live, "collage_look(song)")
+    name, role, colour) with their audio clips in beats, and how long the song is in beats. `fx` ({device name:
+    [parameter names]}) asks for each lane's first device of those names too ("devices": its switch and those
+    parameters' raw value, range, shown text and items). One call."""
+    found = _run(live, "collage_look(song, _a['fx'])", fx={str(k): [str(n) for n in v] for k, v in (fx or {}).items()})
     lanes: list[Lane] = [
         {
             "index": int(lane["index"]),
@@ -169,6 +196,7 @@ def read(live: McpTransport) -> Collage:
             "role": str(lane["role"]),
             "color": str(lane["color"]),
             "clips": [_clip(int(lane["index"]), c) for c in lane["clips"]],
+            "devices": dict(lane.get("devices") or {}),
         }
         for lane in found["lanes"]
     ]
@@ -238,7 +266,258 @@ def restore(live: McpTransport, snap: Sequence[Mapping[str, Any]]) -> Restored:
     index and name). One call."""
     lanes = [{"index": _index(s["index"]), "name": str(s["name"]), "clips": list(s["clips"])} for s in snap]
     found = _run(live, "lanes_restore(song, _a['snapshot'])", snapshot=lanes)
-    return {"missing": [str(m) for m in found["missing"]]}
+    return {"missing": [str(m) for m in found["missing"]], "lost": [str(m) for m in found.get("lost") or []]}
+
+
+def _changed(did: Mapping[str, Any], index: int) -> Changed | Blocked:
+    """An answer of a change that brings its lanes: as `_answer`, with "before" and "after"."""
+    if "error" in did:
+        if did.get("why") == "blocked":
+            return {"error": str(did["error"]), "blocked": list(did["blocked"])}
+        if did.get("why") == "stale":
+            raise Stale(str(did["error"]))
+        raise ValueError(str(did["error"]))
+    return {"clip": _clip(index, did["clip"]), "before": list(did["before"]), "after": list(did["after"])}
+
+
+class Stale(ValueError):
+    """The clip plays another file than the asker thought: read the lanes again."""
+
+
+def swap(
+    live: McpTransport,
+    track: int,
+    start: float,
+    file: str | os.PathLike[str],
+    to: float,
+    length: float,
+    expect: str = "",
+    gain_db: float | None = None,
+) -> Changed | Blocked:
+    """An edit: the clip that starts at `start` on lane `track` goes, and a clip of the whole of `file` comes at
+    beat `to`, unwarped, with the old one's name, colour, mute and gain (`gain_db`: that gain instead). `length`
+    is the file's length in beats: what is in the way of it refuses the edit and nothing changes. `expect` is the
+    file the clip should be playing now (Stale when it plays another). One call; the lane before and after comes
+    back."""
+    did = _run(
+        live,
+        "clip_swap(song, **_a)",
+        index=_index(track),
+        start=_beat(start, "the clip's start"),
+        file=str(file),
+        to=_beat(to, "where the clip goes"),
+        length=max(NEAR, _beat(length, "the clip's length")),
+        expect=str(expect),
+        gain_db=None if gain_db is None else _db(gain_db),
+    )
+    return _changed(did, int(track))
+
+
+def _db(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise ValueError(f"a gain is a number of decibels, not {value!r}")
+    if not GAIN_DB[0] <= float(value) <= GAIN_DB[1]:
+        raise ValueError(f"a gain is {GAIN_DB[0]:g} to +{GAIN_DB[1]:g} dB, not {value!r}")
+    return float(value)
+
+
+def set_gain(live: McpTransport, track: int, start: float, gain_db: float, expect: str = "") -> Changed:
+    """Set the gain of the clip that starts at `start` on lane `track`, in decibels (Live's own clip gain, as its
+    clip view shows it). One call."""
+    did = _run(
+        live,
+        "clip_gain(song, **_a)",
+        index=_index(track),
+        start=_beat(start, "the clip's start"),
+        gain_db=_db(gain_db),
+        expect=str(expect),
+    )
+    return cast(Changed, _changed(did, int(track)))
+
+
+def split(
+    live: McpTransport,
+    track: int,
+    start: float,
+    at: float,
+    left: str | os.PathLike[str],
+    right: str | os.PathLike[str],
+    expect: str = "",
+) -> Changed:
+    """Cut the clip that starts at `start` on lane `track` in two at beat `at`: it goes, a clip of the file `left`
+    comes at `start` and one of `right` at `at`. "clip" is the right one. One call."""
+    did = _run(
+        live,
+        "clip_split(song, **_a)",
+        index=_index(track),
+        start=_beat(start, "the clip's start"),
+        at=_beat(at, "where the clip is cut"),
+        left=str(left),
+        right=str(right),
+        expect=str(expect),
+    )
+    return cast(Changed, _changed(did, int(track)))
+
+
+def duplicate(live: McpTransport, track: int, start: float, to_track: int | None = None) -> Changed | Blocked:
+    """A copy of the clip that starts at `start` on lane `track`, right after it, on lane `to_track` (None: the
+    same lane). A clip where the copy would lie refuses it. One call."""
+    dest = _index(track if to_track is None else to_track)
+    did = _run(
+        live, "clip_duplicate(song, **_a)", index=_index(track), start=_beat(start, "the clip's start"), to_index=dest
+    )
+    return _changed(did, dest)
+
+
+def fx_device(live: McpTransport, track: int, device: str) -> dict[str, Any]:
+    """Lane `track` as a move needs it: {"track": its name, "same_name": how many tracks and returns have that
+    name, "chain": its device names, "device": the first device called `device` ({"on", "params": {name:
+    {"value", "min", "max", "shown", "items"}}}), or None}. One call."""
+    did = _run(live, "fx_device(song, **_a)", index=_index(track), device=str(device))
+    if "error" in did:
+        raise ValueError(str(did["error"]))
+    return dict(did)
+
+
+# ---- prepared files, offline -------------------------------------------------------------------------------------
+
+GAIN_DB = (-70.0, 24.0)  # decibels a clip's gain takes: Live's clip gain ends at +24 dB
+MIN_SECONDS = 0.02  # the shortest clip an edit leaves
+EDIT_KEYS = ("in", "out", "fade_in", "fade_out", "reversed")
+_SECONDS: dict[tuple[str, int], float] = {}
+
+
+def seconds_of(file: str | os.PathLike[str]) -> float:
+    """A sound file's length in seconds, kept by path and modification time. OSError or RuntimeError when it
+    cannot be read."""
+    import soundfile as sf
+
+    path = Path(file)
+    key = (str(path), path.stat().st_mtime_ns)
+    if key not in _SECONDS:
+        if len(_SECONDS) > 2048:
+            _SECONDS.clear()
+        _SECONDS[key] = float(sf.info(str(path)).duration)
+    return _SECONDS[key]
+
+
+def edit_of(file: str | os.PathLike[str], folder: str | os.PathLike[str] | None) -> dict[str, Any]:
+    """How the clip that plays `file` is cut: {"source", "in", "out", "fade_in", "fade_out", "reversed",
+    "source_seconds"}. A file in `folder` (the song's prepared files) with its sidecar says so itself; any other
+    file is its own source, whole, with no fades ("source_seconds" is None when it cannot be read)."""
+    path = Path(file)
+    if folder is not None and path.parent == Path(folder):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            kept = json.loads(path.with_suffix(".json").read_text())
+            return {
+                "source": str(kept["source"]),
+                "in": float(kept["in"]),
+                "out": float(kept["out"]),
+                "fade_in": float(kept["fade_in"]),
+                "fade_out": float(kept["fade_out"]),
+                "reversed": bool(kept["reversed"]),
+                "source_seconds": float(kept["source_seconds"]),
+            }
+    try:
+        seconds: float | None = seconds_of(path)
+    except (OSError, RuntimeError):
+        seconds = None
+    return {
+        "source": str(path),
+        "in": 0.0,
+        "out": seconds or 0.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0,
+        "reversed": False,
+        "source_seconds": seconds,
+    }
+
+
+def check_edit(edit: Mapping[str, Any]) -> None:
+    """ValueError, in words, when an edit's numbers cannot be cut: 0 <= in < out <= the source's length, at least
+    MIN_SECONDS long, fades from 0 that together fit in it."""
+    for key in ("in", "out", "fade_in", "fade_out"):
+        v = edit.get(key)
+        if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v) or v < 0:
+            raise ValueError(f"{key!r} is seconds from 0, not {v!r}")
+    if not isinstance(edit.get("reversed"), bool):
+        raise ValueError(f"'reversed' is true or false, not {edit.get('reversed')!r}")
+    length, total = edit["out"] - edit["in"], float(edit["source_seconds"] or 0.0)
+    if edit["out"] > total + 1e-6:
+        raise ValueError(f"'out' {edit['out']:g} s is past the end of the sound ({total:g} s)")
+    if length < MIN_SECONDS - 1e-9:
+        raise ValueError(f"a clip is at least {MIN_SECONDS:g} s long: 'in' {edit['in']:g}, 'out' {edit['out']:g}")
+    if edit["fade_in"] + edit["fade_out"] > length + 1e-6:
+        raise ValueError(
+            f"the fades ({edit['fade_in']:g} s in, {edit['fade_out']:g} s out) are longer than the clip ({length:g} s)"
+        )
+
+
+def is_whole(edit: Mapping[str, Any]) -> bool:
+    """Is the edit the whole source as it is: nothing to cut?"""
+    return (
+        edit["in"] < 1e-6
+        and abs(edit["out"] - float(edit["source_seconds"] or 0.0)) < 1e-6
+        and edit["fade_in"] < 1e-6
+        and edit["fade_out"] < 1e-6
+        and not edit["reversed"]
+    )
+
+
+def prepare(
+    source: str | os.PathLike[str],
+    folder: str | os.PathLike[str],
+    in_s: float,
+    out_s: float,
+    fade_in: float = 0.0,
+    fade_out: float = 0.0,
+    reversed: bool = False,
+) -> Path:
+    """The file an edited clip plays: `source` from `in_s` to `out_s` seconds, played backwards when `reversed`,
+    with a raised-cosine fade in and fade out (seconds, on what is heard: after the reversal), at the source's
+    sample rate and sample format. It is kept in `folder` under the SHA-1 of (source path, its modification
+    time, in, out, fades, reversed), with a sidecar `<sha1>.json` of those values, so the same edit is cut once and
+    a clip's file says how it was cut (`edit_of`). No Live. ValueError when the numbers do not fit the source."""
+    import numpy as np
+    import soundfile as sf
+
+    src = Path(source)
+    info = sf.info(str(src))
+    edit: dict[str, Any] = {
+        "source": str(src),
+        "in": round(float(in_s), 6),
+        "out": round(float(out_s), 6),
+        "fade_in": round(float(fade_in), 6),
+        "fade_out": round(float(fade_out), 6),
+        "reversed": bool(reversed),
+        "source_seconds": float(info.duration),
+    }
+    check_edit(edit)
+    mtime = src.stat().st_mtime_ns
+    said = json.dumps([str(src), mtime, *(edit[k] for k in EDIT_KEYS)])
+    name = hashlib.sha1(said.encode(), usedforsecurity=False).hexdigest()
+    out_dir = Path(folder)
+    file, sidecar = out_dir / f"{name}.wav", out_dir / f"{name}.json"
+    if file.is_file() and sidecar.is_file():
+        return file
+    sr = int(info.samplerate)
+    a = min(info.frames, max(0, round(edit["in"] * sr)))
+    b = min(info.frames, max(a + 1, round(edit["out"] * sr)))
+    data, _ = sf.read(str(src), start=a, stop=b, dtype="float64", always_2d=True)
+    if edit["reversed"]:
+        data = data[::-1].copy()
+    n_in, n_out = min(len(data), round(edit["fade_in"] * sr)), min(len(data), round(edit["fade_out"] * sr))
+    if n_in > 0:
+        data[:n_in] *= (0.5 - 0.5 * np.cos(np.pi * np.arange(n_in) / n_in))[:, None]
+    if n_out > 0:
+        data[len(data) - n_out :] *= (0.5 + 0.5 * np.cos(np.pi * (np.arange(n_out) + 1) / n_out))[:, None]
+    subtype = info.subtype if sf.check_format("WAV", info.subtype) else "PCM_24"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    part = out_dir / f"{name}.part.wav"
+    sf.write(str(part), data, sr, subtype=subtype, format="WAV")
+    part.replace(file)
+    sidecar.write_text(json.dumps({**edit, "mtime_ns": mtime}, indent=1))
+    return file
 
 
 # ---- waveforms, offline ------------------------------------------------------------------------------------------

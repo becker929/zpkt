@@ -106,7 +106,7 @@ def test_delete_snapshot_and_restore_put_lanes_back_exactly(live, tmp_path):
     assert gone["start"] == 8.0
     collage.move(live, SYN, 0.0, 2.0, SYN2)
     after = collage.snapshot(live, [SYN, SYN2])
-    assert collage.restore(live, before) == {"missing": []}
+    assert collage.restore(live, before) == {"missing": [], "lost": []}
     assert starts(live, SYN) == [(0.0, 4.0), (8.0, 12.0)] and starts(live, SYN2) == []
     assert live.song.tracks[SYN].arrangement_clips[0].loop_start == 0.25  # duplicated back from where it went
     collage.restore(live, after)
@@ -123,3 +123,153 @@ def test_peaks_are_min_max_pairs_kept_by_path_and_time(tmp_path):
     assert collage.peaks(pad, 16) is got
     with pytest.raises(ValueError):
         collage.peaks(pad, 0)
+
+
+# ---- prepared files: what an edited clip plays --------------------------------------------------------------------
+
+
+def ramp(path, seconds: float = 2.0, sr: int = 8000, subtype: str = "PCM_16"):
+    """A file whose samples rise from 0 to 0.5: where a cut starts and ends can be read from it."""
+    sf.write(str(path), np.linspace(0.0, 0.5, int(seconds * sr)), sr, subtype=subtype)
+    return path
+
+
+def test_prepare_cuts_reverses_and_fades_at_the_sources_rate_and_format_and_keeps_it_once(tmp_path):
+    src, folder = ramp(tmp_path / "ramp.wav"), tmp_path / "clips"
+    cut = collage.prepare(src, folder, 0.5, 1.5)
+    data, sr = sf.read(str(cut))
+    assert sr == 8000 and len(data) == 8000 and sf.info(str(cut)).subtype == "PCM_16"
+    assert data[0] == pytest.approx(0.125, abs=1e-3) and data[-1] == pytest.approx(0.375, abs=1e-3)
+    assert cut.parent == folder and len(cut.stem) == 40
+    assert collage.edit_of(cut, folder) == {
+        "source": str(src),
+        "in": 0.5,
+        "out": 1.5,
+        "fade_in": 0.0,
+        "fade_out": 0.0,
+        "reversed": False,
+        "source_seconds": 2.0,
+    }
+    stamp = cut.stat().st_mtime_ns
+    assert collage.prepare(src, folder, 0.5, 1.5) == cut and cut.stat().st_mtime_ns == stamp  # cut once
+    # reversed, with fades on what is heard: it starts silent at the source's later end
+    faded = collage.prepare(src, folder, 0.5, 1.5, 0.25, 0.5, True)
+    assert faded != cut
+    data, _ = sf.read(str(faded))
+    assert data[0] == 0.0 and abs(data[-1]) < 1e-3
+    assert data[2000] == pytest.approx(0.375 - 0.25 * 2000 / 8000, abs=1e-3)  # past the fade in: the ramp, backwards
+    assert data[1000] == pytest.approx(0.5 * (0.375 - 0.25 * 1000 / 8000), abs=1e-3)  # halfway up a raised cosine
+    assert collage.edit_of(faded, folder)["reversed"] is True
+    # a file outside the folder is its own source, whole
+    assert collage.edit_of(src, folder) == {
+        "source": str(src),
+        "in": 0.0,
+        "out": 2.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0,
+        "reversed": False,
+        "source_seconds": 2.0,
+    }
+    assert collage.is_whole(collage.edit_of(src, folder)) and not collage.is_whole(collage.edit_of(cut, folder))
+    ramp(tmp_path / "f.wav", subtype="FLOAT")
+    assert sf.info(str(collage.prepare(tmp_path / "f.wav", folder, 0.0, 1.0))).subtype == "FLOAT"
+
+
+@pytest.mark.parametrize(
+    ("args", "words"),
+    [
+        ((1.0, 1.0), "at least"),
+        ((0.0, 2.5), "past the end"),
+        ((0.0, 1.0, 0.6, 0.6), "longer than the clip"),
+        ((-0.1, 1.0), "from 0"),
+        ((1.5, 1.0), "at least"),
+    ],
+)
+def test_prepare_refuses_numbers_that_do_not_fit(tmp_path, args, words):
+    with pytest.raises(ValueError, match=words):
+        collage.prepare(ramp(tmp_path / "ramp.wav"), tmp_path / "clips", *args)
+    assert not (tmp_path / "clips").exists()
+
+
+# ---- edits in Live: a clip is replaced by a clip of a whole file, never trimmed ---------------------------------
+
+
+def test_swap_replaces_the_clip_keeps_its_looks_and_refuses_a_neighbour(live, tmp_path):
+    pad, short = wav(tmp_path / "pad.wav", 2.0), wav(tmp_path / "short.wav", 1.0)
+    collage.add(live, SYN, pad, 8.0, 4.0, "Pad")
+    collage.add(live, SYN, pad, 12.0, 4.0, "Next")
+    clip = live.song.tracks[SYN].arrangement_clips[0]
+    clip.color, clip.muted = 0x00FF00, True
+    did = collage.swap(live, SYN, 8.0, short, 9.0, 2.0, expect=str(pad), gain_db=-6.2)
+    now = did["clip"]
+    assert (now["start"], now["end"], now["file"]) == (9.0, 11.0, str(short))
+    assert (now["name"], now["color"], now["muted"], now["warping"]) == ("Pad", "#00ff00", True, False)
+    assert now["gain_db"] == pytest.approx(-6.2, abs=0.02) and now["gain"] == pytest.approx(0.3, abs=1e-3)
+    assert [c["start"] for c in did["before"][0]["clips"]] == [8.0, 12.0]
+    assert [(c["start"], c["file"]) for c in did["after"][0]["clips"]] == [(9.0, str(short)), (12.0, str(pad))]
+    # the lane as it was comes back from the snapshot: whole files, so nothing is trimmed
+    collage.restore(live, did["before"])
+    assert starts(live, SYN) == [(8.0, 12.0), (12.0, 16.0)]
+    assert live.song.tracks[SYN].arrangement_clips[0].loop_start == 0.0
+    # longer, over the neighbour: refused, and nothing changed
+    blocked = collage.swap(live, SYN, 8.0, pad, 9.0, 4.0)
+    assert blocked["blocked"][0]["name"] == "Next" and starts(live, SYN) == [(8.0, 12.0), (12.0, 16.0)]
+    with pytest.raises(collage.Stale):
+        collage.swap(live, SYN, 8.0, short, 8.0, 2.0, expect=str(short))
+    assert starts(live, SYN) == [(8.0, 12.0), (12.0, 16.0)]
+
+
+def test_a_gain_in_decibels_is_found_on_lives_own_scale(live, tmp_path):
+    collage.add(live, SYN, wav(tmp_path / "pad.wav", 2.0), 0.0, 4.0, "Pad")
+    clip = live.song.tracks[SYN].arrangement_clips[0]
+    for db, raw in ((0.0, 0.4), (4.0, 0.5), (12.0, 0.7), (-6.2, 0.3), (-16.4, 0.2), (-3.0, None), (-24.0, None)):
+        did = collage.set_gain(live, SYN, 0.0, db)
+        assert did["clip"]["gain_db"] == pytest.approx(db, abs=0.02), db
+        if raw is not None:
+            assert clip.gain == pytest.approx(raw, abs=1e-3)
+    assert did["before"][0]["clips"][0]["gain"] != did["after"][0]["clips"][0]["gain"]
+    assert starts(live, SYN) == [(0.0, 4.0)]
+    with pytest.raises(ValueError, match="decibels|dB"):
+        collage.set_gain(live, SYN, 0.0, 30.0)
+    clip.gain = 0.0
+    assert collage.read(live)["lanes"][0]["clips"][0]["gain_db"] is None  # -inf
+
+
+def test_split_makes_two_clips_and_duplicate_copies_after_the_clip(live, tmp_path):
+    pad = wav(tmp_path / "pad.wav", 2.0)
+    left, right = wav(tmp_path / "l.wav", 0.5), wav(tmp_path / "r.wav", 1.5)
+    collage.add(live, SYN, pad, 8.0, 4.0, "Pad")
+    did = collage.split(live, SYN, 8.0, 9.0, left, right)
+    assert starts(live, SYN) == [(8.0, 9.0), (9.0, 12.0)] and did["clip"]["start"] == 9.0
+    assert [c.name for c in live.song.tracks[SYN].arrangement_clips] == ["Pad", "Pad"]
+    with pytest.raises(ValueError, match="not inside"):
+        collage.split(live, SYN, 9.0, 12.0, left, right)
+    collage.restore(live, did["before"])
+    assert starts(live, SYN) == [(8.0, 12.0)]
+    # a copy right after; a second copy of the same clip finds the first in its way
+    copy = collage.duplicate(live, SYN, 8.0)
+    assert copy["clip"]["start"] == 12.0 and starts(live, SYN) == [(8.0, 12.0), (12.0, 16.0)]
+    blocked = collage.duplicate(live, SYN, 8.0)
+    assert blocked["blocked"][0]["start"] == 12.0 and len(starts(live, SYN)) == 2
+    other = collage.duplicate(live, SYN, 8.0, SYN2)
+    assert other["clip"]["id"] == f"{SYN2}@12" and [x["index"] for x in other["before"]] == [SYN, SYN2]
+    assert starts(live, SYN2) == [(12.0, 16.0)]
+
+
+def test_read_gives_the_lanes_devices_that_were_asked_for(live):
+    from zpkt.live.testing import devices
+
+    with live.main_thread():
+        live.song.tracks[SYN]._add_device(devices.make("Reverb"), -1)
+    lanes = collage.read(live, {"Reverb": ["Dry/Wet", "Nope"], "Echo": ["Feedback"]})["lanes"]
+    assert set(lanes[0]["devices"]) == {"Reverb"} and lanes[1]["devices"] == {}
+    reverb = lanes[0]["devices"]["Reverb"]
+    assert reverb["on"] is True and set(reverb["params"]) == {"Dry/Wet"}
+    assert reverb["params"]["Dry/Wet"]["min"] == 0.0 and reverb["params"]["Dry/Wet"]["max"] == 1.0
+    assert collage.read(live)["lanes"][0]["devices"] == {}
+    got = collage.fx_device(live, SYN, "Reverb")
+    assert got["track"] == "Synths" and got["same_name"] == 1 and got["chain"] == ["Reverb"]
+    assert "Decay Time" in got["device"]["params"] and "Device On" in got["device"]["params"]
+    assert collage.fx_device(live, SYN2, "Reverb")["device"] is None
+    with pytest.raises(ValueError, match="not a collage lane"):
+        collage.fx_device(live, 0, "Reverb")

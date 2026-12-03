@@ -260,6 +260,7 @@ class Desk:
         self.collage_files: set[str] = (
             set()
         )  # the files of the collage's clips, as last read (collage.peaks may draw them)
+        self.collage_seen: tuple[float, Any] | None = None  # (when, the lanes as last read): collage_commands.seen
         self._meter_tool: Any = None
         self._ensured = self._started = False  # the supervisor's: monitor tracks made, start checkpoint taken
         self._stale_reload_at = 0.0  # when the supervisor last reloaded a pager Live raised from

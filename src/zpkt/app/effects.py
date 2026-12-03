@@ -74,7 +74,17 @@ These lines are decisions worth their reason:
   moves: they change the Arrangement's audio clips on the Collage group's lanes. Anthony, 3 December 2026, asked
   for a phone page to lay out the audio collage under a Short himself: the page and the API's callers may use them,
   and an agent only the reads (`collage.read`, `collage.tray`, `collage.peaks`). `collage.peaks` reads only files
-  the tray lists or a collage clip plays, so a read cannot be turned on any other file.
+  the tray lists or a collage clip plays (or the source an edited clip was cut from), so a read cannot be turned
+  on any other file.
+- `collage.edit` (slice, fade, reverse and gain of one clip), `collage.split`, `collage.duplicate` and
+  `collage.own_lane` are moves like them: each changes the Arrangement's audio clips on a collage lane, and the
+  first two also write a prepared sound file under the song's collage folder. Anthony, 3 December 2026: "I can and
+  want to slice the clips, so that needs to be simple and easy; start, end, fade in fade out, volume." The person's
+  only.
+- `collage.fx` is a move: it adds a stock Live device to a collage lane's track and sets its values (one amount and
+  one character per effect, zpkt.app.collage_moves), as a batch of `live.change` would, with one History row. It is
+  held to collage lanes, so unlike `live.change` it is the person's only: an agent that wants an effect there sends
+  `live.change`, which has its own rails.
 """
 
 from __future__ import annotations
@@ -149,6 +159,11 @@ EFFECTS: dict[str, Effect] = {
     "collage.add": "move",
     "collage.move": "move",
     "collage.delete": "move",
+    "collage.edit": "move",
+    "collage.split": "move",
+    "collage.duplicate": "move",
+    "collage.own_lane": "move",
+    "collage.fx": "move",
     # bounce and measure: how an agent hears (zpkt.app.bounce_commands)
     "render.bounce": "move",
     "render.measure": "read",

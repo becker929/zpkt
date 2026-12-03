@@ -168,3 +168,424 @@ def test_each_change_is_a_history_row_that_undo_and_redo_take_back_and_forth(col
     assert clips(coll, syn1) == [] and clips(coll, syn2) == []
     assert ask(coll, "history.undo")[0] == 200
     assert clips(coll, syn2) == [(64.0, "Pad")]
+
+
+# ---- the clip sheet: slice, fade, reverse, gain, split, copy, a lane of its own -------------------------------------
+
+
+def lane_clips(rig, index):
+    return [(round(c.start_time, 4), round(c.end_time, 4), c.file_path) for c in _lane(rig, index).arrangement_clips]
+
+
+def _lane(rig, index):
+    return rig.live.song.tracks[index]
+
+
+def read_clip(rig, index, start):
+    lanes = {x["index"]: x for x in ask(rig, "collage.read")[1]["lanes"]}
+    return next(c for c in lanes[index]["clips"] if abs(c["start"] - start) < 1e-6)
+
+
+def clips_folder(rig):
+    return config.rig().sets_dir / "collage" / rig.desk.settings.set_name / "clips"
+
+
+def test_read_gives_each_clip_its_edit_and_gain_and_the_moves_table(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    code, got = ask(coll, "collage.read", who="agent")
+    clip = got["lanes"][0]["clips"][0]
+    pad = ask(coll, "collage.tray")[1]["sounds"][0]["file"]
+    assert clip["edit"] == {
+        "source": pad,
+        "in": 0.0,
+        "out": 2.0,
+        "fade_in": 0.0,
+        "fade_out": 0.0,
+        "reversed": False,
+        "source_seconds": 2.0,
+    }
+    assert clip["gain_db"] == 0.0 and got["lanes"][0]["fx"] == {} and "devices" not in got["lanes"][0]
+    assert [m["id"] for m in got["moves"]] == ["reverb", "delay", "filter", "eq", "pump", "drive", "transients"]
+    assert got["moves"][3]["bipolar"] and got["moves"][3]["off"] == 50.0
+
+
+def test_edit_slices_fades_and_reverses_through_a_prepared_file_and_keeps_the_sound_in_place(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    pad = ask(coll, "collage.tray")[1]["sounds"][0]["file"]
+    calls = len(coll.desk.bus.log)
+    # the left edge moves in by half a second: the clip starts as much later, and plays a file of its own
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "in": 0.5, "fade_in": 0.25})
+    assert code == 200, got
+    clip = got["clip"]
+    assert clip["start"] == pytest.approx(8.0 + beats(coll, 0.5)) and clip["end"] == pytest.approx(
+        8.0 + beats(coll, 2.0)
+    )
+    assert clip["name"] == "Pad" and clip["warping"] is False and clip["loop_start"] == 0.0
+    file = clips_folder(coll) / (clip["file"].rsplit("/", 1)[1])
+    assert file.is_file() and file.with_suffix(".json").is_file() and sf.info(str(file)).duration == pytest.approx(1.5)
+    assert clip["edit"] == {
+        "source": pad,
+        "in": 0.5,
+        "out": 2.0,
+        "fade_in": 0.25,
+        "fade_out": 0.0,
+        "reversed": False,
+        "source_seconds": 2.0,
+    }
+    assert read_clip(coll, syn1, clip["start"])["edit"] == clip["edit"]  # the file's name says how it was cut
+    assert len(coll.desk.bus.log) == calls + 2
+    # the source of an edited clip may be drawn, though the tray no longer lists it; nothing else
+    tray = config.rig().sets_dir / "collage" / coll.desk.settings.set_name / "tray.json"
+    tray.write_text(json.dumps({"sounds": []}))
+    assert ask(coll, "collage.peaks", {"file": pad})[0] == 200
+    assert ask(coll, "collage.peaks", {"file": clip["file"]})[0] == 200
+    for other in (str(coll.secret), str(file.with_suffix(".json")), str(clips_folder(coll) / "../../../secret.wav")):
+        assert ask(coll, "collage.peaks", {"file": other})[0] == 403, other
+    # the same cut again is the same file (cut once); a different one is another file
+    start = clip["start"]
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": start, "out": 1.5, "fade_out": 0.5})
+    assert code == 200 and got["clip"]["start"] == pytest.approx(start)  # the right edge: the clip stays
+    assert got["clip"]["end"] == pytest.approx(8.0 + beats(coll, 1.5))
+    assert len(list(clips_folder(coll).glob("*.wav"))) == 2
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": start, "out": 2.0, "fade_out": 0.0})
+    assert code == 200 and got["clip"]["file"] == clip["file"] and len(list(clips_folder(coll).glob("*.wav"))) == 2
+    # reversed: the same place and length, another file; then the end moves in, which is the left edge now
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": start, "reversed": True})
+    assert code == 200 and got["clip"]["start"] == pytest.approx(start) and got["clip"]["edit"]["reversed"] is True
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": start, "out": 1.5})
+    assert code == 200 and got["clip"]["start"] == pytest.approx(start + beats(coll, 0.5))
+    start = got["clip"]["start"]
+    # forwards again, then the whole sound: the clip plays the tray's own file again, and no clip was ever trimmed
+    assert ask(coll, "collage.edit", {"track": syn1, "start": start, "reversed": False})[0] == 200
+    whole = {"in": 0.0, "out": 2.0, "fade_in": 0.0, "fade_out": 0.0}
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": start, **whole})
+    assert code == 200 and got["clip"]["file"] == pad
+    assert got["clip"]["start"] == pytest.approx(start - beats(coll, 0.5))
+    at = start - beats(coll, 0.5)
+    assert lane_clips(coll, syn1) == [(round(at, 4), round(at + beats(coll, 2.0), 4), pad)]
+    assert _lane(coll, syn1).arrangement_clips[0].loop_start == 0.0
+
+
+def test_edit_sets_the_gain_alone_and_checks_its_numbers(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    pad = ask(coll, "collage.tray")[1]["sounds"][0]["file"]
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "gain_db": -3.0})
+    assert code == 200 and got["clip"]["gain_db"] == pytest.approx(-3.0, abs=0.02) and got["clip"]["file"] == pad
+    assert not clips_folder(coll).exists()  # no file was cut
+    assert coll.desk.history.view()["entries"][-1]["words"] == "Synths clip to -3 dB"
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "gain_db": 6.0, "fade_out": 0.5})
+    assert code == 200 and got["clip"]["gain_db"] == pytest.approx(6.0) and got["clip"]["edit"]["fade_out"] == 0.5
+    for bad, words in (
+        ({}, "needs one of"),
+        ({"in": 1.5, "out": 1.0}, "at least"),
+        ({"in": 1.0, "out": 1.01}, "at least"),
+        ({"out": 9.0}, "past the end"),
+        ({"fade_in": 1.5, "fade_out": 1.0}, "longer than the clip"),
+        ({"fade_in": -1}, "from 0"),
+        ({"in": "0"}, "from 0"),
+        ({"reversed": 1}, "true or false"),
+        ({"gain_db": 40}, "decibels"),
+    ):
+        code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, **bad})
+        assert code == 400 and words in got["error"], (bad, got)
+    assert ask(coll, "collage.edit", {"track": syn1, "start": 3.0, "gain_db": 0})[0] == 400  # no such clip
+    kick = next(i for i, t in enumerate(coll.live.song.tracks) if t.name == "kick")
+    assert ask(coll, "collage.edit", {"track": kick, "start": 0.0, "gain_db": 0})[0] == 400
+    # an edit that changes nothing is no row
+    rows = len(coll.desk.history.view()["entries"])
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "in": 0.0})
+    assert code == 200 and got["entry"] is None and len(coll.desk.history.view()["entries"]) == rows
+
+
+def test_a_longer_clip_that_would_lie_over_its_neighbour_is_refused(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "out": 1.0})
+    assert code == 200
+    ask(coll, "collage.add", {"track": syn1, "sound": "hit", "at": 8.0 + beats(coll, 1.0)})
+    before = lane_clips(coll, syn1)
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "out": 2.0})
+    assert code == 409 and got["blocked"][0]["name"] == "Hit" and lane_clips(coll, syn1) == before
+    # a clip moved in Live since the page read it: the lanes are read again, and the edit finds it or says so
+    with coll.live.main_thread():
+        _lane(coll, syn1).arrangement_clips[0].name = "Renamed"
+    assert ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "fade_in": 0.1})[0] == 200
+    assert _lane(coll, syn1).arrangement_clips[0].name in ("Renamed", "Hit")
+
+
+def test_split_cuts_a_clip_in_two_with_no_fade_at_the_cut(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "fade_in": 0.2, "fade_out": 0.3})
+    at = 8.0 + beats(coll, 0.5)
+    code, got = ask(coll, "collage.split", {"track": syn1, "start": 8.0, "at": at})
+    assert code == 200, got
+    left, right = (read_clip(coll, syn1, 8.0), read_clip(coll, syn1, at))
+    assert (left["end"], right["end"]) == (pytest.approx(at), pytest.approx(8.0 + beats(coll, 2.0)))
+    assert (left["edit"]["in"], left["edit"]["out"]) == (0.0, 0.5) and (right["edit"]["in"], right["edit"]["out"]) == (
+        0.5,
+        2.0,
+    )
+    assert (left["edit"]["fade_in"], left["edit"]["fade_out"]) == (0.2, 0.0)
+    assert (right["edit"]["fade_in"], right["edit"]["fade_out"]) == (0.0, 0.3)
+    assert got["clip"]["start"] == pytest.approx(at) and len(got["clips"]) == 2
+    assert coll.desk.history.view()["entries"][-1]["words"].startswith("Split Synths clip at bar 3.")
+    for bad in (8.0, at, 99.0):
+        assert ask(coll, "collage.split", {"track": syn1, "start": 8.0, "at": bad})[0] == 400
+    assert ask(coll, "history.undo")[0] == 200
+    assert len(lane_clips(coll, syn1)) == 1 and read_clip(coll, syn1, 8.0)["edit"]["fade_out"] == 0.3
+    # a reversed clip plays its source backwards: the left half is the source's later part
+    ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "reversed": True, "fade_in": 0.0, "fade_out": 0.0})
+    assert ask(coll, "collage.split", {"track": syn1, "start": 8.0, "at": at})[0] == 200
+    left, right = (read_clip(coll, syn1, 8.0), read_clip(coll, syn1, at))
+    assert (left["edit"]["in"], left["edit"]["out"]) == (1.5, 2.0) and (right["edit"]["in"], right["edit"]["out"]) == (
+        0.0,
+        1.5,
+    )
+
+
+def test_duplicate_copies_right_after_and_own_lane_moves_to_an_empty_lane_of_the_role(coll):
+    syn1, syn2, voices = coll.lanes
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    end = 8.0 + beats(coll, 2.0)
+    code, got = ask(coll, "collage.duplicate", {"track": syn1, "start": 8.0})
+    assert code == 200 and got["clip"]["start"] == pytest.approx(end) and len(lane_clips(coll, syn1)) == 2
+    assert coll.desk.history.view()["entries"][-1]["words"] == "Duplicated Synths clip"
+    code, got = ask(coll, "collage.duplicate", {"track": syn1, "start": 8.0})
+    assert code == 409 and got["blocked"] and len(lane_clips(coll, syn1)) == 2
+    assert ask(coll, "history.undo")[0] == 200 and len(lane_clips(coll, syn1)) == 1
+    assert ask(coll, "history.redo")[0] == 200 and len(lane_clips(coll, syn1)) == 2
+    # a lane of its own: the first empty lane of the role
+    code, got = ask(coll, "collage.own_lane", {"track": syn1, "start": 8.0})
+    assert code == 200 and got["lane"] == "Synths 2" and got["clip"]["id"] == f"{syn2}@8"
+    assert coll.desk.history.view()["entries"][-1]["words"] == "Moved Synths clip to its own lane, Synths 2"
+    code, got = ask(coll, "collage.own_lane", {"track": syn2, "start": 8.0})
+    assert code == 200 and got["alone"] and got["entry"] is None  # alone already
+    ask(coll, "collage.duplicate", {"track": syn2, "start": 8.0})
+    code, got = ask(coll, "collage.own_lane", {"track": syn2, "start": 8.0})  # both Synths lanes hold clips now
+    assert code == 409 and "none is empty" in got["error"] and len(lane_clips(coll, syn2)) == 2
+    code, got = ask(coll, "collage.duplicate", {"track": syn2, "start": 8.0, "to_track": voices})
+    assert code == 200 and got["clip"]["id"].startswith(f"{voices}@")
+
+
+def test_edits_of_one_clip_are_one_row_and_undo_brings_the_old_file_back(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    pad = ask(coll, "collage.tray")[1]["sounds"][0]["file"]
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "in": 0.5})
+    start = got["clip"]["start"]
+    top = coll.desk.history.view()["entries"][-1]
+    assert top["k"] == "collage" and top["what"] == "edit" and top["words"] == "Trimmed Synths clip"
+    ask(coll, "collage.edit", {"track": syn1, "start": start, "fade_in": 0.25})
+    ask(coll, "collage.edit", {"track": syn1, "start": start, "reversed": True})
+    top = coll.desk.history.view()["entries"][-1]
+    assert top["count"] == 3 and top["words"] == "Reversed Synths clip"
+    assert len([e for e in coll.desk.history.view()["entries"] if e["k"] == "collage"]) == 2
+    edited = lane_clips(coll, syn1)
+    assert ask(coll, "history.undo")[0] == 200
+    assert lane_clips(coll, syn1) == [(8.0, round(8.0 + beats(coll, 2.0), 4), pad)]
+    assert ask(coll, "history.redo")[0] == 200
+    assert lane_clips(coll, syn1) == edited and read_clip(coll, syn1, start)["edit"]["reversed"] is True
+    words = []
+    for args in ({"fade_out": 0.5}, {"fade_out": 0.0}, {"gain_db": 4.5}, {"reversed": False}):
+        ask(coll, "collage.edit", {"track": syn1, "start": start, **args})
+        words.append(coll.desk.history.view()["entries"][-1]["words"])
+    assert words == [
+        "Faded out Synths clip 0.50 s",
+        "No fade out on Synths clip",
+        "Synths clip to +4.5 dB",
+        "Synths clip plays forwards again",
+    ]
+
+
+def test_an_agent_may_not_edit_the_collage(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    before = lane_clips(coll, syn1)
+    for kind, args in (
+        ("collage.edit", {"track": syn1, "start": 8.0, "gain_db": -3}),
+        ("collage.split", {"track": syn1, "start": 8.0, "at": 9.0}),
+        ("collage.duplicate", {"track": syn1, "start": 8.0}),
+        ("collage.own_lane", {"track": syn1, "start": 8.0}),
+        ("collage.fx", {"track": syn1, "move": "reverb", "amount": 40}),
+    ):
+        assert ask(coll, kind, args, who="agent")[0] == 403, kind
+    assert lane_clips(coll, syn1) == before and [d.name for d in _lane(coll, syn1).devices] == []
+
+
+# ---- effects: a move on a lane --------------------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def no_waiting(monkeypatch):
+    from zpkt.live import chain
+
+    monkeypatch.setattr(chain.time, "sleep", lambda s: None)
+
+
+def param(rig, index, device, name):
+    dev = next(d for d in _lane(rig, index).devices if d.name == device)
+    return next(p for p in dev.parameters if p.name == name)
+
+
+def chain_of(rig, index):
+    return [d.name for d in _lane(rig, index).devices]
+
+
+def lane_fx(rig, index):
+    return next(x for x in ask(rig, "collage.read")[1]["lanes"] if x["index"] == index)["fx"]
+
+
+def test_fx_puts_a_stock_device_on_the_lane_sets_it_and_switches_it_off_at_zero(coll, no_waiting):
+    syn1, syn2, _ = coll.lanes
+    code, got = ask(coll, "collage.fx", {"track": syn1, "move": "reverb", "amount": 40})
+    assert code == 200, got
+    assert (
+        got["fx"] == {"amount": 40.0, "character": "small", "on": True} and got["added"] and got["track"] == "Synths 1"
+    )
+    assert chain_of(coll, syn1) == ["Reverb"] and chain_of(coll, syn2) == []
+    assert param(coll, syn1, "Reverb", "Dry/Wet").value == pytest.approx(0.28)
+    assert param(coll, syn1, "Reverb", "Device On").value == 1.0
+    top = coll.desk.history.view()["entries"][-1]
+    assert top["k"] == "change" and top["why"] == "Reverb 40% on Synths 1" and top["who"] == "you"
+    assert lane_fx(coll, syn1) == {"reverb": {"amount": 40.0, "character": "small", "on": True}}
+    # the character, and the amount it keeps
+    small = param(coll, syn1, "Reverb", "Decay Time").value
+    code, got = ask(coll, "collage.fx", {"track": syn1, "move": "reverb", "amount": 40, "character": "big"})
+    assert code == 200 and not got["added"] and param(coll, syn1, "Reverb", "Decay Time").value > small
+    assert lane_fx(coll, syn1)["reverb"] == {"amount": 40.0, "character": "big", "on": True}
+    code, got = ask(coll, "collage.fx", {"track": syn1, "move": "reverb", "amount": 70})  # no character: as it is
+    assert code == 200 and got["fx"]["character"] == "big"
+    # zero switches it off; it stays on the lane
+    code, got = ask(coll, "collage.fx", {"track": syn1, "move": "reverb", "amount": 0})
+    assert code == 200 and got["fx"]["on"] is False and chain_of(coll, syn1) == ["Reverb"]
+    assert param(coll, syn1, "Reverb", "Device On").value == 0.0
+    assert lane_fx(coll, syn1)["reverb"] == {"amount": 0.0, "character": "big", "on": False}
+    assert coll.desk.history.view()["entries"][-1]["why"] == "Reverb off on Synths 1"
+    # off on a lane that has no such device: nothing to do, no row, no device
+    rows = len(coll.desk.history.view()["entries"])
+    code, got = ask(coll, "collage.fx", {"track": syn2, "move": "drive", "amount": 0})
+    assert code == 200 and got["entry"] is None and chain_of(coll, syn2) == []
+    assert len(coll.desk.history.view()["entries"]) == rows
+
+
+def test_fx_runs_are_one_row_and_one_undo_takes_values_and_the_device_back(coll, no_waiting):
+    syn1 = coll.lanes[0]
+    for amount in (20, 45, 60):
+        assert ask(coll, "collage.fx", {"track": syn1, "move": "drive", "amount": amount})[0] == 200
+    rows = [e for e in coll.desk.history.view()["entries"] if e["k"] == "change"]
+    assert len(rows) == 1 and rows[0]["why"] == "Drive 60% on Synths 1" and rows[0]["count"] == 3
+    drive = param(coll, syn1, "Saturator", "Drive")
+    assert drive.value == pytest.approx(drive.min + (0.5 + 0.5 * 0.6) * (drive.max - drive.min))
+    assert (
+        ask(coll, "collage.fx", {"track": syn1, "move": "reverb", "amount": 30})[0] == 200
+    )  # another move: its own row
+    assert len([e for e in coll.desk.history.view()["entries"] if e["k"] == "change"]) == 2
+    assert chain_of(coll, syn1) == ["Saturator", "Reverb"]
+    assert ask(coll, "history.undo")[0] == 200 and chain_of(coll, syn1) == ["Saturator"]
+    assert ask(coll, "history.undo")[0] == 200 and chain_of(coll, syn1) == []
+    assert ask(coll, "history.redo")[0] == 200 and chain_of(coll, syn1) == ["Saturator"]
+    assert param(coll, syn1, "Saturator", "Drive").value == pytest.approx(drive.min + 0.8 * (drive.max - drive.min))
+    assert lane_fx(coll, syn1)["drive"] == {"amount": 60.0, "character": "soft", "on": True}
+
+
+def test_every_move_lands_in_the_tables_order_with_reverb_and_delay_last(coll, no_waiting):
+    syn1 = coll.lanes[0]
+    for move, amount in (
+        ("delay", 50),
+        ("reverb", 30),
+        ("transients", 80),
+        ("filter", 40),
+        ("pump", 60),
+        ("eq", 70),
+        ("drive", 10),
+    ):
+        code, got = ask(coll, "collage.fx", {"track": syn1, "move": move, "amount": amount})
+        assert code == 200, (move, got)
+    assert chain_of(coll, syn1) == ["Auto Filter", "Channel EQ", "Auto Pan", "Saturator", "Drum Buss", "Reverb", "Echo"]
+    fx = lane_fx(coll, syn1)
+    assert {k: v["amount"] for k, v in fx.items()} == {
+        "reverb": 30.0,
+        "delay": 50.0,
+        "filter": 40.0,
+        "eq": 70.0,
+        "pump": 60.0,
+        "drive": 10.0,
+        "transients": 80.0,
+    }
+    assert all(v["on"] for v in fx.values())
+    assert {k: v["character"] for k, v in fx.items()} == {
+        "reverb": "small",
+        "delay": "8",
+        "filter": "lp",
+        "eq": "low",
+        "pump": "4",
+        "drive": "soft",
+        "transients": None,
+    }
+    assert param(coll, syn1, "Echo", "Feedback").value == pytest.approx(0.45)
+    assert param(coll, syn1, "Channel EQ", "Low Gain").value == pytest.approx(6.0)  # +40 % of a 15 dB band
+    assert param(coll, syn1, "Auto Pan", "Phase").value == 0.0
+    assert coll.desk.history.view()["entries"][-2]["why"] == "EQ low +40% on Synths 1"
+    # characters: the filter turns over, the EQ band moves and the old band is flat again, the delay's time
+    for move, char in (("filter", "hp"), ("eq", "high"), ("delay", "8d"), ("pump", "8"), ("drive", "hard")):
+        code, got = ask(
+            coll, "collage.fx", {"track": syn1, "move": move, "amount": fx[move]["amount"], "character": char}
+        )
+        assert code == 200 and got["fx"]["character"] == char, (move, got)
+    assert {
+        k: v["character"] for k, v in lane_fx(coll, syn1).items() if k in ("filter", "eq", "delay", "pump", "drive")
+    } == {
+        "filter": "hp",
+        "eq": "high",
+        "delay": "8d",
+        "pump": "8",
+        "drive": "hard",
+    }
+    assert param(coll, syn1, "Channel EQ", "Low Gain").value == 0.0
+    assert param(coll, syn1, "Channel EQ", "High Gain").value == pytest.approx(6.0)
+    assert str(param(coll, syn1, "Echo", "L 16th")) == "3"
+    # a move that goes both ways is off in the middle
+    code, got = ask(coll, "collage.fx", {"track": syn1, "move": "transients", "amount": 50})
+    assert code == 200 and got["fx"]["on"] is False and param(coll, syn1, "Drum Buss", "Transients").value == 0.0
+
+
+def test_fx_checks_its_arguments_and_names_a_parameter_live_does_not_have(coll, no_waiting, monkeypatch):
+    from zpkt.app import collage_moves
+
+    syn1 = coll.lanes[0]
+    kick = next(i for i, t in enumerate(coll.live.song.tracks) if t.name == "kick")
+    for args, words in (
+        ({"track": syn1, "move": "shimmer", "amount": 10}, "one of reverb"),
+        ({"track": syn1, "move": "reverb", "amount": 101}, "0 to 100"),
+        ({"track": syn1, "move": "reverb", "amount": "4"}, "0 to 100"),
+        ({"track": syn1, "move": "reverb", "amount": 10, "character": "huge"}, "small, big"),
+        ({"track": kick, "move": "reverb", "amount": 10}, "not a collage lane"),
+    ):
+        code, got = ask(coll, "collage.fx", args)
+        assert code == 400 and words in got["error"], (args, got)
+    assert chain_of(coll, syn1) == []
+    # a wrong name in the table: a plain sentence that names it and what the device has; the device it added can be undone
+    wrong = {**collage_moves.BY_ID["drive"], "amount": [{"param": "Drve", "lo": 0.5, "hi": 1.0}]}
+    monkeypatch.setitem(collage_moves.BY_ID, "drive", wrong)
+    code, got = ask(coll, "collage.fx", {"track": syn1, "move": "drive", "amount": 30})
+    assert code == 422 and 'no parameter "Drve"' in got["error"] and "Dry/Wet" in got["error"] and got["added"]
+    assert "collage_moves.py" in got["error"]
+    assert chain_of(coll, syn1) == ["Saturator"] and param(coll, syn1, "Saturator", "Drive").value == 0.0
+    assert ask(coll, "history.undo")[0] == 200 and chain_of(coll, syn1) == []
+    # a wrong item of a list
+    wrong = {
+        **collage_moves.BY_ID["drive"],
+        "characters": [{"id": "soft", "name": "Soft", "set": [{"param": "Type", "item": "Gentle"}]}],
+    }
+    monkeypatch.setitem(collage_moves.BY_ID, "drive", wrong)
+    code, got = ask(coll, "collage.fx", {"track": syn1, "move": "drive", "amount": 30})
+    assert code == 422 and 'no "Gentle" in "Type"' in got["error"] and "Soft Sine" in got["error"]
+    # two tracks of one name: the values go by track name, so the move says so and changes nothing
+    with coll.live.main_thread():
+        _lane(coll, coll.lanes[1]).name = "Voices 1"
+    code, got = ask(coll, "collage.fx", {"track": coll.lanes[2], "move": "reverb", "amount": 30})
+    assert code == 400 and 'named "Voices 1"' in got["error"] and chain_of(coll, coll.lanes[2]) == []

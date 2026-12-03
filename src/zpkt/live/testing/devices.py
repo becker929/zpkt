@@ -297,6 +297,65 @@ ECHO = Spec(
     ),
 )
 
+SYNC_RATES = ("1/64", "1/48", "1/32", "1/24", "1/16", "1/12", "1/8", "1/6", "3/16", "1/4", "5/16", "1/3", "3/8", "1/2")
+
+# The four below are the collage's moves' devices (zpkt.app.collage_moves). GUESS: every name, range and choice.
+AUTO_FILTER = Spec(
+    "Auto Filter",
+    "AutoFilter",
+    DeviceType.audio_effect,
+    (
+        choice("Filter Type", ("Lowpass", "Highpass", "Bandpass", "Notch", "Morph")),
+        freq("Frequency", 20.0, 20000.0, 20000.0),
+        number("Resonance", 0.0, 1.25, 0.2, " "),
+        mix("Dry/Wet"),
+    ),
+)
+
+CHANNEL_EQ = Spec(
+    "Channel EQ",
+    "ChannelEq",
+    DeviceType.audio_effect,
+    (
+        switch("Highpass On"),
+        gain("Low Gain", -15.0, 15.0),
+        gain("Mid Gain", -12.0, 12.0),
+        freq("Mid Freq", 120.0, 7500.0, 1500.0),
+        gain("High Gain", -15.0, 15.0),
+        gain("Gain", -12.0, 12.0),
+    ),
+)
+
+AUTO_PAN = Spec(
+    "Auto Pan",
+    "AutoPan",
+    DeviceType.audio_effect,
+    (
+        mix("Amount", 0.0),
+        number("Shape", 0.0, 1.0, 0.0, " "),
+        number("Phase", 0.0, 360.0, 180.0, " "),
+        choice("LFO Type", ("Frequency", "Beats")),
+        freq("Frequency", 0.01, 40.0, 1.0),
+        choice("Sync Rate", SYNC_RATES, 6),
+    ),
+)
+
+DRUM_BUSS = Spec(
+    "Drum Buss",
+    "DrumBuss",
+    DeviceType.audio_effect,
+    (
+        switch("Compressor On"),
+        mix("Drive", 0.0),
+        choice("Drive Type", ("Soft", "Medium", "Hard")),
+        mix("Crunch", 0.0),
+        number("Transients", -1.0, 1.0, 0.0, " "),
+        mix("Boom Amount", 0.0),
+        freq("Boom Freq", 30.0, 90.0, 50.0),
+        mix("Dry/Wet"),
+    ),
+)
+
 LIMITER = Spec(
     "Limiter",
     "Limiter",
@@ -415,6 +474,10 @@ STOCK: dict[str, Spec] = {
         SATURATOR,
         REVERB,
         ECHO,
+        AUTO_FILTER,
+        CHANNEL_EQ,
+        AUTO_PAN,
+        DRUM_BUSS,
         LIMITER,
         SPECTRUM,
         OPERATOR,

@@ -11,6 +11,18 @@ every edit changes Live, Live plays, and Listen streams it.
     collage.add {track, sound, at}             the tray's sound `sound` at beat `at` of lane `track`
     collage.move {track, start, to, to_track?} the clip that starts at `start` to beat `to` (on lane `to_track`)
     collage.delete {track, start}              the clip that starts at `start` goes
+    collage.edit {track, start, in?, out?, fade_in?, fade_out?, reversed?, gain_db?}   slice, fade, reverse, gain
+    collage.split {track, start, at}           the clip is two clips, cut at beat `at`
+    collage.duplicate {track, start, to_track?}  a copy right after the clip (on lane `to_track`)
+    collage.own_lane {track, start}            the clip goes to the first empty lane of its role
+    collage.fx {track, move, amount, character?}  an effect on the lane: one stock device, one amount (0..100)
+
+An edited clip plays a prepared file: the app cuts `source[in:out]` (seconds), reversed and faded as asked, into
+`<sets_dir>/collage/<song>/clips/<sha1>.wav` with a sidecar that says how (zpkt.live.collage.prepare), and the clip
+in Live is replaced by a clip of that whole file. Live has no clip fades the LOM can reach, and trimming a clip in
+Live crashed it, so nothing is ever trimmed there. A clip's gain is Live's own clip gain. An effect is a move
+(zpkt.app.collage_moves): a stock device on the lane's track, written as a batch like `live.change`'s and undone as
+one.
 
 A lane is its track's index among the set's tracks; a clip is its lane and its start in beats. The changing ones
 are moves (zpkt.app.effects): the bus holds them to the page's set and to the lock, and refuses them from an agent.
@@ -19,7 +31,9 @@ the clip that was there.
 
 Undo: every change is one History row, an entry of kind "collage" (zpkt.app.history) that keeps a snapshot of the
 lanes it touched from before and after (`lanes`: {"from", "to"}). Undo puts "from" back, redo "to"
-(zpkt.live.collage.restore). Moves of one clip by one hand within a few seconds are one row.
+(zpkt.live.collage.restore): prepared files stay on disk, so a clip that goes back to one finds it. Moves of one
+clip by one hand within a few seconds are one row, and so are edits of one clip, and changes of one effect on one
+lane (an entry of kind "change": its values and the device it added, as a batch's).
 """
 
 from __future__ import annotations
@@ -28,14 +42,16 @@ import contextlib
 import json
 import math
 import os
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from zpkt.app import deskstate, effects
+from zpkt.app import change, collage_moves, deskstate, effects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
+from zpkt.app.history import same
+from zpkt.live import chain, config
 from zpkt.live import collage as live_collage
-from zpkt.live import config
 from zpkt.live.transport import LiveError
 
 if TYPE_CHECKING:
@@ -44,6 +60,9 @@ if TYPE_CHECKING:
 IN_THE_WAY = 409
 AUDIO = (".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg")
 MAX_TRAY = 400  # sounds the tray gives at most
+UNREADABLE = 422
+FAILED = 502  # Live did not do what the checks let through
+SEEN_S = 60.0  # how long the lanes as last read may stand in for a read before an edit
 
 
 @contextlib.contextmanager
@@ -137,21 +156,68 @@ def tray_sounds(desk: Desk) -> list[dict[str, Any]]:
 # ---- reads ---------------------------------------------------------------------------------------------------------
 
 
+def clips_dir(desk: Desk) -> Path:
+    """Where the song's prepared files are kept: `<sets_dir>/collage/<song>/clips`."""
+    return config.rig().sets_dir / "collage" / desk.settings.set_name / "clips"
+
+
 def look(desk: Desk) -> live_collage.Collage:
-    found = live_collage.read(desk.conn)
+    """Read the lanes, their clips and their moves' devices from Live (one call), and keep what was read: the
+    files `collage.peaks` may draw (every clip's file and the source it was cut from), and the lanes themselves,
+    which stand in for a read before the next edit."""
+    found = live_collage.read(desk.conn, collage_moves.spec())
+    folder = clips_dir(desk)
+    files = {c["file"] for lane in found["lanes"] for c in lane["clips"]}
+    files |= {str(live_collage.edit_of(f, folder)["source"]) for f in files}
     with desk.lock:
-        desk.collage_files = {c["file"] for lane in found["lanes"] for c in lane["clips"]}
+        desk.collage_files = files
+        desk.collage_seen = (time.monotonic(), found)
     return found
+
+
+def seen(desk: Desk) -> live_collage.Collage:
+    """The lanes as last read, when that was not long ago; else a read. An edit that finds its clip playing
+    another file than this says reads again (zpkt.live.collage.Stale)."""
+    with desk.lock:
+        kept = desk.collage_seen
+    if kept is not None and time.monotonic() - kept[0] < SEEN_S:
+        return kept[1]
+    return look(desk)
+
+
+def clip_in(found: live_collage.Collage, track: int, start: float) -> live_collage.Clip | None:
+    lane = next((x for x in found["lanes"] if x["index"] == track), None)
+    return next((c for c in (lane or {"clips": []})["clips"] if abs(c["start"] - start) < live_collage.NEAR), None)
+
+
+def lane_fx(lane: live_collage.Lane) -> dict[str, Any]:
+    """A lane's moves as its devices say them: {move: {"amount", "character", "on"}}, only the moves it has."""
+    out = {}
+    for m in collage_moves.MOVES:
+        got = collage_moves.state(m, lane["devices"].get(m["device"]))
+        if got is not None:
+            out[m["id"]] = got
+    return out
 
 
 def read(desk: Desk, cmd: Command) -> Reply:
     """Everything the Collage mode draws: {"has_collage", "tempo", "beats_per_bar", "bars" (the song's length in
-    bars), "lanes": [{"index", "name", "role", "color", "clips": [{"id", "start", "end", "name", "file", ...}]}]}.
-    One call to Live."""
+    bars), "moves" (the effects table, as the page draws it), "lanes": [{"index", "name", "role", "color", "fx":
+    {move: {"amount", "character", "on"}}, "clips": [{"id", "start", "end", "name", "file", "gain_db", "edit":
+    {"source", "in", "out", "fade_in", "fade_out", "reversed", "source_seconds"}, ...}]}]}. One call to Live."""
     found = look(desk)
     per = found["beats_per_bar"] or 4.0
     bars = max(1, math.ceil(found["song_beats"] / per - 1e-6))
-    return 200, {"ok": True, **found, "bars": bars}
+    folder = clips_dir(desk)
+    lanes = [
+        {
+            **{k: v for k, v in lane.items() if k not in ("devices", "clips")},
+            "fx": lane_fx(lane),
+            "clips": [{**c, "edit": live_collage.edit_of(c["file"], folder)} for c in lane["clips"]],
+        }
+        for lane in found["lanes"]
+    ]
+    return 200, {"ok": True, **found, "lanes": lanes, "bars": bars, "moves": collage_moves.public()}
 
 
 def tray(desk: Desk, cmd: Command) -> Reply:
@@ -160,8 +226,9 @@ def tray(desk: Desk, cmd: Command) -> Reply:
 
 
 def peaks(desk: Desk, cmd: Command) -> Reply:
-    """{"file", "n"?}: [min, max] pairs across the file ("peaks"), to draw it, and its length ("seconds"). Only a tray sound's file or a collage clip's
-    file is read: any other path is refused (403). No Live, unless the file is not yet known: then the lanes are
+    """{"file", "n"?}: [min, max] pairs across the file ("peaks"), to draw it, and its length ("seconds"). Only a
+    tray sound's file, a collage clip's file or the source an edited clip was cut from is read: any other path is
+    refused (403). No Live, unless the file is not yet known: then the lanes are
     read once more."""
     file = cmd.args.get("file")
     if not isinstance(file, str) or not file:
@@ -210,6 +277,8 @@ def row(
 
 def changed(desk: Desk) -> None:
     """A clip came, went or moved: what the app read of the song is stale, and the pages read it again."""
+    with desk.lock:
+        desk.collage_seen = None
     desk.forget_arrangement()
     desk.push({"t": "arr"})
 
@@ -226,7 +295,8 @@ def swap(desk: Desk, entry: dict[str, Any], forward: bool) -> list[str]:
             raise
         return ["the collage: Live did not put it back"]
     changed(desk)
-    return [f"{name}: the lane is gone" for name in did["missing"]]
+    lost = [f"{name}: it would lie over another clip, so it was not put back" for name in did["lost"]]
+    return [*(f"{name}: the lane is gone" for name in did["missing"]), *lost]
 
 
 # ---- moves ---------------------------------------------------------------------------------------------------------
@@ -298,6 +368,322 @@ def delete(desk: Desk, cmd: Command) -> Reply:
     return 200, {"ok": True, "clip": gone, "entry": entry}
 
 
+# ---- the clip sheet: slice, fade, reverse, gain, split, copy --------------------------------------------------------
+
+
+def blocked_reply(did: Any) -> Reply:
+    refused = cast(live_collage.Blocked, did)
+    return IN_THE_WAY, {"error": refused["error"], "blocked": refused["blocked"]}
+
+
+def edit_args(args: Any) -> tuple[dict[str, Any], float | None]:
+    """What a `collage.edit` asks: (the edit's values it names, the gain in dB or None)."""
+    asked: dict[str, Any] = {}
+    for key in ("in", "out", "fade_in", "fade_out"):
+        v = args.get(key)
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v) or v < 0:
+            raise BadRequest(f"{key!r} is seconds from 0, not {v!r}")
+        asked[key] = round(float(v), 6)
+    if args.get("reversed") is not None:
+        if not isinstance(args["reversed"], bool):
+            raise BadRequest("'reversed' is true or false")
+        asked["reversed"] = args["reversed"]
+    gain = args.get("gain_db")
+    if gain is not None:
+        lo, hi = live_collage.GAIN_DB
+        if (
+            isinstance(gain, bool)
+            or not isinstance(gain, int | float)
+            or not math.isfinite(gain)
+            or not lo <= gain <= hi
+        ):
+            raise BadRequest(f"'gain_db' is {lo:g} to +{hi:g} decibels, not {gain!r}")
+        gain = float(gain)
+    if not asked and gain is None:
+        raise BadRequest("the body needs one of 'in', 'out', 'fade_in', 'fade_out', 'reversed' or 'gain_db'")
+    return asked, gain
+
+
+def cut(desk: Desk, edit: dict[str, Any]) -> str:
+    """The file that plays `edit`: the source itself when the edit is the whole of it, else its prepared file."""
+    if live_collage.is_whole(edit):
+        return str(edit["source"])
+    return str(
+        live_collage.prepare(
+            edit["source"],
+            clips_dir(desk),
+            edit["in"],
+            edit["out"],
+            edit["fade_in"],
+            edit["fade_out"],
+            edit["reversed"],
+        )
+    )
+
+
+class Unreadable(Exception):
+    """A clip's source file cannot be read (it is gone, or no sound file)."""
+
+
+def source_edit(desk: Desk, clip: live_collage.Clip) -> dict[str, Any]:
+    """How the clip is cut now; Unreadable when its source is not there to cut again."""
+    old = live_collage.edit_of(clip["file"], clips_dir(desk))
+    if not old["source_seconds"] or not Path(old["source"]).is_file():
+        raise Unreadable(f"{clip['name'] or 'the clip'}: its sound file ({Path(old['source']).name}) is not there")
+    return old
+
+
+def with_clip(desk: Desk, track: int, start: float, act: Any) -> Reply:
+    """Run `act(found, clip)` on the clip at `start` of lane `track`, as the lanes were last read; when the clip is
+    not there, or Live says it plays another file by now, the lanes are read once more and it is run again."""
+    for fresh in (False, True):
+        found = look(desk) if fresh else seen(desk)
+        clip = clip_in(found, track, start)
+        if clip is None:
+            continue
+        try:
+            reply: Reply = act(found, clip)
+            return reply
+        except live_collage.Stale:
+            continue
+        except ValueError as exc:  # zpkt.live.collage's: numbers that do not fit, a track that is no lane
+            raise BadRequest(str(exc)) from None
+        except Unreadable as exc:
+            return UNREADABLE, {"error": str(exc)}
+        except (OSError, RuntimeError) as exc:  # soundfile's, cutting a file
+            if isinstance(exc, LiveError | BadRequest | Refused):
+                raise
+            return UNREADABLE, {"error": f"the sound file could not be cut: {exc}"}
+    raise BadRequest(f"no clip starts at beat {start:g} on that lane")
+
+
+def db_words(db: float) -> str:
+    return f"{db:+.1f}".rstrip("0").rstrip(".") if abs(db) > 1e-9 else "0"
+
+
+def edit_words(role: str, old: dict[str, Any], new: dict[str, Any], gain: float | None) -> str:
+    """The History row of an edit: the first thing it changed."""
+    if old["reversed"] != new["reversed"]:
+        return f"Reversed {role} clip" if new["reversed"] else f"{role} clip plays forwards again"
+    if abs(old["in"] - new["in"]) > 1e-6 or abs(old["out"] - new["out"]) > 1e-6:
+        return f"Trimmed {role} clip"
+    for key, word in (("fade_in", "in"), ("fade_out", "out")):
+        if abs(old[key] - new[key]) > 1e-6:
+            return f"Faded {word} {role} clip {new[key]:.2f} s" if new[key] else f"No fade {word} on {role} clip"
+    return f"{role} clip to {db_words(gain or 0.0)} dB"
+
+
+def edit(desk: Desk, cmd: Command) -> Reply:
+    """Slice, fade, reverse or set the gain of a clip: {"track", "start", "in"?, "out"?, "fade_in"?, "fade_out"?,
+    "reversed"? (seconds into the clip's source; what is left out stays as it is), "gain_db"?}. When the cut
+    changes, the clip is replaced by a clip of the prepared file, in one call to Live; when "in" moves (the end,
+    for a reversed clip), the clip starts as much later, so the sound stays where it was on the timeline. A longer
+    clip that would lie over its neighbour is 409 with "blocked"; nothing has changed. Only "gain_db": only the
+    gain is set."""
+    track, start = lane_arg(cmd.args), beat_arg(cmd.args, "start")
+    asked, gain = edit_args(cmd.args)
+
+    def act(found: live_collage.Collage, clip: live_collage.Clip) -> Reply:
+        old = source_edit(desk, clip)
+        new = {**old, **asked}
+        live_collage.check_edit(new)
+        recut = any(
+            old[k] != new[k] if k == "reversed" else abs(old[k] - new[k]) > 1e-6 for k in live_collage.EDIT_KEYS
+        )
+        if not recut and gain is None:
+            return 200, {"ok": True, "clip": clip, "entry": None}
+        did: Any
+        if recut:
+            tempo = found["tempo"]
+            later = (old["out"] - new["out"]) if new["reversed"] else (new["in"] - old["in"])
+            to = start + later * tempo / 60.0
+            if to < -1e-6:
+                raise BadRequest("the clip would start before the song does")
+            length = (new["out"] - new["in"]) * tempo / 60.0
+            did = live_collage.swap(desk.conn, track, start, cut(desk, new), max(0.0, to), length, clip["file"], gain)
+            if "error" in did:
+                return blocked_reply(did)
+        else:
+            assert gain is not None
+            did = live_collage.set_gain(desk.conn, track, start, gain, clip["file"])
+        now = did["clip"]
+        with desk.lock:
+            desk.collage_files |= {now["file"], str(old["source"])}
+        changed(desk)
+        role = live_collage.role_of(lane_name(did["after"], track))
+        words = edit_words(role, old, new, gain)
+        place = {"from": [track, start], "to": [track, now["start"]]}
+        entry = row(desk, cmd, "edit", words, did["before"], did["after"], place)
+        return 200, {"ok": True, "clip": {**now, "edit": {**new}}, "entry": entry}
+
+    return with_clip(desk, track, start, act)
+
+
+def split(desk: Desk, cmd: Command) -> Reply:
+    """Cut a clip in two: {"track", "start", "at" (a beat inside the clip)}. Each half plays a prepared file of its
+    own; the cut gets no fade (the fade in stays on the left half, the fade out on the right). The answer has both
+    ("clips"), and the right one as "clip"."""
+    track, start, at = lane_arg(cmd.args), beat_arg(cmd.args, "start"), beat_arg(cmd.args, "at")
+
+    def act(found: live_collage.Collage, clip: live_collage.Clip) -> Reply:
+        old = source_edit(desk, clip)
+        t = (at - start) * 60.0 / found["tempo"]  # seconds into what the clip plays
+        length = old["out"] - old["in"]
+        least = live_collage.MIN_SECONDS
+        if not least <= t <= length - least:
+            raise BadRequest(f"'at' is a beat inside the clip, at least {least:g} s from each end")
+        if old["reversed"]:  # it plays from "out" back to "in": the left half is the source's later part
+            left, right = {**old, "in": old["out"] - t}, {**old, "out": old["out"] - t}
+        else:
+            left, right = {**old, "out": old["in"] + t}, {**old, "in": old["in"] + t}
+        left.update(fade_in=min(old["fade_in"], t), fade_out=0.0)
+        right.update(fade_in=0.0, fade_out=min(old["fade_out"], length - t))
+        did = live_collage.split(desk.conn, track, start, at, cut(desk, left), cut(desk, right), clip["file"])
+        with desk.lock:
+            desk.collage_files |= {c["file"] for lane in did["after"] for c in lane["clips"]}
+        changed(desk)
+        role = live_collage.role_of(lane_name(did["after"], track))
+        entry = row(desk, cmd, "split", f"Split {role} clip at {where(at, per_bar(desk))}", did["before"], did["after"])
+        made = [c for c in did["after"][0]["clips"] if start - 1e-6 <= float(c["start"]) <= at + 1e-6]
+        return 200, {"ok": True, "clip": did["clip"], "clips": made, "entry": entry}
+
+    return with_clip(desk, track, start, act)
+
+
+def duplicate(desk: Desk, cmd: Command) -> Reply:
+    """A copy of a clip right after it: {"track", "start", "to_track"? (another lane; the same beat)}. 409 with
+    "blocked" when a clip lies there; nothing has changed. The answer has the copy."""
+    track, start = lane_arg(cmd.args), beat_arg(cmd.args, "start")
+    dest = lane_arg(cmd.args, "to_track") if cmd.args.get("to_track") is not None else track
+    with asking():
+        did = live_collage.duplicate(desk.conn, track, start, dest)
+    if "error" in did:
+        return blocked_reply(did)
+    done = did
+    changed(desk)
+    role = live_collage.role_of(lane_name(done["after"], track))
+    onto = "" if dest == track else f" onto {lane_name(done['after'], dest)}"
+    entry = row(desk, cmd, "duplicate", f"Duplicated {role} clip{onto}", done["before"], done["after"])
+    return 200, {"ok": True, "clip": done["clip"], "entry": entry}
+
+
+def own_lane(desk: Desk, cmd: Command) -> Reply:
+    """Move a clip to the first empty lane of its role, at the same beat: {"track", "start"}. So an effect on that
+    lane is the clip's own. 409 when the role has no empty lane; nothing has changed. A clip that is alone on its
+    lane already stays ("alone": true)."""
+    track, start = lane_arg(cmd.args), beat_arg(cmd.args, "start")
+    found = look(desk)
+    lane = next((x for x in found["lanes"] if x["index"] == track), None)
+    clip = clip_in(found, track, start)
+    if lane is None or clip is None:
+        raise BadRequest(f"no clip starts at beat {start:g} on that lane")
+    if len(lane["clips"]) == 1:
+        return 200, {"ok": True, "clip": clip, "entry": None, "alone": True}
+    free = next((x for x in found["lanes"] if x["role"] == lane["role"] and not x["clips"]), None)
+    if free is None:
+        return IN_THE_WAY, {"error": f"every {lane['role']} lane has clips: none is empty", "blocked": []}
+    dest = free["index"]
+    with asking():
+        before = live_collage.snapshot(desk.conn, [track, dest])
+        did = live_collage.move(desk.conn, track, start, start, dest)
+    if "error" in did:
+        return blocked_reply(did)
+    now = did["clip"]
+    after = live_collage.snapshot(desk.conn, [track, dest])
+    changed(desk)
+    words = f"Moved {lane['role']} clip to its own lane, {free['name']}"
+    entry = row(desk, cmd, "move", words, before, after, {"from": [track, start], "to": [dest, now["start"]]})
+    return 200, {"ok": True, "clip": now, "entry": entry, "lane": free["name"]}
+
+
+# ---- effects: a move on a lane -------------------------------------------------------------------------------------
+
+
+def fx(desk: Desk, cmd: Command) -> Reply:
+    """Set a move on a lane: {"track", "move" (zpkt.app.collage_moves: reverb, delay, filter, eq, pump, drive,
+    transients), "amount" (0 to 100), "character"? (one of the move's; left out: the one it has, else its first)}.
+    The move's stock device is added to the lane's track when it is not there (in the moves' order, Reverb and
+    Delay last), its parameters are written, and it is switched off at the move's off amount (0; 50 for a move
+    that goes both ways) and on at any other. One History row (kind "change"), which undo takes back: the values,
+    and the device if this added it. 422 with a sentence when Live's device lacks a parameter the table names."""
+    track = lane_arg(cmd.args)
+    move = collage_moves.BY_ID.get(str(cmd.args.get("move")))
+    if move is None:
+        raise BadRequest(f"'move' is one of {', '.join(collage_moves.BY_ID)}")
+    amount = cmd.args.get("amount")
+    if isinstance(amount, bool) or not isinstance(amount, int | float) or not 0 <= amount <= 100:
+        raise BadRequest("'amount' is a number from 0 to 100")
+    amount = float(amount)
+    cid = cmd.args.get("character")
+    if cid is not None and collage_moves.character(move, str(cid)) is None:
+        have = ", ".join(c["id"] for c in move.get("characters") or []) or "none"
+        raise BadRequest(f"{move['name']} has no character {cid!r}; it has: {have}")
+    with asking():
+        found = live_collage.fx_device(desk.conn, track, move["device"])
+    lane = str(found["track"])
+    if found["same_name"] > 1:
+        raise BadRequest(
+            f'{found["same_name"]} tracks are named "{lane}": rename one, so the effect lands on this lane'
+        )
+    device = found["device"]
+    now = collage_moves.state(move, device)
+    if cid is None and now is not None:
+        cid = now["character"]
+    char = collage_moves.character(move, None if cid is None else str(cid))
+    off = abs(amount - collage_moves.off_at(move)) < 1e-9
+    told = {"amount": amount, "character": char["id"] if char else None, "on": not off}
+    if device is None and off:
+        return 200, {"ok": True, "fx": told, "track": lane, "entry": None, "added": False}
+    why = collage_moves.words(move, amount, char, lane)
+    entry = desk.history.change_run(cmd.who, why, ["fx", lane, move["id"]])
+    batch = change.Batch(entry)
+    desk.monitor.leave_pin()  # a change made while the Pin is heard starts from Now
+    failed: Reply | None = None
+    try:
+        if device is None:
+            at = collage_moves.place(list(found["chain"]), move)
+            step = change.Step(1, "add", lane, f'add "{move["device"]}" on "{lane}"', device=move["device"], at=at)
+            with contextlib.suppress(change.StepFailed):  # it is on the lane, at another place than asked: let it be
+                change.add_device(desk, batch, step)
+            device = live_collage.fx_device(desk.conn, track, move["device"])["device"]
+            if device is None:
+                raise chain.ChainError(f"Live did not put {move['device']} on {lane}")
+        params = device["params"]
+        pairs: list[list[Any]] = [
+            [f"{lane}/{move['device']}/{name}", raw, name]
+            for name, raw in collage_moves.plan(move, amount, char, params)
+            if not same(params[name]["value"], raw)
+        ]
+        if pairs:
+            desk.history.expect_writes(pairs)
+            if missing := desk.write_anywhere([p[:2] for p in pairs]):
+                raise chain.ChainError(f"Live did not take {', '.join(missing)}")
+            for key, raw, name in pairs:
+                desk.history.change_value(entry, key, [params[name]["shown"], params[name]["value"]], raw)
+    except collage_moves.Missing as exc:
+        failed = UNREADABLE, {"error": str(exc)}
+    except (chain.ChainError, LiveError) as exc:
+        if isinstance(exc, LiveError) and exc.result is None:
+            raise
+        failed = FAILED, {"error": f"{move['name']} on {lane}: {str(exc)[:300]}"}
+    kept = desk.history.change_done(entry, {})
+    if batch.added:
+        with desk.lock:
+            desk.descriptions.clear()  # a chain changed: a kept range may belong to another device now
+    with desk.lock:
+        desk.collage_seen = None
+    desk.history.flush_changes()
+    desk.push(desk.history.view())
+    desk.push_app(desk.monitor.message())
+    if failed is not None:
+        if batch.added:
+            failed[1]["added"] = True  # the device is on the lane (undo takes it off); its values were not set
+        return failed
+    return 200, {"ok": True, "fx": told, "track": lane, "entry": kept and kept["id"], "added": bool(batch.added)}
+
+
 # ---- the table -----------------------------------------------------------------------------------------------------
 
 COMMANDS = {
@@ -307,6 +693,11 @@ COMMANDS = {
     "collage.add": add,
     "collage.move": move,
     "collage.delete": delete,
+    "collage.edit": edit,
+    "collage.split": split,
+    "collage.duplicate": duplicate,
+    "collage.own_lane": own_lane,
+    "collage.fx": fx,
 }
 NO_LIVE = ("collage.tray",)  # reads only the tray's file
 

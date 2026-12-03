@@ -1,8 +1,13 @@
 """A collage's lanes and their audio clips: the part of zpkt.live.collage that runs inside Live.
 
 zpkt.live.collage sends this file above one line that calls one function here, so each call to Live is one short
-piece of work: read the lanes, add a clip, move one, delete one, snapshot lanes or put them back. Times are beats
+piece of work: read the lanes, add a clip, move one, delete one, swap a clip's file (an edit), split one, copy
+one, set its gain in dB, snapshot lanes or put them back, and read a lane's effect devices. Times are beats
 (quarter notes) on the Arrangement's timeline. Nothing here uses Session view.
+
+A clip is never trimmed here by its loop_start and loop_end, and no track is ever made: Live 12 crashed shortly
+after a probe that did both (3 December 2026). An edited clip plays a whole file of its own, which the app cut
+(zpkt.live.collage.prepare), so an edit is: the clip goes, a clip of the new file comes.
 
 A collage lane is an audio track inside a group track whose name starts with "Collage" (any case). Nothing here
 reads or writes a track outside such a group, or a monitor track ("mon ..."). A lane's tracks are named by index
@@ -28,6 +33,7 @@ LOOP_EPS = 1e-4  # seconds: two loop edges closer than this are the same
 GROUP_WORD = "collage"  # a group track whose name starts with this (any case) holds the collage's lanes
 MONITOR_PREFIX = "mon "  # the mix desk's monitor tracks: never a lane
 PROPS = ("name", "color", "muted", "gain")  # what a kept or made clip is given back as the snapshot has it
+GAIN_STEPS = 14  # halvings of clip.gain that find a gain under 0 dB: to a hundredth of a dB
 
 
 def bar_beats(song) -> float:  # song: Live's Song
@@ -82,31 +88,97 @@ def clip_info(clip) -> dict[str, Any]:
         "loop_start": float(clip.loop_start),
         "loop_end": float(clip.loop_end),
         "gain": float(clip.gain),
+        "gain_db": shown_db(clip),
         "warping": bool(clip.warping),
         "color": int(clip.color or 0),
         "muted": bool(clip.muted),
     }
 
 
+def shown_db(clip) -> float | None:
+    """The clip's gain in dB as Live shows it (gain_display_string: "-6.20 dB"); None for "-inf dB" and for a text
+    that is no number."""
+    text = str(clip.gain_display_string).strip().lower().replace("db", "").strip()
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return None if value != value or value in (float("inf"), float("-inf")) else value
+
+
+def put_gain_db(clip, db: float) -> None:
+    """Set the clip's gain to `db` decibels. Live 12 (measured, 3 December 2026): clip.gain 0.4 shows 0 dB; above
+    it the scale is linear (+0.1 is +4 dB, 1.0 is +24 dB); below it is a curve (0.3 shows -6.2 dB, 0.1 -30.6 dB,
+    0 -inf), so a value under 0 dB is found by halving on clip.gain and reading what Live shows."""
+    if db >= 0.0:
+        clip.gain = min(1.0, 0.4 + db / 40.0)
+        return
+    low, high = 0.0, 0.4
+    for _ in range(GAIN_STEPS):
+        mid = (low + high) / 2.0
+        clip.gain = mid
+        got = shown_db(clip)
+        if got is None or got < db:
+            low = mid
+        else:
+            high = mid
+    clip.gain = high
+
+
 def audio_clips(track) -> list[Any]:
     return [c for c in track.arrangement_clips if c.is_audio_clip]
 
 
-def lane_look(index: int, track) -> dict[str, Any]:
+def param_info(p) -> dict[str, Any]:
+    """A device parameter as the app's moves read it: its raw value and range, what it shows, and a list's items."""
+    return {
+        "value": float(p.value),
+        "min": float(p.min),
+        "max": float(p.max),
+        "shown": str(p.str_for_value(p.value)),
+        "items": [str(i) for i in p.value_items] if p.is_quantized else [],
+    }
+
+
+def device_look(device, names=None) -> dict[str, Any]:
+    """A device's switch and its parameters by name (only `names`, when given)."""
+    params = list(device.parameters)
+    on = next((p for p in params if str(p.name) == "Device On"), None)
+    return {
+        "on": bool(on.value) if on is not None else True,
+        "params": {str(p.name): param_info(p) for p in params if names is None or str(p.name) in names},
+    }
+
+
+def lane_fx(track, fx) -> dict[str, Any]:
+    """The lane's effect devices that `fx` names ({device name: [parameter names]}): the first device of each
+    name on the track's chain, with its switch and those parameters."""
+    out: dict[str, Any] = {}
+    if not fx:
+        return out
+    for d in track.devices:
+        name = str(d.name)
+        if name in fx and name not in out:
+            out[name] = device_look(d, set(fx[name]))
+    return out
+
+
+def lane_look(index: int, track, fx=None) -> dict[str, Any]:
     return {
         "index": index,
         "name": str(track.name),
         "role": role_of(track.name),
         "color": colour(track.color),
         "clips": [clip_info(c) for c in audio_clips(track)],
+        "devices": lane_fx(track, fx),
     }
 
 
-def collage_look(song) -> dict[str, Any]:
+def collage_look(song, fx=None) -> dict[str, Any]:
     """The collage as it is: tempo, bar, whether the set has a Collage group, its lanes and their clips, and how
-    long the song is in beats."""
+    long the song is in beats. `fx` ({device name: [parameter names]}) asks for those devices of each lane too."""
     tracks = list(song.tracks)
-    lanes = [lane_look(i, t) for i, t in enumerate(tracks) if is_lane(t)]
+    lanes = [lane_look(i, t, fx) for i, t in enumerate(tracks) if is_lane(t)]
     end = max([float(song.song_length)] + [c["end"] for lane in lanes for c in lane["clips"]])
     return {
         "tempo": float(song.tempo),
@@ -163,20 +235,6 @@ def refused(why: str, error: str) -> dict[str, Any]:
     return {"error": error, "why": why}
 
 
-def put_loop(clip, loop_start: float, loop_end: float) -> None:
-    """Play [loop_start, loop_end) of the file (seconds, for an unwarped clip). GUESS: Live refuses a start at or
-    past the end (and an end at or before the start), so the one that keeps them apart goes first; and the clip's
-    end on the timeline follows the part that plays."""
-    if abs(float(clip.loop_start) - loop_start) < LOOP_EPS and abs(float(clip.loop_end) - loop_end) < LOOP_EPS:
-        return
-    if loop_start >= float(clip.loop_end) - LOOP_EPS:
-        clip.loop_end = loop_end
-        clip.loop_start = loop_start
-    else:
-        clip.loop_start = loop_start
-        clip.loop_end = loop_end
-
-
 def put_props(clip, info) -> None:
     """Give a clip the values `info` (clip_info) has of it. Warping is never switched here: Live 12 re-warps a clip
     switched on with a tempo of its own guessing, which moves its timing."""
@@ -186,15 +244,14 @@ def put_props(clip, info) -> None:
 
 
 def make_clip(track, info) -> Any:
-    """A clip made again from `info` (clip_info) at info["start"], when there is no clip of it left to duplicate.
-    Live 12 (measured): create_audio_clip(path, position) puts the whole file there, warped; switched to unwarped
-    at once, as `clip_add` does, it is file seconds * tempo / 60 beats long. GUESS: the part that plays is then
-    set by loop_start and loop_end, and the clip stays where it was put."""
+    """A clip made again from `info` (clip_info) at info["start"], when there is no clip of it left to duplicate:
+    the whole file, unwarped unless `info` says warped. Live 12 (measured): create_audio_clip(path, position) puts
+    the whole file there, warped; switched to unwarped at once it is file seconds * tempo / 60 beats long. Its loop
+    is never set: a clip someone trimmed by hand in Live comes back whole (the collage's own edits play whole
+    files, so they come back as they were)."""
     clip = track.create_audio_clip(str(info["file"]), float(info["start"]))
     if not info.get("warping", False):
         clip.warping = False
-    if "loop_start" in info and "loop_end" in info:
-        put_loop(clip, float(info["loop_start"]), float(info["loop_end"]))
     put_props(clip, info)
     return clip
 
@@ -265,6 +322,137 @@ def clip_delete(song, index: int, start: float):
     info = clip_info(clip)
     track.delete_clip(clip)
     return {"clip": info}
+
+
+def fx_device(song, index: int, device: str):
+    """What a move needs of lane `index` before it sets an effect: the lane's name, how many tracks and returns of
+    the set have that name (the app writes values by track name), the chain's device names, and the first device
+    called `device` with every parameter (None when the lane has none)."""
+    try:
+        track = lane(song, index)
+    except NotALane as exc:
+        return refused("lane", str(exc))
+    name = str(track.name)
+    found = next((d for d in track.devices if str(d.name) == device), None)
+    return {
+        "track": name,
+        "same_name": sum(1 for t in list(song.tracks) + list(song.return_tracks) if str(t.name) == name),
+        "chain": [str(d.name) for d in track.devices],
+        "device": device_look(found) if found is not None else None,
+    }
+
+
+def found_clip(song, index: int, start: float, expect: str):
+    """(track, clip, None) for the clip at `start` of lane `index`, or (None, None, a refusal). `expect` is the
+    file the asker thinks the clip plays ("" for any): another file is the refusal "stale", and nothing changes."""
+    try:
+        track = lane(song, index)
+    except NotALane as exc:
+        return None, None, refused("lane", str(exc))
+    clip = clip_at(track, start)
+    if clip is None:
+        return None, None, refused("clip", f"no clip starts at beat {start:g} on {track.name!s}")
+    if expect and str(clip.file_path) != expect:
+        return None, None, refused("stale", f"the clip at beat {start:g} on {track.name!s} plays another file now")
+    return track, clip, None
+
+
+def lane_snap(index: int, track) -> dict[str, Any]:
+    return {"index": index, "name": str(track.name), "clips": [clip_info(c) for c in audio_clips(track)]}
+
+
+def fresh_clip(track, file: str, at: float, info) -> Any:
+    """A clip of the whole of `file` at beat `at`, unwarped, with the name, colour, mute and gain of `info`."""
+    clip = track.create_audio_clip(file, at)
+    clip.warping = False
+    put_props(clip, info)
+    return clip
+
+
+def clip_swap(song, index: int, start: float, file: str, to: float, length: float, expect: str = "", gain_db=None):
+    """An edit: the clip at `start` of lane `index` goes, and a clip of the whole of `file` (which the app cut:
+    zpkt.live.collage.prepare) comes at beat `to`, unwarped, with the old one's name, colour, mute and gain
+    (`gain_db`, when given, is its gain instead). `length` is the new file's length in beats: a clip in the way of
+    [to, to + length) refuses the edit before anything changes. The lane before and after comes back, for undo."""
+    track, clip, no = found_clip(song, index, start, expect)
+    if no:
+        return no
+    found = in_the_way(track, to, to + length, skip=clip)
+    if found:
+        return blocked(str(track.name), found)
+    before = lane_snap(index, track)
+    info = clip_info(clip)
+    track.delete_clip(clip)
+    made = fresh_clip(track, file, to, info)
+    found = in_the_way(track, float(made.start_time), float(made.end_time), skip=made)
+    if found:  # Live made it longer than the file said: nothing may be cut, so the old clip is put back
+        track.delete_clip(made)
+        make_whole(track, info)
+        return blocked(str(track.name), found)
+    if gain_db is not None:
+        put_gain_db(made, float(gain_db))
+    return {"clip": clip_info(made), "before": [before], "after": [lane_snap(index, track)]}
+
+
+def make_whole(track, info) -> Any:
+    """A clip made again from `info` as a whole file (never trimmed by its loop)."""
+    return fresh_clip(track, str(info["file"]), float(info["start"]), info)
+
+
+def clip_gain(song, index: int, start: float, gain_db: float, expect: str = ""):
+    """Set the gain of the clip at `start` of lane `index` to `gain_db` decibels; nothing else changes."""
+    track, clip, no = found_clip(song, index, start, expect)
+    if no:
+        return no
+    before = lane_snap(index, track)
+    put_gain_db(clip, float(gain_db))
+    return {"clip": clip_info(clip), "before": [before], "after": [lane_snap(index, track)]}
+
+
+def clip_split(song, index: int, start: float, at: float, left: str, right: str, expect: str = ""):
+    """Cut the clip at `start` of lane `index` in two at beat `at`: it goes, a clip of the file `left` comes at
+    `start` and one of `right` at `at` (the app cut both files), each with the old one's name, colour, mute and
+    gain. Together they are as long as the clip was, so nothing else is in their way."""
+    track, clip, no = found_clip(song, index, start, expect)
+    if no:
+        return no
+    info = clip_info(clip)
+    if not info["start"] + TOUCH < at < info["end"] - TOUCH:
+        return refused("at", f"beat {at:g} is not inside the clip ({info['start']:g} to {info['end']:g})")
+    before = lane_snap(index, track)
+    track.delete_clip(clip)
+    one = fresh_clip(track, left, info["start"], info)
+    two = fresh_clip(track, right, at, info)
+    return {
+        "clip": clip_info(two),
+        "clips": [clip_info(one), clip_info(two)],
+        "before": [before],
+        "after": [lane_snap(index, track)],
+    }
+
+
+def clip_duplicate(song, index: int, start: float, to_index: int):
+    """A copy of the clip at `start` of lane `index` right after it, on lane `to_index` (the same lane, or
+    another): refused, before anything changes, when a clip lies where the copy would."""
+    try:
+        track, target = lane(song, index), lane(song, to_index)
+    except NotALane as exc:
+        return refused("lane", str(exc))
+    clip = clip_at(track, start)
+    if clip is None:
+        return refused("clip", f"no clip starts at beat {start:g} on {track.name!s}")
+    to, length = float(clip.end_time), float(clip.end_time) - float(clip.start_time)
+    found = in_the_way(target, to, to + length)
+    if found:
+        return blocked(str(target.name), found)
+    lanes = sorted({index, to_index})
+    tracks = list(song.tracks)
+    before = [lane_snap(i, tracks[i]) for i in lanes]
+    copy = target.duplicate_clip_to_arrangement(clip, to)
+    if copy is None:  # GUESS: Live returns the copy; if it does not, the copy is the clip that starts at `to`
+        copy = clip_at(target, to)
+    tracks = list(song.tracks)
+    return {"clip": clip_info(copy), "before": before, "after": [lane_snap(i, tracks[i]) for i in lanes]}
 
 
 def lanes_snapshot(song, indexes) -> list[dict[str, Any]]:
@@ -342,6 +530,11 @@ def lanes_restore(song, snapshot) -> dict[str, Any]:
     for track, _, going in plan:
         for c in going:
             track.delete_clip(c)
+    lost = []
     for track, w in later:
-        make_clip(track, w)
-    return {"missing": missing}
+        made = make_clip(track, w)
+        if in_the_way(track, float(made.start_time), float(made.end_time), skip=made):
+            # it came back longer than it was (trimmed by hand in Live): it would cut its neighbour, so it goes
+            track.delete_clip(made)
+            lost.append(str(w.get("name") or "a clip"))
+    return {"missing": missing, "lost": lost}
