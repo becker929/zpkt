@@ -70,6 +70,11 @@ These lines are decisions worth their reason:
   is a read. The page's upload (POST /api/references/upload) only writes a file into the reference library.
 - `steps.focus` is a move though it writes nothing into Live: it says what the sequencer has in hand, and with that
   what the MiniLab's pads will do, under your hands (as `page.arm` does). `steps.loop` moves the transport's loop.
+- The `collage.*` commands that place, move or delete a clip (`collage.add`, `collage.move`, `collage.delete`) are
+  moves: they change the Arrangement's audio clips on the Collage group's lanes. Anthony, 3 December 2026, asked
+  for a phone page to lay out the audio collage under a Short himself: the page and the API's callers may use them,
+  and an agent only the reads (`collage.read`, `collage.tray`, `collage.peaks`). `collage.peaks` reads only files
+  the tray lists or a collage clip plays, so a read cannot be turned on any other file.
 """
 
 from __future__ import annotations
@@ -137,6 +142,13 @@ EFFECTS: dict[str, Effect] = {
     "steps.new_track": "move",
     "steps.focus": "move",
     "steps.loop": "move",
+    # Collage: sounds on lanes by role (zpkt.app.collage_commands)
+    "collage.read": "read",
+    "collage.tray": "read",
+    "collage.peaks": "read",
+    "collage.add": "move",
+    "collage.move": "move",
+    "collage.delete": "move",
     # bounce and measure: how an agent hears (zpkt.app.bounce_commands)
     "render.bounce": "move",
     "render.measure": "read",

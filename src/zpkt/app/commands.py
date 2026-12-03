@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from zpkt.app import change, effects, history, monitor, pages, steps_commands, surfaces
+from zpkt.app import change, collage_commands, effects, history, monitor, pages, steps_commands, surfaces
 from zpkt.app import deskstate as D
 from zpkt.app.bus import OK, BadRequest, Bus, Command, Reply
 from zpkt.live import describe, tempo
@@ -438,6 +438,8 @@ def _step(desk: Desk, cmd: Command, undo: bool) -> Reply:
     missing, notes = change.replay(desk, pairs, history.turned(steps) if undo else steps)
     if e and e.get("spans"):  # step patterns (zpkt.app.steps_commands): each span goes back to what it held
         notes = [*notes, *steps_commands.swap(desk, e, forward=not undo)]
+    if e and e.get("lanes"):  # the collage (zpkt.app.collage_commands): its lanes hold what they held
+        notes = [*notes, *collage_commands.swap(desk, e, forward=not undo)]
     desk.push(desk.history.view())
     desk.push_app(desk.monitor.message())
     reply: dict[str, Any] = {"ok": True, "entry": e and e["id"], "missing": missing}
@@ -504,6 +506,8 @@ def _gone_back(desk: Desk, pairs: list[list[Any]], entry: dict[str, Any] | None 
     desk.push_app({"t": "own", "values": [g for g in going if g[1] is not None]})
     missing, _ = change.replay(desk, pairs, (entry or {}).get("devices") or [])
     notes = steps_commands.swap(desk, entry, forward=True) if entry and entry.get("spans") else []
+    if entry and entry.get("lanes"):
+        notes = [*notes, *collage_commands.swap(desk, entry, forward=True)]
     desk.push(desk.history.view())
     desk.push_app(desk.monitor.message())
     reply: dict[str, Any] = {"ok": True, "moved": len(pairs), "missing": missing}

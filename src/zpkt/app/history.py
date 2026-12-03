@@ -52,6 +52,13 @@ pattern by one hand within STEPS_RUN_S of each other are one entry (a run of tap
 control are. A new track stays after an undo (it is in the entry's "stays", as for a batch). Going back to before
 such an entry (`back`) carries the spans, so it too undoes as one.
 
+A change to the collage (zpkt.app.collage_commands: a clip placed, moved or deleted) is one entry of kind "collage":
+what was done ("add", "move", "delete"), the row's words ("Moved Synths clip to bar 9.2"), how many times
+("count"), and "lanes": {"from": [...], "to": [...]}, a snapshot of each lane it touched before and after
+(zpkt.live.collage.snapshot). Undo makes the lanes hold "from" again, redo "to"; the history only keeps them, and
+zpkt.app.collage_commands writes them into Live (`swap`). Moves of one clip by one hand within STEPS_RUN_S of each
+other are one entry. Going back to before such an entry carries the lanes too.
+
 The history is shared by the UDP thread, the web threads and the supervisor, so every method takes its one lock,
 including the label table it shares with the desk.
 """
@@ -635,6 +642,84 @@ class History:
             self._save()
             return entry
 
+    # ---- the collage (zpkt.app.collage_commands) -----------------------------------------------------------------
+    def collage_change(
+        self,
+        who: protocol.Who | str,
+        what: str,
+        words: str,
+        before: list[dict[str, Any]],
+        after: list[dict[str, Any]],
+        clip: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """A change to the collage that Live has made: one entry of kind "collage" (the module docstring has its
+        shape). A "move" of the clip the entry on top moved last ("clip": {"from", "to"}: [track, start]), by the
+        same hand and within STEPS_RUN_S of it, joins that entry: its count grows, its words say where the clip is
+        now, and its "from" lanes stay, since they hold what was there before the first move of the run."""
+        if who not in live_changes.WHO:
+            raise ValueError(f"who is one of {', '.join(live_changes.WHO)}, not {who!r}")
+        with self.lock:
+            now = self.clock()
+            top = self.entries[-1] if self.entries and self.pos == len(self.entries) else None
+            if (
+                what == "move"
+                and clip is not None
+                and top is not None
+                and top["k"] == "collage"
+                and top.get("what") == "move"
+                and who in JOINERS
+                and who_of(top) == who
+                and top.get("clip") is not None
+                and top["clip"]["to"][0] == clip["from"][0]
+                and abs(float(top["clip"]["to"][1]) - float(clip["from"][1])) < 1e-6
+                and now - top["at"] < STEPS_RUN_S
+            ):
+                names = {lane["name"] for lane in before}
+                lanes = top["lanes"]
+                lanes["from"] = [
+                    *lanes["from"],
+                    *(lane for lane in before if lane["name"] not in {x["name"] for x in lanes["from"]}),
+                ]
+                lanes["to"] = [*after, *(lane for lane in lanes["to"] if lane["name"] not in names)]
+                top.update(count=int(top.get("count", 1)) + 1, at=now, words=words)
+                top["clip"] = {"from": top["clip"]["from"], "to": clip["to"]}
+                self._save()
+                return top
+            entry: dict[str, Any] = {
+                "k": "collage",
+                "who": who,
+                "what": what,
+                "words": words,
+                "count": 1,
+                "lanes": {"from": before, "to": after},
+                "moves": [],
+            }
+            if clip is not None:
+                entry["clip"] = clip
+            self._push(entry)
+            self._streamed.add(entry["id"])  # no control's value in it: nothing for the change stream
+            self._save()
+            return entry
+
+    @staticmethod
+    def _lanes_back(entries: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]] | None:
+        """What takes the collage changes of `entries` (oldest first, all in effect) back as one act: each lane they
+        touched as the oldest of them found it ("to"), and as the newest left it ("from"), for an undo of that."""
+        to: dict[str, dict[str, Any]] = {}
+        now: dict[str, dict[str, Any]] = {}
+        for e in entries:
+            lanes = e.get("lanes") or {}
+            for lane in lanes.get("from") or []:
+                to.setdefault(lane["name"], lane)
+            for lane in lanes.get("to") or []:
+                now[lane["name"]] = lane
+        if not to and not now:
+            return None
+        back: dict[str, list[dict[str, Any]]] = json.loads(
+            json.dumps({"from": list(now.values()), "to": list(to.values())})
+        )
+        return back
+
     def steps_swapped(self, entry: dict[str, Any]) -> None:
         """An undo or redo put the entry's spans back and left in each what it found there: keep that."""
         with self.lock:
@@ -853,7 +938,8 @@ class History:
             ]
             steps = [s for e in self.entries[at : self.pos] for s in e.get("devices", [])]
             spans = self._spans_back(self.entries[at : self.pos])  # step patterns: put back by the caller (`swap`)
-            if not moves and not steps and not spans:
+            lanes = self._lanes_back(self.entries[at : self.pos])  # the collage: put back by the caller, too
+            if not moves and not steps and not spans and not lanes:
                 return [], None
             first = self.entries[at]
             named = (
@@ -861,6 +947,7 @@ class History:
                 or first.get("why")
                 or (first["moves"][0]["label"] if first["moves"] else "")
                 or first.get("track", "")
+                or first.get("words", "")
             )
             what = {"id": entry_id, "label": named, "key": first["moves"][0]["key"] if first["moves"] else ""}
             entry: dict[str, Any] = {"k": "revert", "before": what, "moves": moves, "who": who}
@@ -868,6 +955,8 @@ class History:
                 entry["devices"] = turned(steps)
             if spans:
                 entry["spans"] = spans
+            if lanes:
+                entry["lanes"] = lanes
             return self._go(entry)
 
     # ---- what "changed" counts from --------------------------------------------------------------------------------
