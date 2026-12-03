@@ -4,8 +4,8 @@ What we actually did to start HW003, in order, so the next track can reuse the s
 HW002 is the template for the mix and the set. This is the template for the start.
 Written by Claude Code from the HW003 diary.
 
-**Status (3 December 2026):** steps 1-9 done. The collage editor (step 9) has its first part:
-placing and moving clips. Slicing (start, end, fades, volume) and effects come next.
+**Status (3 December 2026):** steps 1-9 done. The collage editor (step 9) places, moves and slices clips
+and puts effects on lanes. The collage itself comes next.
 
 The diary is `~/hw003/data/diary.jsonl` on the Mac mini: one line per event, never rewritten.
 The apps write to it as things happen, including undos and what was played.
@@ -105,7 +105,7 @@ did no better than chance (AUC 0.38-0.63). Agents shrink the choices. The produc
 ### 9. The collage editor
 
 The collage is made in Live from the phone: the Song tab's Collage mode in the zpkt app
-(zpkt PR 253; `src/zpkt/app/README.md`, "Collage"). The page makes no sound. Every edit changes Live,
+(zpkt PRs 253 and 255; `src/zpkt/app/README.md`, "Collage"). The page makes no sound. Every edit changes Live,
 and Listen streams what Live plays.
 
 - **The set:** the template plus a group "Collage" with a few empty lanes per role
@@ -114,13 +114,24 @@ and Listen streams what Live plays.
   Sounds rendered from Live lanes are cut on bar lines, so they land on the grid.
 - **Editing:** tap a sound, then a lane, to place it. Drag or nudge a clip by bar, beat or smooth.
   Move it to another lane. Delete. Undo in History. Loop the bars in view.
+- **The clip's sheet:** start, end, fade in, fade out and volume, by dragging or by step keys.
+  Split, copy, reverse. A slice is a new file the app cuts; Live plays it whole. Volume is Live's clip gain.
+- **Effects:** seven moves per lane, each one stock Live device with one amount and at most one character:
+  reverb, delay, filter, EQ, pump, drive, transients. A clip that needs its own effect moves to a lane of its own.
+  The set has spare lanes for that.
 
 **Lessons from the real Live:**
 - Live cuts or splits a clip silently when another lands on it. The editor refuses overlaps.
 - Live hands out a new object on every read of a track's clips, so clips are matched by position.
 - An unwarped clip plays `loop_start` to `loop_end` of its file, in seconds. Never switch warping on:
   Live re-warps with a tempo it guesses.
-- Live's API has no clip fades.
+- Live's API has no clip fades and no automation for arrangement clips. So fades are cut into files,
+  and effects sit on lanes.
+- Live pulls the end of a short file in to whole beats of a tempo it guesses. Put the end back after making a clip.
+- Probe a device's parameter names before writing a table of them. Most guesses were wrong
+  (Echo's wet is `Dry Wet`; the tremolo device is "Auto Pan-Tremolo").
+- Live crashed once, seconds after a probe that trimmed a clip and made a track inside a group.
+  The editor never makes tracks: the set is built with spare lanes.
 - Each call into Live takes about 1.5 s. Read as little as possible.
 - In landscape the app's Hear column leaves the lanes too thin. Use portrait.
 
