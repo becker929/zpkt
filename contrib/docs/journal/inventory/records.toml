@@ -3,34 +3,34 @@
 # Format and rules: contrib/docs/workflow.md ("Records"). Agents add records here in a PR, never in the library.
 
 [HW002]
-note = "The release is a YouTube Short cut from the full track. The cuts and mix batches are made on copies in the rig's sets folder, so the library's newest set (HW002_121) shows the full track. Experiments on anthonybecker.me/skrng are not a release."
+note = "Done: the Short was released on 2 Dec 2026; the full-length track is shelved (Anthony, 2 Dec 2026). The release is a YouTube Short cut from the full track. The cuts and mix batches are made on copies in the rig's sets folder, so the library's newest set (HW002_121) shows the full track. Experiments on anthonybecker.me/skrng are not a release."
 
 [HW002.arrange]
-percent = 80
+percent = 100
 by = "owner"
-date = "2026-10-10"
-note = "Anthony's estimate. Before it, from the docs: 70 (the 30 s shape is under the 33-50 s target; the chord loop was muted until 9 Oct)."
+date = "2026-12-02"
+note = "Done with the released Short (Anthony, 2 Dec 2026). Earlier: Anthony's estimate. Before it, from the docs: 70 (the 30 s shape is under the 33-50 s target; the chord loop was muted until 9 Oct)."
 source = "contrib/docs/journal/hw002/batch-4.3-4.4-decisions.md, contrib/docs/journal/hw002/batch-8-chord-and-break.md"
 
 [HW002.kick]
-percent = 90
+percent = 100
 by = "owner"
-date = "2026-10-10"
-note = "Anthony's estimate. Before it, from the docs: 70 (batch 8.1 distortion 37/43.5/50 % waiting for his listening)."
+date = "2026-12-02"
+note = "Done with the released Short (Anthony, 2 Dec 2026). Earlier: Anthony's estimate. Before it, from the docs: 70 (batch 8.1 distortion 37/43.5/50 % waiting for his listening)."
 source = "contrib/docs/journal/hw002/batch-4.2-decisions.md, contrib/docs/journal/hw002/batch-6-7-decisions.md"
 
 [HW002.mix]
-percent = 50
+percent = 100
 by = "owner"
-date = "2026-10-10"
-note = "Anthony's estimate. Before it, from the docs: 40 (batch 6 'all' baseline; batches 8.2-8.7 waiting for his listening)."
+date = "2026-12-02"
+note = "Done with the released Short (Anthony, 2 Dec 2026). Earlier: Anthony's estimate. Before it, from the docs: 40 (batch 6 'all' baseline; batches 8.2-8.7 waiting for his listening)."
 source = "contrib/docs/journal/hw002/batch-6-7-decisions.md, contrib/docs/journal/hw002/batch-8-chord-and-break.md"
 
 [HW002.master]
-percent = 10
+percent = 100
 by = "owner"
-date = "2026-10-10"
-note = "Anthony agrees with the docs: the mastering lab is ready, no master chain chosen, no premaster bounced."
+date = "2026-12-02"
+note = "Done with the released Short (Anthony, 2 Dec 2026). Earlier: Anthony agrees with the docs: the mastering lab is ready, no master chain chosen, no premaster bounced."
 source = "ears/mlab/STATUS.md, ears/mlab/reports/HW002_1min-2026-08-13T2107.md"
 
 [HW004]
