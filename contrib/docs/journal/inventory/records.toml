@@ -36,3 +36,10 @@ source = "ears/mlab/STATUS.md, ears/mlab/reports/HW002_1min-2026-08-13T2107.md"
 [HW004]
 status = "canceled"          # Anthony, 2026-10-10
 note = "canceled by Anthony; HW004.als was a copy of HW002_11 (same tracks, clips, devices, automation and samples)"
+
+[HW002.release]
+percent = 100
+by = "owner"
+date = "2026-12-02"
+url = "https://bsky.app/profile/anthonybecker.bsky.social/post/3n3qqsci5s22c"
+note = "Anthony set the track public and posted it on Bluesky, his most used social network, on 2 Dec 2026."
