@@ -194,6 +194,7 @@ def test_read_gives_each_clip_its_edit_and_gain_and_the_moves_table(coll):
     syn1 = coll.lanes[0]
     ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
     code, got = ask(coll, "collage.read", who="agent")
+    assert code == 200
     clip = got["lanes"][0]["clips"][0]
     pad = ask(coll, "collage.tray")[1]["sounds"][0]["file"]
     assert clip["edit"] == {
@@ -376,6 +377,7 @@ def test_edits_of_one_clip_are_one_row_and_undo_brings_the_old_file_back(coll):
     ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
     pad = ask(coll, "collage.tray")[1]["sounds"][0]["file"]
     code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "in": 0.5})
+    assert code == 200
     start = got["clip"]["start"]
     top = coll.desk.history.view()["entries"][-1]
     assert top["k"] == "collage" and top["what"] == "edit" and top["words"] == "Trimmed Synths clip"

@@ -20,7 +20,7 @@ are libraries and never open one.
 | The tempo and the key (Live 12's root and scale) | a tap on the tempo in the Song tab's ruler | Songs |
 | A mixer for a song of its own: every track's volume and Main | Mixer on an empty Desk (`surface.mixer`) | Songs |
 | A drum pattern on 16 pads, painted along its track | `/app/` Song tab: Steps and Paint | Steps |
-| An audio collage: tray sounds placed and moved on lanes by role | `/app/` Song tab: Collage | Collage |
+| An audio collage: tray sounds placed, moved, sliced, faded and given effects on lanes by role | `/app/` Song tab: Collage | Collage |
 | Chat with Claude and Gemini | `/app/ask/` | Ask |
 | Live's sound in the browser | the Listen button; `/app/listen` | Listen |
 | The MiniLab 3 | `--adapters web,midi` | The MiniLab |
@@ -868,7 +868,8 @@ density meter.
   and the tray take turns in one row.
 - **Snap: bar, beat, smooth** (kept in localStorage). A dragged clip lands on the unit; smooth lands anywhere. A
   drag also moves a clip to the lane under the hand. A tap chooses a clip; its strip has its name and place ("bar 9
-  beat 2"), nudge keys (the unit; smooth is 10 ms at the tempo) and Delete. The strip keeps room for later controls.
+  beat 2"), nudge keys (the unit; smooth is 10 ms at the tempo), Edit and Delete. Edit, or a second tap on the
+  chosen clip, opens the clip's sheet (below).
 - **Placing.** A tap on a tray sound takes it in hand (its role's lanes are outlined). A tap on a lane places it
   there, snapped. It stays in hand for the next tap; a second tap on the sound lets it go.
 - **Every change shows at once.** Live's answer settles it. A refusal puts the clip back, the toast says why, and
@@ -882,33 +883,137 @@ is its lane and its start in beats (an id like `27@32`), matched within a millio
 
 | Command | Arguments | Answer |
 |---|---|---|
-| `collage.read` (read) | | `has_collage, tempo, beats_per_bar, bars, song_beats, lanes: [{index, name, role, color, clips: [{id, start, end, name, file, start_marker, end_marker, loop_start, loop_end, gain, warping, color, muted}]}]` |
+| `collage.read` (read) | | `has_collage, tempo, beats_per_bar, bars, song_beats, moves, lanes: [{index, name, role, color, fx, clips: [{id, start, end, name, file, start_marker, end_marker, loop_start, loop_end, gain, gain_db, warping, color, muted, edit}]}]` |
 | `collage.tray` (read) | | `sounds: [{id, name, role, file, seconds}], file` |
-| `collage.peaks` (read) | `file, n?` | `peaks: [[min, max]]` (256 by default), `seconds`. Only a tray sound's file or a collage clip's file; any other is 403 |
+| `collage.peaks` (read) | `file, n?` | `peaks: [[min, max]]` (256 by default), `seconds`. Only a tray sound's file, a collage clip's file or the source an edited clip was cut from; any other is 403 |
 | `collage.add` | `track, sound` (a tray id), `at` (beat) | `clip, entry` |
 | `collage.move` | `track, start, to, to_track?` | `clip` (where it is now), `entry` |
 | `collage.delete` | `track, start` | `clip` (as it was), `entry` |
+| `collage.edit` | `track, start`, and any of `in, out, fade_in, fade_out` (seconds), `reversed`, `gain_db` | `clip` (with its `edit`), `entry` (null when nothing changed) |
+| `collage.split` | `track, start, at` (a beat inside the clip) | `clip` (the right half), `clips` (both), `entry` |
+| `collage.duplicate` | `track, start, to_track?` | `clip` (the copy, right after the clip), `entry` |
+| `collage.own_lane` | `track, start` | `clip`, `lane` (its name), `entry`; `alone: true` and no entry when the clip is alone already |
+| `collage.fx` | `track, move, amount` (0 to 100), `character?` | `fx: {amount, character, on}`, `track` (the lane's name), `added`, `entry` |
 
-An add or a move that would lie over another clip on the target lane answers 409 with `blocked`, and nothing has
-changed. I check this first because Live itself silently cuts the clip that was there.
+In `collage.read`, each clip also has `gain_db` (as Live shows it; null is -inf) and `edit: {source, in, out,
+fade_in, fade_out, reversed, source_seconds}`; each lane has `fx: {move: {amount, character, on}}` for the moves
+whose device is on it, read in the same call; and `moves` is the effects table as the page draws it.
+
+An add, a move, a copy, or an edit that makes a clip longer, that would lie over another clip on the target lane
+answers 409 with `blocked`, and nothing has changed. I check this first because Live itself silently cuts the clip
+that was there. `collage.own_lane` answers 409 when the role has no empty lane.
+
+### The clip's sheet: slice, fade, reverse, volume
+
+Anthony, 3 December 2026: "I can and want to slice the clips, so that needs to be simple and easy; start, end, fade
+in fade out, volume." The sheet takes the strip's and the tray's place under the lanes. It has two parts, Clip and
+Effects. Nothing scrolls at 375 x 812 and 1200 x 800; on a phone on its side the sheet takes the lanes' place too.
+
+- **Clip** shows the clip's source as a waveform, with the part that plays lit. There are five things to grab:
+  where the sound starts, where it ends, the fade in and the fade out (the two corners of the drawn envelope), and
+  the volume (the envelope's top, dragged up and down). The words under it say the value: "Start  bar 9 beat 2",
+  "Fade in  fade 0.25 s", "Volume  -3.0 dB".
+- **The handle in hand** is the last one touched, or the one chosen with the five keys. Its two step keys move it
+  one step: the snap unit for the start and the end (a bar, a beat, or 10 ms when smooth), 10 ms for a fade, 0.5 dB
+  for the volume. The start and the end land on the timeline's grid by the snap switch. The volume line offers -24
+  to +12 dB.
+- **Keys:** Split (at the point tapped on the waveform; else at Live's playhead when it is inside the clip; else in
+  the middle), Copy (a copy right after the clip; when a clip is in the way the strip offers the role's other
+  lanes), Reverse (a switch), Delete, and the cross that closes the sheet.
+- **One command per gesture.** The picture follows the hand; one `collage.edit` goes out when the hand lets go,
+  with only what changed. Live's answer settles it; a refusal puts the picture back and the toast says why.
+
+**How a slice reaches Live: prepared files.** A clip in Live always plays a whole file, unwarped. An edited clip
+plays a file the app cut for it: `source[in:out]`, reversed when asked, with a raised-cosine fade in and fade out,
+at the source's sample rate and sample format (`zpkt.live.collage.prepare`). It is kept at
+`<sets_dir>/collage/<song>/clips/<sha1>.wav`, where the SHA-1 is of the source's path and modification time, in,
+out, the fades and reversed; a sidecar `<sha1>.json` holds those values. So the same cut is made once, a clip's
+file says how it was cut, and undo works as before, since the files stay on disk. An edit that is the whole source
+again plays the source itself. I do it this way for three measured reasons (Live 12, 3 December 2026):
+
+- The LOM has no clip fades, and no automation envelopes for arrangement clips.
+- Trimming a clip in Live (`loop_start`, `loop_end`) updates its end late.
+- Live crashed shortly after a probe that trimmed that way and made a track. So the collage never sets a clip's
+  loop and never makes a track.
+
+An edit is one call to Live: the clip goes and a clip of the prepared file comes, with the same name, colour, mute
+and gain. When `in` moves, the clip starts as much later, so the sound stays where it was on the timeline (for a
+reversed clip that edge is `out`). The edit is checked first: `0 <= in < out <= the source's length`, at least
+0.02 s long, fades from 0 that fit in the clip together. The app works from the lanes as it last read them (up to a
+minute old) and tells Live which file it expects the clip to play; when Live has another, it reads again and tries
+once more. A split makes two prepared files; the cut has no fade (the fade in stays on the left half, the fade out
+on the right).
+
+**Volume is Live's own clip gain.** 0.4 on `clip.gain` is 0 dB; above it the scale is linear (+0.1 is +4 dB, 1.0 is
++24 dB); below it is a curve, so a value under 0 dB is found by halving on `clip.gain` and reading
+`gain_display_string`, 14 times, inside the one call.
+
+### Effects: moves on a lane
+
+Anthony asked for reverb, reverse reverb, delay, filtering, EQ, sidechain compression, distortion and transient
+shaping, and said: "This is hard to do while keeping collage simple." He accepted one amount per effect first.
+
+- **A move** is one stock Live device, one amount (0 to 100) and at most one character. The table is one file,
+  `collage_moves.py`. At the move's off amount the device is switched off (`Device On`), not removed. Off is 0; for
+  a move that goes both ways (EQ, Transients) it is 50, and the page shows -100% to +100%.
+- **Effects live on the lane.** Live cannot automate a parameter per arrangement clip, so the device sits on the
+  lane's track and every clip on the lane has it. The sheet's Effects part says which lane it is and with how many
+  other clips, and lights those clips in the lanes. "Own lane" moves the clip to the first empty lane of its role
+  (`collage.own_lane`); the key is off when the clip is alone already or the role has no empty lane, and the line
+  says which.
+- **A row per move:** its name, its character keys, a slider and the value. A row that is off is quiet. Three rows
+  show at a time on a phone (four on a wide page), and two keys page them.
+- **`collage.fx`** adds the device when the lane lacks it (through `zpkt.live.chain`, as `live.change` does), in
+  the table's order with Reverb and Delay last, then writes the values and the switch in one write. It is one
+  History row of kind `change` ("Reverb 40% on Fills 2"), so undo takes back the values and the device it added.
+  Changes of one move on one lane by one hand within five seconds are one row. Values are written by track name,
+  so a lane whose name another track has is refused with a sentence.
+
+| Move | Device | Amount | Character |
+|---|---|---|---|
+| Reverb | Reverb | `Dry/Wet`, 0 to 70% of its range | Small / Big: `Decay Time`, `Room Size` |
+| Delay | Echo | `Dry/Wet` (to 60%) and `Feedback` (20% to 70%); `L Sync`, `R Sync` on | 1/8, 1/8 dotted, 1/4: `L 16th`, `R 16th` at 2, 3, 4 |
+| Filter | Auto Filter | `Frequency`: low-pass closes as the amount rises, high-pass opens | Low / High: `Filter Type` Lowpass, Highpass |
+| EQ | Channel EQ | the chosen band's gain, both ways around 50; the other two bands flat | Low / Mid / High: `Low Gain`, `Mid Gain`, `High Gain` |
+| Pump | Auto Pan | `Amount`; `Phase` at its minimum, `LFO Type` Beats | 1/4, 1/8: `Sync Rate` |
+| Drive | Saturator | `Drive`, the upper half of its range | Soft / Hard: `Type` Soft Sine, Hard Curve |
+| Transients | Drum Buss | `Transients`, both ways around 50; `Drive`, `Crunch`, `Boom Amount` at their minimum | none |
+
+Pump is Auto Pan as a tremolo on the beat: a collage has no drums yet, so there is no sidechain source.
+
+**Every device and parameter name in that table is a GUESS until it is probed on real Live.** A move finds its
+parameters by name when it runs. A name Live's device does not have answers 422 with a sentence that names it,
+lists what the device has, and points at `collage_moves.py`; a device this added stays on the lane and undo takes
+it off. Amounts are fractions of each parameter's own range, so no unit has to be right; a line can say
+`"unit": "raw"` to give raw values instead.
+
+**Print, not built yet.** Reverse reverb is Reverse (above) plus Reverb plus a print: Live renders the lane's clip
+through its effects into a new file, and the clip plays that file (reversed again). Print will be a command that
+bounces one clip through its lane in Live and swaps the clip to the bounce, as an edit does with a prepared file.
+The page has no key for it yet.
 
 - **Undo.** Every change is one History row, an entry of kind `collage` (`history.py`): what was done, its words
   ("Moved Synths clip to bar 9.2"), and `lanes: {from, to}`, a snapshot of each lane it touched before and after.
   Undo makes the lanes hold `from` again, redo `to` (`zpkt.live.collage.restore`); "Go back" carries the lanes too.
   A restore keeps the clips that are already in place, duplicates a clip back from where it went when it can, and
-  makes the rest from their files. Moves of one clip by one hand within five seconds are one row.
+  makes the rest from their files, whole. Moves of one clip by one hand within five seconds are one row, and so
+  are edits of one clip ("Trimmed Fills clip", "Faded in Fills clip 0.25 s", "Fills clip to -3 dB", "Reversed Fills
+  clip"). A split and a copy are a row each ("Split Fills clip at bar 9.3", "Duplicated Fills clip").
 - **Measured on Live 12** (3 December 2026): `create_audio_clip(file, at)` puts the clip at `at`; unwarped, it is
   the file's seconds times tempo / 60 beats long, with a little float noise at its end (overlaps allow 1e-4 beats).
   Live cuts a clip that a new or duplicated clip lies over. `duplicate_clip_to_arrangement` copies a clip onto
   another audio track too. An unwarped clip's `loop_start` and `loop_end` are seconds into the file; its
   `start_marker` is ignored when set. Warping is never switched on.
 - **Still GUESS on real Live** (marked in `zpkt.live.inlive.collage`): that `duplicate_clip_to_arrangement` returns
-  the copy; which clip is left of the old one after a move that overlaps itself; and, for a clip made again from
-  its file in an undo, that setting `loop_start` and `loop_end` trims it and its end follows.
+  the copy; which clip is left of the old one after a move that overlaps itself; that a clip made by
+  `create_audio_clip` takes `name`, `color`, `muted` and `gain` at once; and every name in the moves table. A clip
+  someone trimmed by hand in Live comes back whole from an undo that has to make it from its file; when it would
+  then lie over another clip it is taken out again and the reply's `notes` name it.
 
 The page's code and styles are `static/shell/collage.js` and `collage.css` (`window.zpktCollage`: `key`, `open`,
 `close`, `render`, `click`, `changed`, `live`). Tests: `tests/app/test_collage_bus.py` (every command, the rails,
-History and undo) and `tests/app/test_collage_page.py` (WebKit); the Live side in `tests/live/test_collage.py`.
+History and undo, prepared files, the moves) and `tests/app/test_collage_page.py` (WebKit: the lanes, the sheet's
+grips, keys and effects); the Live side and the prepared files in `tests/live/test_collage.py`.
 
 ## Ask
 
