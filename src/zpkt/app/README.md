@@ -987,6 +987,29 @@ lists what the device has, and points at `collage_moves.py`; a device this added
 it off. Amounts are fractions of each parameter's own range, so no unit has to be right; a line can say
 `"unit": "raw"` to give raw values instead.
 
+**Warp and the metronome.** The sheet's Warp part is Live's own warping of the chosen clip (`collage.warp`), for
+sounds whose tempo is not the song's. A warped clip has a tempo it takes its sound to have ("Sound 120.8 BPM"):
+its whole file is then file seconds x that tempo / 60 beats long, so a sound of that tempo plays in time.
+
+| Ask | `collage.warp {"track", "start", ...}` |
+|---|---|
+| Find the sound's tempo and warp to it | `"bpm": "auto"`: zpkt.audio's estimate of the clip's source, at the octave closest to the song; the answer's `auto` says how sure (`pulse`, `sure`) |
+| The sound's tempo, when known | `"bpm": 132.9` |
+| Stretch the clip to a length | `"beats": 32` (the strip's grip and the step keys send this, snapped by the snap switch) |
+| An estimate an octave off | `"times": 2` or `0.5` |
+| Warp mode | `"mode"`: beats, tones, texture, repitch, complex, pro (the page offers four) |
+| Off: the file as it is | `"on": false` |
+
+The clip keeps its start; a stretch over its neighbour is 409 with `blocked`. Each is one History row. A slice or a
+split of a warped clip is cut at the clip's own tempo and stays warped. `collage.metronome {"on"}` switches Live's
+metronome (the head's key); it is heard through Listen, and it is no History row.
+
+Measured on Live 12 (3 December 2026): the marker at the end of the file is moved with `move_warp_marker`, or added
+when the clip has none; a new warped clip loops, and its loop is switched off so that its end follows; and
+**warping is never switched on for a clip**, because Live may then ask "Would you like to keep the current timing
+of the clip(s)?" at its screen and wait, with everything stopped (Escape does not close it). An unwarped clip to
+be warped is made anew: a new clip comes warped.
+
 **Print, not built yet.** Reverse reverb is Reverse (above) plus Reverb plus a print: Live renders the lane's clip
 through its effects into a new file, and the clip plays that file (reversed again). Print will be a command that
 bounces one clip through its lane in Live and swaps the clip to the bounce, as an edit does with a prepared file.

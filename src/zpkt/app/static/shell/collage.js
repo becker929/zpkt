@@ -379,8 +379,10 @@
   async function clickKey() {
     const on = !CG.data.metronome;
     CG.data.metronome = on; CG.html = ""; render();
-    const r = await app().command("collage.metronome", {on});
-    if (CG.data) { CG.data.metronome = r.ok ? !!r.body.metronome : !on; CG.html = ""; render(); }
+    CG.busy++;  // a read in the air would put the key back as it was: it is dropped, and the lanes are read again
+    try { await app().command("collage.metronome", {on}); } finally { CG.busy--; }
+    CG.stale = false;
+    await load();
   }
 
   function sheetHtml() {

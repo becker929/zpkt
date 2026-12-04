@@ -54,6 +54,8 @@ the command and a row.
 | Put collage lanes back as they were (an undo) | `zpkt.live.collage.snapshot(live, [lanes])`, then `collage.restore(live, snap)` |
 | Slice, fade or reverse a collage clip (Live has no clip fades in the LOM, and a native trim crashed it) | `cut = collage.prepare(source, folder, in_s, out_s, fade_in, fade_out, reversed)` (offline), then `collage.swap(live, lane, start, cut, to, length)`: the clip is replaced by a clip of the whole cut file. `collage.edit_of(file, folder)` says how a file was cut |
 | Set a collage clip's gain in dB; split it; copy it right after itself | `collage.set_gain(live, lane, start, db)`; `collage.split(live, lane, start, at, left_file, right_file)`; `collage.duplicate(live, lane, start, to_lane)`: one call each, and each brings the lanes before and after for an undo |
+| Warp a collage clip to a tempo, stretch it, or unwarp it | `collage.warp(live, lane, start, bpm=132.9)` (also `on=False`, `mode="complex"`); never set `clip.warping = True` yourself: Live may ask a question at its screen and wait |
+| Switch Live's metronome | `collage.metronome(live, True)` |
 | Read a collage lane's effect devices with the lanes | `collage.read(live, {"Reverb": ["Dry/Wet"]})` (each lane's `devices`), or `collage.fx_device(live, lane, "Reverb")` for one lane's chain and every parameter of that device |
 | What would Live show for a value that is not written yet? | `zpkt.live.describe.shown_for(live, [(key, raw), ...])` (one call; "-3.0 dB") |
 | Set values by state key, on a page or not | `zpkt.live.writes.set_keys(live, [[key, raw], ...])` |
