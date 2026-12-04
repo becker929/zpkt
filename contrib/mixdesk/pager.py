@@ -504,12 +504,21 @@ class Desk:
         s = self.song
         b, playing = s.current_song_time, s.is_playing
         self.emit({"t": "pos", "b": b, "p": bool(playing), "bpm": float(s.tempo)})
-        if core.ran_past_end(playing, s.loop, b):
+        if core.ran_past_end(playing, s.loop, b, self._end()):
             try:
                 s.stop_playing()
             except Exception:
                 if self.cs is not None:
                     self.cs.schedule_message(1, lambda: s.stop_playing())
+
+    def _end(self):
+        """The song's end as the transport takes it (core.song_end): not HW002's 40 bars for every set."""
+        s = self.song
+        try:
+            last = float(s.last_event_time)
+        except Exception:
+            last = 0.0
+        return core.song_end(last, s.loop, s.loop_start, s.loop_length)
 
     def transport(self, action, beat=None, loop=None):
         s = self.song
@@ -518,7 +527,7 @@ class Desk:
                 s.back_to_arranger = False
             # start_playing begins at the start marker; continue_playing from a position set through the LOM jumped
             # to a stale spot in testing, so play from where the playhead is by moving the marker there first
-            pos = core.play_from(s.current_song_time)
+            pos = core.play_from(s.current_song_time, self._end())
             s.start_time = pos
             s.start_playing()
         elif action == "pause":
@@ -529,7 +538,7 @@ class Desk:
             s.current_song_time = pos
             s.start_time = pos
         elif action == "seek":
-            pos = core.seek_position(beat)
+            pos = core.seek_position(beat, self._end())
             s.current_song_time = pos
             if not s.is_playing:
                 s.start_time = pos
