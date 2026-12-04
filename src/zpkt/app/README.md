@@ -1239,6 +1239,49 @@ adapter, mounted at `/app/listen`, and it starts with `zpkt app`. Starting it on
   output delay and the network. The device and the page have not been measured together, and an iPhone over the
   tailnet is not measured yet.
 
+### Checking the sound's way
+
+`zpkt app check-audio` asks each stretch of the way from Live to the page on its own, and names the first that
+breaks (`audiocheck.py`). A check plays a known sound at one end of a stretch and measures at the other. Nothing
+in it asks a model.
+
+- **The known sound** is the test tone: a sine of 400 Hz, its peak 8 dB under full scale (`listen/probe.py`). It comes
+  from two places. Either stream with `?tone=1` is the tone, made by the app, with no capture and no Live in it.
+  And the check puts the tone as a file on a free collage lane in Live, far behind the song, and deletes it after.
+- **The measurement** (`probe.measure`) gives a stretch of PCM its frequency, peak and RMS in dBFS, how pure it is,
+  and its holes (5 ms of nothing inside sound: dropouts). `tone_faults` says in words what is wrong with one.
+
+| Stage | What it asks |
+|---|---|
+| `tone` | The measurement finds the tone in the tone, and refuses silence and a tone of 440 Hz |
+| `stream-tone` | A plain client reads the app's tone stream back as sent |
+| `browser-tone` | The page's player (WebKit through Playwright) hands the audio output the tone as sent |
+| `live-ready` | Live answers through the app, the listen device is on Main, a collage lane is free |
+| `live-meter` | With the tone on the lane, Live plays, and the lane's meter and Main's show it, as numbers (`zpkt.live.probe`) |
+| `live-screen` | Live's window shows it: Main's meter is lit with the tone, dark without (`zpkt.live.screenmeter`) |
+| `stream-live` | The stream carries Live's tone: 400 Hz, clean, no holes (its level is whatever Main's chain makes it) |
+| `browser-live` | The page's player hands the audio output the same, at the stream's level |
+| `silence` | With Live stopped again, the stream is silent |
+| `log` | The audio log saw the tone, the capture and its level |
+
+The first three test the checks themselves: when they pass, a later failure is Live's side or the capture's. The
+Live stages take the transport for about ten seconds and play the tone where the Mac's sound goes; then the clip is
+deleted and the playhead, the loop and playing are as they were. `--no-live` runs only the app's tone, `--no-browser`
+and `--no-screen` leave those out, `--json` gives the stages as data. It exits 1 when a stage failed.
+
+- **What the page plays** is read where the player hands samples to the audio output: `zpktListen.capture(seconds)`
+  (the worklet copies the next frames it plays). It is not a recording of the loudspeaker: the device's own volume
+  and output are not in it.
+- **The check page**, `/app/listen/check`, is the same for a person: the Listen button, a Test tone key, what the
+  player is handing the output (Hz, peak, RMS, measured from the samples), the buffer, and both logs.
+- **The audio log**, `GET /app/listen/log` (`listen/log.py`): the last 300 events on the Mac's side (a capture
+  started, stopped or ended by itself, and from where; a listener came or left, and how much of its sound was
+  dropped; the tone) and the captured sound's peak for each of the last 120 seconds. The events also go to the
+  app's own log. The page keeps its own (`zpktListen.log`): its states, the stream's rate, dry and late buffers.
+- **Live's meters on the screen** are found by comparing a picture of Live's window with the tone and one without
+  (taken through Hammerspoon, which holds the screen-recording grant on the rig): pixels dark in silence and
+  meter-coloured with sound, as upright bars. Main's is the lowest short bar.
+
 `tests/app/test_listen.py` runs the adapter with a made-up capture, and the device's capture against a stand-in device
 on free ports; `test_listen_page.py` taps the button in WebKit, at 48 kHz and at 44.1 kHz. The reader of the device is tested
 in `tests/live/test_listen.py`.

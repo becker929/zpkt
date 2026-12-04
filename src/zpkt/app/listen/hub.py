@@ -17,6 +17,7 @@ from typing import Any
 
 from zpkt.app.listen import FRAME, audio_format
 from zpkt.app.listen.capture import Source, Stream, Unavailable
+from zpkt.app.listen.log import AudioLog
 
 QUEUE_CHUNKS = 24  # about half a second of sound, at the 20 ms pieces the capture gives
 CHECK_KEPT_S = 10.0
@@ -51,8 +52,11 @@ class Listener:
 
 
 class Hub:
-    def __init__(self, source: Source, linger: float = 5.0, restart_after: float = 2.0) -> None:
+    def __init__(
+        self, source: Source, linger: float = 5.0, restart_after: float = 2.0, log: AudioLog | None = None
+    ) -> None:
         self.source = source
+        self.log = log or AudioLog()  # what the chain did, for /app/listen/log
         self.linger = linger
         self.restart_after = restart_after  # a capture that ran this long and then ended is started again
         self._lock = threading.Lock()
@@ -74,18 +78,22 @@ class Hub:
                     stream = self.source.open()
                 except Unavailable as exc:
                     self._checked = (time.monotonic(), str(exc))
+                    self.log.add("capture unavailable", reason=str(exc))
                     raise
                 self._checked = (time.monotonic(), "")
                 self._stream = stream
                 self.starts += 1
+                self.log.add("capture started", source=stream.source, rate=stream.rate)
                 threading.Thread(target=self._pump, args=(stream,), daemon=True, name="listen-pump").start()
             listener = Listener(self._stream.rate, self._stream.source)
             self._listeners.add(listener)
+            self.log.add("listener joined", listeners=len(self._listeners), source=listener.source, rate=listener.rate)
             return listener
 
     def leave(self, listener: Listener) -> None:
         with self._lock:
             self._listeners.discard(listener)
+            self.log.add("listener left", listeners=len(self._listeners), dropped=listener.dropped)
             self._linger()
 
     def _linger(self) -> None:
@@ -102,6 +110,7 @@ class Hub:
             if self._listeners or self._stream is None:
                 return
             stream, self._stream = self._stream, None
+        self.log.add("capture stopped", why="nobody listens")
         stream.close()
 
     def _pump(self, stream: Stream) -> None:
@@ -132,6 +141,12 @@ class Hub:
                 self._stream = fresh
                 same = fresh is not None and fresh.rate == stream.rate
                 listeners = [] if same else list(self._listeners)
+                self.log.add(
+                    "capture ended by itself",
+                    ran=round(time.monotonic() - began, 1),
+                    again=fresh is not None,
+                    **({"source": fresh.source, "rate": fresh.rate} if fresh is not None else {"reason": reason}),
+                )
                 if fresh is not None:
                     self.starts += 1
                     if not same:
@@ -157,6 +172,7 @@ class Hub:
             data, rest = data[:whole], data[whole:]
             if not data:
                 continue
+            self.log.heard(data)
             with self._lock:
                 if self._stream is not stream:
                     return

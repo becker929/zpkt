@@ -58,7 +58,11 @@ class ZpktListen extends AudioWorkletProcessor {
     this.w = 0; this.rd = 0; this.have = 0;
     this.target = Math.round(sampleRate * p.target / 1000); this.max = Math.round(sampleRate * p.max / 1000);
     this.filling = true; this.peak = 0; this.n = 0; this.under = 0; this.drops = 0; this.sum = 0; this.blocks = 0;
-    this.port.onmessage = e => this.push(new Int16Array(e.data));
+    this.tap = null;                         // {l, r, at}: the next frames played, kept for a check (capture())
+    this.port.onmessage = e => {
+      if (e.data instanceof ArrayBuffer) return this.push(new Int16Array(e.data));
+      if (e.data && e.data.tap) this.tap = { l: new Float32Array(e.data.tap), r: new Float32Array(e.data.tap), at: 0 };
+    };
   }
   push(a) {
     const n = a.length >> 1;
@@ -88,6 +92,11 @@ class ZpktListen extends AudioWorkletProcessor {
         this.rd = (this.rd + 1) % this.size;
       }
       this.have -= n;
+    }
+    if (this.tap) {                          // exactly what goes to the output, silence while filling included
+      const t = this.tap, m = Math.min(n, t.l.length - t.at);
+      t.l.set(L.subarray(0, m), t.at); t.r.set(R.subarray(0, m), t.at); t.at += m;
+      if (t.at >= t.l.length) { this.tap = null; this.port.postMessage({ tapped: { l: t.l.buffer, r: t.r.buffer } }, [t.l.buffer, t.r.buffer]); }
     }
     this.sum += this.have; this.blocks++;
     this.n += n;
@@ -125,7 +134,48 @@ function mount(slot) {
   let ctx = null, node = null, abort = null, audio = null, why = null, tries = 0, quiet = null;
   let rate = 0; // the rate the Mac last said (status or stream); 0 until it has
   const stats = { mode: '', ms: 0, under: 0, drops: 0, peak: 0, bytes: 0, rate: 0 };
-  window.zpktListen = { stats, get state() { return state; }, get reason() { return reason; }, get resume() { return resume; } };
+  // For the checks of the chain (the /app/listen/check page, zpkt app check-audio): what this player did (`log`),
+  // the test tone in the stream's place (`setTone`), and the samples it hands the audio output (`capture`).
+  const log = [];
+  const note = (what, more) => { log.push({ t: Date.now(), what, ...more }); if (log.length > 200) log.shift(); };
+  let toneOn = false, tapped = null;
+  const streamUrl = kind => BASE + '/stream.' + kind + (toneOn ? '?tone=1' + (rate === 44100 || rate === 48000 ? '&rate=' + rate : '') + '&t=' : '?t=') + Date.now();
+  function setTone(on) {
+    on = !!on;
+    if (on === toneOn) return;
+    toneOn = on;
+    note('tone', { on });
+    if (state !== 'on' && state !== 'connecting') return;
+    hangUp();  // the context a tap unlocked is kept: the other stream plays through it
+    set('connecting');
+    (node ? connect() : audio ? (audio.src = streamUrl('mp3'), audio.play()) : Promise.resolve()).catch(() => retry());
+  }
+  // The next `seconds` of sound exactly as the worklet hands it to the audio output: {rate, l, r} (Float32Array).
+  // One at a time (the worklet keeps one tap): a second asker waits for the first.
+  let tapping = Promise.resolve();
+  function capture(seconds) {
+    const next = tapping.then(() => captureNow(seconds));
+    tapping = next.catch(() => {});
+    return next;
+  }
+  function captureNow(seconds) {
+    return new Promise((resolve, reject) => {
+      if (!node || !ctx || state !== 'on') return reject(new Error('Listen is not playing through the worklet (state ' + state + ', mode ' + (stats.mode || 'none') + ')'));
+      const hz = ctx.sampleRate, timer = setTimeout(() => { tapped = null; reject(new Error('no sound was played in time')); }, seconds * 1000 + 4000);
+      tapped = m => { clearTimeout(timer); tapped = null; resolve({ rate: hz, l: new Float32Array(m.l), r: new Float32Array(m.r) }); };
+      node.port.postMessage({ tap: Math.max(128, Math.round(seconds * hz)) });
+    });
+  }
+  // The same as base64 of 16-bit little-endian stereo, the stream's own format: {rate, pcm}.
+  async function captureS16(seconds) {
+    const c = await capture(seconds), out = new Int16Array(c.l.length * 2);
+    for (let i = 0; i < c.l.length; i++) { out[2 * i] = Math.max(-32768, Math.min(32767, Math.round(c.l[i] * 32768))); out[2 * i + 1] = Math.max(-32768, Math.min(32767, Math.round(c.r[i] * 32768))); }
+    const bytes = new Uint8Array(out.buffer);
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return { rate: c.rate, pcm: btoa(text) };
+  }
+  window.zpktListen = { stats, log, setTone, capture, captureS16, get tone() { return toneOn; }, get state() { return state; }, get reason() { return reason; }, get resume() { return resume; } };
 
   const LABEL = {
     off: 'Listen: hear Live in this browser',
@@ -134,6 +184,7 @@ function mount(slot) {
     unavailable: 'Listen is not available. Tap to see why',
   };
   function set(next) {
+    if (next !== state) note('state', { state: next, mode: stats.mode, rate: stats.rate });
     state = next;
     btn.dataset.state = next;
     btn.setAttribute('aria-pressed', String(next === 'on' || next === 'connecting'));
@@ -208,6 +259,7 @@ function mount(slot) {
     set('off');
   }
   function fail(text) {
+    note('failed', { reason: text });
     teardown();
     reason = text;
     set('unavailable');
@@ -217,6 +269,7 @@ function mount(slot) {
     // The stream ended while we were on (the network dropped, the capture restarted). The AudioContext or the
     // <audio> element that a tap unlocked is kept, so the sound can come back without another tap.
     hangUp();
+    note('retry', { tries: tries + 1 });
     if (++tries > 6) return fail('The sound from the Mac stopped and did not come back. Tap to try again.');
     set('connecting');
     quiet = setTimeout(async () => {
@@ -224,7 +277,7 @@ function mount(slot) {
         const s = await status();
         if (!s.available) return fail(s.reason);
         if (node) await connect();
-        else if (audio) { audio.src = BASE + '/stream.mp3?t=' + Date.now(); await audio.play(); }
+        else if (audio) { audio.src = streamUrl('mp3'); await audio.play(); }
         else set('off');
       } catch (err) {
         if (err.plain) return fail(err.message);
@@ -268,6 +321,8 @@ function mount(slot) {
     });
     node.port.onmessage = e => {
       const m = e.data;
+      if (m.tapped) { if (tapped) tapped(m.tapped); return; }
+      if (m.under !== stats.under || m.drops !== stats.drops) note('buffer', { under: m.under, drops: m.drops, ms: Math.round(m.ms) });
       stats.ms = m.ms; stats.under = m.under; stats.drops = m.drops;
       level(m.peak);
     };
@@ -285,7 +340,7 @@ function mount(slot) {
   async function connect() {
     abort = new AbortController();
     const mine = abort;
-    const res = await fetch(BASE + '/stream.pcm', { signal: mine.signal, cache: 'no-store' });
+    const res = await fetch(streamUrl('pcm'), { signal: mine.signal, cache: 'no-store' });
     if (!res.ok) {
       let text = 'The Mac did not start the sound.';
       try { text = (await res.json()).error || text; } catch { /* not JSON */ }
@@ -303,6 +358,7 @@ function mount(slot) {
       try { await prepare(hz); } catch (err) { mine.abort(); if (abort === mine) abort = null; dropContext(); throw err; }
       if (abort !== mine) return;
     }
+    note('stream', { rate: hz, tone: toneOn, context: ctx.sampleRate });
     set('on');
     pump(res.body.getReader(), mine);
   }
@@ -335,7 +391,7 @@ function mount(slot) {
       audio.addEventListener('playing', () => { if (audio !== mine) return; stats.mode = 'mp3'; tries = 0; set('on'); level(0.25); resolve(); });
       audio.addEventListener('error', () => { if (audio !== mine) return; if (state === 'on') retry(); else reject(new Error('mp3')); });
       audio.addEventListener('ended', () => { if (audio === mine && state === 'on') retry(); });
-      audio.src = BASE + '/stream.mp3?t=' + Date.now();
+      audio.src = streamUrl('mp3');
       audio.play().catch(reject); // inside the tap
     });
   }

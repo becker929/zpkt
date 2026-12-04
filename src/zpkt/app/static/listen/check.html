@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Listen check</title>
+<!-- The check page of the Listen chain, served at /app/listen/check. It plays the stream (Live) or the test tone
+     (400 Hz, its peak 8 dB under full scale, made on the Mac) through the same player as every page, and says what
+     the player hands the audio output: its frequency and level, measured here from the samples. It also shows what
+     the Mac's side of the chain did (/app/listen/log). Nothing here makes or changes sound. -->
+<style>
+:root{--bg:#111;--c1:#1c1c1c;--cl:#3a3a3a;--ink:#eee;--dim:#9a9a9a;--acc:#c6f432;--bad:#ff6b5e;--now:#2a9d5c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.35 -apple-system,system-ui,sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;gap:8px;height:100dvh;padding:calc(8px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom))}
+.row{display:flex;gap:8px;align-items:center}
+.key{min-width:44px;min-height:48px;border-radius:12px;border:1px solid var(--cl);background:var(--c1);color:inherit;font:inherit;padding:0 14px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.key[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#111}
+h1{font-size:15px;margin:0;flex:1}
+#heard{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.box{background:var(--c1);border:1px solid var(--cl);border-radius:12px;padding:8px 10px;min-width:0}
+.box b{display:block;font:600 22px ui-monospace,Menlo,monospace;white-space:nowrap}
+.box span{font-size:12px;color:var(--dim)}
+#verdict{border-radius:12px;padding:10px;font-weight:600;text-align:center;background:var(--c1);border:1px solid var(--cl)}
+#verdict.ok{background:var(--now);border-color:var(--now);color:#fff}#verdict.bad{background:var(--bad);border-color:var(--bad);color:#111}
+dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0;font-size:13px}
+dt{color:var(--dim)}dd{margin:0;font-family:ui-monospace,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#logs{flex:1;min-height:0;display:grid;grid-template-rows:1fr 1fr;gap:8px}
+#logs .box{overflow:hidden;display:flex;flex-direction:column}
+ol{list-style:none;margin:4px 0 0;padding:0;font:11px/1.45 ui-monospace,Menlo,monospace;overflow:hidden;flex:1;display:flex;flex-direction:column-reverse}
+li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style></head><body>
+<div class="row"><h1>Listen check</h1><span id="listen"></span>
+  <button class="key" type="button" id="tone" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12c2.5-9 5-9 7.5 0s5 9 7.5 0 2.5-4 5 0"/></svg>Test tone</button></div>
+<div id="verdict" role="status">Tap Listen</div>
+<div id="heard">
+  <div class="box"><b id="hz">–</b><span>Hz</span></div>
+  <div class="box"><b id="peak">–</b><span>peak dBFS</span></div>
+  <div class="box"><b id="rms">–</b><span>RMS dBFS</span></div>
+</div>
+<dl class="box">
+  <dt>Source</dt><dd id="source">–</dd><dt>Rate</dt><dd id="rate">–</dd><dt>Player</dt><dd id="player">–</dd>
+  <dt>Buffer</dt><dd id="buffer">–</dd><dt>Mac's level</dt><dd id="maclevel">–</dd>
+</dl>
+<div id="logs">
+  <div class="box"><span>The Mac</span><ol id="maclog"></ol></div>
+  <div class="box"><span>This page</span><ol id="pagelog"></ol></div>
+</div>
+<script type="module" src="/app/listen/listen.js"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id), TONE = {hz: 400, peak: -8, rms: -11.01};
+  const db = (x) => (x > 1e-6 ? 20 * Math.log10(x) : -120);
+  // What a second of samples is: the frequency by counting upward zero crossings (with the crossing's place between
+  // two samples), the peak and the RMS. Analysis only.
+  function measure(c) {
+    const n = c.l.length;
+    let peak = 0, sum = 0, first = -1, last = -1, count = 0;
+    for (let i = 0; i < n; i++) {
+      const v = (c.l[i] + c.r[i]) / 2, p = i ? (c.l[i - 1] + c.r[i - 1]) / 2 : v;
+      peak = Math.max(peak, Math.abs(c.l[i]), Math.abs(c.r[i])); sum += v * v;
+      if (i && p < 0 && v >= 0) { const at = i - 1 + p / (p - v); if (first < 0) first = at; else count++; last = at; }
+    }
+    return {hz: count ? count * c.rate / (last - first) : 0, peak: db(peak), rms: db(Math.sqrt(sum / n))};
+  }
+  const time = (t) => new Date(t).toTimeString().slice(0, 8);
+  const esc = (s) => String(s).replace(/[&<>]/g, (ch) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[ch]));
+  const words = (o, skip) => Object.entries(o).filter(([k]) => !skip.includes(k)).map(([k, v]) => `${k}=${v}`).join(" ");
+  window.zpktCheck = {last: null, measure};
+  $("tone").onclick = () => { const L = window.zpktListen; if (!L) return; L.setTone(!L.tone); $("tone").setAttribute("aria-pressed", String(L.tone)); };
+  async function tick() {
+    const L = window.zpktListen, v = $("verdict");
+    if (L) {
+      $("player").textContent = `${L.state}${L.stats.mode ? " · " + L.stats.mode : ""}${L.tone ? " · tone" : ""}`;
+      $("rate").textContent = L.stats.rate ? L.stats.rate + " Hz" : "–";
+      $("buffer").textContent = L.state === "on" ? `${Math.round(L.stats.ms)} ms · ${L.stats.under} dry · ${L.stats.drops} late` : "–";
+      $("pagelog").innerHTML = L.log.slice(-12).reverse().map((e) => `<li>${time(e.t)} ${esc(e.what)} ${esc(words(e, ["t", "what"]))}</li>`).join("");
+      if (L.state === "on" && L.stats.mode === "pcm") {
+        try {
+          const m = measure(await L.capture(0.5));
+          window.zpktCheck.last = m;
+          $("hz").textContent = m.rms > -90 ? m.hz.toFixed(1) : "–"; $("peak").textContent = m.peak.toFixed(1); $("rms").textContent = m.rms.toFixed(1);
+          if (m.rms <= -90) { v.className = L.tone ? "bad" : ""; v.textContent = "Silence"; }
+          else if (L.tone) { const ok = Math.abs(m.hz - TONE.hz) <= 1 && Math.abs(m.peak - TONE.peak) <= 0.5 && Math.abs(m.rms - TONE.rms) <= 0.5; v.className = ok ? "ok" : "bad"; v.textContent = ok ? "The tone arrives as sent: 400 Hz, −8 dBFS" : "Not the tone that was sent (400 Hz, −8 dBFS)"; }
+          else { v.className = "ok"; v.textContent = "Sound from Live"; }
+        } catch (err) { v.className = "bad"; v.textContent = err.message; }
+      } else if (L.state === "on") { v.className = ""; v.textContent = "Playing the MP3 stream: it cannot be measured here"; }
+      else { v.className = L.state === "unavailable" ? "bad" : ""; v.textContent = L.state === "unavailable" ? L.reason : L.state === "connecting" ? "Connecting" : "Tap Listen"; }
+    }
+    try {
+      const [s, g] = await Promise.all([fetch("/app/listen/status", {cache: "no-store"}).then((r) => r.json()), fetch("/app/listen/log", {cache: "no-store"}).then((r) => r.json())]);
+      $("source").textContent = `${s.source || "none"}${s.capturing ? " · capturing" : ""} · ${s.listeners} listening`;
+      const lv = g.levels.length ? g.levels[g.levels.length - 1] : null;
+      $("maclevel").textContent = lv && g.now - lv[0] < 3 ? `${lv[1].toFixed(1)} dBFS peak` : "–";
+      $("maclog").innerHTML = g.events.slice(-12).reverse().map((e) => `<li>${time(e.t * 1000)} ${esc(e.event)} ${esc(words(e, ["t", "event"]))}</li>`).join("");
+    } catch (err) { $("source").textContent = "the Mac did not answer"; }
+    setTimeout(tick, 1000);
+  }
+  tick();
+})();
+</script></body></html>

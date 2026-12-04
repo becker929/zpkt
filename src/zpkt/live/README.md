@@ -27,6 +27,9 @@ the command and a row.
 | What mix does a saved set hold? What differs between two saved sets? | `zpkt live als mix FILE [--against OTHER]` (offline, Live untouched) |
 | Automate a knob or fader over some bars (a filter sweep, a kick scoop) in the Arrangement | `zpkt live als automate SET.als OUT.als --spec writes.json --undo undo.json` (offline: ramps and steps over bounded bars, `als check`ed; load OUT on a copy; `zpkt.live.als.automate`) |
 | Save the set (an explicit save, not Live's backup) | `zpkt live save [--as NAME] [--state NAME]` |
+| Is sound getting from Live to the page? Which stretch breaks? | `zpkt app check-audio` (a 400 Hz test tone through every stage; `src/zpkt/app/README.md`, "Checking the sound's way") |
+| Read Live's meters as numbers (Main and tracks), keep and restore the transport | `zpkt.live.probe`: `meters`, `listen`, `hold`, `put_back`, `loop_play`; `db` turns a meter's 0..1 into dBFS by a measured table |
+| See whether Live's window shows sound, without a model | `zpkt.live.screenmeter`: `snapshot` twice (with sound, without), then `lit` |
 | Keep the whole mix (every fader, send, mute, device value) | `zpkt live state take NAME` (about 3 s) |
 | What changed since then? / Does Live match a recipe? | `zpkt live state diff NAME [OTHER]` (a recipe .json with a `"desk"` works) |
 | Put a kept mix (or a recipe's desk) back | `zpkt live state put NAME [--only TRACK]` |
