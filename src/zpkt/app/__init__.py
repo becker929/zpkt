@@ -37,6 +37,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         from zpkt.app.minilab.cli import main as midi_main
 
         sys.exit(midi_main(argv[1:]))
+    if argv[:1] == ["check-audio"]:  # `zpkt app check-audio`: the sound's way from Live to the page, stage by stage
+        from zpkt.app.audiocheck import main as check_main
+
+        sys.exit(check_main(argv[1:]))
     args = parse_args(argv)
     from zpkt.app.adapters import AdapterError, AppContext, create
     from zpkt.app.desk import Desk, Settings
