@@ -9,6 +9,7 @@
 //   click(button) a press on one of this file's keys (data-cg; the app's one click listener hands it over)
 //   changed()     the song was read again (a clip moved in Live, another set): the collage reads its lanes again
 //   live()        Live's playhead or loop moved
+//   load()        read the lanes again, and wait for them (shell/moves.js settles its piece against them)
 //
 // The chosen clip's sheet (its strip's Edit key, or a second tap on the clip) has two parts. Clip: the clip's source
 // as a waveform with the part that plays lit, and five things to grab: where it starts and ends in the source, the
@@ -151,6 +152,7 @@
     const s = (n) => `<button class="key sm ${CG.snap === n ? "on" : ""}" type="button" data-cg="snap" data-v="${n}" aria-pressed="${CG.snap === n}">${n[0].toUpperCase() + n.slice(1)}</button>`;
     return `<div class="cg-head"><div class="cg-row cg-r1"><span class="sn">${icon("collage")}<b>Collage</b></span>
         <div class="seg" id="cg-snap" role="group" aria-label="Snap">${SNAPS.map(s).join("")}</div><span class="sp"></span>
+        ${window.zpktMoves ? '<button class="key sm" type="button" data-mv="open" aria-label="Moves: one move at a time"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="9" width="6" height="6" rx="1.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>' : ""}
         <button class="key sm ${CG.data.metronome ? "on" : ""}" type="button" data-cg="click" id="cg-click" aria-pressed="${!!CG.data.metronome}" aria-label="Metronome">${ICON.click}</button>
         <button class="key sm" type="button" data-cg="loop" id="cg-loopkey" aria-pressed="false" aria-label="Loop the bars in view">${icon("loop")}</button>
         <button class="key sm" type="button" data-cg="close" aria-label="Close Collage">${icon("x")}</button></div>
@@ -402,6 +404,7 @@
   }
   function render() {
     if (!CG.open) return;
+    if (window.zpktMoves && window.zpktMoves.shown()) return window.zpktMoves.render();  // Moves is in the collage's place (shell/moves.js)
     const box = $("#song");
     if (!CG.data) { if (!$("#collage")) box.innerHTML = '<div id="collage"><div class="tag">Reading the collage…</div></div>'; return; }
     CG.from = Math.max(1, Math.min(CG.from, total() - viewBars() + 1));
@@ -437,6 +440,7 @@
   // Live's playhead and loop over the bars in view.
   function live() {
     const box = $("#collage");
+    if (window.zpktMoves) window.zpktMoves.live();
     if (!box || !CG.open) return;
     const st = app().S.state, head = $("#cg-head"), lp = $("#cg-loop"), key = $("#cg-loopkey");
     if (head && st) {
@@ -797,6 +801,6 @@
   if (window.ResizeObserver) new ResizeObserver(() => { if (CG.open) fitTray(); }).observe($("#song")); else window.addEventListener("resize", () => { if (CG.open) fitTray(); });
   window.addEventListener("resize", () => { if (CG.open && CG.sheet) render(); });  // the effects' rows on a page follow the width
 
-  window.zpktCollage = {key, open, close, render, click, changed, live, shown: () => CG.open, state: CG};
+  window.zpktCollage = {key, open, close, render, click, changed, live, load, shown: () => CG.open, state: CG};
   if (app() && app().S.song.loaded) changed();  // the Song was read before this file arrived
 })();

@@ -105,7 +105,7 @@ did no better than chance (AUC 0.38-0.63). Agents shrink the choices. The produc
 ### 9. The collage editor
 
 The collage is made in Live from the phone: the Song tab's Collage mode in the zpkt app
-(zpkt PRs 253, 255 and 256; `src/zpkt/app/README.md`, "Collage"). The page makes no sound. Every edit changes Live,
+(zpkt PRs 253, 255, 256 and 257; `src/zpkt/app/README.md`, "Collage"). The page makes no sound. Every edit changes Live,
 and Listen streams what Live plays.
 
 - **The set:** the template plus a group "Collage" with a few empty lanes per role
@@ -119,6 +119,9 @@ and Listen streams what Live plays.
 - **Warp and metronome:** for sounds with a tempo of their own (loops, lyrics). Auto finds the sound's tempo;
   dragging the clip's end stretches it over the beat grid; halve and double fix an estimate an octave off.
   It is Live's own warping. The metronome is Live's, heard through the stream.
+- **Moves:** the lanes, the tray and the sheet together were too much for short bursts on a phone. Moves is the
+  same collage made one move at a time, in the spirit of halving: start with one sound, then add before, after
+  or on top, repeat, stretch, or let the page deal two moves and keep one. It uses the editor's own commands.
 - **Effects:** seven moves per lane, each one stock Live device with one amount and at most one character:
   reverb, delay, filter, EQ, pump, drive, transients. A clip that needs its own effect moves to a lane of its own.
   The set has spare lanes for that.
