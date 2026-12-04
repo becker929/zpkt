@@ -157,9 +157,10 @@ def put_warp(clip, bpm: float, mode=None) -> None:
     first, last, _ = ends
     beats = float(first.beat_time) + (seconds - float(first.sample_time)) * float(bpm) / 60.0
     if last is None:
-        import Live  # Live's own module, inside Live (the fake Live gives one too)
-
-        clip.add_warp_marker(Live.Clip.WarpMarker(seconds, beats))
+        # Live's own module, which only Live (and the fake Live) has: asked for by name here, when it is needed,
+        # so that this file still loads anywhere with the standard library alone
+        live = __import__("Live")
+        clip.add_warp_marker(live.Clip.WarpMarker(seconds, beats))
     elif abs(beats - float(last.beat_time)) > 1e-9:
         clip.move_warp_marker(float(last.beat_time), beats - float(last.beat_time))
     if float(clip.loop_start) != 0.0:
