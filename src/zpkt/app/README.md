@@ -1004,6 +1004,23 @@ The clip keeps its start; a stretch over its neighbour is 409 with `blocked`. Ea
 split of a warped clip is cut at the clip's own tempo and stays warped. `collage.metronome {"on"}` switches Live's
 metronome (the head's key); it is heard through Listen, and it is no History row.
 
+**Moves.** The head's Moves key puts another way to make the collage in Collage's place: one move at a time, with no
+ruler (`static/shell/moves.js`, `moves.css`, `window.zpktMoves`). It has no commands of its own.
+
+- **The piece** is a tree: sounds one after another, sounds together, and either repeated. It starts with one tray
+  sound; a sound is as long as it is, rounded to whole bars, and everything else is placed against the others.
+- **Compass:** the sound in focus in the middle, and keys around it: Before, After, Layer, the two diagonals (Lead in:
+  a layer that ends where the sound starts; Tail: a layer from its middle on), Time (repeat, stretch, squeeze, first
+  half) and Remove. An add offers three tray sounds at a time. "Wider" puts a whole group in focus.
+- **This or that:** the page deals two moves. A card's play key puts that move into Live to be heard; Keep takes it.
+- **Live:** the piece lies on the collage's lanes from bar 101 on (the next hundred after the clips placed by hand),
+  and only clips from there on are the page's. After each move the page reads the lanes and makes them hold the tree:
+  clips that are right stay, ones that only start elsewhere move, the rest go and the missing are added
+  (`collage.add`, `collage.edit` for a cut, `collage.warp` for a stretch), each on a free lane of the sound's role.
+  So a move is one or more History rows. The page's own undo is the tree as it was, made in Live again.
+- **Hear it** loops the piece's bars (`steps.loop`) and plays; Listen streams it.
+- The tree is kept in the browser (localStorage, by set), not on the Mac: another device does not see it yet.
+
 Measured on Live 12 (3 December 2026): the marker at the end of the file is moved with `move_warp_marker`, or added
 when the clip has none; a new warped clip loops, and its loop is switched off so that its end follows; and
 **warping is never switched on for a clip**, because Live may then ask "Would you like to keep the current timing

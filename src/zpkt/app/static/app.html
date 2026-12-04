@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="/app/shell/controls.css">
 <link rel="stylesheet" href="/app/shell/steps.css">
 <link rel="stylesheet" href="/app/shell/collage.css">
+<link rel="stylesheet" href="/app/shell/moves.css">
 <style>
 /* The tokens (--bg, --panel, --ink, --acc ...), the tab bar and the loading line are in /app/shell/shell.css. */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2054,6 +2055,7 @@ document.addEventListener("click", async e => {
   const t = e.target.closest("button");
   if (!t) { const row = e.target.closest(".he.row"), lane = e.target.closest("#lanes .lane"); if (row) pickRow(+row.dataset.row); else if (lane && !(window.zpktSteps && window.zpktSteps.painting(lane.dataset.name))) pickLane(lane.dataset.name); return; }
   if (t.dataset.st && window.zpktSteps) return window.zpktSteps.click(t);  // the step sequencer's keys (shell/steps.js)
+  if (t.dataset.mv && window.zpktMoves) return t.dataset.mv === "open" ? window.zpktMoves.open() : window.zpktMoves.click(t);  // one move at a time (shell/moves.js)
   if (t.dataset.cg && window.zpktCollage) return window.zpktCollage.click(t);  // the collage's keys (shell/collage.js)
   if (t.dataset.songflag) return songFlag(t.dataset.songflag);
   if (t.dataset.t) return go(t.dataset.t);
@@ -2245,4 +2247,5 @@ window.zpkt = {S, redraw: () => render(), command, armPage, wait: WAIT, own: OWN
 </script>
 <script src="/app/shell/steps.js"></script>
 <script src="/app/shell/collage.js"></script>
+<script src="/app/shell/moves.js"></script>
 <script type="module" src="/app/shell/listen.js"></script></body></html>
