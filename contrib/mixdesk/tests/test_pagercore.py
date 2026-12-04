@@ -50,6 +50,10 @@ def test_loops_seeks_and_the_end_of_the_arrangement():
     assert C.seek_position(-3) == 0.0 and C.seek_position(500) == pytest.approx(159.99)
     assert C.play_from(160.0) == 0.0 and C.play_from(32.0) == 32.0
     assert C.ran_past_end(True, False, 160.0) and not C.ran_past_end(True, True, 170.0)
+    # a longer set, or a loop far behind the song, ends where it ends: not at HW002's bar 40
+    assert C.song_end(120.0, False, 0.0, 16.0) == 160.0 and C.song_end(404.0, False, 0.0, 16.0) == 404.0
+    assert C.song_end(160.0, True, 400.0, 16.0) == 416.0 and C.song_end(160.0, False, 400.0, 16.0) == 160.0
+    assert C.seek_position(400.0, end=C.song_end(404.0, True, 400.0, 4.0)) == 400.0
 
 
 def test_a_reloaded_pager_maps_a_v1_b_slot_to_the_working_mix():

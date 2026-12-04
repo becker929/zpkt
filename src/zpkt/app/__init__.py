@@ -41,6 +41,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         from zpkt.app.audiocheck import main as check_main
 
         sys.exit(check_main(argv[1:]))
+    if argv[:1] == [
+        "check-moves"
+    ]:  # `zpkt app check-moves`: Moves in a real browser, each move checked in Live and by ear
+        from zpkt.app.movescheck import main as moves_main
+
+        sys.exit(moves_main(argv[1:]))
     args = parse_args(argv)
     from zpkt.app.adapters import AdapterError, AppContext, create
     from zpkt.app.desk import Desk, Settings

@@ -1282,6 +1282,28 @@ and `--no-screen` leave those out, `--json` gives the stages as data. It exits 1
   (taken through Hammerspoon, which holds the screen-recording grant on the rig): pixels dark in silence and
   meter-coloured with sound, as upright bars. Main's is the lowest short bar.
 
+### Checking Moves, with the sound
+
+`zpkt app check-moves` makes a small piece with Moves as a person would (the real page in WebKit, at a phone's
+size, tapping its keys) and checks every move three ways (`movescheck.py`). Nothing in it asks a model.
+
+- **The page** settled: not busy, no Sync key, no error.
+- **Live** holds the clips the page's tree wants, from the piece's first bar on: file, place, length, warped or not.
+- **The sound**, while Hear it plays the piece round: one round of the app's stream (a plain client) and one round of
+  what the page's player hands the audio output are each compared with the piece as it should sound. That is made
+  from the files: each clip's loudness over time, laid where the tree puts it and stretched as the tree stretches
+  it. A heard round is that curve late by an unknown delay and changed by Main's chain, so the two are compared
+  as shapes (`match`: decibels under the round's top, floored, the best shift round the loop). 1 is the same;
+  a round passes from 0.6. A piece too even to have a shape is only asked to sound.
+
+The moves, in order: `open`, `seed` (the tray's shortest sound), `hear`, `after` (the next shortest), `layer`,
+`repeat`, `half`, `stretch`, `deal` (This or that, kind Time: A is heard), `keep`, `undo`, `pause` (the stream is
+silent), `reset` (Start over: Live has none of the piece), `close` (the loop is as it was). The page's dice are
+seeded, so the same moves are dealt each time. The piece starts where Moves starts a new one, past every clip, so
+the set's clips are not touched; whatever happens, clips from that bar on are deleted at the end and the transport
+is put back. It takes the transport for about two minutes and plays where the Mac's sound goes. `--no-audio`
+asks only the page and Live's clips; `--json` gives the stages as data. It exits 1 when a stage failed.
+
 `tests/app/test_listen.py` runs the adapter with a made-up capture, and the device's capture against a stand-in device
 on free ports; `test_listen_page.py` taps the button in WebKit, at 48 kHz and at 44.1 kHz. The reader of the device is tested
 in `tests/live/test_listen.py`.

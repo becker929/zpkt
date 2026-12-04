@@ -262,6 +262,13 @@ def stop_position(loop_on, loop_start):
     return float(loop_start) if loop_on else 0.0
 
 
+def song_end(last_event, looping, loop_start, loop_length, least=END_BEAT):
+    """Where the song ends for the transport: its last clip's end, or the loop's end when a loop past it is on (a
+    piece being made far behind the song), and never before `least`."""
+    end = max(float(least), float(last_event or 0.0))
+    return max(end, float(loop_start) + float(loop_length)) if looping else end
+
+
 def seek_position(beat, end=END_BEAT):
     """Where a seek lands: inside the arrangement."""
     return max(0.0, min(end - 0.01, float(beat)))
