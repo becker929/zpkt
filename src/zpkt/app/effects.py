@@ -85,6 +85,11 @@ These lines are decisions worth their reason:
   one character per effect, zpkt.app.collage_moves), as a batch of `live.change` would, with one History row. It is
   held to collage lanes, so unlike `live.change` it is the person's only: an agent that wants an effect there sends
   `live.change`, which has its own rails.
+- `collage.warp` is a move like `collage.edit`: it switches Live's own warping of one clip on a collage lane, sets
+  the tempo the sound is taken to have (so the clip's length) and the warp mode. `collage.metronome` is a move
+  that writes nothing into the song: it switches Live's metronome. Anthony, 3 December 2026: the tray's loops and
+  lyrics "dont match each other or the 153 bpm of the track. Please add a metronome and options to warp (ableton
+  warp) the sounds, both automatically and by stretching." The person's only.
 """
 
 from __future__ import annotations
@@ -164,6 +169,8 @@ EFFECTS: dict[str, Effect] = {
     "collage.duplicate": "move",
     "collage.own_lane": "move",
     "collage.fx": "move",
+    "collage.warp": "move",
+    "collage.metronome": "move",
     # bounce and measure: how an agent hears (zpkt.app.bounce_commands)
     "render.bounce": "move",
     "render.measure": "read",

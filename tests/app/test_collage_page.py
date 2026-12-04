@@ -1,8 +1,9 @@
 """Collage on the Song tab, in WebKit, against the app on FakeLive: the key in, the lanes by role, the snap switch,
 a drag that sends the right move, a nudge, a tray sound placed by two taps, and nothing scrolls at 375 x 812,
 812 x 375 and 1200 x 800. The clip's sheet: each grip dragged sends one collage.edit with the right numbers, the
-step keys, Split, Copy, Reverse, and the lane's effects (collage.fx). The page makes no sound: every edit is a
-command, and Live has the clips."""
+step keys, Split, Copy, Reverse, and the lane's effects (collage.fx). Warp: the strip's grip dragged sends one
+collage.warp with the clip's new length, and the keys theirs; the head's key switches Live's metronome. The page
+makes no sound: every edit is a command, and Live has the clips."""
 
 from __future__ import annotations
 
@@ -210,7 +211,16 @@ def test_the_loop_key_loops_the_bars_in_view_and_closing_puts_it_back(browser, c
 
 # ---- the clip's sheet -----------------------------------------------------------------------------------------------
 
-CHANGES = ("collage.edit", "collage.split", "collage.duplicate", "collage.own_lane", "collage.fx", "collage.move")
+CHANGES = (
+    "collage.edit",
+    "collage.split",
+    "collage.duplicate",
+    "collage.own_lane",
+    "collage.fx",
+    "collage.move",
+    "collage.warp",
+    "collage.metronome",
+)
 
 
 def open_sheet(browser, rig, viewport=PHONE, snap="smooth"):
@@ -461,12 +471,12 @@ def test_the_effects_part_sets_the_lanes_moves_and_gives_a_clip_a_lane_of_its_ow
 @pytest.mark.parametrize("viewport", [PHONE, LANDSCAPE, DESKTOP], ids=["portrait", "landscape", "desktop"])
 def test_nothing_scrolls_with_the_sheet_open(browser, coll, viewport):
     pg = open_sheet(browser, coll, viewport)
-    for tab in ("clip", "fx", "clip"):
+    for tab in ("clip", "fx", "warp", "clip"):
         pg.locator(f'#cs-tabs [data-v="{tab}"]').click()
         assert no_scroll(pg), (viewport, tab)
         assert small_keys(pg) == [], (viewport, tab)
         inside = pg.evaluate(
-            "[...document.querySelectorAll('#cg-sheet button, #cg-sheet input, #cs-wave')].every(e => {"
+            "[...document.querySelectorAll('#cg-sheet button, #cg-sheet input, #cs-wave, #cw-strip')].every(e => {"
             " const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0"
             " && r.bottom <= innerHeight + 1 })"
         )
@@ -474,4 +484,54 @@ def test_nothing_scrolls_with_the_sheet_open(browser, coll, viewport):
     if viewport != LANDSCAPE:  # the lanes stay in sight above the sheet
         lanes = pg.locator(".cg-lane").evaluate_all("els => els.map(e => e.getBoundingClientRect().height)")
         assert len(lanes) == len(LANES) and min(lanes) >= 12, lanes
+    assert pg.errors == []
+
+
+def test_warp_stretches_by_the_grip_and_the_keys_and_the_metronome_key_is_lives(browser, coll):
+    pg = open_sheet(browser, coll, snap="beat")
+    syn1, tempo = coll.lanes[0], coll.live.song.tempo
+    pg.locator('#cs-tabs [data-v="warp"]').click()
+    pg.wait_for_selector("#cw-strip #cw-grip")
+    assert pg.locator("#cw-bpm").inner_text() == "Not warped"
+    was = the_clip(coll)[0]
+    length = was["end"] - was["start"]
+    # the grip at the sound's end, dragged right by two beats of the strip: one collage.warp, when the hand lets go
+    strip = pg.locator("#cw-strip").bounding_box()
+    box = pg.locator("#cw-grip").bounding_box()
+    at = (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    span = round(length / ((at[0] - strip["x"]) / strip["width"]), 3)
+    drag(pg, at, (at[0] + strip["width"] * 2 / span, at[1]))
+    settled(pg, 1)
+    want = round(was["end"]) + 2 - was["start"] if abs(was["end"] - round(was["end"])) < 0.4 else None
+    kind, args = pg.sent[0]
+    assert kind == "collage.warp" and args["track"] == syn1 and args["start"] == was["start"]
+    assert args["beats"] == pytest.approx(want or args["beats"]) and args["beats"] > length + 1
+    clip = the_clip(coll)[0]
+    assert clip["warping"] is True and clip["end"] - clip["start"] == pytest.approx(args["beats"])
+    assert pg.locator("#cw-bpm").inner_text() == f"Sound {clip['bpm']:.1f} BPM"
+    assert pg.locator('#cg-sheet [data-cg="warp"]').get_attribute("aria-pressed") == "true"
+    # the keys: double, a step shorter, the mode, off
+    pg.locator('#cg-sheet [data-cg="wtimes"][data-v="2"]').click()
+    settled(pg, 2)
+    assert pg.sent[1] == ("collage.warp", {"track": syn1, "start": was["start"], "times": 2})
+    pg.locator('#cg-sheet [data-cg="wstep"][data-by="-1"]').click()
+    settled(pg, 3)
+    assert pg.sent[2][1]["beats"] == pytest.approx(args["beats"] * 2 - 1)
+    pg.locator('#cw-modes [data-v="complex"]').click()
+    settled(pg, 4)
+    assert pg.sent[3][1] == {"track": syn1, "start": was["start"], "mode": "complex"}
+    pg.wait_for_selector('#cw-modes [data-v="complex"].on')
+    pg.locator('#cg-sheet [data-cg="warp"]').click()
+    settled(pg, 5)
+    assert pg.sent[4][1] == {"track": syn1, "start": was["start"], "on": False}
+    clip = the_clip(coll)[0]
+    assert clip["warping"] is False and clip["end"] - clip["start"] == pytest.approx(3.0 * tempo / 60.0)
+    assert no_scroll(pg) and small_keys(pg) == []
+    # the metronome: Live's own
+    pg.locator('#cs-tabs [data-v="clip"]').click()
+    pg.locator("#cg-click").click()
+    assert wait_for(lambda: coll.live.song.metronome is True)
+    assert pg.locator("#cg-click").get_attribute("aria-pressed") == "true"
+    pg.locator("#cg-click").click()
+    assert wait_for(lambda: coll.live.song.metronome is False)
     assert pg.errors == []

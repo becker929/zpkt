@@ -88,7 +88,8 @@ def test_move_to_another_lane_keeps_the_clip_and_respects_other_clips(live, tmp_
     clip = live.song.tracks[SYN].arrangement_clips[0]
     clip.loop_start, clip.gain, clip.color = 0.5, 0.25, 0xFF0000
     blocked = collage.move(live, SYN, 0.0, 15.0, SYN2)
-    assert blocked["blocked"][0]["name"] == "Hit" and starts(live, SYN) == [(0.0, 4.0)]
+    # a hand-trimmed unwarped clip is as long as what is left of its file: 1.5 s is 3 beats at 120
+    assert blocked["blocked"][0]["name"] == "Hit" and starts(live, SYN) == [(0.0, 3.0)]
     did = collage.move(live, SYN, 0.0, 20.0, SYN2)
     assert did["clip"]["id"] == f"{SYN2}@20" and did["clip"]["loop_start"] == 0.5
     assert did["clip"]["gain"] == 0.25 and did["clip"]["color"] == "#ff0000" and did["clip"]["warping"] is False
@@ -107,10 +108,10 @@ def test_delete_snapshot_and_restore_put_lanes_back_exactly(live, tmp_path):
     collage.move(live, SYN, 0.0, 2.0, SYN2)
     after = collage.snapshot(live, [SYN, SYN2])
     assert collage.restore(live, before) == {"missing": [], "lost": []}
-    assert starts(live, SYN) == [(0.0, 4.0), (8.0, 12.0)] and starts(live, SYN2) == []
+    assert starts(live, SYN) == [(0.0, 3.5), (8.0, 12.0)] and starts(live, SYN2) == []
     assert live.song.tracks[SYN].arrangement_clips[0].loop_start == 0.25  # duplicated back from where it went
     collage.restore(live, after)
-    assert starts(live, SYN) == [] and starts(live, SYN2) == [(2.0, 6.0)]
+    assert starts(live, SYN) == [] and starts(live, SYN2) == [(2.0, 5.5)]
     with live.main_thread():
         live.song.tracks[SYN2].name = "Gone"
     assert collage.restore(live, before)["missing"] == ["Synths 2"]

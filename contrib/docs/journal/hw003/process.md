@@ -105,7 +105,7 @@ did no better than chance (AUC 0.38-0.63). Agents shrink the choices. The produc
 ### 9. The collage editor
 
 The collage is made in Live from the phone: the Song tab's Collage mode in the zpkt app
-(zpkt PRs 253 and 255; `src/zpkt/app/README.md`, "Collage"). The page makes no sound. Every edit changes Live,
+(zpkt PRs 253, 255 and 256; `src/zpkt/app/README.md`, "Collage"). The page makes no sound. Every edit changes Live,
 and Listen streams what Live plays.
 
 - **The set:** the template plus a group "Collage" with a few empty lanes per role
@@ -116,6 +116,9 @@ and Listen streams what Live plays.
   Move it to another lane. Delete. Undo in History. Loop the bars in view.
 - **The clip's sheet:** start, end, fade in, fade out and volume, by dragging or by step keys.
   Split, copy, reverse. A slice is a new file the app cuts; Live plays it whole. Volume is Live's clip gain.
+- **Warp and metronome:** for sounds with a tempo of their own (loops, lyrics). Auto finds the sound's tempo;
+  dragging the clip's end stretches it over the beat grid; halve and double fix an estimate an octave off.
+  It is Live's own warping. The metronome is Live's, heard through the stream.
 - **Effects:** seven moves per lane, each one stock Live device with one amount and at most one character:
   reverb, delay, filter, EQ, pump, drive, transients. A clip that needs its own effect moves to a lane of its own.
   The set has spare lanes for that.
@@ -130,6 +133,11 @@ and Listen streams what Live plays.
 - Live pulls the end of a short file in to whole beats of a tempo it guesses. Put the end back after making a clip.
 - Probe a device's parameter names before writing a table of them. Most guesses were wrong
   (Echo's wet is `Dry Wet`; the tremolo device is "Auto Pan-Tremolo").
+- Never switch warping on for a clip from code. Live may ask a question at its screen and stop until a person
+  answers. Make the clip anew instead: a new clip comes warped.
+- Live's "automatic" warp of a new clip is no tempo detection: it rounds the file to 4, 8, 32 or 64 beats.
+  Use a real estimate, and expect a voice to have no clear pulse.
+- Save the set before probing Live when the producer is working in it.
 - Live crashed once, seconds after a probe that trimmed a clip and made a track inside a group.
   The editor never makes tracks: the set is built with spare lanes.
 - Each call into Live takes about 1.5 s. Read as little as possible.

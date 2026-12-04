@@ -99,6 +99,19 @@
 .cg-clip.share{outline:2px dashed var(--pin);outline-offset:-1px}
 @media (min-width:900px) and (min-height:700px){#cs-wave{height:132px}}
 
+/* warp: the clip's sound over the song's beats (thin lines) and bars (strong lines); the grip at its end stretches it */
+#cw-strip{position:relative;flex:none;height:84px;margin:0 6px;border-radius:6px;touch-action:none;cursor:ew-resize;overflow:hidden;
+  background:linear-gradient(to right,var(--mute) 1px,transparent 1px) 0 0/var(--bar) 100%,linear-gradient(to right,color-mix(in srgb,var(--mute) 35%,transparent) 1px,transparent 1px) 0 0/var(--beat) 100%,var(--well)}
+#cw-wave{position:absolute;left:0;top:8px;bottom:8px;border-radius:4px;background:color-mix(in srgb,var(--c,var(--pin)) 28%,transparent);border-right:2px solid var(--pin);box-sizing:border-box;pointer-events:none}
+#cw-wave .wv{position:absolute;inset:0;width:100%;height:100%;fill:var(--ink);opacity:.75}
+#cw-strip:not(.on) #cw-wave{border-right-style:dashed}
+#cw-grip{position:absolute;top:50%;width:14px;height:40px;margin:-20px 0 0 -7px;border-radius:5px;background:var(--pin);border:2px solid var(--panel);box-sizing:border-box;pointer-events:none}
+#cw-grip.on{background:var(--acc);border-color:var(--ink)}
+#cw-bpm{color:var(--ink)}
+.cw-keys .key{flex:1 1 0;min-width:44px;padding:0 4px}
+#cw-modes{flex:1 1 auto;display:flex}#cw-modes .key{flex:1 1 0;padding:0 4px}
+@media (max-height:500px){#cw-strip{flex:1 1 36px;height:auto;min-height:36px}}
+
 /* the tray: the sounds to place, a page at a time; the one in hand is lit */
 .cg-tray{display:flex;align-items:center;gap:6px;min-height:44px}
 .cg-tray .key[hidden]{display:none}

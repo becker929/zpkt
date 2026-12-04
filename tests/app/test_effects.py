@@ -94,6 +94,8 @@ MOVES = {
     "collage.duplicate",
     "collage.own_lane",
     "collage.fx",
+    "collage.warp",
+    "collage.metronome",
     "steps.new_track",
     "steps.paint",
     "steps.set",
