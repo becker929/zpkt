@@ -146,3 +146,18 @@ class AppClient:
 
     def describe(self, keys: list[str]) -> Reply:
         return self.submit("describe", {"keys": keys})
+
+
+def read_json(url: str, timeout: float = 5.0) -> Any:
+    """A page of the app that needs no token (the audio log), as JSON."""
+    with urllib.request.urlopen(url, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def read_pcm(url: str, seconds: float, skip: float = 0.4, frame: int = 4) -> tuple[int, bytes]:
+    """`seconds` of a PCM stream of the app as a plain client reads it, after `skip` seconds: (rate, bytes). The rate
+    is the one the stream's X-Audio-Format header names."""
+    with urllib.request.urlopen(url, timeout=10) as r:
+        rate = int(r.headers.get("X-Audio-Format", "").split("rate=")[1].split(";")[0])
+        r.read(round(skip * rate) * frame)
+        return rate, r.read(round(seconds * rate) * frame)

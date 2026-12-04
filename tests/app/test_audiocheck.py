@@ -98,7 +98,7 @@ def test_check_audio_passes_its_own_stages_and_names_the_first_break(listening, 
     pytest.importorskip("playwright.sync_api")
     said = []
     stages = {s.name: s for s in audiocheck.check(listening.rig.url, live=False, say=said.append)}
-    if stages["browser-tone"].state == "failed" and "WebKit" in stages["browser-tone"].said:
+    if stages["browser-tone"].state == "skipped":
         pytest.skip("WebKit is not available")
     assert [s.name for s in said] == list(audiocheck.STAGES)
     assert {n: s.state for n, s in stages.items() if s.state != "skipped"} == {

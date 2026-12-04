@@ -35,12 +35,12 @@ import os
 import sys
 import time
 import urllib.error
-import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from zpkt.app import client as client_mod
 from zpkt.app.client import AppClient
 from zpkt.app.listen import FRAME
 from zpkt.app.listen.probe import TONE_DBFS, measure, tone, tone_faults, write_wav
@@ -107,10 +107,11 @@ def words(m: dict[str, Any]) -> str:
 def read_stream(web: str, seconds: float, tone_on: bool = False, skip: float = 0.4) -> tuple[int, bytes]:
     """`seconds` of the app's PCM stream as a plain client reads it, after `skip` seconds: (rate, s16le stereo)."""
     url = f"{web}/app/listen/stream.pcm" + ("?tone=1" if tone_on else "")
-    with urllib.request.urlopen(url, timeout=10) as r:
-        rate = int(r.headers.get("X-Audio-Format", "").split("rate=")[1].split(";")[0])
-        r.read(round(skip * rate) * FRAME)
-        return rate, r.read(round(seconds * rate) * FRAME)
+    return client_mod.read_pcm(url, seconds, skip, FRAME)
+
+
+class NoBrowser(RuntimeError):
+    """WebKit could not be started on this machine."""
 
 
 class Browser:
@@ -122,6 +123,10 @@ class Browser:
         self._pw = sync_playwright().start()
         try:
             self._browser = self._pw.webkit.launch()
+        except Exception as exc:
+            self._pw.stop()
+            raise NoBrowser(str(exc).splitlines()[0][:200]) from exc
+        try:
             self.page = self._browser.new_page(viewport={"width": 375, "height": 812})
             self.page.goto(web + "/app/listen/check")
             self.page.wait_for_function("window.zpktListen && zpktListen.state !== 'connecting'", timeout=10000)
@@ -203,6 +208,8 @@ def check(
             done(s.fail("; ".join(faults), stats=stats, **m) if faults else s.ok(said, stats=stats, **m))
         except ImportError:
             done(s.skip("Playwright is not installed (uv sync --all-extras)"))
+        except NoBrowser as exc:
+            done(s.skip(f"WebKit did not start (playwright install webkit): {exc}"))
         except Exception as exc:
             done(s.fail(f"the page did not play the tone: {str(exc)[:300]}"))
 
@@ -349,8 +356,7 @@ def check(
 
     s = out["log"]
     try:
-        with urllib.request.urlopen(f"{web}/app/listen/log", timeout=5) as r:
-            kept = json.loads(r.read())
+        kept = client_mod.read_json(f"{web}/app/listen/log")
         events = [e["event"] for e in kept["events"]]
         loud = max((lv for _, lv in kept["levels"]), default=-120.0)
         if "tone started" not in events:
