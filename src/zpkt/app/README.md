@@ -1265,7 +1265,7 @@ in it asks a model.
 | `log` | The audio log saw the tone, the capture and its level |
 
 The first three test the checks themselves: when they pass, a later failure is Live's side or the capture's. The
-Live stages take the transport for about ten seconds and play the tone where the Mac's sound goes; then the clip is
+Live stages take the transport for about fifteen seconds and play the tone where the Mac's sound goes; then the clip is
 deleted and the playhead, the loop and playing are as they were. `--no-live` runs only the app's tone, `--no-browser`
 and `--no-screen` leave those out, `--json` gives the stages as data. It exits 1 when a stage failed.
 

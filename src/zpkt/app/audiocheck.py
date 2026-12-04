@@ -17,7 +17,7 @@ collage lane in Live. So a failure names its stretch:
     log             the app's audio log saw the capture and its level (/app/listen/log)
 
 The stages with the app's tone test the checks themselves: when they pass, a failure further on is Live's side or the
-capture's, not the measuring. The Live stages take the transport for about ten seconds, play the tone where the Mac's
+capture's, not the measuring. The Live stages take the transport for about fifteen seconds, play the tone where the Mac's
 sound goes, and put everything back: the clip is deleted, and the playhead, the loop and playing are as they were.
 Nothing is asked of a model, and nothing here reads the screen but `live-screen`.
 
@@ -48,9 +48,12 @@ from zpkt.live.transport import McpResult, Transport
 
 WEB = "http://127.0.0.1:8985"
 TONE_NAME = "zpkt probe tone"
-TONE_SECONDS = 4.0
+TONE_SECONDS = (
+    30.0  # the loop's wrap jumps the tone's phase (an impure tone to a check), so the Live stages fit in one pass
+)
 TRACK_WITHIN_DB = 1.5  # Live's meter is only that good near its top (zpkt.live.probe.METER_DB)
 SILENT_DB = -70.0
+SETTLE_MS = 1500  # after a stream starts, the page's player drops a little sound once to get to its usual delay
 STAGES = (
     "tone", "stream-tone", "browser-tone", "live-ready", "live-meter", "live-screen", "stream-live", "browser-live",
     "silence", "log",
@@ -139,12 +142,12 @@ class Browser:
             self.page.locator("#tone").click()
 
     def listen(self) -> None:
-        if self.page.evaluate("zpktListen.state") != "on":
+        if self.page.evaluate("zpktListen.state") not in ("on", "connecting"):  # a tap while connecting stops it
             self.page.locator("#listen button").click()
         self.page.wait_for_function("zpktListen.state === 'on' && zpktListen.stats.bytes > 20000", timeout=10000)
 
     def heard(self, seconds: float) -> tuple[int, bytes, dict[str, Any]]:
-        self.page.wait_for_timeout(500)  # the player's buffer has what is playing now
+        self.page.wait_for_timeout(SETTLE_MS)  # the player's buffer has what plays now, and has trimmed its start
         got = self.page.evaluate("s => zpktListen.captureS16(s)", seconds)
         stats = self.page.evaluate("({...zpktListen.stats, log: zpktListen.log.slice(-8)})")
         return int(got["rate"]), base64.b64decode(got["pcm"]), stats
@@ -226,7 +229,16 @@ def check(
     else:
         try:
             now = probe.meters(via)
-            info = via.run("result = {'tempo': float(song.tempo), 'length': float(song.song_length)}")
+            # far past the last clip. Not past song_length: Live keeps that where the last probe was.
+            info = via.run(
+                "_last = 0.0\n"
+                "for _t in song.tracks:\n"
+                "    if _t.is_foldable:\n"
+                "        continue\n"
+                "    for _c in _t.arrangement_clips:\n"
+                "        _last = max(_last, float(_c.end_time))\n"
+                "result = {'tempo': float(song.tempo), 'length': _last}"
+            )
             at = max(2400.0, math.ceil((info["length"] + 64) / 400) * 400.0)
             beats = TONE_SECONDS * info["tempo"] / 60
             lane = probe.free_lane(via, at, beats)
@@ -252,7 +264,9 @@ def check(
                 done(out["live-meter"].fail(f"the tone could not be placed: {did}"))
             else:
                 placed = True
-                probe.loop_play(via, at, math.floor(beats))
+                probe.loop_play(
+                    via, at, math.floor(beats)
+                )  # on the rig Live stops at once when started with the loop off
                 time.sleep(0.8)
                 s = out["live-meter"]
                 got = probe.listen(via, [lane["index"]], seconds=1.5)
@@ -385,7 +399,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="zpkt app check-audio",
         description="Check the sound's way from Live to the page, stage by stage, with a 400 Hz test tone. "
-        "The Live stages play the tone on the Mac for about ten seconds and put Live back as it was.",
+        "The Live stages play the tone on the Mac for about fifteen seconds and put Live back as it was.",
     )
     p.add_argument("--web", default=os.environ.get("ZPKT_WEB_URL", WEB), help=f"the app's pages (default {WEB})")
     p.add_argument("--no-live", action="store_true", help="only the app's own tone: nothing is asked of Live")

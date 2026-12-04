@@ -52,7 +52,10 @@ def read_bmp(path: Path) -> Any:
     return px if height < 0 else px[::-1]
 
 
-def snapshot(timeout: float = 20.0) -> Any:
+TRIES = 3
+
+
+def snapshot(timeout: float = 6.0) -> Any:
     """Live's main window as pixels (height x width x 3). Live is not brought to the front and nothing is clicked."""
     if not shutil.which("hs"):
         raise ScreenError("Hammerspoon's command line (hs) is not on this Mac: Live's window cannot be photographed")
@@ -63,10 +66,19 @@ def snapshot(timeout: float = 20.0) -> Any:
             'if not w then return "ZPKT no window" end; local img = w:snapshot(); '
             f'if not img then return "ZPKT no picture" end; img:saveToFile([[{out}]], "bmp"); return "ZPKT ok"'
         )
-        try:
-            run = subprocess.run(["hs", "-c", lua], capture_output=True, text=True, timeout=timeout)
-        except subprocess.TimeoutExpired as exc:
-            raise ScreenError(f"Hammerspoon did not answer in {timeout:g} s") from exc
+        # Hammerspoon answers in about 0.1 s. `hs` is given an empty stdin: with one it inherits and that stays open
+        # (a browser test's, a pipe's) it never comes back. Short waits and more tries cover a busy Hammerspoon.
+        run = None
+        for _ in range(TRIES):
+            try:
+                run = subprocess.run(
+                    ["hs", "-c", lua], capture_output=True, text=True, timeout=timeout / TRIES, stdin=subprocess.DEVNULL
+                )
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        if run is None:
+            raise ScreenError(f"Hammerspoon did not answer in {timeout:g} s ({TRIES} tries)")
         said = next((line for line in run.stdout.splitlines() if line.startswith("ZPKT ")), "")
         if said == "ZPKT no window":
             raise ScreenError("Live has no main window (is Live running?)")
