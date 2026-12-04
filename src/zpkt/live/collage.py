@@ -55,6 +55,10 @@ NEAR = 1e-6  # beats: two starts closer than this are the same clip
 PEAKS = 256  # min/max pairs `peaks` gives by default
 MAX_PEAKS = 2048
 MAX_LANES = 64  # lanes one snapshot takes
+# Live's warp modes by name (Clip.warp_mode; Live 12's available_warp_modes for an audio clip, measured)
+WARP_MODES = {"beats": 0, "tones": 1, "texture": 2, "repitch": 3, "complex": 4, "pro": 6}
+MODE_NAMES = {v: k for k, v in WARP_MODES.items()}
+BPM = (20.0, 999.0)  # the tempos a sound can be warped as
 
 
 class Clip(TypedDict):
@@ -70,6 +74,9 @@ class Clip(TypedDict):
     gain: float
     gain_db: float | None  # as Live shows it; None: -inf
     warping: bool
+    bpm: float | None  # a warped clip: the tempo it takes its sound to have (it plays song tempo / bpm as fast)
+    warp_mode: str  # Live's warp mode, by name (WARP_MODES)
+    seconds: float | None  # the whole file
     color: str  # "#rrggbb", or ""
     muted: bool
 
@@ -97,6 +104,7 @@ class Collage(TypedDict):
     has_collage: bool
     lanes: list[Lane]
     song_beats: float
+    metronome: bool
 
 
 class Blocked(TypedDict):
@@ -149,6 +157,9 @@ def _clip(index: int, c: Mapping[str, Any]) -> Clip:
         "gain": float(c["gain"]),
         "gain_db": None if c.get("gain_db") is None else float(c["gain_db"]),
         "warping": bool(c["warping"]),
+        "bpm": None if c.get("bpm") is None else float(c["bpm"]),
+        "warp_mode": MODE_NAMES.get(int(c.get("warp_mode") or 0), "beats"),
+        "seconds": None if c.get("seconds") is None else float(c["seconds"]),
         "color": _colour(c["color"]),
         "muted": bool(c["muted"]),
     }
@@ -206,7 +217,44 @@ def read(live: McpTransport, fx: Mapping[str, Sequence[str]] | None = None) -> C
         "has_collage": bool(found["has_collage"]),
         "lanes": lanes,
         "song_beats": float(found["song_beats"]),
+        "metronome": bool(found.get("metronome", False)),
     }
+
+
+def metronome(live: McpTransport, on: bool) -> bool:
+    """Switch Live's metronome; how it stands after. One call."""
+    return bool(_run(live, "metronome(song, _a['on'])", on=bool(on))["metronome"])
+
+
+def warp(
+    live: McpTransport,
+    track: int,
+    start: float,
+    *,
+    on: bool | None = None,
+    bpm: float | None = None,
+    mode: str | None = None,
+    expect: str = "",
+) -> Changed | Blocked:
+    """Warp the clip that starts at `start` on lane `track` with Live's own warping, or take the warp off.
+    `bpm` is the tempo of the sound: the clip becomes file seconds * bpm / 60 beats long, so a sound of that tempo
+    plays in time with the song. `on` False unwarps; `on` True alone warps without changing how it plays. `mode`
+    is one of WARP_MODES. A clip that would grow over another comes back as Blocked. One call."""
+    if bpm is not None and (isinstance(bpm, bool) or not isinstance(bpm, int | float) or not BPM[0] <= bpm <= BPM[1]):
+        raise ValueError(f"a tempo is {BPM[0]:g} to {BPM[1]:g} BPM, not {bpm!r}")
+    if mode is not None and mode not in WARP_MODES:
+        raise ValueError(f"a warp mode is one of {', '.join(WARP_MODES)}, not {mode!r}")
+    did = _run(
+        live,
+        "clip_warp(song, **_a)",
+        index=_index(track),
+        start=_beat(start, "the clip's start"),
+        on=None if on is None else bool(on),
+        bpm=None if bpm is None else float(bpm),
+        mode=None if mode is None else WARP_MODES[mode],
+        expect=str(expect),
+    )
+    return _changed(did, int(track))
 
 
 def add(

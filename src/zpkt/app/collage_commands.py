@@ -62,6 +62,7 @@ AUDIO = (".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg")
 MAX_TRAY = 400  # sounds the tray gives at most
 UNREADABLE = 422
 FAILED = 502  # Live did not do what the checks let through
+SURE_PULSE = 0.1  # zpkt.audio's PULSE_MIN: under it a sound has no clear beat, and its tempo is a guess
 SEEN_S = 60.0  # how long the lanes as last read may stand in for a read before an edit
 
 
@@ -496,12 +497,12 @@ def edit(desk: Desk, cmd: Command) -> Reply:
             return 200, {"ok": True, "clip": clip, "entry": None}
         did: Any
         if recut:
-            tempo = found["tempo"]
+            per_s = beats_per_second(found, clip)
             later = (old["out"] - new["out"]) if new["reversed"] else (new["in"] - old["in"])
-            to = start + later * tempo / 60.0
+            to = start + later * per_s
             if to < -1e-6:
                 raise BadRequest("the clip would start before the song does")
-            length = (new["out"] - new["in"]) * tempo / 60.0
+            length = (new["out"] - new["in"]) * per_s
             did = live_collage.swap(desk.conn, track, start, cut(desk, new), max(0.0, to), length, clip["file"], gain)
             if "error" in did:
                 return blocked_reply(did)
@@ -521,6 +522,149 @@ def edit(desk: Desk, cmd: Command) -> Reply:
     return with_clip(desk, track, start, act)
 
 
+# ---- warp and the metronome -----------------------------------------------------------------------------------------
+
+_TEMPOS: dict[tuple[str, float], dict[str, float]] = {}  # (file, its mtime): what `sound_tempo` found
+
+
+def beats_per_second(found: live_collage.Collage, clip: live_collage.Clip) -> float:
+    """How many beats of the song one second of the clip's file takes: the song's tempo for an unwarped clip, the
+    sound's own tempo for a warped one."""
+    bpm = clip["bpm"] if clip["warping"] and clip["bpm"] else found["tempo"]
+    return float(bpm) / 60.0
+
+
+def sound_tempo(file: str) -> dict[str, float]:
+    """An estimate of a sound file's own tempo: {"bpm", "pulse"} (zpkt.audio's tempo, and how sure it is of a
+    pulse, 0 to 1). Kept per file. A voice or a pad has little pulse: the estimate is then a guess."""
+    path = Path(file)
+    key = (str(path), path.stat().st_mtime)
+    if key not in _TEMPOS:
+        import soundfile
+
+        from zpkt.audio.meters import sections
+
+        x, sr = soundfile.read(str(path), always_2d=True)
+        found = sections.tempo_detail(x, sr)
+        _TEMPOS[key] = {"bpm": float(found["bpm"]), "pulse": float(found["pulse"])}
+    return _TEMPOS[key]
+
+
+def near(bpm: float, tempo: float) -> float:
+    """`bpm`, doubled or halved until it is the closest it gets to the song's tempo: an estimate cannot tell a
+    tempo from its double, and the closest needs the least stretch."""
+    while bpm < tempo / math.sqrt(2.0):
+        bpm *= 2.0
+    while bpm >= tempo * math.sqrt(2.0):
+        bpm /= 2.0
+    return bpm
+
+
+def warp_args(args: Any) -> dict[str, Any]:
+    asked: dict[str, Any] = {}
+    on = args.get("on")
+    if on is not None:
+        if not isinstance(on, bool):
+            raise BadRequest("'on' is true or false")
+        asked["on"] = on
+    bpm = args.get("bpm")
+    if bpm is not None and bpm != "auto":
+        lo, hi = live_collage.BPM
+        if isinstance(bpm, bool) or not isinstance(bpm, int | float) or not math.isfinite(bpm) or not lo <= bpm <= hi:
+            raise BadRequest(f"'bpm' is the sound's tempo, {lo:g} to {hi:g}, or \"auto\", not {bpm!r}")
+    if bpm is not None:
+        asked["bpm"] = bpm
+    for key in ("beats", "times"):
+        v = args.get(key)
+        if v is None:
+            continue
+        if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v) or v <= 0:
+            raise BadRequest(f"{key!r} is a number above 0, not {v!r}")
+        asked[key] = float(v)
+    mode = args.get("mode")
+    if mode is not None:
+        if mode not in live_collage.WARP_MODES:
+            raise BadRequest(f"'mode' is one of {', '.join(live_collage.WARP_MODES)}, not {mode!r}")
+        asked["mode"] = mode
+    if sum(k in asked for k in ("bpm", "beats", "times")) > 1:
+        raise BadRequest("give one of 'bpm', 'beats' or 'times'")
+    if asked.get("on") is False and len(asked) > 1:
+        raise BadRequest("'on' false takes the warp off: nothing else goes with it")
+    if not asked:
+        raise BadRequest("the body needs one of 'on', 'bpm', 'beats', 'times' or 'mode'")
+    return asked
+
+
+def warp(desk: Desk, cmd: Command) -> Reply:
+    """Warp a clip with Live's own warping, or take the warp off: {"track", "start", and one or more of
+    "on" (false: unwarped, the file as it is; true alone: warped, playing as before),
+    "bpm" (the sound's own tempo: the clip then plays in time with the song; "auto": estimated from the clip's
+    source, at the octave closest to the song's tempo),
+    "beats" (stretch the clip to that many beats long),
+    "times" (the sound's tempo times this: 2 or 0.5 put right an estimate an octave off),
+    "mode" (Live's warp mode: beats, tones, texture, repitch, complex, pro)}.
+    The clip keeps its start; when it would grow over its neighbour the answer is 409 with "blocked" and nothing
+    has changed. "auto" answers with what was found ("auto": {"bpm", "pulse", "sure"})."""
+    track, start = lane_arg(cmd.args), beat_arg(cmd.args, "start")
+    asked = warp_args(cmd.args)
+
+    def act(found: live_collage.Collage, clip: live_collage.Clip) -> Reply:
+        tempo, seconds = found["tempo"], clip["seconds"]
+        if not seconds:
+            return UNREADABLE, {"error": f"{clip['name'] or 'the clip'}: Live does not say how long its file is"}
+        now = clip["bpm"] if clip["warping"] and clip["bpm"] else tempo
+        bpm: float | None = None
+        auto: dict[str, Any] | None = None
+        if asked.get("bpm") == "auto":
+            guess = sound_tempo(str(source_edit(desk, clip)["source"]))
+            bpm = round(near(guess["bpm"], tempo), 2)
+            auto = {"bpm": bpm, "pulse": round(guess["pulse"], 2), "sure": guess["pulse"] >= SURE_PULSE}
+        elif "bpm" in asked:
+            bpm = float(asked["bpm"])
+        elif "beats" in asked:
+            bpm = asked["beats"] * 60.0 / seconds
+        elif "times" in asked:
+            bpm = now * asked["times"]
+        lo, hi = live_collage.BPM
+        if bpm is not None and not lo <= bpm <= hi:
+            raise BadRequest(f"that is a sound of {bpm:.1f} BPM; a warp takes {lo:g} to {hi:g}")
+        did = live_collage.warp(
+            desk.conn, track, start, on=asked.get("on"), bpm=bpm, mode=asked.get("mode"), expect=clip["file"]
+        )
+        if "error" in did:
+            return blocked_reply(did)
+        got = did["clip"]
+        changed(desk)
+        role = live_collage.role_of(lane_name(did["after"], track))
+        if not got["warping"]:
+            words = f"Unwarped {role} clip"
+        elif bpm is None and "mode" in asked and clip["warping"]:
+            words = f"Warp mode {asked['mode']} on {role} clip"
+        elif bpm is None:
+            words = f"Warped {role} clip"
+        else:
+            words = f"Warped {role} clip as {got['bpm'] or bpm:.1f} BPM"
+        place = {"from": [track, start], "to": [track, got["start"]]}
+        entry = row(desk, cmd, "warp", words, did["before"], did["after"], place)
+        reply = {
+            "ok": True,
+            "clip": {**got, "edit": live_collage.edit_of(got["file"], clips_dir(desk))},
+            "entry": entry,
+        }
+        return 200, {**reply, "auto": auto} if auto else reply
+
+    return with_clip(desk, track, start, act)
+
+
+def metronome(desk: Desk, cmd: Command) -> Reply:
+    """Switch Live's metronome: {"on": true or false}. It is heard where Live is heard (Listen); a render has no
+    metronome. No History row: it is no change to the song."""
+    on = cmd.args.get("on")
+    if not isinstance(on, bool):
+        raise BadRequest("the body needs 'on', true or false")
+    return 200, {"ok": True, "metronome": live_collage.metronome(desk.conn, on)}
+
+
 def split(desk: Desk, cmd: Command) -> Reply:
     """Cut a clip in two: {"track", "start", "at" (a beat inside the clip)}. Each half plays a prepared file of its
     own; the cut gets no fade (the fade in stays on the left half, the fade out on the right). The answer has both
@@ -529,7 +673,7 @@ def split(desk: Desk, cmd: Command) -> Reply:
 
     def act(found: live_collage.Collage, clip: live_collage.Clip) -> Reply:
         old = source_edit(desk, clip)
-        t = (at - start) * 60.0 / found["tempo"]  # seconds into what the clip plays
+        t = (at - start) / beats_per_second(found, clip)  # seconds into what the clip plays
         length = old["out"] - old["in"]
         least = live_collage.MIN_SECONDS
         if not least <= t <= length - least:
@@ -698,6 +842,8 @@ COMMANDS = {
     "collage.duplicate": duplicate,
     "collage.own_lane": own_lane,
     "collage.fx": fx,
+    "collage.warp": warp,
+    "collage.metronome": metronome,
 }
 NO_LIVE = ("collage.tray",)  # reads only the tray's file
 

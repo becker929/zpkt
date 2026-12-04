@@ -657,6 +657,57 @@ class Clip(LiveObject):
         self._notes: list[MidiNote] = []
         self._next_id = 1
         self._warp_markers: list[WarpMarker] = []
+        self._seconds = 0.0  # an audio clip's file, in seconds (0: not known, and nothing below follows it)
+
+    sample_rate = property(lambda self: 44100.0)
+    sample_length = property(lambda self: round(self._seconds * 44100.0))
+
+    def _tempo(self) -> float:
+        track = self._parent
+        return float(track._song()._values["tempo"]) if isinstance(track, Track) else 120.0
+
+    def _file(self, seconds: float) -> None:
+        """An audio clip's file. Live 12, measured (3 December 2026): the clip comes warped, with a marker at each
+        end of the file and one a 32nd after the last. GUESS: how long Live makes it (it rounded the files it was
+        given to 4, 8, 32 or 64 beats); here it is as long as the file at the song's tempo."""
+        self._seconds = float(seconds)
+        self._whole_warp(self._length)
+
+    def _whole_warp(self, beats: float) -> None:
+        self._warp_markers = [
+            WarpMarker(0.0, 0.0),
+            WarpMarker(self._seconds, beats),
+            WarpMarker(self._seconds + 0.012, beats + 1 / 32),
+        ]
+
+    def _set(self, key: str, value: Any, *, by_live: bool = False) -> None:
+        """Measured on Live 12 (3 December 2026): an unwarped clip's loop is seconds of its file and the clip is
+        that long at the song's tempo; a warped clip's loop is beats, and with its loop off the clip is as long
+        as its loop. Switching warping on makes the markers anew."""
+        old = self._values.get(key)
+        if key == "warping" and value and old is False and self._audio and self._seconds:
+            # measured on Live 12: it may ask "Would you like to keep the current timing of the clip(s)?" and wait
+            # for an answer at its screen, with everything stopped. Code for Live never switches warping on.
+            raise RuntimeError(
+                "FakeLive: switching warping on makes Live ask a question at its screen; make the clip anew"
+            )
+        super()._set(key, value, by_live=by_live)
+        if not self._audio or not self._seconds or key not in ("warping", "looping", "loop_start", "loop_end"):
+            return
+        v = self._values
+        if key == "warping" and old != value:
+            if value:  # the markers stay as the unwarped clip had them: the start and its shadow
+                v["loop_start"], v["loop_end"], v["end_marker"] = 0.0, self._length, self._length
+            else:
+                v["loop_start"], v["loop_end"] = 0.0, self._seconds
+                self._length = self._seconds * self._tempo() / 60.0
+                # measured: a clip unwarped for a while has the start and a shadow a 32nd of a beat after it
+                self._warp_markers = [WarpMarker(0.0, 0.0), WarpMarker(60.0 / self._tempo() / 32, 1 / 32)]
+        elif v.get("warping", True):
+            if not v.get("looping", True):
+                self._length = float(v["loop_end"]) - float(v.get("loop_start", 0.0))
+        else:
+            self._length = (float(v["loop_end"]) - float(v.get("loop_start", 0.0))) * self._tempo() / 60.0
 
     start_time = property(lambda self: self._start)
     end_time = property(lambda self: self._start + self._length)
@@ -740,12 +791,26 @@ class Clip(LiveObject):
         self._notes = [by_id[n.note_id].copy() if n.note_id in by_id else n for n in self._notes]
 
     def add_warp_marker(self, marker: WarpMarker) -> None:
+        """Measured on Live 12: a marker added after the last one takes the shadow with it, a 32nd of a beat on."""
+        marks = self._warp_markers
+        if self._audio and len(marks) >= 2 and marker.sample_time > marks[-1].sample_time:
+            per_beat = marker.sample_time / marker.beat_time if marker.beat_time else 0.0
+            marks = [*marks[:-1], marker, WarpMarker(marker.sample_time + per_beat / 32, marker.beat_time + 1 / 32)]
+            self._warp_markers = marks
+            return
         self._warp_markers = sorted([*self._warp_markers, marker], key=lambda m: m.beat_time)
 
     def remove_warp_marker(self, beat_time: float) -> None:
         self._warp_markers = [m for m in self._warp_markers if abs(m.beat_time - beat_time) > 1e-9]
 
     def move_warp_marker(self, beat_time: float, distance: float) -> None:
+        """Live 12, measured: the marker a 32nd after the last one moves with the last."""
+        if self._audio and len(self._warp_markers) >= 2 and abs(self._warp_markers[-1].beat_time - beat_time) <= 1e-9:
+            raise RuntimeError("The shadow marker can't be moved.")  # Live 12's own words
+        last = len(self._warp_markers) >= 2 and abs(self._warp_markers[-2].beat_time - beat_time) <= 1e-9
+        if last:
+            tail = self._warp_markers[-1]
+            self._warp_markers[-1] = WarpMarker(tail.sample_time, tail.beat_time + distance)
         self._warp_markers = [
             WarpMarker(m.sample_time, m.beat_time + distance) if abs(m.beat_time - beat_time) <= 1e-9 else m
             for m in self._warp_markers
@@ -998,7 +1063,9 @@ class Track(LiveObject):
         except Exception as exc:
             raise RuntimeError(f"Invalid audio file: {file_path}") from exc
         beats = seconds * self._song()._values["tempo"] / 60.0
-        return self._add_clip(Clip(position, beats, audio=True, file_path=str(file_path), parent=self))
+        clip = Clip(position, beats, audio=True, file_path=str(file_path), parent=self)
+        clip._file(seconds)
+        return self._add_clip(clip)
 
     def _add_clip(self, clip: Clip) -> Clip:
         self._clips.append(clip)
@@ -1025,6 +1092,8 @@ class Track(LiveObject):
         copy._values.update(clip._values)  # GUESS: the whole clip, its markers, loop, colour and mute too
         copy._notes = [n.copy() for n in clip._notes]
         copy._next_id = clip._next_id
+        copy._seconds = clip._seconds
+        copy._warp_markers = [WarpMarker(m.sample_time, m.beat_time) for m in clip._warp_markers]
         return self._add_clip(copy)
 
     def stop_all_clips(self, quantized: bool = True) -> None:

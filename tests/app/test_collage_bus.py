@@ -603,3 +603,126 @@ def test_fx_checks_its_arguments_and_names_a_parameter_live_does_not_have(coll, 
         _lane(coll, coll.lanes[1]).name = "Voices 1"
     code, got = ask(coll, "collage.fx", {"track": coll.lanes[2], "move": "reverb", "amount": 30})
     assert code == 400 and 'named "Voices 1"' in got["error"] and chain_of(coll, coll.lanes[2]) == []
+
+
+# ---- warp and the metronome -----------------------------------------------------------------------------------------
+
+
+def test_warp_sets_the_sounds_tempo_so_the_clip_is_that_long_and_undo_takes_it_back(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 0})  # 2 s
+    was = read_clip(coll, syn1, 0)
+    assert was["warping"] is False and was["bpm"] is None and was["seconds"] == pytest.approx(2.0)
+    code, got = ask(coll, "collage.warp", {"track": syn1, "start": 0, "bpm": 90})
+    assert code == 200, got
+    clip = read_clip(coll, syn1, 0)
+    assert clip["warping"] is True and clip["bpm"] == pytest.approx(90.0) and clip["end"] == pytest.approx(3.0)
+    top = coll.desk.history.view()["entries"][-1]
+    assert top["k"] == "collage" and top["words"] == "Warped Synths clip as 90.0 BPM"
+    # twice the tempo: twice as long; a stretch to a number of beats; the mode
+    assert ask(coll, "collage.warp", {"track": syn1, "start": 0, "times": 2})[0] == 200
+    assert read_clip(coll, syn1, 0)["end"] == pytest.approx(6.0)
+    code, got = ask(coll, "collage.warp", {"track": syn1, "start": 0, "beats": 5, "mode": "complex"})
+    assert code == 200 and got["clip"]["bpm"] == pytest.approx(150.0) and got["clip"]["warp_mode"] == "complex"
+    assert read_clip(coll, syn1, 0)["end"] == pytest.approx(5.0)
+    code, got = ask(coll, "collage.warp", {"track": syn1, "start": 0, "mode": "tones"})
+    assert code == 200 and got["clip"]["warp_mode"] == "tones" and got["clip"]["end"] == pytest.approx(5.0)
+    assert coll.desk.history.view()["entries"][-1]["words"] == "Warp mode tones on Synths clip"
+    # undo and redo bring the warp back and forth
+    assert ask(coll, "history.undo")[0] == 200 and read_clip(coll, syn1, 0)["warp_mode"] == "complex"
+    assert ask(coll, "history.undo")[0] == 200 and read_clip(coll, syn1, 0)["end"] == pytest.approx(6.0)
+    assert ask(coll, "history.redo")[0] == 200 and read_clip(coll, syn1, 0)["bpm"] == pytest.approx(150.0)
+    # off: the file as it is, at the song's tempo
+    code, got = ask(coll, "collage.warp", {"track": syn1, "start": 0, "on": False})
+    assert code == 200 and got["clip"]["warping"] is False and got["clip"]["end"] == pytest.approx(beats(coll, 2.0))
+    assert coll.desk.history.view()["entries"][-1]["words"] == "Unwarped Synths clip"
+    # on alone: warped, and it plays as before
+    code, got = ask(coll, "collage.warp", {"track": syn1, "start": 0, "on": True})
+    assert code == 200 and got["clip"]["warping"] is True and got["clip"]["bpm"] == pytest.approx(coll.tempo)
+    assert got["clip"]["end"] == pytest.approx(beats(coll, 2.0))
+
+
+def test_a_warped_clip_is_sliced_and_split_at_its_own_tempo_and_stays_warped(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8})
+    assert ask(coll, "collage.warp", {"track": syn1, "start": 8, "bpm": 180, "mode": "complex"})[0] == 200  # 6 beats
+    code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8, "in": 0.5})
+    assert code == 200, got
+    clip = read_clip(coll, syn1, 9.5)  # half a second of a 180 BPM sound is a beat and a half
+    assert clip["warping"] is True and clip["bpm"] == pytest.approx(180.0) and clip["warp_mode"] == "complex"
+    assert clip["end"] == pytest.approx(14.0) and clip["edit"]["in"] == 0.5
+    code, got = ask(coll, "collage.split", {"track": syn1, "start": 9.5, "at": 11.0})
+    assert code == 200, got
+    left, right = read_clip(coll, syn1, 9.5), read_clip(coll, syn1, 11.0)
+    assert left["end"] == pytest.approx(11.0) and right["end"] == pytest.approx(14.0)
+    assert left["edit"]["out"] == pytest.approx(1.0) and right["edit"]["in"] == pytest.approx(1.0)
+    assert left["bpm"] == pytest.approx(180.0) and right["warp_mode"] == "complex"
+    assert ask(coll, "history.undo")[0] == 200
+    back = read_clip(coll, syn1, 9.5)
+    assert back["end"] == pytest.approx(14.0) and back["bpm"] == pytest.approx(180.0)
+
+
+def test_warp_refuses_a_stretch_over_a_neighbour_and_checks_its_arguments(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 0})
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8})
+    code, got = ask(coll, "collage.warp", {"track": syn1, "start": 0, "beats": 9})
+    assert code == 409 and got["blocked"][0]["start"] == 8.0
+    assert read_clip(coll, syn1, 0)["warping"] is False
+    for args, words in (
+        ({}, "one of 'on'"),
+        ({"bpm": 5}, "'bpm' is the sound's tempo"),
+        ({"bpm": 100, "beats": 4}, "one of 'bpm', 'beats' or 'times'"),
+        ({"on": False, "bpm": 100}, "takes the warp off"),
+        ({"mode": "granular"}, "'mode' is one of beats"),
+        ({"times": 0}, "above 0"),
+        ({"on": "yes"}, "true or false"),
+    ):
+        code, got = ask(coll, "collage.warp", {"track": syn1, "start": 0, **args})
+        assert code == 400 and words in got["error"], (args, got)
+    assert ask(coll, "collage.warp", {"track": syn1, "start": 3, "bpm": 100})[0] == 400  # no clip there
+    assert ask(coll, "collage.warp", {"track": syn1, "start": 0, "bpm": 100}, who="agent")[0] == 403
+
+
+def test_auto_takes_the_estimate_at_the_octave_closest_to_the_song(coll, monkeypatch):
+    from zpkt.app import collage_commands
+
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 0})
+    asked = []
+
+    def estimate(file):
+        asked.append(file)
+        return {"bpm": coll.tempo * 0.55, "pulse": 0.04}
+
+    monkeypatch.setattr(collage_commands, "sound_tempo", estimate)
+    code, got = ask(coll, "collage.warp", {"track": syn1, "start": 0, "bpm": "auto"})
+    assert code == 200, got
+    assert got["auto"] == {"bpm": pytest.approx(coll.tempo * 1.1, abs=0.01), "pulse": 0.04, "sure": False}
+    assert got["clip"]["bpm"] == pytest.approx(coll.tempo * 1.1, abs=0.01) and asked[0].endswith("pad.wav")
+    assert collage_commands.near(300.0, 150.0) == 150.0 and collage_commands.near(110.0, 150.0) == 110.0
+    assert collage_commands.near(100.0, 150.0) == 200.0
+
+
+def test_the_estimate_reads_a_click_tracks_tempo(tmp_path):
+    from zpkt.app import collage_commands
+
+    sr, bpm = 22050, 120.0
+    x = np.zeros(int(sr * 12.0), dtype="float32")
+    for k in range(int(12.0 * bpm / 60.0)):
+        at = int(k * 60.0 / bpm * sr)
+        x[at : at + 200] = 0.8 * np.hanning(200)
+    path = tmp_path / "click.wav"
+    sf.write(str(path), x, sr)
+    got = collage_commands.sound_tempo(str(path))
+    assert collage_commands.near(got["bpm"], bpm) == pytest.approx(bpm, abs=1.5) and got["pulse"] > 0.1
+
+
+def test_the_metronome_is_lives_and_the_read_says_how_it_stands(coll):
+    assert ask(coll, "collage.read")[1]["metronome"] is False
+    code, got = ask(coll, "collage.metronome", {"on": True})
+    assert code == 200 and got["metronome"] is True and coll.live.song.metronome is True
+    assert ask(coll, "collage.read")[1]["metronome"] is True
+    assert ask(coll, "collage.metronome", {"on": False})[1]["metronome"] is False
+    assert ask(coll, "collage.metronome", {})[0] == 400
+    assert ask(coll, "collage.metronome", {"on": True}, who="agent")[0] == 403

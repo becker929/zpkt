@@ -18,6 +18,12 @@
 // slider. Live cannot automate an effect per clip, so an effect is the lane's: the sheet says which lane, lights the
 // clips that share it, and "Own lane" moves the clip to an empty lane of its role.
 //
+// Warp, the sheet's third part: Live's own warping of the clip. The strip shows the clip's sound over the song's beats
+// (bars and beats as lines); its right edge is a grip: dragging it stretches the sound, snapped as the snap switch
+// says, and one collage.warp goes out when the hand lets go. Auto asks the app for the sound's own tempo; the
+// halve and double keys put right an estimate an octave off; the step keys stretch by the snap unit. The head's
+// metronome key switches Live's click (collage.metronome), heard through Listen.
+//
 // The lanes are the audio tracks in the set's Collage group, as rows grouped by role ("Synths 1", "Synths 2": the
 // role Synths, two thin sub-lanes), with time across. Clips are blocks with their waveform (collage.peaks) and name.
 // The snap switch (bar, beat, smooth; kept in localStorage) says where a dragged clip lands. A drag moves a clip in
@@ -48,6 +54,7 @@
     end: svg('<path d="M18 4v16"/><path d="M14 12H4M9 8l-5 4 5 4"/>'),
     fin: svg('<path d="M3 19c7 0 9-14 18-14"/>'),
     fout: svg('<path d="M3 5c9 0 11 14 18 14"/>'),
+    click: svg('<path d="M8 21h8l-2.5-17h-3z"/><path d="M12 15l6-8"/>'),
     vol: svg('<path d="M4 12h16"/><path d="M12 3v5M9.5 5.5L12 3l2.5 2.5M12 21v-5M9.5 18.5L12 21l2.5-2.5"/>'),
   };
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (err) { return null; } return null; };
@@ -144,6 +151,7 @@
     const s = (n) => `<button class="key sm ${CG.snap === n ? "on" : ""}" type="button" data-cg="snap" data-v="${n}" aria-pressed="${CG.snap === n}">${n[0].toUpperCase() + n.slice(1)}</button>`;
     return `<div class="cg-head"><div class="cg-row cg-r1"><span class="sn">${icon("collage")}<b>Collage</b></span>
         <div class="seg" id="cg-snap" role="group" aria-label="Snap">${SNAPS.map(s).join("")}</div><span class="sp"></span>
+        <button class="key sm ${CG.data.metronome ? "on" : ""}" type="button" data-cg="click" id="cg-click" aria-pressed="${!!CG.data.metronome}" aria-label="Metronome">${ICON.click}</button>
         <button class="key sm" type="button" data-cg="loop" id="cg-loopkey" aria-pressed="false" aria-label="Loop the bars in view">${icon("loop")}</button>
         <button class="key sm" type="button" data-cg="close" aria-label="Close Collage">${icon("x")}</button></div>
       <div class="cg-row cg-r2"><button class="key sm" type="button" data-cg="pan" data-by="-1" aria-label="Earlier bars" ${CG.from <= 1 || !CG.zoom ? "disabled" : ""}><svg class="back" width="18" height="18" aria-hidden="true"><use href="#i-more"/></svg></button>
@@ -178,25 +186,26 @@
   // ---- the sheet ---------------------------------------------------------------------------------------------------
   const selClip = () => (CG.sel ? clipAt(CG.sel.track, CG.sel.start) : null);
   const sheetOn = () => !!(CG.sheet && !CG.offer && selClip());
-  const bps = () => tempo() / 60;  // beats in a second
+  // beats in a second of a clip's file: the song's tempo, or a warped clip's own (the chosen clip when none is given)
+  const bps = (c) => { c = c || selClip(); return (c && c.warping && c.bpm ? c.bpm : tempo()) / 60; };
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const r6 = (v) => Math.round(v * 1e6) / 1e6;
   // How a clip is cut, as the sheet works on it: seconds into its source, and its gain (-Infinity: silent).
   function editOf(c) {
-    const e = c.edit || {}, secs = e.source_seconds || (c.end - c.start) / bps();
+    const e = c.edit || {}, secs = e.source_seconds || (c.end - c.start) / bps(c);
     return {in: e.in || 0, out: e.out || secs, fade_in: e.fade_in || 0, fade_out: e.fade_out || 0, reversed: !!e.reversed, secs,
             gain_db: c.gain_db === null ? -Infinity : (c.gain_db === undefined ? 0 : c.gain_db)};
   }
   const cur = () => (CG.sheet && CG.sheet.draft) || editOf(selClip());
   // Where the clip's two edges are on the timeline when it is cut as `d` (the sound stays where it is).
   function edges(c, d) {
-    const e0 = editOf(c), left = c.start + (d.reversed ? e0.out - d.out : d.in - e0.in) * bps();
-    return [left, left + (d.out - d.in) * bps()];
+    const e0 = editOf(c), left = c.start + (d.reversed ? e0.out - d.out : d.in - e0.in) * bps(c);
+    return [left, left + (d.out - d.in) * bps(c)];
   }
   // Move the start (which: "in") or the end ("out") of the cut to `t` seconds of the source: the edge it moves on the
   // timeline lands on the snap unit; the fades shrink when the clip gets shorter than them.
   function setEdge(c, d, which, t) {
-    const e0 = editOf(c), u = bps();
+    const e0 = editOf(c), u = bps(c);
     if (which === "in") {
       t = d.reversed ? e0.in + (c.end - snapTo(c.end - (t - e0.in) * u)) / u : e0.in + (snapTo(c.start + (t - e0.in) * u) - c.start) / u;
       d.in = r6(clamp(t, 0, d.out - MIN_S));
@@ -309,13 +318,78 @@
         <button class="key sm" type="button" data-cg="own" aria-label="Move the clip to a lane of its own" ${others && free ? "" : "disabled"}>${ICON.own}<span class="kt">Own lane</span></button>${pager}</div>
       <div id="cs-fx" data-page="${CG.sheet.page}">${rows}</div>`;
   }
+  // ---- warp ---------------------------------------------------------------------------------------------------------
+  const WARP_MODES = [["beats", "Beats"], ["tones", "Tones"], ["complex", "Complex"], ["repitch", "Re-pitch"]];
+  const MIN_BEATS = 0.25;  // the shortest a stretch leaves a clip
+  const lenText = (beats) => { const bars = Math.floor(beats / per() + 1e-9), rest = +(beats - bars * per()).toFixed(2); return `${bars ? `${bars} bar${bars === 1 ? "" : "s"}` : ""}${bars && rest ? " " : ""}${rest || !bars ? `${rest} beat${rest === 1 ? "" : "s"}` : ""}`; };
+  // The file the clip plays, in seconds (Live says; else by its length at its rate).
+  const fileSecs = (c) => c.seconds || (c.end - c.start) / bps(c);
+  // The beats the strip shows: half as much again as the clip, in whole bars; it stays while a hand stretches.
+  function warpSpan(c) {
+    const key = `${CG.sel.track}@${c.start}`, len = c.end - c.start;
+    if (!CG.sheet.span || CG.sheet.span.key !== key || len > CG.sheet.span.beats || len < CG.sheet.span.beats / 4)
+      CG.sheet.span = {key, beats: Math.max(per(), Math.ceil(len * 1.5 / per()) * per())};
+    return CG.sheet.span.beats;
+  }
+  function warpText(c, beats) {
+    const bpm = beats * 60 / fileSecs(c);
+    return [c.warping || CG.sheet.stretch ? `Sound ${bpm.toFixed(1)} BPM` : "Not warped", lenText(beats)];
+  }
+  function warpTabHtml(c) {
+    const span = warpSpan(c), len = c.end - c.start, w = (len / span * 100).toFixed(3), [a, b] = warpText(c, len);
+    const mk = ([v, name]) => `<button class="key sm ${c.warping && c.warp_mode === v ? "on" : ""}" type="button" data-cg="wmode" data-v="${v}" aria-pressed="${c.warping && c.warp_mode === v}">${name}</button>`;
+    const back = `<svg class="back" width="18" height="18" aria-hidden="true"><use href="#i-more"/></svg>`;
+    return `<div id="cw-strip" class="${c.warping ? "on" : ""}" role="group" aria-label="The clip's sound over the song's beats: drag its end to stretch it" style="--beat:${(100 / span).toFixed(4)}%;--bar:${(100 * per() / span).toFixed(4)}%">
+        <div id="cw-wave" style="width:${w}%;${c.color ? `--c:${esc(c.color)}` : ""}">${wave(c)}</div><i id="cw-grip" style="left:${w}%"></i></div>
+      <div class="cs-line"><span id="cw-bpm" role="status">${a}</span><span id="cw-len">${b}</span></div>
+      <div class="cs-low"><div class="cg-row cw-keys">
+          <button class="key sm ${c.warping ? "on" : ""}" type="button" data-cg="warp" aria-pressed="${!!c.warping}" aria-label="Warp">${icon("power")}</button>
+          <button class="key sm" type="button" data-cg="wauto" aria-label="Find the sound's tempo">Auto</button>
+          <button class="key sm" type="button" data-cg="wtimes" data-v="0.5" aria-label="Half the sound's tempo: half as long">÷2</button>
+          <button class="key sm" type="button" data-cg="wtimes" data-v="2" aria-label="Double the sound's tempo: twice as long">×2</button>
+          <button class="key sm" type="button" data-cg="wstep" data-by="-1" aria-label="A step shorter">${back}</button>
+          <button class="key sm" type="button" data-cg="wstep" data-by="1" aria-label="A step longer">${icon("more")}</button></div>
+        <div class="cg-row"><div class="seg" id="cw-modes" role="group" aria-label="Warp mode">${WARP_MODES.map(mk).join("")}</div></div></div>`;
+  }
+  // One collage.warp of the chosen clip, shown at once where its new length is known.
+  async function warp(args, beats) {
+    const c = selClip(), track = CG.sel && CG.sel.track;
+    if (!c) return;
+    CG.offer = null; CG.busy++;
+    if (beats) Object.assign(c, {end: c.start + beats, bpm: beats * 60 / fileSecs(c), warping: true, pending: true});
+    else c.pending = true;
+    CG.html = ""; render();
+    let r;
+    try { r = await app().command("collage.warp", {track, start: c.start, ...args}); } finally { CG.busy--; }
+    if (r.ok && r.body.auto && !r.body.auto.sure) app().toast(`No clear beat: ${r.body.auto.bpm.toFixed(1)} BPM is a guess`);
+    CG.stale = false;
+    await load();
+  }
+  function warpStep(by) {
+    const c = selClip();
+    if (!c) return;
+    const step = unit() || 0.05, end = unit() ? Math.round((c.end + by * step) / step) * step : c.end + by * step;
+    const beats = r6(Math.max(MIN_BEATS, end - c.start));
+    if (Math.abs(beats - (c.end - c.start)) > 1e-6 || !c.warping) warp({beats}, beats);
+  }
+  function warpTimes(times) {
+    const c = selClip();
+    if (c) warp(c.warping ? {times} : {beats: r6((c.end - c.start) * times)}, (c.end - c.start) * times);
+  }
+  async function clickKey() {
+    const on = !CG.data.metronome;
+    CG.data.metronome = on; CG.html = ""; render();
+    const r = await app().command("collage.metronome", {on});
+    if (CG.data) { CG.data.metronome = r.ok ? !!r.body.metronome : !on; CG.html = ""; render(); }
+  }
+
   function sheetHtml() {
     const c = selClip(), lane = laneOf(CG.sel.track), tab = CG.sheet.tab;
     const tk = (v, name) => `<button class="key sm ${tab === v ? "on" : ""}" type="button" data-cg="tab" data-v="${v}" aria-pressed="${tab === v}">${name}</button>`;
-    return `<div id="cg-sheet" role="group" aria-label="The chosen clip" data-tab="${tab}"><div class="cg-row cs-top"><div class="seg" id="cs-tabs" role="group" aria-label="The sheet's part">${tk("clip", "Clip")}${tk("fx", "Effects")}</div>
+    return `<div id="cg-sheet" role="group" aria-label="The chosen clip" data-tab="${tab}"><div class="cg-row cs-top"><div class="seg" id="cs-tabs" role="group" aria-label="The sheet's part">${tk("clip", "Clip")}${tk("warp", "Warp")}${tk("fx", "Effects")}</div>
         <span class="sn">${c.color || lane.color ? `<i class="cd" style="background:${esc(c.color || lane.color)}"></i>` : ""}<b>${esc(c.name || "Clip")}</b></span><span class="sp"></span>
         <button class="key sm" type="button" data-cg="sheet-close" aria-label="Close the sheet">${icon("x")}</button></div>
-      ${tab === "fx" ? fxTabHtml(c, lane) : clipTabHtml(c)}</div>`;
+      ${tab === "fx" ? fxTabHtml(c, lane) : tab === "warp" ? warpTabHtml(c) : clipTabHtml(c)}</div>`;
   }
   function trayHtml() {
     const chips = CG.tray.map((s) => {
@@ -474,7 +548,7 @@
   function split() {
     const c = selClip(), track = CG.sel && CG.sel.track, at = c && splitAt(c);
     if (!c || at === null) return;
-    const d = editOf(c), t = (at - c.start) / bps();
+    const d = editOf(c), t = (at - c.start) / bps(c);
     CG.sheet.cut = null;
     change("collage.split", {track, start: c.start, at}, () => {
       const one = d.reversed ? {in: d.out - t} : {out: d.in + t}, two = d.reversed ? {out: d.out - t} : {in: d.in + t};
@@ -581,6 +655,12 @@
     else if (what === "dup") duplicate();
     else if (what === "reverse") reverse();
     else if (what === "own") ownLane();
+    else if (what === "click") clickKey();
+    else if (what === "warp") { const c = selClip(); if (c) warp({on: !c.warping}); }
+    else if (what === "wauto") warp({bpm: "auto"});
+    else if (what === "wtimes") warpTimes(+t.dataset.v);
+    else if (what === "wstep") warpStep(+t.dataset.by);
+    else if (what === "wmode") warp({mode: t.dataset.v, ...(selClip() && !selClip().warping ? {on: true} : {})});
     else if (what === "char") { const lane = laneOf(CG.sel.track), m = moves().find((x) => x.id === t.dataset.move); setFx(m.id, fxOf(lane, m).on ? fxOf(lane, m).amount : m.off, t.dataset.v); }
     else if (what === "fxpage") { CG.sheet.page = (CG.sheet.page || 0) + (+t.dataset.by); render(); }
     else if (what === "tray") { CG.trayAt += +t.dataset.by; fitTray(); }
@@ -607,8 +687,13 @@
   document.addEventListener("pointerdown", (e) => {
     if (!CG.open || e.button > 0 || !e.target.closest) return;
     const clip = e.target.closest("#collage .cg-clip"), lane = e.target.closest("#collage .cg-lane"), rt = e.target.closest("#cg-rt");
-    const wv = e.target.closest("#cs-wave");
-    if (wv && selClip()) {
+    const wv = e.target.closest("#cs-wave"), ws = e.target.closest("#cw-strip");
+    if (ws && selClip()) {
+      // a hand on the warp strip: near the sound's right edge it takes the stretch grip
+      const r = ws.getBoundingClientRect(), c = selClip(), span = warpSpan(c), edge = r.left + (c.end - c.start) / span * r.width;
+      if (Math.abs(e.clientX - edge) > GRAB_PX * 1.5) return;
+      hand = {kind: "warp", x: e.clientX, y: e.clientY, moved: false, r, c, span, beats: c.end - c.start};
+    } else if (wv && selClip()) {
       // a hand on the sheet's waveform: the nearest grip within reach, else the volume line, else a tap (the split point)
       const r = wv.getBoundingClientRect(), d = {...cur()}, g = grips(d);
       let best = null, near = GRAB_PX;
@@ -638,6 +723,14 @@
       if (from !== CG.from) { CG.from = from; viewMoved(); }
       return;
     }
+    if (hand.kind === "warp") {
+      const c = hand.c, at = c.start + clamp((e.clientX - hand.r.left) / hand.r.width, 0, 1) * hand.span;
+      hand.beats = r6(clamp(snapTo(at) - c.start, unit() || MIN_BEATS, hand.span));
+      const w = `${(hand.beats / hand.span * 100).toFixed(3)}%`, [a, b] = (CG.sheet.stretch = true, warpText(c, hand.beats));
+      $("#cw-wave").style.width = w; $("#cw-grip").style.left = w; $("#cw-grip").classList.add("on");
+      $("#cw-bpm").textContent = a; $("#cw-len").textContent = b;
+      return;
+    }
     if (hand.kind === "sheet") {
       if (!hand.h) return;
       const d = hand.d, r = hand.r, t = clamp((e.clientX - r.left) / r.width, 0, 1) * d.secs, len = d.out - d.in;
@@ -661,11 +754,17 @@
     const pos = $("#cg-pos");
     if (pos && CG.sel && CG.sel.track === hand.track && Math.abs(CG.sel.start - hand.c.start) < 1e-6) pos.textContent = where(hand.to);
   });
-  document.addEventListener("pointercancel", () => { if (hand) { hand = null; if (CG.sheet) CG.sheet.draft = null; CG.html = ""; render(); } });
+  document.addEventListener("pointercancel", () => { if (hand) { hand = null; if (CG.sheet) { CG.sheet.draft = null; CG.sheet.stretch = false; } CG.html = ""; render(); } });
   document.addEventListener("pointerup", (e) => {
     const h = hand;
     hand = null;
     if (!h || h.kind === "pan") return;
+    if (h.kind === "warp") {
+      CG.sheet.stretch = false;
+      if (h.moved && Math.abs(h.beats - (h.c.end - h.c.start)) > 1e-6) return warp({beats: h.beats}, h.beats);
+      CG.html = "";
+      return render();
+    }
     if (h.kind === "sheet") {
       if (h.moved && h.h) return commit(h.d);
       if (h.h) CG.sheet.hand = h.h;  // a tap on a grip takes it in hand for the step keys

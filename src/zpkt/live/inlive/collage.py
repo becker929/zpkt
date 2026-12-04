@@ -35,6 +35,7 @@ GROUP_WORD = "collage"  # a group track whose name starts with this (any case) h
 MONITOR_PREFIX = "mon "  # the mix desk's monitor tracks: never a lane
 PROPS = ("name", "color", "muted", "gain")  # what a kept or made clip is given back as the snapshot has it
 GAIN_STEPS = 14  # halvings of clip.gain that find a gain under 0 dB: to a hundredth of a dB
+BPM_EPS = 1e-4  # two tempos closer than this are the same
 
 
 def bar_beats(song) -> float:  # song: Live's Song
@@ -91,9 +92,124 @@ def clip_info(clip) -> dict[str, Any]:
         "gain": float(clip.gain),
         "gain_db": shown_db(clip),
         "warping": bool(clip.warping),
+        "bpm": clip_bpm(clip),
+        "warp_mode": int(clip.warp_mode),
+        "seconds": file_seconds(clip),
         "color": int(clip.color or 0),
         "muted": bool(clip.muted),
     }
+
+
+def file_seconds(clip) -> float | None:
+    """How long the clip's whole file is, in seconds; None when Live does not say."""
+    frames, rate = getattr(clip, "sample_length", None), getattr(clip, "sample_rate", None)
+    return float(frames) / float(rate) if frames and rate else None
+
+
+def end_markers(clip) -> Any:
+    """(the first warp marker, the marker at the end of the file or None, the marker after the first). Live 12,
+    measured (3 December 2026): a new clip has three markers, at the file's start, at its end, and a "shadow" one a
+    32nd of a beat after the end that moves with it and cannot be moved itself. A clip that was unwarped for a
+    while has two: the start and a shadow a 32nd of a beat after it, which says its tempo."""
+    markers = list(clip.warp_markers)
+    if len(markers) < 2:
+        return None
+    seconds = file_seconds(clip)
+    last = None
+    if seconds is not None:
+        last = next((m for m in markers[1:] if abs(float(m.sample_time) - seconds) < 1e-3), None)
+    return markers[0], last, markers[1]
+
+
+def clip_bpm(clip) -> float | None:
+    """The tempo a warped clip takes its sound to have: the beats between its first warp marker and the one at the
+    end of its file over the seconds between them (the next marker, when the end has none). The clip plays its
+    file that much faster or slower than the song's tempo. None for an unwarped clip."""
+    if not clip.warping:
+        return None
+    ends = end_markers(clip)
+    if ends is None:
+        return None
+    first, last, second = ends
+    other = last if last is not None else second
+    seconds = float(other.sample_time) - float(first.sample_time)
+    return (float(other.beat_time) - float(first.beat_time)) * 60.0 / seconds if seconds > 0 else None
+
+
+def put_warp(clip, bpm: float, mode=None) -> None:
+    """Warp the clip so its whole file plays as a sound of `bpm` beats a minute: the marker at the end of the file
+    goes to file seconds * bpm / 60 beats, and the clip is that long. Live 12, measured (3 December 2026):
+    move_warp_marker(beat, by) moves it, and add_warp_marker makes it when the clip has none there; a new warped
+    clip loops, and while it loops its place in the arrangement keeps its old length, so the loop is switched off;
+    then loop_end and end_marker, in beats, are the clip's end.
+    `mode` is Live's warp_mode (0 beats, 1 tones, 2 texture, 3 re-pitch, 4 complex, 6 complex pro).
+
+    The clip must be warped already. Warping is never switched on here: Live 12 (measured, 3 December 2026) then
+    may ask "Would you like to keep the current timing of the clip(s)?" and waits for an answer at its screen,
+    with everything else stopped. A clip to be warped is made anew instead (a new clip comes warped): `warped`."""
+    if not clip.warping:
+        raise RuntimeError("put_warp: the clip is unwarped; make it anew (warped) instead of switching warping on")
+    if clip.looping:
+        clip.looping = False
+    ends, seconds = end_markers(clip), file_seconds(clip)
+    if ends is None or seconds is None:
+        return
+    first, last, _ = ends
+    beats = float(first.beat_time) + (seconds - float(first.sample_time)) * float(bpm) / 60.0
+    if last is None:
+        import Live  # Live's own module, inside Live (the fake Live gives one too)
+
+        clip.add_warp_marker(Live.Clip.WarpMarker(seconds, beats))
+    elif abs(beats - float(last.beat_time)) > 1e-9:
+        clip.move_warp_marker(float(last.beat_time), beats - float(last.beat_time))
+    if float(clip.loop_start) != 0.0:
+        clip.loop_start = 0.0
+    if beats >= float(clip.end_marker):
+        clip.end_marker = beats
+        clip.loop_end = beats
+    else:
+        clip.loop_end = beats
+        clip.end_marker = beats
+    if mode is not None and int(clip.warp_mode) != int(mode):
+        clip.warp_mode = int(mode)
+
+
+def unwarp(clip) -> None:
+    """The clip plays its file as it is again, whole."""
+    if clip.warping:
+        clip.warping = False
+    whole(clip)
+
+
+def warped(track, clip, bpm: float, mode=None) -> Any:
+    """The clip, warped as a sound of `bpm`: itself when it is warped already; an unwarped clip goes and a new clip
+    of its file comes in its place (a new clip comes warped, and no question is asked), with its name, colour,
+    mute and gain."""
+    if clip.warping:
+        put_warp(clip, bpm, mode)
+        return clip
+    info = clip_info(clip)
+    track.delete_clip(clip)
+    made = track.create_audio_clip(str(info["file"]), float(info["start"]))
+    put_warp(made, bpm, mode)
+    put_props(made, info)
+    return made
+
+
+def warp_as(track, clip, info) -> Any:
+    """Give a clip the warp `info` (clip_info) has: warped at its tempo and mode, or unwarped; the clip that has
+    it comes back (`warped` may have made it anew). Nothing is written when the clip is already so. A snapshot
+    from before warps were kept (no "bpm") changes nothing."""
+    if "bpm" not in info:
+        return clip
+    if info.get("warping") and info.get("bpm"):
+        now = clip_bpm(clip)
+        same = now is not None and abs(now - float(info["bpm"])) < BPM_EPS
+        if not same or int(clip.warp_mode) != int(info.get("warp_mode", clip.warp_mode)):
+            return warped(track, clip, float(info["bpm"]), info.get("warp_mode"))
+    elif not info.get("warping") and clip.warping:
+        unwarp(clip)
+    return clip
 
 
 def shown_db(clip) -> float | None:
@@ -187,7 +303,15 @@ def collage_look(song, fx=None) -> dict[str, Any]:
         "has_collage": any(is_collage_group(t) for t in tracks),
         "lanes": lanes,
         "song_beats": end,
+        "metronome": bool(song.metronome),
     }
+
+
+def metronome(song, on: bool) -> dict[str, Any]:
+    """Switch Live's metronome."""
+    if bool(song.metronome) != bool(on):
+        song.metronome = bool(on)
+    return {"metronome": bool(song.metronome)}
 
 
 class NotALane(Exception):
@@ -254,6 +378,8 @@ def make_clip(track, info) -> Any:
     if not info.get("warping", False):
         clip.warping = False
         whole(clip)
+    else:
+        clip = warp_as(track, clip, info)
     put_props(clip, info)
     return clip
 
@@ -365,10 +491,14 @@ def lane_snap(index: int, track) -> dict[str, Any]:
 
 
 def fresh_clip(track, file: str, at: float, info) -> Any:
-    """A clip of the whole of `file` at beat `at`, unwarped, with the name, colour, mute and gain of `info`."""
+    """A clip of the whole of `file` at beat `at`, with the name, colour, mute and gain of `info`, and its warp:
+    a clip cut from a warped clip plays at the same tempo, in the same mode."""
     clip = track.create_audio_clip(file, at)
-    clip.warping = False
-    whole(clip)
+    if info.get("warping") and info.get("bpm"):
+        put_warp(clip, float(info["bpm"]), info.get("warp_mode"))
+    else:
+        clip.warping = False
+        whole(clip)
     put_props(clip, info)
     return clip
 
@@ -424,6 +554,34 @@ def clip_gain(song, index: int, start: float, gain_db: float, expect: str = ""):
         return no
     before = lane_snap(index, track)
     put_gain_db(clip, float(gain_db))
+    return {"clip": clip_info(clip), "before": [before], "after": [lane_snap(index, track)]}
+
+
+def clip_warp(song, index: int, start: float, on=None, bpm=None, mode=None, expect: str = ""):
+    """Warp the clip at `start` of lane `index`, or take its warp off. `bpm` is the tempo of the sound: the clip
+    becomes file seconds * bpm / 60 beats long, so a sound of that tempo plays in time with the song. `on` False
+    unwarps; `on` True without `bpm` warps at the tempo the clip has now (the song's, for an unwarped clip: it
+    plays as before). `mode` is Live's warp_mode. A clip that would grow over another is refused, before anything
+    changes."""
+    track, clip, no = found_clip(song, index, start, expect)
+    if no:
+        return no
+    seconds = file_seconds(clip)
+    if seconds is None:
+        return refused("file", "Live does not say how long the clip's file is")
+    to_warp = bool(on) if on is not None else (True if bpm else bool(clip.warping))
+    tempo = float(song.tempo)
+    use = float(bpm) if bpm else (clip_bpm(clip) or tempo)
+    length = seconds * (use if to_warp else tempo) / 60.0
+    at = float(clip.start_time)
+    found = in_the_way(track, at, at + length, skip=clip)
+    if found:
+        return blocked(str(track.name), found)
+    before = lane_snap(index, track)
+    if to_warp:
+        clip = warped(track, clip, use, mode)
+    else:
+        unwarp(clip)
     return {"clip": clip_info(clip), "before": [before], "after": [lane_snap(index, track)]}
 
 
@@ -517,7 +675,7 @@ def lanes_restore(song, snapshot) -> dict[str, Any]:
     clip is duplicated from a clip that is going (an undone move: the clip where it went), when its place is free
     of every clip now, so the copy cuts none. Then the clips that are not in the snapshot go, and what is still
     missing is made from its file (make_clip). A lane that is gone is named in "missing"."""
-    missing, plan = [], []
+    missing, plan, rewarp = [], [], []
     for entry in snapshot:
         track = find_lane(song, int(entry["index"]), str(entry["name"]))
         if track is None:
@@ -533,6 +691,7 @@ def lanes_restore(song, snapshot) -> dict[str, Any]:
             else:
                 kept.append(match)
                 put_props(c, match)
+                rewarp.append((track, match))
         plan.append((track, [w for w in wanted if not any(w is k for k in kept)], going))
     sources = [c for _, _, going in plan for c in going]
     later = []
@@ -548,6 +707,10 @@ def lanes_restore(song, snapshot) -> dict[str, Any]:
     for track, _, going in plan:
         for c in going:
             track.delete_clip(c)
+    for track, w in rewarp:  # a kept clip whose warp changed: after what goes has gone, so it grows over nothing
+        c = clip_at(track, float(w["start"]))
+        if c is not None:
+            warp_as(track, c, w)
     lost = []
     for track, w in later:
         made = make_clip(track, w)
