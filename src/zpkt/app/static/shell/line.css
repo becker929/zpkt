@@ -110,7 +110,7 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #cmdin{flex:1;min-width:0;height:46px;padding:0 12px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);outline:none;box-sizing:border-box}
 #cmdin:focus{box-shadow:0 0 0 3px var(--acc)}
 #cmdgo{flex:none;width:46px;height:46px;border-radius:10px;border:1px solid var(--line);background:var(--acc);color:var(--acc-ink);display:flex;align-items:center;justify-content:center;cursor:pointer}
-#cmdgo.stop{background:var(--panel);color:var(--ink)}
+#cmdgo:disabled{opacity:.4;cursor:default}
 #cmdstate{display:flex;align-items:center;gap:8px;padding:0 4px 6px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);white-space:nowrap;overflow:hidden}
 #cmdstate[hidden]{display:none}
 #cmdwhat{overflow:hidden;text-overflow:ellipsis}

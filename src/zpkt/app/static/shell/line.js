@@ -207,9 +207,7 @@
   function busy(on, what) {
     L.running = on;
     $("#cmdstate").hidden = !on;
-    $("#cmdgo").classList.toggle("stop", on);
-    $("#cmdgo").setAttribute("aria-label", on ? "Stop" : "Send");
-    $("#cmdicon").setAttribute("d", on ? "M7 7h10v10H7z" : "M4 12h13M12 6l6 6-6 6");
+    $("#cmdgo").disabled = on;
     if (what) $("#cmdwhat").textContent = what;
     if (on && !L.started) L.started = Date.now();
     if (!on) L.started = 0;
@@ -282,16 +280,9 @@
     es.addEventListener("state", ev => { const s = JSON.parse(ev.data); if (!s.running && L.running && !L.turn) busy(false); });
   }
 
-  // While a turn runs the send key is a stop key. Only a real tap stops (detail > 0): Enter in the field also
-  // "clicks" it, and a next command typed while waiting must not kill the turn (Anthony, 5 December 2026).
-  $("#cmdgo").addEventListener("click", async e => {
-    if (!L.running) return;
-    e.preventDefault();
-    if (e.detail > 0) await fetch(`${API}/sessions/${L.sid}/stop`, {method: "POST"});
-  });
   $("#cmd").addEventListener("submit", async e => {
     e.preventDefault();
-    if (L.running) return;  // Enter while a turn runs does nothing: only a tap on the stop key stops it
+    if (L.running) return;  // a turn runs to its end: there is no stop (Anthony, 5 December 2026: "Remove stop button altogether")
     const text = $("#cmdin").value.trim();
     if (!text || !L.sid) return;
     const [a, z] = span();

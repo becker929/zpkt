@@ -72,10 +72,9 @@ def test_the_page_answers_the_agents_questions_without_always():
     assert 'o.kind === "allow_once" || o.kind === "reject_once"' in js  # never "Always" from this page
 
 
-def test_only_a_tap_on_the_stop_key_stops_a_turn():
-    """Enter in the field while a turn runs used to stop it, and a change of Live read "Asking you" though nothing
-    asks (Anthony, 5 December 2026: "it's still getting caught on asking you")."""
+def test_a_turn_cannot_be_stopped_from_the_page():
+    """Anthony, 5 December 2026: "Remove stop button altogether". The send key is only disabled while a turn runs,
+    and a change of Live reads "Changing Live" (it had read "Asking you", though nothing asks)."""
     js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
-    assert "if (L.running) return;" in js and "e.detail > 0" in js
+    assert "/stop`" not in js and "if (L.running) return;" in js and '$("#cmdgo").disabled = on;' in js
     assert '"Asking you"]' not in js and '[/propose/i, "Changing Live"]' in js
-    assert '"Stopped."' in js
