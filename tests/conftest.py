@@ -1,4 +1,5 @@
-"""Shared pytest setup: in CI a browser test that cannot run fails instead of skipping.
+"""Shared pytest setup: in CI a browser test that cannot run fails instead of skipping, and `--shard i/n` runs one
+of n parts of the suite (CI runs the parts side by side).
 
 The Playwright tests skip when WebKit (or the playwright package) is missing, which is right on a laptop. CI sets
 ZPKT_REQUIRE_BROWSER=1 in the job that installs the browser, so a broken install turns red rather than green.
@@ -7,6 +8,7 @@ ZPKT_REQUIRE_BROWSER=1 in the job that installs the browser, so a broken install
 from __future__ import annotations
 
 import os
+import zlib
 from collections.abc import Generator
 from typing import Any
 
@@ -18,6 +20,36 @@ settings.register_profile("zpkt", max_examples=50, deadline=None)
 settings.load_profile("zpkt")
 
 BROWSER_WORDS = ("webkit", "playwright")
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--shard",
+        default="",
+        help="i/n: run only part i (1..n) of n; each test belongs to one part by a hash of its id",
+    )
+
+
+def shard_of(nodeid: str, n: int) -> int:
+    """1..n, the same on every machine and every xdist worker."""
+    return zlib.crc32(nodeid.encode()) % n + 1
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    raw = config.getoption("--shard")
+    if not raw:
+        return
+    try:
+        i, n = (int(x) for x in str(raw).split("/"))
+    except ValueError:
+        raise pytest.UsageError(f"--shard takes i/n, like 2/4, not {raw!r}") from None
+    if not 1 <= i <= n:
+        raise pytest.UsageError(f"--shard {raw}: i is 1..n")
+    keep = [it for it in items if shard_of(it.nodeid, n) == i]
+    gone = [it for it in items if shard_of(it.nodeid, n) != i]
+    if gone:
+        config.hook.pytest_deselected(items=gone)
+    items[:] = keep
 
 
 def browser_required() -> bool:
