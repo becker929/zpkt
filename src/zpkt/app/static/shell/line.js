@@ -223,7 +223,7 @@
     if (!st || typeof st !== "object") return "";
     if (st.does || st.text) return String(st.does || st.text);
     const skip = new Set(["code", "params", "args", "name"]);
-    return Object.entries(st).filter(([k]) => !skip.has(k)).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join(", ");
+    return Object.entries(st).filter(([k]) => !skip.has(k)).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join(", ") + ".";
   }
   function liveChange(e) {
     if (!/change_live|propose_live/i.test(e.tool_name || "")) return null;
