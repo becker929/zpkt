@@ -132,6 +132,8 @@ def claude_command(
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        "--thinking-display",  # the thinking's text, summarized (else it comes empty): the timeline's activity line
+        "summarized",
         "--permission-mode",
         CLAUDE_MODE.get(mode, CLAUDE_MODE[DEFAULT_MODE]),
     ]

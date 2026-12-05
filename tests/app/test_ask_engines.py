@@ -22,12 +22,14 @@ def command(**kw):
 def test_the_prompt_goes_on_stdin_and_a_new_session_gets_an_id():
     c = command()
     assert c.stdin == "-hello" and "-hello" not in c.args
-    assert c.args[:7] == [
+    assert c.args[:9] == [
         "-p",
         "--output-format",
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        "--thinking-display",
+        "summarized",
         "--permission-mode",
         "dontAsk",
     ]
@@ -48,14 +50,14 @@ def after(c, flag: str) -> list[str]:
 
 def test_the_modes_map_to_claudes_and_unknown_is_the_default():
     assert set(MODES) == set(CLAUDE_MODE) and DEFAULT_MODE == "auto"
-    assert command(mode="yolo").args[6] == "bypassPermissions"
-    assert command(mode="auto_edit").args[6] == "acceptEdits"
-    assert command(mode="build").args[6] == "dontAsk"
+    assert command(mode="yolo").args[8] == "bypassPermissions"
+    assert command(mode="auto_edit").args[8] == "acceptEdits"
+    assert command(mode="build").args[8] == "dontAsk"
     # the default is full power (26 November 2026): Claude Code's own auto mode, with the shell and every tool
     full = command(mode="nonsense")
-    assert full.args[6] == command(mode="auto").args[6] == "auto"
+    assert full.args[8] == command(mode="auto").args[8] == "auto"
     assert "--disallowedTools" not in full.args and "--strict-mcp-config" not in full.args
-    assert "plan" not in [command(mode=m).args[6] for m in MODES if m != "plan"]  # plan mode builds nothing
+    assert "plan" not in [command(mode=m).args[8] for m in MODES if m != "plan"]  # plan mode builds nothing
 
 
 def test_the_default_mode_runs_the_apps_tools_and_reads_and_refuses_what_writes_or_runs():
@@ -64,7 +66,7 @@ def test_the_default_mode_runs_the_apps_tools_and_reads_and_refuses_what_writes_
     tools = ToolServer("python", ("-m", "zpkt.app.ask.mcp"), {})
     for mode in ("build", "ask"):  # Claude has nobody to ask on the page: "ask" is "build" for it
         c = command(mode=mode, tools=tools)
-        assert c.args[6] == "dontAsk"
+        assert c.args[8] == "dontAsk"
         assert after(c, "--allowedTools") == ["mcp__zpkt", "Read", "Glob", "Grep"]
         assert {"Bash", "Edit", "Write", "NotebookEdit", "EnterPlanMode", "ExitPlanMode"} <= set(
             after(c, "--disallowedTools")
