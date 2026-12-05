@@ -57,6 +57,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Diagnose startup
+        run: |
+          nproc
+          date +%T; time uv run --all-extras python -c "import pytest"
+          date +%T; time uv run --all-extras python -X importtime -c "import zpkt.app.desk" 2> imp.txt; sort -t'|' -k2 -n -r imp.txt | head -8
+          date +%T; time uv run --all-extras pytest -q -p no:cacheprovider --co tests/properties | tail -1
+          date +%T; time uv run --all-extras pytest -q -p no:cacheprovider --co tests/live | tail -1
+          date +%T; time uv run --all-extras pytest -q -p no:cacheprovider --co tests/audio | tail -1
+          date +%T; time uv run --all-extras pytest -q -p no:cacheprovider --co tests/app | tail -1
+          date +%T; time uv run --all-extras pytest -q -p no:cacheprovider --co | tail -1
+          date +%T
       - name: Test ${{ matrix.part }}
         working-directory: ${{ matrix.part }}
         # In parallel, then the tests that time threads and sockets alone (the Makefile's TIMED).
