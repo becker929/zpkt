@@ -165,7 +165,7 @@
     t.innerHTML = `<span class="c">${esc(text)}</span><span class="gap"></span>`;
     mqW = Math.max(1, t.scrollWidth);
     const copies = Math.ceil(m.clientWidth / mqW) + 1;  // enough to fill the line while it moves
-    t.innerHTML = Array(copies + 1).join(`<span class="c">${esc(text)}</span><span class="gap"></span>`);
+    t.innerHTML = `<span class="c">${esc(text)}</span><span class="gap"></span>` + Array(copies).join(`<span class="c" aria-hidden="true">${esc(text)}</span><span class="gap"></span>`);  // read once
     mqX %= mqW;
   }
   function roll(now) {
