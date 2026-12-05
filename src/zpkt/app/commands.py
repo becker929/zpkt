@@ -14,7 +14,17 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from zpkt.app import change, collage_commands, effects, history, monitor, pages, steps_commands, surfaces
+from zpkt.app import (
+    change,
+    collage_commands,
+    effects,
+    history,
+    line_commands,
+    monitor,
+    pages,
+    steps_commands,
+    surfaces,
+)
 from zpkt.app import deskstate as D
 from zpkt.app.bus import OK, BadRequest, Bus, Command, Reply
 from zpkt.live import describe, tempo
@@ -442,6 +452,8 @@ def _step(desk: Desk, cmd: Command, undo: bool) -> Reply:
         notes = [*notes, *collage_commands.swap(desk, e, forward=not undo)]
     elif e and (e.get("run") or [""])[0] == "fx":  # a lane's effect (collage.fx): the collage page reads it again
         collage_commands.changed(desk)
+    if e and e.get("line"):  # the timeline (zpkt.app.line_commands): its marks, notes and lanes as they were
+        line_commands.put(desk, e["line"]["from" if undo else "to"])
     desk.push(desk.history.view())
     desk.push_app(desk.monitor.message())
     reply: dict[str, Any] = {"ok": True, "entry": e and e["id"], "missing": missing}
@@ -510,6 +522,8 @@ def _gone_back(desk: Desk, pairs: list[list[Any]], entry: dict[str, Any] | None 
     notes = steps_commands.swap(desk, entry, forward=True) if entry and entry.get("spans") else []
     if entry and entry.get("lanes"):
         notes = [*notes, *collage_commands.swap(desk, entry, forward=True)]
+    if entry and entry.get("line"):
+        line_commands.put(desk, entry["line"]["to"])
     desk.push(desk.history.view())
     desk.push_app(desk.monitor.message())
     reply: dict[str, Any] = {"ok": True, "moved": len(pairs), "missing": missing}

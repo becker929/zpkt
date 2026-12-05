@@ -1,7 +1,7 @@
 """The tools an agent has: seven app commands, and the key that lets a session call them.
 
 An agent reaches the app through a small MCP server (mcp.py) that calls `POST /app/ask/api/tool`. Each call carries
-the session's id and its token. The gate checks the token, keeps only the seven tools below, and submits the command
+the session's id and its token. The gate checks the token, keeps only the eight tools below, and submits the command
 to the bus as `agent`, grouped by the session. Four of them change nothing in Live: make a page, read the state,
 read the measurement, measure an audio file. One renders: `bounce_audio` bounces the mix or named tracks over a range
 of bars and answers with each file's path and about twenty numbers, never the audio (zpkt.app.bounce_commands; it
@@ -346,6 +346,27 @@ TOOLS: tuple[Tool, ...] = (
         },
         check="live.propose.check",
         wait_s=PROPOSE_WAIT_S,
+    ),
+    Tool(
+        "timeline",
+        "line.apply",
+        "Change the timeline page (/line/) of the open song: its marks, notes and measured lanes are kept by the app "
+        "and every call is one History row the person can undo. `actions` is a list; each is one of "
+        '{"do": "mark", "bars": [first, last], "label": "...", "tone": "acc"|"pin"|"bad"} (a named span), '
+        '{"do": "note", "bars": [bar, bar], "label": "..."} (a flag), '
+        '{"do": "lane", "name": "...", "file": "<audio path>", "bpm": <tempo when the file is not a bounce>, "at": <bar its first bar lands on>} '
+        '(the level and the kinds of bar of a file, measured with measure_audio\'s "shape"), {"do": "lane", "name": "...", "off": true}, '
+        '{"do": "clear", "what": "marks"|"lanes"|"all"}, and for the page that asked: {"do": "focus", "bars": [first, last] or "all"}, '
+        '{"do": "play", "bars": [bar, bar]}, {"do": "stop"}. Bars count from 1. `words` is a few words for the '
+        "History row.",
+        {
+            "type": "object",
+            "properties": {
+                "actions": {"type": "array", "items": {"type": "object"}, "minItems": 1},
+                "words": {"type": "string"},
+            },
+            "required": ["actions"],
+        },
     ),
 )
 BY_NAME = {t.name: t for t in TOOLS}

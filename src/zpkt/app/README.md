@@ -1107,7 +1107,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   The main conversation cannot be deleted. (Until 26 November 2026 the most recent old session became the main one.
   On its next start the store puts such an adopted session back in the archive, once: `SessionStore._fresh_mains`.)
 - **Modes.** A producer has one mode, `auto`, and no menu: full power (Anthony, 26 November 2026). The agent has the
-  shell, file edits, every tool and the app's seven tools (and the abilities). For Claude Code that is `--permission-mode auto` (Claude
+  shell, file edits, every tool and the app's eight tools (and the abilities). For Claude Code that is `--permission-mode auto` (Claude
   Code decides what is safe; nothing is disallowed and the Mac's other MCP servers are there); for Gemini it is
   `yolo`, and a question it still asks is answered yes. The default models are `claude-opus-5-5` and `gemini-4-neon`
   (`CLAUDE_AGENT_MODEL` and `GEMINI_AGENT_MODEL` override them). The careful mode `build` is still there: the app's
@@ -1126,7 +1126,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   event and then a `compacted` event with `summary`, `keep_from`, `turns`, `tokens` and `pages`. The file on disk is
   never cut. If the summary fails or takes over 3 minutes, the event says `failed` and the turn goes on with the
   last turns only. Your message is never lost. The rules are in `ask/compaction.py`.
-- **Tools.** An agent has seven tools and no others: make or change a page (`page.draft`), read the state
+- **Tools.** An agent has eight tools and no others: change the timeline (`timeline`, the command `line.apply`; The timeline, below), make or change a page (`page.draft`), read the state
   (`desk.state`, older name `state.read`, which also lists `units` with their ids and pads), read the last
   measurement, bounce audio and measure it (`bounce_audio` and `measure_audio`, next), change Live (`change_live`, the command `live.change`: a batch of value and device steps in one
   call, above), and propose a change that waits for my tap (`propose_live`, the commands `live.propose.check` and
@@ -1226,23 +1226,36 @@ no key, no Live.
 
 `/line/` is a page of its own, apart from `/app/` (no tab bar, no Hear bar), built from the same parts (Anthony,
 5 December 2026: "a timeline view where the only thing I can do is send a message to Zpkt agent. But not a chat
-interface exactly. More of a command and then a brief response with an action on the timeline").
+interface exactly. More of a command and then a brief response with an action on the timeline"; later the same day:
+"This needs to share project management facilities with Zpkt so I can close, open, make new versions, and undo ...
+Make it stateful").
 
 - **What it shows.** Live's tracks and clips as thin lanes under a bar ruler (`arrangement.read`, read again on
-  `{"t": "arr"}`), the locators, Live's playhead, and what the agent put there: marks (named spans), notes (flags)
-  and measured lanes (`render.measure` with `detail: "shape"`: the level as a curve and a letter per kind of bar,
-  new solid, variation tinted, repeat outlined). Nothing scrolls.
-- **What the person does.** Types a command. Nothing else on the page is a control, except the pins of earlier
-  commands on the ruler, which show their answer again. While the agent works the send key is Stop.
-- **The conversation** is the workspace's main session of kind `line` (`GET /app/ask/api/main?kind=line`), kept
-  apart from Ask's, with the guide `static/line/agent-line.md` after the usual one (`Ask.kind_guides`). The page adds
-  a last line to each command saying the set, the bars in view and the lanes up. The agent answers in one sentence
-  and a fenced `line` block: a JSON list of actions (`focus`, `mark`, `note`, `lane`, `clear`, `play`, `stop`; the
-  table is in the guide). The sentence is a caption at the first bar acted on, then a pin.
-- **State is the transcript.** On opening, the page replays the conversation's `line` blocks to rebuild marks,
-  notes, lanes and the last focus (never the transport). Nothing else is stored.
-- **The transport** (`play`, `stop`) is carried out by the page as `transport` commands from `you`: the person
-  asked for it in words.
+  `{"t": "arr"}`; a song with no clip at all shows every track, empty), the locators, Live's playhead, and the
+  timeline's own state: marks (named spans), notes (flags) and measured lanes (`render.measure` with `detail:
+  "shape"`: the level as a curve and a letter per kind of bar, new solid, variation tinted, repeat outlined).
+  Mark names take the first of two rows where they fit and are hidden (still a title) where they would cover
+  another. Nothing scrolls.
+- **What the person does.** Types a command. The head has the song's name (the songs sheet), undo, redo and
+  Listen (`listen.js`, as on `/app/`). The pins of earlier commands on the ruler show their answer again.
+- **The state is the app's** (`line_commands.py`), not rebuilt from the conversation: marks, notes and lanes per set
+  in `line-<set>.json` in the step's folder (`projects.step_dir`). `line.read` reads it; `line.apply {actions,
+  words}` changes it, and every change is one History row of kind `line` with the whole state before and after, so
+  the page's undo and redo (the desk's `history.undo` / `history.redo`), /app/'s History and "Go back" take timeline
+  changes back together with Live's. The pages are told with `{"t": "line"}`.
+- **Songs and versions** are the app's: the songs sheet lists the projects with their seven steps (`project.open`,
+  `project.advance`) and the songs (`song.open`), with Save, New version (`song.save_as`) and New song
+  (`song.new`). A new version and a new step start with a copy of the timeline they came from.
+- **The agent** has the tool `timeline` (`line.apply`, a make: an agent may). Its conversation is the workspace's
+  main session of kind `line` (`GET /app/ask/api/main?kind=line`), apart from Ask's, with the guide
+  `static/line/agent-line.md` after the usual one (`Ask.kind_guides`). It answers in one sentence, which the page
+  shows as a caption as it streams, then as a pin at the first bar it marked. `focus`, `play` and `stop` are the
+  page's: the reply's and the event's `page`, carried out only by the page that sent that turn (the event's
+  `group` is `ask-<session>`), as the person's own act (`transport` from `you`).
+- **`zpkt app check-line`** (`linecheck.py`) drives the page in WebKit at a phone's size with Live and the sound in
+  the loop: page, songs, labels, undo, lane, listen (the app's tone through the page's player), live-ready (the
+  400 Hz tone on a free collage lane, else the song itself), play, stream, heard, stop, put-back; `--agent` adds one
+  real command to the agent ("Play from bar N"). Every row it makes is undone again. `--no-live` leaves Live out.
 
 `zpkt.audio.shape` is the measure behind the lanes: per bar the level, bands, brightness and a fingerprint (timbre
 and harmony in each sixteenth); bars among the closest 10 % of pairs share a letter. Its first use: HW002's

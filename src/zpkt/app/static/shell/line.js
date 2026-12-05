@@ -1,7 +1,8 @@
 // The timeline (/line/): the song in Live as lanes under a ruler, and one command line to the agent.
-// The person only sends commands. The agent answers in one sentence and a ```line block of actions
-// (static/line/agent-line.md); this page draws the sentence as a caption at the bar it acted on and carries the
-// actions out. Marks, notes and lanes are rebuilt from the conversation every time the page opens.
+// The agent changes the timeline with its `timeline` tool (line.apply); the app keeps the marks, notes and lanes per
+// set (zpkt.app.line_commands), each change a History row, so undo, redo and the song's versions are the app's own.
+// This page draws that state, says the agent's sentence as a caption, and carries out focus, play and stop for the
+// turns it sent. The head has the song (open, save, save as a version, new), undo and redo, and Listen.
 (() => {
   "use strict";
   const $ = s => document.querySelector(s);
@@ -11,9 +12,10 @@
     song: null,          // arrangement.read: {bars, beats_per_bar, tracks, locators}
     state: {},           // the app's state (set, tempo, pos, playing)
     view: null,          // [first bar, last bar] in view; null: the whole song
-    marks: [], notes: [], lanes: [],   // from the agent's actions
+    marks: [], notes: [], lanes: [],   // the app's state for the set (line.read)
     pins: [],            // earlier commands: {bar, cmd, say}
-    sid: null, next: 0, running: false, turn: null, started: 0,
+    sid: null, next: 0, running: false, turn: null, started: 0, mine: false, turnBar: null,
+    hist: null, songs: null, projects: null, sheet: false, busy: "",
     shapes: new Map(),   // file|bpm -> render.measure shape (or a promise)
   };
 
@@ -52,10 +54,16 @@
     return `<div class="row ruler"><span class="ln">${esc(facts)}</span><div class="tr">${h}</div></div>`;
   }
 
+  // the tracks with clips; a song with no clip anywhere (a collage not begun) shows all its tracks, empty
+  function shownTracks() {
+    const all = L.song.tracks.filter(t => !/^mon /.test(t.name));
+    const full = all.filter(t => t.regions.length);
+    return full.length ? full : all;
+  }
   function tracks() {
     if (!L.song) return "";
     const [a, z] = span();
-    return L.song.tracks.filter(t => t.regions.length && !/^mon /.test(t.name)).map(t => {
+    return shownTracks().map(t => {
       const rg = t.regions.map(r => {
         const from = r.start / per() + 1, to = r.end / per() + 1;
         if (to <= a || from > z + 1) return "";
@@ -89,9 +97,29 @@
   function draw() {
     const box = $("#tlrows");
     box.innerHTML = ruler() + tracks() + lanes();
-    const n = L.song ? L.song.tracks.filter(t => t.regions.length).length : 0;
+    const n = L.song ? shownTracks().length : 0;
     $("#tl").classList.toggle("thin", n && box.clientHeight / Math.max(1, n) < 12);
+    labels();
     head();
+  }
+
+  // Labels never overlap: a mark's name goes on the first of two rows where it fits, else it is hidden (its span
+  // keeps it as a title); a note's flag hides its name when the one before it would cover it.
+  function labels() {
+    const ends = [-1e9, -1e9];
+    for (const m of [...document.querySelectorAll(".ruler .mk")].sort((a, b) => a.offsetLeft - b.offsetLeft)) {
+      const sp = m.querySelector("span"), x = m.offsetLeft, w = sp.offsetWidth;
+      m.classList.remove("r1", "hide");
+      const row = x >= ends[0] + 4 ? 0 : x >= ends[1] + 4 ? 1 : -1;
+      if (row < 0) { m.classList.add("hide"); continue; }
+      if (row === 1) m.classList.add("r1");
+      ends[row] = x + 4 + w;
+    }
+    let end = -1e9;
+    for (const t of [...document.querySelectorAll(".ruler .nt")].sort((a, b) => a.offsetLeft - b.offsetLeft)) {
+      t.classList.toggle("hide", t.offsetLeft < end + 4);
+      if (!t.classList.contains("hide")) end = t.offsetLeft + 3 + t.querySelector("span").offsetWidth;
+    }
   }
 
   function head() {
@@ -107,17 +135,18 @@
   }
 
   function facts() {
-    $("#lset").textContent = L.state.set || "Timeline";
+    $("#lset").textContent = (L.song && L.song.set) || L.state.set || "Timeline";
     $("#lfacts").textContent = [L.state.tempo ? `${+(+L.state.tempo).toFixed(2)} BPM` : "", L.song ? `${L.song.bars} bars` : ""].filter(Boolean).join(" · ");
   }
 
   // ---- the caption --------------------------------------------------------------------------------------------------
   let capTimer = 0;
-  function caption(p, bad) {
+  // `going`: the agent is still answering; the caption fills as its words come and stays until the answer is whole
+  function caption(p, bad, going) {
     const c = $("#tlcap"), tr = document.querySelector(".ruler .tr");
     clearTimeout(capTimer);
     c.className = bad ? "bad" : "";
-    c.innerHTML = `<q>${esc(p.cmd)}</q>${esc(p.say || "")}`;
+    c.innerHTML = `<q>${esc(p.cmd)}</q>${esc(p.say || "")}${going ? '<i class="wait"></i>' : ""}`;
     c.hidden = false;
     const o = $("#tl").getBoundingClientRect();
     let x = 12;
@@ -127,57 +156,46 @@
     }
     x = Math.max(6, Math.min(x, o.width - c.offsetWidth - 6));
     c.style.left = `${x}px`;
+    if (going) return;
     capTimer = setTimeout(() => { c.classList.add("fade"); capTimer = setTimeout(() => { c.hidden = true; }, 450); }, Math.max(5000, (p.say || "").length * 90));
   }
   $("#tl").addEventListener("click", e => {
     const b = e.target.closest("[data-pin]");
-    if (b) caption(L.pins[+b.dataset.pin]);
+    if (b) return caption(L.pins[+b.dataset.pin]);
+    if (e.target.closest("#tlcap") && !L.running) { clearTimeout(capTimer); $("#tlcap").hidden = true; }
   });
 
-  // ---- the agent's actions --------------------------------------------------------------------------------------------
-  const BLOCK = /```line\s*\n([\s\S]*?)```/g;
-  function parse(text) {
-    let acts = [];
-    for (const m of text.matchAll(BLOCK)) {
-      try { const j = JSON.parse(m[1]); acts = acts.concat(Array.isArray(j) ? j : [j]); } catch (e) { /* a block that does not parse does nothing */ }
+  // ---- the timeline's state: the app's (line.read), changed by line.apply ------------------------------------------
+  const keyOf = l => `${l.file}|${l.bpm || ""}`;
+  async function loadLine() {
+    const r = await command("line.read");
+    if (!r.ok) return;
+    const st = r.body.state, was = new Map(L.lanes.map(l => [keyOf(l), l]));
+    const before = new Set(L.marks.concat(L.notes).map(m => JSON.stringify(m.bars)));
+    L.marks = st.marks; L.notes = st.notes;
+    L.lanes = st.lanes.map(l => { const o = was.get(keyOf(l)); return {...l, shape: o ? o.shape : null, error: o ? o.error : ""}; });
+    if (L.mine && L.turnBar == null) {  // the first bar this turn marked places its caption and pin
+      const added = L.marks.concat(L.notes).find(m => !before.has(JSON.stringify(m.bars)));
+      if (added) L.turnBar = added.bars[0];
     }
-    const say = text.replace(BLOCK, "").replace(/```line[\s\S]*$/, "").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim();
-    return {say, acts: acts.filter(a => a && typeof a === "object")};
+    draw(); measureLanes();
   }
-  const barsOf = a => {
-    if (a.bars === "all") return "all";
-    if (Array.isArray(a.bars) && a.bars.length && a.bars.every(Number.isFinite)) return [Math.min(...a.bars), Math.max(...a.bars)];
-    if (Number.isFinite(a.bar)) return [a.bar, a.bar];
-    return null;
-  };
-
-  // `live`: this answer just came, so the transport and the focus happen too; when the page rebuilds, only what stays
-  function act(acts, live) {
+  // focus, play and stop: what the page that asked does
+  function pageAct(acts) {
     for (const a of acts) {
-      const bars = barsOf(a);
-      if (a.do === "mark" && Array.isArray(bars)) { L.marks = L.marks.filter(m => !(m.bars[0] === bars[0] && m.bars[1] === bars[1])); L.marks.push({bars, label: String(a.label || ""), tone: ["acc", "pin", "bad"].includes(a.tone) ? a.tone : ""}); }
-      else if (a.do === "note" && Array.isArray(bars)) L.notes.push({bars, label: String(a.label || "")});
-      else if (a.do === "clear") {
-        const w = a.what || "marks";
-        if (w === "marks" || w === "all") { L.marks = []; L.notes = []; }
-        if (w === "lanes" || w === "all") L.lanes = [];
-        if (w === "all") L.view = null;
-      }
-      else if (a.do === "lane" && a.name) {
-        L.lanes = L.lanes.filter(l => l.name !== a.name);
-        if (!a.off && a.file) L.lanes.push({name: String(a.name), file: String(a.file), bpm: +a.bpm || null, at: Number.isFinite(a.at) ? a.at : 1, shape: null});
-      }
-      else if (a.do === "focus") L.view = bars === "all" || !bars ? null : [Math.max(1, bars[0]), Math.max(bars[0], bars[1])];
-      else if (live && a.do === "play") { const b = Array.isArray(bars) ? bars[0] : null; (b ? command("transport", {action: "seek", beat: (b - 1) * per()}) : Promise.resolve()).then(() => command("transport", {action: "play"})); }
-      else if (live && a.do === "stop") command("transport", {action: "stop"});
+      const bars = Array.isArray(a.bars) ? a.bars : null;
+      if (a.do === "focus") L.view = !bars ? null : [Math.max(1, bars[0]), Math.max(bars[0], bars[1])];
+      else if (a.do === "play") { (bars ? command("transport", {action: "seek", beat: (bars[0] - 1) * per()}) : Promise.resolve()).then(() => command("transport", {action: "play"})); }
+      else if (a.do === "stop") command("transport", {action: "stop"});
+      if (bars && L.mine && L.turnBar == null) L.turnBar = bars[0];
     }
+    draw();
   }
-  const firstBar = acts => { for (const a of acts) { const b = barsOf(a); if (Array.isArray(b)) return b[0]; } return null; };
 
   async function measureLanes() {
     for (const l of L.lanes) {
       if (l.shape || l.error) continue;
-      const key = `${l.file}|${l.bpm || ""}`;
+      const key = keyOf(l);
       if (!L.shapes.has(key)) L.shapes.set(key, command("render.measure", {file: l.file, detail: "shape", ...(l.bpm ? {bpm: l.bpm} : {})}));
       const r = await L.shapes.get(key);
       if (r.ok && r.body.bars) l.shape = r.body; else l.error = (r.body && r.body.error) || "could not measure";
@@ -201,33 +219,37 @@
   const TOOL_WORDS = [[/state/i, "Reading Live"], [/bounce/i, "Bouncing"], [/measure/i, "Measuring"], [/change_live/i, "Changing Live"], [/propose/i, "Asking you"], [/Bash|shell/i, "Working"], [/Read|Grep|Glob/i, "Reading files"]];
   const toolWord = n => (TOOL_WORDS.find(([r]) => r.test(n || "")) || [0, "Working"])[1];
 
-  // one event of the transcript; `live` when it arrives now rather than in the replay
+  const clean = t => t.replace(/```[\s\S]*?(```|$)/g, "").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim();
+  // one event of the conversation, as it comes (the replay at the start only finds whether a turn is running)
   function take(e, live) {
     if (e.type === "prompt") { L.turn = {cmd: e.text.replace(/\n\n\[timeline:[^\]]*\]$/, ""), text: ""}; if (live) busy(true, "Thinking"); return; }
     if (!L.turn) return;
-    if (e.type === "message" && e.role === "assistant") { L.turn.text = e.delta ? L.turn.text + e.content : e.content; return; }
+    if (e.type === "message" && e.role === "assistant") {
+      L.turn.text = e.delta ? L.turn.text + e.content : e.content;
+      if (live && L.mine) { const say = clean(L.turn.text); if (say) caption({bar: L.turnBar, cmd: L.turn.cmd, say}, false, true); }
+      return;
+    }
     if (e.type === "tool_use" && live) return busy(true, toolWord(e.tool_name));
     if (e.type === "run_end" || e.type === "error") {
-      const {say, acts} = parse(L.turn.text);
-      const failed = e.type === "error" || (e.error && !say);
-      act(acts, live);
-      const p = {bar: firstBar(acts), cmd: L.turn.cmd, say: say || (failed ? "That did not work." : "Done.")};
-      if (p.bar == null) p.bar = (L.view || [1])[0];
-      L.pins.push(p);
-      if (L.pins.length > 40) L.pins.shift();
+      const say = clean(L.turn.text), failed = e.type === "error" || (e.error && !say);
+      if (live && L.mine) {
+        const p = {bar: L.turnBar != null ? L.turnBar : span()[0], cmd: L.turn.cmd, say: say || (failed ? "That did not work." : "Done.")};
+        L.pins.push(p);
+        if (L.pins.length > 40) L.pins.shift();
+        caption(p, failed);
+      }
       L.turn = null;
-      if (live) { busy(false); draw(); caption(p, failed); measureLanes(); }
+      if (live) { busy(false); L.mine = false; L.turnBar = null; draw(); }
     }
   }
 
   async function openConversation() {
     const m = await (await fetch(`${API}/main?kind=line`)).json();
     L.sid = m.session.id;
-    const page = await (await fetch(`${API}/sessions/${L.sid}/events?turns=200`)).json();
+    const page = await (await fetch(`${API}/sessions/${L.sid}/events?turns=1`)).json();
     for (const e of page.events || []) take(e, false);
     L.next = page.next || 0;
     if (page.running) busy(true, "Working");
-    draw(); measureLanes();
     const es = new EventSource(`${API}/sessions/${L.sid}/stream?from=${L.next}`);
     es.onmessage = ev => take(JSON.parse(ev.data), true);
     es.addEventListener("state", ev => { const s = JSON.parse(ev.data); if (!s.running && L.running && !L.turn) busy(false); });
@@ -239,11 +261,99 @@
     const text = $("#cmdin").value.trim();
     if (!text || !L.sid) return;
     const [a, z] = span();
-    const ctx = `[timeline: ${L.state.set || "?"}, bars ${a}-${z} in view${L.lanes.length ? `; lanes: ${L.lanes.map(l => `${l.name} = ${l.file}`).join("; ")}` : ""}]`;
-    busy(true, "Sending");
+    const set = (L.song && L.song.set) || L.state.set || "?";
+    const marks = L.marks.map(m => `${m.label || "mark"} ${m.bars[0]}-${m.bars[1]}`).join(", ");
+    const ctx = `[timeline: ${set}, bars ${a}-${z} in view${marks ? `; marks: ${marks}` : ""}${L.lanes.length ? `; lanes: ${L.lanes.map(l => `${l.name} = ${l.file}`).join("; ")}` : ""}]`;
+    busy(true, "Sending"); L.mine = true; L.turnBar = null;
     const r = await fetch(`${API}/sessions/${L.sid}/messages`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({prompt: `${text}\n\n${ctx}`, engine: "claude", mode: "auto"})});
     if (r.ok) $("#cmdin").value = "";
-    else { busy(false); const b = await r.json().catch(() => ({})); caption({bar: null, cmd: text, say: b.error || "The agent did not start."}, true); }
+    else { busy(false); L.mine = false; const b = await r.json().catch(() => ({})); caption({bar: null, cmd: text, say: b.error || "The agent did not start."}, true); }
+  });
+
+  // ---- undo and redo: the app's History, the same steps as on /app/ (timeline changes and Live's together) ----------
+  async function loadHist() {
+    try { const r = await fetch("/api/history"); if (r.ok) { L.hist = await r.json(); undoKeys(); } } catch (e) { /* keep */ }
+  }
+  function undoKeys() {
+    const h = L.hist || {}, name = p => p ? (p.label || p.words || p.why || "") : "";
+    $("#lundo").disabled = !h.can_undo; $("#lredo").disabled = !h.can_redo;
+    $("#lundo").setAttribute("aria-label", h.can_undo ? `Undo ${name(h.undo)}`.trim() : "Undo");
+    $("#lredo").setAttribute("aria-label", h.can_redo ? `Redo ${name(h.redo)}`.trim() : "Redo");
+  }
+  async function step(kind) {
+    $("#lundo").disabled = $("#lredo").disabled = true;
+    const r = await command(kind);
+    if (!r.ok) caption({bar: null, cmd: kind === "history.undo" ? "Undo" : "Redo", say: r.body.error || "That did not work."}, true);
+    loadHist();
+  }
+  $("#lundo").addEventListener("click", () => step("history.undo"));
+  $("#lredo").addEventListener("click", () => step("history.redo"));
+
+  // ---- songs and versions: the app's projects and songs (project.*, song.*), as in /app/'s Songs sheet -------------
+  async function loadSongs() {
+    try {
+      const [a, b] = await Promise.all([fetch("/api/songs"), fetch("/api/projects")]);
+      if (a.ok) L.songs = await a.json();
+      if (b.ok) L.projects = await b.json();
+    } catch (e) { /* keep */ }
+    sheet();
+  }
+  const titleOf = name => { const x = L.songs && L.songs.songs.find(s => s.name === name); return x ? x.title : name; };
+  function sheet() {
+    const el = $("#lsheet");
+    el.hidden = !L.sheet;
+    if (!L.sheet) return;
+    const d = L.songs || {songs: []}, busy = L.busy, off = busy ? "disabled" : "";
+    const now = (L.song && L.song.set) || L.state.set || "";
+    const head = `<div class="sh"><h3>${esc(titleOf(now))}</h3>${busy ? `<span class="busy" role="status">${esc(busy)}</span>` : ""}<button type="button" class="k" data-s="close" aria-label="Close">${X}</button></div>`;
+    const form = L.sheet === "saveas" || L.sheet === "new"
+      ? `<form id="lsform"><input id="lsname" maxlength="48" autocomplete="off" enterkeyhint="done" placeholder="${L.sheet === "new" ? "Name of the new song" : "Name of this version"}" aria-label="${L.sheet === "new" ? "Name of the new song" : "Name of this version"}"><button class="k on" type="submit" ${off}>${L.sheet === "new" ? "Make" : "Save"}</button><button class="k" type="button" data-s="back">Cancel</button></form>`
+      : `<div class="sh" role="group" aria-label="This song"><button type="button" class="k" data-s="save" ${off}>Save</button><button type="button" class="k" data-s="saveas" ${off}>New version</button><button type="button" class="k" data-s="new" ${off}>New song</button></div>`;
+    const cur = L.projects && L.projects.current;
+    const projs = ((L.projects && L.projects.projects) || []).map(p => {
+      const last = p.steps.reduce((a, st, i) => (st.set ? i : a), -1), here = p.id === cur;
+      const keys = p.steps.map((st, i) => {
+        const next = here && i === last + 1 && p.state === "open";
+        const what = st.open ? 'aria-pressed="true" disabled' : st.set && st.exists ? `data-s="popen" data-p="${esc(p.id)}" data-step="${esc(st.key)}" ${off}` : next ? `data-s="pnext" ${off}` : "disabled";
+        return `<button type="button" class="k ${st.open ? "on" : ""} ${next ? "next" : ""}" ${what} aria-label="${esc(p.title)}, step ${esc(st.numeral)} ${esc(st.title)}${st.open ? ": open now" : next ? ": start it from this set" : ""}">${esc(st.numeral)}</button>`;
+      }).join("");
+      return `<div class="row2"><span class="nm">${esc(p.title)}${p.state !== "open" ? `<small>${esc(p.state)}</small>` : ""}</span><span class="steps">${keys}</span></div>`;
+    }).join("");
+    const songs = d.songs.map(x => `<div class="row2"><span class="nm">${esc(x.title)}<small>${esc(x.name)}</small></span>${x.current ? '<span class="busy">open</span>' : `<button type="button" class="k" data-s="open" data-name="${esc(x.name)}" ${off}>Open</button>`}</div>`).join("");
+    el.innerHTML = head + form + `<div class="rows">${projs}${songs || '<div class="row2"><span class="nm">No songs yet.</span></div>'}</div>`;
+    const rows = el.querySelector(".rows");  // what does not fit is left off: nothing scrolls
+    while (rows.children.length > 1 && rows.scrollHeight > rows.clientHeight + 1) rows.lastElementChild.remove();
+    if ($("#lsname") && !busy) $("#lsname").focus({preventScroll: true});
+  }
+  const X = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+  async function songCmd(kind, args, label) {
+    L.busy = label; sheet();
+    const r = await command(kind, args);
+    L.busy = "";
+    if (!r.ok) { L.sheet = "main"; sheet(); caption({bar: null, cmd: label, say: r.body.error || "That did not work."}, true); return; }
+    if (kind === "song.save") { L.sheet = "main"; caption({bar: null, cmd: "Save", say: r.body.saved ? "Saved." : "Nothing new to save."}); }
+    else { L.sheet = false; caption({bar: null, cmd: label, say: `Now on ${titleOf(r.body.name) || r.body.name}.`}); }
+    loadSongs();
+  }
+  $("#lset").addEventListener("click", () => { L.sheet = L.sheet ? false : "main"; sheet(); if (L.sheet) loadSongs(); });
+  $("#lsheet").addEventListener("click", e => {
+    const b = e.target.closest("[data-s]");
+    if (!b || b.disabled) return;
+    const w = b.dataset.s;
+    if (w === "close") { L.sheet = false; sheet(); }
+    else if (w === "back") { L.sheet = "main"; sheet(); }
+    else if (w === "saveas" || w === "new") { L.sheet = w; sheet(); }
+    else if (w === "save") songCmd("song.save", {}, "Saving");
+    else if (w === "open") songCmd("song.open", {name: b.dataset.name}, "Opening");
+    else if (w === "popen") songCmd("project.open", {id: b.dataset.p, step: b.dataset.step}, "Opening");
+    else if (w === "pnext") songCmd("project.advance", {}, "Starting the next step");
+  });
+  $("#lsheet").addEventListener("submit", e => {
+    e.preventDefault();
+    const title = $("#lsname").value.trim();
+    if (!title) return;
+    if (L.sheet === "new") songCmd("song.new", {title}, "Making the song");
+    else songCmd("song.save_as", {title}, "Saving the version");
   });
 
   // ---- Live ---------------------------------------------------------------------------------------------------------
@@ -259,11 +369,30 @@
       if (m.t === "full") { L.state = m.state || {}; facts(); head(); }
       else if (m.t === "pos") { L.state.pos = m.b; L.state.playing = m.p; head(); }
       else if (m.t === "arr") readSong();
-      else if (m.t === "song") { L.view = null; readSong(); }
+      else if (m.t === "song") { L.view = null; L.lanes = []; readSong(); loadLine(); loadHist(); }
+      else if (m.t === "line") { loadLine(); if (m.page && L.mine && m.group === `ask-${L.sid}`) pageAct(m.page); }
+      else if (m.t === "hist") { L.hist = m; undoKeys(); }
     };
   }
   window.addEventListener("resize", () => draw());
   readSong().then(live);
+  loadLine(); loadHist();
   openConversation().catch(() => caption({bar: null, cmd: "", say: "The agent's conversation could not be opened."}, true));
+  // A whole turn through the same way as the agent's (the checks use it: zpkt.app.linecheck). Nothing is sent to the
+  // agent and nothing is kept: a reload forgets it.
+  // The person's own actions, the way the agent's come (the checks use it: zpkt.app.linecheck): line.apply as "you",
+  // so they are kept and are a History row, and the caption says `say`.
+  L.script = async (cmd, actions, say) => {
+    const r = await command("line.apply", {actions, words: say});
+    if (!r.ok) { caption({bar: null, cmd, say: r.body.error || "That did not work."}, true); return r; }
+    L.mine = true; L.turnBar = null;
+    await loadLine();
+    if (r.body.page && r.body.page.length) pageAct(r.body.page);
+    const p = {bar: L.turnBar != null ? L.turnBar : span()[0], cmd, say};
+    L.mine = false; L.turnBar = null;
+    L.pins.push(p); draw(); caption(p);
+    return r;
+  };
+  L.per = per;
   window.zpktLine = L;
 })();

@@ -224,6 +224,7 @@ def test_the_tool_route_runs_a_command_as_agent_and_refuses_the_rest(asked):
         "measure_audio",
         "change_live",
         "propose_live",
+        "timeline",
     ]
     schema = json.loads((CONTRACTS / "ask-tool.schema.json").read_text())
     jsonschema.validate(body, {"$ref": "#/$defs/request", **schema})

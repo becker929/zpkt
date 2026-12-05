@@ -31,6 +31,7 @@ from zpkt.app import (
     deskstate,
     history,
     jobs,
+    line_commands,
     moves_commands,
     organize,
     pages,
@@ -299,6 +300,7 @@ class Desk:
         moves_commands.register(bus, self)
         projects.register(bus, self)
         bounce_commands.register(bus, self)
+        line_commands.register(bus, self)
         jobs.register(bus, self.conn, self.descriptions.clear)
         songs.register(bus, self)
         references.register(bus, self)

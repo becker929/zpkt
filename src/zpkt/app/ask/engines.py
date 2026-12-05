@@ -5,7 +5,7 @@ The modes, for both engines:
     auto       the default (Anthony, 26 November 2026: "full power again with shell and auto mode and everything"): the
                agent has every tool, the shell and file edits included, and the app's tools. Claude Code runs in its own
                `auto` permission mode, where it decides for itself what is safe to do; Gemini CLI runs in `yolo`.
-    build      the careful one: the agent advises and uses the app's seven tools (make or
+    build      the careful one: the agent advises and uses the app's eight tools (make or
                change a page, read the state, read the measurement, bounce audio, measure audio, change Live,
                propose a change to Live). It reads files. It cannot edit a file or run a command, and no mode's question is asked.
     ask        the same, and with Gemini every edit and command waits for a yes from the page. Claude Code has nobody

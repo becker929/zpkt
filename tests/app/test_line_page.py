@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from zpkt.app import line_commands
 from zpkt.app.adapters.agents import LINE_GUIDE
 from zpkt.app.ask.service import Ask
 from zpkt.app.ask.store import Refused
@@ -49,8 +50,11 @@ def test_the_timeline_has_its_own_conversation_and_guide(tmp_path):
     assert seen[0].system == "GUIDE" and seen[1].system.startswith("GUIDE") and seen[1].system.endswith("LINE RULES")
 
 
-def test_the_guide_names_every_action_the_page_carries_out():
+def test_the_guide_names_every_action_and_the_page_does_its_own():
     guide = LINE_GUIDE.read_text()
     js = (Path(__file__).resolve().parents[2] / "src/zpkt/app/static/shell/line.js").read_text()
-    for action in ("focus", "mark", "note", "lane", "clear", "play", "stop"):
-        assert f'"do": "{action}"' in guide and f'a.do === "{action}"' in js, action
+    for action in (*line_commands.STATE_ACTS, *line_commands.PAGE_ACTS):
+        assert f'"do": "{action}"' in guide, action
+    for action in line_commands.PAGE_ACTS:
+        assert f'a.do === "{action}"' in js, action
+    assert "```line" not in guide  # the actions go through the timeline tool, never as text

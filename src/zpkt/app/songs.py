@@ -244,6 +244,9 @@ def song_save_as(desk: Desk, cmd: Command) -> Reply:
     except (session.Guard, ui.UiError) as exc:
         return 409, {"error": str(exc)}
     remember(name, title, desk=is_desk_song(was, desk.home_set))
+    from zpkt.app import line_commands
+
+    line_commands.copy(was, name)  # a new version starts with the timeline it was saved from
     desk.use_song(name)
     return 200, {"ok": True, "name": name, "title": title, **listing(desk)}
 

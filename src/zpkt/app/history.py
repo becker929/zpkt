@@ -727,6 +727,32 @@ class History:
             self._save()
             return entry
 
+    def record_line(
+        self, who: protocol.Who | str, words: str, before: dict[str, Any], after: dict[str, Any]
+    ) -> dict[str, Any]:
+        """A change to the timeline's marks, notes or lanes (zpkt.app.line_commands): one entry of kind "line" with
+        the whole state before and after ("line": {"from", "to"}). Undo puts "from" back, redo "to"."""
+        if who not in live_changes.WHO:
+            raise ValueError(f"who is one of {', '.join(live_changes.WHO)}, not {who!r}")
+        with self.lock:
+            entry: dict[str, Any] = {
+                "k": "line",
+                "who": who,
+                "words": words,
+                "line": {"from": before, "to": after},
+                "moves": [],
+            }
+            self._push(entry)
+            self._streamed.add(entry["id"])  # no control's value in it: nothing for the change stream
+            self._save()
+            return entry
+
+    @staticmethod
+    def _line_back(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """The timeline as the oldest of `entries` found it ("to") and as the newest left it ("from")."""
+        mine = [e["line"] for e in entries if e.get("line")]
+        return {"from": mine[-1]["to"], "to": mine[0]["from"]} if mine else None
+
     @staticmethod
     def _lanes_back(entries: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]] | None:
         """What takes the collage changes of `entries` (oldest first, all in effect) back as one act: each lane they
@@ -965,7 +991,8 @@ class History:
             steps = [s for e in self.entries[at : self.pos] for s in e.get("devices", [])]
             spans = self._spans_back(self.entries[at : self.pos])  # step patterns: put back by the caller (`swap`)
             lanes = self._lanes_back(self.entries[at : self.pos])  # the collage: put back by the caller, too
-            if not moves and not steps and not spans and not lanes:
+            line = self._line_back(self.entries[at : self.pos])  # the timeline's state: put back by the caller
+            if not moves and not steps and not spans and not lanes and not line:
                 return [], None
             first = self.entries[at]
             named = (
@@ -983,6 +1010,8 @@ class History:
                 entry["spans"] = spans
             if lanes:
                 entry["lanes"] = lanes
+            if line:
+                entry["line"] = line
             return self._go(entry)
 
     # ---- what "changed" counts from --------------------------------------------------------------------------------
