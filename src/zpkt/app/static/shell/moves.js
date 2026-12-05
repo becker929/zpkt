@@ -200,13 +200,15 @@
   }
 
   // ---- Live holds what the tree says -------------------------------------------------------------------------------
+  // A sound's file is where the tray has it now (by its id): a tray that moved takes its pieces with it.
+  const fileOf = (n) => { const s = CG().tray.find((x) => x.id === n.sound); return s ? s.file : n.file; };
   // The clips the tree wants, in the song's beats.
   function wanted(st) {
     const o = ((st.origin || FIRST_BAR) - 1) * per();
     return placed(st).rs.map((r) => {
       const n = r.n, nat = natural(n), full = n.secs * tempo() / 60;
       const warp = Math.abs(r.sc - 1) > 1e-9, len = warp ? r.d : Math.min(nat, r.d), out = warp ? n.secs * n.cut : len * 60 / tempo();
-      return {start: o + r.t, len, out, cuts: out < n.secs - 0.005, warp: warp ? r.d : null, room: Math.max(len, full), sound: n.sound, file: n.file, role: n.role, name: n.name};
+      return {start: o + r.t, len, out, cuts: out < n.secs - 0.005, warp: warp ? r.d : null, room: Math.max(len, full), sound: n.sound, file: fileOf(n), role: n.role, name: n.name};
     });
   }
   // What it takes: {keep, dels, moves, adds} against the lanes as last read.
