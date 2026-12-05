@@ -160,3 +160,23 @@ def test_budget_counts_a_failed_shell_run_whatever_its_status(output):
 
 def test_events_are_json():
     assert json.dumps(feed({"type": "system", "subtype": "init"}))
+
+
+def test_thinking_comes_as_thought_events_once():
+    """The timeline's activity line shows the agent's thinking (Anthony, 5 December 2026)."""
+    s = ClaudeStream()
+    s.feed({"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}})
+    got = s.feed(
+        {
+            "type": "stream_event",
+            "event": {"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "Bar 1 is busy."}},
+        }
+    )
+    assert got == [{"type": "thought", "content": "Bar 1 is busy.", "delta": True}]
+    whole = {
+        "type": "assistant",
+        "message": {"id": "m1", "content": [{"type": "thinking", "thinking": "Bar 1 is busy."}]},
+    }
+    assert s.feed(whole) == []  # already streamed
+    other = ClaudeStream()
+    assert other.feed(whole) == [{"type": "thought", "content": "Bar 1 is busy.", "delta": True}]

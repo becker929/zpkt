@@ -51,6 +51,7 @@ class ClaudeStream:
     def __init__(self) -> None:
         self.current: str | None = None  # id of the API message being streamed
         self.streamed: set[str] = set()  # message ids whose text already arrived as deltas
+        self.thought: set[str] = set()  # message ids whose thinking already arrived as deltas
         self.tools = 0
 
     def feed(self, j: dict[str, Any]) -> list[Event]:
@@ -80,6 +81,10 @@ class ClaudeStream:
         if e.get("type") == "message_start":
             self.current = (e.get("message") or {}).get("id")
         delta = e.get("delta") or {}
+        if e.get("type") == "content_block_delta" and delta.get("type") == "thinking_delta" and delta.get("thinking"):
+            if self.current:
+                self.thought.add(self.current)
+            return [{"type": "thought", "content": delta["thinking"], "delta": True}]  # the timeline shows it
         if e.get("type") == "content_block_delta" and delta.get("type") == "text_delta" and delta.get("text"):
             if self.current:
                 self.streamed.add(self.current)
@@ -93,6 +98,8 @@ class ClaudeStream:
         out: list[Event] = []
         message = j.get("message") or {}
         for b in message.get("content") or []:
+            if b.get("type") == "thinking" and b.get("thinking") and message.get("id") not in self.thought:
+                out.append({"type": "thought", "content": b["thinking"], "delta": True})
             if b.get("type") == "text" and b.get("text") and message.get("id") not in self.streamed:
                 out.append({"type": "message", "role": "assistant", "content": b["text"], "delta": True})
             if b.get("type") == "tool_use":
