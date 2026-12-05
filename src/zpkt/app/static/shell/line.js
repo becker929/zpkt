@@ -216,7 +216,7 @@
   }
   setInterval(() => { if (L.running && L.started) $("#cmdsec").textContent = `${Math.round((Date.now() - L.started) / 1000)} s`; }, 500);
 
-  const TOOL_WORDS = [[/state/i, "Reading Live"], [/bounce/i, "Bouncing"], [/measure/i, "Measuring"], [/change_live/i, "Changing Live"], [/propose/i, "Asking you"], [/Bash|shell/i, "Working"], [/Read|Grep|Glob/i, "Reading files"]];
+  const TOOL_WORDS = [[/state/i, "Reading Live"], [/bounce/i, "Bouncing"], [/measure/i, "Measuring"], [/change_live/i, "Changing Live"], [/propose/i, "Changing Live"], [/Bash|shell/i, "Working"], [/Read|Grep|Glob/i, "Reading files"]];
   const toolWord = n => (TOOL_WORDS.find(([r]) => r.test(n || "")) || [0, "Working"])[1];
 
   const clean = t => t.replace(/```[\s\S]*?(```|$)/g, "").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim();
@@ -233,9 +233,9 @@
     if (e.type === "permission") { L.ask = e; askCard(); if (live) busy(true, "Asking you"); return; }
     if (e.type === "permission_answer") { if (L.ask && L.ask.id === e.id) { L.ask = null; askCard(); if (live) busy(true, e.answered === "no" ? "Thinking" : "Changing Live"); } return; }
     if (e.type === "run_end" || e.type === "error") {
-      const say = clean(L.turn.text), failed = e.type === "error" || (e.error && !say);
+      const say = clean(L.turn.text), stopped = !!e.signal || e.code === 143, failed = !stopped && (e.type === "error" || (e.error && !say));
       if (live && L.mine) {
-        const p = {bar: L.turnBar != null ? L.turnBar : span()[0], cmd: L.turn.cmd, say: say || (failed ? "That did not work." : "Done.")};
+        const p = {bar: L.turnBar != null ? L.turnBar : span()[0], cmd: L.turn.cmd, say: say || (stopped ? "Stopped." : failed ? "That did not work." : "Done.")};
         L.pins.push(p);
         if (L.pins.length > 40) L.pins.shift();
         caption(p, failed);
@@ -282,9 +282,16 @@
     es.addEventListener("state", ev => { const s = JSON.parse(ev.data); if (!s.running && L.running && !L.turn) busy(false); });
   }
 
+  // While a turn runs the send key is a stop key. Only a real tap stops (detail > 0): Enter in the field also
+  // "clicks" it, and a next command typed while waiting must not kill the turn (Anthony, 5 December 2026).
+  $("#cmdgo").addEventListener("click", async e => {
+    if (!L.running) return;
+    e.preventDefault();
+    if (e.detail > 0) await fetch(`${API}/sessions/${L.sid}/stop`, {method: "POST"});
+  });
   $("#cmd").addEventListener("submit", async e => {
     e.preventDefault();
-    if (L.running) { await fetch(`${API}/sessions/${L.sid}/stop`, {method: "POST"}); return; }
+    if (L.running) return;  // Enter while a turn runs does nothing: only a tap on the stop key stops it
     const text = $("#cmdin").value.trim();
     if (!text || !L.sid) return;
     const [a, z] = span();
