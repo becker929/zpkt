@@ -1253,7 +1253,9 @@ Make it stateful").
   `static/line/agent-line.md` after the usual one (`Ask.kind_guides`). It answers in one sentence, which the page
   shows as a caption as it streams, then as a pin at the first bar it marked. `focus`, `play` and `stop` are the
   page's: the reply's and the event's `page`, carried out only by the page that sent that turn (the event's
-  `group` is `ask-<session>`), as the person's own act (`transport` from `you`).
+  `group` is `ask-<session>`), as the person's own act (`transport` from `you`). When the agent asks first (`propose_live`, or
+  anything else the tool gate holds), the page shows the card above the command line with "Do it" and "Don't"
+  (never "Always": standing yeses are given in /app/'s Ask).
 - **`zpkt app check-line`** (`linecheck.py`) drives the page in WebKit at a phone's size with Live and the sound in
   the loop: page, songs, labels, undo, lane, listen (the app's tone through the page's player), live-ready (the
   400 Hz tone on a free collage lane, else the song itself), play, stream, heard, stop, put-back; `--agent` adds one

@@ -93,6 +93,15 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #tlcap .wait{display:inline-block;width:6px;height:6px;margin-left:4px;border-radius:50%;background:var(--acc);animation:shell-wait .5s infinite alternate}
 #tlcap q{display:block;quotes:none;font-size:11px;color:var(--mute);margin-bottom:3px;font-style:italic}
 #tlcap.fade{opacity:0}
+#lask{position:absolute;z-index:25;left:8px;right:8px;bottom:calc(76px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;padding:12px;background:var(--c1);color:var(--ink);border:1.5px solid var(--acc);border-radius:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
+#lask[hidden]{display:none}
+#lask b{font-size:15px}
+#lask ol{margin:0;padding-left:18px;font-size:13px;line-height:1.35;max-height:30vh;overflow:hidden}
+#lask li small{color:var(--bad);margin-left:4px}
+#lask .ko{display:flex;gap:8px}
+#lask .ko button{flex:1;min-height:48px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+#lask .ko button.do{background:var(--acc);color:var(--acc-ink);border-color:var(--accd)}
+#lask .ko button:disabled{opacity:.5}
 #tlcap.bad{background:var(--bad);color:#fff}
 
 /* the command line */

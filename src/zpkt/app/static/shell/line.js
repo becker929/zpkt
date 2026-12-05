@@ -15,7 +15,7 @@
     marks: [], notes: [], lanes: [],   // the app's state for the set (line.read)
     pins: [],            // earlier commands: {bar, cmd, say}
     sid: null, next: 0, running: false, turn: null, started: 0, mine: false, turnBar: null,
-    hist: null, songs: null, projects: null, sheet: false, busy: "", closed: "",
+    hist: null, songs: null, projects: null, sheet: false, busy: "", closed: "", ask: null,
     shapes: new Map(),   // file|bpm -> render.measure shape (or a promise)
   };
 
@@ -230,6 +230,8 @@
       return;
     }
     if (e.type === "tool_use" && live) return busy(true, toolWord(e.tool_name));
+    if (e.type === "permission") { L.ask = e; askCard(); if (live) busy(true, "Asking you"); return; }
+    if (e.type === "permission_answer") { if (L.ask && L.ask.id === e.id) { L.ask = null; askCard(); if (live) busy(true, e.answered === "no" ? "Thinking" : "Changing Live"); } return; }
     if (e.type === "run_end" || e.type === "error") {
       const say = clean(L.turn.text), failed = e.type === "error" || (e.error && !say);
       if (live && L.mine) {
@@ -238,10 +240,35 @@
         if (L.pins.length > 40) L.pins.shift();
         caption(p, failed);
       }
-      L.turn = null;
+      L.turn = null; L.ask = null; askCard();
       if (live) { busy(false); L.mine = false; L.turnBar = null; draw(); }
     }
   }
+
+  // The agent asks before it changes Live in a way History cannot take back (propose_live), or for anything else the
+  // tool gate holds. The page shows the card and answers it: "Do it" or "Don't". "Always" stays on /app/'s Ask.
+  function askCard() {
+    const el = $("#lask"), e = L.ask;
+    el.hidden = !e;
+    if (!e) { el.innerHTML = ""; return; }
+    const t = e.tool || {}, steps = t.steps || [];
+    const items = steps.length
+      ? steps.map(st => `<li>${esc(st.text || st.name || "")}${st.no_undo ? "<small>no undo</small>" : ""}</li>`).join("")
+      : (t.paths || []).map(x => `<li>${esc(x)}</li>`).join("");
+    const opts = (e.options || []).filter(o => o.kind === "allow_once" || o.kind === "reject_once");
+    el.innerHTML = `<b id="laskt">${esc(t.title || t.why || "The agent asks to go on")}</b>${items ? `<ol>${items}</ol>` : ""}<div class="ko">${opts.map(o => `<button type="button" class="${o.kind === "allow_once" ? "do" : ""}" data-o="${esc(o.id)}">${esc(o.name)}</button>`).join("")}</div>`;
+  }
+  $("#lask").addEventListener("click", async ev => {
+    const b = ev.target.closest("[data-o]");
+    if (!b || !L.ask) return;
+    const id = L.ask.id;
+    $("#lask").querySelectorAll("button").forEach(x => { x.disabled = true; });
+    const r = await fetch(`${API}/sessions/${L.sid}/permission`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, option: b.dataset.o})}).catch(() => null);
+    if (!r || !r.ok) {
+      if (L.ask && L.ask.id === id) { L.ask = null; askCard(); }
+      caption({bar: null, cmd: "Answer", say: "That question had already ended."}, true);
+    }
+  });
 
   async function openConversation() {
     const m = await (await fetch(`${API}/main?kind=line`)).json();
