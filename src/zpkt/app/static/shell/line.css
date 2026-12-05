@@ -13,6 +13,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1
 /* the songs sheet over the timeline: projects (steps I to VII), this song, the songs */
 #lsheet{position:absolute;z-index:20;left:8px;right:8px;top:calc(56px + env(safe-area-inset-top));bottom:calc(76px + env(safe-area-inset-bottom));background:var(--c1);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;padding:10px;gap:8px;overflow:hidden}
 #lsheet[hidden]{display:none}
+#lsheet.full{top:calc(8px + env(safe-area-inset-top));bottom:calc(8px + env(safe-area-inset-bottom));left:0;right:0;border-radius:0;border-width:0;z-index:30}
+body.closed #cmd,body.closed header{visibility:hidden}
 #lsheet .sh{display:flex;align-items:center;gap:8px;min-height:44px}
 #lsheet h3{margin:0;font-size:15px;flex:1}
 #lsheet .k{min-height:40px;min-width:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
