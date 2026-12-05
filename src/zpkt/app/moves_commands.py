@@ -21,7 +21,8 @@ touched here. Switching versions is the page settling Live's clips to the piece 
     moves.drop {slot}           take a slot away; the last KEPT_GONE taken are kept in the file
 
 `moves.read` is a read. The others are moves though they only write the file: the versions are the person's, so the
-agent rule refuses an agent's (zpkt.app.effects).
+agent rule refuses an agent's (zpkt.app.effects). As moves they pass the wrong-set check: a piece is never kept
+under one set's name while Live has another open.
 """
 
 from __future__ import annotations
@@ -163,4 +164,4 @@ def register(bus: Bus, desk: Desk) -> None:
             reply: Reply = handler(desk, cmd)
             return reply
 
-        effects.register(bus, kind, run, touches_live=False, guarded=False)
+        effects.register(bus, kind, run, touches_live=kind != "moves.read")
