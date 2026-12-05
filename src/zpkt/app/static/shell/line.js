@@ -140,25 +140,31 @@
     $("#lfacts").textContent = [L.state.tempo ? `${+(+L.state.tempo).toFixed(2)} BPM` : "", L.song ? `${L.song.bars} bars` : ""].filter(Boolean).join(" · ");
   }
 
-  // ---- the caption --------------------------------------------------------------------------------------------------
-  let capTimer = 0;
-  // `going`: the agent is still answering; the caption fills as its words come and stays until the answer is whole
+  // The timeline's agent runs on Sonnet 5.5 (Anthony, 5 December 2026: "I want to use sonnet 5.5"); Ask keeps its own.
+  const MODEL = "claude-sonnet-5-5";
+
+  // ---- the activity line (Anthony, 5 December 2026: "Show me thinking and activity in a scrolling and looping ...
+  // marquee where the current activity line is. Don't obscure the timeline anymore"). Nothing is drawn over the
+  // timeline: while a turn runs the line follows the newest thinking, activity or answer (its end in view); the last
+  // answer, thinking line or summary then loops until the next command.
+  let mqText = "", mqKind = "", mqMode = "";
+  function tick(text, kind, live) {
+    text = String(text || "").replace(/\s+/g, " ").trim();
+    const mode = live ? "tail" : "loop";
+    if (text === mqText && kind === mqKind && mode === mqMode) return;
+    mqText = text; mqKind = kind; mqMode = mode;
+    const m = $("#mq"), t = $("#mqt");
+    m.className = kind || "say";
+    if (live) { m.classList.add("tail"); t.textContent = text.slice(-400); return; }
+    t.textContent = text;
+    if (t.scrollWidth <= m.clientWidth) return;  // it fits: no need to move
+    t.innerHTML = `${esc(text)}<span class="gap"></span>${esc(text)}<span class="gap"></span>`;
+    m.classList.add("loop");
+    m.style.setProperty("--mq-s", `${Math.max(6, t.scrollWidth / 2 / 55)}s`);  // about 55 px a second
+  }
+  // what used to be a caption on the timeline: the command, then its answer, on the activity line
   function caption(p, bad, going) {
-    const c = $("#tlcap"), tr = document.querySelector(".ruler .tr");
-    clearTimeout(capTimer);
-    c.className = bad ? "bad" : "";
-    c.innerHTML = `<q>${esc(p.cmd)}</q>${esc(p.say || "")}${going ? '<i class="wait"></i>' : ""}`;
-    c.hidden = false;
-    const o = $("#tl").getBoundingClientRect();
-    let x = 12;
-    if (tr && p.bar != null) {
-      const r = tr.getBoundingClientRect();
-      x = r.left - o.left + r.width * Math.max(0, Math.min(100, xb(p.bar))) / 100 - 14;
-    }
-    x = Math.max(6, Math.min(x, o.width - c.offsetWidth - 6));
-    c.style.left = `${x}px`;
-    if (going) return;
-    capTimer = setTimeout(() => { c.classList.add("fade"); capTimer = setTimeout(() => { c.hidden = true; }, 450); }, Math.max(5000, (p.say || "").length * 90));
+    tick(p.cmd && !going ? `${p.cmd} — ${p.say || ""}` : p.say, bad ? "bad" : "say", !!going);
   }
   // ---- transport (Anthony, 5 December 2026: "Add transport controls"): to the start, play / stop, and a tap on the
   // ruler puts the playhead on that bar. The person's own acts ("transport" from you), as on /app/.
@@ -178,13 +184,16 @@
   $("#tl").addEventListener("click", e => {
     const b = e.target.closest("[data-pin]");
     if (b) return caption(L.pins[+b.dataset.pin]);
-    const tr = e.target.closest(".ruler .tr");
+    // a tap anywhere on the timeline (ruler, tracks, lanes) puts the playhead on the nearest beat there (Anthony,
+    // 5 December 2026: "Make the timeline tappable and make the play head travel to where I tap, on the beat")
+    const tr = e.target.closest(".row .tr");
     if (tr && !e.target.closest(".mk, .nt")) {
       const r = tr.getBoundingClientRect(), [a, z] = span();
-      const bar = Math.max(1, Math.floor(a + (e.clientX - r.left) / r.width * (z - a + 1)));
-      return move("seek", {beat: (bar - 1) * per()});
+      const beats = (z - a + 1) * per(), at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const beat = Math.max(0, Math.round((a - 1) * per() + at * beats));
+      L.state.pos = beat; head();  // drawn there at once; Live's report follows
+      return move("seek", {beat});
     }
-    if (e.target.closest("#tlcap") && !L.running) { clearTimeout(capTimer); $("#tlcap").hidden = true; }
   });
 
   // ---- the timeline's state: the app's (line.read), changed by line.apply ------------------------------------------
@@ -228,9 +237,10 @@
   // ---- the conversation -------------------------------------------------------------------------------------------
   function busy(on, what) {
     L.running = on;
-    $("#cmdstate").hidden = !on;
+    document.querySelector("#tick .pulse").hidden = !on;
     $("#cmdgo").disabled = on;
-    if (what) $("#cmdwhat").textContent = what;
+    if (!on) $("#cmdsec").textContent = "";
+    if (on && what) tick(what, "act", true);
     if (on && !L.started) L.started = Date.now();
     if (!on) L.started = 0;
   }
@@ -254,31 +264,37 @@
     const bars = steps.map(st => st && st.args && Number(st.args.bar)).filter(b => b >= 1);
     return {why: String(p.why || ""), steps: words.length > 3 ? `${words.slice(0, 3).join(" ")} And ${words.length - 3} more.` : words.join(" "), bar: bars.length ? Math.min(...bars) : null};
   }
+  const lastLine = t => { const ls = String(t || "").split(/\n+/).map(x => clean(x)).filter(Boolean); return ls.length ? ls[ls.length - 1] : ""; };
   const clean = t => t.replace(/```[\s\S]*?(```|$)/g, "").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim();
   // one event of the conversation, as it comes (the replay at the start only finds whether a turn is running)
   function take(e, live) {
-    if (e.type === "prompt") { L.turn = {cmd: e.text.replace(/\n\n\[timeline:[^\]]*\]$/, ""), text: ""}; if (live) busy(true, "Thinking"); return; }
+    if (e.type === "prompt") { L.turn = {cmd: e.text.replace(/\n\n\[timeline:[^\]]*\]$/, ""), text: "", thought: "", act: ""}; if (live) busy(true, "Thinking"); return; }
     if (!L.turn) return;
+    if (e.type === "thought") {
+      L.turn.thought = e.delta ? L.turn.thought + e.content : e.content;
+      if (live) tick(lastLine(L.turn.thought), "think", true);
+      return;
+    }
     if (e.type === "message" && e.role === "assistant") {
       L.turn.text = e.delta ? L.turn.text + e.content : e.content;
-      if (live && L.mine) { const say = clean(L.turn.text); if (say) caption({bar: L.turnBar, cmd: L.turn.cmd, say}, false, true); }
+      if (live) { const say = clean(L.turn.text); if (say) tick(say, "say", true); }
       return;
     }
     if (e.type === "tool_use" && live) {
-      const change = liveChange(e);
-      if (change && L.mine) caption({bar: change.bar, cmd: change.why || L.turn.cmd, say: change.steps}, false, true);
+      const change = liveChange(e), word = toolWord(e.tool_name);
       if (change && L.mine && change.bar != null && L.turnBar == null) L.turnBar = change.bar;
-      return busy(true, change && change.why ? `${toolWord(e.tool_name)}: ${change.why}` : toolWord(e.tool_name));
+      L.turn.act = change ? [`${word}${change.why ? `: ${change.why}` : ""}`, change.steps].filter(Boolean).join(" — ") : word;
+      return busy(true, L.turn.act);
     }
     if (e.type === "permission") { L.ask = e; askCard(); if (live) busy(true, "Asking you"); return; }
     if (e.type === "permission_answer") { if (L.ask && L.ask.id === e.id) { L.ask = null; askCard(); if (live) busy(true, e.answered === "no" ? "Thinking" : "Changing Live"); } return; }
     if (e.type === "run_end" || e.type === "error") {
       const say = clean(L.turn.text), stopped = !!e.signal || e.code === 143, failed = !stopped && (e.type === "error" || (e.error && !say));
+      const last = say || lastLine(L.turn.thought) || L.turn.act || (stopped ? "Stopped." : failed ? "That did not work." : "Done.");
+      tick(last, failed ? "bad" : say ? "say" : "think", false);  // loops until the next command
       if (live && L.mine) {
-        const p = {bar: L.turnBar != null ? L.turnBar : span()[0], cmd: L.turn.cmd, say: say || (stopped ? "Stopped." : failed ? "That did not work." : "Done.")};
-        L.pins.push(p);
+        L.pins.push({bar: L.turnBar != null ? L.turnBar : span()[0], cmd: L.turn.cmd, say: last});
         if (L.pins.length > 40) L.pins.shift();
-        caption(p, failed);
       }
       L.turn = null; L.ask = null; askCard();
       if (live) { busy(false); L.mine = false; L.turnBar = null; draw(); }
@@ -332,7 +348,7 @@
     const marks = L.marks.map(m => `${m.label || "mark"} ${m.bars[0]}-${m.bars[1]}`).join(", ");
     const ctx = `[timeline: ${set}, bars ${a}-${z} in view${marks ? `; marks: ${marks}` : ""}${L.lanes.length ? `; lanes: ${L.lanes.map(l => `${l.name} = ${l.file}`).join("; ")}` : ""}]`;
     busy(true, "Sending"); L.mine = true; L.turnBar = null;
-    const r = await fetch(`${API}/sessions/${L.sid}/messages`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({prompt: `${text}\n\n${ctx}`, engine: "claude", mode: "auto"})});
+    const r = await fetch(`${API}/sessions/${L.sid}/messages`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({prompt: `${text}\n\n${ctx}`, engine: "claude", model: MODEL, mode: "auto"})});
     if (r.ok) $("#cmdin").value = "";
     else { busy(false); L.mine = false; const b = await r.json().catch(() => ({})); caption({bar: null, cmd: text, say: b.error || "The agent did not start."}, true); }
   });

@@ -89,11 +89,7 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #tlhead{position:absolute;top:0;bottom:0;width:2px;background:var(--pin);pointer-events:none;display:none}
 
 /* the answer: a caption at the bar it acted on, then a pin */
-#tlcap{position:absolute;top:70px;cursor:pointer;z-index:5;max-width:min(320px,80%);padding:8px 10px;background:var(--ink);color:var(--bg);border-radius:8px;font-size:13px;line-height:1.3;box-shadow:0 6px 18px rgba(0,0,0,.25);transition:opacity .4s}
-#tlcap .wait{display:inline-block;width:6px;height:6px;margin-left:4px;border-radius:50%;background:var(--acc);animation:shell-wait .5s infinite alternate}
-#tlcap q{display:block;quotes:none;font-size:11px;color:var(--mute);margin-bottom:3px;font-style:italic}
-#tlcap.fade{opacity:0}
-#lask{position:absolute;z-index:25;left:8px;right:8px;bottom:calc(76px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;padding:12px;background:var(--c1);color:var(--ink);border:1.5px solid var(--acc);border-radius:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
+#lask{margin:0 0 8px;padding:12px;background:var(--c1);color:var(--ink);border:1.5px solid var(--acc);border-radius:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
 #lask[hidden]{display:none}
 #lask b{font-size:15px}
 #lask ol{margin:0;padding-left:18px;font-size:13px;line-height:1.35;max-height:30vh;overflow:hidden}
@@ -102,7 +98,6 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #lask .ko button{flex:1;min-height:48px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
 #lask .ko button.do{background:var(--acc);color:var(--acc-ink);border-color:var(--accd)}
 #lask .ko button:disabled{opacity:.5}
-#tlcap.bad{background:var(--bad);color:#fff}
 
 /* the command line */
 #cmd{flex:none;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
@@ -111,13 +106,25 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #cmdin:focus{box-shadow:0 0 0 3px var(--acc)}
 .tk{flex:none;width:46px;height:46px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);cursor:pointer;padding:0}
 .tk[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
-.ruler .tr{cursor:pointer}
+.row .tr{cursor:pointer}
 #cmdgo{flex:none;width:46px;height:46px;border-radius:10px;border:1px solid var(--line);background:var(--acc);color:var(--acc-ink);display:flex;align-items:center;justify-content:center;cursor:pointer}
 #cmdgo:disabled{opacity:.4;cursor:default}
-#cmdstate{display:flex;align-items:center;gap:8px;padding:0 4px 6px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);white-space:nowrap;overflow:hidden}
-#cmdstate[hidden]{display:none}
-#cmdwhat{overflow:hidden;text-overflow:ellipsis}
 #cmdsec{margin-left:auto}
 .pulse{flex:none;width:8px;height:8px;border-radius:50%;background:var(--acc);border:1px solid var(--accd);animation:shell-wait .5s infinite alternate}
-@media (prefers-reduced-motion:reduce){.pulse{animation:none}#tlcap{transition:none}}
-@media (min-width:900px){.row>.ln{width:120px;font-size:11px}#tlcap{max-width:420px;font-size:14px}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}#mq.loop #mqt{animation:none}#mq.loop{text-overflow:ellipsis}}
+@media (min-width:900px){.row>.ln{width:120px;font-size:11px}}
+
+/* the activity line: thinking, what the agent does, its answer; the last one loops until the next command */
+#tick{display:flex;align-items:center;gap:8px;height:20px;padding:0 4px 6px;font:12px/20px ui-monospace,Menlo,monospace;color:var(--mute)}
+#tick .pulse[hidden]{display:none}
+#mq{flex:1;min-width:0;overflow:hidden;white-space:nowrap}
+#mq.tail{display:flex;justify-content:flex-end}
+#mq.tail #mqt{flex:none}
+#mq #mqt{display:inline-block}
+#mq.loop #mqt{animation:mq var(--mq-s,12s) linear infinite}
+#mq.think{font-style:italic}
+#mq.say{color:var(--ink)}
+#mq.bad{color:var(--bad)}
+#mq .gap{display:inline-block;width:48px}
+#cmdsec:empty{display:none}
+@keyframes mq{from{transform:translateX(0)}to{transform:translateX(-50%)}}

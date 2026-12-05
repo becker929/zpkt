@@ -253,7 +253,7 @@ def check(
         page.page.wait_for_timeout(300)
         lab = page.js(OVERLAPS)
         cap = page.js(
-            "({shown: !document.querySelector('#tlcap').hidden, text: document.querySelector('#tlcap').textContent,"
+            "({shown: !!document.querySelector('#mqt').textContent, text: document.querySelector('#mqt').textContent,"
             " pins: document.querySelectorAll('.ruler .pn').length, marks: zpktLine.marks.length})"
         )
         if not did.get("ok") or not did.get("entry"):
@@ -261,9 +261,14 @@ def check(
         elif lab["hit"]:
             done(s.fail(f"names overlap: {lab['hit'][:3]}", **lab, caption=cap))
         elif not cap["shown"] or "Eight marks" not in cap["text"] or cap["marks"] < 5:
-            done(s.fail(f"the answer was not shown as a caption: {cap}", **lab))
+            done(s.fail(f"the answer was not shown on the activity line: {cap}", **lab))
         else:
-            done(s.ok(f"{lab['shown']} names shown, {lab['hidden']} hidden, none overlap; caption and pin", **lab))
+            done(
+                s.ok(
+                    f"{lab['shown']} names shown, {lab['hidden']} hidden, none overlap; answer on the activity line, pin",
+                    **lab,
+                )
+            )
 
         s = out["undo"]
         try:

@@ -84,7 +84,7 @@ def test_a_change_of_live_says_what_it_does():
     """Anthony, 5 December 2026: "Make changing live say more detail"."""
     js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
     assert "function liveChange(e)" in js and "st.does || st.text" in js
-    assert "`${toolWord(e.tool_name)}: ${change.why}`" in js
+    assert '`${word}${change.why ? `: ${change.why}` : ""}`' in js
 
 
 def test_the_page_has_transport_keys_and_a_ruler_that_seeks():
@@ -94,4 +94,21 @@ def test_the_page_has_transport_keys_and_a_ruler_that_seeks():
     js = (static / "shell" / "line.js").read_text()
     assert 'id="tstart"' in html and 'id="tplay"' in html
     assert 'move(L.state.playing ? "stop" : "play")' in js and 'move("seek", {beat: 0})' in js
-    assert 'e.target.closest(".ruler .tr")' in js
+    assert 'e.target.closest(".row .tr")' in js and "Math.round((a - 1) * per() + at * beats)" in js
+
+
+def test_nothing_is_drawn_over_the_timeline_and_activity_loops_on_its_line():
+    """Anthony, 5 December 2026: thinking and activity as a looping marquee where the activity line is; "Don't
+    obscure the timeline anymore"."""
+    static = Path(line_commands.__file__).parent / "static"
+    html = (static / "line" / "index.html").read_text()
+    js = (static / "shell" / "line.js").read_text()
+    timeline = html[html.index('<section id="tl"') : html.index("</section>", html.index('<section id="tl"'))]
+    assert "tlcap" not in html and "lask" not in timeline and 'id="tick"' in html
+    assert 'e.type === "thought"' in js and "function tick(text, kind, live)" in js
+
+
+def test_the_timeline_asks_sonnet():
+    """Anthony, 5 December 2026: "I want to use sonnet 5.5"."""
+    js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
+    assert 'const MODEL = "claude-sonnet-5-5";' in js and "model: MODEL" in js
