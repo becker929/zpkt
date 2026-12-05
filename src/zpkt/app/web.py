@@ -215,10 +215,17 @@ def get_songs(desk: Desk, query: dict[str, str]) -> Response:
     return json_response(songs.listing(desk))
 
 
+def get_projects(desk: Desk, query: dict[str, str]) -> Response:
+    from zpkt.app import projects
+
+    return json_response(projects.listing(desk.settings.set_name))
+
+
 APP_GET_ROUTES: dict[str, Callable[[Desk, dict[str, str]], Response]] = {
     "/api/pages": get_pages,
     "/api/organize": get_organize,
     "/api/songs": get_songs,
+    "/api/projects": get_projects,
     "/api/hear": get_hear,
     "/api/commands": get_commands,
     "/api/changes": get_changes,

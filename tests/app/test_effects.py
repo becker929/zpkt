@@ -9,6 +9,8 @@ from zpkt.app import effects
 from zpkt.app.bus import Bus, Command, Spec
 
 READS = {
+    "moves.read",
+    "project.list",
     "ability.list",
     "arrangement.read",
     "describe",
@@ -45,6 +47,10 @@ MAKES = {
     "surface.save",
 }
 MOVES = {
+    "moves.keep",
+    "moves.add",
+    "moves.go",
+    "moves.drop",
     "song.new",
     "reference.add",
     "reference.use",

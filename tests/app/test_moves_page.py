@@ -78,7 +78,34 @@ def test_a_piece_is_made_one_move_at_a_time(browser, coll):  # noqa: F811
     pg.wait_for_selector("#moves:not(.busy) .mv-cand")
     assert pg.locator("#mv-n").inner_text() == "3 moves"
 
-    # the piece is kept in the browser, by set; the lanes key goes back to the collage
+    # versions: the piece is in slot 1; "+" copies it into 2, zero empties Live, and 1 is as it was left
+    slots = lambda: pg.locator(".mv-slots .key").all_inner_texts()  # noqa: E731
+    on = lambda: pg.locator('.mv-slots .key[aria-pressed="true"]').inner_text()  # noqa: E731
+    assert slots() == ["0", "1", "+"] and on() == "1" and no_scroll(pg)
+    kept = piece(coll)
+    pg.locator('.mv-slots [data-mv="plus"]').click()
+    pg.wait_for_selector('.mv-slots .key[data-k="2"][aria-pressed="true"]')
+    assert slots() == ["0", "1", "2", "+"] and piece(coll) == kept and no_scroll(pg)
+    pg.locator('.mv-slots [data-k="0"]').click()
+    assert wait_for(lambda: piece(coll) == [])
+    pg.wait_for_selector("#moves:not(.busy) .mv-seed")
+    assert on() == "0" and pg.locator('.mv-foot [data-mv="reset"]').is_disabled()
+    pg.locator('.mv-slots [data-k="1"]').click()
+    assert wait_for(lambda: sorted(piece(coll)) == sorted(kept))
+    pg.wait_for_selector("#moves:not(.busy) .mv-cand, #moves:not(.busy) .mv-compass")
+    # the bin asks first; the second tap takes version 2 away
+    pg.locator('.mv-slots [data-k="2"]').click()
+    pg.wait_for_selector('#moves:not(.busy) .mv-slots .key[data-k="2"][aria-pressed="true"]')
+    pg.locator('.mv-foot [data-mv="reset"]').click()
+    assert "Delete 2?" in pg.locator('.mv-foot [data-mv="reset"]').inner_text() and slots() == ["0", "1", "2", "+"]
+    pg.locator('.mv-foot [data-mv="reset"]').click()
+    pg.wait_for_selector('#moves:not(.busy) .mv-slots .key[data-k="0"][aria-pressed="true"]')
+    assert slots() == ["0", "1", "+"] and piece(coll) == []
+    pg.locator('.mv-slots [data-k="1"]').click()
+    assert wait_for(lambda: sorted(piece(coll)) == sorted(kept))
+    pg.wait_for_selector("#moves:not(.busy) .mv-cand, #moves:not(.busy) .mv-compass")
+
+    # the piece is kept by the app, and a copy in the browser, by set; the lanes key goes back to the collage
     assert pg.evaluate("Object.keys(localStorage).some(k => k.startsWith('zpkt.moves.'))")
     pg.locator('.mv-head [data-mv="lanes"]').click()
     pg.wait_for_selector("#collage .cg-clip")

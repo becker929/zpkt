@@ -1,6 +1,6 @@
 """Songs: make a new one, save it, save it under another name, open another (Anthony, 27 November 2026).
 
-A song is a Live set in the rig's sets_dir. The ones the app knows are listed in `<sets_dir>/songs.json`, with the
+A song is a Live set in the rig's sets_dir, or in a project's folder (zpkt.app.projects). The ones the app knows are listed in `<sets_dir>/songs.json`, with the
 title the person gave and whether the mix desk's own pages and reference tracks belong to it (`desk`: the HW002 sets
 that `contrib/mixdesk/sources.json` was written for). A new song's file is `song_<title in letters>.als`, so the
 rig's guards take it as one of ours (`set_prefixes` must hold `song_`).
@@ -119,10 +119,10 @@ def is_desk_song(name: str, home: str, path: Path | None = None) -> bool:
 def listing(desk: Desk) -> dict[str, Any]:
     """The songs the app knows, newest file first, with the one the desk is on."""
     data = read_index()
-    sets = config.rig().sets_dir
+    rig = config.rig()
     rows = []
     for s in data["songs"]:
-        f = sets / f"{s['name']}.als"
+        f = rig.set_path(s["name"])  # in its project's folder, or in sets_dir
         if not f.exists():
             continue
         rows.append({**s, "modified": f.stat().st_mtime, "current": s["name"] == desk.settings.set_name})

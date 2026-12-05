@@ -696,6 +696,24 @@ Listen is on. This is how alternatives are tried; there is no other feature for 
 derived state, the agent's make and update and the fake MiniLab's pad, and `tests/app/test_compare_page.py` the
 page in WebKit.
 
+## Projects
+
+`projects.py` (Anthony, 4 December 2026). Three levels: a **project** is one record, from its first sound to its
+release; a **step** is one of the workflow's seven, with one working set; a **version** is one attempt inside a step
+(Moves' slots, above, are the collage's).
+
+- **Live sees nothing unusual.** A project is an ordinary Live project folder in the rig's projects folder
+  (`projects_dir`, by default `projects` beside `sets_dir`), with ordinary sets at its top. The app's own files lie
+  beside Live's and are never written into them.
+- **`<projects>/<id>/project.toml`** says what the app needs: `title`, `state` (`open`, `released`, `shelved`),
+  `step` (the one in front), and for each step that has one, its set's name (`[steps.collage] set = "..."`).
+- **A set is found by its name**, in the project that holds its file or in `sets_dir` (`Rig.set_path`). So a project
+  can name sets that have not been moved into its folder yet.
+- **A step's files** (the collage's tray, clips and versions) are in `<projects>/<id>/steps/<step>/` when a project
+  names the set, else in `<sets_dir>/collage/<set>/` as before (`projects.step_dir`).
+- `project.list` (a read; `GET /api/projects`): every project with its seven steps, which have a set, whether its file
+  exists, and the project the open set belongs to.
+
 ## Songs
 
 `songs.py` (Anthony, 27 November 2026: "we need to build song management so we can create new, save, and load
@@ -1005,7 +1023,7 @@ split of a warped clip is cut at the clip's own tempo and stays warped. `collage
 metronome (the head's key); it is heard through Listen, and it is no History row.
 
 **Moves.** The head's Moves key puts another way to make the collage in Collage's place: one move at a time, with no
-ruler (`static/shell/moves.js`, `moves.css`, `window.zpktMoves`). It has no commands of its own.
+ruler (`static/shell/moves.js`, `moves.css`, `window.zpktMoves`). Its only commands of its own keep the versions.
 
 - **The piece** is a tree: sounds one after another, sounds together, and either repeated. It starts with one tray
   sound; a sound is as long as it is, rounded to whole bars, and everything else is placed against the others.
@@ -1019,7 +1037,17 @@ ruler (`static/shell/moves.js`, `moves.css`, `window.zpktMoves`). It has no comm
   (`collage.add`, `collage.edit` for a cut, `collage.warp` for a stretch), each on a free lane of the sound's role.
   So a move is one or more History rows. The page's own undo is the tree as it was, made in Live again.
 - **Hear it** loops the piece's bars (`steps.loop`) and plays; Listen streams it.
-- The tree is kept in the browser (localStorage, by set), not on the Mac: another device does not see it yet.
+- **Versions** (Anthony, 4 December 2026: "make different versions and then go back to zero"). The piece is in a
+  numbered slot, shown as a row of keys: `0 1 2 +`. Slot 0 is the empty piece; it is always there and never changes,
+  so a tap on it is "back to zero" and loses nothing. `+` copies the piece into a new slot and goes to it. A tap on a
+  slot goes to it, and Live's clips follow as they do after an undo. A first sound placed on zero opens a new slot.
+  There is no save and no load: the slot the piece is on is kept after every move. The bin deletes the slot it is on;
+  the first tap asks, the second does it, and zero is what is left. At most eight slots.
+- The slots are kept by the app in `<step folder>/versions.json`, beside the tray (`moves_commands.py`:
+  `moves.read`, `moves.keep`, `moves.add`, `moves.go`, `moves.drop`), so every device sees the same ones. The app does
+  not read a piece; it keeps what the page gives, and the last ten deleted slots under `gone`. A piece that an older
+  page kept only in its browser becomes slot 1 the first time that browser opens Moves. A version is the
+  arrangement only: the lanes' effects, and clips placed by hand before the piece, are the same for all of them.
 
 Measured on Live 12 (3 December 2026): the marker at the end of the file is moved with `move_warp_marker`, or added
 when the clip has none; a new warped clip loops, and its loop is switched off so that its end follows; and
@@ -1298,7 +1326,9 @@ size, tapping its keys) and checks every move three ways (`movescheck.py`). Noth
 
 The moves, in order: `open`, `seed` (the tray's shortest sound), `hear`, `after` (the next shortest), `layer`,
 `repeat`, `half`, `stretch`, `deal` (This or that, kind Time: A is heard), `keep`, `undo`, `pause` (the stream is
-silent), `reset` (Start over: Live has none of the piece), `close` (the loop is as it was). The page's dice are
+silent), `copy` (`+`: the piece again in a new version, changed there), `zero` (Live has none of the piece), `back`
+(the first version as it was left), `reset` (the bin asks, then deletes both versions), `close` (the loop is as it
+was). A version of yours that was open is put back: the check starts from zero and returns to it. The page's dice are
 seeded, so the same moves are dealt each time. The piece starts where Moves starts a new one, past every clip, so
 the set's clips are not touched; whatever happens, clips from that bar on are deleted at the end and the transport
 is put back. It takes the transport for about two minutes and plays where the Mac's sound goes. `--no-audio`
