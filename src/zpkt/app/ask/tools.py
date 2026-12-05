@@ -487,7 +487,7 @@ class ToolGate:
         return (list(reply.get("abilities") or []), int(reply.get("max") or 0)) if code == 200 else ([], 0)
 
     def tools(self) -> list[Tool]:
-        """The tools an agent has now: the seven built in, then one for each ability."""
+        """The tools an agent has now: the eight built in, then one for each ability."""
         return [*TOOLS, *(ability_tool(a) for a in self.abilities()[0])]
 
     def call(self, session_id: str, token: str, tool: str, args: dict[str, Any]) -> Reply:

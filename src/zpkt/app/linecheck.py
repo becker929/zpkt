@@ -426,6 +426,9 @@ def check(
                 page.page.locator("#cmdgo").click()
                 page.until(f"zpktLine.pins.length > {n} && !zpktLine.running", AGENT_S * 1000)
                 pin = page.js("zpktLine.pins[zpktLine.pins.length - 1]")
+                # the page seeks, then plays: Live's seek can take a second or two after the turn has ended
+                with contextlib.suppress(Exception):
+                    page.until("zpktLine.state.playing", 8000)
                 playing = bool(page.js("zpktLine.state.playing"))
                 page.page.wait_for_timeout(1500)
                 rate, pcm, _ = page.heard(1.5)

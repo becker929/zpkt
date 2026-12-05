@@ -27,6 +27,9 @@ Bars are counted from 1, both ends included. `tone` is "acc" (lime, the default)
 | `{"do": "play", "bars": [33, 33]}` | the page that asked has Live play from that bar |
 | `{"do": "stop"}` | the page that asked stops Live |
 
+`play` and `stop` happen a moment after your call, on the page: do not read the transport to check them, and say
+"Playing from bar 33." rather than what the transport showed.
+
 The page reads Live's tracks, clips and locators again whenever they change, so a change you make in Live shows by
 itself. The marks, notes and lanes belong to the song that is open: a new version (Save as) starts with a copy.
 The person's last line says the set, the bars in view, and the marks and lanes up now.
