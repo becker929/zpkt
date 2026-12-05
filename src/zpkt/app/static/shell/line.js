@@ -217,6 +217,21 @@
   const TOOL_WORDS = [[/state/i, "Reading Live"], [/bounce/i, "Bouncing"], [/measure/i, "Measuring"], [/change_live/i, "Changing Live"], [/propose/i, "Changing Live"], [/Bash|shell/i, "Working"], [/Read|Grep|Glob/i, "Reading files"]];
   const toolWord = n => (TOOL_WORDS.find(([r]) => r.test(n || "")) || [0, "Working"])[1];
 
+  // A change of Live in detail (Anthony, 5 December 2026: "Make changing live say more detail"): the agent's few
+  // words (`why`) beside "Changing Live", and what each step does in the caption, at the bar it names.
+  function stepWords(st) {
+    if (!st || typeof st !== "object") return "";
+    if (st.does || st.text) return String(st.does || st.text);
+    const skip = new Set(["code", "params", "args", "name"]);
+    return Object.entries(st).filter(([k]) => !skip.has(k)).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join(", ");
+  }
+  function liveChange(e) {
+    if (!/change_live|propose_live/i.test(e.tool_name || "")) return null;
+    const p = e.parameters || {}, steps = Array.isArray(p.steps) ? p.steps : [];
+    const words = steps.map(stepWords).filter(Boolean);
+    const bars = steps.map(st => st && st.args && Number(st.args.bar)).filter(b => b >= 1);
+    return {why: String(p.why || ""), steps: words.length > 3 ? `${words.slice(0, 3).join(" ")} And ${words.length - 3} more.` : words.join(" "), bar: bars.length ? Math.min(...bars) : null};
+  }
   const clean = t => t.replace(/```[\s\S]*?(```|$)/g, "").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim();
   // one event of the conversation, as it comes (the replay at the start only finds whether a turn is running)
   function take(e, live) {
@@ -227,7 +242,12 @@
       if (live && L.mine) { const say = clean(L.turn.text); if (say) caption({bar: L.turnBar, cmd: L.turn.cmd, say}, false, true); }
       return;
     }
-    if (e.type === "tool_use" && live) return busy(true, toolWord(e.tool_name));
+    if (e.type === "tool_use" && live) {
+      const change = liveChange(e);
+      if (change && L.mine) caption({bar: change.bar, cmd: change.why || L.turn.cmd, say: change.steps}, false, true);
+      if (change && L.mine && change.bar != null && L.turnBar == null) L.turnBar = change.bar;
+      return busy(true, change && change.why ? `${toolWord(e.tool_name)}: ${change.why}` : toolWord(e.tool_name));
+    }
     if (e.type === "permission") { L.ask = e; askCard(); if (live) busy(true, "Asking you"); return; }
     if (e.type === "permission_answer") { if (L.ask && L.ask.id === e.id) { L.ask = null; askCard(); if (live) busy(true, e.answered === "no" ? "Thinking" : "Changing Live"); } return; }
     if (e.type === "run_end" || e.type === "error") {

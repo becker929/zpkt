@@ -78,3 +78,10 @@ def test_a_turn_cannot_be_stopped_from_the_page():
     js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
     assert "/stop`" not in js and "if (L.running) return;" in js and '$("#cmdgo").disabled = on;' in js
     assert '"Asking you"]' not in js and '[/propose/i, "Changing Live"]' in js
+
+
+def test_a_change_of_live_says_what_it_does():
+    """Anthony, 5 December 2026: "Make changing live say more detail"."""
+    js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
+    assert "function liveChange(e)" in js and "st.does || st.text" in js
+    assert "`${toolWord(e.tool_name)}: ${change.why}`" in js
