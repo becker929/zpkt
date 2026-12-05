@@ -147,21 +147,37 @@
   // marquee where the current activity line is. Don't obscure the timeline anymore"). Nothing is drawn over the
   // timeline: while a turn runs the line follows the newest thinking, activity or answer (its end in view); the last
   // answer, thinking line or summary then loops until the next command.
-  let mqText = "", mqKind = "", mqMode = "";
+  // It always scrolls, at one readable speed (Anthony, 5 December 2026: "always scrolls at a standard, readable
+  // speed"): MQ_PX_S pixels a second, whatever the length, looping. Words added while the answer streams join the end
+  // without a jump; a new text starts from the left.
+  const MQ_PX_S = 60;
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  let mqText = "", mqKind = "", mqX = 0, mqW = 0, mqT = 0;
   function tick(text, kind, live) {
     text = String(text || "").replace(/\s+/g, " ").trim();
-    const mode = live ? "tail" : "loop";
-    if (text === mqText && kind === mqKind && mode === mqMode) return;
-    mqText = text; mqKind = kind; mqMode = mode;
+    if (live) text = text.slice(-240);  // the newest words; the whole answer loops once the turn is over
+    if (text === mqText && kind === mqKind) return;
+    if (!text.startsWith(mqText) || kind !== mqKind) mqX = 0;  // a new line starts at the left
+    mqText = text; mqKind = kind;
     const m = $("#mq"), t = $("#mqt");
     m.className = kind || "say";
-    if (live) { m.classList.add("tail"); t.textContent = text.slice(-400); return; }
-    t.textContent = text;
-    if (t.scrollWidth <= m.clientWidth) return;  // it fits: no need to move
-    t.innerHTML = `${esc(text)}<span class="gap"></span>${esc(text)}<span class="gap"></span>`;
-    m.classList.add("loop");
-    m.style.setProperty("--mq-s", `${Math.max(6, t.scrollWidth / 2 / 55)}s`);  // about 55 px a second
+    if (still.matches || !text) { t.textContent = text; t.style.transform = ""; mqW = 0; return; }
+    t.innerHTML = `<span class="c">${esc(text)}</span><span class="gap"></span>`;
+    mqW = Math.max(1, t.scrollWidth);
+    const copies = Math.ceil(m.clientWidth / mqW) + 1;  // enough to fill the line while it moves
+    t.innerHTML = Array(copies + 1).join(`<span class="c">${esc(text)}</span><span class="gap"></span>`);
+    mqX %= mqW;
   }
+  function roll(now) {
+    const dt = mqT ? Math.min(0.1, (now - mqT) / 1000) : 0;
+    mqT = now;
+    if (mqW && !still.matches) {
+      mqX = (mqX + MQ_PX_S * dt) % mqW;
+      $("#mqt").style.transform = `translateX(${-mqX}px)`;
+    }
+    requestAnimationFrame(roll);
+  }
+  requestAnimationFrame(roll);
   // what used to be a caption on the timeline: the command, then its answer, on the activity line
   function caption(p, bad, going) {
     tick(p.cmd && !going ? `${p.cmd} — ${p.say || ""}` : p.say, bad ? "bad" : "say", !!going);

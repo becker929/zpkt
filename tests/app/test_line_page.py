@@ -112,3 +112,10 @@ def test_the_timeline_asks_sonnet():
     """Anthony, 5 December 2026: "I want to use sonnet 5.5"."""
     js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
     assert 'const MODEL = "claude-sonnet-5-5";' in js and "model: MODEL" in js
+
+
+def test_the_activity_line_always_scrolls_at_one_speed():
+    """Anthony, 5 December 2026: "always scrolls at a standard, readable speed"."""
+    js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
+    assert "const MQ_PX_S = 60;" in js and "requestAnimationFrame(roll)" in js
+    assert "it fits: no need to move" not in js
