@@ -106,7 +106,7 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #cmdin:focus{box-shadow:0 0 0 3px var(--acc)}
 .tk{flex:none;width:46px;height:46px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);cursor:pointer;padding:0}
 .tk[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
-.ruler .tr{cursor:pointer}
+.row .tr{cursor:pointer}
 #cmdgo{flex:none;width:46px;height:46px;border-radius:10px;border:1px solid var(--line);background:var(--acc);color:var(--acc-ink);display:flex;align-items:center;justify-content:center;cursor:pointer}
 #cmdgo:disabled{opacity:.4;cursor:default}
 #cmdsec{margin-left:auto}

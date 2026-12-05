@@ -94,7 +94,7 @@ def test_the_page_has_transport_keys_and_a_ruler_that_seeks():
     js = (static / "shell" / "line.js").read_text()
     assert 'id="tstart"' in html and 'id="tplay"' in html
     assert 'move(L.state.playing ? "stop" : "play")' in js and 'move("seek", {beat: 0})' in js
-    assert 'e.target.closest(".ruler .tr")' in js
+    assert 'e.target.closest(".row .tr")' in js and "Math.round((a - 1) * per() + at * beats)" in js
 
 
 def test_nothing_is_drawn_over_the_timeline_and_activity_loops_on_its_line():

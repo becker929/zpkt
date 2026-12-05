@@ -184,11 +184,15 @@
   $("#tl").addEventListener("click", e => {
     const b = e.target.closest("[data-pin]");
     if (b) return caption(L.pins[+b.dataset.pin]);
-    const tr = e.target.closest(".ruler .tr");
+    // a tap anywhere on the timeline (ruler, tracks, lanes) puts the playhead on the nearest beat there (Anthony,
+    // 5 December 2026: "Make the timeline tappable and make the play head travel to where I tap, on the beat")
+    const tr = e.target.closest(".row .tr");
     if (tr && !e.target.closest(".mk, .nt")) {
       const r = tr.getBoundingClientRect(), [a, z] = span();
-      const bar = Math.max(1, Math.floor(a + (e.clientX - r.left) / r.width * (z - a + 1)));
-      return move("seek", {beat: (bar - 1) * per()});
+      const beats = (z - a + 1) * per(), at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const beat = Math.max(0, Math.round((a - 1) * per() + at * beats));
+      L.state.pos = beat; head();  // drawn there at once; Live's report follows
+      return move("seek", {beat});
     }
   });
 
