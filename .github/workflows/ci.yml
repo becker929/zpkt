@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR cancels its older run; pushes to main each run to the end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   changes:
     # On a PR, which parts its files touch; a push to main runs everything. Lint and types always run.
@@ -41,7 +46,7 @@ jobs:
           printf '%s\n' "$files" | sed 's/^/  /'; cat "$GITHUB_OUTPUT"
 
   test:
-    name: ${{ matrix.part }}
+    name: core ${{ matrix.shard }}/4
     needs: changes
     if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
@@ -49,8 +54,10 @@ jobs:
       fail-fast: false
       matrix:
         # "." is the core (zpkt.live and zpkt.audio, one uv project). Contract tests fail if output drifts from
-        # lib/contracts/. The booth left for becker929/music-bot (24 Nov 2026); the check keeps its name ".".
+        # lib/contracts/. The booth left for becker929/music-bot (24 Nov 2026).
         part: ["."]
+        # Four runners side by side, each a quarter of the tests (tests/conftest.py `--shard`).
+        shard: [1, 2, 3, 4]
     steps:
       # Actions are pinned to commit SHAs (tags can be moved).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,14 +69,21 @@ jobs:
         # In parallel, then the tests that time threads and sockets alone (the Makefile's TIMED).
         run: |
           T="tests/app/test_midi_adapter.py tests/app/test_ask_service.py tests/app/test_ask_http.py"
-          uv run --all-extras pytest -q -p no:cacheprovider -n auto $(printf -- '--ignore=%s ' $T)
-          uv run --all-extras pytest -q -p no:cacheprovider $T
+          S="--shard ${{ matrix.shard }}/4"
+          ok() { "$@" || [ $? -eq 5 ]; }  # 5: every test of that command is in another shard
+          ok uv run --all-extras pytest -q -p no:cacheprovider -n auto --durations=10 $S $(printf -- '--ignore=%s ' $T)
+          ok uv run --all-extras pytest -q -p no:cacheprovider $S $T
 
   app-browser:
     # The Playwright (WebKit) tests of the app's pages. Own job, parallel to the others; a missing browser fails.
+    name: app-browser ${{ matrix.shard }}/2
     needs: changes
     if: needs.changes.outputs.app_browser == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       ZPKT_REQUIRE_BROWSER: "1"
     steps:
@@ -81,7 +95,7 @@ jobs:
         run: uv run --all-extras playwright install --with-deps webkit
       - name: Browser tests
         run: >
-          uv run --all-extras pytest -q -p no:cacheprovider -n auto --reruns 2
+          uv run --all-extras pytest -q -p no:cacheprovider -n auto --reruns 2 --shard ${{ matrix.shard }}/2
           tests/app/test_flows.py tests/app/test_compare_page.py tests/app/test_desk_touch.py
           tests/app/test_desk_second_walk.py tests/app/test_zero_scroll.py tests/app/test_transport_page.py tests/app/test_organize_page.py
           tests/app/test_layout.py tests/app/test_shell_fits.py tests/app/test_page_shell.py
