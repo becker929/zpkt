@@ -65,10 +65,12 @@ class Ask:
         self.store = SessionStore(self.dir)
         self.providers, self.gate, self.guide = providers, gate, guide
         self.kind_guides: dict[str, str] = {}  # what a page's own conversation adds to the guide (the timeline: "line")
+        self.trusted_kinds: set[str] = set()  # kinds whose proposals run without the card (tools.ToolGate.trusted)
         self.attach_dir = attach_dir or self.dir / "attachments"
         self.workspaces = Workspaces(self.dir, home)
         self.permissions = Permissions(self.store.emit, notify)
         gate.ask, gate.tell = self.ask_person, self.store.emit  # a tool that waits for the person's tap (tools.py)
+        gate.trusted = self._trusted
         self.notes = notes_module.Notes(self.store.emit, self.store.save, write_notes)
         self.max_live, self.tool_python = max_live, tool_python
         self.song = song  # which song's conversation the Ask tab opens on ("" the desk's own sets); None: one for all
@@ -90,6 +92,12 @@ class Ask:
 
     def sessions(self) -> list[dict[str, Any]]:
         return [{**s, "asking": self.permissions.asking(s["id"])} for s in self.store.all_sessions(self.is_live)]
+
+    def _trusted(self, sid: str) -> bool:
+        try:
+            return str(self.store.get(sid).get("kind") or "normal") in self.trusted_kinds
+        except Exception:  # an unknown session is never trusted
+            return False
 
     def main(self, workspace: str = "", kind: str = "normal") -> dict[str, Any]:
         """The one conversation of a workspace (the first workspace when none is named), made on first use, empty.

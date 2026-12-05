@@ -91,6 +91,7 @@ class AgentsAdapter:
         )
         if LINE_GUIDE.exists():
             self.ask.kind_guides["line"] = LINE_GUIDE.read_text()
+        self.ask.trusted_kinds.add("line")  # the timeline's proposals run without a card ("Bypass the ask for line")
         self.routes = AskRoutes(self.ask, self.home)
         self.context.desk.mounts.add(PREFIX, self.routes)
 
