@@ -27,6 +27,9 @@ Record = dict[str, Any]
 ID = re.compile(r"^[0-9a-f-]{36}$")
 KEEP_DELETED_S = 7 * 86400
 MAIN_TITLE = "Ask"
+# A page's own conversation made under an older guide goes to the archive and a clean one starts: its earlier
+# turns would teach the agent the old way (the timeline's v1 wrote ```line blocks; v2 calls the `timeline` tool).
+KIND_VERSIONS = {"line": 2}
 
 
 log = logging.getLogger(__name__)
@@ -217,6 +220,15 @@ class SessionStore:
         conversation (the timeline's is "line"), kept apart from Ask's."""
         with self.lock:
             mine = [s for s in self.index if not s.get("deleted") and self._in(s, workspace, cwd)]
+            v = KIND_VERSIONS.get(kind, 1)
+            for s in mine:
+                if (
+                    s.get("main")
+                    and s.get("song", "") == song
+                    and s.get("kind", "normal") == kind
+                    and s.get("v", 1) < v
+                ):
+                    del s["main"]  # to the archive
             found = next(
                 (s for s in mine if s.get("main") and s.get("song", "") == song and s.get("kind", "normal") == kind),
                 None,
@@ -224,6 +236,8 @@ class SessionStore:
             if found is None:
                 found = self.create(MAIN_TITLE if kind == "normal" else kind.title(), workspace, cwd, kind)
                 found["main"] = found["fresh"] = True
+                if v > 1:
+                    found["v"] = v
                 if song:
                     found["song"] = song
                 self.save()
