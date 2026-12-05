@@ -4,7 +4,7 @@ What we actually did to start HW003, in order, so the next track can reuse the s
 HW002 is the template for the mix and the set. This is the template for the start.
 Written by Claude Code from the HW003 diary.
 
-**Status (3 December 2026):** steps 1-9 done. The collage editor (step 9) places, moves and slices clips
+**Status (4 December 2026):** steps 1-10 done. The collage editor (step 9) places, moves and slices clips
 and puts effects on lanes. The collage itself comes next.
 
 The diary is `~/hw003/data/diary.jsonl` on the Mac mini: one line per event, never rewritten.
@@ -145,6 +145,27 @@ and Listen streams what Live plays.
   The editor never makes tracks: the set is built with spare lanes.
 - Each call into Live takes about 1.5 s. Read as little as possible.
 - In landscape the app's Hear column leaves the lanes too thin. Use portrait.
+
+### 10. A project of its own, and versions
+
+On 4 December the work got a model with three levels (zpkt PRs 261 and 262; `src/zpkt/app/README.md`, "Projects").
+
+- **Project, step, version.** A project is one record. A step is one of the workflow's seven, with one working set.
+  A version is one attempt inside a step.
+- **Live sees an ordinary project folder.** HW003 has its own, with its sets at the top, the samples they use, and
+  our files beside Live's: `project.toml` (the set of each step) and `steps/<step>/` (the tray, the clips, the
+  versions). Before, every set of every track shared one folder, and a track's files were in three places.
+- **Versions in Moves:** a row of slots, `0 1 2 +`. Zero is the empty piece and never changes. `+` copies the piece.
+  A tap goes to a slot, and Live's clips follow. There is no save and no load.
+- **The next step** starts from the set as it stands: a copy beside it, named in `project.toml`. The earlier step's
+  set stays as it was.
+- **On the phone:** the Songs sheet shows each project as a row of seven keys, I to VII.
+
+**Lessons:**
+- Build the new folder from copies, re-point the set's sample paths in the file, open it in Live, and run the sound
+  checks there before setting the old files aside. Nothing was deleted.
+- A set keeps its name when it moves, so everything that knows it by name still finds it.
+- A check that runs on the real set must put back what it found: versions that were there, and the open one.
 
 ## Do differently next time
 
