@@ -254,7 +254,13 @@ PAGES: dict[str, Path] = {
     "/index.html": HERE / "static" / "index.html",
 }
 FRONT_DOOR = "/app/"
-SHELL_PAGES: dict[str, Path] = {"/app/": SHELL_DIR / "app.html", "/app": SHELL_DIR / "app.html"}
+SHELL_PAGES: dict[str, Path] = {
+    "/app/": SHELL_DIR / "app.html",
+    "/app": SHELL_DIR / "app.html",
+    # the timeline: the song and a command line to the agent, nothing else (static/line; its parts in static/shell)
+    "/line/": SHELL_DIR / "line" / "index.html",
+    "/line": SHELL_DIR / "line" / "index.html",
+}
 
 
 LOOPBACK_NAMES = ("127.0.0.1", "localhost", "::1")

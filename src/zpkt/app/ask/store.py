@@ -210,15 +210,19 @@ class SessionStore:
             self.index = [s for s in self.index if s["id"] != sid]
             self.save()
 
-    def main(self, workspace: str, cwd: str, song: str = "") -> Record:
+    def main(self, workspace: str, cwd: str, song: str = "", kind: str = "normal") -> Record:
         """The workspace's one conversation for a song: the session marked `main` for that song, else a new, empty one
         titled "Ask". `song` "" is the desk's own sets (HW002) and every main session from before songs. Older
-        sessions are never taken for it; they are the archive."""
+        sessions are never taken for it; they are the archive. A `kind` other than "normal" is a page's own
+        conversation (the timeline's is "line"), kept apart from Ask's."""
         with self.lock:
             mine = [s for s in self.index if not s.get("deleted") and self._in(s, workspace, cwd)]
-            found = next((s for s in mine if s.get("main") and s.get("song", "") == song), None)
+            found = next(
+                (s for s in mine if s.get("main") and s.get("song", "") == song and s.get("kind", "normal") == kind),
+                None,
+            )
             if found is None:
-                found = self.create(MAIN_TITLE, workspace, cwd)
+                found = self.create(MAIN_TITLE if kind == "normal" else kind.title(), workspace, cwd, kind)
                 found["main"] = found["fresh"] = True
                 if song:
                     found["song"] = song
@@ -226,7 +230,7 @@ class SessionStore:
             return found
 
     def archive(self, workspace: str, cwd: str, running: Callable[[str], bool] = lambda sid: False) -> list[Record]:
-        """The workspace's sessions that are not its main conversation, newest first."""
+        """The workspace's sessions that are not a main conversation, newest first."""
         return [s for s in self.all_sessions(running) if not s.get("main") and self._in(s, workspace, cwd)]
 
     @staticmethod

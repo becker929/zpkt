@@ -22,6 +22,7 @@ are libraries and never open one.
 | A drum pattern on 16 pads, painted along its track | `/app/` Song tab: Steps and Paint | Steps |
 | An audio collage: tray sounds placed, moved, sliced, faded and given effects on lanes by role | `/app/` Song tab: Collage | Collage |
 | Chat with Claude and Gemini | `/app/ask/` | Ask |
+| The song as a timeline you change only by telling the agent | `/line/` | The timeline |
 | Live's sound in the browser | the Listen button; `/app/listen` | Listen |
 | The MiniLab 3 | `--adapters web,midi` | The MiniLab |
 | The `zpkt` command, the booth, the demos | `127.0.0.1:8984`, `/api/v1/` | The API and its clients |
@@ -1220,6 +1221,32 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
 
 `tests/app/test_ask_*.py` run it with a scripted provider and stand-ins for `claude` and `gemini --acp`. No model,
 no key, no Live.
+
+## The timeline
+
+`/line/` is a page of its own, apart from `/app/` (no tab bar, no Hear bar), built from the same parts (Anthony,
+5 December 2026: "a timeline view where the only thing I can do is send a message to Zpkt agent. But not a chat
+interface exactly. More of a command and then a brief response with an action on the timeline").
+
+- **What it shows.** Live's tracks and clips as thin lanes under a bar ruler (`arrangement.read`, read again on
+  `{"t": "arr"}`), the locators, Live's playhead, and what the agent put there: marks (named spans), notes (flags)
+  and measured lanes (`render.measure` with `detail: "shape"`: the level as a curve and a letter per kind of bar,
+  new solid, variation tinted, repeat outlined). Nothing scrolls.
+- **What the person does.** Types a command. Nothing else on the page is a control, except the pins of earlier
+  commands on the ruler, which show their answer again. While the agent works the send key is Stop.
+- **The conversation** is the workspace's main session of kind `line` (`GET /app/ask/api/main?kind=line`), kept
+  apart from Ask's, with the guide `static/line/agent-line.md` after the usual one (`Ask.kind_guides`). The page adds
+  a last line to each command saying the set, the bars in view and the lanes up. The agent answers in one sentence
+  and a fenced `line` block: a JSON list of actions (`focus`, `mark`, `note`, `lane`, `clear`, `play`, `stop`; the
+  table is in the guide). The sentence is a caption at the first bar acted on, then a pin.
+- **State is the transcript.** On opening, the page replays the conversation's `line` blocks to rebuild marks,
+  notes, lanes and the last focus (never the transport). Nothing else is stored.
+- **The transport** (`play`, `stop`) is carried out by the page as `transport` commands from `you`: the person
+  asked for it in words.
+
+`zpkt.audio.shape` is the measure behind the lanes: per bar the level, bands, brightness and a fingerprint (timbre
+and harmony in each sixteenth); bars among the closest 10 % of pairs share a letter. Its first use: HW002's
+collage layer (the mix without drums) as the template for later collages (`~/Desktop/out/hw002/v1201/r8`).
 
 ## Listen
 
