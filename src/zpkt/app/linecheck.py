@@ -207,7 +207,7 @@ def check(
         try:
             page.page.locator("#lset").click()
             page.until(
-                "!document.querySelector('#lsheet').hidden && document.querySelectorAll('#lsheet .row2').length > 0",
+                "!document.querySelector('#lsheet').hidden && document.querySelectorAll('#lsheet .steps .k').length > 0",
                 8000,
             )
             sh = page.js(

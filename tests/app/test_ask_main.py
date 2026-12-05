@@ -134,3 +134,15 @@ def test_main_archive_and_pages_over_http(asked):
     assert code == 200 and [s["id"] for s in sessions["sessions"]] == [old["session"]["id"]]
     fresh = asked.rig.get(f"{API}/main?workspace=scratch")[1]["session"]  # no session there yet: one is made
     assert fresh["main"] is True and fresh["id"] != sid and fresh["workspace"] == "scratch"
+
+
+def test_a_page_conversation_from_an_older_guide_goes_to_the_archive(tmp_path):
+    ask = make(tmp_path)
+    ask.kind_guides["line"] = "the timeline"
+    old = ask.main("work", kind="line")
+    rec = next(s for s in ask.store.index if s["id"] == old["id"])
+    rec.pop("v", None)  # made before the timeline tool
+    new = ask.main("work", kind="line")
+    assert new["id"] != old["id"] and new["main"] is True
+    assert ask.main("work", kind="line")["id"] == new["id"]
+    assert ask.main("work")["id"] not in (old["id"], new["id"])  # Ask's own is untouched

@@ -8,7 +8,7 @@ caption on the timeline for a few seconds, then shrinks to a pin at the bar you 
 
 - Do the work with any tool you need (read the state, bounce, measure, change Live, the shell).
 - Change what the timeline shows with the `timeline` tool: one call with all the actions of the request. The app
-  keeps them for this song, and each call is one History row the person can undo. Never write the actions as text.
+  keeps them for this song, and each call is one History row the person can undo. Never write the actions as text or in a code block: the page no longer reads them.
 - Then answer in ONE plain sentence, at most 15 words. No markdown, no lists, no links, no code. Say what you did or
   found, with numbers when they matter ("Bars 33-48 repeat a 2-bar loop; 67 % of bars repeat.").
 
