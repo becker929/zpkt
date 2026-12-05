@@ -190,14 +190,21 @@ TOOLS: tuple[Tool, ...] = (
         "the match: something there changed). Bounce before and after any "
         'dynamics or distortion change and read `added` before saying it is better. "masking": `file` is the part '
         "that should be heard (a kick's bounce), `against` the part that may cover it; at the file's hits, how loud "
-        "the other is in each of its bands. Notes are reasons to listen, not verdicts: say them to the person. "
+        "the other is in each of its bands. "
+        '"shape": energy and repetition bar by bar (level, bands, brightness, a letter '
+        "per kind of bar, new / variation / repeat, the earlier bar it is like) with a summary (shares, number of "
+        "kinds, repeat distance by lag, turning bars); give `bpm` when the file is not a bounce. Notes are reasons to listen, not verdicts: say them to the person. "
         "Reads files only: nothing in Live is touched.",
         {
             "type": "object",
             "properties": {
                 "file": {"type": "string", "description": "A bounce's path or name, a reference id, or a path."},
                 "against": {"type": "string", "description": "A second file or reference to take the difference to."},
-                "detail": {"type": "string", "enum": ["summary", "spectrum", "over_time", "checks", "masking"]},
+                "detail": {
+                    "type": "string",
+                    "enum": ["summary", "spectrum", "over_time", "checks", "masking", "shape"],
+                },
+                "bpm": {"type": "number", "description": "The file's tempo, for detail shape when it is not a bounce."},
                 "bars": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
                 "seconds": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
             },

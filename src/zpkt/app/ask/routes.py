@@ -117,7 +117,8 @@ class AskRoutes:
             return send({"sessions": ask.sessions(), "claudeSignedOut": False})
         if method == "GET" and api == "/main":
             workspace = text(query.get("workspace"), 80)
-            return send({"session": ask.main(workspace), "archive": ask.archive(workspace)})
+            kind = text(query.get("kind"), 20) or "normal"
+            return send({"session": ask.main(workspace, kind), "archive": ask.archive(workspace)})
         if method == "GET" and api == "/archive":
             return send({"sessions": ask.archive(text(query.get("workspace"), 80))})
         if method == "POST" and api == "/sessions":

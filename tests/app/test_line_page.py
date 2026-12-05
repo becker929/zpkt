@@ -1,0 +1,56 @@
+"""The timeline (/line/): its page and parts are served, and it has a conversation of its own with its own guide."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from zpkt.app.adapters.agents import LINE_GUIDE
+from zpkt.app.ask.service import Ask
+from zpkt.app.ask.store import Refused
+from zpkt.app.ask.testing import ScriptedProvider
+from zpkt.app.ask.tools import ToolGate
+from zpkt.app.bus import Bus
+
+from .test_shell_static import fetch
+
+
+def make(tmp_path: Path) -> Ask:
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    said = {"type": "message", "role": "assistant", "content": "ok", "delta": True}
+    ask = Ask(tmp_path / "ask", {"claude": ScriptedProvider("claude", [said])}, ToolGate(Bus()), "GUIDE", home=tmp_path)
+    ask.workspaces.list.insert(0, {"id": "work", "name": "Work", "path": str(work)})
+    return ask
+
+
+def test_the_page_and_its_parts_are_served(rig):
+    code, ctype, page = fetch(rig, "/line/")
+    assert code == 200 and ctype.startswith("text/html")
+    assert b"/app/shell/line.js" in page and b"/app/shell/line.css" in page and b'id="cmdin"' in page
+    for name in ("line.js", "line.css"):
+        assert fetch(rig, f"/app/shell/{name}")[0] == 200
+
+
+def test_the_timeline_has_its_own_conversation_and_guide(tmp_path):
+    ask = make(tmp_path)
+    with pytest.raises(Refused, match="Unknown kind"):
+        ask.main("work", "line")  # no guide for it: no such conversation
+    ask.kind_guides["line"] = "LINE RULES"
+    chat, line = ask.main("work"), ask.main("work", "line")
+    assert line["id"] != chat["id"] and line["kind"] == "line" and line["title"] == "Line"
+    assert ask.main("work", "line")["id"] == line["id"] and ask.main("work")["id"] == chat["id"]
+    assert ask.archive("work") == []  # neither is an earlier chat
+    for s in (chat, line):
+        ask.send(ask.store.get(s["id"]), "hello", engine="claude")
+        ask.wait_idle()
+    seen = ask.providers["claude"].seen
+    assert seen[0].system == "GUIDE" and seen[1].system.startswith("GUIDE") and seen[1].system.endswith("LINE RULES")
+
+
+def test_the_guide_names_every_action_the_page_carries_out():
+    guide = LINE_GUIDE.read_text()
+    js = (Path(__file__).resolve().parents[2] / "src/zpkt/app/static/shell/line.js").read_text()
+    for action in ("focus", "mark", "note", "lane", "clear", "play", "stop"):
+        assert f'"do": "{action}"' in guide and f'a.do === "{action}"' in js, action

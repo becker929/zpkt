@@ -27,6 +27,7 @@ from zpkt.app.ask.service import Ask
 from zpkt.app.ask.tools import ToolGate
 
 GUIDE = Path(__file__).resolve().parents[1] / "static" / "ask" / "agent-guide.md"
+LINE_GUIDE = Path(__file__).resolve().parents[1] / "static" / "line" / "agent-line.md"  # the timeline's conversation
 
 Secret = Callable[[str], str | None]
 
@@ -88,6 +89,8 @@ class AgentsAdapter:
         self.ask = Ask(
             self.data_dir, providers, ToolGate(bus), guide, home=self.home, now=self.song_now, song=self.song_key
         )
+        if LINE_GUIDE.exists():
+            self.ask.kind_guides["line"] = LINE_GUIDE.read_text()
         self.routes = AskRoutes(self.ask, self.home)
         self.context.desk.mounts.add(PREFIX, self.routes)
 

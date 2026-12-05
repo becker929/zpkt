@@ -64,6 +64,7 @@ class Ask:
         self.compact_timeout = COMPACT_TIMEOUT_S
         self.store = SessionStore(self.dir)
         self.providers, self.gate, self.guide = providers, gate, guide
+        self.kind_guides: dict[str, str] = {}  # what a page's own conversation adds to the guide (the timeline: "line")
         self.attach_dir = attach_dir or self.dir / "attachments"
         self.workspaces = Workspaces(self.dir, home)
         self.permissions = Permissions(self.store.emit, notify)
@@ -90,14 +91,16 @@ class Ask:
     def sessions(self) -> list[dict[str, Any]]:
         return [{**s, "asking": self.permissions.asking(s["id"])} for s in self.store.all_sessions(self.is_live)]
 
-    def main(self, workspace: str = "") -> dict[str, Any]:
+    def main(self, workspace: str = "", kind: str = "normal") -> dict[str, Any]:
         """The one conversation of a workspace (the first workspace when none is named), made on first use, empty.
         Older sessions there are the archive."""
         w = self.workspaces.get(workspace) if workspace else next(iter(self.workspaces.all()), None)
         if w is None:
             raise Refused("Unknown workspace")
         self.workspaces.ensure(w)
-        s = self.store.main(w["id"], w["path"], song=self.song() if self.song else "")
+        if kind != "normal" and kind not in self.kind_guides:
+            raise Refused("Unknown kind of conversation")
+        s = self.store.main(w["id"], w["path"], song=self.song() if self.song else "", kind=kind)
         return {**s, "running": self.is_live(s["id"]), "asking": self.permissions.asking(s["id"])}
 
     def archive(self, workspace: str = "") -> list[dict[str, Any]]:
@@ -276,6 +279,8 @@ class Ask:
         """`upto` is the seq of this turn's prompt when it is already in the transcript (after a compaction)."""
         engines = self.store.engine_state(s)
         resume = bool(engines.get(engine, {}).get("started"))
+        own = self.kind_guides.get(str(s.get("kind") or "normal"), "")
+        guide = f"{self.guide}\n\n---\n\n{own}" if own else self.guide
         text = prompt + (f"\n\n{context}" if context else "") + (f"\n\n{extra}" if extra else "")
         if self.now is not None:
             try:
@@ -311,15 +316,15 @@ class Ask:
                     self.store.save()
             elif any(engines.get(o, {}).get("started") for o in ENGINES if o != engine):
                 text = handoff_context(events) + text  # joining a conversation the other engine started
-            if engine == "gemini" and self.guide:
-                text = f"{self.guide}\n\n---\n\n{text}"  # Gemini has no system-prompt flag: it gets the guide once
+            if engine == "gemini" and guide:
+                text = f"{guide}\n\n---\n\n{text}"  # Gemini has no system-prompt flag: it gets the guide once
         return Turn(
             session=s,
             prompt=text,
             mode=mode,
             model=model,
             resume=resume,
-            system=self.guide if engine == "claude" else "",
+            system=guide if engine == "claude" else "",
             extra_dirs=[self.attach_dir],
             tools=self._tool_server(s["id"]),
             engine_session=str(engines.get(engine, {}).get("sid") or "") if engine == "claude" else "",

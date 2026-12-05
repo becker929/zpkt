@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Any
 
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
-from zpkt.audio import brief, checks
+from zpkt.audio import brief, checks, shape
 from zpkt.live import audio as live_audio
 from zpkt.live import bounce as live_bounce
 from zpkt.live import config, render, session, ui
@@ -64,7 +64,7 @@ MAX_AUDIO_S = 600.0  # of one bounce, all its files together
 KEEP_BYTES = 2_000_000_000  # the folder's size; the oldest bounces go first
 LISTED = 12  # bounces in a listing
 AUDIO = (".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg")
-DETAILS = ("summary", "spectrum", "over_time", "checks", "masking")
+DETAILS = ("summary", "spectrum", "over_time", "checks", "masking", "shape")
 MIX_WORDS = ("mix", "main", "master")
 MONITOR_PREFIX = live_steps.MONITOR_PREFIX
 FAILED = 409  # the export did not write the file, or the disk has no room: the answer says why
@@ -439,6 +439,20 @@ def view(path: Path, meta: dict[str, Any], start: float, end: float | None, deta
         return {"step": {"bars" if "tempo" in meta else "seconds": group}, **levels}
 
 
+def shape_of(
+    args: Any, path: Path, meta: dict[str, Any], start: float, end: float | None, said: dict[str, Any]
+) -> dict[str, Any]:
+    """Energy and repetition bar by bar (zpkt.audio.shape). The tempo is the bounce's own, or `bpm`; the file (or
+    the window) must start on a downbeat."""
+    bpm = meta.get("tempo") or args.get("bpm")
+    if not isinstance(bpm, int | float) or not 40 <= bpm <= 300:
+        raise BadRequest(f"{path.name} does not say its tempo: give 'bpm'")
+    first = int(said["bars"][0]) if "bars" in said else int(meta["bars"][0]) if "bars" in meta else 1
+    with measuring():
+        got = shape.of_file(path, float(bpm), start, end, first)
+    return {"ok": True, "file": str(path), **({"what": meta["what"]} if meta.get("what") else {}), **said, **got}
+
+
 # ---- measuring -------------------------------------------------------------------------------------------------------
 
 
@@ -476,6 +490,8 @@ def measure(desk: Desk, cmd: Command) -> Reply:
     start, end, said = the_window(args, path, meta)
     if detail == "masking":
         return 200, masking(desk, args, path, meta, start, end, said)
+    if detail == "shape":
+        return 200, shape_of(args, path, meta, start, end, said)
     first = view(path, meta, start, end, detail)
     out: dict[str, Any] = {"ok": True, "file": str(path), **({"what": meta["what"]} if meta.get("what") else {})}
     out.update(said)
