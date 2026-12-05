@@ -320,7 +320,7 @@
       return `<div class="row2"><span class="nm">${esc(p.title)}${p.state !== "open" ? `<small>${esc(p.state)}</small>` : ""}</span><span class="steps">${keys}</span></div>`;
     }).join("");
     const songs = d.songs.map(x => `<div class="row2"><span class="nm">${esc(x.title)}<small>${esc(x.name)}</small></span>${x.current ? '<span class="busy">open</span>' : `<button type="button" class="k" data-s="open" data-name="${esc(x.name)}" ${off}>Open</button>`}</div>`).join("");
-    el.innerHTML = head + form + `<div class="rows">${projs}${songs || '<div class="row2"><span class="nm">No songs yet.</span></div>'}</div>`;
+    el.innerHTML = head + form + `<div class="rows">${projs}${songs || `<div class="row2"><span class="nm">${L.songs ? "No songs yet." : "Loading"}</span></div>`}</div>`;
     const rows = el.querySelector(".rows");  // what does not fit is left off: nothing scrolls
     while (rows.children.length > 1 && rows.scrollHeight > rows.clientHeight + 1) rows.lastElementChild.remove();
     if ($("#lsname") && !busy) $("#lsname").focus({preventScroll: true});
