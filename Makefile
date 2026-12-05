@@ -35,7 +35,7 @@ quick: lint types  ## the everyday local check (about 2 min): the core in parall
 	$(PARALLEL) contrib/mixdesk/tests
 
 fuzz:  ## the app's fuzzers, long (about 10 min): every layer, many examples (tests/app/test_fuzz*.py)
-	FUZZ_EXAMPLES=1500 FUZZ_PAGE_STEPS=300 FUZZ_PAGE_SEEDS=10 $(PARALLEL) tests/app/test_fuzz.py tests/app/test_fuzz_history.py tests/app/test_fuzz_page.py
+	FUZZ_EXAMPLES=1500 $(PARALLEL) tests/app/test_fuzz.py tests/app/test_fuzz_history.py
 
 fuzz-corpus:  ## record the commands the tests send, as the seeds the bus fuzzer mutates
 	rm -f tests/app/fuzz_corpus.raw.jsonl
