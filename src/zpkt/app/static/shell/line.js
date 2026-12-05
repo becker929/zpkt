@@ -207,18 +207,31 @@
   function busy(on, what) {
     L.running = on;
     $("#cmdstate").hidden = !on;
-    $("#cmdgo").classList.toggle("stop", on);
-    $("#cmdgo").setAttribute("aria-label", on ? "Stop" : "Send");
-    $("#cmdicon").setAttribute("d", on ? "M7 7h10v10H7z" : "M4 12h13M12 6l6 6-6 6");
+    $("#cmdgo").disabled = on;
     if (what) $("#cmdwhat").textContent = what;
     if (on && !L.started) L.started = Date.now();
     if (!on) L.started = 0;
   }
   setInterval(() => { if (L.running && L.started) $("#cmdsec").textContent = `${Math.round((Date.now() - L.started) / 1000)} s`; }, 500);
 
-  const TOOL_WORDS = [[/state/i, "Reading Live"], [/bounce/i, "Bouncing"], [/measure/i, "Measuring"], [/change_live/i, "Changing Live"], [/propose/i, "Asking you"], [/Bash|shell/i, "Working"], [/Read|Grep|Glob/i, "Reading files"]];
+  const TOOL_WORDS = [[/state/i, "Reading Live"], [/bounce/i, "Bouncing"], [/measure/i, "Measuring"], [/change_live/i, "Changing Live"], [/propose/i, "Changing Live"], [/Bash|shell/i, "Working"], [/Read|Grep|Glob/i, "Reading files"]];
   const toolWord = n => (TOOL_WORDS.find(([r]) => r.test(n || "")) || [0, "Working"])[1];
 
+  // A change of Live in detail (Anthony, 5 December 2026: "Make changing live say more detail"): the agent's few
+  // words (`why`) beside "Changing Live", and what each step does in the caption, at the bar it names.
+  function stepWords(st) {
+    if (!st || typeof st !== "object") return "";
+    if (st.does || st.text) return String(st.does || st.text);
+    const skip = new Set(["code", "params", "args", "name"]);
+    return Object.entries(st).filter(([k]) => !skip.has(k)).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`).join(", ");
+  }
+  function liveChange(e) {
+    if (!/change_live|propose_live/i.test(e.tool_name || "")) return null;
+    const p = e.parameters || {}, steps = Array.isArray(p.steps) ? p.steps : [];
+    const words = steps.map(stepWords).filter(Boolean);
+    const bars = steps.map(st => st && st.args && Number(st.args.bar)).filter(b => b >= 1);
+    return {why: String(p.why || ""), steps: words.length > 3 ? `${words.slice(0, 3).join(" ")} And ${words.length - 3} more.` : words.join(" "), bar: bars.length ? Math.min(...bars) : null};
+  }
   const clean = t => t.replace(/```[\s\S]*?(```|$)/g, "").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim();
   // one event of the conversation, as it comes (the replay at the start only finds whether a turn is running)
   function take(e, live) {
@@ -229,13 +242,18 @@
       if (live && L.mine) { const say = clean(L.turn.text); if (say) caption({bar: L.turnBar, cmd: L.turn.cmd, say}, false, true); }
       return;
     }
-    if (e.type === "tool_use" && live) return busy(true, toolWord(e.tool_name));
+    if (e.type === "tool_use" && live) {
+      const change = liveChange(e);
+      if (change && L.mine) caption({bar: change.bar, cmd: change.why || L.turn.cmd, say: change.steps}, false, true);
+      if (change && L.mine && change.bar != null && L.turnBar == null) L.turnBar = change.bar;
+      return busy(true, change && change.why ? `${toolWord(e.tool_name)}: ${change.why}` : toolWord(e.tool_name));
+    }
     if (e.type === "permission") { L.ask = e; askCard(); if (live) busy(true, "Asking you"); return; }
     if (e.type === "permission_answer") { if (L.ask && L.ask.id === e.id) { L.ask = null; askCard(); if (live) busy(true, e.answered === "no" ? "Thinking" : "Changing Live"); } return; }
     if (e.type === "run_end" || e.type === "error") {
-      const say = clean(L.turn.text), failed = e.type === "error" || (e.error && !say);
+      const say = clean(L.turn.text), stopped = !!e.signal || e.code === 143, failed = !stopped && (e.type === "error" || (e.error && !say));
       if (live && L.mine) {
-        const p = {bar: L.turnBar != null ? L.turnBar : span()[0], cmd: L.turn.cmd, say: say || (failed ? "That did not work." : "Done.")};
+        const p = {bar: L.turnBar != null ? L.turnBar : span()[0], cmd: L.turn.cmd, say: say || (stopped ? "Stopped." : failed ? "That did not work." : "Done.")};
         L.pins.push(p);
         if (L.pins.length > 40) L.pins.shift();
         caption(p, failed);
@@ -284,7 +302,7 @@
 
   $("#cmd").addEventListener("submit", async e => {
     e.preventDefault();
-    if (L.running) { await fetch(`${API}/sessions/${L.sid}/stop`, {method: "POST"}); return; }
+    if (L.running) return;  // a turn runs to its end: there is no stop (Anthony, 5 December 2026: "Remove stop button altogether")
     const text = $("#cmdin").value.trim();
     if (!text || !L.sid) return;
     const [a, z] = span();
