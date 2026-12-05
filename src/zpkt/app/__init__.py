@@ -47,6 +47,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         from zpkt.app.movescheck import main as moves_main
 
         sys.exit(moves_main(argv[1:]))
+    if argv[:1] == ["check-line"]:  # `zpkt app check-line`: the timeline in a real browser, Live and sound in the loop
+        from zpkt.app.linecheck import main as line_main
+
+        sys.exit(line_main(argv[1:]))
     args = parse_args(argv)
     from zpkt.app.adapters import AdapterError, AppContext, create
     from zpkt.app.desk import Desk, Settings

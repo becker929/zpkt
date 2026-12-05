@@ -2,10 +2,34 @@
    what is shown. Tokens from shell.css. */
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.3 'Helvetica Neue',Helvetica,Arial,sans-serif;overflow:hidden;overscroll-behavior:none}
 #line{display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);box-sizing:border-box}
-#lhead{flex:none;display:flex;align-items:baseline;gap:10px;padding:10px 12px 6px;white-space:nowrap;overflow:hidden}
-#lset{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis}
-#lfacts,#llive{font:11px ui-monospace,Menlo,monospace;color:var(--mute)}
-#llive{margin-left:auto}
+#lhead{flex:none;display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;white-space:nowrap;overflow:hidden;min-height:44px}
+#lhead>b,#lhead>span:not(#listen){min-width:0}
+#listen{margin-left:auto;flex:none}
+#lset{font:700 14px/1.2 inherit;font-family:inherit;color:var(--ink);background:none;border:0;padding:6px 4px;min-height:44px;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;text-align:left}
+#lset::after{content:"";display:inline-block;width:6px;height:6px;margin-left:6px;border:solid var(--mute);border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}
+.hk{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:1px solid var(--cl);border-radius:12px;background:none;color:var(--ink);cursor:pointer;padding:0}
+.hk:disabled{opacity:.3;cursor:default}
+#lundo{margin-left:auto}
+/* the songs sheet over the timeline: projects (steps I to VII), this song, the songs */
+#lsheet{position:absolute;z-index:20;left:8px;right:8px;top:calc(56px + env(safe-area-inset-top));bottom:calc(76px + env(safe-area-inset-bottom));background:var(--c1);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;padding:10px;gap:8px;overflow:hidden}
+#lsheet[hidden]{display:none}
+#lsheet .sh{display:flex;align-items:center;gap:8px;min-height:44px}
+#lsheet h3{margin:0;font-size:15px;flex:1}
+#lsheet .k{min-height:40px;min-width:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+#lsheet .k.on{background:var(--acc);color:var(--acc-ink);border-color:var(--accd)}
+#lsheet .k.next{border-style:dashed}
+#lsheet .k:disabled{opacity:.35;cursor:default}
+#lsheet .k.on:disabled{opacity:1}
+#lsheet .rows{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:4px}
+#lsheet .row2{display:flex;align-items:center;gap:6px;min-height:44px;border-top:1px solid var(--hair);padding-top:4px}
+#lsheet .row2 .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lsheet .row2 .nm small{display:block;color:var(--mute);font:10px ui-monospace,Menlo,monospace}
+#lsheet .steps{display:flex;gap:3px;flex-wrap:nowrap}
+#lsheet .steps .k{min-width:30px;padding:0 4px;font:11px ui-monospace,Menlo,monospace}
+#lsheet form{display:flex;gap:6px}
+#lsheet input{flex:1;min-width:0;height:44px;padding:0 10px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+#lsheet .busy{font:11px ui-monospace,Menlo,monospace;color:var(--mute)}
+#lfacts{font:11px ui-monospace,Menlo,monospace;color:var(--mute);overflow:hidden;text-overflow:ellipsis}
 
 /* the timeline: a label column and the bars; everything inside is placed in % of the bars in view */
 #tl{flex:1;min-height:0;position:relative;margin:0 8px;background:var(--c1);border:1px solid var(--cl);border-radius:10px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column}
@@ -16,7 +40,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1
 .cd{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%}
 
 /* the ruler: bar numbers, locators, marks, notes, pins of earlier commands */
-.ruler{height:58px;flex:none}
+.ruler{height:66px;flex:none}
 .ruler .ln{font:11px ui-monospace,Menlo,monospace;color:var(--ink)}
 .ruler .bn{position:absolute;top:2px;font:10px ui-monospace,Menlo,monospace;color:var(--mute);font-style:normal;transform:translateX(2px)}
 .ruler .gl{position:absolute;top:14px;bottom:-2000px;width:1px;background:var(--hair);opacity:.6;pointer-events:none}
@@ -24,12 +48,14 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1
 .ruler .sec span,.ruler .mk span{position:absolute;left:4px;top:-1px;font:9px ui-monospace,Menlo,monospace;color:var(--ink);white-space:nowrap;line-height:9px;transform:translateY(-100%)}
 .ruler .sec span{display:none}
 .ruler .mk{position:absolute;top:30px;height:9px;border-radius:2px;background:var(--acc);border:1px solid var(--accd);box-sizing:border-box}
-.ruler .mk span{top:10px;transform:none;line-height:10px}
+.ruler .mk span{top:10px;transform:none;line-height:10px;background:var(--c1);padding-right:2px}
+.ruler .mk.r1 span{top:20px}
+.ruler .mk.hide span,.ruler .nt.hide span{visibility:hidden}
 .ruler .mk.pin{background:var(--pin);border-color:var(--pind)}.ruler .mk.pin span{color:var(--ink)}
 .ruler .mk.bad{background:var(--bad);border-color:var(--bad)}
-.ruler .nt{position:absolute;top:28px;width:0;height:24px;border-left:2px solid var(--ink)}
-.ruler .nt span{position:absolute;left:3px;top:0;font:9px ui-monospace,Menlo,monospace;white-space:nowrap;background:var(--c1);padding:0 2px}
-.ruler .pn{position:absolute;top:44px;width:12px;height:12px;margin-left:-6px;border:0;padding:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ruler .nt{position:absolute;top:26px;width:0;height:30px;border-left:2px solid var(--ink)}
+.ruler .nt span{position:absolute;left:3px;top:0;z-index:1;font:9px ui-monospace,Menlo,monospace;white-space:nowrap;background:var(--c1);padding:0 2px}
+.ruler .pn{position:absolute;top:52px;width:12px;height:12px;margin-left:-6px;border:0;padding:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .ruler .pn::after{content:"";position:absolute;left:3px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--mute)}
 .ruler .pn.last::after{background:var(--ink);box-shadow:0 0 0 2px var(--acc)}
 
@@ -61,7 +87,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1
 #tlhead{position:absolute;top:0;bottom:0;width:2px;background:var(--pin);pointer-events:none;display:none}
 
 /* the answer: a caption at the bar it acted on, then a pin */
-#tlcap{position:absolute;top:62px;z-index:5;max-width:min(320px,80%);padding:8px 10px;background:var(--ink);color:var(--bg);border-radius:8px;font-size:13px;line-height:1.3;box-shadow:0 6px 18px rgba(0,0,0,.25);transition:opacity .4s}
+#tlcap{position:absolute;top:70px;cursor:pointer;z-index:5;max-width:min(320px,80%);padding:8px 10px;background:var(--ink);color:var(--bg);border-radius:8px;font-size:13px;line-height:1.3;box-shadow:0 6px 18px rgba(0,0,0,.25);transition:opacity .4s}
+#tlcap .wait{display:inline-block;width:6px;height:6px;margin-left:4px;border-radius:50%;background:var(--acc);animation:shell-wait .5s infinite alternate}
 #tlcap q{display:block;quotes:none;font-size:11px;color:var(--mute);margin-bottom:3px;font-style:italic}
 #tlcap.fade{opacity:0}
 #tlcap.bad{background:var(--bad);color:#fff}

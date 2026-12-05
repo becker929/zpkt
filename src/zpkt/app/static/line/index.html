@@ -8,7 +8,14 @@
 <link rel="stylesheet" href="/app/shell/line.css">
 </head><body>
 <main id="line">
-  <header id="lhead"><b id="lset">Timeline</b><span id="lfacts"></span><span id="llive" aria-live="polite"></span></header>
+  <header id="lhead">
+    <button type="button" id="lset" aria-haspopup="dialog" aria-label="Songs and versions">Timeline</button>
+    <span id="lfacts"></span>
+    <button type="button" class="hk" id="lundo" aria-label="Undo" disabled><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -3)"/></svg></button>
+    <button type="button" class="hk" id="lredo" aria-label="Redo" disabled><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0 0 12h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -3)"/></svg></button>
+    <span id="listen"></span>
+  </header>
+  <section id="lsheet" role="dialog" aria-label="Songs and versions" hidden></section>
   <section id="tl" class="loads is-loading" aria-label="The song">
     <div id="tlrows"></div>
     <div id="tlhead" aria-hidden="true"></div>
@@ -25,4 +32,5 @@
   </form>
 </main>
 <script src="/app/shell/line.js"></script>
+<script type="module" src="/app/shell/listen.js"></script>
 </body></html>

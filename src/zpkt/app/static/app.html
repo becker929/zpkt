@@ -550,6 +550,7 @@ function stepWords(pv) {
   if (e && e.k === "change") return {label: e.why || "Change", value: changeCount(e)};
   if (e && e.k === "steps") return {label: e.track, value: stepsCount(e)};
   if (e && e.k === "collage") return {label: e.words || "Collage", value: e.count > 1 ? `${e.count} moves` : ""};
+  if (e && e.k === "line") return {label: e.words || "Timeline", value: "timeline"};
   if (e && e.k === "revert") return {label: "Going back", value: `${pv.count} control${pv.count === 1 ? "" : "s"}`};
   if (!first) return {label: "", value: ""};
   const label = labelFor(first[0], e && e.moves && e.moves[0] ? e.moves[0].label : first[0]);
@@ -1477,11 +1478,12 @@ function histRows() {
       : e.k === "change" ? `<span><b>${esc(e.why || "Change")}</b> <span class="hv">${changeCount(e)}</span>${stays ? ` <span class="hv nu"><svg width="12" height="12" aria-hidden="true"><use href="#i-noundo"/></svg>no undo: ${stays}</span>` : ""}</span>`
       : e.k === "steps" ? `<span><b>${esc(e.track)}</b> <span class="hv">${esc(stepsCount(e))}</span>${noUndo}</span>`
       : e.k === "collage" ? `<span><b>${esc(e.words || "Collage")}</b>${e.count > 1 ? ` <span class="hv">${e.count} moves</span>` : ""}</span>`
+      : e.k === "line" ? `<span><b>${esc(e.words || "Timeline")}</b> <span class="hv">timeline</span></span>`
       : e.k === "revert" && e.before ? `<span><b>Back before ${esc(labelFor(e.before.key, e.before.label))}</b> <span class="hv">${patterns}</span></span>`
       : e.k === "revert" ? `<span><b>Went back to “${esc(cpLabel(e.to))}”</b> <span class="hv">${n}</span></span>`
       : moves.slice(0, 3).map(histMove).join("") + (moves.length > 3 ? `<span class="hv">and ${moves.length - 3} more</span>` : "");
     const group = e.group && e.k !== "change" && !/^(touch|compare)-/.test(e.group) ? `<span class="hv">${esc(e.group)}</span>` : "";
-    const sel = !undone && S.histSel === e.id, name = cmp ? cmp.name : e.k === "change" && e.why ? e.why : e.k === "steps" ? e.track : e.k === "collage" ? e.words || "Collage" : moves[0] ? labelFor(moves[0].key, moves[0].label) : "this";
+    const sel = !undone && S.histSel === e.id, name = cmp ? cmp.name : e.k === "change" && e.why ? e.why : e.k === "steps" ? e.track : e.k === "collage" ? e.words || "Collage" : e.k === "line" ? e.words || "Timeline" : moves[0] ? labelFor(moves[0].key, moves[0].label) : "this";
     // a step in effect is a return point: a tap on the row offers the way back to just before it
     return `<div class="he ${undone ? "undone" : "row"} ${undone && stays ? "part" : ""} ${sel ? "sel" : ""}" data-row="${e.id}" ${undone ? "" : `role="button" tabindex="0" aria-expanded="${sel}"`}>${head(e, mine)}<span class="ht">${what}${group}</span>${
       undone ? `<span class="tagu">${tag}</span>` : sel ? `<button class="key sm" data-before="${e.id}" aria-label="Go back to before ${esc(name)}"><svg width="18" height="18"><use href="#i-back"/></svg>Go back</button>` : ""}</div>`;

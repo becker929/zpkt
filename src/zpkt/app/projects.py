@@ -218,6 +218,9 @@ def project_advance(desk: Desk, cmd: Command) -> Reply:
     project["steps"][nxt], project["step"] = name, nxt
     write(project)
     songs.remember(name, step_title(project, nxt), desk=songs.is_desk_song(was, desk.home_set))
+    from zpkt.app import line_commands
+
+    line_commands.copy(was, name)  # the next step starts with this one's timeline
     desk.use_song(name)
     return 200, {"ok": True, "name": name, "step": nxt, "seconds": round(seconds, 2), **listing(name)}
 
