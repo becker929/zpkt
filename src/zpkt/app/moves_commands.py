@@ -19,6 +19,7 @@ touched here. Switching versions is the page settling Live's clips to the piece 
     moves.add {st?}             a new slot holding `st` (else a copy of the slot it is on), and go to it
     moves.go {slot}             go to a slot (0 is the empty piece)
     moves.drop {slot}           take a slot away; the last KEPT_GONE taken are kept in the file
+                                ({"forget": true}: not kept, and the newest slot's number is free again)
 
 `moves.read` is a read. The others are moves though they only write the file: the versions are the person's, so the
 agent rule refuses an agent's (zpkt.app.effects). As moves they pass the wrong-set check: a piece is never kept
@@ -147,7 +148,11 @@ def drop(desk: Desk, cmd: Command) -> Reply:
     path = file_of(desk)
     data = load(path)
     slot = slot_arg(cmd.args, data, zero=False)
-    data["gone"] = [*data["gone"], {"slot": slot, "st": data["slots"].pop(str(slot))}][-KEPT_GONE:]
+    st = data["slots"].pop(str(slot))
+    if cmd.args.get("forget") is True:  # a check's own slot: as if it had never been (its number is free again)
+        data["next"] = max([0, *map(int, data["slots"])]) + 1 if slot == data["next"] - 1 else data["next"]
+    else:
+        data["gone"] = [*data["gone"], {"slot": slot, "st": st}][-KEPT_GONE:]
     if data["on"] == slot:
         data["on"] = 0
     store(path, data)

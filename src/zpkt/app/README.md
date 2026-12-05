@@ -713,6 +713,13 @@ release; a **step** is one of the workflow's seven, with one working set; a **ve
   names the set, else in `<sets_dir>/collage/<set>/` as before (`projects.step_dir`).
 - `project.list` (a read; `GET /api/projects`): every project with its seven steps, which have a set, whether its file
   exists, and the project the open set belongs to.
+- **On the page** the projects are the first rows of the Songs sheet (a tap on the song's name): one row per
+  project, its seven steps as keys I to VII. The open set's step is lit. A step with a set opens it
+  (`project.open {id, step}`). In the open project, the step after the last one with a set has a dashed key: it
+  starts that step (`project.advance`). The set as it stands is saved and copied to `song_<id>_<step>.als` beside
+  it, `project.toml` names it and puts the step in front, and Live opens it. So a step begins with what the one
+  before handed over (for the collage: the version that was in Live), and the earlier step's set stays as it was.
+  Both commands are moves for the person only, as the songs' are.
 
 ## Songs
 

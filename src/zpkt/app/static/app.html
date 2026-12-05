@@ -169,6 +169,11 @@ svg{display:block}
 .orgrow .onm{flex:1;min-width:0;min-height:44px;border:0;background:none;padding:0 4px;text-align:left;cursor:pointer;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .orgrow.sel{background:var(--accbg)}
 .orgrow.gone{outline:1px solid var(--bad);border-radius:10px}
+.projrow .onm{flex:1 1 60px;cursor:default}
+.projsteps{display:flex;gap:3px;flex:none}
+.projsteps .key{min-width:32px;min-height:44px;padding:0 2px;font-size:12px;font-variant-numeric:tabular-nums}
+.projsteps .key:disabled:not(.on){opacity:.3}
+.projsteps .key.next{border-style:dashed}
 .orgrow.dragging{position:relative;z-index:5;background:var(--panel);box-shadow:var(--shadow);border-radius:10px}
 .orgrow.mark-before{box-shadow:inset 0 3px 0 var(--accd)}.orgrow.mark-after{box-shadow:inset 0 -3px 0 var(--accd)}
 .orgacts{display:flex;gap:6px;flex-wrap:nowrap;padding:2px 0 6px 60px;border-bottom:1px solid var(--cl)}
@@ -1145,6 +1150,8 @@ async function loadSongs() {
   try {
     const r = await fetch("/api/songs");
     if (r.ok) S.songs = await r.json();
+    const p = await fetch("/api/projects");
+    if (p.ok) S.projects = await p.json();
   } catch (err) { /* keep the last list */ }
   if (S.state) renderTop();
   if (S.sheet === "songs") renderSongs(true);
@@ -1181,9 +1188,21 @@ function renderSongs(force) {
     : `<div class="shh" role="group" aria-label="This song"><button class="key sm" id="songsave" ${busy ? "disabled" : ""}><svg width="18" height="18"><use href="#i-flag"/></svg>Save</button><button class="key sm" id="songsaveas" ${busy ? "disabled" : ""}>Save as</button><button class="key sm" id="songrefs" ${busy ? "disabled" : ""}>References</button><span class="sp"></span><button class="key sm" id="songnew" ${busy ? "disabled" : ""}>New song</button></div>`;
   const rows = list.slice(S.songsAt, S.songsAt + 20).map(x => `<div class="orgrow ${x.current ? "sel" : ""}"><span class="onm" title="${esc(x.name)}">${esc(x.title)}</span><span class="pgn">${x.modified ? dayTime(x.modified) : ""}</span>${
     x.current ? '<span class="pill">Open now</span>' : `<button class="key sm" data-songopen="${esc(x.name)}" ${busy ? "disabled" : ""} aria-label="Open ${esc(x.title)}">Open</button>`}</div>`).join("");
+  // The projects: one row each, its seven steps as keys. A step with a set opens it; in the project that is open,
+  // the step after the last one with a set starts it (project.advance). No save and no load: a tap goes there.
+  const projs = ((S.projects && S.projects.projects) || []).map(p => {
+    const last = p.steps.reduce((a, s, i) => (s.set ? i : a), -1), here = p.id === S.projects.current;
+    const keys = p.steps.map((s, i) => {
+      const next = here && i === last + 1 && p.state === "open";
+      const what = s.open ? `aria-pressed="true" disabled` : s.set && s.exists ? `data-projopen="${esc(p.id)}" data-step="${s.key}"` : next ? `data-projnext="${s.key}"` : "disabled";
+      return `<button class="key sm ${s.open ? "on" : ""} ${next ? "next" : ""}" type="button" ${what} ${busy && !s.open ? "disabled" : ""} aria-label="${esc(p.title)}, step ${s.numeral} ${esc(s.title)}${s.open ? ": open now" : next ? ": start it from this set" : s.set ? ": open" : ": not started"}" title="${esc(s.title)}">${s.numeral}</button>`;
+    }).join("");
+    return `<div class="orgrow projrow ${here ? "sel" : ""}"><span class="onm">${esc(p.title)}${p.state !== "open" ? ` <span class="pgn">${esc(p.state)}</span>` : ""}</span><span class="projsteps" role="group" aria-label="The steps of ${esc(p.title)}">${keys}</span></div>`;
+  }).join("");
   const html = `<div class="shh"><h3>Songs</h3><button class="key sm" id="sclose" aria-label="Close songs"><svg width="18" height="18"><use href="#i-x"/></svg></button></div>`
     + `<div class="shh"><b class="onm" id="songnow">${esc(title)}</b>${busy ? `<span class="pill" role="status">${esc(busy)}</span>` : ""}</div>`
     + top
+    + (projs ? `<div id="projs" role="group" aria-label="Projects">${projs}</div>` : "")
     + `<div class="hl" id="srows" data-total="${list.length}">${rows || '<div class="orgrow"><span class="onm">No songs yet.</span></div>'}</div>`
     + `<div class="pgs" id="spgs" role="group" aria-label="More songs" hidden><button class="key sm" type="button" data-songpg="-1" aria-label="Before"><svg class="back" width="18" height="18"><use href="#i-more"/></svg></button><span class="pgn" id="spgn"></span><button class="key sm" type="button" data-songpg="1" aria-label="After"><svg width="18" height="18"><use href="#i-more"/></svg></button></div>`;
   if (setHtml(sh, html)) {
@@ -1200,7 +1219,8 @@ async function runSong(kind, args, label) {
     S.songMode = null; S.songDraft = "";
     if (kind === "song.save") toast(r.body.saved ? "Saved." : "Nothing new to save.");
     else {
-      toast(kind === "song.open" ? `Opened ${songTitle(r.body.name)}.` : `Now on ${songTitle(r.body.name)}.`);
+      if (r.body.projects) S.projects = {current: r.body.current, projects: r.body.projects};
+      toast(kind === "song.open" || kind === "project.open" ? `Opened ${songTitle(r.body.name)}.` : `Now on ${songTitle(r.body.name)}.`);
       S.layouts = {}; S.sheet = false; renderHist();  // done: the sheet closes on the song now open
       await loadDesk();
     }
@@ -2126,6 +2146,8 @@ document.addEventListener("click", async e => {
   if (t.id === "songsaveas" || t.id === "songnew") { S.songMode = t.id === "songnew" ? "new" : "as"; S.songDraft = ""; return renderSongs(true); }
   if (t.id === "songcancel") { S.songMode = null; return renderSongs(true); }
   if (t.dataset.songopen) return runSong("song.open", {name: t.dataset.songopen}, "Opening…");
+  if (t.dataset.projopen) return runSong("project.open", {id: t.dataset.projopen, step: t.dataset.step}, "Opening…");
+  if (t.dataset.projnext) return runSong("project.advance", {}, "Starting the next step…");
   if (t.dataset.songpg) { S.songsAt = Math.max(0, S.songsAt + (+t.dataset.songpg) * Math.max(1, S.songsFit || 1)); return renderSongs(true); }
   if (t.id === "hclose" || t.id === "oclose") { S.sheet = false; S.orgRen = null; return renderHist(); }
   if (t.dataset.org === "open") return openOrg();

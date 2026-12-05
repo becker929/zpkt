@@ -47,6 +47,8 @@ MAKES = {
     "surface.save",
 }
 MOVES = {
+    "project.open",
+    "project.advance",
     "moves.keep",
     "moves.add",
     "moves.go",
