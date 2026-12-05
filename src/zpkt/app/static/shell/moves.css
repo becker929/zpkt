@@ -12,6 +12,10 @@
 .mv-n{font-size:12px;opacity:.7;white-space:nowrap}
 @media (max-width:699px){.mv-head{gap:4px}.mv-head .sn b{display:none}}
 
+/* the versions: zero, the slots, and "+" in one row that never wraps (at most eight slots) */
+.mv-slots{display:flex;gap:4px;min-height:36px}
+.mv-slots .key{flex:1 1 0;min-width:0;max-width:56px;min-height:36px;padding:0;font-size:14px;font-variant-numeric:tabular-nums}
+
 /* the piece: every time a sound plays is a block; rows are what plays together; no ruler */
 #mv-strip{position:relative;height:96px;border:1px solid var(--cl);border-radius:10px;overflow:hidden;background:var(--c2)}
 .mv-mini{position:relative;flex:1 1 auto;min-height:24px;border-radius:8px;overflow:hidden;background:var(--c2)}

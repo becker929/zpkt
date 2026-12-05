@@ -15,7 +15,9 @@ best shift round the loop): `match`. A piece too even to have a shape is only as
 
 The moves, in order: open, seed (the tray's shortest sound), hear, after (the next shortest), layer (the first again,
 on top), repeat, half, stretch, deal (This or that, kind Time, A is heard), keep, undo, pause (the stream is silent),
-reset (Live has none of the piece's clips), close (the loop is as it was). Short sounds keep a round under ten seconds.
+copy ("+": the piece again in a new version, changed there), zero (the empty piece: Live has none of it), back (the
+first version as it was left), reset (the bin asks, then deletes both versions), close (the loop is as it was). A
+version of the person's that was open is left as it was: the check starts from zero and goes back to it. Short sounds keep a round under ten seconds.
 The page's own dice are seeded, so the same moves are dealt every time.
 
 The piece starts where Moves starts a new one: the first bar 101, 201, ... past every clip, so no clip of the set is
@@ -44,8 +46,8 @@ from zpkt.app.client import AppClient
 from zpkt.app.listen import CHANNELS, FRAME
 
 STAGES = (
-    "open", "seed", "hear", "after", "layer", "repeat", "half", "stretch", "deal", "keep", "undo", "pause", "reset",
-    "close",
+    "open", "seed", "hear", "after", "layer", "repeat", "half", "stretch", "deal", "keep", "undo", "pause", "copy",
+    "zero", "back", "reset", "close",
 )  # fmt: skip
 HOP_S = 0.05  # the loudness curve's step
 FLOOR_DB = -40.0  # under the round's loudest step, a step is "quiet", however quiet
@@ -337,6 +339,9 @@ def check(
     origin: float | None = None
     tempo, per = 120.0, 4.0
     before = 0
+    was_on = 0
+    made: list[int] = []  # the versions the check made and has not taken away
+    restored = False  # the version open before the check is in Live again
 
     def state() -> tuple[list[dict[str, Any]], dict[str, Any]]:
         assert page is not None
@@ -406,7 +411,11 @@ def check(
             return [*out.values()]
         a, b = sounds[0], sounds[1]
         ends = [c["end"] / per for lane in first["lanes"] for c in lane["clips"]]
-        origin = (max(101, math.ceil((max([0.0, *ends]) + 1) / 100) * 100 + 1) - 1) * per
+        _, slots = client.submit("moves.read", {})
+        was_on, was_slots = int(slots.get("on") or 0), [int(n) for n in slots.get("slots") or []]
+        # the versions there already lie from their own bar on; with none, the piece starts past every clip
+        bar = slots.get("origin") or max(101, math.ceil((max([0.0, *ends]) + 1) / 100) * 100 + 1)
+        origin = (bar - 1) * per
         held = probe.hold(via)
         try:
             page = Page(web)
@@ -417,8 +426,17 @@ def check(
         except NoBrowser as exc:
             done(s.skip(f"WebKit did not start (playwright install webkit): {exc}"))
             return [*out.values()]
+        if page.js("zpktMoves.state.on") != was_on:
+            done(s.fail(f"the page is on version {page.js('zpktMoves.state.on')}; the app says {was_on}"))
+            return [*out.values()]
+        if was_on:  # a version of the person's is in Live: the check starts from zero, and goes back to it at the end
+            page.tap('.mv-slots [data-mv="slot"][data-k="0"]')
+            wrong = page.settled("zpktMoves.state.on === 0")
+            if wrong or held_clips(collage(client), origin):
+                done(s.fail(wrong or "zero left clips of the version that was open in Live"))
+                return [*out.values()]
         if page.js("!!zpktMoves.state.st.root"):
-            done(s.fail("a new browser already has a piece: Moves did not start empty"))
+            done(s.fail("zero has a piece: Moves did not start empty"))
             return [*out.values()]
         offered = page.page.locator(".mv-seed .key").count()
         done(s.ok(f"Moves is open with {offered} sounds to start from; the piece will start at beat {origin:g}"))
@@ -433,6 +451,11 @@ def check(
             done(s.fail(f"the piece starts at beat {got_origin:g}; past every clip is beat {origin:g}"))
             return [*out.values()]
         seed_id = int(page.js("zpktMoves.state.st.root.id"))
+        mine = int(page.js("zpktMoves.state.on"))
+        if mine == 0 or mine in was_slots:
+            done(s.fail(f"the first sound went into version {mine}: zero must open a new one"))
+            return [*out.values()]
+        made.append(mine)
 
         # ---- hear it
         s = out["hear"]
@@ -547,15 +570,78 @@ def check(
         if broke:
             return [*out.values()]
 
-        # ---- start over: Live has none of the piece
-        s = out["reset"]
-        page.tap('.mv-foot [data-mv="reset"]')
-        wrong = page.settled("!zpktMoves.state.st.root")
+        # ---- copy: "+" is the piece again in a new version; Live's clips stay
+        s = out["copy"]
+        page.tap('.mv-slots [data-mv="plus"]')
+        wrong = page.settled(f"zpktMoves.state.on !== {mine} && zpktMoves.state.on !== 0")
+        if wrong:
+            done(s.fail(wrong))
+            return [*out.values()]
+        copy = int(page.js("zpktMoves.state.on"))
+        made.append(copy)
+        want_mine = page.js("JSON.stringify(zpktMoves.wanted(zpktMoves.state.st))")
+        page.tap('.mv-head [data-mv="tab"][data-k="compass"]')
+        page.focus(seed_id)
+        changed = page.time("repeat")  # the copy goes its own way
+        if not verify(s, "true", f"version {copy}, a copy" + (" with one more move" if changed else ""), sound=False):
+            return [*out.values()]
+
+        # ---- zero: the empty piece; Live has none of it
+        s = out["zero"]
+        page.tap('.mv-slots [data-mv="slot"][data-k="0"]')
+        wrong = page.settled("zpktMoves.state.on === 0 && !zpktMoves.state.st.root")
         left = held_clips(collage(client), origin)
         if wrong or left:
-            done(s.fail(wrong or f"Start over left {len(left)} clip(s) in Live, the first at beat {left[0][1]:g}"))
+            done(s.fail(wrong or f"zero left {len(left)} clip(s) in Live, the first at beat {left[0][1]:g}"))
             return [*out.values()]
-        done(s.ok("Start over: Live has none of the piece's clips"))
+        done(s.ok("zero: Live has none of the piece's clips"))
+
+        # ---- back: the first version is as it was left, in the page and in Live
+        s = out["back"]
+        page.tap(f'.mv-slots [data-mv="slot"][data-k="{mine}"]')
+        if not verify(s, f"zpktMoves.state.on === {mine} && !!zpktMoves.state.st.root", f"version {mine}", sound=False):
+            return [*out.values()]
+        if page.js("JSON.stringify(zpktMoves.wanted(zpktMoves.state.st))") != want_mine:
+            done(s.fail(f"version {mine} is not the piece it was before the copy was changed"))
+            return [*out.values()]
+        _, kept = client.submit("moves.read", {})
+        if kept.get("on") != mine or sorted(kept.get("slots") or []) != sorted([*was_slots, *made]):
+            done(s.fail(f"the app keeps versions {kept.get('slots')}, on {kept.get('on')}; the page has {mine}"))
+            return [*out.values()]
+
+        # ---- the bin: asks first, then the version is gone and zero is what is left
+        s = out["reset"]
+        for slot in (mine, copy):
+            if page.js("zpktMoves.state.on") != slot:
+                page.tap(f'.mv-slots [data-mv="slot"][data-k="{slot}"]')
+                wrong = page.settled(f"zpktMoves.state.on === {slot}")
+                if wrong:
+                    done(s.fail(wrong))
+                    return [*out.values()]
+            page.tap('.mv-foot [data-mv="reset"]')
+            if page.js("zpktMoves.state.on") != slot or not page.js("zpktMoves.state.armed"):
+                done(s.fail("one tap on the bin took the version away: it must ask first"))
+                return [*out.values()]
+            page.tap('.mv-foot [data-mv="reset"]')
+            wrong = page.settled("zpktMoves.state.on === 0 && !zpktMoves.state.st.root")
+            left = held_clips(collage(client), origin)
+            if wrong or left:
+                done(s.fail(wrong or f"the bin left {len(left)} clip(s) in Live, the first at beat {left[0][1]:g}"))
+                return [*out.values()]
+            made.remove(slot)
+        if was_on:  # the version that was open before the check is in Live again
+            page.tap(f'.mv-slots [data-mv="slot"][data-k="{was_on}"]')
+            wrong = page.settled(f"zpktMoves.state.on === {was_on}")
+            if wrong:
+                done(s.fail(f"version {was_on}, open before the check, did not come back: {wrong}"))
+                return [*out.values()]
+            restored = True
+        done(
+            s.ok(
+                "both versions deleted: Live has none of their clips"
+                + (f"; version {was_on} is back" if was_on else "")
+            )
+        )
 
         # ---- close: the loop is as it was
         s = out["close"]
@@ -581,11 +667,16 @@ def check(
             page.close()
         if origin is not None and held is not None:
             try:
-                for lane in collage(client)["lanes"]:
-                    for c in lane["clips"]:
-                        if c["start"] >= origin - 1e-3:
-                            before += 1
-                            client.submit("collage.delete", {"track": lane["index"], "start": c["start"]})
+                for slot in made:
+                    client.submit("moves.drop", {"slot": slot})
+                if not restored:
+                    for lane in collage(client)["lanes"]:
+                        for c in lane["clips"]:
+                            if c["start"] >= origin - 1e-3:
+                                before += 1
+                                client.submit("collage.delete", {"track": lane["index"], "start": c["start"]})
+                    if was_on:  # its clips are not in Live: the page shows Sync when Moves is opened next
+                        client.submit("moves.go", {"slot": was_on})
                 probe.put_back(via, held)
             except Exception as exc:
                 done(Stage("put-back").fail(f"LIVE WAS NOT PUT BACK ({str(exc)[:200]}): look from beat {origin:g} on"))

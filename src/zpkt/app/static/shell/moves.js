@@ -9,7 +9,11 @@
 // squeezed (sc); a sound may be cut to its first half (cut). Time starts with the first sound: a sound is as long
 // as it is, rounded to whole bars (to beats under a bar), and everything else is placed against the others.
 //
-// The tree is kept in this browser (localStorage, by set). Live holds the clips: the piece lies on the collage's
+// Versions: the piece is in a numbered slot, kept by the app beside the tray (moves.read/keep/add/go/drop,
+// zpkt.app.moves_commands), so it is the same on every device. Slot 0 is the empty piece and never changes: a tap on
+// it is "back to zero". "+" copies the piece into a new slot; a tap on a slot goes to it, and Live's clips follow as
+// they do after an undo. There is no save and no load. This browser keeps a copy of the slot it is on (localStorage,
+// by set): a piece from before there were slots becomes slot 1. Live holds the clips: the piece lies on the collage's
 // lanes from bar `origin` on, far behind the clips placed by hand, and only clips from there on are this page's.
 // `settle` makes Live hold what the tree says: it reads the lanes, keeps the clips that are right, moves the ones
 // that only start elsewhere, deletes the rest and adds what is missing (collage.add, then collage.edit for a cut,
@@ -47,17 +51,77 @@
   const KINDS = [["any", "Any"], ["time", "Time"], ["layer", "Layer"], ["row", "Before / after"]];
   const POOL = {time: ["repeat", "stretch", "squeeze", "half"], layer: ["layer", "lead", "tail"], row: ["before", "after"]};
   const FIRST_BAR = 101, KEPT = 40, NEAR = 0.02;
-  const MV = {open: false, st: null, set: null, busy: false, dirty: false, sheet: null, off: 0, tab: "compass", kind: "any", deal: null, aud: null, heard: false, loopWas: null, html: ""};
+  const MV = {open: false, st: null, set: null, on: 0, slots: [], armed: false, busy: false, dirty: false, sheet: null, off: 0, tab: "compass", kind: "any", deal: null, aud: null, heard: false, loopWas: null, html: ""};
   const esc = (t) => app().esc(t), clone = (o) => JSON.parse(JSON.stringify(o));
   const per = () => (CG().data && CG().data.beats_per_bar) || 4, tempo = () => (CG().data && CG().data.tempo) || 120;
   const setName = () => (app().S.state && app().S.state.set) || "";
   const fresh = () => ({root: null, focus: null, uid: 1, n: 0, origin: null, hist: []});
-  function keep() { try { localStorage.setItem("zpkt.moves." + MV.set, JSON.stringify(MV.st)); } catch (err) { /* a full store: the piece is still in Live */ } }
-  function recall() {
-    MV.set = setName();
+  const MAX_SLOTS = 8;
+  const whole_st = (x) => !!x && typeof x === "object" && Array.isArray(x.hist);
+  let sent = Promise.resolve();  // the keeps go to the app one after another, the newest last
+  // Keep the piece: in its slot at the app, and a copy here. Slot 0 is never kept.
+  function keep() {
+    if (!MV.on) return;
+    const slot = MV.on, st = clone(MV.st);
+    try { localStorage.setItem("zpkt.moves." + MV.set, JSON.stringify(st)); } catch (err) { /* a full store: the app has it */ }
+    sent = sent.then(() => app().command("moves.keep", {slot, st}, undefined, true)).catch(() => {});
+  }
+  function local() {
     let got = null;
     try { got = JSON.parse(localStorage.getItem("zpkt.moves." + MV.set)); } catch (err) { got = null; }
-    MV.st = got && typeof got === "object" && Array.isArray(got.hist) ? got : fresh();
+    return whole_st(got) ? got : null;
+  }
+  // What the app said of the slots: the one the piece is on, all of them, and that one's piece.
+  function slotted(body) {
+    const origin = body.origin || (MV.st && MV.st.origin) || null;  // the last version gone: its clips still lie there
+    MV.on = body.on; MV.slots = body.slots || [];
+    MV.st = whole_st(body.st) ? body.st : {...fresh(), origin};
+    if (!MV.st.origin && origin) MV.st.origin = origin;
+  }
+  async function ask(kind, args) {
+    await sent;
+    const r = await app().command(kind, args, undefined, true);
+    if (!r.ok) { app().toast((r.body && r.body.error) || "The versions could not be reached."); return false; }
+    slotted(r.body);
+    return true;
+  }
+  async function recall() {
+    MV.set = setName();
+    Object.assign(MV, {st: fresh(), on: 0, slots: [], armed: false});
+    const r = await app().command("moves.read", {}, undefined, true);
+    if (!r.ok) { const got = local(); if (got) MV.st = got; return; }  // no versions to be had: the copy here, unkept
+    slotted(r.body);
+    const got = local();
+    if (!MV.slots.length && got && got.root) await ask("moves.add", {st: got});  // a piece from before there were slots
+  }
+  // "+": the piece again in a new slot (from zero: an empty one). Live already holds it.
+  async function plus() {
+    if (MV.busy || MV.slots.length >= MAX_SLOTS) return;
+    if (MV.aud !== null) await leave();
+    MV.deal = null; MV.sheet = null; MV.armed = false;
+    await ask("moves.add", {st: MV.on ? clone(MV.st) : {...fresh(), origin: MV.st.origin}});
+    MV.html = ""; render();
+  }
+  async function goSlot(n) {
+    if (MV.busy || n === MV.on) return;
+    MV.busy = true;
+    Object.assign(MV, {deal: null, aud: null, sheet: null, armed: false});
+    const ok = await ask("moves.go", {slot: n});
+    if (!ok) { MV.busy = false; return render(); }  // else busy until Live holds the piece (run)
+    if (!MV.st.root) await stop();
+    await run(MV.st);
+  }
+  // The bin: the first tap asks (the key says so), the second takes the slot away. Zero is what is left.
+  async function dropSlot() {
+    if (MV.busy || !MV.on) return;
+    if (!MV.armed) { MV.armed = true; return render(); }
+    MV.busy = true;
+    Object.assign(MV, {deal: null, aud: null, sheet: null, armed: false});
+    const ok = await ask("moves.drop", {slot: MV.on});
+    if (!ok) { MV.busy = false; return render(); }  // else busy until Live holds the piece (run)
+    try { localStorage.removeItem("zpkt.moves." + MV.set); } catch (err) { /* nothing kept here */ }
+    await stop();
+    await run(MV.st);
   }
 
   // ---- the tree ----------------------------------------------------------------------------------------------------
@@ -194,7 +258,7 @@
   // Make Live hold `st` (the piece, or a dealt move being heard); a failure leaves the Sync key.
   async function run(st) {
     MV.busy = true; MV.html = ""; render();
-    try { await settle(st); MV.dirty = false; if (MV.heard) await loopIt(st); }
+    try { if (st.origin) await settle(st); MV.dirty = false; if (MV.heard && st.root) await loopIt(st); }
     catch (err) { MV.dirty = true; app().toast(String(err.message || err)); }
     finally { MV.busy = false; keep(); MV.html = ""; render(); }
   }
@@ -207,11 +271,12 @@
   }
   async function seed(s) {
     if (MV.busy) return;
+    if (!MV.on && !(await ask("moves.add", {st: {...fresh(), origin: MV.st.origin}}))) return render();  // zero never changes
     await coll().load();
     const ends = (CG().data ? CG().data.lanes : []).flatMap((l) => l.clips.map((c) => c.end / per()));
     took();
     const x = leaf(MV.st, s);
-    Object.assign(MV.st, {root: x, focus: x.id, n: 1, origin: Math.max(FIRST_BAR, Math.ceil((Math.max(0, ...ends) + 1) / 100) * 100 + 1)});
+    Object.assign(MV.st, {root: x, focus: x.id, n: 1, origin: MV.st.origin || Math.max(FIRST_BAR, Math.ceil((Math.max(0, ...ends) + 1) / 100) * 100 + 1)});
     await run(MV.st);
   }
   async function undo() {
@@ -220,7 +285,6 @@
     MV.sheet = null; MV.deal = null; MV.aud = null;
     await run(MV.st);
   }
-  async function reset() { if (MV.busy || !MV.st.root) return; took(); Object.assign(MV.st, {root: null, focus: null, n: 0}); MV.sheet = null; MV.deal = null; MV.aud = null; await stop(); await run(MV.st); }
 
   // ---- hearing it --------------------------------------------------------------------------------------------------
   async function loopIt(st) {
@@ -324,9 +388,10 @@
         <div class="seg" role="group" aria-label="How to move">${tab("compass", "Compass")}${tab("duel", "This or that")}</div><span class="sp"></span>
         ${MV.dirty && !MV.busy ? key("sync", I.sync + "Sync", 'aria-label="Put the piece into Live again"', "sm on") : `<span class="mv-n" id="mv-n">${st.n ? st.n + (st.n === 1 ? " move" : " moves") : ""}</span>`}
         <button class="key sm" type="button" data-mv="lanes" aria-label="The lanes">${I.lanes}</button><button class="key sm" type="button" data-mv="close" aria-label="Close Moves"><svg width="18" height="18" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+      <div class="mv-slots" role="group" aria-label="Versions">${[0, ...MV.slots].map((n) => `<button class="key sm ${n === MV.on ? "on" : ""}" type="button" data-mv="slot" data-k="${n}" aria-pressed="${n === MV.on}" aria-label="${n ? "Version " + n : "Zero: the empty piece"}" ${MV.busy ? "disabled" : ""}>${n}</button>`).join("")}${key("plus", "+", `aria-label="A new version${MV.on ? ", a copy of this one" : ""}" ${MV.slots.length >= MAX_SLOTS ? "disabled" : ""}`, "sm")}</div>
       <div id="mv-strip" role="group" aria-label="The piece">${stripHtml(shown, MV.aud !== null && MV.deal ? MV.deal[MV.aud].lit : null, true)}<i id="mv-play" hidden></i>${MV.busy ? '<span class="mv-wait">Live…</span>' : ""}</div>
       <div id="mv-body">${body}</div>
-      <div class="mv-foot">${key("undo", I.undo, `aria-label="Undo" ${st.hist.length ? "" : "disabled"}`)}${key("hear", (MV.heard && playing() ? I.pause : I.play) + "Hear it", `id="mv-hear" ${st.root ? "" : "disabled"}`, "mv-hear")}${key("reset", I.reset, `aria-label="Start over" ${st.root ? "" : "disabled"}`)}</div></div>`;
+      <div class="mv-foot">${key("undo", I.undo, `aria-label="Undo" ${st.hist.length ? "" : "disabled"}`)}${key("hear", (MV.heard && playing() ? I.pause : I.play) + "Hear it", `id="mv-hear" ${st.root ? "" : "disabled"}`, "mv-hear")}${key("reset", I.reset + (MV.armed ? `<span>Delete ${MV.on}?</span>` : ""), `aria-label="${MV.armed ? "Yes, delete version " + MV.on : "Delete this version"}" ${MV.on ? "" : "disabled"}`, MV.armed ? "on" : "")}</div></div>`;
     if (html !== MV.html || !$("#moves")) { box.innerHTML = html; MV.html = html; box.__song = null; box.__st = null; }
     live();
   }
@@ -342,11 +407,13 @@
   }
 
   // ---- in and out --------------------------------------------------------------------------------------------------
-  function open() {
-    recall();
-    Object.assign(MV, {open: true, busy: false, sheet: null, deal: null, aud: null, heard: false, loopWas: null, html: "", off: 0, dirty: false});
+  async function open() {
+    Object.assign(MV, {open: true, busy: true, set: setName(), st: fresh(), on: 0, slots: [], sheet: null, deal: null, aud: null, heard: false, loopWas: null, html: "", off: 0, dirty: false});
     render();
-    coll().load().then(() => { if (MV.open && CG().data) { MV.dirty = !!MV.st.root && count(plan(MV.st)) > 0; MV.html = ""; render(); } });
+    await Promise.all([recall(), coll().load()]);
+    MV.busy = false;
+    if (MV.open && CG().data) MV.dirty = !!MV.st.origin && count(plan(MV.st)) > 0;
+    MV.html = ""; render();
   }
   async function shut() {
     await leave(); await stop();
@@ -356,6 +423,7 @@
   async function click(t) {
     const what = t.dataset.mv, k = t.dataset.k;
     if (!what) return false;
+    if (MV.armed && what !== "reset") MV.armed = false;  // any other key takes the question back
     if (what === "close") { await shut(); coll().close(); }
     else if (what === "lanes") { await shut(); coll().render(); }
     else if (MV.busy) return true;
@@ -374,7 +442,9 @@
     else if (what === "keepdeal") keepDeal(+t.dataset.i);
     else if (what === "hear") hearKey();
     else if (what === "undo") undo();
-    else if (what === "reset") reset();
+    else if (what === "reset") dropSlot();
+    else if (what === "slot") goSlot(+k);
+    else if (what === "plus") plus();
     else if (what === "sync") run(MV.st);
     return true;
   }

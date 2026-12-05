@@ -84,7 +84,7 @@ def test_check_moves_makes_a_piece_and_leaves_nothing(coll, api):  # noqa: F811
     if stages["open"].state == "skipped":
         pytest.skip("WebKit is not available")
     assert {n: s.state for n, s in stages.items()} == {n: "ok" for n in mc.STAGES} | {"repeat": "ok"}, [
-        (s.name, s.said) for s in said
+        (s.name, s.said) for s in said if s.state != "ok"
     ]
     assert [s.name for s in said] == list(mc.STAGES)
     # the clip placed by hand is still there, and nothing of the piece

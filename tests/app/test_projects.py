@@ -1,0 +1,115 @@
+"""Projects (zpkt.app.projects) and the versions of a Moves piece (zpkt.app.moves_commands)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from zpkt.app import moves_commands, projects
+from zpkt.app.bus import Command
+from zpkt.live import config
+
+
+@pytest.fixture
+def rig(tmp_path, monkeypatch):
+    monkeypatch.setenv("ZPKT_SETS_DIR", str(tmp_path / "sets"))
+    monkeypatch.setenv("ZPKT_PROJECTS_DIR", str(tmp_path / "projects"))
+    monkeypatch.setenv("ZPKT_RIG_CONFIG", str(tmp_path / "none.toml"))
+    config.rig.cache_clear()
+    (tmp_path / "sets").mkdir(exist_ok=True)
+    yield tmp_path
+    config.rig.cache_clear()
+
+
+def project(root, ident, text, sets=()):
+    folder = root / "projects" / ident
+    folder.mkdir(parents=True)
+    (folder / "project.toml").write_text(text)
+    for name in sets:
+        (folder / f"{name}.als").write_bytes(b"")
+    return folder
+
+
+def test_the_projects_folder_is_beside_the_sets_unless_named(tmp_path):
+    rig = config.load({"ZPKT_SETS_DIR": str(tmp_path / "a" / "sets")}, tmp_path / "none.toml")
+    assert rig.projects == tmp_path / "a" / "projects"
+    named = config.load(
+        {"ZPKT_SETS_DIR": str(tmp_path / "s"), "ZPKT_PROJECTS_DIR": str(tmp_path / "p")}, tmp_path / "x"
+    )
+    assert named.projects == tmp_path / "p"
+
+
+def test_a_set_is_found_by_its_name_in_its_project_or_in_the_sets(rig):
+    folder = project(rig, "HW9", 'title = "Nine"\n[steps.collage]\nset = "song_nine"\n', sets=["song_nine"])
+    assert config.rig().set_path("song_nine") == folder / "song_nine.als"
+    assert config.rig().set_path("song_other") == rig / "sets" / "song_other.als"
+
+
+def test_a_project_lists_its_seven_steps_and_knows_the_open_one(rig):
+    project(rig, "HW9", 'title = "Nine"\nstep = "drums"\n[steps.collage]\nset = "song_nine"\n', sets=["song_nine"])
+    project(rig, "HW8", 'state = "released"\n[steps.mix]\nset = "gone"\n[steps.nonsense]\nset = "x"\n')
+    (rig / "projects" / "not a project").mkdir()
+    got = projects.listing("song_nine")
+    assert got["current"] == "HW9" and [p["id"] for p in got["projects"]] == ["HW8", "HW9"]
+    nine = got["projects"][1]
+    assert [s["key"] for s in nine["steps"]] == list(projects.STEPS) and len(projects.STEPS) == 7
+    collage, drums = nine["steps"][0], nine["steps"][1]
+    assert collage == {**collage, "set": "song_nine", "exists": True, "open": True, "front": False}
+    assert drums["front"] and drums["set"] is None and not drums["exists"]
+    eight = got["projects"][0]
+    assert eight["title"] == "HW8" and eight["state"] == "released"
+    assert [s["key"] for s in eight["steps"] if s["set"]] == ["mix"] and not eight["steps"][4]["exists"]
+    assert projects.listing("song_elsewhere")["current"] is None
+
+
+def test_a_steps_files_are_in_its_project_and_a_plain_songs_where_they_were(rig):
+    folder = project(rig, "HW9", '[steps.collage]\nset = "song_nine"\n')
+    assert projects.step_dir("song_nine") == folder / "steps" / "collage"
+    assert projects.step_dir("song_plain") == rig / "sets" / "collage" / "song_plain"
+
+
+class Desk:
+    class settings:
+        set_name = "song_plain"
+
+
+def ask(kind, **args):
+    return moves_commands.COMMANDS[kind](Desk, Command(kind, "you", args))
+
+
+def test_versions_zero_is_empty_and_never_kept(rig):
+    assert ask("moves.read")[1] == {"ok": True, "on": 0, "slots": [], "st": None, "origin": None}
+    with pytest.raises(Exception, match="slot"):
+        ask("moves.keep", slot=0, st={"hist": []})
+    one = ask("moves.add", st={"root": {"id": 1}, "origin": 101, "hist": []})[1]
+    assert one["on"] == 1 and one["slots"] == [1] and one["st"]["root"] == {"id": 1} and one["origin"] == 101
+    two = ask("moves.add")[1]  # a copy of the one it is on
+    assert two["on"] == 2 and two["st"] == one["st"]
+    ask("moves.keep", slot=2, st={"root": {"id": 9}, "origin": 101, "hist": []})
+    zero = ask("moves.go", slot=0)[1]
+    assert zero["on"] == 0 and zero["st"] is None and zero["origin"] == 101 and zero["slots"] == [1, 2]
+    assert ask("moves.go", slot=1)[1]["st"]["root"] == {"id": 1}  # the first is as it was left
+    file = rig / "sets" / "collage" / "song_plain" / "versions.json"
+    assert json.loads(file.read_text())["slots"]["2"]["root"] == {"id": 9}
+
+
+def test_a_dropped_version_is_kept_aside_and_its_number_is_not_used_again(rig):
+    ask("moves.add", st={"hist": [], "n": 1})
+    ask("moves.add", st={"hist": [], "n": 2})
+    gone = ask("moves.drop", slot=2)[1]
+    assert gone["on"] == 0 and gone["slots"] == [1]
+    assert ask("moves.add", st={"hist": []})[1]["on"] == 3
+    kept = json.loads((rig / "sets" / "collage" / "song_plain" / "versions.json").read_text())
+    assert kept["gone"] == [{"slot": 2, "st": {"hist": [], "n": 2}}]
+    with pytest.raises(Exception, match="slot"):
+        ask("moves.go", slot=2)
+
+
+def test_there_are_at_most_eight_versions_and_a_broken_file_is_no_versions(rig):
+    for _ in range(moves_commands.MAX_SLOTS):
+        ask("moves.add", st={"hist": []})
+    with pytest.raises(Exception, match="take one away"):
+        ask("moves.add", st={"hist": []})
+    (rig / "sets" / "collage" / "song_plain" / "versions.json").write_text("{not json")
+    assert ask("moves.read")[1]["slots"] == []

@@ -9,6 +9,9 @@ default:
     live_port       ZPKT_LIVE_PORT       16619                  the AbletonLiveMCP Remote Script's port; a test
                                                                 points it at a FakeLive (zpkt.live.testing)
     sets_dir        ZPKT_SETS_DIR        ~/Music/zpkt/sets      the Live sets hands opens, copies, saves
+    projects_dir    ZPKT_PROJECTS_DIR    <sets_dir>/../projects one Live project folder per record, each with a
+                                                                project.toml (zpkt.app.projects); a set in one of
+                                                                them is found by its name, as one in sets_dir is
     data_dir        ZPKT_DATA_DIR        ~/Music/zpkt/data      probe kits, renders, bench.jsonl
     renders_dir     ZPKT_RENDERS_DIR     ~/Music/zpkt/renders   where `hands live export NAME` writes
     set_prefixes    ZPKT_SET_PREFIXES    zpkt_                  sets the guards accept as ours (comma-
@@ -50,6 +53,7 @@ DEFAULTS = {
     "live_app": "Ableton Live 12 Suite",
     "live_port": 16619,
     "sets_dir": "~/Music/zpkt/sets",
+    "projects_dir": "",
     "data_dir": "~/Music/zpkt/data",
     "renders_dir": "~/Music/zpkt/renders",
     "set_prefixes": ["zpkt_"],
@@ -87,6 +91,24 @@ class Rig:
     abilities_dir: Path
     mixdesk_dir: Path | None = None  # None: contrib/mixdesk of a source checkout
     scratch_dir: Path = field(default_factory=lambda: Path(SCRATCH_PREFIX).expanduser())
+    projects_dir: Path | None = None  # None: "projects" beside sets_dir
+
+    @property
+    def projects(self) -> Path:
+        """The folder of the projects: one Live project folder per record."""
+        return self.projects_dir or self.sets_dir.parent / "projects"
+
+    def set_home(self, name: str) -> Path:
+        """The folder a set named `name` is in: a project's folder when one holds `<name>.als`, else sets_dir. Set
+        names are told apart across projects by the name itself, so the first one found is the one."""
+        try:
+            folders = sorted(f for f in self.projects.iterdir() if f.is_dir())
+        except OSError:
+            folders = []
+        for folder in folders:
+            if (folder / f"{name}.als").is_file():
+                return folder
+        return self.sets_dir
 
     def scratch_path(self, text: str) -> Path:
         """A path as sources.json and older files write it: "~/_agent_scratch/..." is read under scratch_dir (which
@@ -96,8 +118,8 @@ class Rig:
         return Path(text).expanduser()
 
     def set_path(self, name: str) -> Path:
-        """The .als of a set named `name` in sets_dir."""
-        return self.sets_dir / f"{name}.als"
+        """The .als of a set named `name`: in the project that holds it, else in sets_dir."""
+        return self.set_home(name) / f"{name}.als"
 
     def is_ours(self, set_name: str) -> bool:
         return set_name.startswith(self.set_prefixes)
@@ -153,6 +175,7 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
         ask_dir=Path(values["ask_dir"]).expanduser(),
         abilities_dir=Path(values["abilities_dir"] or Path(values["sets_dir"]) / "abilities").expanduser(),
         scratch_dir=Path(values["scratch_dir"]).expanduser(),
+        projects_dir=Path(values["projects_dir"]).expanduser() if values["projects_dir"] else None,
     )
 
 

@@ -60,6 +60,9 @@ These lines are decisions worth their reason:
   are moves, for the person at the page and the command line only (Anthony, 27 November 2026: "we need to build
   song management so we can create new, save, and load projects"). Each saves the song in front first, and the
   desk then follows the song (zpkt.app.songs). `song.list` is a read.
+- `moves.keep`, `moves.add`, `moves.go` and `moves.drop` are moves though they touch no Live: they write the
+  versions of the person's Moves piece (zpkt.app.moves_commands), so an agent's are refused as its collage edits
+  are. `moves.read` and `project.list` (zpkt.app.projects) are reads.
 - `key.set` is a move (the song's root and scale in Live 12, and its scale mode); `key.get` is a read.
   `surface.mixer` is a make, like `page.make`: it writes a surface with every track's volume and Main's, for a
   song of its own, which has none of desk.json's pages (the persona walkthrough, 27 November 2026: "No mixer in
@@ -171,6 +174,13 @@ EFFECTS: dict[str, Effect] = {
     "collage.fx": "move",
     "collage.warp": "move",
     "collage.metronome": "move",
+    # Moves' versions (zpkt.app.moves_commands) and the projects (zpkt.app.projects)
+    "moves.read": "read",
+    "moves.keep": "move",
+    "moves.add": "move",
+    "moves.go": "move",
+    "moves.drop": "move",
+    "project.list": "read",
     # bounce and measure: how an agent hears (zpkt.app.bounce_commands)
     "render.bounce": "move",
     "render.measure": "read",

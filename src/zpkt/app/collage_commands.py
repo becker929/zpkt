@@ -1,7 +1,8 @@
 """Collage: sounds placed on lanes by role, the bed of a Short. The app's commands for the Song tab's Collage mode.
 
 A collage lane is an audio track inside a group track whose name starts with "Collage" (zpkt.live.collage). The
-sounds to place are the tray: `<sets_dir>/collage/<song>/tray.json`, `{"sounds": [{"id", "name", "role", "file",
+sounds to place are the tray: `<step folder>/tray.json` (zpkt.app.projects.step_dir: the step's folder of the
+set's project, else `<sets_dir>/collage/<song>`), `{"sounds": [{"id", "name", "role", "file",
 "seconds"}]}` (other keys are let be; a file named without a folder is in the tray's folder). The page makes no sound:
 every edit changes Live, Live plays, and Listen streams it.
 
@@ -47,10 +48,10 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from zpkt.app import change, collage_moves, deskstate, effects
+from zpkt.app import change, collage_moves, deskstate, effects, projects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
 from zpkt.app.history import same
-from zpkt.live import chain, config
+from zpkt.live import chain
 from zpkt.live import collage as live_collage
 from zpkt.live.transport import LiveError
 
@@ -109,7 +110,7 @@ def where(beat: float, per: float) -> str:
 
 def tray_file(desk: Desk) -> Path:
     """The tray of the song the desk is on: `<sets_dir>/collage/<song>/tray.json`."""
-    return config.rig().sets_dir / "collage" / desk.settings.set_name / "tray.json"
+    return projects.step_dir(desk.settings.set_name) / "tray.json"
 
 
 def seconds_of(path: Path) -> float | None:
@@ -159,7 +160,7 @@ def tray_sounds(desk: Desk) -> list[dict[str, Any]]:
 
 def clips_dir(desk: Desk) -> Path:
     """Where the song's prepared files are kept: `<sets_dir>/collage/<song>/clips`."""
-    return config.rig().sets_dir / "collage" / desk.settings.set_name / "clips"
+    return projects.step_dir(desk.settings.set_name) / "clips"
 
 
 def look(desk: Desk) -> live_collage.Collage:
