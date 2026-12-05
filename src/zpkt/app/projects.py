@@ -24,18 +24,25 @@ A set's name tells it apart across projects, so a set is found by name alone (`R
 A set that no project names is a song as before: its step files stay in `<sets_dir>/collage/<set>/`.
 
 `project.list` is a read (`GET /api/projects`): every project with its steps, and the one Live's set belongs to.
+`project.open {id, step}` opens a step's set, and `project.advance` starts the next step of the project Live's set
+belongs to: the set as it stands is saved and copied to `song_<id>_<step>.als` beside it, project.toml names it and
+puts that step in front, and Live opens it. So the next step begins with what this one handed over, and this step's
+set stays as it was. Both are moves for the person only, as the songs' are (zpkt.app.songs): they change which set
+Live has, so the wrong-set check lets them through.
 """
 
 from __future__ import annotations
 
+import json
 import re
+import shutil
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from zpkt.app import effects
-from zpkt.app.bus import Command, Reply
-from zpkt.live import config
+from zpkt.app.bus import BadRequest, Command, Reply
+from zpkt.live import config, session
 from zpkt.live.library import workflow
 
 if TYPE_CHECKING:
@@ -134,7 +141,89 @@ def project_list(desk: Desk, cmd: Command) -> Reply:
     return 200, {"ok": True, **listing(desk.settings.set_name)}
 
 
-COMMANDS = {"project.list": project_list}
+def write(project: dict[str, Any]) -> None:
+    """project.toml from the model (the file holds nothing else)."""
+    q = json.dumps  # a TOML basic string is written as a JSON one
+    lines = [f"title = {q(project['title'])}", f"state = {q(project['state'])}", f"step = {q(project['step'])}"]
+    for key in STEPS:
+        if key in project["steps"]:
+            lines += ["", f"[steps.{key}]", f"set = {q(project['steps'][key])}"]
+    path = Path(project["folder"]) / FILE
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("\n".join(lines) + "\n")
+    tmp.replace(path)
+
+
+def step_title(project: dict[str, Any], step: str) -> str:
+    return f"{project['title']} {workflow.BY_KEY[step].numeral} {workflow.BY_KEY[step].name}"
+
+
+def project_open(desk: Desk, cmd: Command) -> Reply:
+    """Open the set of a project's step: {"id", "step"}. The step becomes the one in front."""
+    from zpkt.app import songs
+
+    ident, step = cmd.args.get("id"), cmd.args.get("step")
+    project = next((p for p in every() if p["id"] == ident), None)
+    if project is None:
+        raise BadRequest(f"no project {ident!r}; the projects are {', '.join(p['id'] for p in every()) or 'none'}")
+    name = project["steps"].get(step) if isinstance(step, str) else None
+    if not name:
+        raise BadRequest(f"{project['id']} has no set for the step {step!r}; it has {', '.join(project['steps'])}")
+    if not config.rig().set_path(name).is_file():
+        raise BadRequest(f"the set {name} of {project['id']}'s step {step} has no file")
+    data = songs.read_index()
+    if songs.entry(data, name) is None:  # the songs' list learns it; `current` moves only once it is open
+        data["songs"].append({"name": name, "title": step_title(project, str(step)), "desk": False})
+        songs.write_index(data)
+    code, body = songs.song_open(desk, Command("song.open", cmd.who, {"name": name}))
+    if code == 200 and project["step"] != step:
+        project["step"] = step
+        write(project)
+    return code, ({**body, **listing(desk.settings.set_name)} if code == 200 else body)
+
+
+def project_advance(desk: Desk, cmd: Command) -> Reply:
+    """Start the next step of the project Live's set belongs to, from the set as it stands."""
+    from zpkt.app import songs
+
+    rig = config.rig()
+    was = desk.settings.set_name
+    found = of_set(was)
+    if found is None:
+        raise BadRequest(f"{was} belongs to no project")
+    project, step = found
+    at = STEPS.index(step)
+    if at == len(STEPS) - 1:
+        raise BadRequest(f"{step} is the last step")
+    nxt = STEPS[at + 1]
+    if nxt in project["steps"]:
+        raise BadRequest(f"{project['id']} has a set for {nxt} already ({project['steps'][nxt]}): open it")
+    name = f"{songs.PREFIX}{project['id']}_{nxt}"
+    src = rig.set_path(was)
+    dst = src.with_name(f"{name}.als")
+    if dst.exists():
+        raise BadRequest(f"there is a set {name} already")
+    if not rig.is_ours(name):
+        raise BadRequest(f"the rig does not take {songs.PREFIX}… sets as its own: add {songs.PREFIX!r} to set_prefixes")
+    front = songs._front()
+    if front != was or not src.is_file():
+        return 409, {"error": f"Live has {front or 'an unsaved set'} open, not {was}"}
+    try:
+        session.save(front)
+        shutil.copy2(src, dst)
+        seconds = session.open_set(desk.conn, name, save_current=False)
+    except (session.Guard, OSError) as exc:
+        dst.unlink(missing_ok=True)
+        return 409, {"error": str(exc)}
+    project["steps"][nxt], project["step"] = name, nxt
+    write(project)
+    songs.remember(name, step_title(project, nxt), desk=songs.is_desk_song(was, desk.home_set))
+    desk.use_song(name)
+    return 200, {"ok": True, "name": name, "step": nxt, "seconds": round(seconds, 2), **listing(name)}
+
+
+COMMANDS = {"project.list": project_list, "project.open": project_open, "project.advance": project_advance}
+CHANGE_THE_SET = ("project.open", "project.advance")
 
 
 def register(bus: Bus, desk: Desk) -> None:
@@ -144,4 +233,7 @@ def register(bus: Bus, desk: Desk) -> None:
             reply: Reply = handler(desk, cmd)
             return reply
 
-        effects.register(bus, kind, run, touches_live=False)
+        if kind in CHANGE_THE_SET:  # as the songs' commands: they are how Live gets to a set
+            effects.register(bus, kind, run, touches_live=True, guarded=False)
+        else:
+            effects.register(bus, kind, run, touches_live=False)

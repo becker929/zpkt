@@ -272,6 +272,8 @@ def test_a_switch_lands_inside_the_target(position: Any, own_bar: float, tempo: 
 
 # ---- layer 2: the command bus ---------------------------------------------------------------------------------------
 UI_KINDS = {
+    "project.open",
+    "project.advance",
     "song.new",
     "song.save",
     "song.save_as",

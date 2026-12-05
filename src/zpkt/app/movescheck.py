@@ -668,7 +668,7 @@ def check(
         if origin is not None and held is not None:
             try:
                 for slot in made:
-                    client.submit("moves.drop", {"slot": slot})
+                    client.submit("moves.drop", {"slot": slot, "forget": True})
                 if not restored:
                     for lane in collage(client)["lanes"]:
                         for c in lane["clips"]:

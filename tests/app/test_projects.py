@@ -113,3 +113,96 @@ def test_there_are_at_most_eight_versions_and_a_broken_file_is_no_versions(rig):
         ask("moves.add", st={"hist": []})
     (rig / "sets" / "collage" / "song_plain" / "versions.json").write_text("{not json")
     assert ask("moves.read")[1]["slots"] == []
+
+
+def test_project_toml_is_written_as_it_is_read(rig):
+    folder = project(
+        rig, "HW9", 'title = "Nine \\"9\\""\nstate = "shelved"\nstep = "collage"\n[steps.collage]\nset = "song_nine"\n'
+    )
+    one = projects.read(folder)
+    one["steps"]["drums"], one["step"] = "song_HW9_drums", "drums"
+    projects.write(one)
+    assert projects.read(folder) == one
+    assert projects.step_title(one, "drums") == 'Nine "9" II drums'
+
+
+def test_a_forgotten_version_leaves_no_trace(rig):
+    ask("moves.add", st={"hist": []})
+    ask("moves.add", st={"hist": []})
+    ask("moves.drop", slot=2, forget=True)
+    ask("moves.drop", slot=1, forget=True)
+    kept = json.loads((rig / "sets" / "collage" / "song_plain" / "versions.json").read_text())
+    assert kept == {"on": 0, "next": 1, "slots": {}, "gone": []}
+
+
+class FakeDesk:
+    home_set = "HW002_home"
+    conn = None
+
+    def __init__(self, name):
+        self.settings = type("S", (), {"set_name": name})()
+
+    def use_song(self, name):
+        self.settings.set_name = name
+
+
+@pytest.fixture
+def stage(rig, monkeypatch):
+    """HW9 with its collage set open in a Live that saves and opens at once."""
+    from zpkt.app import songs
+    from zpkt.live import session
+
+    monkeypatch.setenv("ZPKT_SET_PREFIXES", "song_")
+    config.rig.cache_clear()
+    folder = project(rig, "HW9", 'title = "Nine"\n[steps.collage]\nset = "song_nine"\n', sets=["song_nine"])
+    (folder / "song_nine.als").write_bytes(b"the collage")
+    live = {"front": "song_nine", "saved": [], "opened": []}
+    monkeypatch.setattr(songs, "_front", lambda: live["front"])
+    monkeypatch.setattr(session, "save", lambda name: live["saved"].append(name) or True)
+
+    def open_set(conn, name, save_current=True, **more):
+        assert config.rig().set_path(name).is_file()
+        live["opened"].append(name)
+        live["front"] = name
+        return 1.0
+
+    monkeypatch.setattr(session, "open_set", open_set)
+    monkeypatch.setattr(songs.openset, "open_set_name", lambda conn: live["front"])
+    return folder, live, FakeDesk("song_nine")
+
+
+def test_the_next_step_starts_from_the_set_as_it_stands(stage):
+    folder, live, desk = stage
+    code, body = projects.project_advance(desk, Command("project.advance", "you", {}))
+    assert code == 200 and body["name"] == "song_HW9_drums" and body["step"] == "drums", body
+    assert (folder / "song_HW9_drums.als").read_bytes() == b"the collage"  # a copy, made after the save
+    assert live["saved"] == ["song_nine"] and live["opened"] == ["song_HW9_drums"]
+    assert desk.settings.set_name == "song_HW9_drums" and body["current"] == "HW9"
+    now = projects.read(folder)
+    assert now["step"] == "drums" and now["steps"] == {"collage": "song_nine", "drums": "song_HW9_drums"}
+    steps = body["projects"][0]["steps"]
+    assert [s["open"] for s in steps[:3]] == [False, True, False] and steps[0]["exists"]
+    with pytest.raises(Exception, match="belongs to no project"):
+        projects.project_advance(FakeDesk("song_plain"), Command("project.advance", "you", {}))
+
+
+def test_a_step_that_has_a_set_is_opened_and_not_started_again(stage):
+    folder, live, desk = stage
+    projects.project_advance(desk, Command("project.advance", "you", {}))
+    code, body = projects.project_open(desk, Command("project.open", "you", {"id": "HW9", "step": "collage"}))
+    assert code == 200 and live["front"] == "song_nine" and desk.settings.set_name == "song_nine", body
+    assert projects.read(folder)["step"] == "collage"
+    with pytest.raises(Exception, match="has a set for drums already"):
+        projects.project_advance(desk, Command("project.advance", "you", {}))
+    with pytest.raises(Exception, match="no set for the step"):
+        projects.project_open(desk, Command("project.open", "you", {"id": "HW9", "step": "mix"}))
+    with pytest.raises(Exception, match="no project"):
+        projects.project_open(desk, Command("project.open", "you", {"id": "HW1", "step": "mix"}))
+
+
+def test_live_on_another_set_starts_nothing(stage):
+    folder, live, desk = stage
+    live["front"] = "someone_elses"
+    code, body = projects.project_advance(desk, Command("project.advance", "you", {}))
+    assert code == 409 and "someone_elses" in body["error"]
+    assert not (folder / "song_HW9_drums.als").exists() and projects.read(folder)["steps"] == {"collage": "song_nine"}
