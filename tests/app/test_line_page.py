@@ -85,3 +85,13 @@ def test_a_change_of_live_says_what_it_does():
     js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
     assert "function liveChange(e)" in js and "st.does || st.text" in js
     assert "`${toolWord(e.tool_name)}: ${change.why}`" in js
+
+
+def test_the_page_has_transport_keys_and_a_ruler_that_seeks():
+    """Anthony, 5 December 2026: "Add transport controls"."""
+    static = Path(line_commands.__file__).parent / "static"
+    html = (static / "line" / "index.html").read_text()
+    js = (static / "shell" / "line.js").read_text()
+    assert 'id="tstart"' in html and 'id="tplay"' in html
+    assert 'move(L.state.playing ? "stop" : "play")' in js and 'move("seek", {beat: 0})' in js
+    assert 'e.target.closest(".ruler .tr")' in js

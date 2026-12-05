@@ -123,6 +123,7 @@
   }
 
   function head() {
+    keys();
     const h = $("#tlhead"), pos = L.state.pos;
     if (pos == null || !L.song) { h.style.display = "none"; return; }
     const bar = pos / per() + 1, [a, z] = span();
@@ -159,9 +160,30 @@
     if (going) return;
     capTimer = setTimeout(() => { c.classList.add("fade"); capTimer = setTimeout(() => { c.hidden = true; }, 450); }, Math.max(5000, (p.say || "").length * 90));
   }
+  // ---- transport (Anthony, 5 December 2026: "Add transport controls"): to the start, play / stop, and a tap on the
+  // ruler puts the playhead on that bar. The person's own acts ("transport" from you), as on /app/.
+  function keys() {
+    const on = !!L.state.playing, k = $("#tplay");
+    k.setAttribute("aria-pressed", String(on));
+    k.setAttribute("aria-label", on ? "Stop" : "Play");
+    $("#tplayicon").setAttribute("d", on ? "M7 7h10v10H7z" : "M8 5v14l11-7z");
+  }
+  async function move(action, args) {
+    const r = await command("transport", {action, ...(args || {})});
+    if (!r.ok) caption({bar: null, cmd: "Transport", say: r.body.error || "Live did not answer."}, true);
+    else if (action === "play" || action === "stop") { L.state.playing = action === "play"; keys(); }
+  }
+  $("#tplay").addEventListener("click", () => move(L.state.playing ? "stop" : "play"));
+  $("#tstart").addEventListener("click", () => move("seek", {beat: 0}));
   $("#tl").addEventListener("click", e => {
     const b = e.target.closest("[data-pin]");
     if (b) return caption(L.pins[+b.dataset.pin]);
+    const tr = e.target.closest(".ruler .tr");
+    if (tr && !e.target.closest(".mk, .nt")) {
+      const r = tr.getBoundingClientRect(), [a, z] = span();
+      const bar = Math.max(1, Math.floor(a + (e.clientX - r.left) / r.width * (z - a + 1)));
+      return move("seek", {beat: (bar - 1) * per()});
+    }
     if (e.target.closest("#tlcap") && !L.running) { clearTimeout(capTimer); $("#tlcap").hidden = true; }
   });
 
