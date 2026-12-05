@@ -140,6 +140,9 @@
     $("#lfacts").textContent = [L.state.tempo ? `${+(+L.state.tempo).toFixed(2)} BPM` : "", L.song ? `${L.song.bars} bars` : ""].filter(Boolean).join(" · ");
   }
 
+  // The timeline's agent runs on Sonnet 5.5 (Anthony, 5 December 2026: "I want to use sonnet 5.5"); Ask keeps its own.
+  const MODEL = "claude-sonnet-5-5";
+
   // ---- the activity line (Anthony, 5 December 2026: "Show me thinking and activity in a scrolling and looping ...
   // marquee where the current activity line is. Don't obscure the timeline anymore"). Nothing is drawn over the
   // timeline: while a turn runs the line follows the newest thinking, activity or answer (its end in view); the last
@@ -341,7 +344,7 @@
     const marks = L.marks.map(m => `${m.label || "mark"} ${m.bars[0]}-${m.bars[1]}`).join(", ");
     const ctx = `[timeline: ${set}, bars ${a}-${z} in view${marks ? `; marks: ${marks}` : ""}${L.lanes.length ? `; lanes: ${L.lanes.map(l => `${l.name} = ${l.file}`).join("; ")}` : ""}]`;
     busy(true, "Sending"); L.mine = true; L.turnBar = null;
-    const r = await fetch(`${API}/sessions/${L.sid}/messages`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({prompt: `${text}\n\n${ctx}`, engine: "claude", mode: "auto"})});
+    const r = await fetch(`${API}/sessions/${L.sid}/messages`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({prompt: `${text}\n\n${ctx}`, engine: "claude", model: MODEL, mode: "auto"})});
     if (r.ok) $("#cmdin").value = "";
     else { busy(false); L.mine = false; const b = await r.json().catch(() => ({})); caption({bar: null, cmd: text, say: b.error || "The agent did not start."}, true); }
   });

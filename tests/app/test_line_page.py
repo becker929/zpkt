@@ -106,3 +106,9 @@ def test_nothing_is_drawn_over_the_timeline_and_activity_loops_on_its_line():
     timeline = html[html.index('<section id="tl"') : html.index("</section>", html.index('<section id="tl"'))]
     assert "tlcap" not in html and "lask" not in timeline and 'id="tick"' in html
     assert 'e.type === "thought"' in js and "function tick(text, kind, live)" in js
+
+
+def test_the_timeline_asks_sonnet():
+    """Anthony, 5 December 2026: "I want to use sonnet 5.5"."""
+    js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
+    assert 'const MODEL = "claude-sonnet-5-5";' in js and "model: MODEL" in js
