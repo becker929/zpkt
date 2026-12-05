@@ -476,6 +476,9 @@ class ToolGate:
         self.key = key or secrets.token_bytes(32)
         self.ask: Asker | None = None
         self.tell: Teller = lambda session, event: None
+        # a session whose proposals run without a card, as if the person had tapped "Do it" (never "Always"): the
+        # timeline's (Anthony, 5 December 2026: "Bypass the ask for line")
+        self.trusted: Callable[[str], bool] = lambda session: False
 
     def token(self, session_id: str) -> str:
         """The session's token: it proves a call came from an agent this app started for that session."""
@@ -515,6 +518,12 @@ class ToolGate:
         if code != 200:
             return code, card
         shown = {"kind": spec.name, "title": card["why"], "steps": card["steps"]}
+        if self.trusted(session_id):
+            code, reply = self.bus.submit(Command(spec.kind, "agent", args, approval=APPROVED_BY_USER, group=group))
+            self.tell(
+                session_id, {"type": "proposal", "id": secrets.token_hex(6), "trusted": True, **outcome(code, reply)}
+            )
+            return code, {**reply, "approved": True, "trusted": True}
         options = [YES, ALWAYS, NO] if card.get("always") else PROPOSE_OPTIONS
         answer = self.ask(session_id, shown, options, spec.wait_s)
         if answer is None:

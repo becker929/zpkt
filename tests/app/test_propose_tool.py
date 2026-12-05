@@ -242,3 +242,23 @@ def test_the_tool_is_described_and_its_commands_are_registered(asked):
     props = tool.schema["properties"]["steps"]["items"]["properties"]
     assert {"remove", "new_track", "name", "code", "does", "set", "add", "device", "move"} <= set(props)
     assert [t.name for t in tools.TOOLS if t.check] == ["propose_live"]
+
+
+def test_a_timeline_conversation_runs_its_proposal_without_a_card(asked):
+    """Anthony, 5 December 2026: "Bypass the ask for line". The proposal runs as if "Do it" had been tapped, never
+    "Always"; Ask's own conversations still wait for the card."""
+    rig = asked.rig
+    asked.ask.kind_guides["line"] = "the timeline"
+    asked.ask.trusted_kinds.add("line")
+    s = asked.ask.main("work", kind="line")
+    p = script(asked, "claude", Call("propose_live", SMALL), text("done"))
+    code, body = rig.post(f"{API}/sessions/{s['id']}/messages", {"prompt": "go on", "engine": "claude"})
+    assert code == 200, body
+    assert asked.ask.wait_idle()
+    ((code, reply),) = p.replies
+    assert code == 200 and reply["ok"] and reply["approved"] and reply["trusted"], reply
+    assert events(asked, s["id"], "permission") == []
+    (prop,) = events(asked, s["id"], "proposal")
+    assert prop["trusted"] is True
+    assert kinds(asked) == [("live.propose.check", 200), ("live.propose", 200)]
+    assert not reply.get("always")

@@ -15,7 +15,7 @@
     marks: [], notes: [], lanes: [],   // the app's state for the set (line.read)
     pins: [],            // earlier commands: {bar, cmd, say}
     sid: null, next: 0, running: false, turn: null, started: 0, mine: false, turnBar: null,
-    hist: null, songs: null, projects: null, sheet: false, busy: "",
+    hist: null, songs: null, projects: null, sheet: false, busy: "", closed: "", ask: null,
     shapes: new Map(),   // file|bpm -> render.measure shape (or a promise)
   };
 
@@ -230,6 +230,8 @@
       return;
     }
     if (e.type === "tool_use" && live) return busy(true, toolWord(e.tool_name));
+    if (e.type === "permission") { L.ask = e; askCard(); if (live) busy(true, "Asking you"); return; }
+    if (e.type === "permission_answer") { if (L.ask && L.ask.id === e.id) { L.ask = null; askCard(); if (live) busy(true, e.answered === "no" ? "Thinking" : "Changing Live"); } return; }
     if (e.type === "run_end" || e.type === "error") {
       const say = clean(L.turn.text), failed = e.type === "error" || (e.error && !say);
       if (live && L.mine) {
@@ -238,10 +240,35 @@
         if (L.pins.length > 40) L.pins.shift();
         caption(p, failed);
       }
-      L.turn = null;
+      L.turn = null; L.ask = null; askCard();
       if (live) { busy(false); L.mine = false; L.turnBar = null; draw(); }
     }
   }
+
+  // The agent asks before it changes Live in a way History cannot take back (propose_live), or for anything else the
+  // tool gate holds. The page shows the card and answers it: "Do it" or "Don't". "Always" stays on /app/'s Ask.
+  function askCard() {
+    const el = $("#lask"), e = L.ask;
+    el.hidden = !e;
+    if (!e) { el.innerHTML = ""; return; }
+    const t = e.tool || {}, steps = t.steps || [];
+    const items = steps.length
+      ? steps.map(st => `<li>${esc(st.text || st.name || "")}${st.no_undo ? "<small>no undo</small>" : ""}</li>`).join("")
+      : (t.paths || []).map(x => `<li>${esc(x)}</li>`).join("");
+    const opts = (e.options || []).filter(o => o.kind === "allow_once" || o.kind === "reject_once");
+    el.innerHTML = `<b id="laskt">${esc(t.title || t.why || "The agent asks to go on")}</b>${items ? `<ol>${items}</ol>` : ""}<div class="ko">${opts.map(o => `<button type="button" class="${o.kind === "allow_once" ? "do" : ""}" data-o="${esc(o.id)}">${esc(o.name)}</button>`).join("")}</div>`;
+  }
+  $("#lask").addEventListener("click", async ev => {
+    const b = ev.target.closest("[data-o]");
+    if (!b || !L.ask) return;
+    const id = L.ask.id;
+    $("#lask").querySelectorAll("button").forEach(x => { x.disabled = true; });
+    const r = await fetch(`${API}/sessions/${L.sid}/permission`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id, option: b.dataset.o})}).catch(() => null);
+    if (!r || !r.ok) {
+      if (L.ask && L.ask.id === id) { L.ask = null; askCard(); }
+      caption({bar: null, cmd: "Answer", say: "That question had already ended."}, true);
+    }
+  });
 
   async function openConversation() {
     const m = await (await fetch(`${API}/main?kind=line`)).json();
@@ -301,38 +328,63 @@
   const titleOf = name => { const x = L.songs && L.songs.songs.find(s => s.name === name); return x ? x.title : name; };
   function sheet() {
     const el = $("#lsheet");
+    if (L.closed && !L.sheet) L.sheet = "closed";
     el.hidden = !L.sheet;
+    el.classList.toggle("full", L.sheet === "closed");
     if (!L.sheet) return;
     const d = L.songs || {songs: []}, busy = L.busy, off = busy ? "disabled" : "";
     const now = (L.song && L.song.set) || L.state.set || "";
-    const head = `<div class="sh"><h3>${esc(titleOf(now))}</h3>${busy ? `<span class="busy" role="status">${esc(busy)}</span>` : ""}<button type="button" class="k" data-s="close" aria-label="Close">${X}</button></div>`;
-    const form = L.sheet === "saveas" || L.sheet === "new"
+    const closed = L.sheet === "closed";
+    const head = closed
+      ? `<div class="sh"><h3>Songs</h3>${busy ? `<span class="busy" role="status">${esc(busy)}</span>` : ""}</div>`
+      : `<div class="sh"><h3>${esc(titleOf(now))}</h3>${busy ? `<span class="busy" role="status">${esc(busy)}</span>` : ""}<button type="button" class="k" data-s="hide" aria-label="Hide">${X}</button></div>`;
+    const form = closed
+      ? `<div class="sh" role="group" aria-label="Songs"><button type="button" class="k" data-s="new" ${off}>New song</button></div>`
+      : L.sheet === "saveas" || L.sheet === "new"
       ? `<form id="lsform"><input id="lsname" maxlength="48" autocomplete="off" enterkeyhint="done" placeholder="${L.sheet === "new" ? "Name of the new song" : "Name of this version"}" aria-label="${L.sheet === "new" ? "Name of the new song" : "Name of this version"}"><button class="k on" type="submit" ${off}>${L.sheet === "new" ? "Make" : "Save"}</button><button class="k" type="button" data-s="back">Cancel</button></form>`
-      : `<div class="sh" role="group" aria-label="This song"><button type="button" class="k" data-s="save" ${off}>Save</button><button type="button" class="k" data-s="saveas" ${off}>New version</button><button type="button" class="k" data-s="new" ${off}>New song</button></div>`;
+      : `<div class="sh" role="group" aria-label="This song"><button type="button" class="k" data-s="save" ${off}>Save</button><button type="button" class="k" data-s="saveas" ${off}>New version</button><button type="button" class="k" data-s="new" ${off}>New song</button><button type="button" class="k" data-s="shut" ${off}>Close</button></div>`;
     const cur = L.projects && L.projects.current;
     const projs = ((L.projects && L.projects.projects) || []).map(p => {
       const last = p.steps.reduce((a, st, i) => (st.set ? i : a), -1), here = p.id === cur;
       const keys = p.steps.map((st, i) => {
         const next = here && i === last + 1 && p.state === "open";
-        const what = st.open ? 'aria-pressed="true" disabled' : st.set && st.exists ? `data-s="popen" data-p="${esc(p.id)}" data-step="${esc(st.key)}" ${off}` : next ? `data-s="pnext" ${off}` : "disabled";
+        const what = st.open && closed ? `data-s="reopen" data-name="${esc(st.set)}" ${off}` : st.open ? 'aria-pressed="true" disabled' : st.set && st.exists ? `data-s="popen" data-p="${esc(p.id)}" data-step="${esc(st.key)}" ${off}` : next ? `data-s="pnext" ${off}` : "disabled";
         return `<button type="button" class="k ${st.open ? "on" : ""} ${next ? "next" : ""}" ${what} aria-label="${esc(p.title)}, step ${esc(st.numeral)} ${esc(st.title)}${st.open ? ": open now" : next ? ": start it from this set" : ""}">${esc(st.numeral)}</button>`;
       }).join("");
       return `<div class="row2"><span class="nm">${esc(p.title)}${p.state !== "open" ? `<small>${esc(p.state)}</small>` : ""}</span><span class="steps">${keys}</span></div>`;
     }).join("");
-    const songs = d.songs.map(x => `<div class="row2"><span class="nm">${esc(x.title)}<small>${esc(x.name)}</small></span>${x.current ? '<span class="busy">open</span>' : `<button type="button" class="k" data-s="open" data-name="${esc(x.name)}" ${off}>Open</button>`}</div>`).join("");
+    const songs = d.songs.map(x => `<div class="row2"><span class="nm">${esc(x.title)}<small>${esc(x.name)}</small></span>${x.current && !closed ? '<span class="busy">open</span>' : x.current ? `<button type="button" class="k on" data-s="reopen" data-name="${esc(x.name)}" ${off}>Open</button>` : `<button type="button" class="k" data-s="open" data-name="${esc(x.name)}" ${off}>Open</button>`}</div>`).join("");
     el.innerHTML = head + form + `<div class="rows">${projs}${songs || `<div class="row2"><span class="nm">${L.songs ? "No songs yet." : "Loading"}</span></div>`}</div>`;
     const rows = el.querySelector(".rows");  // what does not fit is left off: nothing scrolls
     while (rows.children.length > 1 && rows.scrollHeight > rows.clientHeight + 1) rows.lastElementChild.remove();
     if ($("#lsname") && !busy) $("#lsname").focus({preventScroll: true});
+  }
+  // Close (Anthony, 5 December 2026: save, then back to the song list). Live always has a set open, so closing is
+  // the page's: the song is saved, Live stops, and the list stands in for the timeline until a song is opened, also
+  // after a reload (kept per set in this browser).
+  const CLOSED = "zpkt-line-closed";
+  function setClosed(name) {
+    L.closed = name;
+    try { name ? localStorage.setItem(CLOSED, name) : localStorage.removeItem(CLOSED); } catch (e) { /* private mode */ }
+    document.body.classList.toggle("closed", !!name);
+  }
+  async function shut() {
+    const name = (L.song && L.song.set) || L.state.set || "";
+    L.busy = "Saving"; sheet();
+    const r = await command("song.save", {});
+    L.busy = "";
+    if (!r.ok) { sheet(); caption({bar: null, cmd: "Close", say: r.body.error || "The song was not saved."}, true); return; }
+    if (L.state.playing) await command("transport", {action: "stop"});
+    setClosed(name); L.sheet = "closed"; sheet(); loadSongs();
   }
   const X = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
   async function songCmd(kind, args, label) {
     L.busy = label; sheet();
     const r = await command(kind, args);
     L.busy = "";
-    if (!r.ok) { L.sheet = "main"; sheet(); caption({bar: null, cmd: label, say: r.body.error || "That did not work."}, true); return; }
+    if (!r.ok) { L.sheet = L.closed ? "closed" : "main"; sheet(); caption({bar: null, cmd: label, say: r.body.error || "That did not work."}, true); return; }
     if (kind === "song.save") { L.sheet = "main"; caption({bar: null, cmd: "Save", say: r.body.saved ? "Saved." : "Nothing new to save."}); }
-    else { L.sheet = false; caption({bar: null, cmd: label, say: `Now on ${titleOf(r.body.name) || r.body.name}.`}); }
+    else { setClosed(""); L.sheet = false; caption({bar: null, cmd: label, say: `Now on ${titleOf(r.body.name) || r.body.name}.`}); }
     loadSongs();
   }
   $("#lset").addEventListener("click", () => { L.sheet = L.sheet ? false : "main"; sheet(); if (L.sheet) loadSongs(); });
@@ -340,8 +392,10 @@
     const b = e.target.closest("[data-s]");
     if (!b || b.disabled) return;
     const w = b.dataset.s;
-    if (w === "close") { L.sheet = false; sheet(); }
-    else if (w === "back") { L.sheet = "main"; sheet(); }
+    if (w === "hide") { L.sheet = false; sheet(); }
+    else if (w === "shut") shut();
+    else if (w === "reopen") { setClosed(""); L.sheet = false; sheet(); caption({bar: null, cmd: "Open", say: `Now on ${titleOf(b.dataset.name)}.`}); }
+    else if (w === "back") { L.sheet = L.closed ? "closed" : "main"; sheet(); }
     else if (w === "saveas" || w === "new") { L.sheet = w; sheet(); }
     else if (w === "save") songCmd("song.save", {}, "Saving");
     else if (w === "open") songCmd("song.open", {name: b.dataset.name}, "Opening");
@@ -369,13 +423,18 @@
       if (m.t === "full") { L.state = m.state || {}; facts(); head(); }
       else if (m.t === "pos") { L.state.pos = m.b; L.state.playing = m.p; head(); }
       else if (m.t === "arr") readSong();
-      else if (m.t === "song") { L.view = null; L.lanes = []; readSong(); loadLine(); loadHist(); }
+      else if (m.t === "song") { if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; sheet(); } L.view = null; L.lanes = []; readSong(); loadLine(); loadHist(); }
       else if (m.t === "line") { loadLine(); if (m.page && L.mine && m.group === `ask-${L.sid}`) pageAct(m.page); }
       else if (m.t === "hist") { L.hist = m; undoKeys(); }
     };
   }
   window.addEventListener("resize", () => draw());
-  readSong().then(live);
+  readSong().then(() => {  // a song closed in this browser stays closed until one is opened
+    let was = "";
+    try { was = localStorage.getItem(CLOSED) || ""; } catch (e) { /* private mode */ }
+    const now = (L.song && L.song.set) || L.state.set || "";
+    if (was && was === now) { setClosed(was); sheet(); loadSongs(); } else if (was) setClosed("");
+  }).then(live);
   loadLine(); loadHist();
   openConversation().catch(() => caption({bar: null, cmd: "", say: "The agent's conversation could not be opened."}, true));
   // A whole turn through the same way as the agent's (the checks use it: zpkt.app.linecheck). Nothing is sent to the

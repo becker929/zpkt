@@ -1245,13 +1245,17 @@ Make it stateful").
   changes back together with Live's. The pages are told with `{"t": "line"}`.
 - **Songs and versions** are the app's: the songs sheet lists the projects with their seven steps (`project.open`,
   `project.advance`) and the songs (`song.open`), with Save, New version (`song.save_as`) and New song
-  (`song.new`). A new version and a new step start with a copy of the timeline they came from.
+  (`song.new`). A new version and a new step start with a copy of the timeline they came from. Close (Anthony: "save, then back to the song list") is the
+  page's, since Live always has a set open: it saves the song, stops Live, and shows the song list in place of the
+  timeline, also after a reload in that browser, until a song is opened (Open on the closed song just shows it again).
 - **The agent** has the tool `timeline` (`line.apply`, a make: an agent may). Its conversation is the workspace's
   main session of kind `line` (`GET /app/ask/api/main?kind=line`), apart from Ask's, with the guide
   `static/line/agent-line.md` after the usual one (`Ask.kind_guides`). It answers in one sentence, which the page
   shows as a caption as it streams, then as a pin at the first bar it marked. `focus`, `play` and `stop` are the
   page's: the reply's and the event's `page`, carried out only by the page that sent that turn (the event's
-  `group` is `ask-<session>`), as the person's own act (`transport` from `you`).
+  `group` is `ask-<session>`), as the person's own act (`transport` from `you`). Its `propose_live` runs without a card, as if "Do it"
+  had been tapped (Anthony: "Bypass the ask for line"; `Ask.trusted_kinds`, `ToolGate.trusted`; never "Always").
+  Anything else that still asks shows its card above the command line with "Do it" and "Don't".
 - **`zpkt app check-line`** (`linecheck.py`) drives the page in WebKit at a phone's size with Live and the sound in
   the loop: page, songs, labels, undo, lane, listen (the app's tone through the page's player), live-ready (the
   400 Hz tone on a free collage lane, else the song itself), play, stream, heard, stop, put-back; `--agent` adds one

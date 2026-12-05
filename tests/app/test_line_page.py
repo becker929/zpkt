@@ -58,3 +58,15 @@ def test_the_guide_names_every_action_and_the_page_does_its_own():
     for action in line_commands.PAGE_ACTS:
         assert f'a.do === "{action}"' in js, action
     assert "```line" not in guide  # the actions go through the timeline tool, never as text
+
+
+def test_the_page_answers_the_agents_questions_without_always():
+    """A turn that asks (propose_live) waits for the person: /line/ shows the card and answers it, "Do it" or
+    "Don't" (Anthony, 5 December 2026: "Zpkt keeps 'asking you' and then doing nothing")."""
+    static = Path(line_commands.__file__).parent / "static"
+    js = (static / "shell" / "line.js").read_text()
+    html = (static / "line" / "index.html").read_text()
+    assert 'id="lask"' in html
+    assert 'e.type === "permission"' in js and 'e.type === "permission_answer"' in js
+    assert "/permission`" in js
+    assert 'o.kind === "allow_once" || o.kind === "reject_once"' in js  # never "Always" from this page

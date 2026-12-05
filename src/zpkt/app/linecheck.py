@@ -7,7 +7,8 @@ it, and what the page's player hands the audio output (zpkt.app.audiocheck, zpkt
 
     page        /line/ loads: the song's lanes, the conversation, no scroll, no error
     labels      many marks and notes at once: kept by the app, no two names overlap, the caption and a pin show
-    songs       the song's name opens the songs sheet: projects with their steps, songs, Save, New version, New song
+    songs       the songs sheet: projects with their steps, songs, Save, New version, New song; Close saves and leaves the
+                list (kept over a reload); Open brings the timeline back
     undo        the head's undo takes them away and redo brings them back (the app's History), then undo again
     lane        a measured lane (render.measure, detail "shape") is drawn, a cell per bar
     listen      the page's Listen button plays the app's test tone as sent (400 Hz, -8 dBFS)
@@ -215,15 +216,34 @@ def check(
                 " keys: [...document.querySelectorAll('#lsheet [data-s]')].map(b => b.dataset.s),"
                 " scroll: document.querySelector('#lsheet .rows').scrollHeight - document.querySelector('#lsheet .rows').clientHeight})"
             )
-            page.page.locator('#lsheet [data-s="close"]').click()
+            page.page.locator('#lsheet [data-s="hide"]').click()
             page.until("document.querySelector('#lsheet').hidden", 4000)
-            need = {"save", "saveas", "new", "close"}
+            # Close: saved, then the song list is the page; Open on the same song brings the timeline back
+            page.page.locator("#lset").click()
+            page.page.locator('#lsheet [data-s="shut"]').click()
+            page.until(
+                "document.querySelector('#lsheet.full') && !!document.querySelector('#lsheet [data-s=\"reopen\"]')",
+                30000,
+            )
+            gone = page.js("getComputedStyle(document.querySelector('#cmd')).visibility === 'hidden'")
+            page.page.reload()
+            page.until("!!document.querySelector('#lsheet.full [data-s=\"reopen\"]')", 15000)
+            page.page.locator('#lsheet [data-s="reopen"]').first.click()
+            page.until("document.querySelector('#lsheet').hidden && !document.body.classList.contains('closed')", 4000)
+            need = {"save", "saveas", "new", "shut", "hide"}
             if not need <= set(sh["keys"]):
                 done(s.fail(f"the sheet lacks {sorted(need - set(sh['keys']))}", **sh))
+            elif not gone:
+                done(s.fail("closed, but the command line still shows", **sh))
             elif sh["scroll"] > 1:
                 done(s.fail("the sheet's list scrolls", **sh))
             else:
-                done(s.ok(f"{sh['rows']} rows, {sh['steps']} step keys; Save, New version, New song; closes", **sh))
+                done(
+                    s.ok(
+                        f"{sh['rows']} rows, {sh['steps']} step keys; Save, New version, New song; Close saves and shows the list, also after a reload, Open brings it back",
+                        **sh,
+                    )
+                )
         except Exception as exc:
             done(s.fail(f"the songs sheet did not open: {str(exc).splitlines()[0][:200]}"))
 
