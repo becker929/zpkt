@@ -71,7 +71,7 @@ jobs:
           T="tests/app/test_midi_adapter.py tests/app/test_ask_service.py tests/app/test_ask_http.py"
           S="--shard ${{ matrix.shard }}/4"
           ok() { "$@" || [ $? -eq 5 ]; }  # 5: every test of that command is in another shard
-          ok uv run --all-extras pytest -q -p no:cacheprovider -n auto $S $(printf -- '--ignore=%s ' $T)
+          ok uv run --all-extras pytest -q -p no:cacheprovider -n auto --durations=10 $S $(printf -- '--ignore=%s ' $T)
           ok uv run --all-extras pytest -q -p no:cacheprovider $S $T
 
   app-browser:
