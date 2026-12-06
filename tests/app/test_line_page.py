@@ -138,3 +138,12 @@ def test_the_clips_show_what_they_play_and_the_tracks_zoom():
     assert 'command("arrangement.clips")' in js and 'command("arrangement.peaks"' in js
     assert "function wave(" in js and "function notes(" in js and "function setRows(" in js
     assert 'data-z="${d}"' in js and '"tall"' in js and '"short"' in js
+
+
+def test_a_pan_moves_what_is_drawn_and_glides_and_clips_stay_off_the_names():
+    """Anthony, 6 December 2026: "Horizontal panning is too slow and insensitive. Fix both types of pans to be
+    smoother and faster" and "The clips cover the track names on the left"."""
+    static = Path(line_commands.__file__).parent / "static" / "shell"
+    js, css = (static / "line.js").read_text(), (static / "line.css").read_text()
+    assert "function shift()" in js and "function glide(" in js and "function placeRows()" in js
+    assert "overflow:hidden}" in css.split(".row>.tr{", 1)[1].split("\n", 1)[0]

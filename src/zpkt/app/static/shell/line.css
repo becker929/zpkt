@@ -38,7 +38,15 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #tlrows{flex:1;min-height:0;display:flex;flex-direction:column;padding:4px 0 6px}
 .row{display:flex;align-items:stretch;min-height:0}
 .row>.ln{flex:none;width:72px;padding:0 6px 0 8px;font-size:10px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:4px;box-sizing:border-box}
-.row>.tr{flex:1;min-width:0;position:relative;margin-right:8px}
+.row>.tr{flex:1;min-width:0;position:relative;margin-right:8px;overflow:hidden}
+/* the drawn layer: the view and a view's width each side; a pan moves it at once (line.js shift) */
+.tx{position:absolute;top:0;bottom:0;left:-100%;width:300%;transform-origin:33.3333% 0;will-change:transform}
+.ruler>.tr{overflow:visible;clip-path:inset(-20px 0 -3000px 0)}
+/* the tracks: all fit, or (zoomed) rows of --rh moved up and down */
+.trks{flex:1 1 0;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.trkin{flex:1;min-height:0;display:flex;flex-direction:column}
+#tl.vz .trkin{flex:none;will-change:transform}
+#tl.vz .trk{flex:none;height:var(--rh);max-height:none}
 .cd{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%}
 
 /* the ruler: bar numbers, locators, marks, notes, pins of earlier commands */
@@ -74,7 +82,6 @@ body.closed #cmd,body.closed header{visibility:hidden}
 .trk .rg span{display:block;font-size:9px;line-height:1;padding:2px 3px;color:#111;white-space:nowrap;overflow:hidden}
 #tl.thin .trk .rg span,#tl.thin .trk .ln{font-size:0}
 #tl.thin .trk .ln .cd{width:5px;height:5px}
-#tl.vz .trk{max-height:none}
 /* what plays in a clip: the file's outline or the notes, over the clip's colour */
 .trk .rg .cc{position:absolute;top:0;height:100%;pointer-events:none;overflow:visible}
 .trk .rg .cc path,.trk .rg .cc rect{fill:rgba(0,0,0,.5)}
