@@ -103,7 +103,7 @@
       let top = 0;
       for (let i = i0; i < i1; i++) if (v[i] > top) top = v[i];
       if (!top) continue;
-      const h = Math.max(1, Math.sqrt(top / 255) * 46);
+      const h = Math.max(1, top / 255 * 48);  // linear: a loud, mastered file still shows its shape
       d += `M${(b0 - from).toFixed(3)} ${(50 - h).toFixed(1)}h${step.toFixed(3)}v${(2 * h).toFixed(1)}h${(-step).toFixed(3)}z`;
     }
     return d ? `<path d="${d}"/>` : "";
