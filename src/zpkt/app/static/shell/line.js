@@ -17,6 +17,9 @@
     sid: null, next: 0, running: false, turn: null, started: 0, mine: false, turnBar: null,
     hist: null, songs: null, projects: null, sheet: false, busy: "", closed: "", ask: null,
     shapes: new Map(),   // file|bpm -> render.measure shape (or a promise)
+    rows: null,          // [first track row, rows in view]; null: all the tracks
+    clips: {},           // arrangement.clips: region id -> what the clip plays (audio file and warp, or notes)
+    peaks: new Map(),    // file -> arrangement.peaks {rate, peaks} (or a promise, or null when it failed)
   };
 
   async function command(kind, args = {}) {
@@ -53,6 +56,106 @@
     setView(a + at * n - at * nn, nn);
   }
 
+  // ---- vertical zoom (Anthony, 6 December 2026: "The timeline needs vertical zoom"): L.rows is [first row, rows in
+  // view] of the tracks; null shows them all, squeezed to fit. Zoomed in, rows grow past their usual height. The keys
+  // beside the horizontal ones, a pinch that spreads up and down, a drag up or down, or Alt with the wheel.
+  function setRows(a, n) {
+    const all = shownTracks().length;
+    n = Math.max(1, Math.round(n));
+    if (n >= all) L.rows = null;
+    else L.rows = [Math.min(all - n, Math.max(0, Math.round(a))), n];
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+  }
+  const rowSpan = () => L.rows || [0, L.song ? shownTracks().length : 0];
+  function zoomRows(f) {
+    const [a, n] = rowSpan(), nn = Math.max(1, Math.round(n * f));
+    setRows(a + (n - nn) / 2, nn);
+  }
+
+  // ---- what plays in a clip (Anthony, 6 December 2026: "render waveform/midi in the clips"): an audio clip's file
+  // as its loudest sample per column, placed by the clip's warp markers; a MIDI clip's notes as bars, low to high.
+  // Drawn only for the part of the clip in view, in beats across (the SVG stretches to the clip's width).
+  function inClip(c, beat) {  // arrangement beat -> the clip's own beat (warped, MIDI) or second (unwarped)
+    let x = c.sm + (beat - c.start);
+    if (c.kind === "audio" && !c.warping) x = c.sm + (beat - c.start) * 60 / (+L.state.tempo || 120);
+    if (c.looping && c.le > c.ls && x >= c.le) x = c.ls + (x - c.ls) % (c.le - c.ls);
+    return x;
+  }
+  function secondOf(c, b) {  // the clip's beat -> seconds into its file, along its warp markers
+    const m = c.markers || [];
+    if (m.length < 2) return b * 60 / (+L.state.tempo || 120);
+    let k = 0;
+    while (k < m.length - 2 && m[k + 1][1] <= b) k++;
+    const [s0, b0] = m[k], [s1, b1] = m[k + 1];
+    return s0 + (b - b0) * (s1 - s0) / ((b1 - b0) || 1e-9);
+  }
+  function wave(c, from, to, px) {
+    const pk = L.peaks.get(c.file);
+    if (!pk || pk.then || !pk.peaks.length) return "";
+    const cols = Math.max(1, Math.min(600, Math.round(px / 2))), step = (to - from) / cols, v = pk.peaks;
+    let d = "";
+    for (let k = 0; k < cols; k++) {
+      const b0 = from + k * step, b1 = b0 + step;
+      let s0 = inClip(c, b0), s1 = inClip(c, b1 - 1e-6);
+      if (c.warping) { s0 = secondOf(c, s0); s1 = secondOf(c, s1); }
+      if (s1 < s0) s1 = s0 + step * 60 / (+L.state.tempo || 120);  // a loop's turn inside one column
+      const i0 = Math.max(0, Math.floor(s0 * pk.rate)), i1 = Math.min(v.length, Math.max(i0 + 1, Math.ceil(s1 * pk.rate)));
+      let top = 0;
+      for (let i = i0; i < i1; i++) if (v[i] > top) top = v[i];
+      if (!top) continue;
+      const h = Math.max(1, Math.sqrt(top / 255) * 46);
+      d += `M${(b0 - from).toFixed(3)} ${(50 - h).toFixed(1)}h${step.toFixed(3)}v${(2 * h).toFixed(1)}h${(-step).toFixed(3)}z`;
+    }
+    return d ? `<path d="${d}"/>` : "";
+  }
+  function notes(c, from, to) {
+    const ns = c.notes || [];
+    if (!ns.length) return "";
+    let lo = 127, hi = 0;
+    for (const n of ns) { lo = Math.min(lo, n[0]); hi = Math.max(hi, n[0]); }
+    const rows = Math.max(8, hi - lo + 1), h = 92 / rows, pad = (100 - h * rows) / 2;
+    const loop = c.looping && c.le > c.ls ? c.le - c.ls : 0;
+    let r = "";
+    for (const [pitch, st, len] of ns) {
+      const k0 = loop ? Math.max(0, Math.floor((from - c.start + c.sm - st - len) / loop)) : 0;
+      for (let k = k0; k < (loop ? k0 + 512 : 1); k++) {  // a looping clip plays its notes again every loop
+        if (k && st + k * loop < c.sm) continue;
+        const at = c.start + (st + k * loop - c.sm);
+        if (at >= Math.min(to, c.end)) break;
+        const e = Math.min(at + len, c.end);
+        if (e <= from || at < c.start - 1e-6) continue;
+        const x = Math.max(at, from) - from;
+        r += `<rect x="${x.toFixed(3)}" y="${(pad + (hi - pitch) * h).toFixed(2)}" width="${Math.max(0.02, Math.min(e, to) - from - x).toFixed(3)}" height="${Math.max(h * 0.8, 1.2).toFixed(2)}"/>`;
+      }
+    }
+    return r;
+  }
+  // the SVG in a region: the part [vf, vt] (bars) of the region [f, t] that is in view
+  function inside(r, f, t, px) {
+    const c = L.clips[r.id];
+    if (!c || px < 6) return "";
+    const [a, z] = span(), vf = Math.max(f, a), vt = Math.min(t, z + 1);
+    if (vt <= vf) return "";
+    const from = (vf - 1) * per(), to = (vt - 1) * per(), w = to - from;
+    const body = c.kind === "midi" ? notes(c, from, to) : wave(c, from, to, px * (vt - vf) / (t - f));
+    if (!body) return "";
+    return `<svg class="cc ${c.kind}" viewBox="0 0 ${w.toFixed(3)} 100" preserveAspectRatio="none" style="left:${pct((vf - f) / (t - f) * 100)};width:${pct((vt - vf) / (t - f) * 100)}">${body}</svg>`;
+  }
+  async function loadClips() {
+    const r = await command("arrangement.clips");
+    if (!r.ok) return;
+    L.clips = r.body.clips || {};
+    draw();
+    for (const c of Object.values(L.clips)) {
+      if (c.kind !== "audio" || !c.file || L.peaks.has(c.file)) continue;
+      const p = command("arrangement.peaks", {file: c.file});
+      L.peaks.set(c.file, p);
+      const got = await p;
+      L.peaks.set(c.file, got.ok ? got.body : {rate: 1, peaks: []});
+      draw();
+    }
+  }
+
   // ---- drawing ------------------------------------------------------------------------------------------------------
   function ruler() {
     const [a, z] = span(), n = z - a + 1;
@@ -70,7 +173,11 @@
     L.pins.forEach((p, k) => { if (p.bar >= a && p.bar <= z) h += `<button type="button" class="pn ${k === L.pins.length - 1 ? "last" : ""}" data-pin="${k}" style="left:${pct(xb(p.bar))}" aria-label="${esc(p.cmd)}: ${esc(p.say)}"></button>`; });
     const facts = [L.state.tempo ? +(+L.state.tempo).toFixed(2) : "", L.view ? `${Math.round(a)}–${Math.round(z)}` : ""].filter(Boolean).join(" · ");
     const zk = (d, label, path, off) => `<button type="button" class="zk" data-z="${d}" aria-label="${label}" ${off ? "disabled" : ""}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15 15 6 6${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>`;
-    const keys = zk("out", "Zoom out", "M7 10h6", !L.view) + zk("in", "Zoom in", "M7 10h6M10 7v6", n <= MIN_BARS + 1e-6);
+    const vk = (d, label, path, off) => `<button type="button" class="zk" data-z="${d}" aria-label="${label}" ${off ? "disabled" : ""}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+    const rows = L.song ? shownTracks().length : 0;
+    const keys = zk("out", "Zoom out", "M7 10h6", !L.view) + zk("in", "Zoom in", "M7 10h6M10 7v6", n <= MIN_BARS + 1e-6)
+      + vk("short", "Shorter tracks", "M5 12h14M12 3v5M9 5.5l3 3 3-3M12 21v-5M9 18.5l3-3 3 3", !L.rows)
+      + vk("tall", "Taller tracks", "M5 3h14M5 21h14M12 7v10M9 10l3-3 3 3M9 14l3 3 3-3", rows <= 1 || (L.rows && L.rows[1] <= 1));
     return `<div class="row ruler"><span class="ln"><b>${esc(facts)}</b><span class="zks">${keys}</span></span><div class="tr">${h}</div></div>`;
   }
 
@@ -83,11 +190,12 @@
   function tracks() {
     if (!L.song) return "";
     const [a, z] = span();
-    return shownTracks().map(t => {
+    const [r0, rn] = rowSpan(), cw = ($("#tlrows").clientWidth - 80) / 100;
+    return shownTracks().slice(r0, r0 + rn).map(t => {
       const rg = t.regions.map(r => {
         const from = r.start / per() + 1, to = r.end / per() + 1;
         if (to <= a || from > z + 1) return "";
-        return `<i class="rg ${r.muted ? "muted" : ""}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}"><span>${esc(r.name)}</span></i>`;
+        return `<i class="rg ${r.muted ? "muted" : ""}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}">${inside(r, from, to, wb(to - from) * cw)}<span>${esc(r.name)}</span></i>`;
       }).join("");
       return `<div class="row trk ${t.muted ? "muted" : ""}"><span class="ln" title="${esc(t.name)}"><i class="cd" style="background:${esc(t.color || "#999")}"></i>${esc(t.name)}</span><div class="tr">${rg}</div></div>`;
     }).join("");
@@ -117,8 +225,9 @@
   function draw() {
     const box = $("#tlrows");
     box.innerHTML = ruler() + tracks() + lanes();
-    const n = L.song ? shownTracks().length : 0;
+    const n = L.song ? rowSpan()[1] : 0;
     $("#tl").classList.toggle("thin", n && box.clientHeight / Math.max(1, n) < 12);
+    $("#tl").classList.toggle("vz", !!L.rows);
     labels();
     head();
   }
@@ -220,6 +329,7 @@
   $("#tl").addEventListener("click", e => {
     if (L.dragged) { L.dragged = false; return; }  // the end of a drag or a pinch is not a tap
     const zb = e.target.closest("[data-z]");
+    if (zb && (zb.dataset.z === "tall" || zb.dataset.z === "short")) return zoomRows(zb.dataset.z === "tall" ? 0.5 : 2);
     if (zb) return zoomAt(zb.dataset.z === "in" ? 0.5 : 2, L.state.pos != null && L.view ? Math.min(1, Math.max(0, xb(L.state.pos / per() + 1) / 100)) : 0.5);
     const b = e.target.closest("[data-pin]");
     if (b) return caption(L.pins[+b.dataset.pin]);
@@ -238,13 +348,16 @@
   // gestures: one finger (or the mouse) dragged sideways scrolls, two fingers pinch; the wheel scrolls, and zooms
   // with Ctrl or Cmd (a trackpad's pinch comes as the wheel with Ctrl)
   const ptrs = new Map();
-  let g = null;  // the gesture: {a, n, w, left, x, d, m}
+  let g = null;  // the gesture: {a, n, w, left, x, y, d, m, axis, r, rn, rowH}
   const bars = () => document.querySelector(".ruler .tr");
   function start() {
     const tr = bars(); if (!tr) return;
     const r = tr.getBoundingClientRect(), [a, z] = span(), p = [...ptrs.values()];
-    const x = p.reduce((s, q) => s + q.x, 0) / p.length;
-    g = {a, n: z - a + 1, w: r.width, left: r.left, x, d: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0, m: (x - r.left) / r.width, moved: false};
+    const x = p.reduce((s, q) => s + q.x, 0) / p.length, y = p.reduce((s, q) => s + q.y, 0) / p.length;
+    const two = p.length > 1, dx = two ? Math.abs(p[0].x - p[1].x) : 0, dy = two ? Math.abs(p[0].y - p[1].y) : 0;
+    const [ra, rn] = rowSpan(), trk = document.querySelector(".trk");
+    // a pinch zooms the way the fingers spread: across, the bars; up and down, the tracks
+    g = {a, n: z - a + 1, w: r.width, left: r.left, x, y, d: dy > dx ? dy : Math.hypot(dx, dy), axis: dy > dx * 1.2 ? "y" : "x", m: (x - r.left) / r.width, r: ra, rn, rowH: trk ? trk.offsetHeight : 20, moved: false};
   }
   $("#tlrows").addEventListener("pointerdown", e => {
     if (e.target.closest("button")) return;
@@ -254,15 +367,20 @@
   $("#tlrows").addEventListener("pointermove", e => {
     if (!ptrs.has(e.pointerId) || !g) return;
     ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
-    const p = [...ptrs.values()], x = p.reduce((s, q) => s + q.x, 0) / p.length;
-    if (p.length > 1 && g.d) {
+    const p = [...ptrs.values()], x = p.reduce((s, q) => s + q.x, 0) / p.length, y = p.reduce((s, q) => s + q.y, 0) / p.length;
+    if (p.length > 1 && g.d && g.axis === "y") {
+      const d = Math.abs(p[0].y - p[1].y);
+      g.moved = true;
+      setRows(g.r, g.rn * g.d / Math.max(1, d));
+    } else if (p.length > 1 && g.d) {
       const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), nn = g.n * g.d / Math.max(1, d);
       g.moved = true;
       setView(g.a + g.m * g.n - ((x - g.left) / g.w) * Math.min(total(), Math.max(MIN_BARS, nn)), nn);
-    } else if (g.moved || Math.abs(x - g.x) > 8) {
+    } else if (g.moved || Math.abs(x - g.x) > 8 || (L.rows && Math.abs(y - g.y) > 8)) {
       if (!g.moved) e.currentTarget.setPointerCapture(e.pointerId);
       g.moved = true;
       setView(g.a - (x - g.x) / g.w * g.n, g.n);
+      if (L.rows) setRows(g.r - (y - g.y) / Math.max(1, g.rowH), g.rn);  // zoomed in on tracks, a drag also moves up and down
     }
   });
   const lift = e => {
@@ -276,8 +394,15 @@
     e.preventDefault();
     const r = tr.getBoundingClientRect(), at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
     if (e.ctrlKey || e.metaKey) return zoomAt(Math.exp(e.deltaY * 0.01), at);
-    const [a, z] = span(), n = z - a + 1, dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    setView(a + dx / r.width * n, n);
+    if (e.altKey) { const [ra, rn] = rowSpan(), nn = Math.max(1, rn * Math.exp(e.deltaY * 0.01)); return setRows(ra + (rn - nn) / 2, nn); }
+    const [a, z] = span(), n = z - a + 1, up = Math.abs(e.deltaY) > Math.abs(e.deltaX);
+    if (L.rows && up) {  // zoomed in on tracks: the wheel moves up and down, a row at a time
+      L.wheelY = (L.wheelY || 0) + e.deltaY;
+      const k = Math.trunc(L.wheelY / 40);
+      if (k) { L.wheelY -= k * 40; setRows(L.rows[0] + k, L.rows[1]); }
+      return;
+    }
+    setView(a + (up ? e.deltaY : e.deltaX) / r.width * n, n);
   }, {passive: false});
 
   // ---- the timeline's state: the app's (line.read), changed by line.apply ------------------------------------------
@@ -554,7 +679,7 @@
   async function readSong() {
     const r = await command("arrangement.read");
     $("#tl").classList.remove("is-loading");
-    if (r.ok) { L.song = r.body; facts(); draw(); }
+    if (r.ok) { L.song = r.body; if (L.rows) setRows(L.rows[0], L.rows[1]); facts(); draw(); loadClips(); }
   }
   function live() {
     const es = new EventSource("/events?app=1");
@@ -563,7 +688,7 @@
       if (m.t === "full") { L.state = m.state || {}; facts(); head(); }
       else if (m.t === "pos") { L.state.pos = m.b; L.state.playing = m.p; head(); }
       else if (m.t === "arr") readSong();
-      else if (m.t === "song") { if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; sheet(); } L.view = null; L.lanes = []; readSong(); loadLine(); loadHist(); }
+      else if (m.t === "song") { if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; sheet(); } L.view = null; L.rows = null; L.clips = {}; L.lanes = []; readSong(); loadLine(); loadHist(); }
       else if (m.t === "line") { loadLine(); if (m.page && L.mine && m.group === `ask-${L.sid}`) pageAct(m.page); }
       else if (m.t === "hist") { L.hist = m; undoKeys(); }
     };

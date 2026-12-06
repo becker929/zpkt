@@ -117,7 +117,7 @@ def test_the_timeline_asks_sonnet():
 def test_the_activity_line_always_scrolls_at_one_speed():
     """Anthony, 5 December 2026: "always scrolls at a standard, readable speed"."""
     js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
-    assert "const MQ_PX_S = 60;" in js and "requestAnimationFrame(roll)" in js
+    assert "const MQ_PX_S = 90;" in js and "requestAnimationFrame(roll)" in js
     assert "it fits: no need to move" not in js
 
 
@@ -130,3 +130,11 @@ def test_the_timeline_zooms_and_scrolls_and_a_drag_is_not_a_tap():
     assert '"pointermove"' in js and '"wheel"' in js and "{passive: false}" in js
     assert "if (L.dragged) { L.dragged = false; return; }" in js
     assert "#tlrows{touch-action:none}" in css
+
+
+def test_the_clips_show_what_they_play_and_the_tracks_zoom():
+    """Anthony, 6 December 2026: "The timeline needs vertical zoom and to render waveform/midi in the clips"."""
+    js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
+    assert 'command("arrangement.clips")' in js and 'command("arrangement.peaks"' in js
+    assert "function wave(" in js and "function notes(" in js and "function setRows(" in js
+    assert 'data-z="${d}"' in js and '"tall"' in js and '"short"' in js

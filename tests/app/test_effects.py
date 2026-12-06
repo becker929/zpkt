@@ -13,6 +13,8 @@ READS = {
     "project.list",
     "ability.list",
     "arrangement.read",
+    "arrangement.clips",
+    "arrangement.peaks",
     "describe",
     "live.propose.check",
     "live.read",
