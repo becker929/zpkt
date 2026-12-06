@@ -208,3 +208,43 @@ def grid_map(starts: list[float], beats_plan: list[tuple[float, float]], bpm: fl
             chosen[k] = (s, err)
     pairs = sorted((s, k / STEP) for k, (s, _) in chosen.items())
     return _clean(pairs, 1, 0, bpm)
+
+
+def slice_shift(
+    y: np.ndarray, sr: int, plan: list[tuple[float, float]], bpm: float, fade_ms: float = 5.0
+) -> np.ndarray:
+    """No stretching at all: each slice between anchors is moved to its anchor's beat and played at its own speed.
+    A slice longer than its new place is cut (with a fade); a shorter one leaves a short gap."""
+    if len(plan) < 2:
+        return y.copy()
+    spb = 60.0 / bpm
+    fade = int(fade_ms / 1000 * sr)
+    b0 = plan[0][1]
+    ends = [*plan[1:], (len(y) / sr, None)]
+    total = round((plan[-1][1] - b0) * spb * sr) + (len(y) - round(plan[-1][0] * sr)) + fade
+    buf = np.zeros(total, np.float32)
+    for (s, b), (s1, b1) in zip(plan, ends, strict=True):
+        a, z = round(s * sr), round(s1 * sr)
+        at = round((b - b0) * spb * sr)
+        room = (round((b1 - b0) * spb * sr) - at) if b1 is not None else (z - a)
+        n = min(z - a, room)
+        piece = y[a : a + n + fade].astype(np.float32).copy()
+        if fade and len(piece) > fade:
+            piece[-fade:] *= np.linspace(1, 0, fade, dtype=np.float32)
+        buf[at : at + len(piece)] += piece[: max(0, len(buf) - at)]
+    lead = round((b0 % 1.0) * spb * sr)
+    return np.concatenate([np.zeros(lead, np.float32), buf])
+
+
+def world_tune(y: np.ndarray, sr: int, notes: list[Note], tuning_cents: float) -> np.ndarray:
+    """Each note to its semitone with the WORLD vocoder: f0 moved, the spectral envelope (formants) untouched."""
+    import pyworld as pw
+
+    x = y.astype(np.float64)
+    f0, t = pw.harvest(x, sr, frame_period=5.0)
+    sp = pw.cheaptrick(x, f0, t, sr)
+    ap = pw.d4c(x, f0, t, sr)
+    shift = pitch_curve(notes, tuning_cents, len(y), sr)
+    k = np.clip((t * sr).astype(int), 0, len(y) - 1)
+    f0 = f0 * 2.0 ** (shift[k] / 12.0)
+    return pw.synthesize(f0, sp, ap, sr, frame_period=5.0).astype(np.float32)

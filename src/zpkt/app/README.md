@@ -162,6 +162,11 @@ step or one of three more:
   `clips` moves the clips of some lanes of a group to a bar as one block: `{"clips": "Collage", "lanes":
   ["Synths"], "to_bar": 1}` or `"after": "Voices"`; with `shift` (the default) the gap closes and later clips make
   room. Two calls to Live, the plan worked out in `zpkt.app.clipmoves`; History's undo leaves it.
+  `warp` puts a clip that was played live onto the grid with Live's warp markers: `{"warp": "Fills 1", "bar": 9,
+  "mode": "quantize"}` (note starts on sixteenths; `"tempo"`: its beats on the song's beats). The check reads the
+  take's tempo from two sources and refuses when they disagree, so the agent asks you (`take_bpm`). It bounces the
+  lane before and after and puts the clip back when the notes or timbre changed (`zpkt.app.warpstep`,
+  `zpkt.audio.takes`); History's undo leaves it.
 - **Two commands.** `live.propose.check` is a read: it checks the batch whole and answers with the card, `{"why",
   "steps": [{"n", "text", "no_undo", "code"}]}`, each step one short line in plain words ("Remove desk Sat from
   Hats bus", "New audio track: Parallel", "Set Kick bus volume to -3.0 dB": the value as Live would show it, from
