@@ -9,7 +9,9 @@ never by the tool that made it (contrib/humming/timeline/README.md has the spike
   profiles over chroma), and a timbre fingerprint (MFCC) and pitch-class profile (chroma) of the frames with sound.
 - `tempo_of(y, sr, song_bpm, ...)`: the take's tempo. Three readings: the beat tracker, the tempogram, and the
   take's length (a whole number of bars at the song's tempo). The tracker and the tempogram both read the onset
-  envelope, so they count as one source; the length is the second. The producer's word (`said`) beats all.
+  envelope, so they count as one source; the length is the second, and a warp the clip has already (`warped`) is
+  another: it is kept when the beats agree with it and asked about when not. The producer's word (`said`) beats
+  all.
 - `plan(...)`: anchors (source seconds, song beat): each note start, read off the take's beats, at the song's
   nearest sixteenth ("quantize"), or each of the take's beats on the song's beat ("tempo": the feel inside a beat
   kept). `warp_markers` turns a plan into Live warp markers for a clip that stays where it is.
@@ -139,7 +141,14 @@ def length_bpm(seconds: float, song_bpm: float, beats_per_bar: float) -> float |
     return song_bpm if bars >= 1 and abs(bars - round(bars)) * bar_s <= LENGTH_TOL_S else None
 
 
-def tempo_of(y: np.ndarray, sr: int, song_bpm: float, beats_per_bar: float, said: float | None = None) -> Tempo:
+def tempo_of(
+    y: np.ndarray,
+    sr: int,
+    song_bpm: float,
+    beats_per_bar: float,
+    said: float | None = None,
+    warped: float | None = None,
+) -> Tempo:
     env = librosa.onset.onset_strength(y=y, sr=sr, hop_length=HOP)
     tracker = float(np.atleast_1d(librosa.beat.beat_track(onset_envelope=env, sr=sr, hop_length=HOP)[0])[0])
     gram = float(
@@ -151,9 +160,24 @@ def tempo_of(y: np.ndarray, sr: int, song_bpm: float, beats_per_bar: float, said
         "tempogram": round(near_song(gram, song_bpm), 1) if gram > 0 else None,
         "length": length,
     }
+    if warped:
+        warped = round(warped, 1)
+        readings["warped"] = warped
     if said:
         return Tempo(said, readings, "said", f"its tempo is {said:g} BPM, as you said")
-    heard = [v for k, v in readings.items() if k != "length" and v]
+    heard = [v for k, v in readings.items() if k in ("tracker", "tempogram") and v]
+    if warped and length is None:
+        # the clip is warped as a sound of some tempo already: someone chose it, or Live guessed it. Kept when the
+        # beats agree; asked about when they do not, never overruled
+        if any(agree(h, warped) for h in heard):
+            return Tempo(warped, readings, "warped", f"its beats agree with its warp: {warped:g} BPM")
+        return Tempo(
+            None,
+            readings,
+            "",
+            f"it is warped as a sound of {warped:g} BPM, but its beats sound like "
+            f"{' or '.join(f'{h:g}' for h in sorted(set(heard)))} BPM",
+        )
     if length is not None:
         if any(agree(h, length) for h in heard):
             return Tempo(length, readings, "length", f"its length and its beats agree: {length:g} BPM")

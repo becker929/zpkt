@@ -129,6 +129,12 @@ def _first(desk: Desk, s: Step) -> dict[str, Any]:
     if len(clips) > 1:
         bars = ", ".join(str(round(c["start"] / got["bpb"]) + 1) for c in clips)
         raise StepFailed(f'"{s.track}" has {len(clips)} clips (at bars {bars}): say which with "bar"')
+    one = clips[0]
+    one["markers"] = [[float(t), float(b)] for t, b in one["markers"]]  # the transport hands floats back as text
+    for k in ("start", "end", "sm", "em", "fine", "sr"):
+        one[k] = float(one[k])
+    one["src"] = [float(v) for v in one["src"]]
+    one["samples"] = int(float(one["samples"]))
     found: dict[str, Any] = {**clips[0], "tempo": float(got["tempo"]), "bpb": float(got["bpb"]), "index": got["index"]}
     return found
 
@@ -138,6 +144,19 @@ def source_span(c: dict[str, Any]) -> tuple[float, float]:
     file (Live 12, measured: an unwarped clip's loop_start and loop_end are seconds)."""
     a, b = c["src"]
     return max(0.0, float(a)), min(float(b), c["samples"] / c["sr"])
+
+
+def warped_bpm(c: dict[str, Any]) -> float | None:
+    """The tempo a warped clip takes its sound to have: beats over seconds from its first marker to the one at
+    the end of its file (or the next one), as zpkt.live.inlive.collage.clip_bpm reads it. None: unwarped."""
+    m = c["markers"]
+    if not c["warping"] or len(m) < 2:
+        return None
+    seconds = c["samples"] / c["sr"]
+    last = next((x for x in m[1:] if abs(x[0] - seconds) < 1e-3), m[1])
+    if last[0] <= m[0][0]:
+        return None
+    return (last[1] - m[0][1]) / (last[0] - m[0][0]) * 60.0
 
 
 def prepare(desk: Desk, s: Step) -> dict[str, Any]:
@@ -150,7 +169,7 @@ def prepare(desk: Desk, s: Step) -> dict[str, Any]:
         y = takes.load(c["file"], offset=a, duration=b - a)
     except Exception as exc:  # a missing or unreadable file: Live may still have it in memory
         raise StepFailed(f"the clip's file could not be read ({type(exc).__name__})") from None
-    tempo = takes.tempo_of(y, takes.SR, c["tempo"], c["bpb"], s.args["take_bpm"])
+    tempo = takes.tempo_of(y, takes.SR, c["tempo"], c["bpb"], s.args["take_bpm"], warped_bpm(c))
     if tempo.bpm is None:
         raise StepFailed(
             f"the take's tempo is unclear: {tempo.why}. Ask the producer for its tempo (tap it, or say it) and "
