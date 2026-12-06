@@ -34,3 +34,9 @@ def test_tune_is_on_the_card():
     assert propose.line(s).endswith(", and tune it")
     s.args["_tune"] = "it sits -17 cents off the semitones (notes and spectrum agree)"
     assert propose.line(s).endswith("and tune it (it sits -17 cents off the semitones (notes and spectrum agree))")
+
+
+def test_a_warped_clips_tempo_is_read_off_its_markers():
+    c = {"warping": True, "samples": 44100 * 32, "sr": 44100.0, "markers": [[0.0, 0.0], [32.0, 64.0], [32.01, 64.03]]}
+    assert warpstep.warped_bpm(c) == 120.0
+    assert warpstep.warped_bpm({**c, "warping": False}) is None

@@ -72,3 +72,11 @@ def test_the_judge_passes_the_same_music_and_catches_a_pitch_change():
     up = plucks(times, len(y) / SR, hz=440.0 * 2 ** (3 / 12))
     moved = takes.judge(takes.measure(y, SR), takes.measure(up, SR), y, up, SR, times[:8], times[:8])
     assert not moved["pass"]["notes_kept"], moved
+
+
+def test_a_warp_the_clip_has_is_kept_when_its_beats_agree_and_asked_about_when_not():
+    y, _ = played(120, 3, 10)
+    y = y[: int(len(y) * 0.97)]  # not a whole number of bars: the length says nothing
+    assert takes.tempo_of(y, SR, 150.0, 4.0, warped=120.0).source == "warped"
+    wrong = takes.tempo_of(y, SR, 150.0, 4.0, warped=95.0)
+    assert wrong.bpm is None and "warped as a sound of 95" in wrong.why
