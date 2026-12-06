@@ -35,6 +35,24 @@
   const wb = n => { const [a, z] = span(); return n / (z - a + 1) * 100; };
   const pct = v => `${v.toFixed(3)}%`;
 
+  // ---- zoom and scroll (Anthony, 5 December 2026: "be able to zoom in and out and scroll the timeline"). The view
+  // is [first bar, last bar], fractions allowed; null is the whole song. Pinch or the keys zoom, a drag or the wheel
+  // scrolls; a tap still moves the playhead.
+  const MIN_BARS = 2;
+  let frame = 0;
+  function setView(a, n) {
+    const all = total();
+    n = Math.min(all, Math.max(MIN_BARS, n));
+    if (n >= all - 1e-6) L.view = null;
+    else { a = Math.min(all - n + 1, Math.max(1, a)); L.view = [a, a + n - 1]; }
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+  }
+  // zoom by `f` (under 1: in) keeping the bar at `at` (0-1 across the bars' column) where it is
+  function zoomAt(f, at) {
+    const [a, z] = span(), n = z - a + 1, nn = Math.min(total(), Math.max(MIN_BARS, n * f));
+    setView(a + at * n - at * nn, nn);
+  }
+
   // ---- drawing ------------------------------------------------------------------------------------------------------
   function ruler() {
     const [a, z] = span(), n = z - a + 1;
@@ -50,8 +68,10 @@
     for (const m of L.marks) h += `<i class="mk ${esc(m.tone || "")}" style="left:${pct(xb(m.bars[0]))};width:calc(${pct(wb(m.bars[1] - m.bars[0] + 1))} - 1px)" title="${esc(m.label)}"><span>${esc(m.label)}</span></i>`;
     for (const t of L.notes) h += `<i class="nt" style="left:${pct(xb(t.bars[0]))}"><span>${esc(t.label)}</span></i>`;
     L.pins.forEach((p, k) => { if (p.bar >= a && p.bar <= z) h += `<button type="button" class="pn ${k === L.pins.length - 1 ? "last" : ""}" data-pin="${k}" style="left:${pct(xb(p.bar))}" aria-label="${esc(p.cmd)}: ${esc(p.say)}"></button>`; });
-    const facts = [L.state.tempo ? +(+L.state.tempo).toFixed(2) : "", n < total() ? `${a}–${z}` : ""].filter(Boolean).join(" · ");
-    return `<div class="row ruler"><span class="ln">${esc(facts)}</span><div class="tr">${h}</div></div>`;
+    const facts = [L.state.tempo ? +(+L.state.tempo).toFixed(2) : "", L.view ? `${Math.round(a)}–${Math.round(z)}` : ""].filter(Boolean).join(" · ");
+    const zk = (d, label, path, off) => `<button type="button" class="zk" data-z="${d}" aria-label="${label}" ${off ? "disabled" : ""}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15 15 6 6${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>`;
+    const keys = zk("out", "Zoom out", "M7 10h6", !L.view) + zk("in", "Zoom in", "M7 10h6M10 7v6", n <= MIN_BARS + 1e-6);
+    return `<div class="row ruler"><span class="ln"><b>${esc(facts)}</b><span class="zks">${keys}</span></span><div class="tr">${h}</div></div>`;
   }
 
   // the tracks with clips; a song with no clip anywhere (a collage not begun) shows all its tracks, empty
@@ -198,6 +218,9 @@
   $("#tplay").addEventListener("click", () => move(L.state.playing ? "stop" : "play"));
   $("#tstart").addEventListener("click", () => move("seek", {beat: 0}));
   $("#tl").addEventListener("click", e => {
+    if (L.dragged) { L.dragged = false; return; }  // the end of a drag or a pinch is not a tap
+    const zb = e.target.closest("[data-z]");
+    if (zb) return zoomAt(zb.dataset.z === "in" ? 0.5 : 2, L.state.pos != null && L.view ? Math.min(1, Math.max(0, xb(L.state.pos / per() + 1) / 100)) : 0.5);
     const b = e.target.closest("[data-pin]");
     if (b) return caption(L.pins[+b.dataset.pin]);
     // a tap anywhere on the timeline (ruler, tracks, lanes) puts the playhead on the nearest beat there (Anthony,
@@ -211,6 +234,51 @@
       return move("seek", {beat});
     }
   });
+
+  // gestures: one finger (or the mouse) dragged sideways scrolls, two fingers pinch; the wheel scrolls, and zooms
+  // with Ctrl or Cmd (a trackpad's pinch comes as the wheel with Ctrl)
+  const ptrs = new Map();
+  let g = null;  // the gesture: {a, n, w, left, x, d, m}
+  const bars = () => document.querySelector(".ruler .tr");
+  function start() {
+    const tr = bars(); if (!tr) return;
+    const r = tr.getBoundingClientRect(), [a, z] = span(), p = [...ptrs.values()];
+    const x = p.reduce((s, q) => s + q.x, 0) / p.length;
+    g = {a, n: z - a + 1, w: r.width, left: r.left, x, d: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0, m: (x - r.left) / r.width, moved: false};
+  }
+  $("#tlrows").addEventListener("pointerdown", e => {
+    if (e.target.closest("button")) return;
+    ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    start();
+  });
+  $("#tlrows").addEventListener("pointermove", e => {
+    if (!ptrs.has(e.pointerId) || !g) return;
+    ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    const p = [...ptrs.values()], x = p.reduce((s, q) => s + q.x, 0) / p.length;
+    if (p.length > 1 && g.d) {
+      const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), nn = g.n * g.d / Math.max(1, d);
+      g.moved = true;
+      setView(g.a + g.m * g.n - ((x - g.left) / g.w) * Math.min(total(), Math.max(MIN_BARS, nn)), nn);
+    } else if (g.moved || Math.abs(x - g.x) > 8) {
+      if (!g.moved) e.currentTarget.setPointerCapture(e.pointerId);
+      g.moved = true;
+      setView(g.a - (x - g.x) / g.w * g.n, g.n);
+    }
+  });
+  const lift = e => {
+    if (!ptrs.delete(e.pointerId)) return;
+    if (g && g.moved) L.dragged = true;
+    if (ptrs.size) start(); else { g = null; setTimeout(() => { L.dragged = false; }, 50); }
+  };
+  ["pointerup", "pointercancel"].forEach(t => $("#tlrows").addEventListener(t, lift));
+  $("#tlrows").addEventListener("wheel", e => {
+    const tr = bars(); if (!tr) return;
+    e.preventDefault();
+    const r = tr.getBoundingClientRect(), at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    if (e.ctrlKey || e.metaKey) return zoomAt(Math.exp(e.deltaY * 0.01), at);
+    const [a, z] = span(), n = z - a + 1, dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    setView(a + dx / r.width * n, n);
+  }, {passive: false});
 
   // ---- the timeline's state: the app's (line.read), changed by line.apply ------------------------------------------
   const keyOf = l => `${l.file}|${l.bpm || ""}`;
@@ -362,7 +430,7 @@
     const [a, z] = span();
     const set = (L.song && L.song.set) || L.state.set || "?";
     const marks = L.marks.map(m => `${m.label || "mark"} ${m.bars[0]}-${m.bars[1]}`).join(", ");
-    const ctx = `[timeline: ${set}, bars ${a}-${z} in view${marks ? `; marks: ${marks}` : ""}${L.lanes.length ? `; lanes: ${L.lanes.map(l => `${l.name} = ${l.file}`).join("; ")}` : ""}]`;
+    const ctx = `[timeline: ${set}, bars ${Math.round(a)}-${Math.round(z)} in view${marks ? `; marks: ${marks}` : ""}${L.lanes.length ? `; lanes: ${L.lanes.map(l => `${l.name} = ${l.file}`).join("; ")}` : ""}]`;
     busy(true, "Sending"); L.mine = true; L.turnBar = null;
     const r = await fetch(`${API}/sessions/${L.sid}/messages`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({prompt: `${text}\n\n${ctx}`, engine: "claude", model: MODEL, mode: "auto"})});
     if (r.ok) $("#cmdin").value = "";

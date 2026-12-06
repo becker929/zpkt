@@ -60,9 +60,10 @@ def read_step(n: int, step: dict[str, Any]) -> Step | str:
     shift = step.get("shift", True)
     if not isinstance(shift, bool):
         return f'clips "{group}": "shift" is true or false'
-    where = f"to bar {to_bar}" if to_bar is not None else f'after "{after.strip()}"'
+    after = after.strip() if isinstance(after, str) else None
+    where = f"to bar {to_bar}" if to_bar is not None else f'after "{after}"'
     words = f'move the {" + ".join(lanes)} clips in "{group}" {where}' + ("" if shift else " (no shift)")
-    args = {"lanes": lanes, "to_bar": to_bar, "after": after.strip() if after else None, "shift": shift}
+    args = {"lanes": lanes, "to_bar": to_bar, "after": after, "shift": shift}
     return Step(n, "clips", group, words, args=args)
 
 
