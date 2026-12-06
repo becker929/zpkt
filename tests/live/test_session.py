@@ -165,6 +165,11 @@ def test_save(monkeypatch, rig):
     FakeGui(monkeypatch, ["test_other"])
     with pytest.raises(Guard, match="not the front set"):
         session.save("test_kit")
+    gui = FakeGui(monkeypatch, ["test_kit"])  # the click raised a prompt: the menu greys out, but nothing was saved
+    monkeypatch.setattr(ui, "menu", lambda menu, item, tries=6: setattr(gui, "n_dialogs", 1) or True)
+    monkeypatch.setattr(ui, "menu_enabled", lambda menu, item: gui.n_dialogs == 0)
+    with pytest.raises(Guard, match="1 dialog.s. instead of saving test_kit.als"):
+        session.save(timeout_s=0.01)
 
 
 def test_copy_set(rig):

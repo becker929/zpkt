@@ -10,6 +10,7 @@ Sets live in config.sets_dir and are named without ".als".
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -241,6 +242,10 @@ def save(name: str | None = None, *, timeout_s: float = 30.0) -> bool:
         except FileNotFoundError:
             pass  # Live replaces the file, so it is missing for a moment
         time.sleep(0.05)
+    with contextlib.suppress(ui.UiError):
+        if n := ui.dialogs():  # a dialog greys the menu out too: that is not "nothing to save" (6 Dec 2026, a new
+            # song copied from Live's default set: Save raised a prompt Live draws itself, and the build went on)
+            stop(f"save: Live opened {n} dialog(s) instead of saving {path.name}, still open; a person must answer")
     if not ui.menu_enabled("File", "Save Live Set"):
         return False  # Live had nothing to save; the item greys out a moment after a save, so the click did nothing
     stop(f"save: {path.name} was not rewritten in {timeout_s:g} s")
