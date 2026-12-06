@@ -42,11 +42,11 @@ body.closed #cmd,body.closed header{visibility:hidden}
 .cd{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%}
 
 /* the ruler: bar numbers, locators, marks, notes, pins of earlier commands */
-.ruler{height:66px;flex:none}
+.ruler{height:72px;flex:none}
 .ruler .ln{font:11px ui-monospace,Menlo,monospace;color:var(--ink);flex-direction:column;align-items:flex-start;justify-content:space-between;padding-top:2px;padding-bottom:4px}
 .ruler .ln b{font-weight:400;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.zks{display:flex;gap:4px}
-.zk{width:28px;height:28px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
+.zks{display:grid;grid-template-columns:26px 26px;gap:3px}
+.zk{width:26px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
 .zk:disabled{opacity:.35;cursor:default}
 #tlrows{touch-action:none}
 .ruler .bn{position:absolute;top:2px;font:10px ui-monospace,Menlo,monospace;color:var(--mute);font-style:normal;transform:translateX(2px)}
@@ -74,6 +74,11 @@ body.closed #cmd,body.closed header{visibility:hidden}
 .trk .rg span{display:block;font-size:9px;line-height:1;padding:2px 3px;color:#111;white-space:nowrap;overflow:hidden}
 #tl.thin .trk .rg span,#tl.thin .trk .ln{font-size:0}
 #tl.thin .trk .ln .cd{width:5px;height:5px}
+#tl.vz .trk{max-height:none}
+/* what plays in a clip: the file's outline or the notes, over the clip's colour */
+.trk .rg .cc{position:absolute;top:0;height:100%;pointer-events:none;overflow:visible}
+.trk .rg .cc path,.trk .rg .cc rect{fill:rgba(0,0,0,.5)}
+.trk .rg span{position:relative}
 
 /* measured lanes: the level as a curve, a cell per bar (new solid, variation tint, repeat outline) with its letter */
 .mz{flex:none;height:64px;margin-top:6px}

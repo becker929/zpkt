@@ -139,6 +139,8 @@ EFFECTS: dict[str, Effect] = {
     "history.back": "move",
     "meter.install": "move",
     "arrangement.read": "read",
+    "arrangement.clips": "read",
+    "arrangement.peaks": "read",
     # a batch of changes, checked whole (zpkt.app.change)
     "live.change": "move",
     # a batch that waits for your tap: structure and code (zpkt.app.propose)
