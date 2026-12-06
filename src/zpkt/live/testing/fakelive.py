@@ -153,6 +153,7 @@ class _Bridge:
                 setattr(self, name, types.MethodType(getattr(script, name), self))
         self._tcp: socket.socket | None = None
         self._rbuf = b""
+        self._serve: Callable[[], None] = lambda: None  # the script's own, below (a script from before it has none)
         for name in ("_serve", "_send", "_drop"):  # the script's own serving, run on FakeLive's ticks
             if hasattr(script, name):
                 setattr(self, name, types.MethodType(getattr(script, name), self))

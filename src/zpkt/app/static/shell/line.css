@@ -43,7 +43,12 @@ body.closed #cmd,body.closed header{visibility:hidden}
 
 /* the ruler: bar numbers, locators, marks, notes, pins of earlier commands */
 .ruler{height:66px;flex:none}
-.ruler .ln{font:11px ui-monospace,Menlo,monospace;color:var(--ink)}
+.ruler .ln{font:11px ui-monospace,Menlo,monospace;color:var(--ink);flex-direction:column;align-items:flex-start;justify-content:space-between;padding-top:2px;padding-bottom:4px}
+.ruler .ln b{font-weight:400;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.zks{display:flex;gap:4px}
+.zk{width:28px;height:28px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
+.zk:disabled{opacity:.35;cursor:default}
+#tlrows{touch-action:none}
 .ruler .bn{position:absolute;top:2px;font:10px ui-monospace,Menlo,monospace;color:var(--mute);font-style:normal;transform:translateX(2px)}
 .ruler .gl{position:absolute;top:14px;bottom:-2000px;width:1px;background:var(--hair);opacity:.6;pointer-events:none}
 .ruler .sec{position:absolute;top:16px;height:7px;border-radius:2px;background:var(--well);box-shadow:inset 2px 0 0 var(--ink);overflow:visible}

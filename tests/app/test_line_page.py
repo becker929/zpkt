@@ -119,3 +119,14 @@ def test_the_activity_line_always_scrolls_at_one_speed():
     js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
     assert "const MQ_PX_S = 60;" in js and "requestAnimationFrame(roll)" in js
     assert "it fits: no need to move" not in js
+
+
+def test_the_timeline_zooms_and_scrolls_and_a_drag_is_not_a_tap():
+    """Anthony, 5 December 2026: "be able to zoom in and out and scroll the timeline"."""
+    static = Path(line_commands.__file__).parent / "static"
+    js = (static / "shell" / "line.js").read_text()
+    css = (static / "shell" / "line.css").read_text()
+    assert 'data-z="${d}"' in js and 'zk("in", "Zoom in"' in js and 'zk("out", "Zoom out"' in js
+    assert '"pointermove"' in js and '"wheel"' in js and "{passive: false}" in js
+    assert "if (L.dragged) { L.dragged = false; return; }" in js
+    assert "#tlrows{touch-action:none}" in css
