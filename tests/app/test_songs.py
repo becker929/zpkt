@@ -81,6 +81,24 @@ def test_a_new_song_starts_from_lives_newest_default_set(tmp_path, monkeypatch):
     assert songs.default_set().read_bytes() == b"Live 12.4.16"
 
 
+def test_a_new_song_starts_from_the_live_apps_own_default_set_when_preferences_have_none(tmp_path, monkeypatch):
+    """Live writes Preferences/.../BaseFiles/DefaultLiveSet.als only at a File > New of its current run, so it is
+    often missing; the copy inside the app is always there (6 Dec 2026: song.new fell back to the Save panel)."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    app = tmp_path / "Ableton Live 12 Suite.app"
+    builtin = app / "Contents/App-Resources/Builtin/Templates"
+    builtin.mkdir(parents=True)
+    (builtin / "DefaultLiveSet.als").write_bytes(b"builtin")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    monkeypatch.setattr(songs, "config", SimpleNamespace(rig=lambda: SimpleNamespace(live_app=str(app))))
+    assert songs.default_set().read_bytes() == b"builtin"
+    monkeypatch.setattr(songs, "config", SimpleNamespace(rig=lambda: SimpleNamespace(live_app="No Such Live")))
+    assert songs.default_set() is None
+    assert songs.live_app_dir() == Path("/Applications/No Such Live.app")
+
+
 def test_no_new_song_over_unsaved_work_in_no_file(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
