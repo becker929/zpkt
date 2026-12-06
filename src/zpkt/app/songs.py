@@ -178,14 +178,27 @@ def song_list(desk: Desk, cmd: Command) -> Reply:
 
 
 def default_set() -> Path | None:
-    """Live's own empty set (Preferences/Ableton/Live <newest>/BaseFiles/DefaultLiveSet.als), or None. A new song is
-    a copy of it, opened: no Save panel (whose Where popup cannot reach a sets folder on an external drive, 1 Dec
-    2026), so one step fewer that only a person could finish."""
+    """Live's own empty set, or None. A new song is a copy of it, opened: no Save panel (whose Where popup cannot
+    reach a sets folder on an external drive, 1 Dec 2026), so one step fewer that only a person could finish.
+
+    Two places, in this order: Preferences/Ableton/Live <newest>/BaseFiles/DefaultLiveSet.als, which Live writes
+    only at a File > New Live Set of its current run (so it is often not there: 6 Dec 2026, a build's song.new
+    fell back to the Save panel for that reason), then the same file inside the Live app itself, which is always
+    there."""
     found = sorted(
         Path.home().glob("Library/Preferences/Ableton/Live */BaseFiles/DefaultLiveSet.als"),
         key=lambda p: [int(x) if x.isdigit() else 0 for x in re.findall(r"\d+", p.parent.parent.name)],
     )
-    return found[-1] if found else None
+    if found:
+        return found[-1]
+    builtin = live_app_dir() / "Contents/App-Resources/Builtin/Templates/DefaultLiveSet.als"
+    return builtin if builtin.is_file() else None
+
+
+def live_app_dir() -> Path:
+    """The Live app's folder: the rig's live_app, a path to the app or its name in /Applications."""
+    app = Path(config.rig().live_app)
+    return app if app.is_absolute() else Path("/Applications") / f"{app.name.removesuffix('.app')}.app"
 
 
 def song_new(desk: Desk, cmd: Command) -> Reply:
