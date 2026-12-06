@@ -266,6 +266,11 @@ TOOLS: tuple[Tool, ...] = (
         "History row. Each step is any change_live step, or one of: "
         '{"remove": "<device>", "track": "<track>"}; '
         '{"new_track": "audio"|"midi"|"return", "name": "<name>"} (made last; later steps may name it); '
+        '{"clips": "<group>", "lanes": ["<lane or start of lane names>", ...], "to_bar": <bar from 1> or '
+        '"after": "<lane>", "shift": true} moves every clip on those lanes of the group to that bar as one block, '
+        "keeping their spacing; with shift (the default) the gap they leave closes and the clips from there on "
+        'move later to make room, so ordering lanes is one step each ("synths first": to_bar 1; "voices '
+        'second": after "Synths"). ALWAYS use it to move or reorder clips, never code; '
         '{"code": "<Python for Live>", "does": "<one plain sentence saying what it does>"} (the person reads '
         "`does` and the code itself: at most 3 code steps of 2000 characters each; `song`, `tracks`, `returns`, "
         "`master`, `browser` and `find_track(name)` are defined and `result = ...` comes back; keep it short and "
@@ -337,6 +342,11 @@ TOOLS: tuple[Tool, ...] = (
                                 },
                             },
                             "args": {"type": "object", "description": "This run's values for the parameters."},
+                            "clips": {"type": "string", "description": "A group: move clips on its lanes."},
+                            "lanes": {"type": "array", "items": {"type": "string"}},
+                            "to_bar": {"type": "integer", "minimum": 1},
+                            "after": {"type": "string"},
+                            "shift": {"type": "boolean"},
                             "use": {"type": "string", "description": "An ability's name, to run it as a step."},
                         },
                     },

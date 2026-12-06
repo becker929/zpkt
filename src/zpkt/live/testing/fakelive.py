@@ -38,6 +38,7 @@ from zpkt.live.transport import DEFAULT_PORT, LOST, McpResult, Transport
 
 REMOTE_SCRIPT = Path(__file__).resolve().parents[1] / "remote_scripts" / "AbletonLiveMCP" / "__init__.py"
 _ABSENT = object()
+TICK_S = 0.005  # FakeLive's tick when serving over TCP
 
 
 @dataclass(frozen=True)
@@ -150,9 +151,23 @@ class _Bridge:
         for name in WATCH_METHODS:  # the script's watching, unchanged (a script from before it has none)
             if hasattr(script, name):
                 setattr(self, name, types.MethodType(getattr(script, name), self))
+        self._tcp: socket.socket | None = None
+        self._rbuf = b""
+        for name in ("_serve", "_send", "_drop"):  # the script's own serving, run on FakeLive's ticks
+            if hasattr(script, name):
+                setattr(self, name, types.MethodType(getattr(script, name), self))
         if hasattr(script, "_on_main"):
             self._script_on_main = types.MethodType(script._on_main, self)
             self._script_push = types.MethodType(script._push, self)
+
+    @property
+    def _in_tick(self) -> bool:
+        """Always False here: a call still goes through schedule_message, where FakeLive's faults act."""
+        return False
+
+    @_in_tick.setter
+    def _in_tick(self, value: bool) -> None:
+        pass
 
     def _execute(self, code: str) -> dict[str, Any]:
         return self._fake._call(code, lambda: self._script_execute(code))
@@ -225,6 +240,7 @@ class FakeLive(Transport):
         self._deferred: list[Callable[[], None]] | None = None
         self._server: Any = None
         self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
 
     # --- the transport
 
@@ -366,38 +382,49 @@ class FakeLive(Transport):
     # --- serving over TCP
 
     def serve(self, port: int = 0) -> int:
-        """Listen on 127.0.0.1 with the script's own server (one client at a time); return the port."""
+        """Listen on 127.0.0.1 and answer with the script's own tick (one client at a time); return the port."""
         if port == DEFAULT_PORT:
             raise ValueError(f"{DEFAULT_PORT} is the real Live's port: serve the fake on a free one (port 0)")
         if self._server is not None:
             raise RuntimeError(f"already serving on port {self.port}")
-        server = self._script._Server(("127.0.0.1", port), self._script._Handler)
-        server.controller = self._bridge
-        self._server = server
-        bound = int(server.server_address[1])
-        self._thread = threading.Thread(
-            target=server.serve_forever, kwargs={"poll_interval": 0.05}, name=f"FakeLive :{bound}", daemon=True
-        )
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        server.bind(("127.0.0.1", port))
+        server.listen(8)
+        server.setblocking(False)
+        self._server, self._bridge._tcp = server, server
+        self._stop = threading.Event()
+        bound = int(server.getsockname()[1])
+        self._thread = threading.Thread(target=self._ticks, name=f"FakeLive :{bound}", daemon=True)
         self._thread.start()
         return bound
 
+    def _ticks(self) -> None:
+        """Live's update_display, every few milliseconds instead of every 100."""
+        while not self._stop.is_set():
+            with MAIN_THREAD:
+                self._bridge._serve()
+            self._stop.wait(TICK_S)
+
     @property
     def port(self) -> int | None:
-        return self._server.server_address[1] if self._server is not None else None
+        return int(self._server.getsockname()[1]) if self._server is not None else None
 
     def close(self) -> None:
         """Stop serving (dropping a kept connection, as the script's disconnect does) and take out the modules the
         code put in sys.modules by hand."""
         if self._server is not None:
+            self._stop.set()
+            if self._thread is not None:
+                self._thread.join(timeout=2)
             conn = self._bridge._active_conn
             if conn is not None:
                 with contextlib.suppress(OSError):
-                    conn.shutdown(socket.SHUT_RDWR)
-            self._server.shutdown()
-            self._server.server_close()
-            if self._thread is not None:
-                self._thread.join(timeout=2)
-            self._server = self._thread = None
+                    conn.close()
+                self._bridge._active_conn = None
+            with contextlib.suppress(OSError):
+                self._server.close()
+            self._server = self._thread = self._bridge._tcp = None
         for name in sorted(self._added_modules):
             if (
                 "." not in name
