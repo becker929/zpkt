@@ -72,12 +72,14 @@ def test_settings_for_song_moves_every_per_set_folder(tmp_path: Path) -> None:
 
 def test_a_new_song_starts_from_lives_newest_default_set(tmp_path, monkeypatch):
     from pathlib import Path
+    from types import SimpleNamespace
 
     for version in ("Live 12.4.6", "Live 12.4.16", "Live 12.4.7"):
         base = tmp_path / "Library/Preferences/Ableton" / version / "BaseFiles"
         base.mkdir(parents=True)
         (base / "DefaultLiveSet.als").write_bytes(version.encode())
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(songs, "config", SimpleNamespace(rig=lambda: SimpleNamespace(live_app="No Such Live")))
     assert songs.default_set().read_bytes() == b"Live 12.4.16"
 
 
@@ -97,6 +99,34 @@ def test_a_new_song_starts_from_the_live_apps_own_default_set_when_preferences_h
     monkeypatch.setattr(songs, "config", SimpleNamespace(rig=lambda: SimpleNamespace(live_app="No Such Live")))
     assert songs.default_set() is None
     assert songs.live_app_dir() == Path("/Applications/No Such Live.app")
+
+
+def test_a_new_song_starts_from_the_empty_set_of_the_newest_schema(tmp_path, monkeypatch):
+    """Live will not plainly save a set of an older schema than its own, and its own DefaultLiveSet.als is one
+    (6 Dec 2026: every song build stopped at song.save on that prompt). Its Default MIDI Track.als is current."""
+    import gzip
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    def a_set(path, minor):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(
+            gzip.compress(f'<?xml version="1.0"?>\n<Ableton MajorVersion="5" MinorVersion="{minor}">'.encode())
+        )
+        return path
+
+    app = tmp_path / "Ableton Live 12 Suite.app"
+    old = a_set(app / "Contents/App-Resources/Builtin/Templates/DefaultLiveSet.als", "12.0_12117")
+    track = app / "Contents/App-Resources/Core Library/Defaults/Creating Tracks/MIDI Track/Default MIDI Track.als"
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    monkeypatch.setattr(songs, "config", SimpleNamespace(rig=lambda: SimpleNamespace(live_app=str(app))))
+    assert songs.set_schema(old) == (12, 0, 12117)
+    assert songs.default_set() == old  # the only one there
+    a_set(track, "12.0_12402")
+    assert songs.default_set() == track  # the newer schema wins
+    prefs = a_set(tmp_path / "home/Library/Preferences/Ableton/Live 12.4.16/BaseFiles/DefaultLiveSet.als", "12.0_12402")
+    assert songs.default_set() == prefs  # among equals, the first place
+    assert songs.set_schema(tmp_path / "nothing.als") == ()
 
 
 def test_no_new_song_over_unsaved_work_in_no_file(monkeypatch, tmp_path):

@@ -178,21 +178,52 @@ def song_list(desk: Desk, cmd: Command) -> Reply:
 
 
 def default_set() -> Path | None:
-    """Live's own empty set, or None. A new song is a copy of it, opened: no Save panel (whose Where popup cannot
-    reach a sets folder on an external drive, 1 Dec 2026), so one step fewer that only a person could finish.
+    """The empty set a new song starts as, or None. A new song is a copy of it, opened: no Save panel (whose Where
+    popup cannot reach a sets folder on an external drive, 1 Dec 2026), so one step fewer that only a person could
+    finish.
 
-    Two places, in this order: Preferences/Ableton/Live <newest>/BaseFiles/DefaultLiveSet.als, which Live writes
-    only at a File > New Live Set of its current run (so it is often not there: 6 Dec 2026, a build's song.new
-    fell back to the Save panel for that reason), then the same file inside the Live app itself, which is always
-    there."""
-    found = sorted(
+    Live ships more than one empty set, and they are not of one age. It refuses a plain Save on a set of an older
+    schema than its own ("created with a version of Live that is either older or has fewer features ... please save
+    your Set as a new file": Cancel or Save As), and in Live 12.4.16 its DefaultLiveSet.als is such a set
+    (MinorVersion 12.0_12117) while its Default MIDI Track.als, one empty MIDI track, is current (12.0_12402). On
+    6 Dec 2026 that prompt stopped every song build at song.save. So: of the empty sets that are there, the one of
+    the newest schema; among equals the first of
+      1. Preferences/Ableton/Live <newest>/BaseFiles/DefaultLiveSet.als (Live writes it only at a File > New Live
+         Set of its current run, so it is often not there),
+      2. the same file inside the Live app,
+      3. the app's Default MIDI Track.als."""
+    prefs = sorted(
         Path.home().glob("Library/Preferences/Ableton/Live */BaseFiles/DefaultLiveSet.als"),
         key=lambda p: [int(x) if x.isdigit() else 0 for x in re.findall(r"\d+", p.parent.parent.name)],
     )
-    if found:
-        return found[-1]
-    builtin = live_app_dir() / "Contents/App-Resources/Builtin/Templates/DefaultLiveSet.als"
-    return builtin if builtin.is_file() else None
+    resources = live_app_dir() / "Contents/App-Resources"
+    found = [
+        p
+        for p in (
+            *prefs[-1:],
+            resources / "Builtin/Templates/DefaultLiveSet.als",
+            resources / "Core Library/Defaults/Creating Tracks/MIDI Track/Default MIDI Track.als",
+        )
+        if p.is_file()
+    ]
+    if not found:
+        return None
+    newest = max(set_schema(p) for p in found)
+    return next(p for p in found if set_schema(p) == newest)
+
+
+def set_schema(path: Path) -> tuple[int, ...]:
+    """A set file's schema as numbers: the MinorVersion of its root ("12.0_12402" is (12, 0, 12402)). () for a file
+    that is not a set."""
+    import gzip
+
+    try:
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
+            head = f.read(600)
+    except (OSError, EOFError):
+        return ()
+    m = re.search(r'MinorVersion="([^"]+)"', head)
+    return tuple(int(x) for x in re.findall(r"\d+", m.group(1))) if m else ()
 
 
 def live_app_dir() -> Path:
