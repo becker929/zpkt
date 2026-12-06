@@ -211,6 +211,12 @@ def railed(step: Step, main_free: bool = False) -> str | None:
     `main_free`: Main carries none of the desk's devices (a song of its own), so devices may go on it."""
     if step.op in ("code", "use"):
         return None
+    if step.op == "clips":
+        return (
+            f'"{step.track}" is a monitor track: the app never changes those'
+            if step.track.startswith(monitor_tracks.PREFIX)
+            else None
+        )
     if step.op == "track":
         if step.track.casefold().startswith(monitor_tracks.PREFIX):
             return (
@@ -285,7 +291,7 @@ def check(desk: Desk, steps: list[Step]) -> tuple[list[str], dict[str, Descripti
         why = railed(s, main_free) or (ready(s, library) if s.op in ("code", "use") else None)
         if why:
             problems.append(f"step {s.n} ({s.words}): {why}")
-        elif s.op not in ("code", "use"):
+        elif s.op not in ("code", "use", "clips"):  # clips: checked against the lanes when it runs
             live_steps.append(s)
     with_chain = [s for s in live_steps if s.op != "set" or s.device]
     chains = chain.look(desk.conn, [s.track for s in with_chain])

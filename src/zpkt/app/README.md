@@ -159,6 +159,9 @@ step or one of three more:
   `name`, last (a return gets Live's letter by itself); later steps may use it by name. `code` is Python for Live
   with `does`, one plain sentence that says what it does: for routing, clips and whatever else has no step. It
   runs as `live.run` does, the string as it is, in one call.
+  `clips` moves the clips of some lanes of a group to a bar as one block: `{"clips": "Collage", "lanes":
+  ["Synths"], "to_bar": 1}` or `"after": "Voices"`; with `shift` (the default) the gap closes and later clips make
+  room. Two calls to Live, the plan worked out in `zpkt.app.clipmoves`; History's undo leaves it.
 - **Two commands.** `live.propose.check` is a read: it checks the batch whole and answers with the card, `{"why",
   "steps": [{"n", "text", "no_undo", "code"}]}`, each step one short line in plain words ("Remove desk Sat from
   Hats bus", "New audio track: Parallel", "Set Kick bus volume to -3.0 dB": the value as Live would show it, from

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import socket
-import socketserver
 import threading
 import time
 import traceback
@@ -30,52 +29,15 @@ def create_instance(c_instance: Any) -> AbletonLiveMCP:
     return AbletonLiveMCP(c_instance)
 
 
-# ---- TCP layer (stdlib socketserver) ----
+# ---- TCP layer: served from Live's own update tick ----
+#
+# Live calls update_display on its main thread about every 100 ms. Each tick accepts a waiting client, reads what it
+# sent and answers every whole line there and then, on the main thread. A server thread was slower: Live's Python
+# gives other threads little time, so a call waited 0.3-1.7 s for the thread to wake (measured 5 Dec 2026), while
+# the code itself ran in under a millisecond. One client at a time, as before: the next is accepted when it leaves.
 
-
-class _Handler(socketserver.StreamRequestHandler):
-    """Processes NDJSON messages from one MCP client at a time.
-
-    StreamRequestHandler gives us self.rfile / self.wfile backed by the
-    socket — no manual makefile() or sendall() needed.
-    """
-
-    def setup(self) -> None:
-        super().setup()
-        self.server.controller._active_conn = self.connection
-
-    def finish(self) -> None:
-        self.server.controller._active_conn = None
-        self.server.controller._watch_clear()
-        super().finish()
-
-    def handle(self) -> None:
-        ctrl = self.server.controller
-        ctrl._log(f"connected: {self.client_address[0]}:{self.client_address[1]}")
-        ctrl.show_message("MCP connected")
-        while True:
-            line = self.rfile.readline()
-            if not line:
-                break
-            try:
-                resp = ctrl._dispatch(line)
-                with ctrl._write_lock:
-                    self.wfile.write(json.dumps(resp, default=str).encode("utf-8") + b"\n")
-                    self.wfile.flush()
-            except Exception as exc:
-                ctrl._log(f"handler error: {exc}")
-                try:
-                    err = json.dumps({"status": "error", "error": str(exc)}).encode("utf-8") + b"\n"
-                    with ctrl._write_lock:
-                        self.wfile.write(err)
-                        self.wfile.flush()
-                except Exception:
-                    break
-        ctrl._log(f"disconnected: {self.client_address[0]}:{self.client_address[1]}")
-
-
-class _Server(socketserver.TCPServer):
-    allow_reuse_address = True
+READ_SIZE = 65536
+SEND_TIMEOUT = 5.0
 
 
 # ---- Control Surface ----
@@ -86,19 +48,23 @@ class AbletonLiveMCP(ControlSurface):
 
     def __init__(self, c_instance: Any) -> None:
         ControlSurface.__init__(self, c_instance)
-        self._tcp: _Server | None = None
+        self._tcp: socket.socket | None = None
         self._active_conn: socket.socket | None = None
         self._write_lock = threading.Lock()  # a reply and a push never interleave on the socket
         self._watches: dict[str, Any] = {}  # id -> (remove listener, listener): the parameters being watched
         self._watch_lock = threading.Lock()
         self._watch_pending: dict[str, Any] = {}  # id -> the latest value, until the next tick sends it
         self._watch_flush_queued = False
+        self._rbuf = b""  # bytes read past the last whole line
+        self._in_tick = False  # True while a tick answers: the code runs right here, on the main thread
         try:
-            srv = _Server(("127.0.0.1", PORT), _Handler)
-            srv.controller = self
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            srv.bind(("127.0.0.1", PORT))
+            srv.listen(8)
+            srv.setblocking(False)
             self._tcp = srv
-            self._log(f"listening on port {PORT}")
+            self._log(f"listening on port {PORT} (served on the update tick)")
         except Exception as exc:
             self._log(f"failed to start: {exc}")
         self.show_message("AbletonLiveMCP v2")
@@ -111,9 +77,82 @@ class AbletonLiveMCP(ControlSurface):
             except Exception:
                 pass
         if self._tcp:
-            self._tcp.shutdown()
-            self._tcp.server_close()
+            try:
+                self._tcp.close()
+            except Exception:
+                pass
         ControlSurface.disconnect(self)
+
+    # ---- Serving, once per tick ----
+
+    def update_display(self) -> None:
+        ControlSurface.update_display(self)
+        try:
+            self._serve()
+        except Exception as exc:  # never let a bad client stop the ticks
+            self._log(f"serve error: {exc}")
+
+    def _serve(self) -> None:
+        """Accept a waiting client if none is open, read what it sent, answer each whole line."""
+        if self._active_conn is None and self._tcp is not None:
+            try:
+                conn, addr = self._tcp.accept()
+            except (BlockingIOError, InterruptedError):
+                return
+            conn.setblocking(False)
+            self._active_conn, self._rbuf = conn, b""
+            self._log(f"connected: {addr[0]}:{addr[1]}")
+        conn = self._active_conn
+        if conn is None:
+            return
+        while True:
+            try:
+                part = conn.recv(READ_SIZE)
+            except (BlockingIOError, InterruptedError):
+                break
+            except OSError:
+                part = b""
+            if not part:  # the client has gone
+                self._drop()
+                return
+            self._rbuf += part
+        while b"\n" in self._rbuf and self._active_conn is conn:
+            line, _, self._rbuf = self._rbuf.partition(b"\n")
+            if not line.strip():
+                continue
+            self._in_tick = True
+            try:
+                resp = self._dispatch(line)
+            except Exception as exc:
+                self._log(f"handler error: {exc}")
+                resp = {"status": "error", "error": str(exc)}
+            finally:
+                self._in_tick = False
+            self._send(conn, json.dumps(resp, default=str).encode("utf-8") + b"\n")
+
+    def _send(self, conn: socket.socket, data: bytes) -> None:
+        """One whole line to the client; a client that stops reading is dropped."""
+        try:
+            with self._write_lock:
+                conn.settimeout(SEND_TIMEOUT)
+                try:
+                    conn.sendall(data)
+                finally:
+                    conn.setblocking(False)
+        except OSError as exc:
+            self._log(f"send failed: {exc}")
+            self._drop()
+
+    def _drop(self) -> None:
+        conn, self._active_conn, self._rbuf = self._active_conn, None, b""
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+            self._log("disconnected")
+        if self._watches:
+            self._watch_clear_now()  # the tick runs on the main thread already
 
     # ---- Logging ----
 
@@ -193,17 +232,18 @@ class AbletonLiveMCP(ControlSurface):
                     "traceback": traceback.format_exc(),
                 }
                 if multiline:
-                    resp["warning"] = (
-                        "Multi-line code may have partially executed. Use song.undo() to roll back."
-                    )
+                    resp["warning"] = "Multi-line code may have partially executed. Use song.undo() to roll back."
                 container[0] = resp
             finally:
                 done.set()
 
-        try:
-            self.schedule_message(0, on_main_thread)
-        except (AssertionError, RuntimeError):
+        if getattr(self, "_in_tick", False):
             on_main_thread()
+        else:
+            try:
+                self.schedule_message(0, on_main_thread)
+            except (AssertionError, RuntimeError):
+                on_main_thread()
 
         if done.wait(timeout=EXEC_TIMEOUT):
             return container[0]
@@ -320,7 +360,7 @@ class AbletonLiveMCP(ControlSurface):
                 pass
 
     def _watch_clear(self) -> None:
-        """The client has gone: take its listeners off, on the main thread (this runs on the handler's thread)."""
+        """The client has gone: take its listeners off, on the main thread."""
         if not self._watches:
             return
         try:
@@ -342,10 +382,13 @@ class AbletonLiveMCP(ControlSurface):
             finally:
                 done.set()
 
-        try:
-            self.schedule_message(0, on_main_thread)
-        except (AssertionError, RuntimeError):
+        if getattr(self, "_in_tick", False):
             on_main_thread()
+        else:
+            try:
+                self.schedule_message(0, on_main_thread)
+            except (AssertionError, RuntimeError):
+                on_main_thread()
         if done.wait(timeout=EXEC_TIMEOUT):
             return box[0]
         return {"status": "error", "error": f"Timed out after {EXEC_TIMEOUT}s"}
