@@ -257,6 +257,36 @@ def warp(
     return _changed(did, int(track))
 
 
+def markers(
+    live: McpTransport,
+    track: int,
+    start: float,
+    put: Sequence[Sequence[float]] | None,
+    *,
+    mode: int | None = None,
+    expect: str = "",
+    fine: float | None = None,
+) -> dict[str, Any]:
+    """Put warp markers ([[source seconds, clip beat], ...]; the first moves the clip's own first marker) on the clip
+    at `start` of audio track `track` (any audio track), warping it first when it is not (made anew, no question
+    asked); `put` None unwarps it. `fine`: its detune in cents (Live's clip Detune). {"clip", "before" (clip_info), "markers"}. One call."""
+    did = _run(
+        live,
+        "clip_markers(song, **_a)",
+        index=_index(track, "a track"),
+        start=_beat(start, "the clip's start"),
+        markers=None if put is None else [[float(s), float(b)] for s, b in put],
+        mode=None if mode is None else int(mode),
+        expect=str(expect),
+        fine=None if fine is None else float(fine),
+    )
+    if "error" in did:
+        if did.get("why") == "stale":
+            raise Stale(str(did["error"]))
+        raise ValueError(str(did["error"]))
+    return dict(did)
+
+
 def add(
     live: McpTransport, track: int, file: str | os.PathLike[str], at: float, length: float, name: str = ""
 ) -> Done | Blocked:

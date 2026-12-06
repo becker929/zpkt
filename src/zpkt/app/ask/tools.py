@@ -271,6 +271,13 @@ TOOLS: tuple[Tool, ...] = (
         "keeping their spacing; with shift (the default) the gap they leave closes and the clips from there on "
         'move later to make room, so ordering lanes is one step each ("synths first": to_bar 1; "voices '
         'second": after "Synths"). ALWAYS use it to move or reorder clips, never code; '
+        '{"warp": "<lane>", "bar": <the bar the clip plays at, when the lane has more than one>, "mode": '
+        '"quantize"|"tempo", "take_bpm": <optional>} puts a clip that was played live, not quantized, onto the song\'s '
+        "grid with Live's warp markers (quantize: every note start on a sixteenth; tempo: its beats on the song's "
+        "beats, the feel inside a beat kept), then bounces the lane before and after and checks the starts landed and "
+        "the notes, key and timbre are kept, or puts the clip back. ALWAYS use it to tighten or fix the timing of a "
+        "clip, never code. When the check says the take's tempo is unclear, ask the person for it (tap or say it) and "
+        'propose again with "take_bpm"; never guess it; '
         '{"code": "<Python for Live>", "does": "<one plain sentence saying what it does>"} (the person reads '
         "`does` and the code itself: at most 3 code steps of 2000 characters each; `song`, `tracks`, `returns`, "
         "`master`, `browser` and `find_track(name)` are defined and `result = ...` comes back; keep it short and "
@@ -347,6 +354,11 @@ TOOLS: tuple[Tool, ...] = (
                             "to_bar": {"type": "integer", "minimum": 1},
                             "after": {"type": "string"},
                             "shift": {"type": "boolean"},
+                            "warp": {"type": "string", "description": "A lane: warp its clip onto the grid."},
+                            "bar": {"type": "integer", "minimum": 1},
+                            "mode": {"type": "string", "enum": ["quantize", "tempo"]},
+                            "take_bpm": {"type": "number", "minimum": 40, "maximum": 300},
+                            "check": {"type": "boolean"},
                             "use": {"type": "string", "description": "An ability's name, to run it as a step."},
                         },
                     },

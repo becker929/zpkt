@@ -109,7 +109,53 @@ What this says:
 | MIDI re-render | Not tried | Best for synth parts, where the timbre problem is. |
 | Slice at starts, no stretch | Not tried | Shift each slice to its sixteenth and crossfade, with no stretching. Should keep MonoSaw's timbre. |
 
-## Plan
+## Spike 2 and what was built (2026-12-05, later)
+
+`spike2.py` tried what spike 1 left open, on six tray clips. The results changed the picture.
+
+- **MonoSaw's "timbre loss" was mostly a wrong tempo.** MonoSaw 5 is exactly 21 bars at 153 BPM. It was already
+  at the song's tempo. The beat tracker heard 117.5 BPM, and the tempogram 120. Spike 1 believed them and sped
+  the take up by 30%.
+  - The two onset readings agree with each other because they read the same envelope, so they are one source,
+    not two. The take's length (a whole number of bars at the song's tempo) is the independent second source.
+  - When the length and the beats disagree, the producer is asked.
+- **The whole-clip timbre number was fragile.** Slice-and-shift, which does no stretching at all, also "failed"
+  it on MonoSaw (22). Timbre is now compared note by note: the 80 ms after each anchor, before and after. On a
+  correct-tempo warp in Live, MonoSaw scores 7.0 and passes.
+- **Slice-and-shift (no stretch)** lands worse than stretching (share 0.45–0.93). It's not used.
+- **WORLD** (pyworld) loses timbre on every clip (15–56) and on voices especially. It's not used.
+- **Tuning has two sources:** pYIN's notes and the spectrum's peaks (`librosa.estimate_tuning`). They agree
+  within 3 cents on synths and chords (MonoSaw −16/−19, MonoSaw 10 −18/−18, EGGMAN +4/+4), and disagree on a
+  voice (+14/+1). Live's clip Detune applies one shift to the whole clip; on MonoSaw it took −19 → +2 cents with
+  everything else kept.
+- **Landing is judged by matching each note's sound, not by detected starts.** Busy chords smear onsets: on
+  EGGMAN the nearest-onset check found only 63% of the anchors, while the 80 ms of sound after each anchor was
+  where the plan put it (median 5.7 ms). A repeated note matches one step away as well as in place, so of the
+  near-best matches the nearest to the plan wins.
+- **MIDI re-render isn't available for MonoSaw:** its source set, HMSC001, has no MIDI track for it.
+- **Live asks before it warps an unwarped clip.** Switching `warping` on shows "keep the current timing?" and
+  waits at Live's screen. Unwarped clips are made anew instead (a new clip comes warped and nothing is asked),
+  which is what the collage code already does (`zpkt.live.inlive.collage.warped`).
+
+**Built:** the `warp` step of `live.propose` (`zpkt.app.warpstep`; the facts, the plan and the judge are in
+`zpkt.audio.takes`).
+
+- **At check time** it reads the clip and its audio and finds the take's tempo from two sources. If they
+  disagree, it refuses with both readings, so the agent asks you (`take_bpm`).
+- **After your tap** it bounces the lane, writes the warp markers onto the clip where it sits (plus Detune with
+  `"tune": true`), bounces again and judges the two bounces. If the notes or timbre changed, it puts the clip
+  back.
+
+Results on the lab set, each clip placed as the collage places it (unwarped, whole file), about 25–31 s a step:
+
+| Clip | Tempo | Landed (median) | Starts off the grid | Timbre | Result |
+|---|---|---|---|---|---|
+| EGGMAN | 132.5 (two onset readings agree) | 5.7 ms | 22.0 → 10.4 ms | 7.4 | warped |
+| MonoSaw 5 | asked; said 153 | 5.6 ms | 25.1 → 14.8 ms | 7.3 | warped and tuned (−19 → +2 cents) |
+| Subaru fill | 136 (two readings agree) | 9.1 ms | 24.0 → 16.8 ms | 9.4 | warped |
+| Mixea voice | asked (readings 132.5 / 110); said 110 | 11.4 ms | 25.5 → 14.9 ms | 18.1 | **put back**: the stretch changed the voice |
+
+## Plan (as of spike 1; steps 1, 2 and 4 are built, see above)
 
 1. **Beat source.** Before any warp, ask once for a second source, following the humming design: tap along, or mark
    two downbeats on /line/. Warp only when the two sources agree.

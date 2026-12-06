@@ -58,7 +58,7 @@ import ast
 import json
 from typing import TYPE_CHECKING, Any
 
-from zpkt.app import abilities, change, clipmoves, coderun, effects, jobs
+from zpkt.app import abilities, change, clipmoves, coderun, effects, jobs, warpstep
 from zpkt.app.bus import Bus, Command, Reply
 from zpkt.app.change import Batch, Step, StepFailed
 from zpkt.live import chain, describe, newtrack, page_layout
@@ -78,13 +78,14 @@ CODE_MAX = 2000  # characters of one code step
 DOES_MAX = 140  # characters of the sentence that says what the code does
 MAX_TRACKS = 8
 NAME_MAX = 40  # characters of a new track's name
-OWN_KINDS = ("remove", "new_track", "code", "clips")
+OWN_KINDS = ("remove", "new_track", "code", "clips", "warp")
 STEP_KINDS = ("set", "add", "device", "move", "use", *OWN_KINDS)
 NO_UNDO = (
     "remove",
     "track",
     "code",
     "clips",
+    "warp",
 )  # the ops undo does not take back (and a `use` of an ability that changes Live)
 ONLY_ON_MAIN = coderun.ONLY_ON_MAIN  # the devices that are only the desk's own on Main: code may not name them
 
@@ -104,6 +105,8 @@ def read_step(n: int, step: Any) -> Step | str:
         return change.read_step(n, step)
     if kind == "clips":
         return clipmoves.read_step(n, step)
+    if kind == "warp":
+        return warpstep.read_step(n, step)
     value = step[kind]
     if not isinstance(value, str) or not value.strip():
         return f'"{kind}" must be text'
@@ -219,6 +222,12 @@ def checked(desk: Desk, args: Any) -> tuple[str, list[Step], dict[str, Descripti
         problems += breaks(steps, library)
         more, found = change.check(desk, steps)
         problems += more
+        if not problems:  # a warp reads the clip and its audio: only once the rest of the batch passes
+            problems += [
+                f"step {s.n} ({s.words}): {wrong}"
+                for s in steps
+                if s.op == "warp" and (wrong := warpstep.check(desk, s))
+            ]
     return why, steps, found, problems
 
 
@@ -253,6 +262,8 @@ def line(s: Step, shown: str | None = None) -> str:
         return s.does
     if s.op == "clips":
         return clipmoves.card_line(s)
+    if s.op == "warp":
+        return warpstep.card_line(s)
     if s.op == "use":
         return f"Run {abilities.call_words(s.name, s.args)}"
     param = page_layout.key_parts(s.key)["param"]
@@ -330,7 +341,13 @@ def _track(desk: Desk, batch: Batch, s: Step) -> None:
     newtrack.set_name(desk.conn, s.kind, index, s.track)
 
 
-RUNNERS: dict[str, change.Runner] = {**change.RUNNERS, "remove": _remove, "track": _track, "clips": clipmoves.RUNNER}
+RUNNERS: dict[str, change.Runner] = {
+    **change.RUNNERS,
+    "remove": _remove,
+    "track": _track,
+    "clips": clipmoves.RUNNER,
+    "warp": warpstep.RUNNER,
+}
 
 
 # ---- the two commands ----------------------------------------------------------------------------------------------

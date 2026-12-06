@@ -586,6 +586,72 @@ def clip_warp(song, index: int, start: float, on=None, bpm=None, mode=None, expe
     return {"clip": clip_info(clip), "before": [before], "after": [lane_snap(index, track)]}
 
 
+def clip_markers(song, index: int, start: float, markers, mode=None, expect: str = "", fine=None):
+    """Put warp markers on the clip at `start` of track `index` (any audio track, not only a lane): `markers` is
+    [[source seconds, clip beat], ...], the first for the clip's own first marker (moved, never made) and the rest
+    made. An unwarped clip is first made anew, warped at the song's tempo (it plays as before, and Live asks no
+    question: `warped`), and the track keeps its name. Past the last marker the file plays on at the last segment's
+    pace, to its end or to where the next clip starts. `fine` sets its detune, cents. The clip keeps its start. With `markers` None, an unwarped
+    clip comes back as `unwarp` leaves it (the undo of this for a clip that was unwarped)."""
+    tracks = list(song.tracks)
+    if not 0 <= index < len(tracks) or not tracks[index].has_audio_input:
+        return refused("lane", f"track {index} is not an audio track")
+    track = tracks[index]
+    clip = clip_at(track, start)
+    if clip is None:
+        return refused("clip", f"no clip starts at beat {start:g} on {track.name!s}")
+    if expect and str(clip.file_path) != expect:
+        return refused("stale", f"the clip at beat {start:g} on {track.name!s} plays another file now")
+    before = clip_info(clip)
+    if fine is not None and markers is None:
+        clip.pitch_fine = float(fine)
+    if markers is None:
+        unwarp(clip)
+        return {"clip": clip_info(clip), "before": before, "markers": []}
+    name = str(track.name)
+    if not clip.warping:
+        clip = warped(track, clip, float(song.tempo))
+        if str(track.name) != name:
+            track.name = name
+    if clip.looping:
+        clip.looping = False
+    live = __import__("Live")
+    for m in list(clip.warp_markers)[1:-1]:
+        clip.remove_warp_marker(m.beat_time)
+    # only the first marker and the shadow a 32nd after it are left: the first goes straight to its beat, and each
+    # marker made after it is a segment of the plan's own pace (Live refuses a segment of a wild one)
+    first = next(iter(clip.warp_markers))
+    clip.move_warp_marker(float(first.beat_time), float(markers[0][1]) - float(first.beat_time))
+    for s, b in markers[1:]:
+        clip.add_warp_marker(live.Clip.WarpMarker(float(s), float(b)))
+    seconds = file_seconds(clip)
+    (s1, b1), (s2, b2) = markers[-2], markers[-1]
+    end = float(b2)
+    if seconds is not None and seconds > float(s2) + 0.01:
+        end = float(b2) + (seconds - float(s2)) * (float(b2) - float(b1)) / (float(s2) - float(s1))
+        clip.add_warp_marker(live.Clip.WarpMarker(seconds, end))
+    later = [
+        float(c.start_time) for c in track.arrangement_clips if float(c.start_time) > float(clip.start_time) + TOUCH
+    ]
+    if later:
+        end = min(end, float(clip.start_marker) + min(later) - float(clip.start_time))
+    if end >= float(clip.end_marker):
+        clip.end_marker = end
+        clip.loop_end = end
+    else:
+        clip.loop_end = end
+        clip.end_marker = end
+    if mode is not None and int(clip.warp_mode) != int(mode):
+        clip.warp_mode = int(mode)
+    if fine is not None:
+        clip.pitch_fine = float(fine)
+    return {
+        "clip": clip_info(clip),
+        "before": before,
+        "markers": [[m.sample_time, m.beat_time] for m in clip.warp_markers],
+    }
+
+
 def clip_split(song, index: int, start: float, at: float, left: str, right: str, expect: str = ""):
     """Cut the clip at `start` of lane `index` in two at beat `at`: it goes, a clip of the file `left` comes at
     `start` and one of `right` at `at` (the app cut both files), each with the old one's name, colour, mute and
