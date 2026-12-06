@@ -33,9 +33,16 @@
   const per = () => (L.song && L.song.beats_per_bar) || 4;
   const total = () => Math.max(1, (L.song && L.song.bars) || 0, ...L.lanes.map(l => l.shape ? l.at + l.shape.bars.length - 1 : 0));
   const span = () => L.view || [1, total()];
-  // x in % of the bars' column for the start of bar b (1-based, fractions allowed)
-  const xb = b => { const [a, z] = span(); return (b - a) / (z - a + 1) * 100; };
-  const wb = n => { const [a, z] = span(); return n / (z - a + 1) * 100; };
+  // Everything is drawn for the view and one view's width on each side (R), in a layer three times the bars'
+  // column wide (.tx). A pan or a pinch moves and stretches that layer at once (shift); the timeline is drawn
+  // again when the hand rests or the layer runs out (Anthony, 6 December 2026: "Horizontal panning is too slow").
+  let R = null;
+  const rspan = () => R || span();
+  // x in % of the drawn layer for the start of bar b (1-based, fractions allowed)
+  const xb = b => { const [a, z] = rspan(); return (b - a) / (z - a + 1) * 100; };
+  const wb = n => { const [a, z] = rspan(); return n / (z - a + 1) * 100; };
+  // x in % of the bars' column, as seen now
+  const xv = b => { const [a, z] = span(); return (b - a) / (z - a + 1) * 100; };
   const pct = v => `${v.toFixed(3)}%`;
 
   // ---- zoom and scroll (Anthony, 5 December 2026: "be able to zoom in and out and scroll the timeline"). The view
@@ -48,7 +55,19 @@
     n = Math.min(all, Math.max(MIN_BARS, n));
     if (n >= all - 1e-6) L.view = null;
     else { a = Math.min(all - n + 1, Math.max(1, a)); L.view = [a, a + n - 1]; }
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; shift(); });
+  }
+  // move and stretch the drawn layer to the view; draw anew when the view leaves what is drawn, or 140 ms after
+  // the last move
+  let idle = 0;
+  function shift() {
+    const D = L.drawn, [a, z] = span(), n = z - a + 1;
+    clearTimeout(idle);
+    if (!D || D.n / n > 2.5 || D.n / n < 0.4 || Math.abs(a - D.a) > D.n * 0.85 || Math.abs(z - (D.a + D.n - 1)) > D.n * 0.85) return draw();
+    const t = `translateX(${((D.a - a) / n * 100 / 3).toFixed(4)}%) scaleX(${(D.n / n).toFixed(5)})`;
+    for (const el of document.querySelectorAll("#tlrows .tx")) el.style.transform = t;
+    head();
+    idle = setTimeout(draw, 140);
   }
   // zoom by `f` (under 1: in) keeping the bar at `at` (0-1 across the bars' column) where it is
   function zoomAt(f, at) {
@@ -59,13 +78,35 @@
   // ---- vertical zoom (Anthony, 6 December 2026: "The timeline needs vertical zoom"): L.rows is [first row, rows in
   // view] of the tracks; null shows them all, squeezed to fit. Zoomed in, rows grow past their usual height. The keys
   // beside the horizontal ones, a pinch that spreads up and down, a drag up or down, or Alt with the wheel.
+  // Rows in view may be fractions: a drag, the wheel or a pinch moves the tracks smoothly, by CSS alone (placeRows).
+  let rowFrame = 0;
   function setRows(a, n) {
     const all = shownTracks().length;
-    n = Math.max(1, Math.round(n));
-    if (n >= all) L.rows = null;
-    else L.rows = [Math.min(all - n, Math.max(0, Math.round(a))), n];
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+    n = Math.min(all, Math.max(1, n));
+    if (n >= all - 0.02) L.rows = null;
+    else L.rows = [Math.min(all - n, Math.max(0, a)), n];
+    if (!rowFrame) rowFrame = requestAnimationFrame(() => { rowFrame = 0; placeRows(); });
   }
+  function placeRows() {
+    const box = document.querySelector(".trks"), inn = box && box.firstElementChild, tl = $("#tl");
+    if (!inn) return;
+    const all = shownTracks().length;
+    tl.classList.toggle("vz", !!L.rows);
+    if (!L.rows) {
+      box.style.maxHeight = `${all * 22}px`; inn.style.transform = "";
+      tl.classList.toggle("thin", all && box.clientHeight / all < 12);
+    } else {
+      box.style.maxHeight = "";
+      const [f, n] = L.rows, h = box.clientHeight / n;
+      inn.style.setProperty("--rh", `${h}px`);
+      inn.style.transform = `translateY(${(-f * h).toFixed(2)}px)`;
+      tl.classList.toggle("thin", h < 12);
+    }
+    const tall = document.querySelector('[data-z="tall"]'), short = document.querySelector('[data-z="short"]');
+    if (tall) tall.disabled = all <= 1 || !!(L.rows && L.rows[1] <= 1.01);
+    if (short) short.disabled = !L.rows;
+  }
+  const rowH = () => { const box = document.querySelector(".trks"); return box ? box.clientHeight / rowSpan()[1] : 20; };
   const rowSpan = () => L.rows || [0, L.song ? shownTracks().length : 0];
   function zoomRows(f) {
     const [a, n] = rowSpan(), nn = Math.max(1, Math.round(n * f));
@@ -92,7 +133,7 @@
   function wave(c, from, to, px) {
     const pk = L.peaks.get(c.file);
     if (!pk || pk.then || !pk.peaks.length) return "";
-    const cols = Math.max(1, Math.min(600, Math.round(px / 2))), step = (to - from) / cols, v = pk.peaks;
+    const cols = Math.max(1, Math.min(1800, Math.round(px / 2))), step = (to - from) / cols, v = pk.peaks;
     let d = "";
     for (let k = 0; k < cols; k++) {
       const b0 = from + k * step, b1 = b0 + step;
@@ -134,7 +175,7 @@
   function inside(r, f, t, px) {
     const c = L.clips[r.id];
     if (!c || px < 6) return "";
-    const [a, z] = span(), vf = Math.max(f, a), vt = Math.min(t, z + 1);
+    const [a, z] = rspan(), vf = Math.max(f, a), vt = Math.min(t, z + 1);
     if (vt <= vf) return "";
     const from = (vf - 1) * per(), to = (vt - 1) * per(), w = to - from;
     const body = c.kind === "midi" ? notes(c, from, to) : wave(c, from, to, px * (vt - vf) / (t - f));
@@ -158,7 +199,7 @@
 
   // ---- drawing ------------------------------------------------------------------------------------------------------
   function ruler() {
-    const [a, z] = span(), n = z - a + 1;
+    const [a, z] = rspan(), [va, vz] = span(), n = vz - va + 1;
     const every = n > 96 ? 16 : n > 40 ? 8 : n > 16 ? 4 : n > 8 ? 2 : 1;
     let h = "";
     for (let b = Math.ceil((a - 1) / every) * every + 1; b <= z; b += every) h += `<i class="bn" style="left:${pct(xb(b))}">${b}</i><i class="gl" style="left:${pct(xb(b))}"></i>`;
@@ -171,14 +212,14 @@
     for (const m of L.marks) h += `<i class="mk ${esc(m.tone || "")}" style="left:${pct(xb(m.bars[0]))};width:calc(${pct(wb(m.bars[1] - m.bars[0] + 1))} - 1px)" title="${esc(m.label)}"><span>${esc(m.label)}</span></i>`;
     for (const t of L.notes) h += `<i class="nt" style="left:${pct(xb(t.bars[0]))}"><span>${esc(t.label)}</span></i>`;
     L.pins.forEach((p, k) => { if (p.bar >= a && p.bar <= z) h += `<button type="button" class="pn ${k === L.pins.length - 1 ? "last" : ""}" data-pin="${k}" style="left:${pct(xb(p.bar))}" aria-label="${esc(p.cmd)}: ${esc(p.say)}"></button>`; });
-    const facts = [L.state.tempo ? +(+L.state.tempo).toFixed(2) : "", L.view ? `${Math.round(a)}–${Math.round(z)}` : ""].filter(Boolean).join(" · ");
+    const facts = [L.state.tempo ? +(+L.state.tempo).toFixed(2) : "", L.view ? `${Math.round(va)}–${Math.round(vz)}` : ""].filter(Boolean).join(" · ");
     const zk = (d, label, path, off) => `<button type="button" class="zk" data-z="${d}" aria-label="${label}" ${off ? "disabled" : ""}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15 15 6 6${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>`;
     const vk = (d, label, path, off) => `<button type="button" class="zk" data-z="${d}" aria-label="${label}" ${off ? "disabled" : ""}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
     const rows = L.song ? shownTracks().length : 0;
     const keys = zk("out", "Zoom out", "M7 10h6", !L.view) + zk("in", "Zoom in", "M7 10h6M10 7v6", n <= MIN_BARS + 1e-6)
       + vk("short", "Shorter tracks", "M5 12h14M12 3v5M9 5.5l3 3 3-3M12 21v-5M9 18.5l3-3 3 3", !L.rows)
-      + vk("tall", "Taller tracks", "M5 3h14M5 21h14M12 7v10M9 10l3-3 3 3M9 14l3 3 3-3", rows <= 1 || (L.rows && L.rows[1] <= 1));
-    return `<div class="row ruler"><span class="ln"><b>${esc(facts)}</b><span class="zks">${keys}</span></span><div class="tr">${h}</div></div>`;
+      + vk("tall", "Taller tracks", "M5 3h14M5 21h14M12 7v10M9 10l3-3 3 3M9 14l3 3 3-3", rows <= 1 || (L.rows && L.rows[1] <= 1.01));
+    return `<div class="row ruler"><span class="ln"><b>${esc(facts)}</b><span class="zks">${keys}</span></span><div class="tr"><div class="tx">${h}</div></div></div>`;
   }
 
   // the tracks with clips; a song with no clip anywhere (a collage not begun) shows all its tracks, empty
@@ -189,20 +230,20 @@
   }
   function tracks() {
     if (!L.song) return "";
-    const [a, z] = span();
-    const [r0, rn] = rowSpan(), cw = ($("#tlrows").clientWidth - 80) / 100;
-    return shownTracks().slice(r0, r0 + rn).map(t => {
+    const [a, z] = rspan();
+    const cw = 3 * ($("#tlrows").clientWidth - 80) / 100;  // px per % of the drawn layer
+    return `<div class="trks"><div class="trkin">` + shownTracks().map(t => {
       const rg = t.regions.map(r => {
         const from = r.start / per() + 1, to = r.end / per() + 1;
         if (to <= a || from > z + 1) return "";
         return `<i class="rg ${r.muted ? "muted" : ""}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}">${inside(r, from, to, wb(to - from) * cw)}<span>${esc(r.name)}</span></i>`;
       }).join("");
-      return `<div class="row trk ${t.muted ? "muted" : ""}"><span class="ln" title="${esc(t.name)}"><i class="cd" style="background:${esc(t.color || "#999")}"></i>${esc(t.name)}</span><div class="tr">${rg}</div></div>`;
-    }).join("");
+      return `<div class="row trk ${t.muted ? "muted" : ""}"><span class="ln" title="${esc(t.name)}"><i class="cd" style="background:${esc(t.color || "#999")}"></i>${esc(t.name)}</span><div class="tr"><div class="tx">${rg}</div></div></div>`;
+    }).join("") + `</div></div>`;
   }
 
   function lanes() {
-    const [a, z] = span();
+    const [a, z] = rspan(), [va, vz] = span();
     return L.lanes.map(l => {
       if (!l.shape) return `<div class="row mz wait"><span class="ln">${esc(l.name)}<small>${l.error ? esc(l.error) : "measuring"}</small></span><div class="tr"></div></div>`;
       const bars = l.shape.bars, s = l.shape.summary, lo = -60, hi = -6;
@@ -210,7 +251,7 @@
       const pts = bars.map((b, k) => [xb(l.at + k + 0.5), y(b.rms_db)]);
       const line = pts.map(p => `${p[0].toFixed(2)},${p[1].toFixed(1)}`).join(" ");
       const area = pts.length ? `${pts[0][0].toFixed(2)},44 ${line} ${pts[pts.length - 1][0].toFixed(2)},44` : "";
-      const cw = wb(1) * (document.querySelector("#tlrows") ? document.querySelector("#tlrows").clientWidth / 100 : 4);
+      const cw = ($("#tlrows").clientWidth - 80) / (vz - va + 1);  // px of one bar
       const cells = bars.map((b, k) => {
         const bar = l.at + k;
         if (bar < a || bar > z) return "";
@@ -218,16 +259,16 @@
       }).join("");
       const sh = s.share || {};
       const sub = `${Math.round((sh.repeat || 0) * 100)}% rep · ${s.types} kinds`;
-      return `<div class="row mz"><span class="ln" title="${esc(l.file)}">${esc(l.name)}<small>${esc(sub)}</small></span><div class="tr"><svg viewBox="0 0 100 44" preserveAspectRatio="none"><polygon class="ar" points="${area}"/><polyline class="cv" points="${line}"/></svg><div class="cells">${cells}</div></div></div>`;
+      return `<div class="row mz"><span class="ln" title="${esc(l.file)}">${esc(l.name)}<small>${esc(sub)}</small></span><div class="tr"><div class="tx"><svg viewBox="0 0 100 44" preserveAspectRatio="none"><polygon class="ar" points="${area}"/><polyline class="cv" points="${line}"/></svg><div class="cells">${cells}</div></div></div></div>`;
     }).join("");
   }
 
   function draw() {
-    const box = $("#tlrows");
+    clearTimeout(idle);
+    const box = $("#tlrows"), [a, z] = span(), n = z - a + 1;
+    R = [a - n, z + n]; L.drawn = {a, n};
     box.innerHTML = ruler() + tracks() + lanes();
-    const n = L.song ? rowSpan()[1] : 0;
-    $("#tl").classList.toggle("thin", n && box.clientHeight / Math.max(1, n) < 12);
-    $("#tl").classList.toggle("vz", !!L.rows);
+    placeRows();
     labels();
     head();
   }
@@ -260,7 +301,7 @@
     const tr = document.querySelector(".ruler .tr");
     if (!tr) return;
     const r = tr.getBoundingClientRect(), o = $("#tl").getBoundingClientRect();
-    h.style.left = `${r.left - o.left + r.width * xb(bar) / 100}px`;
+    h.style.left = `${r.left - o.left + r.width * xv(bar) / 100}px`;
     h.style.display = "block";
   }
 
@@ -330,7 +371,7 @@
     if (L.dragged) { L.dragged = false; return; }  // the end of a drag or a pinch is not a tap
     const zb = e.target.closest("[data-z]");
     if (zb && (zb.dataset.z === "tall" || zb.dataset.z === "short")) return zoomRows(zb.dataset.z === "tall" ? 0.5 : 2);
-    if (zb) return zoomAt(zb.dataset.z === "in" ? 0.5 : 2, L.state.pos != null && L.view ? Math.min(1, Math.max(0, xb(L.state.pos / per() + 1) / 100)) : 0.5);
+    if (zb) return zoomAt(zb.dataset.z === "in" ? 0.5 : 2, L.state.pos != null && L.view ? Math.min(1, Math.max(0, xv(L.state.pos / per() + 1) / 100)) : 0.5);
     const b = e.target.closest("[data-pin]");
     if (b) return caption(L.pins[+b.dataset.pin]);
     // a tap anywhere on the timeline (ruler, tracks, lanes) puts the playhead on the nearest beat there (Anthony,
@@ -355,11 +396,34 @@
     const r = tr.getBoundingClientRect(), [a, z] = span(), p = [...ptrs.values()];
     const x = p.reduce((s, q) => s + q.x, 0) / p.length, y = p.reduce((s, q) => s + q.y, 0) / p.length;
     const two = p.length > 1, dx = two ? Math.abs(p[0].x - p[1].x) : 0, dy = two ? Math.abs(p[0].y - p[1].y) : 0;
-    const [ra, rn] = rowSpan(), trk = document.querySelector(".trk");
+    const [ra, rn] = rowSpan();
     // a pinch zooms the way the fingers spread: across, the bars; up and down, the tracks
-    g = {a, n: z - a + 1, w: r.width, left: r.left, x, y, d: dy > dx ? dy : Math.hypot(dx, dy), axis: dy > dx * 1.2 ? "y" : "x", m: (x - r.left) / r.width, r: ra, rn, rowH: trk ? trk.offsetHeight : 20, moved: false};
+    g = {a, n: z - a + 1, w: r.width, left: r.left, x, y, d: dy > dx ? dy : Math.hypot(dx, dy), axis: dy > dx * 1.2 ? "y" : "x", m: (x - r.left) / r.width, r: ra, rn, rowH: rowH(), moved: false, t: performance.now(), vx: 0, vy: 0};
+  }
+  // After a drag the timeline glides on at the speed the hand left it, slowing to a stop (time constant ~330 ms).
+  let gliding = 0;
+  function glide(vx, vy) {
+    const id = ++gliding;
+    let t0 = performance.now();
+    const step = now => {
+      if (id !== gliding) return;
+      const dt = Math.min(40, now - t0); t0 = now;
+      const k = Math.pow(0.997, dt); vx *= k; vy *= k;
+      if (Math.abs(vx) < 0.02 && Math.abs(vy) < 0.02) return;
+      panBy(vx * dt, vy * dt);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  // move the view by px across and down, the way a finger moves the content
+  function panBy(dx, dy) {
+    const tr = bars(); if (!tr) return;
+    const [a, z] = span(), n = z - a + 1;
+    if (dx) setView(a - dx / tr.getBoundingClientRect().width * n, n);
+    if (dy && L.rows) setRows(L.rows[0] - dy / Math.max(1, rowH()), L.rows[1]);
   }
   $("#tlrows").addEventListener("pointerdown", e => {
+    gliding++;  // a touch stops a glide
     if (e.target.closest("button")) return;
     ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
     start();
@@ -368,6 +432,7 @@
     if (!ptrs.has(e.pointerId) || !g) return;
     ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
     const p = [...ptrs.values()], x = p.reduce((s, q) => s + q.x, 0) / p.length, y = p.reduce((s, q) => s + q.y, 0) / p.length;
+    if (p.length > 1) g.pinched = true;
     if (p.length > 1 && g.d && g.axis === "y") {
       const d = Math.abs(p[0].y - p[1].y);
       g.moved = true;
@@ -376,33 +441,36 @@
       const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), nn = g.n * g.d / Math.max(1, d);
       g.moved = true;
       setView(g.a + g.m * g.n - ((x - g.left) / g.w) * Math.min(total(), Math.max(MIN_BARS, nn)), nn);
-    } else if (g.moved || Math.abs(x - g.x) > 8 || (L.rows && Math.abs(y - g.y) > 8)) {
+    } else if (g.moved || Math.abs(x - g.x) > 4 || (L.rows && Math.abs(y - g.y) > 4)) {
       if (!g.moved) e.currentTarget.setPointerCapture(e.pointerId);
       g.moved = true;
       setView(g.a - (x - g.x) / g.w * g.n, g.n);
       if (L.rows) setRows(g.r - (y - g.y) / Math.max(1, g.rowH), g.rn);  // zoomed in on tracks, a drag also moves up and down
+      const now = performance.now(), dt = Math.max(1, now - g.t);  // the hand's speed, px per ms, smoothed
+      g.vx = 0.7 * g.vx + 0.3 * (x - (g.lx == null ? g.x : g.lx)) / dt;
+      g.vy = 0.7 * g.vy + 0.3 * (y - (g.ly == null ? g.y : g.ly)) / dt;
+      g.lx = x; g.ly = y; g.t = now;
     }
   });
   const lift = e => {
     if (!ptrs.delete(e.pointerId)) return;
     if (g && g.moved) L.dragged = true;
-    if (ptrs.size) start(); else { g = null; setTimeout(() => { L.dragged = false; }, 50); }
+    const fling = !ptrs.size && g && g.moved && g.axis && performance.now() - g.t < 80 && !g.pinched ? [g.vx, L.rows ? g.vy : 0] : null;
+    if (ptrs.size) { start(); if (g) g.pinched = true; } else { g = null; setTimeout(() => { L.dragged = false; }, 50); }
+    if (fling && Math.hypot(fling[0], fling[1]) > 0.15) glide(fling[0], fling[1]);
   };
   ["pointerup", "pointercancel"].forEach(t => $("#tlrows").addEventListener(t, lift));
   $("#tlrows").addEventListener("wheel", e => {
     const tr = bars(); if (!tr) return;
     e.preventDefault();
+    gliding++;
     const r = tr.getBoundingClientRect(), at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
     if (e.ctrlKey || e.metaKey) return zoomAt(Math.exp(e.deltaY * 0.01), at);
     if (e.altKey) { const [ra, rn] = rowSpan(), nn = Math.max(1, rn * Math.exp(e.deltaY * 0.01)); return setRows(ra + (rn - nn) / 2, nn); }
     const [a, z] = span(), n = z - a + 1, up = Math.abs(e.deltaY) > Math.abs(e.deltaX);
-    if (L.rows && up) {  // zoomed in on tracks: the wheel moves up and down, a row at a time
-      L.wheelY = (L.wheelY || 0) + e.deltaY;
-      const k = Math.trunc(L.wheelY / 40);
-      if (k) { L.wheelY -= k * 40; setRows(L.rows[0] + k, L.rows[1]); }
-      return;
-    }
-    setView(a + (up ? e.deltaY : e.deltaX) / r.width * n, n);
+    const px = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? r.width : 1;  // lines or pages to pixels
+    if (L.rows && up) return panBy(0, -e.deltaY * px * 1.5);  // zoomed in on tracks: the wheel moves up and down
+    setView(a + (up ? e.deltaY : e.deltaX) * px * 1.5 / r.width * n, n);
   }, {passive: false});
 
   // ---- the timeline's state: the app's (line.read), changed by line.apply ------------------------------------------
