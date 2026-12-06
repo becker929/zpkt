@@ -123,14 +123,31 @@ def front_app() -> str:
         return ""
 
 
+_FRONT = f"""tell application "System Events"
+  set w to front window of process {_q(PROCESS)}
+  set n to ""
+  try
+    set n to (name of w) as text
+  end try
+  set s to ""
+  try
+    set s to (subrole of w) as text
+  end try
+  return n & "|" & s
+end tell"""
+
+
 def front_title() -> str:
     """The front window's title, which is the open set's name. UiError if Live shows no window.
 
-    A floating plug-in window in front has no title: then the set's own window is read instead,
-    unless a dialog is open (callers treat "" as "not a set in front").
+    A floating plug-in window in front is not the set: it has no title, or its plug-in's ("Serum 2/Bass", which
+    song.save took for the set's name on 6 Dec 2026). Then the set's own window is read instead, unless a dialog
+    is open (callers treat "" as "not a set in front").
     """
-    title = osa(f'tell application "System Events" to get name of front window of process {_q(PROCESS)}')
-    if title:
+    title, sep, subrole = osa(_FRONT).rpartition("|")
+    if not sep:  # a bare title
+        title, subrole = subrole, ""
+    if title and subrole != "AXFloatingWindow":
         return title
     found = windows()
     if any(subrole == "AXDialog" for _, subrole in found):

@@ -40,6 +40,20 @@ def test_osa_returns_stripped_output(fake):
     assert f.calls[0][:2] == ["osascript", "-e"] and 'front window of process "Live"' in f.calls[0][2]
 
 
+def test_a_plug_in_window_in_front_is_not_the_set(fake):
+    """Serum 2 opens its window when it is loaded: floating, in front, titled "Serum 2/Bass" (6 Dec 2026)."""
+    fake(
+        (0, "Serum 2/Bass|AXFloatingWindow\n", ""), (0, "Serum 2/Bass|AXFloatingWindow\nsong_x|AXStandardWindow\n", "")
+    )
+    assert ui.front_title() == "song_x"
+    fake((0, "|AXFloatingWindow\n", ""), (0, "|AXFloatingWindow\n|AXDialog\nsong_x|AXStandardWindow\n", ""))
+    assert ui.front_title() == ""  # a dialog is open: not a set in front
+    fake((0, "song_x|AXStandardWindow\n", ""))
+    assert ui.front_title() == "song_x"
+    fake((0, "A | B|AXStandardWindow\n", ""))
+    assert ui.front_title() == "A | B"
+
+
 def test_no_accessibility_reruns_through_hammerspoon(fake):
     f = fake(
         (1, "", "execution error: osascript is not allowed assistive access. (-1719)"),
