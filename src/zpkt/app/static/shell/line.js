@@ -170,7 +170,7 @@
   // It always scrolls, at one readable speed (Anthony, 5 December 2026: "always scrolls at a standard, readable
   // speed"): MQ_PX_S pixels a second, whatever the length, looping. Words added while the answer streams join the end
   // without a jump; a new text starts from the left.
-  const MQ_PX_S = 60;
+  const MQ_PX_S = 90;  // 1.5x the first 60 (Anthony, 6 December 2026: "narrow font and move 1.5X speed")
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   let mqText = "", mqKind = "", mqX = 0, mqW = 0, mqT = 0;
   function tick(text, kind, live) {
