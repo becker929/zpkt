@@ -45,12 +45,12 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from zpkt.app import effects
+from zpkt.app import audiolog, effects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
 from zpkt.audio import brief, checks, shape
 from zpkt.live import audio as live_audio
 from zpkt.live import bounce as live_bounce
-from zpkt.live import config, render, session, ui
+from zpkt.live import config, render, session, soundstate, ui
 from zpkt.live import steps as live_steps
 
 if TYPE_CHECKING:
@@ -129,14 +129,21 @@ def the_tracks(names: list[str], tracks: list[live_bounce.Track]) -> list[live_b
     return found
 
 
-def the_range(args: Any, facts: live_bounce.Facts) -> tuple[float, float]:
-    """(start, length) in beats of what `bars` says: "loop", "song" or [first, last] (bars count from 1, both ends
-    in). With nothing said, the loop when it is on, else the song."""
+def the_range(args: Any, facts: live_bounce.Facts, clips: list[float] | None = None) -> tuple[float, float]:
+    """(start, length) in beats of what `bars` says: "loop", "song", "clips" or [first, last] (bars count from 1,
+    both ends in). "clips" is the whole bars from the first clip of the tracks asked to the end of their last
+    (`clips`, in beats; None: the mix or a return, which is the song). With nothing said, the loop when it is on,
+    else the tracks' clips, else the song."""
     per_bar = facts["beats_per_bar"]
     end = math.ceil(facts["end"] / per_bar - 1e-9) * per_bar  # the song, to the end of its last bar
     bars = args.get("bars")
     if bars is None:
-        bars = "loop" if facts["loop"]["on"] else "song"
+        bars = "loop" if facts["loop"]["on"] else "clips" if clips else "song"
+    if bars == "clips":
+        if not clips:
+            bars = "song"
+        else:
+            return _whole_bars(clips, per_bar)
     if bars == "loop":
         start, length = float(facts["loop"]["start"]), float(facts["loop"]["length"])
     elif bars == "song":
@@ -149,7 +156,9 @@ def the_range(args: Any, facts: live_bounce.Facts) -> tuple[float, float]:
     ):
         start, length = (bars[0] - 1) * per_bar, (bars[1] - bars[0] + 1) * per_bar
     else:
-        raise BadRequest('\'bars\' is "loop", "song" or [first, last]: whole bars counted from 1, both included')
+        raise BadRequest(
+            '\'bars\' is "loop", "song", "clips" or [first, last]: whole bars counted from 1, both included'
+        )
     if end <= 0:
         raise BadRequest("the Arrangement is empty: there is nothing to bounce")
     if start >= end:
@@ -192,7 +201,9 @@ def prune(keep_bytes: int = KEEP_BYTES) -> None:
 
 
 def bounce(desk: Desk, cmd: Command) -> Reply:
-    """Bounce the mix or named tracks over a range of bars; the answer has each file's path and short sheet."""
+    """Bounce the mix or named tracks over a range of bars; the answer has each file's path and short sheet. A file
+    whose track has not changed since an earlier bounce of the same bars (its fingerprint is the same) is that
+    bounce again, with no export, unless `fresh`. Each new file goes into the audio log."""
     args = cmd.args
     names = names_asked(args)
     label = args.get("name")
@@ -201,33 +212,58 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
     silent_ok = args.get("silent_ok", False)
     if not isinstance(silent_ok, bool):
         raise BadRequest("'silent_ok' is true when a silent file is expected (a muted or empty track), else false")
+    fresh = args.get("fresh", False)
+    if not isinstance(fresh, bool):
+        raise BadRequest("'fresh' is true to bounce again even when nothing changed, else false")
     began = time.monotonic()
     found = live_bounce.facts(desk.conn)
     chosen = the_tracks(names, found["tracks"])
     was_hearing = str(desk.monitor.message()["hearing"])
+    states = fingerprints(desk)
     files: list[dict[str, Any]] = []
     exported = False
+    reused: dict[int, dict[str, Any]] = {}
+    if was_hearing == "now" and not fresh:  # what is heard is what a bounce hears: an earlier bounce may still be it
+        start, length = the_range(args, found, clip_span(chosen, states))
+        bars = bars_of(start, length, found["beats_per_bar"])
+        for i, track in enumerate(chosen):
+            if (again := earlier(desk, track, states, bars)) is not None:
+                reused[i] = again
+        if len(reused) == len(chosen):
+            return 200, {
+                "ok": True,
+                "files": [reused[i] for i in range(len(chosen))],
+                "tempo": tidy(found["tempo"]),
+                "took_s": round(time.monotonic() - began, 1),
+                "hearing": "now",
+                "nothing_changed": True,
+            }
     try:
         if was_hearing != "now":
             desk.monitor.hear("now")
             found = live_bounce.facts(desk.conn)  # the reference had its own loop; this is the mix's again
-        start, length = the_range(args, found)
+            states = fingerprints(desk)
+        start, length = the_range(args, found, clip_span(chosen, states))
         per_bar, tempo = found["beats_per_bar"], found["tempo"]
         seconds = length * 60.0 / tempo
-        if seconds * len(chosen) > MAX_AUDIO_S:
+        new = [t for i, t in enumerate(chosen) if i not in reused]
+        if seconds * len(new) > MAX_AUDIO_S:
             raise BadRequest(
-                f"{len(chosen)} file(s) of {seconds:.0f} s are more than {MAX_AUDIO_S:g} s of audio in one bounce: "
+                f"{len(new)} file(s) of {seconds:.0f} s are more than {MAX_AUDIO_S:g} s of audio in one bounce: "
                 "ask for fewer bars or fewer tracks"
             )
         try:
-            render.room_for(folder(), render.render_bytes(seconds, bits=BITS) * len(chosen))
+            render.room_for(folder(), render.render_bytes(seconds, bits=BITS) * len(new))
         except session.Guard as exc:
             return FAILED, {"error": f"the bounce was not started: {exc}", "files": files}
         if found["playing"]:
             live_bounce.facts(desk.conn, stop_playing=True)
         bars = bars_of(start, length, per_bar)
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        for track in chosen:
+        for i, track in enumerate(chosen):
+            if i in reused:
+                files.append(reused[i])
+                continue
             what = live_bounce.MIX if track is None else track["name"]
             out = new_path(stamp, f"{label.strip()} {what}" if label else what, bars)
             exported = True
@@ -235,6 +271,7 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
                 live_bounce.bounce(desk.conn, out, start, length, track=None if track is None else track["name"])
             except (session.Guard, ui.UiError, ValueError) as exc:
                 return FAILED, {"error": f"the bounce of {what} failed: {str(exc)[:300]}", "files": files}
+            state = None if states is None else soundstate.of(states, what)
             meta = {
                 "what": what,
                 "bars": bars,
@@ -244,6 +281,7 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
                 "beats_per_bar": per_bar,
                 "set": desk.settings.set_name,
                 "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                **({"state": state} if state else {}),
             }
             out.with_suffix(".json").write_text(json.dumps(meta))
             try:
@@ -262,6 +300,8 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
                 if wrong is None:
                     raise
                 sheet = {}  # unreadable or empty: there is nothing to measure
+            if wrong is None:
+                remember(desk, out, meta, sheet)
             files.append(
                 {
                     "what": what,
@@ -286,9 +326,93 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
         "took_s": round(time.monotonic() - began, 1),
         "hearing": "pin" if was_hearing == "pin" else "now",
         **({"was_hearing": was_hearing} if was_hearing not in ("now", "pin") else {}),
-        **({"stopped_playback": True} if found["playing"] else {}),
+        **({"stopped_playback": True} if found["playing"] and exported else {}),
         **({"soloed": soloed} if soloed else {}),
     }
+
+
+# ---- the audio log: what was bounced, kept --------------------------------------------------------------------------
+
+
+def fingerprints(desk: Desk) -> soundstate.States | None:
+    """Every track's fingerprint now; None when Live could not say (the bounce goes on, unlogged by state)."""
+    try:
+        return soundstate.states(desk.conn)
+    except Exception as exc:
+        log.warning("app: the tracks' fingerprints were not read (%s: %s)", type(exc).__name__, str(exc)[:200])
+        return None
+
+
+def clip_span(chosen: list[live_bounce.Track | None], states: soundstate.States | None) -> list[float] | None:
+    """Where the clips of the tracks asked for sit, [first start, last end] in beats; None for the mix or a return
+    among them, or when nothing is known."""
+    if states is None or any(t is None or t["kind"] == "return" for t in chosen):
+        return None
+    spans = [s for t in chosen if t is not None and (s := states["spans"].get(t["name"]))]
+    return [min(s[0] for s in spans), max(s[1] for s in spans)] if spans else None
+
+
+def earlier(
+    desk: Desk, track: live_bounce.Track | None, states: soundstate.States | None, bars: list[float | int]
+) -> dict[str, Any] | None:
+    """An earlier bounce of the same bars of the same sound, if its file is still there, as a file of the answer."""
+    what = live_bounce.MIX if track is None else track["name"]
+    state = None if states is None else soundstate.of(states, what)
+    if state is None:
+        return None
+    for row in desk.audio_log.readings(
+        desk.settings.set_name, what, state=state, source="bounce", detail="summary", bars=bars, limit=3
+    ):
+        if row["file"] and Path(row["file"]).is_file():
+            return {
+                "what": what,
+                "file": row["file"],
+                "bars": bars,
+                **row["numbers"],
+                "unchanged_since": audiolog.when(row["at"]),
+            }
+    return None
+
+
+def remember(desk: Desk, out: Path, meta: dict[str, Any], sheet: dict[str, Any]) -> None:
+    """A bounce into the audio log: its sheet, and its loudness bar by bar. A log that cannot be written is in the
+    app's log, never in the way of the answer."""
+    try:
+        name, what, state = desk.settings.set_name, str(meta["what"]), meta.get("state")
+        desk.audio_log.add_reading(
+            set_name=name, what=what, source="bounce", detail="summary", numbers=sheet, file=str(out),
+            bars=meta["bars"], state=state,
+        )  # fmt: skip
+        if state:
+            x, sr = brief.read(out)
+            first = int(meta["bars"][0])
+            desk.audio_log.add_blocks(
+                set_name=name, what=what, state=state, source="bounce",
+                bars=audiolog.bar_blocks(x, sr, first, bar_seconds(meta)),
+            )  # fmt: skip
+    except Exception as exc:
+        log.error("app: a bounce was not written to the audio log (%s: %s)", type(exc).__name__, str(exc)[:200])
+
+
+def logged(desk: Desk, path: Path, meta: dict[str, Any], said: dict[str, Any], detail: str, numbers: Any) -> None:
+    """One view of a file into the audio log. A bounce's file is logged as its track, by its bars and fingerprint;
+    any other file as its reference or its name, its fingerprint its size and time."""
+    try:
+        if "bars" in said:
+            bars = said["bars"]
+        elif "seconds" not in said and "start_beat" in meta:
+            bars = meta["bars"]
+        else:
+            bars = None
+        st = path.stat()
+        state = meta.get("state") if "start_beat" in meta else f"file:{st.st_size}:{int(st.st_mtime)}"
+        desk.audio_log.add_reading(
+            set_name=desk.settings.set_name, what=str(meta.get("what") or path.name), source="measure",
+            detail=detail, numbers={**said, detail: numbers} if "seconds" in said else numbers, file=str(path),
+            bars=bars if "start_beat" in meta else None, state=state,
+        )  # fmt: skip
+    except Exception as exc:
+        log.error("app: a measurement was not written to the audio log (%s: %s)", type(exc).__name__, str(exc)[:200])
 
 
 def put_back(desk: Desk, loop: dict[str, Any] | None, was_hearing: str) -> None:
@@ -489,10 +613,15 @@ def measure(desk: Desk, cmd: Command) -> Reply:
     path, meta = the_file(args["file"], desk=desk)
     start, end, said = the_window(args, path, meta)
     if detail == "masking":
-        return 200, masking(desk, args, path, meta, start, end, said)
+        got = masking(desk, args, path, meta, start, end, said)
+        logged(desk, path, meta, said, detail, {k: v for k, v in got.items() if k not in ("ok", "file")})
+        return 200, got
     if detail == "shape":
-        return 200, shape_of(args, path, meta, start, end, said)
+        got = shape_of(args, path, meta, start, end, said)
+        logged(desk, path, meta, said, detail, {k: v for k, v in got.items() if k not in ("ok", "file", "what")})
+        return 200, got
     first = view(path, meta, start, end, detail)
+    logged(desk, path, meta, said, detail, first)
     out: dict[str, Any] = {"ok": True, "file": str(path), **({"what": meta["what"]} if meta.get("what") else {})}
     out.update(said)
     out[detail] = first
@@ -502,6 +631,7 @@ def measure(desk: Desk, cmd: Command) -> Reply:
         same_bars = "bars" in said and "start_beat" in meta and "start_beat" in other_meta
         o_start, o_end, o_said = the_window(args, other, other_meta) if same_bars else (0.0, None, {})
         second = view(other, other_meta, o_start, o_end, detail)
+        logged(desk, other, other_meta, o_said, detail, second)
         out["against"] = {
             "file": str(other),
             **({"what": other_meta["what"]} if other_meta.get("what") else {}),
@@ -519,6 +649,8 @@ def measure(desk: Desk, cmd: Command) -> Reply:
                 if "tempo" in meta and same_bars:  # the same bars twice: where each half bar of this one sits in that
                     first_bar = float(said["bars"][0])
                     out["timeline"] = checks.timeline(b, a, sr_a, bar_seconds(meta), first_bar=first_bar)
+        compared = {k: out[k] for k in ("difference", "added", "timeline") if k in out}
+        logged(desk, path, meta, said, f"{detail} against", {"against": str(other), **compared})
     return 200, out
 
 
@@ -541,6 +673,78 @@ def masking(
     return {"ok": True, "file": str(path), "against": {"file": str(other)}, **said, "masking": got}
 
 
+# ---- what is known: the audio log, asked -----------------------------------------------------------------------
+
+
+def known(desk: Desk, cmd: Command) -> Reply:
+    """What the audio log knows of the sound of tracks (or the mix) now, without bouncing: for each, the loudness of
+    the bars asked from the measurements of the sound it has now, and the newest readings. A measurement of a
+    sound the track no longer has is given as out of date, with when it was made. With no `what`: every track of
+    the set with what is known of it in a line."""
+    args = cmd.args
+    found = live_bounce.facts(desk.conn)
+    states = soundstate.states(desk.conn)
+    log_ = desk.audio_log
+    name = desk.settings.set_name
+    if args.get("what") is None:
+        measured = {w: (at, n) for w, at, n in log_.whats(name)}
+        rows = []
+        for track in [None, *(t for t in found["tracks"] if not t["name"].startswith(MONITOR_PREFIX))]:
+            what = live_bounce.MIX if track is None else track["name"]
+            state = soundstate.of(states, what)
+            row: dict[str, Any] = {"what": what}
+            span = None if track is None else states["spans"].get(what)
+            if span:
+                row["clips_bars"] = bars_of(*_whole_bars(span, found["beats_per_bar"]), found["beats_per_bar"])
+            elif track is not None and track["kind"] != "return":
+                row["clips_bars"] = None
+            if what in measured:
+                row["last_measured"] = audiolog.when(measured[what][0])
+                current = [s for s, _, _ in log_.states_with_blocks(name, what) if s == state]
+                row["current"] = bool(current) or bool(log_.readings(name, what, state=state, limit=1))
+            rows.append(row)
+        return 200, {"ok": True, "set": name, "tracks": rows}
+    names = names_asked(args)
+    chosen = the_tracks(names, found["tracks"])
+    out = []
+    for track in chosen:
+        what = live_bounce.MIX if track is None else track["name"]
+        state = soundstate.of(states, what)
+        span = None if track is None else states["spans"].get(what)
+        start, length = the_range(args, found, span)
+        bars = bars_of(start, length, found["beats_per_bar"])
+        first, last = math.floor(bars[0]), math.ceil(bars[1])
+        one: dict[str, Any] = {"what": what, "bars": bars}
+        if track is not None and track["kind"] != "return" and not span:
+            one["no_clips"] = True
+        if state is not None:
+            loud = log_.loudness(name, what, state, first, last)
+            if loud.get("bars_known"):
+                one["loudness"] = loud
+            else:
+                for older, at, _ in log_.states_with_blocks(name, what):
+                    if older != state:
+                        old = log_.loudness(name, what, older, first, last)
+                        if old.get("bars_known"):
+                            old.pop("by_bar_lufs", None)
+                            one["out_of_date"] = {"changed_since": audiolog.when(at), "loudness": old}
+                            break
+            readings = log_.readings(name, what, state=state, limit=3)
+            if readings:
+                one["readings"] = [
+                    {k: v for k, v in r.items() if k != "state"} | {"at": audiolog.when(r["at"])} for r in readings
+                ]
+        if "loudness" not in one and "readings" not in one:
+            one["unknown"] = "nothing measured of this sound yet: bounce_audio measures it, and logs it"
+        out.append(one)
+    return 200, {"ok": True, "set": name, "known": out}
+
+
+def _whole_bars(span: list[float], per_bar: float) -> tuple[float, float]:
+    first = math.floor(span[0] / per_bar + 1e-9) * per_bar
+    return first, max(per_bar, math.ceil(span[1] / per_bar - 1e-9) * per_bar - first)
+
+
 # ---- on the bus ------------------------------------------------------------------------------------------------------
 
 
@@ -556,3 +760,8 @@ def register(bus: Bus, desk: Desk) -> None:
 
     effects.register(bus, "render.bounce", run_bounce, touches_live=True, checks_first=True)
     effects.register(bus, "render.measure", run_measure)
+
+    def run_known(cmd: Command) -> Reply:
+        return known(desk, cmd)
+
+    effects.register(bus, "audio.known", run_known)

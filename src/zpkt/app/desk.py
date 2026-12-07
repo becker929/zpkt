@@ -25,6 +25,7 @@ from typing import Any
 
 from zpkt.app import (
     abilities,
+    audiolog,
     bounce_commands,
     change,
     clipview,
@@ -251,6 +252,8 @@ class Desk:
             settings.set_name, self.labels, settings.history_dir, checkpoints=settings.checkpoints_dir, changes=stream
         )
         self.history.place = self.place_of
+        # every measurement of the sound, on disk (zpkt.app.audiolog): what an agent knows without bouncing
+        self.audio_log = audiolog.AudioLog(config.rig().data_dir / audiolog.FILE)
         self.history.quiet.add(METER_KEY)
         self.making = threading.Lock()  # one "Make a surface" job at a time
         self.metering = threading.Lock()  # one "turn the spectrum on" job at a time

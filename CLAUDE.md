@@ -19,6 +19,11 @@ shells where `uv` is not on `PATH`, use `~/.local/bin/uv` or `.venv/bin/python` 
   than one command, add the command to zpkt.live and a row to that table in the same change.
 - **Read `agent/skills/ableton-guide/SKILL.md` before sending code to Live.** Work on copies of sets, keep each
   `hands live exec` call short, and measure the rendered file before saying a render worked.
+- **Every measurement of the sound goes into the audio log** (Anthony, 7 December 2026: "any measurements we make
+  start getting added to this observability. The goal is that the agent knows all about the audio without having
+  to bounce, stream, or otherwise recreate"). Code that measures audio (a bounce, a meter, a check, an analysis
+  the app runs) writes what it found to `zpkt.app.audiolog`, with the fingerprint from `zpkt.live.soundstate`, in
+  the same change; agents ask `audio_known` before they bounce.
 - **Nothing personal in the core.** Paths that differ per Mac are rig settings (`src/zpkt/live/config.py`), never
   literals in `src/`, `agent/` or `lib/`.
 

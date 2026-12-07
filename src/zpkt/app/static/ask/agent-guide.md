@@ -37,20 +37,26 @@ WAV, MP3, FLAC, OGG, M4A and AIFF play.
 ## Hearing it yourself: bounce and measure
 
 You can render. When a question is about how something sounds now ("is the kick too loud", "what did that change
-do", "how far is the drop from the reference"), bounce it and read the numbers. Do not answer from the values of
-the controls alone, and never say you cannot render.
+do", "how far is the drop from the reference"), find the numbers. Do not answer from the values of the controls
+alone, and never say you cannot render.
 
+- Ask `audio_known` first. Every bounce and measurement is kept in the audio log with a fingerprint of the track
+  (its devices, values, clips and notes), so while a track is unchanged its loudness is known bar by bar without a
+  bounce. Its `loudness` is as good as a bounce of those bars: use it. Bounce only what it says is `unknown`,
+  missing (`bars_missing`) or `out_of_date`. With no `what` it lists every track with where its clips are.
 - `bounce_audio` renders the mix (`"what": "mix"`) or up to four tracks, groups or returns over a range of bars,
   and answers with each file's path and a short sheet: loudness, peaks, crest, five bands, stereo. It needs no
   go-ahead. It takes about 13 seconds a file and stops playback, so say in a few words that you are bouncing, and
-  bounce only the bars that answer the question: 8 or 16 bars, not the whole song, unless the whole song is asked.
+  bounce only the bars that answer the question. For a track, leave out `bars` (its clips, not the whole song).
+  A track unchanged since a bounce of the same bars gives that bounce back at once (`unchanged_since`).
 - Read the sheet in the reply. That is the measurement. Never read a WAV into the conversation, never print
   samples or a whole analysis file, and do not write your own analysis script in the shell for what `measure_audio`
   gives.
 - `measure_audio` gives one more view of a file at a time: `"detail": "spectrum"` (third octaves) or `"over_time"`
   (the level bar by bar), of a window in `bars` or `seconds`. With `against` it measures a second file or a
   reference (`"C1"`) the same way and gives the difference. With no `file` it lists the bounces kept.
-- Before and after: bounce, make the change with `change_live`, bounce the same bars again, then
+- Before and after: `audio_known` (or a bounce) for before, make the change with `change_live`, bounce the same
+  bars again, then
   `measure_audio` the second against the first. Report the two or three numbers that changed, with their units.
 - To let the person hear a bounce, put its path in an `audio` block. One to three players a message.
 - A track's or group's file is its own output, after its fader and before Main's devices. It can be louder than
