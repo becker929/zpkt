@@ -630,11 +630,17 @@
   const clean = t => t.replace(/```[\s\S]*?(```|$)/g, "").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim();
   // one event of the conversation, as it comes (the replay at the start only finds whether a turn is running)
   function take(e, live) {
-    if (e.type === "prompt") { L.turn = {cmd: e.text.replace(/\n\n\[timeline:[^\]]*\]$/, ""), text: "", thought: "", act: ""}; if (live) busy(true, "Thinking"); return; }
+    if (e.type === "prompt") { L.turn = {cmd: e.text.replace(/\n\n\[timeline:[^\]]*\]$/, ""), text: "", thought: "", act: "", gist: ""}; if (live) busy(true, "Thinking"); return; }
     if (!L.turn) return;
-    if (e.type === "thought") {
+    if (e.type === "thought") {  // the raw thinking is not shown: Haiku's plain line for it comes as a gist
       L.turn.thought = e.delta ? L.turn.thought + e.content : e.content;
-      if (live) tick(lastLine(L.turn.thought), "think", true);
+      return;
+    }
+    // Haiku's line for a thought, a tool call or its result (ask/gist.py; Anthony, 6 December 2026: "summarized by
+    // a haiku ... brevity and plain language"). The agent's own words, below, stay word for word.
+    if (e.type === "gist") {
+      L.turn.gist = e.text;
+      if (live) tick(e.text, "think", true);
       return;
     }
     if (e.type === "message" && e.role === "assistant") {
@@ -645,14 +651,14 @@
     if (e.type === "tool_use" && live) {
       const change = liveChange(e), word = toolWord(e.tool_name);
       if (change && L.mine && change.bar != null && L.turnBar == null) L.turnBar = change.bar;
-      L.turn.act = change ? [`${word}${change.why ? `: ${change.why}` : ""}`, change.steps].filter(Boolean).join(" — ") : word;
+      L.turn.act = change && change.why ? change.why : word;  // the gist for this call follows in a second
       return busy(true, L.turn.act);
     }
     if (e.type === "permission") { L.ask = e; askCard(); if (live) busy(true, "Asking you"); return; }
     if (e.type === "permission_answer") { if (L.ask && L.ask.id === e.id) { L.ask = null; askCard(); if (live) busy(true, e.answered === "no" ? "Thinking" : "Changing Live"); } return; }
     if (e.type === "run_end" || e.type === "error") {
       const say = clean(L.turn.text), stopped = !!e.signal || e.code === 143, failed = !stopped && (e.type === "error" || (e.error && !say));
-      const last = say || lastLine(L.turn.thought) || L.turn.act || (stopped ? "Stopped." : failed ? "That did not work." : "Done.");
+      const last = say || L.turn.gist || lastLine(L.turn.thought) || L.turn.act || (stopped ? "Stopped." : failed ? "That did not work." : "Done.");
       tick(last, failed ? "bad" : say ? "say" : "think", false);  // loops until the next command
       if (live && L.mine) {
         L.pins.push({bar: L.turnBar != null ? L.turnBar : span()[0], cmd: L.turn.cmd, say: last});

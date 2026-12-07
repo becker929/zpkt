@@ -84,7 +84,15 @@ def test_a_change_of_live_says_what_it_does():
     """Anthony, 5 December 2026: "Make changing live say more detail"."""
     js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
     assert "function liveChange(e)" in js and "st.does || st.text" in js
-    assert '`${word}${change.why ? `: ${change.why}` : ""}`' in js
+    assert "change && change.why ? change.why : word" in js  # its words, until Haiku's line for it comes
+
+
+def test_the_activity_line_shows_haikus_lines_and_the_answer_word_for_word():
+    """Anthony, 6 December 2026: thoughts and tool uses "summarized by a haiku"; answers stay as the agent said them."""
+    js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
+    assert 'e.type === "gist"' in js and "tick(e.text" in js
+    assert "tick(lastLine(L.turn.thought)" not in js  # the raw thinking is not shown
+    assert "const last = say || L.turn.gist" in js
 
 
 def test_the_page_has_transport_keys_and_a_ruler_that_seeks():
