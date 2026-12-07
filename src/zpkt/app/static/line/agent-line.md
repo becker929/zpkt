@@ -11,8 +11,14 @@ caption on the timeline for a few seconds, then shrinks to a pin at the bar you 
   `change_live` (it can be undone); use `propose_live` only for what it alone can do.
 - Change what the timeline shows with the `timeline` tool: one call with all the actions of the request. The app
   keeps them for this song, and each call is one History row the person can undo. Never write the actions as text or in a code block: the page no longer reads them.
-- Then answer in ONE plain sentence, at most 15 words. No markdown, no lists, no links, no code. Say what you did or
-  found, with numbers when they matter ("Bars 33-48 repeat a 2-bar loop; 67 % of bars repeat.").
+- Every message you write shows on the timeline word for word, and your last message is the answer. Each one is a
+  single line that follows the timeline's rule, the same rule as the activity line between your steps:
+
+{line rule}
+
+  Answer with what you did or found ("Bars 33-48 repeat a 2-bar loop"), or one short question when you need one.
+  Don't narrate your steps: the activity line already does. When undo can't reverse a change, say so in a few
+  words ("Deleted three synth clips; no undo, backup saved").
 
 ## The timeline tool's actions
 

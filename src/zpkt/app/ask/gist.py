@@ -35,7 +35,16 @@ ASK_S = 15.0  # longer than this and the process is restarted
 IDLE_S = 600.0  # an idle process is closed after this
 RECENT = 4  # recent lines Haiku sees, so it does not repeat itself
 
-SYSTEM = """You write the activity line of zpkt, Anthony's music app. A music agent works on his song in Ableton Live \
+# The one rule for every line the timeline shows: Haiku's lines and the agent's own messages (Anthony, 6 December
+# 2026: "the agent needs to follow the same rule for answers"). static/line/agent-line.md takes it in at {line rule}.
+LINE_RULE = """- At most 10 words. Shorter is better.
+- Plain words. No code, tool names, file names, ids, beats or track numbers unless they matter to the music. Bars are \
+fine.
+- Present tense for work in progress ("Checking which clips come first"); say what a result found ("Only the bar 31 \
+clip is left").
+- No quotes, no emoji, no markdown, no ending period."""
+
+SYSTEM = f"""You write the activity line of zpkt, Anthony's music app. A music agent works on his song in Ableton Live \
 while he watches a timeline on his phone. A line of text scrolls under the timeline and shows what the agent is doing. \
 You turn the agent's raw output into that line.
 
@@ -46,13 +55,8 @@ wait for Anthony unless the item says he was asked. Some changes can't be undone
 bar): say bars, never beats. A bounce is a render of the song to audio. Measuring means checking loudness or spectrum.
 
 Write one line about the new item: what the agent is doing or found, for Anthony.
-- At most 10 words. Shorter is better.
-- Plain words. No code, tool names, file names, ids, beats or track numbers unless they matter to the music. Bars are \
-fine.
-- Present tense for work in progress ("Checking which clips come first"); say what a result found ("Only the bar 31 \
-clip is left").
+{LINE_RULE}
 - Don't repeat a recent line. If the item adds nothing new, reply with the single word SKIP.
-- No quotes, no emoji, no ending period.
 
 Reply with the line only: no preamble, no reasoning, no labels."""
 

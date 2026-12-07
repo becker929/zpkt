@@ -630,8 +630,9 @@
   const clean = t => t.replace(/```[\s\S]*?(```|$)/g, "").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim();
   // one event of the conversation, as it comes (the replay at the start only finds whether a turn is running)
   function take(e, live) {
-    if (e.type === "prompt") { L.turn = {cmd: e.text.replace(/\n\n\[timeline:[^\]]*\]$/, ""), text: "", thought: "", act: "", gist: ""}; if (live) busy(true, "Thinking"); return; }
+    if (e.type === "prompt") { L.turn = {cmd: e.text.replace(/\n\n\[timeline:[^\]]*\]$/, ""), text: "", next: false, thought: "", act: "", gist: ""}; if (live) busy(true, "Thinking"); return; }
     if (!L.turn) return;
+    if (e.type !== "message" && e.type !== "gist" && L.turn.text) L.turn.next = true;
     if (e.type === "thought") {  // the raw thinking is not shown: Haiku's plain line for it comes as a gist
       L.turn.thought = e.delta ? L.turn.thought + e.content : e.content;
       return;
@@ -643,8 +644,11 @@
       if (live) tick(e.text, "think", true);
       return;
     }
+    // The answer is the agent's last message, not all its messages run together (an early "rerunning" note
+    // stuck to the answer): any other event between two messages starts a new one.
     if (e.type === "message" && e.role === "assistant") {
-      L.turn.text = e.delta ? L.turn.text + e.content : e.content;
+      L.turn.text = e.delta && !L.turn.next ? L.turn.text + e.content : e.content;
+      L.turn.next = false;
       if (live) { const say = clean(L.turn.text); if (say) tick(say, "say", true); }
       return;
     }

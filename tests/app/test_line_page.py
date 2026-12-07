@@ -95,6 +95,20 @@ def test_the_activity_line_shows_haikus_lines_and_the_answer_word_for_word():
     assert "const last = say || L.turn.gist" in js
 
 
+def test_the_agents_messages_follow_the_same_rule_as_haikus_lines():
+    """Anthony, 6 December 2026: "the agent needs to follow the same rule for answers". One rule text, in both
+    prompts; the answer is the last message only (an early "rerunning" note was stuck to the answer)."""
+    from zpkt.app.ask.gist import LINE_RULE, SYSTEM
+
+    raw = LINE_GUIDE.read_text()
+    assert raw.count("{line rule}") == 1 and "at most 15 words" not in raw
+    assert LINE_RULE in SYSTEM and "At most 10 words" in LINE_RULE
+    adapter = (Path(line_commands.__file__).parent / "adapters" / "agents.py").read_text()
+    assert '.replace("{line rule}", LINE_RULE)' in adapter
+    js = (Path(line_commands.__file__).parent / "static" / "shell" / "line.js").read_text()
+    assert "e.delta && !L.turn.next ? L.turn.text + e.content : e.content" in js
+
+
 def test_the_page_has_transport_keys_and_a_ruler_that_seeks():
     """Anthony, 5 December 2026: "Add transport controls"."""
     static = Path(line_commands.__file__).parent / "static"

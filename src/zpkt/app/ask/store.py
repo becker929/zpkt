@@ -28,8 +28,9 @@ ID = re.compile(r"^[0-9a-f-]{36}$")
 KEEP_DELETED_S = 7 * 86400
 MAIN_TITLE = "Ask"
 # A page's own conversation made under an older guide goes to the archive and a clean one starts: its earlier
-# turns would teach the agent the old way (the timeline's v1 wrote ```line blocks; v2 calls the `timeline` tool).
-KIND_VERSIONS = {"line": 2}
+# turns would teach the agent the old way (the timeline's v1 wrote ```line blocks; v2 calls the `timeline` tool;
+# v3 answers in lines of at most 10 words, 6 December 2026).
+KIND_VERSIONS = {"line": 3}
 
 
 log = logging.getLogger(__name__)
