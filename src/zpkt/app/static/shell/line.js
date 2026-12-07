@@ -597,12 +597,12 @@
   }
 
   // ---- the conversation -------------------------------------------------------------------------------------------
-  function busy(on, what) {
+  function busy(on, what, kind) {
     L.running = on;
     document.querySelector("#tick .pulse").hidden = !on;
     $("#cmdgo").disabled = on;
     if (!on) $("#cmdsec").textContent = "";
-    if (on && what) tick(what, "act", true);
+    if (on && what) tick(what, kind || "act", true);
     if (on && !L.started) L.started = Date.now();
     if (!on) L.started = 0;
   }
@@ -630,7 +630,7 @@
   const clean = t => t.replace(/```[\s\S]*?(```|$)/g, "").replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim();
   // one event of the conversation, as it comes (the replay at the start only finds whether a turn is running)
   function take(e, live) {
-    if (e.type === "prompt") { L.turn = {cmd: e.text.replace(/\n\n\[timeline:[^\]]*\]$/, ""), text: "", next: false, thought: "", act: "", gist: ""}; if (live) busy(true, "Thinking"); return; }
+    if (e.type === "prompt") { L.turn = {cmd: e.text.replace(/\n\n\[timeline:[^\]]*\]$/, ""), text: "", next: false, thought: "", act: "", gist: "", gistKind: "think"}; if (live) busy(true, "Thinking", "think"); return; }
     if (!L.turn) return;
     if (e.type !== "message" && e.type !== "gist" && L.turn.text) L.turn.next = true;
     if (e.type === "thought") {  // the raw thinking is not shown: Haiku's plain line for it comes as a gist
@@ -641,7 +641,8 @@
     // a haiku ... brevity and plain language"). The agent's own words, below, stay word for word.
     if (e.type === "gist") {
       L.turn.gist = e.text;
-      if (live) tick(e.text, "think", true);
+      L.turn.gistKind = e.of === "thought" ? "think" : "act";  // a summary of a tool call is a tool call
+      if (live) tick(e.text, L.turn.gistKind, true);
       return;
     }
     // The answer is the agent's last message, not all its messages run together (an early "rerunning" note
@@ -663,7 +664,7 @@
     if (e.type === "run_end" || e.type === "error") {
       const say = clean(L.turn.text), stopped = !!e.signal || e.code === 143, failed = !stopped && (e.type === "error" || (e.error && !say));
       const last = say || L.turn.gist || lastLine(L.turn.thought) || L.turn.act || (stopped ? "Stopped." : failed ? "That did not work." : "Done.");
-      tick(last, failed ? "bad" : say ? "say" : "think", false);  // loops until the next command
+      tick(last, failed ? "bad" : say ? "say" : last === L.turn.gist ? L.turn.gistKind : last === L.turn.act ? "act" : "think", false);  // loops until the next command
       if (live && L.mine) {
         L.pins.push({bar: L.turnBar != null ? L.turnBar : span()[0], cmd: L.turn.cmd, say: last});
         if (L.pins.length > 40) L.pins.shift();

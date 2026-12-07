@@ -149,8 +149,12 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #tick .pulse[hidden]{display:none}
 #mq{flex:1;min-width:0;overflow:hidden;white-space:nowrap;font-family:"Avenir Next Condensed","Arial Narrow","Roboto Condensed",system-ui,sans-serif;font-stretch:condensed;font-size:13px}
 #mq #mqt{display:inline-block;will-change:transform}
-#mq.think{font-style:italic}
+/* the kind of line by its type (Anthony, 6 December 2026: "blue italic as thinking, orange as tool call, black as
+   answer"): shades dark enough to read on bone, lighter on the dark page */
+#mq.think{font-style:italic;color:var(--pind)}
+#mq.act{color:#a85400}
 #mq.say{color:var(--ink)}
 #mq.bad{color:var(--bad)}
+@media (prefers-color-scheme:dark){#mq.think{color:var(--pin)}#mq.act{color:#ffa64d}}
 #mq .gap{display:inline-block;width:48px}
 #cmdsec:empty{display:none}
