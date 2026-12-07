@@ -18,6 +18,7 @@
   <section id="lsheet" role="dialog" aria-label="Songs and versions" hidden></section>
   <section id="tl" class="loads is-loading" aria-label="The song">
     <div id="tlrows"></div>
+    <div id="tlloop" hidden><i class="lpb" data-lh="m" aria-hidden="true"></i><b class="lph" data-lh="a" aria-label="Loop start"></b><b class="lph" data-lh="z" aria-label="Loop end"></b></div>
     <div id="tlhead" aria-hidden="true"></div>
   </section>
   <form id="cmd" autocomplete="off">
@@ -26,6 +27,7 @@
     <div id="cmdrow">
       <button type="button" class="tk" id="tstart" aria-label="To the start"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 5 9 12l9 7z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
       <button type="button" class="tk" id="tplay" aria-label="Play" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path id="tplayicon" d="M8 5v14l11-7z" fill="currentColor"/></svg></button>
+      <button type="button" class="tk" id="tloop" aria-label="Loop" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <input id="cmdin" name="c" type="text" enterkeyhint="send" placeholder="Tell zpkt what to do" aria-label="Command">
       <button id="cmdgo" type="submit" aria-label="Send">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path id="cmdicon" d="M4 12h13M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>

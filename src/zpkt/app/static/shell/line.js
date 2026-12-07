@@ -294,6 +294,7 @@
 
   function head() {
     keys();
+    loopDraw();
     const h = $("#tlhead"), pos = L.state.pos;
     if (pos == null || !L.song) { h.style.display = "none"; return; }
     const bar = pos / per() + 1, [a, z] = span();
@@ -304,6 +305,85 @@
     h.style.left = `${r.left - o.left + r.width * xv(bar) / 100}px`;
     h.style.display = "block";
   }
+
+  // ---- the loop (Anthony, 6 December 2026: "Timeline needs to indicate and let me control looping"): Live's loop
+  // brace along the ruler's foot, lit and shading the bars it holds while Live loops. The loop key switches it on
+  // and off; its edges drag to new bars and its middle moves it, in whole bars (whole beats zoomed in to 8 bars or
+  // fewer). Live's own changes come back as Live reports them. A move of the transport (steps.loop): no History row.
+  const loopOn = () => !!L.state.loop && L.state.loop !== "off";
+  const loopSpan = () => L.lp || L.state.loop_span;  // [start, length] in beats; L.lp while a hand moves it
+  function loopDraw() {
+    const el = $("#tlloop"), k = $("#tloop"), sp = loopSpan(), tr = document.querySelector(".ruler .tr");
+    k.setAttribute("aria-pressed", String(loopOn()));
+    k.setAttribute("aria-label", loopOn() ? "Stop looping" : "Loop");
+    if (!sp || !tr || !L.song) { el.hidden = true; return; }
+    const [a, z] = span(), from = sp[0] / per() + 1, to = (sp[0] + sp[1]) / per() + 1;
+    if (to <= a || from >= z + 1) { el.hidden = true; return; }
+    const r = tr.getBoundingClientRect(), o = $("#tl").getBoundingClientRect(), cl = r.left - o.left;
+    const x0 = cl + r.width * xv(from) / 100, x1 = cl + r.width * xv(to) / 100;
+    const l0 = Math.max(x0, cl), l1 = Math.min(x1, cl + r.width);
+    el.hidden = false;
+    el.classList.toggle("on", loopOn());
+    el.style.top = `${r.top - o.top}px`;
+    el.style.left = `${l0}px`;
+    el.style.width = `${Math.max(2, l1 - l0)}px`;
+    el.querySelector('[data-lh="a"]').hidden = x0 < cl - 1;  // an edge out of view has no handle
+    el.querySelector('[data-lh="z"]').hidden = x1 > cl + r.width + 1;
+  }
+  async function loopTo(on, start, length) {
+    const was = L.state.loop_span, wasOn = L.state.loop;
+    L.state.loop_span = [start, length]; L.state.loop = on ? (loopOn() ? L.state.loop : "on") : "off"; L.lp = null;
+    loopDraw();  // drawn at once; Live's report follows
+    const r = await command("steps.loop", {was: {on, start, length}});
+    if (!r.ok) {
+      L.state.loop_span = was; L.state.loop = wasOn; loopDraw();
+      caption({bar: null, cmd: "Loop", say: r.body.error || "Live did not answer."}, true);
+    }
+  }
+  $("#tloop").addEventListener("click", () => {
+    const sp = L.state.loop_span, [a, z] = span();
+    if (loopOn() || (sp && sp[0] + sp[1] > (a - 1) * per() && sp[0] < z * per())) {
+      return loopTo(!loopOn(), sp ? sp[0] : 0, sp ? sp[1] : 4 * per());
+    }
+    // switched on with the loop nowhere in view: it loops the whole bars in view (at most 8)
+    const first = Math.ceil(a - 1e-6), n = Math.max(1, Math.min(8, Math.floor(z + 1 - first + 1e-6)));
+    return loopTo(true, (first - 1) * per(), n * per());
+  });
+  let lg = null;  // the hand on the loop: {h: a | z | m, x, sp, moved}
+  const lpEl = $("#tlloop");
+  lpEl.addEventListener("pointerdown", e => {
+    const h = e.target.closest("[data-lh]");
+    if (!h || !L.state.loop_span) return;
+    e.preventDefault(); e.stopPropagation();
+    gliding++;
+    h.setPointerCapture(e.pointerId);
+    lg = {h: h.dataset.lh, x: e.clientX, sp: [...L.state.loop_span], moved: false};
+    lpEl.classList.add("drag");
+  });
+  lpEl.addEventListener("pointermove", e => {
+    const tr = document.querySelector(".ruler .tr");
+    if (!lg || !tr) return;
+    const [a, z] = span(), r = tr.getBoundingClientRect();
+    if (!lg.moved && Math.abs(e.clientX - lg.x) < 3) return;
+    lg.moved = true;
+    const db = (e.clientX - lg.x) / r.width * (z - a + 1) * per();
+    const q = z - a + 1 <= 8 ? 1 : per(), snap = v => Math.round(v / q) * q;
+    let s = lg.sp[0], end = lg.sp[0] + lg.sp[1];
+    if (lg.h === "m") { s = Math.max(0, snap(s + db)); end = s + lg.sp[1]; }
+    else if (lg.h === "a") s = Math.max(0, Math.min(snap(s + db), end - q));
+    else end = Math.max(snap(end + db), s + q);
+    L.lp = [s, end - s];
+    loopDraw();
+  });
+  const lpUp = () => {
+    if (!lg) return;
+    const moved = lg.moved, sp = L.lp;
+    lg = null; lpEl.classList.remove("drag");
+    if (moved && sp) loopTo(loopOn(), sp[0], sp[1]);
+    else { L.lp = null; loopDraw(); }
+  };
+  lpEl.addEventListener("pointerup", lpUp);
+  lpEl.addEventListener("pointercancel", lpUp);
 
   function facts() {
     $("#lset").textContent = (L.song && L.song.set) || L.state.set || "Timeline";
@@ -755,6 +835,7 @@
       const m = JSON.parse(ev.data);
       if (m.t === "full") { L.state = m.state || {}; facts(); head(); }
       else if (m.t === "pos") { L.state.pos = m.b; L.state.playing = m.p; head(); }
+      else if (m.t === "loop") { L.state.loop = m.loop; if (m.start != null && m.length != null) L.state.loop_span = [m.start, m.length]; loopDraw(); }
       else if (m.t === "arr") readSong();
       else if (m.t === "song") { if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; sheet(); } L.view = null; L.rows = null; L.clips = {}; L.lanes = []; readSong(); loadLine(); loadHist(); }
       else if (m.t === "line") { loadLine(); if (m.page && L.mine && m.group === `ask-${L.sid}`) pageAct(m.page); }

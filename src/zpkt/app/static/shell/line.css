@@ -105,6 +105,19 @@ body.closed #cmd,body.closed header{visibility:hidden}
 /* Live's playhead through everything */
 #tlhead{position:absolute;top:0;bottom:0;width:2px;background:var(--pin);pointer-events:none;display:none}
 
+/* Live's loop: a brace along the ruler's foot, edges to drag; looping, it is lit and shades the bars it holds */
+#tlloop{position:absolute;bottom:0;pointer-events:none;box-sizing:border-box}
+#tlloop[hidden]{display:none}
+#tlloop.on{background:color-mix(in srgb,var(--acc) 14%,transparent);box-shadow:inset 1px 0 0 var(--accd),inset -1px 0 0 var(--accd)}
+#tlloop .lpb{position:absolute;left:0;right:0;top:62px;height:9px;border-radius:2px;background:var(--well);box-shadow:inset 0 0 0 1px var(--k3);pointer-events:auto;cursor:grab;touch-action:none}
+#tlloop.on .lpb{background:var(--acc);box-shadow:inset 0 0 0 1px var(--accd)}
+#tlloop .lph{position:absolute;top:52px;width:28px;height:30px;pointer-events:auto;cursor:ew-resize;touch-action:none}
+#tlloop .lph[data-lh="a"]{left:-14px}
+#tlloop .lph[data-lh="z"]{right:-14px}
+#tlloop .lph::after{content:"";position:absolute;left:12px;top:6px;width:4px;height:20px;border-radius:2px;background:var(--mute)}
+#tlloop.on .lph::after{background:var(--ink)}
+#tlloop.drag .lpb{cursor:grabbing}
+
 /* the answer: a caption at the bar it acted on, then a pin */
 #lask{margin:0 0 8px;padding:12px;background:var(--c1);color:var(--ink);border:1.5px solid var(--acc);border-radius:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
 #lask[hidden]{display:none}
