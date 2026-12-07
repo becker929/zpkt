@@ -24,6 +24,7 @@ READS = {
     "page.lint",
     "page.list",
     "render.measure",
+    "audio.known",
     "line.read",
     "desk.state",
     "song.list",

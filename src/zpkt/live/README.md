@@ -20,6 +20,7 @@ the command and a row.
 
 | Ask | Command |
 |---|---|
+| Has a track's sound changed since it was measured? (a fingerprint per track, group, return and the mix; where each track's clips are) | `zpkt.live.soundstate.states(conn)` (the app keeps measurements by it: `zpkt.app.audiolog`, the agent's `audio_known`) |
 | Build a whole song from a spec, as an agent, and bounce it (a song of the agent's own, `song_mossy_<id>`) | `zpkt build run SPEC.json --out DIR` (`check SPEC.json` first; the spec is in zpkt.app.songbuild) |
 | Is Live there, which set is in front? | `zpkt live check` |
 | Open a set (saving the one in front) | `zpkt live open NAME` (`--no-save` discards it: answers Don't Save) |

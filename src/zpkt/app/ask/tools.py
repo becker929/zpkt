@@ -119,11 +119,14 @@ TOOLS: tuple[Tool, ...] = (
         "bounce_audio",
         "render.bounce",
         "Render audio from Live so you can measure it or the person can play it: the mix, or single tracks, groups "
-        "or returns, over a range of bars. Use it whenever you need to know how something sounds now; you may, "
-        "with no question asked. `what`: \"mix\" (Main's output, the default), a track's, group's or return's "
+        "or returns, over a range of bars. Ask audio_known first: it may already know. Use this when it does not; "
+        "you may, with no question asked. `what`: \"mix\" (Main's output, the default), a track's, group's or return's "
         'name as read_state has it, or a list of up to 4 of those (one file each). `bars`: "loop" (the loop '
-        'brace), "song" (the whole Arrangement) or [first, last], whole bars counted from 1 with both '
-        "included; default the loop when it is on, else the song. Keep it short: 8 or 16 bars answer most "
+        'brace), "song" (the whole Arrangement), "clips" (the bars where the tracks asked have clips) or '
+        "[first, last], whole bars counted from 1 with both included; default the loop when it is on, else the "
+        "tracks' clips (the song for the mix). A track that has not changed since a bounce of the same bars gives "
+        "that bounce back at once (`unchanged_since`, no export; `fresh: true` bounces again). Every bounce goes "
+        "into the audio log, bar by bar, for audio_known. Keep it short: 8 or 16 bars answer most "
         "questions. `name`: optional, a word or two for the file's name. It takes about 13 s per file plus 0.1 s "
         "per second of audio (at most 4 files and 600 s of audio a call), Live's window is busy meanwhile, and "
         "playback stops (`stopped_playback`). Always Now is bounced: if a reference was heard it is left "
@@ -151,9 +154,9 @@ TOOLS: tuple[Tool, ...] = (
                     ],
                 },
                 "bars": {
-                    "description": '"loop", "song" or [first, last]: whole bars from 1, both included.',
+                    "description": '"loop", "song", "clips" or [first, last]: whole bars from 1, both included.',
                     "oneOf": [
-                        {"type": "string", "enum": ["loop", "song"]},
+                        {"type": "string", "enum": ["loop", "song", "clips"]},
                         {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2},
                     ],
                 },
@@ -162,9 +165,48 @@ TOOLS: tuple[Tool, ...] = (
                     "type": "boolean",
                     "description": "True when a silent file is expected (a muted or empty track); else it is refused.",
                 },
+                "fresh": {
+                    "type": "boolean",
+                    "description": "True to bounce again even when the track has not changed since an earlier bounce.",
+                },
             },
         },
         takes_s=BOUNCE_TAKES_S,
+    ),
+    Tool(
+        "audio_known",
+        "audio.known",
+        "What the app already knows of how tracks or the mix sound now, from the audio log: every bounce and "
+        "measurement is kept there with a fingerprint of the track (its devices, values, clips and notes), so it is "
+        "known while the track is unchanged. Call it before bounce_audio. It reads Live but renders nothing and stops "
+        "nothing. With no `what`: each track of the set with `clips_bars` (where its clips are; null: none), "
+        '`last_measured` and `current` (true: a measurement of the sound it has now). With `what` ("mix", a '
+        "track, group or return, or a list of up to 4) and `bars` (as bounce_audio's; default the track's clips): "
+        "for each, `loudness` of those bars from the measurements of its current sound (`lufs` integrated, "
+        "`momentary_max_lufs`, `short_term_max_lufs`, `peak_db`, `by_bar_lufs`, `bars_known`, and `bars_missing` "
+        "when only part is known), the newest `readings` (the views measured before, with their numbers), or "
+        "`out_of_date` (what was measured before the track last changed, and when) or `unknown`. A number from "
+        "`loudness` is as good as a bounce of those bars: use it and say so. Only when what you need is unknown, "
+        "missing or out of date, bounce.",
+        {
+            "type": "object",
+            "properties": {
+                "what": {
+                    "description": '"mix", a track, group or return name, or a list of up to 4. Omit for the list.',
+                    "oneOf": [
+                        {"type": "string"},
+                        {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4},
+                    ],
+                },
+                "bars": {
+                    "description": '"loop", "song", "clips" or [first, last]: whole bars from 1, both included.',
+                    "oneOf": [
+                        {"type": "string", "enum": ["loop", "song", "clips"]},
+                        {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2},
+                    ],
+                },
+            },
+        },
     ),
     Tool(
         "measure_audio",

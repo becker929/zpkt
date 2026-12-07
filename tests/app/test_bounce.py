@@ -245,7 +245,7 @@ def test_who_may_bounce_and_the_wrong_set_is_held(rig, exports, monkeypatch):
     assert ask(rig, "render.bounce", {"bars": [1, 1]}, who="you")[0] == 200
     versions = []
     monkeypatch.setattr(rig.desk.bus, "version_before", versions.append)
-    assert ask(rig, "render.bounce", {"bars": [1, 1]}, group="ask-s1")[0] == 200
+    assert ask(rig, "render.bounce", {"bars": [1, 1], "fresh": True}, group="ask-s1")[0] == 200
     assert versions == []  # a bounce changes no value: no automatic version is saved for it
     rig.live.song.file_path = "/Sets/other Project/other.als"
     rig.desk.bus.guard.forget()
@@ -375,7 +375,7 @@ def test_the_oldest_bounces_go_when_the_folder_is_full(rig, exports, monkeypatch
 
     made = []
     for i in range(3):
-        f = ask(rig, "render.bounce", {"bars": [1, 1]})[1]["files"][0]["file"]
+        f = ask(rig, "render.bounce", {"bars": [1, 1], "fresh": True})[1]["files"][0]["file"]
         os.utime(f, (1000 + i, 1000 + i))
         made.append(Path(f))
     size = made[0].stat().st_size

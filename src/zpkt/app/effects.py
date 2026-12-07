@@ -190,6 +190,7 @@ EFFECTS: dict[str, Effect] = {
     # bounce and measure: how an agent hears (zpkt.app.bounce_commands)
     "render.bounce": "move",
     "render.measure": "read",
+    "audio.known": "read",
     # the timeline's own state (zpkt.app.line_commands): a file of the app's, one History row a change
     "line.read": "read",
     "line.apply": "make",
