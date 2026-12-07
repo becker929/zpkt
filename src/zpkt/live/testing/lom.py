@@ -788,7 +788,9 @@ class Clip(LiveObject):
     def apply_note_modifications(self, notes: Iterable[MidiNote]) -> None:
         self._midi_only()
         by_id = {n.note_id: n for n in notes}
+        was = self._notes
         self._notes = [by_id[n.note_id].copy() if n.note_id in by_id else n for n in self._notes]
+        self._structure("notes", functools.partial(setattr, self, "_notes", was))  # Live tells notes listeners too
 
     def add_warp_marker(self, marker: WarpMarker) -> None:
         """Measured on Live 12: a marker added after the last one takes the shadow with it, a 32nd of a beat on."""
