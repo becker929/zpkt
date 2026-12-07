@@ -325,7 +325,7 @@ def edited(
     `step` is (pitch, step, velocity or 0) when one step is all that changed, which needs no call to Live;
     otherwise the focused row is read again when the change was to the focused span. `clips`: a clip came or
     went, so what the app read of the song is stale and the pages are told to read it again ({"t": "arr"}; the
-    pager says so too, but drops a second change within a third of a second)."""
+    pager says so too, a tick of Live later)."""
     track, bar, bars = span
     if clips:
         desk.forget_arrangement()

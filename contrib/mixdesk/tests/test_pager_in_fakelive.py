@@ -3,6 +3,8 @@ what it reports arriving in the server's state (conftest.py's rig)."""
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from conftest import wait_for
 
@@ -63,3 +65,34 @@ def test_the_pager_holds_every_control_its_hardware_table_names(rig):
         held.append(control.resource.owner is not None and control.resource.owner.grabbed)
     assert len(held) == 29 and all(held)
     assert all(enc.sent for enc in e.encoders_raw)  # arming the page realigned every knob
+
+
+def test_a_change_inside_a_clip_tells_the_app_to_read_the_arrangement_again(rig):
+    """Anthony, 7 December 2026: "The midi notes displayed are not up to date with the edits just made". The pager
+    listened only for clips coming and going; notes moved inside a clip left the timeline on the old notes."""
+    from zpkt.live.testing.lom import MAIN_THREAD
+
+    def read_again() -> bool:  # the pager says so on a later tick of Live
+        with MAIN_THREAD:
+            rig.minilab.tick()
+        return rig.desk._arrangement is None
+
+    rig.desk.arrangement()
+    assert rig.desk._arrangement is not None
+    rig.live.run(
+        "t = song.create_midi_track(-1)\nt.name = 'Synth'\nc = t.create_midi_clip(0.0, 8.0)\n"
+        "c.add_new_notes((Live.Clip.MidiNoteSpecification(pitch=60, start_time=1.0, duration=1.0),))\nresult = 1"
+    )
+    assert wait_for(read_again)  # the track and clip came: read again
+    time.sleep(0.35)
+    for _ in range(6):  # whatever that burst left to say is said
+        read_again()
+    time.sleep(0.2)  # its datagram has landed
+    rig.desk.arrangement()
+    assert rig.desk._arrangement is not None
+    rig.live.run(
+        "c = [t for t in song.tracks if t.name == 'Synth'][0].arrangement_clips[0]\n"
+        "ns = c.get_notes_extended(0, 128, 0.0, 8.0)\nfor n in ns:\n    n.start_time = 0.0\n"
+        "c.apply_note_modifications(ns)\nresult = 1"
+    )
+    assert wait_for(read_again)  # only a note moved: still read again

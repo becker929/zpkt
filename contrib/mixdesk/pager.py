@@ -64,6 +64,14 @@ SLOTS_V = core.SLOTS_V  # the server hands this over on a reload (server.pager_s
 DESK = None
 
 
+def _ticker(cs=None):
+    """A control surface whose schedule_message runs a function on a later tick of Live: the MiniLab's when the
+    desk holds it, else any that Live loaded (the app's own script is one)."""
+    if cs is not None:
+        return cs
+    return next(c for c in Live.Application.get_application().control_surfaces if c is not None)
+
+
 def _minilab():
     for cs in Live.Application.get_application().control_surfaces:
         if cs is not None and cs.__class__.__name__ == "MiniLab_3":
@@ -346,7 +354,9 @@ class Desk:
         self._flag_listeners = []  # (remove function, callback) for every track's solo and mute
         self._extra_song_listeners = []  # (remove function, callback): the loop brace, the list of tracks
         self._arr_listeners = []  # (remove function, callback): every track's arrangement clips, the locators
+        self._clip_listeners = []  # (remove function, callback): what each arrangement clip plays
         self._last_arr = 0.0
+        self._arr_queued = False  # a message about the arrangement waits for its tick
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setblocking(False)
         self.resolve()
@@ -446,12 +456,33 @@ class Desk:
         return json.dumps({"tracks": out, "cues": cues, "length": length})
 
     def _on_arrangement(self):
-        """A clip came, went or moved, or a locator did: say so (at most a few times a second); the app reads again."""
+        """A clip came or went, or a locator moved: what each clip plays needs listening to again, and the app reads
+        again. (On Live's notification, as _on_tracks listens to new tracks.)"""
+        self._listen_clips()
+        self._on_clip()
+
+    def _on_clip(self):
+        """Something changed in the arrangement, or in what a clip plays (its notes, loop, markers, warp): say so,
+        and the app reads again. At most about three a second; a change inside that time is sent once it is over,
+        never dropped (a burst of edits by the agent used to leave the timeline on a state from the middle of it)."""
         now = time.time()
-        if now - self._last_arr < 0.3:
+        if now - self._last_arr >= 0.3:
+            self._last_arr = now
+            self.emit({"t": "arr"})
             return
-        self._last_arr = now
-        self.emit({"t": "arr"})
+        if self._arr_queued:
+            return
+        self._arr_queued = True
+
+        def later():
+            self._arr_queued = False
+            self._last_arr = time.time()
+            self.emit({"t": "arr"})
+
+        try:
+            _ticker(self.cs).schedule_message(4, later)  # Live's ticks are about 100 ms
+        except Exception:  # no control surface to wait on: say it now
+            later()
 
     def _listen_arrangement(self):
         self._unlisten_arrangement()
@@ -462,12 +493,33 @@ class Desk:
         with contextlib.suppress(Exception):
             self.song.add_cue_points_listener(self._on_arrangement)
             self._arr_listeners.append((self.song.remove_cue_points_listener, self._on_arrangement))
+        self._listen_clips()
+
+    # what each arrangement clip plays: the timeline draws its notes and waveform from these
+    CLIP_LISTENS = ("notes", "loop_start", "loop_end", "start_marker", "end_marker", "warp_markers", "name", "color")
+
+    def _listen_clips(self):
+        self._unlisten_clips()
+        for t in self._flag_tracks():
+            with contextlib.suppress(Exception):
+                for c in t.arrangement_clips:
+                    for name in self.CLIP_LISTENS:
+                        with contextlib.suppress(Exception):  # an audio clip has no notes, a MIDI clip no warp
+                            getattr(c, f"add_{name}_listener")(self._on_clip)
+                            self._clip_listeners.append((getattr(c, f"remove_{name}_listener"), self._on_clip))
+
+    def _unlisten_clips(self):
+        for rm, fn in self._clip_listeners:
+            with contextlib.suppress(Exception):
+                rm(fn)
+        self._clip_listeners = []
 
     def _unlisten_arrangement(self):
         for rm, fn in self._arr_listeners:
             with contextlib.suppress(Exception):
                 rm(fn)
         self._arr_listeners = []
+        self._unlisten_clips()
 
     def _on_loop(self):
         self.emit(self._loop_message(self._loop_mode()))
