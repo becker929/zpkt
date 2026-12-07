@@ -21,6 +21,7 @@ from zpkt.app import agent_commands
 from zpkt.app.adapters import AdapterSpec, AppContext
 from zpkt.app.ask.claude import ClaudeProvider
 from zpkt.app.ask.gemini import GeminiProvider
+from zpkt.app.ask.gist import Gists, Haiku
 from zpkt.app.ask.provider import Provider
 from zpkt.app.ask.routes import PREFIX, AskRoutes
 from zpkt.app.ask.service import Ask
@@ -92,6 +93,14 @@ class AgentsAdapter:
         if LINE_GUIDE.exists():
             self.ask.kind_guides["line"] = LINE_GUIDE.read_text()
         self.ask.trusted_kinds.add("line")  # the timeline's proposals run without a card ("Bypass the ask for line")
+        claude = providers.get("claude")
+        if isinstance(claude, ClaudeProvider):  # the timeline's activity line in plain words, by Haiku (ask/gist.py)
+            haiku = Haiku(claude.bin, claude.environ, claude.home, lambda: claude.secret("oauth") or "")
+            store = self.ask.store
+            gists = Gists(
+                store.emit, lambda sid: str(store.get(sid).get("kind") or "normal"), haiku.ask, haiku.warm, haiku.idle
+            )
+            store.taps.append(gists.tap)
         self.routes = AskRoutes(self.ask, self.home)
         self.context.desk.mounts.add(PREFIX, self.routes)
 
