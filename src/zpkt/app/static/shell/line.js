@@ -505,7 +505,12 @@
   $("#tlrows").addEventListener("pointerdown", e => {
     gliding++;  // a touch stops a glide
     if (e.target.closest("button")) return;
+    // A redraw mid-pinch replaces what the fingers touched, and iOS then sends their lifts there, not here: fingers
+    // that never lifted made every later drag a pinch, and the tracks stuck (Anthony, 6 December 2026). A first
+    // finger means no other is down; a pinch holds its fingers so their lifts come here.
+    if (e.isPrimary) ptrs.clear();
     ptrs.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (ptrs.size > 1) for (const id of ptrs.keys()) { try { e.currentTarget.setPointerCapture(id); } catch (_) {} }
     start();
   });
   $("#tlrows").addEventListener("pointermove", e => {
