@@ -75,7 +75,7 @@ body.closed #cmd,body.closed header{visibility:hidden}
 .ruler .pn.last::after{background:var(--ink);box-shadow:0 0 0 2px var(--acc)}
 
 /* Live's tracks */
-.trk{flex:1 1 0;max-height:22px;min-height:3px}
+.trk{flex:1 1 0;min-height:3px}
 .trk .tr{border-top:1px solid var(--c2)}
 .trk .rg{position:absolute;top:1px;bottom:1px;border-radius:2px;background:var(--c,#999);opacity:.85;box-sizing:border-box;border:1px solid rgba(0,0,0,.25);overflow:hidden;font-style:normal}
 .trk .rg.muted{opacity:.25}

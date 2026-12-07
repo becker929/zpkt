@@ -93,7 +93,7 @@
     const all = shownTracks().length;
     tl.classList.toggle("vz", !!L.rows);
     if (!L.rows) {
-      box.style.maxHeight = `${all * 22}px`; inn.style.transform = "";
+      box.style.maxHeight = ""; inn.style.transform = "";  // zoomed all the way out, the tracks fill the timeline (Anthony, 6 December 2026)
       tl.classList.toggle("thin", all && box.clientHeight / all < 12);
     } else {
       box.style.maxHeight = "";
