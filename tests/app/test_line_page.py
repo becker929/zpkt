@@ -109,6 +109,16 @@ def test_the_agents_messages_follow_the_same_rule_as_haikus_lines():
     assert "e.delta && !L.turn.next ? L.turn.text + e.content : e.content" in js
 
 
+def test_the_activity_line_shows_the_kind_of_line_by_its_type():
+    """Anthony, 6 December 2026: "blue italic as thinking, orange as tool call, black as answer"."""
+    static = Path(line_commands.__file__).parent / "static" / "shell"
+    css, js = (static / "line.css").read_text(), (static / "line.js").read_text()
+    assert "#mq.think{font-style:italic;color:var(--pind)}" in css and "#mq.act{color:#a85400}" in css
+    assert "#mq.say{color:var(--ink)}" in css
+    assert 'L.turn.gistKind = e.of === "thought" ? "think" : "act"' in js
+    assert 'busy(true, "Thinking", "think")' in js
+
+
 def test_the_page_has_transport_keys_and_a_ruler_that_seeks():
     """Anthony, 5 December 2026: "Add transport controls"."""
     static = Path(line_commands.__file__).parent / "static"
