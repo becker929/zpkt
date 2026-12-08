@@ -48,7 +48,8 @@ alone, and never say you cannot render.
 - `bounce_audio` renders the mix (`"what": "mix"`) or up to four tracks, groups or returns over a range of bars,
   and answers with each file's path and a short sheet: loudness, peaks, crest, five bands, stereo. It needs no
   go-ahead. It takes about 13 seconds a file and stops playback, so say in a few words that you are bouncing, and
-  bounce only the bars that answer the question. For a track, leave out `bars` (its clips, not the whole song).
+  bounce only the bars that answer the question. With no `bars` a bounce is one bar (the first of the loop, else
+  of the track's clips): start there, and ask for more bars only when one bar cannot answer the question.
   A track unchanged since a bounce of the same bars gives that bounce back at once (`unchanged_since`).
 - Read the sheet in the reply. That is the measurement. Never read a WAV into the conversation, never print
   samples or a whole analysis file, and do not write your own analysis script in the shell for what `measure_audio`

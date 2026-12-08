@@ -79,16 +79,17 @@ def test_a_bounce_of_the_mix_answers_with_the_path_and_a_short_sheet(rig, export
     assert meta["bars"] == [17, 20] and meta["tempo"] == 160.0 and meta["set"] == "HW002_121_pp_finish"
 
 
-def test_with_no_bars_it_is_the_loop_when_on_else_the_song(rig, exports):
+def test_with_no_bars_it_is_one_bar_of_the_loop_when_on_else_of_the_song(rig, exports):
     song = rig.live.song
     assert ask(rig, "render.bounce", {"bars": "loop"})[1]["files"][0]["bars"] == [1, 16]  # the brace, on or off
     song.loop, song.loop_start, song.loop_length = True, 32.0, 8.0
-    assert ask(rig, "render.bounce")[1]["files"][0]["bars"] == [9, 10]
+    assert ask(rig, "render.bounce")[1]["files"][0]["bars"] == [9, 9]  # one bar: more is asked for
     song.loop = False
-    code, got = ask(rig, "render.bounce")
-    assert code == 200 and got["files"][0]["bars"] == [1, 40] and got["files"][0]["seconds"] == 60.0
-    assert (exports[-1]["start"], exports[-1]["length"]) == (0.0, 160.0)
+    code, got = ask(rig, "render.bounce", {"fresh": True})
+    assert code == 200 and got["files"][0]["bars"] == [1, 1] and got["files"][0]["seconds"] == 1.5
+    assert (exports[-1]["start"], exports[-1]["length"]) == (0.0, 4.0)
     assert (song.loop, song.loop_start, song.loop_length) == (False, 32.0, 8.0)  # an off loop comes back off
+    assert ask(rig, "render.bounce", {"bars": "song"})[1]["files"][0]["bars"] == [1, 40]
 
 
 def test_tracks_groups_and_returns_are_one_file_each_under_the_name_asked_for(rig, exports):

@@ -72,13 +72,16 @@ def test_a_bounce_is_logged_and_known_until_the_track_changes(rig, exports):  # 
     track, _ = a_synth(rig)
     code, got = ask(rig, "audio.known", {"what": track.name})
     assert code == 200 and got["known"][0]["bars"] == [5, 8] and "unknown" in got["known"][0], got
-    code, got = ask(rig, "render.bounce", {"what": track.name})  # no bars: where its clips are
+    code, got = ask(rig, "render.bounce", {"what": track.name})  # no bars: one bar, the first of its clips
+    assert code == 200 and got["files"][0]["bars"] == [5, 5], got
+    assert (exports[-1]["start"], exports[-1]["length"]) == (16.0, 4.0)
+    code, got = ask(rig, "render.bounce", {"what": track.name, "bars": "clips"})
     assert code == 200 and got["files"][0]["bars"] == [5, 8], got
     assert (exports[-1]["start"], exports[-1]["length"]) == (16.0, 16.0)
     sheet = got["files"][0]
     # the same again: nothing changed, so that bounce, with no export
-    code, again = ask(rig, "render.bounce", {"what": track.name})
-    assert code == 200 and len(exports) == 1 and again["nothing_changed"] is True
+    code, again = ask(rig, "render.bounce", {"what": track.name, "bars": "clips"})
+    assert code == 200 and len(exports) == 2 and again["nothing_changed"] is True
     assert again["files"][0]["file"] == sheet["file"] and again["files"][0]["lufs"] == sheet["lufs"]
     assert "unchanged_since" in again["files"][0]
     # known without a bounce, as loud as the bounce said, and for part of its bars too
@@ -92,7 +95,7 @@ def test_a_bounce_is_logged_and_known_until_the_track_changes(rig, exports):  # 
     track.mixer_device.volume.value = 0.3
     one = ask(rig, "audio.known", {"what": track.name})[1]["known"][0]
     assert "loudness" not in one and one["out_of_date"]["loudness"]["lufs"] == pytest.approx(sheet["lufs"], abs=0.3)
-    assert ask(rig, "render.bounce", {"what": track.name})[0] == 200 and len(exports) == 2
+    assert ask(rig, "render.bounce", {"what": track.name, "bars": "clips"})[0] == 200 and len(exports) == 3
     # the list: every track, where its clips are, what is current
     rows = {r["what"]: r for r in ask(rig, "audio.known")[1]["tracks"]}
     assert rows[track.name]["clips_bars"] == [5, 8] and rows[track.name]["current"] is True
