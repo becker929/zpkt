@@ -2,12 +2,16 @@
    what is shown. Tokens from shell.css. */
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.3 'Helvetica Neue',Helvetica,Arial,sans-serif;overflow:hidden;overscroll-behavior:none}
 #line{display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);box-sizing:border-box}
-#lhead{flex:none;display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;white-space:nowrap;overflow:hidden;min-height:44px}
+#lhead{flex:none;display:flex;align-items:center;gap:6px;padding:6px 8px 6px 12px;white-space:nowrap;overflow:hidden;min-height:32px}
 #lhead>b,#lhead>span:not(#listen){min-width:0}
 #listen{margin-left:auto;flex:none}
-#lset{font:700 14px/1.2 inherit;font-family:inherit;color:var(--ink);background:none;border:0;padding:6px 4px;min-height:44px;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;text-align:left}
+/* every key on the page is the size of the timeline's zoom keys (.zk): 26 px, 16 px icons (Anthony, 7 December 2026) */
+#listen .lsn{min-width:26px;min-height:26px;height:26px;padding:0 4px;gap:4px;border-radius:8px;border-color:var(--line);background:var(--panel)}
+#listen .lsn svg{width:16px;height:16px}
+#listen .lsn .lsn-lv{height:14px}
+#lset{font:700 14px/1.2 inherit;font-family:inherit;color:var(--ink);background:none;border:0;padding:4px;min-height:26px;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;text-align:left}
 #lset::after{content:"";display:inline-block;width:6px;height:6px;margin-left:6px;border:solid var(--mute);border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}
-.hk{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:1px solid var(--cl);border-radius:12px;background:none;color:var(--ink);cursor:pointer;padding:0}
+.hk{flex:none;width:26px;height:26px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer;padding:0}
 .hk:disabled{opacity:.3;cursor:default}
 #lundo{margin-left:auto}
 /* the songs sheet over the timeline: projects (steps I to VII), this song, the songs */
@@ -15,9 +19,9 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1
 #lsheet[hidden]{display:none}
 #lsheet.full{top:calc(8px + env(safe-area-inset-top));bottom:calc(8px + env(safe-area-inset-bottom));left:0;right:0;border-radius:0;border-width:0;z-index:30}
 body.closed #cmd,body.closed header{visibility:hidden}
-#lsheet .sh{display:flex;align-items:center;gap:8px;min-height:44px}
+#lsheet .sh{display:flex;align-items:center;gap:8px;min-height:26px}
 #lsheet h3{margin:0;font-size:15px;flex:1}
-#lsheet .k{min-height:40px;min-width:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+#lsheet .k{min-height:26px;min-width:26px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
 #lsheet .k.on{background:var(--acc);color:var(--acc-ink);border-color:var(--accd)}
 #lsheet .k.next{border-style:dashed}
 #lsheet .k:disabled{opacity:.35;cursor:default}
@@ -125,19 +129,19 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #lask ol{margin:0;padding-left:18px;font-size:13px;line-height:1.35;max-height:30vh;overflow:hidden}
 #lask li small{color:var(--bad);margin-left:4px}
 #lask .ko{display:flex;gap:8px}
-#lask .ko button{flex:1;min-height:48px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+#lask .ko button{flex:1;min-height:26px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
 #lask .ko button.do{background:var(--acc);color:var(--acc-ink);border-color:var(--accd)}
 #lask .ko button:disabled{opacity:.5}
 
 /* the command line */
 #cmd{flex:none;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
-#cmdrow{display:flex;gap:6px}
-#cmdin{flex:1;min-width:0;height:46px;padding:0 12px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);outline:none;box-sizing:border-box}
+#cmdrow{display:flex;align-items:center;gap:6px}
+#cmdin{flex:1;min-width:0;height:34px;padding:0 10px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);outline:none;box-sizing:border-box}
 #cmdin:focus{box-shadow:0 0 0 3px var(--acc)}
-.tk{flex:none;width:46px;height:46px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);cursor:pointer;padding:0}
+.tk{flex:none;width:26px;height:26px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer;padding:0}
 .tk[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 .row .tr{cursor:pointer}
-#cmdgo{flex:none;width:46px;height:46px;border-radius:10px;border:1px solid var(--line);background:var(--acc);color:var(--acc-ink);display:flex;align-items:center;justify-content:center;cursor:pointer}
+#cmdgo{flex:none;width:26px;height:26px;padding:0;border-radius:8px;border:1px solid var(--line);background:var(--acc);color:var(--acc-ink);display:flex;align-items:center;justify-content:center;cursor:pointer}
 #cmdgo:disabled{opacity:.4;cursor:default}
 #cmdsec{margin-left:auto}
 .pulse{flex:none;width:8px;height:8px;border-radius:50%;background:var(--acc);border:1px solid var(--accd);animation:shell-wait .5s infinite alternate}
@@ -145,8 +149,9 @@ body.closed #cmd,body.closed header{visibility:hidden}
 @media (min-width:900px){.row>.ln{width:120px;font-size:11px}}
 
 /* the activity line: thinking, what the agent does, its answer; the last one loops until the next command */
-#tick{display:flex;align-items:center;gap:8px;height:20px;padding:0 4px 6px;font:12px/20px ui-monospace,Menlo,monospace;color:var(--mute)}
+#tick{display:flex;align-items:center;gap:6px;height:26px;padding:0 0 6px;font:12px/20px ui-monospace,Menlo,monospace;color:var(--mute)}
 #tick .pulse[hidden]{display:none}
+#tick .tk+#mq,#tick .tk+.pulse{margin-left:4px}
 #mq{flex:1;min-width:0;overflow:hidden;white-space:nowrap;font-family:"Avenir Next Condensed","Arial Narrow","Roboto Condensed",system-ui,sans-serif;font-stretch:condensed;font-size:13px}
 #mq #mqt{display:inline-block;will-change:transform}
 /* the kind of line by its type (Anthony, 6 December 2026: "blue italic as thinking, orange as tool call, black as
@@ -163,13 +168,13 @@ body.closed #cmd,body.closed header{visibility:hidden}
    the waveform, filling what is left */
 #tlclip{position:absolute;inset:0;z-index:12;background:var(--c1);display:flex;flex-direction:column;border-radius:10px;overflow:hidden}
 #tlclip[hidden]{display:none}
-#tlclip .ch{flex:none;display:flex;align-items:center;gap:8px;padding:6px 8px;min-height:48px}
+#tlclip .ch{flex:none;display:flex;align-items:center;gap:8px;padding:6px 8px;min-height:32px}
 #tlclip .cn{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 #tlclip .cn b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
 #tlclip .cn .cd{flex:none;width:10px;height:10px;border-radius:3px}
 #tlclip .cn small{font:10px ui-monospace,Menlo,monospace;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#tlclip .cseg{flex:none;display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
-#tlclip .cseg button{min-height:40px;min-width:56px;padding:0 10px;border:0;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+#tlclip .cseg{flex:none;display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#tlclip .cseg button{height:24px;min-width:48px;padding:0 8px;border:0;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
 #tlclip .cseg button+button{border-left:1px solid var(--line)}
 #tlclip .cseg button[aria-pressed="true"]{background:var(--acc);color:var(--acc-ink);font-weight:600}
 #tlclip .cb{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 8px 8px}

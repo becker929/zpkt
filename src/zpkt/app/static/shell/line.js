@@ -320,7 +320,7 @@
     const seg = c && c.kind === "midi" ? `<span class="cseg" role="group" aria-label="Show the notes as">${["roll", "score"].map(v => `<button type="button" data-c="${v}" aria-pressed="${view === v}">${v === "roll" ? "Roll" : "Score"}</button>`).join("")}</span>` : "";
     const px = w - 60;
     const body = !c ? `<div class="cwait"></div>` : view === "score" ? `<div class="cscore"></div>` : c.kind === "midi" ? pianoRoll(c, color, px) : audioView(c, color, px);
-    el.innerHTML = `<div class="ch"><button type="button" class="hk" data-c="close" aria-label="Back to the song"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span class="cn"><b><i class="cd" style="background:${esc(color)}"></i>${esc(r.name || "Clip")}</b><small>${esc(sub)}</small></span>${seg}</div><div class="cb ${view}">${body}</div>`;
+    el.innerHTML = `<div class="ch"><button type="button" class="hk" data-c="close" aria-label="Back to the song"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span class="cn"><b><i class="cd" style="background:${esc(color)}"></i>${esc(r.name || "Clip")}</b><small>${esc(sub)}</small></span>${seg}</div><div class="cb ${view}">${body}</div>`;
     el.hidden = false;
     if (c && view === "score") engrave(el.querySelector(".cscore"), c);
     clipHead();
