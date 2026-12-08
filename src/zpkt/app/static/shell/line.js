@@ -15,7 +15,7 @@
     marks: [], notes: [], lanes: [],   // the app's state for the set (line.read)
     pins: [],            // earlier commands: {bar, cmd, say}
     sid: null, next: 0, running: false, turn: null, started: 0, mine: false, turnBar: null,
-    hist: null, songs: null, projects: null, sheet: false, busy: "", closed: "", ask: null,
+    hist: null, songs: null, projects: null, sheet: false, busy: "", elsewhere: "", closed: "", ask: null,
     shapes: new Map(),   // file|bpm -> render.measure shape (or a promise)
     rows: null,          // [first track row, rows in view]; null: all the tracks
     clips: {},           // arrangement.clips: region id -> what the clip plays (audio file and warp, or notes)
@@ -976,7 +976,7 @@
     el.hidden = !L.sheet;
     el.classList.toggle("full", L.sheet === "closed");
     if (!L.sheet) return;
-    const d = {songs: (L.songs && L.songs.songs) || []}, busy = L.busy, off = busy ? "disabled" : "";
+    const d = {songs: (L.songs && L.songs.songs) || []}, busy = L.busy || L.elsewhere || "", off = busy ? "disabled" : "";
     const now = (L.song && L.song.set) || L.state.set || "";
     const closed = L.sheet === "closed";
     const head = closed
@@ -1091,6 +1091,7 @@
       else if (m.t === "pos") { L.state.pos = m.b; L.state.playing = m.p; head(); }
       else if (m.t === "loop") { L.state.loop = m.loop; if (m.start != null && m.length != null) L.state.loop_span = [m.start, m.length]; loopDraw(); }
       else if (m.t === "arr") { readSong(); if (window.zpktLane) window.zpktLane.refresh(); }
+      else if (m.t === "busy") { L.elsewhere = m.what || ""; if (L.sheet) sheet(); }  // an open from any page: keys wait
       else if (m.t === "song") {  // another song is open (here or in another tab): everything is read again, the sheet too
         closeClip(); if (window.zpktLane) window.zpktLane.close(false);
         if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; }
