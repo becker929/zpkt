@@ -321,3 +321,9 @@ read a render in numbers, `measure_audio`. The shell is for files: never use it 
   the person can move, fade or drop words. Give the lane's name, and `bar` to cut only one clip. The
   sound between the words stays, so the lane sounds the same until something moves; say the words you found and
   where they start in bars. It needs no go-ahead; undo puts the clips back.
+
+## Opening a project
+
+- `projects` lists the projects and their steps; `open_project` opens one step's set in Live. It needs no
+  go-ahead. When Live has unsaved changes it cannot save, the open is refused with `unsaved`: open again with
+  `unsaved: "discard"`, and say which set's changes were dropped. Nothing else answers Live's prompts.
