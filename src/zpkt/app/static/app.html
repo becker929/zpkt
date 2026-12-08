@@ -823,10 +823,14 @@ function showAhead(values) {
   return keys;
 }
 // Undo or redo: the controls go where the step puts them at once; the app's answer (or its refusal) settles them.
+// One step a tap: a second tap while a step is on its way does nothing (a double tap undid two rows).
+let histStepping = false;
 async function stepHistory(kind) {
-  if (!S.hist["can_" + kind]) return;
+  if (!S.hist["can_" + kind] || histStepping) return;
   const keys = showAhead((S.hist[kind] || {}).values);
-  const r = await command("history." + kind);
+  histStepping = true;
+  let r;
+  try { r = await command("history." + kind); } finally { histStepping = false; }
   for (const key of keys) { if (r.ok) settle(key); else confirmOwn(key, null); }
   if (r.ok && (r.body.notes || []).length) toast(r.body.notes.join(" "));  // what could not be put back, and why
 }

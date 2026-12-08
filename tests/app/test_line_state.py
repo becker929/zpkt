@@ -29,8 +29,11 @@ def test_apply_keeps_the_state_and_undo_redo_take_it_back_and_forth(rig):
     assert state(rig)["notes"] == [{"bars": [27, 27], "label": "low"}]
     top = rig.desk.history.entries[-1]
     assert top["k"] == "line" and top["line"]["from"]["notes"] == [] and top["words"] == "Noted low"
+    view = rig.desk.history.view()  # the row's words go with Undo, for a page without the rows (/line/)
+    assert view["undo"]["words"] == "Noted low" and view["redo"] is None
     assert ask(rig, "history.undo")[0] == 200
     assert state(rig)["notes"] == [] and state(rig)["marks"][0]["label"] == "break"
+    assert rig.desk.history.view()["redo"]["words"] == "Noted low"
     assert ask(rig, "history.redo")[0] == 200
     assert state(rig)["notes"] == [{"bars": [27, 27], "label": "low"}]
     first = rig.desk.history.entries[-2]["id"]

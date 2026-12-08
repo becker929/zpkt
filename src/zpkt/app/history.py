@@ -1145,7 +1145,30 @@ class History:
             "id": entry["id"],
             "count": len(moves),
             "values": [[m["key"], self.place(m["key"], m[side][1]), m[side][0]] for m in moves[:32]],
+            "words": self._words(entry, moves),
         }
+
+    @staticmethod
+    def _words(entry: dict[str, Any], moves: list[dict[str, Any]]) -> str:
+        """The row in a few words, as /app/'s History names it ("mark 1", "warmer kick", "Kick volume +2"): what a
+        page without the rows (the timeline) puts after "Undo" and "Redo"."""
+        if entry.get("compare"):
+            return str(entry["compare"].get("name") or "")
+        k = entry.get("k")
+        if k == "change":
+            return str(entry.get("why") or "Change")
+        if k == "steps":
+            return str(entry.get("track") or "Steps")
+        if k == "collage":
+            return str(entry.get("words") or "Collage")
+        if k == "line":
+            return str(entry.get("words") or "Timeline")
+        if k == "revert":
+            return "Going back"
+        if moves:
+            label = str(moves[0].get("label") or moves[0].get("key") or "")
+            return f"{label} +{len(moves) - 1}" if len(moves) > 1 else label
+        return str(entry.get("words") or entry.get("why") or "")
 
     def view(self, last: int = 150) -> dict[str, Any]:
         with self.lock:

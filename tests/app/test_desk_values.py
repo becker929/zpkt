@@ -71,6 +71,7 @@ def test_a_drag_then_nudges_of_one_control_are_one_step_back_to_where_it_was(rig
     assert len(moves) == 1 and moves[0]["moves"][0]["from"][1] == start
     view = rig.get("/api/history")[1]
     assert view["undo"]["id"] == moves[0]["id"] and view["undo"]["values"][0][0] == key and view["redo"] is None
+    assert view["undo"]["words"] == moves[0]["moves"][0]["label"]  # the control's name, as /app/'s History has it
     assert rig.command("history.undo")[0] == 200
     assert rig.desk.history.cur[key][1] == start and rig.desk.history.pos == before  # one undo: all the way back
     view = rig.get("/api/history")[1]

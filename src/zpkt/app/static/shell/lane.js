@@ -214,21 +214,25 @@
         const lo = Math.min(...N.regions.map(x => x.at)), hi = Math.max(...N.regions.map(endOf)), pad = Math.max(per(), (hi - lo) * 0.1);
         N.view = [Math.max(0, lo - pad), hi + 2 * pad];
       } else N.view = [0, 16 * per()];
+      viewAt(N.view[0], N.view[1] - N.view[0]);
     }
     draw();
   }
   const FIELDS = ["source", "in", "out", "reversed", "at", "gain_db", "fade_in", "fade_out", "name"];
   let timer = 0;
   function later() { clearTimeout(timer); timer = setTimeout(commit, 450); }  // the gain keys: one row for a run
-  async function commit() {
-    clearTimeout(timer);
-    if (!N.lane || N.busy) return;
-    N.busy = true; draw();
-    const regions = N.regions.map(r => Object.fromEntries(FIELDS.map(f => [f, r[f]])));
-    const r = await L.command("lane.put", {track: N.track, rev: N.lane.rev, regions});
-    N.busy = false;
+  const put = () => L.command("lane.put", {track: N.track, rev: N.lane.rev, regions: N.regions.map(r => Object.fromEntries(FIELDS.map(f => [f, r[f]])))});
+  function said(r) {
     if (!r.ok) L.caption({bar: null, cmd: "", say: r.body.error || "Live did not take the change."}, true);
     else if (r.body.changed) L.caption({bar: null, cmd: "", say: r.body.words || "Lane changed"});
+  }
+  async function commit() {
+    clearTimeout(timer); timer = 0;
+    if (!N.lane || N.busy) return;
+    N.busy = true; draw();
+    const r = await put();
+    N.busy = false;
+    said(r);
     await read();
   }
 
@@ -278,8 +282,7 @@
       const v = d.was[d.mode] + (d.mode === "fade_in" ? dx : -dx) / ps;
       r[d.mode] = Math.round(Math.min(S - other, Math.max(0, v)) * 100) / 100;
     } else if (d.mode === "pan") {
-      const w = d.view[1] - d.view[0], a = Math.max(0, d.view[0] - dx / px);
-      N.view = [a, a + w];
+      viewAt(d.view[0] - dx / px, d.view[1] - d.view[0]);
     }
     draw();
   }
@@ -304,6 +307,19 @@
     L.state.pos = beat; playhead(true);
     L.move("seek", {beat});
   }
+  // how far the lane reaches, in beats: the song, or its clips where they reach further, and a bar after. The view
+  // never goes wider or further right (zoomed out to 4096 beats on a 194-bar song, and the wheel panned on for ever).
+  function extent() {
+    const song = (L.song && L.song.bars ? L.song.bars : 16) * per();
+    return Math.max(song, ...N.regions.map(endOf)) + per();
+  }
+  // the view [a, a + w], kept inside the lane
+  function viewAt(a, w) {
+    const all = extent();
+    w = Math.min(w, all);
+    a = Math.min(Math.max(0, a), all - w);
+    N.view = [a, a + w];
+  }
   function wheel(e) {
     if (!N.view) return;
     e.preventDefault();
@@ -312,15 +328,13 @@
       const at = N.view[0] + (e.clientX - box.left) / box.width * w;
       zoom(Math.exp(e.deltaY * 0.01), at);
     } else {
-      const a = Math.max(0, N.view[0] + (e.deltaX || e.deltaY) / ppb());
-      N.view = [a, a + w]; draw();
+      viewAt(N.view[0] + (e.deltaX || e.deltaY) / ppb(), w); draw();
     }
   }
   function zoom(f, at) {
-    const w = N.view[1] - N.view[0], nw = Math.min(4096, Math.max(1, w * f));
+    const w = N.view[1] - N.view[0], nw = Math.min(extent(), Math.max(1, w * f));
     if (at == null) at = L.state.pos != null && L.state.pos >= N.view[0] && L.state.pos <= N.view[1] ? L.state.pos : N.view[0] + w / 2;
-    const a = Math.max(0, at - (at - N.view[0]) * nw / w);
-    N.view = [a, a + nw]; draw();
+    viewAt(at - (at - N.view[0]) * nw / w, nw); draw();
   }
   function split() {
     const pos = L.state.pos, r = under(pos);
@@ -355,11 +369,15 @@
   function open(track, name, color) {
     N.track = track; N.name = name; N.color = color; N.lane = null; N.regions = []; N.sel = null; N.error = "";
     N.view = null; N.busy = false;
+    const tl = $("#tl"); tl.scrollTop = 0; tl.scrollLeft = 0;  // the header (and Back) on screen, whatever focus scrolled
     shell(); draw(); read();
     requestAnimationFrame(tickHead);
   }
-  function close() {
-    N.track = null; N.lane = null; N.drag = null; clearTimeout(timer);
+  function close(send = true) {
+    // a change still waiting for its run to end (the gain keys) is sent now, not dropped: Back within 450 ms of a
+    // gain key lost it. Not when another song is open (`send` false): the lane is not there any more.
+    if (send && timer && N.lane && N.track != null) { clearTimeout(timer); timer = 0; put().then(said); }
+    N.track = null; N.lane = null; N.drag = null; clearTimeout(timer); timer = 0;
     const el = $("#tllane"); el.hidden = true; el.innerHTML = "";
   }
   document.addEventListener("keydown", e => { if (e.key === "Escape" && N.track != null && !e.target.closest("input")) close(); });

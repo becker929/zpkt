@@ -215,3 +215,26 @@ def test_flow_6_undo_the_history_names_who_and_an_agent_group_undoes_as_one(rig,
     page.click("#kundo")  # Undo is on the Hear bar, under the sheet
     page.wait_for_function("document.querySelector('#chgn').textContent.startsWith('0')")  # all three at once
     assert page.locator("#chgn").inner_text() == "0 changed"
+
+
+def test_a_double_tap_on_undo_sends_one_undo(rig, page):
+    """A monkey test (8 December 2026): a double tap on Undo took two rows back. One step a tap while one is on its
+    way, as /line/ does."""
+    import json
+
+    keys = [v["key"] for k, v in rig.state()["values"].items() if v.get("key") and k.startswith("0:f")][:2]
+    for k, group in zip(keys, ("one", "two"), strict=True):
+        rig.desk.bus.submit(Command("mix.set", "you", {"norms": [[k, 0.2]]}, group=group))
+    page.wait_for_function("document.querySelector('#chgn').textContent.startsWith('2')")
+    undos = []
+
+    def count(route):
+        if json.loads(route.request.post_data or "{}").get("kind") == "history.undo":
+            undos.append(1)
+        route.fallback()
+
+    page.route("**/api/command", count)
+    page.dblclick("#kundo")
+    page.wait_for_function("document.querySelector('#chgn').textContent.startsWith('1')")
+    page.wait_for_timeout(400)
+    assert len(undos) == 1 and page.locator("#chgn").inner_text() == "1 changed"
