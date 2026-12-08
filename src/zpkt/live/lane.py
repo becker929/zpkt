@@ -25,7 +25,8 @@ that overlap one another plays as one clip:
 
 Live warps a new clip only when its file is long enough (about 1.2 s, measured), and switching warping on may stop
 Live with a question, so a warped clip shorter than WARP_MIN_S grows into the silence beside it: its file is one
-of the lane's own, with silence after (or before) the region.
+of the lane's own, with silence after (or before) the region; with no room beside it, it joins the clip it touches
+at the same tempo, both in one file.
 
 A lane file is named by the SHA-1 of what it holds, with a sidecar `{"lane": {"mix", "parts": [{"region", "from"
 (seconds into the region where the file starts; below 0 when the region starts later in the file)}]}}`, so
@@ -302,9 +303,7 @@ def plan(regions: Sequence[Mapping[str, Any]], tempo: float, folder: str | os.Pa
     for on in _groups(rs, tempo):
         first = rs[on[0]]
         for i in on[1:]:
-            if (rs[i]["bpm"] is None) != (first["bpm"] is None) or abs(
-                float(rs[i]["bpm"] or 0) - float(first["bpm"] or 0)
-            ) > 1e-3:
+            if not _same_tempo(rs[i], first):
                 raise Unmixable(
                     f"{_who(first)} and {_who(rs[i])} play at two tempos "
                     f"({_tempo(first, tempo)} and {_tempo(rs[i], tempo)}), so Live cannot play their crossfade as "
@@ -313,27 +312,35 @@ def plan(regions: Sequence[Mapping[str, Any]], tempo: float, folder: str | os.Pa
         runs.append(([min(float(rs[i]["at"]) for i in on), max(end(rs[i], tempo) for i in on)], on))
     # Live warps a new clip only when its file is long enough (measured on Live 12, 7 December 2026: 1.15 s came
     # unwarped, 1.2 s warped, whatever the sound), and warping one switched on may ask a question at Live's screen.
-    # A warped run that short grows into the silence after it, else before it, by silence in its file.
-    for k, (run, on) in enumerate(runs):
+    # A warped run that short grows into the silence after it, else before it, by silence in its file; with no room,
+    # it joins the clip beside it at the same tempo (one file of both).
+    k = 0
+    while k < len(runs):
+        run, on = runs[k]
         r = rs[on[0]]
-        if r["bpm"] is None:
-            continue
         r8 = rate(r, tempo)
-        short = (WARP_MIN_S - (run[1] - run[0]) / r8) * r8
-        if short <= 0:
+        short = (WARP_MIN_S - (run[1] - run[0]) / r8) * r8 if r["bpm"] is not None else 0.0
+        if short <= 1e-9:
+            k += 1
             continue
-        room = (runs[k + 1][0][0] if k + 1 < len(runs) else math.inf) - run[1]
-        grow = min(short, max(0.0, room))
-        run[1] += grow
-        short -= grow
-        if short > 1e-9:
-            room = run[0] - (runs[k - 1][0][1] if k else 0.0)
-            if room < short - 1e-9:
-                raise Unmixable(
-                    f"{_who(r)} would be {(run[1] - run[0]) / r8:.2f} s long with no room beside it: Live warps only "
-                    f"sounds of {WARP_MIN_S:g} s or more, so leave a gap after it or make it longer"
-                )
-            run[0] -= short
+        after = (runs[k + 1][0][0] if k + 1 < len(runs) else math.inf) - run[1]
+        before = run[0] - (runs[k - 1][0][1] if k else 0.0)
+        if after + before >= short - 1e-9:
+            grow = min(short, max(0.0, after))
+            run[1] += grow
+            run[0] -= short - grow
+            k += 1
+            continue
+        j = next((j for j in (k + 1, k - 1) if 0 <= j < len(runs) and _same_tempo(rs[runs[j][1][0]], r)), None)
+        if j is None:
+            raise Unmixable(
+                f"{_who(r)} would be {(run[1] - run[0]) / r8:.2f} s long with no room beside it: Live warps only "
+                f"sounds of {WARP_MIN_S:g} s or more, so leave a gap after it or make it longer"
+            )
+        lo, hi = min(k, j), max(k, j)
+        joined = sorted(runs[lo][1] + runs[hi][1], key=lambda i: float(rs[i]["at"]))
+        runs[lo : hi + 1] = [([min(runs[lo][0][0], runs[hi][0][0]), max(runs[lo][0][1], runs[hi][0][1])], joined)]
+        k = lo
     pieces = []
     for (a, b), on in runs:
         r = rs[on[0]]
@@ -346,6 +353,12 @@ def plan(regions: Sequence[Mapping[str, Any]], tempo: float, folder: str | os.Pa
         else:
             pieces.append(_piece(r, str(render(rs, on, xf, a, b, tempo, folder)), a, 0.0 if len(on) > 1 else None))
     return pieces
+
+
+def _same_tempo(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    if a["bpm"] is None or b["bpm"] is None:
+        return a["bpm"] is None and b["bpm"] is None
+    return abs(float(a["bpm"]) - float(b["bpm"])) <= 1e-3
 
 
 def _who(r: Mapping[str, Any]) -> str:

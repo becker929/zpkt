@@ -104,9 +104,16 @@ def test_a_short_warped_clip_grows_into_the_silence_beside_it(src, tmp_path):
     after = region(src, 5.0, 1.0, 3.0, bpm=120.0)
     got = lane.plan(lane.with_ids([short, after], TEMPO), TEMPO, folder)
     assert got[0]["start"] == pytest.approx(2.0) and got[1]["start"] == 5.0  # 1 s more: 2 beats before
-    # with no room on either side, it says why
+    # with no room on either side, it joins the clip it touches at its tempo: one file of them all
+    snug = [region(src, 0.0, 2.0, 2.25, bpm=120.0), {**short, "at": 0.5}, {**after, "at": 1.5}]
+    (one,) = lane.plan(lane.with_ids(snug, TEMPO), TEMPO, folder)
+    assert one["start"] == 0.0 and sf.info(one["file"]).duration == pytest.approx(0.25 + 0.5 + 2.0)
+    back = lane.regions_of(clips_of([one]), TEMPO, folder)
+    assert [(r["at"], r["in"]) for r in back] == [(0.0, 2.0), (0.5, 0.0), (1.5, 1.0)]
+    # and at another tempo it cannot: it says why
+    snug[2]["bpm"] = 90.0
     with pytest.raises(lane.Unmixable, match="no room"):
-        lane.plan(lane.with_ids([region(src, 3.5, 2.0, 2.25, bpm=120.0), short, after], TEMPO), TEMPO, folder)
+        lane.plan(lane.with_ids(snug, TEMPO), TEMPO, folder)
 
 
 def test_regions_at_two_tempos_refuse_to_overlap_and_may_lie_apart(src, tmp_path):
