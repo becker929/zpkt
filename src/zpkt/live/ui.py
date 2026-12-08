@@ -159,7 +159,12 @@ _WINDOWS = f"""tell application "System Events" to tell process {_q(PROCESS)}
   set out to {{}}
   repeat with w in every window
     try
-      set end of out to ((name of w) as text) & "|" & ((subrole of w) as text)
+      set m to "?"
+      try
+        set m to (value of attribute "AXModal" of w) as text
+      end try
+      set z to size of w
+      set end of out to ((name of w) as text) & "|" & ((subrole of w) as text) & "|" & m & "|" & ((item 1 of z) as text) & "|" & ((item 2 of z) as text)
     end try
   end repeat
   set AppleScript's text item delimiters to linefeed
@@ -167,15 +172,38 @@ _WINDOWS = f"""tell application "System Events" to tell process {_q(PROCESS)}
 end tell"""
 
 
+# A window Live calls a dialog that is neither modal nor this big is a leftover popup, not a question: Live left a
+# 66 x 20 "Window" with nothing in it on 8 December 2026 after a real dialog was answered, and every move was refused.
+DIALOG_MIN = (120, 60)
+
+
+def _listing() -> list[tuple[str, str, str, int, int]]:
+    """(name, subrole, modal "true"/"false"/"?", width, height) of every Live window."""
+    out = []
+    for line in osa(_WINDOWS).splitlines():
+        if "|" not in line:
+            continue
+        parts = line.rsplit("|", 4)
+        if len(parts) == 5 and parts[3].isdigit() and parts[4].isdigit():
+            out.append((parts[0], parts[1], parts[2], int(parts[3]), int(parts[4])))
+        else:  # an answer without sizes: taken as a full window
+            name, subrole = line.rsplit("|", 1)
+            out.append((name, subrole, "?", 9999, 9999))
+    return out
+
+
 def windows() -> list[tuple[str, str]]:
     """(name, subrole) of every Live window; dialogs have the subrole "AXDialog"."""
-    pairs = (line.rsplit("|", 1) for line in osa(_WINDOWS).splitlines() if "|" in line)
-    return [(name, subrole) for name, subrole in pairs]
+    return [(name, subrole) for name, subrole, *_ in _listing()]
 
 
 def dialogs() -> int:
-    """How many dialog windows Live has open (an Export dialog, a Save panel, a prompt)."""
-    return sum(subrole == "AXDialog" for _, subrole in windows())
+    """How many dialogs Live has open (an Export dialog, a Save panel, a prompt): windows with the subrole
+    "AXDialog", except a small one that is not modal (a leftover popup that asks nothing, see DIALOG_MIN)."""
+    return sum(
+        subrole == "AXDialog" and (modal != "false" or (w >= DIALOG_MIN[0] and h >= DIALOG_MIN[1]))
+        for _, subrole, modal, w, h in _listing()
+    )
 
 
 _CLOSE_DIALOGS = f"""tell application "System Events" to tell process {_q(PROCESS)}

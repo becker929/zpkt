@@ -93,6 +93,23 @@ def test_windows_and_dialogs(fake):
     assert ui.dialogs() == 2
 
 
+def test_a_small_popup_that_is_not_modal_is_no_dialog(fake):
+    """8 Dec 2026: a 66 x 20 "Window" Live left behind refused every move until it was not counted."""
+    listing = (
+        "HW002_121_pp_finish|AXStandardWindow|false|1064|992\nWindow|AXDialog|false|66|20\n"
+        "Keep timing?|AXDialog|true|400|160\nExport Audio/Video|AXDialog|false|700|500\nTip|AXDialog|true|66|20\n"
+    )
+    fake((0, listing, ""), (0, listing, ""))
+    assert [w[0] for w in ui.windows()] == [
+        "HW002_121_pp_finish",
+        "Window",
+        "Keep timing?",
+        "Export Audio/Video",
+        "Tip",
+    ]
+    assert ui.dialogs() == 3  # the modal ones, small or not, and the big one; not the empty popup
+
+
 def test_menu_waits_until_the_item_is_enabled(fake):
     f = fake((0, "false", ""), (0, "false", ""), (0, "true", ""), (0, "", ""))
     assert ui.menu("Edit", "Delete Time", tries=3) is True
