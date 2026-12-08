@@ -100,3 +100,33 @@ def test_an_older_page_a_foreign_sound_and_an_agent_are_refused(one, tmp_path):
     code, did = put(one, got, [pad])
     assert code == 200 and did["changed"] is False
     assert ask(one, "lane.read", {"track": 0})[0] == 400  # not a collage lane
+
+
+def test_an_agent_splits_a_lane_into_words_by_its_name_and_undo_puts_it_back(one, monkeypatch):
+    from zpkt.audio import words
+
+    said = {"text": "hey you", "seconds": 2.0, "file": "", "fresh": True,
+            "words": [{"word": "Hey", "cut": 0.25, "end": 0.6}, {"word": "you", "cut": 1.2, "end": 1.7}]}  # fmt: skip
+    monkeypatch.setattr(words, "find", lambda path, cache=None: {**said, "file": str(path)})
+    code, did = ask(one, "lane.words", {"track": "synths 1"}, who="agent")
+    assert code == 200 and did["changed"] and did["count"] == 2, did
+    assert did["text"] == "hey you" and did["pieces"] == 5
+    assert [w.split()[-1] for w in did["words"].split(", ")] == ["hey", "you"] and did["words"].startswith("bar 1.")
+    got = read(one)
+    assert [r["name"] for r in got["regions"]] == ["…", "hey", "…", "you", "…"]
+    assert [(r["in"], r["out"]) for r in got["regions"]] == [
+        (0.0, 0.25),
+        (0.25, 0.6),
+        (0.6, 1.2),
+        (1.2, 1.7),
+        (1.7, 2.0),
+    ]
+    b = one.tempo / 60
+    assert [r["at"] for r in got["regions"]] == pytest.approx([0.0, 0.25 * b, 0.6 * b, 1.2 * b, 1.7 * b])
+    known = one.desk.audio_log.readings(one.desk.settings.set_name, "pad.wav")
+    assert known and known[-1]["detail"] == "words" and known[-1]["numbers"]["text"] == "hey you"
+    # once more: nothing left to cut
+    assert ask(one, "lane.words", {"track": "Synths 1"}, who="agent")[1]["changed"] is False
+    assert ask(one, "history.undo", {})[0] == 200
+    assert [r["name"] for r in read(one)["regions"]] == ["Pad"]
+    assert ask(one, "lane.words", {"track": "Bass 9"}, who="agent")[0] == 400

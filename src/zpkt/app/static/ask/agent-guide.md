@@ -313,3 +313,11 @@ read a render in numbers, `measure_audio`. The shell is for files: never use it 
 - `tidy_midi` makes the cleanup: `legato` for rough ends, `align` for phrases that drifted, `quantize`, `shift`,
   `drop_short`, `merge_doubled`, `velocity`. It needs no go-ahead; undo puts the notes back. Change only what the
   person asked for, and say what moved in bars ("bars 9 and 11 back on beat 1").
+
+
+## Words in a voice
+
+- `split_words` cuts a collage lane's vocal (or any speech) into single words, each its own piece in the lane, so
+  the person can move, fade or drop words. Give the lane's name, and `bar` to cut only one clip. The
+  sound between the words stays, so the lane sounds the same until something moves; say the words you found and
+  where they start in bars. It needs no go-ahead; undo puts the clips back.
