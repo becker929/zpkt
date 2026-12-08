@@ -658,7 +658,7 @@ class Desk:
         in None.None(DeviceParameter) did not match C++ signature", 25 Nov 2026). Then it is loaded again, at most
         once every STALE_RETRY_S. When Live cannot be reached at all, the state says so and nothing is reloaded."""
         try:
-            if self.real_live:
+            if getattr(self, "real_live", False):  # a desk built without __init__ (a test) has no Live to follow
                 self.follow_live_set()
             self._ensured = self._ensured or self._ensure_monitor_tracks()
             if not self._started and self.history.cur:  # the pager reports keys (one from before history has none)
