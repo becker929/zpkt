@@ -414,12 +414,23 @@ def set_gain(live: McpTransport, track: int, start: float, gain_db: float, expec
     return cast(Changed, _changed(did, int(track)))
 
 
+class HalfDone(ValueError):
+    """Live refused a lane's clips partway and the lane could not be put back: `before` and `after` are its snapshots,
+    so the caller can keep a History row whose undo puts it back."""
+
+    def __init__(self, message: str, before: list[dict[str, Any]], after: list[dict[str, Any]]):
+        super().__init__(message)
+        self.before, self.after = before, after
+
+
 def put_lane(live: McpTransport, track: int, pieces: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Make lane `track` hold exactly `pieces` (zpkt.live.lane.plan: the clips that play its regions, none over
     another): the clips already right stay, the others go, the missing are made. {"before", "after"}: the lane, for
     undo. One call."""
     keys = ("file", "start", "gain_db", "warping", "bpm", "warp_mode", "name", "color", "muted")
     did = _run(live, "lane_put(song, **_a)", index=_index(track), pieces=[{k: p[k] for k in keys} for p in pieces])
+    if "error" in did and "before" in did:  # Live refused partway and the lane is not as it was
+        raise HalfDone(str(did["error"]), list(did["before"]), list(did["after"]))
     if "error" in did:
         raise ValueError(str(did["error"]))
     return {"before": list(did["before"]), "after": list(did["after"])}

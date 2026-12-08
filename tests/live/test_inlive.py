@@ -148,7 +148,7 @@ def test_lane_put_puts_the_lane_back_whatever_live_refuses_partway(monkeypatch):
     match C++ signature") and the lane was left half written. Any error now puts the before snapshot back."""
     from zpkt.live.inlive import collage
 
-    before = {"index": 3, "name": "Voices 2", "clips": [{"start": 0.0, "file": "a.wav"}]}
+    before = {"index": 3, "name": "Voices 2", "clips": [{"start": 0.0, "end": 4.0, "file": "a.wav"}]}
     put_back = []
     monkeypatch.setattr(collage, "lane", lambda song, index: object())
     monkeypatch.setattr(collage, "lane_snap", lambda index, track: before)
@@ -167,3 +167,11 @@ def test_lane_put_puts_the_lane_back_whatever_live_refuses_partway(monkeypatch):
 
     monkeypatch.setattr(collage, "_lane_write", unwarped)
     assert collage.lane_put(object(), 3, [{"file": "b.wav", "start": 0.0}])["why"] == "warp"
+
+    # the lane did not come back as it was: say so, with both snapshots, so the app keeps an undoable History row
+    monkeypatch.setattr(collage, "_lane_write", boom)
+    cut = {**before, "clips": [{"start": 1.5, "end": 4.0, "file": "a.wav"}]}
+    snaps = iter([before, cut, cut])
+    monkeypatch.setattr(collage, "lane_snap", lambda index, track: next(snaps))
+    got = collage.lane_put(object(), 3, [{"file": "b.wav", "start": 0.0}])
+    assert got["why"] == "half" and got["before"] == [before] and got["after"] == [cut]
