@@ -39,7 +39,9 @@ body.closed #cmd,body.closed header{visibility:hidden}
 
 /* the timeline: a label column and the bars; everything inside is placed in % of the bars in view */
 #tl{flex:1;min-height:0;position:relative;margin:0 8px;background:var(--c1);border:1px solid var(--cl);border-radius:10px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column}
-#tlrows{flex:1;min-height:0;display:flex;flex-direction:column;padding:4px 0 6px}
+#tlrows{flex:1;min-height:0;display:flex;flex-direction:column;padding:2px 0 6px}
+#tlbar{flex:none;display:flex;align-items:center;gap:8px;height:34px;padding:0 8px;border-bottom:1px solid var(--hair)}
+#tlbar>b{flex:1;min-width:0;font:400 11px ui-monospace,Menlo,monospace;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row{display:flex;align-items:stretch;min-height:0}
 .row>.ln{flex:none;width:72px;padding:0 6px 0 8px;font-size:10px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:4px;box-sizing:border-box}
 .row>.tr{flex:1;min-width:0;position:relative;margin-right:8px;overflow:hidden}
@@ -54,10 +56,12 @@ body.closed #cmd,body.closed header{visibility:hidden}
 .cd{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%}
 
 /* the ruler: bar numbers, locators, marks, notes, pins of earlier commands */
-.ruler{height:72px;flex:none}
+.ruler{height:34px;flex:none}
+.ruler.rp{height:48px}
+.ruler.rm{height:66px}
 .ruler .ln{font:11px ui-monospace,Menlo,monospace;color:var(--ink);flex-direction:column;align-items:flex-start;justify-content:space-between;padding-top:2px;padding-bottom:4px}
 .ruler .ln b{font-weight:400;max-width:100%;overflow:hidden;text-overflow:ellipsis}
-.zks{display:grid;grid-template-columns:26px 26px;gap:3px}
+.zks{flex:none;display:flex;gap:8px}
 .zk{width:26px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
 .zk:disabled{opacity:.35;cursor:default}
 #tlrows{touch-action:none}
@@ -66,29 +70,33 @@ body.closed #cmd,body.closed header{visibility:hidden}
 .ruler .sec{position:absolute;top:16px;height:7px;border-radius:2px;background:var(--well);box-shadow:inset 2px 0 0 var(--ink);overflow:visible}
 .ruler .sec span,.ruler .mk span{position:absolute;left:4px;top:-1px;font:9px ui-monospace,Menlo,monospace;color:var(--ink);white-space:nowrap;line-height:9px;transform:translateY(-100%)}
 .ruler .sec span{display:none}
-.ruler .mk{position:absolute;top:30px;height:9px;border-radius:2px;background:var(--acc);border:1px solid var(--accd);box-sizing:border-box}
+.ruler .mk{position:absolute;top:32px;height:9px;border-radius:2px;background:var(--acc);border:1px solid var(--accd);box-sizing:border-box}
 .ruler .mk span{top:10px;transform:none;line-height:10px;background:var(--c1);padding-right:2px}
 .ruler .mk.r1 span{top:20px}
 .ruler .mk.hide span,.ruler .nt.hide span{visibility:hidden}
 .ruler .mk.pin{background:var(--pin);border-color:var(--pind)}.ruler .mk.pin span{color:var(--ink)}
 .ruler .mk.bad{background:var(--bad);border-color:var(--bad)}
-.ruler .nt{position:absolute;top:26px;width:0;height:30px;border-left:2px solid var(--ink)}
+.ruler .nt{position:absolute;top:31px;width:0;height:26px;border-left:2px solid var(--ink)}
 .ruler .nt span{position:absolute;left:3px;top:0;z-index:1;font:9px ui-monospace,Menlo,monospace;white-space:nowrap;background:var(--c1);padding:0 2px}
-.ruler .pn{position:absolute;top:52px;width:12px;height:12px;margin-left:-6px;border:0;padding:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ruler .pn{position:absolute;top:34px;width:12px;height:12px;margin-left:-6px;border:0;padding:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ruler.rm .pn{top:54px}
 .ruler .pn::after{content:"";position:absolute;left:3px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--mute)}
 .ruler .pn.last::after{background:var(--ink);box-shadow:0 0 0 2px var(--acc)}
 
 /* Live's tracks */
 .trk{flex:1 1 0;min-height:3px}
 .trk .tr{border-top:1px solid var(--c2)}
-.trk .rg{position:absolute;top:1px;bottom:1px;border-radius:2px;background:var(--c,#999);opacity:.85;box-sizing:border-box;border:1px solid rgba(0,0,0,.25);overflow:hidden;font-style:normal}
+.trk .rg{position:absolute;top:1px;bottom:1px;border-radius:4px;background:color-mix(in srgb,var(--c,#999) 28%,var(--c1));box-sizing:border-box;border:1px solid var(--line);overflow:hidden;font-style:normal;display:flex;flex-direction:column}
 .trk .rg.muted{opacity:.25}
-.trk .rg span{display:block;font-size:9px;line-height:1;padding:2px 3px;color:#111;white-space:nowrap;overflow:hidden}
-#tl.thin .trk .rg span,#tl.thin .trk .ln{font-size:0}
+.trk .rg span{flex:none;display:block;font-size:9px;line-height:12px;height:12px;padding:0 3px;background:var(--c,#999);border-bottom:1px solid var(--line);color:#111;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.trk .rg.nn span{font-size:0}
+#tl.thin .trk .ln{font-size:0}
+#tl.thin .trk .rg span{display:none}
 #tl.thin .trk .ln .cd{width:5px;height:5px}
 /* what plays in a clip: the file's outline or the notes, over the clip's colour */
-.trk .rg .cc{position:absolute;top:0;height:100%;pointer-events:none;overflow:visible}
-.trk .rg .cc path,.trk .rg .cc rect{fill:rgba(0,0,0,.5)}
+.trk .rg .cc{position:absolute;top:13px;height:calc(100% - 13px);pointer-events:none;overflow:visible}
+#tl.thin .trk .rg .cc{top:0;height:100%}
+.trk .rg .cc path,.trk .rg .cc rect{fill:var(--ink);opacity:.75}
 .trk .rg span{position:relative}
 
 /* measured lanes: the level as a curve, a cell per bar (new solid, variation tint, repeat outline) with its letter */
@@ -107,15 +115,15 @@ body.closed #cmd,body.closed header{visibility:hidden}
 .mz.wait .tr{background:repeating-linear-gradient(90deg,var(--c2) 0 8px,transparent 8px 16px)}
 
 /* Live's playhead through everything */
-#tlhead{position:absolute;top:0;bottom:0;width:2px;background:var(--pin);pointer-events:none;display:none}
+#tlhead{position:absolute;top:35px;bottom:0;width:2px;background:var(--pin);pointer-events:none;display:none}
 
 /* Live's loop: a brace along the ruler's foot, edges to drag; looping, it is lit and shades the bars it holds */
 #tlloop{position:absolute;bottom:0;pointer-events:none;box-sizing:border-box}
 #tlloop[hidden]{display:none}
 #tlloop.on{background:color-mix(in srgb,var(--acc) 14%,transparent);box-shadow:inset 1px 0 0 var(--accd),inset -1px 0 0 var(--accd)}
-#tlloop .lpb{position:absolute;left:0;right:0;top:62px;height:9px;border-radius:2px;background:var(--well);box-shadow:inset 0 0 0 1px var(--k3);pointer-events:auto;cursor:grab;touch-action:none}
+#tlloop .lpb{position:absolute;left:0;right:0;top:23px;height:8px;border-radius:2px;background:var(--well);box-shadow:inset 0 0 0 1px var(--k3);pointer-events:auto;cursor:grab;touch-action:none}
 #tlloop.on .lpb{background:var(--acc);box-shadow:inset 0 0 0 1px var(--accd)}
-#tlloop .lph{position:absolute;top:52px;width:28px;height:30px;pointer-events:auto;cursor:ew-resize;touch-action:none}
+#tlloop .lph{position:absolute;top:12px;width:28px;height:30px;pointer-events:auto;cursor:ew-resize;touch-action:none}
 #tlloop .lph[data-lh="a"]{left:-14px}
 #tlloop .lph[data-lh="z"]{right:-14px}
 #tlloop .lph::after{content:"";position:absolute;left:12px;top:6px;width:4px;height:20px;border-radius:2px;background:var(--mute)}
@@ -139,9 +147,10 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #cmdin{flex:1;min-width:0;height:34px;padding:0 10px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);outline:none;box-sizing:border-box}
 #cmdin:focus{box-shadow:0 0 0 3px var(--acc)}
 .tk{flex:none;width:26px;height:26px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer;padding:0}
-.tk[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.tk[aria-pressed="true"]{background:var(--acc);color:var(--acc-ink)}
 .row .tr{cursor:pointer}
-#cmdgo{flex:none;width:26px;height:26px;padding:0;border-radius:8px;border:1px solid var(--line);background:var(--acc);color:var(--acc-ink);display:flex;align-items:center;justify-content:center;cursor:pointer}
+#cmdgo{flex:none;width:26px;height:26px;padding:0;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--mute);display:flex;align-items:center;justify-content:center;cursor:pointer}
+#cmdin:not(:placeholder-shown)~#cmdgo{background:var(--acc);color:var(--acc-ink)}
 #cmdgo:disabled{opacity:.4;cursor:default}
 #cmdsec{margin-left:auto}
 .pulse{flex:none;width:8px;height:8px;border-radius:50%;background:var(--acc);border:1px solid var(--accd);animation:shell-wait .5s infinite alternate}
