@@ -141,3 +141,29 @@ def test_set_shown_in_fakelive_sets_what_live_shows():
         read = code.replace("result = set_shown(p, '120 Hz')", "result = str(p)")
         assert live.run(read).startswith("120")
         assert not any(c.readbacks for c in live.calls)
+
+
+def test_lane_put_puts_the_lane_back_whatever_live_refuses_partway(monkeypatch):
+    """HW003's Voices 2, 8 December 2026: Live refused a clip handle halfway through a lane's writes ("did not
+    match C++ signature") and the lane was left half written. Any error now puts the before snapshot back."""
+    from zpkt.live.inlive import collage
+
+    before = {"index": 3, "name": "Voices 2", "clips": [{"start": 0.0, "file": "a.wav"}]}
+    put_back = []
+    monkeypatch.setattr(collage, "lane", lambda song, index: object())
+    monkeypatch.setattr(collage, "lane_snap", lambda index, track: before)
+    monkeypatch.setattr(collage, "audio_clips", lambda track: [])
+    monkeypatch.setattr(collage, "lanes_restore", lambda song, snap: put_back.append(snap))
+
+    def boom(*_):
+        raise TypeError("Python argument types in None.None(Clip) did not match C++ signature")
+
+    monkeypatch.setattr(collage, "_lane_write", boom)
+    got = collage.lane_put(object(), 3, [{"file": "b.wav", "start": 0.0}])
+    assert got["why"] == "live" and "back as it was" in got["error"] and put_back == [[before]]
+
+    def unwarped(*_):
+        raise RuntimeError("put_warp: the clip is unwarped")
+
+    monkeypatch.setattr(collage, "_lane_write", unwarped)
+    assert collage.lane_put(object(), 3, [{"file": "b.wav", "start": 0.0}])["why"] == "warp"

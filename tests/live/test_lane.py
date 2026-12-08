@@ -161,3 +161,17 @@ def test_a_sound_cut_into_words_end_to_end_plays_exactly_as_before(tmp_path):
     y = np.concatenate([read(p["file"]) for p in sorted(pieces, key=lambda p: p["start"])])
     assert pieces[0]["start"] == 0.0 and len(y) == len(x)
     assert np.array_equal(y, x.astype("float64"))
+
+
+def test_check_keeps_each_regions_own_tempo_when_it_is_the_sounds_within_noise(src, tmp_path):
+    """Live reads a warp's tempo back with noise in the sixth decimal: a lane checked unchanged plans the same
+    clips, so nothing is rewritten (HW003's Voices 2, 8 December 2026: 128.34242471928576 against 128.3424282...)."""
+    known = 128.34242821941828
+    sources = {str(src): {"seconds": 4.0, "bpm": known, "mode": "beats", "color": "#ff0000"}}
+    rs = lane.with_ids([region(src, 0.0, 0.0, 2.0, bpm=128.34242471928576), region(src, 8.0, 2.0, 4.0, bpm=known)],
+                       TEMPO)  # fmt: skip
+    ok = lane.check(rs, sources, TEMPO)
+    assert [r["bpm"] for r in ok] == [128.34242471928576, known]
+    assert lane.plan(ok, TEMPO, tmp_path / "a") == lane.plan(rs, TEMPO, tmp_path / "a")
+    off = lane.check([region(src, 0.0, bpm=120.0)], sources, TEMPO)  # another tempo: the sound's
+    assert off[0]["bpm"] == known

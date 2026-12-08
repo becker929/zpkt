@@ -188,6 +188,17 @@ def _num(r: Mapping[str, Any], key: str, low: float, high: float) -> float:
     return float(v)
 
 
+def _bpm(own: object, known: object) -> float | None:
+    """The tempo a checked region plays at: its sound's (`known`), or the region's own when that is the same tempo
+    within 1e-3 BPM. Live reads a warp's tempo back with noise in the sixth decimal, and the clips of one sound
+    differ by it, so taking the sound's tempo for every region would make an unchanged lane look changed."""
+    if known is None:
+        return None
+    if isinstance(own, (int, float)) and not isinstance(own, bool) and abs(float(own) - float(known)) <= 1e-3:
+        return float(own)
+    return float(known)  # type: ignore[arg-type]
+
+
 def check(asked: object, sources: Mapping[str, Mapping[str, Any]], tempo: float) -> list[dict[str, Any]]:
     """Regions a page sent, checked: each plays one of `sources` (the lane's own sounds, by file: {"seconds", and
     the region values the page may not change: "bpm", "mode"}), with numbers that fit it. ValueError in words."""
@@ -220,7 +231,7 @@ def check(asked: object, sources: Mapping[str, Mapping[str, Any]], tempo: float)
                 "out": min(r_out, total),
                 "reversed": bool(r.get("reversed", False)),
                 "at": _num(r, "at", 0.0, 1e6),
-                "bpm": known.get("bpm"),
+                "bpm": _bpm(r.get("bpm"), known.get("bpm")),
                 "mode": str(known.get("mode") or "beats"),
                 "gain_db": _num(r, "gain_db", *GAIN_DB),
                 "fade_in": fi,
