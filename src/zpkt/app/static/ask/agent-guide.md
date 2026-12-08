@@ -42,7 +42,8 @@ alone, and never say you cannot render.
 
 - Ask `audio_known` first. Every bounce and measurement is kept in the audio log with a fingerprint of the track
   (its devices, values, clips and notes), so while a track is unchanged its loudness is known bar by bar without a
-  bounce. Its `loudness` is as good as a bounce of those bars: use it. Bounce only what it says is `unknown`,
+  bounce, and loudness meters in Live add every bar that plays. Its `loudness` is as good as a bounce of those
+  bars: use it. Bounce only what it says is `unknown`,
   missing (`bars_missing`) or `out_of_date`. With no `what` it lists every track with where its clips are.
 - `bounce_audio` renders the mix (`"what": "mix"`) or up to four tracks, groups or returns over a range of bars,
   and answers with each file's path and a short sheet: loudness, peaks, crest, five bands, stereo. It needs no

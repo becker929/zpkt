@@ -178,7 +178,8 @@ TOOLS: tuple[Tool, ...] = (
         "audio.known",
         "What the app already knows of how tracks or the mix sound now, from the audio log: every bounce and "
         "measurement is kept there with a fingerprint of the track (its devices, values, clips and notes), so it is "
-        "known while the track is unchanged. Call it before bounce_audio. It reads Live but renders nothing and stops "
+        "known while the track is unchanged; loudness meters in Live add every bar that plays. Call it before "
+        "bounce_audio. It reads Live but renders nothing and stops "
         "nothing. With no `what`: each track of the set with `clips_bars` (where its clips are; null: none), "
         '`last_measured` and `current` (true: a measurement of the sound it has now). With `what` ("mix", a '
         "track, group or return, or a list of up to 4) and `bars` (as bounce_audio's; default the track's clips): "

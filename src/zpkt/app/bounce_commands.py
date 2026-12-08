@@ -45,7 +45,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from zpkt.app import audiolog, effects
+from zpkt.app import audiolog, effects, loudrec
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
 from zpkt.audio import brief, checks, shape
 from zpkt.live import audio as live_audio
@@ -703,7 +703,7 @@ def known(desk: Desk, cmd: Command) -> Reply:
                 current = [s for s, _, _ in log_.states_with_blocks(name, what) if s == state]
                 row["current"] = bool(current) or bool(log_.readings(name, what, state=state, limit=1))
             rows.append(row)
-        return 200, {"ok": True, "set": name, "tracks": rows}
+        return 200, {"ok": True, "set": name, "tracks": rows, "meters": loudrec.status(desk.loudness)}
     names = names_asked(args)
     chosen = the_tracks(names, found["tracks"])
     out = []
