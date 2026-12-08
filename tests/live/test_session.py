@@ -247,3 +247,18 @@ def test_open_set_stops_at_once_when_live_asks_instead_of_opening(monkeypatch, r
     with pytest.raises(session.Unsaved, match="asking something instead of opening test_new") as got:
         session.open_set(MockTransport(), "test_new")  # a 120 s wait before; now about PROMPT_S
     assert got.value.front == "test_old" and len(gui.opened) == 1
+
+
+def test_a_finished_projects_set_is_never_saved_for_you(monkeypatch, rig):
+    """8 Dec 2026: HW002 is released; opening another set from it saved the monitor's new track into its file. A set
+    `keep_as_is` holds back is treated as one the rig cannot save: its unsaved changes refuse the open."""
+    for name in ("test_done", "test_new"):
+        rig.set_path(name).write_bytes(b"als")
+    monkeypatch.setattr(session, "keep_as_is", lambda name: name == "test_done")
+    saved = []
+    monkeypatch.setattr(session, "_save_front", lambda front, where: saved.append(front))
+    gui = FakeGui(monkeypatch, ["test_done"], save_enabled=True)
+    with pytest.raises(session.Unsaved, match="finished project") as got:
+        session.open_set(MockTransport(), "test_new")
+    assert got.value.front == "test_done" and saved == [] and gui.opened == []
+    assert not session.savable("test_done") and session.savable("test_new")

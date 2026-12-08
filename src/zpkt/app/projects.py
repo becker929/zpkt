@@ -230,7 +230,15 @@ COMMANDS = {"project.list": project_list, "project.open": project_open, "project
 CHANGE_THE_SET = ("project.open", "project.advance")
 
 
+def finished(set_name: str) -> bool:
+    """Does the set belong to a project that is released or shelved? The rig never saves such a set for you
+    (zpkt.live.session.keep_as_is)."""
+    found = of_set(set_name)
+    return found is not None and found[0]["state"] != "open"
+
+
 def register(bus: Bus, desk: Desk) -> None:
+    session.keep_as_is = finished
     for kind, handler in COMMANDS.items():
 
         def run(cmd: Command, handler: Any = handler) -> Reply:

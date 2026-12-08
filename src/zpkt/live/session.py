@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, NoReturn
@@ -88,6 +89,21 @@ def rewritten_on_disk(name: str) -> bool:
         return known is not None and config.rig().set_path(name).stat().st_mtime_ns != known
     except (FileNotFoundError, ValueError):
         return False
+
+
+# A set the rig must never save for its caller: zpkt.app.projects names a released or shelved project's sets here
+# (Anthony's HW002 is released: opening another set from it would have saved the monitor's track into its file). Such a
+# set is treated as one outside sets_dir: its unsaved changes refuse an open (Unsaved) and are never written for you.
+def _keep_none(name: str) -> bool:
+    return False
+
+
+keep_as_is: Callable[[str], bool] = _keep_none
+
+
+def savable(name: str) -> bool:
+    """May the rig save set `name` for its caller? One of sets_dir's files that `keep_as_is` does not hold back."""
+    return bool(name) and config.rig().set_path(name).exists() and not keep_as_is(name)
 
 
 def _save_front(front: str, where: str) -> None:
@@ -166,12 +182,13 @@ def open_set(client: McpTransport, name: str, *, save_current: bool = True, time
         stop(f"open: {name} is already open, and Live would not reload it; open another set first")
     if save_current and front == "" and _dialog_open():
         stop(f"open: Live has a dialog open, so {name} was not opened; answer it first")
-    if save_current and front and rig.set_path(front).exists():
+    if save_current and savable(front):
         _save_front(front, "open")
     elif save_current and front and _unsaved():
+        why = "belongs to a finished project" if keep_as_is(front) else "is not one of the rig's sets"
         raise Unsaved(
             front,
-            f"open: {front} has unsaved changes and is not one of the rig's sets, so it was not saved for you; "
+            f"open: {front} has unsaved changes and {why}, so it was not saved for you; "
             f"{name} was not opened (open it without saving, or save {front} in Live first)",
         )
     t0 = time.monotonic()
@@ -387,8 +404,10 @@ def restart(client: McpTransport, *, timeout_s: float = 240.0) -> float:
     A fresh Live uses less memory: 1.5 GB against 4.5 GB after many loads (FINDINGS).
     """
     front = _front()
-    if front and config.rig().set_path(front).exists():
+    if savable(front):
         _save_front(front, "restart")
+    elif front and keep_as_is(front) and _unsaved():
+        stop(f"restart: {front} belongs to a finished project and has unsaved changes; Live would ask on quitting")
     if ui.dialogs():
         stop("restart: a dialog is open; quitting would stop at it")
     t0 = time.monotonic()

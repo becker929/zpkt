@@ -139,9 +139,10 @@ def _front() -> str:
 
 
 def _save_front() -> bool:
-    """Save the set in front when it is a file in sets_dir. False when there was nothing to save or it is not ours."""
+    """Save the set in front when it is a file in sets_dir the rig may save (session.savable: never a finished
+    project's). False when there was nothing to save or it is not ours to save."""
     front = _front()
-    if not front or not config.rig().set_path(front).exists():
+    if not session.savable(front):
         return False
     return session.save(front)
 
