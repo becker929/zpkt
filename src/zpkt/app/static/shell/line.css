@@ -24,6 +24,9 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #lsheet .k{min-height:26px;min-width:26px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
 #lsheet .k.on{background:var(--acc);color:var(--acc-ink);border-color:var(--accd)}
 #lsheet .k.next{border-style:dashed}
+#lsheet .unsaved{flex-wrap:wrap;border-top:1px solid var(--hair);padding-top:8px}
+#lsheet .unsaved .nm{flex:1 1 100%;display:flex;flex-direction:column;font-size:14px}
+#lsheet .unsaved .nm small{color:var(--mute);font-size:12px}
 #lsheet .k:disabled{opacity:.35;cursor:default}
 #lsheet .k.on:disabled{opacity:1}
 #lsheet .rows{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:4px}

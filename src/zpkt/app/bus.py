@@ -235,6 +235,17 @@ class SetGuard:
         return name
 
 
+def answers_prompt(cmd: Command) -> bool:
+    """A person's open "without saving": it exists to answer Live's "Save changes?" prompt (Don't Save), so a dialog
+    open is what it expects, not a reason to refuse it (zpkt.live.session.open_set)."""
+    return (
+        cmd.kind in ("song.open", "project.open")
+        and cmd.who in PEOPLE
+        and isinstance(cmd.args, dict)
+        and cmd.args.get("unsaved") == "discard"
+    )
+
+
 class Gate:
     """The checks a supervisor would make before a move, made by the bus itself (the determinism ladder: what an
     agent or a person used to check by looking, the app checks every time).
@@ -266,7 +277,7 @@ class Gate:
                 f"{self.music_flag} is set). Try again later.",
                 423,
             )
-        if self.dialogs is None:
+        if self.dialogs is None or answers_prompt(cmd):
             return
         with self._lock:
             if self._clear_at is not None and self.clock() - self._clear_at < self.ttl_s:

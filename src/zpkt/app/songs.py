@@ -303,8 +303,11 @@ def song_open(desk: Desk, cmd: Command) -> Reply:
         desk.use_song(name)
         remember(name)
         return 200, {"ok": True, "name": name, "seconds": 0.0, **listing(desk)}
+    discard = cmd.args.get("unsaved") == "discard"  # the person chose to drop the front set's unsaved changes
     try:
-        seconds = session.open_set(desk.conn, name, save_current=True)
+        seconds = session.open_set(desk.conn, name, save_current=not discard)
+    except session.Unsaved as exc:
+        return 409, {"error": str(exc), "unsaved": exc.front}
     except session.Guard as exc:
         return 409, {"error": str(exc)}
     remember(name)

@@ -943,6 +943,11 @@
       : L.sheet === "saveas" || L.sheet === "new"
       ? `<form id="lsform"><input id="lsname" maxlength="48" autocomplete="off" enterkeyhint="done" placeholder="${L.sheet === "new" ? "Name of the new song" : "Name of this version"}" aria-label="${L.sheet === "new" ? "Name of the new song" : "Name of this version"}"><button class="k on" type="submit" ${off}>${L.sheet === "new" ? "Make" : "Save"}</button><button class="k" type="button" data-s="back">Cancel</button></form>`
       : `<div class="sh" role="group" aria-label="This song"><button type="button" class="k" data-s="save" ${off}>Save</button><button type="button" class="k" data-s="saveas" ${off}>New version</button><button type="button" class="k" data-s="new" ${off}>New song</button><button type="button" class="k" data-s="shut" ${off}>Close</button></div>`;
+    if (L.unsaved) {  // instead of the song keys: the one question an open is waiting on
+      const u = L.unsaved;
+      el.innerHTML = head + `<div class="sh unsaved" role="group" aria-label="Unsaved changes"><span class="nm">${esc(titleOf(u.name) || u.name || "This set")}<small>unsaved changes</small></span><button type="button" class="k on" data-s="discard" ${off}>Open without saving</button><button type="button" class="k" data-s="keep" ${off}>Stay</button></div>`;
+      return;
+    }
     const cur = L.projects && L.projects.current;
     const projs = ((L.projects && L.projects.projects) || []).map(p => {
       const last = p.steps.reduce((a, st, i) => (st.set ? i : a), -1), here = p.id === cur;
@@ -982,6 +987,11 @@
     L.busy = label; sheet();
     const r = await command(kind, args);
     L.busy = "";
+    L.unsaved = null;
+    if (!r.ok && r.body && typeof r.body.unsaved === "string") {  // the set in front has changes the app cannot save
+      L.unsaved = {kind, args, label, name: r.body.unsaved};
+      L.sheet = L.closed ? "closed" : "main"; sheet(); return;
+    }
     if (!r.ok) { L.sheet = L.closed ? "closed" : "main"; sheet(); caption({bar: null, cmd: label, say: r.body.error || "That did not work."}, true); return; }
     if (kind === "song.save") { L.sheet = "main"; caption({bar: null, cmd: "Save", say: r.body.saved ? "Saved." : "Nothing new to save."}); }
     else { setClosed(""); L.sheet = false; caption({bar: null, cmd: label, say: `Now on ${titleOf(r.body.name) || r.body.name}.`}); }
@@ -992,7 +1002,9 @@
     const b = e.target.closest("[data-s]");
     if (!b || b.disabled) return;
     const w = b.dataset.s;
-    if (w === "hide") { L.sheet = false; sheet(); }
+    if (w === "discard" && L.unsaved) { const u = L.unsaved; songCmd(u.kind, {...u.args, unsaved: "discard"}, u.label); }
+    else if (w === "keep") { L.unsaved = null; sheet(); }
+    else if (w === "hide") { L.unsaved = null; L.sheet = false; sheet(); }
     else if (w === "shut") shut();
     else if (w === "reopen") { setClosed(""); L.sheet = false; sheet(); caption({bar: null, cmd: "Open", say: `Now on ${titleOf(b.dataset.name)}.`}); }
     else if (w === "back") { L.sheet = L.closed ? "closed" : "main"; sheet(); }

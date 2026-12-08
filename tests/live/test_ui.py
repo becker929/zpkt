@@ -35,18 +35,16 @@ def fake(monkeypatch):
 
 
 def test_osa_returns_stripped_output(fake):
-    f = fake((0, "HW002_121_pp_kit_c8x4\n", ""))
+    f = fake((0, "HW002_121_pp_kit_c8x4|AXStandardWindow|false|1064|992\n", ""))
     assert ui.front_title() == "HW002_121_pp_kit_c8x4"
-    assert f.calls[0][:2] == ["osascript", "-e"] and 'front window of process "Live"' in f.calls[0][2]
+    assert f.calls[0][:2] == ["osascript", "-e"] and "every window" in f.calls[0][2]
 
 
 def test_a_plug_in_window_in_front_is_not_the_set(fake):
     """Serum 2 opens its window when it is loaded: floating, in front, titled "Serum 2/Bass" (6 Dec 2026)."""
-    fake(
-        (0, "Serum 2/Bass|AXFloatingWindow\n", ""), (0, "Serum 2/Bass|AXFloatingWindow\nsong_x|AXStandardWindow\n", "")
-    )
+    fake((0, "Serum 2/Bass|AXFloatingWindow\nsong_x|AXStandardWindow\n", ""))
     assert ui.front_title() == "song_x"
-    fake((0, "|AXFloatingWindow\n", ""), (0, "|AXFloatingWindow\n|AXDialog\nsong_x|AXStandardWindow\n", ""))
+    fake((0, "|AXFloatingWindow\n|AXDialog\nsong_x|AXStandardWindow\n", ""))
     assert ui.front_title() == ""  # a dialog is open: not a set in front
     fake((0, "song_x|AXStandardWindow\n", ""))
     assert ui.front_title() == "song_x"
@@ -73,7 +71,7 @@ def test_hammerspoon_failure_is_an_error(fake):
 
 
 def test_once_direct_calls_work_a_1728_is_a_real_error(fake):
-    f = fake((0, "x", ""), (1, "", 'Can\'t get window 1 of process "Live". (-1728)'))
+    f = fake((0, "x|AXStandardWindow", ""), (1, "", 'Can\'t get window 1 of process "Live". (-1728)'))
     ui.front_title()
     with pytest.raises(ui.UiError, match="-1728"):
         ui.front_title()
@@ -108,6 +106,17 @@ def test_a_small_popup_that_is_not_modal_is_no_dialog(fake):
         "Tip",
     ]
     assert ui.dialogs() == 3  # the modal ones, small or not, and the big one; not the empty popup
+
+
+def test_the_popup_live_leaves_after_a_load_is_not_the_set(fake):
+    """7-8 Dec 2026: an empty 66 x 20 "Window" in front was taken for the set, so an open skipped the real save."""
+    fake((0, "Window|AXDialog|false|66|20\nsong_HW003_collage|AXStandardWindow|false|1064|992\n", ""))
+    assert ui.front_title() == "song_HW003_collage"
+    fake((0, "Window|AXDialog|false|66|20\n|AXDialog|true|593|170\nHW002|AXStandardWindow|false|1064|992\n", ""))
+    assert ui.front_title() == ""  # Live's own prompt is open: no set in front
+    fake((0, "", ""))
+    with pytest.raises(ui.UiError, match="no window"):
+        ui.front_title()
 
 
 def test_menu_waits_until_the_item_is_enabled(fake):
@@ -156,7 +165,7 @@ def test_custom_ui_timeout_is_honored(monkeypatch):
 
     def check_timeout(argv, **kw):
         assert kw["timeout"] == 2.5
-        return subprocess.CompletedProcess(argv, 0, "SetTitle\n", "")
+        return subprocess.CompletedProcess(argv, 0, "SetTitle|AXStandardWindow\n", "")
 
     monkeypatch.setattr(ui.subprocess, "run", check_timeout)
     assert ui.front_title() == "SetTitle"
