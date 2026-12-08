@@ -103,6 +103,7 @@ MOVES = {
     "steps.loop",
     "midi.tidy",
     "lane.put",
+    "lane.words",
     "collage.add",
     "collage.move",
     "collage.delete",
@@ -134,7 +135,8 @@ MOVES = {
 # `render.bounce`, by his decision of the same day ("It should know how to bounce tracks and projects"): it renders
 # the mix or the set's own tracks to new files and changes no value of the mix (zpkt.app.bounce_commands).
 # `midi.tidy`, 7 December 2026 ("Build some clean up tools"): one clip's notes, act then undo.
-AGENT_MAY = {"live.change", "ability.run", "render.bounce", "midi.tidy"}
+# `lane.words`, 8 December 2026 ("give it to ZPKT as a tool"): a lane's clips cut into words, undone as one.
+AGENT_MAY = {"live.change", "ability.run", "render.bounce", "midi.tidy", "lane.words"}
 
 
 def test_an_agent_may_make_exactly_these_moves_on_its_own(asked):

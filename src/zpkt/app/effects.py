@@ -7,7 +7,8 @@ The class decides the bus's checks (zpkt.app.bus):
 - move: it changes Live (the mix, the tempo, the transport, what is heard, the pager and what the MiniLab's controls
   do) or runs code or a build there. An agent needs your word, and the wrong-set guard holds it. The moves an
   agent may ask for on its own are in AGENT_MAY, below: `live.change`, `ability.run`, whose word you gave before,
-  `render.bounce`, which changes nothing of the mix, and `midi.tidy`, one clip's notes, undone as one.
+  `render.bounce`, which changes nothing of the mix, `midi.tidy`, one clip's notes, undone as one, and `lane.words`,
+  a lane's clips cut into words, undone as one.
 
 Every module that puts commands on the bus takes the class from here (`register`), so a command without a line in
 this table cannot start. tests/app/test_effects.py writes the whole list out again: a change here is a decision.
@@ -62,6 +63,10 @@ These lines are decisions worth their reason:
   one MIDI clip (quantize, legato, a phrase put back on its figure, ghost notes out, velocities) and nothing else,
   never a monitor track, only a clip that starts and ends on whole bars and plays once through, and it is one
   History row that undo takes back exactly. `midi.look` only reads, and with moves it previews them.
+- `lane.words` is a move, and the fifth move an agent may ask for with no word of yours (AGENT_MAY). Anthony,
+  7 December 2026: "split the voice tracks in HW003 into individual words", then "give it to ZPKT as a tool. No app
+  gui needed". It cuts a collage lane's clips into their words and the sound between them, end to end, so the lane
+  sounds as it did; only sounds the lane already plays, one History row that undo takes back.
 - The `song.*` commands that change which song Live has (`song.new`, `song.save`, `song.save_as`, `song.open`)
   are moves, for the person at the page and the command line only (Anthony, 27 November 2026: "we need to build
   song management so we can create new, save, and load projects"). Each saves the song in front first, and the
@@ -206,6 +211,7 @@ EFFECTS: dict[str, Effect] = {
     "midi.tidy": "move",
     "lane.read": "read",
     "lane.put": "move",
+    "lane.words": "move",
     # the timeline's own state (zpkt.app.line_commands): a file of the app's, one History row a change
     "line.read": "read",
     "line.apply": "make",
@@ -242,7 +248,7 @@ EFFECTS: dict[str, Effect] = {
 
 # The moves an agent may ask for on its own. The docstring above has the reason for each; tests/app/test_effects.py
 # writes this set out again.
-AGENT_MAY: frozenset[str] = frozenset({"live.change", "ability.run", "render.bounce", "midi.tidy"})
+AGENT_MAY: frozenset[str] = frozenset({"live.change", "ability.run", "render.bounce", "midi.tidy", "lane.words"})
 
 # The moves an agent may also ask for on its own, but only on a song of its own: a song whose set is named
 # OWN_SONG_PREFIX (Mossy's, built through ZPKT: becker929/zpkt#234; Anthony, 30 November 2026, "proceed as written").

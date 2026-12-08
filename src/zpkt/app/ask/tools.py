@@ -299,6 +299,26 @@ TOOLS: tuple[Tool, ...] = (
         },
     ),
     Tool(
+        "split_words",
+        "lane.words",
+        "Cut a collage lane's sung or spoken clips into single words, so each word is its own piece to move, fade "
+        "or give a gain. `track` is the lane's name (e.g. 'Voices 1'); `bar` cuts only the clip playing at that "
+        "song bar (omit for the whole lane). Speech to text finds the words; each cut is moved onto the word's "
+        "onset. The sound between words stays, as pieces named '…', so the lane sounds exactly as before. Live "
+        "joins short warped pieces into longer clips (it will not warp a clip under 1.2 s); the lane editor still "
+        "shows every word. One History row; undo puts the clips back. The reply has `words` ('bar 3.2 baby, ...'), "
+        "`text`, `count` and `pieces`. The first run on a sound takes up to a minute; later ones are kept.",
+        {
+            "type": "object",
+            "properties": {
+                "track": {"type": "string", "description": "The collage lane's name."},
+                "bar": {"type": "integer", "minimum": 1, "description": "Only the clip playing at this song bar."},
+            },
+            "required": ["track"],
+        },
+        takes_s=300.0,
+    ),
+    Tool(
         "change_live",
         "live.change",
         "Change Live yourself: set values, and add, bypass, enable or reorder devices on existing tracks. Send ALL "

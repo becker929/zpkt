@@ -43,6 +43,9 @@ serum = [
 dev = [
     "pytest-xdist>=3.6",
 ]
+words = [
+    "parakeet-mlx>=0.8 ; sys_platform == 'darwin'",
+]
 
 [project.scripts]
 zpkt = "zpkt.cli:main"                # zpkt app, zpkt live ..., zpkt audio ...
