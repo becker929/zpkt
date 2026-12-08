@@ -260,17 +260,27 @@ def find(item, depth=0):
 b = Live.Application.get_application().browser
 hit = find(b.user_library)
 t = _all()[AT]
+opened = []
+g = t.group_track if getattr(t, "is_grouped", False) else None
+while g is not None:  # a track in a folded group cannot be selected: open its groups (folded again at the end)
+    if g.fold_state:
+        g.fold_state = 0
+        opened.append(str(g.name))
+    g = g.group_track if getattr(g, "is_grouped", False) else None
 if hit is not None:
     song.view.selected_track = t
     devs = list(t.devices)
     if devs:
         song.view.select_device(devs[-1])
     b.load_item(hit)
-result = hit is not None"""
+result = [hit is not None, opened]"""
     )
+    opened: list[str] = []
     for at in missing:
         for _ in range(20):  # Live indexes a new file in the User Library within a few seconds
-            if live.run(f"AT = {at}\n" + load):
+            found, groups = live.run(f"AT = {at}\n" + load)
+            opened += groups
+            if found:
                 break
             time.sleep(1.5)
         else:
@@ -295,6 +305,9 @@ result = got"""
         if len(got) >= len(live.run(_WHERE + "result = [0 for t in _all()]")):
             break
         time.sleep(0.5)
+    if opened:
+        time.sleep(0.5)
+        live.run(f"for t in song.tracks:\n    if str(t.name) in {opened!r}:\n        t.fold_state = 1\nresult = 1")
     log(f"added {len(missing)}; numbered {len(got)}")
     return len(missing)
 
