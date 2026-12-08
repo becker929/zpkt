@@ -186,16 +186,165 @@
     const r = await command("arrangement.clips");
     if (!r.ok) return;
     L.clips = r.body.clips || {};
-    draw();
+    draw(); clipPanel();
     for (const c of Object.values(L.clips)) {
       if (c.kind !== "audio" || !c.file || L.peaks.has(c.file)) continue;
       const p = command("arrangement.peaks", {file: c.file});
       L.peaks.set(c.file, p);
       const got = await p;
       L.peaks.set(c.file, got.ok ? got.body : {rate: 1, peaks: []});
-      draw();
+      draw(); clipPanel();
     }
   }
+
+  // ---- one clip in detail (Anthony, 7 December 2026: "a view in timeline where I click on a clip and shows that
+  // clip in detail. And I want it have music notation option for midi clips"). A tap on a clip opens it over the
+  // timeline: a MIDI clip's notes as a piano roll or as a score (score.js writes the notes as ABC, abcjs engraves
+  // them), an audio clip's waveform over its bars. The roll and the score show one pass of the clip (its loop when it
+  // loops), the waveform the clip as it lies in the song. It follows Live: an edit of the notes redraws it. The back
+  // key or Esc closes it; the command line stays, and the agent is told which clip is open.
+  const CVIEW = "zpkt.line.clipview";
+  let shownClip = "", abcjs = null;
+  function region(id) {
+    if (!L.song || !id) return null;
+    for (const t of L.song.tracks) for (const r of t.regions) if (r.id === id) return {t, r};
+    return null;
+  }
+  const clipSpan = c => (c.looping && c.le > c.ls ? [c.ls, c.le] : [c.sm, c.sm + c.end - c.start]);  // the clip's own beats
+  const PCS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const pname = p => PCS[p % 12] + (Math.floor(p / 12) - 2);  // Live's names: middle C (60) is C3
+  const nbars = b => +(b / per()).toFixed(2);
+  function clipView() {
+    try { return localStorage.getItem(CVIEW) === "score" ? "score" : "roll"; } catch (e) { return "roll"; }
+  }
+  function openClip(id) {
+    L.open = id; shownClip = "";
+    clipPanel();
+  }
+  function closeClip() {
+    L.open = null; shownClip = "";
+    const el = $("#tlclip"); el.hidden = true; el.innerHTML = "";
+  }
+  // bar lines across the clip's beats [0, w]: every bar, or every few when they crowd; numbered from `first`
+  function barGrid(w, first, px) {
+    const every = [1, 2, 4, 8, 16, 32].find(k => px * k * per() / w >= 28) || 64;
+    let lines = "", nums = "";
+    for (let b = 0; b <= w + 1e-6; b += per()) {
+      const k = Math.round(b / per()), x = pct(b / w * 100);
+      lines += `<i class="${k % every ? "bt" : "br"}" style="left:${x}"></i>`;
+      if (!(k % every) && b < w - 1e-6) nums += `<i style="left:${x}">${first + k}</i>`;
+    }
+    if (px * 1 / w >= 10) for (let b = 1; b < w; b++) if (b % per()) lines += `<i class="bt" style="left:${pct(b / w * 100)}"></i>`;
+    return {lines, nums};
+  }
+  function pianoRoll(c, color, px) {
+    const [a, z] = clipSpan(c), w = z - a, ns = c.notes || [];
+    let rows;  // pitches, top to bottom
+    if (c.pads) rows = [...new Set(ns.map(n => n[0]))].sort((x, y) => y - x);
+    else {
+      let lo = 127, hi = 0;
+      for (const n of ns) { lo = Math.min(lo, n[0]); hi = Math.max(hi, n[0]); }
+      if (!ns.length) { lo = 60; hi = 71; }
+      lo -= 1; hi += 1;
+      while (hi - lo + 1 < 12) { if ((hi - lo) % 2) lo--; else hi++; }
+      rows = [];
+      for (let p = Math.min(127, hi); p >= Math.max(0, lo); p--) rows.push(p);
+    }
+    const n = Math.max(1, rows.length), at = new Map(rows.map((p, k) => [p, k]));
+    const named = c.pads || n <= 24;
+    let bg = "", keys = "", body = "";
+    rows.forEach((p, k) => {
+      if (!c.pads && [1, 3, 6, 8, 10].includes(p % 12)) bg += `<rect x="0" y="${k}" width="${w}" height="1"/>`;
+      const label = c.pads ? (c.pads[p] || pname(p)) : (named || p % 12 === 0 ? pname(p) : "");
+      if (label) keys += `<i style="top:${pct((k + 0.5) / n * 100)}" class="${p % 12 === 0 ? "c" : ""}">${esc(label)}</i>`;
+    });
+    for (const [p, st, len, vel] of ns) {
+      if (!at.has(p)) continue;
+      const x = Math.max(0, st - a), e = Math.min(w, st + len - a);
+      if (e <= x) continue;
+      body += `<rect x="${x.toFixed(4)}" y="${at.get(p) + 0.08}" width="${(e - x).toFixed(4)}" height="0.84" style="opacity:${(0.45 + 0.55 * (vel || 100) / 127).toFixed(2)}"/>`;
+    }
+    const g = barGrid(w, 1, px);
+    return `<div class="cnums">${g.nums}</div><div class="cplot"><div class="ckeys ${c.pads ? "pads" : ""}">${keys}</div><div class="cgrid" style="--c:${esc(color)}">${g.lines}<svg viewBox="0 0 ${w.toFixed(4)} ${n}" preserveAspectRatio="none"><g class="bk">${bg}</g><g class="nn">${body}</g></svg><i class="cph" hidden></i></div></div>`;
+  }
+  function audioView(c, color, px) {
+    const w = c.end - c.start, first = Math.round(c.start / per()) + 1, g = barGrid(w, first, px);
+    const pk = L.peaks.get(c.file), body = pk && !pk.then ? wave(c, c.start, c.end, px) : "";
+    return `<div class="cnums">${g.nums}</div><div class="cplot"><div class="cgrid wav" style="--c:${esc(color)}">${g.lines}<svg viewBox="0 0 ${w.toFixed(4)} 100" preserveAspectRatio="none">${body}</svg><i class="cph" hidden></i></div></div>`;
+  }
+  function loadAbc() {
+    if (!abcjs) abcjs = new Promise((ok, no) => {
+      const sc = document.createElement("script");
+      sc.src = "/app/shell/abcjs-basic-min.js";
+      sc.onload = () => ok(window.ABCJS);
+      sc.onerror = () => { abcjs = null; no(new Error("abcjs")); };
+      document.head.appendChild(sc);
+    });
+    return abcjs;
+  }
+  // the score, as large as fits the panel (down to 60 %; a longer clip scrolls)
+  async function engrave(box, c) {
+    const [a, z] = clipSpan(c);
+    const text = window.Score.abc(c.notes || [], {from: a, to: z, beatsPerBar: per(), pads: c.pads});
+    box.dataset.abc = text;
+    let A;
+    try { A = await loadAbc(); } catch (e) { box.textContent = "The score could not be drawn."; return; }
+    if (!box.isConnected || box.dataset.abc !== text) return;
+    const ink = getComputedStyle(document.body).color;
+    let scale = 1;
+    for (let k = 0; k < 3; k++) {
+      A.renderAbc(box, text, {staffwidth: Math.max(160, box.clientWidth / scale - 24), scale, foregroundColor: ink,
+        paddingtop: 6, paddingbottom: 6, paddingleft: 6, paddingright: 6,
+        wrap: {minSpacing: 1.6, maxSpacing: 2.6, preferredMeasuresPerLine: 4}});
+      const svg = box.querySelector("svg");
+      if (!svg) return;
+      const h = svg.getBoundingClientRect().height;
+      if (h <= box.clientHeight || scale <= 0.6) break;
+      scale = Math.max(0.6, scale * box.clientHeight / h);
+    }
+  }
+  function clipPanel() {
+    const el = $("#tlclip"), at = region(L.open), c = L.open && L.clips[L.open];
+    if (!L.open) return;
+    if (!at) { if (L.song) closeClip(); return; }
+    const view = c && c.kind === "midi" ? clipView() : "roll";
+    const w = $("#tl").clientWidth, h = $("#tl").clientHeight;
+    const pk = c && c.kind === "audio" ? L.peaks.get(c.file) : null;
+    const key = JSON.stringify([L.open, at.r.name, at.t.name, c, view, w, h, !!(pk && !pk.then), per()]);
+    if (key === shownClip) return clipHead();
+    shownClip = key;
+    const {t, r} = at, color = r.color || t.color || "#999";
+    const from = Math.round(r.start / per()) + 1, to = Math.max(from, Math.round(r.end / per()));
+    const loop = c && c.looping && c.le > c.ls ? c.le - c.ls : 0;
+    const sub = [t.name, from === to ? `bar ${from}` : `bars ${from}–${to}`, loop ? `loops every ${nbars(loop)} ${nbars(loop) === 1 ? "bar" : "bars"}` : ""].filter(Boolean).join(" · ");
+    const seg = c && c.kind === "midi" ? `<span class="cseg" role="group" aria-label="Show the notes as">${["roll", "score"].map(v => `<button type="button" data-c="${v}" aria-pressed="${view === v}">${v === "roll" ? "Roll" : "Score"}</button>`).join("")}</span>` : "";
+    const px = w - 60;
+    const body = !c ? `<div class="cwait"></div>` : view === "score" ? `<div class="cscore"></div>` : c.kind === "midi" ? pianoRoll(c, color, px) : audioView(c, color, px);
+    el.innerHTML = `<div class="ch"><button type="button" class="hk" data-c="close" aria-label="Back to the song"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span class="cn"><b><i class="cd" style="background:${esc(color)}"></i>${esc(r.name || "Clip")}</b><small>${esc(sub)}</small></span>${seg}</div><div class="cb ${view}">${body}</div>`;
+    el.hidden = false;
+    if (c && view === "score") engrave(el.querySelector(".cscore"), c);
+    clipHead();
+  }
+  // the playhead in the open clip: in the roll at the clip's own beat (a loop's turn included), on the waveform at
+  // the song's beat; hidden outside the clip and on the score
+  function clipHead() {
+    const ph = document.querySelector("#tlclip .cph"), c = L.open && L.clips[L.open], pos = L.state.pos;
+    if (!ph || !c) return;
+    if (pos == null || pos < c.start || pos >= c.end) { ph.hidden = true; return; }
+    let x;
+    if (c.kind === "midi") { const [a, z] = clipSpan(c); x = (inClip(c, pos) - a) / (z - a); }
+    else x = (pos - c.start) / (c.end - c.start);
+    ph.hidden = !(x >= 0 && x <= 1);
+    ph.style.left = pct(x * 100);
+  }
+  function clipKey(k) {
+    if (k === "close") return closeClip();
+    if (k === "roll" || k === "score") {
+      try { localStorage.setItem(CVIEW, k); } catch (e) { /* private mode */ }
+      clipPanel();
+    }
+  }
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && L.open && !e.target.closest("input")) closeClip(); });
 
   // ---- drawing ------------------------------------------------------------------------------------------------------
   function ruler() {
@@ -236,7 +385,7 @@
       const rg = t.regions.map(r => {
         const from = r.start / per() + 1, to = r.end / per() + 1;
         if (to <= a || from > z + 1) return "";
-        return `<i class="rg ${r.muted ? "muted" : ""}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}">${inside(r, from, to, wb(to - from) * cw)}<span>${esc(r.name)}</span></i>`;
+        return `<i class="rg ${r.muted ? "muted" : ""}" data-r="${esc(r.id)}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}">${inside(r, from, to, wb(to - from) * cw)}<span>${esc(r.name)}</span></i>`;
       }).join("");
       return `<div class="row trk ${t.muted ? "muted" : ""}"><span class="ln" title="${esc(t.name)}"><i class="cd" style="background:${esc(t.color || "#999")}"></i>${esc(t.name)}</span><div class="tr"><div class="tx">${rg}</div></div></div>`;
     }).join("") + `</div></div>`;
@@ -295,6 +444,7 @@
   function head() {
     keys();
     loopDraw();
+    clipHead();
     const h = $("#tlhead"), pos = L.state.pos;
     if (pos == null || !L.song) { h.style.display = "none"; return; }
     const bar = pos / per() + 1, [a, z] = span();
@@ -448,12 +598,15 @@
   $("#tplay").addEventListener("click", () => move(L.state.playing ? "stop" : "play"));
   $("#tstart").addEventListener("click", () => move("seek", {beat: 0}));
   $("#tl").addEventListener("click", e => {
+    if (e.target.closest("#tlclip")) { const k = e.target.closest("[data-c]"); if (k) clipKey(k.dataset.c); return; }
     if (L.dragged) { L.dragged = false; return; }  // the end of a drag or a pinch is not a tap
     const zb = e.target.closest("[data-z]");
     if (zb && (zb.dataset.z === "tall" || zb.dataset.z === "short")) return zoomRows(zb.dataset.z === "tall" ? 0.5 : 2);
     if (zb) return zoomAt(zb.dataset.z === "in" ? 0.5 : 2, L.state.pos != null && L.view ? Math.min(1, Math.max(0, xv(L.state.pos / per() + 1) / 100)) : 0.5);
     const b = e.target.closest("[data-pin]");
     if (b) return caption(L.pins[+b.dataset.pin]);
+    const rg = e.target.closest(".trk .rg[data-r]");
+    if (rg) return openClip(rg.dataset.r);  // a tap on a clip opens it; the ruler and the space between clips seek
     // a tap anywhere on the timeline (ruler, tracks, lanes) puts the playhead on the nearest beat there (Anthony,
     // 5 December 2026: "Make the timeline tappable and make the play head travel to where I tap, on the beat")
     const tr = e.target.closest(".row .tr");
@@ -719,7 +872,9 @@
     const [a, z] = span();
     const set = (L.song && L.song.set) || L.state.set || "?";
     const marks = L.marks.map(m => `${m.label || "mark"} ${m.bars[0]}-${m.bars[1]}`).join(", ");
-    const ctx = `[timeline: ${set}, bars ${Math.round(a)}-${Math.round(z)} in view${marks ? `; marks: ${marks}` : ""}${L.lanes.length ? `; lanes: ${L.lanes.map(l => `${l.name} = ${l.file}`).join("; ")}` : ""}]`;
+    const oc = region(L.open);
+    const clip = oc ? `; clip open: ${oc.t.name} / ${oc.r.name || "clip"}, bars ${Math.round(oc.r.start / per()) + 1}-${Math.max(Math.round(oc.r.start / per()) + 1, Math.round(oc.r.end / per()))}` : "";
+    const ctx = `[timeline: ${set}, bars ${Math.round(a)}-${Math.round(z)} in view${marks ? `; marks: ${marks}` : ""}${L.lanes.length ? `; lanes: ${L.lanes.map(l => `${l.name} = ${l.file}`).join("; ")}` : ""}${clip}]`;
     busy(true, "Sending"); L.mine = true; L.turnBar = null;
     const r = await fetch(`${API}/sessions/${L.sid}/messages`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({prompt: `${text}\n\n${ctx}`, engine: "claude", model: MODEL, mode: "auto"})});
     if (r.ok) $("#cmdin").value = "";
@@ -853,12 +1008,12 @@
       else if (m.t === "pos") { L.state.pos = m.b; L.state.playing = m.p; head(); }
       else if (m.t === "loop") { L.state.loop = m.loop; if (m.start != null && m.length != null) L.state.loop_span = [m.start, m.length]; loopDraw(); }
       else if (m.t === "arr") readSong();
-      else if (m.t === "song") { if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; sheet(); } L.view = null; L.rows = null; L.clips = {}; L.lanes = []; readSong(); loadLine(); loadHist(); }
+      else if (m.t === "song") { closeClip(); if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; sheet(); } L.view = null; L.rows = null; L.clips = {}; L.lanes = []; readSong(); loadLine(); loadHist(); }
       else if (m.t === "line") { loadLine(); if (m.page && L.mine && m.group === `ask-${L.sid}`) pageAct(m.page); }
       else if (m.t === "hist") { L.hist = m; undoKeys(); }
     };
   }
-  window.addEventListener("resize", () => draw());
+  window.addEventListener("resize", () => { draw(); clipPanel(); });
   readSong().then(() => {  // a song closed in this browser stays closed until one is opened
     let was = "";
     try { was = localStorage.getItem(CLOSED) || ""; } catch (e) { /* private mode */ }
