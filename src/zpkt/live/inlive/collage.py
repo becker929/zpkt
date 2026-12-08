@@ -586,28 +586,39 @@ def lane_put(song, index: int, pieces):
             going.append(c)
         else:
             kept.append((match, c))
+    try:
+        _lane_write(track, going, kept, wanted)
+    except Exception as exc:  # anything Live refused partway: the lane goes back as it was, never half written
+        try:
+            lanes_restore(song, [before])
+        except Exception as again:
+            return refused("live", f"Live refused the lane's clips ({exc}), and putting it back failed ({again})")
+        if type(exc) is RuntimeError:  # a new clip came unwarped (a short file)
+            return refused("warp", f"Live did not warp a clip of the lane, so nothing changed ({exc})")
+        return refused("live", f"Live refused the lane's clips, so it is back as it was ({exc})")
+    return {"before": [before], "after": [lane_snap(index, track)]}
+
+
+def _lane_write(track, going, kept, wanted) -> None:
+    """lane_put's writes. A clip is looked up again by its start before its gain is set: warping a kept clip can
+    make it anew (`warped`), and Live drops the handle of a clip another one grew over."""
     for c in going:
         track.delete_clip(c)
-    done = []
     for p in wanted:
         info = {**p, "warping": bool(p.get("warping")), "bpm": p.get("bpm")}
         c = next((c for k, c in kept if k is p), None)
-        try:
-            if c is None:
-                c = fresh_clip(track, str(p["file"]), float(p["start"]), info)
-            else:
-                c = warp_as(track, c, info)
-                put_props(c, info)
-        except RuntimeError as exc:  # a new clip came unwarped (a short file): the lane goes back as it was
-            lanes_restore(song, [before])
-            return refused("warp", f"Live did not warp a clip of the lane, so nothing changed ({exc})")
-        done.append((c, p))
-    for c, p in done:
+        if c is None:
+            fresh_clip(track, str(p["file"]), float(p["start"]), info)
+        else:
+            put_props(warp_as(track, c, info), info)
+    for p in wanted:
+        c = clip_at(track, float(p["start"]))
+        if c is None:
+            raise LookupError(f"no clip at beat {float(p['start']):g} after writing the lane")
         if p.get("gain_db") is None:
             c.gain = 0.0
         elif shown_db(c) is None or abs(shown_db(c) - float(p["gain_db"])) > 0.01:
             put_gain_db(c, float(p["gain_db"]))
-    return {"before": [before], "after": [lane_snap(index, track)]}
 
 
 def clip_warp(song, index: int, start: float, on=None, bpm=None, mode=None, expect: str = ""):
