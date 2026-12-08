@@ -345,7 +345,9 @@
     }
   }
   document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && L.open && !e.target.closest("input")) closeClip();
+    // Esc closes the topmost panel only: the lane editor (lane.js) lies over an open clip
+    const laneOpen = window.zpktLane && window.zpktLane.state.track != null;
+    if (e.key === "Escape" && L.open && !laneOpen && !e.target.closest("input")) closeClip();
     if ((e.key === "Enter" || e.key === " ") && e.target.matches(".ln[data-lane]")) { e.preventDefault(); e.target.click(); }
   });
 
@@ -546,7 +548,8 @@
   lpEl.addEventListener("pointercancel", lpUp);
 
   function facts() {
-    $("#lset").textContent = (L.song && L.song.set) || L.state.set || "Timeline";
+    const set = (L.song && L.song.set) || L.state.set || "";
+    $("#lset").textContent = set ? titleOf(set) : "Timeline";  // the song's title, as /app/ shows it
     $("#lfacts").textContent = [L.state.tempo ? `${+(+L.state.tempo).toFixed(2)} BPM` : "", L.song ? `${L.song.bars} bars` : ""].filter(Boolean).join(" · ");
   }
 
@@ -633,6 +636,24 @@
       L.state.pos = beat; head();  // drawn there at once; Live's report follows
       return move("seek", {beat});
     }
+  });
+
+  // The timeline clips what does not fit (overflow: hidden) and moves by its view, never by scrolling; but focus
+  // scrolls a hidden overflow all the same: a lane name reached by Tab scrolled #tl 407 px, and the lane editor then
+  // opened with its header (and its back key) off screen. Such a scroll is put back at once; zoomed in on tracks,
+  // the focused lane is brought into the view instead.
+  document.addEventListener("scroll", e => {
+    const t = e.target;
+    if (t instanceof Element && t.matches("#tl, #tlrows, #tlrows .trks, #tlrows .trkin, #tlrows .row, #tlrows .tr") && (t.scrollTop || t.scrollLeft)) {
+      t.scrollTop = 0; t.scrollLeft = 0;
+    }
+  }, true);
+  $("#tl").addEventListener("focusin", e => {
+    const ln = e.target.closest && e.target.closest(".trk .ln");
+    if (!ln || !L.rows) return;
+    const k = [...document.querySelectorAll("#tlrows .trk")].indexOf(ln.closest(".trk")), [f, n] = L.rows;
+    if (k >= 0 && k < f) setRows(k, n);
+    else if (k >= 0 && k + 1 > f + n) setRows(k + 1 - n, n);
   });
 
   // gestures: one finger (or the mouse) dragged sideways scrolls, two fingers pinch; the wheel scrolls, and zooms
@@ -833,7 +854,9 @@
     if (e.type === "run_end" || e.type === "error") {
       const say = clean(L.turn.text), stopped = !!e.signal || e.code === 143, failed = !stopped && (e.type === "error" || (e.error && !say));
       const last = say || L.turn.gist || lastLine(L.turn.thought) || L.turn.act || (stopped ? "Stopped." : failed ? "That did not work." : "Done.");
-      tick(last, failed ? "bad" : say ? "say" : last === L.turn.gist ? L.turn.gistKind : last === L.turn.act ? "act" : "think", false);  // loops until the next command
+      // loops until the next command; a turn that ended before this page loaded is not said again (a fresh load showed
+      // yesterday's last answer)
+      if (live) tick(last, failed ? "bad" : say ? "say" : last === L.turn.gist ? L.turn.gistKind : last === L.turn.act ? "act" : "think", false);
       if (live && L.mine) {
         L.pins.push({bar: L.turnBar != null ? L.turnBar : span()[0], cmd: L.turn.cmd, say: last});
         if (L.pins.length > 40) L.pins.shift();
@@ -898,41 +921,62 @@
   });
 
   // ---- undo and redo: the app's History, the same steps as on /app/ (timeline changes and Live's together) ----------
+  // History as the app has it; when the app does not answer, asked again every few seconds until it does, so the keys
+  // never stay off after a lost connection
+  let histRetry = 0, stepping = false;
   async function loadHist() {
-    try { const r = await fetch("/api/history"); if (r.ok) { L.hist = await r.json(); undoKeys(); } } catch (e) { /* keep */ }
+    clearTimeout(histRetry);
+    try {
+      const r = await fetch("/api/history");
+      if (r.ok) { L.hist = await r.json(); undoKeys(); return true; }
+    } catch (e) { /* the app did not answer */ }
+    histRetry = setTimeout(loadHist, 3000);
+    return false;
   }
+  const histWords = p => (p ? String(p.words || p.label || p.why || "") : "");
   function undoKeys() {
-    const h = L.hist || {}, name = p => p ? (p.label || p.words || p.why || "") : "";
-    $("#lundo").disabled = !h.can_undo; $("#lredo").disabled = !h.can_redo;
-    $("#lundo").setAttribute("aria-label", h.can_undo ? `Undo ${name(h.undo)}`.trim() : "Undo");
-    $("#lredo").setAttribute("aria-label", h.can_redo ? `Redo ${name(h.redo)}`.trim() : "Redo");
+    const h = L.hist || {};
+    $("#lundo").disabled = stepping || !h.can_undo; $("#lredo").disabled = stepping || !h.can_redo;
+    $("#lundo").setAttribute("aria-label", h.can_undo ? `Undo ${histWords(h.undo)}`.trim() : "Undo");
+    $("#lredo").setAttribute("aria-label", h.can_redo ? `Redo ${histWords(h.redo)}`.trim() : "Redo");
   }
   async function step(kind) {
-    $("#lundo").disabled = $("#lredo").disabled = true;
+    const undo = kind === "history.undo", what = histWords(L.hist && L.hist[undo ? "undo" : "redo"]);
+    stepping = true; undoKeys();
     const r = await command(kind);
-    if (!r.ok) caption({bar: null, cmd: kind === "history.undo" ? "Undo" : "Redo", say: r.body.error || "That did not work."}, true);
-    loadHist();
+    stepping = false;
+    if (!r.ok) caption({bar: null, cmd: undo ? "Undo" : "Redo", say: r.body.error || "That did not work."}, true);
+    else caption({bar: null, cmd: undo ? "Undone" : "Redone", say: [what || "the last change", ...(r.body.notes || [])].join(" ")});
+    if (!(await loadHist())) undoKeys();  // offline: the keys as History last was, and History asked again
   }
   $("#lundo").addEventListener("click", () => step("history.undo"));
   $("#lredo").addEventListener("click", () => step("history.redo"));
 
   // ---- songs and versions: the app's projects and songs (project.*, song.*), as in /app/'s Songs sheet -------------
+  // The songs and projects; when the app does not answer, the sheet says so and asks again every few seconds while
+  // it is open (it said "Loading" for ever).
+  let songsRetry = 0;
   async function loadSongs() {
+    clearTimeout(songsRetry);
+    let ok = false;
     try {
       const [a, b] = await Promise.all([fetch("/api/songs"), fetch("/api/projects")]);
       if (a.ok) L.songs = await a.json();
       if (b.ok) L.projects = await b.json();
-    } catch (e) { /* keep */ }
-    sheet();
+      ok = a.ok && b.ok;
+    } catch (e) { /* the app did not answer */ }
+    L.songsFailed = !ok;
+    if (!ok && L.sheet) songsRetry = setTimeout(loadSongs, 3000);
+    sheet(); facts();
   }
-  const titleOf = name => { const x = L.songs && L.songs.songs.find(s => s.name === name); return x ? x.title : name; };
+  const titleOf = name => { const x = ((L.songs && L.songs.songs) || []).find(s => s.name === name); return x ? x.title : name; };
   function sheet() {
     const el = $("#lsheet");
     if (L.closed && !L.sheet) L.sheet = "closed";
     el.hidden = !L.sheet;
     el.classList.toggle("full", L.sheet === "closed");
     if (!L.sheet) return;
-    const d = L.songs || {songs: []}, busy = L.busy, off = busy ? "disabled" : "";
+    const d = {songs: (L.songs && L.songs.songs) || []}, busy = L.busy, off = busy ? "disabled" : "";
     const now = (L.song && L.song.set) || L.state.set || "";
     const closed = L.sheet === "closed";
     const head = closed
@@ -959,10 +1003,13 @@
       return `<div class="row2"><span class="nm">${esc(p.title)}${p.state !== "open" ? `<small>${esc(p.state)}</small>` : ""}</span><span class="steps">${keys}</span></div>`;
     }).join("");
     const songs = d.songs.map(x => `<div class="row2"><span class="nm">${esc(x.title)}<small>${esc(x.name)}</small></span>${x.current && !closed ? '<span class="busy">open</span>' : x.current ? `<button type="button" class="k on" data-s="reopen" data-name="${esc(x.name)}" ${off}>Open</button>` : `<button type="button" class="k" data-s="open" data-name="${esc(x.name)}" ${off}>Open</button>`}</div>`).join("");
-    el.innerHTML = head + form + `<div class="rows">${projs}${songs || `<div class="row2"><span class="nm">${L.songs ? "No songs yet." : "Loading"}</span></div>`}</div>`;
+    const typed = $("#lsname") ? $("#lsname").value : "";  // a redraw (the song changed elsewhere) keeps what is typed
+    const empty = L.songs ? "No songs yet." : L.songsFailed ? "" : "Loading";
+    const failed = L.songsFailed ? `<div class="row2 failed" role="status"><span class="nm">The app did not answer.</span><button type="button" class="k" data-s="retry">Try again</button></div>` : "";
+    el.innerHTML = head + form + `<div class="rows">${failed}${projs}${songs || (empty ? `<div class="row2"><span class="nm">${empty}</span></div>` : "")}</div>`;
     const rows = el.querySelector(".rows");  // what does not fit is left off: nothing scrolls
     while (rows.children.length > 1 && rows.scrollHeight > rows.clientHeight + 1) rows.lastElementChild.remove();
-    if ($("#lsname") && !busy) $("#lsname").focus({preventScroll: true});
+    if ($("#lsname")) { $("#lsname").value = typed; if (!busy) $("#lsname").focus({preventScroll: true}); }
   }
   // Close (Anthony, 5 December 2026: save, then back to the song list). Live always has a set open, so closing is
   // the page's: the song is saved, Live stops, and the list stands in for the timeline until a song is opened, also
@@ -1008,11 +1055,15 @@
     else if (w === "shut") shut();
     else if (w === "reopen") { setClosed(""); L.sheet = false; sheet(); caption({bar: null, cmd: "Open", say: `Now on ${titleOf(b.dataset.name)}.`}); }
     else if (w === "back") { L.sheet = L.closed ? "closed" : "main"; sheet(); }
+    else if (w === "retry") { L.songsFailed = false; sheet(); loadSongs(); }
     else if (w === "saveas" || w === "new") { L.sheet = w; sheet(); }
     else if (w === "save") songCmd("song.save", {}, "Saving");
     else if (w === "open") songCmd("song.open", {name: b.dataset.name}, "Opening");
     else if (w === "popen") songCmd("project.open", {id: b.dataset.p, step: b.dataset.step}, "Opening");
     else if (w === "pnext") songCmd("project.advance", {}, "Starting the next step");
+  });
+  $("#lsheet").addEventListener("keydown", e => {  // Esc in the name field is Cancel
+    if (e.key === "Escape" && e.target.id === "lsname") { e.preventDefault(); e.stopPropagation(); L.sheet = L.closed ? "closed" : "main"; sheet(); }
   });
   $("#lsheet").addEventListener("submit", e => {
     e.preventDefault();
@@ -1026,17 +1077,27 @@
   async function readSong() {
     const r = await command("arrangement.read");
     $("#tl").classList.remove("is-loading");
-    if (r.ok) { L.song = r.body; if (L.rows) setRows(L.rows[0], L.rows[1]); facts(); draw(); loadClips(); }
+    if (r.ok) { L.song = r.body; if (L.rows) setRows(L.rows[0], L.rows[1]); facts(); draw(); loadClips(); if (L.sheet) sheet(); }
   }
   function live() {
     const es = new EventSource("/events?app=1");
+    // the app answers again after a lost connection: what may have changed meanwhile is read again
+    let lost = false;
+    es.onerror = () => { lost = true; };
+    es.onopen = () => { if (!lost) return; lost = false; readSong(); loadLine(); loadHist(); loadSongs(); };
     es.onmessage = ev => {
       const m = JSON.parse(ev.data);
       if (m.t === "full") { L.state = m.state || {}; facts(); head(); }
       else if (m.t === "pos") { L.state.pos = m.b; L.state.playing = m.p; head(); }
       else if (m.t === "loop") { L.state.loop = m.loop; if (m.start != null && m.length != null) L.state.loop_span = [m.start, m.length]; loopDraw(); }
       else if (m.t === "arr") { readSong(); if (window.zpktLane) window.zpktLane.refresh(); }
-      else if (m.t === "song") { closeClip(); if (window.zpktLane) window.zpktLane.close(); if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; sheet(); } L.view = null; L.rows = null; L.clips = {}; L.lanes = []; readSong(); loadLine(); loadHist(); }
+      else if (m.t === "song") {  // another song is open (here or in another tab): everything is read again, the sheet too
+        closeClip(); if (window.zpktLane) window.zpktLane.close(false);
+        if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; }
+        if (L.unsaved) { L.unsaved = null; if (L.sheet) L.sheet = L.closed ? "closed" : "main"; }  // its question was about the set before
+        L.view = null; L.rows = null; L.clips = {}; L.lanes = [];
+        sheet(); readSong(); loadLine(); loadHist(); loadSongs();
+      }
       else if (m.t === "line") { loadLine(); if (m.page && L.mine && m.group === `ask-${L.sid}`) pageAct(m.page); }
       else if (m.t === "hist") { L.hist = m; undoKeys(); }
     };
@@ -1048,7 +1109,7 @@
     const now = (L.song && L.song.set) || L.state.set || "";
     if (was && was === now) { setClosed(was); sheet(); loadSongs(); } else if (was) setClosed("");
   }).then(live);
-  loadLine(); loadHist();
+  loadLine(); loadHist(); loadSongs();
   openConversation().catch(() => caption({bar: null, cmd: "", say: "The agent's conversation could not be opened."}, true));
   // A whole turn through the same way as the agent's (the checks use it: zpkt.app.linecheck). Nothing is sent to the
   // agent and nothing is kept: a reload forgets it.

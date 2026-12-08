@@ -33,6 +33,7 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #lsheet .row2{display:flex;align-items:center;gap:6px;min-height:44px;border-top:1px solid var(--hair);padding-top:4px}
 #lsheet .row2 .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #lsheet .row2 .nm small{display:block;color:var(--mute);font:10px ui-monospace,Menlo,monospace}
+#lsheet .row2.failed .nm{color:var(--bad)}
 #lsheet .steps{display:flex;gap:3px;flex-wrap:nowrap}
 #lsheet .steps .k{min-width:30px;padding:0 4px;font:11px ui-monospace,Menlo,monospace}
 #lsheet form{display:flex;gap:6px}
