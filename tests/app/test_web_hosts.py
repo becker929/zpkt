@@ -226,3 +226,21 @@ def test_reads_and_the_event_stream_come_through_the_proxy(rig):
 )
 def test_cross_site_with_what_the_proxy_forwards(origin, host, forwarded_host, proto, expected):
     assert cross_site(origin, host, forwarded_host, proto) is expected
+
+
+def test_a_person_through_the_proxy_is_noted_and_a_local_caller_is_not(rig):
+    """The monkey test yields when Anthony uses a page from his phone (contrib/monkey): the tailnet proxy's headers
+    mark him; a local caller (an agent, a headless test) and an open page's stream do not."""
+    assert rig.desk.person_at == 0.0
+    ask(rig, "GET", "/api/state", {"Host": "127.0.0.1"}, None)
+    ask(
+        rig,
+        "POST",
+        "/api/command",
+        {"Host": "127.0.0.1", "Origin": "http://127.0.0.1", "Content-Type": "application/json"},
+        PIN,
+    )
+    ask(rig, "GET", "/api/state", through_proxy(None), None)  # a read, not a page load
+    assert rig.desk.person_at == 0.0
+    ask(rig, "POST", "/api/command", through_proxy(f"https://{TAILNET}"), PIN)
+    assert rig.desk.person_at > 0.0

@@ -19,6 +19,7 @@ import queue
 import re
 import sys
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from http.cookies import SimpleCookie
@@ -502,7 +503,16 @@ class Handler(BaseHTTPRequestHandler):
     # routes that write as they go (server-sent events), so they need the connection itself
     STREAMS: ClassVar[dict[str, Callable[[Handler, dict[str, str]], None]]] = {"/events": get_events}
 
+    def _person(self) -> None:
+        """Note a person at a page through the tailnet: the proxy adds these headers, and a local caller (an agent, a
+        headless test, the monkey) never comes that way. Only page loads and writes count, never an open page's
+        stream, so a phone left open on a page does not keep the Mac busy for good."""
+        if self.headers.get("Tailscale-User-Login") or self.headers.get("X-Forwarded-For"):
+            self.desk.person_at = time.time()
+
     def do_GET(self) -> None:
+        if "text/html" in (self.headers.get("Accept") or ""):
+            self._person()
         if self._refuse_host():
             return
         if self._mounted():
@@ -591,6 +601,7 @@ class Handler(BaseHTTPRequestHandler):
             self._other("DELETE")
 
     def do_POST(self) -> None:
+        self._person()
         if self._refuse_cross_site():
             return
         if self._mounted():
