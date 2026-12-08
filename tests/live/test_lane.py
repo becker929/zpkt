@@ -1,0 +1,121 @@
+"""A collage lane as regions (zpkt.live.lane): split, move, silence between, crossfade on overlap, gain over unity
+and fades, each region read back from the clips that play it. Offline: no Live."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from zpkt.live import lane
+
+SR = 8000
+TEMPO = 120.0  # 2 beats a second
+
+
+@pytest.fixture()
+def src(tmp_path):
+    """4 s of a ramp from 0 to 1 (each sample says where in the sound it is), mono."""
+    path = tmp_path / "ramp.wav"
+    sf.write(str(path), np.linspace(0, 1, 4 * SR, endpoint=False).astype("float32"), SR, subtype="FLOAT")
+    return path
+
+
+def region(src, at, a=0.0, b=4.0, **more):
+    r = {"source": str(src), "in": a, "out": b, "reversed": False, "at": at, "bpm": None, "mode": "beats",
+         "gain_db": 0.0, "fade_in": 0.0, "fade_out": 0.0, "name": "Ramp", "color": "#ff0000", "muted": False,
+         "seconds": 4.0}  # fmt: skip
+    return {**r, **more}
+
+
+def clips_of(pieces):
+    """The pieces as collage.read gives Live's clips back."""
+    out = []
+    for p in pieces:
+        seconds = sf.info(p["file"]).duration
+        out.append({"start": p["start"], "end": p["start"] + seconds * TEMPO / 60, "file": p["file"],
+                    "gain_db": p["gain_db"], "warping": False, "bpm": None, "warp_mode": "beats",
+                    "name": p["name"], "color": "#ff0000", "muted": p["muted"]})  # fmt: skip
+    return out
+
+
+def read(file):
+    return sf.read(file, dtype="float64")[0]
+
+
+def test_a_whole_untouched_region_plays_its_source(src, tmp_path):
+    pieces = lane.plan(lane.with_ids([region(src, 8.0)], TEMPO), TEMPO, tmp_path / "clips")
+    assert [(p["file"], p["start"], p["gain_db"], p["warping"]) for p in pieces] == [(str(src), 8.0, 0.0, False)]
+    back = lane.regions_of(clips_of(pieces), TEMPO, tmp_path / "clips")
+    assert [(r["source"], r["in"], r["out"], r["at"]) for r in back] == [(str(src), 0.0, 4.0, 8.0)]
+
+
+def test_split_then_drag_right_leaves_silence_and_reads_back(src, tmp_path):
+    folder = tmp_path / "clips"
+    left, right = region(src, 0.0, 0.0, 1.5, fade_in=0.1), region(src, 3.0, 1.5, 4.0, fade_out=0.2, gain_db=6.0)
+    right["at"] = 3.0 + 4.0  # moved 4 beats to the right: 4 beats of silence between
+    pieces = lane.plan(lane.with_ids([left, right], TEMPO), TEMPO, folder)
+    assert [(p["start"], p["gain_db"]) for p in pieces] == [(0.0, 0.0), (7.0, 6.0)]  # gain over unity is Live's
+    a, b = read(pieces[0]["file"]), read(pieces[1]["file"])
+    assert len(a) == 1.5 * SR and len(b) == 2.5 * SR
+    assert a[0] == 0 and a[-1] == pytest.approx(1.5 / 4, abs=1e-3)  # faded in, cut where the split was
+    assert b[0] == pytest.approx(1.5 / 4, abs=1e-3) and abs(b[-1]) < 1e-3  # starts at the split, fades out
+    back = lane.regions_of(clips_of(pieces), TEMPO, folder)
+    got = [(r["in"], r["out"], r["at"], r["fade_in"], r["fade_out"], r["gain_db"]) for r in back]
+    assert got == [(0.0, 1.5, 0.0, 0.1, 0.0, 0.0), (1.5, 4.0, 7.0, 0.0, 0.2, 6.0)]
+    assert back[0]["id"] != back[1]["id"]
+
+
+def test_an_overlap_is_one_clip_of_both_with_an_equal_power_crossfade(tmp_path):
+    folder = tmp_path / "clips"
+    ones = tmp_path / "ones.wav"
+    sf.write(str(ones), np.ones(2 * SR, dtype="float32"), SR, subtype="FLOAT")
+    a = {**region(ones, 0.0, 0.0, 2.0), "seconds": 2.0, "name": "A"}  # beats 0-4
+    b = {**region(ones, 3.0, 0.0, 2.0), "seconds": 2.0, "name": "B", "gain_db": 6.0}  # beats 3-7: 1 beat over
+    pieces = lane.plan(lane.with_ids([a, b], TEMPO), TEMPO, folder)
+    assert [p["start"] for p in pieces] == [0.0, 3.0, 4.0]
+    assert [p["gain_db"] for p in pieces] == [0.0, 0.0, 6.0]  # the mix carries each region's gain in it
+    x = read(pieces[1]["file"])
+    assert len(x) == 0.5 * SR and sf.info(pieces[1]["file"]).subtype == "FLOAT"
+    g = 10 ** (6 / 20)
+    assert x[0] == pytest.approx(1.0) and x[-1] == pytest.approx(g, rel=1e-3)  # A out, B in at +6 dB, over 1.0
+    mid = len(x) // 2
+    assert x[mid] == pytest.approx(np.cos(np.pi / 4) + g * np.sin(np.pi / 4), rel=1e-3)
+    assert read(pieces[0]["file"]).max() == pytest.approx(1.0)  # A before the overlap is untouched
+    back = lane.regions_of(clips_of(pieces), TEMPO, folder)
+    assert [(r["name"], r["at"], r["gain_db"], r["in"], r["out"]) for r in back] == [
+        ("A", 0.0, 0.0, 0.0, 2.0),
+        ("B", 3.0, 6.0, 0.0, 2.0),
+    ]
+    # and the regions planned again are the same clips: nothing is cut twice
+    assert lane.plan(back, TEMPO, folder) == pieces
+
+
+def test_regions_at_two_tempos_refuse_to_overlap_and_may_lie_apart(src, tmp_path):
+    a, b = region(src, 0.0, bpm=120.0), region(src, 6.0, bpm=140.0)  # 8 beats long and 9.33: overlap
+    with pytest.raises(lane.Unmixable, match="two tempos"):
+        lane.plan(lane.with_ids([a, b], TEMPO), TEMPO, tmp_path)
+    b["at"] = 8.0
+    assert len(lane.plan(lane.with_ids([a, b], TEMPO), TEMPO, tmp_path)) == 2
+
+
+def test_check_keeps_a_page_to_the_lanes_own_sounds(src):
+    sources = {str(src): {"seconds": 4.0, "bpm": None, "mode": "beats", "color": "#ff0000"}}
+    ok = lane.check([region(src, 2.0, 0.5, 1.0, gain_db=12.0)], sources, TEMPO)
+    assert ok[0]["gain_db"] == 12.0 and ok[0]["id"]
+    for bad in (
+        [region("/etc/passwd", 0.0)],
+        [region(src, 0.0, 1.0, 1.01)],
+        [region(src, 0.0, gain_db=30.0)],
+        [region(src, 0.0, 0.0, 1.0, fade_in=0.6, fade_out=0.6)],
+        "nope",
+    ):
+        with pytest.raises(ValueError):
+            lane.check(bad, sources, TEMPO)
+
+
+def test_a_clip_trimmed_by_hand_is_refused(src, tmp_path):
+    clip = clips_of([{"file": str(src), "start": 0.0, "gain_db": 0.0, "name": "R", "muted": False}])[0]
+    clip["end"] = 3.0
+    with pytest.raises(ValueError, match="trimmed in Live"):
+        lane.regions_of([clip], TEMPO, tmp_path)
