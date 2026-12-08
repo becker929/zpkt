@@ -244,3 +244,14 @@ def test_a_person_through_the_proxy_is_noted_and_a_local_caller_is_not(rig):
     assert rig.desk.person_at == 0.0
     ask(rig, "POST", "/api/command", through_proxy(f"https://{TAILNET}"), PIN)
     assert rig.desk.person_at > 0.0
+
+
+def test_a_person_through_the_proxy_stops_a_running_monkey_at_once(rig):
+    """Anthony, 8 December 2026: "a clear indicator that the monkey is running, stopping, and stopped on the app".
+    His phone at a page turns the strip to stopping before the monkey's next step; /api/monkey says so."""
+    rig.desk.monkey.say("running", "Lane editor: double taps", run="r1", page_port=8932)
+    code, body = ask(rig, "GET", "/api/monkey", {"Host": "127.0.0.1"}, None)
+    assert code == 200 and json.loads(body)["monkey"]["state"] == "running"
+    ask(rig, "POST", "/api/command", through_proxy(f"https://{TAILNET}"), PIN)
+    seen = json.loads(ask(rig, "GET", "/api/monkey", {"Host": "127.0.0.1"}, None)[1])["monkey"]
+    assert seen["state"] == "stopping" and seen["page_port"] == 8932

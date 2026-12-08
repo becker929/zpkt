@@ -57,3 +57,21 @@
 /* a short view with Ask showing (a phone with its keyboard up): the Hear bar keeps its first row */
 #app.short #htop>:not(:first-child){display:none}
 @media (prefers-reduced-motion:reduce){#tabs>[data-mark=busy]::after{animation:none}}
+
+/* The monkey test's strip (shell/monkey.js): first in the page's column, one line, gone when no monkey has run. */
+#monkey{flex:none;display:flex;align-items:center;min-height:28px;font-size:13px;line-height:1.2;background:var(--acc);color:var(--acc-ink);border-bottom:1px solid var(--accd)}
+#monkey[hidden]{display:none}
+#monkey .mk-go{flex:1;min-width:0;display:flex;align-items:center;gap:7px;padding:5px 10px;color:inherit;text-decoration:none;white-space:nowrap}
+#monkey .mk-go>svg:last-child{margin-left:auto;flex:none;opacity:.7}
+#monkey b{flex:none}
+#monkey .mk-what{min-width:0;overflow:hidden;text-overflow:ellipsis;opacity:.75}
+#monkey .mk-i{flex:none}
+#monkey .mk-x{flex:none;border:0;background:none;color:inherit;padding:0 10px;height:28px;cursor:pointer;opacity:.7}
+#monkey[data-state=running] .mk-i{animation:mk-pulse 1.4s ease-in-out infinite}
+#monkey[data-state=stopping]{background:#f2a81d;color:#111;border-bottom-color:#b57a08}
+#monkey[data-state=stopping] .mk-i{animation:mk-turn .9s linear infinite}
+#monkey[data-state=stopped]{background:var(--panel);color:var(--ink);border-bottom-color:var(--hair)}
+#monkey[data-state=silent]{background:var(--bad);color:#fff;border-bottom-color:var(--bad)}
+@keyframes mk-pulse{50%{opacity:.25}}
+@keyframes mk-turn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#monkey .mk-i{animation:none!important}}

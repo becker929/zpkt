@@ -36,6 +36,7 @@ from zpkt.app import (
     lane_commands,
     line_commands,
     loudrec,
+    monkey,
     moves_commands,
     organize,
     pages,
@@ -47,7 +48,7 @@ from zpkt.app import (
     surfaces,
     tidy_commands,
 )
-from zpkt.app.bus import Bus, Command, Gate, SetGuard
+from zpkt.app.bus import Bus, Command, Gate, Reply, SetGuard
 from zpkt.app.connections import BUSY_WAIT_S, LiveConnections, bind_udp, open_connections
 from zpkt.app.monitor import Monitor
 from zpkt.app.mounts import Mounts
@@ -279,6 +280,7 @@ class Desk:
         self._stale_reload_at = 0.0  # when the supervisor last reloaded a pager Live raised from
         # when a person last used a page through the tailnet (the phone): a monkey test yields to it (contrib/monkey)
         self.person_at = 0.0
+        self.monkey = monkey.Monkey()  # what a monkey test is doing, for the pages' strip (zpkt.app.monkey)
         self._analysis: tuple[tuple[Path, float] | None, dict[str, Any]] = (None, {"sources": {}})
         self.monitor = Monitor(self)
         self.abilities = abilities.Store(settings.abilities_dir)  # code you allowed an agent to run for good
@@ -319,6 +321,7 @@ class Desk:
         jobs.register(bus, self.conn, self.descriptions.clear)
         songs.register(bus, self)
         references.register(bus, self)
+        monkey_say(bus, self)
         return bus
 
     # ---- reading the state -----------------------------------------------------------------------------------------
@@ -342,6 +345,7 @@ class Desk:
             "song": song,
             "open_set": state.get("set") or "",
             "person_at": self.person_at,
+            "monkey": self.monkey.view(),
             "desk_set": self.settings.set_name,
             "steps": self.steps_now(),
         }
@@ -945,3 +949,24 @@ def start_threads(desk: Desk, supervise: bool = True) -> None:
         desk.loudness = loudrec.start(desk, desk.settings.loud_port)
     if supervise:
         threading.Thread(target=desk.supervise, daemon=True, name="supervisor").start()
+
+
+def monkey_say(bus: Bus, desk: Desk) -> None:
+    """`monkey.say` {"state", "what", "run", "page_port"}: a monkey test says how it is going (zpkt.app.monkey).
+    For the API's own callers only (cli): a page or an agent cannot say a monkey runs."""
+    from zpkt.app import effects
+    from zpkt.app.bus import BadRequest
+
+    def run(cmd: Command) -> Reply:
+        a = cmd.args
+        try:
+            port = a.get("page_port")
+            seen = desk.monkey.say(
+                str(a.get("state", "")), str(a.get("what", ""))[:200], str(a.get("run", "")),
+                int(port) if port is not None else None,
+            )  # fmt: skip
+        except (TypeError, ValueError) as exc:
+            raise BadRequest(str(exc)) from None
+        return 200, {"ok": True, "monkey": seen}
+
+    effects.register(bus, "monkey.say", run, callers=("cli",))

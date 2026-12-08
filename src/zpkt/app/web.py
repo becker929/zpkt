@@ -222,7 +222,13 @@ def get_projects(desk: Desk, query: dict[str, str]) -> Response:
     return json_response(projects.listing(desk.settings.set_name))
 
 
+def get_monkey(desk: Desk, query: dict[str, str]) -> Response:
+    """What a monkey test is doing (zpkt.app.monkey), or {"monkey": null}: the pages' strip (shell/monkey.js)."""
+    return json_response({"monkey": desk.monkey.view()})
+
+
 APP_GET_ROUTES: dict[str, Callable[[Desk, dict[str, str]], Response]] = {
+    "/api/monkey": get_monkey,
     "/api/pages": get_pages,
     "/api/organize": get_organize,
     "/api/songs": get_songs,
@@ -509,6 +515,7 @@ class Handler(BaseHTTPRequestHandler):
         stream, so a phone left open on a page does not keep the Mac busy for good."""
         if self.headers.get("Tailscale-User-Login") or self.headers.get("X-Forwarded-For"):
             self.desk.person_at = time.time()
+            self.desk.monkey.person_back()  # a running monkey test is stopping from now (zpkt.app.monkey)
 
     def do_GET(self) -> None:
         if "text/html" in (self.headers.get("Accept") or ""):

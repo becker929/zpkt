@@ -13,6 +13,9 @@ test on a lab copy, stop at once when he comes back, and show progress on a tail
 Away means all of: no keyboard or mouse on the Mac for IDLE_S; no "working on music" flag; no page used through the
 tailnet (his phone) for PHONE_S; no agent run going; the app attached to Live. The monkey asks before every action
 and stops at once when the answer is no.
+
+The app shows the run as a strip across the top of every page (zpkt.app.monkey): `note` tells it, and so does every
+`away --running` (a heartbeat; when that check fails, the run is stopping from then on).
 """
 
 from __future__ import annotations
@@ -141,6 +144,33 @@ def cleanup() -> list[str]:
 
 
 # ---- the record ----------------------------------------------------------------------------------------------------
+STOPPING, STOPPED = ("stopping",), ("done", "stopped")  # every other phase is running
+
+
+def app_state_of(phase: str) -> str:
+    return "stopping" if phase in STOPPING else "stopped" if phase in STOPPED else "running"
+
+
+def tell_app(state: dict[str, Any]) -> None:
+    """The app's strip (zpkt.app.monkey): what this run is doing. The app being down stops nothing here."""
+    if not state.get("started"):
+        return
+    try:
+        from zpkt.app.client import AppClient
+
+        AppClient().submit(
+            "monkey.say",
+            {
+                "state": app_state_of(str(state.get("phase", ""))),
+                "what": str(state.get("last", "")),
+                "run": str(state["started"]),
+                "page_port": PORT,
+            },
+        )
+    except Exception as exc:  # AppDown, a refused token: the run goes on, the page still has the record
+        print(f"(the app did not hear it: {type(exc).__name__})", file=sys.stderr)
+
+
 def note(phase: str, text: str) -> None:
     HOME.mkdir(parents=True, exist_ok=True)
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
@@ -153,6 +183,7 @@ def note(phase: str, text: str) -> None:
     STATE.write_text(json.dumps(state, indent=1))
     with LOG.open("a") as f:
         f.write(f"{now} {phase}: {text}\n")
+    tell_app(state)
 
 
 # ---- the page ------------------------------------------------------------------------------------------------------
@@ -229,8 +260,17 @@ class Handler(BaseHTTPRequestHandler):
 def main(argv: list[str]) -> int:
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "away":
-        got = away(running="--running" in argv)
+        running = "--running" in argv
+        got = away(running=running)
         print(json.dumps(got))
+        if running and LOCK.exists():
+            state = json.loads(STATE.read_text()) if STATE.exists() else {}
+            if not got["away"] and app_state_of(str(state.get("phase", ""))) == "running":
+                note(
+                    "stopping", "He came back (" + "; ".join(got["why"]) + "): undoing its edits, putting his set back"
+                )
+            else:
+                tell_app(state)  # the heartbeat: the strip goes silent without it
         return 0 if got["away"] else 1
     if cmd == "labcopy":
         print(labcopy(argv[2]))
