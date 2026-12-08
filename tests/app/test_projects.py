@@ -230,3 +230,14 @@ def test_an_open_over_unsaved_changes_names_the_set_and_can_drop_them(stage, mon
         desk, Command("project.open", "you", {"id": "HW9", "step": "collage", "unsaved": "discard"})
     )
     assert code == 200 and asked == [True, False] and desk.settings.set_name == "song_nine", body
+
+
+def test_a_released_projects_sets_are_finished(monkeypatch):
+    from zpkt.app import projects
+
+    found = {
+        "HW002_mix": ({"id": "HW002", "state": "released"}, "mix"),
+        "HW003_c": ({"id": "HW003", "state": "open"}, "collage"),
+    }
+    monkeypatch.setattr(projects, "of_set", found.get)
+    assert projects.finished("HW002_mix") and not projects.finished("HW003_c") and not projects.finished("other")
