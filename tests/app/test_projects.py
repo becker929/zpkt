@@ -206,3 +206,27 @@ def test_live_on_another_set_starts_nothing(stage):
     code, body = projects.project_advance(desk, Command("project.advance", "you", {}))
     assert code == 409 and "someone_elses" in body["error"]
     assert not (folder / "song_HW9_drums.als").exists() and projects.read(folder)["steps"] == {"collage": "song_nine"}
+
+
+def test_an_open_over_unsaved_changes_names_the_set_and_can_drop_them(stage, monkeypatch):
+    """The page shows "Open without saving" for the set the reply names, and sends the open again with it."""
+    from zpkt.live import session
+
+    _, live, desk = stage
+    projects.project_advance(desk, Command("project.advance", "you", {}))
+    asked = []
+
+    def open_set(conn, name, save_current=True, **more):
+        asked.append(save_current)
+        if save_current:
+            raise session.Unsaved("Untitled", "open: Untitled has unsaved changes")
+        live["front"] = name
+        return 1.0
+
+    monkeypatch.setattr(session, "open_set", open_set)
+    code, body = projects.project_open(desk, Command("project.open", "you", {"id": "HW9", "step": "collage"}))
+    assert code == 409 and body["unsaved"] == "Untitled", body
+    code, body = projects.project_open(
+        desk, Command("project.open", "you", {"id": "HW9", "step": "collage", "unsaved": "discard"})
+    )
+    assert code == 200 and asked == [True, False] and desk.settings.set_name == "song_nine", body

@@ -175,7 +175,8 @@ def project_open(desk: Desk, cmd: Command) -> Reply:
     if songs.entry(data, name) is None:  # the songs' list learns it; `current` moves only once it is open
         data["songs"].append({"name": name, "title": step_title(project, str(step)), "desk": False})
         songs.write_index(data)
-    code, body = songs.song_open(desk, Command("song.open", cmd.who, {"name": name}))
+    more = {"unsaved": "discard"} if cmd.args.get("unsaved") == "discard" else {}
+    code, body = songs.song_open(desk, Command("song.open", cmd.who, {"name": name, **more}))
     if code == 200 and project["step"] != step:
         project["step"] = step
         write(project)

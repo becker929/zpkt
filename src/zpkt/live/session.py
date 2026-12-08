@@ -130,6 +130,19 @@ def check(client: McpTransport, where: str, *, expect_front: str | None = None, 
     return front
 
 
+class Unsaved(Guard):
+    """Opening another set would leave Live asking whether to save the one in front, which the rig cannot save for
+    the caller (it is not a file in sets_dir): `front` is that set. Open it again with save_current=False to discard
+    its changes, or save it in Live."""
+
+    def __init__(self, front: str, message: str):
+        super().__init__(message)
+        self.front = front
+
+
+PROMPT_S = 2.0  # a dialog open this long while Live has not left the old set: Live is asking, not loading
+
+
 def open_set(client: McpTransport, name: str, *, save_current: bool = True, timeout_s: float = 120.0) -> float:
     """Open sets_dir/<name>.als and wait until it is in front and the LOM answers; return seconds.
 
@@ -137,6 +150,11 @@ def open_set(client: McpTransport, name: str, *, save_current: bool = True, time
     about unsaved changes; not if its file was rewritten on disk after Live loaded it (_save_front). Live does not reload a set that is already open, so asking for the front
     set again would keep its old state (for a batch rewritten offline: render the old batch); that
     is a Guard. Raises Guard if the window or the LOM does not come up in time.
+
+    Live's "Save changes?" prompt is never left behind: it holds Live's main thread, so the app could not reach
+    Live for hours (7-8 Dec 2026). With save_current, a set in front that cannot be saved here but has unsaved
+    changes is refused before anything is sent (Unsaved), and a dialog that comes up while Live has not left the
+    old set stops the wait at once, naming it. Without save_current, the prompt is answered Don't Save.
     """
     rig = config.rig()
     path = rig.set_path(name)
@@ -146,18 +164,39 @@ def open_set(client: McpTransport, name: str, *, save_current: bool = True, time
     if front == name:
         tell_opened(client, name)
         stop(f"open: {name} is already open, and Live would not reload it; open another set first")
+    if save_current and front == "" and _dialog_open():
+        stop(f"open: Live has a dialog open, so {name} was not opened; answer it first")
     if save_current and front and rig.set_path(front).exists():
         _save_front(front, "open")
+    elif save_current and front and _unsaved():
+        raise Unsaved(
+            front,
+            f"open: {front} has unsaved changes and is not one of the rig's sets, so it was not saved for you; "
+            f"{name} was not opened (open it without saving, or save {front} in Live first)",
+        )
     t0 = time.monotonic()
     opened = subprocess.run(["open", "-a", rig.live_app, str(path)], capture_output=True, text=True)
     if opened.returncode:
         stop(f"open: `open` failed: {opened.stderr.strip()[-200:]}")
     deadline = t0 + timeout_s
+    asking_since: float | None = None
     while _front() != name:
-        if time.monotonic() > deadline:
+        now = time.monotonic()
+        if now > deadline:
             stop(f"open: Live did not show {name} in {timeout_s:g} s; front window is {_front()!r}")
         if not save_current:
             _discard_prompt()
+        elif _dialog_open():
+            asking_since = asking_since if asking_since is not None else now
+            if now - asking_since >= PROMPT_S:
+                was = front or "the set in front"
+                raise Unsaved(
+                    front or "",
+                    f"open: Live is asking something instead of opening {name}, most likely whether to save "
+                    f"changes to {was}; nothing was answered. Answer it in Live, or open {name} without saving",
+                )
+        else:
+            asking_since = None
         time.sleep(0.1)
     while not _answers(client):
         if time.monotonic() > deadline:
@@ -167,6 +206,22 @@ def open_set(client: McpTransport, name: str, *, save_current: bool = True, time
     _remember(name)
     tell_opened(client, name)
     return seconds
+
+
+def _dialog_open() -> bool:
+    try:
+        return ui.dialogs() > 0
+    except ui.UiError:
+        return False
+
+
+def _unsaved() -> bool:
+    """Does Live have changes to save? (File > Save Live Set is enabled; a dialog greys it out, which callers have
+    ruled out first.)"""
+    try:
+        return ui.menu_enabled("File", "Save Live Set")
+    except ui.UiError:
+        return True  # cannot tell: treat as unsaved, so nothing is opened over it blind
 
 
 def _discard_prompt() -> bool:

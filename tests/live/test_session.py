@@ -222,3 +222,28 @@ def test_reopen_of_another_set_discards_the_front_one_without_saving(monkeypatch
     monkeypatch.setattr(ui, "osa", lambda script, timeout=None: "")
     session.reopen(MockTransport(), "test_b")
     assert gui.clicks == [] and len(gui.opened) == 1
+
+
+def test_open_set_will_not_open_over_unsaved_changes_it_cannot_save(monkeypatch, rig):
+    """8 Dec 2026: opening over a set Live would ask about left Live's prompt holding Live for hours."""
+    rig.set_path("test_new").write_bytes(b"als")
+    gui = FakeGui(monkeypatch, ["Untitled"], save_enabled=True)  # not a file the rig has: cannot be saved here
+    with pytest.raises(session.Unsaved, match="unsaved changes") as got:
+        session.open_set(MockTransport(), "test_new")
+    assert got.value.front == "Untitled" and gui.opened == [] and gui.clicks == []
+    gui = FakeGui(monkeypatch, ["Untitled", "Untitled", "test_new"], save_enabled=True, dialogs=1)
+    session.open_set(MockTransport(), "test_new", save_current=False)  # the person chose: drop them
+    assert gui.opened[0][:2] == ["open", "-a"] and 'keystroke "d" using command down' in gui.opened[1][-1]  # Don't Save
+
+
+def test_open_set_stops_at_once_when_live_asks_instead_of_opening(monkeypatch, rig):
+    for name in ("test_old", "test_new"):
+        rig.set_path(name).write_bytes(b"als")
+    path = rig.set_path("test_old")
+    gui = FakeGui(monkeypatch, ["test_old"], on_save=lambda: os.utime(path, ns=(0, path.stat().st_mtime_ns + 10**9)))
+    clock = iter(range(0, 1000))
+    monkeypatch.setattr(session.time, "monotonic", lambda: float(next(clock)))
+    monkeypatch.setattr(session, "_save_front", lambda front, where: gui.__setattr__("n_dialogs", 1))
+    with pytest.raises(session.Unsaved, match="asking something instead of opening test_new") as got:
+        session.open_set(MockTransport(), "test_new")  # a 120 s wait before; now about PROMPT_S
+    assert got.value.front == "test_old" and len(gui.opened) == 1

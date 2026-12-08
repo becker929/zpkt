@@ -123,36 +123,26 @@ def front_app() -> str:
         return ""
 
 
-_FRONT = f"""tell application "System Events"
-  set w to front window of process {_q(PROCESS)}
-  set n to ""
-  try
-    set n to (name of w) as text
-  end try
-  set s to ""
-  try
-    set s to (subrole of w) as text
-  end try
-  return n & "|" & s
-end tell"""
-
-
 def front_title() -> str:
     """The front window's title, which is the open set's name. UiError if Live shows no window.
 
     A floating plug-in window in front is not the set: it has no title, or its plug-in's ("Serum 2/Bass", which
-    song.save took for the set's name on 6 Dec 2026). Then the set's own window is read instead, unless a dialog
-    is open (callers treat "" as "not a set in front").
+    song.save took for the set's name on 6 Dec 2026). Nor is a leftover popup (`popup`): Live leaves an empty
+    66 x 20 "Window" after loading a set, and on 7-8 Dec 2026 the app took "Window" for the set, skipped saving
+    the real one before an open, and Live's "Save changes?" prompt then held Live for hours. Then the set's own
+    window is read instead, unless a dialog is open (callers treat "" as "not a set in front").
     """
-    title, sep, subrole = osa(_FRONT).rpartition("|")
-    if not sep:  # a bare title
-        title, subrole = subrole, ""
-    if title and subrole != "AXFloatingWindow":
-        return title
-    found = windows()
-    if any(subrole == "AXDialog" for _, subrole in found):
+    found = _listing()
+    if not found:
+        raise UiError("Live shows no window")
+    real = [w for w in found if not popup(w)]
+    if real:
+        title, subrole = real[0][0], real[0][1]
+        if title and subrole != "AXFloatingWindow":
+            return title
+    if any(w[1] == "AXDialog" for w in real):
         return ""
-    return next((name for name, subrole in found if subrole == "AXStandardWindow"), "")
+    return next((w[0] for w in real if w[1] == "AXStandardWindow"), "")
 
 
 _WINDOWS = f"""tell application "System Events" to tell process {_q(PROCESS)}
@@ -197,13 +187,16 @@ def windows() -> list[tuple[str, str]]:
     return [(name, subrole) for name, subrole, *_ in _listing()]
 
 
+def popup(w: tuple[str, str, str, int, int]) -> bool:
+    """A window of `_listing` that Live calls a dialog but that asks nothing: not modal, smaller than DIALOG_MIN."""
+    _, subrole, modal, width, height = w
+    return subrole == "AXDialog" and modal == "false" and (width < DIALOG_MIN[0] or height < DIALOG_MIN[1])
+
+
 def dialogs() -> int:
     """How many dialogs Live has open (an Export dialog, a Save panel, a prompt): windows with the subrole
-    "AXDialog", except a small one that is not modal (a leftover popup that asks nothing, see DIALOG_MIN)."""
-    return sum(
-        subrole == "AXDialog" and (modal != "false" or (w >= DIALOG_MIN[0] and h >= DIALOG_MIN[1]))
-        for _, subrole, modal, w, h in _listing()
-    )
+    "AXDialog", except a leftover popup that asks nothing (`popup`)."""
+    return sum(w[1] == "AXDialog" and not popup(w) for w in _listing())
 
 
 _CLOSE_DIALOGS = f"""tell application "System Events" to tell process {_q(PROCESS)}
