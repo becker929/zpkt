@@ -303,7 +303,8 @@ def song_open(desk: Desk, cmd: Command) -> Reply:
         desk.use_song(name)
         remember(name)
         return 200, {"ok": True, "name": name, "seconds": 0.0, **listing(desk)}
-    discard = cmd.args.get("unsaved") == "discard"  # the person chose to drop the front set's unsaved changes
+    discard = cmd.args.get("unsaved") == "discard"  # the caller chose to drop the front set's unsaved changes
+    was = _front() if discard else None
     try:
         seconds = session.open_set(desk.conn, name, save_current=not discard)
     except session.Unsaved as exc:
@@ -312,7 +313,8 @@ def song_open(desk: Desk, cmd: Command) -> Reply:
         return 409, {"error": str(exc)}
     remember(name)
     desk.use_song(openset.open_set_name(desk.conn) or name)
-    return 200, {"ok": True, "name": name, "seconds": round(seconds, 2), **listing(desk)}
+    dropped = {"unsaved_dropped": was or "an unsaved set"} if discard else {}  # any changes it had are gone
+    return 200, {"ok": True, "name": name, "seconds": round(seconds, 2), **dropped, **listing(desk)}
 
 
 def song_reload(desk: Desk, cmd: Command) -> Reply:

@@ -34,13 +34,17 @@ def test_a_dialog_refuses_a_move_and_a_read_goes_through(tmp_path: Any) -> None:
     assert bus.submit(Command("live.read", "you", {}))[0] == 200
 
 
-def test_only_a_persons_open_without_saving_gets_past_a_dialog(tmp_path: Any) -> None:
-    """It exists to answer Live's "Save changes?" prompt (Don't Save), so the prompt must not stop it."""
+def test_an_open_without_saving_gets_past_a_dialog(tmp_path: Any) -> None:
+    """It exists to answer Live's "Save changes?" prompt (Don't Save), so the prompt must not stop it: a person's
+    song.open or project.open, and an agent's project.open (8 December 2026); an agent's song.open never."""
     bus = _bus(Gate(dialogs=lambda: 1, music_flag=str(tmp_path / "flag")))
     bus.register("song.open", Spec(handler=lambda cmd: OK, effect="move", touches_live=True))
+    bus.register("project.open", Spec(handler=lambda cmd: OK, effect="move", touches_live=True, agent_may=True))
     assert bus.submit(Command("song.open", "you", {"name": "x", "unsaved": "discard"}))[0] == 200
     assert bus.submit(Command("song.open", "you", {"name": "x"}))[0] == 423
     assert bus.submit(Command("song.open", "agent", {"name": "x", "unsaved": "discard"}))[0] != 200
+    assert bus.submit(Command("project.open", "agent", {"id": "x", "step": "y", "unsaved": "discard"}))[0] == 200
+    assert bus.submit(Command("project.open", "agent", {"id": "x", "step": "y"}))[0] == 423
 
 
 def test_cannot_look_means_no_move(tmp_path: Any) -> None:

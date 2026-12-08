@@ -319,6 +319,36 @@ TOOLS: tuple[Tool, ...] = (
         takes_s=300.0,
     ),
     Tool(
+        "projects",
+        "project.list",
+        "The projects and their steps: each project's `id`, and per step its `key`, whether it has a set (`exists`) "
+        "and whether that set is the one Live has open (`open`). `current` is the project Live's set belongs to.",
+        {"type": "object", "properties": {}},
+    ),
+    Tool(
+        "open_project",
+        "project.open",
+        "Open a project's step in Live (its set), as the Songs sheet does. Live's set in front is saved first when "
+        "it can be. If Live has unsaved changes it cannot save, the call is refused with `unsaved` naming that set: "
+        "call again with `unsaved: \"discard\"` to open without saving (Live's Don't Save), and say in your answer "
+        "which set's changes were dropped (the reply's `unsaved_dropped`). It cannot be undone. Takes up to two "
+        "minutes while Live loads.",
+        {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "description": "The project's id, e.g. 'HW003' (projects lists them)."},
+                "step": {"type": "string", "description": "The step's key, e.g. 'collage' (projects lists them)."},
+                "unsaved": {
+                    "type": "string",
+                    "enum": ["discard"],
+                    "description": "Open without saving the set in front, after a refusal that said `unsaved`.",
+                },
+            },
+            "required": ["id", "step"],
+        },
+        takes_s=150.0,
+    ),
+    Tool(
         "change_live",
         "live.change",
         "Change Live yourself: set values, and add, bypass, enable or reorder devices on existing tracks. Send ALL "

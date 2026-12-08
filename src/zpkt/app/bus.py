@@ -236,14 +236,12 @@ class SetGuard:
 
 
 def answers_prompt(cmd: Command) -> bool:
-    """A person's open "without saving": it exists to answer Live's "Save changes?" prompt (Don't Save), so a dialog
-    open is what it expects, not a reason to refuse it (zpkt.live.session.open_set)."""
-    return (
-        cmd.kind in ("song.open", "project.open")
-        and cmd.who in PEOPLE
-        and isinstance(cmd.args, dict)
-        and cmd.args.get("unsaved") == "discard"
-    )
+    """An open "without saving": it exists to answer Live's "Save changes?" prompt (Don't Save), so a dialog open is
+    what it expects, not a reason to refuse it (zpkt.live.session.open_set). A person's song.open or project.open, or
+    an agent's project.open (Anthony, 8 December 2026: the agent opens projects past the prompt)."""
+    if not (isinstance(cmd.args, dict) and cmd.args.get("unsaved") == "discard"):
+        return False
+    return cmd.kind == "project.open" or (cmd.kind == "song.open" and cmd.who in PEOPLE)
 
 
 class Gate:
