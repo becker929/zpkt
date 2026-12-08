@@ -72,23 +72,41 @@ def test_an_overlap_is_one_clip_of_both_with_an_equal_power_crossfade(tmp_path):
     sf.write(str(ones), np.ones(2 * SR, dtype="float32"), SR, subtype="FLOAT")
     a = {**region(ones, 0.0, 0.0, 2.0), "seconds": 2.0, "name": "A"}  # beats 0-4
     b = {**region(ones, 3.0, 0.0, 2.0), "seconds": 2.0, "name": "B", "gain_db": 6.0}  # beats 3-7: 1 beat over
-    pieces = lane.plan(lane.with_ids([a, b], TEMPO), TEMPO, folder)
-    assert [p["start"] for p in pieces] == [0.0, 3.0, 4.0]
-    assert [p["gain_db"] for p in pieces] == [0.0, 0.0, 6.0]  # the mix carries each region's gain in it
-    x = read(pieces[1]["file"])
-    assert len(x) == 0.5 * SR and sf.info(pieces[1]["file"]).subtype == "FLOAT"
+    c = {**region(ones, 9.0, 0.0, 2.0), "seconds": 2.0, "name": "C"}  # apart: a clip of its own
+    pieces = lane.plan(lane.with_ids([a, b, c], TEMPO), TEMPO, folder)
+    assert [(p["start"], p["gain_db"]) for p in pieces] == [(0.0, 0.0), (9.0, 0.0)]  # the mix carries the gains
+    assert pieces[1]["file"] == str(ones)
+    x = read(pieces[0]["file"])
+    assert len(x) == 3.5 * SR and sf.info(pieces[0]["file"]).subtype == "FLOAT"
     g = 10 ** (6 / 20)
-    assert x[0] == pytest.approx(1.0) and x[-1] == pytest.approx(g, rel=1e-3)  # A out, B in at +6 dB, over 1.0
-    mid = len(x) // 2
+    assert x[0] == pytest.approx(1.0) and x[int(1.4 * SR)] == pytest.approx(1.0)  # A alone
+    assert x[int(2.1 * SR)] == pytest.approx(g, rel=1e-3) and x[-1] == pytest.approx(g, rel=1e-3)  # B alone, +6 dB
+    mid = int(1.75 * SR)  # halfway through the overlap (1.5 s to 2 s)
     assert x[mid] == pytest.approx(np.cos(np.pi / 4) + g * np.sin(np.pi / 4), rel=1e-3)
-    assert read(pieces[0]["file"]).max() == pytest.approx(1.0)  # A before the overlap is untouched
     back = lane.regions_of(clips_of(pieces), TEMPO, folder)
     assert [(r["name"], r["at"], r["gain_db"], r["in"], r["out"]) for r in back] == [
         ("A", 0.0, 0.0, 0.0, 2.0),
         ("B", 3.0, 6.0, 0.0, 2.0),
+        ("C", 9.0, 0.0, 0.0, 2.0),
     ]
     # and the regions planned again are the same clips: nothing is cut twice
     assert lane.plan(back, TEMPO, folder) == pieces
+
+
+def test_a_short_warped_clip_grows_into_the_silence_beside_it(src, tmp_path):
+    folder = tmp_path / "clips"
+    short = region(src, 4.0, 0.0, 0.5, bpm=120.0)  # 0.5 s: Live would not warp a clip of it
+    (p,) = lane.plan(lane.with_ids([short], TEMPO), TEMPO, folder)
+    assert p["start"] == 4.0 and p["warping"] and sf.info(p["file"]).duration == pytest.approx(lane.WARP_MIN_S)
+    back = lane.regions_of(clips_of([p]), TEMPO, folder)
+    assert [(r["at"], r["in"], r["out"]) for r in back] == [(4.0, 0.0, 0.5)]
+    # with a clip right after it, it grows back into the gap before it
+    after = region(src, 5.0, 1.0, 3.0, bpm=120.0)
+    got = lane.plan(lane.with_ids([short, after], TEMPO), TEMPO, folder)
+    assert got[0]["start"] == pytest.approx(2.0) and got[1]["start"] == 5.0  # 1 s more: 2 beats before
+    # with no room on either side, it says why
+    with pytest.raises(lane.Unmixable, match="no room"):
+        lane.plan(lane.with_ids([region(src, 3.5, 2.0, 2.25, bpm=120.0), short, after], TEMPO), TEMPO, folder)
 
 
 def test_regions_at_two_tempos_refuse_to_overlap_and_may_lie_apart(src, tmp_path):

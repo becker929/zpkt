@@ -13,20 +13,24 @@ tempo), "mode" (Live's warp mode by name), "gain_db" (Live's clip gain: -70 to +
 (seconds), "name", "color" ("#rrggbb"), "muted", "seconds" (the source's length)}. Its id is its sound: source, in,
 out and reversed, so a move, a gain or a fade keeps it.
 
-Regions may overlap; clips on one Live track cannot (Live cuts the clip that was there). So the lane is cut at
-every region's start and end, and each stretch between plays as one clip:
+Regions may overlap; clips on one Live track cannot (Live cuts the clip that was there). So each run of regions
+that overlap one another plays as one clip:
 
-- one region, whole and with nothing over it: a clip of its prepared file (collage.prepare: the source itself when
-  it is not cut, or cut and faded with a sidecar), as the collage has always played it, Live's clip gain its gain;
-- one region, part of it (the rest lies under a crossfade): a clip of that part, faded as the region is there,
-  Live's clip gain its gain;
-- two regions or more: a clip of the regions mixed here, each with its own gain and fades and an equal-power
-  crossfade over the overlap (the earlier one out, the later one in; a region wholly inside another is laid over it
-  with no crossfade), written as 32-bit float so a gain over unity does not clip, at 0 dB in Live.
+- one region with nothing over it: a clip of its prepared file (collage.prepare: the source itself when it is not
+  cut, or cut and faded with a sidecar), as the collage has always played it, Live's clip gain its gain;
+- regions that overlap: one clip of them mixed here, from the first one's start to the last one's end, each with
+  its own gain and fades and an equal-power crossfade over each overlap (the earlier one out, the later one in; a
+  region wholly inside another is laid over it with no crossfade), written as 32-bit float so a gain over unity
+  does not clip, at 0 dB in Live.
 
-A part or a mix is a file of its own in `folder`, named by the SHA-1 of what it holds, with a sidecar `{"lane":
-{"mix", "parts": [{"region", "from" (seconds into the region where the file starts)}]}}`, so `regions_of` reads
-the regions back from Live's clips and nothing else needs keeping: undo, versions and a reopened set read the same.
+Live warps a new clip only when its file is long enough (about 1.2 s, measured), and switching warping on may stop
+Live with a question, so a warped clip shorter than WARP_MIN_S grows into the silence beside it: its file is one
+of the lane's own, with silence after (or before) the region.
+
+A lane file is named by the SHA-1 of what it holds, with a sidecar `{"lane": {"mix", "parts": [{"region", "from"
+(seconds into the region where the file starts; below 0 when the region starts later in the file)}]}}`, so
+`regions_of` reads the regions back from Live's clips and nothing else needs keeping: undo, versions and a reopened
+set read the same.
 
 What is mixed here is never stretched: regions mixed in one clip must play at one tempo (the same bpm, or both
 unwarped) and share a sample rate, since Live warps the mixed clip as one. Regions at two tempos refuse to overlap
@@ -38,7 +42,6 @@ Offline: no Live here. Arrangement view only.
 from __future__ import annotations
 
 import hashlib
-import itertools
 import json
 import math
 import os
@@ -49,6 +52,7 @@ from typing import Any
 from zpkt.live import collage
 
 NEAR = 1e-6  # beats: closer than this is the same place
+WARP_MIN_S = 1.5  # seconds: the shortest file a warped clip plays (Live warps a new clip from about 1.2 s)
 FIT = 0.02  # beats: a clip within this of its whole file's length plays the whole file
 GAIN_DB = collage.GAIN_DB
 MAX_REGIONS = 200
@@ -248,21 +252,18 @@ def _overlaps(rs: Sequence[Mapping[str, Any]], tempo: float) -> list[dict[str, t
     return xf
 
 
-def _stretches(rs: Sequence[Mapping[str, Any]], tempo: float) -> list[tuple[float, float, tuple[int, ...]]]:
-    """The lane cut at every start and end: (from, to, the regions that play there), joined while they are the
-    same regions."""
-    edges = sorted({round(float(r["at"]), 9) for r in rs} | {round(end(r, tempo), 9) for r in rs})
-    out: list[tuple[float, float, tuple[int, ...]]] = []
-    for a, b in itertools.pairwise(edges):
-        if b - a <= NEAR:
-            continue
-        on = tuple(i for i, r in enumerate(rs) if float(r["at"]) <= a + NEAR and end(r, tempo) >= b - NEAR)
-        if not on:
-            continue
-        if out and out[-1][2] == on and abs(out[-1][1] - a) <= NEAR:
-            out[-1] = (out[-1][0], b, on)
+def _groups(rs: Sequence[Mapping[str, Any]], tempo: float) -> list[list[int]]:
+    """The regions in runs that overlap one another (a region that only touches the next one's start is a run of
+    its own), in order."""
+    out: list[list[int]] = []
+    reach = -math.inf
+    for i, r in enumerate(rs):
+        if out and float(r["at"]) < reach - NEAR:
+            out[-1].append(i)
+            reach = max(reach, end(r, tempo))
         else:
-            out.append((a, b, on))
+            out.append([i])
+            reach = end(r, tempo)
     return out
 
 
@@ -293,40 +294,57 @@ def _piece(r: Mapping[str, Any], file: str, at: float, gain_db: float | None) ->
 def plan(regions: Sequence[Mapping[str, Any]], tempo: float, folder: str | os.PathLike[str]) -> list[dict[str, Any]]:
     """The clips that play `regions` (as `check` gives them) on one lane, in order, none over another: {"file",
     "start", "gain_db", "warping", "bpm", "warp_mode" (Live's number), "name", "color" (a number), "muted"}. The
-    files are written to `folder` (kept by what they hold). Unmixable for regions that overlap at two tempos."""
+    files are written to `folder` (kept by what they hold). Unmixable for regions that overlap at two tempos, and
+    for a warped clip too short for Live to warp with no room beside it to grow into."""
     rs = sorted(regions, key=lambda r: (float(r["at"]), str(r.get("id", ""))))
     xf = _overlaps(rs, tempo)
-    pieces = []
-    for a, b, on in _stretches(rs, tempo):
-        if len(on) == 1:
-            i = on[0]
-            r = rs[i]
-            whole = (
-                abs(a - float(r["at"])) <= NEAR
-                and abs(b - end(r, tempo)) <= NEAR
-                and xf[i] == {"in": None, "out": None}
-            )
-            if whole and _untouched(r):
-                file = str(r["source"])
-            elif whole:
-                file = str(
-                    collage.prepare(r["source"], folder, r["in"], r["out"], r["fade_in"], r["fade_out"], r["reversed"])
+    runs: list[tuple[list[float], list[int]]] = []
+    for on in _groups(rs, tempo):
+        first = rs[on[0]]
+        for i in on[1:]:
+            if (rs[i]["bpm"] is None) != (first["bpm"] is None) or abs(
+                float(rs[i]["bpm"] or 0) - float(first["bpm"] or 0)
+            ) > 1e-3:
+                raise Unmixable(
+                    f"{_who(first)} and {_who(rs[i])} play at two tempos "
+                    f"({_tempo(first, tempo)} and {_tempo(rs[i], tempo)}), so Live cannot play their crossfade as "
+                    "one clip: keep them apart"
                 )
-            else:
-                file = str(render(rs, on, xf, a, b, tempo, folder))
-            pieces.append(_piece(r, file, a, None))
+        runs.append(([min(float(rs[i]["at"]) for i in on), max(end(rs[i], tempo) for i in on)], on))
+    # Live warps a new clip only when its file is long enough (measured on Live 12, 7 December 2026: 1.15 s came
+    # unwarped, 1.2 s warped, whatever the sound), and warping one switched on may ask a question at Live's screen.
+    # A warped run that short grows into the silence after it, else before it, by silence in its file.
+    for k, (run, on) in enumerate(runs):
+        r = rs[on[0]]
+        if r["bpm"] is None:
+            continue
+        r8 = rate(r, tempo)
+        short = (WARP_MIN_S - (run[1] - run[0]) / r8) * r8
+        if short <= 0:
+            continue
+        room = (runs[k + 1][0][0] if k + 1 < len(runs) else math.inf) - run[1]
+        grow = min(short, max(0.0, room))
+        run[1] += grow
+        short -= grow
+        if short > 1e-9:
+            room = run[0] - (runs[k - 1][0][1] if k else 0.0)
+            if room < short - 1e-9:
+                raise Unmixable(
+                    f"{_who(r)} would be {(run[1] - run[0]) / r8:.2f} s long with no room beside it: Live warps only "
+                    f"sounds of {WARP_MIN_S:g} s or more, so leave a gap after it or make it longer"
+                )
+            run[0] -= short
+    pieces = []
+    for (a, b), on in runs:
+        r = rs[on[0]]
+        whole = len(on) == 1 and abs(a - float(r["at"])) <= NEAR and abs(b - end(r, tempo)) <= NEAR
+        if whole and _untouched(r):
+            pieces.append(_piece(r, str(r["source"]), a, None))
+        elif whole:
+            cut = collage.prepare(r["source"], folder, r["in"], r["out"], r["fade_in"], r["fade_out"], r["reversed"])
+            pieces.append(_piece(r, str(cut), a, None))
         else:
-            first = rs[on[0]]
-            for i in on[1:]:
-                if (rs[i]["bpm"] is None) != (first["bpm"] is None) or abs(
-                    float(rs[i]["bpm"] or 0) - float(first["bpm"] or 0)
-                ) > 1e-3:
-                    raise Unmixable(
-                        f"{_who(first)} and {_who(rs[i])} play at two tempos "
-                        f"({_tempo(first, tempo)} and {_tempo(rs[i], tempo)}), so Live cannot play their crossfade as "
-                        "one clip: keep them apart"
-                    )
-            pieces.append(_piece(first, str(render(rs, on, xf, a, b, tempo, folder)), a, 0.0))
+            pieces.append(_piece(r, str(render(rs, on, xf, a, b, tempo, folder)), a, 0.0 if len(on) > 1 else None))
     return pieces
 
 
@@ -366,7 +384,7 @@ def render(
     said: list[Any] = []
     for i in on:
         r = rs[i]
-        frm = max(0.0, (a - float(r["at"])) / r8)
+        frm = (a - float(r["at"])) / r8  # below 0: the file starts before the region (a run, or room grown into)
         windows: dict[str, tuple[float, float]] = {}
         for edge in ("in", "out"):
             w = xf[i][edge]
@@ -396,7 +414,7 @@ def render(
         length = float(reg["out"]) - float(reg["in"])
         data = _read(reg, frm, n, sr, channels)
         u = frm + t  # seconds into the region
-        env = np.ones(n)
+        env = ((u >= 0) & (u <= length)).astype("float64")
         fi, fo = float(reg["fade_in"]), float(reg["fade_out"])
         if fi > 0:
             k = u < fi

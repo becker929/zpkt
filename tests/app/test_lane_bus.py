@@ -80,8 +80,7 @@ def test_split_drag_overlap_gain_and_undo(one):
     left, right = got["regions"]
     code, did = put(one, got, [left, {**right, "at": 0.5 * b}])
     assert code == 200, did
-    starts = [s for s, _ in live_clips(one)]
-    assert starts == [0.0, round(0.5 * b, 4), round(1.0 * b, 4)] and live_clips(one)[1][1] == "lane-"
+    assert live_clips(one) == [(0.0, "lane-")]  # one clip of both, mixed
     got = read(one)
     assert [round(r["at"], 4) for r in got["regions"]] == [0.0, round(0.5 * b, 4)]
     assert got["regions"][1]["gain_db"] == 6.0

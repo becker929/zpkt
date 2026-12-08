@@ -592,11 +592,15 @@ def lane_put(song, index: int, pieces):
     for p in wanted:
         info = {**p, "warping": bool(p.get("warping")), "bpm": p.get("bpm")}
         c = next((c for k, c in kept if k is p), None)
-        if c is None:
-            c = fresh_clip(track, str(p["file"]), float(p["start"]), info)
-        else:
-            c = warp_as(track, c, info)
-            put_props(c, info)
+        try:
+            if c is None:
+                c = fresh_clip(track, str(p["file"]), float(p["start"]), info)
+            else:
+                c = warp_as(track, c, info)
+                put_props(c, info)
+        except RuntimeError as exc:  # a new clip came unwarped (a short file): the lane goes back as it was
+            lanes_restore(song, [before])
+            return refused("warp", f"Live did not warp a clip of the lane, so nothing changed ({exc})")
         done.append((c, p))
     for c, p in done:
         if p.get("gain_db") is None:
