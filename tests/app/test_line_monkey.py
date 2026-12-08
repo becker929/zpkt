@@ -199,3 +199,25 @@ def test_a_focused_lane_name_never_scrolls_the_lane_editors_header_away(page):  
     page.wait_for_selector("#tllane .ch")
     tl, back = box(page, "#tl"), box(page, '#tllane [data-k="close"]')
     assert back["y"] >= tl["y"] - 1 and back["y"] + back["height"] <= 844 and page.errors == []
+
+
+def test_an_open_from_another_page_makes_the_songs_sheet_wait(page):  # noqa: F811
+    """The app says when an open starts and ends ({"t": "busy"}), so every page's keys wait, not only the asker's."""
+    said = {"what": "Opening"}
+
+    def events(route):
+        route.fulfill(status=200, content_type="text/event-stream",
+                      body="retry: 200\n\n" + f"data: {json.dumps({'t': 'busy', 'what': said['what']})}\n\n")  # fmt: skip
+
+    page.route(re.compile(r".*/api/songs$"), serve(SONGS))
+    page.route(re.compile(r".*/api/projects$"), serve(PROJECTS))
+    page.route(re.compile(r".*/events\?app=1$"), events)
+    reload(page)
+    page.click("#lset")
+    page.wait_for_function(
+        "() => (document.querySelector('#lsheet .busy[role=status]') || {}).textContent === 'Opening'"
+    )
+    assert page.locator('#lsheet [data-s="open"]').first.is_disabled()
+    said["what"] = ""  # the open is over
+    page.wait_for_function("() => !document.querySelector('#lsheet .busy[role=status]')", timeout=5000)
+    assert page.locator('#lsheet [data-s="open"]').first.is_enabled() and page.errors == []

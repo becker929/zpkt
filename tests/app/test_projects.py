@@ -145,6 +145,9 @@ class FakeDesk:
     def use_song(self, name):
         self.settings.set_name = name
 
+    def push_app(self, message):
+        pass
+
 
 @pytest.fixture
 def stage(rig, monkeypatch):
