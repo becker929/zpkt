@@ -166,6 +166,16 @@ def the_range(args: Any, facts: live_bounce.Facts, clips: list[float] | None = N
     return start, length
 
 
+def bounce_range(args: Any, facts: live_bounce.Facts, clips: list[float] | None = None) -> tuple[float, float]:
+    """A bounce's range. Anthony, 7 December 2026: "Bounce should be even stricter. The default should be a single
+    bar, and the agent has to request more than that." With no `bars`, one bar: the first of the loop when it is on,
+    else of the tracks' clips, else of the song. More is asked for in `bars`."""
+    start, length = the_range(args, facts, clips)
+    if args.get("bars") is None:
+        length = min(length, facts["beats_per_bar"])
+    return start, length
+
+
 def bars_of(start: float, length: float, per_bar: float) -> list[float | int]:
     """[first, last] as the_range reads it."""
     return [tidy(start / per_bar + 1), tidy((start + length) / per_bar)]
@@ -224,7 +234,7 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
     exported = False
     reused: dict[int, dict[str, Any]] = {}
     if was_hearing == "now" and not fresh:  # what is heard is what a bounce hears: an earlier bounce may still be it
-        start, length = the_range(args, found, clip_span(chosen, states))
+        start, length = bounce_range(args, found, clip_span(chosen, states))
         bars = bars_of(start, length, found["beats_per_bar"])
         for i, track in enumerate(chosen):
             if (again := earlier(desk, track, states, bars)) is not None:
@@ -243,7 +253,7 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
             desk.monitor.hear("now")
             found = live_bounce.facts(desk.conn)  # the reference had its own loop; this is the mix's again
             states = fingerprints(desk)
-        start, length = the_range(args, found, clip_span(chosen, states))
+        start, length = bounce_range(args, found, clip_span(chosen, states))
         per_bar, tempo = found["beats_per_bar"], found["tempo"]
         seconds = length * 60.0 / tempo
         new = [t for i, t in enumerate(chosen) if i not in reused]

@@ -123,11 +123,11 @@ TOOLS: tuple[Tool, ...] = (
         "you may, with no question asked. `what`: \"mix\" (Main's output, the default), a track's, group's or return's "
         'name as read_state has it, or a list of up to 4 of those (one file each). `bars`: "loop" (the loop '
         'brace), "song" (the whole Arrangement), "clips" (the bars where the tracks asked have clips) or '
-        "[first, last], whole bars counted from 1 with both included; default the loop when it is on, else the "
-        "tracks' clips (the song for the mix). A track that has not changed since a bounce of the same bars gives "
+        "[first, last], whole bars counted from 1 with both included. With no `bars` it bounces ONE bar (the first "
+        "of the loop when it is on, else of the tracks' clips, else of the song): ask for more only when one bar "
+        "cannot answer the question, and say why. A track that has not changed since a bounce of the same bars gives "
         "that bounce back at once (`unchanged_since`, no export; `fresh: true` bounces again). Every bounce goes "
-        "into the audio log, bar by bar, for audio_known. Keep it short: 8 or 16 bars answer most "
-        "questions. `name`: optional, a word or two for the file's name. It takes about 13 s per file plus 0.1 s "
+        "into the audio log, bar by bar, for audio_known. `name`: optional, a word or two for the file's name. It takes about 13 s per file plus 0.1 s "
         "per second of audio (at most 4 files and 600 s of audio a call), Live's window is busy meanwhile, and "
         "playback stops (`stopped_playback`). Always Now is bounced: if a reference was heard it is left "
         "(`was_hearing`), the Pin comes back afterwards; the loop comes back. Solos and mutes are left as they "
@@ -154,7 +154,8 @@ TOOLS: tuple[Tool, ...] = (
                     ],
                 },
                 "bars": {
-                    "description": '"loop", "song", "clips" or [first, last]: whole bars from 1, both included.',
+                    "description": 'Omit for one bar. More only when one bar cannot answer: "loop", "song", "clips" or '
+                    "[first, last], whole bars from 1, both included.",
                     "oneOf": [
                         {"type": "string", "enum": ["loop", "song", "clips"]},
                         {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2},
