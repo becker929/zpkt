@@ -658,6 +658,8 @@ class Desk:
         in None.None(DeviceParameter) did not match C++ signature", 25 Nov 2026). Then it is loaded again, at most
         once every STALE_RETRY_S. When Live cannot be reached at all, the state says so and nothing is reloaded."""
         try:
+            if self.real_live:
+                self.follow_live_set()
             self._ensured = self._ensured or self._ensure_monitor_tracks()
             if not self._started and self.history.cur:  # the pager reports keys (one from before history has none)
                 self.start_checkpoint()
@@ -679,6 +681,25 @@ class Desk:
             self.set_state(None, f"Live does not answer ({str(exc)[:80]})")
         except Exception as exc:
             log.warning(f"app: supervising failed ({type(exc).__name__}: {exc})")
+
+    def follow_live_set(self) -> str | None:
+        """Move the desk onto the set Live has open when that is another of the app's songs: someone opened it in Live
+        itself (the monkey test, 8 December 2026: the timeline showed one song's tracks under another's marks and
+        History, and its Songs sheet would not open the song the desk was on). An unsaved set or one the app does not
+        know is left alone: the wrong-set guard still refuses moves on it. The name it moved to, or None."""
+        from zpkt.app import projects, songs
+
+        if self.bus._holder is not None:  # a command is opening or saving a set: it moves the desk itself
+            return None
+        live_set = openset.open_set_name(self.conn)
+        if not live_set or live_set == self.settings.set_name:
+            return None
+        if songs.entry(songs.read_index(), live_set) is None and projects.of_set(live_set) is None:
+            return None
+        log.warning(f"app: Live has {live_set} open, not {self.settings.set_name}; the desk follows it")
+        songs.remember(live_set)
+        self.use_song(live_set)
+        return live_set
 
     def _ensure_monitor_tracks(self) -> bool:
         if self.snapshot()["live"] == "starting":

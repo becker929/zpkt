@@ -163,6 +163,10 @@ def project_open(desk: Desk, cmd: Command) -> Reply:
     from zpkt.app import songs
 
     ident, step = cmd.args.get("id"), cmd.args.get("step")
+    if not isinstance(ident, str) or not ident:
+        raise BadRequest(
+            f"say which project with 'id'; the projects are {', '.join(p['id'] for p in every()) or 'none'}"
+        )
     project = next((p for p in every() if p["id"] == ident), None)
     if project is None:
         raise BadRequest(f"no project {ident!r}; the projects are {', '.join(p['id'] for p in every()) or 'none'}")

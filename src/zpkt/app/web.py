@@ -387,7 +387,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(body)
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):  # the page went (a reload mid-answer)
+            self.wfile.write(body)
 
     def _redirect(self, location: str) -> None:
         self.send_response(302)

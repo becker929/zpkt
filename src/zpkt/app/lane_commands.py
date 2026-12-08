@@ -51,6 +51,8 @@ def _lane(desk: Desk, args: Any) -> tuple[live_collage.Collage, live_collage.Lan
         lane = next((x for x in found["lanes"] if x["index"] == track), None)
     if lane is None:
         names = ", ".join(x["name"] for x in found["lanes"])
+        if not names:
+            raise BadRequest(f"{track!r} is not a collage lane: this set has no collage lanes")
         raise BadRequest(f"{track!r} is not a collage lane (the lanes: {names})")
     try:
         regions = live_lane.regions_of(lane["clips"], found["tempo"], collage_commands.clips_dir(desk))
