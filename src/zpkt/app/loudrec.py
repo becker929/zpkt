@@ -151,13 +151,14 @@ class LoudRecorder:
 
 
 def start(desk: Desk, port: int) -> LoudRecorder | None:
-    """Listen for the meters on `port` and write what they say; None when the port is taken."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    """Listen for the meters on `port` (the app's connections bind it) and write what they say; None when the port
+    is taken."""
+    from zpkt.app.connections import bind_udp
+
     try:
-        sock.bind(("127.0.0.1", port))
+        sock = bind_udp(port)
     except OSError as exc:
         log.warning("app: the loudness meters' port %s is taken (%s); not recording them", port, exc)
-        sock.close()
         return None
     rec = LoudRecorder(desk)
     threading.Thread(target=rec.serve, args=(sock,), daemon=True, name="loudness").start()

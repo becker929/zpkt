@@ -238,7 +238,7 @@ def install(live: Any = None, log: Any = print) -> int:
     if live is None:
         from zpkt.live.transport import LiveClient
 
-        live = LiveClient(timeout=15.0, retries=1)
+        live = LiveClient.via_app("cli")
     if not TEMPLATE.exists():
         raise LoudnessError(f"Live's Max Audio Effect template is not at {TEMPLATE}")
     log("wrote", make())
@@ -317,7 +317,7 @@ def remove(live: Any = None) -> int:
     if live is None:
         from zpkt.live.transport import LiveClient
 
-        live = LiveClient(timeout=15.0, retries=1)
+        live = LiveClient.via_app("cli")
     code = (
         _WHERE
         + f"""
@@ -353,9 +353,13 @@ def listen(seconds: float = 3.0) -> None:
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    {
-        "make": lambda: print(make()),
-        "install": install,
-        "remove": lambda: print(remove()),
-        "listen": listen,
-    }.get(cmd, lambda: sys.exit(__doc__))()
+    if cmd == "make":
+        print(make())
+    elif cmd == "install":
+        install()
+    elif cmd == "remove":
+        print(remove())
+    elif cmd == "listen":
+        listen()
+    else:
+        sys.exit(__doc__)
