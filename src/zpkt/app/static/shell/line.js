@@ -365,10 +365,15 @@
     const zk = (d, label, path, off) => `<button type="button" class="zk" data-z="${d}" aria-label="${label}" ${off ? "disabled" : ""}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15 15 6 6${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>`;
     const vk = (d, label, path, off) => `<button type="button" class="zk" data-z="${d}" aria-label="${label}" ${off ? "disabled" : ""}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
     const rows = L.song ? shownTracks().length : 0;
+    const near = (f, t) => t >= a && f <= z + 1;  // drawn here: the ruler grows only for what it shows
+    const tall = L.marks.some(m => near(m.bars[0], m.bars[1] + 1)) || L.notes.some(t => near(t.bars[0], t.bars[0])) ? "rm" : L.pins.some(p => near(p.bar, p.bar)) ? "rp" : "";
     const keys = zk("out", "Zoom out", "M7 10h6", !L.view) + zk("in", "Zoom in", "M7 10h6M10 7v6", n <= MIN_BARS + 1e-6)
       + vk("short", "Shorter tracks", "M5 12h14M12 3v5M9 5.5l3 3 3-3M12 21v-5M9 18.5l3-3 3 3", !L.rows)
       + vk("tall", "Taller tracks", "M5 3h14M5 21h14M12 7v10M9 10l3-3 3 3M9 14l3 3 3-3", rows <= 1 || (L.rows && L.rows[1] <= 1.01));
-    return `<div class="row ruler"><span class="ln"><b>${esc(facts)}</b><span class="zks">${keys}</span></span><div class="tr"><div class="tx">${h}</div></div></div>`;
+    // the view's facts and the zoom keys in one row over the timeline; the ruler under it is as tall as what it holds
+    // (Anthony, 7 December 2026, after Gemini's critique: the 2x2 keys had made the ruler 72 px)
+    $("#tlbar").innerHTML = `<b>${esc(facts)}</b><span class="zks">${keys}</span>`;
+    return `<div class="row ruler ${tall}"><span class="ln"></span><div class="tr"><div class="tx">${h}</div></div></div>`;
   }
 
   // the tracks with clips; a song with no clip anywhere (a collage not begun) shows all its tracks, empty
@@ -385,7 +390,8 @@
       const rg = t.regions.map(r => {
         const from = r.start / per() + 1, to = r.end / per() + 1;
         if (to <= a || from > z + 1) return "";
-        return `<i class="rg ${r.muted ? "muted" : ""}" data-r="${esc(r.id)}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}">${inside(r, from, to, wb(to - from) * cw)}<span>${esc(r.name)}</span></i>`;
+        const px = wb(to - from) * cw;
+        return `<i class="rg ${r.muted ? "muted" : ""} ${px < 36 ? "nn" : ""}" data-r="${esc(r.id)}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}"><span>${esc(r.name)}</span>${inside(r, from, to, px)}</i>`;
       }).join("");
       return `<div class="row trk ${t.muted ? "muted" : ""}"><span class="ln" title="${esc(t.name)}"><i class="cd" style="background:${esc(t.color || "#999")}"></i>${esc(t.name)}</span><div class="tr"><div class="tx">${rg}</div></div></div>`;
     }).join("") + `</div></div>`;
