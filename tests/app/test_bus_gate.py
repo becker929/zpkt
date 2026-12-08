@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 import pytest
@@ -109,3 +110,40 @@ def test_an_untitled_set_is_never_the_pages() -> None:
 
 def test_a_fake_live_without_a_path_is_let_through_when_not_refusing_untitled() -> None:
     SetGuard("HW002", lambda: "").check()
+
+
+def test_a_command_that_finds_live_held_is_told_what_holds_it(tmp_path: Any) -> None:
+    """The monkey test: Save while an open ran said "busy with another job (a render?)"."""
+    import threading
+
+    from zpkt.app.connections import LiveBusy
+
+    held = threading.Lock()
+
+    @contextlib.contextmanager
+    def lock() -> Any:
+        if not held.acquire(timeout=0.05):
+            raise LiveBusy("Live is busy with another job (a render?). Try again in a moment.")
+        try:
+            yield
+        finally:
+            held.release()
+
+    bus = Bus(lock=lock)
+    inside, go = threading.Event(), threading.Event()
+
+    def opening(cmd: Command) -> Any:
+        inside.set()
+        go.wait(5)
+        return OK
+
+    bus.register("song.open", Spec(handler=opening, effect="move", touches_live=True))
+    bus.register("song.save", Spec(handler=lambda cmd: OK, effect="move", touches_live=True))
+    t = threading.Thread(target=bus.submit, args=(Command("song.open", "you", {}),))
+    t.start()
+    inside.wait(5)
+    code, body = bus.submit(Command("song.save", "you", {}))
+    go.set()
+    t.join(5)
+    assert code == 503 and body["error"] == "Live is busy opening a song. Try again in a moment."
+    assert bus.submit(Command("song.save", "you", {}))[0] == 200

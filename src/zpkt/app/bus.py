@@ -33,7 +33,7 @@ import threading
 import time
 import traceback
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -235,6 +235,25 @@ class SetGuard:
         return name
 
 
+BUSY_WITH = {
+    "song.open": "opening a song",
+    "project.open": "opening a project",
+    "project.advance": "starting a project's next step",
+    "song.new": "making a new song",
+    "song.save": "saving the song",
+    "song.save_as": "saving the song",
+    "song.reload": "opening the song again",
+    "render.bounce": "with a render",
+    "live.render_loop": "with a render",
+    "lane.words": "splitting a lane into words",
+}
+
+
+def busy_with(kind: str) -> str:
+    """What a command holding Live is doing, for "Live is busy ...": a render was the only guess before."""
+    return BUSY_WITH.get(kind, f"with {kind}")
+
+
 def answers_prompt(cmd: Command) -> bool:
     """An open "without saving": it exists to answer Live's "Save changes?" prompt (Don't Save), so a dialog open is
     what it expects, not a reason to refuse it (zpkt.live.session.open_set). A person's song.open or project.open, or
@@ -316,6 +335,7 @@ class Bus:
         the checks before every move that touches Live (None: none)."""
         self.table: dict[str, Spec] = {}
         self.guard, self._lock, self.version_before, self.clock = guard, lock, version_before, clock
+        self._holder: str | None = None  # the command that holds Live now (busy_with)
         self.gate = gate
         self.owns = owns  # is this command on a song of the agent's own (zpkt.app.effects.OWN_SONG_MAY)
         self.log_file = log_file  # a Path: every answered command appended as one JSON line (who, kind, args, status)
@@ -372,7 +392,7 @@ class Bus:
             check_who(cmd)
             check_caller(cmd, spec)
             check_agent(cmd, spec, self.owns)
-            with self._held(spec):
+            with self._held(cmd, spec):
                 if spec.effect == "move" and spec.touches_live and self.gate is not None:
                     self.gate.check(cmd)
                 if spec.effect == "move" and spec.guarded and not spec.own_set and self.guard is not None:
@@ -386,6 +406,9 @@ class Bus:
         except Refused as exc:
             return exc.code, {"error": str(exc)}
         except LiveBusy as exc:
+            holder = self._holder
+            if holder is not None and holder != cmd.kind and "busy with another job" in str(exc):
+                return 503, {"error": f"Live is busy {busy_with(holder)}. Try again in a moment.", "busy": holder}
             return 503, {"error": str(exc)}
         except (LiveError, OSError) as exc:
             return 503, {"error": str(exc)}
@@ -421,10 +444,20 @@ class Bus:
         if have != named:
             raise Refused(f"Live has {have or 'a set with no name'} open; this lab call is for {named}.", 409)
 
-    def _held(self, spec: Spec) -> AbstractContextManager[Any]:
+    def _held(self, cmd: Command, spec: Spec) -> AbstractContextManager[Any]:
         if spec.touches_live and self._lock is not None:
-            return self._lock()
+            return self._holding(cmd.kind, self._lock())
         return contextlib.nullcontext()
+
+    @contextlib.contextmanager
+    def _holding(self, kind: str, lock: AbstractContextManager[Any]) -> Iterator[None]:
+        """Hold Live for a command, and remember which, so a command that finds Live held is told what holds it."""
+        with lock:
+            self._holder = kind
+            try:
+                yield
+            finally:
+                self._holder = None
 
     def _grouped(self, cmd: Command, spec: Spec) -> Command:
         """An agent's change always has a group, and the group's first change saves a version first. A command that
