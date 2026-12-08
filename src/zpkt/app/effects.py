@@ -7,7 +7,7 @@ The class decides the bus's checks (zpkt.app.bus):
 - move: it changes Live (the mix, the tempo, the transport, what is heard, the pager and what the MiniLab's controls
   do) or runs code or a build there. An agent needs your word, and the wrong-set guard holds it. The moves an
   agent may ask for on its own are in AGENT_MAY, below: `live.change`, `ability.run`, whose word you gave before,
-  and `render.bounce`, which changes nothing of the mix.
+  `render.bounce`, which changes nothing of the mix, and `midi.tidy`, one clip's notes, undone as one.
 
 Every module that puts commands on the bus takes the class from here (`register`), so a command without a line in
 this table cannot start. tests/app/test_effects.py writes the whole list out again: a change here is a decision.
@@ -56,6 +56,12 @@ These lines are decisions worth their reason:
   new files in the bounce folder, and puts the loop and a heard Pin back, so it saves no version and leaves no
   History row. It can render nothing but the mix and the set's own tracks (never a monitor track), at most four
   files and ten minutes of audio a call. `render.measure` only reads audio files and answers in a few numbers.
+- `midi.tidy` is a move, and the fourth move an agent may ask for with no word of yours (AGENT_MAY). Anthony,
+  7 December 2026: "The purpose is to be able to clean up messy midi ... talk to agent to update it", then "Build
+  some clean up tools". It is the rule of 26 November 2026, "act, then undo", for notes: it rewrites the notes of
+  one MIDI clip (quantize, legato, a phrase put back on its figure, ghost notes out, velocities) and nothing else,
+  never a monitor track, only a clip that starts and ends on whole bars and plays once through, and it is one
+  History row that undo takes back exactly. `midi.look` only reads, and with moves it previews them.
 - The `song.*` commands that change which song Live has (`song.new`, `song.save`, `song.save_as`, `song.open`)
   are moves, for the person at the page and the command line only (Anthony, 27 November 2026: "we need to build
   song management so we can create new, save, and load projects"). Each saves the song in front first, and the
@@ -191,6 +197,9 @@ EFFECTS: dict[str, Effect] = {
     "render.bounce": "move",
     "render.measure": "read",
     "audio.known": "read",
+    # tidying a MIDI clip's notes (zpkt.app.tidy_commands)
+    "midi.look": "read",
+    "midi.tidy": "move",
     # the timeline's own state (zpkt.app.line_commands): a file of the app's, one History row a change
     "line.read": "read",
     "line.apply": "make",
@@ -227,7 +236,7 @@ EFFECTS: dict[str, Effect] = {
 
 # The moves an agent may ask for on its own. The docstring above has the reason for each; tests/app/test_effects.py
 # writes this set out again.
-AGENT_MAY: frozenset[str] = frozenset({"live.change", "ability.run", "render.bounce"})
+AGENT_MAY: frozenset[str] = frozenset({"live.change", "ability.run", "render.bounce", "midi.tidy"})
 
 # The moves an agent may also ask for on its own, but only on a song of its own: a song whose set is named
 # OWN_SONG_PREFIX (Mossy's, built through ZPKT: becker929/zpkt#234; Anthony, 30 November 2026, "proceed as written").

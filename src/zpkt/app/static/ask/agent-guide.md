@@ -303,3 +303,13 @@ read a render in numbers, `measure_audio`. The shell is for files: never use it 
   up to 4 minutes. The reply has `done`, `undo`, `no_undo`, `now`, `added`, `removed`, `made`, `ran`; or
   `declined`; or `unanswered`. The same rails hold: no monitor track, none of Main's desk devices, no device
   added, moved or removed on Main, no new track named `mon ...`.
+
+## Messy MIDI
+
+- `midi_notes` reads one clip the way a score shows it: a line per note (bar, beat, Live's note name, length), the
+  figure the onsets repeat, and what is messy (starts off the grid, notes running on into the next or stopping
+  short, ghost notes, doubled notes, phrases early or late against the figure). Read it before you change notes,
+  and pass `ops` to preview a cleanup.
+- `tidy_midi` makes the cleanup: `legato` for rough ends, `align` for phrases that drifted, `quantize`, `shift`,
+  `drop_short`, `merge_doubled`, `velocity`. It needs no go-ahead; undo puts the notes back. Change only what the
+  person asked for, and say what moved in bars ("bars 9 and 11 back on beat 1").
