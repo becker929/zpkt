@@ -143,6 +143,7 @@ EFFECTS: dict[str, Effect] = {
     "monitor.choose": "move",
     "monitor.hear": "move",
     "monitor.pin": "make",
+    "monkey.say": "make",  # a monkey test says how it is going (zpkt.app.monkey): the pages show it
     "pager.restart": "move",
     "page.lint": "read",
     "page.make": "make",

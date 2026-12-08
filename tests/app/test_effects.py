@@ -46,6 +46,7 @@ MAKES = {
     "ability.remove",
     "history.checkpoint",
     "monitor.pin",
+    "monkey.say",
     "page.draft",
     "line.apply",
     "page.make",
