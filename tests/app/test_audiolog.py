@@ -119,3 +119,74 @@ def test_every_measurement_goes_into_the_log(rig, exports):  # noqa: F811
         == log.readings(name, "mix", source="bounce")[0]["state"]
     )  # a bounce's measurements are of the sound the bounce was
     assert [r["detail"] for r in log.readings(name, "Kick bus", limit=10)] == ["summary", "summary"]
+
+
+# ---- the loudness meters, recorded -----------------------------------------------------------------------------------
+
+
+def with_meter(rig, track, slot):
+    from zpkt.live.testing import lom
+
+    track._add_device(
+        lom.Device(
+            "zpkt loudness",
+            "MxDeviceAudioEffect",
+            [lom.DeviceParameter("Device On", value=1.0), lom.DeviceParameter("slot", max=255.0, value=float(slot))],
+        )
+    )
+
+
+def play(rec, slot, bars, rms=0.1, per_bar=4.0, bar_s=1.5):
+    """A meter's readings, ten a second, over whole bars (bars count from 1)."""
+    from zpkt.live.loudness import Reading
+
+    steps = round(bar_s / 0.1)
+    for bar in bars:
+        for k in range(steps):
+            beat = (bar - 1) * per_bar + k * per_bar / steps
+            rec.take(Reading(slot, beat, True, rms, rms, rms * 1.4))
+
+
+def test_the_meters_write_each_tracks_bars_while_its_sound_holds(rig):
+    from zpkt.app.loudrec import LoudRecorder
+    from zpkt.live import loudness
+
+    track, _ = a_synth(rig)
+    with_meter(rig, track, 7)
+    states = soundstate.states(rig.desk.conn)
+    assert states["meters"] == {"Synth": 7} and states["tempo"] == 160.0 and states["gains"]["Synth"] > 0
+    before = states["tracks"]["Synth"]
+    rec = LoudRecorder(rig.desk)
+    rec.per_bar, rec.bar_s = 4.0, 1.5
+    play(rec, 7, [1])
+    assert rec.tick() == 0  # the first look: what was heard before it belongs to no known sound
+    play(rec, 7, [2, 3, 4])  # bar 4 is not whole until a later one begins
+    play(rec, 9, [2, 3])  # a slot no track has: dropped
+    rec.take(loudness.Reading(7, 40.0, False, 0.5, 0.5, 0.5))  # stopped: ignored
+    assert rec.tick() == 2  # bars 2 and 3
+    name, log = rig.desk.settings.set_name, rig.desk.audio_log
+    gain = states["gains"]["Synth"]
+    got = log.loudness(name, "Synth", before, 1, 4)
+    assert got["bars_known"] == 2 and got["bars_missing"] == [[1, 1], [4, 4]]
+    assert got["lufs"] == pytest.approx(-0.691 + 10 * np.log10(2 * 0.01 * gain**2), abs=0.1)
+    assert got["peak_db"] == pytest.approx(20 * np.log10(0.14 * gain), abs=0.1)
+    assert ask(rig, "audio.known", {"what": "Synth", "bars": [2, 3]})[1]["known"][0]["loudness"]["bars_known"] == 2
+    # a change while bars play: a bar heard across it is dropped, the ones after it kept
+    play(rec, 7, [5])
+    track.mixer_device.volume.value = 0.5
+    assert rec.tick() == 0  # bar 4 began before the change
+    play(rec, 7, [6, 7])
+    assert rec.tick() == 1  # bar 5 may hold the change; bar 6 began after the tick that saw it
+    play(rec, 7, [8, 9])
+    assert rec.tick() == 2  # bars 7 and 8
+    after = soundstate.states(rig.desk.conn)["tracks"]["Synth"]
+    assert log.loudness(name, "Synth", after, 1, 9)["bars_known"] == 3
+    assert log.loudness(name, "Synth", before, 1, 9)["bars_known"] == 2
+
+
+def test_a_meters_message_reads_back():
+    from zpkt.live.loudness import Reading, message, parse
+
+    r = Reading(12, 33.5, True, 0.25, 0.125, 0.5)
+    assert parse(message(r)) == r and parse(message(r)).power == pytest.approx(0.25**2 + 0.125**2)
+    assert parse(b"/spec\x00\x00\x00,f\x00\x00" + b"\x00" * 4) is None and parse(message(r)[:-4]) is None

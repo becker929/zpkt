@@ -34,6 +34,7 @@ from zpkt.app import (
     history,
     jobs,
     line_commands,
+    loudrec,
     moves_commands,
     organize,
     pages,
@@ -49,7 +50,7 @@ from zpkt.app.connections import BUSY_WAIT_S, LiveConnections, bind_udp, open_co
 from zpkt.app.monitor import Monitor
 from zpkt.app.mounts import Mounts
 from zpkt.audio.levels import rms_to_db
-from zpkt.live import changes, config, desk_pager, meter, monitor_tracks, openset
+from zpkt.live import changes, config, desk_pager, loudness, meter, monitor_tracks, openset
 from zpkt.live import state as live_state
 from zpkt.live import steps as live_steps
 from zpkt.live import writes as live_writes
@@ -155,6 +156,7 @@ class Settings:
     home_set: str | None = None  # the set sources.json was written for (its pages, references); None: set_name
     # the desk's own references (viz_dir, align_beat, references, reference_grids) while on a song of its own
     home_refs: tuple[Path, float, tuple[str, ...], dict[str, tuple[float, float]]] | None = None
+    loud_port: int | None = None  # the loudness meters' OSC (zpkt.app.loudrec); None records none
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -171,6 +173,7 @@ class Settings:
             http_port=http_port,
             udp_port=http_port + 1,
             meter_port=meter.METER_PORT,
+            loud_port=loudness.LOUD_PORT,
             live_port=None,
             history_dir=history.history_dir(),
             checkpoints_dir=live_state.folder(sources["set"]),
@@ -254,6 +257,7 @@ class Desk:
         self.history.place = self.place_of
         # every measurement of the sound, on disk (zpkt.app.audiolog): what an agent knows without bouncing
         self.audio_log = audiolog.AudioLog(config.rig().data_dir / audiolog.FILE)
+        self.loudness: loudrec.LoudRecorder | None = None  # the loudness meters, recorded into it (start_threads)
         self.history.quiet.add(METER_KEY)
         self.making = threading.Lock()  # one "Make a surface" job at a time
         self.metering = threading.Lock()  # one "turn the spectrum on" job at a time
@@ -909,5 +913,7 @@ def start_threads(desk: Desk, supervise: bool = True) -> None:
     threading.Thread(target=desk.serve_udp, args=(sock,), daemon=True, name="pager-udp").start()
     if desk.conn.meter is not None:
         threading.Thread(target=desk.serve_meter, daemon=True, name="meter").start()
+    if desk.settings.loud_port is not None:
+        desk.loudness = loudrec.start(desk, desk.settings.loud_port)
     if supervise:
         threading.Thread(target=desk.supervise, daemon=True, name="supervisor").start()
