@@ -158,8 +158,19 @@ def _apply(
         return STALE, {"error": str(exc)}
     if pieces == before:
         return 200, {"ok": True, "changed": False, "rev": live_lane.rev(lane["clips"])}
+    half: live_collage.HalfDone | None = None
     with collage_commands.asking():
-        did = live_collage.put_lane(desk.conn, lane["index"], pieces)
+        try:
+            did = live_collage.put_lane(desk.conn, lane["index"], pieces)
+        except live_collage.HalfDone as exc:  # not a refusal of the caller's: kept apart from asking()'s 400
+            half = exc
+    if half is not None:
+        # the lane is not as it was: a row, so one undo puts it back
+        collage_commands.changed(desk)
+        entry = collage_commands.row(
+            desk, cmd, "lane", f"{lane['role']} left half changed by Live", half.before, half.after
+        )
+        return 500, {"error": f"{half} Undo puts {lane['role']} back.", "entry": entry, "half": True}
     with desk.lock:
         desk.collage_files |= {c["file"] for snap in did["after"] for c in snap["clips"]}
     collage_commands.changed(desk)

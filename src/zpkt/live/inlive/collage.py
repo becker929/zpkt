@@ -191,10 +191,9 @@ def warped(track, clip, bpm: float, mode=None) -> Any:
         return clip
     info = clip_info(clip)
     track.delete_clip(clip)
-    made = track.create_audio_clip(str(info["file"]), float(info["start"]))
-    put_warp(made, bpm, mode)
-    put_props(made, info)
-    return made
+    return fresh_clip(
+        track, str(info["file"]), float(info["start"]), {**info, "warping": True, "bpm": bpm, "warp_mode": mode}
+    )
 
 
 def warp_as(track, clip, info) -> Any:
@@ -375,14 +374,7 @@ def make_clip(track, info) -> Any:
     the whole file there, warped; switched to unwarped at once it is file seconds * tempo / 60 beats long. Its loop
     is never set: a clip someone trimmed by hand in Live comes back whole (the collage's own edits play whole
     files, so they come back as they were)."""
-    clip = track.create_audio_clip(str(info["file"]), float(info["start"]))
-    if not info.get("warping", False):
-        clip.warping = False
-        whole(clip)
-    else:
-        clip = warp_as(track, clip, info)
-    put_props(clip, info)
-    return clip
+    return fresh_clip(track, str(info["file"]), float(info["start"]), info)
 
 
 def clip_add(song, index: int, file: str, at: float, length: float, name: str):
@@ -398,15 +390,10 @@ def clip_add(song, index: int, file: str, at: float, length: float, name: str):
         return blocked(str(track.name), found)
     # Live 12 (measured): the clip starts at `at`; unwarped it is file seconds * tempo / 60 beats long, and the
     # sounds are rendered at the song's tempo, so they play as rendered
-    clip = track.create_audio_clip(file, at)
-    clip.warping = False
-    whole(clip)
-    if name:
-        clip.name = name
-    found = in_the_way(track, float(clip.start_time), float(clip.end_time), skip=clip)
-    if found:  # Live made it longer than the file said: nothing may be cut, so it goes again
-        track.delete_clip(clip)
-        return blocked(str(track.name), found)
+    try:
+        clip = fresh_clip(track, file, at, {"warping": False, "name": name or None})
+    except InTheWay as exc:  # Live made it longer than the file said: nothing may be cut, so it is not put there
+        return blocked(str(track.name), exc.found)
     return {"clip": clip_info(clip)}
 
 
@@ -491,17 +478,61 @@ def lane_snap(index: int, track) -> dict[str, Any]:
     return {"index": index, "name": str(track.name), "clips": [clip_info(c) for c in audio_clips(track)]}
 
 
+SCRATCH = 64.0  # beats past a lane's last clip where a new clip is made before it is copied into its place
+
+
+def meet_next(track, clip, at: float, length: float) -> None:
+    """End `clip` (to go at beat `at`, `length` beats long) where the next clip of the lane starts, when it would lie
+    over it by less than TOUCH (more is InTheWay). Live's lengths carry float noise: a word made again came out
+    0.000004 beats longer than planned (a tenth of a sample), and its copy cut that much off the next clip's start,
+    so the next clip no longer started where the lane said (HW003's Voices 2, 8 December 2026)."""
+    after = [
+        float(c.start_time)
+        for c in track.arrangement_clips
+        if at + TOUCH < float(c.start_time) < at + length + TOUCH and not same_clip(c, clip)
+    ]
+    if not after or at + length <= min(after):
+        return
+    span = float(clip.loop_end) - float(clip.loop_start)  # beats when warped, seconds when not
+    clip.loop_end = float(clip.loop_end) - (at + length - min(after)) * span / length
+    if clip.warping and float(clip.end_marker) > float(clip.loop_end):
+        clip.end_marker = float(clip.loop_end)
+
+
+class InTheWay(LookupError):
+    """A new clip would lie over clips of the lane (`found`); nothing was cut, and the new clip is gone."""
+
+    def __init__(self, found: list[dict[str, Any]]):
+        super().__init__(f"{len(found)} clip(s) in the way")
+        self.found = found
+
+
 def fresh_clip(track, file: str, at: float, info) -> Any:
     """A clip of the whole of `file` at beat `at`, with the name, colour, mute and gain of `info`, and its warp:
-    a clip cut from a warped clip plays at the same tempo, in the same mode."""
-    clip = track.create_audio_clip(file, at)
+    a clip cut from a warped clip plays at the same tempo, in the same mode.
+
+    It is made SCRATCH beats after the lane's last clip, given its warp and its values there, and only then copied to
+    `at` (the first one goes). Live 12 makes a new clip warped at a tempo of its own guessing, often longer than the
+    clip ends up; made in place, it cut the start off the clip after it before put_warp shortened it (HW003's
+    Voices 2, 8 December 2026: a word lost 1.5 beats on every lane edit). A clip that would still lie over another
+    where it goes raises InTheWay, and nothing was cut."""
+    far = max([float(c.end_time) for c in track.arrangement_clips] + [float(at)]) + SCRATCH
+    clip = track.create_audio_clip(file, far)
     if info.get("warping") and info.get("bpm"):
         put_warp(clip, float(info["bpm"]), info.get("warp_mode"))
     else:
         clip.warping = False
         whole(clip)
     put_props(clip, info)
-    return clip
+    length = float(clip.end_time) - float(clip.start_time)
+    found = in_the_way(track, float(at), float(at) + length, skip=clip)
+    if found:
+        track.delete_clip(clip)
+        raise InTheWay(found)
+    meet_next(track, clip, float(at), length)
+    copy = track.duplicate_clip_to_arrangement(clip, float(at))
+    track.delete_clip(clip_at(track, far))  # by its start: Live's wrappers go stale once the lane changes
+    return copy if copy is not None else clip_at(track, float(at))
 
 
 def whole(clip) -> None:
@@ -532,12 +563,11 @@ def clip_swap(song, index: int, start: float, file: str, to: float, length: floa
     before = lane_snap(index, track)
     info = clip_info(clip)
     track.delete_clip(clip)
-    made = fresh_clip(track, file, to, info)
-    found = in_the_way(track, float(made.start_time), float(made.end_time), skip=made)
-    if found:  # Live made it longer than the file said: nothing may be cut, so the old clip is put back
-        track.delete_clip(made)
+    try:
+        made = fresh_clip(track, file, to, info)
+    except InTheWay as exc:  # Live made it longer than the file said: nothing may be cut, so the old clip is put back
         make_whole(track, info)
-        return blocked(str(track.name), found)
+        return blocked(str(track.name), exc.found)
     if gain_db is not None:
         put_gain_db(made, float(gain_db))
     return {"clip": clip_info(made), "before": [before], "after": [lane_snap(index, track)]}
@@ -591,26 +621,50 @@ def lane_put(song, index: int, pieces):
     except Exception as exc:  # anything Live refused partway: the lane goes back as it was, never half written
         try:
             lanes_restore(song, [before])
+            back = same_lane(lane_snap(index, track), before)
         except Exception as again:
-            return refused("live", f"Live refused the lane's clips ({exc}), and putting it back failed ({again})")
+            back, exc = False, RuntimeError(f"{exc}; putting it back failed too ({again})")
+        if not back:  # say so, with the lane as it is now, so the app keeps a History row that undo puts back
+            now = lane_snap(index, lane(song, index))
+            return {
+                **refused("half", f"Live refused the lane's clips and the lane could not be put back ({exc})"),
+                "before": [before],
+                "after": [now],
+            }
         if type(exc) is RuntimeError:  # a new clip came unwarped (a short file)
             return refused("warp", f"Live did not warp a clip of the lane, so nothing changed ({exc})")
         return refused("live", f"Live refused the lane's clips, so it is back as it was ({exc})")
     return {"before": [before], "after": [lane_snap(index, track)]}
 
 
+def same_lane(a, b) -> bool:
+    """Do two snapshots of a lane hold the same clips (start, end, file), to Live's float noise?"""
+
+    def key(snap):
+        return sorted((round(float(c["start"]), 3), round(float(c["end"]), 3), str(c["file"])) for c in snap["clips"])
+
+    return key(a) == key(b)
+
+
 def _lane_write(track, going, kept, wanted) -> None:
-    """lane_put's writes. A clip is looked up again by its start before its gain is set: warping a kept clip can
-    make it anew (`warped`), and Live drops the handle of a clip another one grew over."""
-    for c in going:
-        track.delete_clip(c)
+    """lane_put's writes. Live hands out new clip wrappers on every read and drops the old ones once the lane
+    changes, so a kept clip is looked up again by its start right before it is used, and so is every clip before
+    its gain is set. New clips are made off to the side and copied into place (fresh_clip), so none cuts another."""
+    starts = [float(c.start_time) for c in going]
+    for at in starts:
+        c = clip_at(track, at)
+        if c is not None:
+            track.delete_clip(c)
+    keep = [p for p, _ in kept]
     for p in wanted:
         info = {**p, "warping": bool(p.get("warping")), "bpm": p.get("bpm")}
-        c = next((c for k, c in kept if k is p), None)
-        if c is None:
-            fresh_clip(track, str(p["file"]), float(p["start"]), info)
-        else:
+        if any(p is k for k in keep):
+            c = clip_at(track, float(p["start"]))
+            if c is None:
+                raise LookupError(f"the clip at beat {float(p['start']):g} went while the lane was written")
             put_props(warp_as(track, c, info), info)
+        else:
+            fresh_clip(track, str(p["file"]), float(p["start"]), info)
     for p in wanted:
         c = clip_at(track, float(p["start"]))
         if c is None:
@@ -843,9 +897,8 @@ def lanes_restore(song, snapshot) -> dict[str, Any]:
             warp_as(track, c, w)
     lost = []
     for track, w in later:
-        made = make_clip(track, w)
-        if in_the_way(track, float(made.start_time), float(made.end_time), skip=made):
-            # it came back longer than it was (trimmed by hand in Live): it would cut its neighbour, so it goes
-            track.delete_clip(made)
+        try:
+            make_clip(track, w)
+        except InTheWay:  # it came back longer than it was (trimmed by hand in Live): it would cut its neighbour
             lost.append(str(w.get("name") or "a clip"))
     return {"missing": missing, "lost": lost}

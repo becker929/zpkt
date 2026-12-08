@@ -130,3 +130,24 @@ def test_an_agent_splits_a_lane_into_words_by_its_name_and_undo_puts_it_back(one
     assert ask(one, "history.undo", {})[0] == 200
     assert [r["name"] for r in read(one)["regions"]] == ["Pad"]
     assert ask(one, "lane.words", {"track": "Bass 9"}, who="agent")[0] == 400
+
+
+def test_a_lane_live_left_half_written_gets_a_history_row_that_undo_puts_back(one, monkeypatch):
+    """8 Dec 2026: Live refused a lane edit partway and cut a word's start, with no History row to undo it."""
+    from zpkt.live import collage as live_collage
+
+    got = read(one)
+    (pad,) = got["regions"]
+    before = live_clips(one)
+    real = live_collage.put_lane
+
+    def half(conn, index, pieces):
+        did = real(conn, index, pieces)  # the lane did change in Live ...
+        raise live_collage.HalfDone("Live refused a clip", did["before"], did["after"])  # ... and Live said no
+
+    monkeypatch.setattr(live_collage, "put_lane", half)
+    code, body = put(one, got, [{**pad, "out": 1.0}, {**pad, "in": 1.0, "at": pad["at"] + 3.0, "id": "b"}])
+    assert code == 500 and body["half"] and "Undo puts" in body["error"], body
+    assert live_clips(one) != before
+    monkeypatch.setattr(live_collage, "put_lane", real)
+    assert ask(one, "history.undo", {})[0] == 200 and live_clips(one) == before
