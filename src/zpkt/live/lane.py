@@ -57,6 +57,7 @@ WARP_MIN_S = 1.5  # seconds: the shortest file a warped clip plays (Live warps a
 FIT = 0.02  # beats: a clip within this of its whole file's length plays the whole file
 GAIN_DB = collage.GAIN_DB
 MAX_REGIONS = 200
+RENDER = 2  # how render cuts: a file made by an older one is made again (1 lost a sample at each seam)
 MODES = tuple(collage.WARP_MODES)
 
 
@@ -412,7 +413,7 @@ def render(
         mtime = Path(str(r["source"])).stat().st_mtime_ns
         said.append([region, mtime, round(frm, 6), windows])
         parts.append({"region": region, "from": round(frm, 6), "windows": windows})
-    key = json.dumps([mix, n, said], sort_keys=True)
+    key = json.dumps([RENDER, mix, n, said], sort_keys=True)
     name = "lane-" + hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()
     out_dir = Path(folder)
     file, side = out_dir / f"{name}.wav", out_dir / f"{name}.json"
@@ -425,9 +426,9 @@ def render(
         reg: Mapping[str, Any] = p["region"]
         frm = float(p["from"])
         length = float(reg["out"]) - float(reg["in"])
-        data = _read(reg, frm, n, sr, channels)
+        data, inside = _read(reg, frm, n, sr, channels)
         u = frm + t  # seconds into the region
-        env = ((u >= 0) & (u <= length)).astype("float64")
+        env = inside.astype("float64")
         fi, fo = float(reg["fade_in"]), float(reg["fade_out"])
         if fi > 0:
             k = u < fi
@@ -454,24 +455,30 @@ def render(
     return file
 
 
-def _read(r: Mapping[str, Any], frm: float, n: int, sr: int, channels: int) -> Any:
+def _read(r: Mapping[str, Any], frm: float, n: int, sr: int, channels: int) -> tuple[Any, Any]:
     """`n` samples of the region from `frm` seconds into it, as it plays (backwards when reversed), with silence
-    past its ends, in `channels` channels."""
+    past its ends, in `channels` channels; and which of the `n` samples are inside the region. Samples are counted
+    on the source's own grid, so regions cut from one sound end to end meet on the same sample: no gap, no
+    doubling."""
     import numpy as np
     import soundfile as sf
 
     lo, hi = round(float(r["in"]) * sr), round(float(r["out"]) * sr)
     if r["reversed"]:
-        top = hi - round(frm * sr)
+        top = round((float(r["out"]) - frm) * sr)
         a, b = top - n, top
     else:
-        a = lo + round(frm * sr)
+        a = round((float(r["in"]) + frm) * sr)
         b = a + n
     ra, rb = max(lo, a), min(hi, b)
     data = np.zeros((n, channels), dtype="float64")
+    inside = np.zeros(n, dtype=bool)
     if rb > ra:
         got, _ = sf.read(str(r["source"]), start=ra, stop=rb, dtype="float64", always_2d=True)
         if got.shape[1] < channels:
             got = np.repeat(got[:, :1], channels, axis=1)
         data[ra - a : ra - a + len(got)] = got[:, :channels]
-    return data[::-1].copy() if r["reversed"] else data
+        inside[ra - a : rb - a] = True
+    if r["reversed"]:
+        return data[::-1].copy(), inside[::-1].copy()
+    return data, inside

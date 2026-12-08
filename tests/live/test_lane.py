@@ -3,6 +3,8 @@ and fades, each region read back from the clips that play it. Offline: no Live."
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pytest
 import soundfile as sf
@@ -144,3 +146,18 @@ def test_a_clip_trimmed_by_hand_is_refused(src, tmp_path):
     clip["end"] = 3.0
     with pytest.raises(ValueError, match="trimmed in Live"):
         lane.regions_of([clip], TEMPO, tmp_path)
+
+
+def test_a_sound_cut_into_words_end_to_end_plays_exactly_as_before(tmp_path):
+    """Cuts anywhere (off the sample grid), short warped pieces joined into one clip: every sample as it was."""
+    noise = tmp_path / "noise.wav"
+    x = np.random.default_rng(3).uniform(-1, 1, 4 * SR).astype("float32")
+    sf.write(str(noise), x, SR, subtype="FLOAT")
+    cuts = [0.0, 0.123456, 0.40001, 0.777777, 1.3, 2.050505, 2.6, 4.0]
+    pairs = enumerate(itertools.pairwise(cuts))
+    rs = [{**region(noise, a * 2.0, a, b, bpm=120.0), "name": f"w{i}"} for i, (a, b) in pairs]
+    pieces = lane.plan(lane.with_ids(rs, TEMPO), TEMPO, tmp_path / "clips")
+    assert len(pieces) < len(rs) and all(p["warping"] for p in pieces)  # the short ones joined
+    y = np.concatenate([read(p["file"]) for p in sorted(pieces, key=lambda p: p["start"])])
+    assert pieces[0]["start"] == 0.0 and len(y) == len(x)
+    assert np.array_equal(y, x.astype("float64"))
