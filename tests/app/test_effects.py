@@ -25,6 +25,7 @@ READS = {
     "page.list",
     "render.measure",
     "audio.known",
+    "midi.look",
     "line.read",
     "desk.state",
     "song.list",
@@ -99,6 +100,7 @@ MOVES = {
     "steps.erase",
     "steps.focus",
     "steps.loop",
+    "midi.tidy",
     "collage.add",
     "collage.move",
     "collage.delete",
@@ -129,7 +131,8 @@ MOVES = {
 # it runs only code the person kept with "Always" on a card, so the word was given before (zpkt.app.abilities).
 # `render.bounce`, by his decision of the same day ("It should know how to bounce tracks and projects"): it renders
 # the mix or the set's own tracks to new files and changes no value of the mix (zpkt.app.bounce_commands).
-AGENT_MAY = {"live.change", "ability.run", "render.bounce"}
+# `midi.tidy`, 7 December 2026 ("Build some clean up tools"): one clip's notes, act then undo.
+AGENT_MAY = {"live.change", "ability.run", "render.bounce", "midi.tidy"}
 
 
 def test_an_agent_may_make_exactly_these_moves_on_its_own(asked):

@@ -44,6 +44,7 @@ from zpkt.app import (
     steps_commands,
     steps_minilab,
     surfaces,
+    tidy_commands,
 )
 from zpkt.app.bus import Bus, Command, Gate, SetGuard
 from zpkt.app.connections import BUSY_WAIT_S, LiveConnections, bind_udp, open_connections
@@ -310,6 +311,7 @@ class Desk:
         bounce_commands.register(bus, self)
         line_commands.register(bus, self)
         clipview.register(bus, self)
+        tidy_commands.register(bus, self)
         jobs.register(bus, self.conn, self.descriptions.clear)
         songs.register(bus, self)
         references.register(bus, self)

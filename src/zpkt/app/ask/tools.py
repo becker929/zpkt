@@ -255,6 +255,50 @@ TOOLS: tuple[Tool, ...] = (
         },
     ),
     Tool(
+        "midi_notes",
+        "midi.look",
+        "Read one MIDI clip's notes the way a score shows them, and what is messy in them. `track` and `bar` (a "
+        "bar the clip plays at; omit when the track has one clip). The reply has `lines` (one per note: 'bar 9 "
+        "beat 1¼  E0  1.66  v122', Live's note names, length in beats), the `figure` (the onsets that repeat every "
+        "1, 2 or 4 bars) and `findings`, each with words and bars: off_grid starts, overlap (a note running on "
+        "into the next), gap (stopping just short), short (ghost notes), doubled, shifted (a phrase early or late "
+        "against the figure). With `ops` (as tidy_midi's), also `preview`: what the moves would do and what would "
+        "be left. Nothing changes. Read before you tidy, and preview what you are unsure of.",
+        {
+            "type": "object",
+            "properties": {
+                "track": {"type": "string", "description": "The MIDI track's name."},
+                "bar": {"type": "integer", "minimum": 1, "description": "A song bar the clip plays at."},
+                "ops": {"type": "array", "items": {"type": "object"}, "description": "Moves to preview."},
+            },
+            "required": ["track"],
+        },
+    ),
+    Tool(
+        "tidy_midi",
+        "midi.tidy",
+        "Clean up one MIDI clip's notes: the moves run in order, and the clip's notes become the result. One "
+        "History row; undo puts the notes back. The clip must start and end on whole bars and play once through. "
+        'Moves: {"op": "legato"} each note ends at the next onset (overlaps cut, gaps up to `max_gap` beats, '
+        'default 0.5, closed; for one line, not a pad under a melody); {"op": "align"} puts the shifted phrases '
+        'midi_notes found back on the figure; {"op": "quantize", "grid": 0.25, "strength": 1, "ends": false} '
+        '(grid in beats: 0.25 is a 16th); {"op": "shift", "bars": [9, 10], "by": -0.25} moves the notes that '
+        'start in those song bars; {"op": "drop_short", "under": 0.125}; {"op": "merge_doubled"}; {"op": '
+        '"velocity", "to": 100} or {"op": "velocity", "even": 0.5}. Change only what the person asked for or '
+        "agreed to; say what changed in bars. The reply has `did` (words per move) and `left` (what is still "
+        "messy).",
+        {
+            "type": "object",
+            "properties": {
+                "track": {"type": "string", "description": "The MIDI track's name."},
+                "bar": {"type": "integer", "minimum": 1, "description": "A song bar the clip plays at."},
+                "ops": {"type": "array", "items": {"type": "object"}, "minItems": 1, "description": "The moves."},
+                "why": {"type": "string", "description": "A few words for History's row."},
+            },
+            "required": ["track", "ops"],
+        },
+    ),
+    Tool(
         "change_live",
         "live.change",
         "Change Live yourself: set values, and add, bypass, enable or reorder devices on existing tracks. Send ALL "
