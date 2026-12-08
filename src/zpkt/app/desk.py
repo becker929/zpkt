@@ -33,6 +33,7 @@ from zpkt.app import (
     deskstate,
     history,
     jobs,
+    lane_commands,
     line_commands,
     loudrec,
     moves_commands,
@@ -312,6 +313,7 @@ class Desk:
         line_commands.register(bus, self)
         clipview.register(bus, self)
         tidy_commands.register(bus, self)
+        lane_commands.register(bus, self)
         jobs.register(bus, self.conn, self.descriptions.clear)
         songs.register(bus, self)
         references.register(bus, self)

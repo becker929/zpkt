@@ -208,3 +208,49 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #tlclip .cscore{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;background:var(--c1);color:var(--ink)}
 #tlclip .cwait{flex:1;background:repeating-linear-gradient(90deg,var(--c2) 0 8px,transparent 8px 16px)}
 .trk .rg[data-r]{cursor:pointer}
+
+/* the lane editor (lane.js), over the timeline like a clip: a head (back, the lane, Split, zoom), bar numbers, the
+   lane with its clips, and the chosen clip's gain and fades. An audio lane's name in the timeline opens it. */
+.ln[data-lane]{cursor:pointer}
+.ln[data-lane]:hover,.ln[data-lane]:focus-visible{color:var(--ink);text-decoration:underline;outline:none}
+#tllane{position:absolute;inset:0;z-index:13;background:var(--c1);display:flex;flex-direction:column;border-radius:10px;overflow:hidden}
+#tllane[hidden]{display:none}
+#tllane .ch{flex:none;display:flex;align-items:center;gap:8px;padding:6px 8px;min-height:32px}
+#tllane .cn{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+#tllane .cn b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+#tllane .cd{flex:none;width:10px;height:10px;border-radius:3px;display:inline-block}
+#tllane .cn small{font:10px ui-monospace,Menlo,monospace;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tllane .hk:disabled{opacity:.35;cursor:default}
+#tllane .lb{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 8px 8px;gap:6px}
+#tllane .lnums{flex:none;position:relative;height:16px;font:9px/16px ui-monospace,Menlo,monospace;color:var(--mute);cursor:pointer;border-bottom:1px solid var(--hair);overflow:hidden}
+#tllane .lnums i{position:absolute;top:0;font-style:normal;padding-left:3px;border-left:1px solid var(--k3)}
+#tllane .lplot{flex:1;min-height:0;position:relative;border:1px solid var(--cl);border-radius:4px;background:var(--c2);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#tllane .lplot.busy{cursor:progress}
+#tllane .lplot.busy .lr.on{animation:shell-wait .5s infinite alternate}
+#tllane .lin{position:absolute;inset:0}
+#tllane .lin>i{position:absolute;top:0;bottom:0;width:0;border-left:1px solid var(--hair);pointer-events:none}
+#tllane .lin>i.br{border-left-color:var(--k3)}
+#tllane .lin>i.q{opacity:.5}
+#tllane .lr{position:absolute;top:4px;bottom:4px;box-sizing:border-box;border:1px solid var(--line);border-radius:4px;background:color-mix(in srgb,var(--c,#999) 22%,transparent);display:flex;flex-direction:column;cursor:grab;touch-action:none}
+#tllane .lr.on{border:2px solid var(--accd);box-shadow:0 0 0 2px var(--acc)}
+#tllane .lr.muted{opacity:.45}
+#tllane .lr .lt{flex:none;height:14px;font-size:10px;line-height:14px;padding:0 4px;background:var(--c,#999);color:#111;white-space:nowrap;overflow:hidden;text-overflow:clip;border-bottom:1px solid var(--line);border-radius:3px 3px 0 0}
+#tllane .lr.nn .lt{font-size:0}
+#tllane .lr svg{position:absolute;left:0;right:0;top:14px;bottom:0;width:100%;height:calc(100% - 14px);pointer-events:none}
+#tllane .lr .wv{fill:var(--c,#999);stroke:rgba(0,0,0,.3);stroke-width:.5px;vector-effect:non-scaling-stroke}
+#tllane .lr .gl{fill:none;stroke:var(--ink);stroke-width:1.5px;vector-effect:non-scaling-stroke}
+#tllane .lr.on .gl{stroke:var(--accd);stroke-width:2px}
+#tllane .fh{position:absolute;width:12px;height:12px;transform:translate(-50%,-50%);border-radius:50%;background:var(--acc);border:2px solid var(--accd);box-sizing:border-box;cursor:ew-resize;z-index:2}
+#tllane .fh::before{content:"";position:absolute;inset:-9px}
+#tllane .gd{position:absolute;left:4px;bottom:3px;font:10px ui-monospace,Menlo,monospace;color:var(--ink);background:color-mix(in srgb,var(--c1) 80%,transparent);padding:0 3px;border-radius:3px;pointer-events:none}
+#tllane .lplot>.cph{position:absolute;top:0;bottom:0;width:0;border-left:2px solid var(--pin);z-index:500;pointer-events:none}
+#tllane .lplot>.cph[hidden]{display:none}
+#tllane .cwait{position:absolute;inset:0;background:repeating-linear-gradient(90deg,var(--c2) 0 8px,transparent 8px 16px)}
+#tllane .lsel{flex:none;display:flex;align-items:center;gap:6px;height:26px;font-size:12px;white-space:nowrap;overflow:hidden}
+#tllane .lsel.none{visibility:hidden}
+#tllane .lsel b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+#tllane .lsel .gv{min-width:72px;height:26px;padding:0 6px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:12px ui-monospace,Menlo,monospace;cursor:pointer}
+#tllane .fv{display:flex;align-items:center;gap:3px;font:11px ui-monospace,Menlo,monospace;color:var(--mute)}
+#tllane .fv i{display:inline-block;width:10px;height:8px;background:var(--ink);opacity:.6}
+#tllane .fv i.fi{clip-path:polygon(0 100%,100% 0,100% 100%)}
+#tllane .fv i.fo{clip-path:polygon(0 0,100% 100%,0 100%)}

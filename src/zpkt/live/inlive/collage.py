@@ -558,6 +558,54 @@ def clip_gain(song, index: int, start: float, gain_db: float, expect: str = ""):
     return {"clip": clip_info(clip), "before": [before], "after": [lane_snap(index, track)]}
 
 
+def lane_put(song, index: int, pieces):
+    """Make lane `index` hold exactly `pieces` (zpkt.live.lane.plan: {"file", "start", "gain_db", "warping", "bpm",
+    "warp_mode", "name", "color", "muted"}, none over another). A clip already at a piece's start playing its file
+    stays and takes the piece's values; every other clip goes first, then the missing pieces are made from left to
+    right, so a new clip only ever touches its neighbour end to start and cuts nothing. The lane before and after
+    comes back, for undo."""
+    try:
+        track = lane(song, index)
+    except NotALane as exc:
+        return refused("lane", str(exc))
+    before = lane_snap(index, track)
+    wanted = sorted(pieces, key=lambda p: float(p["start"]))
+    kept, going = [], []
+    for c in audio_clips(track):
+        match = next(
+            (
+                p
+                for p in wanted
+                if not any(p is k for k, _ in kept)
+                and abs(float(c.start_time) - float(p["start"])) < EPS
+                and str(c.file_path) == str(p["file"])
+            ),
+            None,
+        )
+        if match is None:
+            going.append(c)
+        else:
+            kept.append((match, c))
+    for c in going:
+        track.delete_clip(c)
+    done = []
+    for p in wanted:
+        info = {**p, "warping": bool(p.get("warping")), "bpm": p.get("bpm")}
+        c = next((c for k, c in kept if k is p), None)
+        if c is None:
+            c = fresh_clip(track, str(p["file"]), float(p["start"]), info)
+        else:
+            c = warp_as(track, c, info)
+            put_props(c, info)
+        done.append((c, p))
+    for c, p in done:
+        if p.get("gain_db") is None:
+            c.gain = 0.0
+        elif shown_db(c) is None or abs(shown_db(c) - float(p["gain_db"])) > 0.01:
+            put_gain_db(c, float(p["gain_db"]))
+    return {"before": [before], "after": [lane_snap(index, track)]}
+
+
 def clip_warp(song, index: int, start: float, on=None, bpm=None, mode=None, expect: str = ""):
     """Warp the clip at `start` of lane `index`, or take its warp off. `bpm` is the tempo of the sound: the clip
     becomes file seconds * bpm / 60 beats long, so a sound of that tempo plays in time with the song. `on` False

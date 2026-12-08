@@ -344,7 +344,10 @@
       clipPanel();
     }
   }
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && L.open && !e.target.closest("input")) closeClip(); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && L.open && !e.target.closest("input")) closeClip();
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches(".ln[data-lane]")) { e.preventDefault(); e.target.click(); }
+  });
 
   // ---- drawing ------------------------------------------------------------------------------------------------------
   function ruler() {
@@ -393,7 +396,8 @@
         const px = wb(to - from) * cw;
         return `<i class="rg ${r.muted ? "muted" : ""} ${px < 36 ? "nn" : ""}" data-r="${esc(r.id)}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}"><span>${esc(r.name)}</span>${inside(r, from, to, px)}</i>`;
       }).join("");
-      return `<div class="row trk ${t.muted ? "muted" : ""}"><span class="ln" title="${esc(t.name)}"><i class="cd" style="background:${esc(t.color || "#999")}"></i>${esc(t.name)}</span><div class="tr"><div class="tx">${rg}</div></div></div>`;
+      const lane = t.midi ? "" : ` data-lane="${esc(t.id.slice(1))}" role="button" tabindex="0" aria-label="Edit the lane ${esc(t.name)}"`;  // an audio lane's name opens the lane editor (lane.js)
+      return `<div class="row trk ${t.muted ? "muted" : ""}"><span class="ln"${lane} title="${esc(t.name)}"><i class="cd" style="background:${esc(t.color || "#999")}"></i>${esc(t.name)}</span><div class="tr"><div class="tx">${rg}</div></div></div>`;
     }).join("") + `</div></div>`;
   }
 
@@ -605,6 +609,12 @@
   $("#tstart").addEventListener("click", () => move("seek", {beat: 0}));
   $("#tl").addEventListener("click", e => {
     if (e.target.closest("#tlclip")) { const k = e.target.closest("[data-c]"); if (k) clipKey(k.dataset.c); return; }
+    if (e.target.closest("#tllane")) return;  // lane.js has its own hands
+    const ln = e.target.closest(".ln[data-lane]");
+    if (ln && window.zpktLane) {  // Anthony, 7 December 2026: the lane editor opens from the lane, not from a clip
+      const t = L.song && L.song.tracks.find(x => x.id === `t${ln.dataset.lane}`);
+      return window.zpktLane.open(+ln.dataset.lane, t ? t.name : "", t ? t.color : "");
+    }
     if (L.dragged) { L.dragged = false; return; }  // the end of a drag or a pinch is not a tap
     const zb = e.target.closest("[data-z]");
     if (zb && (zb.dataset.z === "tall" || zb.dataset.z === "short")) return zoomRows(zb.dataset.z === "tall" ? 0.5 : 2);
@@ -1013,8 +1023,8 @@
       if (m.t === "full") { L.state = m.state || {}; facts(); head(); }
       else if (m.t === "pos") { L.state.pos = m.b; L.state.playing = m.p; head(); }
       else if (m.t === "loop") { L.state.loop = m.loop; if (m.start != null && m.length != null) L.state.loop_span = [m.start, m.length]; loopDraw(); }
-      else if (m.t === "arr") readSong();
-      else if (m.t === "song") { closeClip(); if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; sheet(); } L.view = null; L.rows = null; L.clips = {}; L.lanes = []; readSong(); loadLine(); loadHist(); }
+      else if (m.t === "arr") { readSong(); if (window.zpktLane) window.zpktLane.refresh(); }
+      else if (m.t === "song") { closeClip(); if (window.zpktLane) window.zpktLane.close(); if (L.closed && m.name && m.name !== L.closed) { setClosed(""); L.sheet = false; sheet(); } L.view = null; L.rows = null; L.clips = {}; L.lanes = []; readSong(); loadLine(); loadHist(); }
       else if (m.t === "line") { loadLine(); if (m.page && L.mine && m.group === `ask-${L.sid}`) pageAct(m.page); }
       else if (m.t === "hist") { L.hist = m; undoKeys(); }
     };
@@ -1044,5 +1054,6 @@
     return r;
   };
   L.per = per;
+  L.command = command; L.caption = caption; L.move = move;  // for the lane editor (lane.js)
   window.zpktLine = L;
 })();

@@ -8,6 +8,7 @@
     collage.swap(live, 5, 32.0, cut, 33.0, 2.0)   # an edit: the clip plays the file `cut` now, from beat 33
     collage.set_gain(live, 5, 32.0, -3.0)      # its gain in dB (Live's own clip gain)
     collage.split(live, 5, 32.0, 34.0, left, right)  # two clips of two files, cut at beat 34
+    collage.put_lane(live, 5, pieces)          # the lane holds exactly these clips (zpkt.live.lane.plan's)
     collage.duplicate(live, 5, 32.0)           # a copy right after it (on lane 6: duplicate(live, 5, 32.0, 6))
     collage.fx_device(live, 5, "Reverb")       # the lane's name, chain and its Reverb's parameters, for a move
     collage.prepare(src, folder, 0.5, 1.5, 0.1, 0.2)  # the file an edited clip plays: cut, faded (offline: no Live)
@@ -411,6 +412,17 @@ def set_gain(live: McpTransport, track: int, start: float, gain_db: float, expec
         expect=str(expect),
     )
     return cast(Changed, _changed(did, int(track)))
+
+
+def put_lane(live: McpTransport, track: int, pieces: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Make lane `track` hold exactly `pieces` (zpkt.live.lane.plan: the clips that play its regions, none over
+    another): the clips already right stay, the others go, the missing are made. {"before", "after"}: the lane, for
+    undo. One call."""
+    keys = ("file", "start", "gain_db", "warping", "bpm", "warp_mode", "name", "color", "muted")
+    did = _run(live, "lane_put(song, **_a)", index=_index(track), pieces=[{k: p[k] for k in keys} for p in pieces])
+    if "error" in did:
+        raise ValueError(str(did["error"]))
+    return {"before": list(did["before"]), "after": list(did["after"])}
 
 
 def split(

@@ -1,0 +1,103 @@
+"""The lane editor on the bus (zpkt.app.lane_commands) on FakeLive: a collage lane read as regions, split, dragged
+apart, overlapped into a crossfade, given gain and fades; each put one History row that undo takes back; an older
+page, a foreign sound and an agent are refused."""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from zpkt.app.bus import Command
+from zpkt.live import config
+from zpkt.live.testing.sets import add_collage
+
+
+def ask(rig, kind, args=None, who="you"):
+    return rig.desk.bus.submit(Command(kind, who, args or {}))
+
+
+@pytest.fixture()
+def one(rig, tmp_path):
+    """A Collage group with one lane, holding a 2 s pad at beat 0."""
+    with rig.live.main_thread():
+        (rig.lane,) = add_collage(rig.live.song, ("Synths 1",))
+    folder = config.rig().sets_dir / "collage" / rig.desk.settings.set_name
+    folder.mkdir(parents=True)
+    t = np.arange(2 * 8000) / 8000
+    sf.write(str(folder / "pad.wav"), (0.4 * np.sin(2 * np.pi * 110 * t)).astype("float32"), 8000)
+    (folder / "tray.json").write_text(json.dumps({"sounds": [{"id": "pad", "name": "Pad", "file": "pad.wav"}]}))
+    assert ask(rig, "collage.add", {"track": rig.lane, "sound": "pad", "at": 0.0})[0] == 200
+    rig.tempo = rig.live.song.tempo
+    return rig
+
+
+def live_clips(rig):
+    return [
+        (round(c.start_time, 4), c.file_path.rsplit("/", 1)[-1][:5])
+        for c in rig.live.song.tracks[rig.lane].arrangement_clips
+    ]
+
+
+def read(rig):
+    code, got = ask(rig, "lane.read", {"track": rig.lane}, who="agent")  # a read: an agent may
+    assert code == 200, got
+    return got
+
+
+def put(rig, got, regions, who="you"):
+    return ask(rig, "lane.put", {"track": rig.lane, "rev": got["rev"], "regions": regions}, who=who)
+
+
+def test_split_drag_overlap_gain_and_undo(one):
+    got = read(one)
+    (pad,) = got["regions"]
+    assert (
+        pad["in"] == 0
+        and pad["out"] == pytest.approx(2.0)
+        and pad["at"] == 0
+        and got["outlines"][pad["source"]]["peaks"]
+    )
+    b = one.tempo / 60  # beats a second
+    # split under a playhead at 1 s
+    left, right = {**pad, "out": 1.0}, {**pad, "in": 1.0, "at": 1.0 * b}
+    code, did = put(one, got, [left, right])
+    assert code == 200 and did["changed"] and did["words"].startswith("Split Pad"), did
+    assert [s for s, _ in live_clips(one)] == [0.0, round(b, 4)]
+    # drag the right half 4 beats on: silence between
+    got = read(one)
+    left, right = got["regions"]
+    code, did = put(one, got, [left, {**right, "at": right["at"] + 4, "gain_db": 6.0, "fade_out": 0.25}])
+    assert code == 200 and did["words"].startswith("Moved"), did
+    got = read(one)
+    assert [(r["at"], r["gain_db"], r["fade_out"]) for r in got["regions"]] == [
+        (0.0, 0.0, 0.0),
+        (pytest.approx(b + 4), 6.0, 0.25),
+    ]
+    # overlap: the right half slides back over the left one's end, half a second: three clips, a mix between
+    left, right = got["regions"]
+    code, did = put(one, got, [left, {**right, "at": 0.5 * b}])
+    assert code == 200, did
+    starts = [s for s, _ in live_clips(one)]
+    assert starts == [0.0, round(0.5 * b, 4), round(1.0 * b, 4)] and live_clips(one)[1][1] == "lane-"
+    got = read(one)
+    assert [round(r["at"], 4) for r in got["regions"]] == [0.0, round(0.5 * b, 4)]
+    assert got["regions"][1]["gain_db"] == 6.0
+    # undo takes the overlap back to the drag, then to the split
+    assert ask(one, "history.undo")[0] == 200
+    assert [s for s, _ in live_clips(one)] == [0.0, round(b + 4, 4)]
+
+
+def test_an_older_page_a_foreign_sound_and_an_agent_are_refused(one, tmp_path):
+    got = read(one)
+    (pad,) = got["regions"]
+    assert put(one, {"rev": "old"}, [pad])[0] == 409
+    other = tmp_path / "other.wav"
+    sf.write(str(other), np.zeros(800, dtype="float32"), 8000)
+    assert put(one, got, [{**pad, "source": str(other)}])[0] == 400
+    assert put(one, got, [{**pad, "at": 3.0}], who="agent")[0] == 403
+    code, did = put(one, got, [pad])
+    assert code == 200 and did["changed"] is False
+    assert ask(one, "lane.read", {"track": 0})[0] == 400  # not a collage lane

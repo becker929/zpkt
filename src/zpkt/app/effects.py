@@ -92,6 +92,10 @@ These lines are decisions worth their reason:
   first two also write a prepared sound file under the song's collage folder. Anthony, 3 December 2026: "I can and
   want to slice the clips, so that needs to be simple and easy; start, end, fade in fade out, volume." The person's
   only.
+- `lane.put` is a move like `collage.edit`: the lane editor (Anthony, 7 December 2026: "I need an audio lane
+  editor") sends one collage lane's regions back, split, moved, faded, with gains, and the lane holds exactly those
+  clips, overlaps mixed into crossfade clips cut offline. It plays only sounds the lane already plays. The
+  person's only. `lane.read` is a read: the lane as regions and the outlines of its own sounds.
 - `collage.fx` is a move: it adds a stock Live device to a collage lane's track and sets its values (one amount and
   one character per effect, zpkt.app.collage_moves), as a batch of `live.change` would, with one History row. It is
   held to collage lanes, so unlike `live.change` it is the person's only: an agent that wants an effect there sends
@@ -200,6 +204,8 @@ EFFECTS: dict[str, Effect] = {
     # tidying a MIDI clip's notes (zpkt.app.tidy_commands)
     "midi.look": "read",
     "midi.tidy": "move",
+    "lane.read": "read",
+    "lane.put": "move",
     # the timeline's own state (zpkt.app.line_commands): a file of the app's, one History row a change
     "line.read": "read",
     "line.apply": "make",
