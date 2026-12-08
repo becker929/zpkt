@@ -6,7 +6,8 @@
 `arrangement.clips` is one read of Live: for every arrangement clip of the tracks /line/ shows (by the region ids of
 arrangement.read, "t3@16"), an audio clip's file and how its file maps onto beats (its warp markers, or, unwarped,
 the seconds it plays from), or a MIDI clip's notes ([pitch, start, length, velocity] in the clip's own beats, only
-those it plays, at most MAX_NOTES a clip). Warp markers are [seconds into the file, clip beat]; a clip's beat b lies
+those it plays, at most MAX_NOTES a clip; on a track with a drum rack, also "pads": {pitch: the pad's name}, so the
+clip's page can name the rows and write a drum staff). Warp markers are [seconds into the file, clip beat]; a clip's beat b lies
 at arrangement beat start + b - sm (looping: the span ls..le repeats from sm on). It is kept until the arrangement is read again (Live said something
 changed). `arrangement.peaks` is the outline of one audio file a clip plays: the loudest sample per 1/RATE s, scaled
 to 0..255, kept per file. Only files that a clip of the open set plays are read.
@@ -38,6 +39,12 @@ _out = {}
 for _i, _t in enumerate(song.tracks):
     if _t.name.startswith("mon ") or _t.is_foldable:
         continue
+    _rack = None
+    if _t.has_midi_input:
+        for _dv in _t.devices:
+            if _dv.can_have_drum_pads:
+                _rack = _dv
+                break
     for _c in _t.arrangement_clips:
         _k = "t%d@%s" % (_i, repr(float(_c.start_time)))
         _d = {"start": float(_c.start_time), "end": float(_c.end_time), "sm": float(_c.start_marker),
@@ -56,6 +63,13 @@ for _i, _t in enumerate(song.tracks):
             except Exception:
                 pass
             _d["notes"] = _ns
+            if _rack is not None:
+                _d["pads"] = {}
+                for _p in sorted({n[0] for n in _ns}):
+                    try:
+                        _d["pads"][str(_p)] = str(_rack.drum_pads[_p].name)
+                    except Exception:
+                        pass
         _out[_k] = _d
 result = json.dumps(_out)"""
 

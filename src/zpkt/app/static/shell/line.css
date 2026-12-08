@@ -158,3 +158,39 @@ body.closed #cmd,body.closed header{visibility:hidden}
 @media (prefers-color-scheme:dark){#mq.think{color:var(--pin)}#mq.act{color:#ffa64d}}
 #mq .gap{display:inline-block;width:48px}
 #cmdsec:empty{display:none}
+
+/* one clip in detail, over the timeline: a head (back, name, Roll | Score), bar numbers, then the roll, the score or
+   the waveform, filling what is left */
+#tlclip{position:absolute;inset:0;z-index:12;background:var(--c1);display:flex;flex-direction:column;border-radius:10px;overflow:hidden}
+#tlclip[hidden]{display:none}
+#tlclip .ch{flex:none;display:flex;align-items:center;gap:8px;padding:6px 8px;min-height:48px}
+#tlclip .cn{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+#tlclip .cn b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+#tlclip .cn .cd{flex:none;width:10px;height:10px;border-radius:3px}
+#tlclip .cn small{font:10px ui-monospace,Menlo,monospace;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tlclip .cseg{flex:none;display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#tlclip .cseg button{min-height:40px;min-width:56px;padding:0 10px;border:0;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+#tlclip .cseg button+button{border-left:1px solid var(--line)}
+#tlclip .cseg button[aria-pressed="true"]{background:var(--acc);color:var(--acc-ink);font-weight:600}
+#tlclip .cb{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 8px 8px}
+#tlclip .cnums{flex:none;position:relative;height:14px;margin-left:52px;font:9px ui-monospace,Menlo,monospace;color:var(--mute)}
+#tlclip .cnums i{position:absolute;top:0;font-style:normal;padding-left:3px}
+#tlclip .cplot{flex:1;min-height:0;display:flex}
+#tlclip .ckeys{flex:none;width:52px;position:relative;font:9px ui-monospace,Menlo,monospace;color:var(--mute)}
+#tlclip .ckeys.pads{font-family:inherit;font-size:10px}
+#tlclip .ckeys i{position:absolute;right:6px;left:0;transform:translateY(-50%);font-style:normal;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1}
+#tlclip .ckeys i.c{color:var(--ink)}
+#tlclip .cgrid{flex:1;min-width:0;position:relative;border:1px solid var(--cl);border-radius:4px;background:var(--c2);overflow:hidden}
+#tlclip .cgrid.wav{background:var(--c1)}
+#tlclip .cgrid>i{position:absolute;top:0;bottom:0;width:0;border-left:1px solid var(--hair);pointer-events:none}
+#tlclip .cgrid>i.br{border-left-color:var(--k3)}
+#tlclip .cgrid>i.bt{opacity:.6}
+#tlclip .cgrid svg{position:absolute;inset:0;width:100%;height:100%}
+#tlclip .cgrid .bk rect{fill:var(--well);opacity:.45}
+#tlclip .cgrid .nn rect{fill:var(--c,#999);stroke:rgba(0,0,0,.45);stroke-width:1px;vector-effect:non-scaling-stroke}
+#tlclip .cgrid.wav path{fill:var(--c,#999);stroke:rgba(0,0,0,.35);stroke-width:.5px;vector-effect:non-scaling-stroke}
+#tlclip .cgrid>.cph{border-left:2px solid var(--pin);z-index:1}
+#tlclip .cgrid>.cph[hidden]{display:none}
+#tlclip .cscore{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;background:var(--c1);color:var(--ink)}
+#tlclip .cwait{flex:1;background:repeating-linear-gradient(90deg,var(--c2) 0 8px,transparent 8px 16px)}
+.trk .rg[data-r]{cursor:pointer}

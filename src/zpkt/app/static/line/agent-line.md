@@ -40,7 +40,9 @@ Bars are counted from 1, both ends included. `tone` is "acc" (lime, the default)
 
 The page reads Live's tracks, clips and locators again whenever they change, so a change you make in Live shows by
 itself. The marks, notes and lanes belong to the song that is open: a new version (Save as) starts with a copy.
-The person's last line says the set, the bars in view, and the marks and lanes up now.
+The person's last line says the set, the bars in view, and the marks and lanes up now. When they have a clip
+open (its notes as a roll or a score, or its waveform), it also says `clip open: track / clip, bars`: "this clip"
+and "these notes" mean that one.
 
 ## Templates
 
