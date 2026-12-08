@@ -277,6 +277,8 @@ class Desk:
         self._meter_tool: Any = None
         self._ensured = self._started = False  # the supervisor's: monitor tracks made, start checkpoint taken
         self._stale_reload_at = 0.0  # when the supervisor last reloaded a pager Live raised from
+        # when a person last used a page through the tailnet (the phone): a monkey test yields to it (contrib/monkey)
+        self.person_at = 0.0
         self._analysis: tuple[tuple[Path, float] | None, dict[str, Any]] = (None, {"sources": {}})
         self.monitor = Monitor(self)
         self.abilities = abilities.Store(settings.abilities_dir)  # code you allowed an agent to run for good
@@ -339,6 +341,7 @@ class Desk:
             "gains": gains,
             "song": song,
             "open_set": state.get("set") or "",
+            "person_at": self.person_at,
             "desk_set": self.settings.set_name,
             "steps": self.steps_now(),
         }
