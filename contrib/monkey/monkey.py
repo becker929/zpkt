@@ -38,8 +38,8 @@ APP = "http://127.0.0.1:8985"
 HOME = Path("/Volumes/my_awesome_disk/internal-offload-2026-11-28/_agent_scratch/monkey")
 STATE, LOG, LOCK, REPORTS = HOME / "state.json", HOME / "monkey.log", HOME / "LOCK", HOME / "reports"
 MUSIC_FLAG = Path("~/.config/zpkt/working-on-music").expanduser()
-IDLE_S = 45 * 60  # to start: this long with no keyboard or mouse
-BACK_S = 60  # while running: input this recent means he is back
+IDLE_S = 30  # to start: this long with no keyboard or mouse (Anthony, 8 December 2026: "30s idle for now"; was 45 min)
+BACK_S = 60  # while running with no LOCK to date the run: input this recent means he is back
 PHONE_S = 15 * 60  # a page used from the phone this recently: he is around
 LAB = "lab_monkey_"
 PORT = 8932
@@ -123,8 +123,10 @@ def away(running: bool = False) -> dict[str, Any]:
     idle = idle_s()
     state = app_state()
     phone = time.time() - float((state or {}).get("person_at") or 0.0)
+    # while running: any input since the run began (the LOCK's age) means he is back
+    need = (time.time() - LOCK.stat().st_mtime if LOCK.exists() else BACK_S) if running else IDLE_S
     checks = [
-        (idle >= (BACK_S if running else IDLE_S), f"the Mac was used {idle:.0f} s ago"),
+        (idle >= need, f"the Mac was used {idle:.0f} s ago"),
         (not MUSIC_FLAG.exists(), "he is working on music (the flag is on)"),
         (state is not None and bool(state.get("attached")), "the app is not attached to Live"),
         (phone >= PHONE_S, f"a page was used from the phone {phone:.0f} s ago"),
