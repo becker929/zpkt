@@ -1,9 +1,11 @@
-"""`zpkt build ...`: build a song from a spec through the app, as an agent (zpkt.app.songbuild)."""
+"""`zpkt build ...`: build a song from a spec through the app, as an agent (zpkt.app.songbuild), or render it with
+MotL's engine and no Live (`--engine`, zpkt.engine)."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import typer
 
@@ -24,17 +26,48 @@ def check(spec: Path) -> None:
 
 
 @app.command("run")
-def run(spec: Path, out: Path = typer.Option(..., help="Folder for build.json and the bounced WAVs.")) -> None:
+def run(
+    spec: Path,
+    out: Path = typer.Option(..., help="Folder for build.json and the bounced WAVs."),
+    engine: str = typer.Option(
+        "",
+        help="Render with this engine command (MotL's `engine`, or `python3 -I .../targets/engine.py`) in place of "
+        "Live: no Live and no app. Its kits come from Live's Core Library; see zpkt.engine.",
+    ),
+    library: list[Path] = typer.Option(
+        [],
+        help="With --engine: a library to find kits and their samples in (the Core Library of the rig's Live app "
+        "when none is given). May be given more than once.",
+    ),
+    audio_log: Path | None = typer.Option(
+        None, help="With --engine: the audio log to write the files' sheets to (the rig's when not given)."
+    ),
+) -> None:
     """Build the spec's song (song_mossy_<id>) through the running app as the agent, bounce it, copy the files to
-    OUT. Stops at the first step that fails; OUT/build.json says which."""
+    OUT. Stops at the first step that fails; OUT/build.json says which. With --engine, render it with that engine
+    instead (zpkt.engine): no Live, no app; OUT gets project.txt, the samples, the files and build.json."""
     from zpkt.app import songbuild
 
     try:
-        data = songbuild.run(spec, out)
+        data = _engine(spec, out, engine, library, audio_log) if engine else songbuild.run(spec, out)
     except (songbuild.SpecError, songbuild.BuildFailed) as exc:
         print(f"build failed: {exc}")
         raise typer.Exit(1) from exc
-    print(json.dumps({"song": data.get("song"), "files": [f.get("copied") for f in data.get("files", [])]}))
+    said = {"song": data.get("song"), "files": [f.get("copied") for f in data.get("files", [])]}
+    if engine:
+        said |= {"rendered_by": "engine", "skipped": len(data.get("skipped", [])), "took_s": data.get("took_s")}
+    print(json.dumps(said))
+
+
+def _engine(spec: Path, out: Path, engine: str, library: list[Path], audio_log: Path | None) -> dict[str, Any]:
+    import shlex
+
+    from zpkt.app import audiolog
+    from zpkt.engine import render
+    from zpkt.live import config
+
+    log = audio_log if audio_log is not None else config.rig().data_dir / audiolog.FILE
+    return render.run_file(spec, out, shlex.split(engine), libraries=library or None, audio_log=log)
 
 
 def main() -> None:

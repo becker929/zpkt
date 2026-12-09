@@ -9,6 +9,7 @@ Live's object model cannot make them: a Serum 2 preset (zpkt.live.serum2) and Ar
 again (song.reload).
 
     zpkt build run SPEC.json --out DIR            build, bounce, and write DIR/build.json with every step
+    zpkt build run SPEC.json --out DIR --engine CMD   render it with MotL's engine instead: no Live, no app
     zpkt build check SPEC.json                    check the spec only
 
 The spec (JSON):
@@ -38,6 +39,17 @@ steps.write and stamped onto the bars in "repeat" with steps.paint; "lines" with
 
 The builder stops at the first step that fails and says which; build.json has every step it asked for, its answer
 and its time, and the bounced files' paths and short sheets. A song that was started stays, for a person to look at.
+
+With `--engine CMD` (zpkt.engine) the same spec is rendered by MotL's `engine` (CMD is its command: the compiled
+program, or `python3 -I .../targets/engine.py`, the reference) and nothing asks Live or the app. The patterns, paints
+and lines become the same notes the app would write; a kit's pads play the samples of Live's own Drum Rack preset
+(the one sample each pad plays at velocity 100, converted to 48 kHz with ffmpeg into DIR/samples, and its choke
+groups); every instrument (Operator, Serum 2, any) is the engine's one synth; the mix and the stems are measured with
+the same short sheet as a bounce. It plays automation of a track's volume, pan and sends A and B, and a synth's
+cutoff (Operator's filter frequency, Serum 2's "Filter 1 Freq"). It skips, and lists in build.json's `skipped`,
+Serum 2's presets, mods and params and any other automation; each pad's own processing (tuning, envelopes, filter,
+effects) is listed in `ignored`, and notes past the song's end in `dropped_notes`. build.json has the same shape,
+with `rendered_by: "engine"`.
 """
 
 from __future__ import annotations

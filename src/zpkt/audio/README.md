@@ -51,6 +51,8 @@ window of a file: `brief(path, start_s, end_s)` (LUFS, true peak, peak, RMS, cre
 sub under 60 Hz, low to 250, mid to 2000, high to 6000, air above; stereo correlation and width),
 `spectrum` (third octaves), `over_time(path, step_s)` (RMS and peak per step) and `difference(a, b)`. It is a
 quick reading, not one of the calibrated meters: the app's `render.bounce` and `render.measure` answer with it.
+`short_sheet(path)` is a bounce's whole answer for one file (`brief` and the `crush` check), shared by Live's bounce
+and zpkt.engine's render.
 
 `uv run ears calibrate` runs every known-answer check and writes
 [`ears/mlab/calibration/CALIBRATION.md`](../../../ears/mlab/calibration/CALIBRATION.md).
