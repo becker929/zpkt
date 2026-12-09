@@ -314,6 +314,11 @@ def metronome(song, on: bool) -> dict[str, Any]:
     return {"metronome": bool(song.metronome)}
 
 
+def lane_indexes(song) -> list[int]:
+    """The indexes of the set's collage lanes, in track order."""
+    return [i for i, t in enumerate(song.tracks) if is_lane(t)]
+
+
 class NotALane(Exception):
     pass
 

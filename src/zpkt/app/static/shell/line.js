@@ -398,7 +398,7 @@
         const px = wb(to - from) * cw;
         return `<i class="rg ${r.muted ? "muted" : ""} ${px < 36 ? "nn" : ""}" data-r="${esc(r.id)}" style="left:${pct(xb(from))};width:${pct(wb(to - from))};${r.color ? `--c:${esc(r.color)}` : ""}" title="${esc(r.name)}"><span>${esc(r.name)}</span>${inside(r, from, to, px)}</i>`;
       }).join("");
-      const lane = t.midi ? "" : ` data-lane="${esc(t.id.slice(1))}" role="button" tabindex="0" aria-label="Edit the lane ${esc(t.name)}"`;  // an audio lane's name opens the lane editor (lane.js)
+      const lane = !t.lane ? "" : ` data-lane="${esc(t.id.slice(1))}" role="button" tabindex="0" aria-label="Edit the lane ${esc(t.name)}"`;  // a collage lane's name opens the lane editor (lane.js); no other track's can be edited there
       return `<div class="row trk ${t.muted ? "muted" : ""}"><span class="ln"${lane} title="${esc(t.name)}"><i class="cd" style="background:${esc(t.color || "#999")}"></i>${esc(t.name)}</span><div class="tr"><div class="tx">${rg}</div></div></div>`;
     }).join("") + `</div></div>`;
   }
@@ -995,7 +995,7 @@
       return;
     }
     const cur = L.projects && L.projects.current;
-    const projs = ((L.projects && L.projects.projects) || []).map(p => {
+    const items = ((L.projects && L.projects.projects) || []).map(p => {
       const last = p.steps.reduce((a, st, i) => (st.set ? i : a), -1), here = p.id === cur;
       const keys = p.steps.map((st, i) => {
         const next = here && i === last + 1 && p.state === "open";
@@ -1003,14 +1003,28 @@
         return `<button type="button" class="k ${st.open ? "on" : ""} ${next ? "next" : ""}" ${what} aria-label="${esc(p.title)}, step ${esc(st.numeral)} ${esc(st.title)}${st.open ? ": open now" : next ? ": start it from this set" : ""}">${esc(st.numeral)}</button>`;
       }).join("");
       return `<div class="row2"><span class="nm">${esc(p.title)}${p.state !== "open" ? `<small>${esc(p.state)}</small>` : ""}</span><span class="steps">${keys}</span></div>`;
-    }).join("");
-    const songs = d.songs.map(x => `<div class="row2"><span class="nm">${esc(x.title)}<small>${esc(x.name)}</small></span>${x.current && !closed ? '<span class="busy">open</span>' : x.current ? `<button type="button" class="k on" data-s="reopen" data-name="${esc(x.name)}" ${off}>Open</button>` : `<button type="button" class="k" data-s="open" data-name="${esc(x.name)}" ${off}>Open</button>`}</div>`).join("");
+    });
+    items.push(...d.songs.map(x => `<div class="row2"><span class="nm">${esc(x.title)}<small>${esc(x.name)}</small></span>${x.current && !closed ? '<span class="busy">open</span>' : x.current ? `<button type="button" class="k on" data-s="reopen" data-name="${esc(x.name)}" ${off}>Open</button>` : `<button type="button" class="k" data-s="open" data-name="${esc(x.name)}" ${off}>Open</button>`}</div>`));
     const typed = $("#lsname") ? $("#lsname").value : "";  // a redraw (the song changed elsewhere) keeps what is typed
     const empty = L.songs ? "No songs yet." : L.songsFailed ? "" : "Loading";
     const failed = L.songsFailed ? `<div class="row2 failed" role="status"><span class="nm">The app did not answer.</span><button type="button" class="k" data-s="retry">Try again</button></div>` : "";
-    el.innerHTML = head + form + `<div class="rows">${failed}${projs}${songs || (empty ? `<div class="row2"><span class="nm">${empty}</span></div>` : "")}</div>`;
-    const rows = el.querySelector(".rows");  // what does not fit is left off: nothing scrolls
-    while (rows.children.length > 1 && rows.scrollHeight > rows.clientHeight + 1) rows.lastElementChild.remove();
+    // Nothing scrolls: the rows that fit, from L.songsFrom, and when some are left off a last row with More (the
+    // next rows) and First (back to the top)
+    const from = Math.max(0, Math.min(L.songsFrom || 0, items.length - 1));
+    el.innerHTML = head + form + `<div class="rows">${failed}${items.length ? "" : empty ? `<div class="row2"><span class="nm">${empty}</span></div>` : ""}</div>`;
+    const rows = el.querySelector(".rows"), over = () => rows.scrollHeight > rows.clientHeight + 1;
+    let shown = 0;
+    for (const html of items.slice(from)) {
+      rows.insertAdjacentHTML("beforeend", html); shown++;
+      if (over() && shown > 1) { rows.lastElementChild.remove(); shown--; break; }
+    }
+    if (from > 0 || from + shown < items.length) {
+      const nav = () => `<div class="row2 more"><span class="nm">${from + 1}–${from + shown} <small>of ${items.length}</small></span>`
+        + (from > 0 ? `<button type="button" class="k" data-s="first">First</button>` : "")
+        + (from + shown < items.length ? `<button type="button" class="k" data-s="more" data-to="${from + shown}">More</button>` : "") + `</div>`;
+      rows.insertAdjacentHTML("beforeend", nav());
+      while (over() && shown > 1) { rows.lastElementChild.remove(); rows.lastElementChild.remove(); shown--; rows.insertAdjacentHTML("beforeend", nav()); }
+    }
     if ($("#lsname")) { $("#lsname").value = typed; if (!busy) $("#lsname").focus({preventScroll: true}); }
   }
   // Close (Anthony, 5 December 2026: save, then back to the song list). Live always has a set open, so closing is
@@ -1046,7 +1060,13 @@
     else { setClosed(""); L.sheet = false; caption({bar: null, cmd: label, say: `Now on ${titleOf(r.body.name) || r.body.name}.`}); }
     loadSongs();
   }
-  $("#lset").addEventListener("click", () => { L.sheet = L.sheet ? false : "main"; sheet(); if (L.sheet) loadSongs(); });
+  $("#lset").addEventListener("click", () => { L.sheet = L.sheet ? false : "main"; L.songsFrom = 0; sheet(); if (L.sheet) loadSongs(); });
+  // Esc hides the sheet (not the list that stands in for a closed song): before the lane editor's Esc, so one Esc
+  // closes the top one only
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !L.sheet || L.sheet === "closed" || e.target.id === "lsname") return;
+    e.stopImmediatePropagation(); L.unsaved = null; L.sheet = false; sheet();
+  });
   $("#lsheet").addEventListener("click", e => {
     const b = e.target.closest("[data-s]");
     if (!b || b.disabled) return;
@@ -1057,6 +1077,7 @@
     else if (w === "shut") shut();
     else if (w === "reopen") { setClosed(""); L.sheet = false; sheet(); caption({bar: null, cmd: "Open", say: `Now on ${titleOf(b.dataset.name)}.`}); }
     else if (w === "back") { L.sheet = L.closed ? "closed" : "main"; sheet(); }
+    else if (w === "more" || w === "first") { L.songsFrom = w === "more" ? +b.dataset.to : 0; sheet(); }
     else if (w === "retry") { L.songsFailed = false; sheet(); loadSongs(); }
     else if (w === "saveas" || w === "new") { L.sheet = w; sheet(); }
     else if (w === "save") songCmd("song.save", {}, "Saving");

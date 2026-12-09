@@ -54,6 +54,7 @@ from zpkt.app.monitor import Monitor
 from zpkt.app.mounts import Mounts
 from zpkt.audio.levels import rms_to_db
 from zpkt.live import changes, config, desk_pager, loudness, meter, monitor_tracks, openset
+from zpkt.live import collage as live_collage
 from zpkt.live import state as live_state
 from zpkt.live import steps as live_steps
 from zpkt.live import writes as live_writes
@@ -477,7 +478,10 @@ class Desk:
         per_bar = deskstate.song_facts(state)["beats_per_bar"]
         # which tracks take MIDI, and which of those play a Drum Rack: one more short read (zpkt.live.steps)
         midi = {t["index"]: t["drum_rack"] for t in live_steps.midi_tracks(self.conn)} if text else {}
-        view = deskstate.arrangement_view(json.loads(text) if text else {}, state.get("set") or "", per_bar, midi)
+        lanes = set(live_collage.lane_indexes(self.conn)) if text else set()  # the tracks the lane editor can edit
+        view = deskstate.arrangement_view(
+            json.loads(text) if text else {}, state.get("set") or "", per_bar, midi, lanes
+        )
         with self.lock:
             self._arrangement = view
         return view

@@ -9,7 +9,7 @@ mutable copy, its lock and the I/O.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any, TypedDict
 
 from zpkt.app import protocol as P
@@ -227,12 +227,17 @@ def colour(value: Any) -> str:
 
 
 def arrangement_view(
-    read: Mapping[str, Any], set_name: str, per_bar: float, midi: Mapping[int, bool] | None = None
+    read: Mapping[str, Any],
+    set_name: str,
+    per_bar: float,
+    midi: Mapping[int, bool] | None = None,
+    lanes: Collection[int] = (),
 ) -> dict[str, Any]:
     """The song in Live as the page draws it, from the pager's read: one lane per track, its arrangement clips as
     regions in beats, the locators, and how many bars it all spans. A region has an id that holds while it stays
     where it is ("t3@16": track 3, starting at beat 16), so it can be edited by id later. `midi` is {a MIDI
-    track's index: whether it plays a Drum Rack}: each track says "midi" and "drum_rack" from it."""
+    track's index: whether it plays a Drum Rack}: each track says "midi" and "drum_rack" from it. `lanes` are the
+    collage lanes' indexes: each track says "lane" (the lane editor can edit it)."""
     midi = midi or {}
     tracks = []
     end = float(read.get("length") or 0.0)
@@ -258,6 +263,7 @@ def arrangement_view(
                 "muted": bool(t.get("mute")),
                 "midi": t["i"] in midi,
                 "drum_rack": bool(midi.get(t["i"])),
+                "lane": t["i"] in lanes,
                 "regions": regions,
             }
         )

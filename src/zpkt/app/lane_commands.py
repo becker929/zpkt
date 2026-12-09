@@ -112,7 +112,9 @@ def words(role: str, old: list[dict[str, Any]], new: list[dict[str, Any]], per: 
         cut = max(now[i]["at"] for i in came)
         return f"Split {name(was[went[0]])} at {collage_commands.where(cut, per)}"
     if went and not came:
-        return f"Removed {name(was[went[0]])}"
+        if not now:
+            return f"Emptied the {role} lane"
+        return f"Removed {name(was[went[0]])}" if len(went) == 1 else f"Removed {len(went)} clips from {role}"
     for i, r in now.items():
         o = was.get(i)
         if o is None:

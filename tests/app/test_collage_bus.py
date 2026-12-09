@@ -742,3 +742,15 @@ def test_a_clip_may_not_start_far_past_the_songs_end(coll):
     assert ask(coll, "collage.add", {"track": syn1, "sound": "hit", "at": last * per})[0] == 400
     code, got = ask(coll, "collage.move", {"track": syn1, "start": 0.0, "to": (last - 1) * per})
     assert code == 200, got
+
+
+def test_a_move_to_where_the_clip_is_makes_no_row_and_a_negative_beat_says_so(coll):
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    n = len(coll.desk.history.entries)
+    code, got = ask(coll, "collage.move", {"track": syn1, "start": 8.0, "to": 8.0})
+    assert code == 200 and got["entry"] is None and len(coll.desk.history.entries) == n
+    code, got = ask(coll, "collage.move", {"track": syn1, "start": 8.0, "to": -8})
+    assert code == 400 and got["error"] == "'to' is -8: a beat from 0, the song's start"
+    code, got = ask(coll, "collage.move", {"track": syn1, "start": 8.0})
+    assert code == 400 and "needs 'to'" in got["error"]

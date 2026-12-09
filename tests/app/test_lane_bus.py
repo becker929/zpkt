@@ -158,3 +158,14 @@ def test_a_region_moved_far_past_the_songs_end_is_refused(one):
     (pad,) = got["regions"]
     code, out = put(one, got, [{**pad, "at": 10000.0}])
     assert code == 400 and "past the song's end" in out["error"] and live_clips(one) == [(0.0, "pad.w")]
+
+
+def test_emptying_a_lane_says_so(one):
+    from zpkt.app import lane_commands
+
+    a = {"id": "a", "name": "Pad", "at": 0.0}
+    b = {"id": "b", "name": "Hit", "at": 4.0}
+    assert lane_commands.words("Synths", [a, b], [], 4.0) == "Emptied the Synths lane"
+    assert lane_commands.words("Synths", [a, b], [b], 4.0) == "Removed Pad"
+    c = {"id": "c", "name": "Ok", "at": 8.0}
+    assert lane_commands.words("Synths", [a, b, c], [c], 4.0) == "Removed 2 clips from Synths"
