@@ -139,6 +139,10 @@ def put(desk: Desk, cmd: Command) -> Reply:
         regions = live_lane.check(cmd.args.get("regions"), _sources(old), found["tempo"])
     except ValueError as exc:
         raise BadRequest(str(exc)) from None
+    was = {round(float(r["at"]), 6) for r in old}
+    for r in regions:  # a clip moved (or new) past the song's end is refused; one already there may stay
+        if round(float(r["at"]), 6) not in was:
+            collage_commands.within_song(desk, float(r["at"]))
     return _apply(desk, cmd, found, lane, old, regions)
 
 

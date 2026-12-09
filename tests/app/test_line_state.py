@@ -90,3 +90,20 @@ def test_a_new_version_starts_with_a_copy_of_the_timeline(rig):
     assert line_commands.copy(was, "song_v2") is True
     assert line_commands.load("song_v2")["marks"][0]["label"] == "intro"
     assert line_commands.copy(was, was) is False and line_commands.copy("song_none", "song_v3") is False
+
+
+def test_a_stale_undo_steps_nothing_and_an_empty_one_says_so(rig):
+    """A page that missed History updates names the row it saw (expect): the app steps nothing and says what is next
+    now. Undo or redo with nothing to step is refused, never a quiet ok (monkey run, 8 December 2026)."""
+    ask(rig, "line.apply", {"actions": [{"do": "note", "bars": 3, "label": "first"}], "words": "First"})
+    seen = rig.desk.history.view()["undo"]["id"]
+    ask(rig, "line.apply", {"actions": [{"do": "note", "bars": 5, "label": "second"}], "words": "Second"})
+    code, out = ask(rig, "history.undo", {"expect": seen})
+    assert code == 409 and not out["ok"] and "Second" in out["error"] and out["next"]["words"] == "Second"
+    assert len(state(rig)["notes"]) == 2  # nothing undone
+    code, out = ask(rig, "history.undo", {"expect": out["next"]["id"]})
+    assert code == 200 and out["words"] == "Second" and len(state(rig)["notes"]) == 1
+    assert ask(rig, "history.redo", {"expect": "x"})[0] == 400
+    assert ask(rig, "history.redo")[0] == 200
+    code, out = ask(rig, "history.redo")
+    assert code == 409 and out["error"] == "Nothing to redo" and len(state(rig)["notes"]) == 2

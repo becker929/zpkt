@@ -151,3 +151,10 @@ def test_a_lane_live_left_half_written_gets_a_history_row_that_undo_puts_back(on
     assert live_clips(one) != before
     monkeypatch.setattr(live_collage, "put_lane", real)
     assert ask(one, "history.undo", {})[0] == 200 and live_clips(one) == before
+
+
+def test_a_region_moved_far_past_the_songs_end_is_refused(one):
+    got = read(one)
+    (pad,) = got["regions"]
+    code, out = put(one, got, [{**pad, "at": 10000.0}])
+    assert code == 400 and "past the song's end" in out["error"] and live_clips(one) == [(0.0, "pad.w")]

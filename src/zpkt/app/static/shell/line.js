@@ -26,7 +26,7 @@
     try {
       const r = await fetch("/api/command", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({kind, args})});
       return {ok: r.ok, body: await r.json()};
-    } catch (e) { return {ok: false, body: {error: "The app did not answer."}}; }
+    } catch (e) { return {ok: false, offline: true, body: {error: "The app did not answer."}}; }
   }
 
   // ---- geometry ---------------------------------------------------------------------------------------------------
@@ -940,13 +940,15 @@
     $("#lundo").setAttribute("aria-label", h.can_undo ? `Undo ${histWords(h.undo)}`.trim() : "Undo");
     $("#lredo").setAttribute("aria-label", h.can_redo ? `Redo ${histWords(h.redo)}`.trim() : "Redo");
   }
+  // The row this page shows next goes with the ask (expect): when another tab, an agent or the MiniLab moved History
+  // on, the app steps nothing and says what is next now. The caption names the row the app stepped, from its reply.
   async function step(kind) {
-    const undo = kind === "history.undo", what = histWords(L.hist && L.hist[undo ? "undo" : "redo"]);
+    const undo = kind === "history.undo", next = L.hist && L.hist[undo ? "undo" : "redo"];
     stepping = true; undoKeys();
-    const r = await command(kind);
+    const r = await command(kind, next && next.id != null ? {expect: next.id} : {});
     stepping = false;
     if (!r.ok) caption({bar: null, cmd: undo ? "Undo" : "Redo", say: r.body.error || "That did not work."}, true);
-    else caption({bar: null, cmd: undo ? "Undone" : "Redone", say: [what || "the last change", ...(r.body.notes || [])].join(" ")});
+    else caption({bar: null, cmd: undo ? "Undone" : "Redone", say: [r.body.words || "the last change", ...(r.body.notes || [])].join(" ")});
     if (!(await loadHist())) undoKeys();  // offline: the keys as History last was, and History asked again
   }
   $("#lundo").addEventListener("click", () => step("history.undo"));
@@ -1084,7 +1086,7 @@
     // the app answers again after a lost connection: what may have changed meanwhile is read again
     let lost = false;
     es.onerror = () => { lost = true; };
-    es.onopen = () => { if (!lost) return; lost = false; readSong(); loadLine(); loadHist(); loadSongs(); };
+    es.onopen = () => { if (!lost) return; lost = false; readSong(); loadLine(); loadHist(); loadSongs(); if (window.zpktLane) window.zpktLane.refresh(); };
     es.onmessage = ev => {
       const m = JSON.parse(ev.data);
       if (m.t === "full") { L.state = m.state || {}; facts(); head(); }

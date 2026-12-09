@@ -22,7 +22,7 @@
   const pct = v => `${v.toFixed(4)}%`;
   const MIN_S = 0.02;  // the shortest region, seconds (zpkt.live.collage.MIN_SECONDS)
   const DB = [-70, 24];
-  const N = {track: null, name: "", color: "", lane: null, regions: [], sel: null, view: null, busy: false, drag: null, error: ""};
+  const N = {track: null, name: "", color: "", lane: null, regions: [], got: [], sel: null, view: null, busy: false, drag: null, error: ""};
 
   const tempo = () => +(N.lane && N.lane.tempo) || +L.state.tempo || 120;
   const per = () => (N.lane && N.lane.beats_per_bar) || L.per();
@@ -130,7 +130,8 @@
     const sub = el.querySelector(".cn small");
     if (N.error) sub.textContent = N.error;
     else sub.textContent = N.lane ? `${N.regions.length} ${N.regions.length === 1 ? "clip" : "clips"}` : "";
-    if (!N.lane || !N.view) { p.querySelector(".lin").innerHTML = `<div class="cwait"></div>`; return; }
+    p.classList.toggle("busy", N.busy);
+    if (!N.lane || !N.view) { p.querySelector(".lin").innerHTML = `<div class="cwait"></div>`; sel(); playhead(true); return; }
     const [v0, v1] = N.view, W = p.clientWidth, xf = overlaps();
     // bars
     const bpx = W / (v1 - v0) * per(), every = [1, 2, 4, 8, 16, 32, 64].find(k => bpx * k >= 28) || 128;
@@ -160,12 +161,11 @@
         + `</div>`;
     }).join("");
     p.querySelector(".lin").innerHTML = grid + body;
-    p.classList.toggle("busy", N.busy);
     sel();
     playhead(true);
   }
   function sel() {
-    const r = byId(N.sel), box = $("#tllane .lsel");
+    const r = N.lane && byId(N.sel), box = $("#tllane .lsel");
     if (!box) return;
     if (!r) { box.innerHTML = ""; box.classList.add("none"); return; }
     box.classList.remove("none");
@@ -196,14 +196,28 @@
   function tickHead() { if (N.track != null) { playhead(false); requestAnimationFrame(tickHead); } }
 
   // ---- reading and writing ---------------------------------------------------------------------------------------
+  // A read the app did not answer (a network blip) keeps the lane as the app last had it, never an edit that was
+  // not sent, and asks again every few seconds until the app answers (and at once when the page reconnects).
+  let readRetry = 0;
   async function read() {
-    const keep = byId(N.sel);
-    const r = await L.command("lane.read", {track: N.track});
-    if (N.track == null) return;
-    if (!r.ok) { N.lane = null; N.error = r.body.error || "The lane could not be read."; N.view = N.view || [0, 16 * per()]; draw(); return; }
+    clearTimeout(readRetry); readRetry = 0;
+    const keep = byId(N.sel), track = N.track;
+    const r = await L.command("lane.read", {track});
+    if (N.track !== track) return;
+    if (!r.ok) {
+      N.error = r.body.error || "The lane could not be read.";
+      if (r.offline) {
+        N.regions = N.got.map(x => ({...x}));
+        readRetry = setTimeout(() => { if (N.track === track && !N.drag && !N.busy) read(); }, 3000);
+      } else N.lane = null;
+      N.view = N.view || [0, 16 * per()];
+      draw();
+      return;
+    }
     N.error = "";
     N.lane = r.body; N.name = r.body.name || N.name;
-    N.regions = r.body.regions.map(x => ({...x}));
+    N.got = r.body.regions.map(x => ({...x}));
+    N.regions = N.got.map(x => ({...x}));
     if (keep) {  // the chosen clip stays chosen: the same sound nearest where it was
       const same = N.regions.filter(x => x.source === keep.source && Math.abs(x.at - keep.at) < 1e-3);
       N.sel = same.length ? same[0].id : (byId(keep.id) ? keep.id : null);
@@ -367,7 +381,7 @@
   });
 
   function open(track, name, color) {
-    N.track = track; N.name = name; N.color = color; N.lane = null; N.regions = []; N.sel = null; N.error = "";
+    N.track = track; N.name = name; N.color = color; N.lane = null; N.regions = []; N.got = []; N.sel = null; N.error = "";
     N.view = null; N.busy = false;
     const tl = $("#tl"); tl.scrollTop = 0; tl.scrollLeft = 0;  // the header (and Back) on screen, whatever focus scrolled
     shell(); draw(); read();
@@ -377,7 +391,7 @@
     // a change still waiting for its run to end (the gain keys) is sent now, not dropped: Back within 450 ms of a
     // gain key lost it. Not when another song is open (`send` false): the lane is not there any more.
     if (send && timer && N.lane && N.track != null) { clearTimeout(timer); timer = 0; put().then(said); }
-    N.track = null; N.lane = null; N.drag = null; clearTimeout(timer); timer = 0;
+    N.track = null; N.lane = null; N.got = []; N.drag = null; clearTimeout(timer); timer = 0; clearTimeout(readRetry); readRetry = 0;
     const el = $("#tllane"); el.hidden = true; el.innerHTML = "";
   }
   document.addEventListener("keydown", e => { if (e.key === "Escape" && N.track != null && !e.target.closest("input")) close(); });
