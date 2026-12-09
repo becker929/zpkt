@@ -614,10 +614,7 @@
     if (e.target.closest("#tlclip")) { const k = e.target.closest("[data-c]"); if (k) clipKey(k.dataset.c); return; }
     if (e.target.closest("#tllane")) return;  // lane.js has its own hands
     const ln = e.target.closest(".ln[data-lane]");
-    if (ln && window.zpktLane) {  // Anthony, 7 December 2026: the lane editor opens from the lane, not from a clip
-      const t = L.song && L.song.tracks.find(x => x.id === `t${ln.dataset.lane}`);
-      return window.zpktLane.open(+ln.dataset.lane, t ? t.name : "", t ? t.color : "");
-    }
+    if (ln) return openLane(+ln.dataset.lane);  // the keyboard's (Enter or Space); a touch or the mouse opened it on the lift
     if (L.dragged) { L.dragged = false; return; }  // the end of a drag or a pinch is not a tap
     const zb = e.target.closest("[data-z]");
     if (zb && (zb.dataset.z === "tall" || zb.dataset.z === "short")) return zoomRows(zb.dataset.z === "tall" ? 0.5 : 2);
@@ -692,6 +689,40 @@
     if (dx) setView(a - dx / tr.getBoundingClientRect().width * n, n);
     if (dy && L.rows) setRows(L.rows[0] - dy / Math.max(1, rowH()), L.rows[1]);
   }
+  // Anthony, 7 December 2026: the lane editor opens from the lane, not from a clip
+  function openLane(i) {
+    if (!window.zpktLane) return;
+    const t = L.song && L.song.tracks.find(x => x.id === `t${i}`);
+    window.zpktLane.open(i, t ? t.name : "", t ? t.color : "");
+  }
+  // A lane's name opens its editor when the finger lifts, not on the click after: iOS sends that click up to 300 ms
+  // late, and a redraw in between (a hand's small slip pans and redraws, peaks arrive) leaves it on a name no longer
+  // there, so nothing opened (Anthony, 9 December 2026). The rows hold the touch so its lift comes here.
+  let laneTap = null, laneTapped = -1e9;
+  $("#tlrows").addEventListener("pointerdown", e => {
+    const ln = e.isPrimary && e.target.closest(".ln[data-lane]");
+    laneTap = ln ? {id: e.pointerId, lane: +ln.dataset.lane, x: e.clientX, y: e.clientY, t: performance.now()} : null;
+    if (laneTap) { try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {} }
+  });
+  $("#tlrows").addEventListener("pointerup", e => {
+    const k = laneTap; laneTap = null;
+    if (!k || k.id !== e.pointerId || ptrs.size > 1) return;
+    if (Math.hypot(e.clientX - k.x, e.clientY - k.y) > 12 || performance.now() - k.t > 700) return;
+    laneTapped = performance.now();
+    openLane(k.lane);
+  });
+  $("#tlrows").addEventListener("pointercancel", () => { laneTap = null; });
+  // the click that follows that lift lands where the editor now is: it presses nothing
+  document.addEventListener("click", e => {
+    if (performance.now() - laneTapped > 600) return;
+    laneTapped = -1e9; e.preventDefault(); e.stopPropagation();
+  }, true);
+  // a second tap soon after the first does not zoom the page on iOS (Anthony, 9 December 2026)
+  let lastEnd = -1e9;
+  $("#tlrows").addEventListener("touchend", e => {
+    if (!e.touches.length && e.timeStamp - lastEnd < 350) e.preventDefault();
+    lastEnd = e.timeStamp;
+  }, {passive: false});
   $("#tlrows").addEventListener("pointerdown", e => {
     gliding++;  // a touch stops a glide
     if (e.target.closest("button")) return;
@@ -987,7 +1018,7 @@
     const form = closed
       ? `<div class="sh" role="group" aria-label="Songs"><button type="button" class="k" data-s="new" ${off}>New song</button></div>`
       : L.sheet === "saveas" || L.sheet === "new"
-      ? `<form id="lsform"><input id="lsname" maxlength="48" autocomplete="off" enterkeyhint="done" placeholder="${L.sheet === "new" ? "Name of the new song" : "Name of this version"}" aria-label="${L.sheet === "new" ? "Name of the new song" : "Name of this version"}"><button class="k on" type="submit" ${off}>${L.sheet === "new" ? "Make" : "Save"}</button><button class="k" type="button" data-s="back">Cancel</button></form>`
+      ? `<form id="lsform"><input id="lsname" maxlength="48" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="${L.sheet === "new" ? "Name of the new song" : "Name of this version"}" aria-label="${L.sheet === "new" ? "Name of the new song" : "Name of this version"}"><button class="k on" type="submit" ${off}>${L.sheet === "new" ? "Make" : "Save"}</button><button class="k" type="button" data-s="back">Cancel</button></form>`
       : `<div class="sh" role="group" aria-label="This song"><button type="button" class="k" data-s="save" ${off}>Save</button><button type="button" class="k" data-s="saveas" ${off}>New version</button><button type="button" class="k" data-s="new" ${off}>New song</button><button type="button" class="k" data-s="shut" ${off}>Close</button></div>`;
     if (L.unsaved) {  // instead of the song keys: the one question an open is waiting on
       const u = L.unsaved;
