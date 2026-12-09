@@ -47,11 +47,19 @@ song is the agent's own (`song_mossy_<id>`), every step passes the app's checks,
 `build.json`, every step and its answer. The spec's shape is in the docstring of `src/zpkt/app/songbuild.py`;
 `zpkt build check SPEC.json` checks one.
 
-`zpkt build run SPEC.json --out DIR --engine CMD` renders the same spec with MotL's `engine` (CMD: the compiled
-program, or `python3 -I <motl>/targets/engine.py`) and touches no Live and no app (`src/zpkt/engine/`). Kits play
-the samples of Live's own Drum Rack presets, every instrument is the engine's one synth, and the files get the same
-sheets as a bounce. Automation of volume, pan, sends A and B and a synth's filter cutoff is played; Serum 2 presets,
-mods and params and any other automation are skipped, and `build.json` lists them (`skipped`, `ignored`).
+`zpkt build run SPEC.json --out DIR --engine CMD` renders the same spec with MotL's `song` (CMD: the compiled
+program, or `python3 -I <motl>/targets/song.py`) and touches no Live and no app (`src/zpkt/engine/`). Kits play
+the samples of Live's own Drum Rack presets with each pad's tuning, volume and pan, every instrument is the engine's
+one synth, and the files get the same sheets as a bounce. Automation of volume, pan, sends A and B, a synth's filter
+cutoff and any effect's numbers is played; Serum 2 presets, mods and params and any other automation are skipped,
+and `build.json` lists them (`skipped`, `ignored`).
+
+The engine path also takes fields the Live path refuses (engine-only; `zpkt build check --engine SPEC.json`):
+audio tracks of clips (`"clips": [{"file", "bar", "beat", "gain_db"}]`, the collage's cut files), group tracks
+(`"group": ["Kick", "Rumble"]`), each track's `"effects"` (eq, compress with a sidechain `"key"`, saturate, delay,
+reverb, limit), `"volume_db"`, `"pan"` and `"sends"` (`space`, `echo`), a kit's `"pads"` (tune, volume, pan), the
+main's chain (`"main": {"effects": [...]}`), automation of an effect's number (`"effect": 1, "param": "hz"`), 64
+tracks, 512 bars, and stems of groups and returns. The songbuild docstring has every field and its range.
 
 ## Where the long docs are
 

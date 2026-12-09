@@ -1,9 +1,10 @@
-"""An agent's song spec (zpkt.app.songbuild) as a project for MotL's `engine` (its brief: targets/engine/README.md in
-the MotL repo): lines of tempo, bars, tracks, samples, chokes, notes, automation and the bounce.
+"""An agent's song spec (zpkt.app.songbuild) as a project for MotL's `song` (its brief: targets/song/README.md in the
+MotL repo; a strict superset of `engine`'s, whose projects it renders to the same bytes): lines of tempo, bars,
+tracks, routes, samples, chokes, pads, clips, effects, levels, notes, automation and the bounce.
 
     made = project.project(spec, {"909 Core Kit": kit})
     made.text        # the project file
-    made.samples     # {"samples/kick-909-tune11-1a2b3c4d.wav": Sample}: what the project's sample lines read
+    made.samples     # {"samples/kick-909-tune11-1a2b3c4d.wav": Sample}: what the project's sample and clip lines read
     made.report      # names, kits, notes dropped, what was mapped and what was skipped
 
 The spec's steps are played as the app plays them into Live, with no Live:
@@ -15,16 +16,26 @@ The spec's steps are played as the app plays them into Live, with no Live:
   reaches into it; a paint skips a target another clip reaches into, and the source's own bar. Beats are rounded to
   thousandths, half up; a note that starts at or past the song's end is dropped and counted.
 - **Tracks.** A track's name becomes the engine's: lower case, anything not a-z, 0-9, `_` or `-` turned into `_`, at
-  most 40 bytes, never `space` or `echo` (the returns), unique (`_2`, `_3` after a name already taken). A `kit` track
-  plays its kit's samples (zpkt.engine.kits) with the kit's chokes; every `instrument` (Operator, Serum 2, any) is the
-  engine's synth: two detuned saws through a low-pass.
-- **The bounce** is the spec's `bounce.bars`, the stems its `bounce.stems`.
-- **Automation.** The engine automates a track's volume, pan, its sends to `space` and `echo`, and a synth's cutoff.
-  Mapped, and listed in the report: the Mixer's Volume (raw is Live's linear gain, shown is dB; the engine takes dB),
-  Pan, Sends 0 and 1 (Live's returns A and B, as `space` and `echo`), Operator's Globals/FilterFreq (Hz) and Serum 2's
-  "Filter 1 Freq" (0..1, as Hz on Serum's curve: a GUESS, see SERUM_CUTOFF). Each is written over its bars as
-  zpkt.live.als.automate.write writes it: the value before the range is held up to the range's start, the points
-  ramp (or step), and the value from before comes back at the range's end. Anything else is skipped and listed.
+  most 40 bytes, never `space` or `echo` (the returns) or `main` (the main), unique (`_2`, `_3` after a name already
+  taken). A `kit` track plays its kit's samples (zpkt.engine.kits) with the kit's chokes and each pad's tuning, volume
+  and pan (`pad` lines: the preset's, plus the spec's `pads`); every `instrument` (Operator, Serum 2, any) is the
+  engine's synth: two detuned saws through a low-pass. A track with `clips` is an audio track: each clip plays its
+  file whole from its bar and beat, at its gain, as an unwarped clip in Live's Arrangement does (the file converted
+  to a 48 kHz WAV, as a kit's samples are). A track with `group` is a group: the tracks it holds are routed to it and
+  not to the main.
+- **The mix.** A track's `effects` are its chain, in order (eq, compress with an optional sidechain `key`, saturate,
+  delay, reverb, limit: the engine's own effects, with their numbers); `volume_db`, `pan` and `sends` are its fader,
+  balance and sends to `space` and `echo`. The spec's `main` has the main's chain.
+- **The bounce** is the spec's `bounce.bars`, the stems its `bounce.stems`: tracks, groups, `space` or `echo`.
+- **Automation.** The engine automates a track's volume, pan, its sends to `space` and `echo`, a synth's cutoff, and
+  any number of any effect of a track's or the main's chain. Mapped, and listed in the report: the Mixer's Volume
+  (raw is Live's linear gain, shown is dB; the engine takes dB), Pan, Sends 0 and 1 (Live's returns A and B, as
+  `space` and `echo`), Operator's Globals/FilterFreq (Hz), Serum 2's "Filter 1 Freq" (0..1, as Hz on Serum's curve: a
+  GUESS, see SERUM_CUTOFF), and an engine effect's number (`effect` and `param`, in the effect's own units). Each is
+  written over its bars as zpkt.live.als.automate.write writes it: the value before the range (the track's own
+  `volume_db`, `pan`, send or the effect's number, when the spec sets it) is held up to the range's start, the
+  points ramp (or step), and the value from before comes back at the range's end. Anything else is skipped and
+  listed.
 - **Skipped, and listed:** Serum 2's preset, mods and params (the synth has no presets), automation the engine has
   no setting for, and values outside a setting's range (clamped, and said).
 """
@@ -38,16 +49,20 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
 from typing import Any, NamedTuple
 
+from zpkt.app import songbuild
 from zpkt.engine.kits import Kit, Sample
 from zpkt.live import steps
 
 BEATS_PER_BAR = 4  # the engine's bar, and the songs the builder makes (4/4)
 RETURNS = ("space", "echo")
+MAIN = "main"  # the main's name in the project's lines
 MAX_NAME = 40
 MAX_NOTES = 65536
 MAX_POINTS = 65536
+MAX_CLIPS = 65536
 SAMPLES = "samples"  # the folder beside the project that holds the converted samples
 LIMITS = {"volume": (-70.0, 6.0), "pan": (-1.0, 1.0), "space": (0.0, 1.0), "echo": (0.0, 1.0), "cutoff": (20.0, 6000.0)}
 DEFAULTS = {"volume": 0.0, "pan": 0.0, "space": 0.0, "echo": 0.0, "cutoff": 6000.0}  # the engine's, with no line
@@ -101,13 +116,13 @@ def tempo_text(bpm: float) -> str:
 
 def engine_names(names: Sequence[str]) -> dict[str, str]:
     """Each spec track's engine name, in order: lower case, [a-z0-9_-] (anything else is _), at most 40 bytes, unique,
-    never a return's name."""
+    never a return's name or the main's."""
     out: dict[str, str] = {}
     taken: set[str] = set()
     for name in names:
         base = re.sub(r"[^a-z0-9_-]", "_", name.strip().lower())[:MAX_NAME] or "_"
         candidate, n = base, 2
-        while candidate in taken or candidate in RETURNS:
+        while candidate in taken or candidate in RETURNS or candidate == MAIN:
             suffix = f"_{n}"
             candidate, n = base[: MAX_NAME - len(suffix)] + suffix, n + 1
         taken.add(candidate)
@@ -286,9 +301,68 @@ def mapped_value(what: str, a: Mapping[str, Any], value: float) -> float:
 # ---- the project -----------------------------------------------------------------------------------------------------
 
 
+def kind_of(track: Mapping[str, Any]) -> str:
+    """The engine's kind for a spec track: kit, group, audio (a track with clips) or synth (any instrument)."""
+    if track.get("kit"):
+        return "kit"
+    if "group" in track:
+        return "group"
+    if "clips" in track:
+        return "audio"
+    return "synth"
+
+
+def number(x: float) -> str:
+    """A number as the engine reads it: thousandths, rounded half up."""
+    return decimal(thousandths(x))
+
+
+def effect_numbers(e: Mapping[str, Any]) -> list[float]:
+    """An effect's numbers in the order of its line, its defaults filled in."""
+    return [float(e.get(f, d if d is not None else 0.0)) for f, _, _, d in songbuild.EFFECTS[str(e["kind"])]]
+
+
+def effect_line(owner: str, e: Mapping[str, Any], names: Mapping[str, str]) -> str:
+    """`effect OWNER KIND [TYPE] NUMBERS... [key SOURCE]`."""
+    kind = str(e["kind"])
+    words = [kind, *([str(e["type"])] if kind == "eq" else []), *(number(v) for v in effect_numbers(e))]
+    if kind == "compress" and e.get("key"):
+        words += ["key", names[str(e["key"])]]
+    return f"effect {owner} {' '.join(words)}"
+
+
+def _pad_lines(
+    name: str, engine: str, kit: Kit, played: Sequence[int], asked: Mapping[str, Any], report: dict[str, Any]
+) -> list[str]:
+    """Each played pad's tune, volume and pan: the kit's preset's (kits.Pad), plus the spec's own `pads`, clamped to
+    the engine's ranges; only what is not 0 is written (a pad at 0 plays as the engine's)."""
+    out: list[str] = []
+    wanted = {int(k): v for k, v in asked.items()}
+    for pitch in sorted(set(wanted) - set(played)):
+        report["said"].append(f"{name}: 'pads' {pitch} is not played, so not set")
+    for pitch in played:
+        pad = kit.pads.get(pitch)
+        if pad is None or pad.sample is None:
+            continue
+        mine = wanted.get(pitch, {})
+        for what, own, (lo, hi) in (
+            ("tune", pad.tune, songbuild.PAD["tune"]),
+            ("volume", pad.volume_db, songbuild.PAD["volume_db"]),
+            ("pan", pad.pan, songbuild.PAD["pan"]),
+        ):
+            value = own + float(mine.get("volume_db" if what == "volume" else what, 0.0))
+            clamped = min(hi, max(lo, value))
+            if clamped != value and not (what == "volume" and value < lo):  # under -70 dB is silence, as -70 is
+                report["said"].append(f"{name}: pad {pitch}'s {what} {value:g} is past the engine's, so {clamped:g}")
+            if thousandths(clamped):
+                out.append(f"pad {engine} {pitch} {what} {number(clamped)}")
+    return out
+
+
 def project(spec: Mapping[str, Any], kits: Mapping[str, Kit]) -> Project:
-    """The engine's project for a spec that songbuild.check passes; `kits` has each of its kit names, resolved
-    (zpkt.engine.kits.resolve). ProjectError for a step the app would refuse."""
+    """The engine's project for a spec that songbuild.check(spec, engine=True) passes; `kits` has each of its kit
+    names, resolved (zpkt.engine.kits.resolve). ProjectError for a step the app would refuse, or a clip's file that
+    is not there."""
     tracks: list[Mapping[str, Any]] = list(spec["tracks"])
     names = engine_names([str(t["name"]) for t in tracks])
     bars = int(spec["bars"])
@@ -298,6 +372,7 @@ def project(spec: Mapping[str, Any], kits: Mapping[str, Kit]) -> Project:
         "kits": {},
         "dropped_notes": 0,
         "notes": 0,
+        "clips": 0,
         "mapped": [],
         "skipped": [],
         "said": [],
@@ -314,15 +389,20 @@ def project(spec: Mapping[str, Any], kits: Mapping[str, Kit]) -> Project:
         f"bars {bars}",
         f"bounce {int(first)} {int(last)}",
     ]
+    kinds = {str(t["name"]): kind_of(t) for t in tracks}
+    declared = [f"track {names[str(t['name'])]} {kinds[str(t['name'])]}" for t in tracks]
+    routes = [f"route {names[m]} {names[str(t['name'])]}" for t in tracks if "group" in t for m in t["group"]]
+    for t in tracks:
+        if "group" in t:
+            held = ", ".join(map(str, t["group"])) or "nothing"
+            report["mapped"].append(f"{t['name']}: a group of {held}")
     body: list[str] = []
     note_lines: list[str] = []
+    clip_lines: list[str] = []
     samples: dict[str, Sample] = {}
-    kinds: dict[str, str] = {}
     for t in tracks:
         name, engine = str(t["name"]), names[str(t["name"])]
-        kind = "kit" if t.get("kit") else "synth"
-        kinds[name] = kind
-        body.append(f"track {engine} {kind}")
+        kind = kinds[name]
         lane, said = lane_of(t)
         report["said"] += said
         notes = lane.notes()
@@ -349,36 +429,119 @@ def project(spec: Mapping[str, Any], kits: Mapping[str, Kit]) -> Project:
                 body.append(f"sample {engine} {p} {file}")
             for group in kit.chokes(played):
                 body.append(f"choke {engine} {' '.join(str(p) for p in group)}")
-        else:
+            pads = _pad_lines(name, engine, kit, played, t.get("pads") or {}, report)
+            if pads:
+                report["mapped"].append(
+                    f"{name}: pad lines, {len(pads)} (the kit's tuning, volume and pan, and 'pads')"
+                )
+            body += pads
+        elif kind == "audio":
+            clip_lines += _clip_lines(name, engine, t["clips"], end_th, samples, report)
+        elif kind == "synth":
             report["mapped"].append(f"{name}: {t['instrument']} as {SYNTH}")
             if t.get("preset"):
                 report["skipped"].append(f"{name}: the Serum 2 preset {t['preset']!r} (the engine's synth has none)")
             for k in ("mod", "param"):
                 for x in t.get(k) or []:
                     report["skipped"].append(f"{name}: the Serum 2 {k} {x!r}")
+        chain = list(t.get("effects") or [])
+        body += [effect_line(engine, e, names) for e in chain]
+        if chain:
+            report["mapped"].append(f"{name}: effects {_chain_words(chain)}")
+        if "volume_db" in t:
+            body.append(f"volume {engine} {number(t['volume_db'])}")
+        if "pan" in t:
+            body.append(f"pan {engine} {number(t['pan'])}")
+        for ret, level in (t.get("sends") or {}).items():
+            body.append(f"send {engine} {ret} {number(level)}")
         report["notes"] += len(kept)
         note_lines += [f"note {engine} {decimal(s)} {decimal(d)} {p} {v}" for p, s, d, v in kept]
+    main_chain = list((spec.get("main") or {}).get("effects") or [])
+    main_lines = [effect_line(MAIN, e, names) for e in main_chain]
+    if main_chain:
+        report["mapped"].append(f"the main: effects {_chain_words(main_chain)}")
     if report["notes"] > MAX_NOTES:
         raise ProjectError(f"{report['notes']} notes: the engine takes at most {MAX_NOTES}")
+    if report["clips"] > MAX_CLIPS:
+        raise ProjectError(f"{report['clips']} clips: the engine takes at most {MAX_CLIPS}")
     if report["dropped_notes"]:
         report["said"].append(f"{report['dropped_notes']} notes start at or past the song's end (bar {bars}): dropped")
     auto_lines = _automation(spec, names, kinds, report)
-    text = "\n".join([*head, "", *body, "", *note_lines, *(["", *auto_lines] if auto_lines else [])]) + "\n"
+    parts = [head, declared + routes, body + main_lines, note_lines, clip_lines, auto_lines]
+    text = "\n\n".join("\n".join(part) for part in parts if part) + "\n"
     return Project(text=text, samples=samples, report=report)
+
+
+def _chain_words(chain: Sequence[Mapping[str, Any]]) -> str:
+    return ", ".join(
+        str(e["kind"]) + (f" keyed by {e['key']}" if e.get("key") else "") for e in chain
+    )  # fmt: skip
+
+
+def _clip_lines(
+    name: str,
+    engine: str,
+    clips: Sequence[Mapping[str, Any]],
+    end_th: int,
+    samples: dict[str, Sample],
+    report: dict[str, Any],
+) -> list[str]:
+    """An audio track's `clip` lines: each file (converted into the samples folder, as a kit's samples are) from its
+    bar and beat, at its gain. A clip that starts at or past the song's end is dropped and said."""
+    out: list[str] = []
+    late = 0
+    for j, c in enumerate(clips, 1):
+        source = Path(str(c["file"])).expanduser()
+        if not source.is_file():
+            raise ProjectError(f"{name!r}, clip {j}: no file at {source}")
+        start = thousandths((int(c["bar"]) - 1) * BEATS_PER_BAR + float(c.get("beat", 0.0)))
+        if start >= end_th:
+            late += 1
+            continue
+        sample = Sample(source)
+        file = f"{SAMPLES}/{sample.file_name()}"
+        samples[file] = sample
+        out.append(f"clip {engine} {decimal(start)} {file} {number(float(c.get('gain_db', 0.0)))}")
+    report["clips"] += len(out)
+    report["mapped"].append(f"{name}: an audio track, clips: {len(out)}")
+    if late:
+        report["said"].append(f"{name}: {late} clips start at or past the song's end: dropped")
+    return out
 
 
 def _automation(
     spec: Mapping[str, Any], names: Mapping[str, str], kinds: Mapping[str, str], report: dict[str, Any]
 ) -> list[str]:
+    tracks = {str(t["name"]): t for t in spec["tracks"]}
+    main_chain = list((spec.get("main") or {}).get("effects") or [])
     lines: dict[tuple[str, str], list[Event]] = {}
+    defaults: dict[tuple[str, str], float] = {}
     for i, a in enumerate(spec.get("automation") or [], 1):
         track = str(a["track"])
-        where = f"automation {i} ({track}, {_device_name(a.get('device'))} {a.get('param')!r}, bars {a['bars']})"
-        got = setting(a, kinds[track])
-        if isinstance(got, str):
-            report["skipped"].append(f"{where}: {got}")
-            continue
-        what, how = got
+        is_main = track not in tracks  # songbuild.check lets only "Main", the main, through
+        owner = MAIN if is_main else names[track]
+        if "effect" in a:
+            chain = main_chain if is_main else list(tracks[track].get("effects") or [])
+            index = int(a["effect"])
+            effect = chain[index - 1]
+            fields = songbuild.EFFECTS[str(effect["kind"])]
+            n = [f for f, _, _, _ in fields].index(str(a["param"]))
+            where = f"automation {i} ({track}, effect {index} {effect['kind']} {a['param']!r}, bars {a['bars']})"
+            what, how = f"effect {index} {n + 1}", f"{effect['kind']}'s {a['param']}"
+            lo, hi = fields[n][1], fields[n][2]
+            default = effect_numbers(effect)[n]
+        else:
+            where = f"automation {i} ({track}, {_device_name(a.get('device'))} {a.get('param')!r}, bars {a['bars']})"
+            got = setting(a, kinds.get(track, "main"))
+            if isinstance(got, str) or is_main:
+                why = "the main takes only its effects' automation" if is_main else got
+                report["skipped"].append(f"{where}: {why}")
+                continue
+            what, how = got
+            lo, hi = LIMITS[what]
+            t = tracks[track]
+            own = {"volume": t.get("volume_db"), "pan": t.get("pan"), **(t.get("sends") or {})}.get(what)
+            default = float(own) if own is not None else DEFAULTS[what]
         shape = a.get("shape", "ramp")
         first, last = int(a["bars"][0]), int(a["bars"][1])
         start, end = float((first - 1) * BEATS_PER_BAR), float(last * BEATS_PER_BAR)
@@ -389,21 +552,21 @@ def _automation(
             raise ProjectError(f"{where}: points are beats 0..{end - start:g} from bar {first}'s start")
         if any(b[0] < a_[0] for a_, b in itertools.pairwise(pts)):
             raise ProjectError(f"{where}: point beats must be non-decreasing")
-        lo, hi = LIMITS[what]
-        values = [mapped_value(what, a, v) for _, v in pts]
+        values = [v for _, v in pts] if "effect" in a else [mapped_value(what, a, v) for _, v in pts]
         clamped = [min(hi, max(lo, v)) for v in values]
         if any(c != v for c, v in zip(clamped, values, strict=True)):
             report["said"].append(f"{where}: values outside {what}'s {lo:g} to {hi:g} were clamped")
-        key = (track, what)
+        key = (owner, what)
+        defaults.setdefault(key, default)
         lines[key] = write(
-            lines.get(key, []), DEFAULTS[what], start, end, list(zip([t for t, _ in pts], clamped, strict=True)), shape
+            lines.get(key, []), defaults[key], start, end, list(zip([t for t, _ in pts], clamped, strict=True)), shape
         )
         report["mapped"].append(f"{where}: as {what} ({how})")
     out: list[str] = []
     count = 0
-    for (track, what), events in lines.items():
+    for (owner, what), events in lines.items():
         for t, v in events:
-            out.append(f"automate {names[track]} {what} {decimal(thousandths(t))} {decimal(thousandths(v))}")
+            out.append(f"automate {owner} {what} {decimal(thousandths(t))} {decimal(thousandths(v))}")
             count += 1
     if count > MAX_POINTS:
         raise ProjectError(f"{count} automation points: the engine takes at most {MAX_POINTS}")

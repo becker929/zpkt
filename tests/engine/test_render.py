@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 import soundfile as sf
 
@@ -211,3 +212,48 @@ def test_the_cli_without_engine_is_the_app_path_as_before(tmp_path: Path, monkey
     got = CliRunner().invoke(songbuild_cli.app, ["run", str(tmp_path / "s.json"), "--out", str(tmp_path / "o")])
     assert got.exit_code == 0 and asked == [(tmp_path / "s.json", tmp_path / "o")]
     assert json.loads(got.output) == {"song": "song_mossy_e1", "files": ["x.wav"]}
+
+
+def test_a_song_spec_renders_its_clips_groups_and_returns_with_clip_files_from_the_spec_s_folder(
+    tmp_path: Path, lib: Path
+) -> None:
+    folder = tmp_path / "spec"
+    fakes.wav(folder / "cuts" / "chop.wav", seconds=0.5)  # 48 kHz: copied
+    fakes.wav(folder / "cuts" / "pad 44k.wav", seconds=0.5, rate=44100)  # converted
+    s = spec(
+        tracks=[
+            {"name": "Drums", "group": ["Kit", "Collage"], "sends": {"space": 0.2}},
+            {"name": "Kit", "kit": KIT, "patterns": [{"bar": 1, "pattern": BEAT}]},
+            {"name": "Collage", "clips": [{"file": "cuts/chop.wav", "bar": 1}, {"file": "cuts/pad 44k.wav", "bar": 2}]},
+        ],
+        automation=[],
+        main={"effects": [{"kind": "limit", "ceiling_db": -1, "release_ms": 50}]},
+        bounce={"stems": ["Drums", "Collage", "space", "echo"]},
+    )
+    (folder / "spec.json").write_text(json.dumps(s))
+    converted: list[str] = []
+
+    def convert(sample: kits.Sample, dst: Path) -> None:
+        converted.append(sample.source.name)
+        fakes.wav(dst)
+
+    data = render.run_file(folder / "spec.json", tmp_path / "out", fakes.engine(tmp_path), libraries=[lib],
+                           convert=convert)  # fmt: skip
+    out = tmp_path / "out"
+    assert data["ok"] is True and [f["what"] for f in data["files"]] == ["mix", "Drums", "Collage", "space", "echo"]
+    assert data["command"][-8::2] == ["drums", "collage", "space", "echo"]  # the returns by their own names
+    assert converted == ["pad 44k.wav"]
+    clips = [line.split() for line in (out / "project.txt").read_text().splitlines() if line.startswith("clip ")]
+    assert [c[2] for c in clips] == ["0", "4"] and all((out / c[3]).is_file() for c in clips)
+    assert json.loads((out / "spec.json").read_text())["tracks"][2]["clips"][0]["file"] == "cuts/chop.wav"
+    assert "Collage: an audio track, clips: 2" in data["mapped"]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
+def test_ffmpeg_makes_a_44k_24_bit_clip_a_48k_float_wav(tmp_path: Path) -> None:
+    src = tmp_path / "clip.wav"
+    sf.write(str(src), np.zeros((44100, 2)) + 0.1, 44100, subtype="PCM_24")
+    counts = render.make_samples({"samples/clip.wav": kits.Sample(src)}, tmp_path / "out")
+    info = sf.info(str(tmp_path / "out" / "samples" / "clip.wav"))
+    assert counts["converted"] == 1 and (info.samplerate, info.channels, info.subtype) == (48000, 2, "FLOAT")
+    assert abs(info.frames - 48000) <= 2

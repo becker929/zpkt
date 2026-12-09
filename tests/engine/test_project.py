@@ -3,6 +3,7 @@ automation the engine can and cannot play."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -247,3 +248,126 @@ def test_the_project_has_no_tab_and_each_line_s_words_are_single_spaced(kit: kit
     made = project.project(spec(), {KIT: kit})
     assert "\t" not in made.text and "\r" not in made.text and made.text.endswith("\n")
     assert all("  " not in line for line in made.text.splitlines())
+
+
+# ---- what MotL's song adds: audio tracks, groups, effects, levels, pads, the main ---------------------------------------
+
+
+def song(tmp: Path, **over: Any) -> dict[str, Any]:
+    """A spec with a track of every kind: a group of a kit and an audio track, a synth keyed by the kit, the main."""
+    s = spec(
+        tracks=[
+            {"name": "Drums", "group": ["Kick", "Chops"], "volume_db": -2, "sends": {"space": 0.2}},
+            {"name": "Kick", "kit": KIT, "patterns": [{"bar": 1, "pattern": BEAT}], "pads": {"36": {"tune": -2}},
+             "effects": [{"kind": "eq", "type": "peak", "hz": 300, "gain_db": -6, "q": 1.2},
+                         {"kind": "saturate", "drive_db": 6}]},
+            {"name": "Chops", "clips": [{"file": str(fakes.wav(tmp / "chop a.wav")), "bar": 2, "beat": 0.5,
+                                         "gain_db": -6}, {"file": str(tmp / "chop a.wav"), "bar": 4}], "pan": -0.25},
+            {"name": "Bass", "instrument": "Operator", "lines": [{"bar": 1, "line": LINE}],
+             "effects": [{"kind": "compress", "threshold_db": -30, "ratio": 8, "attack_ms": 0.5, "key": "Kick"}]},
+        ],
+        main={"effects": [{"kind": "eq", "type": "high_pass", "hz": 30}, {"kind": "limit", "ceiling_db": -1.5,
+                                                                         "release_ms": 60}]},
+        bounce={"stems": ["Drums", "space"]},
+    )  # fmt: skip
+    s.update(over)
+    return s
+
+
+def test_every_kind_of_track_is_declared_before_the_routes_and_a_group_s_tracks_are_routed_to_it(
+    kit: kits.Kit, tmp_path: Path
+) -> None:
+    made = project.project(song(tmp_path), {KIT: kit})
+    assert lines(made.text, "track") == [
+        ["track", "drums", "group"], ["track", "kick", "kit"], ["track", "chops", "audio"], ["track", "bass", "synth"],
+    ]  # fmt: skip
+    assert lines(made.text, "route") == [["route", "kick", "drums"], ["route", "chops", "drums"]]
+    order = [line.split()[0] for line in made.text.splitlines() if line and not line.startswith("#")]
+    assert max(i for i, w in enumerate(order) if w == "track") < order.index("route") < order.index("effect")
+    assert order.index("effect") < order.index("note") < order.index("clip")
+    assert "Drums: a group of Kick, Chops" in made.report["mapped"]
+
+
+def test_effects_keys_and_levels_are_the_engine_s_lines_with_their_defaults(kit: kits.Kit, tmp_path: Path) -> None:
+    made = project.project(song(tmp_path), {KIT: kit})
+    assert lines(made.text, "effect", "kick") == [
+        ["effect", "kick", "eq", "peak", "300", "-6", "1.2"],
+        ["effect", "kick", "saturate", "6", "1"],  # the mix defaults to 1
+    ]
+    # a sidechain names the key's engine name; attack given, release and makeup defaulted
+    assert lines(made.text, "effect", "bass") == [
+        ["effect", "bass", "compress", "-30", "8", "0.5", "100", "0", "key", "kick"]
+    ]
+    assert lines(made.text, "effect", "main") == [
+        ["effect", "main", "eq", "high_pass", "30", "0", "0.707"],
+        ["effect", "main", "limit", "-1.5", "60"],
+    ]
+    assert lines(made.text, "volume") == [["volume", "drums", "-2"]]
+    assert lines(made.text, "pan") == [["pan", "chops", "-0.25"]]
+    assert lines(made.text, "send") == [["send", "drums", "space", "0.2"]]
+    assert any("compress keyed by Kick" in m for m in made.report["mapped"])
+
+
+def test_clips_sit_at_their_bar_and_beat_read_converted_files_and_are_dropped_past_the_end(
+    kit: kits.Kit, tmp_path: Path
+) -> None:
+    made = project.project(song(tmp_path), {KIT: kit})
+    clips = lines(made.text, "clip")
+    assert [(c[2], c[4]) for c in clips] == [("4.5", "-6"), ("12", "0")]  # bar 2 beat 0.5; bar 4 at 0 dB
+    assert clips[0][3] == clips[1][3] and clips[0][3].startswith("samples/chop-a-")  # one file, read once
+    assert made.samples[clips[0][3]] == kits.Sample(tmp_path / "chop a.wav")
+    late = song(tmp_path)
+    late["tracks"][2]["clips"].append({"file": str(tmp_path / "chop a.wav"), "bar": 4, "beat": 4})
+    made = project.project(late, {KIT: kit})
+    assert len(lines(made.text, "clip")) == 2 and any("1 clips start at or past" in s for s in made.report["said"])
+    gone = song(tmp_path)
+    gone["tracks"][2]["clips"][0]["file"] = str(tmp_path / "nope.wav")
+    with pytest.raises(project.ProjectError, match="'Chops', clip 1: no file"):
+        project.project(gone, {KIT: kit})
+
+
+def test_pads_are_the_kit_s_levels_plus_the_spec_s_and_only_what_is_not_zero_is_written(tmp_path: Path) -> None:
+    src = fakes.wav(tmp_path / "kick.wav")
+    kit = kits.Kit("K", tmp_path / "K.adg", {
+        36: kits.Pad(36, "Kick", kits.Sample(src), volume_db=-8.56),
+        42: kits.Pad(42, "Hat", kits.Sample(src), tune=1.5, pan=0.9),
+    })  # fmt: skip
+    pattern = {"bars": 1, "steps_per_bar": 8, "rows": [{"pitch": 36, "steps": [100, 0, 0, 0] * 2},
+                                                        {"pitch": 42, "steps": [0, 0, 100, 0] * 2}]}  # fmt: skip
+    pads = {"36": {"volume_db": -3, "tune": -2}, "42": {"pan": 0.5, "tune": -1.5}, "50": {"tune": 1}}
+    tracks = [{"name": "D", "kit": "K", "patterns": [{"bar": 1, "pattern": pattern}], "pads": pads}]
+    made = project.project(spec(tracks=tracks, bounce={}), {"K": kit})
+    assert lines(made.text, "pad") == [
+        ["pad", "d", "36", "tune", "-2"],
+        ["pad", "d", "36", "volume", "-11.56"],
+        ["pad", "d", "42", "pan", "1"],  # 0.9 + 0.5, clamped; its tune 1.5 - 1.5 is 0: not written
+    ]
+    said = " | ".join(made.report["said"])
+    assert "'pads' 50 is not played" in said and "pad 42's pan 1.4 is past the engine's, so 1" in said
+
+
+def test_effect_automation_comes_back_to_the_effect_s_own_number_and_a_level_to_the_track_s(
+    kit: kits.Kit, tmp_path: Path
+) -> None:
+    items = [
+        {"track": "Kick", "effect": 1, "param": "hz", "bars": [1, 2], "points": [[0, 200], [8, 500]]},
+        {"track": "Main", "effect": 2, "param": "ceiling_db", "bars": [2, 2], "points": [[0, -1.5], [4, -40]]},
+        {"track": "Drums", "device": "Mixer", "param": "Volume", "bars": [3, 3], "points": [[0, -9]], "units": "shown"},
+        {"track": "Main", "device": "Mixer", "param": "Volume", "bars": [1, 1], "points": [[0, -9]], "units": "shown"},
+    ]
+    made = project.project(song(tmp_path, automation=items), {KIT: kit})
+    got = [w[1:] for w in lines(made.text, "automate")]
+    assert got[:4] == [
+        ["kick", "effect", "1", "1", "0", "300"], ["kick", "effect", "1", "1", "0", "200"],
+        ["kick", "effect", "1", "1", "8", "500"], ["kick", "effect", "1", "1", "8", "300"],
+    ]  # fmt: skip
+    assert got[4:7] == [["main", "effect", "2", "1", "4", "-1.5"], ["main", "effect", "2", "1", "8", "-30"],
+                        ["main", "effect", "2", "1", "8", "-1.5"]]  # fmt: skip
+    assert got[7:] == [["drums", "volume", "8", "-2"], ["drums", "volume", "8", "-9"],
+                       ["drums", "volume", "12", "-9"], ["drums", "volume", "12", "-2"]]  # fmt: skip
+    assert any("ceiling_db" in s and "clamped" in s for s in made.report["said"])
+    assert any("the main takes only its effects' automation" in s for s in made.report["skipped"])
+
+
+def test_no_track_is_called_main_in_the_project() -> None:
+    assert project.engine_names(["Main", "main"]) == {"Main": "main_2", "main": "main_3"}

@@ -13,12 +13,19 @@ app = typer.Typer(help=__doc__, no_args_is_help=True)
 
 
 @app.command()
-def check(spec: Path) -> None:
+def check(
+    spec: Path,
+    engine: bool = typer.Option(
+        False,
+        "--engine",
+        help="Check it for the engine (zpkt.engine): its engine-only fields too, 64 tracks, 512 bars.",
+    ),
+) -> None:
     """Check a song spec; prints its problems, or the song it would make."""
     from zpkt.app import songbuild
 
     data = json.loads(spec.read_text())
-    problems = songbuild.check(data)
+    problems = songbuild.check(data, engine=engine)
     if problems:
         print("\n".join(f"- {p}" for p in problems))
         raise typer.Exit(1)
@@ -31,8 +38,9 @@ def run(
     out: Path = typer.Option(..., help="Folder for build.json and the bounced WAVs."),
     engine: str = typer.Option(
         "",
-        help="Render with this engine command (MotL's `engine`, or `python3 -I .../targets/engine.py`) in place of "
-        "Live: no Live and no app. Its kits come from Live's Core Library; see zpkt.engine.",
+        help="Render with this engine command (MotL's `song`, or `python3 -I .../targets/song.py`; `engine` takes "
+        "a spec with no engine-only field) in place of Live: no Live and no app. Its kits come from Live's Core "
+        "Library; see zpkt.engine.",
     ),
     library: list[Path] = typer.Option(
         [],

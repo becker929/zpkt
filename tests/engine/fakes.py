@@ -51,16 +51,40 @@ def _preset(parent: ET.Element, tag: str, kind: str = "AbletonDevicePreset", use
     return device
 
 
-def simpler(parent: ET.Element, parts: list[dict[str, Any]], user: str = "") -> None:
-    """A Simpler with multisample parts: {"name", "rel", "keys": (lo, hi), "vels": (lo, hi), "start", "end", "frames"}."""
+def _manual(parent: ET.Element, path: str, value: object) -> None:
+    """A parameter as Live stores it: path/Manual Value=..."""
+    e = parent
+    for tag in path.split("/"):
+        e = ET.SubElement(e, tag)
+    _v(e, "Manual", value)
+
+
+def mixer(parent: ET.Element, volume: float = 1.0, pan: float = 0.0) -> None:
+    """A chain's mixer, as a pad's or a rack chain's MixerPreset holds it: Volume is a linear gain."""
+    device = _preset(ET.SubElement(parent, "MixerPreset"), "AudioBranchMixerDevice")
+    _manual(device, "Volume", volume)
+    _manual(device, "Panorama", pan)
+
+
+def simpler(parent: ET.Element, parts: list[dict[str, Any]], user: str = "", **own: float) -> None:
+    """A Simpler with multisample parts: {"name", "rel", "keys": (lo, hi), "vels": (lo, hi), "start", "end", "frames",
+    "root", "detune", "volume", "pan"}; `own`: its transpose, fine (cents), volume (dB) and pan."""
     device = _preset(parent, "OriginalSimpler", user=user)
     sp = ET.SubElement(ET.SubElement(ET.SubElement(device, "Player"), "MultiSampleMap"), "SampleParts")
+    for path, k in (("Pitch/TransposeKey", "transpose"), ("Pitch/TransposeFine", "fine"),
+                    ("VolumeAndPan/Volume", "volume"), ("VolumeAndPan/Panorama", "pan")):  # fmt: skip
+        if k in own:
+            _manual(device, path, own[k])
     for i, part in enumerate(parts):
         e = ET.SubElement(sp, "MultiSamplePart", Id=str(i))
         _v(e, "Name", part["name"])
         _range(e, "KeyRange", *part.get("keys", (0, 127)))
         _range(e, "VelocityRange", *part.get("vels", (1, 127)))
-        _v(e, "RootKey", 60)
+        _v(e, "RootKey", part.get("root", 60))
+        _v(e, "Detune", part.get("detune", 0))
+        _v(e, "TuneScale", 100)
+        _v(e, "Volume", part.get("volume", 1))
+        _v(e, "Panorama", part.get("pan", 0))
         frames = part.get("frames", 2400)
         _v(e, "SampleStart", part.get("start", 0))
         _v(e, "SampleEnd", part.get("end", frames - 1))
@@ -80,9 +104,13 @@ def pad(
     synth: str | None = None,
     effects: tuple[str, ...] = (),
     user: str = "",
+    pad_mixer: tuple[float, float] | None = None,
+    chain_mixer: tuple[float, float] | None = None,
+    player: dict[str, float] | None = None,
 ) -> None:
     """One pad of the Drum Rack preset `rack` (its BranchPresets), on `pitch`, its instrument inside an Instrument
-    Rack as Live's Core Library kits have it."""
+    Rack as Live's Core Library kits have it. `pad_mixer` and `chain_mixer`: (linear volume, pan) of the pad's chain
+    and of the Instrument Rack's chain inside it; `player`: the Simpler's or Drum Sampler's own settings."""
     branch = ET.SubElement(rack, "DrumBranchPreset", Id="0")
     _v(branch, "Name", "")
     presets = ET.SubElement(branch, "DevicePresets")
@@ -93,11 +121,19 @@ def pad(
     zone = ET.SubElement(chain, "ZoneSettings")
     _range(zone, "KeyRange", 0, 127)
     _range(zone, "VelocityRange", 1, 127)
+    if chain_mixer is not None:
+        mixer(chain, *chain_mixer)
+    if pad_mixer is not None:
+        mixer(branch, *pad_mixer)
     if parts is not None:
-        simpler(inner, parts)
+        simpler(inner, parts, **(player or {}))
     if drum_cell is not None:
         device = _preset(inner, "DrumCell")
         _fileref(ET.SubElement(ET.SubElement(ET.SubElement(device, "UserSample"), "Value"), "SampleRef"), drum_cell)
+        for tag, k in (("Voice_Transpose", "transpose"), ("Voice_Detune", "detune"), ("Volume", "volume"),
+                       ("Pan", "pan")):  # fmt: skip
+            if k in (player or {}):
+                _manual(device, tag, (player or {})[k])
     if synth is not None:
         _preset(inner, synth)
     for fx in effects:
@@ -168,8 +204,8 @@ def library(tmp: Path, name: str = "Test Core Kit", wrapped: bool = False) -> Pa
 
 ENGINE = textwrap.dedent(
     '''
-    """A stand-in for MotL's engine: reads tempo, bars and bounce from the project, checks its samples exist, and
-    writes a tone of the right length to MIX and each STEM (silence for a track named "quiet")."""
+    """A stand-in for MotL's song: reads tempo, bars and bounce from the project, checks its samples and clips
+    exist, and writes a tone of the right length to MIX and each STEM (silence for a track named "quiet")."""
     import math, os, struct, sys
 
     args = sys.argv[1:]
@@ -179,15 +215,15 @@ ENGINE = textwrap.dedent(
     words = {l[0]: l for l in lines}
     tracks = [l[1] for l in lines if l[0] == "track"]
     for l in lines:
-        if l[0] == "sample" and not os.path.exists(os.path.join(os.path.dirname(args[0]), l[3])):
-            print("bad sample"); sys.exit(1)
+        if l[0] in ("sample", "clip") and not os.path.exists(os.path.join(os.path.dirname(args[0]), l[3])):
+            print("bad " + l[0]); sys.exit(1)
     h = round(float(words["tempo"][1]) * 100)
     bars = int(words["bars"][1])
     first, last = (int(words["bounce"][1]), int(words["bounce"][2])) if "bounce" in words else (1, bars)
     frame = lambda beat: beat * 1000 * 288000 // h
     n = frame(4 * last) - frame(4 * (first - 1))
     for track, out in [("mix", args[1])] + list(zip(args[2::2], args[3::2])):
-        if track != "mix" and track not in tracks:
+        if track != "mix" and track not in tracks + ["space", "echo"]:
             print("no track " + track); sys.exit(1)
         level = 0.0 if track == "quiet" else 0.25
         body = b"".join(struct.pack("<ff", s, s) for s in (level * math.sin(i * 0.05) for i in range(n)))
