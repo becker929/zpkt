@@ -726,3 +726,19 @@ def test_the_metronome_is_lives_and_the_read_says_how_it_stands(coll):
     assert ask(coll, "collage.metronome", {"on": False})[1]["metronome"] is False
     assert ask(coll, "collage.metronome", {})[0] == 400
     assert ask(coll, "collage.metronome", {"on": True}, who="agent")[0] == 403
+
+
+def test_a_clip_may_not_start_far_past_the_songs_end(coll):
+    """Room to grow the song (ROOM_BARS past its end), never a clip a thousand bars out (monkey run, 8 December 2026)."""
+    from zpkt.app import collage_commands, deskstate
+
+    syn1 = coll.lanes[0]
+    facts = deskstate.song_facts(coll.desk.snapshot())
+    assert facts["bars"], "the fake song has a length"
+    per, last = facts["beats_per_bar"], facts["bars"] + collage_commands.ROOM_BARS
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 0.0})
+    code, got = ask(coll, "collage.move", {"track": syn1, "start": 0.0, "to": 5000.0})
+    assert code == 400 and "past the song's end" in got["error"] and clips(coll, syn1) == [(0.0, "Pad")]
+    assert ask(coll, "collage.add", {"track": syn1, "sound": "hit", "at": last * per})[0] == 400
+    code, got = ask(coll, "collage.move", {"track": syn1, "start": 0.0, "to": (last - 1) * per})
+    assert code == 200, got

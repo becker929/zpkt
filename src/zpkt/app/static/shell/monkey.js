@@ -32,9 +32,12 @@
   const closedKey = "zpkt-monkey-closed";
   let shown = "";
 
+  // The strip's height as --monkey-h on the page, for what a page places at a fixed top (the Songs sheet on /line/)
+  function room() { document.documentElement.style.setProperty("--monkey-h", strip.hidden ? "0px" : `${strip.offsetHeight}px`); }
+
   function draw(m) {
     const closed = sessionStorage.getItem(closedKey);
-    if (!m || (m.state === "stopped" && closed === String(m.since))) { strip.hidden = true; shown = ""; return; }
+    if (!m || (m.state === "stopped" && closed === String(m.since))) { strip.hidden = true; shown = ""; room(); return; }
     const key = JSON.stringify([m.state, m.what, m.since, m.page_port]);
     if (key === shown) return;
     shown = key;
@@ -50,6 +53,7 @@
     const x = strip.querySelector(".mk-x");
     if (x) x.onclick = () => { sessionStorage.setItem(closedKey, String(m.since)); draw(m); };
     strip.hidden = false;
+    room();
   }
 
   async function look() {
@@ -62,5 +66,6 @@
   look();
   setInterval(look, EVERY_MS);
   document.addEventListener("visibilitychange", look);
+  window.addEventListener("resize", room);
   window.zpktMonkey = {draw, look};
 })();

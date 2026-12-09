@@ -93,6 +93,24 @@ def beat_arg(args: Any, name: str) -> float:
     return float(value)
 
 
+# How far past the song's end a clip may start: room to grow the song, never a clip a thousand bars out that nobody
+# hears or sees (the monkey's run of 8 December 2026 put one at bar 1251 of a 194-bar song).
+ROOM_BARS = 16
+
+
+def within_song(desk: Desk, at: float) -> None:
+    """Refuse (400) a clip start more than ROOM_BARS past the song's end; a song Live gave no length for is not held."""
+    facts = deskstate.song_facts(desk.snapshot())
+    per = float(facts["beats_per_bar"] or 4.0)
+    if facts["bars"] is None:
+        return
+    last = facts["bars"] + ROOM_BARS
+    if at >= last * per:
+        raise BadRequest(
+            f"bar {int(at // per) + 1} is past the song's end (bar {facts['bars']}): a clip starts by bar {last}"
+        )
+
+
 def per_bar(desk: Desk) -> float:
     return float(deskstate.song_facts(desk.snapshot())["beats_per_bar"] or 4.0)
 
@@ -312,6 +330,7 @@ def add(desk: Desk, cmd: Command) -> Reply:
     """Put a tray sound on a lane: {"track", "sound" (a tray id), "at" (beat)}. The clip is the whole file, unwarped,
     named after the sound. 409 with "blocked" when it would lie over another clip; nothing has changed."""
     track, at = lane_arg(cmd.args), beat_arg(cmd.args, "at")
+    within_song(desk, at)
     sound_id = cmd.args.get("sound")
     sound = next((s for s in tray_sounds(desk) if s["id"] == str(sound_id)), None)
     if sound is None:
@@ -341,6 +360,7 @@ def move(desk: Desk, cmd: Command) -> Reply:
     nothing has changed. The answer has the clip where it is now."""
     track, start, to = lane_arg(cmd.args), beat_arg(cmd.args, "start"), beat_arg(cmd.args, "to")
     dest = lane_arg(cmd.args, "to_track") if cmd.args.get("to_track") is not None else track
+    within_song(desk, to)
     with asking():
         before = live_collage.snapshot(desk.conn, [track, dest])
         did = live_collage.move(desk.conn, track, start, to, dest)

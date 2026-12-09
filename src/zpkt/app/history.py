@@ -159,6 +159,15 @@ def taken_out(steps: list[dict[str, Any]], track: str, index: int) -> list[dict[
     return out[::-1]
 
 
+class Moved(Exception):
+    """An undo or redo asked for a row that is no longer the next one: History moved on (another tab, an agent, the
+    MiniLab). `next` is the row that would step now, as `History.view()` previews it."""
+
+    def __init__(self, nxt: dict[str, Any] | None) -> None:
+        super().__init__("History moved on")
+        self.next = nxt
+
+
 def left_by(entry: dict[str, Any] | None) -> list[str]:
     """What an undo of `entry` leaves as it is, in words: its removed devices, new tracks and code."""
     return [str(s.get("words") or s["op"]) for s in (entry or {}).get("stays", [])]
@@ -912,8 +921,11 @@ class History:
             out.append([m["key"], raw])
         return out
 
-    def undo(self, who: protocol.Who | str = protocol.DEFAULT_WHO) -> tuple[list[list[Any]], dict[str, Any] | None]:
-        """[[key, raw], ...] to write, and the entry undone; checkpoints are passed over."""
+    def undo(
+        self, who: protocol.Who | str = protocol.DEFAULT_WHO, expect: int | None = None
+    ) -> tuple[list[list[Any]], dict[str, Any] | None]:
+        """[[key, raw], ...] to write, and the entry undone; checkpoints are passed over. `expect` is the id of the
+        row the asker saw on top: when History has moved on since, nothing is undone (`Moved`)."""
         with self.lock:
             i = self.pos - 1
             while i >= 0 and self.entries[i]["k"] == "checkpoint":
@@ -921,12 +933,16 @@ class History:
             if i < 0:
                 return [], None
             e = self.entries[i]
+            if expect is not None and e["id"] != expect:
+                raise Moved(self.preview(e, "from"))
             self.pos = i
             self._save()
             self._stream_step(e, True, str(who))
             return self._writes(list(reversed(e["moves"])), "from"), e
 
-    def redo(self, who: protocol.Who | str = protocol.DEFAULT_WHO) -> tuple[list[list[Any]], dict[str, Any] | None]:
+    def redo(
+        self, who: protocol.Who | str = protocol.DEFAULT_WHO, expect: int | None = None
+    ) -> tuple[list[list[Any]], dict[str, Any] | None]:
         with self.lock:
             i = self.pos
             while i < len(self.entries) and self.entries[i]["k"] == "checkpoint":
@@ -934,6 +950,8 @@ class History:
             if i >= len(self.entries):
                 return [], None
             e = self.entries[i]
+            if expect is not None and e["id"] != expect:
+                raise Moved(self.preview(e, "to"))
             self.pos = i + 1
             self._save()
             self._stream_step(e, False, str(who))
@@ -1135,7 +1153,7 @@ class History:
         tmp.write_text(json.dumps({"entries": self.entries, "pos": self.pos, "seq": self.seq}))
         os.replace(tmp, self.file)
 
-    def _preview(self, entry: dict[str, Any] | None, side: str) -> dict[str, Any] | None:
+    def preview(self, entry: dict[str, Any] | None, side: str) -> dict[str, Any] | None:
         """What undoing (`side` "from") or redoing ("to") `entry` does: its id and, per control, the key, the place
         it goes to (None when the desk does not know the control's range) and the value as Live showed it."""
         if entry is None:
@@ -1181,7 +1199,7 @@ class History:
                 "pos": self.pos - start,
                 "can_undo": undo is not None,
                 "can_redo": redo is not None,
-                "undo": self._preview(undo, "from"),
-                "redo": self._preview(redo, "to"),
+                "undo": self.preview(undo, "from"),
+                "redo": self.preview(redo, "to"),
                 "checkpoints": self.checkpoints(),
             }

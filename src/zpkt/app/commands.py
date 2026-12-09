@@ -443,7 +443,21 @@ def surface_remove(desk: Desk, cmd: Command) -> Reply:
 
 def _step(desk: Desk, cmd: Command, undo: bool) -> Reply:
     desk.monitor.leave_pin()
-    pairs, e = desk.history.undo(cmd.who) if undo else desk.history.redo(cmd.who)
+    expect = cmd.args.get("expect")  # the row the asker saw next: a stale page never steps a row it did not name
+    if expect is not None and (isinstance(expect, bool) or not isinstance(expect, int)):
+        return 400, {"ok": False, "error": "expect is the id of a History row"}
+    try:
+        pairs, e = desk.history.undo(cmd.who, expect) if undo else desk.history.redo(cmd.who, expect)
+    except history.Moved as moved:
+        desk.push(desk.history.view())
+        now = str((moved.next or {}).get("words") or "")
+        return 409, {
+            "ok": False,
+            "error": f"History changed: {'undo' if undo else 'redo'} would now be {now}" if now else "History changed",
+            "next": moved.next,
+        }
+    if e is None:  # nothing to step: say so, never a quiet ok
+        return 409, {"ok": False, "error": "Nothing to undo" if undo else "Nothing to redo", "entry": None}
     steps = (e or {}).get("devices") or []  # a batch's device steps (zpkt.app.change): undo takes them back
     missing, notes = change.replay(desk, pairs, history.turned(steps) if undo else steps)
     if e and e.get("spans"):  # step patterns (zpkt.app.steps_commands): each span goes back to what it held
@@ -456,7 +470,8 @@ def _step(desk: Desk, cmd: Command, undo: bool) -> Reply:
         line_commands.put(desk, e["line"]["from" if undo else "to"])
     desk.push(desk.history.view())
     desk.push_app(desk.monitor.message())
-    reply: dict[str, Any] = {"ok": True, "entry": e and e["id"], "missing": missing}
+    said = desk.history.preview(e, "from" if undo else "to") or {}
+    reply: dict[str, Any] = {"ok": True, "entry": e["id"], "words": said.get("words") or "", "missing": missing}
     if notes:
         reply["notes"] = notes
     if undo and (left := history.left_by(e)):
