@@ -337,7 +337,10 @@ TOOLS: tuple[Tool, ...] = (
             "type": "object",
             "properties": {
                 "id": {"type": "string", "description": "The project's id, e.g. 'HW003' (projects lists them)."},
-                "step": {"type": "string", "description": "The step's key, e.g. 'collage' (projects lists them); left out: the step the project is at."},
+                "step": {
+                    "type": "string",
+                    "description": "The step's key, e.g. 'collage' (projects lists them); left out: the step the project is at.",
+                },
                 "unsaved": {
                     "type": "string",
                     "enum": ["discard"],
