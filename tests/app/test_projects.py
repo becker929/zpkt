@@ -203,6 +203,16 @@ def test_a_step_that_has_a_set_is_opened_and_not_started_again(stage):
         projects.project_open(desk, Command("project.open", "you", {"id": "HW1", "step": "mix"}))
 
 
+def test_no_step_named_opens_the_step_the_project_is_at(stage):
+    """The monkey test (8 December 2026) opened its lab copy by id alone and was told 'no set for the step None'."""
+    folder, live, desk = stage
+    projects.project_advance(desk, Command("project.advance", "you", {}))  # now at drums, Live on its set
+    projects.project_open(desk, Command("project.open", "you", {"id": "HW9", "step": "collage"}))
+    assert projects.read(folder)["step"] == "collage"
+    code, body = projects.project_open(desk, Command("project.open", "you", {"id": "HW9"}))
+    assert code == 200 and live["front"] == "song_nine", body
+
+
 def test_live_on_another_set_starts_nothing(stage):
     folder, live, desk = stage
     live["front"] = "someone_elses"

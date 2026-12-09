@@ -159,7 +159,7 @@ def step_title(project: dict[str, Any], step: str) -> str:
 
 
 def project_open(desk: Desk, cmd: Command) -> Reply:
-    """Open the set of a project's step: {"id", "step"}. The step becomes the one in front."""
+    """Open the set of a project's step: {"id", "step"}; no step: the one it is at. The step becomes the one in front."""
     from zpkt.app import songs
 
     ident, step = cmd.args.get("id"), cmd.args.get("step")
@@ -170,6 +170,8 @@ def project_open(desk: Desk, cmd: Command) -> Reply:
     project = next((p for p in every() if p["id"] == ident), None)
     if project is None:
         raise BadRequest(f"no project {ident!r}; the projects are {', '.join(p['id'] for p in every()) or 'none'}")
+    if step is None:  # no step named: the step the project is at (an agent, the monkey, a lab copy say only the id)
+        step = project.get("step")
     name = project["steps"].get(step) if isinstance(step, str) else None
     if not name:
         raise BadRequest(f"{project['id']} has no set for the step {step!r}; it has {', '.join(project['steps'])}")
