@@ -14,8 +14,11 @@ from zpkt.app import line_commands
 
 STATIC = Path(line_commands.__file__).parent / "static"
 SONG = {"set": "S", "beats_per_bar": 4, "bars": 16, "locators": [], "tracks": [
-    {"id": "t3", "name": "Bass", "color": "#a33", "muted": False, "midi": True, "drum_rack": False, "regions": []},
-    {"id": "t5", "name": "Fills 1", "color": "#3a7", "muted": False, "midi": False, "drum_rack": False,
+    {"id": "t3", "name": "Bass", "color": "#a33", "muted": False, "midi": True, "drum_rack": False, "lane": False,
+     "regions": []},
+    {"id": "t4", "name": "Click", "color": "#999", "muted": False, "midi": False, "drum_rack": False, "lane": False,
+     "regions": [{"id": "t4@0", "start": 0, "end": 4, "name": "Click", "color": "#999", "muted": False}]},
+    {"id": "t5", "name": "Fills 1", "color": "#3a7", "muted": False, "midi": False, "drum_rack": False, "lane": True,
      "regions": [{"id": "t5@0", "start": 0, "end": 8, "name": "Pad", "color": "#3a7", "muted": False}]},
 ]}  # fmt: skip
 PAD = {"id": "a1", "source": "/s/pad.wav", "in": 0, "out": 4, "reversed": False, "at": 0, "bpm": None,
@@ -86,8 +89,9 @@ def drag(page, x, y, dx, dy):
     page.mouse.up()
 
 
-def test_only_an_audio_lanes_name_opens_the_lane(page):
+def test_only_a_collage_lanes_name_opens_the_lane(page):
     assert page.locator('.ln[data-lane="3"]').count() == 0  # a MIDI track has no lane editor
+    assert page.locator('.ln[data-lane="4"]').count() == 0  # nor an audio track outside the collage (the Click)
     page.click('.ln[data-lane="5"]')
     page.wait_for_selector("#tllane .lr")
     assert page.locator("#tllane .cn b").inner_text().strip() == "Fills 1"

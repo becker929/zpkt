@@ -222,6 +222,11 @@ def read(live: McpTransport, fx: Mapping[str, Sequence[str]] | None = None) -> C
     }
 
 
+def lane_indexes(live: McpTransport) -> list[int]:
+    """The indexes of the set's collage lanes, the tracks the lane editor can edit. One short call."""
+    return [int(i) for i in _run(live, "lane_indexes(song)")]
+
+
 def metronome(live: McpTransport, on: bool) -> bool:
     """Switch Live's metronome; how it stands after. One call."""
     return bool(_run(live, "metronome(song, _a['on'])", on=bool(on))["metronome"])
@@ -310,6 +315,13 @@ def move(live: McpTransport, track: int, start: float, to: float, to_track: int 
     """Move the clip that starts at beat `start` on lane `track` to beat `to`, on lane `to_track` (None: the same
     lane). The clip keeps its length, file, markers, gain, warping, name, colour and mute. One call."""
     dest = _index(track if to_track is None else to_track)
+    if dest == _index(track) and abs(float(to) - float(start)) < 1e-9:  # already there: Live is left alone (its
+        # copy-then-delete would lay the clip over itself)
+        lanes = snapshot(live, [track])
+        here = next((c for s in lanes for c in s["clips"] if abs(float(c["start"]) - float(start)) < 1e-6), None)
+        if here is None:
+            raise ValueError(f"no clip starts at beat {float(start):g}")
+        return {"clip": _clip(dest, here)}
     did = _run(
         live,
         "clip_move(song, **_a)",

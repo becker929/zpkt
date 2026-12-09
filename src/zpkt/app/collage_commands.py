@@ -88,8 +88,10 @@ def lane_arg(args: Any, name: str = "track") -> int:
 
 def beat_arg(args: Any, name: str) -> float:
     value = args.get(name)
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         raise BadRequest(f"the body needs {name!r}, a beat from 0")
+    if value < 0:
+        raise BadRequest(f"{name!r} is {value:g}: a beat from 0, the song's start")
     return float(value)
 
 
@@ -369,6 +371,8 @@ def move(desk: Desk, cmd: Command) -> Reply:
         return IN_THE_WAY, {"error": refused["error"], "blocked": refused["blocked"]}
     clip = did["clip"]
     after = live_collage.snapshot(desk.conn, [track, dest])
+    if after == before:  # a move to where the clip already is: nothing to undo, no History row
+        return 200, {"ok": True, "clip": clip, "entry": None}
     changed(desk)
     role = live_collage.role_of(lane_name(after, dest))
     lane_words = "" if dest == track else f" on {lane_name(after, dest)}"
