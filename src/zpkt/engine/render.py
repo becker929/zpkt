@@ -212,7 +212,12 @@ def render(
         "engine.project",
         {"file": PROJECT},
         write_project,
-        lambda m: {"lines": m.text.count("\n"), "notes": m.report["notes"], "samples": len(m.samples)},
+        lambda m: {
+            "lines": m.text.count("\n"),
+            "notes": m.report["notes"],
+            "clips": m.report["clips"],
+            "samples": len(m.samples),
+        },
     )
     played = {t: k["pads_played"] for t, k in made.report["kits"].items()}
     log.note(
@@ -220,6 +225,7 @@ def render(
         tracks=made.report["tracks"],
         kits={t: {"kit": k["kit"], **kits[k["kit"]].summary(played[t])} for t, k in made.report["kits"].items()},
         notes=made.report["notes"],
+        clips=made.report["clips"],
         dropped_notes=made.report["dropped_notes"],
         mapped=made.report["mapped"],
         skipped=made.report["skipped"],
