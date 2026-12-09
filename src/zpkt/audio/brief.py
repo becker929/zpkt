@@ -11,6 +11,10 @@ window of the file in seconds:
 
 `difference` takes one result from another, number by number. Levels are dB relative to full scale, rounded to 0.1.
 The band levels are parts of the RMS: their powers add up to it.
+
+`short_sheet` is what a bounce answers with for each file: `brief` of the whole file and the `crush` check
+(zpkt.audio.checks). The app's `render.bounce` (Live) and zpkt.engine's render (MotL's engine) both use it, so their
+sheets are the same numbers made the same way.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
+from zpkt.audio import checks
 from zpkt.audio.loudness import true_peak_dbtp
 
 # The Monitor tab's five bands (zpkt.app's page, MON_BANDS): name, from Hz, to Hz (None: to the top).
@@ -142,6 +147,17 @@ def brief(path: str | Path, start_s: float = 0.0, end_s: float | None = None) ->
     if out["rms_db"] < SILENT_BELOW_DB:
         out["silent"] = True
     return out
+
+
+def short_sheet(path: str | Path) -> dict[str, Any]:
+    """A bounced file's sheet: `brief` of the whole file, its `crush` reading (the worst read; by_channel left out) and,
+    when that reads as clipping or hard limiting, the note that says so."""
+    sheet = brief(path)
+    crushed = checks.crush(*read(path))
+    sheet["crush"] = {k: v for k, v in crushed.items() if k != "by_channel"}  # the worst read says enough
+    if note := checks.crush_note(crushed):
+        sheet["notes"] = [note]
+    return sheet
 
 
 def spectrum(path: str | Path, start_s: float = 0.0, end_s: float | None = None) -> dict[str, float]:

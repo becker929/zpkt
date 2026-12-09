@@ -301,11 +301,7 @@ def bounce(desk: Desk, cmd: Command) -> Reply:
                 wrong = str(exc)
             try:
                 with measuring():
-                    sheet = brief.brief(out)
-                    crushed = checks.crush(*brief.read(out))
-                sheet["crush"] = {k: v for k, v in crushed.items() if k != "by_channel"}  # the worst read says enough
-                if note := checks.crush_note(crushed):
-                    sheet["notes"] = [note]
+                    sheet = brief.short_sheet(out)  # brief and the crush check (zpkt.engine's render uses it too)
             except BadRequest:
                 if wrong is None:
                     raise

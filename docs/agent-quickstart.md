@@ -47,6 +47,12 @@ song is the agent's own (`song_mossy_<id>`), every step passes the app's checks,
 `build.json`, every step and its answer. The spec's shape is in the docstring of `src/zpkt/app/songbuild.py`;
 `zpkt build check SPEC.json` checks one.
 
+`zpkt build run SPEC.json --out DIR --engine CMD` renders the same spec with MotL's `engine` (CMD: the compiled
+program, or `python3 -I <motl>/targets/engine.py`) and touches no Live and no app (`src/zpkt/engine/`). Kits play
+the samples of Live's own Drum Rack presets, every instrument is the engine's one synth, and the files get the same
+sheets as a bounce. Automation of volume, pan, sends A and B and a synth's filter cutoff is played; Serum 2 presets,
+mods and params and any other automation are skipped, and `build.json` lists them (`skipped`, `ignored`).
+
 ## Where the long docs are
 
 | Need | Read |

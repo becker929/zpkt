@@ -126,7 +126,7 @@ module = [
     "zpkt.live.ui", "zpkt.live.units", "zpkt.live.versions", "zpkt.live.writes", "zpkt.live.tempo", "zpkt.live.watch",
     "zpkt.live.bench", "zpkt.live.config", "zpkt.live.als_cli", "zpkt.live.kit_cli", "zpkt.live.project_cli",
     "zpkt", "zpkt.cli", "zpkt._aliases", "zpkt.app", "zpkt.app.*", "zpkt.live.*", "hands", "hands.*", "ears", "mlab",
-    "mlab.*",
+    "mlab.*", "zpkt.engine", "zpkt.engine.*",
 ]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
