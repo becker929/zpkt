@@ -10,7 +10,7 @@ test on a lab copy, stop at once when he comes back, and show progress on a tail
   .venv/bin/python contrib/monkey/monkey.py note PHASE TEXT # the record: the phase now, and a log line
   .venv/bin/python contrib/monkey/monkey.py serve [PORT]    # the read-only progress page (8932)
 
-Away means all of: no keyboard or mouse on the Mac for IDLE_S; no "working on music" flag; no page used through the
+Away means all of: no keyboard, click, scroll or cursor move on the Mac for IDLE_S (Caffeine's fake moves do not count); no "working on music" flag; no page used through the
 tailnet (his phone) for PHONE_S; no agent run going; the app attached to Live. The monkey asks before every action
 and stops at once when the answer is no.
 
@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 import urllib.request
@@ -45,10 +46,56 @@ PORT = 8932
 
 
 # ---- away --------------------------------------------------------------------------------------------------------
+# Caffeine (the keep-awake app) fakes a mouse move every 2 minutes so the Mac never idles, and that resets IOHIDSystem's
+# HIDIdleTime (seen 8 December 2026: 0 at 16:56:02, 16:58:04, 17:00:05). Its fake moves never move the cursor. So
+# idle is: since the last key, modifier, click, drag or scroll (Quartz's own clocks per kind, which the fake does not
+# touch), or since the cursor last changed place, whichever is sooner. The page server watches the cursor every few
+# seconds (CURSOR), so a move between two checks is not missed.
+REAL_INPUT = (10, 11, 12, 1, 2, 3, 4, 6, 7, 25, 26, 27, 22)  # key down/up, flags, clicks, drags, other button, scroll
+CURSOR = HOME / "cursor.json"
+_cg: Any = None
+
+
+def _quartz() -> Any:
+    global _cg
+    if _cg is None:
+        import ctypes
+
+        class Point(ctypes.Structure):
+            _fields_ = (("x", ctypes.c_double), ("y", ctypes.c_double))
+
+        cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+        cg.CGEventSourceSecondsSinceLastEventType.argtypes = [ctypes.c_int32, ctypes.c_uint32]
+        cg.CGEventSourceSecondsSinceLastEventType.restype = ctypes.c_double
+        cg.CGEventCreate.argtypes = [ctypes.c_void_p]
+        cg.CGEventCreate.restype = ctypes.c_void_p
+        cg.CGEventGetLocation.argtypes = [ctypes.c_void_p]
+        cg.CGEventGetLocation.restype = Point
+        cg.CFRelease.argtypes = [ctypes.c_void_p]
+        _cg = cg
+    return _cg
+
+
+def cursor_still_s() -> float:
+    """Seconds since the cursor last changed place, as watched (CURSOR); its place now is noted."""
+    cg = _quartz()
+    ev = cg.CGEventCreate(None)
+    p = cg.CGEventGetLocation(ev)
+    cg.CFRelease(ev)
+    here, now = [round(p.x), round(p.y)], time.time()
+    seen = json.loads(CURSOR.read_text()) if CURSOR.exists() else {}
+    if seen.get("at") != here:
+        seen = {"at": here, "since": now}
+        HOME.mkdir(parents=True, exist_ok=True)
+        CURSOR.write_text(json.dumps(seen))
+    return now - float(seen["since"])
+
+
 def idle_s() -> float:
-    out = subprocess.run(["ioreg", "-c", "IOHIDSystem"], capture_output=True, text=True, timeout=10).stdout
-    found = re.search(r'"HIDIdleTime" = (\d+)', out)
-    return int(found.group(1)) / 1e9 if found else 0.0
+    """Seconds since a person last touched the Mac (keys, clicks, scrolls, drags or a real cursor move)."""
+    cg = _quartz()
+    typed = min(cg.CGEventSourceSecondsSinceLastEventType(0, t) for t in REAL_INPUT)  # 0: the combined session
+    return min(typed, cursor_still_s())
 
 
 def app_state() -> dict[str, Any] | None:
@@ -257,6 +304,16 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+def watch_cursor() -> None:
+    """While the page serves: note every change of the cursor's place, so `idle_s` sees moves between checks."""
+    while True:
+        try:
+            cursor_still_s()
+        except Exception as exc:  # the page goes on without it; idle_s still reads the cursor when asked
+            print(f"cursor: {type(exc).__name__}: {exc}", file=sys.stderr)
+        time.sleep(3)
+
+
 def main(argv: list[str]) -> int:
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "away":
@@ -283,6 +340,7 @@ def main(argv: list[str]) -> int:
         return 0
     if cmd == "serve":
         port = int(argv[2]) if len(argv) > 2 else PORT
+        threading.Thread(target=watch_cursor, daemon=True, name="cursor").start()
         ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
     print(__doc__)
     return 2
