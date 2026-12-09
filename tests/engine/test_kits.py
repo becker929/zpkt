@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import pytest
@@ -89,3 +90,34 @@ def test_the_core_library_is_inside_the_rig_s_live_app(monkeypatch: pytest.Monke
         )
     finally:
         config.rig.cache_clear()
+
+
+def test_a_pad_s_tune_volume_and_pan_add_up_from_its_chains_its_sampler_and_its_zone(tmp_path: Path) -> None:
+    lib = tmp_path / "Core Library"
+    fakes.wav(lib / "Samples" / "a.wav")
+    fakes.wav(lib / "Samples" / "b.wav")
+    root, rack = fakes.drum_rack()
+    zone = {"name": "A", "rel": "Samples/a.wav", "root": 58, "detune": 50, "volume": 0.5, "pan": 0.25}
+    fakes.pad(rack, 36, parts=[zone], pad_mixer=(0.5, 0.5), chain_mixer=(1.0, 0.5),
+              player={"transpose": -3, "fine": 25, "volume": -6, "pan": 0.25})  # fmt: skip
+    fakes.pad(rack, 39, drum_cell="Samples/b.wav", player={"transpose": 2, "detune": -50, "volume": -12, "pan": -0.3})
+    fakes.save(root, lib / "Racks" / "Drum Racks" / "Level Kit.adg")
+    kit = kits.resolve("Level Kit", [lib])
+    a, b = kit.pads[36], kit.pads[39]
+    # -3 semitones and 25 cents on the Simpler, the note 60 two above the zone's root 58, and 50 cents on the zone
+    assert a.tune == pytest.approx(-0.25)
+    # the pad's chain at half gain, the rack's chain at unity, the Simpler at -6 dB, the zone at half gain
+    assert a.volume_db == pytest.approx(-6.0 + 2 * 20 * math.log10(0.5))
+    assert a.pan == 1.0  # 0.5 + 0.5 + 0.25 + 0.25, clamped
+    assert (b.tune, b.volume_db, b.pan) == (pytest.approx(1.5), -12.0, pytest.approx(-0.3))
+    shown = kit.summary([36, 39])["pads"]
+    assert shown["39"]["tune"] == 1.5 and shown["39"]["volume_db"] == -12.0
+
+
+def test_a_preset_that_sets_no_level_leaves_its_pads_at_zero_and_left_out_says_what_is_not_played(
+    tmp_path: Path,
+) -> None:
+    kit = kits.resolve("Test Core Kit", [fakes.library(tmp_path)])
+    assert all((p.tune, p.volume_db, p.pan) == (0.0, 0.0, 0.0) for p in kit.pads.values())
+    said = kit.left_out([36])[0]
+    assert "but its tuning, volume and pan" in said and "envelopes" in said

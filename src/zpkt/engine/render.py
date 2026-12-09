@@ -1,12 +1,13 @@
-"""Render a song spec with MotL's `engine` where the builder would ask Live to bounce, and measure it as Live's
-bounce is measured: `zpkt build run SPEC.json --out DIR --engine CMD`.
+"""Render a song spec with MotL's `song` (or `engine`, for a spec with no engine-only field) where the builder would
+ask Live to bounce, and measure it as Live's bounce is measured: `zpkt build run SPEC.json --out DIR --engine CMD`.
 
-    data = render.render(spec, Path("out"), ["python3", "-I", ".../targets/engine.py"])
+    data = render.render(spec, Path("out"), ["python3", "-I", ".../targets/song.py"])
 
 It touches no Live and no app. In order, each a step of build.json (kind, args, status, reply, seconds, as the app
 path's steps): resolve each kit (zpkt.engine.kits), write OUT/project.txt (zpkt.engine.project), make the samples
-(OUT/samples, 48 kHz WAVs, converted with ffmpeg once and kept there: a sample already a 48 kHz WAV the engine reads
-is copied), run the engine once for the mix and up to four stems, and measure each file with the short sheet
+(OUT/samples, 48 kHz WAVs: the kits' samples and the audio tracks' clip files, converted with ffmpeg once and kept
+there: a file already a 48 kHz WAV the engine reads is copied), run the engine once for the mix and every stem (a
+track, a group, `space` or `echo`), and measure each file with the short sheet
 `render.bounce` answers with (zpkt.audio.brief.short_sheet), after the same checks (zpkt.live.audio.check_audio:
 readable, finite, the length of the bars, not silent unless `silent_ok`). build.json then has the shape the app's
 path writes (id, song, steps, files with each file's sheet, ok), and says `rendered_by: "engine"`, the engine's
@@ -168,7 +169,7 @@ def render(
     `resolve` finds a kit by name (default: zpkt.engine.kits.resolve over `libraries`, the Core Library when None);
     `audio_log` is the audio log's file (None: nothing is logged). Raises songbuild.SpecError for a spec that
     cannot be built and songbuild.BuildFailed at the first step that fails, which build.json names."""
-    problems = songbuild.check(spec)
+    problems = songbuild.check(spec, engine=True)
     if problems:
         raise songbuild.SpecError("; ".join(problems))
     if not engine_cmd:
@@ -240,7 +241,7 @@ def render(
     names = made.report["tracks"]
     cmd = [*engine_cmd, str(out / PROJECT), str(paths[0])]
     for what, path in zip(whats[1:], paths[1:], strict=True):
-        cmd += [names[what], str(path)]
+        cmd += [names.get(what, what), str(path)]  # a track's engine name, or a return's own
 
     def engine() -> dict[str, Any]:
         done = run(cmd)
@@ -352,9 +353,32 @@ def run_file(
     *,
     libraries: Sequence[Path] | None = None,
     audio_log: Path | None = None,
+    convert: Convert = convert_with_ffmpeg,
 ) -> dict[str, Any]:
-    """`zpkt build run SPEC.json --out DIR --engine CMD`: the spec at `spec_path`, rendered into `out`."""
+    """`zpkt build run SPEC.json --out DIR --engine CMD`: the spec at `spec_path`, rendered into `out`. A clip's
+    `file` that is not absolute is relative to the spec's folder (OUT/spec.json keeps it as written)."""
     spec = json.loads(spec_path.read_text())
     out.mkdir(parents=True, exist_ok=True)
     (out / "spec.json").write_text(json.dumps(spec, indent=1))
-    return render(spec, out, engine_cmd, libraries=libraries, audio_log=audio_log)
+    resolved = with_files_from(spec, spec_path.parent)
+    return render(resolved, out, engine_cmd, libraries=libraries, audio_log=audio_log, convert=convert)
+
+
+def with_files_from(spec: Any, folder: Path) -> Any:
+    """The spec with each clip's relative `file` made absolute from `folder`; anything else as it is."""
+    if not isinstance(spec, dict) or not isinstance(spec.get("tracks"), list):
+        return spec
+    tracks = []
+    for t in spec["tracks"]:
+        clips = t.get("clips") if isinstance(t, dict) else None
+        if isinstance(clips, list):
+            t = {**t, "clips": [_from(c, folder) for c in clips]}
+        tracks.append(t)
+    return {**spec, "tracks": tracks}
+
+
+def _from(clip: Any, folder: Path) -> Any:
+    if not isinstance(clip, dict) or not isinstance(clip.get("file"), str):
+        return clip
+    file = Path(clip["file"]).expanduser()
+    return {**clip, "file": str(file if file.is_absolute() else (folder / file).resolve())}

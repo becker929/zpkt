@@ -26,21 +26,38 @@ sample is cut to them when it is converted.
 it are Ableton's build machine's), so a sample is looked for under each library, beside the preset, then at its
 absolute path.
 
-**What is left out, and listed (`Kit.left_out`):** each pad's own processing (the instrument's tuning, envelopes,
-filter, volume and pan, the pad's chain volume, pan and sends, and its MIDI and audio effects), a kit's effects
-around its Drum Rack, a pad that plays a synthesizer and not a sample (it is silent), and the layers of a pad that
-plays more than one sample at once (the first is played).
+**A pad's tune, volume and pan** (`Pad.tune`, `Pad.volume_db`, `Pad.pan`; MotL's `song` plays them as `pad` lines)
+are the sums of what the preset sets on the way from the pad to its sample:
+
+- the pad's chain mixer (DrumBranchPreset/MixerPreset: Volume, a linear gain; Panorama), and the mixer of each
+  Instrument Rack chain inside it that answers the pad's note (the 909 Core Kit's closed hat is at -4 dB there);
+- the sample player: a Simpler's or Sampler's Pitch/TransposeKey and TransposeFine (cents), VolumeAndPan/Volume (dB)
+  and Panorama (the 909 Core Kit's Simplers are at -8.56 dB, its toms and cymbals at -12); a Drum Sampler's
+  Voice_Transpose, Voice_Detune (GUESS: cents), Volume (dB) and Pan;
+- the zone that plays: (the note it is sent - its RootKey) times TuneScale / 100, Detune (cents), Volume (a linear
+  gain) and Panorama.
+
+Volumes are added in dB and tunings in semitones, as Live stacks them. Pans are added and clamped to -1..1: a GUESS
+of how Live's chain pans and a sampler's pan combine (every pad of the 909 and 808 Core Kits pans 0, so it has not
+mattered yet).
+
+**What is left out, and listed (`Kit.left_out`):** the rest of each pad's own processing (its sampler's envelopes,
+filter, LFOs and velocity response, its chain's sends, and its MIDI and audio effects), a kit's effects around its
+Drum Rack, a pad that plays a synthesizer and not a sample (it is silent), and the layers of a pad that plays more
+than one sample at once (the first is played).
 """
 
 from __future__ import annotations
 
 import gzip
 import hashlib
+import math
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from zpkt.live import config
 
@@ -89,9 +106,10 @@ INSTRUMENTS = (
     "Tension", "LoungeLizard", "InstrumentImpulse", "MxDeviceInstrument", "PluginDevice", "AuPluginDevice",
 )  # fmt: skip
 ALWAYS_IGNORED = (
-    "each pad's own processing: its instrument's tuning, envelopes, filter, volume and pan, and its chain's "
-    "volume, pan and sends"
+    "each pad's own processing but its tuning, volume and pan: its sampler's envelopes, filter, LFOs and velocity "
+    "response, and its chain's sends"
 )
+SILENT_DB = -70.0  # the engine's silence: a pad or a fader at or under it plays nothing
 
 
 class KitError(LookupError):
@@ -126,13 +144,17 @@ class Sample:
 
 @dataclass
 class Pad:
-    """One pad: its pitch, a name for people, the sample it plays (None: silent) and its choke group."""
+    """One pad: its pitch, a name for people, the sample it plays (None: silent), its choke group, and its tuning
+    (semitones), volume (dB) and pan (-1..1) as the preset sets them on the way to the sample."""
 
     pitch: int
     name: str
     sample: Sample | None
     choke: int = 0
     notes: list[str] = field(default_factory=list)  # what of this pad is not played, in words
+    tune: float = 0.0
+    volume_db: float = 0.0
+    pan: float = 0.0
 
 
 @dataclass
@@ -170,6 +192,9 @@ class Kit:
                 "sample": str(pad.sample.source) if pad.sample else None,
                 **({"frames": [pad.sample.start, pad.sample.end]} if pad.sample and pad.sample.trimmed else {}),
                 **({"choke": pad.choke} if pad.choke else {}),
+                **{
+                    k: round(v, 3) for k, v in (("tune", pad.tune), ("volume_db", pad.volume_db), ("pan", pad.pan)) if v
+                },
             }
         return {"file": str(self.file), "pads": out}
 
@@ -221,6 +246,22 @@ def _int(e: ET.Element | None, path: str, default: int) -> int:
         return int(float(found.get("Value", default)))
     except ValueError:
         return default
+
+
+def _float(e: ET.Element | None, path: str, default: float) -> float:
+    found = None if e is None else e.find(path)
+    if found is None:
+        return default
+    try:
+        value = float(found.get("Value", default))
+    except ValueError:
+        return default
+    return value if math.isfinite(value) else default
+
+
+def _db(gain: float) -> float:
+    """A linear gain (Live's mixer Volume, a zone's Volume) in dB; the engine's silence for 0."""
+    return 20.0 * math.log10(gain) if gain > 0 else SILENT_DB
 
 
 def _text(e: ET.Element | None, path: str) -> str:
@@ -297,6 +338,35 @@ def _drum_rack(preset: ET.Element, ignored: list[str]) -> ET.Element | None:
     return None
 
 
+class Level(NamedTuple):
+    """Tuning (semitones), volume (dB) and pan (-1..1), as they add up on the way from a pad to its sample."""
+
+    tune: float = 0.0
+    volume_db: float = 0.0
+    pan: float = 0.0
+
+    def __add__(self, other: object) -> Level:
+        if not isinstance(other, Level):
+            return NotImplemented
+        return Level(self.tune + other.tune, self.volume_db + other.volume_db, self.pan + other.pan)
+
+
+def _mixer(preset: ET.Element) -> Level:
+    """A chain's mixer (its MixerPreset): Volume is a linear gain, Panorama -1..1."""
+    mixer = preset.find("MixerPreset/AbletonDevicePreset/Device/AudioBranchMixerDevice")
+    return Level(0.0, _db(_float(mixer, "Volume/Manual", 1.0)), _float(mixer, "Panorama/Manual", 0.0))
+
+
+def _player(device: ET.Element) -> Level:
+    """A sample player's own tuning, volume and pan: a Simpler's or a Sampler's, or a Drum Sampler's."""
+    if device.tag == DRUM_SAMPLER:
+        tune = _float(device, "Voice_Transpose/Manual", 0.0) + _float(device, "Voice_Detune/Manual", 0.0) / 100.0
+        return Level(tune, _float(device, "Volume/Manual", 0.0), _float(device, "Pan/Manual", 0.0))
+    tune = _float(device, "Pitch/TransposeKey/Manual", 0.0) + _float(device, "Pitch/TransposeFine/Manual", 0.0) / 100.0
+    volume = _float(device, "VolumeAndPan/Volume/Manual", 0.0)
+    return Level(tune, volume, _float(device, "VolumeAndPan/Panorama/Manual", 0.0))
+
+
 @dataclass
 class _Zone:
     name: str
@@ -304,6 +374,7 @@ class _Zone:
     keys: tuple[int, int]
     velocities: tuple[int, int]
     missing: str = ""  # the file the preset names, when it is not there
+    level: Level = field(default_factory=Level)  # the chains', the player's and the zone's own, for the pad's note
 
 
 @dataclass
@@ -351,7 +422,7 @@ def _pad(branch: ET.Element, finder: _Finder) -> Pad | None:
         return None
     key = _int(zone, "SendingNote", DEFAULT_SENDING_NOTE)
     chain = _Chain()
-    _walk(_kids(branch, "DevicePresets"), key, finder, chain)
+    _walk(_kids(branch, "DevicePresets"), key, finder, chain, _mixer(branch))
     title = _text(branch, "Name") or chain.title
     notes: list[str] = []
     playing = [
@@ -378,19 +449,30 @@ def _pad(branch: ET.Element, finder: _Finder) -> Pad | None:
     else:
         notes.append("plays nothing: silent")
     name = title or (chosen.name if chosen else "") or f"pad {pitch}"
-    return Pad(pitch=pitch, name=name, sample=sample, choke=_int(zone, "ChokeGroup", 0), notes=notes)
+    level = chosen.level if chosen is not None and sample is not None else Level()
+    return Pad(
+        pitch=pitch,
+        name=name,
+        sample=sample,
+        choke=_int(zone, "ChokeGroup", 0),
+        notes=notes,
+        tune=level.tune,
+        volume_db=max(SILENT_DB, level.volume_db),
+        pan=min(1.0, max(-1.0, level.pan)),
+    )
 
 
-def _walk(presets: list[ET.Element], key: int, finder: _Finder, chain: _Chain) -> None:
+def _walk(presets: list[ET.Element], key: int, finder: _Finder, chain: _Chain, above: Level) -> None:
     """Collect the zones and the other devices of a chain's devices, into Instrument Racks' chains that answer the
-    key at velocity 100."""
+    key at velocity 100; `above` is the level of the chains around these devices."""
     for preset in presets:
         device = _device(preset)
         if device is None:
             continue
         chain.title = chain.title or _text(device, "UserName")
         if device.tag in SAMPLERS:
-            zones = [_part(part, finder) for part in device.iter("MultiSamplePart")]
+            player = above + _player(device)
+            zones = [_part(part, finder, key, player) for part in device.iter("MultiSamplePart")]
             if any(z.keys[0] <= key <= z.keys[1] and z.velocities[0] <= VELOCITY <= z.velocities[1] for z in zones):
                 chain.players += 1
             chain.zones += zones
@@ -400,7 +482,8 @@ def _walk(presets: list[ET.Element], key: int, finder: _Finder, chain: _Chain) -
                 ref = next((r for r in device.iter("FileRef") if _text(r, "RelativePath") or _text(r, "Path")), None)
             found, missing = finder(ref)
             label = (found or Path(missing or "drum sampler")).stem
-            chain.zones.append(_Zone(label, Sample(found) if found else None, (0, 127), (1, 127), missing))
+            sample = Sample(found) if found else None
+            chain.zones.append(_Zone(label, sample, (0, 127), (1, 127), missing, above + _player(device)))
             chain.players += 1
         elif device.tag == INSTRUMENT_RACK:
             for branch in _kids(preset, "BranchPresets"):
@@ -408,15 +491,21 @@ def _walk(presets: list[ET.Element], key: int, finder: _Finder, chain: _Chain) -
                 keys = (_int(zone, "KeyRange/Min", 0), _int(zone, "KeyRange/Max", 127))
                 vels = (_int(zone, "VelocityRange/Min", 1), _int(zone, "VelocityRange/Max", 127))
                 if keys[0] <= key <= keys[1] and vels[0] <= VELOCITY <= vels[1]:
-                    _walk(_kids(branch, "DevicePresets"), key, finder, chain)
+                    _walk(_kids(branch, "DevicePresets"), key, finder, chain, above + _mixer(branch))
         elif device.tag in INSTRUMENTS:
             chain.synths.append(_name(device.tag))
         elif device.tag not in MIXERS:
             chain.effects.append(_name(device.tag))
 
 
-def _part(part: ET.Element, finder: _Finder) -> _Zone:
+def _part(part: ET.Element, finder: _Finder, key: int, player: Level) -> _Zone:
+    """A sampler's zone; its level is the player's and its own for `key`: (key - RootKey) times TuneScale / 100 plus
+    Detune (cents), Volume (a linear gain) and Panorama."""
     found, missing = finder(part.find("SampleRef/FileRef"))
+    shift = (key - _int(part, "RootKey", key)) * _float(part, "TuneScale", 100.0) / 100.0
+    own = Level(
+        shift + _float(part, "Detune", 0.0) / 100.0, _db(_float(part, "Volume", 1.0)), _float(part, "Panorama", 0.0)
+    )
     start = max(0, _int(part, "SampleStart", 0))
     end = _int(part, "SampleEnd", -1)
     duration = _int(part, "SampleRef/DefaultDuration", 0)
@@ -428,4 +517,5 @@ def _part(part: ET.Element, finder: _Finder) -> _Zone:
         keys=(_int(part, "KeyRange/Min", 0), _int(part, "KeyRange/Max", 127)),
         velocities=(_int(part, "VelocityRange/Min", 1), _int(part, "VelocityRange/Max", 127)),
         missing=missing,
+        level=player + own,
     )
