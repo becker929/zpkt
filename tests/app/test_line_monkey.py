@@ -38,13 +38,24 @@ def reload(pg):
 
 
 def test_undo_names_the_row_and_the_caption_says_what_went(page):  # noqa: F811
+    def undo(route):  # the app names the row it took back (its "words")
+        body = json.loads(route.request.post_data or "{}")
+        if body.get("kind") == "history.undo":
+            page.sent.append(body)
+            return route.fulfill(status=200, content_type="application/json",
+                                 body=json.dumps({"ok": True, "entry": None, "words": "mark 1"}))  # fmt: skip
+        route.fallback()
+
     page.route("http://zpkt.test/api/history", serve(HIST))
+    page.route("http://zpkt.test/api/command", undo)
     reload(page)
     page.wait_for_function("() => document.querySelector('#lundo').getAttribute('aria-label') === 'Undo mark 1'")
     page.click("#lundo")
     page.wait_for_function("() => document.querySelector('#mqt').textContent.includes('mark 1')")
     assert "Undone" in page.locator("#mqt").inner_text()
-    assert [b for b in page.sent if b.get("kind") == "history.undo"] == [{"kind": "history.undo", "args": {}}]
+    assert [b for b in page.sent if b.get("kind") == "history.undo"] == [
+        {"kind": "history.undo", "args": {"expect": 7}}
+    ]
     assert page.errors == []
 
 
@@ -171,7 +182,7 @@ def test_escape_closes_the_topmost_panel_and_cancels_a_name(page):  # noqa: F811
 def test_a_focused_lane_name_never_scrolls_the_lane_editors_header_away(page):  # noqa: F811
     many = {**SONG, "tracks": [
         {"id": f"t{k}", "name": f"Lane {k}", "color": "#3a7", "muted": False, "midi": False, "drum_rack": False,
-         "regions": [{"id": f"t{k}@0", "start": 0, "end": 8, "name": "Pad", "color": "#3a7", "muted": False}]}
+         "lane": True, "regions": [{"id": f"t{k}@0", "start": 0, "end": 8, "name": "Pad", "color": "#3a7", "muted": False}]}
         for k in range(5, 65)]}  # fmt: skip
 
     def arrangement(route):
@@ -221,3 +232,18 @@ def test_an_open_from_another_page_makes_the_songs_sheet_wait(page):  # noqa: F8
     said["what"] = ""  # the open is over
     page.wait_for_function("() => !document.querySelector('#lsheet .busy[role=status]')", timeout=5000)
     assert page.locator('#lsheet [data-s="open"]').first.is_enabled() and page.errors == []
+
+
+def test_a_lane_name_opens_on_the_lift_even_when_the_rows_redraw_first(page):  # noqa: F811
+    # iOS sends the click up to 300 ms after the lift; a redraw in between left it on a name no longer there
+    reload(page)
+    page.evaluate("""() => {
+      const ln = document.querySelector('.ln[data-lane="5"]'), r = ln.getBoundingClientRect();
+      const at = {bubbles: true, pointerId: 9, isPrimary: true, pointerType: 'touch', clientX: r.x + 9, clientY: r.y + 4};
+      ln.dispatchEvent(new PointerEvent('pointerdown', at));
+      window.dispatchEvent(new Event('resize'));  // the rows are drawn anew: the name touched is gone
+      document.querySelector('#tlrows').dispatchEvent(new PointerEvent('pointerup', at));
+    }""")
+    page.wait_for_selector("#tllane .ch")
+    page.mouse.click(5, 5)  # the click iOS sends after the lift presses nothing
+    assert page.locator("#tllane .ch").count() == 1 and page.errors == []
