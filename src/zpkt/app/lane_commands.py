@@ -1,5 +1,6 @@
 """The lane editor (Anthony, 7 December 2026: "I need an audio lane editor ... accessed via the clip detail view"):
-one collage lane's clips as regions the page may split, drag, fade and give a gain, overlapping ones crossfaded.
+one collage lane's clips as regions the page may split, drag, fade and give a gain, overlapping ones crossfaded. A
+MIDI lane's clips are regions too, with their notes: split, dragged, copied, never overlapping, no gain or fades.
 
     lane.read {track}                         the lane as regions (zpkt.live.lane), the sounds' outlines, a rev (read)
     lane.put {track, regions, rev, words?}    the lane holds exactly these regions (a move)
@@ -54,6 +55,8 @@ def _lane(desk: Desk, args: Any) -> tuple[live_collage.Collage, live_collage.Lan
         if not names:
             raise BadRequest(f"{track!r} is not a collage lane: this set has no collage lanes")
         raise BadRequest(f"{track!r} is not a collage lane (the lanes: {names})")
+    if lane.get("midi"):  # a MIDI lane: its clips are notes, each one region (zpkt.live.lane's MIDI part)
+        return found, lane, live_lane.midi_regions_of(lane["clips"], found["tempo"])
     try:
         regions = live_lane.regions_of(lane["clips"], found["tempo"], collage_commands.clips_dir(desk))
     except ValueError as exc:
@@ -90,6 +93,7 @@ def read(desk: Desk, cmd: Command) -> Reply:
         "tempo": found["tempo"],
         "beats_per_bar": found["beats_per_bar"],
         "song_beats": found["song_beats"],
+        "midi": bool(lane.get("midi")),
         "rev": live_lane.rev(lane["clips"]),
         "regions": regions,
         "outlines": outlines,
@@ -138,7 +142,10 @@ def put(desk: Desk, cmd: Command) -> Reply:
     if cmd.args.get("rev") != live_lane.rev(lane["clips"]):
         return STALE, {"error": "the lane changed in Live since it was drawn: drawn again", "stale": True}
     try:
-        regions = live_lane.check(cmd.args.get("regions"), _sources(old), found["tempo"])
+        if lane.get("midi"):
+            regions = live_lane.midi_check(cmd.args.get("regions"), live_lane.midi_sources(old), found["tempo"])
+        else:
+            regions = live_lane.check(cmd.args.get("regions"), _sources(old), found["tempo"])
     except ValueError as exc:
         raise BadRequest(str(exc)) from None
     was = {round(float(r["at"]), 6) for r in old}
@@ -160,8 +167,11 @@ def _apply(
     """The lane holds `regions` (checked): one call to Live and one History row, unless nothing would change."""
     tempo, folder = found["tempo"], collage_commands.clips_dir(desk)
     try:
-        pieces = live_lane.plan(regions, tempo, folder)
-        before = live_lane.plan(old, tempo, folder)
+        if lane.get("midi"):
+            pieces, before = live_lane.midi_plan(regions, tempo), live_lane.midi_plan(old, tempo)
+        else:
+            pieces = live_lane.plan(regions, tempo, folder)
+            before = live_lane.plan(old, tempo, folder)
     except live_lane.Unmixable as exc:
         return STALE, {"error": str(exc)}
     if pieces == before:
@@ -180,7 +190,7 @@ def _apply(
         )
         return 500, {"error": f"{half} Undo puts {lane['role']} back.", "entry": entry, "half": True}
     with desk.lock:
-        desk.collage_files |= {c["file"] for snap in did["after"] for c in snap["clips"]}
+        desk.collage_files |= {c["file"] for snap in did["after"] for c in snap["clips"] if c.get("file")}
     collage_commands.changed(desk)
     per = float(found["beats_per_bar"] or 4.0)
     said = said or words(lane["role"], old, regions, per)
@@ -204,6 +214,8 @@ def split_words(desk: Desk, cmd: Command) -> Reply:
     """{"track" (index or name), "bar"? (only the region playing at that song bar)}: each region becomes its words
     and the sound between them. {"entry", "changed", "words": "bar 3.2 baby, ...", "text", "count", "pieces"}."""
     found, lane, old = _lane(desk, cmd.args)
+    if lane.get("midi"):
+        raise BadRequest(f"{lane['name']} is a MIDI lane: it plays notes, so it has no words to find")
     tempo = found["tempo"]
     per = float(found["beats_per_bar"] or 4.0)
     bar = cmd.args.get("bar")

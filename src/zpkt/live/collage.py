@@ -47,7 +47,7 @@ import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from zpkt.live.inlive import with_source
 from zpkt.live.transport import McpTransport
@@ -77,6 +77,8 @@ class Clip(TypedDict):
     warping: bool
     bpm: float | None  # a warped clip: the tempo it takes its sound to have (it plays song tempo / bpm as fast)
     warp_mode: str  # Live's warp mode, by name (WARP_MODES)
+    midi: NotRequired[bool]  # a MIDI lane's clip: no file; its notes say what it plays
+    notes: NotRequired[list[list[Any]]]  # [pitch, beat into the clip, duration, velocity, mute]
     seconds: float | None  # the whole file
     color: str  # "#rrggbb", or ""
     muted: bool
@@ -87,6 +89,7 @@ class Lane(TypedDict):
     name: str
     role: str
     color: str
+    midi: bool  # a MIDI track: its clips are notes (inlive.collage.midi_info)
     clips: list[Clip]
     devices: dict[str, Any]  # the devices `read` was asked for: {name: {"on", "params": {name: {...}}}}
 
@@ -145,6 +148,28 @@ def _colour(value: object) -> str:
 
 
 def _clip(index: int, c: Mapping[str, Any]) -> Clip:
+    if c.get("midi"):  # a MIDI lane's clip: its notes, and the audio fields as a clip that plays no file has them
+        return {
+            "id": clip_id(index, float(c["start"])),
+            "start": float(c["start"]),
+            "end": float(c["end"]),
+            "name": str(c["name"]),
+            "file": "",
+            "start_marker": 0.0,
+            "end_marker": float(c["end"]) - float(c["start"]),
+            "loop_start": 0.0,
+            "loop_end": float(c["end"]) - float(c["start"]),
+            "gain": 0.4,
+            "gain_db": 0.0,
+            "warping": False,
+            "bpm": None,
+            "warp_mode": "beats",
+            "seconds": None,
+            "color": _colour(c["color"]),
+            "muted": bool(c["muted"]),
+            "midi": True,
+            "notes": [list(n) for n in c.get("notes") or []],
+        }
     return {
         "id": clip_id(index, float(c["start"])),
         "start": float(c["start"]),
@@ -207,6 +232,7 @@ def read(live: McpTransport, fx: Mapping[str, Sequence[str]] | None = None) -> C
             "name": str(lane["name"]),
             "role": str(lane["role"]),
             "color": str(lane["color"]),
+            "midi": bool(lane.get("midi")),
             "clips": [_clip(int(lane["index"]), c) for c in lane["clips"]],
             "devices": dict(lane.get("devices") or {}),
         }
@@ -440,7 +466,9 @@ def put_lane(live: McpTransport, track: int, pieces: Sequence[Mapping[str, Any]]
     another): the clips already right stay, the others go, the missing are made. {"before", "after"}: the lane, for
     undo. One call."""
     keys = ("file", "start", "gain_db", "warping", "bpm", "warp_mode", "name", "color", "muted")
-    did = _run(live, "lane_put(song, **_a)", index=_index(track), pieces=[{k: p[k] for k in keys} for p in pieces])
+    midi = ("start", "end", "notes", "name", "color", "muted")  # a MIDI lane's pieces (zpkt.live.lane.midi_plan)
+    sent = [{k: p[k] for k in (midi if p.get("midi") else keys)} for p in pieces]
+    did = _run(live, "lane_put(song, **_a)", index=_index(track), pieces=sent)
     if "error" in did and "before" in did:  # Live refused partway and the lane is not as it was
         raise HalfDone(str(did["error"]), list(did["before"]), list(did["after"]))
     if "error" in did:

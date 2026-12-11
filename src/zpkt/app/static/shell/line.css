@@ -243,6 +243,7 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #tllane .lr.nn .lt{font-size:0}
 #tllane .lr svg{position:absolute;left:0;right:0;top:14px;bottom:0;width:100%;height:calc(100% - 14px);pointer-events:none}
 #tllane .lr .wv{fill:var(--c,#999);stroke:rgba(0,0,0,.3);stroke-width:.5px;vector-effect:non-scaling-stroke}
+#tllane .lr .nt{fill:color-mix(in srgb,var(--c,#999) 55%,var(--ink))}  /* a MIDI clip's notes */
 #tllane .lr .gl{fill:none;stroke:var(--ink);stroke-width:1.5px;vector-effect:non-scaling-stroke}
 #tllane .lr.on .gl{stroke:var(--accd);stroke-width:2px}
 #tllane .fh{position:absolute;width:12px;height:12px;transform:translate(-50%,-50%);border-radius:50%;background:var(--acc);border:2px solid var(--accd);box-sizing:border-box;cursor:ew-resize;z-index:2}

@@ -13,6 +13,9 @@
 //   the dot at a clip's corner    its fade in or fade out
 //   a tap on the bar numbers, on the space between clips or on the clip already chosen: the playhead goes there
 //   Split                         cuts the clip under the playhead (the chosen one first) in two
+//
+// A MIDI lane (Anthony, 10 December 2026: "MIDI also needs to be default collage") draws each clip's notes inside it;
+// its clips drag, split and copy the same way, never over one another, and have no gain or fades.
 (() => {
   "use strict";
   const L = window.zpktLine;
@@ -31,6 +34,7 @@
   const len = r => secs(r) * rate(r);
   const endOf = r => r.at + len(r);
   const byId = id => N.regions.find(r => r.id === id);
+  const midi = () => !!(N.lane && N.lane.midi);
   const plot = () => $("#tllane .lplot");
   const ppb = () => { const p = plot(); return p ? p.clientWidth / (N.view[1] - N.view[0]) : 1; };  // px a beat
   const xp = b => (b - N.view[0]) / (N.view[1] - N.view[0]) * 100;
@@ -112,6 +116,21 @@
     }
     return d ? `<path class="wv" d="${d}"/>` : "";
   }
+  function notes(r, cols) {  // a MIDI clip's notes, low to high in the clip's own pitch range
+    const ns = r.notes || [];
+    if (!ns.length) return "";
+    const lo = Math.min(...ns.map(n => n[0])), hi = Math.max(...ns.map(n => n[0])), rows = Math.max(12, hi - lo + 3);
+    const B = len(r), h = Math.max(1.5, Math.min(8, 96 / rows));
+    let d = "";
+    for (const [p, t, dur] of ns) {
+      const x = t / B * cols, w = Math.max(0.8, dur / B * cols), y = 98 - ((p - lo + 1.5) / rows) * 96 - h / 2;
+      d += `M${x.toFixed(2)} ${y.toFixed(2)}h${w.toFixed(2)}v${h.toFixed(2)}h${(-w).toFixed(2)}z`;
+    }
+    return `<path class="nt" d="${d}"/>`;
+  }
+  function cutNotes(ns, a, b) {  // the notes starting in beats [a, b), from a, cut at b (zpkt.live.lane.notes_between)
+    return (ns || []).filter(n => n[1] >= a - 1e-6 && n[1] < b - 1e-6).map(n => [n[0], Math.max(0, n[1] - a), Math.min(n[2], b - n[1]), n[3], n[4]]);
+  }
   function line(r, cols, xf) {  // the gain and fades as one line, as the clip plays them
     const S = secs(r), top = level(r.gain_db), n = Math.min(cols, 240);
     let d = "";
@@ -155,9 +174,9 @@
       const y = `calc(14px + (100% - 14px) * ${(1 - 0.96 * top).toFixed(4)})`;  // on the line, under the title bar
       return `<div class="lr ${on ? "on" : ""} ${r.muted ? "muted" : ""} ${px < 40 ? "nn" : ""}" data-id="${esc(r.id)}" style="left:${pct(a)};width:${pct(w)};z-index:${on ? 400 : k + 1}">`
         + `<span class="lt">${esc(r.name || "Clip")}</span>`
-        + `<svg viewBox="0 0 ${cols} 100" preserveAspectRatio="none" aria-hidden="true">${wave(r, cols, xf)}${line(r, cols, xf)}</svg>`
-        + (on ? `<b class="fh" data-h="fade_in" style="left:max(7px, ${pct(fi)});top:${y}" aria-label="Fade in"></b><b class="fh" data-h="fade_out" style="left:min(calc(100% - 7px), ${pct(100 - fo)});top:${y}" aria-label="Fade out"></b>` : "")
-        + (on || Math.abs(r.gain_db) > 0.05 ? `<small class="gd">${dbText(r.gain_db)}</small>` : "")
+        + `<svg viewBox="0 0 ${cols} 100" preserveAspectRatio="none" aria-hidden="true">${r.midi ? notes(r, cols) : wave(r, cols, xf) + line(r, cols, xf)}</svg>`
+        + (r.midi ? "" : on ? `<b class="fh" data-h="fade_in" style="left:max(7px, ${pct(fi)});top:${y}" aria-label="Fade in"></b><b class="fh" data-h="fade_out" style="left:min(calc(100% - 7px), ${pct(100 - fo)});top:${y}" aria-label="Fade out"></b>` : "")
+        + (!r.midi && (on || Math.abs(r.gain_db) > 0.05) ? `<small class="gd">${dbText(r.gain_db)}</small>` : "")
         + `</div>`;
     }).join("");
     p.querySelector(".lin").innerHTML = grid + body;
@@ -169,8 +188,9 @@
     if (!box) return;
     if (!r) { box.innerHTML = ""; box.classList.add("none"); return; }
     box.classList.remove("none");
-    box.innerHTML = `<b><i class="cd" style="background:${esc(r.color || N.color || "#999")}"></i>${esc(r.name || "Clip")}</b>`
-      + `${key("g-", "Gain down 1 dB", "minus", "hk sm")}<button type="button" class="gv" data-k="g0" aria-label="Gain, tap for 0 dB">${dbText(r.gain_db)}</button>${key("g+", "Gain up 1 dB", "plus", "hk sm")}`
+    box.innerHTML = `<b><i class="cd" style="background:${esc(r.color || N.color || "#999")}"></i>${esc(r.name || "Clip")}</b>`;
+    if (r.midi) return;  // a MIDI clip has no gain or fades
+    box.innerHTML += `${key("g-", "Gain down 1 dB", "minus", "hk sm")}<button type="button" class="gv" data-k="g0" aria-label="Gain, tap for 0 dB">${dbText(r.gain_db)}</button>${key("g+", "Gain up 1 dB", "plus", "hk sm")}`
       + `<span class="fv"><i class="fi"></i>${r.fade_in.toFixed(2)} s</span><span class="fv"><i class="fo"></i>${r.fade_out.toFixed(2)} s</span>`;
   }
   // the playhead, and whether Split has a clip to cut
@@ -279,7 +299,7 @@
     if (!d.moved && Math.hypot(dx, dy) < 6) return;
     if (!d.moved) {
       d.moved = true;
-      if (d.mode === "clip") d.mode = Math.abs(dx) >= Math.abs(dy) ? "move" : "gain";
+      if (d.mode === "clip") d.mode = Math.abs(dx) >= Math.abs(dy) || midi() ? "move" : "gain";
       if (d.mode === "empty") d.mode = "pan";
     }
     const r = d.id && byId(d.id), px = ppb();
@@ -359,6 +379,7 @@
     left.fade_in = Math.min(r.fade_in, u); left.fade_out = 0;
     right.fade_in = 0; right.fade_out = Math.min(r.fade_out, S - u);
     right.id = `${r.id}~r`;
+    if (r.midi) { const ub = pos - r.at; left.notes = cutNotes(r.notes, 0, ub); right.notes = cutNotes(r.notes, ub, len(r)); }
     N.regions = N.regions.filter(x => x !== r).concat([left, right]);
     N.sel = right.id;
     draw(); commit();

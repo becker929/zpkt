@@ -37,12 +37,20 @@ What is mixed here is never stretched: regions mixed in one clip must play at on
 unwarped) and share a sample rate, since Live warps the mixed clip as one. Regions at two tempos refuse to overlap
 (Unmixable): a crossfade of them would need a time-stretch outside Live (contrib/docs/sound.md).
 
+A MIDI lane (Anthony, 10 December 2026: "MIDI also needs to be default collage") has regions too, so the page
+drags, splits, copies and deletes them as it does sounds: a region is a part of one of the lane's MIDI clips, its
+"source" ("midi:" and a hash of what the clip plays), "in" and "out" in seconds at the song's tempo (so the page's
+arithmetic is the audio lane's), and "notes" (what it plays, from its start, in beats: [pitch, beat, duration,
+velocity, mute]). It has no gain, fades, warp or reverse, and MIDI regions may not overlap: each is one Live clip,
+made again from its notes (midi_regions_of, midi_check, midi_plan).
+
 Offline: no Live here. Arrangement view only.
 """
 
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -171,7 +179,14 @@ def rev(clips: Sequence[Mapping[str, Any]]) -> str:
     """A short fingerprint of a lane's clips as Live has them: a page's edit of an older lane is refused."""
     said = json.dumps(
         sorted(
-            [round(float(c["start"]), 5), str(c["file"]), c.get("gain_db"), c.get("bpm"), bool(c.get("muted"))]
+            [
+                round(float(c["start"]), 5),
+                str(c["file"]),
+                c.get("gain_db"),
+                c.get("bpm"),
+                bool(c.get("muted")),
+                c.get("notes"),
+            ]
             for c in clips
         )
     )
@@ -493,3 +508,122 @@ def _read(r: Mapping[str, Any], frm: float, n: int, sr: int, channels: int) -> t
     if r["reversed"]:
         return data[::-1].copy(), inside[::-1].copy()
     return data, inside
+
+
+# ---- MIDI lanes -----------------------------------------------------------------------------------------------------
+
+
+def _midi_source(c: Mapping[str, Any]) -> str:
+    said = json.dumps([round(float(c["end"]) - float(c["start"]), 6), c.get("notes") or []])
+    return "midi:" + hashlib.sha1(said.encode(), usedforsecurity=False).hexdigest()[:12]
+
+
+def notes_between(notes: Sequence[Sequence[Any]], a: float, b: float) -> list[list[Any]]:
+    """The notes that start in beats [a, b), moved to start from `a` and cut at `b`."""
+    out = []
+    for n in notes:
+        t = float(n[1])
+        if a - NEAR <= t < b - NEAR:
+            out.append([int(n[0]), round(max(0.0, t - a), 6), round(min(float(n[2]), b - t), 6), int(n[3]),
+                        bool(n[4]) if len(n) > 4 else False])  # fmt: skip
+    return out
+
+
+def midi_regions_of(clips: Sequence[Mapping[str, Any]], tempo: float) -> list[dict[str, Any]]:
+    """A MIDI lane's clips (collage.read's) as regions: each clip whole."""
+    out = []
+    for c in sorted(clips, key=lambda c: float(c["start"])):
+        length = float(c["end"]) - float(c["start"])
+        seconds = length * 60.0 / tempo
+        out.append(
+            {
+                "midi": True,
+                "source": _midi_source(c),
+                "in": 0.0,
+                "out": seconds,
+                "reversed": False,
+                "at": float(c["start"]),
+                "bpm": None,
+                "mode": "beats",
+                "gain_db": 0.0,
+                "fade_in": 0.0,
+                "fade_out": 0.0,
+                "name": str(c.get("name") or ""),
+                "color": str(c.get("color") or ""),
+                "muted": bool(c.get("muted")),
+                "seconds": seconds,
+                "notes": [list(n) for n in c.get("notes") or []],
+            }
+        )
+    return with_ids(out, tempo)
+
+
+def midi_sources(regions: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+    """What a MIDI lane's clips play, by source (midi_regions_of's regions are whole clips)."""
+    out: dict[str, dict[str, Any]] = {}
+    for r in regions:
+        out.setdefault(str(r["source"]), {k: r[k] for k in ("seconds", "notes", "name", "color", "muted")})
+    return out
+
+
+def midi_check(asked: object, sources: Mapping[str, Mapping[str, Any]], tempo: float) -> list[dict[str, Any]]:
+    """MIDI regions a page sent, checked: each a part of one of the lane's own clips (`sources`), its notes cut from
+    that clip's. Gain, fades and reverse are not a MIDI region's: they are taken as none. ValueError in words."""
+    if not isinstance(asked, list) or len(asked) > MAX_REGIONS:
+        raise ValueError(f"'regions' is a list of at most {MAX_REGIONS} regions")
+    out = []
+    per_s = tempo / 60.0
+    for r in asked:
+        if not isinstance(r, dict):
+            raise ValueError("a region is an object")
+        source = r.get("source")
+        if not isinstance(source, str) or source not in sources:
+            raise ValueError("a region plays one of the lane's own clips")
+        known = sources[source]
+        total = float(known["seconds"])
+        r_in, r_out = _num(r, "in", 0.0, total), _num(r, "out", 0.0, total + 1e-6)
+        if r_out - r_in < collage.MIN_SECONDS - 1e-9:
+            raise ValueError(f"a region is at least {collage.MIN_SECONDS:g} s of its clip")
+        r_out = min(r_out, total)
+        out.append(
+            {
+                "midi": True,
+                "source": source,
+                "in": r_in,
+                "out": r_out,
+                "reversed": False,
+                "at": _num(r, "at", 0.0, 1e6),
+                "bpm": None,
+                "mode": "beats",
+                "gain_db": 0.0,
+                "fade_in": 0.0,
+                "fade_out": 0.0,
+                "name": str(r.get("name") or known.get("name") or "")[:80],
+                "color": str(known.get("color") or ""),
+                "muted": bool(known.get("muted", False)),
+                "seconds": total,
+                "notes": notes_between(known["notes"], r_in * per_s, r_out * per_s),
+            }
+        )
+    return with_ids(out, tempo)
+
+
+def midi_plan(regions: Sequence[Mapping[str, Any]], tempo: float) -> list[dict[str, Any]]:
+    """The clips that play MIDI `regions`, in order: {"midi", "start", "end", "notes", "name", "color" (a number),
+    "muted"}. Unmixable when two overlap: Live cuts a clip another is laid over, and notes are not crossfaded."""
+    rs = sorted(regions, key=lambda r: (float(r["at"]), str(r.get("id", ""))))
+    for a, b in itertools.pairwise(rs):
+        if float(b["at"]) < end(a, tempo) - 1e-4:
+            raise Unmixable(f"{_who(a)} and {_who(b)} overlap: MIDI clips on one lane cannot, so keep them apart")
+    return [
+        {
+            "midi": True,
+            "start": round(float(r["at"]), 9),
+            "end": round(end(r, tempo), 9),
+            "notes": [list(n) for n in r["notes"]],
+            "name": str(r["name"]),
+            "color": int(str(r["color"])[1:], 16) if str(r["color"]).startswith("#") else 0,
+            "muted": bool(r["muted"]),
+        }
+        for r in rs
+    ]

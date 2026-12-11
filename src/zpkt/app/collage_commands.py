@@ -189,7 +189,7 @@ def look(desk: Desk) -> live_collage.Collage:
     which stand in for a read before the next edit."""
     found = live_collage.read(desk.conn, collage_moves.spec())
     folder = clips_dir(desk)
-    files = {c["file"] for lane in found["lanes"] for c in lane["clips"]}
+    files = {c["file"] for lane in found["lanes"] for c in lane["clips"] if c["file"]}  # a MIDI clip plays none
     files |= {str(live_collage.edit_of(f, folder)["source"]) for f in files}
     with desk.lock:
         desk.collage_files = files
@@ -238,6 +238,7 @@ def read(desk: Desk, cmd: Command) -> Reply:
             "clips": [{**c, "edit": live_collage.edit_of(c["file"], folder)} for c in lane["clips"]],
         }
         for lane in found["lanes"]
+        if not lane.get("midi")  # the Collage mode places sounds: a MIDI lane is edited in the lane editor
     ]
     return 200, {"ok": True, **found, "lanes": lanes, "bars": bars, "moves": collage_moves.public()}
 

@@ -10,8 +10,8 @@ after a probe that did both (3 December 2026). An edited clip plays a whole file
 (zpkt.live.collage.prepare), so an edit is: the clip goes, a clip of the new file comes. The one write to a loop
 edge is `whole`: it puts a new clip's end back at the end of its file when Live pulled it in.
 
-A collage lane is any plain audio track: not a group, not a MIDI track, not a monitor track ("mon ...") and not
-one of the set's special tracks (Click, Premaster, Master, Main, and the buses: "Kick bus" and the like). Collage is the default (Anthony, 10 December
+A collage lane is any plain audio or MIDI track: not a group, not a monitor track ("mon ...") and not one of the
+set's special tracks (Click, Premaster, Master, Main, and the buses: "Kick bus" and the like). Collage is the default (Anthony, 10 December
 2026); a group named "Collage" is no longer needed, though a set that has one still says so (has_collage). Nothing
 here reads or writes any other track. A lane's tracks are named by index among the set's tracks.
 
@@ -24,6 +24,7 @@ What is taken on trust about Live, and not yet seen on the real one, is marked G
 Stdlib only, Python 3.11: this file also runs inside Live (zpkt.live.inlive), and imports no other inlive module.
 """
 
+import itertools
 import re
 from typing import Any
 
@@ -51,11 +52,11 @@ def is_collage_group(track) -> bool:
 
 
 def is_lane(track) -> bool:
-    """A plain audio track that is not a monitor or a special track: in a Collage group or not."""
+    """A plain audio or MIDI track that is not a monitor or a special track: in a Collage group or not."""
     name = str(track.name)
     return (
         not track.is_foldable
-        and bool(track.has_audio_input)
+        and (bool(track.has_audio_input) or bool(track.has_midi_input))
         and not name.startswith(MONITOR_PREFIX)
         and name.strip().lower() not in SPECIAL
         and not re.search(rf"\b{BUS_WORD}$", name.strip().lower())
@@ -241,6 +242,117 @@ def audio_clips(track) -> list[Any]:
     return [c for c in track.arrangement_clips if c.is_audio_clip]
 
 
+# ---- MIDI lanes (Anthony, 10 December 2026: "MIDI also needs to be default collage") ------------------------------
+# A MIDI lane's clips are read as the notes they play, from the clip's start to its end (a looped clip's loop played
+# out), and written by making each clip again with create_midi_clip and those notes: no loop or marker is ever set.
+
+
+def is_midi(track) -> bool:
+    return bool(getattr(track, "has_midi_input", False))
+
+
+def midi_clips(track) -> list[Any]:
+    return [c for c in track.arrangement_clips if c.is_midi_clip]
+
+
+def lane_clips(track) -> list[dict[str, Any]]:
+    """A lane's clips as a snapshot and the page have them: MIDI clips with their notes, audio clips with their file."""
+    if is_midi(track):
+        return [midi_info(c) for c in midi_clips(track)]
+    return [clip_info(c) for c in audio_clips(track)]
+
+
+def _note(n, at: float, room: float) -> list[Any]:
+    return [int(n.pitch), round(at, 6), round(min(float(n.duration), room), 6), round(float(n.velocity)),
+            bool(getattr(n, "mute", False))]  # fmt: skip
+
+
+def played_notes(clip) -> list[list[Any]]:
+    """The notes `clip` plays, as [pitch, beat into the clip as it plays, duration, velocity, mute], in order. Each
+    note is cut where the clip (or its loop pass) ends."""
+    length = float(clip.end_time) - float(clip.start_time)
+    start = float(clip.start_marker)
+    if getattr(clip, "looping", False):
+        lo, hi = float(clip.loop_start), float(clip.loop_end)
+        spans, u, a = [], 0.0, start
+        while u < length - EPS and hi - lo > EPS:
+            b = hi if a < hi - EPS else a + (hi - lo)
+            spans.append((a, b, u))
+            u += b - a
+            a = lo
+    else:
+        spans = [(start, start + length, 0.0)]
+    out = []
+    for a, b, u in spans:
+        for n in clip.get_notes_extended(0, 128, a, b - a):
+            at = u + float(n.start_time) - a
+            if at < length - EPS:
+                out.append(_note(n, at, min(b - float(n.start_time), length - at)))
+    return sorted(out, key=lambda n: (n[1], n[0]))
+
+
+def midi_info(clip) -> dict[str, Any]:
+    """A MIDI clip as the page draws it and a restore makes it again. "file" is empty: a MIDI clip plays no file."""
+    return {
+        "start": float(clip.start_time),
+        "end": float(clip.end_time),
+        "name": str(clip.name),
+        "file": "",
+        "midi": True,
+        "notes": played_notes(clip),
+        "color": int(clip.color or 0),
+        "muted": bool(clip.muted),
+    }
+
+
+def _same_midi(c, want) -> bool:
+    return (
+        abs(float(c.start_time) - float(want["start"])) < EPS
+        and abs(float(c.end_time) - float(want["end"])) < TOUCH
+        and played_notes(c) == [list(n) for n in want["notes"]]
+    )
+
+
+def midi_write(track, wanted) -> None:
+    """Make MIDI lane `track` hold exactly `wanted` ({"start", "end", "notes", "name", "color", "muted"}, none over
+    another): a clip that already plays a wanted one stays and takes its name, colour and mute; every other clip
+    goes, then the missing ones are made, so a new clip never lies over another one and cuts nothing."""
+    wanted = sorted(wanted, key=lambda w: float(w["start"]))
+    for a, b in itertools.pairwise(wanted):
+        if float(b["start"]) < float(a["end"]) - TOUCH:
+            raise InTheWay([{"start": float(b["start"]), "end": float(b["end"]), "name": str(b.get("name") or "")}])
+    kept, going = [], []
+    for c in midi_clips(track):
+        match = next((w for w in wanted if not any(w is k for k in kept) and _same_midi(c, w)), None)
+        if match is None:
+            going.append(float(c.start_time))
+        else:
+            kept.append(match)
+    for at in going:
+        c = next((c for c in midi_clips(track) if abs(float(c.start_time) - at) < EPS), None)
+        if c is not None:
+            track.delete_clip(c)
+    for w in wanted:
+        if any(w is k for k in kept):
+            c = next(c for c in midi_clips(track) if abs(float(c.start_time) - float(w["start"])) < EPS)
+        else:
+            c = track.create_midi_clip(float(w["start"]), float(w["end"]) - float(w["start"]))
+            shift = float(c.start_marker)  # a note's time is the clip's own (inlive.steps.add_notes)
+            notes = [
+                Live.Clip.MidiNoteSpecification(  # noqa: F821 (Live is in the scope the Remote Script runs code in)
+                    pitch=int(n[0]),
+                    start_time=float(n[1]) + shift,
+                    duration=float(n[2]),
+                    velocity=float(n[3]),
+                    mute=bool(n[4]) if len(n) > 4 else False,
+                )
+                for n in w["notes"]
+            ]
+            if notes:
+                c.add_new_notes(tuple(notes))
+        put_props(c, {"name": w.get("name"), "color": w.get("color"), "muted": w.get("muted")})
+
+
 def param_info(p) -> dict[str, Any]:
     """A device parameter as the app's moves read it: its raw value and range, what it shows, and a list's items."""
     return {
@@ -281,7 +393,8 @@ def lane_look(index: int, track, fx=None) -> dict[str, Any]:
         "name": str(track.name),
         "role": role_of(track.name),
         "color": colour(track.color),
-        "clips": [clip_info(c) for c in audio_clips(track)],
+        "midi": is_midi(track),
+        "clips": lane_clips(track),
         "devices": lane_fx(track, fx),
     }
 
@@ -386,6 +499,8 @@ def clip_add(song, index: int, file: str, at: float, length: float, name: str):
         track = lane(song, index)
     except NotALane as exc:
         return refused("lane", str(exc))
+    if is_midi(track):
+        return refused("midi", f"{track.name} is a MIDI lane: it plays notes, not a sound file")
     found = in_the_way(track, at, at + length)
     if found:
         return blocked(str(track.name), found)
@@ -476,7 +591,7 @@ def found_clip(song, index: int, start: float, expect: str):
 
 
 def lane_snap(index: int, track) -> dict[str, Any]:
-    return {"index": index, "name": str(track.name), "clips": [clip_info(c) for c in audio_clips(track)]}
+    return {"index": index, "name": str(track.name), "clips": lane_clips(track)}
 
 
 SCRATCH = 64.0  # beats past a lane's last clip where a new clip is made before it is copied into its place
@@ -600,6 +715,8 @@ def lane_put(song, index: int, pieces):
     except NotALane as exc:
         return refused("lane", str(exc))
     before = lane_snap(index, track)
+    if is_midi(track):
+        return _midi_put(song, index, track, before, pieces)
     wanted = sorted(pieces, key=lambda p: float(p["start"]))
     kept, going = [], []
     for c in audio_clips(track):
@@ -638,11 +755,38 @@ def lane_put(song, index: int, pieces):
     return {"before": [before], "after": [lane_snap(index, track)]}
 
 
+def _midi_put(song, index: int, track, before, pieces):
+    """lane_put for a MIDI lane: `pieces` are midi_info's clips. Overlapping pieces are refused before anything
+    changes; anything Live refused partway puts the lane back as it was."""
+    try:
+        midi_write(track, pieces)
+    except InTheWay as exc:
+        return blocked(str(track.name), exc.found)
+    except Exception as exc:
+        try:
+            midi_write(lane(song, index), before["clips"])
+            back = same_lane(lane_snap(index, lane(song, index)), before)
+        except Exception as again:
+            back, exc = False, RuntimeError(f"{exc}; putting it back failed too ({again})")
+        if not back:
+            now = lane_snap(index, lane(song, index))
+            return {
+                **refused("half", f"Live refused the lane's clips and the lane could not be put back ({exc})"),
+                "before": [before],
+                "after": [now],
+            }
+        return refused("live", f"Live refused the lane's clips, so it is back as it was ({exc})")
+    return {"before": [before], "after": [lane_snap(index, track)]}
+
+
 def same_lane(a, b) -> bool:
     """Do two snapshots of a lane hold the same clips (start, end, file), to Live's float noise?"""
 
     def key(snap):
-        return sorted((round(float(c["start"]), 3), round(float(c["end"]), 3), str(c["file"])) for c in snap["clips"])
+        return sorted(
+            (round(float(c["start"]), 3), round(float(c["end"]), 3), str(c["file"]), str(c.get("notes", "")))
+            for c in snap["clips"]
+        )
 
     return key(a) == key(b)
 
@@ -824,7 +968,7 @@ def lanes_snapshot(song, indexes) -> list[dict[str, Any]]:
             track = lane(song, index)
         except NotALane:
             continue
-        out.append({"index": index, "name": str(track.name), "clips": [clip_info(c) for c in audio_clips(track)]})
+        out.append({"index": index, "name": str(track.name), "clips": lane_clips(track)})
     return out
 
 
@@ -865,6 +1009,9 @@ def lanes_restore(song, snapshot) -> dict[str, Any]:
         track = find_lane(song, int(entry["index"]), str(entry["name"]))
         if track is None:
             missing.append(str(entry["name"]))
+            continue
+        if is_midi(track):  # made again from its notes, before any audio lane is touched
+            midi_write(track, entry["clips"])
             continue
         wanted = list(entry["clips"])
         kept: list[dict[str, Any]] = []
