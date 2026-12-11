@@ -12,7 +12,7 @@ from zpkt.live.testing import FakeLive, fake_set
 from zpkt.live.testing.sets import add_collage
 
 TEMPO = 120.0  # two beats a second
-SYN, SYN2, DRUMS = 3, 4, 5  # after Kick, mon A and the Collage group
+SYN, SYN2, DRUMS = 4, 5, 6  # after Kick (MIDI), mon A, Click and the Collage group
 
 
 def wav(path, seconds: float = 2.0, sr: int = 8000):
@@ -23,7 +23,9 @@ def wav(path, seconds: float = 2.0, sr: int = 8000):
 
 @pytest.fixture()
 def live():
-    song = fake_set({"tempo": TEMPO, "tracks": [{"name": "Kick"}, {"name": "mon A"}]})
+    song = fake_set(
+        {"tempo": TEMPO, "tracks": [{"name": "Kick", "type": "midi"}, {"name": "mon A"}, {"name": "Click"}]}
+    )
     assert add_collage(song, ("Synths", "Synths 2", "Drums")) == [SYN, SYN2, DRUMS]
     with FakeLive(song) as live:
         yield live
@@ -33,7 +35,7 @@ def starts(live, index):
     return [(c.start_time, c.end_time) for c in live.song.tracks[index].arrangement_clips]
 
 
-def test_read_finds_the_lanes_and_their_roles_and_nothing_outside_the_group(live):
+def test_read_finds_the_lanes_and_their_roles_and_no_midi_monitor_or_special_track(live):
     got = collage.read(live)
     assert got["has_collage"] and got["tempo"] == TEMPO and got["beats_per_bar"] == 4.0
     assert [(lane["index"], lane["name"], lane["role"]) for lane in got["lanes"]] == [
@@ -45,8 +47,18 @@ def test_read_finds_the_lanes_and_their_roles_and_nothing_outside_the_group(live
     assert collage.role_of("Bass warbles 2") == "Bass warbles" and collage.role_of("Fills") == "Fills"
 
 
-def test_a_set_without_a_collage_group_has_no_lanes():
-    with FakeLive(fake_set({"tracks": [{"name": "Kick"}]})) as live:
+def test_collage_is_the_default_any_plain_audio_track_is_a_lane():
+    tracks = [
+        {"name": "Kick", "type": "midi"},
+        {"name": "Voices 1 full"},
+        {"name": "Premaster"},
+        {"name": "click"},
+        {"name": "Kick bus"},
+    ]
+    with FakeLive(fake_set({"tracks": tracks})) as live:
+        got = collage.read(live)
+    assert got["has_collage"] is True and [x["name"] for x in got["lanes"]] == ["Voices 1 full"]
+    with FakeLive(fake_set({"tracks": [{"name": "Kick", "type": "midi"}, {"name": "Main"}]})) as live:
         got = collage.read(live)
     assert got["has_collage"] is False and got["lanes"] == []
 
@@ -61,9 +73,11 @@ def test_add_makes_an_unwarped_clip_named_after_the_sound_and_refuses_an_overlap
     assert starts(live, SYN) == [(8.0, 12.0)]  # nothing was cut
     assert "clip" in collage.add(live, SYN, pad, 12.00005, 4.0, "Pad")  # Live's float noise is no overlap
     with pytest.raises(ValueError, match="not a collage lane"):
-        collage.add(live, 0, pad, 0.0, 4.0)  # Kick is outside the group
+        collage.add(live, 0, pad, 0.0, 4.0)  # Kick is a MIDI track
     with pytest.raises(ValueError, match="not a collage lane"):
         collage.add(live, 1, pad, 0.0, 4.0)  # a monitor track
+    with pytest.raises(ValueError, match="not a collage lane"):
+        collage.add(live, 2, pad, 0.0, 4.0)  # the Click
 
 
 def test_move_within_a_lane_lands_anywhere_and_keeps_the_clip(live, tmp_path):

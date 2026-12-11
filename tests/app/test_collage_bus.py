@@ -1,5 +1,5 @@
 """Collage on the bus: the collage's commands (zpkt.app.collage_commands) on FakeLive. Lanes are the audio tracks of
-a Collage group; the tray is a file in the song's collage folder; a clip that would lie over another is refused;
+a Collage group (any plain audio track is one: collage is the default); the tray is a file in the song's collage folder; a clip that would lie over another is refused;
 every change is one History row that undo and redo take back and forth; an agent may read and not change."""
 
 from __future__ import annotations
@@ -55,14 +55,15 @@ def beats(rig, seconds):
     return seconds * rig.tempo / 60.0
 
 
-def test_read_sees_the_lanes_by_role_and_a_set_without_a_group_has_none(rig):
+def test_read_sees_the_lanes_by_role_and_a_set_without_a_group_has_its_audio_tracks(rig):
     code, got = ask(rig, "collage.read")
-    assert code == 200 and got["has_collage"] is False and got["lanes"] == []
+    names = [x["name"] for x in got["lanes"]]
+    assert code == 200 and got["has_collage"] and "kick" in names and not [n for n in names if n.startswith("mon ")]
     with rig.live.main_thread():
         lanes = add_collage(rig.live.song, LANES)
     code, got = ask(rig, "collage.read", who="agent")  # a read: an agent may
     assert code == 200 and got["has_collage"] and got["beats_per_bar"] == 4.0 and got["bars"] >= 1
-    assert [(x["index"], x["name"], x["role"]) for x in got["lanes"]] == [
+    assert [(x["index"], x["name"], x["role"]) for x in got["lanes"] if x["index"] in lanes] == [
         (lanes[0], "Synths 1", "Synths"),
         (lanes[1], "Synths 2", "Synths"),
         (lanes[2], "Voices 1", "Voices"),
@@ -114,14 +115,12 @@ def test_add_move_and_delete_change_lives_clips_and_refuse_an_overlap(coll):
     assert clips(coll, syn1) == [] and clips(coll, syn2) == [(40.0, "Hit"), (48.0, "Pad")]
     code, got = ask(coll, "collage.delete", {"track": syn2, "start": 40.0})
     assert code == 200 and got["clip"]["name"] == "Hit" and clips(coll, syn2) == [(48.0, "Pad")]
-    # the rails: no such clip, no such sound, a track outside the group, a monitor track
+    # the rails: no such clip, no such sound, a monitor track
     assert ask(coll, "collage.delete", {"track": syn2, "start": 1.0})[0] == 400
     assert ask(coll, "collage.add", {"track": voices, "sound": "nope", "at": 0.0})[0] == 400
-    kick = next(i for i, t in enumerate(coll.live.song.tracks) if t.name == "kick")
     mon = next(i for i, t in enumerate(coll.live.song.tracks) if t.name.startswith("mon "))
-    for track in (kick, mon):
-        code, got = ask(coll, "collage.add", {"track": track, "sound": "pad", "at": 0.0})
-        assert code == 400 and "not a collage lane" in got["error"]
+    code, got = ask(coll, "collage.add", {"track": mon, "sound": "pad", "at": 0.0})
+    assert code == 400 and "not a collage lane" in got["error"]
     # the read has it all
     lanes = {x["index"]: x for x in ask(coll, "collage.read")[1]["lanes"]}
     assert [c["id"] for c in lanes[syn2]["clips"]] == [f"{syn2}@48"]
@@ -195,7 +194,8 @@ def test_read_gives_each_clip_its_edit_and_gain_and_the_moves_table(coll):
     ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
     code, got = ask(coll, "collage.read", who="agent")
     assert code == 200
-    clip = got["lanes"][0]["clips"][0]
+    lane = next(x for x in got["lanes"] if x["index"] == syn1)
+    clip = lane["clips"][0]
     pad = ask(coll, "collage.tray")[1]["sounds"][0]["file"]
     assert clip["edit"] == {
         "source": pad,
@@ -206,7 +206,7 @@ def test_read_gives_each_clip_its_edit_and_gain_and_the_moves_table(coll):
         "reversed": False,
         "source_seconds": 2.0,
     }
-    assert clip["gain_db"] == 0.0 and got["lanes"][0]["fx"] == {} and "devices" not in got["lanes"][0]
+    assert clip["gain_db"] == 0.0 and lane["fx"] == {} and "devices" not in lane
     assert [m["id"] for m in got["moves"]] == ["reverb", "delay", "filter", "eq", "pump", "drive", "transients"]
     assert got["moves"][3]["bipolar"] and got["moves"][3]["off"] == 50.0
 
@@ -293,8 +293,8 @@ def test_edit_sets_the_gain_alone_and_checks_its_numbers(coll):
         code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, **bad})
         assert code == 400 and words in got["error"], (bad, got)
     assert ask(coll, "collage.edit", {"track": syn1, "start": 3.0, "gain_db": 0})[0] == 400  # no such clip
-    kick = next(i for i, t in enumerate(coll.live.song.tracks) if t.name == "kick")
-    assert ask(coll, "collage.edit", {"track": kick, "start": 0.0, "gain_db": 0})[0] == 400
+    mon = next(i for i, t in enumerate(coll.live.song.tracks) if t.name.startswith("mon "))
+    assert ask(coll, "collage.edit", {"track": mon, "start": 0.0, "gain_db": 0})[0] == 400
     # an edit that changes nothing is no row
     rows = len(coll.desk.history.view()["entries"])
     code, got = ask(coll, "collage.edit", {"track": syn1, "start": 8.0, "in": 0.0})
@@ -571,13 +571,13 @@ def test_fx_checks_its_arguments_and_names_a_parameter_live_does_not_have(coll, 
     from zpkt.app import collage_moves
 
     syn1 = coll.lanes[0]
-    kick = next(i for i, t in enumerate(coll.live.song.tracks) if t.name == "kick")
+    mon = next(i for i, t in enumerate(coll.live.song.tracks) if t.name.startswith("mon "))
     for args, words in (
         ({"track": syn1, "move": "shimmer", "amount": 10}, "one of reverb"),
         ({"track": syn1, "move": "reverb", "amount": 101}, "0 to 100"),
         ({"track": syn1, "move": "reverb", "amount": "4"}, "0 to 100"),
         ({"track": syn1, "move": "reverb", "amount": 10, "character": "huge"}, "small, big"),
-        ({"track": kick, "move": "reverb", "amount": 10}, "not a collage lane"),
+        ({"track": mon, "move": "reverb", "amount": 10}, "not a collage lane"),
     ):
         code, got = ask(coll, "collage.fx", args)
         assert code == 400 and words in got["error"], (args, got)

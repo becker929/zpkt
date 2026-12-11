@@ -15,7 +15,7 @@ import soundfile as sf
 
 from tests.app.conftest import wait_for
 from zpkt.live import config
-from zpkt.live.testing.sets import add_collage
+from zpkt.live.testing.sets import add_collage, others_play_instruments
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 
@@ -48,6 +48,7 @@ def coll(rig):
     """A Collage group of seven lanes, a tray of three sounds, and one clip on Synths 1 at bar 2."""
     with rig.live.main_thread():
         rig.lanes = add_collage(rig.live.song, LANES)
+        others_play_instruments(rig.live.song)
     folder = config.rig().sets_dir / "collage" / rig.desk.settings.set_name
     folder.mkdir(parents=True)
     for name, secs in (("pad", 3.0), ("hit", 0.4), ("voice", 1.5)):

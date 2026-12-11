@@ -257,3 +257,14 @@ def add_collage(
         song._tracks.append(track)
         made.append(len(song._tracks) - 1)
     return made
+
+
+def others_play_instruments(song: Song) -> None:
+    """Make every audio track of `song` outside a Collage group, and not a monitor's, a MIDI track: the fake HW002
+    set holds its drums as audio, the real sets as instruments. So only the Collage group's tracks are collage lanes
+    (any other plain audio track is one too: collage is the default). Hold `live.main_thread()` when served."""
+    for track in song._tracks:
+        group = track._group
+        in_collage = group is not None and str(group.name).lower().startswith("collage")
+        if track._kind == "audio" and not in_collage and not str(track.name).startswith("mon "):
+            track._kind = "midi"

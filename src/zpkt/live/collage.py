@@ -196,7 +196,7 @@ def _answer(did: Mapping[str, Any], index: int) -> Done | Blocked:
 
 
 def read(live: McpTransport, fx: Mapping[str, Sequence[str]] | None = None) -> Collage:
-    """The collage as Live has it: tempo, beats per bar, whether the set has a Collage group, its lanes (index,
+    """The collage as Live has it: tempo, beats per bar, whether the set has a collage (a lane or a Collage group), its lanes (index,
     name, role, colour) with their audio clips in beats, and how long the song is in beats. `fx` ({device name:
     [parameter names]}) asks for each lane's first device of those names too ("devices": its switch and those
     parameters' raw value, range, shown text and items). One call."""

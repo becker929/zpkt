@@ -10,9 +10,10 @@ after a probe that did both (3 December 2026). An edited clip plays a whole file
 (zpkt.live.collage.prepare), so an edit is: the clip goes, a clip of the new file comes. The one write to a loop
 edge is `whole`: it puts a new clip's end back at the end of its file when Live pulled it in.
 
-A collage lane is an audio track inside a group track whose name starts with "Collage" (any case). Nothing here
-reads or writes a track outside such a group, or a monitor track ("mon ..."). A lane's tracks are named by index
-among the set's tracks.
+A collage lane is any plain audio track: not a group, not a MIDI track, not a monitor track ("mon ...") and not
+one of the set's special tracks (Click, Premaster, Master, Main, and the buses: "Kick bus" and the like). Collage is the default (Anthony, 10 December
+2026); a group named "Collage" is no longer needed, though a set that has one still says so (has_collage). Nothing
+here reads or writes any other track. A lane's tracks are named by index among the set's tracks.
 
 Clips on one lane never overlap here: an add or a move that would lie over another clip is refused, and says which
 clips are in the way, before anything changes. Live 12 itself silently cuts the clip that was there (trims it, or
@@ -33,6 +34,8 @@ TOUCH = 1e-4
 LOOP_EPS = 1e-4  # seconds: two loop edges closer than this are the same
 GROUP_WORD = "collage"  # a group track whose name starts with this (any case) holds the collage's lanes
 MONITOR_PREFIX = "mon "  # the mix desk's monitor tracks: never a lane
+SPECIAL = ("click", "premaster", "master", "main")  # never a lane, by name (any case)
+BUS_WORD = "bus"  # a track whose name ends in this word sums a group (HW002's "Kick bus"): never a lane
 PROPS = ("name", "color", "muted", "gain")  # what a kept or made clip is given back as the snapshot has it
 GAIN_STEPS = 14  # halvings of clip.gain that find a gain under 0 dB: to a hundredth of a dB
 BPM_EPS = 1e-4  # two tempos closer than this are the same
@@ -47,23 +50,15 @@ def is_collage_group(track) -> bool:
     return bool(track.is_foldable) and str(track.name).strip().lower().startswith(GROUP_WORD)
 
 
-def in_collage(track) -> bool:
-    """Is the track inside a Collage group (at any depth)?"""
-    group = track.group_track if track.is_grouped else None
-    while group is not None:
-        if is_collage_group(group):
-            return True
-        group = group.group_track if group.is_grouped else None
-    return False
-
-
 def is_lane(track) -> bool:
-    """An audio track in a Collage group, and not one of the monitor's."""
+    """A plain audio track that is not a monitor or a special track: in a Collage group or not."""
+    name = str(track.name)
     return (
         not track.is_foldable
         and bool(track.has_audio_input)
-        and not str(track.name).startswith(MONITOR_PREFIX)
-        and in_collage(track)
+        and not name.startswith(MONITOR_PREFIX)
+        and name.strip().lower() not in SPECIAL
+        and not re.search(rf"\b{BUS_WORD}$", name.strip().lower())
     )
 
 
@@ -292,7 +287,7 @@ def lane_look(index: int, track, fx=None) -> dict[str, Any]:
 
 
 def collage_look(song, fx=None) -> dict[str, Any]:
-    """The collage as it is: tempo, bar, whether the set has a Collage group, its lanes and their clips, and how
+    """The collage as it is: tempo, bar, whether the set has a collage (a lane or a Collage group), its lanes and their clips, and how
     long the song is in beats. `fx` ({device name: [parameter names]}) asks for those devices of each lane too."""
     tracks = list(song.tracks)
     lanes = [lane_look(i, t, fx) for i, t in enumerate(tracks) if is_lane(t)]
@@ -300,7 +295,8 @@ def collage_look(song, fx=None) -> dict[str, Any]:
     return {
         "tempo": float(song.tempo),
         "beats_per_bar": bar_beats(song),
-        "has_collage": any(is_collage_group(t) for t in tracks),
+        "has_collage": bool(lanes)
+        or any(is_collage_group(t) for t in tracks),  # collage is the default: any lane will do
         "lanes": lanes,
         "song_beats": end,
         "metronome": bool(song.metronome),
