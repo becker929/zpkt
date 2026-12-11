@@ -20,6 +20,8 @@ SONG = {"set": "S", "beats_per_bar": 4, "bars": 16, "locators": [], "tracks": [
      "regions": [{"id": "t4@0", "start": 0, "end": 4, "name": "Click", "color": "#999", "muted": False}]},
     {"id": "t5", "name": "Fills 1", "color": "#3a7", "muted": False, "midi": False, "drum_rack": False, "lane": True,
      "regions": [{"id": "t5@0", "start": 0, "end": 8, "name": "Pad", "color": "#3a7", "muted": False}]},
+    {"id": "t6", "name": "Keys 1", "color": "#36c", "muted": False, "midi": True, "drum_rack": False, "lane": True,
+     "regions": [{"id": "t6@0", "start": 0, "end": 8, "name": "Riff", "color": "#36c", "muted": False}]},
 ]}  # fmt: skip
 PAD = {"id": "a1", "source": "/s/pad.wav", "in": 0, "out": 4, "reversed": False, "at": 0, "bpm": None,
        "mode": "beats", "gain_db": 0, "fade_in": 0, "fade_out": 0, "name": "Pad", "color": "#3a7", "muted": False,
@@ -27,6 +29,18 @@ PAD = {"id": "a1", "source": "/s/pad.wav", "in": 0, "out": 4, "reversed": False,
 LANE = {"ok": True, "track": 5, "name": "Fills 1", "role": "Fills", "color": "#3a7", "tempo": 120,
         "beats_per_bar": 4, "song_beats": 64, "rev": "r1", "regions": [PAD],
         "outlines": {"/s/pad.wav": {"rate": 50, "seconds": 4, "peaks": [200] * 200}}}  # fmt: skip
+
+RIFF = {
+    **PAD,
+    "id": "m1",
+    "source": "midi:abc",
+    "midi": True,
+    "name": "Riff",
+    "color": "#36c",
+    "notes": [[60, 0, 1, 100, False], [64, 2, 1, 90, False], [67, 5, 1, 80, False]],
+}  # 8 beats: 4 s at 120 BPM
+KEYS = {**LANE, "track": 6, "name": "Keys 1", "role": "Keys", "color": "#36c", "midi": True, "regions": [RIFF],
+        "outlines": {}}  # fmt: skip
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 
@@ -49,6 +63,8 @@ def page():
             pg.sent.append(body)
             canned = {"arrangement.read": SONG, "arrangement.clips": {"ok": True, "clips": {}}, "lane.read": LANE}
             canned["line.read"] = {"ok": True, "state": {"marks": [], "notes": [], "lanes": []}}
+            if kind == "lane.read" and body.get("args", {}).get("track") == 6:
+                canned["lane.read"] = KEYS
             got = canned.get(kind, {"ok": True, "changed": True, "words": "done", "rev": "r1"})
             route.fulfill(status=200, content_type="application/json", body=json.dumps(got))
 
@@ -90,8 +106,8 @@ def drag(page, x, y, dx, dy):
 
 
 def test_only_a_collage_lanes_name_opens_the_lane(page):
-    assert page.locator('.ln[data-lane="3"]').count() == 0  # a MIDI track has no lane editor
-    assert page.locator('.ln[data-lane="4"]').count() == 0  # nor an audio track outside the collage (the Click)
+    assert page.locator('.ln[data-lane="3"]').count() == 0  # a track the app says is no lane (lane: false)
+    assert page.locator('.ln[data-lane="4"]').count() == 0  # nor the Click
     page.click('.ln[data-lane="5"]')
     page.wait_for_selector("#tllane .lr")
     assert page.locator("#tllane .cn b").inner_text().strip() == "Fills 1"
@@ -139,3 +155,24 @@ def test_a_tap_between_clips_moves_the_playhead(page):
     page.mouse.click(r["x"] + r["width"] + 30, p["y"] + p["height"] / 2)
     seek = [b["args"] for b in page.sent if b.get("kind") == "transport"]
     assert seek and seek[-1]["action"] == "seek" and seek[-1]["beat"] > 8 and puts(page) == []
+
+
+def test_a_midi_lane_draws_its_notes_drags_and_splits_them_with_no_gain_or_fades(page):
+    page.click('.ln[data-lane="6"]')
+    page.wait_for_selector("#tllane .lr .nt")
+    assert page.locator("#tllane .lr .gl").count() == 0 and page.locator("#tllane .lr .wv").count() == 0
+    r = box(page, "#tllane .lr")
+    # up: no gain on a MIDI clip; the drag moves it along, or nothing
+    drag(page, r["x"] + r["width"] / 2, r["y"] + r["height"] * 0.7, 0, -r["height"] * 0.3)
+    page.wait_for_function("() => !window.zpktLane.state.busy")
+    assert all(x["gain_db"] == 0 for p in puts(page) for x in p["regions"])
+    page.evaluate("() => { window.zpktLane.state.sel = 'm1'; window.dispatchEvent(new Event('resize')); }")
+    assert page.locator("#tllane .fh").count() == 0 and page.locator('#tllane .lsel [data-k="g+"]').count() == 0
+    # Split at beat 4 (2 s in): the halves meet there
+    page.evaluate("() => { window.zpktLine.state.pos = 4; }")
+    page.wait_for_function("() => !document.querySelector('#tllane [data-k=split]').disabled")
+    page.click('#tllane [data-k="split"]')
+    page.wait_for_function("() => !window.zpktLane.state.busy")
+    left, right = sorted(puts(page)[-1]["regions"], key=lambda x: x["at"])
+    assert (left["in"], left["out"], right["in"], right["out"], right["at"]) == (0, 2, 2, 4, 4)
+    assert puts(page)[-1]["track"] == 6 and page.errors == []
