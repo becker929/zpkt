@@ -99,7 +99,8 @@ def test_an_older_page_a_foreign_sound_and_an_agent_are_refused(one, tmp_path):
     assert put(one, got, [{**pad, "at": 3.0}], who="agent")[0] == 403
     code, did = put(one, got, [pad])
     assert code == 200 and did["changed"] is False
-    assert ask(one, "lane.read", {"track": 0})[0] == 400  # not a collage lane
+    mon = next(i for i, t in enumerate(one.live.song.tracks) if t.name.startswith("mon "))
+    assert ask(one, "lane.read", {"track": mon})[0] == 400  # a monitor track is no lane
 
 
 def test_an_agent_splits_a_lane_into_words_by_its_name_and_undo_puts_it_back(one, monkeypatch):
