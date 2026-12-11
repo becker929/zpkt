@@ -215,7 +215,8 @@ body.closed #cmd,body.closed header{visibility:hidden}
 
 /* the lane editor (lane.js), over the timeline like a clip: a head (back, the lane, Split, zoom), bar numbers, the
    lane with its clips, and the chosen clip's gain and fades. An audio lane's name in the timeline opens it. */
-.ln[data-lane]{cursor:pointer}
+/* a lane the editor opens reads as tappable; other tracks' names stay quiet */
+.ln[data-lane]{cursor:pointer;color:var(--ink);text-decoration:underline dotted;text-underline-offset:2px}
 .ln[data-lane]:hover,.ln[data-lane]:focus-visible{color:var(--ink);text-decoration:underline;outline:none}
 #tllane{position:absolute;inset:0;z-index:13;background:var(--c1);display:flex;flex-direction:column;border-radius:10px;overflow:hidden}
 #tllane[hidden]{display:none}
