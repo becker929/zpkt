@@ -251,6 +251,7 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #tllane .gd{position:absolute;left:4px;bottom:3px;font:10px ui-monospace,Menlo,monospace;color:var(--ink);background:color-mix(in srgb,var(--c1) 80%,transparent);padding:0 3px;border-radius:3px;pointer-events:none}
 #tllane .lplot>.cph{position:absolute;top:0;bottom:0;width:0;border-left:2px solid var(--pin);z-index:500;pointer-events:none}
 #tllane .lplot>.cph[hidden]{display:none}
+#tllane .cerr{position:absolute;inset:0;margin:0;display:flex;align-items:center;justify-content:center;padding:0 16px;text-align:center;font-size:12px;line-height:1.35;color:var(--ink);pointer-events:none}
 #tllane .cwait{position:absolute;inset:0;background:repeating-linear-gradient(90deg,var(--c2) 0 8px,transparent 8px 16px)}
 #tllane .lsel{flex:none;display:flex;align-items:center;gap:6px;height:26px;font-size:12px;white-space:nowrap;overflow:hidden}
 #tllane .lsel.none{visibility:hidden}
