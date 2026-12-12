@@ -176,3 +176,20 @@ def test_a_midi_lane_draws_its_notes_drags_and_splits_them_with_no_gain_or_fades
     left, right = sorted(puts(page)[-1]["regions"], key=lambda x: x["at"])
     assert (left["in"], left["out"], right["in"], right["out"], right["at"]) == (0, 2, 2, 4, 4)
     assert puts(page)[-1]["track"] == 6 and page.errors == []
+
+
+def test_a_lane_the_app_will_not_open_says_why_in_the_middle(page):
+    page.route(
+        "http://zpkt.test/api/command",
+        lambda r: r.fulfill(
+            status=400,
+            content_type="application/json",
+            body=json.dumps({"error": "Pad at beat 0 is trimmed in Live"}),
+        )
+        if "lane.read" in (r.request.post_data or "")
+        else r.fallback(),
+    )
+    page.click('.ln[data-lane="5"]')
+    page.wait_for_selector("#tllane .cerr")
+    assert "trimmed in Live" in page.locator("#tllane .cerr").inner_text()
+    assert page.locator("#tllane .lr").count() == 0 and page.errors == []

@@ -148,6 +148,21 @@ def test_a_clip_trimmed_by_hand_is_refused(src, tmp_path):
         lane.regions_of([clip], TEMPO, tmp_path)
 
 
+def test_a_clip_that_plays_a_part_of_a_file_by_its_loop_is_that_part(src, tmp_path):
+    """HW003's Voices 1 full: slices of one take, cut in Live by loop_start and loop_end (seconds into the file)."""
+    clip = clips_of([{"file": str(src), "start": 8.0, "gain_db": 0.0, "name": "R", "muted": False}])[0]
+    clip.update(loop_start=1.0, loop_end=2.5, end=8.0 + 1.5 * TEMPO / 60)
+    (r,) = lane.regions_of([clip], TEMPO, tmp_path)
+    assert (r["in"], r["out"], r["at"], r["source"]) == (1.0, 2.5, 8.0, str(src))
+    # a clip a hand trimmed without a loop that says so is still refused; so is one whose loop says another length
+    clip.update(loop_start=0.0, loop_end=4.0)
+    with pytest.raises(ValueError, match="trimmed in Live"):
+        lane.regions_of([clip], TEMPO, tmp_path)
+    clip.update(loop_start=1.0, loop_end=2.0)
+    with pytest.raises(ValueError, match="trimmed in Live"):
+        lane.regions_of([clip], TEMPO, tmp_path)
+
+
 def test_a_sound_cut_into_words_end_to_end_plays_exactly_as_before(tmp_path):
     """Cuts anywhere (off the sample grid), short warped pieces joined into one clip: every sample as it was."""
     noise = tmp_path / "noise.wav"

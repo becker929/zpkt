@@ -150,7 +150,10 @@
     if (N.error) sub.textContent = N.error;
     else sub.textContent = N.lane ? `${N.regions.length} ${N.regions.length === 1 ? "clip" : "clips"}` : "";
     p.classList.toggle("busy", N.busy);
-    if (!N.lane || !N.view) { p.querySelector(".lin").innerHTML = `<div class="cwait"></div>`; sel(); playhead(true); return; }
+    if (!N.lane || !N.view) {  // not read yet, or the app would not open this lane: say why in the middle, not only under the name
+      p.querySelector(".lin").innerHTML = `<div class="cwait"></div>` + (N.error ? `<p class="cerr">${esc(N.error)}</p>` : "");
+      sel(); playhead(true); return;
+    }
     const [v0, v1] = N.view, W = p.clientWidth, xf = overlaps();
     // bars
     const bpx = W / (v1 - v0) * per(), every = [1, 2, 4, 8, 16, 32, 64].find(k => bpx * k >= 28) || 128;

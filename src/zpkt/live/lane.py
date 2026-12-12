@@ -151,6 +151,7 @@ def regions_of(
                 "mode": str(c.get("warp_mode") or "beats"),
                 **live,
             }
+            _played_part(r, c)
             want = beats(r, tempo)
             if want > 0 and abs(float(c["end"]) - float(c["start"]) - want) > FIT:
                 raise ValueError(
@@ -173,6 +174,19 @@ def regions_of(
             elif side is not None and not side.get("mix"):
                 same.update(live)  # a part's own clip says its gain, name, colour and mute
     return with_ids(found, tempo)
+
+
+def _played_part(r: dict[str, Any], c: Mapping[str, Any]) -> None:
+    """A clip of a whole file that plays a part of it: Live's loop_start and loop_end of an unwarped clip are
+    seconds into the file and say which part plays (measured on Live 12, 3 December 2026), so the region is that
+    part. A clip cut this way in Live (HW003's Voices 1 full, 11 December 2026: slices of one 27 s take) is then a
+    region like any other; its first edit makes a file of that part, as every cut does."""
+    total = float(r["seconds"] or 0.0)
+    if c.get("warping") or total <= 0 or r["in"] > 1e-6 or abs(float(r["out"]) - total) > 1e-6:
+        return
+    lo, hi = float(c.get("loop_start") or 0.0), float(c.get("loop_end") or 0.0)
+    if 0.0 <= lo < hi <= total + 1e-6 and (lo > 1e-6 or hi < total - 1e-6):
+        r["in"], r["out"] = lo, min(hi, total)
 
 
 def rev(clips: Sequence[Mapping[str, Any]]) -> str:
