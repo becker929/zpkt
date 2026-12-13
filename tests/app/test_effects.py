@@ -115,6 +115,7 @@ MOVES = {
     "collage.fx",
     "collage.warp",
     "collage.metronome",
+    "collage.length",
     "steps.new_track",
     "steps.paint",
     "steps.set",

@@ -137,3 +137,33 @@
 #cg-sheet .cs-top .sn b{display:inline}
 #cg-sheet .cs-lane .sn b{display:inline}
 .fx-row.quiet .key.on{opacity:.6}
+
+/* accordion focus, magnetic snap hairline, drop lane cue, 1/16 + song length keys */
+.cg-lane.focus{flex-grow:1.9}
+.cg-lane.drop .cg-tr{box-shadow:inset 0 0 0 2px var(--accd);background:color-mix(in srgb,var(--acc) 16%,var(--well))}
+#cg-sguide{position:absolute;top:0;bottom:0;width:0;border-left:1.5px dashed var(--accd);pointer-events:none;z-index:2}
+#cg-sguide[hidden]{display:none}
+.cg-16{font:700 12px ui-monospace,Menlo,monospace !important;padding:0 6px !important}
+#cg-len .key{font:700 13px ui-monospace,Menlo,monospace;padding:0 8px}
+#cg-len .cg-lb{min-width:52px}
+
+/* off-waveform jog strip inside the Clip sheet */
+#cs-jog{position:relative;flex:none;height:36px;margin:0 6px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(var(--c1),var(--well));overflow:hidden;cursor:ew-resize;touch-action:none;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none}
+#cs-jog.drag{border-color:var(--accd);box-shadow:0 0 0 2px var(--acc)}
+#cs-jog-k{position:absolute;inset:0;opacity:.35;background:repeating-linear-gradient(90deg,var(--k3) 0 1px,transparent 1px 10px);pointer-events:none}
+#cs-jog-cue{position:relative;z-index:1;font:600 10px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none}
+#cs-jog.drag #cs-jog-cue{color:var(--ink);font-weight:700}
+
+/* lower relative thumb slide pad (replaces the tray while toggled on) */
+#cg-padbox{display:flex;flex-direction:column;gap:6px;user-select:none;-webkit-user-select:none}
+.cg-prow #cg-pmodes .key{padding:0 8px;font:700 13px ui-monospace,Menlo,monospace}
+#cg-pad{position:relative;flex:none;height:108px;border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:move;touch-action:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  background:linear-gradient(to right,transparent calc(50% - .5px),var(--hair) 50%,transparent calc(50% + .5px)),linear-gradient(to bottom,transparent calc(50% - .5px),var(--hair) 50%,transparent calc(50% + .5px)),linear-gradient(var(--c1),var(--c2))}
+#cg-pad.drag{border-color:var(--accd);box-shadow:0 0 0 2px var(--acc)}
+#cg-pdot{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:var(--acc);border:2px solid var(--line);pointer-events:none}
+#cg-pdot[hidden]{display:none}
+#cg-pval{position:relative;z-index:1;font:700 13px ui-monospace,Menlo,monospace;color:var(--ink);pointer-events:none}
+#cg-phint{position:relative;z-index:1;font:10px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none}
+@media (max-width:699px){.cg-prow #cg-pmodes .key{padding:0 6px;font-size:12px}}
+@media (max-height:500px){#cs-jog{height:26px}#cg-pad{height:60px}#collage.cg-pad-open #cg-sel{display:none}}
+

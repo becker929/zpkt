@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#f1eee6" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#121212" media="(prefers-color-scheme:dark)">
+<title>Lane Lab · zpkt</title>
+<link rel="stylesheet" href="/app/shell/shell.css">
+<link rel="stylesheet" href="/lane-lab.css">
+</head>
+<body>
+<main id="lab" data-mode="wheel">
+  <header id="head">
+    <div class="brand">
+      <b>Lane Lab</b>
+      <small id="clock">132 · 1.1</small>
+    </div>
+    <div class="hkeys">
+      <button type="button" class="hk" id="k-play" aria-label="Play visual playhead" aria-pressed="false">
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path id="play-ico" d="M7 5v14l12-7z" fill="currentColor"/></svg>
+      </button>
+      <button type="button" class="hk" id="k-loop" aria-label="Toggle loop brace" aria-pressed="true">
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button type="button" class="hk" id="k-undo" aria-label="Undo" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a5.5 5.5 0 0 1 0 11h-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -3)"/></svg>
+      </button>
+      <button type="button" class="hk" id="k-redo" aria-label="Redo" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5M20 12H10a5.5 5.5 0 0 0 0 11h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -3)"/></svg>
+      </button>
+      <button type="button" class="hk txt" id="k-log" aria-label="View emitted operations" aria-expanded="false">0</button>
+      <button type="button" class="hk" id="k-reset" aria-label="Reset fixture">
+        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <section id="stage" aria-live="off">
+    <!-- Mode 1: Wheel (encoder deck below waveform; finger never covers audio) -->
+    <div class="view" id="v-wheel"></div>
+    <!-- Mode 2: Slide (tap-to-arm accordion lanes + relative lower slide pad) -->
+    <div class="view" id="v-slide" hidden></div>
+    <!-- Mode 3: Chain (staged action sequences with dotted ghost diff preview) -->
+    <div class="view" id="v-chain" hidden></div>
+  </section>
+
+  <footer id="status">
+    <span id="st-msg">Drag the wheel horizontally; slide vertically to shift gear.</span>
+    <span class="st-tag">sketch · silent</span>
+  </footer>
+
+  <nav id="tabs" data-at="bottom" aria-label="Editing method">
+    <button type="button" class="on" data-mode="wheel" aria-pressed="true">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v4M12 3.5V5M12 19v1.5M3.5 12H5M19 12h1.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>Wheel</span>
+    </button>
+    <button type="button" data-mode="slide" aria-pressed="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="10" height="5" rx="1.5" fill="currentColor"/><rect x="10" y="13" width="10" height="5" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M17 8.5h3.5M18.5 6.5l2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Slide</span>
+    </button>
+    <button type="button" data-mode="chain" aria-pressed="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.8" fill="currentColor"/><circle cx="18.5" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.3 12h.9M14.8 12h.9" stroke="currentColor" stroke-width="2"/></svg>
+      <span>Chain</span>
+    </button>
+  </nav>
+
+  <!-- Paged command-structure overlay (zero scroll) -->
+  <section id="sheet" role="dialog" aria-modal="true" aria-label="Emitted structure log" hidden>
+    <div class="sh-head">
+      <b>Emitted operations</b>
+      <small id="sh-meta">0 ops</small>
+      <button type="button" class="sk" id="sh-copy">Copy JSON</button>
+      <button type="button" class="sk" id="sh-close" aria-label="Close">Close</button>
+    </div>
+    <p class="sh-note">Visual sketch only — no browser audio synthesis or DSP. Each gesture records the command batch zpkt.app would apply to Live.</p>
+    <div id="sh-list"></div>
+    <div class="sh-foot">
+      <button type="button" class="sk" id="sh-prev">Newer</button>
+      <span id="sh-page">0 / 0</span>
+      <button type="button" class="sk" id="sh-next">Older</button>
+    </div>
+  </section>
+</main>
+<script src="/lane-lab.js"></script>
+</body>
+</html>

@@ -84,6 +84,9 @@ def read(desk: Desk, cmd: Command) -> Reply:
         path = Path(source)
         if path.is_file():
             outlines[source] = clipview.outline(path)
+    per = float(found["beats_per_bar"] or 4.0)
+    clip_ends = [live_lane.end(r, found["tempo"]) for r in regions]
+    bars, target_bars = collage_commands.effective_bars(desk, float(found["song_beats"]), per, clip_ends)
     return 200, {
         "ok": True,
         "track": lane["index"],
@@ -93,6 +96,8 @@ def read(desk: Desk, cmd: Command) -> Reply:
         "tempo": found["tempo"],
         "beats_per_bar": found["beats_per_bar"],
         "song_beats": found["song_beats"],
+        "bars": bars,
+        "target_bars": target_bars,
         "midi": bool(lane.get("midi")),
         "rev": live_lane.rev(lane["clips"]),
         "regions": regions,

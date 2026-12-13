@@ -7,15 +7,19 @@
 // (lane.put): the app cuts and mixes the files, Live plays them, Listen streams them. Nothing here makes sound: the
 // line through each clip is its gain and fades as drawn, the waveform is the sound's outline shaped by that line.
 //
-//   a clip, dragged sideways      moves along the lane (snaps to the 16th, other clips' edges and the playhead;
+//   a clip, dragged sideways      moves along the lane (snaps to the active unit, other clips' edges and playhead;
 //                                 Alt: no snap); over another one it crossfades
 //   a clip, dragged up or down    its gain (-70 to +24 dB; 0 dB holds a little)
+//   bottom corner paddles         trim the clip's in / out edge in place (sound stays anchored in song time)
 //   the dot at a clip's corner    its fade in or fade out
+//   encoder deck below the plot   off-waveform horizontal jog (drag up/down for finer/faster gear) across Pos, In,
+//                                 Out, Gain, Fade and Head, plus a vertical lane thumb drum, quick clip keys
+//                                 (prev/next, Dup, Rev, Del), snap switch and per-set bar length (collage.length)
 //   a tap on the bar numbers, on the space between clips or on the clip already chosen: the playhead goes there
 //   Split                         cuts the clip under the playhead (the chosen one first) in two
 //
 // A MIDI lane (Anthony, 10 December 2026: "MIDI also needs to be default collage") draws each clip's notes inside it;
-// its clips drag, split and copy the same way, never over one another, and have no gain or fades.
+// its clips drag, trim, split, copy and delete the same way, never over one another, and have no gain, fades or reverse.
 (() => {
   "use strict";
   const L = window.zpktLine;
@@ -23,9 +27,24 @@
   const $ = s => document.querySelector(s);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   const pct = v => `${v.toFixed(4)}%`;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const r6 = v => Math.round(v * 1e6) / 1e6;
   const MIN_S = 0.02;  // the shortest region, seconds (zpkt.live.collage.MIN_SECONDS)
   const DB = [-70, 24];
-  const N = {track: null, name: "", color: "", lane: null, regions: [], got: [], sel: null, view: null, busy: false, drag: null, error: ""};
+  const SNAPS = [["auto", "Auto"], ["bar", "1 bar"], ["beat", "1 beat"], ["16th", "1/16"], ["free", "Free"]];
+  const GEARS = ["snap", "16th", "fine", "fast"];
+  const GEAR_LBL = {snap: "Snap", "16th": "1/16", fine: "Fine", fast: "Fast"};
+  const PARAMS = [["pos", "Pos", false], ["in", "In", false], ["out", "Out", false], ["gain", "Gain", true], ["fade", "Fade", true], ["head", "Head", false]];
+  const LEN_PRESETS = [16, 32, 64, 128];
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { return null; } return null; };
+  const savedSnap = store("zpkt.lane.snap");
+  const N = {
+    track: null, name: "", color: "", lane: null, regions: [], got: [], sel: null, view: null,
+    busy: false, drag: null, jog: null, drum: null, error: "",
+    snap: SNAPS.some(([id]) => id === savedSnap) ? savedSnap : "auto",
+    param: "pos", fside: "fade_in", baseGear: "snap", activeGear: "snap",
+    knurl: 0, guide: null, bars: null,
+  };
 
   const tempo = () => +(N.lane && N.lane.tempo) || +L.state.tempo || 120;
   const per = () => (N.lane && N.lane.beats_per_bar) || L.per();
@@ -38,6 +57,24 @@
   const plot = () => $("#tllane .lplot");
   const ppb = () => { const p = plot(); return p ? p.clientWidth / (N.view[1] - N.view[0]) : 1; };  // px a beat
   const xp = b => (b - N.view[0]) / (N.view[1] - N.view[0]) * 100;
+  const snapTitle = () => (SNAPS.find(([id]) => id === N.snap) || SNAPS[0])[1];
+  const songBars = () => Math.max(1, N.bars || (N.lane && N.lane.bars) || (L.song && L.song.bars) || 16);
+  const minBars = () => Math.max(1, ...N.regions.map(r => Math.ceil(endOf(r) / per() - 1e-6)));
+  const collageLanes = () => ((L.song && L.song.tracks) || []).filter(t => t.lane).map(t => ({track: +t.id.slice(1), name: t.name, color: t.color || "#999"}));
+  function barBeat(b) {
+    const q = Math.round(Math.max(0, b) * 4) / 4, p = per();
+    const bar = Math.floor(q / p) + 1, rem = q - (bar - 1) * p;
+    const beat = Math.floor(rem) + 1, sub = Math.round((rem - Math.floor(rem)) * 4);
+    return sub ? `${bar}.${beat}.${sub + 1}` : `${bar}.${beat}`;
+  }
+  function snapUnit(px) {
+    if (N.snap === "free") return 0;
+    if (N.snap === "bar") return per();
+    if (N.snap === "beat") return 1;
+    if (N.snap === "16th") return 0.25;
+    return px * 0.25 >= 8 ? 0.25 : px >= 8 ? 1 : per();
+  }
+  function gearLabel(g) { return g === "snap" ? snapTitle() : GEAR_LBL[g]; }
 
   // ---- what a region plays: its fades, its crossfades (as zpkt.live.lane._overlaps), and its gain ---------------
   function overlaps() {
@@ -88,8 +125,28 @@
 
   function shell() {
     const el = $("#tllane");
+    const ptabs = PARAMS.map(([id, lbl, audio]) => `<button type="button" class="lk" data-lp="${id}"${audio ? ' data-audio="1"' : ""}>${lbl}</button>`).join("");
     el.innerHTML = `<div class="ch">${key("close", "Back to the song", "back")}<span class="cn"><b><i class="cd" style="background:${esc(N.color || "#999")}"></i>${esc(N.name)}</b><small></small></span>${key("split", "Split the clip at the playhead", "split")}${key("out", "Zoom out", "out")}${key("in", "Zoom in", "in")}</div>`
-      + `<div class="lb"><div class="lnums" data-seek="1"></div><div class="lplot" style="--c:${esc(N.color || "#999")}"><div class="lin"></div><i class="cph" hidden></i></div><div class="lsel"></div></div>`;
+      + `<div class="lb"><div class="lnums" data-seek="1"></div><div class="lplot" style="--c:${esc(N.color || "#999")}"><div class="lin"></div><i class="sguide" hidden></i><i class="cph" hidden></i></div><div class="lsel"></div>`
+      + `<div class="ldeck" hidden>`
+        + `<div class="ld-top"><div class="lseg" role="group" aria-label="Encoder parameter">${ptabs}</div>`
+          + `<div class="lseg lfsub" role="group" aria-label="Fade side" hidden><button type="button" class="lk" data-lfside="fade_in">In</button><button type="button" class="lk" data-lfside="fade_out">Out</button></div>`
+          + `<button type="button" class="lk lgear" data-lgear="1" aria-label="Jog gear"></button></div>`
+        + `<div class="ld-mid">`
+          + `<div class="ljog" role="slider" tabindex="0" aria-label="Jog wheel"><div class="ljog-k"></div><div class="ljog-ov"><span class="ljog-hint">▲ fine · ▼ fast</span><b class="ljog-val"></b><span class="ljog-cue"></span></div></div>`
+          + `<div class="ldrum" role="listbox" aria-label="Switch lane" hidden><span class="ld-s prev"></span><span class="ld-s cur"></span><span class="ld-s next"></span></div>`
+        + `</div>`
+        + `<div class="ld-act">`
+          + `<button type="button" class="lk" data-k="prev" aria-label="Previous clip">◀</button>`
+          + `<button type="button" class="lk" data-k="next" aria-label="Next clip">▶</button>`
+          + `<button type="button" class="lk" data-k="dup" aria-label="Duplicate clip">Dup</button>`
+          + `<button type="button" class="lk" data-k="rev" data-audio="1" aria-label="Reverse clip" aria-pressed="false">Rev</button>`
+          + `<button type="button" class="lk bad" data-k="del" aria-label="Delete clip">Del</button>`
+          + `<span class="lsp"></span>`
+          + `<button type="button" class="lk mono" data-k="snap" aria-label="Snap"></button>`
+          + `<span class="lleng" role="group" aria-label="Song length"><button type="button" class="lk" data-k="len-" aria-label="Shorter song">−</button><button type="button" class="lk mono" data-k="len" aria-label="Cycle song bars"></button><button type="button" class="lk" data-k="len+" aria-label="Longer song">+</button></span>`
+        + `</div>`
+      + `</div></div>`;
     el.hidden = false;
     const p = plot();
     p.addEventListener("pointerdown", down);
@@ -97,6 +154,16 @@
     p.addEventListener("pointerup", up);
     p.addEventListener("pointercancel", up);
     p.addEventListener("wheel", wheel, {passive: false});
+    const jg = el.querySelector(".ljog");
+    jg.addEventListener("pointerdown", jogDown);
+    jg.addEventListener("pointermove", jogMove);
+    jg.addEventListener("pointerup", jogUp);
+    jg.addEventListener("pointercancel", jogCancel);
+    const dr = el.querySelector(".ldrum");
+    dr.addEventListener("pointerdown", drumDown);
+    dr.addEventListener("pointermove", drumMove);
+    dr.addEventListener("pointerup", drumUp);
+    dr.addEventListener("pointercancel", drumCancel);
   }
 
   function wave(r, cols, xf) {
@@ -120,7 +187,7 @@
     const ns = r.notes || [];
     if (!ns.length) return "";
     const lo = Math.min(...ns.map(n => n[0])), hi = Math.max(...ns.map(n => n[0])), rows = Math.max(12, hi - lo + 3);
-    const B = len(r), h = Math.max(1.5, Math.min(8, 96 / rows));
+    const B = Math.max(1e-6, len(r)), h = Math.max(1.5, Math.min(8, 96 / rows));
     let d = "";
     for (const [p, t, dur] of ns) {
       const x = t / B * cols, w = Math.max(0.8, dur / B * cols), y = 98 - ((p - lo + 1.5) / rows) * 96 - h / 2;
@@ -141,6 +208,80 @@
     return `<path class="gl" d="${d}"/>`;
   }
 
+  function jogReadout() {
+    if (N.param === "head") return `Bar ${barBeat(L.state.pos || 0)}`;
+    const r = byId(N.sel) || N.regions[0];
+    if (!r) return "No clip";
+    if (N.param === "pos") return `${barBeat(r.at)} → ${barBeat(endOf(r))}`;
+    if (N.param === "in") return `In ${barBeat(r.at)} (${r.in.toFixed(2)} s)`;
+    if (N.param === "out") return `Out ${barBeat(endOf(r))} (${r.out.toFixed(2)} s)`;
+    if (N.param === "gain") return dbText(r.gain_db);
+    return `${N.fside === "fade_in" ? "In" : "Out"} ${r[N.fside].toFixed(2)} s`;
+  }
+
+  function drawDeck() {
+    const dk = $("#tllane .ldeck");
+    if (!dk) return;
+    const ready = !!(N.lane && N.view);
+    dk.hidden = !ready;
+    if (!ready) return;
+    const isMidi = midi();
+    if (isMidi && (N.param === "gain" || N.param === "fade")) N.param = "pos";
+    for (const el of dk.querySelectorAll('[data-audio="1"]')) el.hidden = isMidi;
+    for (const b of dk.querySelectorAll("[data-lp]")) {
+      const on = b.dataset.lp === N.param;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+    const fsub = dk.querySelector(".lfsub");
+    fsub.hidden = isMidi || N.param !== "fade";
+    for (const b of fsub.querySelectorAll("[data-lfside]")) {
+      const on = b.dataset.lfside === N.fside;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    }
+    const gear = N.jog ? N.activeGear : N.baseGear;
+    const gb = dk.querySelector("[data-lgear]");
+    gb.textContent = gearLabel(N.baseGear);
+    gb.classList.toggle("on", N.baseGear !== "snap");
+    const jg = dk.querySelector(".ljog");
+    jg.classList.toggle("drag", !!N.jog);
+    jg.querySelector(".ljog-k").style.backgroundPosition = `${N.knurl.toFixed(1)}px 0`;
+    jg.querySelector(".ljog-val").textContent = jogReadout();
+    jg.querySelector(".ljog-cue").textContent = `${N.param.toUpperCase()} · ${gearLabel(gear)}`;
+    // lane drum
+    const list = collageLanes(), dr = dk.querySelector(".ldrum");
+    if (list.length > 1) {
+      dr.hidden = false;
+      dr.classList.toggle("drag", !!N.drum);
+      const curIdx = N.drum ? N.drum.idx : Math.max(0, list.findIndex(x => x.track === N.track));
+      const slot = (cls, idx) => {
+        const el = dr.querySelector(`.${cls}`), item = list[idx];
+        el.innerHTML = item ? `<i class="cd" style="background:${esc(item.color)}"></i><span>${esc(item.name)}</span>` : "";
+      };
+      slot("prev", curIdx - 1);
+      slot("cur", curIdx);
+      slot("next", curIdx + 1);
+    } else dr.hidden = true;
+    // quick action row
+    const r = byId(N.sel), many = N.regions.length > 1, off = N.busy || !r;
+    dk.querySelector('[data-k="prev"]').disabled = N.busy || (!many && !(N.regions.length && !r));
+    dk.querySelector('[data-k="next"]').disabled = N.busy || (!many && !(N.regions.length && !r));
+    dk.querySelector('[data-k="dup"]').disabled = off;
+    const rev = dk.querySelector('[data-k="rev"]');
+    rev.disabled = off || isMidi;
+    rev.classList.toggle("on", !!(r && r.reversed));
+    rev.setAttribute("aria-pressed", String(!!(r && r.reversed)));
+    dk.querySelector('[data-k="del"]').disabled = off;
+    const sn = dk.querySelector('[data-k="snap"]');
+    sn.textContent = snapTitle();
+    sn.classList.toggle("on", N.snap !== "auto");
+    const bars = songBars();
+    dk.querySelector('[data-k="len"]').textContent = `${bars}b`;
+    dk.querySelector('[data-k="len-"]').disabled = N.busy || bars <= minBars();
+    dk.querySelector('[data-k="len+"]').disabled = N.busy || bars >= 512;
+  }
+
   function draw() {
     const el = $("#tllane");
     if (N.track == null || el.hidden) return;
@@ -148,11 +289,13 @@
     if (!p) return;
     const sub = el.querySelector(".cn small");
     if (N.error) sub.textContent = N.error;
-    else sub.textContent = N.lane ? `${N.regions.length} ${N.regions.length === 1 ? "clip" : "clips"}` : "";
+    else sub.textContent = N.lane ? `${N.regions.length} ${N.regions.length === 1 ? "clip" : "clips"} · ${songBars()} bars` : "";
     p.classList.toggle("busy", N.busy);
+    const sg = p.querySelector(".sguide");
     if (!N.lane || !N.view) {  // not read yet, or the app would not open this lane: say why in the middle, not only under the name
       p.querySelector(".lin").innerHTML = `<div class="cwait"></div>` + (N.error ? `<p class="cerr">${esc(N.error)}</p>` : "");
-      sel(); playhead(true); return;
+      if (sg) sg.hidden = true;
+      sel(); drawDeck(); playhead(true); return;
     }
     const [v0, v1] = N.view, W = p.clientWidth, xf = overlaps();
     // bars
@@ -175,15 +318,25 @@
       const on = r.id === N.sel, top = level(r.gain_db);
       const fi = r.fade_in / secs(r) * 100, fo = r.fade_out / secs(r) * 100;
       const y = `calc(14px + (100% - 14px) * ${(1 - 0.96 * top).toFixed(4)})`;  // on the line, under the title bar
+      const edge = on && N.param === "in" ? '<i class="eh l"></i>' : on && N.param === "out" ? '<i class="eh r"></i>' : "";
+      const pads = on ? '<b class="lpad l" data-h="in" aria-label="Trim start"></b><b class="lpad r" data-h="out" aria-label="Trim end"></b>' : "";
       return `<div class="lr ${on ? "on" : ""} ${r.muted ? "muted" : ""} ${px < 40 ? "nn" : ""}" data-id="${esc(r.id)}" style="left:${pct(a)};width:${pct(w)};z-index:${on ? 400 : k + 1}">`
-        + `<span class="lt">${esc(r.name || "Clip")}</span>`
+        + `<span class="lt">${esc(r.name || "Clip")}${r.reversed ? " ↺" : ""}</span>`
         + `<svg viewBox="0 0 ${cols} 100" preserveAspectRatio="none" aria-hidden="true">${r.midi ? notes(r, cols) : wave(r, cols, xf) + line(r, cols, xf)}</svg>`
+        + edge
         + (r.midi ? "" : on ? `<b class="fh" data-h="fade_in" style="left:max(7px, ${pct(fi)});top:${y}" aria-label="Fade in"></b><b class="fh" data-h="fade_out" style="left:min(calc(100% - 7px), ${pct(100 - fo)});top:${y}" aria-label="Fade out"></b>` : "")
         + (!r.midi && (on || Math.abs(r.gain_db) > 0.05) ? `<small class="gd">${dbText(r.gain_db)}</small>` : "")
+        + pads
         + `</div>`;
     }).join("");
     p.querySelector(".lin").innerHTML = grid + body;
+    if (sg) {
+      const gx = N.guide == null ? -1 : xp(N.guide);
+      sg.hidden = !(gx >= 0 && gx <= 100);
+      if (!sg.hidden) sg.style.left = pct(gx);
+    }
     sel();
+    drawDeck();
     playhead(true);
   }
   function sel() {
@@ -215,44 +368,48 @@
     ph.style.left = pct(x);
     const k = $('#tllane [data-k="split"]');
     if (k) k.disabled = N.busy || !under(pos);
+    if (N.param === "head" && !N.jog) {
+      const v = $("#tllane .ljog-val");
+      if (v) v.textContent = jogReadout();
+    }
   }
   function tickHead() { if (N.track != null) { playhead(false); requestAnimationFrame(tickHead); } }
 
   // ---- reading and writing ---------------------------------------------------------------------------------------
-  // A read the app did not answer (a network blip) keeps the lane as the app last had it, never an edit that was
-  // not sent, and asks again every few seconds until the app answers (and at once when the page reconnects).
   let readRetry = 0;
+  function cloneRegion(x) { return {...x, ...(x.notes ? {notes: x.notes.map(n => [...n])} : {})}; }
   async function read() {
     clearTimeout(readRetry); readRetry = 0;
-    const keep = byId(N.sel), track = N.track;
+    const keep = byId(N.sel), keepEnd = keep ? endOf(keep) : null, track = N.track;
     const r = await L.command("lane.read", {track});
     if (N.track !== track) return;
     if (!r.ok) {
       N.error = r.body.error || "The lane could not be read.";
       if (r.offline) {
-        N.regions = N.got.map(x => ({...x}));
-        readRetry = setTimeout(() => { if (N.track === track && !N.drag && !N.busy) read(); }, 3000);
+        N.regions = N.got.map(cloneRegion);
+        readRetry = setTimeout(() => { if (N.track === track && !N.drag && !N.jog && !N.busy) read(); }, 3000);
       } else N.lane = null;
       N.view = N.view || [0, 16 * per()];
       draw();
       return;
     }
     N.error = "";
-    N.lane = r.body; N.name = r.body.name || N.name;
-    N.got = r.body.regions.map(x => ({...x}));
-    N.regions = N.got.map(x => ({...x}));
-    if (keep) {  // the chosen clip stays chosen: the same sound nearest where it was
-      const same = N.regions.filter(x => x.source === keep.source && Math.abs(x.at - keep.at) < 1e-3);
-      N.sel = same.length ? same[0].id : (byId(keep.id) ? keep.id : null);
+    N.lane = r.body; N.name = r.body.name || N.name; N.bars = r.body.bars || null;
+    N.got = r.body.regions.map(cloneRegion);
+    N.regions = N.got.map(cloneRegion);
+    if (keep) {  // keep the chosen clip after move or in/out trim
+      const sameAt = N.regions.filter(x => x.source === keep.source && Math.abs(x.at - keep.at) < 1e-3);
+      const sameEnd = N.regions.filter(x => x.source === keep.source && Math.abs(endOf(x) - keepEnd) < 1e-3);
+      N.sel = sameAt.length ? sameAt[0].id : sameEnd.length ? sameEnd[0].id : (byId(keep.id) ? keep.id : null);
     }
     if (!N.view) {
       if (L.view) N.view = [(L.view[0] - 1) * per(), L.view[1] * per()];
       else if (N.regions.length) {
         const lo = Math.min(...N.regions.map(x => x.at)), hi = Math.max(...N.regions.map(endOf)), pad = Math.max(per(), (hi - lo) * 0.1);
         N.view = [Math.max(0, lo - pad), hi + 2 * pad];
-      } else N.view = [0, 16 * per()];
-      viewAt(N.view[0], N.view[1] - N.view[0]);
+      } else N.view = [0, songBars() * per()];
     }
+    viewAt(N.view[0], N.view[1] - N.view[0]);
     draw();
   }
   const FIELDS = ["source", "in", "out", "reversed", "at", "gain_db", "fade_in", "fade_out", "name"];
@@ -266,32 +423,105 @@
   async function commit() {
     clearTimeout(timer); timer = 0;
     if (!N.lane || N.busy) return;
-    N.busy = true; draw();
+    N.busy = true; N.guide = null; draw();
     const r = await put();
     N.busy = false;
     said(r);
     await read();
   }
-
-  // ---- hands ---------------------------------------------------------------------------------------------------------
-  function snap(at, r, free) {  // a region's new start: the 16th, the other clips' edges, the playhead
-    if (free) return Math.max(0, at);
-    const px = ppb(), near = 10 / px, len1 = len(r);
-    let best = null, gap = near;
-    const edges = [];
-    for (const o of N.regions) if (o.id !== r.id) edges.push(o.at, endOf(o));
-    if (L.state.pos != null) edges.push(L.state.pos);
-    for (const e of edges) for (const s of [e, e - len1]) if (Math.abs(s - at) < gap) { gap = Math.abs(s - at); best = s; }
-    if (best != null) return Math.max(0, best);
-    const g = px * 0.25 >= 8 ? 0.25 : px >= 8 ? 1 : per();
-    return Math.max(0, Math.round(at / g) * g);
+  async function setBars(next) {
+    if (!N.lane || N.busy) return;
+    const clamped = clamp(Math.round(next), minBars(), 512), prev = N.bars;
+    if (clamped === songBars()) return;
+    N.bars = clamped;
+    viewAt(N.view[0], N.view[1] - N.view[0]);
+    draw();
+    const r = await L.command("collage.length", {bars: clamped});
+    if (!r.ok) { N.bars = prev; viewAt(N.view[0], N.view[1] - N.view[0]); draw(); said(r); }
   }
+  function stepBars(dir) {
+    const cur = songBars(), step = cur < 16 || (cur === 16 && dir < 0) ? 4 : cur >= 64 && !(cur === 64 && dir < 0) ? 16 : 8;
+    setBars(Math.round((cur + dir * step) / step) * step);
+  }
+  function cycleBars() {
+    const cur = songBars(), next = LEN_PRESETS.find(b => b > cur) || Math.max(minBars(), LEN_PRESETS[0]);
+    setBars(next);
+  }
+
+  // ---- snapping and trimming -------------------------------------------------------------------------------------
+  function edgesExcluding(r) {
+    const out = [];
+    for (const o of N.regions) if (!r || o.id !== r.id) out.push(o.at, endOf(o));
+    if (L.state.pos != null) out.push(L.state.pos);
+    return out;
+  }
+  function snapPos(at, r, free, stepOverride) {
+    if (free) return {v: Math.max(0, at), guide: null};
+    const px = ppb(), near = 10 / px, len1 = len(r);
+    if (stepOverride == null) {
+      let best = null, guide = null, gap = near;
+      for (const e of edgesExcluding(r)) for (const s of [e, e - len1]) {
+        if (Math.abs(s - at) < gap) { gap = Math.abs(s - at); best = s; guide = e; }
+      }
+      if (best != null) return {v: Math.max(0, best), guide};
+    }
+    const g = stepOverride != null ? stepOverride : snapUnit(px);
+    return {v: Math.max(0, g ? Math.round(at / g) * g : r6(at)), guide: null};
+  }
+  function snapBeat(beat, r, free, stepOverride) {
+    if (free) return {v: Math.max(0, beat), guide: null};
+    const px = ppb(), near = 10 / px;
+    if (stepOverride == null) {
+      let best = null, gap = near;
+      for (const e of edgesExcluding(r)) if (Math.abs(e - beat) < gap) { gap = Math.abs(e - beat); best = e; }
+      if (best != null) return {v: Math.max(0, best), guide: best};
+    }
+    const g = stepOverride != null ? stepOverride : snapUnit(px);
+    return {v: Math.max(0, g ? Math.round(beat / g) * g : r6(beat)), guide: null};
+  }
+  function clampFades(r) {
+    if (r.midi) return;
+    const S = secs(r), sum = r.fade_in + r.fade_out;
+    if (sum > S) {
+      r.fade_in = Math.floor(r.fade_in * S / sum * 100) / 100;
+      r.fade_out = Math.floor(r.fade_out * S / sum * 100) / 100;
+    }
+  }
+  function applyTrim(r, was, side, rawBeat, free, stepOverride) {
+    const rt = rate(was), maxS = was.seconds || was.out;
+    const sn = snapBeat(rawBeat, r, free, stepOverride);
+    N.guide = sn.guide;
+    if (side === "in") {
+      const delta = (Math.max(0, sn.v) - was.at) / rt;
+      if (!was.reversed) {
+        r.in = r6(clamp(was.in + delta, 0, was.out - MIN_S));
+        r.at = r6(Math.max(0, was.at + (r.in - was.in) * rt));
+      } else {
+        r.out = r6(clamp(was.out - delta, was.in + MIN_S, maxS));
+        r.at = r6(Math.max(0, was.at + (was.out - r.out) * rt));
+      }
+    } else {
+      const delta = (sn.v - endOf(was)) / rt;
+      if (!was.reversed) r.out = r6(clamp(was.out + delta, was.in + MIN_S, maxS));
+      else r.in = r6(clamp(was.in - delta, 0, was.out - MIN_S));
+    }
+    clampFades(r);
+    if (was.midi) {
+      const shift = (r.in - was.in) * rt;
+      r.notes = cutNotes(was.notes, shift, shift + len(r));
+    }
+  }
+  function changedRegion(a, b) {
+    return ["at", "in", "out", "gain_db", "fade_in", "fade_out"].some(k => Math.abs(a[k] - b[k]) > 1e-6) || a.reversed !== b.reversed;
+  }
+
+  // ---- hands on the plot -----------------------------------------------------------------------------------------
   function down(e) {
     if (N.busy || !N.lane || (e.button != null && e.button > 0)) return;
-    const p = plot(), h = e.target.closest(".fh"), rg = e.target.closest(".lr");
+    const p = plot(), h = e.target.closest(".fh, .lpad"), rg = e.target.closest(".lr");
     const r = rg && byId(rg.dataset.id);
-    try { p.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointers */ }
-    N.drag = {x: e.clientX, y: e.clientY, mode: h ? h.dataset.h : r ? "clip" : "empty", id: r && r.id, was: r ? {...r} : null, view: [...N.view], moved: false, chosen: r && r.id === N.sel};
+    try { p.setPointerCapture(e.pointerId); } catch (_) { /* synthetic pointers */ }
+    N.drag = {x: e.clientX, y: e.clientY, mode: h ? h.dataset.h : r ? "clip" : "empty", id: r && r.id, was: r ? cloneRegion(r) : null, view: [...N.view], moved: false, chosen: r && r.id === N.sel};
     if (r && r.id !== N.sel) { N.sel = r.id; draw(); }
     e.preventDefault();
   }
@@ -306,8 +536,14 @@
       if (d.mode === "empty") d.mode = "pan";
     }
     const r = d.id && byId(d.id), px = ppb();
-    if (d.mode === "move") r.at = snap(d.was.at + dx / px, r, e.altKey);
-    else if (d.mode === "gain") {
+    N.guide = null;
+    if (d.mode === "move") {
+      const sn = snapPos(d.was.at + dx / px, r, e.altKey);
+      r.at = sn.v; N.guide = sn.guide;
+    } else if (d.mode === "in" || d.mode === "out") {
+      const base = d.mode === "in" ? d.was.at : endOf(d.was);
+      applyTrim(r, d.was, d.mode, base + dx / px, e.altKey);
+    } else if (d.mode === "gain") {
       const h = plot().clientHeight * 0.96;
       let db = d.was.gain_db <= -40 && dy < 0 ? -40 : d.was.gain_db;
       db = Math.min(DB[1], db - dy / h * 64);
@@ -325,7 +561,7 @@
   }
   function up(e) {
     const d = N.drag;
-    N.drag = null;
+    N.drag = null; N.guide = null;
     if (!d) return;
     if (!d.moved) {  // a tap: the playhead goes there, unless it chose a clip
       if (d.mode === "clip" && !d.chosen) return;
@@ -334,23 +570,155 @@
       return;
     }
     const r = d.id && byId(d.id);
-    if (r && ["move", "gain", "fade_in", "fade_out"].includes(d.mode)) {
-      const keys = {move: "at", gain: "gain_db"}[d.mode] || d.mode;
-      if (Math.abs(r[keys] - d.was[keys]) > 1e-9) commit();
-    }
+    if (r && d.was && changedRegion(r, d.was)) commit();
+    else draw();
   }
-  function seek(beat) {
-    beat = Math.max(0, Math.round(beat * 4) / 4);
+
+  // ---- encoder jog wheel (persistent element, vertical drag gear shift) ------------------------------------------
+  function pickClipForJog() {
+    let r = byId(N.sel);
+    if (!r && N.regions.length) { r = [...N.regions].sort((a, b) => a.at - b.at)[0]; N.sel = r.id; }
+    return r;
+  }
+  function jogDown(e) {
+    if (N.busy || !N.lane || !N.view || (e.button != null && e.button > 0)) return;
+    const r = N.param === "head" ? null : pickClipForJog();
+    if (N.param !== "head" && !r) return;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+    N.activeGear = N.baseGear;
+    N.jog = {x0: e.clientX, y0: e.clientY, lx: e.clientX, acc: 0, id: r && r.id, was: r ? cloneRegion(r) : null, head: L.state.pos || 0, raw: 0};
+    if (N.param === "pos") N.jog.raw = r.at;
+    else if (N.param === "in") N.jog.raw = r.at;
+    else if (N.param === "out") N.jog.raw = endOf(r);
+    else if (N.param === "gain") N.jog.raw = r.gain_db <= -40 ? -40 : r.gain_db;
+    else if (N.param === "fade") N.jog.raw = r[N.fside];
+    else N.jog.raw = L.state.pos || 0;
+    draw();
+    e.preventDefault();
+  }
+  function gearBeatStep(g) {
+    if (g === "fine") return 0.05;
+    if (g === "16th") return 0.25;
+    if (g === "fast") return per();
+    return snapUnit(ppb()) || 0.05;
+  }
+  function jogMove(e) {
+    const j = N.jog;
+    if (!j) return;
+    const dx = e.clientX - j.lx, dy = e.clientY - j.y0;
+    j.lx = e.clientX;
+    N.knurl = (N.knurl + dx) % 240;
+    N.activeGear = dy < -44 ? "fine" : dy < -16 ? "16th" : dy > 28 ? "fast" : N.baseGear;
+    const g = N.activeGear, r = j.id && byId(j.id);
+    N.guide = null;
+    if (N.param === "head") {
+      const step = gearBeatStep(g), pxPer = g === "fast" ? 26 : g === "fine" ? 8 : 16;
+      j.raw = clamp(j.raw + (dx / pxPer) * step, 0, extent());
+      L.state.pos = g === "fine" ? r6(j.raw) : Math.round(j.raw / step) * step;
+      playhead(true); drawDeck(); return;
+    }
+    if (!r) return;
+    if (N.param === "pos" || N.param === "in" || N.param === "out") {
+      const step = gearBeatStep(g), pxPer = g === "fast" ? 28 : g === "fine" ? 6 : 16;
+      j.raw = Math.max(0, j.raw + (dx / pxPer) * step);
+      const useAutoMagnet = g === "snap" && N.snap !== "free";
+      const override = g === "fine" ? 0 : useAutoMagnet ? null : step;
+      if (N.param === "pos") {
+        const sn = snapPos(j.raw, r, g === "fine" || N.snap === "free", override);
+        r.at = sn.v; N.guide = sn.guide;
+      } else {
+        applyTrim(r, j.was, N.param, j.raw, g === "fine" || N.snap === "free", override);
+      }
+    } else if (N.param === "gain") {
+      const perPx = g === "fine" ? 0.03 : g === "fast" ? 0.32 : 0.1;
+      j.raw = clamp(j.raw + dx * perPx, -42, DB[1]);
+      let db = j.raw <= -41.5 ? DB[0] : j.raw;
+      if (Math.abs(db) < 0.6) db = 0;
+      r.gain_db = db <= DB[0] ? DB[0] : Math.round(db * 10) / 10;
+    } else if (N.param === "fade") {
+      const S = secs(r), other = N.fside === "fade_in" ? r.fade_out : r.fade_in;
+      const perPx = g === "fine" ? 0.002 : g === "fast" ? 0.03 : 0.008;
+      j.raw = clamp(j.raw + dx * perPx, 0, S - other);
+      r[N.fside] = Math.round(j.raw * 100) / 100;
+    }
+    draw();
+  }
+  function jogUp() {
+    const j = N.jog;
+    if (!j) return;
+    N.jog = null; N.guide = null; N.activeGear = N.baseGear;
+    if (N.param === "head") {
+      if (Math.abs((L.state.pos || 0) - j.head) > 1e-6) seek(L.state.pos || 0, true);
+      else drawDeck();
+      return;
+    }
+    const r = j.id && byId(j.id);
+    if (r && j.was && changedRegion(r, j.was)) commit();
+    else draw();
+  }
+  function jogCancel() {
+    const j = N.jog;
+    if (!j) return;
+    N.jog = null; N.guide = null; N.activeGear = N.baseGear;
+    if (j.was) N.regions = N.regions.map(x => (x.id === j.id ? j.was : x));
+    else L.state.pos = j.head;
+    draw();
+  }
+
+  // ---- vertical lane selector thumb drum -------------------------------------------------------------------------
+  function switchLane(item) {
+    if (!item || item.track === N.track) return;
+    if (timer && N.lane && N.track != null) { clearTimeout(timer); timer = 0; put().then(said); }
+    N.track = item.track; N.name = item.name; N.color = item.color;
+    N.lane = null; N.regions = []; N.got = []; N.sel = null; N.error = ""; N.busy = false;
+    N.view = null; N.guide = null;
+    const hd = $("#tllane .cn b"), p = plot();
+    if (hd) hd.innerHTML = `<i class="cd" style="background:${esc(item.color)}"></i>${esc(item.name)}`;
+    if (p) p.style.setProperty("--c", item.color);
+    draw(); read();
+  }
+  function drumDown(e) {
+    const list = collageLanes();
+    if (N.busy || list.length < 2 || (e.button != null && e.button > 0)) return;
+    const start = Math.max(0, list.findIndex(x => x.track === N.track));
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+    N.drum = {y0: e.clientY, start, idx: start, moved: false};
+    drawDeck();
+    e.preventDefault();
+  }
+  function drumMove(e) {
+    const d = N.drum;
+    if (!d) return;
+    const dy = e.clientY - d.y0, list = collageLanes();
+    if (Math.abs(dy) > 5) d.moved = true;
+    const next = clamp(d.start - Math.round(dy / 26), 0, list.length - 1);
+    if (next !== d.idx) { d.idx = next; drawDeck(); }
+  }
+  function drumUp(e) {
+    const d = N.drum;
+    if (!d) return;
+    N.drum = null;
+    const list = collageLanes();
+    let idx = d.idx;
+    if (!d.moved) {
+      const box = e.currentTarget.getBoundingClientRect(), rel = (e.clientY - box.top) / box.height;
+      if (rel < 0.34) idx = Math.max(0, d.start - 1);
+      else if (rel > 0.66) idx = Math.min(list.length - 1, d.start + 1);
+    }
+    if (list[idx] && list[idx].track !== N.track) switchLane(list[idx]);
+    else drawDeck();
+  }
+  function drumCancel() { if (N.drum) { N.drum = null; drawDeck(); } }
+
+  // ---- transport, view, clip actions -----------------------------------------------------------------------------
+  function seek(beat, exact) {
+    beat = Math.max(0, exact ? r6(beat) : Math.round(beat * 4) / 4);
     L.state.pos = beat; playhead(true);
     L.move("seek", {beat});
   }
-  // how far the lane reaches, in beats: the song, or its clips where they reach further, and a bar after. The view
-  // never goes wider or further right (zoomed out to 4096 beats on a 194-bar song, and the wheel panned on for ever).
   function extent() {
-    const song = (L.song && L.song.bars ? L.song.bars : 16) * per();
-    return Math.max(song, ...N.regions.map(endOf)) + per();
+    return Math.max(songBars() * per(), ...N.regions.map(endOf)) + per();
   }
-  // the view [a, a + w], kept inside the lane
   function viewAt(a, w) {
     const all = extent();
     w = Math.min(w, all);
@@ -361,23 +729,34 @@
     if (!N.view) return;
     e.preventDefault();
     const w = N.view[1] - N.view[0], box = plot().getBoundingClientRect();
-    if (e.ctrlKey || e.metaKey) {
-      const at = N.view[0] + (e.clientX - box.left) / box.width * w;
-      zoom(Math.exp(e.deltaY * 0.01), at);
-    } else {
-      viewAt(N.view[0] + (e.deltaX || e.deltaY) / ppb(), w); draw();
-    }
+    if (e.ctrlKey || e.metaKey) zoom(Math.exp(e.deltaY * 0.01), N.view[0] + (e.clientX - box.left) / box.width * w);
+    else { viewAt(N.view[0] + (e.deltaX || e.deltaY) / ppb(), w); draw(); }
   }
   function zoom(f, at) {
     const w = N.view[1] - N.view[0], nw = Math.min(extent(), Math.max(1, w * f));
     if (at == null) at = L.state.pos != null && L.state.pos >= N.view[0] && L.state.pos <= N.view[1] ? L.state.pos : N.view[0] + w / 2;
     viewAt(at - (at - N.view[0]) * nw / w, nw); draw();
   }
+  function reveal(r) {
+    if (!r || !N.view) return;
+    const w = N.view[1] - N.view[0];
+    if (endOf(r) < N.view[0] || r.at > N.view[1]) viewAt(r.at - w * 0.2, w);
+  }
+  function cycleClip(dir) {
+    const list = [...N.regions].sort((a, b) => a.at - b.at);
+    if (!list.length) return;
+    const i = list.findIndex(x => x.id === N.sel);
+    const next = list[i < 0 ? (dir > 0 ? 0 : list.length - 1) : (i + dir + list.length) % list.length];
+    N.sel = next.id;
+    reveal(next);
+    draw();
+  }
   function split() {
     const pos = L.state.pos, r = under(pos);
     if (!r || N.busy) return;
     const u = (pos - r.at) / rate(r), S = secs(r);
-    const left = {...r}, right = {...r, at: pos};
+    const left = cloneRegion(r), right = cloneRegion(r);
+    right.at = pos;
     if (r.reversed) { left.in = r.out - u; right.out = r.out - u; } else { left.out = r.in + u; right.in = r.in + u; }
     left.fade_in = Math.min(r.fade_in, u); left.fade_out = 0;
     right.fade_in = 0; right.fade_out = Math.min(r.fade_out, S - u);
@@ -387,15 +766,67 @@
     N.sel = right.id;
     draw(); commit();
   }
+  function duplicateClip() {
+    const r = byId(N.sel);
+    if (!r || N.busy) return;
+    const at = r6(endOf(r)), end = at + len(r);
+    if (r.midi && N.regions.some(o => o.at < end - 1e-4 && endOf(o) > at + 1e-4)) {
+      L.caption({bar: null, cmd: "", say: "MIDI clips cannot overlap: clear room after it first."}, true);
+      return;
+    }
+    const copy = cloneRegion(r);
+    copy.at = at; copy.id = `${r.id}~d${Date.now() % 1000}`;
+    N.regions = N.regions.concat([copy]);
+    N.sel = copy.id;
+    reveal(copy);
+    draw(); commit();
+  }
+  function toggleRev() {
+    const r = byId(N.sel);
+    if (!r || r.midi || N.busy) return;
+    r.reversed = !r.reversed;
+    draw(); commit();
+  }
+  function deleteClip() {
+    const r = byId(N.sel);
+    if (!r || N.busy) return;
+    N.regions = N.regions.filter(x => x !== r);
+    const next = [...N.regions].sort((a, b) => Math.abs(a.at - r.at) - Math.abs(b.at - r.at))[0];
+    N.sel = next ? next.id : null;
+    draw(); commit();
+  }
+
   $("#tllane").addEventListener("click", e => {
+    const lp = e.target.closest("[data-lp]");
+    if (lp) { N.param = lp.dataset.lp; draw(); return; }
+    const lf = e.target.closest("[data-lfside]");
+    if (lf) { N.fside = lf.dataset.lfside; drawDeck(); return; }
+    if (e.target.closest("[data-lgear]")) {
+      N.baseGear = GEARS[(GEARS.indexOf(N.baseGear) + 1) % GEARS.length];
+      N.activeGear = N.baseGear;
+      drawDeck(); return;
+    }
     const k = e.target.closest("[data-k]");
     if (k) {
-      const r = byId(N.sel);
-      if (k.dataset.k === "close") return close();
-      if (k.dataset.k === "split") return split();
-      if (k.dataset.k === "in" || k.dataset.k === "out") return zoom(k.dataset.k === "in" ? 0.5 : 2);
-      if (r && !N.busy && k.dataset.k[0] === "g") {
-        r.gain_db = k.dataset.k === "g0" ? 0 : Math.min(DB[1], Math.max(-40, Math.round(r.gain_db) + (k.dataset.k === "g+" ? 1 : -1)));
+      const id = k.dataset.k, r = byId(N.sel);
+      if (id === "close") return close();
+      if (id === "split") return split();
+      if (id === "in" || id === "out") return zoom(id === "in" ? 0.5 : 2);
+      if (id === "prev" || id === "next") return cycleClip(id === "next" ? 1 : -1);
+      if (id === "dup") return duplicateClip();
+      if (id === "rev") return toggleRev();
+      if (id === "del") return deleteClip();
+      if (id === "snap") {
+        const i = SNAPS.findIndex(([x]) => x === N.snap);
+        N.snap = SNAPS[(i + 1) % SNAPS.length][0];
+        store("zpkt.lane.snap", N.snap);
+        drawDeck(); return;
+      }
+      if (id === "len-") return stepBars(-1);
+      if (id === "len+") return stepBars(1);
+      if (id === "len") return cycleBars();
+      if (r && !N.busy && id[0] === "g") {
+        r.gain_db = id === "g0" ? 0 : Math.min(DB[1], Math.max(-40, Math.round(r.gain_db) + (id === "g+" ? 1 : -1)));
         draw(); later();
       }
       return;
@@ -406,23 +837,22 @@
 
   function open(track, name, color) {
     N.track = track; N.name = name; N.color = color; N.lane = null; N.regions = []; N.got = []; N.sel = null; N.error = "";
-    N.view = null; N.busy = false;
+    N.view = null; N.busy = false; N.drag = null; N.jog = null; N.drum = null; N.guide = null; N.bars = null;
     const tl = $("#tl"); tl.scrollTop = 0; tl.scrollLeft = 0;  // the header (and Back) on screen, whatever focus scrolled
     shell(); draw(); read();
     requestAnimationFrame(tickHead);
   }
   function close(send = true) {
-    // a change still waiting for its run to end (the gain keys) is sent now, not dropped: Back within 450 ms of a
-    // gain key lost it. Not when another song is open (`send` false): the lane is not there any more.
     if (send && timer && N.lane && N.track != null) { clearTimeout(timer); timer = 0; put().then(said); }
-    N.track = null; N.lane = null; N.got = []; N.drag = null; clearTimeout(timer); timer = 0; clearTimeout(readRetry); readRetry = 0;
+    N.track = null; N.lane = null; N.got = []; N.drag = null; N.jog = null; N.drum = null; N.guide = null; N.bars = null;
+    clearTimeout(timer); timer = 0; clearTimeout(readRetry); readRetry = 0;
     const el = $("#tllane"); el.hidden = true; el.innerHTML = "";
   }
   document.addEventListener("keydown", e => { if (e.key === "Escape" && N.track != null && !e.target.closest("input")) close(); });
   window.addEventListener("resize", () => draw());
   window.zpktLane = {
     open, close,
-    refresh() { if (N.track != null && !N.drag && !N.busy) read(); },
+    refresh() { if (N.track != null && !N.drag && !N.jog && !N.drum && !N.busy) read(); },
     get state() { return N; },
   };
 })();
