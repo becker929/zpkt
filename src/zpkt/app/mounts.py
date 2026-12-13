@@ -54,7 +54,13 @@ class Mounts:
 
     def __init__(self) -> None:
         self._table: dict[str, Mount] = {}
+        self._home: Mount | None = None
         self._lock = threading.Lock()
+
+    def set_home(self, mount: Mount | None) -> None:
+        """The mount that answers "/" itself (the studio's homepage); None gives "/" back to the server's own."""
+        with self._lock:
+            self._home = mount
 
     def add(self, prefix: str, mount: Mount) -> None:
         if not prefix.startswith("/") or prefix.endswith("/"):
@@ -73,9 +79,13 @@ class Mounts:
             return sorted(self._table)
 
     def find(self, path: str) -> tuple[str, Mount, str] | None:
-        """(prefix, mount, the path after the prefix) for a request path, or None. "/app/song" itself gives "/"."""
+        """(prefix, mount, the path after the prefix) for a request path, or None. "/app/song" itself gives "/".
+        The longest prefix wins, so "/hw003/triage" can sit under "/hw003". "/" is the home mount's, if one is set."""
         with self._lock:
-            items = list(self._table.items())
+            items = sorted(self._table.items(), key=lambda item: -len(item[0]))
+            home = self._home
+        if path == "/" and home is not None:
+            return "", home, "/"
         for prefix, mount in items:
             if path == prefix:
                 return prefix, mount, "/"

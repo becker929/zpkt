@@ -8,11 +8,12 @@ are libraries and never open one.
 
 ## What is in it
 
-`zpkt app` starts four adapters by default (`web,api,agents,listen`; `midi` is off unless named). Where to look:
+`zpkt app` starts five adapters by default (`web,api,agents,listen,studio`; `midi` is off unless named). Where to look:
 
 | Want | Where | Section |
 |---|---|---|
-| The Hear bar, the Desk, undo and history | `/app/` (`/` sends you here; the old desk page is at `/desk/`) | What it serves |
+| The Hear bar, the Desk, undo and history | `/app/` (the old desk page is at `/desk/`) | What it serves |
+| The music studio's homepage and its pages (inventory, HW003, triage, the Klangkuenstler wiki, Hazard Cut, the monkey, the walkthrough) | `/` (without contrib/studio, `/` sends you to `/app/`) | The studio |
 | Pages of controls, drawn and mapped to the MiniLab | `/app/` Desk; `zpkt page make` | Pages |
 | Two or more settings of the same controls, to switch between while Live plays | pads on a Page | Pages (Compare) |
 | The song in Live: tracks, arrangement clips, locators | `/app/` Song tab | The Song |
@@ -1099,10 +1100,20 @@ The page's code and styles are `static/shell/collage.js` and `collage.css` (`win
 History and undo, prepared files, the moves) and `tests/app/test_collage_page.py` (WebKit: the lanes, the sheet's
 grips, keys and effects); the Live side and the prepared files in `tests/live/test_collage.py`.
 
+## The studio
+
+The `studio` adapter puts Anthony's music pages, which each had a small server and a port of their own, on this
+server, and a homepage at `/` that lists every project (from the music inventory) and links to the app, Ask and each
+page. The pages and the folders they read are his, so they are named in `contrib/studio/studio.py` (`ZPKT_STUDIO`
+names another file); without it nothing is added and `/` opens `/app/`. Each page's own handler class runs unchanged
+under its prefix (`zpkt.app.legacy.LegacyMount`): byte ranges, writes (HW003 triage's decisions) and errors are its
+own, and in its HTML every root path in href, src, action and poster (and a Location) gets the prefix. A script
+that fetches must use relative paths. A page whose folder is missing is left out, and the app starts anyway.
+
 ## Ask
 
 Ask is the chat with Claude and Gemini, ported from Zpkt web (Node, :8789, which keeps running untouched). It is the
-`agents` adapter, so it starts with `zpkt app` (it is in the default `--adapters web,api,agents,listen`). It is
+`agents` adapter, so it starts with `zpkt app` (it is in the default `--adapters web,api,agents,listen,studio`). It is
 the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
 
 - **Engines.** Claude Code runs as one `claude -p` process per turn. Gemini runs over ACP: one `gemini --acp`
