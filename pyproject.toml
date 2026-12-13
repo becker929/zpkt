@@ -43,6 +43,8 @@ serum = [
 dev = [
     "pytest-xdist>=3.6",
 ]
+# The studio's Klangkuenstler wiki (contrib/studio) renders its pages with Python-Markdown.
+studio = ["markdown>=3.7"]
 words = [
     "parakeet-mlx>=0.8 ; sys_platform == 'darwin'",
 ]

@@ -71,14 +71,14 @@ const F = {story: ["leg", "plan", "result", "finding", "blocker", "praise", "que
 let runs = [], cur = null, rows = [], filter = "story", lastLen = -1;
 const time = t => { const d = new Date(t * 1000); return d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}); };
 async function loadRuns() {
-  runs = await (await fetch("/api/runs")).json();
+  runs = await (await fetch("api/runs")).json();
   const want = new URLSearchParams(location.search).get("run");
   cur = cur || (runs.find(r => r.id === want) || runs[0] || {}).id;
   $("#run").innerHTML = runs.map(r => `<option value="${esc(r.id)}" ${r.id === cur ? "selected" : ""}>${esc(r.id)} · ${r.entries} entries</option>`).join("") || "<option>No runs yet</option>";
 }
 async function loadJournal() {
   if (!cur) { $("#list").innerHTML = '<div class="empty">No runs yet.</div>'; return; }
-  const text = await (await fetch(`/runs/${encodeURIComponent(cur)}/journal.jsonl`)).text();
+  const text = await (await fetch(`runs/${encodeURIComponent(cur)}/journal.jsonl`)).text();
   rows = text.split("\n").filter(Boolean).map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
   const r = runs.find(x => x.id === cur) || {};
   const latest = rows.length ? rows[rows.length - 1].at : 0, fresh = Date.now() / 1000 - latest < 180;
@@ -91,7 +91,7 @@ async function loadJournal() {
 }
 function draw() {
   const keep = F[filter], list = rows.filter(x => !keep || keep.includes(x.kind));
-  $("#list").innerHTML = list.map(x => `<div class="e ${esc(x.kind)}"><div class="h"><span class="k">${esc(x.kind === "tool" ? "click" : x.kind)}</span><span class="t">${esc(x.title)}</span>${x.kind.startsWith("tool") ? `<span class="b">${esc(x.body)}</span>` : ""}<span class="w">leg ${esc(x.leg)} · ${time(x.at)}</span></div>${!x.kind.startsWith("tool") && x.body ? `<div class="b">${esc(x.body)}</div>` : ""}${x.shot ? `<img loading="lazy" src="/runs/${encodeURIComponent(cur)}/shots/${encodeURIComponent(x.shot)}" alt="Screenshot: ${esc(x.title)}">` : ""}</div>`).join("") || '<div class="empty">Nothing here yet.</div>';
+  $("#list").innerHTML = list.map(x => `<div class="e ${esc(x.kind)}"><div class="h"><span class="k">${esc(x.kind === "tool" ? "click" : x.kind)}</span><span class="t">${esc(x.title)}</span>${x.kind.startsWith("tool") ? `<span class="b">${esc(x.body)}</span>` : ""}<span class="w">leg ${esc(x.leg)} · ${time(x.at)}</span></div>${!x.kind.startsWith("tool") && x.body ? `<div class="b">${esc(x.body)}</div>` : ""}${x.shot ? `<img loading="lazy" src="runs/${encodeURIComponent(cur)}/shots/${encodeURIComponent(x.shot)}" alt="Screenshot: ${esc(x.title)}">` : ""}</div>`).join("") || '<div class="empty">Nothing here yet.</div>';
 }
 document.addEventListener("click", e => {
   const c = e.target.closest(".chip");
