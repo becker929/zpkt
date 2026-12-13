@@ -98,6 +98,54 @@ def beat_arg(args: Any, name: str) -> float:
 # How far past the song's end a clip may start: room to grow the song, never a clip a thousand bars out that nobody
 # hears or sees (the monkey's run of 8 December 2026 put one at bar 1251 of a 194-bar song).
 ROOM_BARS = 16
+MIN_BARS = 1
+MAX_BARS = 512
+
+
+def length_file(desk: Desk) -> Path:
+    """Per-set target working length in bars (`length.json`), beside the tray."""
+    return projects.step_dir(desk.settings.set_name) / "length.json"
+
+
+def saved_bars(desk: Desk) -> int | None:
+    """Target bar count chosen for this set, or None when following Live's own length."""
+    try:
+        raw = json.loads(length_file(desk).read_text())
+    except (OSError, ValueError):
+        return None
+    bars = raw.get("bars") if isinstance(raw, dict) else None
+    if isinstance(bars, bool) or not isinstance(bars, int) or not MIN_BARS <= bars <= MAX_BARS:
+        return None
+    return bars
+
+
+def effective_bars(desk: Desk, song_beats: float, per: float, clip_ends: list[float]) -> tuple[int, int | None]:
+    """(working bars to show and edit within, explicit saved target or None)."""
+    live_bars = max(1, math.ceil(song_beats / per - 1e-6))
+    target = saved_bars(desk)
+    if target is None:
+        return live_bars, None
+    clip_bars = max([1, *(math.ceil(end / per - 1e-6) for end in clip_ends)])
+    return max(clip_bars, target), target
+
+
+def length(desk: Desk, cmd: Command) -> Reply:
+    """Set or clear the working song duration in bars: {"bars": 1..512 | null}. Stored per set; Live stays as it is."""
+    raw = cmd.args.get("bars") if isinstance(cmd.args, dict) else None
+    path = length_file(desk)
+    if raw is None:
+        with contextlib.suppress(OSError):
+            path.unlink()
+        changed(desk)
+        return 200, {"ok": True, "bars": None}
+    if isinstance(raw, bool) or not isinstance(raw, int) or not MIN_BARS <= raw <= MAX_BARS:
+        raise BadRequest(f"'bars' is a whole number of bars, {MIN_BARS} to {MAX_BARS}, or null")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"bars": raw}))
+    tmp.replace(path)
+    changed(desk)
+    return 200, {"ok": True, "bars": raw}
 
 
 def within_song(desk: Desk, at: float) -> None:
@@ -106,11 +154,11 @@ def within_song(desk: Desk, at: float) -> None:
     per = float(facts["beats_per_bar"] or 4.0)
     if facts["bars"] is None:
         return
-    last = facts["bars"] + ROOM_BARS
+    target = saved_bars(desk)
+    base = max(facts["bars"], target) if target is not None else facts["bars"]
+    last = base + ROOM_BARS
     if at >= last * per:
-        raise BadRequest(
-            f"bar {int(at // per) + 1} is past the song's end (bar {facts['bars']}): a clip starts by bar {last}"
-        )
+        raise BadRequest(f"bar {int(at // per) + 1} is past the song's end (bar {base}): a clip starts by bar {last}")
 
 
 def per_bar(desk: Desk) -> float:
@@ -229,7 +277,8 @@ def read(desk: Desk, cmd: Command) -> Reply:
     {"source", "in", "out", "fade_in", "fade_out", "reversed", "source_seconds"}, ...}]}]}. One call to Live."""
     found = look(desk)
     per = found["beats_per_bar"] or 4.0
-    bars = max(1, math.ceil(found["song_beats"] / per - 1e-6))
+    clip_ends = [float(c["end"]) for lane in found["lanes"] for c in lane["clips"]]
+    bars, target_bars = effective_bars(desk, float(found["song_beats"]), per, clip_ends)
     folder = clips_dir(desk)
     lanes = [
         {
@@ -240,7 +289,14 @@ def read(desk: Desk, cmd: Command) -> Reply:
         for lane in found["lanes"]
         if not lane.get("midi")  # the Collage mode places sounds: a MIDI lane is edited in the lane editor
     ]
-    return 200, {"ok": True, **found, "lanes": lanes, "bars": bars, "moves": collage_moves.public()}
+    return 200, {
+        "ok": True,
+        **found,
+        "lanes": lanes,
+        "bars": bars,
+        "target_bars": target_bars,
+        "moves": collage_moves.public(),
+    }
 
 
 def tray(desk: Desk, cmd: Command) -> Reply:
@@ -870,8 +926,9 @@ COMMANDS = {
     "collage.fx": fx,
     "collage.warp": warp,
     "collage.metronome": metronome,
+    "collage.length": length,
 }
-NO_LIVE = ("collage.tray",)  # reads only the tray's file
+NO_LIVE = ("collage.tray", "collage.length")  # read/write only files in the set's collage folder
 
 
 def register(bus: Bus, desk: Desk) -> None:

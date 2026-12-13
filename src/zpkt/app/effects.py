@@ -201,6 +201,7 @@ EFFECTS: dict[str, Effect] = {
     "collage.fx": "move",
     "collage.warp": "move",
     "collage.metronome": "move",
+    "collage.length": "move",
     # Moves' versions (zpkt.app.moves_commands) and the projects (zpkt.app.projects)
     "moves.read": "read",
     "moves.keep": "move",

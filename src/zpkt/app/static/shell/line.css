@@ -261,3 +261,46 @@ body.closed #cmd,body.closed header{visibility:hidden}
 #tllane .fv i{display:inline-block;width:10px;height:8px;background:var(--ink);opacity:.6}
 #tllane .fv i.fi{clip-path:polygon(0 100%,100% 0,100% 100%)}
 #tllane .fv i.fo{clip-path:polygon(0 0,100% 100%,0 100%)}
+#tllane .sguide{position:absolute;top:0;bottom:0;width:0;border-left:1.5px dashed var(--accd);z-index:450;pointer-events:none}
+#tllane .eh{position:absolute;top:0;bottom:0;width:3px;background:var(--acc);z-index:3;pointer-events:none}
+#tllane .eh.l{left:0}#tllane .eh.r{right:0}
+#tllane .lpad{position:absolute;bottom:-1px;width:12px;height:18px;background:var(--panel);border:1.5px solid var(--line);border-radius:3px;box-sizing:border-box;cursor:ew-resize;z-index:4;touch-action:none}
+#tllane .lpad.l{left:-2px}#tllane .lpad.r{right:-2px}
+#tllane .lpad::before{content:"";position:absolute;inset:-8px -10px}
+/* encoder deck beneath the lane plot */
+#tllane .ldeck{flex:none;display:flex;flex-direction:column;gap:5px;padding:6px;background:var(--c2);border:1px solid var(--cl);border-radius:8px;user-select:none;-webkit-user-select:none}
+#tllane .ldeck[hidden]{display:none}
+#tllane .ld-top,#tllane .ld-act{display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden}
+#tllane .lseg{display:flex;min-width:0;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+#tllane .lseg[hidden]{display:none}
+#tllane .lk{flex:none;height:26px;padding:0 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:600 11px/1 inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+#tllane .lk[hidden]{display:none}
+#tllane .lk.mono{font:600 10px/1 ui-monospace,Menlo,monospace}
+#tllane .lk.on{background:var(--acc);color:var(--acc-ink);border-color:var(--accd)}
+#tllane .lk.bad{color:var(--bad)}
+#tllane .lk:disabled{opacity:.35;cursor:default}
+#tllane .lseg .lk{border:0;border-radius:0;padding:0 7px}
+#tllane .lseg .lk+.lk{border-left:1px solid var(--hair)}
+#tllane .lgear{margin-left:auto;font:600 10px/1 ui-monospace,Menlo,monospace}
+#tllane .ld-mid{display:flex;gap:6px;height:48px}
+#tllane .ljog{flex:1;min-width:0;position:relative;border:1px solid var(--line);border-radius:8px;background:linear-gradient(var(--c1),var(--well));overflow:hidden;cursor:ew-resize;touch-action:none}
+#tllane .ljog.drag{border-color:var(--accd);box-shadow:0 0 0 2px var(--acc)}
+#tllane .ljog-k{position:absolute;inset:0;opacity:.35;background:repeating-linear-gradient(90deg,var(--k3) 0 1px,transparent 1px 10px);pointer-events:none}
+#tllane .ljog-ov{position:relative;z-index:1;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0 8px;pointer-events:none}
+#tllane .ljog-val{font:700 12px/1.1 ui-monospace,Menlo,monospace;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#tllane .ljog-hint,#tllane .ljog-cue{font:9px/1 ui-monospace,Menlo,monospace;color:var(--mute);white-space:nowrap}
+#tllane .ljog.drag .ljog-cue{color:var(--ink);font-weight:700}
+#tllane .ldrum{flex:none;width:82px;display:flex;flex-direction:column;justify-content:space-between;padding:2px 5px;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:linear-gradient(var(--well),var(--c1) 42%,var(--c1) 58%,var(--well));overflow:hidden;cursor:ns-resize;touch-action:none}
+#tllane .ldrum[hidden]{display:none}
+#tllane .ldrum.drag{border-color:var(--accd);box-shadow:0 0 0 2px var(--acc)}
+#tllane .ld-s{display:flex;align-items:center;gap:3px;height:13px;font-size:9px;color:var(--mute);opacity:.65;white-space:nowrap;overflow:hidden}
+#tllane .ld-s span{overflow:hidden;text-overflow:ellipsis}
+#tllane .ld-s .cd{width:5px;height:5px;border-radius:50%}
+#tllane .ld-s.cur{color:var(--ink);font-weight:700;font-size:10px;opacity:1}
+#tllane .lsp{flex:1;min-width:2px}
+#tllane .lleng{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+#tllane .lleng .lk{border:0;border-radius:0;padding:0 5px}
+#tllane .lleng .lk+.lk{border-left:1px solid var(--hair)}
+@media (max-width:400px){#tllane .lseg .lk{padding:0 5px;font-size:10px}#tllane .lk{padding:0 5px;font-size:10px}#tllane .ldrum{width:68px}}
+@media (max-height:500px){#tllane .ld-mid{height:34px}#tllane .ljog-hint{display:none}#tllane .ldeck{padding:4px;gap:3px}}
+
