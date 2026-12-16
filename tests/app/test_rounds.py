@@ -1,0 +1,76 @@
+"""zpkt.app.rounds without Live: a round's files, the hidden reveal, the pick."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from zpkt.app import rounds
+from zpkt.app.bus import BadRequest, Command
+
+
+@pytest.fixture
+def desk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr(rounds.projects, "step_dir", lambda name: tmp_path / name)
+    monkeypatch.setattr(rounds, "notify", lambda *a, **k: None)
+    return SimpleNamespace(settings=SimpleNamespace(set_name="song_test"))
+
+
+def run(fn: Any, desk: Any, **args: Any) -> dict[str, Any]:
+    code, body = fn(desk, Command(kind="x", args=args))
+    assert code == 200, body
+    return body
+
+
+VERSIONS = {"A": {"reveal": "as it was"}, "B": {"reveal": "warped to the bar", "changed": "warp"}}
+
+
+def test_new_read_pick(desk: Any) -> None:
+    made = run(rounds.new, desk, question="Which voice sits?", bars=[1, 4], versions=VERSIONS, focus=["Voices 1"])
+    assert made["n"] == 0
+    shown = run(rounds.read, desk)["round"]
+    assert shown["state"] == "building" and "reveal" not in shown["versions"]["B"]
+    with pytest.raises(BadRequest):
+        run(rounds.ready, desk, n=0)  # no takes yet
+    for k in "AB":
+        (rounds.folder("song_test", 0) / k).mkdir(parents=True)
+        (rounds.folder("song_test", 0) / k / "take.json").write_text("{}")
+    run(rounds.ready, desk, n=0)
+    with pytest.raises(BadRequest):
+        run(rounds.verdict, desk, n=0, pick="C")
+    run(rounds.verdict, desk, n=0, pick="B", why="on the grid")
+    after = run(rounds.read, desk)
+    assert after["round"]["versions"]["B"]["reveal"] == "warped to the bar"
+    assert after["rounds"][0] == {
+        "n": 0,
+        "question": "Which voice sits?",
+        "state": "picked",
+        "pick": "B",
+        "why": "on the grid",
+        "reveal": "warped to the bar",
+    }
+    assert run(rounds.new, desk, question="next", bars=[1, 1], versions=VERSIONS)["n"] == 1
+
+
+def test_bad_rounds(desk: Any) -> None:
+    for bad in (
+        {"question": "", "bars": [1, 2], "versions": VERSIONS},
+        {"question": "q", "bars": [0, 2], "versions": VERSIONS},
+        {"question": "q", "bars": [1, 2], "versions": {"B": {"reveal": "x"}, "A": {"reveal": "y"}}},
+        {"question": "q", "bars": [1, 2], "versions": {"A": {"reveal": "x"}}},
+        {"question": "q", "bars": [1, 2], "versions": VERSIONS, "focus": ["../x"]},
+    ):
+        with pytest.raises(BadRequest):
+            run(rounds.new, desk, **bad)
+
+
+def test_audio_file_stays_in_its_round(desk: Any) -> None:
+    f = rounds.folder("song_test", 3) / "A" / "mix.wav"
+    f.parent.mkdir(parents=True)
+    f.write_bytes(b"RIFF")
+    assert rounds.audio_file("song_test", "003/A/mix.wav") == f
+    for bad in ("003/A/../A/mix.wav", "3/A/mix.wav", "003/F/mix.wav", "003/A/take.json"):
+        assert rounds.audio_file("song_test", bad) is None

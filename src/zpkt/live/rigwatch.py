@@ -149,13 +149,13 @@ def keychain_topic(run: Run = subprocess.run) -> str | None:
     return topic if done.returncode == 0 and topic else None
 
 
-def send_ntfy(topic: str, title: str, body: str) -> None:
-    req = urllib.request.Request(
-        NTFY_URL + topic,
-        data=body.encode(),
-        headers={"Title": title.encode("ascii", "replace").decode(), "Priority": "high", "Tags": "warning"},
-        method="POST",
-    )
+def send_ntfy(
+    topic: str, title: str, body: str, tags: str = "warning", priority: str = "high", click: str = ""
+) -> None:
+    headers = {"Title": title.encode("ascii", "replace").decode(), "Priority": priority, "Tags": tags}
+    if click:
+        headers["Click"] = click
+    req = urllib.request.Request(NTFY_URL + topic, data=body.encode(), headers=headers, method="POST")
     with urllib.request.urlopen(req, timeout=15) as resp:
         if resp.status != 200:
             raise OSError(f"ntfy answered {resp.status}")

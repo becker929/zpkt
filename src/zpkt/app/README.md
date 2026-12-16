@@ -1436,3 +1436,15 @@ server's own checks (the Host name, writes from its own pages only) come before 
 
 `uv run --all-extras pytest -q tests/app`. The tests use `FakeLive` (handed straight to the connections, no port), a fake meter socket
 and free ports. They never touch the running desk, a MiniLab or the real Live. `make quick` is the everyday gate and runs all of it; `make check` adds contrib and prototypes.
+
+
+## Rounds
+
+`zpkt.app.rounds` (page `/rounds/`): the Fun Lab's way of working on a song (Anthony, 15 December 2026). A round asks one
+question about a few bars; its versions A, B, C differ in one thing (A is usually the champion). The agent makes each
+version in Live by any means, then `round.take {n, key}` keeps it: a render of the bars (the mix, and each focus track
+alone), the set as saved (`set.als`) and the step's files (`state/`). `round.ready` notifies the phone. The page plays
+the versions together on the audio clock, so a key switches at the same point; what each is stays hidden until the
+pick. `round.verdict {n, pick, why}` (a key, or `=` for no difference); `round.restore {n, key}` puts a version's set
+back in Live. Files: `<step folder>/rounds/<NNN>/`. Tools the edits use are wired into `zpkt.live` or `zpkt.audio`
+first, so every version can be made again.
