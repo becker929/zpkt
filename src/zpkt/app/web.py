@@ -261,12 +261,16 @@ PAGES: dict[str, Path] = {
     "/index.html": HERE / "static" / "index.html",
 }
 FRONT_DOOR = "/app/"
+ROUND_AUDIO = "/rounds/audio/"
 SHELL_PAGES: dict[str, Path] = {
     "/app/": SHELL_DIR / "app.html",
     "/app": SHELL_DIR / "app.html",
     # the timeline: the song and a command line to the agent, nothing else (static/line; its parts in static/shell)
     "/line/": SHELL_DIR / "line" / "index.html",
     "/line": SHELL_DIR / "line" / "index.html",
+    # rounds: versions side by side, a pick and a why (zpkt.app.rounds)
+    "/rounds/": SHELL_DIR / "rounds" / "index.html",
+    "/rounds": SHELL_DIR / "rounds" / "index.html",
 }
 
 
@@ -414,6 +418,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, b"not found", "text/plain")
         self._ranged(f, "audio/wav")
 
+    def _round_audio(self, rest: str) -> None:
+        """Serve one version's WAV of a round of the set the desk is on (zpkt.app.rounds), with Range."""
+        from zpkt.app import rounds
+
+        f = rounds.audio_file(self.desk.settings.set_name, rest)
+        if f is None:
+            return self._send(404, b"not found", "text/plain")
+        self._ranged(f, "audio/wav")
+
     def _shared(self, name: str) -> None:
         """Serve one file of the shared shell folder. A name is one plain file name of a type in SHARED_TYPES, so no
         path can climb out of the folder; anything else is 404."""
@@ -535,6 +548,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._shared(url.path[len(SHARED_PREFIX) :])
         if url.path.startswith("/media/"):
             return self._media(url.path[len("/media/") :])
+        if url.path.startswith(ROUND_AUDIO):
+            return self._round_audio(url.path[len(ROUND_AUDIO) :])
         stream = self.STREAMS.get(url.path)
         if stream is not None:
             return stream(self, query)

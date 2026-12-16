@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f1eee6">
+<title>Rounds</title>
+<style>
+:root{--ink:#1d1b17;--dim:#7a7468;--bg:#f1eee6;--card:#fffdf8;--line:#ddd6c8;--act:#a85400}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:560px;margin:0 auto;padding:14px 14px 40px}
+header{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
+header b{font-size:20px}header span{color:var(--dim);font-size:13px;flex:1;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#q{font-size:19px;font-weight:600;margin:6px 0 2px}#meta{color:var(--dim);font-size:13px;margin-bottom:14px}
+#keys{display:flex;gap:10px}
+.k{flex:1;height:86px;border-radius:14px;border:2px solid var(--line);background:var(--card);font-size:34px;font-weight:700;color:var(--ink);position:relative}
+.k[aria-pressed=true]{border-color:var(--act);background:#fff1e4;color:var(--act)}
+.k i{position:absolute;right:8px;top:6px;width:7px;height:7px;border-radius:50%;background:var(--dim);opacity:0}.k.heard i{opacity:.6}
+#bar{display:flex;align-items:center;gap:10px;margin:14px 0}
+.b{height:52px;min-width:52px;border-radius:26px;border:2px solid var(--line);background:var(--card);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;color:var(--ink);padding:0 16px}
+.b[aria-pressed=true]{border-color:var(--act);color:var(--act)}
+#pick{background:var(--act);border-color:var(--act);color:#fff;margin-left:auto}
+#pos{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}#pos i{display:block;height:100%;width:0;background:var(--act)}
+#sheet{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+#sheet .row{display:flex;gap:8px;margin-bottom:10px}#sheet .row button{flex:1;height:58px;font-size:26px;font-weight:700;border-radius:12px;border:2px solid var(--line);background:#fff;color:var(--ink)}
+#sheet .row button[aria-pressed=true]{border-color:var(--act);background:#fff1e4;color:var(--act)}
+textarea{width:100%;font:16px/1.3 inherit;border:1px solid var(--line);border-radius:10px;padding:10px;min-height:76px;background:#fff;color:var(--ink)}
+#send{width:100%;height:52px;margin-top:10px;border-radius:12px;border:0;background:var(--act);color:#fff;font-size:17px;font-weight:600}#send:disabled{opacity:.4}
+#wait{text-align:center;padding:40px 10px;color:var(--dim)}#wait b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--act);animation:p 1.2s infinite}@keyframes p{50%{opacity:.2}}
+#reveal{margin:10px 0}#reveal div{padding:8px 10px;border-radius:10px;margin-bottom:6px;background:var(--card);border:1px solid var(--line)}#reveal div.won{border-color:var(--act)}
+h2{font-size:14px;color:var(--dim);font-weight:600;margin:26px 0 8px;text-transform:uppercase;letter-spacing:.04em}
+#past div{padding:9px 0;border-top:1px solid var(--line);font-size:14px}#past b{color:var(--act)}#past em{color:var(--dim);font-style:normal}
+[hidden]{display:none!important}
+</style>
+</head><body><main>
+<header><b>Rounds</b><span id="set"></span></header>
+<section id="wait" hidden><b id="wt"></b><span class="dot"></span> <span id="ws"></span></section>
+<section id="round" hidden>
+  <div id="q"></div><div id="meta"></div>
+  <div id="keys"></div>
+  <div id="bar">
+    <button type="button" class="b" id="play" aria-label="Play"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path id="pi" d="M7 5v14l12-7z" fill="currentColor"/></svg></button>
+    <div id="pos"><i></i></div>
+    <button type="button" class="b" id="alone" aria-pressed="false" hidden>Alone</button>
+    <button type="button" class="b" id="pick" aria-label="Pick"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  </div>
+  <section id="sheet" hidden>
+    <div class="row" id="picks"></div>
+    <textarea id="why" placeholder="Why?" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+    <button type="button" id="send" disabled>Send</button>
+  </section>
+  <section id="reveal" hidden></section>
+</section>
+<h2 id="ph" hidden>Earlier</h2><section id="past"></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const S = {n: null, ctx: null, bufs: {}, src: [], gains: {}, on: "A", alone: false, playing: false, t0: 0, off: 0, len: 1,
+  heard: {}, since: 0, switches: 0, pick: null, sig: ""};
+async function cmd(kind, args) {
+  const r = await fetch("/api/command", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({kind, args})});
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(b.error || r.status);
+  return b;
+}
+function file(r, k) {
+  const f = S.alone && r.focus.length ? r.focus[0].replace(/[^A-Za-z0-9._-]+/g, "-") + ".wav" : "mix.wav";
+  return `/rounds/audio/${String(r.n).padStart(3, "0")}/${k}/${f}`;
+}
+function tally() { if (S.playing) { S.heard[S.on] = (S.heard[S.on] || 0) + (performance.now() - S.since); } S.since = performance.now(); }
+function stop() {
+  if (S.playing) { tally(); S.off = (S.ctx.currentTime - S.t0) % S.len; }
+  S.src.forEach((s) => { try { s.stop(); } catch (e) {} }); S.src = []; S.playing = false; $("pi").setAttribute("d", "M7 5v14l12-7z");
+}
+function start() {
+  const now = S.ctx.currentTime + 0.05;
+  S.src = Object.entries(S.bufs).map(([k, buf]) => {
+    const s = S.ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.connect(S.gains[k]); s.start(now, S.off % buf.duration); return s;
+  });
+  S.t0 = now - S.off; S.playing = true; S.since = performance.now(); $("pi").setAttribute("d", "M6 5h4v14H6zM14 5h4v14h-4z");
+}
+async function load(r) {
+  const was = S.playing; stop();
+  S.ctx = S.ctx || new (window.AudioContext || window.webkitAudioContext)();
+  S.bufs = {}; S.gains = {};
+  await Promise.all(Object.keys(r.versions).map(async (k) => {
+    const a = await (await fetch(file(r, k))).arrayBuffer();
+    S.bufs[k] = await S.ctx.decodeAudioData(a);
+    const g = S.ctx.createGain(); g.gain.value = k === S.on ? 1 : 0; g.connect(S.ctx.destination); S.gains[k] = g;
+  }));
+  S.len = Math.max(...Object.values(S.bufs).map((b) => b.duration));
+  if (was) start();
+}
+function choose(k) {
+  if (S.playing) tally();
+  if (k !== S.on) S.switches++;
+  S.on = k;
+  const t = S.ctx ? S.ctx.currentTime : 0;
+  for (const [key, g] of Object.entries(S.gains)) g.gain.setTargetAtTime(key === k ? 1 : 0, t, 0.008);
+  document.querySelectorAll(".k").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.k === k); if (b.dataset.k === k) b.classList.add("heard"); });
+}
+function tick() {
+  if (S.playing) $("pos").firstChild.style.width = (((S.ctx.currentTime - S.t0) % S.len) / S.len * 100) + "%";
+  requestAnimationFrame(tick);
+}
+function showRound(r) {
+  $("round").hidden = false; $("wait").hidden = true;
+  $("q").textContent = r.question;
+  $("meta").textContent = `Round ${r.n} · bars ${r.bars[0]}–${r.bars[1]}` + (r.stage ? ` · ${r.stage}` : "");
+  $("keys").innerHTML = Object.keys(r.versions).map((k) => `<button type="button" class="k" data-k="${k}" aria-pressed="${k === S.on}">${k}<i></i></button>`).join("");
+  document.querySelectorAll(".k").forEach((b) => b.onclick = async () => { if (!S.ctx || !Object.keys(S.bufs).length) { await load(r); } choose(b.dataset.k); if (!S.playing) start(); });
+  $("alone").hidden = !r.focus.length;
+  $("picks").innerHTML = [...Object.keys(r.versions), "="].map((k) => `<button type="button" data-p="${k}" aria-pressed="false">${k}</button>`).join("");
+  document.querySelectorAll("#picks button").forEach((b) => b.onclick = () => {
+    S.pick = b.dataset.p; document.querySelectorAll("#picks button").forEach((x) => x.setAttribute("aria-pressed", x === b)); $("send").disabled = false;
+  });
+  const v = r.verdict;
+  $("pick").hidden = !!v; $("sheet").hidden = true;
+  $("reveal").hidden = !v;
+  if (v) {
+    $("reveal").innerHTML = `<div class="won"><b>${v.pick === "=" ? "No difference" : "You picked " + v.pick}</b>${v.why ? " · " + esc(v.why) : ""}</div>` +
+      Object.entries(r.versions).map(([k, x]) => `<div class="${k === v.pick ? "won" : ""}"><b>${k}</b> ${esc(x.reveal)}</div>`).join("") +
+      `<div style="border:0;background:none;color:var(--dim)"><span class="dot"></span> Claude is making the next round</div>`;
+  }
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]); }
+function showPast(list, n) {
+  const old = list.filter((x) => x.n !== n).reverse();
+  $("ph").hidden = !old.length;
+  $("past").innerHTML = old.map((x) => `<div>${x.n} · ${esc(x.question)}<br>${x.pick ? `<b>${x.pick}</b> ${x.reveal ? esc(x.reveal) : ""}${x.why ? ` <em>“${esc(x.why)}”</em>` : ""}` : `<em>${x.state}</em>`}</div>`).join("");
+}
+async function poll() {
+  try {
+    const b = await cmd("round.read", {});
+    $("set").textContent = b.set;
+    const r = b.round;
+    showPast(b.rounds, r ? r.n : -1);
+    if (!r) { $("round").hidden = true; $("wait").hidden = false; $("wt").textContent = "No rounds yet"; $("ws").textContent = "Claude is setting one up"; return; }
+    if (r.state === "building") { stop(); $("round").hidden = true; $("wait").hidden = false; $("wt").textContent = `Round ${r.n} is being made`; $("ws").textContent = r.question; S.n = r.n; S.sig = ""; return; }
+    const sig = `${r.n}|${r.state}`;
+    if (sig !== S.sig) {
+      const fresh = S.n !== r.n; S.sig = sig; S.n = r.n;
+      if (fresh) { stop(); S.bufs = {}; S.off = 0; S.on = "A"; S.heard = {}; S.switches = 0; S.pick = null; $("why").value = ""; }
+      showRound(r);
+    }
+  } catch (e) { $("set").textContent = "offline"; }
+}
+$("play").onclick = async () => {
+  const b = await cmd("round.read", {}); if (!b.round) return;
+  if (S.playing) return stop();
+  if (!Object.keys(S.bufs).length) await load(b.round);
+  if (S.ctx.state === "suspended") await S.ctx.resume();
+  start();
+};
+$("alone").onclick = async () => {
+  S.alone = !S.alone; $("alone").setAttribute("aria-pressed", S.alone);
+  const b = await cmd("round.read", {}); if (b.round) await load(b.round);
+};
+$("pick").onclick = () => { $("sheet").hidden = !$("sheet").hidden; if (!$("sheet").hidden) $("sheet").scrollIntoView({behavior: "smooth"}); };
+$("send").onclick = async () => {
+  if (!S.pick) return; $("send").disabled = true; if (S.playing) tally();
+  const stats = {heard_ms: Object.fromEntries(Object.entries(S.heard).map(([k, v]) => [k, Math.round(v)])), switches: S.switches, alone: S.alone};
+  try { await cmd("round.verdict", {n: S.n, pick: S.pick, why: $("why").value.trim(), stats}); S.sig = ""; await poll(); }
+  catch (e) { $("send").disabled = false; alert(e.message); }
+};
+poll(); setInterval(poll, 5000); tick();
+</script>
+</body></html>

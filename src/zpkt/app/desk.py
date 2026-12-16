@@ -43,6 +43,7 @@ from zpkt.app import (
     projects,
     propose,
     protocol,
+    rounds,
     steps_commands,
     steps_minilab,
     surfaces,
@@ -319,6 +320,7 @@ class Desk:
         clipview.register(bus, self)
         tidy_commands.register(bus, self)
         lane_commands.register(bus, self)
+        rounds.register(bus, self)
         jobs.register(bus, self.conn, self.descriptions.clear)
         songs.register(bus, self)
         references.register(bus, self)

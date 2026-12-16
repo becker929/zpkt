@@ -211,6 +211,13 @@ EFFECTS: dict[str, Effect] = {
     "project.list": "read",
     "project.open": "move",
     "project.advance": "move",
+    # rounds: versions the person hears side by side and picks from (zpkt.app.rounds)
+    "round.read": "read",
+    "round.new": "move",
+    "round.take": "move",
+    "round.ready": "move",
+    "round.verdict": "move",
+    "round.restore": "move",
     # bounce and measure: how an agent hears (zpkt.app.bounce_commands)
     "render.bounce": "move",
     "render.measure": "read",

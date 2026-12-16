@@ -9,6 +9,7 @@ from zpkt.app import effects
 from zpkt.app.bus import Bus, Command, Spec
 
 READS = {
+    "round.read",
     "moves.read",
     "project.list",
     "ability.list",
@@ -57,6 +58,11 @@ MAKES = {
 MOVES = {
     "project.open",
     "project.advance",
+    "round.new",
+    "round.take",
+    "round.ready",
+    "round.verdict",
+    "round.restore",
     "moves.keep",
     "moves.add",
     "moves.go",
