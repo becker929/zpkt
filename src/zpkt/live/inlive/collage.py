@@ -607,10 +607,14 @@ def meet_next(track, clip, at: float, length: float) -> None:
         for c in track.arrangement_clips
         if at + TOUCH < float(c.start_time) < at + length + TOUCH and not same_clip(c, clip)
     ]
-    if not after or at + length <= min(after):
+    if not after or at + length < min(after) - TOUCH:
         return
+    # A clip that ends right on the next one's start ends a hair before it: Live's own length of it may be longer by
+    # float noise, which its copy would cut off the next clip's start (HW003's voice chops, 15 December 2026: a word
+    # ending on beat 26 moved the word kept there, and the lane write failed)
+    end = min(after) - TOUCH / 10
     span = float(clip.loop_end) - float(clip.loop_start)  # beats when warped, seconds when not
-    clip.loop_end = float(clip.loop_end) - (at + length - min(after)) * span / length
+    clip.loop_end = float(clip.loop_end) - (at + length - end) * span / length
     if float(clip.end_marker) > float(clip.loop_end):
         clip.end_marker = float(clip.loop_end)
 

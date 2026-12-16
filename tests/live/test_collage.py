@@ -227,14 +227,19 @@ def test_swap_replaces_the_clip_keeps_its_looks_and_refuses_a_neighbour(live, tm
     assert [(c["start"], c["file"]) for c in did["after"][0]["clips"]] == [(9.0, str(short)), (12.0, str(pad))]
     # the lane as it was comes back from the snapshot: whole files, so nothing is trimmed
     collage.restore(live, did["before"])
-    assert starts(live, SYN) == [(8.0, 12.0), (12.0, 16.0)]
+    assert [x for s in starts(live, SYN) for x in s] == pytest.approx(
+        [8.0, 12.0, 12.0, 16.0], abs=1e-4
+    )  # ends a hair before
     assert live.song.tracks[SYN].arrangement_clips[0].loop_start == 0.0
     # longer, over the neighbour: refused, and nothing changed
     blocked = collage.swap(live, SYN, 8.0, pad, 9.0, 4.0)
-    assert blocked["blocked"][0]["name"] == "Next" and starts(live, SYN) == [(8.0, 12.0), (12.0, 16.0)]
+    assert blocked["blocked"][0]["name"] == "Next"
+    assert [x for s in starts(live, SYN) for x in s] == pytest.approx([8.0, 12.0, 12.0, 16.0], abs=1e-4)
     with pytest.raises(collage.Stale):
         collage.swap(live, SYN, 8.0, short, 8.0, 2.0, expect=str(short))
-    assert starts(live, SYN) == [(8.0, 12.0), (12.0, 16.0)]
+    assert [x for s in starts(live, SYN) for x in s] == pytest.approx(
+        [8.0, 12.0, 12.0, 16.0], abs=1e-4
+    )  # ends a hair before
 
 
 def test_a_gain_in_decibels_is_found_on_lives_own_scale(live, tmp_path):
