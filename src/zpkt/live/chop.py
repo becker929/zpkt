@@ -154,7 +154,11 @@ def phrases(
                 out.append(current)
                 current = []
             continue
-        if current and (r["source"] != current[-1]["source"] or float(r["in"]) - float(current[-1]["out"]) > gap_s):
+        if current and (
+            r["source"] != current[-1]["source"]
+            or float(r["in"]) - float(current[-1]["out"]) > gap_s
+            or any(abs(float(r["in"]) - m) < 1e-3 for m in marks)
+        ):
             out.append(current)
             current = []
         current.append({**r, "name": name, "in": float(r["in"]), "out": float(r["out"])})
