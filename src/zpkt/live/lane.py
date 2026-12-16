@@ -65,6 +65,7 @@ WARP_MIN_S = 1.5  # seconds: the shortest file a warped clip plays (Live warps a
 FIT = 0.02  # beats: a clip within this of its whole file's length plays the whole file
 GAIN_DB = collage.GAIN_DB
 MAX_REGIONS = 200
+BPM_RANGE = (20.0, 999.0)  # a region's own warp tempo
 RENDER = 2  # how render cuts: a file made by an older one is made again (1 lost a sample at each seam)
 MODES = tuple(collage.WARP_MODES)
 
@@ -218,19 +219,32 @@ def _num(r: Mapping[str, Any], key: str, low: float, high: float) -> float:
 
 
 def _bpm(own: object, known: object) -> float | None:
-    """The tempo a checked region plays at: its sound's (`known`), or the region's own when that is the same tempo
-    within 1e-3 BPM. Live reads a warp's tempo back with noise in the sixth decimal, and the clips of one sound
-    differ by it, so taking the sound's tempo for every region would make an unchanged lane look changed."""
-    if known is None:
-        return None
-    if isinstance(own, (int, float)) and not isinstance(own, bool) and abs(float(own) - float(known)) <= 1e-3:
+    """The tempo a checked region plays at: its own when it names one, else its sound's (`known`). A region's own
+    tempo warps that part of the sound on its own (Anthony, 15 December 2026, the voice slices of HW003: a part of a
+    long recording stretched to the bar). Within 1e-3 BPM of the sound's it is the region's own number: Live reads a
+    warp's tempo back with noise in the sixth decimal, and the clips of one sound differ by it."""
+    if own is not None and (isinstance(own, bool) or not isinstance(own, (int, float))):
+        raise ValueError(f"'bpm' is a tempo or null, not {own!r}")
+    if isinstance(own, (int, float)):
+        if not BPM_RANGE[0] <= float(own) <= BPM_RANGE[1]:
+            raise ValueError(f"'bpm' is a tempo from {BPM_RANGE[0]:g} to {BPM_RANGE[1]:g}, not {own!r}")
         return float(own)
-    return float(known)  # type: ignore[arg-type]
+    return None if known is None else float(known)  # type: ignore[arg-type]
+
+
+def _mode(own: object, known: object) -> str:
+    """A region's warp mode: its own when it names one of Live's (collage.WARP_MODES), else its sound's."""
+    if own is None:
+        return str(known or "beats")
+    if own not in collage.WARP_MODES:
+        raise ValueError(f"'mode' is one of {', '.join(collage.WARP_MODES)}, not {own!r}")
+    return str(own)
 
 
 def check(asked: object, sources: Mapping[str, Mapping[str, Any]], tempo: float) -> list[dict[str, Any]]:
     """Regions a page sent, checked: each plays one of `sources` (the lane's own sounds, by file: {"seconds", and
-    the region values the page may not change: "bpm", "mode"}), with numbers that fit it. ValueError in words."""
+    the sound's own "bpm" and "mode", which a region may set for itself}), with numbers that fit it. ValueError in
+    words."""
     if not isinstance(asked, list) or len(asked) > MAX_REGIONS:
         raise ValueError(f"'regions' is a list of at most {MAX_REGIONS} regions")
     out = []
@@ -261,7 +275,7 @@ def check(asked: object, sources: Mapping[str, Mapping[str, Any]], tempo: float)
                 "reversed": bool(r.get("reversed", False)),
                 "at": _num(r, "at", 0.0, 1e6),
                 "bpm": _bpm(r.get("bpm"), known.get("bpm")),
-                "mode": str(known.get("mode") or "beats"),
+                "mode": _mode(r.get("mode"), known.get("mode")),
                 "gain_db": _num(r, "gain_db", *GAIN_DB),
                 "fade_in": fi,
                 "fade_out": fo,
