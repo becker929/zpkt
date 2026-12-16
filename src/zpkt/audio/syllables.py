@@ -111,3 +111,61 @@ def fit(words: Sequence[str], segs: Sequence[dict[str, Any]]) -> list[tuple[str,
         out.append((w, float(segs[i]["start"]), float(segs[i + n - 1]["end"])))
         i += n
     return out
+
+
+MISCOUNT_S = 0.05  # what one syllable too many or too few in a word costs, in seconds of start error
+NEAR_S = 0.06  # how far from the speech to text's start a dip inside a syllable may be taken as a cut
+FUSED_S = 0.3  # a syllable this long may hold two words sung as one piece
+
+
+def align(
+    x: np.ndarray, sr: int, a: float, b: float, words: Sequence[str], hints: Sequence[float]
+) -> list[tuple[str, float, float]]:
+    """Each word its stretch of the take between `a` and `b` seconds, (word, start, end), from the syllables and the
+    speech to text's starts (`hints`, seconds): the cuts are syllable edges, and the dips nearest each hint inside a
+    syllable (two words sung as one piece, HW003's "got me"); the words are laid over them in order so that the
+    starts sit nearest the hints while each word gets its count of syllables (MISCOUNT_S a syllable off). The
+    breath before the first syllable stays out."""
+    if len(words) != len(hints) or not words:
+        raise ValueError("one hint for each word")
+    segs = find(x, sr, a, b)
+    if not segs:
+        raise ValueError("no syllables found")
+    t, db, _ = frames(x, sr, a, b)
+    edges = sorted({s["start"] for s in segs} | {segs[-1]["end"]})
+    for h in hints:
+        inside = [s for s in segs if s["end"] - s["start"] >= FUSED_S and s["start"] + NEAR_S <= h <= s["end"] - NEAR_S]
+        if inside:
+            near = (t >= h - NEAR_S) & (t <= h + NEAR_S)
+            edges.append(float(t[near][int(np.argmin(db[near]))]))
+    edges = sorted(set(edges))
+    mids = [(s["start"] + s["end"]) / 2 for s in segs]
+    need = [count(w) for w in words]
+    n, m = len(words), len(edges)
+
+    def cost(i: int, j: int, k: int) -> float:  # word i from edges[j] to edges[k]
+        held = sum(1 for c in mids if edges[j] <= c < edges[k])
+        return abs(edges[j] - hints[i]) + MISCOUNT_S * abs(max(held, 1) - need[i])
+
+    inf = float("inf")
+    best = [[inf] * m for _ in range(n + 1)]  # best[i][j]: words before i placed, word i starts at edges[j]
+    back: list[list[int]] = [[-1] * m for _ in range(n + 1)]
+    for j in range(m - 1):
+        best[0][j] = 0.0
+    for i in range(n):
+        for j in range(m - 1):
+            if best[i][j] == inf:
+                continue
+            for k in range(j + 1, m):
+                c = best[i][j] + cost(i, j, k)
+                if c < best[i + 1][k]:
+                    best[i + 1][k], back[i + 1][k] = c, j
+    k = min(range(m), key=lambda k: best[n][k])
+    if best[n][k] == inf:
+        raise ValueError(f"{n} words do not fit {m - 1} pieces")
+    out: list[tuple[str, float, float]] = []
+    for i in range(n, 0, -1):
+        j = back[i][k]
+        out.append((words[i - 1], edges[j], edges[k]))
+        k = j
+    return out[::-1]

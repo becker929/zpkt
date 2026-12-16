@@ -36,3 +36,12 @@ def test_count():
     assert [syllables.count(w) for w in ("baby", "yeah", "you", "thinking", "myself", "love", "fucked")] == [
         2, 1, 1, 2, 2, 1, 1,
     ]  # fmt: skip
+
+
+def test_align_follows_the_hints_where_counting_alone_would_slip():
+    x = take()
+    segs = syllables.find(x, SR, 0.0, 1.1)
+    # "baby" over the first two syllables, "you" over the third; the hints sit early (breath), as speech to text's do
+    out = syllables.align(x, SR, 0.0, 1.1, ["baby", "you"], [0.1, segs[2]["start"] - 0.05])
+    assert [w for w, _, _ in out] == ["baby", "you"]
+    assert out[0][1] == segs[0]["start"] and out[1][1] == segs[2]["start"]
