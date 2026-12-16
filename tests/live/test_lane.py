@@ -188,5 +188,18 @@ def test_check_keeps_each_regions_own_tempo_when_it_is_the_sounds_within_noise(s
     ok = lane.check(rs, sources, TEMPO)
     assert [r["bpm"] for r in ok] == [128.34242471928576, known]
     assert lane.plan(ok, TEMPO, tmp_path / "a") == lane.plan(rs, TEMPO, tmp_path / "a")
-    off = lane.check([region(src, 0.0, bpm=120.0)], sources, TEMPO)  # another tempo: the sound's
+    off = lane.check([region(src, 0.0, bpm=None)], sources, TEMPO)  # none named: the sound's
     assert off[0]["bpm"] == known
+
+
+def test_a_region_may_warp_its_part_at_its_own_tempo(src, tmp_path):
+    """HW003's voice slices, 15 December 2026: one part of an unwarped take stretched to the bar (139.32 -> TEMPO)."""
+    sources = {str(src): {"seconds": 4.0, "bpm": None, "mode": "pro", "color": "#ff0000"}}
+    asked = [region(src, 0.0, 1.0, 2.0, bpm=139.32, mode="complex"), region(src, 8.0, 2.0, 3.0, mode=None)]
+    ok = lane.check(asked, sources, TEMPO)
+    assert [(r["bpm"], r["mode"]) for r in ok] == [(139.32, "complex"), (None, "pro")]
+    (warped,) = [p for p in lane.plan(ok, TEMPO, tmp_path) if p["warping"]]
+    assert warped["bpm"] == 139.32 and warped["start"] == 0.0
+    for bad in ({"bpm": 5.0}, {"bpm": True}, {"mode": "stretchy"}):
+        with pytest.raises(ValueError):
+            lane.check([{**asked[0], **bad}], sources, TEMPO)

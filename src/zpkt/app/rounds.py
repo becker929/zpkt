@@ -314,9 +314,9 @@ def verdict(desk: Desk, cmd: Command) -> Reply:
 
 
 def restore(desk: Desk, cmd: Command) -> Reply:
-    """Put a version back: its saved set over the working one, its step files back, and Live opens the set again."""
-    from zpkt.app import songs
-    from zpkt.live import config
+    """Put a version back: its saved set over the working one, its step files back, and Live opens the set again,
+    dropping what Live had unsaved (the version is what is wanted)."""
+    from zpkt.live import config, session
 
     s = desk.settings.set_name
     n = number_of(cmd.args)
@@ -333,10 +333,12 @@ def restore(desk: Desk, cmd: Command) -> Reply:
     for f in (src / "state").glob("*.json"):
         if f.name != "lanes.json":
             shutil.copy2(f, step / f.name)
-    code, body = songs.song_reload(desk, dataclasses.replace(cmd, kind="song.reload", args={}))
-    if code != 200:
+    try:  # Live will not reload the set it has open: reopen swaps it out, answering its save prompt with Don't Save
+        session.reopen(desk.conn, s)
+    except session.Guard as exc:
         shutil.copy2(backup, path)
-        raise BadRequest(f"Live did not open the version: {body.get('error')}")
+        raise BadRequest(f"Live did not open the version: {exc}") from exc
+    desk.forget_arrangement()
     return 200, {"ok": True, "n": n, "key": key, "backup": str(backup)}
 
 
