@@ -48,6 +48,11 @@ studio = ["markdown>=3.7"]
 words = [
     "parakeet-mlx>=0.8 ; sys_platform == 'darwin'",
 ]
+# zpkt.audio.align: forced alignment of known words (wav2vec2 CTC on torch), run in a child process.
+align = [
+    "torch>=2.4 ; sys_platform == 'darwin'",
+    "transformers>=4.44 ; sys_platform == 'darwin'",
+]
 
 [project.scripts]
 zpkt = "zpkt.cli:main"                # zpkt app, zpkt live ..., zpkt audio ...

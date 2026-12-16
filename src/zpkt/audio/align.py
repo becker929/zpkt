@@ -1,0 +1,157 @@
+"""Where each of known words sits in a sung or spoken take, to about 20 ms (HW003, 16 December 2026: speech to
+text's 80 ms grid and level dips both cut "got me in my head got" half a word late on a legato take).
+
+Forced alignment: wav2vec2 (facebook/wav2vec2-base-960h, English letters, a frame every 20 ms) gives each frame the
+log chance of each letter; `ctc_path` finds the most likely way the given words' letters run through those frames
+(CTC Viterbi, numpy). A word's letters are spiky in time, so its cut sits in the middle of the gap between the last
+letter of the word before and its own first letter (`cuts`). The model runs in a child process (`spans`) so the app
+never holds torch; it needs the `align` extra (`uv sync --extra align`, macOS) and fetches its model from Hugging
+Face once.
+
+    words = align.cuts(align.spans(path, 2.6, 5.3, ["baby", "yeah", "you"]), lead_s=0.04)
+    # [{"word", "first", "last", "start", "end"}]: first/last = its letters, start/end = where to cut, seconds
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from collections.abc import Sequence
+from typing import Any
+
+import numpy as np
+
+MODEL = "facebook/wav2vec2-base-960h"
+RATE = 16000
+TAKES_S = 600.0
+
+
+class NoAlign(RuntimeError):
+    """The aligner could not run (the extra is not installed, the model could not be fetched, it failed)."""
+
+
+def letters(words: Sequence[str]) -> list[str]:
+    """The words as the model spells them: capitals and the apostrophe, "|" between words."""
+    out: list[str] = []
+    for i, w in enumerate(words):
+        clean = re.sub(r"[^A-Z']", "", w.upper())
+        if not clean:
+            raise ValueError(f"{w!r} has no letters")
+        if i:
+            out.append("|")
+        out.extend(clean)
+    return out
+
+
+def ctc_path(logp: np.ndarray, tokens: Sequence[int], blank: int) -> list[tuple[int, int]]:
+    """The most likely run of `tokens` through the frames of `logp` (frames x symbols, log chances), CTC style
+    (blanks between, a token may repeat over frames): [(frame, index into tokens)] for every frame a token holds."""
+    states = [blank]
+    for t in tokens:
+        states += [t, blank]
+    n_t, n_s = logp.shape[0], len(states)
+    if n_t < len(tokens):
+        raise ValueError("fewer frames than letters")
+    best = np.full((n_t, n_s), -np.inf)
+    back = np.zeros((n_t, n_s), dtype=int)
+    best[0, 0], best[0, 1] = logp[0, states[0]], logp[0, states[1]]
+    for f in range(1, n_t):
+        prev = best[f - 1]
+        stay = prev
+        step = np.concatenate(([-np.inf], prev[:-1]))
+        skip = np.concatenate(([-np.inf, -np.inf], prev[:-2]))
+        ok = np.array([s > 1 and states[s] != blank and states[s] != states[s - 2] for s in range(n_s)])
+        skip = np.where(ok, skip, -np.inf)
+        choice = np.stack([stay, step, skip])
+        pick = choice.argmax(axis=0)
+        best[f] = choice.max(axis=0) + logp[f, states]
+        back[f] = np.arange(n_s) - pick
+    s = n_s - 1 if best[-1, n_s - 1] >= best[-1, n_s - 2] else n_s - 2
+    path = []
+    for f in range(n_t - 1, -1, -1):
+        if states[s] != blank:
+            path.append((f, (s - 1) // 2))
+        s = back[f, s]
+    return path[::-1]
+
+
+def word_frames(path: Sequence[tuple[int, int]], spelled: Sequence[str]) -> list[tuple[int, int]]:
+    """(first frame, last frame) of each word's letters from `ctc_path`."""
+    word_of, w = [], 0
+    for ch in spelled:
+        if ch == "|":
+            w += 1
+            word_of.append(-1)
+        else:
+            word_of.append(w)
+    spans: dict[int, list[int]] = {}
+    for f, i in path:
+        k = word_of[i]
+        if k >= 0:
+            spans.setdefault(k, [f, f])[1] = f
+    return [(spans[k][0], spans[k][1]) for k in range(w + 1)]
+
+
+def spans(path: str, a: float, b: float, words: Sequence[str]) -> list[dict[str, Any]]:
+    """[{"word", "first", "last"}]: where each word's letters start and end in the file, seconds, from the model in a
+    child process."""
+    letters(words)  # refuse a word without letters here, not in the child
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "zpkt.audio.align", path, str(a), str(b), json.dumps(list(words))],
+            capture_output=True,
+            text=True,
+            timeout=TAKES_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise NoAlign(f"the aligner took more than {TAKES_S:g} s") from None
+    if done.returncode != 0:
+        tail = (done.stderr or done.stdout).strip().splitlines()[-1:] or ["no output"]
+        raise NoAlign(f"the aligner failed: {tail[0][:300]}")
+    got: list[dict[str, Any]] = json.loads(done.stdout.strip().splitlines()[-1])
+    return got
+
+
+def cuts(found: Sequence[dict[str, Any]], lead_s: float = 0.04, tail_s: float = 0.06) -> list[dict[str, Any]]:
+    """Where to cut each word: from the middle of the gap before its first letter (the first word: `lead_s` before
+    it) to the next word's start (the last word: `tail_s` after its last letter)."""
+    out = []
+    for i, w in enumerate(found):
+        start = w["first"] - lead_s if i == 0 else (found[i - 1]["last"] + w["first"]) / 2
+        end = (w["last"] + found[i + 1]["first"]) / 2 if i + 1 < len(found) else w["last"] + tail_s
+        out.append({**w, "start": round(start, 4), "end": round(end, 4)})
+    return out
+
+
+def _run(path: str, a: float, b: float, words: list[str]) -> list[dict[str, Any]]:
+    """In the child process: the model, once, on one stretch of one file."""
+    try:
+        import scipy.signal as ss
+        import soundfile as sf
+        import torch
+        from transformers import Wav2Vec2ForCTC, Wav2Vec2Processor
+    except ImportError:
+        raise SystemExit("the aligner needs the align extra: uv sync --extra align (macOS)") from None
+    proc = Wav2Vec2Processor.from_pretrained(MODEL)
+    model = Wav2Vec2ForCTC.from_pretrained(MODEL)
+    model.eval()  # type: ignore[no-untyped-call]
+    x, sr = sf.read(path, always_2d=True)
+    y = ss.resample_poly(x.mean(axis=1)[int(a * sr) : int(b * sr)], RATE, sr).astype("float32")
+    with torch.no_grad():
+        logits = model(proc(y, sampling_rate=RATE, return_tensors="pt").input_values).logits[0]
+    logp = torch.log_softmax(logits, -1).numpy()
+    vocab = proc.tokenizer.get_vocab()
+    spelled = letters(words)
+    frame = len(y) / RATE / logp.shape[0]
+    fr = word_frames(ctc_path(logp, [vocab[c] for c in spelled], vocab["<pad>"]), spelled)
+    return [
+        {"word": w, "first": round(a + f0 * frame, 4), "last": round(a + (f1 + 1) * frame, 4)}
+        for w, (f0, f1) in zip(words, fr, strict=True)
+    ]
+
+
+if __name__ == "__main__":
+    print(json.dumps(_run(sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), json.loads(sys.argv[4]))))
