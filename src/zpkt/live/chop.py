@@ -22,6 +22,8 @@ GAP = "…"
 FADE_IN_S = 0.002
 FADE_OUT_S = 0.006
 JOIN_S = 1e-6
+SPACE_S = 0.001  # a chop stops this much before the next: Live's length of a short unwarped clip runs ~2e-5 beats
+#                 over its file's, and a clip ending on the next one's start cut that one's start (measured, 15 Dec 2026)
 
 
 def words(regions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -66,7 +68,7 @@ def _cut_to_next(placed: list[dict[str, Any]], tempo: float, until: float | None
     out = []
     for i, r in enumerate(placed):
         nxt = placed[i + 1]["at"] if i + 1 < len(placed) else until
-        room = None if nxt is None else nxt - r["at"]
+        room = None if nxt is None else nxt - r["at"] - SPACE_S * tempo / 60.0
         out.append(_place(r, r["at"], room, tempo))
     return out
 

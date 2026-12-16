@@ -40,13 +40,13 @@ def test_in_steps_cuts_a_long_word_to_its_step():
     placed = chop.in_steps(chop.words(WORDS), every=0.5, at=4.0, tempo=TEMPO)
     assert [x["at"] for x in placed] == [4.0, 4.5, 5.0, 5.5]
     true = placed[2]
-    assert true["out"] - true["in"] == pytest.approx(0.25) and true["fade_out"] > 0
+    assert true["out"] - true["in"] == pytest.approx(0.25 - chop.SPACE_S) and true["fade_out"] > 0
 
 
 def test_pattern_places_words_by_name_and_repeats():
     steps = ["true", None, "love", None]
     placed = chop.pattern(chop.words(WORDS), steps, grid=0.5, at=8.0, tempo=TEMPO, repeat=2)
     assert [(x["name"], x["at"]) for x in placed] == [("true", 8.0), ("love", 9.0), ("true", 10.0), ("love", 11.0)]
-    assert placed[0]["out"] - placed[0]["in"] == pytest.approx(0.5)  # rang through the rest
+    assert placed[0]["out"] - placed[0]["in"] == pytest.approx(0.5 - chop.SPACE_S)  # rang through the rest
     with pytest.raises(ValueError, match="nope"):
         chop.pattern(chop.words(WORDS), ["nope"], grid=0.5, at=0.0, tempo=TEMPO)
