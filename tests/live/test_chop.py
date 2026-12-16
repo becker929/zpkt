@@ -1,0 +1,52 @@
+"""zpkt.live.chop: words set on the grid, never stretched, never overlapping."""
+
+from __future__ import annotations
+
+import itertools
+
+import pytest
+
+from zpkt.live import chop
+
+TEMPO = 120.0  # a beat is half a second
+
+
+def w(name, at, a, b, src="v.wav"):
+    return {"source": src, "name": name, "at": at, "in": a, "out": b, "bpm": None, "gain_db": 0.0}
+
+
+WORDS = [w("baby", 0.1, 0.0, 0.3), w("head", 0.9, 0.3, 0.5), w("head", 1.3, 0.5, 0.6), w("…", 1.5, 0.6, 0.9),
+         w("true", 2.2, 0.9, 1.4), w("love", 3.1, 1.4, 1.6)]  # fmt: skip
+
+
+def test_words_join_pieces_and_drop_gaps():
+    ws = chop.words(WORDS)
+    assert [(x["name"], x["in"], x["out"]) for x in ws] == [
+        ("baby", 0.0, 0.3), ("head", 0.3, 0.6), ("true", 0.9, 1.4), ("love", 1.4, 1.6),
+    ]  # fmt: skip
+
+
+def test_on_grid_keeps_order_and_never_overlaps():
+    placed = chop.on_grid(chop.words(WORDS), grid=0.5, at=0.0, tempo=TEMPO)
+    assert [x["at"] for x in placed] == [0.0, 1.0, 2.0, 3.0]
+    for a, b in itertools.pairwise(placed):
+        assert a["at"] + (a["out"] - a["in"]) * TEMPO / 60 <= b["at"] + 1e-9
+    assert all(x["bpm"] is None for x in placed)  # chopped, not stretched
+    crowded = chop.on_grid([w("a", 0.0, 0, 0.1), w("b", 0.1, 0.1, 0.2)], grid=1.0, at=0.0, tempo=TEMPO)
+    assert [x["at"] for x in crowded] == [0.0, 1.0]
+
+
+def test_in_steps_cuts_a_long_word_to_its_step():
+    placed = chop.in_steps(chop.words(WORDS), every=0.5, at=4.0, tempo=TEMPO)
+    assert [x["at"] for x in placed] == [4.0, 4.5, 5.0, 5.5]
+    true = placed[2]
+    assert true["out"] - true["in"] == pytest.approx(0.25) and true["fade_out"] > 0
+
+
+def test_pattern_places_words_by_name_and_repeats():
+    steps = ["true", None, "love", None]
+    placed = chop.pattern(chop.words(WORDS), steps, grid=0.5, at=8.0, tempo=TEMPO, repeat=2)
+    assert [(x["name"], x["at"]) for x in placed] == [("true", 8.0), ("love", 9.0), ("true", 10.0), ("love", 11.0)]
+    assert placed[0]["out"] - placed[0]["in"] == pytest.approx(0.5)  # rang through the rest
+    with pytest.raises(ValueError, match="nope"):
+        chop.pattern(chop.words(WORDS), ["nope"], grid=0.5, at=0.0, tempo=TEMPO)
