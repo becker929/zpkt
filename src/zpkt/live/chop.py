@@ -209,3 +209,24 @@ def phrases_on_grid(
         if (last["out"] - last["in"]) / beat_s > room:
             placed[-1] = _place(last, last["at"], room, tempo)
     return placed
+
+
+def words_from(
+    found: Mapping[str, Any], lane_sound: Mapping[str, Any], a: float, b: float, pre_s: float = 0.0
+) -> list[dict[str, Any]]:
+    """The words of a take that start between `a` and `b` seconds, straight from what zpkt.audio.words found in it
+    (`found`: its {"words": [{"word", "cut", "end", "stt"}, ...]}), not from a lane's clips: a word an older slice
+    cut in two comes whole (HW003's first "Baby" started 0.1 s into the word, 15 December 2026). Each runs from its
+    onset (`cut`, less `pre_s` to catch a soft consonant) to the next word's onset. `lane_sound` is one of the
+    lane's regions of that take, whose other values (source, gain, colour ...) the words take. Their "at" is their
+    place in the take, in seconds, for the functions above to order them by."""
+    ws = [w for w in found["words"] if not w.get("gap")]
+    out = []
+    for i, w in enumerate(ws):
+        start = float(w["cut"])
+        if not a <= start < b:
+            continue
+        end = float(ws[i + 1]["cut"]) if i + 1 < len(ws) else float(w["end"])
+        out.append({**lane_sound, "name": str(w["word"]).lower(), "in": max(0.0, start - pre_s), "out": end,
+                    "at": start})  # fmt: skip
+    return out
