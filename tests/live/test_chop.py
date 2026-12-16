@@ -64,3 +64,12 @@ def test_phrases_stay_whole_and_start_on_the_grid():
     assert all(x["bpm"] is None for x in placed)
     roomy = chop.phrases_on_grid(rs, grid=2.0, at=0.0, tempo=TEMPO)  # two beats each: nothing cut
     assert [x["out"] for x in roomy] == [0.6, 1.6]
+
+
+def test_lines_of_a_legato_take_start_where_told():
+    rs = [w("baby", 0.0, 0.0, 0.3), w("yeah", 0.6, 0.3, 0.6), w("baby", 1.2, 0.6, 0.9), w("love", 1.8, 0.9, 1.2)]
+    assert len(chop.phrases(rs)) == 1  # no pause anywhere
+    ph = chop.phrases(rs, starts=[0.6])
+    assert [[x["name"] for x in p] for p in ph] == [["baby", "yeah"], ["baby", "love"]]
+    placed = chop.phrases_on_grid(rs, grid=4.0, at=0.0, tempo=TEMPO, starts=[0.6])
+    assert [(x["at"], x["in"], x["out"]) for x in placed] == [(0.0, 0.0, 0.6), (4.0, 0.6, 1.2)]
