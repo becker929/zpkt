@@ -50,3 +50,17 @@ def test_pattern_places_words_by_name_and_repeats():
     assert placed[0]["out"] - placed[0]["in"] == pytest.approx(0.5 - chop.SPACE_S)  # rang through the rest
     with pytest.raises(ValueError, match="nope"):
         chop.pattern(chop.words(WORDS), ["nope"], grid=0.5, at=0.0, tempo=TEMPO)
+
+
+def test_phrases_stay_whole_and_start_on_the_grid():
+    rs = [w("baby", 0.1, 0.0, 0.3), w("yeah", 0.4, 0.3, 0.6), w("…", 0.7, 0.6, 1.0), w("true", 1.3, 1.0, 1.4),
+          w("love", 2.1, 1.4, 1.6)]  # fmt: skip
+    ph = chop.phrases(rs)
+    assert [[x["name"] for x in p] for p in ph] == [["baby", "yeah"], ["true", "love"]]
+    placed = chop.phrases_on_grid(rs, grid=1.0, at=0.0, tempo=TEMPO)
+    assert [(x["name"], x["at"], x["in"]) for x in placed] == [("baby yeah", 0.0, 0.0), ("true love", 1.0, 1.0)]
+    assert placed[0]["out"] == pytest.approx(0.5 - chop.SPACE_S)  # 0.6 s is longer than its beat: cut before the next
+    assert placed[1]["out"] == 1.6  # the last phrase rings out
+    assert all(x["bpm"] is None for x in placed)
+    roomy = chop.phrases_on_grid(rs, grid=2.0, at=0.0, tempo=TEMPO)  # two beats each: nothing cut
+    assert [x["out"] for x in roomy] == [0.6, 1.6]

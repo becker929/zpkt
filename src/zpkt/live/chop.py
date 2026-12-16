@@ -9,6 +9,7 @@ words ("…"). These functions are offline and pure: they take regions (zpkt.liv
     placed = chop.on_grid(words, grid=0.5, at=0.0, tempo=153)   # each word at the nearest grid point, in order
     placed = chop.in_steps(words, every=1.0, at=0.0, tempo=153) # one word per step, in order
     placed = chop.pattern(words, steps, grid=0.25, at=0.0, tempo=153)  # chosen words at chosen steps
+    placed = chop.phrases_on_grid(regions, grid=1.0, at=0.0, tempo=153)  # whole phrases, each start on the grid
 
 Beats are the song's; seconds are the sound's.
 """
@@ -134,3 +135,67 @@ def pattern(
         if s is not None
     ]
     return _cut_to_next(placed, tempo, at + repeat * span)
+
+
+def phrases(regions: Sequence[Mapping[str, Any]], gap_s: float = 0.15) -> list[list[dict[str, Any]]]:
+    """The words in phrases: a phrase ends at the sound between words ("…") or where the next word starts more than
+    `gap_s` seconds of the source after this one ends, or comes from another source."""
+    out: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    for r in sorted(regions, key=lambda r: float(r["at"])):
+        name = str(r.get("name") or "").strip()
+        if not name or name == GAP:
+            if current:
+                out.append(current)
+                current = []
+            continue
+        if current and (r["source"] != current[-1]["source"] or float(r["in"]) - float(current[-1]["out"]) > gap_s):
+            out.append(current)
+            current = []
+        current.append({**r, "name": name, "in": float(r["in"]), "out": float(r["out"])})
+    if current:
+        out.append(current)
+    return out
+
+
+def phrases_on_grid(
+    regions: Sequence[Mapping[str, Any]],
+    grid: float,
+    at: float,
+    tempo: float,
+    until: float | None = None,
+    gap_s: float = 0.15,
+) -> list[dict[str, Any]]:
+    """Whole phrases at their own timing (Anthony, 15 December 2026: "We need to get this on a grid. I don't want
+    stuttering"): each phrase's first word moves to the grid point nearest it, the phrase's other words keep their
+    places after it, and a phrase ends before the next one starts. Inside a phrase nothing is cut; it plays as one
+    piece of the take."""
+    if grid <= 0:
+        raise ValueError("'grid' is a length in beats above 0")
+    beat_s = 60.0 / tempo
+    placed: list[dict[str, Any]] = []
+    last_k: int | None = None
+    for ph in phrases(regions, gap_s):
+        first = float(ph[0]["at"])
+        k = round((first - at) / grid)
+        if last_k is not None:
+            k = max(k, last_k + 1)
+        start = at + max(k, 0) * grid
+        if until is not None and start >= until:
+            break
+        last_k = k
+        # one region from the first word's start to the last one's end: the take as it is, no seams
+        piece = {**ph[0], "name": " ".join(w["name"] for w in ph), "out": float(ph[-1]["out"]), "at": start}
+        if placed:
+            prev = placed[-1]
+            room = start - prev["at"] - SPACE_S / beat_s
+            longest = room * beat_s
+            if prev["out"] - prev["in"] > longest:
+                placed[-1] = _place(prev, prev["at"], room, tempo)
+        placed.append({**piece, "bpm": None, "fade_in": FADE_IN_S, "fade_out": FADE_OUT_S})
+    if placed and until is not None:
+        last = placed[-1]
+        room = until - last["at"]
+        if (last["out"] - last["in"]) / beat_s > room:
+            placed[-1] = _place(last, last["at"], room, tempo)
+    return placed
