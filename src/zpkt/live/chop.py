@@ -16,7 +16,7 @@ Beats are the song's; seconds are the sound's.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 GAP = "…"
@@ -137,11 +137,16 @@ def pattern(
     return _cut_to_next(placed, tempo, at + repeat * span)
 
 
-def phrases(regions: Sequence[Mapping[str, Any]], gap_s: float = 0.15) -> list[list[dict[str, Any]]]:
-    """The words in phrases: a phrase ends at the sound between words ("…") or where the next word starts more than
-    `gap_s` seconds of the source after this one ends, or comes from another source."""
+def phrases(
+    regions: Sequence[Mapping[str, Any]], gap_s: float = 0.15, starts: Collection[float] = ()
+) -> list[list[dict[str, Any]]]:
+    """The words in phrases: a phrase ends at the sound between words ("…"), where the next word starts more than
+    `gap_s` seconds of the source after this one ends, or comes from another source, and a new one starts at each
+    word whose start in the source is one of `starts` (seconds, to 1 ms): the sung lines, where a legato take has no
+    pause between them (HW003's SiSi take: the speech to text writes "Baby" at each line's start)."""
     out: list[list[dict[str, Any]]] = []
     current: list[dict[str, Any]] = []
+    marks = [float(x) for x in starts]
     for r in sorted(regions, key=lambda r: float(r["at"])):
         name = str(r.get("name") or "").strip()
         if not name or name == GAP:
@@ -165,6 +170,7 @@ def phrases_on_grid(
     tempo: float,
     until: float | None = None,
     gap_s: float = 0.15,
+    starts: Collection[float] = (),
 ) -> list[dict[str, Any]]:
     """Whole phrases at their own timing (Anthony, 15 December 2026: "We need to get this on a grid. I don't want
     stuttering"): each phrase's first word moves to the grid point nearest it, the phrase's other words keep their
@@ -175,7 +181,7 @@ def phrases_on_grid(
     beat_s = 60.0 / tempo
     placed: list[dict[str, Any]] = []
     last_k: int | None = None
-    for ph in phrases(regions, gap_s):
+    for ph in phrases(regions, gap_s, starts):
         first = float(ph[0]["at"])
         k = round((first - at) / grid)
         if last_k is not None:
