@@ -291,3 +291,9 @@ Live set (`testing/README.md`), a fake Remote Script on a free port, fakes for o
 BSD fixture set in `tests/live/fixtures` with devices planted the way Live writes them, small synthetic
 sets written by `tests/live/synth_set.py` for the library tests, and synthetic audio. Nothing in the
 tests talks to Live or reads a real project.
+
+
+## Chops
+
+`zpkt.live.chop` (Anthony, 15 December 2026: "chopped not stretched"): a lane split into words (`lane.words`) set on
+the grid at its own speed and pitch: `words`, `on_grid`, `in_steps`, `pattern`. Offline; `lane.put` makes the clips.
