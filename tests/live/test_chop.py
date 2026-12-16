@@ -73,3 +73,15 @@ def test_lines_of_a_legato_take_start_where_told():
     assert [[x["name"] for x in p] for p in ph] == [["baby", "yeah"], ["baby", "love"]]
     placed = chop.phrases_on_grid(rs, grid=4.0, at=0.0, tempo=TEMPO, starts=[0.6])
     assert [(x["at"], x["in"], x["out"]) for x in placed] == [(0.0, 0.0, 0.6), (4.0, 0.6, 1.2)]
+
+
+def test_words_from_the_take_come_whole():
+    found = {"words": [{"word": "joy", "cut": 2.347, "end": 2.848}, {"word": "Baby", "cut": 2.848, "end": 3.2},
+                       {"word": "yeah", "cut": 3.245, "end": 3.57}, {"word": "you", "cut": 3.575, "end": 3.78}]}  # fmt: skip
+    sound = w("baby", 0.0, 2.953, 3.245)  # a slice that cut the word
+    ws = chop.words_from(found, sound, 2.8, 3.6, pre_s=0.02)
+    assert [(x["name"], x["in"], x["out"]) for x in ws] == [
+        ("baby", pytest.approx(2.828), 3.245), ("yeah", pytest.approx(3.225), 3.575), ("you", pytest.approx(3.555), 3.78)
+    ]  # fmt: skip
+    placed = chop.in_steps(ws, every=2.0, at=0.0, tempo=TEMPO)
+    assert [x["at"] for x in placed] == [0.0, 2.0, 4.0]
