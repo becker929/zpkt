@@ -611,7 +611,7 @@ def meet_next(track, clip, at: float, length: float) -> None:
         return
     span = float(clip.loop_end) - float(clip.loop_start)  # beats when warped, seconds when not
     clip.loop_end = float(clip.loop_end) - (at + length - min(after)) * span / length
-    if clip.warping and float(clip.end_marker) > float(clip.loop_end):
+    if float(clip.end_marker) > float(clip.loop_end):
         clip.end_marker = float(clip.loop_end)
 
 
@@ -641,14 +641,25 @@ def fresh_clip(track, file: str, at: float, info) -> Any:
         whole(clip)
     put_props(clip, info)
     length = float(clip.end_time) - float(clip.start_time)
+    if not clip.warping:  # Live updates an unwarped clip's end a moment after its markers: from the file instead
+        length = (float(clip.loop_end) - float(clip.loop_start)) * float(track.canonical_parent.tempo) / 60.0
     found = in_the_way(track, float(at), float(at) + length, skip=clip)
     if found:
         track.delete_clip(clip)
         raise InTheWay(found)
     meet_next(track, clip, float(at), length)
+    marks = None if clip.warping else (float(clip.loop_end), float(clip.end_marker))
     copy = track.duplicate_clip_to_arrangement(clip, float(at))
     track.delete_clip(clip_at(track, far))  # by its start: Live's wrappers go stale once the lane changes
-    return copy if copy is not None else clip_at(track, float(at))
+    made = clip_at(track, float(at)) if copy is None else copy
+    if marks is not None:
+        # The copy of an unwarped clip comes with Live's first guess at its end again, often a bar (HW003's voice
+        # slices, 15 December 2026: 1.72 s files played 1.57 s, a bar at 153 BPM): its markers go back.
+        made = clip_at(track, float(at))
+        made.looping = False
+        made.loop_end = marks[0]
+        made.end_marker = marks[1]
+    return made
 
 
 def whole(clip) -> None:
@@ -663,6 +674,8 @@ def whole(clip) -> None:
         clip.loop_start = 0.0
     if abs(float(clip.loop_end) - seconds) > LOOP_EPS:
         clip.loop_end = seconds
+    if abs(float(clip.end_marker) - seconds) > LOOP_EPS:  # Live's guess leaves it at a bar, past a short file's end
+        clip.end_marker = seconds
 
 
 def clip_swap(song, index: int, start: float, file: str, to: float, length: float, expect: str = "", gain_db=None):
