@@ -1,0 +1,212 @@
+
+
+kind                       method             words   ans    med    p90   <25   <50  <100   bias   med*  <50*
+1 spoken                   even                 421  100%    247    603   11%   15%   24%   +153    207   13%
+1 spoken                   mms                  421  100%     60    142   22%   42%   80%    +57     30   74%
+1 spoken                   mms+onset            421  100%     54    170   29%   48%   73%    +43     43   57%
+1 spoken                   mms-55               421  100%     29     95   45%   74%   90%     +2     29   75%
+1 spoken                   mms-55+onset         421  100%     43    138   32%   54%   82%    +26     34   62%
+1 spoken                   mms:back             421  100%     60    142   22%   42%   80%    +57     30   74%
+1 spoken                   mms:gap              421  100%     40    230   35%   60%   81%    +16     39   61%
+1 spoken                   parakeet             421   85%    100    223   15%   29%   51%    +66     82   32%
+1 spoken                   parakeet+onset       421   85%     92    240   19%   31%   56%    +52     68   40%
+1 spoken                   trio                 421  100%     29     74   45%   75%   93%     -2     29   74%
+1 spoken                   trio+onset           421  100%     40    119   34%   58%   85%    +24     34   64%
+1 spoken                   w2v-base             421  100%     72    149   15%   32%   73%    +70     33   66%
+1 spoken                   w2v-base+onset       421  100%     59    177   26%   44%   69%    +54     51   49%
+1 spoken                   w2v-base:back        421  100%     72    149   15%   33%   74%    +70     33   67%
+1 spoken                   w2v-base:gap         421  100%     44    200   30%   55%   83%    +17     39   61%
+1 spoken                   w2v-base:gap+onset   421  100%     60    235   23%   42%   71%    +24     56   46%
+1 spoken                   w2v-large            421  100%     81    149    6%   25%   62%    +80     34   67%
+1 spoken                   w2v-large+onset      421  100%     55    166   29%   46%   71%    +47     45   57%
+1 spoken                   w2v-large:gap        421  100%     51    199   27%   48%   83%    +26     43   55%
+2 sung plain               even                 316  100%    533   1523    9%   11%   16%   +422    455    5%
+2 sung plain               mms                  316  100%     53    141   25%   46%   80%    +51     32   69%
+2 sung plain               mms+onset            316  100%     50    171   26%   49%   76%    +40     43   58%
+2 sung plain               mms-55               316  100%     31    120   42%   69%   88%     -2     30   69%
+2 sung plain               mms-55+onset         316  100%     41    151   32%   56%   80%    +24     37   60%
+2 sung plain               mms:back             316  100%     53    141   25%   46%   80%    +51     32   69%
+2 sung plain               mms:gap              316  100%     40    201   33%   58%   78%    -10     40   60%
+2 sung plain               parakeet             316   77%    108    253   13%   25%   46%   +102     77   35%
+2 sung plain               parakeet+onset       316   77%     69    236   20%   38%   64%    +59     54   47%
+2 sung plain               trio                 316  100%     31    108   40%   70%   89%     +0     30   70%
+2 sung plain               trio+onset           316  100%     42    142   32%   55%   81%    +24     38   59%
+2 sung plain               w2v-base             316  100%     80    255   14%   29%   60%    +77     41   58%
+2 sung plain               w2v-base+onset       316  100%     71    264   20%   37%   64%    +64     50   50%
+2 sung plain               w2v-base:back        316  100%     80    255   14%   29%   60%    +77     41   58%
+2 sung plain               w2v-base:gap         316  100%     43    278   30%   56%   77%     +1     43   55%
+2 sung plain               w2v-base:gap+onset   316  100%     48    316   28%   52%   74%    +20     45   54%
+2 sung plain               w2v-large            316  100%     90    160    5%   19%   56%    +85     34   68%
+2 sung plain               w2v-large+onset      316  100%     61    166   23%   43%   71%    +53     43   57%
+2 sung plain               w2v-large:gap        316  100%     42    203   31%   57%   78%     +2     41   58%
+2 sung plain, amateurs     even                1485  100%    453   1520    3%    6%   13%   -120    493    7%
+2 sung plain, amateurs     mms                 1485  100%     66    171   14%   35%   74%    +65     29   70%
+2 sung plain, amateurs     mms+onset           1485  100%     71    202   26%   39%   66%    +65     49   51%
+2 sung plain, amateurs     mms-55              1485  100%     29    118   44%   70%   87%    +10     29   70%
+2 sung plain, amateurs     mms-55+onset        1485  100%     49    146   35%   51%   79%    +33     39   59%
+2 sung plain, amateurs     mms:back            1485  100%     66    171   14%   35%   74%    +65     29   70%
+2 sung plain, amateurs     mms:gap             1485  100%     41    299   34%   57%   73%     +1     41   57%
+2 sung plain, amateurs     parakeet            1485   95%    126    304   10%   20%   39%   +116     90   30%
+2 sung plain, amateurs     parakeet+onset      1485   95%     90    289   22%   32%   54%    +77     68   33%
+2 sung plain, amateurs     trio                1485  100%     31    102   41%   69%   89%    +11     31   69%
+2 sung plain, amateurs     trio+onset          1485  100%     47    135   37%   53%   81%    +27     37   61%
+2 sung plain, amateurs     w2v-base            1485  100%     89    217    7%   19%   57%    +88     36   63%
+2 sung plain, amateurs     w2v-base+onset      1485  100%     83    244   21%   32%   59%    +80     61   43%
+2 sung plain, amateurs     w2v-base:back       1485  100%     89    217    7%   19%   57%    +88     36   63%
+2 sung plain, amateurs     w2v-base:gap        1485  100%     46    375   32%   53%   73%     +9     44   55%
+2 sung plain, amateurs     w2v-base:gap+onset  1485  100%     69    412   26%   40%   65%     +9     61   44%
+2 sung plain, amateurs     w2v-large           1485  100%    104    182    4%   12%   46%   +104     33   69%
+2 sung plain, amateurs     w2v-large+onset     1485  100%     70    179   26%   39%   67%    +66     52   47%
+2 sung plain, amateurs     w2v-large:gap       1485  100%     51    338   26%   49%   73%     +9     47   52%
+3 sung breathy             even                 432  100%    452   1459   10%   13%   19%    +88    416    6%
+3 sung breathy             mms                  432  100%     53    204   25%   48%   75%    +46     39   63%
+3 sung breathy             mms+onset            432  100%     47    214   32%   53%   69%    +34     45   55%
+3 sung breathy             mms-55               432  100%     38    156   38%   63%   85%     -2     38   63%
+3 sung breathy             mms-55+onset         432  100%     38    167   36%   60%   81%    +21     31   64%
+3 sung breathy             mms:back             432  100%     53    203   25%   48%   75%    +46     39   63%
+3 sung breathy             mms:gap              432  100%     42    271   32%   55%   74%     -3     43   56%
+3 sung breathy             parakeet             432   69%    117    259   13%   24%   44%   +100     77   33%
+3 sung breathy             parakeet+onset       432   69%     72    259   23%   41%   58%    +48     60   40%
+3 sung breathy             trio                 432  100%     35    110   35%   66%   88%     +0     36   65%
+3 sung breathy             trio+onset           432  100%     36    152   36%   61%   82%    +23     30   66%
+3 sung breathy             w2v-base             432  100%     78    301   12%   29%   61%    +77     42   57%
+3 sung breathy             w2v-base+onset       432  100%     65    303   26%   44%   62%    +57     57   44%
+3 sung breathy             w2v-base:back        432  100%     78    301   13%   30%   61%    +77     42   57%
+3 sung breathy             w2v-base:gap         432  100%     48    348   30%   51%   72%     +6     50   50%
+3 sung breathy             w2v-base:gap+onset   432  100%     51    376   29%   50%   67%    +16     46   52%
+3 sung breathy             w2v-large            432  100%     86    183    6%   21%   56%    +85     39   64%
+3 sung breathy             w2v-large+onset      432  100%     49    194   30%   50%   69%    +44     45   55%
+3 sung breathy             w2v-large:gap        432  100%     48    327   26%   51%   73%    +11     48   52%
+3 sung falsetto            even                 399  100%    599   1500    8%   11%   16%   +489    503    6%
+3 sung falsetto            mms                  399  100%     56    155   25%   44%   78%    +50     36   64%
+3 sung falsetto            mms+onset            399  100%     42    207   32%   55%   73%    +32     43   57%
+3 sung falsetto            mms-55               399  100%     33    133   42%   66%   86%     -2     34   65%
+3 sung falsetto            mms-55+onset         399  100%     35    154   37%   63%   83%    +21     31   66%
+3 sung falsetto            mms:back             399  100%     56    155   25%   44%   78%    +50     36   64%
+3 sung falsetto            mms:gap              399  100%     39    212   34%   61%   78%     +2     39   63%
+3 sung falsetto            parakeet             399   66%    108    315   16%   27%   48%    +97     89   29%
+3 sung falsetto            parakeet+onset       399   66%     65    301   24%   42%   60%    +45     66   39%
+3 sung falsetto            trio                 399  100%     33    110   41%   68%   87%     -5     33   64%
+3 sung falsetto            trio+onset           399  100%     35    133   38%   66%   85%    +21     27   67%
+3 sung falsetto            w2v-base             399  100%     75    236   16%   35%   64%    +71     48   52%
+3 sung falsetto            w2v-base+onset       399  100%     55    251   27%   47%   64%    +46     57   43%
+3 sung falsetto            w2v-base:back        399  100%     75    236   16%   35%   64%    +71     49   52%
+3 sung falsetto            w2v-base:gap         399  100%     46    267   30%   53%   76%     +6     44   55%
+3 sung falsetto            w2v-base:gap+onset   399  100%     44    324   33%   54%   71%    +13     39   56%
+3 sung falsetto            w2v-large            399  100%     81    173    8%   24%   62%    +79     38   62%
+3 sung falsetto            w2v-large+onset      399  100%     48    190   30%   52%   70%    +37     48   52%
+3 sung falsetto            w2v-large:gap        399  100%     46    254   29%   54%   79%    +10     41   57%
+3 sung glissando           even                 410  100%    531   2439    8%   13%   18%   +157    529    4%
+3 sung glissando           mms                  410  100%     59    189   23%   43%   76%    +54     36   66%
+3 sung glissando           mms+onset            410  100%     59    213   28%   45%   65%    +43     48   51%
+3 sung glissando           mms-55               410  100%     35    154   36%   66%   85%     +0     35   66%
+3 sung glissando           mms-55+onset         410  100%     40    168   33%   55%   76%    +23     37   58%
+3 sung glissando           mms:back             410  100%     59    189   23%   43%   76%    +54     36   66%
+3 sung glissando           mms:gap              410  100%     40    219   34%   60%   78%     +4     39   60%
+3 sung glissando           parakeet             410   72%    107    245   14%   26%   48%    +99     72   35%
+3 sung glissando           parakeet+onset       410   72%     73    218   23%   40%   58%    +59     57   43%
+3 sung glissando           trio                 410  100%     36    127   37%   66%   86%     +1     37   65%
+3 sung glissando           trio+onset           410  100%     38    152   34%   56%   78%    +23     36   60%
+3 sung glissando           w2v-base             410  100%     88    296   12%   28%   59%    +86     45   55%
+3 sung glissando           w2v-base+onset       410  100%     89    305   23%   38%   54%    +76     60   40%
+3 sung glissando           w2v-base:back        410  100%     88    296   12%   28%   59%    +86     44   55%
+3 sung glissando           w2v-base:gap         410  100%     47    251   30%   52%   74%    +13     45   53%
+3 sung glissando           w2v-base:gap+onset   410  100%     52    305   30%   48%   67%    +21     47   52%
+3 sung glissando           w2v-large            410  100%     94    180    6%   19%   54%    +93     38   62%
+3 sung glissando           w2v-large+onset      410  100%     64    195   26%   43%   62%    +59     48   52%
+3 sung glissando           w2v-large:gap        410  100%     46    230   29%   53%   79%    +14     41   57%
+3 sung mixed voice         even                 400  100%    536   1316    7%    9%   14%   +248    511    7%
+3 sung mixed voice         mms                  400  100%     55    148   23%   46%   78%    +52     34   70%
+3 sung mixed voice         mms+onset            400  100%     56    191   30%   45%   72%    +49     39   61%
+3 sung mixed voice         mms-55               400  100%     32    102   41%   70%   90%     -1     33   70%
+3 sung mixed voice         mms-55+onset         400  100%     41    143   36%   54%   82%    +23     32   63%
+3 sung mixed voice         mms:back             400  100%     55    148   23%   46%   78%    +52     34   70%
+3 sung mixed voice         mms:gap              400  100%     38    216   35%   60%   78%     +0     38   60%
+3 sung mixed voice         parakeet             400   80%    116    300   12%   22%   44%   +100     79   31%
+3 sung mixed voice         parakeet+onset       400   80%     84    282   20%   32%   58%    +72     55   45%
+3 sung mixed voice         trio                 400  100%     32     95   38%   67%   91%     +0     34   67%
+3 sung mixed voice         trio+onset           400  100%     41    132   37%   54%   82%    +23     33   63%
+3 sung mixed voice         w2v-base             400  100%     76    205   14%   29%   62%    +75     41   57%
+3 sung mixed voice         w2v-base+onset       400  100%     73    239   24%   38%   64%    +70     51   49%
+3 sung mixed voice         w2v-base:back        400  100%     76    205   14%   29%   62%    +75     41   57%
+3 sung mixed voice         w2v-base:gap         400  100%     40    252   33%   56%   76%     +8     40   59%
+3 sung mixed voice         w2v-base:gap+onset   400  100%     57    284   28%   45%   72%    +19     50   50%
+3 sung mixed voice         w2v-large            400  100%     91    172    4%   18%   57%    +88     34   67%
+3 sung mixed voice         w2v-large+onset      400  100%     65    186   26%   41%   69%    +57     41   58%
+3 sung mixed voice         w2v-large:gap        400  100%     43    237   29%   55%   79%    +12     41   60%
+3 sung pharyngeal          even                 408  100%    460   1325    7%   13%   16%   +280    397    5%
+3 sung pharyngeal          mms                  408  100%     60    180   22%   42%   75%    +53     38   63%
+3 sung pharyngeal          mms+onset            408  100%     57    179   25%   46%   69%    +43     42   56%
+3 sung pharyngeal          mms-55               408  100%     38    146   33%   64%   87%     +0     38   63%
+3 sung pharyngeal          mms-55+onset         408  100%     40    157   35%   57%   79%    +22     34   61%
+3 sung pharyngeal          mms:back             408  100%     60    180   22%   42%   75%    +53     38   63%
+3 sung pharyngeal          mms:gap              408  100%     40    203   31%   56%   74%     -1     40   56%
+3 sung pharyngeal          parakeet             408   68%    109    267   15%   24%   48%    +90     78   35%
+3 sung pharyngeal          parakeet+onset       408   68%     83    250   22%   38%   59%    +62     56   42%
+3 sung pharyngeal          trio                 408  100%     41    118   32%   62%   87%     +0     41   60%
+3 sung pharyngeal          trio+onset           408  100%     40    151   34%   58%   80%    +23     31   62%
+3 sung pharyngeal          w2v-base             408  100%     80    282   15%   31%   62%    +79     49   52%
+3 sung pharyngeal          w2v-base+onset       408  100%     81    288   18%   37%   58%    +67     55   44%
+3 sung pharyngeal          w2v-base:back        408  100%     80    282   15%   31%   62%    +78     49   52%
+3 sung pharyngeal          w2v-base:gap         408  100%     48    259   31%   52%   71%     +3     46   52%
+3 sung pharyngeal          w2v-base:gap+onset   408  100%     60    286   25%   43%   67%    +21     58   47%
+3 sung pharyngeal          w2v-large            408  100%     93    188    6%   23%   53%    +88     42   61%
+3 sung pharyngeal          w2v-large+onset      408  100%     62    195   25%   44%   66%    +49     45   54%
+3 sung pharyngeal          w2v-large:gap        408  100%     48    207   29%   51%   74%     +5     46   53%
+3 sung vibrato             even                 343  100%    625   1750    9%   12%   15%   +392    602    4%
+3 sung vibrato             mms                  343  100%     66    221   20%   38%   68%    +60     39   60%
+3 sung vibrato             mms+onset            343  100%     57    235   30%   46%   65%    +44     45   53%
+3 sung vibrato             mms-55               343  100%     39    194   34%   60%   83%     +5     39   60%
+3 sung vibrato             mms-55+onset         343  100%     36    202   39%   58%   77%    +23     31   65%
+3 sung vibrato             mms:back             343  100%     66    221   20%   38%   69%    +60     39   60%
+3 sung vibrato             mms:gap              343  100%     56    334   29%   46%   72%     +7     56   46%
+3 sung vibrato             parakeet             343   64%    112    327   15%   26%   44%    +98     99   25%
+3 sung vibrato             parakeet+onset       343   64%     87    313   20%   33%   54%    +58     67   39%
+3 sung vibrato             trio                 343  100%     41    130   29%   59%   86%     +1     42   60%
+3 sung vibrato             trio+onset           343  100%     36    168   39%   57%   77%    +22     31   64%
+3 sung vibrato             w2v-base             343  100%     89    409   14%   28%   54%    +81     49   52%
+3 sung vibrato             w2v-base+onset       343  100%     74    414   24%   38%   57%    +67     59   42%
+3 sung vibrato             w2v-base:back        343  100%     89    409   14%   28%   54%    +81     49   52%
+3 sung vibrato             w2v-base:gap         343  100%     53    365   24%   47%   71%    +10     53   49%
+3 sung vibrato             w2v-base:gap+onset   343  100%     62    447   29%   43%   63%    +16     55   48%
+3 sung vibrato             w2v-large            343  100%     93    198    7%   22%   53%    +89     45   55%
+3 sung vibrato             w2v-large+onset      343  100%     62    202   27%   42%   62%    +55     50   50%
+3 sung vibrato             w2v-large:gap        343  100%     58    375   25%   47%   69%     +5     57   46%
+4 sung with a band         even                1532  100%    579   2026    2%    4%    9%   +101    601    5%
+4 sung with a band         mms                 1532  100%     41    417   35%   57%   76%    +18     57   44%
+4 sung with a band         mms+onset           1532  100%     46    417   33%   52%   72%    +18     53   47%
+4 sung with a band         mms-55              1532  100%     55    407   22%   45%   75%    -37     57   44%
+4 sung with a band         mms-55+onset        1532  100%     46    417   34%   52%   72%     -1     50   50%
+4 sung with a band         mms:back            1532  100%     41    420   35%   57%   76%    +18     57   44%
+4 sung with a band         mms:gap             1532  100%     64    548   25%   43%   62%    -28     64   42%
+4 sung with a band         parakeet            1532   67%     76    208   19%   35%   62%    +26    100   27%
+4 sung with a band         parakeet+onset      1532   67%     58    232   28%   46%   66%    +13     72   31%
+4 sung with a band         trio                1532  100%     61    623   22%   43%   73%    -37     62   41%
+4 sung with a band         trio+onset          1532  100%     52    617   31%   49%   68%     +1     56   47%
+4 sung with a band         w2v-base            1532  100%     74   1416   20%   37%   57%    +44     81   32%
+4 sung with a band         w2v-base+onset      1532  100%     85   1440   24%   37%   54%    +34     86   27%
+4 sung with a band         w2v-base:back       1532  100%     73   1416   20%   37%   57%    +44     81   32%
+4 sung with a band         w2v-base:gap        1532  100%     97   1421   21%   36%   51%    -20    102   35%
+4 sung with a band         w2v-base:gap+onset  1532  100%    119   1437   21%   32%   47%     -5    125   33%
+4 sung with a band         w2v-large           1532  100%     71   1009   18%   36%   63%    +54     69   35%
+4 sung with a band         w2v-large+onset     1532  100%     64   1001   28%   43%   62%    +32     64   39%
+4 sung with a band         w2v-large:gap       1532  100%     68   1067   23%   42%   57%    -10     71   42%
+5 HW003 take, by ear       even                   6  100%     66    198   17%   17%   67%    -19    154    0%
+5 HW003 take, by ear       mms                    6  100%     91    241   17%   50%   50%    -71    128   50%
+5 HW003 take, by ear       mms+onset              6  100%     75    203    0%   50%   50%    -37     86   50%
+5 HW003 take, by ear       mms-55                 6  100%    126    296   17%   50%   50%   -126    128   50%
+5 HW003 take, by ear       mms-55+onset           6  100%    118    272    0%   33%   33%   -118    142   33%
+5 HW003 take, by ear       mms:back               6  100%     91    241   17%   50%   50%    -71    128   50%
+5 HW003 take, by ear       mms:gap                6  100%    106    246   17%   33%   50%   -106    106   33%
+5 HW003 take, by ear       parakeet               6  100%     41     79   17%   67%   83%    -15    122   17%
+5 HW003 take, by ear       parakeet+onset         6  100%     37     59   33%   83%  100%    +25     41   67%
+5 HW003 take, by ear       trio                   6  100%     40     40   17%  100%  100%    -40     42  100%
+5 HW003 take, by ear       trio+onset             6  100%     37     91   33%   67%   83%     +6     26   67%
+5 HW003 take, by ear       w2v-base               6  100%     50     50    0%   33%  100%    +50     32  100%
+5 HW003 take, by ear       w2v-base+onset         6  100%     46     85   17%   67%  100%    +46     28   83%
+5 HW003 take, by ear       w2v-base:back          6  100%     50     50    0%   33%  100%    +50     31  100%
+5 HW003 take, by ear       w2v-base:gap           6  100%     20     30   50%  100%  100%     +5     20  100%
+5 HW003 take, by ear       w2v-base:gap+onset     6  100%     46     71   17%   67%  100%    +37     30   67%
+5 HW003 take, by ear       w2v-large              6  100%     50     70    0%   33%  100%    +50     44  100%
+5 HW003 take, by ear       w2v-large+onset        6  100%     46     85   17%   67%  100%    +46     20  100%
+5 HW003 take, by ear       w2v-large:gap          6  100%     15     35   67%  100%  100%    +10     15  100%
