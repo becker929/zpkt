@@ -24,6 +24,13 @@ from typing import Any
 import numpy as np
 
 MODEL = "facebook/wav2vec2-base-960h"
+# How late each model's first letter is against word starts set by people, seconds (contrib/aligneval, 17 December
+# 2026: 4,193 sung words of GTSinger and NUS-48E). `middle` takes these off.
+LEAN = {
+    MODEL: 0.08,
+    "facebook/wav2vec2-large-960h-lv60-self": 0.09,
+    "MahmoudAshraf/mms-300m-1130-forced-aligner": 0.055,
+}
 RATE = 16000
 TAKES_S = 600.0
 
@@ -94,13 +101,13 @@ def word_frames(path: Sequence[tuple[int, int]], spelled: Sequence[str]) -> list
     return [(spans[k][0], spans[k][1]) for k in range(w + 1)]
 
 
-def spans(path: str, a: float, b: float, words: Sequence[str]) -> list[dict[str, Any]]:
+def spans(path: str, a: float, b: float, words: Sequence[str], model: str = MODEL) -> list[dict[str, Any]]:
     """[{"word", "first", "last"}]: where each word's letters start and end in the file, seconds, from the model in a
     child process."""
     letters(words)  # refuse a word without letters here, not in the child
     try:
         done = subprocess.run(
-            [sys.executable, "-m", "zpkt.audio.align", path, str(a), str(b), json.dumps(list(words))],
+            [sys.executable, "-m", "zpkt.audio.align", path, str(a), str(b), json.dumps(list(words)), model],
             capture_output=True,
             text=True,
             timeout=TAKES_S,
@@ -115,6 +122,28 @@ def spans(path: str, a: float, b: float, words: Sequence[str]) -> list[dict[str,
     return got
 
 
+def middle(path: str, a: float, b: float, words: Sequence[str]) -> list[dict[str, Any]]:
+    """[{"word", "first", "last", "spread"}]: the middle answer of the three models of `LEAN`, each with its lean
+    taken off, so "first" is where the word starts as a person would mark it (measured: half within 31 ms, the
+    worst tenth 100 to 130 ms off, against 220 to 410 for one model). "spread" is how far the three are apart on
+    the start: over 0.1 s, the word is worth checking by ear."""
+    each = [
+        [{**w, "first": w["first"] - lean} for w in spans(path, a, b, words, model)] for model, lean in LEAN.items()
+    ]
+    return [together(word, [got[i] for got in each]) for i, word in enumerate(words)]
+
+
+def together(word: str, answers: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """One word's answers from several models as one: the middle start and end, and the spread of the starts."""
+    firsts = [float(w["first"]) for w in answers]
+    return {
+        "word": word,
+        "first": round(float(np.median(firsts)), 4),
+        "last": round(float(np.median([float(w["last"]) for w in answers])), 4),
+        "spread": round(max(firsts) - min(firsts), 4),
+    }
+
+
 def cuts(found: Sequence[dict[str, Any]], lead_s: float = 0.04, tail_s: float = 0.06) -> list[dict[str, Any]]:
     """Where to cut each word: from the middle of the gap before its first letter (the first word: `lead_s` before
     it) to the next word's start (the last word: `tail_s` after its last letter)."""
@@ -126,17 +155,17 @@ def cuts(found: Sequence[dict[str, Any]], lead_s: float = 0.04, tail_s: float = 
     return out
 
 
-def _run(path: str, a: float, b: float, words: list[str]) -> list[dict[str, Any]]:
+def _run(path: str, a: float, b: float, words: list[str], model_name: str = MODEL) -> list[dict[str, Any]]:
     """In the child process: the model, once, on one stretch of one file."""
     try:
         import scipy.signal as ss
         import soundfile as sf
         import torch
-        from transformers import Wav2Vec2ForCTC, Wav2Vec2Processor
+        from transformers import AutoProcessor, Wav2Vec2ForCTC
     except ImportError:
         raise SystemExit("the aligner needs the align extra: uv sync --extra align (macOS)") from None
-    proc = Wav2Vec2Processor.from_pretrained(MODEL)
-    model = Wav2Vec2ForCTC.from_pretrained(MODEL)
+    proc = AutoProcessor.from_pretrained(model_name)  # type: ignore[no-untyped-call]
+    model = Wav2Vec2ForCTC.from_pretrained(model_name)
     model.eval()  # type: ignore[no-untyped-call]
     x, sr = sf.read(path, always_2d=True)
     y = ss.resample_poly(x.mean(axis=1)[int(a * sr) : int(b * sr)], RATE, sr).astype("float32")
@@ -146,7 +175,10 @@ def _run(path: str, a: float, b: float, words: list[str]) -> list[dict[str, Any]
     vocab = proc.tokenizer.get_vocab()
     spelled = letters(words)
     frame = len(y) / RATE / logp.shape[0]
-    fr = word_frames(ctc_path(logp, [vocab[c] for c in spelled], vocab["<pad>"]), spelled)
+    blank = model.config.pad_token_id if model.config.pad_token_id is not None else 0
+    used = [i for i, c in enumerate(spelled) if c != "|" or "|" in vocab]  # MMS has no bar between words
+    ids = [vocab[spelled[i]] if spelled[i] in vocab else vocab[spelled[i].lower()] for i in used]
+    fr = word_frames([(f, used[i]) for f, i in ctc_path(logp, ids, blank)], spelled)
     return [
         {"word": w, "first": round(a + f0 * frame, 4), "last": round(a + (f1 + 1) * frame, 4)}
         for w, (f0, f1) in zip(words, fr, strict=True)
@@ -154,4 +186,6 @@ def _run(path: str, a: float, b: float, words: list[str]) -> list[dict[str, Any]
 
 
 if __name__ == "__main__":
-    print(json.dumps(_run(sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), json.loads(sys.argv[4]))))
+    print(
+        json.dumps(_run(sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), json.loads(sys.argv[4]), *sys.argv[5:6]))
+    )
