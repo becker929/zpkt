@@ -56,3 +56,12 @@ def test_borrow_never_turns_a_silent_donor_up() -> None:
     quiet = np.concatenate([syllable(0.02), syllable(0.08)]) * 1e-6
     y = consonants.borrow(x, SR, ps, donor=quiet, donor_parts=consonants.parts(quiet, SR, [("ta", 0.0, 0.3)]))
     assert np.allclose(y, x)
+
+
+def test_place_sets_a_piece_after_a_quiet_gap() -> None:
+    x = np.full(SR, 0.2)
+    y = consonants.place(x, SR, 0.5, np.full(int(0.02 * SR), 0.7), clear_from=0.45)
+    assert np.allclose(y[: int(0.45 * SR)], 0.2)
+    assert np.allclose(y[int(0.46 * SR) : int(0.5 * SR)], 0.0)
+    assert abs(y[int(0.51 * SR)] - 0.7) < 1e-9
+    assert np.allclose(y[int(0.52 * SR) + 1 :], 0.2)

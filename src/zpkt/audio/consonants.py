@@ -180,3 +180,27 @@ def borrow(
             piece = src[k : k + n] * min(MOST_GAIN, p["level"] / best["level"])
             out[i : i + n] = out[i : i + n] * (1 - w * (1 - own)) + piece * w * mix
     return out
+
+
+def place(
+    x: np.ndarray[Any, Any], sr: int, at_s: float, piece: np.ndarray[Any, Any], clear_from: float | None = None
+) -> np.ndarray[Any, Any]:
+    """`x` with `piece` put at `at_s` in place of what was there, short fades at its ends, and quiet from
+    `clear_from` up to it: a consonant the singer left out, set after the one she sang (round 15, "fucked" sung as
+    "fuck": the spoken t goes a moment after her k)."""
+    out = x.astype(float).copy()
+    if piece.ndim == 1 and out.ndim == 2:
+        piece = np.stack([piece, piece], axis=1)
+    i = int(at_s * sr)
+    n = min(len(piece), len(out) - i)
+    if n <= 0:
+        return out
+    w = _ramp(n, sr)
+    w = w[:, None] if out.ndim == 2 else w
+    c = i if clear_from is None else min(i, int(clear_from * sr))
+    f = min(max(1, int(FADE_S * sr)), max(1, i - c))
+    fade = np.linspace(1.0, 0.0, f)
+    out[c : c + f] *= fade[:, None] if out.ndim == 2 else fade
+    out[c + f : i] = 0.0
+    out[i : i + n] = piece[:n] * w
+    return out
