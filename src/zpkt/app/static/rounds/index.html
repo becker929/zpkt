@@ -159,11 +159,14 @@ function showRound(r) {
   document.querySelectorAll("#picks button").forEach((b) => b.onclick = () => {
     S.pick = b.dataset.p; document.querySelectorAll("#picks button").forEach((x) => x.setAttribute("aria-pressed", x === b)); $("send").disabled = false;
   });
+  const one = Object.keys(r.versions).length === 1;
+  $("picks").hidden = one; $("why").placeholder = one ? "What should change?" : "Why?";
+  if (one) { S.pick = "A"; $("send").disabled = false; }
   const v = r.verdict;
   $("pick").hidden = !!v; $("sheet").hidden = true;
   $("reveal").hidden = !v;
   if (v) {
-    $("reveal").innerHTML = `<div class="won"><b>${v.pick === "=" ? "No difference" : "You picked " + v.pick}</b>${v.why ? " · " + esc(v.why) : ""}</div>` +
+    $("reveal").innerHTML = `<div class="won"><b>${one ? "Sent" : v.pick === "=" ? "No difference" : "You picked " + v.pick}</b>${v.why ? " · " + esc(v.why) : ""}</div>` +
       Object.entries(r.versions).map(([k, x]) => `<div class="${k === v.pick ? "won" : ""}"><b>${k}</b> ${esc(x.reveal)}</div>`).join("") +
       `<div style="border:0;background:none;color:var(--dim)"><span class="dot"></span> Claude is making the next round</div>`;
   }
