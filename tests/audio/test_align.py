@@ -38,3 +38,19 @@ def test_together_takes_the_middle_and_reports_the_spread() -> None:
         "me", [{"first": 1.0, "last": 1.2}, {"first": 1.04, "last": 1.3}, {"first": 1.3, "last": 1.25}]
     )
     assert got == {"word": "me", "first": 1.04, "last": 1.25, "spread": 0.3}
+
+
+def test_sound_ends_stop_when_the_voice_stops_or_the_next_word_starts() -> None:
+    sr = 16000
+    x = np.zeros(sr * 2)
+    x[: int(0.5 * sr)] = 0.3  # a word that stops at 0.5 s, then quiet
+    x[sr : int(1.4 * sr)] = 0.3  # two words run together from 1.0 s
+    found = [
+        {"word": "a", "first": 0.0, "last": 0.3},
+        {"word": "b", "first": 1.0, "last": 1.1},
+        {"word": "c", "first": 1.2, "last": 1.3},
+    ]
+    ends = align.sound_ends(x, sr, found)
+    assert abs(ends[0] - 0.5) < 0.03
+    assert ends[1] == 1.2
+    assert abs(ends[2] - 1.4) < 0.03

@@ -16,6 +16,7 @@ Beats are the song's; seconds are the sound's.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
@@ -106,6 +107,22 @@ def in_steps(
             break
         placed.append({**w, "at": start})
     return _cut_to_next(placed, tempo, until)
+
+
+def after_each(ws: Sequence[Mapping[str, Any]], at: float, tempo: float, grid: float = 1.0) -> list[dict[str, Any]]:
+    """The words in order, each whole, each starting on the first grid point (every `grid` beats from beat `at`) at
+    or after the end of the one before (Anthony, 17 December 2026: "putting every word at the next beat after the
+    last sound finishes"). No word is cut and none overlap."""
+    if grid <= 0:
+        raise ValueError("'grid' is a length in beats above 0")
+    out: list[dict[str, Any]] = []
+    k = 0
+    for w in ws:
+        placed = _place(w, at + k * grid, None, tempo)
+        out.append(placed)
+        beats = (float(placed["out"]) - float(placed["in"])) * tempo / 60.0
+        k += max(1, math.ceil(beats / grid - 1e-6))
+    return out
 
 
 def pattern(
