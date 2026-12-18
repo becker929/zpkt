@@ -85,3 +85,16 @@ def test_words_from_the_take_come_whole():
     ]  # fmt: skip
     placed = chop.in_steps(ws, every=2.0, at=0.0, tempo=TEMPO)
     assert [x["at"] for x in placed] == [0.0, 2.0, 4.0]
+
+
+def test_after_each_starts_on_the_next_beat_after_the_word_before_ends():
+    w = {"source": "/a.wav", "name": "w", "at": 0.0, "bpm": 120.0}
+    ws = [
+        {**w, "in": 0.0, "out": 0.3},
+        {**w, "in": 1.0, "out": 1.7},
+        {**w, "in": 2.0, "out": 2.5},
+        {**w, "in": 3.0, "out": 3.1},
+    ]
+    got = chop.after_each(ws, at=4.0, tempo=120.0)  # a beat is 0.5 s
+    assert [r["at"] for r in got] == [4.0, 5.0, 7.0, 8.0]
+    assert [round(r["out"] - r["in"], 3) for r in got] == [0.3, 0.7, 0.5, 0.1]

@@ -155,6 +155,30 @@ def cuts(found: Sequence[dict[str, Any]], lead_s: float = 0.04, tail_s: float = 
     return out
 
 
+def sound_ends(
+    x: np.ndarray[Any, Any], sr: int, found: Sequence[dict[str, Any]], down_db: float = 20.0, most_s: float = 0.6
+) -> list[float]:
+    """Where each word's sound finishes, seconds: the next word's first letter, or, when the voice stops before
+    that, the first moment after its own last letter that is `down_db` under the word's loudest 20 ms (no later
+    than `most_s` after the last letter). `x` is the take, one channel."""
+    h = max(1, int(0.02 * sr))
+    out = []
+    for i, w in enumerate(found):
+        nxt = float(found[i + 1]["first"]) if i + 1 < len(found) else len(x) / sr
+        stop = min(nxt, float(w["last"]) + most_s)
+        a = int(float(w["first"]) * sr)
+        lv = [float(np.sqrt(np.mean(x[j : j + h] ** 2)) + 1e-9) for j in range(a, max(a + h, int(stop * sr)), h)]
+        floor = max(lv) * 10 ** (-down_db / 20)
+        end = stop
+        for n, v in enumerate(lv):
+            t = (a + n * h) / sr
+            if t >= float(w["last"]) and v < floor:
+                end = t
+                break
+        out.append(round(min(max(end, float(w["first"]) + 0.03), nxt), 4))
+    return out
+
+
 def _run(path: str, a: float, b: float, words: list[str], model_name: str = MODEL) -> list[dict[str, Any]]:
     """In the child process: the model, once, on one stretch of one file."""
     try:
