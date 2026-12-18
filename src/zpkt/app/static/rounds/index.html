@@ -20,7 +20,12 @@ header b{font-size:20px}header span{color:var(--dim);font-size:13px;flex:1;text-
 .b{height:52px;min-width:52px;border-radius:26px;border:2px solid var(--line);background:var(--card);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;color:var(--ink);padding:0 16px}
 .b[aria-pressed=true]{border-color:var(--act);color:var(--act)}
 #pick{background:var(--act);border-color:var(--act);color:#fff;margin-left:auto}
-#pos{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}#pos i{display:block;height:100%;width:0;background:var(--act)}
+#wave{position:relative;height:72px;margin:14px 0 0;border-radius:12px;border:1px solid var(--line);background:var(--card);overflow:hidden;touch-action:none}
+#wave canvas{display:block;width:100%;height:100%}#head{position:absolute;top:0;bottom:0;left:0;width:2px;background:var(--act);will-change:transform}
+#bar .gap{flex:1}
+.k{transition:opacity .2s}.k.loading{opacity:.35}
+#play.busy{border-color:var(--act);color:var(--act)}#play.busy svg{display:none}#play.busy::after{content:"";width:20px;height:20px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--act);animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+#play:active{transform:scale(.94)}
 #sheet{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
 #sheet .row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}#sheet .row button{flex:1 1 16%;height:58px;font-size:26px;font-weight:700;border-radius:12px;border:2px solid var(--line);background:#fff;color:var(--ink)}
 #sheet .row button[aria-pressed=true]{border-color:var(--act);background:#fff1e4;color:var(--act)}
@@ -39,9 +44,10 @@ h2{font-size:14px;color:var(--dim);font-weight:600;margin:26px 0 8px;text-transf
 <section id="round" hidden>
   <div id="q"></div><div id="meta"></div>
   <div id="keys"></div>
+  <div id="wave"><canvas id="cv"></canvas><div id="head"></div></div>
   <div id="bar">
     <button type="button" class="b" id="play" aria-label="Play"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path id="pi" d="M7 5v14l12-7z" fill="currentColor"/></svg></button>
-    <div id="pos"><i></i></div>
+    <div class="gap"></div>
     <button type="button" class="b" id="alone" aria-pressed="false" hidden>Alone</button>
     <button type="button" class="b" id="pick" aria-label="Pick"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
@@ -57,7 +63,7 @@ h2{font-size:14px;color:var(--dim);font-weight:600;margin:26px 0 8px;text-transf
 <script>
 const $ = (id) => document.getElementById(id);
 const S = {n: null, ctx: null, bufs: {}, src: [], gains: {}, on: "A", alone: false, playing: false, t0: 0, off: 0, len: 1,
-  heard: {}, since: 0, switches: 0, pick: null, sig: ""};
+  heard: {}, since: 0, switches: 0, pick: null, sig: "", r: null, peaks: {}, want: false, gen: 0};
 async function cmd(kind, args) {
   const r = await fetch("/api/command", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({kind, args})});
   const b = await r.json().catch(() => ({}));
@@ -80,17 +86,54 @@ function start() {
   });
   S.t0 = now - S.off; S.playing = true; S.since = performance.now(); $("pi").setAttribute("d", "M6 5h4v14H6zM14 5h4v14h-4z");
 }
+function ctx() { S.ctx = S.ctx || new (window.AudioContext || window.webkitAudioContext)(); return S.ctx; }
+function ready() { return S.r && Object.keys(S.r.versions).every((k) => S.bufs[k]); }
+function peaks(buf, n = 400) {
+  const d = buf.getChannelData(0), step = Math.max(1, Math.floor(d.length / n)), out = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let m = 0; for (let j = i * step, e = Math.min(d.length, j + step); j < e; j += 8) { const v = Math.abs(d[j]); if (v > m) m = v; } out[i] = m; }
+  return out;
+}
+function draw() {
+  const cv = $("cv"), w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!w) return;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+  const css = getComputedStyle(document.documentElement);
+  if (S.r) {
+    const bars = S.r.bars[1] - S.r.bars[0] + 1; g.fillStyle = css.getPropertyValue("--line");
+    for (let i = 1; i < bars; i++) g.fillRect(Math.round(i / bars * w), 0, 1, h);
+  }
+  const p = S.peaks[S.on]; if (!p) return;
+  let top = 0; for (const v of p) if (v > top) top = v;
+  g.fillStyle = css.getPropertyValue("--ink");
+  for (let x = 0; x < w; x++) { const v = p[Math.floor(x / w * p.length)] / (top || 1), y = Math.max(1, v * (h - 10)); g.fillRect(x, (h - y) / 2, 1, y); }
+}
+function busy() { $("play").classList.toggle("busy", S.want && !ready()); }
 async function load(r) {
-  const was = S.playing; stop();
-  S.ctx = S.ctx || new (window.AudioContext || window.webkitAudioContext)();
-  S.bufs = {}; S.gains = {};
-  await Promise.all(Object.keys(r.versions).map(async (k) => {
+  const gen = ++S.gen, was = S.playing || S.want; stop();
+  S.bufs = {}; S.gains = {}; S.peaks = {}; S.want = was; busy(); draw();
+  document.querySelectorAll(".k").forEach((b) => b.classList.add("loading"));
+  const keys = Object.keys(r.versions).sort((a, b) => (b === S.on) - (a === S.on));
+  await Promise.all(keys.map(async (k) => {
     const a = await (await fetch(file(r, k))).arrayBuffer();
-    S.bufs[k] = await S.ctx.decodeAudioData(a);
+    const buf = await new Promise((ok, no) => ctx().decodeAudioData(a, ok, no));
+    if (gen !== S.gen) return;
+    S.bufs[k] = buf; S.peaks[k] = peaks(buf);
     const g = S.ctx.createGain(); g.gain.value = k === S.on ? 1 : 0; g.connect(S.ctx.destination); S.gains[k] = g;
+    const b = document.querySelector(`.k[data-k="${k}"]`); if (b) b.classList.remove("loading");
+    if (k === S.on) draw();
   }));
+  if (gen !== S.gen) return;
   S.len = Math.max(...Object.values(S.bufs).map((b) => b.duration));
+  if (S.want) { S.want = false; start(); }
+  busy();
+}
+function seek(off) {
+  const was = S.playing;
+  if (was) { tally(); S.src.forEach((x) => { try { x.stop(); } catch (e) {} }); S.src = []; S.playing = false; }
+  S.off = Math.max(0, Math.min(S.len - 0.01, off));
   if (was) start();
+  $("head").style.transform = `translateX(${S.off / S.len * $("wave").clientWidth}px)`;
 }
 function choose(k) {
   if (S.playing) tally();
@@ -99,9 +142,10 @@ function choose(k) {
   const t = S.ctx ? S.ctx.currentTime : 0;
   for (const [key, g] of Object.entries(S.gains)) g.gain.setTargetAtTime(key === k ? 1 : 0, t, 0.008);
   document.querySelectorAll(".k").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.k === k); if (b.dataset.k === k) b.classList.add("heard"); });
+  draw();
 }
 function tick() {
-  if (S.playing) $("pos").firstChild.style.width = (((S.ctx.currentTime - S.t0) % S.len) / S.len * 100) + "%";
+  if (S.playing) $("head").style.transform = `translateX(${((S.ctx.currentTime - S.t0) % S.len + S.len) % S.len / S.len * $("wave").clientWidth}px)`;
   requestAnimationFrame(tick);
 }
 function showRound(r) {
@@ -109,7 +153,7 @@ function showRound(r) {
   $("q").textContent = r.question;
   $("meta").textContent = `Round ${r.n} · bars ${r.bars[0]}–${r.bars[1]}` + (r.stage ? ` · ${r.stage}` : "");
   $("keys").innerHTML = Object.keys(r.versions).map((k) => `<button type="button" class="k" data-k="${k}" aria-pressed="${k === S.on}">${k}<i></i></button>`).join("");
-  document.querySelectorAll(".k").forEach((b) => b.onclick = async () => { if (!S.ctx || !Object.keys(S.bufs).length) { await load(r); } choose(b.dataset.k); if (!S.playing) start(); });
+  document.querySelectorAll(".k").forEach((b) => { b.classList.toggle("loading", !S.bufs[b.dataset.k]); b.onclick = () => { ctx().resume(); choose(b.dataset.k); if (S.playing) return; if (ready()) start(); else { S.want = true; busy(); } }; });
   $("alone").hidden = !r.focus.length;
   $("picks").innerHTML = [...Object.keys(r.versions), "="].map((k) => `<button type="button" data-p="${k}" aria-pressed="false">${k}</button>`).join("");
   document.querySelectorAll("#picks button").forEach((b) => b.onclick = () => {
@@ -141,22 +185,24 @@ async function poll() {
     const sig = `${r.n}|${r.state}`;
     if (sig !== S.sig) {
       const fresh = S.n !== r.n; S.sig = sig; S.n = r.n;
-      if (fresh) { stop(); S.bufs = {}; S.off = 0; S.on = "A"; S.heard = {}; S.switches = 0; S.pick = null; $("why").value = ""; }
-      showRound(r);
+      if (fresh) { stop(); S.bufs = {}; S.off = 0; S.on = "A"; S.heard = {}; S.switches = 0; S.pick = null; S.want = false; $("why").value = ""; $("head").style.transform = "translateX(0)"; }
+      S.r = r; showRound(r);
+      if (fresh || !Object.keys(S.bufs).length) load(r);
     }
   } catch (e) { $("set").textContent = "offline"; }
 }
-$("play").onclick = async () => {
-  const b = await cmd("round.read", {}); if (!b.round) return;
+$("play").onclick = () => {
+  if (!S.r) return;
+  ctx().resume();
   if (S.playing) return stop();
-  if (!Object.keys(S.bufs).length) await load(b.round);
-  if (S.ctx.state === "suspended") await S.ctx.resume();
-  start();
+  if (S.want) { S.want = false; return busy(); }
+  if (ready()) start(); else { S.want = true; busy(); }
 };
-$("alone").onclick = async () => {
-  S.alone = !S.alone; $("alone").setAttribute("aria-pressed", S.alone);
-  const b = await cmd("round.read", {}); if (b.round) await load(b.round);
-};
+$("alone").onclick = () => { S.alone = !S.alone; $("alone").setAttribute("aria-pressed", S.alone); if (S.r) load(S.r); };
+const at = (e) => { const b = $("wave").getBoundingClientRect(); seek((e.clientX - b.left) / b.width * S.len); };
+$("wave").onpointerdown = (e) => { if (!ready()) return; ctx().resume(); $("wave").setPointerCapture(e.pointerId); at(e); };
+$("wave").onpointermove = (e) => { if (e.buttons && ready()) at(e); };
+window.addEventListener("resize", draw);
 $("pick").onclick = () => { $("sheet").hidden = !$("sheet").hidden; if (!$("sheet").hidden) $("sheet").scrollIntoView({behavior: "smooth"}); };
 $("send").onclick = async () => {
   if (!S.pick) return; $("send").disabled = true; if (S.playing) tally();
