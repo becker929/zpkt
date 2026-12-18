@@ -45,3 +45,13 @@ def test_align_follows_the_hints_where_counting_alone_would_slip():
     out = syllables.align(x, SR, 0.0, 1.1, ["baby", "you"], [0.1, segs[2]["start"] - 0.05])
     assert [w for w, _, _ in out] == ["baby", "you"]
     assert out[0][1] == segs[0]["start"] and out[1][1] == segs[2]["start"]
+
+
+def test_split_cuts_a_word_where_its_sung_syllables_start():
+    assert syllables.split("baby") == ["ba", "by"]
+    assert syllables.split("thinking") == ["thin", "king"]
+    assert syllables.split("about") == ["a", "bout"]
+    assert syllables.split("myself") == ["my", "self"]
+    assert syllables.split("fucked") == ["fucked"]
+    assert syllables.split("i'm") == ["i'm"]
+    assert syllables.split("love") == ["love"]

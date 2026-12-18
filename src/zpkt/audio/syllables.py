@@ -100,6 +100,23 @@ def count(word: str) -> int:
     return max(1, n)
 
 
+def split(word: str) -> list[str]:
+    """An English word's letters, one piece a syllable ("baby" -> ["ba", "by"], "thinking" -> ["thin", "king"]):
+    the cut is before the last consonant between two vowel groups, which is where a sung syllable starts. A word
+    this cannot split into `count(word)` pieces comes back whole."""
+    w = re.sub(r"[^a-z']", "", word.lower())
+    n = count(w)
+    if n < 2:
+        return [w] if w else []
+    vowels = [m.span() for m in re.finditer(r"[aeiou]+|(?<=[^aeiou'])y", w)][:n]
+    if len(vowels) < n:
+        return [w]
+    cuts = [0]
+    for (_, end), (start, _) in itertools.pairwise(vowels):
+        cuts.append(start - 1 if start > end else start)
+    return [w[a:b] for a, b in itertools.pairwise([*cuts, len(w)])]
+
+
 def fit(words: Sequence[str], segs: Sequence[dict[str, Any]]) -> list[tuple[str, float, float]]:
     """Each word over its syllables, in order: (word, start of its first, end of its last). ValueError when the words
     need more syllables than were found."""
