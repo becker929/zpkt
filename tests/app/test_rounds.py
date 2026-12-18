@@ -72,5 +72,9 @@ def test_audio_file_stays_in_its_round(desk: Any) -> None:
     f.parent.mkdir(parents=True)
     f.write_bytes(b"RIFF")
     assert rounds.audio_file("song_test", "003/A/mix.wav") == f
-    for bad in ("003/A/../A/mix.wav", "3/A/mix.wav", "003/F/mix.wav", "003/A/take.json"):
+    last = rounds.folder("song_test", 3) / rounds.KEYS[-1] / "mix.wav"
+    last.parent.mkdir(parents=True)
+    last.write_bytes(b"RIFF")
+    assert rounds.audio_file("song_test", f"003/{rounds.KEYS[-1]}/mix.wav") == last  # every key a round may have
+    for bad in ("003/A/../A/mix.wav", "3/A/mix.wav", "003/J/mix.wav", "003/A/take.json"):
         assert rounds.audio_file("song_test", bad) is None
