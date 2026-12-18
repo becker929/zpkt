@@ -75,6 +75,30 @@ def _sources(regions: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _also(asked: object, sources: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """`sources` and the files of `asked` ({new file: one of the lane's sounds}): each new file is another version
+    of that sound (the take with a second voice taken out, say), so it has that sound's tempo, mode, colour and
+    name, and its own length. BadRequest in words."""
+    if asked is None:
+        return sources
+    import soundfile as sf
+
+    if not isinstance(asked, dict) or len(asked) > 16:
+        raise BadRequest("'also' is {file: one of the lane's sounds}, at most 16")
+    out = dict(sources)
+    for new, like in asked.items():
+        if like not in sources:
+            raise BadRequest(f"'also' names a sound the lane does not play: {Path(str(like)).name}")
+        if not Path(new).is_file():
+            raise BadRequest(f"no such file: {Path(new).name}")
+        try:
+            seconds = float(sf.info(new).duration)
+        except (RuntimeError, OSError):
+            raise BadRequest(f"{Path(new).name} could not be read") from None
+        out.setdefault(new, {**sources[like], "seconds": seconds})
+    return out
+
+
 def read(desk: Desk, cmd: Command) -> Reply:
     """{"track", "name", "role", "color", "tempo", "beats_per_bar", "song_beats", "rev", "regions": [...],
     "outlines": {source: {"rate", "seconds", "peaks"}}}. One call to Live."""
@@ -140,7 +164,8 @@ def words(role: str, old: list[dict[str, Any]], new: list[dict[str, Any]], per: 
 
 
 def put(desk: Desk, cmd: Command) -> Reply:
-    """{"track", "regions" (as lane.read gave them, changed), "rev" (lane.read's)}: the lane plays these regions.
+    """{"track", "regions" (as lane.read gave them, changed), "rev" (lane.read's), "also" ({file: one of the lane's
+    sounds}: other versions of its sounds that regions may play)}: the lane plays these regions.
     {"entry", "changed", "rev"}; 409 when the lane changed since the page read it, or regions at two tempos
     overlap."""
     found, lane, old = _lane(desk, cmd.args)
@@ -150,7 +175,9 @@ def put(desk: Desk, cmd: Command) -> Reply:
         if lane.get("midi"):
             regions = live_lane.midi_check(cmd.args.get("regions"), live_lane.midi_sources(old), found["tempo"])
         else:
-            regions = live_lane.check(cmd.args.get("regions"), _sources(old), found["tempo"])
+            regions = live_lane.check(
+                cmd.args.get("regions"), _also(cmd.args.get("also"), _sources(old)), found["tempo"]
+            )
     except ValueError as exc:
         raise BadRequest(str(exc)) from None
     was = {round(float(r["at"]), 6) for r in old}
