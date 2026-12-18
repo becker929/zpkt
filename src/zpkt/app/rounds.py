@@ -363,7 +363,7 @@ def notify(title: str, body: str, url: str | None = None) -> None:
 
 def audio_file(set_name: str, rest: str) -> Path | None:
     """The file `<NNN>/<key>/<name>.wav` of a round, or None: nothing outside a version's own WAVs."""
-    m = re.fullmatch(r"(\d{3})/([A-E])/([A-Za-z0-9._-]+\.wav)", rest)
+    m = re.fullmatch(rf"(\d{{3}})/([{KEYS}])/([A-Za-z0-9._-]+\.wav)", rest)
     if m is None:
         return None
     f = root(set_name) / m.group(1) / m.group(2) / m.group(3)
