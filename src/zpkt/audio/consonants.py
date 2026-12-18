@@ -26,6 +26,8 @@ HOP_S = 0.005
 MOST_S = 0.14
 LEAST_S = 0.015
 FADE_S = 0.004
+QUIET = 1e-3  # a donor whose vowel is quieter than this (-60 dB) was not found: its level says nothing
+MOST_GAIN = 4.0
 
 
 def _band(x: np.ndarray[Any, Any], sr: int, hz: float, kind: str) -> np.ndarray[Any, Any]:
@@ -155,7 +157,11 @@ def borrow(
     out = x.astype(float).copy()
     for p in ps:
         for side, a, b in _windows(p):
-            same = [d for d in dps if d["name"] == p["name"] and any(s == side for s, _, _ in _windows(d))]
+            same = [
+                d
+                for d in dps
+                if d["name"] == p["name"] and d["level"] > QUIET and any(s == side for s, _, _ in _windows(d))
+            ]
             if not same:
                 continue
             best = max(same, key=lambda d: d["crisp_" + side])
@@ -171,6 +177,6 @@ def borrow(
             n = min(n, len(out) - i, len(src) - k)
             w = _ramp(n, sr)
             w = w[:, None] if out.ndim == 2 else w
-            piece = src[k : k + n] * (p["level"] / best["level"])
+            piece = src[k : k + n] * min(MOST_GAIN, p["level"] / best["level"])
             out[i : i + n] = out[i : i + n] * (1 - w * (1 - own)) + piece * w * mix
     return out

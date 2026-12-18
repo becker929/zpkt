@@ -48,3 +48,11 @@ def test_spelled_says_where_a_syllable_has_consonants() -> None:
     assert consonants.spelled("true") == (True, False)
     assert consonants.spelled("me") == (True, False)
     assert consonants.spelled("i'm") == (False, True)
+
+
+def test_borrow_never_turns_a_silent_donor_up() -> None:
+    x = np.concatenate([syllable(0.02), syllable(0.08)])
+    ps = consonants.parts(x, SR, [("ta", 0.0, 0.3), ("ta", 0.3, 0.6)])
+    quiet = np.concatenate([syllable(0.02), syllable(0.08)]) * 1e-6
+    y = consonants.borrow(x, SR, ps, donor=quiet, donor_parts=consonants.parts(quiet, SR, [("ta", 0.0, 0.3)]))
+    assert np.allclose(y, x)
