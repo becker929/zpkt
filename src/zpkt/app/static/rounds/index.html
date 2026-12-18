@@ -12,8 +12,8 @@ main{max-width:560px;margin:0 auto;padding:14px 14px 40px}
 header{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
 header b{font-size:20px}header span{color:var(--dim);font-size:13px;flex:1;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #q{font-size:19px;font-weight:600;margin:6px 0 2px}#meta{color:var(--dim);font-size:13px;margin-bottom:14px}
-#keys{display:flex;gap:10px}
-.k{flex:1;height:86px;border-radius:14px;border:2px solid var(--line);background:var(--card);font-size:34px;font-weight:700;color:var(--ink);position:relative}
+#keys{display:flex;flex-wrap:wrap;gap:10px}
+.k{flex:1 1 28%;height:86px;border-radius:14px;border:2px solid var(--line);background:var(--card);font-size:34px;font-weight:700;color:var(--ink);position:relative}
 .k[aria-pressed=true]{border-color:var(--act);background:#fff1e4;color:var(--act)}
 .k i{position:absolute;right:8px;top:6px;width:7px;height:7px;border-radius:50%;background:var(--dim);opacity:0}.k.heard i{opacity:.6}
 #bar{display:flex;align-items:center;gap:10px;margin:14px 0}
@@ -22,7 +22,7 @@ header b{font-size:20px}header span{color:var(--dim);font-size:13px;flex:1;text-
 #pick{background:var(--act);border-color:var(--act);color:#fff;margin-left:auto}
 #pos{flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}#pos i{display:block;height:100%;width:0;background:var(--act)}
 #sheet{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
-#sheet .row{display:flex;gap:8px;margin-bottom:10px}#sheet .row button{flex:1;height:58px;font-size:26px;font-weight:700;border-radius:12px;border:2px solid var(--line);background:#fff;color:var(--ink)}
+#sheet .row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}#sheet .row button{flex:1 1 16%;height:58px;font-size:26px;font-weight:700;border-radius:12px;border:2px solid var(--line);background:#fff;color:var(--ink)}
 #sheet .row button[aria-pressed=true]{border-color:var(--act);background:#fff1e4;color:var(--act)}
 textarea{width:100%;font:16px/1.3 inherit;border:1px solid var(--line);border-radius:10px;padding:10px;min-height:76px;background:#fff;color:var(--ink)}
 #send{width:100%;height:52px;margin-top:10px;border-radius:12px;border:0;background:var(--act);color:#fff;font-size:17px;font-weight:600}#send:disabled{opacity:.4}

@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from zpkt.app.bus import Bus
     from zpkt.app.desk import Desk
 
-KEYS = "ABCDE"
+KEYS = "ABCDEFGHI"
 SAME = "="
 NAME = re.compile(r"^[A-Za-z0-9 ._-]{1,60}$")
 PAGE = "/rounds/"
