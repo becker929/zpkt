@@ -425,7 +425,7 @@ class Handler(BaseHTTPRequestHandler):
         f = rounds.audio_file(self.desk.settings.set_name, rest)
         if f is None:
             return self._send(404, b"not found", "text/plain")
-        self._ranged(f, "audio/wav")
+        self._ranged(f, "audio/flac" if f.suffix == ".flac" else "audio/wav")
 
     def _shared(self, name: str) -> None:
         """Serve one file of the shared shell folder. A name is one plain file name of a type in SHARED_TYPES, so no

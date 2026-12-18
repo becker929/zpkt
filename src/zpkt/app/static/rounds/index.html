@@ -119,10 +119,16 @@ async function load(r) {
   document.querySelectorAll(".k").forEach((b) => b.classList.add("loading"));
   const one = async (k) => {
     let buf;
-    try {
-      const got = await fetch(file(r, k)); if (!got.ok) throw new Error(got.status);
-      const a = await got.arrayBuffer(); buf = await new Promise((ok, no) => ctx().decodeAudioData(a, ok, no));
-    } catch (e) { const b = document.querySelector(`.k[data-k="${k}"]`); if (b && gen === S.gen) b.classList.add("failed"); return; }
+    const b0 = document.querySelector(`.k[data-k="${k}"]`); if (b0) b0.classList.remove("failed");
+    // the packed copy first (a third of the size), then the WAV, then the WAV once more
+    for (const url of [file(r, k).replace(/\.wav$/, ".flac"), file(r, k), file(r, k)]) {
+      try {
+        const got = await fetch(url); if (!got.ok) throw new Error(got.status);
+        const a = await got.arrayBuffer(); buf = await new Promise((ok, no) => ctx().decodeAudioData(a, ok, no)); break;
+      } catch (e) { buf = null; }
+      if (gen !== S.gen) return;
+    }
+    if (!buf) { if (b0 && gen === S.gen) { b0.classList.add("failed"); S.again = one; } return; }
     if (gen !== S.gen) return;
     S.bufs[k] = buf; S.peaks[k] = peaks(buf); S.len = Math.max(S.len === 1 ? 0 : S.len, buf.duration);
     const g = S.ctx.createGain(); g.gain.value = k === S.on ? 1 : 0; g.connect(S.ctx.destination); S.gains[k] = g;
@@ -161,7 +167,7 @@ function showRound(r) {
   $("q").textContent = r.question;
   $("meta").textContent = `Round ${r.n} · bars ${r.bars[0]}–${r.bars[1]}` + (r.stage ? ` · ${r.stage}` : "");
   $("keys").innerHTML = Object.keys(r.versions).map((k) => `<button type="button" class="k" data-k="${k}" aria-pressed="${k === S.on}">${k}<i></i></button>`).join("");
-  document.querySelectorAll(".k").forEach((b) => { b.classList.toggle("loading", !S.bufs[b.dataset.k]); b.onclick = () => { ctx().resume(); S.picked = b.dataset.k; choose(b.dataset.k); if (S.playing && ready()) return; if (ready()) { if (!S.playing) start(); } else { S.want = true; busy(); } }; });
+  document.querySelectorAll(".k").forEach((b) => { b.classList.toggle("loading", !S.bufs[b.dataset.k]); b.onclick = () => { ctx().resume(); S.picked = b.dataset.k; if (b.classList.contains("failed") && S.again) S.again(b.dataset.k); choose(b.dataset.k); if (S.playing && ready()) return; if (ready()) { if (!S.playing) start(); } else { S.want = true; busy(); } }; });
   $("alone").hidden = !r.focus.length;
   $("picks").innerHTML = [...Object.keys(r.versions), "="].map((k) => `<button type="button" data-p="${k}" aria-pressed="false">${k}</button>`).join("");
   document.querySelectorAll("#picks button").forEach((b) => b.onclick = () => {
