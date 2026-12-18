@@ -20,7 +20,7 @@ def rms(y: np.ndarray) -> float:
 
 def test_parts_find_the_vowel_and_lift_leaves_it_alone() -> None:
     x = np.concatenate([syllable(0.02), syllable(0.08)])
-    ps = consonants.parts(x, SR, [("ta", 0.0, 0.3), ("ta", 0.3, 0.6)])
+    ps = consonants.parts(x, SR, [("tat", 0.0, 0.3), ("tat", 0.3, 0.6)])
     assert abs(ps[0]["vowel"] - 0.06) < 0.015 and abs(ps[0]["coda"] - 0.26) < 0.015
     assert ps[1]["crisp_in"] > ps[0]["crisp_in"] + 6
     y = consonants.lift(x, SR, ps, 6.0)
@@ -38,3 +38,13 @@ def test_borrow_lays_the_crispest_start_over_the_others() -> None:
     assert rms(y[a:b]) > 3 * rms(x[a:b])
     assert np.allclose(y[int(0.3 * SR) :], x[int(0.3 * SR) :])  # the donor itself is untouched
     assert np.allclose(y[int(0.1 * SR) : int(0.2 * SR)], x[int(0.1 * SR) : int(0.2 * SR)])
+
+
+def test_spelled_says_where_a_syllable_has_consonants() -> None:
+    assert consonants.spelled("ba") == (True, False)
+    assert consonants.spelled("is") == (False, True)
+    assert consonants.spelled("love") == (True, True)
+    assert consonants.spelled("yeah") == (True, False)
+    assert consonants.spelled("true") == (True, False)
+    assert consonants.spelled("me") == (True, False)
+    assert consonants.spelled("i'm") == (False, True)

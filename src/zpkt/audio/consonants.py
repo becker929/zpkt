@@ -1,8 +1,9 @@
 """The consonants of sung syllables made clearer without EQ (HW003, 17 December 2026: "maybe actually generating or
 sampling the correct consonants and blending").
 
-A syllable is a consonant start, a vowel, and a consonant end. `parts` finds the vowel in each cut syllable (where
-the band under 1.5 kHz is within `under_db` of its loudest); what is before is the start, what is after the end.
+A syllable is a consonant start, a vowel, and a consonant end. `parts` finds the vowel in each cut syllable (the
+stretch around its loudest moment where the band under 1.5 kHz is within `under_db` of that); what is before is
+the start, what is after the end, and only where the syllable's letters say there is a consonant.
 `lift` turns those two up and leaves the vowel alone. `borrow` lays a donor's start and end over each syllable of
 the same name, lined up on the vowel: the donor is the crispest one of that name in the same take, or the same
 syllable from another recording (a spoken one, say), which `high_hz` keeps to its hiss and click so its pitch does
@@ -44,6 +45,19 @@ def _rms(x: np.ndarray[Any, Any]) -> float:
     return float(np.sqrt(np.mean(x**2))) if len(x) else 0.0
 
 
+def spelled(name: str) -> tuple[bool, bool]:
+    """(starts with a consonant, ends with one) from a syllable's letters: "ba" (True, False), "is" (False, True),
+    "love" (True, True: the e is silent), "yeah" (True, False)."""
+    import re
+
+    w = re.sub(r"[^a-z]", "", name.lower())
+    if not w:
+        return False, False
+    end = w[:-1] if len(w) > 2 and w[-1] == "e" and w[-2] not in "aeiou" and re.search(r"[aeiouy]", w[:-2]) else w
+    end = end.rstrip("h") or end
+    return w[0] not in "aeiou", end[-1] not in "aeiouy"
+
+
 def parts(
     x: np.ndarray[Any, Any], sr: int, cuts: Sequence[tuple[str, float, float]], under_db: float = 10.0
 ) -> list[dict[str, Any]]:
@@ -56,8 +70,23 @@ def parts(
     for name, a, b in cuts:
         i, j = int(a * sr), min(len(low), int(b * sr))
         lv = np.array([_rms(low[k : k + h]) for k in range(i, max(i + h, j - h + 1), h)]) + 1e-9
-        loud = np.nonzero(lv >= lv.max() * 10 ** (-under_db / 20))[0]
-        vowel, coda = a + loud[0] * HOP_S, min(b, a + (loud[-1] + 1) * HOP_S)
+        ok = lv >= lv.max() * 10 ** (-under_db / 20)
+        first = last = int(lv.argmax())  # the loud run around the loudest moment: a loud tail of the syllable
+        while first > 0 and ok[first - 1]:  # before, caught at the edge of the cut, is not this vowel
+            first -= 1
+        while last + 1 < len(ok) and ok[last + 1]:
+            last += 1
+        vowel, coda = a + first * HOP_S, min(b, a + (last + 1) * HOP_S)
+        # the spelling says whether there is a consonant at all; the level only says where it stops
+        starts, ends = spelled(name)
+        if not starts:
+            vowel = a
+        elif vowel - a < LEAST_S:
+            vowel = a + min(0.06, (b - a) / 3)
+        if not ends:
+            coda = b
+        elif b - coda < LEAST_S:
+            coda = max(vowel, b - min(0.08, (b - a) / 3))
         level = _rms(_mono(x)[int(vowel * sr) : int(coda * sr)]) + 1e-9
         out.append(
             {
