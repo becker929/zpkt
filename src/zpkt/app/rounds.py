@@ -164,8 +164,8 @@ def new(desk: Desk, cmd: Command) -> Reply:
     ):
         raise BadRequest("'bars' is [first, last], whole bars from 1")
     versions = a.get("versions")
-    if not (isinstance(versions, dict) and 2 <= len(versions) <= len(KEYS)):
-        raise BadRequest(f"'versions' is 2 to {len(KEYS)} versions by key, A first")
+    if not (isinstance(versions, dict) and 1 <= len(versions) <= len(KEYS)):
+        raise BadRequest(f"'versions' is 1 (a one-shot) to {len(KEYS)} versions by key, A first")
     if list(versions) != list(KEYS[: len(versions)]):
         raise BadRequest(f"the versions' keys are {', '.join(KEYS[: len(versions)])}, in order")
     kept: dict[str, Any] = {}

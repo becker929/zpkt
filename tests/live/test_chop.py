@@ -98,3 +98,12 @@ def test_after_each_starts_on_the_next_beat_after_the_word_before_ends():
     got = chop.after_each(ws, at=4.0, tempo=120.0)  # a beat is 0.5 s
     assert [r["at"] for r in got] == [4.0, 5.0, 7.0, 8.0]
     assert [round(r["out"] - r["in"], 3) for r in got] == [0.3, 0.7, 0.5, 0.1]
+
+
+def test_after_each_pads_both_sides_of_every_word():
+    w = {"source": "/a.wav", "name": "w", "at": 0.0, "bpm": 120.0}
+    got = chop.after_each(
+        [{**w, "in": 0.005, "out": 0.3}, {**w, "in": 1.0, "out": 1.2}], at=0.0, tempo=120.0, pad_s=0.01
+    )
+    assert [round(r["in"], 3) for r in got] == [0.0, 0.99]
+    assert [round(r["out"], 3) for r in got] == [0.31, 1.21]

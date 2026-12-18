@@ -60,7 +60,7 @@ def test_bad_rounds(desk: Any) -> None:
         {"question": "", "bars": [1, 2], "versions": VERSIONS},
         {"question": "q", "bars": [0, 2], "versions": VERSIONS},
         {"question": "q", "bars": [1, 2], "versions": {"B": {"reveal": "x"}, "A": {"reveal": "y"}}},
-        {"question": "q", "bars": [1, 2], "versions": {"A": {"reveal": "x"}}},
+        {"question": "q", "bars": [1, 2], "versions": {}},
         {"question": "q", "bars": [1, 2], "versions": VERSIONS, "focus": ["../x"]},
     ):
         with pytest.raises(BadRequest):
