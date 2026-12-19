@@ -251,3 +251,32 @@ def words_from(
         out.append({**lane_sound, "name": str(w["word"]).lower(), "in": max(0.0, start - pre_s), "out": end,
                     "at": start})  # fmt: skip
     return out
+
+
+def sung_grid(
+    starts: Sequence[float], tempos: tuple[float, float] = (140.0, 170.0), grid: float = 0.5
+) -> tuple[float, list[float | None]]:
+    """The grid a sung line was sung on, and each word start's place on it: (the sung tempo, a beat for each start,
+    the first on 0). The tempo within `tempos` is the one at which the starts lie nearest to points every `grid`
+    beats. A start that would share a point with the one before it gets None: it rides between its neighbours.
+    For warp markers on a whole clip: the words keep their rhythm and none is stretched far."""
+    if len(starts) < 2 or grid <= 0:
+        raise ValueError("sung_grid wants two or more starts and a grid above 0")
+    best: tuple[float, float, float] | None = None
+    steps = int((tempos[1] - tempos[0]) / 0.25) + 1
+    for i in range(steps):
+        tempo = tempos[0] + i * 0.25
+        turns = [s * tempo / 60.0 / grid * 2 * math.pi for s in starts]
+        phase = math.atan2(sum(math.sin(t) for t in turns), sum(math.cos(t) for t in turns))
+        cost = sum(1 - math.cos(t - phase) for t in turns)
+        if best is None or cost < best[0]:
+            best = (cost, tempo, phase / (2 * math.pi) * grid)
+    assert best is not None
+    _, tempo, shift = best
+    points = [round((s * tempo / 60.0 - shift) / grid) for s in starts]
+    out: list[float | None] = []
+    last: int | None = None
+    for p in points:
+        out.append(None if last is not None and p <= last else (p - points[0]) * grid)
+        last = p if last is None else max(last, p)
+    return tempo, out

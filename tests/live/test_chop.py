@@ -107,3 +107,14 @@ def test_after_each_pads_both_sides_of_every_word():
     )
     assert [round(r["in"], 3) for r in got] == [0.0, 0.99]
     assert [round(r["out"], 3) for r in got] == [0.31, 1.21]
+
+
+def test_sung_grid_finds_the_sung_tempo_and_keeps_the_rhythm() -> None:
+    beat = 60 / 157
+    starts = [
+        2.0 + b * beat + j
+        for b, j in ((0, 0.01), (0.5, -0.01), (1, 0.0), (2, 0.012), (2.5, -0.008), (4, 0.0), (4.1, 0.0))
+    ]
+    tempo, beats = chop.sung_grid(starts)
+    assert abs(tempo - 157) < 3
+    assert beats == [0.0, 0.5, 1.0, 2.0, 2.5, 4.0, None]
