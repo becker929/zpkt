@@ -110,6 +110,7 @@ MOVES = {
     "steps.loop",
     "midi.tidy",
     "lane.put",
+    "lane.markers",
     "lane.words",
     "collage.add",
     "collage.move",

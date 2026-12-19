@@ -204,3 +204,31 @@ def place(
     out[c + f : i] = 0.0
     out[i : i + n] = piece[:n] * w
     return out
+
+
+def insert(
+    x: np.ndarray[Any, Any],
+    sr: int,
+    at_s: float,
+    piece: np.ndarray[Any, Any],
+    before_s: float = 0.05,
+    after_s: float = 0.015,
+) -> np.ndarray[Any, Any]:
+    """`x` made longer at `at_s` by a quiet `before_s`, `piece`, and a quiet `after_s`: a consonant the singer left
+    out, set between two sounds without covering either (a sound that is to stay whole, for warp markers). What
+    was at and after `at_s` comes that much later."""
+    if piece.ndim == 1 and x.ndim == 2:
+        piece = np.stack([piece, piece], axis=1)
+    w = _ramp(len(piece), sr)
+    shape = (int(before_s * sr), *x.shape[1:])
+    i = int(at_s * sr)
+    out: np.ndarray[Any, Any] = np.concatenate(
+        [
+            x[:i],
+            np.zeros(shape),
+            piece * (w[:, None] if x.ndim == 2 else w),
+            np.zeros((int(after_s * sr), *x.shape[1:])),
+            x[i:],
+        ]
+    )
+    return out
