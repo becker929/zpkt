@@ -227,6 +227,7 @@ EFFECTS: dict[str, Effect] = {
     "midi.tidy": "move",
     "lane.read": "read",
     "lane.put": "move",
+    "lane.markers": "move",  # warp markers on one clip of a lane: the clip stays whole, its timing moves
     "lane.words": "move",
     # the timeline's own state (zpkt.app.line_commands): a file of the app's, one History row a change
     "line.read": "read",

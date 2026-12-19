@@ -24,6 +24,7 @@ undo and redo are the collage's own. The page makes no sound: Live plays the lan
 
 from __future__ import annotations
 
+import itertools
 import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -97,6 +98,34 @@ def _also(asked: object, sources: dict[str, dict[str, Any]]) -> dict[str, dict[s
             raise BadRequest(f"{Path(new).name} could not be read") from None
         out.setdefault(new, {**sources[like], "seconds": seconds})
     return out
+
+
+def markers(desk: Desk, cmd: Command) -> Reply:
+    """{"track", "at" (the beat a clip of the lane starts on), "markers" ([[seconds into its file, beat into the
+    clip], ...], the first for the file's start), "mode" (a warp mode by name, optional)}: the clip stays whole and
+    is warped through these points (zpkt.live.collage.markers). {"clip", "markers"}."""
+    _, lane, _ = _lane(desk, cmd.args)
+    asked, at, mode = cmd.args.get("markers"), cmd.args.get("at"), cmd.args.get("mode")
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        raise BadRequest("'at' is the beat the clip starts on")
+    points = asked if isinstance(asked, list) else []
+    ok = 2 <= len(points) <= 256 and all(
+        isinstance(m, list) and len(m) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in m)
+        for m in points
+    )
+    if not ok:
+        raise BadRequest("'markers' is 2 to 256 of [seconds into the file, beat into the clip]")
+    if any(b[0] <= a[0] or b[1] <= a[1] for a, b in itertools.pairwise(points)):
+        raise BadRequest("the markers go forward in seconds and in beats")
+    if mode is not None and mode not in live_collage.WARP_MODES:
+        raise BadRequest(f"'mode' is one of {', '.join(live_collage.WARP_MODES)}")
+    try:
+        did = live_collage.markers(
+            desk.conn, lane["index"], float(at), points, mode=None if mode is None else live_collage.WARP_MODES[mode]
+        )
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from None
+    return 200, {"ok": True, "clip": did["clip"], "markers": did["markers"]}
 
 
 def read(desk: Desk, cmd: Command) -> Reply:
@@ -308,4 +337,5 @@ def split_words(desk: Desk, cmd: Command) -> Reply:
 def register(bus: Bus, desk: Desk) -> None:
     effects.register(bus, "lane.read", lambda cmd: read(desk, cmd), touches_live=True)
     effects.register(bus, "lane.put", lambda cmd: put(desk, cmd), touches_live=True)
+    effects.register(bus, "lane.markers", lambda cmd: markers(desk, cmd), touches_live=True)
     effects.register(bus, "lane.words", lambda cmd: split_words(desk, cmd), touches_live=True)

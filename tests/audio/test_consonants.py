@@ -65,3 +65,12 @@ def test_place_sets_a_piece_after_a_quiet_gap() -> None:
     assert np.allclose(y[int(0.46 * SR) : int(0.5 * SR)], 0.0)
     assert abs(y[int(0.51 * SR)] - 0.7) < 1e-9
     assert np.allclose(y[int(0.52 * SR) + 1 :], 0.2)
+
+
+def test_insert_makes_room_and_covers_nothing() -> None:
+    x = np.full(SR, 0.2)
+    y = consonants.insert(x, SR, 0.5, np.full(int(0.02 * SR), 0.7), before_s=0.05, after_s=0.01)
+    assert len(y) == len(x) + int(0.08 * SR)
+    assert np.allclose(y[: int(0.5 * SR)], 0.2) and np.allclose(y[int(0.58 * SR) + 1 :], 0.2)
+    assert np.allclose(y[int(0.5 * SR) : int(0.55 * SR)], 0.0)
+    assert abs(y[int(0.56 * SR)] - 0.7) < 1e-9
