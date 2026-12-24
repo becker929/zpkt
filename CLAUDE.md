@@ -19,6 +19,8 @@ shells where `uv` is not on `PATH`, use `~/.local/bin/uv` or `.venv/bin/python` 
   than one command, add the command to zpkt.live and a row to that table in the same change.
 - **Read `agent/skills/ableton-guide/SKILL.md` before sending code to Live.** Work on copies of sets, keep each
   `hands live exec` call short, and measure the rendered file before saying a render worked.
+- **Read `agent/skills/listening-rounds/SKILL.md` before making versions for a person to choose between.** Start sparse,
+  never guess which sound they mean, run its check script before `round.ready`, and start the wait for the verdict.
 - **Every measurement of the sound goes into the audio log** (Anthony, 7 December 2026: "any measurements we make
   start getting added to this observability. The goal is that the agent knows all about the audio without having
   to bounce, stream, or otherwise recreate"). Code that measures audio (a bounce, a meter, a check, an analysis
