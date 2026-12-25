@@ -26,6 +26,8 @@ Files, beside the step's others (zpkt.app.projects.step_dir):
     round.new {question, bars, versions: {A: {reveal, changed?}}, focus?: [track], stage?}
                                     a new round, building
     round.take {n, key}             render, save and snapshot the version Live has now (Live)
+    round.spread, round.levels, round.take_all
+                                    every version in one export, side by side (zpkt.app.round_strip): the fast way
     round.ready {n}                 the round is ready to hear; a phone notification
     round.verdict {n, pick, why?, stats?}
                                     the person's pick: a key or "="
@@ -199,11 +201,17 @@ def phone_copy(src: Path, dst: Path) -> float:
     import soundfile as sf
 
     data, rate = sf.read(str(src), always_2d=True)
+    write_phone(data, rate, dst)
+    return round(len(data) / rate, 3)
+
+
+def write_phone(data: Any, rate: int, dst: Path) -> None:
+    import soundfile as sf
+
     dst.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(dst), data, rate, subtype="PCM_16")
     # the same samples packed (a third to a half of the size): what the page asks for first, over a phone's link
     sf.write(str(dst.with_suffix(".flac")), data, rate, format="FLAC", subtype="PCM_16")
-    return round(len(data) / rate, 3)
 
 
 def snapshot(set_name: str, into: Path) -> list[str]:
@@ -318,6 +326,7 @@ def verdict(desk: Desk, cmd: Command) -> Reply:
 def restore(desk: Desk, cmd: Command) -> Reply:
     """Put a version back: its saved set over the working one, its step files back, and Live opens the set again,
     dropping what Live had unsaved (the version is what is wanted)."""
+    from zpkt.app import round_strip
     from zpkt.live import config, session
 
     s = desk.settings.set_name
@@ -340,6 +349,7 @@ def restore(desk: Desk, cmd: Command) -> Reply:
     except session.Guard as exc:
         shutil.copy2(backup, path)
         raise BadRequest(f"Live did not open the version: {exc}") from exc
+    round_strip.promote(desk, read_json(src / "take.json") or {})
     desk.forget_arrangement()
     return 200, {"ok": True, "n": n, "key": key, "backup": str(backup)}
 
@@ -374,9 +384,14 @@ def audio_file(set_name: str, rest: str) -> Path | None:
 
 
 def register(bus: Bus, desk: Desk) -> None:
+    from zpkt.app import round_strip
+
     effects.register(bus, "round.read", lambda cmd: read(desk, cmd))
     effects.register(bus, "round.new", lambda cmd: new(desk, cmd))
     effects.register(bus, "round.take", lambda cmd: take(desk, cmd), touches_live=True)
+    effects.register(bus, "round.spread", lambda cmd: round_strip.spread(desk, cmd), touches_live=True)
+    effects.register(bus, "round.levels", lambda cmd: round_strip.levels(desk, cmd), touches_live=True)
+    effects.register(bus, "round.take_all", lambda cmd: round_strip.take_all(desk, cmd), touches_live=True)
     effects.register(bus, "round.ready", lambda cmd: ready(desk, cmd))
     effects.register(bus, "round.verdict", lambda cmd: verdict(desk, cmd))
     effects.register(bus, "round.restore", lambda cmd: restore(desk, cmd), touches_live=True)
