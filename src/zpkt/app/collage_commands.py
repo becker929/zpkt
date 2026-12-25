@@ -158,6 +158,10 @@ def within_song(desk: Desk, at: float) -> None:
     base = max(facts["bars"], target) if target is not None else facts["bars"]
     last = base + ROOM_BARS
     if at >= last * per:
+        from zpkt.app import round_strip
+
+        if round_strip.holds(desk.settings.set_name, at):  # a round's copies lie past the song's end on purpose
+            return
         raise BadRequest(f"bar {int(at // per) + 1} is past the song's end (bar {base}): a clip starts by bar {last}")
 
 
