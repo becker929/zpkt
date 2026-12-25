@@ -50,8 +50,9 @@ The commands and files are in the docstring of `src/zpkt/app/rounds.py`. This is
     gives every version's loudness from one export, so set the clips' gains once, not by trying; `round.take_all {n}`
     renders, cuts and saves them all. Use `round.take` only for versions that differ in a fader, mute, device or
     automation, which the copies share.
-11. **Time a drum sound alone before building on it.** Its weight must arrive with its attack. A kick with a slow swell
-    drags in every pattern, and it looks like a grid problem.
+11. **Time a drum sound before building on it, whole.** Its click must be on the beat. Judge a kick with all its layers
+    and its rumble: in hard techno the low end often peaks well after the click, and a layer heard alone can seem late
+    when the finished sound is not.
 12. **Build from a script kept with the project**, one per round, reusing the last ones. The next round starts from it.
 
 ## Checking and sending
