@@ -1443,7 +1443,9 @@ and free ports. They never touch the running desk, a MiniLab or the real Live. `
 `zpkt.app.rounds` (page `/rounds/`): the Fun Lab's way of working on a song (Anthony, 15 December 2026). A round asks one
 question about a few bars; its versions A, B, C differ in one thing (A is usually the champion). The agent makes each
 version in Live by any means, then `round.take {n, key}` keeps it: a render of the bars (the mix, and each focus track
-alone), the set as saved (`set.als`) and the step's files (`state/`). `round.ready` notifies the phone. The page plays
+alone), the set as saved (`set.als`) and the step's files (`state/`). The fast way, for versions that differ only in
+their clips, is one export for all of them (`zpkt.app.round_strip`): `round.spread {n}` copies the bars once per version
+past the last clip, `round.levels {n, what?}` measures every copy, `round.take_all {n}` renders and cuts. `round.ready` notifies the phone. The page plays
 the versions together on the audio clock, so a key switches at the same point; what each is stays hidden until the
 pick. `round.verdict {n, pick, why}` (a key, or `=` for no difference); `round.restore {n, key}` puts a version's set
 back in Live. Files: `<step folder>/rounds/<NNN>/`. Tools the edits use are wired into `zpkt.live` or `zpkt.audio`

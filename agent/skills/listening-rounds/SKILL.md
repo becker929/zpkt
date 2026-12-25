@@ -38,16 +38,25 @@ The commands and files are in the docstring of `src/zpkt/app/rounds.py`. This is
 6. **Leave `focus` empty** unless the question is about one sound. Each focus track is another render of every version,
    so one focus track about doubles the rendering.
 7. **Check pitch and timing of any sound cut from a recording** before putting it against the others: its tuning against
-   the chord, its notes against the grid, and which stretches fit the key.
+   the chord, its notes against the grid, which stretches fit the key, and, for a
+   drum loop, that it starts on its own beat 1.
 8. **Set levels by what a sound adds in the mix**, not by its loudness alone: a full chord hides a sound that measures
    just as loud as another. When the ear and the meter disagree, the ear is right; find out what the meter missed.
 9. **Work where nothing else is.** Lay versions on lanes you own or on bars past the last clip in the set. Do not move or
    delete the person's own clips.
-10. **Build from a script kept with the project**, one per round, reusing the last ones. The next round starts from it.
+10. **Render every version in one export.** An export costs about 13 s before any audio; nine versions taken one by one,
+    with a few tries at each level, is ten minutes of someone waiting. `round.spread {n}` copies the round's bars once
+    per version past the last clip and answers where each copy begins; change each copy there; `round.levels {n, what}`
+    gives every version's loudness from one export, so set the clips' gains once, not by trying; `round.take_all {n}`
+    renders, cuts and saves them all. Use `round.take` only for versions that differ in a fader, mute, device or
+    automation, which the copies share.
+11. **Time a drum sound alone before building on it.** Its weight must arrive with its attack. A kick with a slow swell
+    drags in every pattern, and it looks like a grid problem.
+12. **Build from a script kept with the project**, one per round, reusing the last ones. The next round starts from it.
 
 ## Checking and sending
 
-11. Take every version, then run the check. It fails on a missing or silent render and on two versions that sound the same:
+13. Take every version, then run the check. It fails on a missing or silent render and on two versions that sound the same:
 
     ```bash
     uv run python agent/skills/listening-rounds/scripts/check_round.py ROUND_FOLDER
@@ -55,20 +64,20 @@ The commands and files are in the docstring of `src/zpkt/app/rounds.py`. This is
 
     `ROUND_FOLDER` is the `folder` that `round.new` returned. Also check what the round claims: that a sound said to be
     gone is gone, and that sections start where they should.
-12. Send it with `round.ready`, then check the page as the phone gets it: the same command with `--page URL`.
-13. **Start a background wait for `ROUND_FOLDER/verdict.json` in the same turn.** Nothing else tells you about the pick.
+14. Send it with `round.ready`, then check the page as the phone gets it: the same command with `--page URL`.
+15. **Start a background wait for `ROUND_FOLDER/verdict.json` in the same turn.** Nothing else tells you about the pick.
     If the answer comes in the chat, stop the wait.
-14. Tell them: the full link, a short table of what each version is, the one thing to listen for, and the quickest order
+16. Tell them: the full link, a short table of what each version is, the one thing to listen for, and the quickest order
     to listen in. Name anything you changed that they did not ask for.
 
 ## After the pick
 
-15. Write their exact words in the project's diary before acting on them, then what they settle: kept, dropped, for later.
-16. **Take the words literally and act on the whole comment.** "Only bars 4 and 5" means those bars, as they sounded.
+17. Write their exact words in the project's diary before acting on them, then what they settle: kept, dropped, for later.
+18. **Take the words literally and act on the whole comment.** "Only bars 4 and 5" means those bars, as they sounded.
     A pick with "the others can be the build-up" is a decision about all of the versions.
-17. A comment about all versions ("too chaotic") means the shared part is wrong. Find what they share first, and
+19. A comment about all versions ("too chaotic") means the shared part is wrong. Find what they share first, and
     remove more than the one thing named if the measurements point to more.
-18. Keep a list of the sounds and what is decided for each. When a loop is approved, go through that list for what is
+20. Keep a list of the sounds and what is decided for each. When a loop is approved, go through that list for what is
     still open before starting the next round.
 
 ## Looking back
