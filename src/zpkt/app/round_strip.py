@@ -41,10 +41,12 @@ GAP_BARS = 1  # of nothing between two copies: tails ring out in it
 OVERHANG = 1.0  # beats: a clip may end this far past its bars without the copies growing by a bar
 PER_CALL = 3  # copies laid in one call to Live, which must answer well within 12 s
 
-READ = """result = {"bar": song.signature_numerator * 4.0 / song.signature_denominator, "tempo": float(song.tempo),
+# as JSON: the Remote Script turns numbers nested this deep into text
+READ = """import json
+result = json.dumps({"bar": song.signature_numerator * 4.0 / song.signature_denominator, "tempo": float(song.tempo),
   "end": max([c.end_time for t in song.tracks if not t.is_foldable for c in t.arrangement_clips] or [0.0]),
   "tracks": [[t.name, bool(t.mute), [[c.start_time, c.end_time] for c in t.arrangement_clips]]
-             for t in song.tracks if not t.is_foldable]}"""
+             for t in song.tracks if not t.is_foldable]})"""
 
 CLEAR = """for t in song.tracks:
     if not t.is_foldable:
@@ -133,7 +135,7 @@ def spread(desk: Desk, cmd: Command) -> Reply:
         raise BadRequest("'tracks' is a list of track names; without it, the tracks that sound")
     if old := r.get("strip"):  # laid again: the copies of the last time go first
         desk.conn.run(CLEAR.format(first=old["first"], last=old["last"]))
-    strip, rows = plan(desk.conn.run(READ), r["bars"], list(r["versions"]), tracks)
+    strip, rows = plan(json.loads(desk.conn.run(READ)), r["bars"], list(r["versions"]), tracks)
     r["strip"] = strip
     rounds.write_json(rounds.folder(s, n) / "round.json", r)
     to = list(strip["at"].values())
