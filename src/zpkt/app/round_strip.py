@@ -160,6 +160,13 @@ def cut(src: Path, into: dict[str, Path], strip: Strip, lo: float, hi: float) ->
     return round(size / rate, 3)
 
 
+def holds(set_name: str, at: float) -> bool:
+    """Is this beat in the newest round's strip? The copies are there only between `spread` and `take_all`."""
+    ns = rounds.numbers(set_name)
+    strip = rounds.load(set_name, ns[-1]).get("strip") if ns else None
+    return strip is not None and strip["first"] <= at < strip["last"]
+
+
 def laid(r: dict[str, Any]) -> Strip:
     if "verdict" in r:
         raise BadRequest(f"round {r['n']} is picked already; start a new round")

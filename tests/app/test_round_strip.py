@@ -66,3 +66,13 @@ def test_take_all_needs_a_strip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     rounds.new(desk, Command(kind="x", args={"question": "q", "bars": [1, 1], "versions": {"A": {"reveal": "x"}}}))
     with pytest.raises(BadRequest, match="spread"):
         round_strip.take_all(desk, Command(kind="x", args={"n": 0}))
+
+
+def test_a_clip_may_go_in_the_strip_only_while_it_is_laid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rounds.projects, "step_dir", lambda name: tmp_path / name)
+    assert not round_strip.holds("song_test", 220)
+    f = rounds.folder("song_test", 0) / "round.json"
+    rounds.write_json(f, {"n": 0, "strip": {"first": 216.0, "last": 540.0}})
+    assert round_strip.holds("song_test", 216) and not round_strip.holds("song_test", 540)
+    rounds.write_json(f, {"n": 0})
+    assert not round_strip.holds("song_test", 220)
