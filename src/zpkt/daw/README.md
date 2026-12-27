@@ -47,7 +47,7 @@ zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, 
    Live's goes along as well: Live has that track anyway, plays its clips itself, and its own EQ there is the
    song's own bits. The set that was in front is opened again once, after the last trip.
 5. **Mixing** (faders, balance, groups, sends, returns, Main) is ours when the parts are ours, and exact: Live's
-   fader and balance law is measured (below).
+   fader and balance law is measured (below), and so is what it does with sends and returns (its own section).
 
 ## Edits and variants
 
@@ -229,6 +229,42 @@ project (`native`) only when every one of them is a measured one; otherwise the 
 before. A native device earns trust like a plug-in, by a check against Live on the rig, under what it is
 ("Eq8 (native)") whatever its track calls it.
 
+## Sends and returns (`returns.py`)
+
+Measured on lab copies of HW002 with eight sends up into its two returns (27 December 2026, Live 12.4, 44.1 kHz;
+the copies are `lab_hw002_sends*.als`, each checked with `zpkt daw check --song`):
+
+- **A send is a plain gain** (the number the set stores: 1 is 0 dB, the bottom is nothing) on the sender's sound
+  **after its fader and balance**. A track that is switched off sends nothing. A return's stem summed this way is
+  Live's to -139 dB.
+- **A return set to "Pre"** takes the sender **before its fader and balance** (after its devices). A track that is
+  switched off still sends nothing. Five senders fitted against Live's stem: the send's own number each, on both
+  sides, -140 dB left. The importer did not read "Pre" before (a project's `pre` on the return).
+- **A return that plays into a track, not into the main, is late there.** Live lines every track up for the main
+  (delay compensation) and lines a return up as if it played straight into the main. Where its output is another
+  track, as in the HW002 template (both returns play into the Premaster), its sound enters that track later than
+  the track's other inputs, by all the delay Live counts between that track's input and the main: **68 samples**
+  into the Premaster (its Limiter's look-ahead of 1.5 ms counts 65 samples, 3 ms 129, 6 ms 257; its oversampled
+  Saturator 3), **582 samples** into any of the buses (514 more for the slowest bus). A device that is switched off
+  counts as before. Without the delay the engine's Premaster was -11 dB from Live's with sends up; with it, exact.
+- **The engine asks Live for that number, once a set.** It does not know what delay Live counts for each of its
+  devices. `returns.measure` writes a copy of the set with every device switched off (each track is then a plain
+  sum and the delays are still the set's), sends one track to each such return, has Live export the copy's tracks
+  over 32 beats and reads the delay off the stems (the return's stem slid along what is left of the track it plays
+  into: the best place must leave less than -60 dB, else there is no answer and the render says so). 20 s, on the
+  first render that needs it; the answer is kept in the project (`late`, a rate each) for as long as the set's
+  tracks and devices are the ones measured, and shown on the progress page.
+- **In a patch set Live makes the delay itself**: a small track with Live's own track delay (in samples) between
+  the return's sound and the stage that hears it, so the stage still gets its input from inside the set and one
+  trip is enough. Where the return's sound is a file already, the engine moves it (a `late` job).
+
+| Lab copy of HW002 | What is in it | Against Live |
+|---|---|---|
+| `lab_hw002_sends_lin` | eight sends up; devices on the returns, the Premaster and the main off | Main -142.6 dB, all 28 files exact (-11.4 dB before) |
+| `lab_hw002_sends_dry` | the same with the Premaster's Saturator and Limiter and the main's devices on | Main -119.3 dB, all 28 exact, one trip (-11.0 dB before) |
+| `lab_hw002_sends_pre` | return B set to Pre, senders off centre, one sender switched off | B-Echo -140.2 dB (-4.7 dB before), A-Space -139.2 dB |
+| `lab_hw002_sends` | Live's Reverb and Echo on the returns | B-Echo (Echo) -139.1 dB; A-Space (Reverb) -22.5 dB, Main -45.2 dB: see Known gaps |
+
 ## Trust: what is checked, and what the verdicts mean
 
 `validate.plugins` runs each hosted plug-in and each native device twice in Live (two separate loads) and once
@@ -293,10 +329,28 @@ in the same set, but a file of ours or one from the cache stops at the end of th
 HW002's premaster then come out up to 0.05 lower (a whole-song check from a warm cache says -80 dB for that reason;
 from an empty cache it says -134 dB). Not fixed yet: every job would have to carry a short tail past its range.
 
+A device of Live's that moves by itself, on a return: Live's Reverb with Chorus or Spin on comes out of a patch
+set as the same reverb with other samples (HW002's return A with sends up: -22.5 dB from Live's own, every band
+within 0.04 dB, the envelope 0.9998; Main -45 dB, "close"). Live repeats its Reverb exactly, also after loading the
+set again, and with Chorus and Spin off the patch set's is exact (-134 dB). The cause is where the sound sits on
+the Reverb's own clock. In its own set Live holds a return's input back in front of the return's devices, by its
+whole delay for that return less one block of 512 samples: 582 samples in all in the HW002 copy, so 70; 579 with
+the buses' Saturators not oversampled, so 67. With the return's input held back by that many samples in front of
+the Reverb and its output taken that much earlier, the patch set's Reverb is Live's to -134 dB in both sets (one
+sample off either way: -52 dB; held back by the 68 the return is late: -48 dB). Not built: the engine would have
+to ask Live for the whole delay as it asks for the return's lateness (the same copy, with the return played into
+a track that nothing else plays into), and a patch set would need the return's stage shifted both ways. Live's
+Echo on the other return is exact as it is.
+
+A return that plays into a track is measured at 44.1 kHz and with returns whose own devices have no delay. A render
+that starts inside the song misses the first samples of such a return (68 in HW002), which come from before its
+range. A set with no audio track (instruments only) cannot be asked: the copy's devices are off, so nothing
+sounds; the render then says that the return plays at once.
+
 Automation of a fader, a track delay and a frozen track are Live's: such a track goes to Live as one stem with its
 own mixer (`Render._whole`). Automation of a device keeps the device with Live. Not done: a track that takes its
-input from another track's output (flagged at import), tempo automation, sends with automation. Sends and returns
-are wired but no song with a send that is up has been checked yet. At 48 kHz the device lab (165 cases: EQ Eight
+input from another track's output (flagged at import), tempo automation, sends with automation, a return that
+sends to another return. At 48 kHz the device lab (165 cases: EQ Eight
 worst -105.6 dB, Utility worst -95.5 dB, both in the DC and 30 Hz corners) and the fade lab (36 cases, exact) are
 measured; a whole song is not, and other rates are not measured at all.
 Edits cannot move or change clips yet.
@@ -314,6 +368,7 @@ Edits cannot move or change clips yet.
 | `host`, `vst2`, `vst3` | plug-in hosting |
 | `native` | Live's EQ Eight and Utility, and a Saturator that is all dry, as measured |
 | `lab` | asking Live how a device sounds: a set with a track a case, and the engine's version against it |
+| `returns` | how late Live plays a return that plays into a track: asking Live, keeping the answer |
 | `livepatch` | patch sets and the door to Live |
 | `validate`, `trust` | our sound against Live's; which plug-ins and devices are ours |
 | `runs`, `logbook`, `cli` | run records, the audio log, `zpkt daw` |

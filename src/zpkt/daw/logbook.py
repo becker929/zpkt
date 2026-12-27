@@ -73,3 +73,18 @@ def checked(project: Project, result: dict[str, Any], file: Path | None = None) 
         set_name=set_name(project), what=what, source=f"{SOURCE}-check", detail="check", numbers=result,
         bars=bars(float(result["start"]), float(result["end"])),
     )  # fmt: skip
+
+
+def late(project: Project, found: dict[int, int], rate: int, file: Path | None = None) -> None:
+    """How many samples late Live plays each return in the track it plays into (zpkt.daw.returns)."""
+    try:
+        log = _log(file)
+    except ImportError:
+        return
+    for ident, samples in found.items():
+        ret = project.track(ident)
+        into = project.track(int(str(ret["out"]).split(":")[1]))
+        log.add_reading(
+            set_name=set_name(project), what=ret["name"], source=f"{SOURCE}-check", detail="delay",
+            numbers={"late_samples": int(samples), "rate": rate, "into": into["name"]},
+        )  # fmt: skip

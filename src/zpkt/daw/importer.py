@@ -358,6 +358,10 @@ def from_als(als: str | Path, folder: str | Path, name: str | None = None) -> Pr
     tempo = _f(main, "DeviceChain/Mixer/Tempo/Manual", 120.0)
     project = Project.new(folder, name or als.stem, tempo)
     tracks = [_track(project, t, TRACK_KINDS[t.tag]) for t in live.findall("Tracks/*") if t.tag in TRACK_KINDS]
+    # A return set to "Pre" takes what is sent to it before the sender's fader and balance.
+    before = [e.get("Value") == "true" for e in live.findall("SendsPre/SendPreBool")]
+    for index, ret in enumerate(t for t in tracks if t["kind"] == "return"):
+        ret["pre"] = index < len(before) and before[index]
     if main is not None:
         main_track = _track(project, main, "main")
         main_track["id"], main_track["name"] = MAIN_ID, "Main"

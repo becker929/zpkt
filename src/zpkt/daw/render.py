@@ -209,6 +209,7 @@ class Render:
         self.jobs: dict[str, dict[str, Any]] = {}
         self._post: dict[int, str | None] = {}
         self._pre: dict[int, str | None] = {}
+        self._unmeasured: list[str] = []
         self._base = [ENGINE, self.start, self.end, rate, self.tempo, *([salt] if salt else [])]  # salt: use no cache
         self.cache = project.dir / "cache"
         self.cache.mkdir(parents=True, exist_ok=True)
@@ -324,6 +325,10 @@ class Render:
                 parts.append((job, 1.0))
         for feeder in self.project.feeders(track):
             fp = self.post(feeder)
+            if fp and feeder["kind"] == "return" and track["kind"] != "main":
+                late = self._late(feeder, track)  # Live lines a return up for the main, not for this track
+                if late:
+                    fp = self._job("late", [fp], feeder, samples=late)
             if fp:
                 parts.append((fp, 1.0))
         if track["kind"] == "return":
@@ -332,7 +337,11 @@ class Render:
                 if sender["kind"] in ("return", "main") or index >= len(sender["sends"]):
                     continue
                 gain = sender["sends"][index]
-                fp = self.post(sender) if gain > MIN_GAIN else None
+                if gain <= MIN_GAIN:
+                    continue
+                # Set to "Pre", a return takes the sender before its fader and balance. A track that is switched
+                # off sends nothing either way. Measured on Live's stems of five senders: exact to -140 dB.
+                fp = (self.pre(sender) if sender["on"] else None) if track.get("pre") else self.post(sender)
                 if fp:
                     parts.append((fp, gain))
         if not parts:
@@ -340,6 +349,25 @@ class Render:
         if len(parts) == 1 and parts[0][1] == 1.0:
             return parts[0][0]
         return self._job("mix", [p[0] for p in parts], track, gains=[p[1] for p in parts])
+
+    def _late(self, ret: dict[str, Any], into: dict[str, Any]) -> int:
+        """How many samples later than the track's other inputs a return's sound enters the track it plays into
+        (zpkt.daw.returns). Live is asked when the project does not know yet."""
+        from zpkt.daw import returns
+
+        found = returns.known(self.project, ret, self.rate)
+        if found is None and hasattr(self.live, "export") and not self._unmeasured:
+            try:
+                found = returns.measure(self.project, self.rate, self.live, self.log).get(ret["id"])
+            except returns.NotMeasured as exc:
+                self._unmeasured.append(str(exc))  # asked once a render: the answer would be the same
+                self.log(f"live  how late the returns are where they play could not be measured: {exc}")
+        if found is None:
+            self.log(
+                f"{ret['name']} plays into {into['name']} at once here; in Live it is late by a delay that has not "
+                "been measured (a render with Live measures it)"
+            )
+        return found or 0
 
     def fork(self, project: Project) -> Render:
         """The same render of another state of the project (a variant: `edits.apply`). The two share their jobs and
@@ -649,6 +677,10 @@ class Render:
         elif job["kind"] == "mix":
             for dep, gain in zip(job["deps"], job["gains"], strict=True):
                 out += self.load(dep) * np.float32(gain)
+        elif job["kind"] == "late":
+            held = int(job["samples"])
+            if held < self.frames:
+                out[:, held:] = self.load(job["deps"][0])[:, : self.frames - held]
         elif job["kind"] == "fader":
             left, right = pan_gains(job["pan"])
             out = self.load(job["deps"][0]) * np.float32(job["volume"])
@@ -712,7 +744,7 @@ class Render:
                 elif job["kind"] == "live":
                     wired = {job["input"], *(k["fp"] for k in job["keys"])}  # what Live can hear inside the set
                     can[fp] = all(linkable(d) if d in wired else have(d) for d in job["deps"])
-                elif job["kind"] in ("mix", "fader"):
+                elif job["kind"] in ("mix", "fader", "late"):
                     can[fp] = all(linkable(d) for d in job["deps"])
             return can[fp]
 
@@ -770,7 +802,7 @@ class Render:
                 if not ready:
                     raise RuntimeError("the render cannot go on: jobs wait on inputs that never arrive")
                 heavy = [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and not arithmetic(self.jobs[fp])]
-                light = [fp for fp in ready if self.jobs[fp]["kind"] in ("clips", "mix", "fader")]
+                light = [fp for fp in ready if self.jobs[fp]["kind"] in ("clips", "mix", "fader", "late")]
                 light += [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and arithmetic(self.jobs[fp])]
                 t0 = time.time()
                 if heavy or light:
