@@ -14,6 +14,7 @@ zpkt daw check song_HW003_drums --song               # Main and every stem again
 zpkt daw check song_HW003_drums --plugins --end 32   # each hosted plug-in against Live
 zpkt daw trust                            # which plug-ins the engine hosts itself
 zpkt daw status                           # running, done, failed; also the page at /daw/ of the app
+zpkt daw clean                            # delete what runs left behind (old trip folders, references, cache)
 ```
 
 ## How a render works
@@ -27,6 +28,9 @@ zpkt daw status                           # running, done, failed; also the page
 3. **The render** (`render.py`) turns stages into jobs. A job's fingerprint is computed from its description (the
    engine version, the range, the clips, the devices' blobs and the fingerprints of its inputs), before any audio
    exists. A job whose file is in `cache/` is not run again: after an edit only what depends on it is rendered.
+   The cache keeps 12 GB a project, giving up what was not used for the longest time (after every render; a
+   `--fresh` run takes its own audio out again), a trip's folder is deleted when its audio has moved into the
+   cache, and `zpkt daw clean` also drops old references. A night of cold renders had left 60 GB behind.
    Jobs of ours run in parallel, one process per plug-in chain.
 4. **Live's stages** (`livepatch.py`) go out in as few trips as possible, because a trip costs about 20 s whatever
    it holds. One trip takes every Live stage whose input we have, and every stage whose input Live can make on the
@@ -62,11 +66,29 @@ is -75.9 dB from Live's.
 | One trip, a track per job | 121 s | -53 dB |
 | One trip, a track per stage, Live's clip and fader rules | 66 to 82 s | **-81.9 dB**, every stem exact but one bus |
 | Live plays the tracks' own clips; its files are renamed into the cache | 62 s | -81.9 dB |
-| The same again, nothing changed | 0.2 s (all from the cache) | |
+| Our own audio is written behind the render's back; only what a goal needs is made | 50 to 54 s | -81.9 dB |
+| The same with `--stay` (the patch set stays in front) | 36 to 41 s | -81.9 dB |
+| One fader changed, warm cache (4 stages back to Live: the song's bus and master chains are Live's) | 40 to 43 s | |
+| The same again, nothing changed | 0.6 s (all from the cache) | |
 
-A cold render is still slower than Live's own. Where a trip's time goes now (measured): 4 s to build the patch
-set, 8 to 10 s for Live to open it, 13 to 15 s of export dialog before the first file, half a second per track,
-and 10 to 14 s to open the song again. Stages in a row on one track that all go to Live are one stage, one track. The gain is after an
+A cold render is still slower than Live's own, and all of what is left is Live. A render says where its time went
+(`of that: Live 35.3 s, the song back in front 13.4 s, our own jobs 0.1 s, writing files 1.1 s`). Inside a trip
+(measured): 3 to 4 s to build the patch set, 6 to 14 s for Live to open it, 22 to 24 s to export ten stages (13 to
+15 s of export dialog before the first file, then about half a second a track), and 13 to 15 s to open the song
+again. `--stay` leaves that last part out: the patch set stays in front and the next render without `--stay`
+brings the song back. Stages in a row on one track that all go to Live are one stage, one track.
+
+What the engine does itself costs a tenth of a second for this song. It used to cost ten: the project folders are
+on an external disk that takes half a second to write a song-length array (46 MB) that a millisecond of arithmetic
+made. So audio made in a run is read from memory and written to the cache in the background, once Live is busy
+with the patch set; the sound before a fader, known from the sound after it, is kept as a note (`<print>.link`,
+a division) instead of a file; a sum that Live did inside a patch set is not made again by us; and the export no
+longer reads every file through to check it (1 to 2 s a trip, 8 s for 15 files the disk has to fetch): `adopt`
+checks each file's length from its header, and the file a render gives out is checked for NaN and infinity.
+
+To get under Live's own time the trip itself has to go, and that means stages the engine does itself: this song
+has no hosted plug-in at all (its ten stages are Live's own devices), so the next step for speed is the same as
+for independence, native versions of Live's devices, checked the way plug-ins are. The gain is after an
 edit, and with variants: only the stages behind an edit are rendered, and many states share one trip.
 
 ## Plug-in hosting
@@ -177,6 +199,7 @@ Edits cannot move or change clips yet.
 | `importer` | `.als` to project |
 | `plan` | stages, coverage |
 | `render` | jobs, cache, parallel run, mixing |
+| `tidy` | what a project's folder may keep: the cache's budget, old trip folders, old references |
 | `edits` | edits to a project and the variants of a render |
 | `host`, `vst2`, `vst3` | plug-in hosting |
 | `livepatch` | patch sets and the door to Live |

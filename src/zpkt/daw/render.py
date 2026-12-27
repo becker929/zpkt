@@ -15,11 +15,13 @@ render's rate, as .npy.
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import json
 import os
 import time
-from collections.abc import Callable, Sequence
-from concurrent.futures import Future, ProcessPoolExecutor, as_completed
+from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, Protocol
@@ -55,6 +57,7 @@ class LiveDoor(Protocol):
         ...
 
 
+HELD_BYTES = 1 << 30  # audio made but not yet written to the cache: more than this is written at once
 EDGE_FADE_S = 0.004  # Live's default fade at a clip's edge
 EDGE_STEP = 32  # Live works the fade out every 32 samples and draws straight lines between
 
@@ -185,6 +188,14 @@ class Render:
         self._base = [ENGINE, self.start, self.end, rate, self.tempo, *([salt] if salt else [])]  # salt: use no cache
         self.cache = project.dir / "cache"
         self.cache.mkdir(parents=True, exist_ok=True)
+        # Audio made in this run is written to the cache behind the render's back (a song-length array takes half
+        # a second on a slow disk, the arithmetic that made it a millisecond) and is read from memory meanwhile.
+        # The writing waits until the disk has nothing better to do (`release`: Live is busy with the patch set,
+        # or the run is over), unless more than HELD_BYTES is waiting.
+        self._memory: dict[str, np.ndarray] = {}
+        self._held: list[str] = []
+        self._writes: dict[str, Future[None]] = {}
+        self._writer = ThreadPoolExecutor(2, thread_name_prefix="daw-cache")
 
     def path(self, fp: str) -> Path:
         """Where the audio of `fp` is, or will be: an array of ours (.npy), or a file Live exported, kept as it
@@ -193,13 +204,65 @@ class Render:
         theirs = ours.with_suffix(".wav")
         return theirs if theirs.exists() and not ours.exists() else ours
 
+    def have(self, fp: str) -> bool:
+        """Is the audio of `fp` made: in the cache, on its way there, or a known sum away from audio that is?"""
+        return fp in self._memory or self.path(fp).exists() or self._link(fp) is not None
+
+    def link(self, fp: str, after: str, left: float, right: float) -> None:
+        """The audio of `fp` is that of `after` with each side divided by a gain: the sound before a fader, known
+        from the sound after it. Only this note is written; the audio is worked out when somebody asks for it
+        (a division), instead of 46 MB a song written on the spot."""
+        note = self.cache / f"{fp}.link"
+        note.write_text(json.dumps({"after": after, "left": left, "right": right}))
+
+    def _link(self, fp: str) -> dict[str, Any] | None:
+        note = self.cache / f"{fp}.link"
+        if not note.exists():
+            return None
+        found: dict[str, Any] = json.loads(note.read_text())
+        return found if self.have(found["after"]) else None
+
+    def release(self) -> None:
+        """Start writing what was made so far to the cache, in the background."""
+        held, self._held[:] = list(self._held), []
+        for fp in held:
+            audio = self._memory.get(fp)
+            if audio is not None:
+                self._writes[fp] = self._writer.submit(self._save, fp, audio)
+
+    def settle(self, fps: Iterable[str] | None = None) -> None:
+        """Wait until the cache holds the files of `fps` (without `fps`: of everything made so far)."""
+        asked = None if fps is None else list(fps)
+        for fp in asked or []:  # known only as a division away from other audio: now it has to be a file
+            if fp not in self._memory and not self.path(fp).exists() and self._link(fp) is not None:
+                self.keep(fp, self.load(fp))
+        self.release()
+        for fp in list(self._writes) if asked is None else asked:
+            write = self._writes.pop(fp, None)
+            if write is not None:
+                write.result()
+
+    def discard(self) -> None:
+        """Take this render's audio out of the cache again: for a run that was told to use none of it (`salt`),
+        whose fingerprints nobody will ever ask for."""
+        self.settle()
+        for fp in self.jobs:
+            for file in self.cache.glob(f"{fp}.*"):
+                file.unlink(missing_ok=True)
+
     def adopt(self, fp: str, file: Path) -> None:
-        """A 32-bit float WAV at the render's rate becomes the audio of `fp`. No copy: the file moves."""
+        """A 32-bit float WAV at the render's rate and of its length becomes the audio of `fp`. No copy: the file
+        moves. Only its header is read: the length says whether Live exported what was asked for."""
         import soundfile as sf
 
         info = sf.info(file)
         if info.samplerate != self.rate:
             raise RuntimeError(f"{file.name} is at {info.samplerate} Hz, not {self.rate}")
+        if abs(info.frames - self.frames) > 0.05 * self.rate:
+            raise RuntimeError(
+                f"{file.name} is {info.frames / self.rate:.2f} s long, not {self.frames / self.rate:.2f} s: "
+                "Live exported something else than it was asked for"
+            )
         try:
             file.replace(self.cache / f"{fp}.wav")
         except OSError:  # another volume: copy
@@ -268,6 +331,8 @@ class Render:
         out_dir = self.project.dir / "renders"
         out_dir.mkdir(exist_ok=True)
         audio = self.load(fp) if fp else np.zeros((2, self.frames), dtype=np.float32)
+        if not np.isfinite(audio).all():  # a stem of Live's is taken by its header alone; what goes out is looked at
+            raise RuntimeError(f"{name} has NaN or infinite samples: a stage upstream blew up; render it --fresh")
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
         file = out_dir / f"{safe}_{self.start:g}-{self.end:g}_{(fp or 'silent')[:8]}.wav"
         sf.write(file, audio.T, self.rate, subtype="FLOAT")
@@ -446,12 +511,34 @@ class Render:
     # ---- running it --------------------------------------------------------------------------------------------------
 
     def load(self, fp: str) -> np.ndarray:
+        """The audio of `fp`. Not to be changed in place: it may be the one copy that is on its way to the cache."""
+        held = self._memory.get(fp)
+        if held is not None:
+            return held
+        file = self.path(fp)
+        if file.exists():
+            with contextlib.suppress(OSError):
+                os.utime(file)  # used now: the cache gives up what was not used for the longest time
+        else:
+            note = self._link(fp)
+            if note is not None:
+                gains = np.array([[note["left"]], [note["right"]]], dtype=np.float32)
+                return np.asarray(self.load(note["after"]) / gains, dtype=np.float32)
         return host.read_audio(self.path(fp), self.frames)
 
     def keep(self, fp: str, audio: np.ndarray) -> None:
+        audio = np.ascontiguousarray(audio, dtype=np.float32)
+        audio.setflags(write=False)
+        self._memory[fp] = audio
+        self._held.append(fp)
+        if sum(self._memory[f].nbytes for f in self._held if f in self._memory) > HELD_BYTES:
+            self.release()
+
+    def _save(self, fp: str, audio: np.ndarray) -> None:
         tmp = self.cache / f"{fp}.tmp.npy"
-        np.save(tmp, np.ascontiguousarray(audio, dtype=np.float32))
-        tmp.replace(self.path(fp))
+        np.save(tmp, audio)
+        tmp.replace(self.cache / f"{fp}.npy")
+        self._memory.pop(fp, None)  # from here on it is read from the file
 
     def _light(self, job: dict[str, Any]) -> None:
         """The jobs that are plain arithmetic: placing clips, summing, the fader."""
@@ -539,8 +626,7 @@ class Render:
         on a plug-in of ours, or on anything but its input (a key, an earlier take), waits for a later trip."""
         can: dict[str, bool] = {}
 
-        def have(fp: str) -> bool:
-            return self.path(fp).exists()
+        have = self.have
 
         def linkable(fp: str) -> bool:
             if fp not in can:
@@ -582,22 +668,39 @@ class Render:
         for name in targets:
             track = self.project.track(name)
             wanted[track["name"]] = self.post(track) if stage == "post" else self.pre(track)
-        order = self.needed([fp for fp in wanted.values() if fp] + list(extra))
-        todo = [fp for fp in order if not self.path(fp).exists()]
+        goals = [fp for fp in wanted.values() if fp] + list(extra)
+        order = self.needed(goals)
+
+        def missing() -> list[str]:
+            """What still has to be made: a goal that is not there, and what a job that has to be made needs.
+            A sum that Live did inside a patch set, on the way to a stage that is now done, is nobody's need."""
+            must: set[str] = set()
+            stack = list(goals)
+            while stack:
+                fp = stack.pop()
+                if fp not in must and not self.have(fp):
+                    must.add(fp)
+                    stack.extend(self.jobs[fp]["deps"])
+            return [fp for fp in order if fp in must]
+
+        todo = missing()
         counts = {"jobs": len(order), "cached": len(order) - len(todo), "ours": 0, "live": 0, "light": 0, "waves": 0}
         record: list[dict[str, Any]] = []
+        spent = {"ours": 0.0, "live": 0.0, "back": 0.0, "files": 0.0}  # seconds: where the run's time went
         self.log(f"{len(order)} jobs, {counts['cached']} already in the cache")
         pool: ProcessPoolExecutor | None = None
         try:
             while todo:
-                ready = [fp for fp in todo if all(self.path(d).exists() for d in self.jobs[fp]["deps"])]
+                ready = [fp for fp in todo if all(self.have(d) for d in self.jobs[fp]["deps"])]
                 if not ready:
                     raise RuntimeError("the render cannot go on: jobs wait on inputs that never arrive")
                 heavy = [fp for fp in ready if self.jobs[fp]["kind"] == "ours"]
                 light = [fp for fp in ready if self.jobs[fp]["kind"] in ("clips", "mix", "fader")]
+                t0 = time.time()
                 if heavy or light:
                     futures: dict[Future[dict[str, Any]], str] = {}
                     if heavy:
+                        self.settle(d for fp in heavy for d in self.jobs[fp]["deps"])  # a host reads files
                         pool = pool or ProcessPoolExecutor(self.workers, mp_context=get_context("spawn"))
                         futures = {pool.submit(host.run_chain, self._ours(self.jobs[fp])): fp for fp in heavy}
                     for fp in light:
@@ -609,27 +712,35 @@ class Render:
                         counts["ours"] += 1
                         record.append({"track": job["track_name"], **answer, "output": job["fp"]})
                         self.log(f"ours  {job['track_name']}: {len(job['devices'])} devices, {answer['seconds']} s")
+                    spent["ours"] += time.time() - t0
                 else:
                     wave = self._wave(todo)
                     if self.live is None:
                         raise NeedsLive([self.jobs[fp] for fp in todo if self.jobs[fp]["kind"] == "live"])
-                    t0 = time.time()
                     self.log(f"live  wave {counts['waves'] + 1}: {len(wave)} stages")
                     self.live.run(wave, self)
                     counts["live"] += len(wave)
                     counts["waves"] += 1
                     record.append({"wave": counts["waves"], "stages": len(wave), "seconds": round(time.time() - t0, 1)})
-                todo = [fp for fp in todo if not self.path(fp).exists()]
+                    spent["live"] += time.time() - t0
+                todo = missing()
         finally:
             if pool:
                 pool.shutdown()
+            self.release()  # while Live opens the song again, the disk is ours
             if counts["waves"] and self.live is not None:
+                t0 = time.time()
                 self.live.close()
+                spent["back"] = time.time() - t0
+        t0 = time.time()
         files = {name: self.write(name, made) for name, made in wanted.items()}
+        self.settle()
+        spent["files"] = time.time() - t0
         return {
             "files": files,
             "fingerprints": wanted,
             "counts": counts,
             "record": record,
+            "spent": {k: round(v, 1) for k, v in spent.items()},
             "seconds": round(time.time() - began, 2),
         }
