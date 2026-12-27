@@ -218,6 +218,33 @@ def test_the_progress_page_reads_the_runs(project: Project, tmp_path: Path, monk
     assert get("/", "POST").code == 405 and get("/other").code == 404
 
 
+def test_the_progress_page_answers_json_a_browser_reads(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runs, "home", lambda: tmp_path / "home")
+    monkeypatch.setattr(trust, "path", lambda: tmp_path / "home" / "trust.json")
+    runs.register(project)
+    silence = float("-inf")  # the difference from Live is digital silence: Python writes it as -Infinity
+    check = {"track": "a", "verdict": "exact", "residual_db": silence, "at": "2026-12-27 10:20"}
+    (project.dir / validate.LEDGER).write_text(json.dumps({"a|0-32": check}, indent=1))
+    assert validate.ledger(project)["a|0-32"]["residual_db"] == silence
+    with runs.Run(project, "check") as run:
+        run.echo = False
+        run.result(tracks=[{"residual_fitted_db": silence, "residual_shifted_db": float("nan")}])
+    request = Request("GET", "/daw/state.json", "/state.json", {}, lambda _n: None, None)
+    body = daw_adapter.DawMount().handle(request).body
+
+    def refuse(constant: str) -> None:
+        raise ValueError(f"{constant} is not JSON")
+
+    state = json.loads(body, parse_constant=refuse)["projects"][0]
+    assert state["checks"] == [
+        {"what": "a", "plugin": False, "song": False, "range": "0-32", "verdict": "exact", "residual_db": None,
+         "at": "2026-12-27 10:20"}
+    ]  # fmt: skip
+    assert state["runs"][0]["result"] == {"tracks": [{"residual_fitted_db": None, "residual_shifted_db": None}]}
+
+
 def test_the_command_line_reads_its_arguments() -> None:
     args = cli.parse_args(["render", "song", "--track", "a", "--track", "b", "--end", "32", "--no-live"])
     assert (args.track, args.start, args.end, args.no_live) == (["a", "b"], 0.0, 32.0, True)

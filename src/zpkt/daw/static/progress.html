@@ -37,6 +37,8 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 const cls = v => (v || "").startsWith("same") ? "same" : (v || "").split(" ")[0];
 const ago = t => { const s = Date.now() / 1000 - t; return s < 90 ? Math.round(s) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; };
 const took = r => r.ended ? Math.round(r.ended - r.began) + " s" : ago(r.began).replace(" ago", "");
+// A difference of digital silence has no number in JSON: it comes as null, with the verdict "exact".
+const level = c => c.residual_db != null ? Number(c.residual_db).toFixed(1) + " dB" : (c.verdict || "").startsWith("exact") ? "-∞ dB" : "";
 const open = new Set();
 function run(r) {
   const lines = r.lines.slice(r.state === "running" ? -14 : -8).join("\n");
@@ -51,7 +53,7 @@ function project(p) {
   const t = p.totals, share = t.devices ? 100 * t.devices_ours / t.devices : 0;
   const live = Object.entries(p.live_devices).slice(0, 8).map(([k, v]) => `${esc(k)} ×${v}`).join(" · ");
   const row = c => `<div class="row"><span class="tag ${cls(c.verdict)}">${esc((c.verdict || "").split(" (")[0])}</span>
-    <span class="grow">${esc(c.what)}</span><span class="dim">${c.residual_db == null ? "" : Number(c.residual_db).toFixed(1) + " dB"}</span></div>`;
+    <span class="grow">${esc(c.what)}</span><span class="dim">${level(c)}</span></div>`;
   const late = (p.late || []).map(r => `${esc(r.name)} into ${esc(r.into)}: ${r.samples == null ? "not asked yet" : r.samples + " samples"}`).join(" · ");
   const whole = p.checks.filter(c => c.song), song = whole.map(row).join("");
   const checks = p.checks.filter(c => !c.song).map(row).join("");
@@ -68,15 +70,19 @@ function project(p) {
     ${checks ? `<h2>ours against Live</h2><div class="card">${checks}</div>` : ""}`;
 }
 async function tick() {
-  try {
-    const s = await (await fetch("state.json", {cache: "no-store"})).json();
+  const at = document.getElementById("at");
+  let reply;
+  try { reply = await fetch("state.json", {cache: "no-store"}); } catch (e) { at.textContent = "not reachable"; return; }
+  try {  // the server answered: whatever fails from here on is the data's or the page's, and says so
+    if (!reply.ok) throw new Error("state.json: " + reply.status);
+    const s = await reply.json();
     document.querySelectorAll("details[data-id]").forEach(d => d.open ? open.add(d.dataset.id) : open.delete(d.dataset.id));
     const trust = s.trust.map(p => `<div class="row"><span class="tag ${p.ours ? "ours" : "livehost"}">${p.ours ? "ours" : "Live"}</span>
       <span class="grow">${esc(p.name)}</span><span class="dim">${esc(p.worst.split(" (")[0])} · ${p.checks}</span></div>`).join("");
     document.getElementById("out").innerHTML = (s.projects.map(project).join("") || '<div class="card dim">no projects yet</div>')
       + (trust ? `<h2>plug-ins and Live's devices of our own</h2><div class="card">${trust}</div>` : "");
-    document.getElementById("at").textContent = new Date().toLocaleTimeString();
-  } catch (e) { document.getElementById("at").textContent = "not reachable"; }
+    at.textContent = new Date().toLocaleTimeString();
+  } catch (e) { at.textContent = e.message; }
 }
 tick(); setInterval(tick, 4000);
 </script>

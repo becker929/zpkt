@@ -1,7 +1,7 @@
 """The DAW adapter: the progress page of zpkt.daw, under /daw.
 
     /daw/              the page: what is running, done and failed (and why), the latest lines, coverage, verdicts
-    /daw/state.json    the same, as data
+    /daw/state.json    the same, as data (strict JSON: a level of -inf dB, digital silence, is null there)
 
 It only reads the files zpkt.daw writes (zpkt.daw.runs, the validation ledger, the trust file), so it shows a run
 from any process and sends no Command.
@@ -10,6 +10,7 @@ from any process and sends no Command.
 from __future__ import annotations
 
 import json
+import math
 from importlib import resources
 from typing import Any
 
@@ -75,6 +76,17 @@ def state() -> dict[str, Any]:
     return {"projects": projects, "trust": plugins}
 
 
+def finite(value: Any) -> Any:
+    """The same data with None for every float JSON has no word for (inf, -inf, nan)."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: finite(v) for key, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [finite(v) for v in value]
+    return value
+
+
 class DawMount:
     def handle(self, request: Request) -> MountReply:
         if request.method not in ("GET", "HEAD"):
@@ -83,7 +95,8 @@ class DawMount:
             page = resources.files("zpkt.daw").joinpath("static/progress.html").read_bytes()
             return MountReply(200, page, "text/html; charset=utf-8")
         if request.rest == "/state.json":
-            return MountReply(200, json.dumps(state(), default=str).encode())
+            # Python would write -Infinity and NaN, which no browser reads: the page then fails as a whole.
+            return MountReply(200, json.dumps(finite(state()), default=str, allow_nan=False).encode())
         return MountReply(404, b"not found", "text/plain")
 
 
