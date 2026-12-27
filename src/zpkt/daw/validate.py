@@ -254,6 +254,7 @@ def song(
             sample_rate=rate,
             tempo=project.tempo,
             silent_ok=True,
+            pace="quick",
         )
 
     export("main.wav", "Main")

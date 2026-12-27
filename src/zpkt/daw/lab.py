@@ -157,7 +157,14 @@ def run(project: Project, cases: dict[str, list[dict[str, Any]]], out: Path, rat
         session.open_set(client, name, save_current=bool(front) and not is_patch(front), timeout_s=300.0)
         try:
             live_render.export(
-                client, out / "x.wav", 0.0, length, mode="All Individual Tracks", bits=32, sample_rate=rate
+                client,
+                out / "x.wav",
+                0.0,
+                length,
+                mode="All Individual Tracks",
+                bits=32,
+                sample_rate=rate,
+                pace="quick",
             )
         finally:
             back = source.stem if not front or is_patch(front) else front

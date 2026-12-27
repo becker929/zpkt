@@ -8,7 +8,7 @@
 -- panel's filename field, which has no name/description to target directly.
 --
 -- Usage (hands.live.render.export runs it; `hands live export` from a shell):
---   osascript export_audio.applescript <absOutPath> [fileType] [bitDepth] [sampleRate] [lengthBars] [trackMode] [startBar]
+--   osascript export_audio.applescript <absOutPath> [fileType] [bitDepth] [sampleRate] [lengthBars] [trackMode] [startBar] [pace]
 --
 --   item 1  absOutPath   REQUIRED absolute path, e.g. /tmp/render.wav
 --                        For a multi-file trackMode (see below), this is used
@@ -29,6 +29,18 @@
 --                         marker/edit cursor currently sits, NOT bar 0 -- a
 --                         near-silent bounce is often just a start position
 --                         with no content there, not an isolation bug.
+--
+--   item 8  pace          "steady" (default) | "quick". Steady waits a fixed
+--                         time after each step for the interface to be ready
+--                         (7 s of waiting an export, measured 27 Dec 2026).
+--                         Quick asks the interface instead (`ready`): is the
+--                         dialog drawn, does the Go-to-folder field have the
+--                         keys, did the Save panel arrive in the folder, does
+--                         the name field hold the name. It never types or
+--                         presses before its question is answered yes, and it
+--                         errors (nothing saved) where steady would go on
+--                         blind: the caller then closes the dialogs and tries
+--                         again at the steady pace.
 --
 -- Returns the output path (or prefix, for a multi-file trackMode) on success;
 -- errors on timeout / failure.
@@ -82,6 +94,12 @@
 -- Resolved at runtime (Apple Silicon vs Intel Homebrew vs PATH). See resolveCliclick.
 property cliclickPath : "cliclick"
 
+-- The pace (item 8): see `settle`. `tick` is the seconds between two looks at the interface.
+property quick : false
+property tick : 0.3
+property wantText : "" -- what a text field must hold for `ready` to say yes
+property wantFolder : "" -- the folder the Save panel must show
+
 -- This script moves the physical pointer (cliclick on the Save panel). Its caller,
 -- hands.live.render.export, parks the pointer on the main display afterwards, on
 -- success and on error alike.
@@ -105,6 +123,16 @@ on doExport(argv)
 	if (count of argv) ≥ 5 then set lengthBars to ((item 5 of argv) as integer)
 	if (count of argv) ≥ 6 then set trackMode to item 6 of argv
 	if (count of argv) ≥ 7 then set startBar to ((item 7 of argv) as integer)
+	set quick to false
+	set tick to 0.3
+	if (count of argv) ≥ 8 then
+		if (item 8 of argv) is "quick" then
+			set quick to true
+			set tick to 0.05
+		else if (item 8 of argv) is not "steady" then
+			error "Unknown pace: " & (item 8 of argv)
+		end if
+	end if
 	set isMultiFile to (trackMode is "All Individual Tracks") or (trackMode is "Selected Tracks Only")
 
 	-- derive directory + filename
@@ -155,7 +183,7 @@ on doExport(argv)
 	if (item 1 of bd) < 0 then error "Unknown bit depth: " & bitDepth
 
 	tell application "Live" to activate
-	delay 0.5
+	my settle(0.5, "front")
 
 	-- close any leftover export / save dialog so we start clean. Raise first:
 	-- a stray dialog left behind by a prior run can be BEHIND the main Live
@@ -180,7 +208,7 @@ on doExport(argv)
 		keystroke "r" using {command down, shift down}
 	end tell
 	if not my waitForWindow("Export Audio/Video", 12) then error "Export dialog did not open"
-	delay 0.6
+	my settle(0.6, "dialog")
 	my raiseExportWindow()
 
 	-- which track(s) to render FIRST: selecting a track/mode can reset the
@@ -213,22 +241,24 @@ on doExport(argv)
 
 	-- native Save panel
 	if not my waitForWindow("Save", 20) then error "Save panel did not appear"
-	delay 0.7
+	my settle(0.7, "panel")
 
 	-- navigate to target directory via Go-to-folder (Cmd+Shift+G)
 	tell application "System Events" to tell process "Live"
 		set frontmost to true
 		keystroke "g" using {command down, shift down}
 	end tell
-	delay 0.8
+	if not my settle(0.8, "goto") then error "quick: the Go-to-folder field did not take the keys"
 	tell application "System Events" to tell process "Live"
 		keystroke theDir
 	end tell
-	delay 0.4
+	set wantText to theDir
+	my settle(0.4, "typed") -- a no is not an error: the field may show its own completion; `went` decides
 	tell application "System Events" to tell process "Live"
 		key code 36 -- return / Go
 	end tell
-	delay 0.8
+	set wantFolder to my lastPart(theDir)
+	if not my settle(0.8, "went") then error "quick: the Save panel did not arrive in " & theDir
 
 	-- set the filename: click the field explicitly (avoids typing into the file
 	-- list and triggering type-select), select all, type the name
@@ -240,7 +270,10 @@ on doExport(argv)
 		set cx to (item 1 of pp) + ((item 1 of ps) div 2)
 		set cy to (item 2 of pp) + ((item 2 of ps) div 2)
 	end tell
-	if cliclickPath is "" then
+	set wantText to theName
+	if quick and my ready("named") then
+		-- the panel kept the name of the export before this one, and it is the name wanted: nothing to type
+	else if cliclickPath is "" then
 		-- no cliclick: focus the field and set its value through accessibility
 		tell application "System Events" to tell process "Live"
 			set nf to (first text field of (splitter group 1 of window "Save") whose description is "text field")
@@ -250,21 +283,21 @@ on doExport(argv)
 		end tell
 	else
 		my clickAt(cx, cy)
-		delay 0.3
+		if not my settle(0.3, "namefocus") then error "quick: the Save panel's name field did not take the keys"
 		tell application "System Events" to tell process "Live"
 			keystroke "a" using {command down}
 			delay 0.2
 			keystroke theName
 		end tell
 	end if
-	delay 0.4
+	if not my settle(0.4, "named") then error "quick: the Save panel's name field does not hold " & theName
 
 	-- commit
 	tell application "System Events" to tell process "Live"
 		set sg to splitter group 1 of window "Save"
 		perform action "AXPress" of (first button of sg whose title is "Save")
 	end tell
-	delay 1.0
+	my settle(1.0, "answered")
 
 	-- handle "replace existing?" confirmation if it appears
 	tell application "System Events" to tell process "Live"
@@ -298,10 +331,17 @@ on doExport(argv)
 				end tell
 			end try
 			if gone then exit repeat
-			delay 1
-			set elapsed to elapsed + 1
+			if quick then
+				delay 0.1
+				set elapsed to elapsed + 0.1
+			else
+				delay 1
+				set elapsed to elapsed + 1
+			end if
 		end repeat
-		delay 1.0 -- let the last file's write settle
+		-- let the last file's write settle. Quick leaves that to its caller, which waits until Live's
+		-- temporary file (AbletonTmp-*) is gone from the folder: Live writes there and renames.
+		if not quick then delay 1.0
 		return outPath
 	end if
 
@@ -311,17 +351,77 @@ on doExport(argv)
 	repeat while elapsed < 120
 		try
 			do shell script "/bin/test -s " & quoted form of actualOutPath
-			delay 0.5 -- let the write settle
+			if not quick then delay 0.5 -- let the write settle (quick: the file has its name once it is whole)
 			return actualOutPath
 		end try
-		delay 1
-		set elapsed to elapsed + 1
+		if quick then
+			delay 0.1
+			set elapsed to elapsed + 0.1
+		else
+			delay 1
+			set elapsed to elapsed + 1
+		end if
 	end repeat
 	error "Timed out (120s) waiting for export file: " & actualOutPath
 end doExport
 
 
 -- ---- helpers -------------------------------------------------------------
+
+-- After a step: steady waits `secs` seconds; quick asks `ready(what)` every `tick` until the answer is yes, for at
+-- most three times as long as steady waits (and never under 3 s). Returns whether the interface is ready: always
+-- yes at the steady pace, which does not ask.
+on settle(secs, what)
+	if not quick then
+		delay secs
+		return true
+	end if
+	set longest to secs * 3
+	if longest < 3 then set longest to 3
+	set waited to 0
+	repeat while waited < longest
+		if my ready(what) then return true
+		delay tick
+		set waited to waited + tick
+	end repeat
+	return my ready(what)
+end settle
+
+-- Is the interface where the next step needs it? One question a step (asked at the quick pace only).
+on ready(what)
+	try
+		with timeout of 3 seconds
+			tell application "System Events" to tell process "Live"
+				if what is "front" then return frontmost
+				if what is "dialog" then return exists pop up button 4 of group 1 of window "Export Audio/Video"
+				if what is "panel" then return exists (first text field of splitter group 1 of window "Save" whose description is "text field")
+				if what is "goto" then return focused of text field 1 of sheet 1 of window "Save"
+				if what is "typed" then return (value of text field 1 of sheet 1 of window "Save" as text) is wantText
+				if what is "went" then
+					if exists sheet 1 of window "Save" then return false
+					if wantFolder is "" then return true
+					return (value of pop up button 1 of splitter group 1 of window "Save" as text) is wantFolder
+				end if
+				if what is "namefocus" then return focused of (first text field of splitter group 1 of window "Save" whose description is "text field")
+				if what is "named" then return (value of (first text field of splitter group 1 of window "Save" whose description is "text field") as text) is wantText
+				if what is "answered" then return (not (exists window "Save")) or (exists sheet 1 of window "Save")
+			end tell
+		end timeout
+	end try
+	return false
+end ready
+
+-- The last part of a path: the name the Save panel shows for the folder it is in.
+on lastPart(thePath)
+	set tid to AppleScript's text item delimiters
+	set AppleScript's text item delimiters to "/"
+	set parts to text items of thePath
+	set AppleScript's text item delimiters to tid
+	repeat with i from (count of parts) to 1 by -1
+		if (item i of parts) is not "" then return (item i of parts)
+	end repeat
+	return ""
+end lastPart
 
 on ftIndex(v)
 	ignoring case
@@ -460,8 +560,8 @@ on waitForWindow(winName, timeoutSecs)
 				if exists window winName then return true
 			end tell
 		end timeout
-		delay 0.3
-		set t to t + 0.3
+		delay tick
+		set t to t + tick
 	end repeat
 	return false
 end waitForWindow

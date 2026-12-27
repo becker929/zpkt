@@ -602,3 +602,12 @@ def test_a_render_without_a_trip_brings_the_song_back_after_one_that_stayed(
     live["front"] = "another_song"  # a person opened something else in between: their set stays
     livepatch.Door().close()
     assert opened == ["song_x"] and not note.exists()
+
+
+def test_a_set_just_opened_exports_its_whole_arrangement() -> None:
+    from zpkt.daw import livepatch
+
+    assert livepatch.whole_song(0.0, 192.0, 192.0)  # nothing has to be selected, and the patch set stays as it was
+    assert not livepatch.whole_song(0.0, 192.0, 190.0)  # the set's last clip ends before the range does
+    assert not livepatch.whole_song(0.0, 64.0, 192.0)  # a track of Live's own plays on after the range
+    assert not livepatch.whole_song(16.0, 192.0, 192.0)  # the range starts inside the song

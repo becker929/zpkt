@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -73,6 +74,34 @@ def test_retries_only_when_nothing_was_written(monkeypatch, tmp_path):
     fake = FakeExportDialog(monkeypatch, [(False, True), (True, False)])
     assert render.export(MockTransport(), tmp_path / "all.wav", 0.0, 8.0) == [tmp_path / "all.wav"]
     assert fake.closed == 1 and len(fake.calls) == 2 and len(fake.selected) == 2
+
+
+def test_the_quick_pace_is_for_the_first_try_only(monkeypatch, tmp_path):
+    fake = FakeExportDialog(monkeypatch, [(False, True), (True, False)])
+    out = tmp_path / "all.wav"
+    assert render.export(MockTransport(), out, 0.0, 8.0, pace="quick") == [out]
+    steady = (str(out), "WAV", "32", "44100", "0", "Main", "-1")
+    assert [args for _script, args in fake.calls] == [(*steady, "quick"), steady]  # it gave up: the next is steady
+    with pytest.raises(ValueError, match="steady or quick"):
+        render.export(MockTransport(), tmp_path / "other.wav", pace="fast")
+
+
+def test_a_quick_export_waits_until_lives_temporary_file_is_gone(monkeypatch, tmp_path):
+    fake = FakeExportDialog(monkeypatch, [(True, False)])
+    (tmp_path / "AbletonTmp-0007").write_bytes(b"old")  # left by an export long ago: not this one's
+    os.utime(tmp_path / "AbletonTmp-0007", (1, 1))
+    writing = tmp_path / "AbletonTmp-0000"
+    writing.write_bytes(b"RIFF")
+    looks = []
+
+    def sleep(seconds):
+        looks.append(seconds)
+        if len(looks) == 3:
+            writing.unlink()  # Live renamed it: the file is whole
+
+    monkeypatch.setattr(render.time, "sleep", sleep)
+    assert render.export(MockTransport(), tmp_path / "all.wav", pace="quick") == [tmp_path / "all.wav"]
+    assert looks == [0.05, 0.05, 0.05] and len(fake.calls) == 1
 
 
 def test_nothing_written_stops_and_still_parks(monkeypatch, tmp_path):
