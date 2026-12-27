@@ -138,7 +138,11 @@ def _current(key: str) -> Project:
 def _again(project: Project, keep_edits: bool = True) -> Project:
     """Import the project's set again; the project's own edits are made again on top (or dropped)."""
     made = project.data.get("edits", []) if keep_edits else []
+    late = project.data.get("late")  # how late Live plays its returns: holds while the tracks and devices do
     project = importer.from_als(project.data["source"]["als"], project.dir, project.data["name"])
+    if late:
+        project.data["late"] = late
+        project.save()
     if made:
         edits.keep(project, made)
     runs.register(project)

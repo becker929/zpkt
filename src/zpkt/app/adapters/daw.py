@@ -20,7 +20,7 @@ PREFIX = "/daw"
 
 
 def state() -> dict[str, Any]:
-    from zpkt.daw import plan, runs, trust, validate
+    from zpkt.daw import plan, returns, runs, trust, validate
 
     projects: list[dict[str, Any]] = []
     plan.use_trust(trust.trusted())
@@ -50,6 +50,14 @@ def state() -> dict[str, Any]:
                 "folder": str(folder),
                 "totals": cover["totals"],
                 "live_devices": cover["live_devices"],
+                "late": [  # the returns that play into a track, and how late Live plays them there (None: not asked)
+                    {
+                        "name": ret["name"],
+                        "into": returns.target(project, ret)["name"],
+                        "samples": returns.known(project, ret, 44100),
+                    }
+                    for ret in returns.into_tracks(project)
+                ],
                 "runs": runs.recent(project, 12),
                 "checks": checks,
             }

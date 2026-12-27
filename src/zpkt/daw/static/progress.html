@@ -52,6 +52,7 @@ function project(p) {
   const live = Object.entries(p.live_devices).slice(0, 8).map(([k, v]) => `${esc(k)} ×${v}`).join(" · ");
   const row = c => `<div class="row"><span class="tag ${cls(c.verdict)}">${esc((c.verdict || "").split(" (")[0])}</span>
     <span class="grow">${esc(c.what)}</span><span class="dim">${c.residual_db == null ? "" : Number(c.residual_db).toFixed(1) + " dB"}</span></div>`;
+  const late = (p.late || []).map(r => `${esc(r.name)} into ${esc(r.into)}: ${r.samples == null ? "not asked yet" : r.samples + " samples"}`).join(" · ");
   const whole = p.checks.filter(c => c.song), song = whole.map(row).join("");
   const checks = p.checks.filter(c => !c.song).map(row).join("");
   return `<h2>${esc(p.name)}</h2>
@@ -60,7 +61,8 @@ function project(p) {
       <div><b>${t.live_stages}</b>stages to Live</div>
       <div><b>${t.all_ours} / ${t.sounding}</b>tracks with no Live</div></div>
       <div class="bar"><i style="width:${share}%"></i></div>
-      <div class="dim">still Live's: ${live}</div></div>
+      <div class="dim">still Live's: ${live}</div>
+      ${late ? `<div class="dim">returns Live plays late: ${late}</div>` : ""}</div>
     <div class="card">${p.runs.map(run).join("") || '<span class="dim">no runs yet</span>'}</div>
     ${song ? `<h2>the whole song against Live's own export · beats ${esc(whole[0].range)} · ${esc(whole[0].at || "")}</h2><div class="card">${song}</div>` : ""}
     ${checks ? `<h2>ours against Live</h2><div class="card">${checks}</div>` : ""}`;

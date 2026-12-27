@@ -333,6 +333,9 @@ class Builder:
         if job["kind"] == "mix":
             self._bus(job, list(zip(job["deps"], job["gains"], strict=True)), fader=self._fader_over(fp))
             return self.at[fp]
+        if job["kind"] == "late":
+            self._late(job)
+            return self.at[fp]
         raise PatchError(f"a {job['kind']} job cannot be done inside Live")
 
     def _bus(self, job: dict[str, Any], parts: list[tuple[str, float]], fader: dict[str, Any] | None) -> None:
@@ -350,6 +353,17 @@ class Builder:
             self.names[job["fp"]] = name
             self.at[job["fp"]] = (ident, POST_MIXER)
         self._feed(track, ident, name, parts)
+
+    def _late(self, job: dict[str, Any]) -> None:
+        """A track that hears the job's input and plays it on a number of samples later: Live's own track delay.
+        Its export is not taken (the engine moves the audio itself afterwards, which costs nothing)."""
+        track = self._new_shell(f"dl{len(self.at):03d}", None)
+        ident = self._place(track)
+        provider, tap = self.where(job["deps"][0])
+        self._hear(track, provider, tap)
+        _set(track, "TrackDelay/Value", int(job["samples"]))
+        _set(track, "TrackDelay/IsValueSampleBased", "true")
+        self.at[job["fp"]] = (ident, POST_MIXER)
 
     def _feed(self, track: ET.Element, ident: str, name: str, parts: list[tuple[str, float]]) -> None:
         """The track hears the sum of `parts` (each a fingerprint and a gain)."""
@@ -629,6 +643,41 @@ class Door:
         shutil.rmtree(work, ignore_errors=True)  # its audio moved into the cache; the rest was only for the trip
         self.waves.append(wave)
         render.log(f"live  {wave['build_s']} s to build, {wave['open_s']} s to open, {wave['export_s']} s to export")
+
+    def spare(self, names: tuple[str, str]) -> str:
+        """The one of two set names that Live does not have in front (it will not open that one again)."""
+        from zpkt.live import session
+
+        front, _guessed = session.front_set()
+        return next(n for n in names if n != front)
+
+    def export(self, project: Any, name: str, start: float, end: float, rate: int, out: Path) -> None:
+        """Open the set `name`, written beside the project's set, and export each of its tracks: `out`'s name
+        with the track's after it. The set stays in front; `close` brings the song back."""
+        from zpkt.live import config, session
+        from zpkt.live import render as live_render
+        from zpkt.live.app_transport import via_app
+
+        began = time.time()
+        source = Path(project.data["source"]["als"])
+        if config.rig().set_path(name).resolve() != (source.parent / f"{name}.als").resolve():
+            raise PatchError(f"Live would open {config.rig().set_path(name)} for {name}, not the set just made")
+        front, _guessed = session.front_set()
+        if self.front is None:
+            self.front = (left_behind() or source.stem) if is_patch(front) else front
+        client = via_app("cli")
+        try:
+            session.open_set(client, name, save_current=not is_patch(front), timeout_s=300.0)
+        except session.Guard as exc:
+            self._recover(client, front)
+            self.close()
+            raise PatchError(f"Live did not open {name} ({exc}); see the end of Live's Log.txt") from exc
+        try:
+            live_render.export(client, out, start, end - start, mode="All Individual Tracks", bits=32, sample_rate=rate)
+        except BaseException:
+            self.close()
+            raise
+        self.waves.append({"asked": name, "seconds": round(time.time() - began, 1)})
 
     def _recover(self, client: Any, front: str) -> None:
         """Live refused the patch set: it shows a message over an empty set. Close the message (Return) and open
