@@ -1,4 +1,5 @@
-"""Which plug-ins the engine may host itself: the ones whose sound has been checked against Live's.
+"""Which plug-ins, and which of Live's own devices, the engine may do itself: the ones whose sound has been checked
+against Live's.
 
     trust.load()                      # {"Dist COLDFIRE (vst2)": {"ours": True, "checks": 3, "worst": "exact", ...}}
     trust.update(results)             # after zpkt.daw.validate.plugins: fold the new verdicts in
@@ -27,6 +28,10 @@ def path() -> Path:
 
 
 def key(device: dict[str, Any]) -> str:
+    """The name a device earns trust under: a plug-in by its name and kind, a device of Live's that the engine has
+    its own version of (zpkt.daw.native) by what it is, whatever its track calls it."""
+    if device.get("native") is not None and device["kind"] == "live":
+        return f"{device['tag']} (native)"
     return f"{device['name']} ({device['kind']})"
 
 
@@ -47,7 +52,7 @@ def update(results: Iterable[dict[str, Any]], file: Path | None = None) -> dict[
     file = file or path()
     book = load(file)
     for r in results:
-        name = f"{r['device']} ({r['kind']})"
+        name = r.get("key") or f"{r['device']} ({r['kind']})"
         row = book.setdefault(name, {"checks": {}, "override": None})
         row["checks"][f"{r['track']}|{r['index']}|{r['start']:g}-{r['end']:g}"] = {
             "verdict": r["verdict"],

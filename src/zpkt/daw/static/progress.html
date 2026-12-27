@@ -72,7 +72,7 @@ async function tick() {
     const trust = s.trust.map(p => `<div class="row"><span class="tag ${p.ours ? "ours" : "livehost"}">${p.ours ? "ours" : "Live"}</span>
       <span class="grow">${esc(p.name)}</span><span class="dim">${esc(p.worst.split(" (")[0])} · ${p.checks}</span></div>`).join("");
     document.getElementById("out").innerHTML = (s.projects.map(project).join("") || '<div class="card dim">no projects yet</div>')
-      + (trust ? `<h2>plug-ins</h2><div class="card">${trust}</div>` : "");
+      + (trust ? `<h2>plug-ins and Live's devices of our own</h2><div class="card">${trust}</div>` : "");
     document.getElementById("at").textContent = new Date().toLocaleTimeString();
   } catch (e) { document.getElementById("at").textContent = "not reachable"; }
 }

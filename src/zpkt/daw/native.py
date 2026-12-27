@@ -1,0 +1,288 @@
+"""Live's own devices, done by the engine itself: the ones whose arithmetic was measured in Live and is repeated here.
+
+    settings = native.read(element)          # at import: what the device is set to, or None when the engine has
+                                             # no version of it or it is set to something that was not measured
+    out = native.run(settings, audio, rate)  # float32 stereo in, float32 stereo out
+
+How they were measured (zpkt.daw.lab): a set with one track a case, each a probe (an impulse on each side, noise,
+a step, a ramp) through one device with chosen settings, exported by Live. The impulse responses give the filters exactly;
+the noise says whether the whole signal agrees. Every setting below is within -110 dB of Live on its lab cases
+(tests/daw/data/live_devices.npz holds Live's responses, and the tests hold the engine to them). A native device
+still has to pass a check against Live on the rig before the plan uses it (zpkt.daw.trust, "Eq8 (native)").
+
+EQ Eight (`Eq8`), as Live 12 does it:
+
+- Every band is a biquad of the Audio EQ Cookbook (Robert Bristow-Johnson), worked out in double precision at the
+  rate of the export: the 12 dB cuts, bell, notch and shelves with the stored frequency, gain and Q.
+- A shelf's Q is not the stored one: Q' = 1/sqrt(2) + log10(Q + 1 - 1/sqrt(2)). (In a set with
+  `Live8ShelfScaleLegacyMode` it is Q / 4.)
+- A 48 dB cut is four cookbook 12 dB sections at the same frequency with the Qs of an eighth-order Butterworth
+  filter, each times k = 1 + 0.6060485 * log10(Q * sqrt(2)).
+- Adaptive Q multiplies a bell's Q by factor ** (|gain in dB| - 6), factor 1.12 as stored; shelves only when the
+  set says `AdaptiveQAffectsShelves` (after the shelf's own Q rule). Cuts and notches are not touched.
+- Scale multiplies every band's gain (before adaptive Q looks at it); the output gain is in dB.
+- Stereo mode uses each band's first settings on both sides; left/right uses the second settings on the right;
+  mid/side filters (L+R)/2 with the first and (L-R)/2 with the second.
+- Not taken: oversampling on (`Precision` 1), which sounds different near the top of the spectrum.
+
+Utility (`StereoGain`), in this order: the DC filter (a cookbook 12 dB low cut at 5 Hz with a Q of 0.5), phase
+switches, channel mode (left, stereo, right, swap), then mid and side: width scales the side (mono: no side; with
+the mid/side balance on, the mid is min(1, 2 - b) and the side min(1, b)), bass mono high-passes the side with a
+third-order Butterworth filter at its frequency, then the balance (the mixer's own sine law, unity in the middle),
+the gain and mute. A Utility that is only a gain (17 of the 20 in the two HW songs) is one multiplication in single
+precision and comes out bit for bit as Live's; with width or balance in play it is within -110 dB (Live's balance
+is up to 3 millionths under the sine law, as a table read between its entries would be). Not taken: the legacy
+mode. On a step or a ramp the DC filter is within -90 dB of Live, not
+-110: Live's own rounding shows there, and no setting of the filter comes closer.
+
+Saturator: only with dry/wet at the bottom (0, or the 9e-13 a dragged knob stores), where Live passes the input
+on bit for bit, oversampling on or off (three buses of each HW song are set so). With oversampling off its curves have no memory (the output is a function of
+the input sample alone: soft sine is sin(pi/2 x), the sinoid fold the same without a ceiling, and analog clip is
+the input itself up to 0.3), but every Saturator in our songs is oversampled, and that filter is not measured.
+"""
+
+from __future__ import annotations
+
+import math
+import xml.etree.ElementTree as ET
+from typing import Any
+
+import numpy as np
+from scipy import signal
+
+LOW_CUT_48, LOW_CUT_12, LOW_SHELF, BELL, NOTCH, HIGH_SHELF, HIGH_CUT_12, HIGH_CUT_48 = range(8)
+BUTTERWORTH_8 = tuple(1.0 / (2.0 * math.cos(math.pi * (2 * k + 1) / 16.0)) for k in range(4))
+STEEP_Q = 0.6060485  # measured: the 48 dB cuts' section Qs grow by this per decade of Q
+ROOT_HALF = 1.0 / math.sqrt(2.0)
+ALL_DRY = 1e-9  # a dry/wet this low is all dry: a knob dragged to the bottom stores 9e-13, far under a file's last bit
+DC_HZ = 5.0  # Utility's DC filter: a 12 dB cut here with a Q of a half
+
+
+def _value(dev: ET.Element, path: str, default: str = "") -> str:
+    found = dev.find(path)
+    if found is None:
+        return default
+    manual = found.find("Manual")
+    return (manual if manual is not None else found).get("Value", default)
+
+
+def _on(dev: ET.Element, path: str) -> bool:
+    return _value(dev, path, "false") == "true"
+
+
+def _number(dev: ET.Element, path: str, default: float) -> float:
+    return float(_value(dev, path, repr(default)))
+
+
+def _bands(dev: ET.Element, side: str) -> list[dict[str, float]]:
+    out = []
+    for i in range(8):
+        at = f"Bands.{i}/{side}"
+        if dev.find(at) is not None and _on(dev, f"{at}/IsOn"):
+            out.append(
+                {
+                    "mode": int(_value(dev, f"{at}/Mode", "3")),
+                    "freq": _number(dev, f"{at}/Freq", 1000.0),
+                    "gain": _number(dev, f"{at}/Gain", 0.0),
+                    "q": _number(dev, f"{at}/Q", ROOT_HALF),
+                }
+            )
+    return out
+
+
+def _read_eq8(dev: ET.Element) -> dict[str, Any] | None:
+    if _value(dev, "Precision", "0") != "0":
+        return None  # oversampling: not measured
+    channels = int(_value(dev, "Mode", "0"))
+    if channels not in (0, 1, 2):
+        return None
+    first, second = _bands(dev, "ParameterA"), _bands(dev, "ParameterB") if channels else []
+    if any(not 0 <= b["mode"] <= 7 or b["q"] <= 0 or b["freq"] <= 0 for b in first + second):
+        return None
+    return {
+        "device": "Eq8",
+        "channels": channels,
+        "scale": _number(dev, "Scale", 1.0),
+        "gain_db": _number(dev, "GlobalGain", 0.0),
+        "adaptive": _on(dev, "AdaptiveQ"),
+        "factor": _number(dev, "AdaptiveQFactor", 1.12),
+        "shelves": _on(dev, "AdaptiveQAffectsShelves"),
+        "legacy": _on(dev, "Live8ShelfScaleLegacyMode"),
+        "bands": first,
+        "bands_b": second,
+    }
+
+
+def _read_utility(dev: ET.Element) -> dict[str, Any] | None:
+    if _on(dev, "LegacyMode"):
+        return None  # not measured
+    channels = int(_value(dev, "ChannelMode", "1"))
+    if channels not in (0, 1, 2, 3):
+        return None
+    return {
+        "device": "StereoGain",
+        "dc": _on(dev, "DcFilter"),
+        "invert_l": _on(dev, "PhaseInvertL"),
+        "invert_r": _on(dev, "PhaseInvertR"),
+        "channels": channels,
+        "width": _number(dev, "StereoWidth", 1.0),
+        "ms_on": _on(dev, "MidSideBalanceOn"),
+        "ms": _number(dev, "MidSideBalance", 1.0),
+        "mono": _on(dev, "Mono"),
+        "bass_mono": _on(dev, "BassMono"),
+        "bass_freq": _number(dev, "BassMonoFrequency", 120.0),
+        "balance": _number(dev, "Balance", 0.0),
+        "gain": _number(dev, "Gain", 1.0),
+        "mute": _on(dev, "Mute"),
+    }
+
+
+def _read_saturator(dev: ET.Element) -> dict[str, Any] | None:
+    """Only a Saturator that is all dry: it passes its input on untouched, whatever its curve is set to."""
+    wet = _number(dev, "DryWet", 1.0)
+    if not 0.0 <= wet <= ALL_DRY:
+        return None  # its curves are Live's (all of ours are oversampled, and the oversampler is not measured)
+    if _on(dev, "PreDcFilter") or _number(dev, "PostDrive", 0.0) != 0.0 or _value(dev, "PostClip", "0") != "0":
+        return None  # not measured: these may reach the dry signal too
+    return {"device": "Saturator", "wet": wet}
+
+
+READERS = {"Eq8": _read_eq8, "StereoGain": _read_utility, "Saturator": _read_saturator}
+
+
+def read(dev: ET.Element) -> dict[str, Any] | None:
+    """What this device of Live's is set to, for `run`; None when the engine leaves it to Live."""
+    reader = READERS.get(dev.tag)
+    try:
+        return reader(dev) if reader else None
+    except ValueError:
+        return None  # a setting that does not read as a number: Live knows what it means
+
+
+# ---- EQ Eight ---------------------------------------------------------------------------------------------------------
+
+
+def cookbook(mode: int, freq: float, gain_db: float, q: float, rate: float) -> list[float]:
+    """One biquad of the Audio EQ Cookbook as b0 b1 b2 1 a1 a2 (a section for scipy's sosfilt)."""
+    w = 2.0 * math.pi * freq / rate
+    cs, alpha, a = math.cos(w), math.sin(w) / (2.0 * q), 10.0 ** (gain_db / 40.0)
+    if mode == LOW_CUT_12:
+        b, den = [(1 + cs) / 2, -(1 + cs), (1 + cs) / 2], [1 + alpha, -2 * cs, 1 - alpha]
+    elif mode == HIGH_CUT_12:
+        b, den = [(1 - cs) / 2, 1 - cs, (1 - cs) / 2], [1 + alpha, -2 * cs, 1 - alpha]
+    elif mode == BELL:
+        b, den = [1 + alpha * a, -2 * cs, 1 - alpha * a], [1 + alpha / a, -2 * cs, 1 - alpha / a]
+    elif mode == NOTCH:
+        b, den = [1.0, -2 * cs, 1.0], [1 + alpha, -2 * cs, 1 - alpha]
+    elif mode == LOW_SHELF:
+        s = 2.0 * math.sqrt(a) * alpha
+        b = [a * ((a + 1) - (a - 1) * cs + s), 2 * a * ((a - 1) - (a + 1) * cs), a * ((a + 1) - (a - 1) * cs - s)]
+        den = [(a + 1) + (a - 1) * cs + s, -2 * ((a - 1) + (a + 1) * cs), (a + 1) + (a - 1) * cs - s]
+    elif mode == HIGH_SHELF:
+        s = 2.0 * math.sqrt(a) * alpha
+        b = [a * ((a + 1) + (a - 1) * cs + s), -2 * a * ((a - 1) + (a + 1) * cs), a * ((a + 1) + (a - 1) * cs - s)]
+        den = [(a + 1) - (a - 1) * cs + s, 2 * ((a - 1) - (a + 1) * cs), (a + 1) - (a - 1) * cs - s]
+    else:
+        raise ValueError(f"no cookbook filter for band mode {mode}")
+    return [b[0] / den[0], b[1] / den[0], b[2] / den[0], 1.0, den[1] / den[0], den[2] / den[0]]
+
+
+def eq8_sections(settings: dict[str, Any], bands: list[dict[str, float]], rate: float) -> np.ndarray:
+    """The biquads of these bands, in order, as an array for sosfilt (no rows: nothing to do)."""
+    rows = []
+    for band in bands:
+        mode, freq, q = int(band["mode"]), band["freq"], band["q"]
+        gain = band["gain"] * settings["scale"]
+        if mode in (LOW_CUT_48, HIGH_CUT_48):
+            k = 1.0 + STEEP_Q * math.log10(q / ROOT_HALF)
+            one = LOW_CUT_12 if mode == LOW_CUT_48 else HIGH_CUT_12
+            rows += [cookbook(one, freq, 0.0, section * k, rate) for section in BUTTERWORTH_8]
+            continue
+        shelf = mode in (LOW_SHELF, HIGH_SHELF)
+        if shelf:
+            q = q / 4.0 if settings["legacy"] else ROOT_HALF + math.log10(q + 1.0 - ROOT_HALF)
+        if settings["adaptive"] and (mode == BELL or (shelf and settings["shelves"])):
+            q *= settings["factor"] ** (abs(gain) - 6.0)
+        if mode in (BELL, LOW_SHELF, HIGH_SHELF) and gain == 0.0:
+            continue  # no gain: the band does nothing
+        rows.append(cookbook(mode, freq, gain, q, rate))
+    return np.array(rows, dtype=np.float64).reshape(-1, 6)
+
+
+def _filtered(sections: np.ndarray, audio: np.ndarray) -> np.ndarray:
+    return np.asarray(signal.sosfilt(sections, audio, axis=-1)) if len(sections) else audio
+
+
+def run_eq8(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+    first = eq8_sections(settings, settings["bands"], rate)
+    if settings["channels"] == 0:
+        out = _filtered(first, audio)
+    else:
+        second = eq8_sections(settings, settings["bands_b"], rate)
+        if settings["channels"] == 1:
+            out = np.stack([_filtered(first, audio[0]), _filtered(second, audio[1])])
+        else:
+            mid = _filtered(first, (audio[0] + audio[1]) / 2.0)
+            side = _filtered(second, (audio[0] - audio[1]) / 2.0)
+            out = np.stack([mid + side, mid - side])
+    if settings["gain_db"] == 0.0:
+        return np.asarray(out)
+    # The output gain is a multiplication in single precision, as Live does it: with no band on, the result is
+    # Live's bit for bit.
+    return np.asarray(out, dtype=np.float32) * np.float32(10.0 ** (settings["gain_db"] / 20.0))
+
+
+# ---- Utility ----------------------------------------------------------------------------------------------------------
+
+
+def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+    if settings.get("dc"):
+        block = np.array([cookbook(LOW_CUT_12, DC_HZ, 0.0, 0.5, rate)])
+        audio = np.asarray(signal.sosfilt(block, audio, axis=-1))
+    left = -audio[0] if settings["invert_l"] else audio[0]
+    right = -audio[1] if settings["invert_r"] else audio[1]
+    if settings["channels"] == 0:
+        right = left
+    elif settings["channels"] == 2:
+        left = right
+    elif settings["channels"] == 3:
+        left, right = right, left
+    shaped = settings["mono"] or settings["ms_on"] or settings["width"] != 1.0 or settings["bass_mono"]
+    if not (shaped or settings.get("dc") or settings["balance"] != 0.0):
+        # Only a gain (and switches): one multiplication in single precision, as Live does it. Bit for bit Live's.
+        single = np.float32(0.0 if settings["mute"] else settings["gain"])
+        return np.stack([left, right]).astype(np.float32) * single
+    mid, side = (left + right) / 2.0, (left - right) / 2.0
+    if settings["mono"]:
+        side = np.zeros_like(side)
+    elif settings["ms_on"]:
+        mid, side = mid * min(1.0, 2.0 - settings["ms"]), side * min(1.0, settings["ms"])
+    else:
+        side = side * settings["width"]
+    if settings["bass_mono"] and not settings["mono"]:
+        high = signal.butter(3, settings["bass_freq"], "highpass", fs=rate, output="sos")
+        side = np.asarray(signal.sosfilt(high, side))
+    angle = (settings["balance"] + 1.0) * math.pi / 4.0
+    gain = 0.0 if settings["mute"] else settings["gain"]
+    return np.stack(
+        [
+            (mid + side) * (math.sqrt(2.0) * math.cos(angle) * gain),
+            (mid - side) * (math.sqrt(2.0) * math.sin(angle) * gain),
+        ]
+    )
+
+
+def run_saturator(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+    if settings["wet"] > ALL_DRY:
+        raise ValueError("only a Saturator that is all dry is the engine's")
+    return audio
+
+
+RUNNERS = {"Eq8": run_eq8, "StereoGain": run_utility, "Saturator": run_saturator}
+
+
+def run(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+    """The device's sound: `audio` (2 x frames) through it, at the rate of the render. Double precision inside, as
+    Live does it; float32 out."""
+    out = RUNNERS[settings["device"]](settings, np.asarray(audio, dtype=np.float64), float(rate))
+    return np.ascontiguousarray(out, dtype=np.float32)

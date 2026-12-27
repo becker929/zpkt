@@ -3,8 +3,9 @@
     stages = plan.stages(track)      # [{"by": "ours" | "live", "devices": [...], "source": bool, "keys": [...]}, ...]
     report = plan.coverage(project)  # per track and in total: how much is ours, how many Live stages, what blocks
 
-A stage is a run of neighbouring devices with one owner. Hosted plug-ins (VST2, VST3, AU) the rig trusts (`use_trust`, zpkt.daw.trust) and meters are ours;
-Live's own devices, racks and Max devices are Live's, as are warped or repitched clips and Live's instruments (the
+A stage is a run of neighbouring devices with one owner. Hosted plug-ins (VST2, VST3, AU) and the devices of Live's
+that the engine has its own version of (zpkt.daw.native: EQ Eight, Utility) are ours when the rig trusts them
+(`use_trust`, zpkt.daw.trust), and so are meters; Live's other devices, racks and Max devices are Live's, as are warped or repitched clips and Live's instruments (the
 stage then starts at the track's own clips: `source`). A device that is switched off is left out. A track the engine
 cannot take apart yet (`whole`: automation it does not play, a delay, an input tapped from another track) is asked
 of Live as one stem.
@@ -28,8 +29,9 @@ def use_trust(names: set[str] | None) -> None:
 
 
 def hosted(device: dict[str, Any]) -> bool:
-    """Is this device rendered by the engine's own hosts?"""
-    if device["kind"] not in PLUGIN_KINDS or device["automated"]:
+    """Is this device rendered by the engine: a plug-in in its own hosts, or a device of Live's in its own version
+    (zpkt.daw.native, with the settings the importer could read)?"""
+    if device["automated"] or not (device["kind"] in PLUGIN_KINDS or device.get("native") is not None):
         return False
     return _trusted is None or trust.key(device) in _trusted
 
@@ -46,7 +48,7 @@ def source(track: dict[str, Any]) -> str:
     if all(c["kind"] == "audio" for c in clips):
         return "clips" if all(c["plain"] for c in clips) else "live"
     first = next((d for d in track["devices"] if d["on"] and d["kind"] != "pass"), None)
-    if first and hosted(first) and track["kind"] == "midi":
+    if first and hosted(first) and first.get("native") is None and track["kind"] == "midi":
         return "midi"
     return "live"
 
@@ -106,10 +108,10 @@ def coverage(project: Project) -> dict[str, Any]:
         for d in track["devices"]:
             if not d["on"]:
                 continue
-            if d["kind"] == "live":
+            if d["kind"] == "live" and not hosted(d):
                 live_tags[d["tag"]] = live_tags.get(d["tag"], 0) + 1
-            elif d["kind"] in PLUGIN_KINDS:
-                key = f"{d['name']} ({d['kind']})"
+            elif d["kind"] in PLUGIN_KINDS or d["kind"] == "live":
+                key = trust.key(d)
                 plugins[key] = plugins.get(key, 0) + 1
     sounding = [r for r in rows if r["clips"] or r["devices"] or r["kind"] in ("main", "group", "return")]
     return {

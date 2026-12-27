@@ -16,7 +16,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw.model import Project, sha
+from zpkt.daw import native
+from zpkt.daw.model import MAIN_ID, Project, sha
 
 TRACK_KINDS = {"AudioTrack": "audio", "MidiTrack": "midi", "GroupTrack": "group", "ReturnTrack": "return"}
 SHORTEST_FADE_S = 0.004  # Live's default fade at a clip's edge
@@ -190,6 +191,10 @@ def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) 
             out["kind"] = "pass"
     if out["kind"] in ("vst2", "vst3", "au") and not out.get("path"):
         out["kind"], out["missing"] = "live", True  # not installed where we look: Live still knows where it is
+    elif out["kind"] == "live":
+        settings = native.read(dev)  # a device of Live's the engine has its own version of, as it is set here
+        if settings is not None:
+            out["native"] = settings
     if out["kind"] == "live":
         for side in dev.iter("SideChain"):
             target = _v(side, "RoutedInput/Routable/Target")
@@ -335,7 +340,7 @@ def from_als(als: str | Path, folder: str | Path, name: str | None = None) -> Pr
     tracks = [_track(project, t, TRACK_KINDS[t.tag]) for t in live.findall("Tracks/*") if t.tag in TRACK_KINDS]
     if main is not None:
         main_track = _track(project, main, "main")
-        main_track["id"], main_track["name"] = 0, "Main"
+        main_track["id"], main_track["name"] = MAIN_ID, "Main"
         # Main's mixer also holds the tempo and the time signature: they are not the fader's automation.
         moved = _automated(main)
         tempo_target = main.find("DeviceChain/Mixer/Tempo/AutomationTarget")

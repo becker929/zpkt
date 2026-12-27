@@ -19,6 +19,7 @@ import contextlib
 import copy
 import json
 import os
+import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
@@ -28,7 +29,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from zpkt.daw import host, importer, plan
+from zpkt.daw import host, importer, native, plan
 from zpkt.daw.model import Project, fingerprint
 
 RATE = 44100
@@ -60,6 +61,18 @@ class LiveDoor(Protocol):
 HELD_BYTES = 1 << 30  # audio made but not yet written to the cache: more than this is written at once
 EDGE_FADE_S = 0.004  # Live's default fade at a clip's edge
 EDGE_STEP = 32  # Live works the fade out every 32 samples and draws straight lines between
+
+
+def arithmetic_device(device: dict[str, Any]) -> bool:
+    """Is this a device of Live's that the engine has its own version of (zpkt.daw.native)?"""
+    return device["kind"] == "live" and device.get("native") is not None
+
+
+def arithmetic(job: dict[str, Any]) -> bool:
+    """Is this stage of ours nothing but Live's devices in the engine's own version? Then no plug-in has to be
+    opened for it and it is worked out here, not in a worker of its own."""
+    devices = job.get("devices") or []
+    return bool(devices) and all(arithmetic_device(d) for d in devices)
 
 
 def same(thing: dict[str, Any]) -> str:
@@ -349,8 +362,14 @@ class Render:
         if signal is None and src in ("none", "clips"):
             stages = []  # nothing plays into it
         run: dict[str, Any] | None = None  # stages in a row that Live gets, as one stage: one track of a patch set
+        by_index = {d["index"]: d for d in track["devices"]}
         for i, stage in enumerate(stages):
             to_live = stage["by"] == "live" or bool(run) or bool(signal and self.from_live(signal))
+            if not to_live and i + 1 < len(stages) and stage["devices"]:
+                # Devices of Live's in our own version, right before a stage of Live's: Live has this track anyway,
+                # so it plays the track's own clips through its own devices. Those are the song's own bits, and
+                # no file of ours has to be written for Live and analysed by it.
+                to_live = all(arithmetic_device(by_index[k]) for k in stage["devices"])
             if self.merge and to_live:
                 # A plug-in of ours behind a stage of Live's goes to Live with it: hosting it would cut Live's work
                 # in two trips, and Live's rendering of a plug-in is the reference anyway.
@@ -417,33 +436,47 @@ class Render:
         """Jobs that run one hosted plug-in of the track both ways on the signal that really reaches it: in our
         host ("ours") and in Live, twice ("live", "live2": how close Live is to itself; the second waits for the
         first, so it is rendered by another load of Live). A track nothing plays into in this range is fed
-        `probe` instead, some other signal of the song."""
-        signal = self._input(track) or (probe if plan.source(track) != "midi" else None)
-        for i, stage in enumerate(plan.stages(track)):
-            if index not in stage["devices"]:
-                signal = self._stage(track, stage, signal, first=i == 0)
-                continue
-            if stage["by"] != "ours":
-                raise ValueError(f"device {index} of {track['name']} is not one the engine hosts")
-            at = stage["devices"].index(index)
-            first = i == 0
-            before = stage["devices"][:at]
-            if not (first and plan.source(track) == "midi"):
-                # No notes play here, so the plug-in hears the probe. An instrument or a MIDI effect before it has
-                # nothing to do with that (and Live quits on a set with an instrument behind audio): leave it out.
-                by_index = {d["index"]: d for d in track["devices"]}
-                audio = [importer.role_of(self.project, by_index[k]) == "audio" for k in before]
-                before = before[len(audio) - audio[::-1].index(False) :] if False in audio else before
-            if before:
-                signal = self._stage(track, stage, signal, first=first, only=before)
-                first = False
-            live = self._stage(track, stage, signal, first=first, only=[index], by="live")
-            return {
-                "ours": self._stage(track, stage, signal, first=first, only=[index]),
-                "live": live,
-                "live2": self._stage(track, stage, signal, first=first, only=[index], by="live", take=1, after=live),
-            }
-        raise ValueError(f"{track['name']} has no active device {index}")
+        `probe` instead, some other signal of the song; so is an audio device on a track that makes its own
+        sound (notes, or clips only Live can play) but has none of it in this range."""
+        src = plan.source(track)
+        roles = {d["index"]: importer.role_of(self.project, d) for d in track["devices"]}
+        own = src in ("midi", "live")  # the track makes its own sound: nothing is fed to the top of its chain
+        plays = any(c["end"] > self.start and c["start"] < self.end for c in track["clips"])
+        signal = None if own else self._input(track)
+        stages = plan.stages(track)
+        mine = next((i for i, s in enumerate(stages) if index in s["devices"]), None)
+        if mine is None or stages[mine]["by"] != "ours":
+            raise ValueError(f"device {index} of {track['name']} is not one the engine hosts")
+        # Nothing reaches the chain in this range: an audio device then hears the probe. It enters behind the last
+        # stage that makes sound from notes or clips of its own: such a stage has nothing to do with the probe, and
+        # Live quits on a set that puts an instrument behind audio.
+        lent = bool(signal is None and not (own and plays) and probe and roles[index] == "audio")
+        enters = 0
+        if lent:
+            signal = probe
+            makers = [
+                i for i, s in enumerate(stages[:mine]) if s["source"] or any(roles[k] != "audio" for k in s["devices"])
+            ]
+            enters = makers[-1] + 1 if makers else 0
+        for i, stage in enumerate(stages[:mine]):
+            if i >= enters:
+                signal = self._stage(track, stage, signal, first=i == 0 and not lent)
+        stage = stages[mine]
+        first = mine == 0 and not lent
+        before = stage["devices"][: stage["devices"].index(index)]
+        if not (first and src == "midi"):
+            # No notes play here: an instrument or a MIDI effect before the device in its own stage is left out too.
+            audio = [roles[k] == "audio" for k in before]
+            before = before[len(audio) - audio[::-1].index(False) :] if False in audio else before
+        if before:
+            signal = self._stage(track, stage, signal, first=first, only=before)
+            first = False
+        live = self._stage(track, stage, signal, first=first, only=[index], by="live")
+        return {
+            "ours": self._stage(track, stage, signal, first=first, only=[index]),
+            "live": live,
+            "live2": self._stage(track, stage, signal, first=first, only=[index], by="live", take=1, after=live),
+        }
 
     def post(self, track: dict[str, Any]) -> str | None:
         """The fingerprint of what the track sends on, after its fader and balance (None: silent)."""
@@ -535,14 +568,24 @@ class Render:
             self.release()
 
     def _save(self, fp: str, audio: np.ndarray) -> None:
-        tmp = self.cache / f"{fp}.tmp.npy"
+        # A name of this writer's own: two renders of one project (two runs, or one after another that was cut
+        # short) can be writing the same sound at once, and each has to move its own file into place.
+        tmp = self.cache / f"{fp}.{os.getpid()}-{threading.get_ident()}.tmp.npy"
         np.save(tmp, audio)
         tmp.replace(self.cache / f"{fp}.npy")
         self._memory.pop(fp, None)  # from here on it is read from the file
 
     def _light(self, job: dict[str, Any]) -> None:
-        """The jobs that are plain arithmetic: placing clips, summing, the fader."""
+        """The jobs that are plain arithmetic: placing clips, summing, the fader, and Live's devices in the
+        engine's own version (zpkt.daw.native)."""
         out = np.zeros((2, self.frames), dtype=np.float32)
+        if job["kind"] == "ours":
+            if job["deps"]:
+                out = self.load(job["deps"][0])
+            for device in job["devices"]:
+                out = native.run(device["native"], out, self.rate)
+            self.keep(job["fp"], out)
+            return
         if job["kind"] == "clips":
             fade = edge_fade(self.rate)
             for clip in job["clips"]:
@@ -694,8 +737,9 @@ class Render:
                 ready = [fp for fp in todo if all(self.have(d) for d in self.jobs[fp]["deps"])]
                 if not ready:
                     raise RuntimeError("the render cannot go on: jobs wait on inputs that never arrive")
-                heavy = [fp for fp in ready if self.jobs[fp]["kind"] == "ours"]
+                heavy = [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and not arithmetic(self.jobs[fp])]
                 light = [fp for fp in ready if self.jobs[fp]["kind"] in ("clips", "mix", "fader")]
+                light += [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and arithmetic(self.jobs[fp])]
                 t0 = time.time()
                 if heavy or light:
                     futures: dict[Future[dict[str, Any]], str] = {}
@@ -704,8 +748,12 @@ class Render:
                         pool = pool or ProcessPoolExecutor(self.workers, mp_context=get_context("spawn"))
                         futures = {pool.submit(host.run_chain, self._ours(self.jobs[fp])): fp for fp in heavy}
                     for fp in light:
-                        self._light(self.jobs[fp])
-                        counts["light"] += 1
+                        job, t1 = self.jobs[fp], time.time()
+                        self._light(job)
+                        counts["ours" if job["kind"] == "ours" else "light"] += 1
+                        if job["kind"] == "ours":  # a stage of Live's devices in the engine's own version
+                            names = ", ".join(d["tag"] for d in job["devices"])
+                            self.log(f"ours  {job['track_name']}: {names} (native), {time.time() - t1:.2f} s")
                     for done in as_completed(futures):
                         job = self.jobs[futures[done]]
                         answer = done.result()

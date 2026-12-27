@@ -349,8 +349,15 @@ def _plugins(
 ) -> dict[str, Any]:
     render = Render(project, start, end, rate=rate, live=live, log=log, merge=False)  # ours stays ours: the test
     checks: list[tuple[dict[str, Any], dict[str, Any], dict[str, str]]] = []
-    probe = next(
-        (fp for t in project.tracks if plan.source(t) != "none" and plan.whole(t) == [] and (fp := render.pre(t))),
+    probe = next(  # a signal of the song for devices that would hear nothing here: a track with clips in the range
+        (
+            fp
+            for t in project.tracks
+            if plan.source(t) != "none"
+            and plan.whole(t) == []
+            and any(c["end"] > start and c["start"] < end for c in t["clips"])
+            and (fp := render.pre(t))
+        ),
         None,
     )
     for name in names:
@@ -380,7 +387,8 @@ def _plugins(
             live_itself={k: itself.get(k) for k in ("residual_db", "band_max_db", "envelope")},
             track=track["name"],
             device=device["name"],
-            kind=device["kind"],
+            kind="native" if device.get("native") is not None and device["kind"] == "live" else device["kind"],
+            key=trust.key(device),
             index=device["index"],
             start=start,
             end=end,
