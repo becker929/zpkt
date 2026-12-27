@@ -8,6 +8,7 @@ is a thing to take over later, and nothing is taken over until our sound has bee
 zpkt daw import song_HW003_drums          # a project from a Live set (name or path)
 zpkt daw plan song_HW003_drums            # what is ours, what still goes to Live
 zpkt daw render song_HW003_drums --end 32 # Main, beats 0 to 32, 32-bit float WAV
+zpkt daw check song_HW003_drums --song               # Main and every stem against Live's own export of the set
 zpkt daw check song_HW003_drums --plugins --end 32   # each hosted plug-in against Live
 zpkt daw trust                            # which plug-ins the engine hosts itself
 zpkt daw status                           # running, done, failed; also the page at /daw/ of the app
@@ -81,6 +82,9 @@ the export dialog costs about 10 s). The gain is after an edit: only the stages 
 
 `validate.plugins` runs each hosted plug-in twice in Live (two separate loads) and once in our host, all fed the
 signal that really reaches it in the song, and compares them. `validate.tracks` compares a whole track.
+`validate.song` is the check of the whole: Live exports Main and every track from the set itself, and each is
+compared with what the engine made for it. A stem that differs names the track to look at. A render or a check
+imports the set again first when its file has changed since the import.
 
 | Verdict | Meaning |
 |---|---|

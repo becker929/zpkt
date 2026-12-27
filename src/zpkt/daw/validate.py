@@ -16,6 +16,7 @@ import json
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -186,6 +187,93 @@ def tracks(
         out[name] = result
     (project.dir / LEDGER).write_text(json.dumps(book, indent=1))
     return {"results": out, "counts": done["counts"], "seconds": done["seconds"]}
+
+
+def song(
+    project: Project,
+    start: float,
+    end: float,
+    *,
+    live: LiveDoor,
+    rate: int = 44100,
+    stems: bool = True,
+    log: Any = None,
+) -> dict[str, Any]:
+    """The whole check: Main as the engine renders it against Live's own export of the set the project came
+    from, and (with `stems`) every track after its fader against Live's stem of it. Live exports from the set
+    itself, which is opened if it is not in front. Results go to the ledger under "song|<track>|<range>"."""
+    from zpkt.live import render as live_render
+    from zpkt.live import session
+    from zpkt.live.app_transport import via_app
+
+    say = log or (lambda _line: None)
+    render = Render(project, start, end, rate=rate, live=live, log=log)
+    done = render.run(["Main"])
+    source = Path(project.data["source"]["als"])
+    client = via_app("cli")
+    front, _guessed = session.front_set()
+    if front != source.stem:
+        session.open_set(client, source.stem, save_current=bool(front) and not front.startswith("lab_dawpatch"))
+    work = project.dir / "refs" / time.strftime("%Y%m%d-%H%M%S")
+    work.mkdir(parents=True)
+    began = time.time()
+
+    def export(name: str, mode: str) -> None:
+        live_render.export(
+            client,
+            work / name,
+            start,
+            end - start,
+            mode=mode,
+            bits=32,
+            sample_rate=rate,
+            tempo=project.tempo,
+            silent_ok=True,
+        )
+
+    export("main.wav", "Main")
+    say(f"live  its own Main in {time.time() - began:.1f} s")
+    if stems:
+        began = time.time()
+        export("s.wav", "All Individual Tracks")
+        say(f"live  its own stems in {time.time() - began:.1f} s")
+
+    def read(file: Path) -> np.ndarray:
+        import soundfile as sf
+
+        data, _rate = sf.read(file, dtype="float32", always_2d=True)
+        audio = np.zeros((2, render.frames), dtype=np.float32)
+        n = min(render.frames, len(data))
+        audio[:, :n] = data[:n].T[:2] if data.shape[1] > 1 else np.repeat(data[:n].T, 2, axis=0)
+        return audio
+
+    def ours(fp: str | None) -> np.ndarray:
+        return render.load(fp) if fp else np.zeros((2, render.frames), dtype=np.float32)
+
+    stamp = {"start": start, "end": end, "rate": rate, "at": time.strftime("%Y-%m-%d %H:%M")}
+    results = []
+    theirs = read(work / "main.wav")
+    result = compare(theirs, ours(done["fingerprints"]["Main"]))
+    if result.get("note") is None:
+        result.update(bands(theirs, ours(done["fingerprints"]["Main"]), rate))
+    result.update(track="Main", whole=True, **stamp)
+    results.append(result)
+    names = [t["name"] for t in project.tracks]
+    for track in project.tracks if stems else []:
+        file = work / f"s {track['name']}.wav"
+        if track["kind"] == "main" or names.count(track["name"]) > 1 or not file.is_file():
+            continue
+        theirs, mine = read(file), ours(render.post(track))
+        if not theirs.any() and not mine.any():
+            continue  # silent on both sides: nothing to say
+        result = compare(theirs, mine)
+        result.update(track=track["name"], whole=False, **stamp)
+        results.append(result)
+    book = ledger(project)
+    for result in results:
+        book[f"song|{result['track']}|{start:g}-{end:g}"] = result
+    (project.dir / LEDGER).write_text(json.dumps(book, indent=1))
+    return {"results": results, "counts": done["counts"], "seconds": done["seconds"], "refs": str(work)}
 
 
 def plugins(
