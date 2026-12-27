@@ -432,3 +432,72 @@ def test_saving_the_set_again_does_not_change_a_fingerprint() -> None:
     zipped = b'<ProcessorState>\n\t0100504B0304140008080800950C9B5D0000\n\t1111</ProcessorState><LastSelectedTimeableIndex Value="3" />'
     rezipped = b'<ProcessorState>\n\t0100504B03041400080808004E0C9B5D0000\n\t1111</ProcessorState><LastSelectedTimeableIndex Value="9" />'
     assert importer.stable(zipped) == importer.stable(rezipped) != importer.stable(zipped.replace(b"1111", b"1112"))
+
+
+def test_the_sound_before_a_fader_is_kept_as_a_note(project: Project) -> None:
+    project.track("a")["devices"] = [device(0, "live", "Eq8")]  # the stage is Live's; the track's fader is at 0.5
+
+    class Door:
+        def close(self) -> None:
+            pass
+
+        def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+            for job in jobs:  # Live plays the stage with the fader on: its export is the sound after the fader
+                after = next(fp for fp, j in render.jobs.items() if j["kind"] == "fader" and j["deps"] == [job["fp"]])
+                render.keep(after, np.full((2, render.frames), 0.25, dtype=np.float32))
+                render.link(job["fp"], after, 0.5, 0.5)
+
+    render = Render(project, 0.0, 2.0, rate=RATE, live=Door())
+    assert render.run(["Main"])["counts"]["live"] == 1
+    stage = render.pre(project.track("a"))
+    assert stage is not None and not render.path(stage).exists() and (render.cache / f"{stage}.link").exists()
+    assert np.allclose(render.load(stage), 0.5)  # the sound after the fader, divided by the fader's gains
+
+
+def test_only_what_a_missing_goal_needs_is_made(project: Project) -> None:
+    render = Render(project, 0.0, 2.0, rate=RATE)
+    render.run(["Main"])
+    clips = next(fp for fp, j in render.jobs.items() if j["kind"] == "clips" and j["track_name"] == "b")
+    render.path(clips).unlink()  # what Main was made of is gone, Main itself is there
+    again = Render(project, 0.0, 2.0, rate=RATE)
+    done = again.run(["Main"])
+    assert done["counts"]["cached"] == done["counts"]["jobs"] and not again.path(clips).exists()
+    project.track("b")["volume"] = 0.5  # now Main has to be made again, and needs it
+    edited = Render(project, 0.0, 2.0, rate=RATE)
+    edited.run(["Main"])
+    assert edited.path(clips).exists()
+
+
+def test_a_fresh_run_leaves_nothing_in_the_cache_and_tidy_keeps_the_newest(project: Project) -> None:
+    from zpkt.daw import tidy
+
+    kept = Render(project, 0.0, 2.0, rate=RATE)
+    kept.run(["Main"])
+    before = sorted(f.name for f in kept.cache.iterdir())
+    fresh = Render(project, 0.0, 2.0, rate=RATE, salt="once")
+    fresh.run(["Main"])
+    assert len(list(fresh.cache.iterdir())) > len(before)
+    fresh.discard()
+    assert sorted(f.name for f in kept.cache.iterdir()) == before
+    for stamp in ("20260101-000000", "20260102-000000"):
+        (project.dir / "refs" / stamp).mkdir(parents=True)
+        (project.dir / "refs" / stamp / "Main.wav").write_bytes(b"x" * 10)
+    (project.dir / "patch" / "123").mkdir(parents=True)
+    (project.dir / "patch" / "123" / "x a.wav").write_bytes(b"x" * 10)
+    done = tidy.tidy(project, cache_gb=0.0)
+    assert [d.name for d in (project.dir / "refs").iterdir()] == ["20260102-000000"]
+    assert not (project.dir / "patch" / "123").exists() and not list(kept.cache.iterdir())
+    assert done["freed"]["patch"] == 10 and done["freed"]["refs"] == 10 and done["left"]["renders"] > 0
+
+
+def test_a_result_with_nan_is_refused(project: Project) -> None:
+    render = Render(project, 0.0, 2.0, rate=RATE)
+    render.run(["Main"])
+    main = render.post(project.main)
+    assert main is not None
+    render.settle()
+    bad = np.zeros((2, render.frames), dtype=np.float32)
+    bad[0, 5] = np.nan
+    np.save(render.path(main), bad)
+    with pytest.raises(RuntimeError, match="NaN"):
+        Render(project, 0.0, 2.0, rate=RATE).write("Main", main)

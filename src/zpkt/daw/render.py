@@ -15,6 +15,7 @@ render's rate, as .npy.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
@@ -241,13 +242,27 @@ class Render:
             if write is not None:
                 write.result()
 
+    def discard(self) -> None:
+        """Take this render's audio out of the cache again: for a run that was told to use none of it (`salt`),
+        whose fingerprints nobody will ever ask for."""
+        self.settle()
+        for fp in self.jobs:
+            for file in self.cache.glob(f"{fp}.*"):
+                file.unlink(missing_ok=True)
+
     def adopt(self, fp: str, file: Path) -> None:
-        """A 32-bit float WAV at the render's rate becomes the audio of `fp`. No copy: the file moves."""
+        """A 32-bit float WAV at the render's rate and of its length becomes the audio of `fp`. No copy: the file
+        moves. Only its header is read: the length says whether Live exported what was asked for."""
         import soundfile as sf
 
         info = sf.info(file)
         if info.samplerate != self.rate:
             raise RuntimeError(f"{file.name} is at {info.samplerate} Hz, not {self.rate}")
+        if abs(info.frames - self.frames) > 0.05 * self.rate:
+            raise RuntimeError(
+                f"{file.name} is {info.frames / self.rate:.2f} s long, not {self.frames / self.rate:.2f} s: "
+                "Live exported something else than it was asked for"
+            )
         try:
             file.replace(self.cache / f"{fp}.wav")
         except OSError:  # another volume: copy
@@ -316,6 +331,8 @@ class Render:
         out_dir = self.project.dir / "renders"
         out_dir.mkdir(exist_ok=True)
         audio = self.load(fp) if fp else np.zeros((2, self.frames), dtype=np.float32)
+        if not np.isfinite(audio).all():  # a stem of Live's is taken by its header alone; what goes out is looked at
+            raise RuntimeError(f"{name} has NaN or infinite samples: a stage upstream blew up; render it --fresh")
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
         file = out_dir / f"{safe}_{self.start:g}-{self.end:g}_{(fp or 'silent')[:8]}.wav"
         sf.write(file, audio.T, self.rate, subtype="FLOAT")
@@ -498,7 +515,11 @@ class Render:
         held = self._memory.get(fp)
         if held is not None:
             return held
-        if not self.path(fp).exists():
+        file = self.path(fp)
+        if file.exists():
+            with contextlib.suppress(OSError):
+                os.utime(file)  # used now: the cache gives up what was not used for the longest time
+        else:
             note = self._link(fp)
             if note is not None:
                 gains = np.array([[note["left"]], [note["right"]]], dtype=np.float32)

@@ -9,6 +9,7 @@
                                    --plugins (each hosted plug-in) or --track NAME ...
     zpkt daw trust                 which plug-ins the engine hosts itself; `trust NAME --ours|--live|--auto`
     zpkt daw status [PROJECT]      what is running, done and failed, with the latest lines
+    zpkt daw clean [PROJECT]       delete what runs left behind (old trip folders, old references, old cache)
 
 A render or check that needs Live goes through the running zpkt app (`zpkt app`), which is the only door to Live.
 `--no-live` renders only when nothing needs Live, and says what would.
@@ -24,7 +25,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import edits, importer, logbook, plan, runs, trust
+from zpkt.daw import edits, importer, logbook, plan, runs, tidy, trust
 from zpkt.daw.model import VERSION, Project, sha
 from zpkt.live import config
 
@@ -89,6 +90,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     way.add_argument("--ours", action="store_true", help="host it, whatever the checks say")
     way.add_argument("--live", action="store_true", help="always send it to Live")
     way.add_argument("--auto", action="store_true", help="go by the checks again")
+    c = sub.add_parser("clean", help="delete what runs left behind: old trip folders, old references, old cache")
+    c.add_argument("project", nargs="?", help="one project (default: all)")
+    c.add_argument("--cache-gb", type=float, default=tidy.CACHE_GB, help="what the cache of a project may keep")
     c = sub.add_parser("status", help="what is running, done and failed")
     c.add_argument("project", nargs="?")
     c.add_argument("--json", action="store_true", dest="as_json")
@@ -232,6 +236,9 @@ def _render(args: argparse.Namespace) -> int:
                 f"of that: Live {s['live']} s, the song back in front {s['back']} s, our own jobs {s['ours']} s, "
                 f"writing files {s['files']} s"
             )
+        if args.fresh:
+            render.discard()  # a fresh run's audio will never be asked for again
+        tidy.trim_cache(project)
     if args.as_json:
         print(json.dumps(answer, indent=1))
     return 0
@@ -304,6 +311,17 @@ def _status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _clean(args: argparse.Namespace) -> int:
+    names = [args.project] if args.project else sorted(runs.projects())
+    for name in names:
+        project = runs.find(name)
+        done = tidy.tidy(project, args.cache_gb)
+        freed = ", ".join(f"{what} {n / 1e9:.1f} GB" for what, n in done["freed"].items() if n) or "nothing"
+        left = ", ".join(f"{what} {n / 1e9:.1f} GB" for what, n in done["left"].items())
+        print(f"{project.data['name']}: freed {freed}; left: {left}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
@@ -316,6 +334,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "trust": lambda: _trust(args),
             "status": lambda: _status(args),
             "set": lambda: _set(args),
+            "clean": lambda: _clean(args),
         }
         code = commands[args.command]()
     except KeyError as exc:

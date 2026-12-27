@@ -551,6 +551,11 @@ class Door:
         ready = time.time()
         try:
             out = work / "x.wav"
+            need = int(len(made.tracks) * render.frames * 8 * 1.2)  # a file a track, 32-bit stereo
+            if shutil.disk_usage(work).free < need:
+                raise PatchError(f"this trip to Live writes about {need / 1e9:.1f} GB and the disk has less left")
+            # No tempo: the export then does not read every file through to check it (8 s for 15 song-length
+            # files). `adopt` checks the length of each file it takes from its header instead.
             live_render.export(
                 client,
                 out,
@@ -559,8 +564,6 @@ class Door:
                 mode="All Individual Tracks",
                 bits=32,
                 sample_rate=render.rate,
-                tempo=render.tempo,
-                silent_ok=True,
             )
             for fp, track_name in names.items():
                 if render.have(fp):
@@ -584,6 +587,7 @@ class Door:
             "export_s": round(time.time() - ready, 1),
             "seconds": round(time.time() - began, 1),
         }
+        shutil.rmtree(work, ignore_errors=True)  # its audio moved into the cache; the rest was only for the trip
         self.waves.append(wave)
         render.log(f"live  {wave['build_s']} s to build, {wave['open_s']} s to open, {wave['export_s']} s to export")
 
