@@ -564,3 +564,41 @@ def test_a_track_with_the_id_nought_is_not_taken_for_main(project: Project) -> N
     main = render.post(project.main)
     assert main is not None and render.jobs[main]["kind"] == "mix"
     assert project.track(0)["name"] == "empty" and project.track(MAIN_ID)["name"] == "Main"
+
+
+def test_a_render_without_a_trip_brings_the_song_back_after_one_that_stayed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--stay` leaves the patch set in front. The next render without it opens the song again, also when it takes
+    everything from the cache and never goes to Live (it did not, once, and the patch set stayed in front)."""
+    from zpkt.daw import livepatch
+    from zpkt.live import app_transport, session
+
+    note = tmp_path / "stayed.json"
+    live = {"front": "lab_dawpatch_abc123_a"}
+    opened: list[str] = []
+    monkeypatch.setattr(livepatch, "_stayed", lambda: note)
+    monkeypatch.setattr(session, "front_set", lambda: (live["front"], False))
+    monkeypatch.setattr(
+        session, "open_set", lambda _client, name, **_more: (opened.append(name), live.update(front=name))
+    )
+    monkeypatch.setattr(app_transport, "via_app", lambda _who: object())
+
+    door = livepatch.Door(restore=False)
+    door.front = "song_x"  # what was in front before its wave
+    door.close()
+    assert json.loads(note.read_text()) == {"song": "song_x"} and opened == []
+    door = livepatch.Door(restore=False)
+    door.front = "song_y"  # a second render that stays keeps the first one's song
+    door.close()
+    assert json.loads(note.read_text()) == {"song": "song_x"}
+
+    livepatch.Door().close()  # no wave of its own
+    assert opened == ["song_x"] and not note.exists()
+    livepatch.Door().close()  # nothing was left behind: nothing is opened
+    assert opened == ["song_x"]
+
+    note.write_text(json.dumps({"song": "song_x"}))
+    live["front"] = "another_song"  # a person opened something else in between: their set stays
+    livepatch.Door().close()
+    assert opened == ["song_x"] and not note.exists()

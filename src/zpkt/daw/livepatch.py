@@ -17,6 +17,7 @@ The patch set is rebuilt from the set file the project was imported from, so Liv
 from __future__ import annotations
 
 import copy
+import json
 import re
 import shutil
 import time
@@ -491,6 +492,33 @@ def build(render: Render, jobs: list[dict[str, Any]], path: Path, work: Path) ->
     return builder
 
 
+def _stayed() -> Path:
+    """The rig's note of the song a render that was told to stay took Live away from."""
+    from zpkt.live import config
+
+    return config.rig().data_dir / "daw" / "stayed.json"
+
+
+def left_behind() -> str | None:
+    """The song to bring back: a render was told to leave its patch set in front (`--stay`) and a patch set still
+    is. None when nothing was left, or when someone has opened another set since (the note is then dropped)."""
+    from zpkt.live import session
+
+    note = _stayed()
+    try:
+        song = str(json.loads(note.read_text())["song"])
+    except (OSError, ValueError, KeyError):
+        return None
+    try:
+        front, _guessed = session.front_set()
+    except session.Guard:
+        return None
+    if is_patch(front):
+        return song
+    note.unlink(missing_ok=True)
+    return None
+
+
 class Door:
     """Runs a wave in Live, through the zpkt app."""
 
@@ -506,11 +534,19 @@ class Door:
         from zpkt.live.app_transport import via_app
 
         front, self.front = self.front, None
-        if not (self.restore and front and not is_patch(front)):
+        if not self.restore:
+            # Told to stay: keep the song's name for the next render that is not, whether it goes to Live or not.
+            if front and not is_patch(front) and not _stayed().is_file():
+                _stayed().parent.mkdir(parents=True, exist_ok=True)
+                _stayed().write_text(json.dumps({"song": front}))
+            return
+        front = front or left_behind()  # no wave of this render's: the patch set an earlier one left in front
+        if not (front and not is_patch(front)):
             return
         began = time.time()
         try:
             session.open_set(via_app("cli"), front, save_current=False, timeout_s=300.0)
+            _stayed().unlink(missing_ok=True)
             self.waves.append({"restored": front, "seconds": round(time.time() - began, 1)})
         except session.Guard as exc:  # the render is done; say that the old set did not come back
             self.waves.append({"restore_failed": str(exc)})
@@ -523,8 +559,11 @@ class Door:
         began = time.time()
         home = Path(render.project.data["source"]["als"]).parent
         front, _guessed = session.front_set()
-        if self.front is None:  # a patch set left in front by a run that was cut short: go back to the song instead
-            self.front = Path(render.project.data["source"]["als"]).stem if is_patch(front) else front
+        if self.front is None:
+            # A patch set in front was left by a render told to stay (its note names the song it took Live from)
+            # or by a run that was cut short: go back to that song, else to this project's.
+            song = Path(render.project.data["source"]["als"]).stem
+            self.front = (left_behind() or song) if is_patch(front) else front
         name = next(n for n in patch_names(home) if n != front)
         work = render.project.dir / "patch" / f"{int(began)}"
         made = build(render, jobs, home / f"{name}.als", work)

@@ -237,7 +237,7 @@ def _render(args: argparse.Namespace) -> int:
             f"{done['seconds']} s: {c['jobs']} jobs, {c['cached']} from the cache, {c['ours']} plug-in chains ours, "
             f"{c['live']} stages by Live in {c['waves']} waves"
         )
-        if c["waves"]:
+        if c["waves"] or s["back"] >= 1:
             run.log(
                 f"of that: Live {s['live']} s, the song back in front {s['back']} s, our own jobs {s['ours']} s, "
                 f"writing files {s['files']} s"
