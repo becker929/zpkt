@@ -231,12 +231,12 @@ def _render(args: argparse.Namespace) -> int:
             raise
         files = {}
         for name, path in done["files"].items():
-            sheet = logbook.rendered(project, name, path, done["fingerprints"][name], render.start, render.end)
+            sheet = logbook.rendered(project, name, path, done["fingerprints"][name], render.start, render.asked_end)
             files[name] = {"file": str(path), **sheet}
             run.log(f"{name}: {path}")
         for (label, name), fp in made.items():
             path = render.write(name, fp)
-            sheet = logbook.rendered(project, name, path, fp, render.start, render.end)
+            sheet = logbook.rendered(project, name, path, fp, render.start, render.asked_end)
             files[f"{name} [{label}]"] = {"file": str(path), "variant": label, **sheet}
             run.log(f"{name} [{label}]: {path}")
         answer = {"files": files, "counts": done["counts"], "seconds": done["seconds"], "spent": done["spent"]}

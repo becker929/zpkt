@@ -144,7 +144,7 @@ def run(project: Project, cases: dict[str, list[dict[str, Any]]], out: Path, rat
 
     out.mkdir(parents=True, exist_ok=True)
     length = beats(project.tempo, rate)
-    render = Render(project, 0.0, length, rate=rate, salt=f"lab-{time.time()}")
+    render = Render(project, 0.0, length, rate=rate, salt=f"lab-{time.time()}", tail=0.0)  # a probe, not a song
     try:
         made = build(render, cases, out)
         source = Path(project.data["source"]["als"])
@@ -211,7 +211,7 @@ def report(
     cases: dict[str, list[dict[str, Any]]], files: dict[str, Path], project: Project, rate: int = 44100
 ) -> list[dict[str, Any]]:
     """Per case: how far the engine's version is from Live's file, in dB under Live's own level (None: not taken)."""
-    render = Render(project, 0.0, beats(project.tempo, rate), rate=rate)
+    render = Render(project, 0.0, beats(project.tempo, rate), rate=rate, tail=0.0)
     templates = _templates(Builder(render, files[next(iter(files))].parent))
     x = probe(render.frames)
     rows = []
