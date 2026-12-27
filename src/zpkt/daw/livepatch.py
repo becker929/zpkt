@@ -486,6 +486,10 @@ class Builder:
 
     def save(self, path: Path) -> Path:
         _set(self.live, "NextPointeeId", self.next_id + 1)
+        # The range, as the set's time selection: a set just opened offers that to its export dialog (not the
+        # loop brace, not the end of its last clip), so the door has nothing to select.
+        _set(self.live, "TimeSelection/AnchorTime", f"{self.render.start:g}")
+        _set(self.live, "TimeSelection/OtherTime", f"{self.render.end:g}")
         ET.indent(self.root, space="\t")
         als.save(self.tree, path, overwrite=True)
         return path
@@ -533,12 +537,6 @@ def left_behind() -> str | None:
     return None
 
 
-def whole_song(start: float, end: float, last_event: float) -> bool:
-    """Is [start, end) what Live exports from a set just opened, with nothing selected in it? That is the whole
-    arrangement: bar 1 to the end of its last clip (`last_event`, as Live says it)."""
-    return start == 0 and abs(last_event - end) < 1e-6
-
-
 class Door:
     """Runs a wave in Live, through the zpkt app."""
 
@@ -572,7 +570,7 @@ class Door:
             self.waves.append({"restore_failed": str(exc)})
 
     def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
-        from zpkt.live import config, rig, session, timeops
+        from zpkt.live import config, rig, session
         from zpkt.live import render as live_render
         from zpkt.live.app_transport import via_app
 
@@ -613,22 +611,22 @@ class Door:
             need = int(len(made.tracks) * render.frames * 8 * 1.2)  # a file a track, 32-bit stereo
             if shutil.disk_usage(work).free < need:
                 raise PatchError(f"this trip to Live writes about {need / 1e9:.1f} GB and the disk has less left")
-            # A set just opened, with nothing selected in it, exports its whole arrangement: bar 1 to the end of
-            # its last clip, whatever loop brace and selection its file stores (measured 27 December 2026). Where
-            # that is the render's range nothing is selected: selecting takes a second and leaves the patch set
-            # with changes, and Live then asks whether to save them before it opens the next set (3 to 5 s).
-            whole = whole_song(render.start, render.end, float(timeops.song_end(client)))
+            # The patch set's file stores the range as its time selection (Builder.save), and a set just opened
+            # offers that to the export dialog. So nothing is selected here: selecting takes a second and leaves
+            # the patch set with changes, and Live then asks whether to save them before it opens the next set
+            # (3 to 5 s). The export script checks the range the dialog offers before it exports.
             # No tempo: the export then does not read every file through to check it (8 s for 15 song-length
             # files). `adopt` checks the length of each file it takes from its header instead.
             live_render.export(
                 client,
                 out,
-                None if whole else render.start,
-                None if whole else render.end - render.start,
+                render.start,
+                render.end - render.start,
                 mode="All Individual Tracks",
                 bits=32,
                 sample_rate=render.rate,
                 pace="quick",
+                stored=True,
             )
             for fp, track_name in names.items():
                 if render.have(fp):
@@ -651,7 +649,6 @@ class Door:
             "open_s": round(ready - built, 1),
             "export_s": round(time.time() - ready, 1),
             "seconds": round(time.time() - began, 1),
-            "selected": not whole,
         }
         shutil.rmtree(work, ignore_errors=True)  # its audio moved into the cache; the rest was only for the trip
         self.waves.append(wave)

@@ -133,6 +133,11 @@ on doExport(argv)
 			error "Unknown pace: " & (item 8 of argv)
 		end if
 	end if
+	-- item 9: the range the dialog must offer by itself, as its six fields read ("9,1,1,16,0,0": from bar 9 beat 1,
+	-- 16 bars long). A set just opened offers the time selection its file stores; a caller that wrote that
+	-- selection says here what it wrote, and nothing is exported if the dialog offers something else.
+	set expect to ""
+	if (count of argv) ≥ 9 then set expect to item 9 of argv
 	set isMultiFile to (trackMode is "All Individual Tracks") or (trackMode is "Selected Tracks Only")
 
 	-- derive directory + filename
@@ -233,6 +238,16 @@ on doExport(argv)
 	-- make sure exactly one PCM file per track comes out: PCM on, MP3 off
 	my setCheckbox(6, true)
 	my setCheckbox(7, false)
+
+	-- the range, read last: choosing the track mode above can change it
+	if expect is not "" then
+		set offered to my offeredRange()
+		if not my sameRange(offered, expect) then
+			tell application "System Events" to tell process "Live" to key code 53 -- escape: nothing is exported
+			delay 0.4
+			error "range: the dialog offers " & offered & ", not " & expect
+		end if
+	end if
 
 	-- click Export. Uses AXPress (not a pixel click) so it can't miss even if
 	-- the dialog isn't the frontmost window in z-order.
@@ -485,6 +500,34 @@ on setCheckbox(btnIndex, wantOn)
 		delay 0.2
 	end if
 end setCheckbox
+
+-- The dialog's Render Start and Length as its six fields read, "bar,beat,sixteenth,bars,beats,sixteenths".
+on offeredRange()
+	set out to ""
+	tell application "System Events" to tell process "Live"
+		set g to group 1 of window "Export Audio/Video"
+		repeat with i from 1 to 6
+			set v to (value of slider i of g) as real
+			set out to out & ((round v) as text)
+			if i < 6 then set out to out & ","
+		end repeat
+	end tell
+	return out
+end offeredRange
+
+-- Are two ranges, written as offeredRange writes them, the same six numbers?
+on sameRange(a, b)
+	set tid to AppleScript's text item delimiters
+	set AppleScript's text item delimiters to ","
+	set xs to text items of a
+	set ys to text items of b
+	set AppleScript's text item delimiters to tid
+	if (count of xs) is not 6 or (count of ys) is not 6 then return false
+	repeat with i from 1 to 6
+		if ((item i of xs) as real) is not ((item i of ys) as real) then return false
+	end repeat
+	return true
+end sameRange
 
 -- Set the Render Start bar count (0-based) by focusing the field and typing.
 on setStart(bars)

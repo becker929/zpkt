@@ -441,6 +441,27 @@ def test_a_copied_track_keeps_pointing_at_itself() -> None:
     assert values == ["AudioOut/Track.1003/DeviceIn.0.R0,ChainIn", "AudioIn/Track.12/PostFxOut", "AudioOut/Main"]
 
 
+def test_a_patch_set_stores_its_range_as_its_time_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import xml.etree.ElementTree as ET
+    from types import SimpleNamespace
+
+    from zpkt.daw import livepatch
+
+    root = ET.fromstring(  # as the song's file left it: the whole song selected
+        "<Ableton><LiveSet><NextPointeeId Value='7'/><TimeSelection><AnchorTime Value='0'/>"
+        "<OtherTime Value='192'/></TimeSelection></LiveSet></Ableton>"
+    )
+    saved: list[Path] = []
+    monkeypatch.setattr(livepatch.als, "save", lambda _tree, path, overwrite: saved.append(path))
+    builder = object.__new__(livepatch.Builder)
+    builder.root, builder.tree, builder.live = root, ET.ElementTree(root), root.find("LiveSet")
+    builder.next_id, builder.render = 40, SimpleNamespace(start=32.0, end=96.5)  # type: ignore[assignment]
+    builder.save(tmp_path / "p.als")
+    # A set just opened offers its export dialog the selection its file stores: the door selects nothing.
+    stored = [e.get("Value") for e in root.iter() if e.tag in ("AnchorTime", "OtherTime")]
+    assert stored == ["32", "96.5"] and saved == [tmp_path / "p.als"]
+
+
 def test_two_unrelated_takes_of_lives_are_judged_by_their_bands_alone() -> None:
     ours = {"residual_db": 4.5, "band_max_db": 0.19, "envelope": 0.52}
     assert validate.judge(ours, {"residual_db": 1.3, "band_max_db": 0.17, "envelope": 0.93}).startswith("same sound")
@@ -629,15 +650,6 @@ def test_a_render_without_a_trip_brings_the_song_back_after_one_that_stayed(
     live["front"] = "another_song"  # a person opened something else in between: their set stays
     livepatch.Door().close()
     assert opened == ["song_x"] and not note.exists()
-
-
-def test_a_set_just_opened_exports_its_whole_arrangement() -> None:
-    from zpkt.daw import livepatch
-
-    assert livepatch.whole_song(0.0, 192.0, 192.0)  # nothing has to be selected, and the patch set stays as it was
-    assert not livepatch.whole_song(0.0, 192.0, 190.0)  # the set's last clip ends before the range does
-    assert not livepatch.whole_song(0.0, 64.0, 192.0)  # a track of Live's own plays on after the range
-    assert not livepatch.whole_song(16.0, 192.0, 192.0)  # the range starts inside the song
 
 
 def test_a_rig_can_keep_caches_and_trip_files_on_a_fast_disk(

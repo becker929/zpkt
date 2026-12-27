@@ -15,7 +15,7 @@ from typer.testing import CliRunner
 from zpkt.live import render, session, sweep, timeops, ui
 from zpkt.live.cli import app
 from zpkt.live.session import Guard
-from zpkt.live.transport import MockTransport
+from zpkt.live.transport import McpResult, MockTransport
 
 
 class FakeExportDialog:
@@ -84,6 +84,44 @@ def test_the_quick_pace_is_for_the_first_try_only(monkeypatch, tmp_path):
     assert [args for _script, args in fake.calls] == [(*steady, "quick"), steady]  # it gave up: the next is steady
     with pytest.raises(ValueError, match="steady or quick"):
         render.export(MockTransport(), tmp_path / "other.wav", pace="fast")
+
+
+def test_a_range_as_the_export_dialogs_fields_read_it():
+    assert render.dialog_range(0.0, 192.0) == "1,1,1,48,0,0"  # the whole of a 48-bar song
+    assert render.dialog_range(32.0, 64.0) == "9,1,1,16,0,0"
+    assert render.dialog_range(5.25, 2.5) == "2,2,2,0,2,2"  # bar 2 beat 2, the second sixteenth; 2 beats 2 sixteenths
+    assert render.dialog_range(6.0, 9.0, 3, 4) == "3,1,1,3,0,0"  # three quarters to the bar
+    assert render.dialog_range(0.0, 1 / 3) is None  # off the sixteenth grid: the fields cannot say it
+    assert render.dialog_range(0.0, 12.0, 6, 8) is None  # a bar in eighths
+
+
+def test_a_range_the_sets_file_stores_is_checked_in_the_dialog_and_not_selected(monkeypatch, tmp_path):
+    four_four = McpResult(status="ok", result=[4, 4])
+    fake = FakeExportDialog(monkeypatch, [(True, False)])
+    out = tmp_path / "all.wav"
+    assert render.export(MockTransport([four_four]), out, 32.0, 64.0, pace="quick", stored=True) == [out]
+    plain = (str(out), "WAV", "32", "44100", "0", "Main", "-1")
+    assert fake.selected == [] and [args for _script, args in fake.calls] == [(*plain, "quick", "9,1,1,16,0,0")]
+
+    class Differs(FakeExportDialog):  # the dialog offers another range: the script exports nothing and says so
+        def osa_file(self, path, *args, timeout):
+            if len(args) == 9:
+                self.calls.append((path, args))
+                raise ui.UiError("range: the dialog offers 1,1,1,48,0,0, not 9,1,1,16,0,0")
+            return super().osa_file(path, *args, timeout=timeout)
+
+    fake = Differs(monkeypatch, [(True, False)])
+    out = tmp_path / "again.wav"
+    assert render.export(MockTransport([four_four]), out, 32.0, 64.0, pace="quick", stored=True) == [out]
+    assert fake.selected == [(32.0, 64.0)]  # the next try selects the range, as an export always did
+    assert [len(args) for _script, args in fake.calls] == [9, 7]
+
+    fake = FakeExportDialog(monkeypatch, [(True, False)])  # a range the fields cannot say is selected at once
+    out = tmp_path / "odd.wav"
+    assert render.export(MockTransport([four_four]), out, 0.0, 1 / 3, stored=True) == [out]
+    assert fake.selected == [(0.0, 1 / 3)] and len(fake.calls[0][1]) == 7
+    with pytest.raises(ValueError, match="stored"):
+        render.export(MockTransport(), tmp_path / "none.wav", stored=True)
 
 
 def test_a_quick_export_waits_until_lives_temporary_file_is_gone(monkeypatch, tmp_path):
