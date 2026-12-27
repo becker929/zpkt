@@ -83,7 +83,8 @@ A cold render is still slower than Live's own, and all of what is left is Live. 
 (measured): 3 to 4 s to build the patch set, 6 to 14 s for Live to open it, 22 to 24 s to export ten stages (13 to
 15 s of export dialog before the first file, then about half a second a track), and 13 to 15 s to open the song
 again. `--stay` leaves that last part out: the patch set stays in front and the next render without `--stay`
-brings the song back. Stages in a row on one track that all go to Live are one stage, one track.
+brings the song back, also when it takes everything from the cache and makes no trip of its own (the rig keeps a
+note of the song, `stayed.json` beside the trust file). Stages in a row on one track that all go to Live are one stage, one track.
 
 What the engine does itself costs a tenth of a second for this song. It used to cost ten: the project folders are
 on an external disk that takes half a second to write a song-length array (46 MB) that a millisecond of arithmetic

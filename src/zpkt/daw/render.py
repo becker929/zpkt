@@ -808,7 +808,7 @@ class Render:
             if pool:
                 pool.shutdown()
             self.release()  # while Live opens the song again, the disk is ours
-            if counts["waves"] and self.live is not None:
+            if self.live is not None:  # also without a wave: an earlier render may have left a patch set in front
                 t0 = time.time()
                 self.live.close()
                 spent["back"] = time.time() - t0
