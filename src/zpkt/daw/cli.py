@@ -6,6 +6,7 @@
     zpkt daw render PROJECT        render Main (or --track NAME ...) over --start/--end beats
     zpkt daw set PROJECT EDIT ...  edit the project ("Fills 4.volume=-6dB", "Kick bus/desk Sat.on=false"); --clear
     zpkt daw check PROJECT         our sound against Live's: --song (Main and every stem against Live's own export),
+                                   --warm (each stage of Live's again from the cache's files, as after an edit),
                                    --plugins (each hosted plug-in) or --track NAME ...
     zpkt daw trust                 which plug-ins the engine hosts itself; `trust NAME --ours|--live|--auto`
     zpkt daw status [PROJECT]      what is running, done and failed, with the latest lines
@@ -83,6 +84,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c = project_command("check", "compare our sound with Live's and keep the verdicts")
     c.add_argument("--song", action="store_true", help="Main and every stem against Live's own export of the set")
     c.add_argument("--no-stems", action="store_true", help="with --song: Main only")
+    c.add_argument(
+        "--warm",
+        action="store_true",
+        help="each stage of Live's again, hearing its inputs from files, as after an edit",
+    )
     c.add_argument("--plugins", action="store_true", help="check each hosted plug-in on the tracks named (or all)")
     c.add_argument("--takes", type=int, default=3, help="with --plugins: how often Live renders each (default 3)")
     c.add_argument("--track", action="append", help="a track to check (repeat)")
@@ -270,13 +276,18 @@ def _check(args: argparse.Namespace) -> int:
 
     project = _current(args.project)
     end = args.end if args.end is not None else project.end_beat()
-    with runs.Run(project, "check", {"plugins": args.plugins, "tracks": args.track, "start": args.start}) as run:
+    asked = {"plugins": args.plugins, "warm": args.warm, "tracks": args.track, "start": args.start}
+    with runs.Run(project, "check", asked) as run:
         run.echo = not args.as_json
         if args.song:
             plan.use_trust(trust.trusted())
             done = validate.song(
                 project, args.start, end, live=livepatch.Door(), rate=args.rate, stems=not args.no_stems, log=run.log
             )
+            results = done["results"]
+        elif args.warm:
+            plan.use_trust(trust.trusted())
+            done = validate.warm(project, args.start, end, live=livepatch.Door(), rate=args.rate, log=run.log)
             results = done["results"]
         elif args.plugins:
             plan.use_trust(None)
@@ -287,7 +298,7 @@ def _check(args: argparse.Namespace) -> int:
             results = done["results"]
         else:
             if not args.track:
-                print("say what to check: --song, --plugins or --track NAME", file=sys.stderr)
+                print("say what to check: --song, --warm, --plugins or --track NAME", file=sys.stderr)
                 return 2
             plan.use_trust(trust.trusted())
             done = validate.tracks(
@@ -297,7 +308,8 @@ def _check(args: argparse.Namespace) -> int:
         for r in results:
             logbook.checked(project, r)
             what = r["track"] + (f" / {r['device']}" if r.get("device") else "")
-            run.log(f"{what}: {r['verdict']} (residual {r.get('residual_db')} dB)")
+            cold = f"; from an empty cache {r['cold_db']} dB" if r.get("warm") else ""
+            run.log(f"{what}: {r['verdict']} (residual {r.get('residual_db')} dB{cold})")
         run.result(results=results, counts=done["counts"], seconds=done["seconds"])
     if args.as_json:
         print(json.dumps(results, indent=1))

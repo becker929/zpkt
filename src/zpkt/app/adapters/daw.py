@@ -38,6 +38,8 @@ def state() -> dict[str, Any]:
                 "what": v["track"] + (f" / {v['device']}" if v.get("device") else ""),
                 "plugin": key.startswith("plugin|"),
                 "song": key.startswith("song|"),
+                "warm": key.startswith("warm|"),
+                "cold_db": finite(v.get("cold_db")),
                 "range": key.rsplit("|", 1)[-1],
                 "verdict": v.get("verdict"),
                 "residual_db": v.get("residual_db"),

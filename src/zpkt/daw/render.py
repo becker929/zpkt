@@ -214,6 +214,7 @@ class Render:
         self.live = live
         self.merge = merge  # give Live a trusted plug-in too when it stands between two of Live's stages
         self._from_live: dict[str, bool] = {}
+        self._playing: dict[str, list[tuple[int, int]]] = {}
         self.log = log or (lambda _line: None)
         self.jobs: dict[str, dict[str, Any]] = {}
         self._post: dict[int, str | None] = {}
@@ -484,8 +485,9 @@ class Render:
         identity["keys"] = [k["fp"] for k in keys]
         deps = ([signal] if signal else []) + [k["fp"] for k in keys if k["fp"]] + ([after] if after else [])
         return self._job(
-            "live", deps, track, devices=indices, source=source, input=signal, keys=keys, take=take, identity=identity
-        )
+            "live", deps, track, devices=indices, source=source, input=signal, keys=keys, take=take, ident=identity,
+            identity=identity,
+        )  # fmt: skip
 
     def plugin_check(
         self, track: dict[str, Any], index: int, probe: str | None = None, takes: int = 2
@@ -545,11 +547,50 @@ class Render:
         if track["on"] and any(f.startswith(MIXER_FLAGS) for f in track["flags"]):
             self._post[track["id"]] = self._whole(track)
             return self._post[track["id"]]
-        signal = self.pre(track) if track["on"] and track["volume"] > MIN_GAIN else None
-        if signal and (track["volume"] != 1.0 or track["pan"] != 0.0):
-            signal = self._job("fader", [signal], track, volume=track["volume"], pan=track["pan"])
+        signal = self.faded(track, self.pre(track) if track["on"] and track["volume"] > MIN_GAIN else None)
         self._post[track["id"]] = signal
         return signal
+
+    def faded(self, track: dict[str, Any], signal: str | None) -> str | None:
+        """`signal`, the end of the track's chain, behind the track's fader and balance."""
+        if signal and (track["volume"] != 1.0 or track["pan"] != 0.0):
+            signal = self._job("fader", [signal], track, volume=track["volume"], pan=track["pan"])
+        return signal
+
+    def again(self, fp: str, take: int = 2) -> str:
+        """The same stage of Live's as another job with the same inputs. Every one of them is in the cache by
+        then, so Live hears them all from files: what an edit elsewhere in the song makes of this stage."""
+        job = self.jobs[fp]
+        if job["kind"] != "live":
+            raise ValueError(f"{job['track_name']}: only a stage of Live's can be asked of Live again")
+        rest = {k: v for k, v in job.items() if k not in ("fp", "kind", "deps", "track", "track_name", "take", "ident")}
+        ident = {**job["ident"], "take": take}
+        track = self.project.track(job["track_name"])
+        return self._job("live", job["deps"], track, **rest, take=take, ident=ident, identity=ident)
+
+    def playing(self, fp: str) -> list[tuple[int, int]]:
+        """Where the song has a clip playing into the audio of `fp`, as (first frame, frame after the last) counted
+        from the start of the range: the clips of every track the job hears, its own track's included."""
+        if fp not in self._playing:
+            job = self.jobs[fp]
+            spans: list[tuple[int, int]] = []
+            if job["kind"] == "clips" or job.get("source") or job.get("notes"):
+                for clip in self.project.track(job["track_name"])["clips"]:
+                    if clip["end"] > self.start and clip["start"] < self.end:
+                        zero = clip_frame(self.start, self.tempo, self.rate)
+                        first = clip_frame(clip["start"], self.tempo, self.rate) - zero
+                        after = clip_frame(clip["end"], self.tempo, self.rate) - zero
+                        spans.append((max(0, first), min(self.frames, after)))
+            for dep in job["deps"]:
+                spans += self.playing(dep)
+            merged: list[tuple[int, int]] = []
+            for first, after in sorted(spans):
+                if merged and first <= merged[-1][1]:
+                    merged[-1] = (merged[-1][0], max(merged[-1][1], after))
+                else:
+                    merged.append((first, after))
+            self._playing[fp] = merged
+        return self._playing[fp]
 
     def _whole(self, track: dict[str, Any]) -> str | None:
         """A job that asks Live for the track as one stem, after its fader: what plays into it, every device that
@@ -565,7 +606,7 @@ class Render:
         identity = {"whole": same(track), "devices": devices, "input": signal, "keys": [k["fp"] for k in keys]}
         return self._job(
             "live", deps, track, devices=active, source=src != "none", input=signal, keys=keys, whole=True,
-            identity=identity,
+            ident=identity, identity=identity,
         )  # fmt: skip
 
     def _keys(self, keys: Any) -> list[dict[str, Any]]:

@@ -255,8 +255,8 @@ def test_the_progress_page_answers_json_a_browser_reads(
 
     state = json.loads(body, parse_constant=refuse)["projects"][0]
     assert state["checks"] == [
-        {"what": "a", "plugin": False, "song": False, "range": "0-32", "verdict": "exact", "residual_db": None,
-         "at": "2026-12-27 10:20"}
+        {"what": "a", "plugin": False, "song": False, "warm": False, "cold_db": None, "range": "0-32",
+         "verdict": "exact", "residual_db": None, "at": "2026-12-27 10:20"}
     ]  # fmt: skip
     assert state["runs"][0]["result"] == {"tracks": [{"residual_fitted_db": None, "residual_shifted_db": None}]}
 
@@ -478,6 +478,68 @@ def test_a_patch_set_stores_its_range_as_its_time_selection(tmp_path: Path, monk
     assert stored == ["32", "96.5"] and saved == [tmp_path / "p.als"]
 
 
+def test_a_file_of_the_cache_is_played_to_live_only_where_it_holds_sound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where the song has nothing playing into a stage, Live's devices rest. A clip of digital silence is not
+    nothing to them, so the clips that stand for a cached file leave the silent blocks out, and each starts where
+    the song's own clip starts: on that sample Live wakes the stage's devices."""
+    import xml.etree.ElementTree as ET
+    from types import SimpleNamespace
+
+    from zpkt.daw import livepatch
+
+    block, rate, tempo = livepatch.GAP_BLOCK, 44100, 120.0
+    audio = np.zeros((2, 20 * block), dtype=np.float32)
+    audio[0, 3 * block + 7] = 0.5  # one sample in block 3,
+    audio[:, 4 * block : 5 * block] = 0.1  # all of block 4,
+    audio[1, 11 * block - 1] = -0.2  # and the last sample of block 10
+    file = tmp_path / "f.wav"
+    sf.write(file, audio.T, rate, subtype="FLOAT")
+    builder = object.__new__(livepatch.Builder)
+    builder.render = SimpleNamespace(  # type: ignore[assignment]
+        start=8.0, end=8.0 + 20 * block / (60.0 / tempo * rate), frames=20 * block, rate=rate, tempo=tempo,
+        load=lambda _fp: audio, playing=lambda _fp: playing,
+    )  # fmt: skip
+    # The song's clips: one that starts two samples before the first sound, one that ended before the last.
+    playing = [(3 * block + 5, 6 * block), (8 * block, 9 * block)]
+    spans = [(3 * block + 5, 5 * block), (11 * block - 1, 11 * block)]
+    builder.clip = ET.parse(Path(livepatch.__file__).with_name("static") / "model.xml").getroot().find("AudioClip")
+    monkeypatch.setattr(livepatch.Builder, "_wav", lambda _self, _fp: file)
+    assert builder._sounding("x") == spans  # the clip's first sample; sound no clip explains, its own first
+    clips = builder._audio_clips("x")
+    assert [c.get("Id") for c in clips] == ["0", "1"]
+    per_beat = 60.0 / tempo * rate
+    for clip, (first, after) in zip(clips, spans, strict=True):
+        start, end = float(clip.get("Time") or 0), float(clip.find("CurrentEnd").get("Value"))  # type: ignore[union-attr]
+        # Live starts a clip on the first whole sample at or after its beat and ends it on the sample before its end.
+        assert int(np.ceil((start - 8.0) * per_beat)) == first and int(np.ceil((end - 8.0) * per_beat)) == after
+        assert float(clip.find("Loop/LoopStart").get("Value")) == first / rate  # type: ignore[union-attr]
+        assert float(clip.find("Loop/LoopEnd").get("Value")) == after / rate  # type: ignore[union-attr]
+        assert clip.find("Fades/FadeInLength").get("Value") == "0"  # type: ignore[union-attr]
+    playing = [(0, 20 * block)]  # one clip of the song over all of it: a stretch never starts before the last ended
+    assert builder._sounding("x") == [(0, 5 * block), (5 * block, 11 * block)]
+    monkeypatch.setattr(livepatch, "STANDIN_GAPS", False)
+    (whole,) = builder._audio_clips("x")
+    assert float(whole.get("Time") or 0) == 8.0 and float(whole.find("Loop/LoopStart").get("Value")) == 0.0  # type: ignore[union-attr]
+    audio[:] = 0.0
+    monkeypatch.setattr(livepatch, "STANDIN_GAPS", True)
+    assert builder._audio_clips("x") == []  # a silent file plays nothing
+
+
+def test_a_job_knows_where_the_songs_clips_play_into_it(project: Project) -> None:
+    """Track a plays over the second beat and b over the first: what each is heard through knows that, and what
+    hears both (Main) hears one unbroken stretch. Past the range a job keeps its beat of tail."""
+    half = RATE // 2  # a beat at 120
+    render = Render(project, 0.0, 2.0, rate=RATE)
+    a, b, main = (render.post(project.track(name)) for name in ("a", "b", "Main"))
+    assert render.playing(a) == [(half, 2 * half)] and render.playing(b) == [(0, half)]
+    assert render.playing(main) == [(0, 2 * half)]
+    late = Render(project, 1.5, 2.0, rate=RATE)
+    assert late.playing(late.post(project.track("a"))) == [(0, half // 2)]  # the clip began before the range
+    assert late.post(project.track("b")) is None or late.playing(late.post(project.track("b"))) == []
+
+
 def test_our_render_is_judged_among_several_takes_of_lives() -> None:
     rng = np.random.default_rng(3)
     dry = rng.standard_normal((2, RATE)).astype(np.float32) * 0.2
@@ -673,6 +735,61 @@ def test_a_song_check_has_every_stem_made_even_those_live_summed_on_its_way(proj
     assert len(stems) == 2 and not all(render.have(fp) for fp in stems)  # Main is there; the stem of "a" is not
     render.run(["Main"], extra=stems)
     assert [float(render.load(fp).max()) for fp in stems] == [0.125, 1.0]
+
+
+def test_a_warm_check_asks_live_for_each_of_its_stages_again_from_files(project: Project) -> None:
+    """After an edit a stage of Live's hears its inputs from the cache's files, not from other tracks of the same
+    patch set. The warm check makes that happen for every stage in one trip and holds each against Live's own
+    stem."""
+    project.track("a")["devices"] = [device(0, "live", "Eq8")]
+    project.main["devices"] = [device(0, "live", "Limiter")]
+    trips: list[list[dict[str, Any]]] = []
+
+    class Door:
+        def close(self) -> None:
+            pass
+
+        def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+            trips.append([{**job, "fed": [render.have(dep) for dep in job["deps"]]} for job in jobs])
+            for job in jobs:  # the limiter comes out lower when it hears a file: the difference to be found
+                level = 0.2 if job.get("take") and job["track_name"] == "Main" else 0.25
+                render.keep(job["fp"], np.full((2, render.frames), level, dtype=np.float32))
+
+    with pytest.raises(RuntimeError, match="whole-song check first"):
+        validate.warm(project, 0.0, 2.0, live=Door(), rate=RATE)
+    refs = project.dir / "refs" / "20261227-120000"
+    refs.mkdir(parents=True)
+    for name, level in (("main.wav", 0.25), ("s a.wav", 0.125)):  # Live's own: a's stem is behind its fader
+        sf.write(refs / name, np.full((RATE, 2), level, dtype=np.float32), RATE, subtype="FLOAT")
+    with pytest.raises(RuntimeError, match="whole-song check first"):  # files that do not say what they are of
+        validate.warm(project, 0.0, 2.0, live=Door(), rate=RATE)
+    (refs / validate.RANGE).write_text(json.dumps(validate._range(project, 0.0, 2.0, RATE)))
+    with pytest.raises(RuntimeError, match="whole-song check first"):  # Live's own export of another range
+        validate.warm(project, 0.0, 4.0, live=Door(), rate=RATE)
+    trips.clear()
+    validation = {"song|Main|0-2": {"residual_db": -132.0, "verdict": "exact"}}
+    (project.dir / validate.LEDGER).write_text(json.dumps(validation))
+    done = validate.warm(project, 0.0, 2.0, live=Door(), rate=RATE)
+    cold, again = trips
+    assert [job["track_name"] for job in again] == ["a", "Main"]
+    assert again[0]["take"] == again[1]["take"] and again[0]["take"] % 2 == 0  # a fresh export, never asked before
+    assert all(job["fed"] and all(job["fed"]) for job in again)  # every input was a file by then
+    assert not all(all(job["fed"]) for job in cold)  # from an empty cache Main heard "a" inside the patch set
+    found = {r["track"]: r for r in done["results"]}
+    assert found["a"]["verdict"] == "exact" and found["Main"]["verdict"] == "differs"
+    assert found["Main"]["cold_db"] == -132.0 and found["Main"]["warm"] and found["a"]["cold_db"] is None
+    book = validate.ledger(project)
+    assert book["warm|Main|0-2"]["residual_db"] == found["Main"]["residual_db"] and "song|Main|0-2" in book
+
+
+def test_a_newer_export_of_lives_own_replaces_the_older_of_the_same_range(project: Project) -> None:
+    refs = project.dir / "refs"
+    for name, note in (("1", (0.0, 2.0)), ("2", (0.0, 2.0)), ("3", (0.0, 1.0)), ("4", None), ("5", (0.0, 2.0))):
+        (refs / name).mkdir(parents=True)
+        if note:
+            (refs / name / validate.RANGE).write_text(json.dumps(validate._range(project, *note, RATE)))
+    validate.only(project, refs / "5", 0.0, 2.0, RATE)
+    assert sorted(f.name for f in refs.iterdir()) == ["3", "5"]  # another range stays; one that says nothing goes
 
 
 def test_two_renders_writing_the_same_sound_each_move_their_own_file(
