@@ -11,7 +11,8 @@ own), an impulse on both, half a second of DC on the left, and a second's ramp f
 the other way). A linear device is known completely from the two impulses (`responses`); the noise says whether
 the whole signal agrees, and a device that is not linear shows there and draws its curve on the ramp.
 
-This is how EQ Eight and Utility were taken over: two runs, 160 cases, about 20 s of Live each.
+This is how EQ Eight and Utility were taken over: three runs, 165 cases, about 30 s of Live each
+(tests/daw/data/lab_devices.json holds the cases).
 """
 
 from __future__ import annotations

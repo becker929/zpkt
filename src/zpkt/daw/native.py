@@ -5,7 +5,7 @@
     out = native.run(settings, audio, rate)  # float32 stereo in, float32 stereo out
 
 How they were measured (zpkt.daw.lab): a set with one track a case, each a probe (an impulse on each side, noise,
-a step) through one device with chosen settings, exported by Live. The impulse responses give the filters exactly;
+a step, a ramp) through one device with chosen settings, exported by Live. The impulse responses give the filters exactly;
 the noise says whether the whole signal agrees. Every setting below is within -110 dB of Live on its lab cases
 (tests/daw/data/live_devices.npz holds Live's responses, and the tests hold the engine to them). A native device
 still has to pass a check against Live on the rig before the plan uses it (zpkt.daw.trust, "Eq8 (native)").
@@ -25,11 +25,17 @@ EQ Eight (`Eq8`), as Live 12 does it:
   mid/side filters (L+R)/2 with the first and (L-R)/2 with the second.
 - Not taken: oversampling on (`Precision` 1), which sounds different near the top of the spectrum.
 
-Utility (`StereoGain`), in this order: phase switches, channel mode (left, stereo, right, swap), then mid and side:
-width scales the side (mono: no side; with the mid/side balance on, the mid is min(1, 2 - b) and the side
-min(1, b)), bass mono high-passes the side with a third-order Butterworth filter at its frequency, then the
-balance (the mixer's own sine law, unity in the middle), the gain and mute. Not taken: the DC filter and the legacy
-mode.
+Utility (`StereoGain`), in this order: the DC filter (a cookbook 12 dB low cut at 5 Hz with a Q of 0.5), phase
+switches, channel mode (left, stereo, right, swap), then mid and side: width scales the side (mono: no side; with
+the mid/side balance on, the mid is min(1, 2 - b) and the side min(1, b)), bass mono high-passes the side with a
+third-order Butterworth filter at its frequency, then the balance (the mixer's own sine law, unity in the middle),
+the gain and mute. Not taken: the legacy mode. On a step or a ramp the DC filter is within -90 dB of Live, not
+-110: Live's own rounding shows there, and no setting of the filter comes closer.
+
+Saturator: only with dry/wet at the bottom (0, or the 9e-13 a dragged knob stores), where Live passes the input
+on bit for bit, oversampling on or off (three buses of each HW song are set so). With oversampling off its curves have no memory (the output is a function of
+the input sample alone: soft sine is sin(pi/2 x), the sinoid fold the same without a ceiling, and analog clip is
+the input itself up to 0.3), but every Saturator in our songs is oversampled, and that filter is not measured.
 """
 
 from __future__ import annotations
@@ -45,6 +51,8 @@ LOW_CUT_48, LOW_CUT_12, LOW_SHELF, BELL, NOTCH, HIGH_SHELF, HIGH_CUT_12, HIGH_CU
 BUTTERWORTH_8 = tuple(1.0 / (2.0 * math.cos(math.pi * (2 * k + 1) / 16.0)) for k in range(4))
 STEEP_Q = 0.6060485  # measured: the 48 dB cuts' section Qs grow by this per decade of Q
 ROOT_HALF = 1.0 / math.sqrt(2.0)
+ALL_DRY = 1e-9  # a dry/wet this low is all dry: a knob dragged to the bottom stores 9e-13, far under a file's last bit
+DC_HZ = 5.0  # Utility's DC filter: a 12 dB cut here with a Q of a half
 
 
 def _value(dev: ET.Element, path: str, default: str = "") -> str:
@@ -103,13 +111,14 @@ def _read_eq8(dev: ET.Element) -> dict[str, Any] | None:
 
 
 def _read_utility(dev: ET.Element) -> dict[str, Any] | None:
-    if _on(dev, "DcFilter") or _on(dev, "LegacyMode"):
-        return None  # neither was measured well enough to repeat
+    if _on(dev, "LegacyMode"):
+        return None  # not measured
     channels = int(_value(dev, "ChannelMode", "1"))
     if channels not in (0, 1, 2, 3):
         return None
     return {
         "device": "StereoGain",
+        "dc": _on(dev, "DcFilter"),
         "invert_l": _on(dev, "PhaseInvertL"),
         "invert_r": _on(dev, "PhaseInvertR"),
         "channels": channels,
@@ -125,7 +134,17 @@ def _read_utility(dev: ET.Element) -> dict[str, Any] | None:
     }
 
 
-READERS = {"Eq8": _read_eq8, "StereoGain": _read_utility}
+def _read_saturator(dev: ET.Element) -> dict[str, Any] | None:
+    """Only a Saturator that is all dry: it passes its input on untouched, whatever its curve is set to."""
+    wet = _number(dev, "DryWet", 1.0)
+    if not 0.0 <= wet <= ALL_DRY:
+        return None  # its curves are Live's (all of ours are oversampled, and the oversampler is not measured)
+    if _on(dev, "PreDcFilter") or _number(dev, "PostDrive", 0.0) != 0.0 or _value(dev, "PostClip", "0") != "0":
+        return None  # not measured: these may reach the dry signal too
+    return {"device": "Saturator", "wet": wet}
+
+
+READERS = {"Eq8": _read_eq8, "StereoGain": _read_utility, "Saturator": _read_saturator}
 
 
 def read(dev: ET.Element) -> dict[str, Any] | None:
@@ -210,6 +229,9 @@ def run_eq8(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndar
 
 
 def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+    if settings.get("dc"):
+        block = np.array([cookbook(LOW_CUT_12, DC_HZ, 0.0, 0.5, rate)])
+        audio = np.asarray(signal.sosfilt(block, audio, axis=-1))
     left = -audio[0] if settings["invert_l"] else audio[0]
     right = -audio[1] if settings["invert_r"] else audio[1]
     if settings["channels"] == 0:
@@ -238,7 +260,13 @@ def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.
     )
 
 
-RUNNERS = {"Eq8": run_eq8, "StereoGain": run_utility}
+def run_saturator(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+    if settings["wet"] > ALL_DRY:
+        raise ValueError("only a Saturator that is all dry is the engine's")
+    return audio
+
+
+RUNNERS = {"Eq8": run_eq8, "StereoGain": run_utility, "Saturator": run_saturator}
 
 
 def run(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:

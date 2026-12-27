@@ -24,7 +24,8 @@ zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, 
    routing) and `blobs/` (each plug-in's saved state and each Live device's XML, named by hash). The importer reads
    an `.als` without Live. The Live set stays the place where music is written; import again after a change.
 2. **The plan** (`plan.py`) cuts each track's chain into stages. A stage is `ours` (plug-ins we host and trust,
-   and the devices of Live's that the engine has its own version of: EQ Eight and Utility) or `live` (everything
+   and the devices of Live's that the engine has its own version of: EQ Eight, Utility, a Saturator that is all dry) or
+   `live` (everything
    else). A plain unwarped clip is played by us; a warped clip, an instrument of Live's or a
    MIDI track whose instrument we do not trust is a source stage for Live.
 3. **The render** (`render.py`) turns stages into jobs. A job's fingerprint is computed from its description (the
@@ -150,9 +151,9 @@ A device of Live's is taken over when its arithmetic has been measured in Live a
 that a 32-bit file holds. `lab.py` does the measuring (`zpkt daw lab PROJECT CASES`): a set with one track a case,
 each a copy of a device from the project's own set with chosen settings, all playing one probe (an impulse a side,
 noise, a step, a ramp); Live exports them in one trip of about 30 s. The impulses give a linear device's filters
-exactly, the noise says whether the whole signal agrees. EQ Eight and Utility took two labs, 159 cases
-(`tests/daw/data/lab_eq8_utility.json`); Live's answers are kept as a test (`live_devices.npz`), and the engine is
-within -110 dB of every one.
+exactly, the noise says whether the whole signal agrees, and the ramp draws a curve. EQ Eight, Utility and the
+Saturator's dry case took three labs, 165 cases (`tests/daw/data/lab_devices.json`); Live's answers to the 161
+that are taken over are kept as a test (`live_devices.npz`), and the engine is within -110 dB of every one.
 
 EQ Eight, as Live 12 does it:
 
@@ -166,12 +167,18 @@ EQ Eight, as Live 12 does it:
 - Scale multiplies every band's gain, before adaptive Q looks at it. A band with no gain does nothing.
 - Left/right mode gives each side its own bands; mid/side filters (L+R)/2 and (L-R)/2.
 
-Utility, in this order: the phase switches; the channel mode (left, right, swap); width, which scales the side
+Utility, in this order: the DC filter (a cookbook 12 dB cut at 5 Hz with a Q of 0.5); the phase switches; the
+channel mode (left, right, swap); width, which scales the side
 signal (L-R)/2 (mono: none; with the mid/side balance on, mid is min(1, 2 - b) and side min(1, b)); bass mono,
 which high-passes the side with a third-order Butterworth filter; balance, by the mixer's sine law; gain; mute.
+(On a step or a ramp the DC filter is within -90 dB of Live, not -110: Live's own rounding shows there.)
 
-Left to Live, because the measurement did not come out exact: EQ Eight with oversampling on, Utility's DC filter
-and its legacy mode. A device with automation is Live's too. The importer reads a device's settings into the
+Saturator, only where it does nothing: with dry/wet at the bottom (0, or the 9e-13 a dragged knob stores) Live
+passes the input on bit for bit, oversampling on or off. Three buses of each HW song hold one set so. The lab
+also showed that the curves have no memory with oversampling off (soft sine is sin(pi/2 x), analog clip is the
+input itself up to 0.3), but every Saturator of ours that is in use is oversampled, and that is not measured yet.
+
+Left to Live: EQ Eight with oversampling on (measured, and not exact) and Utility's legacy mode (not measured). A device with automation is Live's too. The importer reads a device's settings into the
 project (`native`) only when every one of them is a measured one; otherwise the device is a device of Live's as
 before. A native device earns trust like a plug-in, by a check against Live on the rig, under what it is
 ("Eq8 (native)") whatever its track calls it.
@@ -240,7 +247,7 @@ Edits cannot move or change clips yet.
 | `tidy` | what a project's folder may keep: the cache's budget, old trip folders, old references |
 | `edits` | edits to a project and the variants of a render |
 | `host`, `vst2`, `vst3` | plug-in hosting |
-| `native` | Live's EQ Eight and Utility, as measured |
+| `native` | Live's EQ Eight and Utility, and a Saturator that is all dry, as measured |
 | `lab` | asking Live how a device sounds: a set with a track a case, and the engine's version against it |
 | `livepatch` | patch sets and the door to Live |
 | `validate`, `trust` | our sound against Live's; which plug-ins and devices are ours |

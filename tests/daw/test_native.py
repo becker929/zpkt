@@ -47,9 +47,9 @@ def eq8(precision: int = 0, **band: object) -> ET.Element:
 
 
 def test_the_engine_s_devices_answer_an_impulse_as_live_s_did() -> None:
-    """160 lab cases of EQ Eight and Utility (every band mode, shelf and steep-cut Qs, adaptive Q, scale, the three
-    channel modes, width, balance, bass mono, chains): Live's impulse responses, and the engine's, sample by
-    sample."""
+    """161 lab cases of EQ Eight, Utility and the all-dry Saturator (every band mode, shelf and steep-cut Qs,
+    adaptive Q, scale, the three channel modes, width, balance, bass mono, the DC filter, chains): Live's impulse
+    responses, and the engine's, sample by sample."""
     held = np.load(DATA)
     cases, live = json.loads(str(held["cases"])), held["responses"]
     assert len(cases) == len(live) > 150
@@ -75,8 +75,18 @@ def test_a_device_is_read_as_it_is_set_and_left_to_live_when_set_to_something_un
     utility = "<StereoGain><Gain>{}</Gain><StereoWidth>{}</StereoWidth><DcFilter>{}</DcFilter></StereoGain>"
     plain = native.read(ET.fromstring(utility.format(manual(0.5), manual(1.5), manual(False))))
     assert plain is not None and plain["gain"] == 0.5 and plain["width"] == 1.5 and plain["balance"] == 0.0
-    assert native.read(ET.fromstring(utility.format(manual(0.5), manual(1.5), manual(True)))) is None  # the DC filter
+    blocked = native.read(ET.fromstring(utility.format(manual(0.5), manual(1.5), manual(True))))
+    assert blocked is not None and blocked["dc"] and not plain["dc"]
+    legacy = utility.format(manual(1), manual(1), manual(False)).replace("</St", '<LegacyMode Value="true" /></St')
+    assert native.read(ET.fromstring(legacy)) is None  # not measured: Live's
     assert native.read(ET.fromstring("<Compressor2 />")) is None
+    saturator = "<Saturator><DryWet>{}</DryWet><PostDrive>{}</PostDrive><Type>{}</Type></Saturator>"
+    dry = native.read(ET.fromstring(saturator.format(manual("0.0000000000009094947018"), manual(0), manual(1))))
+    assert dry is not None  # a knob dragged to the bottom: all dry, and Live passes the input on untouched
+    audio = np.random.default_rng(1).uniform(-1, 1, (2, 64)).astype(np.float32)
+    assert np.array_equal(native.run(dry, audio, RATE), audio)
+    assert native.read(ET.fromstring(saturator.format(manual(0.083), manual(0), manual(1)))) is None  # its curve
+    assert native.read(ET.fromstring(saturator.format(manual(0), manual(-3), manual(1)))) is None  # not measured
 
 
 def test_a_bell_at_six_db_keeps_its_q_and_a_louder_one_narrows() -> None:
