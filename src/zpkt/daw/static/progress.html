@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zpkt daw</title>
+<style>
+  :root { color-scheme: dark; --bg:#101214; --card:#191c20; --line:#2a2f36; --ink:#e6e8eb; --dim:#8b939e;
+          --run:#e0b341; --ok:#58c08a; --bad:#e2675e; --live:#6ea8e8; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 -apple-system, system-ui, sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:14px 12px 60px; }
+  h1 { font-size:18px; margin:4px 0 12px; display:flex; justify-content:space-between; align-items:baseline; }
+  h1 small, .dim { color:var(--dim); font-weight:400; font-size:12px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:18px 0 6px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:8px 0; }
+  .row { display:flex; gap:8px; align-items:baseline; padding:5px 0; border-top:1px solid var(--line); }
+  .row:first-child { border-top:0; }
+  .grow { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .tag { font-size:11px; padding:1px 7px; border-radius:9px; border:1px solid currentColor; white-space:nowrap; }
+  .running { color:var(--run); } .done, .exact, .inaudible, .ours { color:var(--ok); }
+  .failed, .stopped, .differs { color:var(--bad); } .same, .close, .livehost { color:var(--live); }
+  pre { margin:6px 0 0; padding:8px; background:#0b0d0f; border-radius:6px; font:11px/1.45 ui-monospace, Menlo, monospace;
+        white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; color:#c5cbd3; }
+  .bar { height:8px; border-radius:4px; background:var(--live); overflow:hidden; margin:6px 0 2px; }
+  .bar i { display:block; height:100%; background:var(--ok); }
+  .nums { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+  .nums b { font-size:18px; display:block; }
+  .why { color:var(--bad); font-size:12px; }
+  details summary { cursor:pointer; color:var(--dim); font-size:12px; }
+</style>
+<main>
+  <h1>zpkt daw <small id="at"></small></h1>
+  <div id="out"></div>
+</main>
+<script>
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const cls = v => (v || "").startsWith("same") ? "same" : (v || "").split(" ")[0];
+const ago = t => { const s = Date.now() / 1000 - t; return s < 90 ? Math.round(s) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; };
+const took = r => r.ended ? Math.round(r.ended - r.began) + " s" : ago(r.began).replace(" ago", "");
+const open = new Set();
+function run(r) {
+  const lines = r.lines.slice(r.state === "running" ? -14 : -8).join("\n");
+  const show = r.state === "running" || r.state === "failed" || r.state === "stopped" || open.has(r.id);
+  return `<div class="row"><span class="tag ${r.state}">${r.state}</span>
+    <div class="grow"><b>${esc(r.what)}</b> <span class="dim">${ago(r.began)} · ${took(r)}</span>
+    ${r.error ? `<div class="why">${esc(r.error)}</div>` : ""}
+    <details data-id="${esc(r.id)}" ${show ? "open" : ""}><summary>lines</summary><pre>${esc(lines)}</pre></details></div></div>`;
+}
+function project(p) {
+  if (p.error) return `<h2>${esc(p.name)}</h2><div class="card why">${esc(p.error)}</div>`;
+  const t = p.totals, share = t.devices ? 100 * t.devices_ours / t.devices : 0;
+  const live = Object.entries(p.live_devices).slice(0, 8).map(([k, v]) => `${esc(k)} ×${v}`).join(" · ");
+  const checks = p.checks.map(c => `<div class="row"><span class="tag ${cls(c.verdict)}">${esc((c.verdict || "").split(" (")[0])}</span>
+    <span class="grow">${esc(c.what)}</span><span class="dim">${c.residual_db == null ? "" : Number(c.residual_db).toFixed(1) + " dB"}</span></div>`).join("");
+  return `<h2>${esc(p.name)}</h2>
+    <div class="card"><div class="nums">
+      <div><b>${t.devices_ours} / ${t.devices}</b>devices ours</div>
+      <div><b>${t.live_stages}</b>stages to Live</div>
+      <div><b>${t.all_ours} / ${t.sounding}</b>tracks with no Live</div></div>
+      <div class="bar"><i style="width:${share}%"></i></div>
+      <div class="dim">still Live's: ${live}</div></div>
+    <div class="card">${p.runs.map(run).join("") || '<span class="dim">no runs yet</span>'}</div>
+    ${checks ? `<h2>ours against Live</h2><div class="card">${checks}</div>` : ""}`;
+}
+async function tick() {
+  try {
+    const s = await (await fetch("state.json", {cache: "no-store"})).json();
+    document.querySelectorAll("details[data-id]").forEach(d => d.open ? open.add(d.dataset.id) : open.delete(d.dataset.id));
+    const trust = s.trust.map(p => `<div class="row"><span class="tag ${p.ours ? "ours" : "livehost"}">${p.ours ? "ours" : "Live"}</span>
+      <span class="grow">${esc(p.name)}</span><span class="dim">${esc(p.worst.split(" (")[0])} · ${p.checks}</span></div>`).join("");
+    document.getElementById("out").innerHTML = (s.projects.map(project).join("") || '<div class="card dim">no projects yet</div>')
+      + (trust ? `<h2>plug-ins</h2><div class="card">${trust}</div>` : "");
+    document.getElementById("at").textContent = new Date().toLocaleTimeString();
+  } catch (e) { document.getElementById("at").textContent = "not reachable"; }
+}
+tick(); setInterval(tick, 4000);
+</script>
+</html>

@@ -1,0 +1,238 @@
+"""`zpkt daw ...`: the DAW of our own from the command line.
+
+    zpkt daw import SET            make a project from a Live set (a set's name, or a path to an .als)
+    zpkt daw list                  the projects on this rig
+    zpkt daw plan PROJECT          what the engine does itself and what it still asks of Live
+    zpkt daw render PROJECT        render Main (or --track NAME ...) over --start/--end beats
+    zpkt daw check PROJECT         our sound against Live's: --plugins (each hosted plug-in) or --track NAME ...
+    zpkt daw trust                 which plug-ins the engine hosts itself; `trust NAME --ours|--live|--auto`
+    zpkt daw status [PROJECT]      what is running, done and failed, with the latest lines
+
+A render or check that needs Live goes through the running zpkt app (`zpkt app`), which is the only door to Live.
+`--no-live` renders only when nothing needs Live, and says what would.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+from zpkt.daw import importer, logbook, plan, runs, trust
+from zpkt.daw.model import Project
+from zpkt.live import config
+
+
+def parse_args(argv: Sequence[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="zpkt daw", description="A DAW of our own, without a window.")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    def project_command(name: str, about: str) -> argparse.ArgumentParser:
+        c = sub.add_parser(name, help=about, description=about)
+        c.add_argument("project", help="a project's name (zpkt daw list) or its folder")
+        return c
+
+    def span(c: argparse.ArgumentParser) -> None:
+        c.add_argument("--start", type=float, default=0.0, help="the first beat (default 0)")
+        c.add_argument("--end", type=float, help="the beat to stop before (default: the end of the last clip)")
+        c.add_argument("--rate", type=int, default=44100, help="the sample rate (default 44100)")
+        c.add_argument("--json", action="store_true", dest="as_json", help="print the answer as JSON")
+
+    c = sub.add_parser("import", help="make a project from a Live set")
+    c.add_argument("set", help="a set's name (found as zpkt live finds it) or a path to an .als")
+    c.add_argument("--to", help="the project's folder (default: daw/<set name> beside the set)")
+    c.add_argument("--name", help="the project's name (default: the set's)")
+    sub.add_parser("list", help="the projects on this rig")
+    c = project_command("plan", "what the engine does itself in this project and what it still asks of Live")
+    c.add_argument("--json", action="store_true", dest="as_json")
+    c.add_argument("--all", action="store_true", help="host every plug-in, checked or not")
+    c = project_command("render", "render tracks of the project to 32-bit float WAV files")
+    c.add_argument("--track", action="append", help="a track to render (repeat; default Main)")
+    c.add_argument("--pre", action="store_true", help="before the track's fader instead of after it")
+    c.add_argument("--no-live", action="store_true", help="never ask Live; fail, saying what needs it")
+    c.add_argument("--all-ours", action="store_true", help="host every plug-in, checked or not")
+    c.add_argument("--workers", type=int, help="plug-in chains rendered at once (default: the cores, less two)")
+    span(c)
+    c = project_command("check", "compare our sound with Live's and keep the verdicts")
+    c.add_argument("--plugins", action="store_true", help="check each hosted plug-in on the tracks named (or all)")
+    c.add_argument("--track", action="append", help="a track to check (repeat)")
+    span(c)
+    c = sub.add_parser("trust", help="which plug-ins the engine hosts itself")
+    c.add_argument("name", nargs="?", help='a plug-in as the list names it, e.g. "Serum 2 (vst3)"')
+    way = c.add_mutually_exclusive_group()
+    way.add_argument("--ours", action="store_true", help="host it, whatever the checks say")
+    way.add_argument("--live", action="store_true", help="always send it to Live")
+    way.add_argument("--auto", action="store_true", help="go by the checks again")
+    c = sub.add_parser("status", help="what is running, done and failed")
+    c.add_argument("project", nargs="?")
+    c.add_argument("--json", action="store_true", dest="as_json")
+    return p.parse_args(list(argv))
+
+
+def _import(args: argparse.Namespace) -> int:
+    rig = config.rig()
+    als = Path(args.set).expanduser() if args.set.endswith(".als") else rig.set_path(args.set)
+    if not als.is_file():
+        print(f"no set at {als}", file=sys.stderr)
+        return 1
+    folder = Path(args.to).expanduser() if args.to else als.parent / "daw" / als.stem
+    project = importer.from_als(als, folder, args.name)
+    runs.register(project)
+    totals = plan.coverage(project)["totals"]
+    print(f"{project.data['name']}: {totals['tracks']} tracks, {totals['devices']} devices, in {project.dir}")
+    return 0
+
+
+def _list() -> int:
+    known = runs.projects()
+    for name, folder in sorted(known.items()):
+        print(f"{name}\t{folder}")
+    if not known:
+        print("no projects yet: zpkt daw import SET")
+    return 0
+
+
+def _plan(args: argparse.Namespace) -> int:
+    project = runs.find(args.project)
+    plan.use_trust(None if args.all else trust.trusted())
+    cover = plan.coverage(project)
+    if args.as_json:
+        print(json.dumps(cover, indent=1))
+        return 0
+    t = cover["totals"]
+    print(
+        f"{t['devices_ours']} of {t['devices']} devices are ours; {t['live_stages']} stages go to Live; "
+        f"{t['all_ours']} of {t['sounding']} sounding tracks need no Live at all"
+    )
+    for row in cover["tracks"]:
+        if row["path"] or row["whole"]:
+            whole = f"   (whole track to Live: {', '.join(row['whole'])})" if row["whole"] else ""
+            print(f"  {row['name'][:28]:28} {row['path']}{whole}")
+    print("Live's devices still needed: " + ", ".join(f"{k} x{v}" for k, v in cover["live_devices"].items()))
+    return 0
+
+
+def _door(args: argparse.Namespace) -> Any:
+    if getattr(args, "no_live", False):
+        return None
+    from zpkt.daw import livepatch
+
+    return livepatch.Door()
+
+
+def _render(args: argparse.Namespace) -> int:
+    from zpkt.daw.render import NeedsLive, Render
+
+    project = runs.find(args.project)
+    plan.use_trust(None if args.all_ours else trust.trusted())
+    targets = args.track or ["Main"]
+    asked = {"tracks": targets, "start": args.start, "end": args.end, "rate": args.rate, "live": not args.no_live}
+    with runs.Run(project, "render", asked) as run:
+        run.echo = not args.as_json
+        render = Render(
+            project, args.start, args.end, rate=args.rate, workers=args.workers, live=_door(args), log=run.log
+        )
+        try:
+            done = render.run(targets, stage="pre" if args.pre else "post")
+        except NeedsLive as exc:
+            run.log(f"{len(exc.jobs)} stages need Live; run without --no-live, with the zpkt app running")
+            raise
+        files = {}
+        for name, path in done["files"].items():
+            sheet = logbook.rendered(project, name, path, done["fingerprints"][name], render.start, render.end)
+            files[name] = {"file": str(path), **sheet}
+            run.log(f"{name}: {path}")
+        answer = {"files": files, "counts": done["counts"], "seconds": done["seconds"]}
+        run.result(**answer)
+        c = done["counts"]
+        run.log(
+            f"{done['seconds']} s: {c['jobs']} jobs, {c['cached']} from the cache, {c['ours']} plug-in chains ours, "
+            f"{c['live']} stages by Live in {c['waves']} waves"
+        )
+    if args.as_json:
+        print(json.dumps(answer, indent=1))
+    return 0
+
+
+def _hosted_tracks(project: Project) -> list[str]:
+    return [t["name"] for t in project.tracks if any(s["by"] == "ours" for s in plan.stages(t))]
+
+
+def _check(args: argparse.Namespace) -> int:
+    from zpkt.daw import livepatch, validate
+
+    project = runs.find(args.project)
+    end = args.end if args.end is not None else project.end_beat()
+    with runs.Run(project, "check", {"plugins": args.plugins, "tracks": args.track, "start": args.start}) as run:
+        run.echo = not args.as_json
+        if args.plugins:
+            plan.use_trust(None)
+            names = args.track or _hosted_tracks(project)
+            done = validate.plugins(project, names, args.start, end, live=livepatch.Door(), rate=args.rate, log=run.log)
+            results = done["results"]
+        else:
+            if not args.track:
+                print("name the tracks to check (--track NAME), or --plugins", file=sys.stderr)
+                return 2
+            plan.use_trust(trust.trusted())
+            done = validate.tracks(
+                project, args.track, args.start, end, live=livepatch.Door(), rate=args.rate, log=run.log
+            )
+            results = list(done["results"].values())
+        for r in results:
+            logbook.checked(project, r)
+            what = r["track"] + (f" / {r['device']}" if r.get("device") else "")
+            run.log(f"{what}: {r['verdict']} (residual {r.get('residual_db')} dB)")
+        run.result(results=results, counts=done["counts"], seconds=done["seconds"])
+    if args.as_json:
+        print(json.dumps(results, indent=1))
+    return 0
+
+
+def _trust(args: argparse.Namespace) -> int:
+    if args.name and (args.ours or args.live or args.auto):
+        trust.set_override(args.name, None if args.auto else bool(args.ours))
+    for name, row in sorted(trust.load().items()):
+        who = "ours" if row.get("ours") else "Live"
+        forced = "" if row.get("override") is None else "  (a person's decision)"
+        print(f"{who:5} {name:40} {row.get('worst', 'unchecked')}, {len(row.get('checks', {}))} checks{forced}")
+    return 0
+
+
+def _status(args: argparse.Namespace) -> int:
+    names = [args.project] if args.project else sorted(runs.projects())
+    out = {name: runs.recent(runs.find(name), 8) for name in names}
+    if args.as_json:
+        print(json.dumps(out, indent=1))
+        return 0
+    for name, records in out.items():
+        print(name)
+        for r in records:
+            print(f"  {r['state']:8} {r['id']}" + (f"  {r['error']}" if r.get("error") else ""))
+            if r["state"] == "running":
+                for line in r["lines"][-5:]:
+                    print(f"           {line}")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        commands: dict[str, Callable[[], int]] = {
+            "import": lambda: _import(args),
+            "list": _list,
+            "plan": lambda: _plan(args),
+            "render": lambda: _render(args),
+            "check": lambda: _check(args),
+            "trust": lambda: _trust(args),
+            "status": lambda: _status(args),
+        }
+        code = commands[args.command]()
+    except KeyError as exc:
+        sys.exit(str(exc.args[0]))
+    except RuntimeError as exc:
+        sys.exit(f"{type(exc).__name__}: {exc}")
+    sys.exit(code)

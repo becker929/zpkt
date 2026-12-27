@@ -1,0 +1,237 @@
+"""Hosted plug-ins: one way to open a project's VST2, VST3 or Audio Unit device with its saved state and run it.
+
+    with host.open_device(device, blobs, rate=44100) as fx:
+        out = fx.run(audio, tempo=153.0, start_beat=64.0)
+
+VST2 and VST3 plug-ins run in our own hosts (zpkt.daw.vst2, zpkt.daw.vst3): they are told the tempo and the song
+position of every block. Audio Units run in pedalboard, which tells a plug-in nothing about the transport: a
+tempo-synced AU setting runs at the plug-in's own default tempo there (`transport` says which a device got). Every `run`
+answers audio as long as it was given, with the plug-in's own reported delay taken out, as Live's delay
+compensation does. `run_chain` is what a worker process runs: a stage's devices in order, from a file to a file.
+"""
+
+from __future__ import annotations
+
+import struct
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from zpkt.daw import vst2
+
+BLOCK = 512
+LIVE_DEVICE_RATE = 48000  # Live compensates a plug-in's delay as reported at its audio device's rate, not the export's
+SETTLE_S = 0.5  # main run loop time a plug-in gets to take its state in
+WARM_S = 1.0  # silence a plug-in is run on, transport stopped, before the render: in Live the engine is always
+# running, so a plug-in's smoothed settings have arrived by the time an export starts (measured on Dist COLDFIRE)
+NAME_BYTES = 28  # a program's name in the parameter-style state a set keeps for a VST2 without chunks
+_B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
+
+Note = Sequence[float]  # pitch, start beat, length in beats, velocity; beats count from the stage's first frame
+
+
+class HostError(RuntimeError):
+    """A plug-in could not be opened or given its state."""
+
+
+def _juce_b64(b: bytes) -> str:
+    nbits, chars = len(b) * 8, []
+    for i in range(0, nbits, 6):
+        v = sum(1 << j for j in range(6) if i + j < nbits and b[(i + j) >> 3] & (1 << ((i + j) & 7)))
+        chars.append(_B64[v])
+    return f"{len(b)}.{''.join(chars)}"
+
+
+def _stereo(audio: np.ndarray, frames: int) -> np.ndarray:
+    audio = np.atleast_2d(np.asarray(audio, dtype=np.float32))
+    if audio.shape[0] == 1:
+        audio = np.repeat(audio, 2, axis=0)
+    audio = audio[:2]
+    if audio.shape[1] < frames:
+        audio = np.pad(audio, ((0, 0), (0, frames - audio.shape[1])))
+    return np.ascontiguousarray(audio[:, :frames])
+
+
+def _events(notes: Sequence[Note], tempo: float, rate: int) -> list[tuple[int, bytes]]:
+    per_beat = 60.0 / tempo * rate
+    out = []
+    for pitch, start, length, velocity in notes:
+        on = int(np.ceil(start * per_beat - 1e-6))  # as a clip's edge: the first whole sample at or after the beat
+        off = max(on + 1, int(np.ceil((start + length) * per_beat - 1e-6)))
+        out.append((on, 1, bytes([0x90, int(pitch), max(1, min(127, round(velocity)))])))
+        out.append((off, 0, bytes([0x80, int(pitch), 64])))
+    return [(frame, data) for frame, _order, data in sorted(out)]  # at one frame a note ends before the next starts
+
+
+class Hosted:
+    """A device open in a host. `transport` is true when the plug-in is told the tempo and position."""
+
+    name = ""
+    transport = False
+    is_instrument = False
+
+    def run(
+        self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
+    ) -> np.ndarray:
+        raise NotImplementedError
+
+    def close(self) -> None:
+        pass
+
+    def __enter__(self) -> Hosted:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+
+class HostedVst2(Hosted):
+    transport = True
+
+    def __init__(self, device: dict[str, Any], state: bytes, rate: int) -> None:
+        self.rate = rate
+        self.fx = vst2.Vst2(device["path"], rate=rate, block=BLOCK)
+        self.name = device["name"]
+        self.is_instrument = self.fx.is_synth
+        kind = device.get("state_kind", "FBCh")
+        if state and self.fx.has_chunks and kind in ("FBCh", "FPCh"):
+            self.fx.set_chunk(state, program=kind == "FPCh")
+        elif state and self.fx.params:
+            size = NAME_BYTES + 4 * self.fx.params
+            at = int(device.get("program", 0)) * size + NAME_BYTES
+            if at + 4 * self.fx.params > len(state):
+                raise HostError(f"{self.name}: its saved parameters are not laid out as expected")
+            for i, value in enumerate(struct.unpack(f"<{self.fx.params}f", state[at : at + 4 * self.fx.params])):
+                self.fx.set(i, value)
+        self.fx.idle(SETTLE_S)
+        self.delay = self.fx.latency_at(int(device.get("pdc_rate") or LIVE_DEVICE_RATE))
+        self.fx.process(frames=int(WARM_S * rate), playing=False)
+        self.fx.reset()
+
+    def run(
+        self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
+    ) -> np.ndarray:
+        delay = self.delay
+        total = frames + delay
+        fed = _stereo(audio, total) if audio is not None else None
+        out = self.fx.process(
+            fed, frames=total, midi=_events(notes, tempo, self.rate), tempo=tempo, start_beat=start_beat
+        )
+        return _stereo(out[:, delay:], frames)
+
+    def close(self) -> None:
+        self.fx.close()
+
+
+class HostedVst3(Hosted):
+    transport = True
+
+    def __init__(self, device: dict[str, Any], state: bytes, rate: int) -> None:
+        from zpkt.daw import vst3
+
+        self.rate = rate
+        self.fx = vst3.Vst3(device["path"], rate=rate, block=BLOCK, name=device["name"])
+        self.name = device["name"]
+        self.is_instrument = self.fx.is_instrument
+        if state:
+            self.fx.set_state(state)
+        self.fx.idle(SETTLE_S)
+        self.fx.process(frames=int(WARM_S * rate), playing=False)
+        self.fx.reset()
+
+    def run(
+        self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
+    ) -> np.ndarray:
+        delay = self.fx.latency
+        total = frames + delay
+        fed = _stereo(audio, total) if audio is not None else None
+        events = [(frame, data[1], float(data[2]), data[0] == 0x90) for frame, data in _events(notes, tempo, self.rate)]
+        out = self.fx.process(fed, frames=total, notes=events, tempo=tempo, start_beat=start_beat)
+        return _stereo(out[:, delay:], frames)
+
+    def close(self) -> None:
+        self.fx.close()
+
+
+class HostedPedalboard(Hosted):
+    def __init__(self, device: dict[str, Any], state: bytes, controller: bytes, rate: int) -> None:
+        import pedalboard
+
+        self.rate = rate
+        self.name = device["name"]
+        names = pedalboard.VST3Plugin.get_plugin_names_for_file(device["path"]) if device["kind"] == "vst3" else []
+        pick = next((n for n in names if n == device["name"]), names[0] if len(names) > 1 else None)
+        self.p: Any = (
+            pedalboard.load_plugin(device["path"], plugin_name=pick) if pick else pedalboard.load_plugin(device["path"])
+        )
+        self.is_instrument = bool(self.p.is_instrument)
+        if state and device["kind"] == "vst3":
+            xml = (
+                f'<?xml version="1.0" encoding="UTF-8"?> <VST3PluginState><IComponent>{_juce_b64(state)}</IComponent>'
+                + (f"<IEditController>{_juce_b64(controller)}</IEditController>" if controller else "")
+                + "</VST3PluginState>"
+            ).encode() + b"\x00"
+            self.p.raw_state = b"VC2!" + struct.pack("<I", len(xml)) + xml  # type: ignore[attr-defined]
+        elif state:
+            self.p.raw_state = state  # type: ignore[attr-defined]
+
+    def run(
+        self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
+    ) -> np.ndarray:
+        if self.is_instrument:
+            from mido import Message
+
+            per_beat = 60.0 / tempo
+            messages = []
+            for frame, data in _events(notes, tempo, self.rate):
+                kind = "note_on" if data[0] == 0x90 else "note_off"
+                messages.append(Message(kind, note=data[1], velocity=data[2], time=frame / self.rate))
+            del per_beat
+            out = self.p(
+                messages, duration=frames / self.rate, sample_rate=self.rate, num_channels=2, buffer_size=BLOCK
+            )
+        else:
+            out = self.p(
+                _stereo(audio if audio is not None else np.zeros((2, frames)), frames), self.rate, buffer_size=BLOCK
+            )
+        return _stereo(out, frames)
+
+
+def open_device(device: dict[str, Any], blobs: Path, rate: int) -> Hosted:
+    """Open a project's plug-in device with the state the project holds for it."""
+    state = (blobs / device["state"]).read_bytes() if device.get("state") else b""
+    if not Path(device.get("path", "")).exists():
+        raise HostError(f"{device['name']}: no plug-in at {device.get('path') or '(no path)'}")
+    if device["kind"] == "vst2":
+        return HostedVst2(device, state, rate)
+    if device["kind"] == "vst3":
+        return HostedVst3(device, state, rate)
+    if device["kind"] == "au":
+        controller = (blobs / device["controller"]).read_bytes() if device.get("controller") else b""
+        return HostedPedalboard(device, state, controller, rate)
+    raise HostError(f"{device['name']} is a {device['kind']} device: the engine does not host it")
+
+
+def run_chain(job: dict[str, Any]) -> dict[str, Any]:
+    """A stage, in a worker process: `devices` in order over the audio in `input` (a .npy, or None for an
+    instrument fed `notes`), written to `output`. Answers what ran, for the render's record."""
+    import time
+
+    began = time.time()
+    rate, frames = int(job["rate"]), int(job["frames"])
+    audio = np.load(job["input"]) if job.get("input") else None
+    notes = job.get("notes") or ()
+    ran = []
+    for i, device in enumerate(job["devices"]):
+        with open_device(device, Path(job["blobs"]), rate) as fx:
+            audio = fx.run(
+                audio, frames=frames, tempo=job["tempo"], start_beat=job["start_beat"], notes=notes if i == 0 else ()
+            )
+            ran.append({"name": fx.name, "kind": device["kind"], "transport": fx.transport})
+    out = Path(job["output"])
+    tmp = out.with_suffix(".tmp.npy")
+    np.save(tmp, _stereo(audio if audio is not None else np.zeros((2, frames)), frames))
+    tmp.replace(out)
+    return {"output": str(out), "devices": ran, "seconds": round(time.time() - began, 3)}

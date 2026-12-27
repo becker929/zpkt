@@ -8,7 +8,7 @@ are libraries and never open one.
 
 ## What is in it
 
-`zpkt app` starts five adapters by default (`web,api,agents,listen,studio`; `midi` is off unless named). Where to look:
+`zpkt app` starts six adapters by default (`web,api,agents,listen,studio,daw`; `midi` is off unless named). Where to look:
 
 | Want | Where | Section |
 |---|---|---|
@@ -1113,7 +1113,7 @@ that fetches must use relative paths. A page whose folder is missing is left out
 ## Ask
 
 Ask is the chat with Claude and Gemini, ported from Zpkt web (Node, :8789, which keeps running untouched). It is the
-`agents` adapter, so it starts with `zpkt app` (it is in the default `--adapters web,api,agents,listen,studio`). It is
+`agents` adapter, so it starts with `zpkt app` (it is in the default `--adapters web,api,agents,listen,studio,daw`). It is
 the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
 
 - **Engines.** Claude Code runs as one `claude -p` process per turn. Gemini runs over ACP: one `gemini --acp`

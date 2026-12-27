@@ -1,0 +1,129 @@
+"""Who renders what: each track's signal path cut into stages the engine runs itself and stages patched out to Live.
+
+    stages = plan.stages(track)      # [{"by": "ours" | "live", "devices": [...], "source": bool, "keys": [...]}, ...]
+    report = plan.coverage(project)  # per track and in total: how much is ours, how many Live stages, what blocks
+
+A stage is a run of neighbouring devices with one owner. Hosted plug-ins (VST2, VST3, AU) the rig trusts (`use_trust`, zpkt.daw.trust) and meters are ours;
+Live's own devices, racks and Max devices are Live's, as are warped or repitched clips and Live's instruments (the
+stage then starts at the track's own clips: `source`). A device that is switched off is left out. A track the engine
+cannot take apart yet (`whole`: automation it does not play, a delay, an input tapped from another track) is asked
+of Live as one stem.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from zpkt.daw import trust
+from zpkt.daw.model import PLUGIN_KINDS, Project
+
+_trusted: set[str] | None = None  # None: every hosted plug-in is ours; a set: only these ("Name (kind)")
+
+
+def use_trust(names: set[str] | None) -> None:
+    """Choose which plug-ins the plan gives to the engine: a set of trusted names (zpkt.daw.trust.trusted()), or
+    None for every plug-in it can host, checked or not."""
+    global _trusted
+    _trusted = names
+
+
+def hosted(device: dict[str, Any]) -> bool:
+    """Is this device rendered by the engine's own hosts?"""
+    if device["kind"] not in PLUGIN_KINDS or device["automated"]:
+        return False
+    return _trusted is None or trust.key(device) in _trusted
+
+
+WHOLE_FLAGS = ("mixer automation", "track delay", "takes its input", "frozen", "tempo automation")
+
+
+def source(track: dict[str, Any]) -> str:
+    """Where the track's own sound starts: "none", "clips" (plain audio, ours), "midi" (into a hosted instrument),
+    or "live" (clips or an instrument only Live can play)."""
+    clips = track["clips"]
+    if not clips:
+        return "none"
+    if all(c["kind"] == "audio" for c in clips):
+        return "clips" if all(c["plain"] for c in clips) else "live"
+    first = next((d for d in track["devices"] if d["on"] and d["kind"] != "pass"), None)
+    if first and hosted(first) and track["kind"] == "midi":
+        return "midi"
+    return "live"
+
+
+def whole(track: dict[str, Any]) -> list[str]:
+    """Why the track is asked of Live as one stem ([] when it is not)."""
+    return [f for f in track["flags"] if f.startswith(WHOLE_FLAGS)]
+
+
+def stages(track: dict[str, Any]) -> list[dict[str, Any]]:
+    """The track's stages in order, before its fader."""
+    src = source(track)
+    out: list[dict[str, Any]] = []
+    if src == "live":
+        out.append({"by": "live", "devices": [], "source": True, "keys": []})
+    for device in track["devices"]:
+        if not device["on"] or device["kind"] == "pass":
+            continue
+        by = "ours" if hosted(device) else "live"
+        if not out or out[-1]["by"] != by:
+            out.append({"by": by, "devices": [], "source": False, "keys": []})
+        out[-1]["devices"].append(device["index"])
+        if device.get("key"):
+            out[-1]["keys"].append(device["key"])
+    return out
+
+
+def coverage(project: Project) -> dict[str, Any]:
+    """What the engine does itself in this project and what it still asks of Live."""
+    rows = []
+    for track in project.tracks:
+        st = stages(track)
+        active = [d for d in track["devices"] if d["on"] and d["kind"] != "pass"]
+        rows.append(
+            {
+                "id": track["id"],
+                "name": track["name"],
+                "kind": track["kind"],
+                "source": source(track),
+                "clips": len(track["clips"]),
+                "devices": len(active),
+                "ours": sum(hosted(d) for d in active),
+                "live_stages": sum(s["by"] == "live" for s in st),
+                "keyed": sum(bool(s["keys"]) for s in st),
+                "whole": whole(track),
+                "path": " > ".join(
+                    ("clips" if s["source"] else "")
+                    + ("+" if s["source"] and s["devices"] else "")
+                    + (f"{s['by']}[{len(s['devices'])}]" if s["devices"] else ("" if s["source"] else s["by"]))
+                    for s in st
+                ),
+            }
+        )
+    live_tags: dict[str, int] = {}
+    plugins: dict[str, int] = {}
+    for track in project.tracks:
+        for d in track["devices"]:
+            if not d["on"]:
+                continue
+            if d["kind"] == "live":
+                live_tags[d["tag"]] = live_tags.get(d["tag"], 0) + 1
+            elif d["kind"] in PLUGIN_KINDS:
+                key = f"{d['name']} ({d['kind']})"
+                plugins[key] = plugins.get(key, 0) + 1
+    sounding = [r for r in rows if r["clips"] or r["devices"] or r["kind"] in ("main", "group", "return")]
+    return {
+        "tracks": rows,
+        "totals": {
+            "tracks": len(rows),
+            "all_ours": sum(r["live_stages"] == 0 and not r["whole"] for r in sounding),
+            "sounding": len(sounding),
+            "devices": sum(r["devices"] for r in rows),
+            "devices_ours": sum(r["ours"] for r in rows),
+            "live_stages": sum(r["live_stages"] for r in rows),
+            "keyed": sum(r["keyed"] for r in rows),
+            "whole": sum(bool(r["whole"]) for r in rows),
+        },
+        "live_devices": dict(sorted(live_tags.items(), key=lambda kv: -kv[1])),
+        "plugins": dict(sorted(plugins.items(), key=lambda kv: -kv[1])),
+    }

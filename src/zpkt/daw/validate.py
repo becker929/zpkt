@@ -1,0 +1,255 @@
+"""Validated audio: the engine's render of a track against Live's own render of the same track, as numbers.
+
+    result = validate.tracks(project, ["perc 2", "Bass phrase end"], start=0, end=32, live=door)
+
+For each track Live is asked for the whole track as saved (`Render.reference`), in the same wave as the stages the
+engine patches out, and the engine's own result is compared with it: the residual (the difference's level against
+the reference's, in dB: -inf is the same file), the best time shift and what is left after it, and the level
+difference. A verdict in words follows from the residual: "exact" (below -90 dB: the same audio to within float
+rounding), "inaudible" (below -60 dB), "close" (below -30 dB), "differs". Results are kept in the project's
+validation.json, newest per track and range, so the coverage page can say what is proven and what is not.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Sequence
+from typing import Any
+
+import numpy as np
+
+from zpkt.daw import plan, trust
+from zpkt.daw.model import Project
+from zpkt.daw.render import LiveDoor, Render
+
+LEDGER = "validation.json"
+MAX_SHIFT = 4096
+EXACT_DB, INAUDIBLE_DB, CLOSE_DB = -90.0, -60.0, -30.0
+
+
+def _db(x: float) -> float:
+    return float(20 * np.log10(x)) if x > 0 else float("-inf")
+
+
+def _rms(a: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(np.square(a, dtype=np.float64)))) if a.size else 0.0
+
+
+def best_shift(ref: np.ndarray, ours: np.ndarray, most: int = MAX_SHIFT) -> int:
+    """How many frames `ours` is late against `ref` (negative: early), by cross-correlation of the mono sums."""
+    x, y = ref.sum(axis=0).astype(np.float64), ours.sum(axis=0).astype(np.float64)
+    n = 1 << int(np.ceil(np.log2(len(x) * 2)))
+    corr = np.fft.irfft(np.fft.rfft(y, n) * np.conj(np.fft.rfft(x, n)), n)
+    lags = np.concatenate([np.arange(0, most + 1), np.arange(-most, 0)])
+    values = np.concatenate([corr[: most + 1], corr[-most:]])
+    return int(lags[int(np.argmax(values))])
+
+
+def compare(ref: np.ndarray, ours: np.ndarray) -> dict[str, Any]:
+    """The numbers that say how close `ours` is to `ref` (both float32 stereo of one length)."""
+    level = _rms(ref)
+    if level == 0.0 and _rms(ours) == 0.0:
+        return {"verdict": "exact", "residual_db": float("-inf"), "shift": 0, "note": "both silent"}
+    if level == 0.0 or _rms(ours) == 0.0:
+        return {"verdict": "differs", "residual_db": 0.0, "shift": 0, "note": "one side is silent"}
+    residual = _db(_rms(ours - ref) / level)
+    shift = best_shift(ref, ours)
+    if shift > 0:
+        a, b = ref[:, : ref.shape[1] - shift], ours[:, shift:]
+    elif shift < 0:
+        a, b = ref[:, -shift:], ours[:, : ours.shape[1] + shift]
+    else:
+        a, b = ref, ours
+    shifted = _db(_rms(b - a) / max(_rms(a), 1e-12))
+    gain = _db(_rms(b) / max(_rms(a), 1e-12))
+    scale = float(np.sum(a.astype(np.float64) * b) / max(np.sum(np.square(b, dtype=np.float64)), 1e-20))
+    fitted = _db(_rms(b * scale - a) / max(_rms(a), 1e-12))
+    verdict = (
+        "exact"
+        if residual < EXACT_DB
+        else "inaudible"
+        if residual < INAUDIBLE_DB
+        else "close"
+        if residual < CLOSE_DB
+        else "differs"
+    )
+    return {
+        "verdict": verdict,
+        "residual_db": round(residual, 1),
+        "shift": shift,
+        "residual_shifted_db": round(shifted, 1),
+        "level_db": round(gain, 2),
+        "residual_fitted_db": round(fitted, 1),
+        "ref_peak": round(float(np.abs(ref).max()), 4),
+        "ours_peak": round(float(np.abs(ours).max()), 4),
+    }
+
+
+def bands(ref: np.ndarray, ours: np.ndarray, rate: int) -> dict[str, float]:
+    """How the two differ as sound rather than as samples: the largest third-octave level difference among the
+    bands that carry the sound (within 40 dB of the loudest), and how alike their loudness curves are over time
+    (the correlation of the 10 ms level curves)."""
+
+    def spectrum(x: np.ndarray) -> np.ndarray:
+        mono = x.mean(axis=0).astype(np.float64)
+        power = np.abs(np.fft.rfft(mono * np.hanning(len(mono)))) ** 2
+        freqs = np.fft.rfftfreq(len(mono), 1.0 / rate)
+        centres = 1000.0 * 2.0 ** (np.arange(-17, 14) / 3.0)
+        out = []
+        for c in centres:
+            lo, hi = c * 2 ** (-1 / 6), c * 2 ** (1 / 6)
+            out.append(power[(freqs >= lo) & (freqs < hi)].sum())
+        return np.asarray(out)
+
+    a, b = spectrum(ref), spectrum(ours)
+    carried = a > a.max() * 1e-4
+    diff = 10 * np.log10((b[carried] + 1e-30) / (a[carried] + 1e-30))
+    hop = max(1, rate // 100)
+    n = ref.shape[1] // hop
+
+    def curve(x: np.ndarray) -> np.ndarray:
+        return np.sqrt((x[:, : n * hop].astype(np.float64) ** 2).mean(axis=0).reshape(n, hop).mean(axis=1))
+
+    ea, eb = curve(ref), curve(ours)
+    alike = float(np.corrcoef(ea, eb)[0, 1]) if ea.std() > 0 and eb.std() > 0 else 0.0
+    return {
+        "band_max_db": round(float(np.abs(diff).max()), 2),
+        "band_mean_db": round(float(np.abs(diff).mean()), 2),
+        "envelope": round(alike, 4),
+    }
+
+
+def judge(ours: dict[str, Any], itself: dict[str, Any] | None) -> str:
+    """The verdict in words. A plug-in that does not repeat itself in Live (a reverb with its own motion, a synth
+    with free oscillators) cannot be matched sample for sample by anyone: it is judged by its sound, against how
+    far Live's two renders are from each other."""
+    if ours["residual_db"] < EXACT_DB:
+        return "exact"
+    if ours["residual_db"] < INAUDIBLE_DB:
+        return "inaudible"
+    if itself and itself["residual_db"] > CLOSE_DB:  # Live does not repeat itself here
+        slack_db = max(0.5, 2 * itself.get("band_max_db", 0.0))
+        if ours.get("band_max_db", 99) <= slack_db and ours.get("envelope", 0) >= min(
+            0.99, itself.get("envelope", 1) - 0.01
+        ):
+            return "same sound (Live does not repeat itself)"
+        return "differs (and Live does not repeat itself)"
+    if ours["residual_db"] < CLOSE_DB:
+        return "close"
+    return "differs"
+
+
+def ledger(project: Project) -> dict[str, Any]:
+    file = project.dir / LEDGER
+    return json.loads(file.read_text()) if file.is_file() else {}
+
+
+def tracks(
+    project: Project,
+    names: Sequence[str],
+    start: float,
+    end: float,
+    *,
+    live: LiveDoor,
+    rate: int = 44100,
+    log: Any = None,
+) -> dict[str, Any]:
+    """Validate each named track over [start, end) and keep the results."""
+    render = Render(project, start, end, rate=rate, live=live, log=log)
+    refs = {}
+    for name in names:
+        track = project.track(name)
+        refs[track["name"]] = render.reference(track)
+    done = render.run(list(refs), stage="pre", extra=list(refs.values()))
+    book = ledger(project)
+    out = {}
+    for name, ref_fp in refs.items():
+        track = project.track(name)
+        ours_fp = done["fingerprints"][name]
+        ours = np.load(render.path(ours_fp)) if ours_fp else np.zeros((2, render.frames), dtype=np.float32)
+        result = compare(np.load(render.path(ref_fp)), ours)
+        stages = plan.stages(track)
+        result.update(
+            track=name,
+            start=start,
+            end=end,
+            rate=rate,
+            at=time.strftime("%Y-%m-%d %H:%M"),
+            path=" > ".join(("clips+" if s["source"] else "") + f"{s['by']}[{len(s['devices'])}]" for s in stages)
+            or plan.source(track),
+            devices=[d["name"] for d in track["devices"] if d["on"] and d["kind"] != "pass"],
+            trivial=len(stages) == 1 and stages[0]["by"] == "live" and stages[0]["source"],
+        )
+        book[f"{name}|{start:g}-{end:g}"] = result
+        out[name] = result
+    (project.dir / LEDGER).write_text(json.dumps(book, indent=1))
+    return {"results": out, "counts": done["counts"], "seconds": done["seconds"]}
+
+
+def plugins(
+    project: Project,
+    names: Sequence[str],
+    start: float,
+    end: float,
+    *,
+    live: LiveDoor,
+    rate: int = 44100,
+    log: Any = None,
+) -> dict[str, Any]:
+    """Check every hosted plug-in on the named tracks: the plug-in in our host against the same plug-in in Live,
+    both fed the signal that really reaches it, and Live against itself. Results go to the ledger under
+    "plugin|<track>|<index>|<range>"."""
+    was = plan._trusted
+    plan.use_trust(None)  # a check runs every plug-in in our host, trusted or not: that is how one earns trust
+    try:
+        return _plugins(project, names, start, end, live=live, rate=rate, log=log)
+    finally:
+        plan.use_trust(was)
+
+
+def _plugins(
+    project: Project, names: Sequence[str], start: float, end: float, *, live: LiveDoor, rate: int, log: Any
+) -> dict[str, Any]:
+    render = Render(project, start, end, rate=rate, live=live, log=log)
+    checks: list[tuple[dict[str, Any], dict[str, Any], dict[str, str]]] = []
+    probe = next(
+        (fp for t in project.tracks if plan.source(t) != "none" and plan.whole(t) == [] and (fp := render.pre(t))),
+        None,
+    )
+    for name in names:
+        track = project.track(name)
+        for stage in plan.stages(track):
+            if stage["by"] == "ours":
+                for index in stage["devices"]:
+                    device = next(d for d in track["devices"] if d["index"] == index)
+                    checks.append((track, device, render.plugin_check(track, index, probe)))
+    wanted = [fp for _t, _d, jobs in checks for fp in jobs.values()]
+    done = render.run([], extra=wanted)
+    book = ledger(project)
+    out = []
+    for track, device, jobs in checks:
+        ref, ours, again = (np.load(render.path(jobs[k])) for k in ("live", "ours", "live2"))
+        result = compare(ref, ours)
+        itself = compare(ref, again)
+        if result.get("note") is None:
+            result.update(bands(ref, ours, rate))
+        if itself.get("note") is None:
+            itself.update(bands(ref, again, rate))
+        result.update(
+            verdict=judge(result, itself),
+            live_itself={k: itself.get(k) for k in ("residual_db", "band_max_db", "envelope")},
+            track=track["name"],
+            device=device["name"],
+            kind=device["kind"],
+            index=device["index"],
+            start=start,
+            end=end,
+            rate=rate,
+            at=time.strftime("%Y-%m-%d %H:%M"),
+        )
+        book[f"plugin|{track['name']}|{device['index']}|{start:g}-{end:g}"] = result
+        out.append(result)
+    trust.update(out)
+    (project.dir / LEDGER).write_text(json.dumps(book, indent=1))
+    return {"results": out, "counts": done["counts"], "seconds": done["seconds"]}
