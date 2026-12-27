@@ -61,12 +61,12 @@ is -75.9 dB from Live's.
 | First version: a trip per chain level | 151 s for 32 beats | -66.8 dB |
 | One trip, a track per job | 121 s | -53 dB |
 | One trip, a track per stage, Live's clip and fader rules | 66 to 82 s | **-81.9 dB**, every stem exact but one bus |
+| Live plays the tracks' own clips; its files are renamed into the cache | 62 s | -81.9 dB |
 | The same again, nothing changed | 0.2 s (all from the cache) | |
 
-A cold render is still slower than Live's own. Where a trip's time goes (measured): 6 s to build the patch set
-(4 s of it writing our audio as files), 8 s for Live to open it, 15 s for Live to analyse those files (it writes an
-.asd for each), 15 s of export dialog before the first file, half a second per track, and 10 to 14 s to open the
-song again. Stages in a row on one track that all go to Live are one stage, one track. The gain is after an
+A cold render is still slower than Live's own. Where a trip's time goes now (measured): 4 s to build the patch
+set, 8 to 10 s for Live to open it, 13 to 15 s of export dialog before the first file, half a second per track,
+and 10 to 14 s to open the song again. Stages in a row on one track that all go to Live are one stage, one track. The gain is after an
 edit, and with variants: only the stages behind an edit are rendered, and many states share one trip.
 
 ## Plug-in hosting
@@ -91,6 +91,14 @@ edit, and with variants: only the stages behind an edit are rendered, and many s
   `.../PostFxOut`. A name Live does not know is not an error: the track is silent.
 - An instrument or a MIDI effect on an audio track makes Live quit when it loads the set. The builder refuses to
   make such a set.
+- A track names itself by its number inside its own devices (a drum rack's chains play into the rack's return
+  chain as `AudioOut/Track.<id>/DeviceIn.0.R0,ChainIn`). A copy with a new number must carry those along, or the
+  chains play past the return chain.
+- Live opens a set by name, and the rig looks a name up in every project's folder: patch sets are named after
+  their folder (`lab_dawpatch_<tag>_a`), or Live opens another project's old one.
+- Live analyses every audio file it has not seen (it writes an .asd beside it), about 2 s for two minutes of
+  audio, and the export waits for it. Audio of ours that Live has to hear is written into the cache once, so its
+  .asd is there the next time; a track's own clips are played by Live itself.
 - An export runs plug-ins in offline mode, and they have already run in the open set: we give each one a second
   of silence first.
 - Plug-in delay is compensated by what the plug-in reports at Live's device rate (48 kHz), not the export rate.
@@ -125,10 +133,24 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
 - Tracks with automation (mixer or device): the plan names them (`whole`), the render does not handle them yet.
 - Plug-ins not yet matching: Serum 2 (its controller state is not applied), SSL FlexVerb, Supermassive as VST2.
 
+## Songs checked against Live (`zpkt daw check PROJECT --song`)
+
+| Song | What is in it | Main against Live's own export |
+|---|---|---|
+| HW003 drums (56 tracks, 132 s) | plain audio clips, drum rack, 13 Live stages, sidechains, groups | -81.9 dB; every stem exact but one bus (-76 dB) |
+| Mossy r1 s01 a (4 tracks, 124 s) | MIDI only, a 909 drum rack, two Serum 2, automated faders | as close as Live is to itself (Live's two takes of the drums differ by -14.4 dB, ours from Live's by -14.3 dB) |
+
+When something differs, the check has Live export the same again: an instrument with something random in it
+differs from itself, and then the verdict is "same sound (Live does not repeat itself)" if the level in every band
+is as close as Live's own two takes are.
+
 ## Known gaps
 
-Automation and the whole-track fallback are not built. Sends and returns are wired but no song with a send that
-is up has been checked yet. Clips shorter than 8 ms and rates other than 44.1 kHz are not measured.
+Automation of a fader, a track delay and a frozen track are Live's: such a track goes to Live as one stem with its
+own mixer (`Render._whole`). Automation of a device keeps the device with Live. Not done: a track that takes its
+input from another track's output (flagged at import), tempo automation, sends with automation. Sends and returns
+are wired but no song with a send that is up has been checked yet. Clips shorter than 8 ms and rates other than
+44.1 kHz are not measured. Edits cannot move or change clips yet.
 
 ## Modules
 
@@ -138,6 +160,7 @@ is up has been checked yet. Clips shorter than 8 ms and rates other than 44.1 kH
 | `importer` | `.als` to project |
 | `plan` | stages, coverage |
 | `render` | jobs, cache, parallel run, mixing |
+| `edits` | edits to a project and the variants of a render |
 | `host`, `vst2`, `vst3` | plug-in hosting |
 | `livepatch` | patch sets and the door to Live |
 | `validate`, `trust` | our sound against Live's; which plug-ins are ours |
