@@ -43,7 +43,9 @@ zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, 
    file is then the sound after the fader, and the sound before it is that divided by the fader's gains); a sum
    is the parts playing into the track that hears it. Live exports all tracks at once and each file goes into
    the cache. A trusted plug-in that stands behind a stage of Live's is given to Live too (`merge`): hosting it
-   ourselves would cost a second trip. The set that was in front is opened again once, after the last trip.
+   ourselves would cost a second trip. A device of Live's in our own version that stands right before a stage of
+   Live's goes along as well: Live has that track anyway, plays its clips itself, and its own EQ there is the
+   song's own bits. The set that was in front is opened again once, after the last trip.
 5. **Mixing** (faders, balance, groups, sends, returns, Main) is ours when the parts are ours, and exact: Live's
    fader and balance law is measured (below).
 
@@ -178,6 +180,11 @@ passes the input on bit for bit, oversampling on or off. Three buses of each HW 
 also showed that the curves have no memory with oversampling off (soft sine is sin(pi/2 x), analog clip is the
 input itself up to 0.3), but every Saturator of ours that is in use is oversampled, and that is not measured yet.
 
+How close: a Utility that is only a gain (17 of the 20 in the two HW songs) and an EQ Eight that is only an output
+gain are one multiplication in single precision, and come out bit for bit as Live's. An EQ band is within -140 dB
+(Live's coefficients differ from the cookbook's in the eighth digit, and about half the samples differ in their
+last bit). Utility's balance is within -110 dB: Live's is up to 3 millionths under the sine law.
+
 Left to Live: EQ Eight with oversampling on (measured, and not exact) and Utility's legacy mode (not measured). A device with automation is Live's too. The importer reads a device's settings into the
 project (`native`) only when every one of them is a measured one; otherwise the device is a device of Live's as
 before. A native device earns trust like a plug-in, by a check against Live on the rig, under what it is
@@ -229,6 +236,12 @@ differs from itself, and then the verdict is "same sound (Live does not repeat i
 is as close as Live's own two takes are.
 
 ## Known gaps
+
+The end of the range: a device of Live's that looks ahead (an oversampled Saturator, a Limiter) hears what comes
+after the range when Live exports the song. In a patch set it hears that too when its input is a track of Live's
+in the same set, but a file of ours or one from the cache stops at the end of the range. The last three samples of
+HW002's premaster then come out up to 0.05 lower (a whole-song check from a warm cache says -80 dB for that reason;
+from an empty cache it says -134 dB). Not fixed yet: every job would have to carry a short tail past its range.
 
 Automation of a fader, a track delay and a frozen track are Live's: such a track goes to Live as one stem with its
 own mixer (`Render._whole`). Automation of a device keeps the device with Live. Not done: a track that takes its

@@ -12,7 +12,7 @@ import pytest
 import soundfile as sf
 
 from zpkt.daw import lab, native, plan, trust
-from zpkt.daw.model import Project
+from zpkt.daw.model import MAIN_ID, Project
 from zpkt.daw.render import NeedsLive, Render
 
 RATE = 44100
@@ -129,7 +129,7 @@ def project(tmp_path: Path) -> Project:
     p.data["tracks"] = [
         {"id": 1, "name": "a", "kind": "audio", "group": -1, "out": "main", "volume": 1.0, "pan": 0.0, "on": True,
          "sends": [], "clips": [clip], "devices": [device(0, native=quiet)], "xml": "xml-1", "flags": []},
-        {"id": 0, "name": "Main", "kind": "main", "group": -1, "out": "none", "volume": 1.0, "pan": 0.0, "on": True,
+        {"id": MAIN_ID, "name": "Main", "kind": "main", "group": -1, "out": "none", "volume": 1.0, "pan": 0.0, "on": True,
          "sends": [], "clips": [], "devices": [], "xml": "xml-0", "flags": []},
     ]  # fmt: skip
     p.save()
@@ -198,8 +198,8 @@ def test_a_device_behind_an_instrument_of_live_s_hears_the_probe_where_the_track
 
 
 def test_a_native_device_in_front_of_a_stage_of_live_s_goes_to_live_with_it(project: Project) -> None:
-    """Live has that track anyway, and its own EQ in front of its own compressor gives the song's own bits. Ours is
-    within -140 dB of that, which a compressor and a limiter behind it turn into -90 dB (seen on HW002)."""
+    """Live has that track anyway: it plays the track's own clips through its own EQ and compressor, which are the
+    song's own bits (HW002's kick and its bus then come out identical), and no file of ours is written for it."""
     track = project.track("a")
     track["devices"].append(device(1, name="Compressor", tag="Compressor2"))
     try:

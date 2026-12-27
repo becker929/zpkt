@@ -14,7 +14,7 @@ import soundfile as sf
 from zpkt.app.adapters import daw as daw_adapter
 from zpkt.app.mounts import Request
 from zpkt.daw import cli, plan, runs, trust, validate
-from zpkt.daw.model import Project, fingerprint
+from zpkt.daw.model import MAIN_ID, Project, fingerprint
 from zpkt.daw.render import NeedsLive, Render, clip_frame, edge_fade, expand_notes, pan_gains
 
 RATE = 44100
@@ -48,7 +48,7 @@ def project(tmp_path: Path) -> Project:
     p.data["tracks"] = [
         track(1, "a", clips=[clip(ones, 1.0, 2.0)], volume=0.5),
         track(2, "b", clips=[clip(ones, 0.0, 1.0, edge_in=False, edge_out=False)]),
-        track(0, "Main", "main", out="none"),
+        track(MAIN_ID, "Main", "main", out="none"),
     ]
     p.save()
     return p
@@ -552,3 +552,15 @@ def test_two_renders_writing_the_same_sound_each_move_their_own_file(
         w.join()
     assert not failed
     assert np.load(render.cache / "same.npy").shape == (2, 8) and not list(render.cache.glob("*.tmp.npy"))
+
+
+def test_a_track_with_the_id_nought_is_not_taken_for_main(project: Project) -> None:
+    """Live gives the main track no id, and a set made by code may well have a track with the id 0 (Mossy's first
+    track has it). The two once shared it: a song check that planned the stems first then found no Main at all."""
+    project.data["tracks"].insert(0, track(0, "empty", "midi"))
+    project.save()
+    render = Render(project, 0.0, 2.0, rate=RATE)
+    assert validate.stem_goals(render) and render.post(project.track("empty")) is None
+    main = render.post(project.main)
+    assert main is not None and render.jobs[main]["kind"] == "mix"
+    assert project.track(0)["name"] == "empty" and project.track(MAIN_ID)["name"] == "Main"

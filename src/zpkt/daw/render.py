@@ -367,8 +367,8 @@ class Render:
             to_live = stage["by"] == "live" or bool(run) or bool(signal and self.from_live(signal))
             if not to_live and i + 1 < len(stages) and stage["devices"]:
                 # Devices of Live's in our own version, right before a stage of Live's: Live has this track anyway,
-                # and its own EQ in front of its own compressor is the same bits as in the song. Ours would be
-                # within -140 dB, which a compressor and a limiter behind it turn into -90 dB.
+                # so it plays the track's own clips through its own devices. Those are the song's own bits, and
+                # no file of ours has to be written for Live and analysed by it.
                 to_live = all(arithmetic_device(by_index[k]) for k in stage["devices"])
             if self.merge and to_live:
                 # A plug-in of ours behind a stage of Live's goes to Live with it: hosting it would cut Live's work

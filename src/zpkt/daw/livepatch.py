@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from zpkt.daw import importer
-from zpkt.daw.model import sha
+from zpkt.daw.model import MAIN_ID, sha
 from zpkt.daw.render import pan_gains
 from zpkt.live import als
 
@@ -107,7 +107,7 @@ class Builder:
         self.originals: dict[int, ET.Element] = {int(t.get("Id", "-1")): copy.deepcopy(t) for t in tracks}
         main = live.find("MainTrack")
         if main is not None:
-            self.originals[0] = copy.deepcopy(main)
+            self.originals[MAIN_ID] = copy.deepcopy(main)
         # The patch tracks are modelled on an audio track and a clip of the set itself (its own version of Live);
         # a set with neither (MIDI tracks only) gets the model that comes with the package (Live 12).
         model = ET.parse(Path(__file__).with_name("static") / "model.xml").getroot()

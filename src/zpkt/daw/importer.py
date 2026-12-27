@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.daw import native
-from zpkt.daw.model import Project, sha
+from zpkt.daw.model import MAIN_ID, Project, sha
 
 TRACK_KINDS = {"AudioTrack": "audio", "MidiTrack": "midi", "GroupTrack": "group", "ReturnTrack": "return"}
 SHORTEST_FADE_S = 0.004  # Live's default fade at a clip's edge
@@ -340,7 +340,7 @@ def from_als(als: str | Path, folder: str | Path, name: str | None = None) -> Pr
     tracks = [_track(project, t, TRACK_KINDS[t.tag]) for t in live.findall("Tracks/*") if t.tag in TRACK_KINDS]
     if main is not None:
         main_track = _track(project, main, "main")
-        main_track["id"], main_track["name"] = 0, "Main"
+        main_track["id"], main_track["name"] = MAIN_ID, "Main"
         # Main's mixer also holds the tempo and the time signature: they are not the fader's automation.
         moved = _automated(main)
         tempo_target = main.find("DeviceChain/Mixer/Tempo/AutomationTarget")
