@@ -50,6 +50,19 @@ zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, 
 5. **Mixing** (faders, balance, groups, sends, returns, Main) is ours when the parts are ours, and exact: Live's
    fader and balance law is measured (below), and so is what it does with sends and returns (its own section).
 
+## A range is cut out of the whole song
+
+`zpkt daw render` makes every job over the whole song and cuts the range that was asked for out of it
+(`Render(whole=True)`; Anthony, 27 December 2026: "Whole-song approach, go ahead"). A job's fingerprint then does
+not know the range, so what Live made once serves every range until something upstream of it changes. HW002:
+bars 1 to 8 after a whole-song check, 2 stages to Live, 31 s; then bars 17 to 24, nothing to make, 0.7 s.
+
+What it means for the sound: a range is that stretch of the song as it plays through, its compressors and
+reverbs having heard what came before. Live's own export of the range alone starts them cold, so the two differ
+in the range's first moments, and a check against Live compares whole songs (over the whole song the two ways
+are the same jobs). `--cold` renders the range alone as before. A set longer than 15 minutes
+(`render.WHOLE_MAX_S`: a collage of raw takes, not a song) is always rendered that way.
+
 ## Edits and variants
 
 The project is ours to change (`edits.py`): a fader, a balance, a send, a track's switch, a device's switch, one

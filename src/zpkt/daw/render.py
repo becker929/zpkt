@@ -43,6 +43,7 @@ ENGINE = 10  # raise it when the engine's own sound changes: every cached file m
 # samples came out different (-80 dB over a whole song from a warm cache, -63 dB over 16 bars from its middle).
 # A beat is far more than any look-ahead and keeps the range on the grid the export dialog's fields can say.
 TAIL_BEATS = 1.0
+WHOLE_MAX_S = 900.0  # a set longer than this is no song (a collage of raw takes): its ranges are rendered alone
 
 
 class NeedsLive(RuntimeError):
@@ -201,15 +202,24 @@ class Render:
         merge: bool = True,
         salt: str = "",
         tail: float = TAIL_BEATS,
+        whole: bool = False,
     ) -> None:
         self.project = project
-        self.start = float(start)
-        self.asked_end = float(end if end is not None else project.end_beat())  # where what goes out stops
-        self.end = self.asked_end + tail  # where every job stops (TAIL_BEATS)
+        self.asked_start = float(start)  # where what goes out starts
+        self.asked_end = float(end if end is not None else project.end_beat())  # and where it stops
         self.rate = rate
         self.tempo = project.tempo
+        # `whole`: every job is made over the whole song and the range is cut out of it. A job's fingerprint then
+        # does not know the range, so what Live made once serves every range until something upstream changes, and
+        # a range sounds as it does when the song plays through (its devices have heard what came before; Live's
+        # own export of the range alone starts them cold). Not for a set too long to be a song.
+        song = max(project.end_beat(), self.asked_end)
+        self.whole = whole and song * 60.0 / self.tempo <= WHOLE_MAX_S
+        self.start = 0.0 if self.whole else self.asked_start
+        self.end = (song if self.whole else self.asked_end) + tail  # where every job stops (TAIL_BEATS)
         self.frames = beats_to_frames(self.end - self.start, self.tempo, rate)
-        self.asked_frames = beats_to_frames(self.asked_end - self.start, self.tempo, rate)
+        self.asked_frames = beats_to_frames(self.asked_end - self.asked_start, self.tempo, rate)
+        self.offset = clip_frame(self.asked_start, self.tempo, rate) - clip_frame(self.start, self.tempo, rate)
         self.workers = workers or max(2, (os.cpu_count() or 4) - 2)
         self.live = live
         self.merge = merge  # give Live a trusted plug-in too when it stands between two of Live's stages
@@ -399,7 +409,7 @@ class Render:
         if not np.isfinite(audio).all():  # a stem of Live's is taken by its header alone; what goes out is looked at
             raise RuntimeError(f"{name} has NaN or infinite samples: a stage upstream blew up; render it --fresh")
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
-        file = out_dir / f"{safe}_{self.start:g}-{self.asked_end:g}_{(fp or 'silent')[:8]}.wav"
+        file = out_dir / f"{safe}_{self.asked_start:g}-{self.asked_end:g}_{(fp or 'silent')[:8]}.wav"
         sf.write(file, audio.T, self.rate, subtype="FLOAT")
         return file
 
@@ -648,7 +658,7 @@ class Render:
         TAIL_BEATS after it, and that part is never written out or compared."""
         if fp is None:
             return np.zeros((2, self.asked_frames), dtype=np.float32)
-        return self.load(fp)[:, : self.asked_frames]
+        return self.load(fp)[:, self.offset : self.offset + self.asked_frames]
 
     def load(self, fp: str) -> np.ndarray:
         """The audio of `fp`. Not to be changed in place: it may be the one copy that is on its way to the cache."""
