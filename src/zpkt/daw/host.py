@@ -12,6 +12,7 @@ compensation does. `run_chain` is what a worker process runs: a stage's devices 
 
 from __future__ import annotations
 
+import os
 import struct
 from collections.abc import Sequence
 from pathlib import Path
@@ -199,8 +200,29 @@ class HostedPedalboard(Hosted):
         return _stereo(out, frames)
 
 
+class HostedNative(Hosted):
+    """A device of Live's in the engine's own version (zpkt.daw.native): arithmetic, no plug-in to open."""
+
+    transport = True  # it needs none
+
+    def __init__(self, device: dict[str, Any], rate: int) -> None:
+        self.rate = rate
+        self.name = device["name"]
+        self.settings = device["native"]
+
+    def run(
+        self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
+    ) -> np.ndarray:
+        from zpkt.daw import native
+
+        fed = _stereo(audio if audio is not None else np.zeros((2, frames)), frames)
+        return _stereo(native.run(self.settings, fed, self.rate), frames)
+
+
 def open_device(device: dict[str, Any], blobs: Path, rate: int) -> Hosted:
     """Open a project's plug-in device with the state the project holds for it."""
+    if device.get("native") is not None and device["kind"] == "live":
+        return HostedNative(device, rate)
     state = (blobs / device["state"]).read_bytes() if device.get("state") else b""
     if not Path(device.get("path", "")).exists():
         raise HostError(f"{device['name']}: no plug-in at {device.get('path') or '(no path)'}")
@@ -243,9 +265,10 @@ def run_chain(job: dict[str, Any]) -> dict[str, Any]:
             audio = fx.run(
                 audio, frames=frames, tempo=job["tempo"], start_beat=job["start_beat"], notes=notes if i == 0 else ()
             )
-            ran.append({"name": fx.name, "kind": device["kind"], "transport": fx.transport})
+            kind = "native" if isinstance(fx, HostedNative) else device["kind"]
+            ran.append({"name": fx.name, "kind": kind, "transport": fx.transport})
     out = Path(job["output"])
-    tmp = out.with_suffix(".tmp.npy")
+    tmp = out.with_suffix(f".{os.getpid()}.tmp.npy")  # this worker's own: another run may be making the same sound
     np.save(tmp, _stereo(audio if audio is not None else np.zeros((2, frames)), frames))
     tmp.replace(out)
     return {"output": str(out), "devices": ran, "seconds": round(time.time() - began, 3)}

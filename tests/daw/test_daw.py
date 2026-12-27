@@ -521,3 +521,34 @@ def test_a_song_check_has_every_stem_made_even_those_live_summed_on_its_way(proj
     assert len(stems) == 2 and not all(render.have(fp) for fp in stems)  # Main is there; the stem of "a" is not
     render.run(["Main"], extra=stems)
     assert [float(render.load(fp).max()) for fp in stems] == [0.125, 1.0]
+
+
+def test_two_renders_writing_the_same_sound_each_move_their_own_file(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two renders of one project (two runs, or one right after another that was cut short) can be saving the
+    same sound at once. Each writes a file of its own and moves it into place; with one shared name the second
+    found its file already moved, and its render failed."""
+    import threading
+
+    render = Render(project, 0.0, 4.0, rate=RATE)
+    both, save, failed = threading.Barrier(2, timeout=10), np.save, []
+
+    def held(file: Path, audio: np.ndarray) -> None:
+        save(file, audio)
+        both.wait()  # both files are written before either is moved
+
+    def one() -> None:
+        try:
+            render._save("same", np.ones((2, 8), dtype=np.float32))
+        except Exception as exc:  # a thread's error is not the test's unless it is carried over
+            failed.append(exc)
+
+    monkeypatch.setattr(np, "save", held)
+    writers = [threading.Thread(target=one) for _ in range(2)]
+    for w in writers:
+        w.start()
+    for w in writers:
+        w.join()
+    assert not failed
+    assert np.load(render.cache / "same.npy").shape == (2, 8) and not list(render.cache.glob("*.tmp.npy"))

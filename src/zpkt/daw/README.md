@@ -11,10 +11,11 @@ zpkt daw render song_HW003_drums --end 32 # Main, beats 0 to 32, 32-bit float WA
 zpkt daw render song_HW003_drums --variant "as is" --vary "Fills 4.volume=-6dB,-12dB"   # three states, one run
 zpkt daw set song_HW003_drums "Fills 4.volume=-6dB"  # edit the project itself (Live's set is not touched)
 zpkt daw check song_HW003_drums --song               # Main and every stem against Live's own export of the set
-zpkt daw check song_HW003_drums --plugins --end 32   # each hosted plug-in against Live
-zpkt daw trust                            # which plug-ins the engine hosts itself
+zpkt daw check song_HW003_drums --plugins --end 32   # each plug-in and each device of ours against Live
+zpkt daw trust                            # which plug-ins and which of Live's devices the engine does itself
 zpkt daw status                           # running, done, failed; also the page at /daw/ of the app
 zpkt daw clean                            # delete what runs left behind (old trip folders, references, cache)
+zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, a track a case
 ```
 
 ## How a render works
@@ -22,8 +23,9 @@ zpkt daw clean                            # delete what runs left behind (old tr
 1. **The project** (`model.py`, `importer.py`) is a folder: `project.json` (tracks, clips, devices, faders, sends,
    routing) and `blobs/` (each plug-in's saved state and each Live device's XML, named by hash). The importer reads
    an `.als` without Live. The Live set stays the place where music is written; import again after a change.
-2. **The plan** (`plan.py`) cuts each track's chain into stages. A stage is `ours` (plug-ins we host and trust) or
-   `live` (everything else). A plain unwarped clip is played by us; a warped clip, an instrument of Live's or a
+2. **The plan** (`plan.py`) cuts each track's chain into stages. A stage is `ours` (plug-ins we host and trust,
+   and the devices of Live's that the engine has its own version of: EQ Eight and Utility) or `live` (everything
+   else). A plain unwarped clip is played by us; a warped clip, an instrument of Live's or a
    MIDI track whose instrument we do not trust is a source stage for Live.
 3. **The render** (`render.py`) turns stages into jobs. A job's fingerprint is computed from its description (the
    engine version, the range, the clips, the devices' blobs and the fingerprints of its inputs), before any audio
@@ -142,10 +144,44 @@ edit, and with variants: only the stages behind an edit are rendered, and many s
 - Plug-in delay is compensated by what the plug-in reports at Live's device rate (48 kHz), not the export rate.
 - Some plug-ins apply their state only on the main run loop: we turn it after setting state.
 
+## Live's own devices, in our version (`native.py`)
+
+A device of Live's is taken over when its arithmetic has been measured in Live and repeats here to the last bit
+that a 32-bit file holds. `lab.py` does the measuring (`zpkt daw lab PROJECT CASES`): a set with one track a case,
+each a copy of a device from the project's own set with chosen settings, all playing one probe (an impulse a side,
+noise, a step, a ramp); Live exports them in one trip of about 30 s. The impulses give a linear device's filters
+exactly, the noise says whether the whole signal agrees. EQ Eight and Utility took two labs, 159 cases
+(`tests/daw/data/lab_eq8_utility.json`); Live's answers are kept as a test (`live_devices.npz`), and the engine is
+within -110 dB of every one.
+
+EQ Eight, as Live 12 does it:
+
+- Every band is a biquad of the Audio EQ Cookbook (Bristow-Johnson), worked out in double precision at the rate
+  of the export: 12 dB cuts, bell, notch and shelves, with the stored frequency, gain and Q.
+- A shelf's Q is not the stored one: Q' = 1/sqrt(2) + log10(Q + 1 - 1/sqrt(2)). The default 0.71 stays 0.71.
+- A 48 dB cut is four 12 dB sections at one frequency with the Qs of an eighth-order Butterworth filter, each
+  times 1 + 0.606 * log10(Q * sqrt(2)).
+- Adaptive Q multiplies a bell's Q by 1.12 ** (|gain in dB| - 6): a boost of 6 dB keeps its Q, a larger one is
+  narrower. Shelves, cuts and notches are not touched.
+- Scale multiplies every band's gain, before adaptive Q looks at it. A band with no gain does nothing.
+- Left/right mode gives each side its own bands; mid/side filters (L+R)/2 and (L-R)/2.
+
+Utility, in this order: the phase switches; the channel mode (left, right, swap); width, which scales the side
+signal (L-R)/2 (mono: none; with the mid/side balance on, mid is min(1, 2 - b) and side min(1, b)); bass mono,
+which high-passes the side with a third-order Butterworth filter; balance, by the mixer's sine law; gain; mute.
+
+Left to Live, because the measurement did not come out exact: EQ Eight with oversampling on, Utility's DC filter
+and its legacy mode. A device with automation is Live's too. The importer reads a device's settings into the
+project (`native`) only when every one of them is a measured one; otherwise the device is a device of Live's as
+before. A native device earns trust like a plug-in, by a check against Live on the rig, under what it is
+("Eq8 (native)") whatever its track calls it.
+
 ## Trust: what is checked, and what the verdicts mean
 
-`validate.plugins` runs each hosted plug-in twice in Live (two separate loads) and once in our host, all fed the
-signal that really reaches it in the song, and compares them. `validate.tracks` compares a whole track.
+`validate.plugins` runs each hosted plug-in and each native device twice in Live (two separate loads) and once
+here, all fed the signal that really reaches it in the song, and compares them. Where nothing reaches it in the
+range checked, it hears another signal of the song instead (and an instrument before it is left out: Live quits
+on a set with an instrument behind audio). `validate.tracks` compares a whole track.
 `validate.song` is the check of the whole: Live exports Main and every track from the set itself, and each is
 compared with what the engine made for it. A stem that differs names the track to look at. A render or a check
 imports the set again first when its file has changed since the import.
@@ -165,8 +201,10 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
 
 ## What Live still does (the list to shrink)
 
-- All of Live's own devices. In the first set imported they are most of the chain: EQ Eight, Utility, Compressor,
-  Saturator, Auto Filter, Glue Compressor. Taking over EQ Eight and Utility first removes the most Live stages.
+- Live's own devices other than EQ Eight and Utility: in our songs Compressor, Saturator, Auto Filter, Glue
+  Compressor, Limiter, Multiband Dynamics, the instruments and racks. The buses and the master chain of both HW
+  songs hold a Saturator, a Glue Compressor or a Limiter, so every render that changes anything still makes one
+  trip. Those three are the ones to take over next.
 - Warped clips, clips with explicit fades or pitch, Live's instruments, frozen tracks.
 - Tracks with automation (mixer or device): the plan names them (`whole`), the render does not handle them yet.
 - Plug-ins not yet matching: Serum 2 (its controller state is not applied), SSL FlexVerb, Supermassive as VST2.
@@ -202,6 +240,8 @@ Edits cannot move or change clips yet.
 | `tidy` | what a project's folder may keep: the cache's budget, old trip folders, old references |
 | `edits` | edits to a project and the variants of a render |
 | `host`, `vst2`, `vst3` | plug-in hosting |
+| `native` | Live's EQ Eight and Utility, as measured |
+| `lab` | asking Live how a device sounds: a set with a track a case, and the engine's version against it |
 | `livepatch` | patch sets and the door to Live |
-| `validate`, `trust` | our sound against Live's; which plug-ins are ours |
+| `validate`, `trust` | our sound against Live's; which plug-ins and devices are ours |
 | `runs`, `logbook`, `cli` | run records, the audio log, `zpkt daw` |

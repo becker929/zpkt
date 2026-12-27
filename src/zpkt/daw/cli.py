@@ -10,6 +10,7 @@
     zpkt daw trust                 which plug-ins the engine hosts itself; `trust NAME --ours|--live|--auto`
     zpkt daw status [PROJECT]      what is running, done and failed, with the latest lines
     zpkt daw clean [PROJECT]       delete what runs left behind (old trip folders, old references, old cache)
+    zpkt daw lab PROJECT CASES     ask Live how its own devices sound, a track a case (how a device is taken over)
 
 A render or check that needs Live goes through the running zpkt app (`zpkt app`), which is the only door to Live.
 `--no-live` renders only when nothing needs Live, and says what would.
@@ -90,6 +91,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     way.add_argument("--ours", action="store_true", help="host it, whatever the checks say")
     way.add_argument("--live", action="store_true", help="always send it to Live")
     way.add_argument("--auto", action="store_true", help="go by the checks again")
+    c = sub.add_parser("lab", help="ask Live how its devices sound: a track a case, against the engine's own version")
+    c.add_argument("project", help="a project whose set has the devices to copy")
+    c.add_argument("cases", help='a JSON file: {"name": [{"device": "Eq8", "set": {"XML path": value}}, ...]}')
+    c.add_argument("--rate", type=int, default=44100)
+    c.add_argument("--json", action="store_true", dest="as_json")
     c = sub.add_parser("clean", help="delete what runs left behind: old trip folders, old references, old cache")
     c.add_argument("project", nargs="?", help="one project (default: all)")
     c.add_argument("--cache-gb", type=float, default=tidy.CACHE_GB, help="what the cache of a project may keep")
@@ -311,6 +317,30 @@ def _status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _lab(args: argparse.Namespace) -> int:
+    from zpkt.daw import lab
+
+    project = _current(args.project)
+    cases = json.loads(Path(args.cases).expanduser().read_text())
+    with runs.Run(project, "lab", {"cases": len(cases), "file": args.cases}) as run:
+        run.echo = not args.as_json
+        out = project.dir / "lab" / time.strftime("%Y%m%d-%H%M%S")
+        began = time.time()
+        files = lab.run(project, cases, out, rate=args.rate)
+        run.log(f"live  {len(files)} cases in {time.time() - began:.1f} s: {out}")
+        rows = lab.report(cases, files, project, rate=args.rate)
+        (out / "report.json").write_text(json.dumps({"cases": cases, "rows": rows}, indent=1))
+        for row in rows:
+            said = "not taken over" if row["residual_db"] is None else f"{row['residual_db']} dB from Live"
+            run.log(f"{row['case']} ({' > '.join(row['devices']) or 'no device'}): {said}")
+        taken = [r["residual_db"] for r in rows if r["residual_db"] is not None]
+        run.log(f"{len(taken)} of {len(rows)} cases are the engine's too; the worst is {max(taken, default=None)} dB")
+        run.result(rows=rows, folder=str(out))
+    if args.as_json:
+        print(json.dumps(rows, indent=1))
+    return 0
+
+
 def _clean(args: argparse.Namespace) -> int:
     names = [args.project] if args.project else sorted(runs.projects())
     for name in names:
@@ -335,6 +365,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "status": lambda: _status(args),
             "set": lambda: _set(args),
             "clean": lambda: _clean(args),
+            "lab": lambda: _lab(args),
         }
         code = commands[args.command]()
     except KeyError as exc:

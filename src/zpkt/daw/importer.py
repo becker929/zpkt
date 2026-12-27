@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+from zpkt.daw import native
 from zpkt.daw.model import Project, sha
 
 TRACK_KINDS = {"AudioTrack": "audio", "MidiTrack": "midi", "GroupTrack": "group", "ReturnTrack": "return"}
@@ -190,6 +191,10 @@ def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) 
             out["kind"] = "pass"
     if out["kind"] in ("vst2", "vst3", "au") and not out.get("path"):
         out["kind"], out["missing"] = "live", True  # not installed where we look: Live still knows where it is
+    elif out["kind"] == "live":
+        settings = native.read(dev)  # a device of Live's the engine has its own version of, as it is set here
+        if settings is not None:
+            out["native"] = settings
     if out["kind"] == "live":
         for side in dev.iter("SideChain"):
             target = _v(side, "RoutedInput/Routable/Target")

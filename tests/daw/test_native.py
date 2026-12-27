@@ -1,0 +1,187 @@
+"""Live's own devices in the engine's version (zpkt.daw.native), held to what Live itself did in the lab."""
+
+from __future__ import annotations
+
+import json
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from zpkt.daw import lab, native, plan, trust
+from zpkt.daw.model import Project
+from zpkt.daw.render import NeedsLive, Render
+
+RATE = 44100
+DATA = Path(__file__).with_name("data") / "live_devices.npz"
+
+
+def manual(value: object) -> str:
+    return f'<Manual Value="{str(value).lower() if isinstance(value, bool) else value}" />'
+
+
+def eq8(precision: int = 0, **band: object) -> ET.Element:
+    """An EQ Eight as a set holds it, as far as the reader looks: one band on, the rest off."""
+    first = {"IsOn": True, "Mode": 3, "Freq": 1000.0, "Gain": 6.0, "Q": 0.7071067095, **band}
+    off = {**first, "IsOn": False}
+    bands = "".join(
+        f"<Bands.{i}>"
+        + "".join(
+            f"<{side}>"
+            + "".join(f"<{k}>{manual(v)}</{k}>" for k, v in (first if i == 0 else off).items())
+            + f"</{side}>"
+            for side in ("ParameterA", "ParameterB")
+        )
+        + f"</Bands.{i}>"
+        for i in range(8)
+    )
+    return ET.fromstring(
+        f'<Eq8><On>{manual(True)}</On><Precision Value="{precision}" /><Mode Value="0" />{bands}'
+        f"<GlobalGain>{manual(0)}</GlobalGain><Scale>{manual(1)}</Scale><AdaptiveQ>{manual(True)}</AdaptiveQ>"
+        '<AdaptiveQFactor Value="1.12" /><AdaptiveQAffectsShelves Value="false" />'
+        '<Live8ShelfScaleLegacyMode Value="false" /></Eq8>'
+    )
+
+
+def test_the_engine_s_devices_answer_an_impulse_as_live_s_did() -> None:
+    """160 lab cases of EQ Eight and Utility (every band mode, shelf and steep-cut Qs, adaptive Q, scale, the three
+    channel modes, width, balance, bass mono, chains): Live's impulse responses, and the engine's, sample by
+    sample."""
+    held = np.load(DATA)
+    cases, live = json.loads(str(held["cases"])), held["responses"]
+    assert len(cases) == len(live) > 150
+    frames = live.shape[2]
+    worst = 0.0
+    for case, theirs in zip(cases, live, strict=True):
+        for side, (same, other) in enumerate(((0, 1), (2, 3))):  # an impulse on the left, then on the right
+            audio = np.zeros((2, frames), dtype=np.float32)
+            audio[side, 0] = 1.0
+            for settings in case["chain"]:
+                audio = native.run(settings, audio, RATE)
+            miss = max(float(np.abs(audio[0] - theirs[same]).max()), float(np.abs(audio[1] - theirs[other]).max()))
+            assert miss < 1e-5, f"{case['name']}: {miss:g} from Live"
+            worst = max(worst, miss)
+    assert worst < 1e-5
+
+
+def test_a_device_is_read_as_it_is_set_and_left_to_live_when_set_to_something_unmeasured() -> None:
+    read = native.read(eq8())
+    assert read is not None and read["adaptive"] and read["channels"] == 0 and read["bands_b"] == []
+    assert read["bands"] == [{"mode": 3, "freq": 1000.0, "gain": 6.0, "q": 0.7071067095}]
+    assert native.read(eq8(precision=1)) is None  # oversampling: Live's
+    utility = "<StereoGain><Gain>{}</Gain><StereoWidth>{}</StereoWidth><DcFilter>{}</DcFilter></StereoGain>"
+    plain = native.read(ET.fromstring(utility.format(manual(0.5), manual(1.5), manual(False))))
+    assert plain is not None and plain["gain"] == 0.5 and plain["width"] == 1.5 and plain["balance"] == 0.0
+    assert native.read(ET.fromstring(utility.format(manual(0.5), manual(1.5), manual(True)))) is None  # the DC filter
+    assert native.read(ET.fromstring("<Compressor2 />")) is None
+
+
+def test_a_bell_at_six_db_keeps_its_q_and_a_louder_one_narrows() -> None:
+    read = native.read(eq8())
+    assert read is not None
+    six = native.eq8_sections(read, read["bands"], RATE)
+    assert np.allclose(six[0], native.cookbook(native.BELL, 1000.0, 6.0, 0.7071067095, RATE))
+    read["bands"][0]["gain"] = 12.0
+    twelve = native.eq8_sections(read, read["bands"], RATE)
+    assert np.allclose(twelve[0], native.cookbook(native.BELL, 1000.0, 12.0, 0.7071067095 * 1.12**6, RATE))
+    read["bands"][0]["gain"] = 0.0
+    assert len(native.eq8_sections(read, read["bands"], RATE)) == 0  # no gain: nothing to do
+
+
+def test_the_lab_s_probe_holds_an_impulse_a_side_and_reads_them_back() -> None:
+    x = lab.probe(int(lab.beats(153.0, RATE) * 60.0 / 153.0 * RATE))
+    assert x[0, lab.LEFT_AT] == lab.IMPULSE and x[1, lab.RIGHT_AT] == lab.IMPULSE and x[1, lab.LEFT_AT] == 0.0
+    got = lab.responses(x, 8)
+    assert got["LL"][0] == 1.0 and got["RR"][0] == 1.0 and not got["LR"].any() and not got["RL"].any()
+    dev = lab.device(eq8(), {"Bands.0/ParameterA/Gain": -3.0, "Precision": 0})
+    assert native.read(dev) is not None and not native.read(dev)["bands"]  # neutral first: the band is off again
+    with pytest.raises(ValueError):
+        lab.probe(1000)
+
+
+def device(index: int, **more: Any) -> dict[str, Any]:
+    return {"index": index, "kind": "live", "name": "desk EQ", "tag": "Eq8", "on": True, "automated": False,
+            "xml": f"dev-{index}", "role": "audio", **more}  # fmt: skip
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Project:
+    ones = tmp_path / "ones.wav"
+    sf.write(ones, np.ones((RATE, 2), dtype=np.float32), RATE, subtype="FLOAT")
+    clip = {"kind": "audio", "file": str(ones), "start": 0.0, "end": 1.0, "from_s": 0.0, "to_s": 0.0, "gain": 1.0,
+            "pitch": 0, "fade_in": 0, "fade_out": 0, "plain": True, "edge_in": False, "edge_out": False}  # fmt: skip
+    quiet = {"device": "Eq8", "channels": 0, "scale": 1.0, "gain_db": -6.0, "adaptive": True, "factor": 1.12,
+             "shelves": False, "legacy": False, "bands": [], "bands_b": []}  # fmt: skip
+    p = Project.new(tmp_path / "proj", "song", 120.0)
+    p.data["tracks"] = [
+        {"id": 1, "name": "a", "kind": "audio", "group": -1, "out": "main", "volume": 1.0, "pan": 0.0, "on": True,
+         "sends": [], "clips": [clip], "devices": [device(0, native=quiet)], "xml": "xml-1", "flags": []},
+        {"id": 0, "name": "Main", "kind": "main", "group": -1, "out": "none", "volume": 1.0, "pan": 0.0, "on": True,
+         "sends": [], "clips": [], "devices": [], "xml": "xml-0", "flags": []},
+    ]  # fmt: skip
+    p.save()
+    return p
+
+
+def test_a_device_of_live_s_is_ours_once_it_is_trusted_and_is_worked_out_in_the_render(project: Project) -> None:
+    eq = project.track("a")["devices"][0]
+    assert trust.key(eq) == "Eq8 (native)"  # by what it is, not by what the track calls it
+    try:
+        plan.use_trust(set())  # never checked on this rig: Live's
+        assert not plan.hosted(eq) and plan.stages(project.track("a"))[0]["by"] == "live"
+        with pytest.raises(NeedsLive):
+            Render(project, 0.0, 1.0, rate=RATE).run(["Main"])
+        plan.use_trust({"Eq8 (native)"})
+        assert plan.hosted(eq) and not plan.hosted({**eq, "automated": True})
+        assert not plan.hosted({k: v for k, v in eq.items() if k != "native"})  # set to something unmeasured
+        assert plan.coverage(project)["totals"]["live_stages"] == 0
+        done = Render(project, 0.0, 1.0, rate=RATE).run(["Main"])
+        assert done["counts"]["ours"] == 1 and done["counts"]["live"] == 0
+        audio, _rate = sf.read(done["files"]["Main"], dtype="float32")
+        assert np.allclose(audio[100], 10 ** (-6 / 20), atol=1e-6)
+    finally:
+        plan.use_trust(None)
+
+
+def test_a_check_s_result_earns_trust_under_the_device_s_own_name(tmp_path: Path) -> None:
+    file = tmp_path / "trust.json"
+    row = {"device": "desk EQ", "kind": "native", "key": "Eq8 (native)", "track": "a", "index": 0, "start": 0.0,
+           "end": 8.0, "verdict": "exact", "residual_db": -130.0}  # fmt: skip
+    book = trust.update([row], file)
+    assert book["Eq8 (native)"]["ours"] and "desk EQ (native)" not in book
+    assert trust.trusted(file) == {"Eq8 (native)"}
+
+
+def test_a_device_behind_an_instrument_of_live_s_hears_the_probe_where_the_track_is_silent(project: Project) -> None:
+    """A check feeds each device the signal that really reaches it. Where a track that makes its own sound has
+    none in the range, an audio device on it hears another signal of the song, and Live's instrument is left out
+    (Live quits on a set that puts an instrument behind audio)."""
+    quiet = project.track("a")["devices"][0]["native"]
+    synth = device(0, name="Operator", tag="Operator", role="instrument")
+    notes = {"kind": "midi", "start": 8.0, "end": 12.0, "notes": [[60, 0.0, 1.0, 100]]}
+    project.data["tracks"].insert(
+        1,
+        {"id": 2, "name": "m", "kind": "midi", "group": -1, "out": "main", "volume": 1.0, "pan": 0.0, "on": True,
+         "sends": [], "clips": [notes], "devices": [synth, device(1, native=quiet)], "xml": "xml-2", "flags": []},
+    )  # fmt: skip
+    track = project.track("m")
+    assert plan.source(track) == "live" and [s["by"] for s in plan.stages(track)] == ["live", "ours"]
+    silent = Render(project, 0.0, 1.0, rate=RATE)
+    probe = silent.pre(project.track("a"))
+    jobs = silent.plugin_check(track, 1, probe)
+    live = silent.jobs[jobs["live"]]
+    assert live["input"] == probe and not live["source"] and live["devices"] == [1]
+    assert silent.jobs[jobs["ours"]]["deps"] == [probe]
+    track["clips"] = []  # a track with an instrument and no notes at all: the same, the instrument stays out
+    assert plan.source(track) == "none"
+    bare = Render(project, 0.0, 1.0, rate=RATE)
+    jobs = bare.plugin_check(track, 1, probe)
+    assert bare.jobs[jobs["live"]]["input"] == probe and bare.jobs[jobs["live"]]["devices"] == [1]
+    track["clips"] = [notes]
+    playing = Render(project, 8.0, 12.0, rate=RATE)
+    jobs = playing.plugin_check(track, 1, playing.pre(project.track("a")))
+    fed = playing.jobs[playing.jobs[jobs["live"]]["input"]]
+    assert fed["kind"] == "live" and fed["source"] and fed["devices"] == [0]  # Live plays the notes itself

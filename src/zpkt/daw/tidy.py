@@ -8,6 +8,7 @@ A song-length array is 46 MB and a cold render makes thirty of them, so a night 
 - `patch/<stamp>/`: the files of a trip to Live. Its audio moved into the cache; the rest was only for the trip. A
   folder that holds a set Live refused keeps the set.
 - `refs/<stamp>/`: Live's own exports of a whole-song check. The newest stays, to look at.
+- `lab/<stamp>/`: Live's exports of a device lab (zpkt.daw.lab). The newest stays.
 - `cache/`: the files not used for the longest time, until the cache is under its budget. Anything in it can be made
   again.
 
@@ -47,7 +48,7 @@ def trim_cache(project: Project, budget_gb: float = CACHE_GB) -> int:
 
 
 def tidy(project: Project, cache_gb: float = CACHE_GB) -> dict[str, Any]:
-    freed = {"patch": 0, "refs": 0, "cache": 0}
+    freed = {"patch": 0, "refs": 0, "lab": 0, "cache": 0}
     patch = project.dir / "patch"
     for folder in sorted(patch.iterdir()) if patch.is_dir() else []:
         if not folder.is_dir():
@@ -60,13 +61,14 @@ def tidy(project: Project, cache_gb: float = CACHE_GB) -> dict[str, Any]:
         else:
             shutil.rmtree(folder)
         freed["patch"] += before - size(folder)
-    refs = project.dir / "refs"
-    stamps = sorted(d for d in refs.iterdir() if d.is_dir()) if refs.is_dir() else []
-    newest = max((d for d in stamps if d.name[:1].isdigit()), default=None, key=lambda d: d.name)
-    for folder in stamps:
-        if folder != newest:
-            freed["refs"] += size(folder)
-            shutil.rmtree(folder)
+    for kept in ("refs", "lab"):  # Live's own exports of a check, and of a lab: the newest stays, to look at
+        home = project.dir / kept
+        stamps = sorted(d for d in home.iterdir() if d.is_dir()) if home.is_dir() else []
+        newest = max((d for d in stamps if d.name[:1].isdigit()), default=None, key=lambda d: d.name)
+        for folder in stamps:
+            if folder != newest:
+                freed[kept] += size(folder)
+                shutil.rmtree(folder)
     freed["cache"] = trim_cache(project, cache_gb)
     left = {name: size(project.dir / name) for name in ("cache", "patch", "refs", "renders")}
     return {"freed": freed, "left": left}
