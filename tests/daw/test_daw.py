@@ -348,3 +348,46 @@ def test_variants_share_one_run_and_what_they_have_in_common(project: Project) -
     assert len(clips) == 2 and done["counts"]["jobs"] == 2 + 3 + 3  # two clips once, three faders, three sums
     levels = [float(np.abs(render.load(fp)).sum()) for fp in made if fp]
     assert levels[0] > levels[1] > levels[2]
+
+
+def test_a_check_of_silence_earns_no_trust(tmp_path: Path) -> None:
+    silent = np.zeros((2, 100), dtype=np.float32)
+    result = validate.compare(silent, silent)
+    assert validate.judge(result, result) == "silent"
+    row = {"device": "Verb", "kind": "vst3", "track": "a", "index": 0, "start": 0.0, "end": 4.0, "verdict": "silent"}
+    book = trust.update([row], tmp_path / "trust.json")
+    assert book["Verb (vst3)"]["ours"] is False and book["Verb (vst3)"]["worst"] == "unchecked"
+    book = trust.update([{**row, "track": "b", "verdict": "exact"}], tmp_path / "trust.json")
+    assert book["Verb (vst3)"]["ours"] is True
+
+
+def test_patch_sets_are_named_after_their_folder(tmp_path: Path) -> None:
+    from zpkt.daw import livepatch
+
+    here, there = livepatch.patch_names(tmp_path / "a"), livepatch.patch_names(tmp_path / "b")
+    assert len({*here, *there}) == 4 and all(livepatch.is_patch(n) for n in (*here, *there))
+    assert not livepatch.is_patch("song_x") and not livepatch.is_patch(None)
+
+
+def test_a_copied_track_keeps_pointing_at_itself() -> None:
+    import xml.etree.ElementTree as ET
+
+    from zpkt.daw import livepatch
+
+    track = ET.fromstring(
+        "<MidiTrack Id='1'><A><Target Value='AudioOut/Track.1/DeviceIn.0.R0,ChainIn'/></A>"
+        "<B><Target Value='AudioIn/Track.12/PostFxOut'/></B><C><Target Value='AudioOut/Main'/></C></MidiTrack>"
+    )
+    builder = object.__new__(livepatch.Builder)
+    builder.next_id, builder.next_track = 5000, 1003
+    assert builder._fresh(track) == "1003"
+    values = [e.get("Value") for e in track.iter("Target")]
+    assert values == ["AudioOut/Track.1003/DeviceIn.0.R0,ChainIn", "AudioIn/Track.12/PostFxOut", "AudioOut/Main"]
+
+
+def test_two_unrelated_takes_of_lives_are_judged_by_their_bands_alone() -> None:
+    ours = {"residual_db": 4.5, "band_max_db": 0.19, "envelope": 0.52}
+    assert validate.judge(ours, {"residual_db": 1.3, "band_max_db": 0.17, "envelope": 0.93}).startswith("same sound")
+    assert validate.judge(ours, {"residual_db": -14.0, "band_max_db": 0.17, "envelope": 0.93}).startswith("differs")
+    loud = {"residual_db": 2.9, "band_max_db": 7.5, "envelope": 1.0}
+    assert validate.judge(loud, {"residual_db": 1.3, "band_max_db": 0.17, "envelope": 0.93}).startswith("differs")

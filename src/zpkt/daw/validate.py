@@ -26,6 +26,8 @@ from zpkt.daw.render import LiveDoor, Render
 
 LEDGER = "validation.json"
 MAX_SHIFT = 4096
+SILENT = "silent"
+UNRELATED_DB = -6.0
 EXACT_DB, INAUDIBLE_DB, CLOSE_DB = -90.0, -60.0, -30.0
 
 
@@ -125,14 +127,20 @@ def judge(ours: dict[str, Any], itself: dict[str, Any] | None) -> str:
     """The verdict in words. A plug-in that does not repeat itself in Live (a reverb with its own motion, a synth
     with free oscillators) cannot be matched sample for sample by anyone: it is judged by its sound, against how
     far Live's two renders are from each other."""
+    if ours.get("note") == "both silent":
+        return SILENT  # nothing played: nothing was compared, and nobody earns trust by it
     if ours["residual_db"] < EXACT_DB:
         return "exact"
     if ours["residual_db"] < INAUDIBLE_DB:
         return "inaudible"
     if itself and itself["residual_db"] > CLOSE_DB:  # Live does not repeat itself here
         slack_db = max(0.5, 2 * itself.get("band_max_db", 0.0))
-        if ours.get("band_max_db", 99) <= slack_db and ours.get("envelope", 0) >= min(
-            0.99, itself.get("envelope", 1) - 0.01
+        # Two takes of Live's that have nothing in common sample for sample (a synth with free oscillators) do not
+        # share a loudness curve either, and one pair of takes cannot say how far apart curves may be: then only
+        # the level in each band is judged.
+        unrelated = itself["residual_db"] > UNRELATED_DB
+        if ours.get("band_max_db", 99) <= slack_db and (
+            unrelated or ours.get("envelope", 0) >= min(0.99, itself.get("envelope", 1) - 0.01)
         ):
             return "same sound (Live does not repeat itself)"
         return "differs (and Live does not repeat itself)"
@@ -168,8 +176,8 @@ def tracks(
     for name, ref_fp in refs.items():
         track = project.track(name)
         ours_fp = done["fingerprints"][name]
-        ours = np.load(render.path(ours_fp)) if ours_fp else np.zeros((2, render.frames), dtype=np.float32)
-        result = compare(np.load(render.path(ref_fp)), ours)
+        ours = render.load(ours_fp) if ours_fp else np.zeros((2, render.frames), dtype=np.float32)
+        result = compare(render.load(ref_fp), ours)
         stages = plan.stages(track)
         result.update(
             track=name,
@@ -255,24 +263,47 @@ def song(
         return render.load(fp) if fp else np.zeros((2, render.frames), dtype=np.float32)
 
     stamp = {"start": start, "end": end, "rate": rate, "at": time.strftime("%Y-%m-%d %H:%M")}
-    results = []
-    theirs = read(work / "main.wav")
-    result = compare(theirs, ours(done["fingerprints"]["Main"]))
-    if result.get("note") is None:
-        result.update(bands(theirs, ours(done["fingerprints"]["Main"]), rate))
-    result.update(track="Main", whole=True, **stamp)
-    results.append(result)
+    pairs: list[tuple[str, Path, str | None]] = [("Main", Path("main.wav"), done["fingerprints"]["Main"])]
     names = [t["name"] for t in project.tracks]
     for track in project.tracks if stems else []:
-        file = work / f"s {track['name']}.wav"
-        if track["kind"] == "main" or names.count(track["name"]) > 1 or not file.is_file():
-            continue
-        theirs, mine = read(file), ours(render.post(track))
+        file = Path(f"s {track['name']}.wav")
+        if track["kind"] != "main" and names.count(track["name"]) == 1 and (work / file).is_file():
+            pairs.append((track["name"], file, render.post(track)))
+
+    def judged(name: str, file: Path, fp: str | None, again: Path | None = None) -> dict[str, Any] | None:
+        theirs, mine = read(work / file), ours(fp)
         if not theirs.any() and not mine.any():
-            continue  # silent on both sides: nothing to say
+            return None  # silent on both sides: nothing to say
         result = compare(theirs, mine)
-        result.update(track=track["name"], whole=False, **stamp)
-        results.append(result)
+        if result.get("note") is None:
+            result.update(bands(theirs, mine, rate))
+        if again is not None:  # how close Live is to itself says how close anybody can be
+            second = read(again / file)
+            itself = compare(theirs, second)
+            if itself.get("note") is None:
+                itself.update(bands(theirs, second, rate))
+            result["verdict"] = judge(result, itself)
+            result["live_itself"] = {k: itself.get(k) for k in ("residual_db", "band_max_db", "envelope")}
+        result.update(track=name, whole=name == "Main", **stamp)
+        return result
+
+    found = {name: judged(name, file, fp) for name, file, fp in pairs}
+    unsure = [name for name, r in found.items() if r and not r["verdict"].startswith(("exact", "inaudible"))]
+    if unsure:
+        # Not the same audio. Before calling it a difference, ask Live for the same thing again: an instrument
+        # with something random in it (a drum kit's round robin, a synth's free oscillators) differs from itself.
+        work, first = work / "again", work
+        work.mkdir()
+        began = time.time()
+        export("main.wav", "Main")
+        if stems:
+            export("s.wav", "All Individual Tracks")
+        say(f"live  the same again in {time.time() - began:.1f} s, to hear how close Live is to itself")
+        again, work = work, first
+        for name, file, fp in pairs:
+            if name in unsure:
+                found[name] = judged(name, file, fp, again)
+    results = [r for r in found.values() if r]
     book = ledger(project)
     for result in results:
         book[f"song|{result['track']}|{start:g}-{end:g}"] = result
@@ -325,7 +356,7 @@ def _plugins(
     book = ledger(project)
     out = []
     for track, device, jobs in checks:
-        ref, ours, again = (np.load(render.path(jobs[k])) for k in ("live", "ours", "live2"))
+        ref, ours, again = (render.load(jobs[k]) for k in ("live", "ours", "live2"))
         result = compare(ref, ours)
         itself = compare(ref, again)
         if result.get("note") is None:

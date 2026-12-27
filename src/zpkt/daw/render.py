@@ -30,9 +30,10 @@ from zpkt.daw import host, importer, plan
 from zpkt.daw.model import Project, fingerprint
 
 RATE = 44100
+MIXER_FLAGS = ("mixer automation", "track delay", "frozen")  # what makes a track one stem of Live's, fader and all
 MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
 POST_MIXER_TAPS = ("TrackOut", "PostMixerOut")  # a key taken after the keying track's fader
-ENGINE = 7  # raise it when the engine's own sound changes: every cached file made before is then left behind
+ENGINE = 8  # raise it when the engine's own sound changes: every cached file made before is then left behind
 
 
 class NeedsLive(RuntimeError):
@@ -158,7 +159,23 @@ class Render:
         self.cache.mkdir(parents=True, exist_ok=True)
 
     def path(self, fp: str) -> Path:
-        return self.cache / f"{fp}.npy"
+        """Where the audio of `fp` is, or will be: an array of ours (.npy), or a file Live exported, kept as it
+        came (.wav: taking it into the cache is a rename, not a read and a write of 46 MB a file)."""
+        ours = self.cache / f"{fp}.npy"
+        theirs = ours.with_suffix(".wav")
+        return theirs if theirs.exists() and not ours.exists() else ours
+
+    def adopt(self, fp: str, file: Path) -> None:
+        """A 32-bit float WAV at the render's rate becomes the audio of `fp`. No copy: the file moves."""
+        import soundfile as sf
+
+        info = sf.info(file)
+        if info.samplerate != self.rate:
+            raise RuntimeError(f"{file.name} is at {info.samplerate} Hz, not {self.rate}")
+        try:
+            file.replace(self.cache / f"{fp}.wav")
+        except OSError:  # another volume: copy
+            self.keep(fp, host.read_audio(file, self.frames))
 
     # ---- the graph ---------------------------------------------------------------------------------------------------
 
@@ -183,7 +200,9 @@ class Render:
             ]
             if clips:
                 stamp = [[c, os.path.getmtime(c["file"]), os.path.getsize(c["file"])] for c in clips]
-                parts.append((self._job("clips", [], track, clips=clips, identity=stamp), 1.0))
+                as_imported = not track.get("clips_edited")  # the set's own clips: Live can play them itself
+                job = self._job("clips", [], track, clips=clips, as_imported=as_imported, identity=stamp)
+                parts.append((job, 1.0))
         for feeder in self.project.feeders(track):
             fp = self.post(feeder)
             if fp:
@@ -336,11 +355,39 @@ class Render:
         if track["id"] in self._post:
             return self._post[track["id"]]
         self._post[track["id"]] = None
+        if track["on"] and any(f.startswith(MIXER_FLAGS) for f in track["flags"]):
+            self._post[track["id"]] = self._whole(track)
+            return self._post[track["id"]]
         signal = self.pre(track) if track["on"] and track["volume"] > MIN_GAIN else None
         if signal and (track["volume"] != 1.0 or track["pan"] != 0.0):
             signal = self._job("fader", [signal], track, volume=track["volume"], pan=track["pan"])
         self._post[track["id"]] = signal
         return signal
+
+    def _whole(self, track: dict[str, Any]) -> str | None:
+        """A job that asks Live for the track as one stem, after its fader: what plays into it, every device that
+        is on, and its own mixer with the automation, the delay and whatever else the engine does not do itself."""
+        src = plan.source(track)
+        signal = self._input(track) if src == "none" else None
+        if src == "none" and signal is None:
+            return None  # a group or a return that nothing plays into
+        active = [d["index"] for d in track["devices"] if d["on"] and d["kind"] != "pass"]
+        keys = self._keys(d["key"] for d in track["devices"] if d["index"] in active and d.get("key"))
+        deps = ([signal] if signal else []) + [k["fp"] for k in keys if k["fp"]]
+        identity = {"whole": track["xml"], "input": signal, "keys": [k["fp"] for k in keys]}
+        return self._job(
+            "live", deps, track, devices=active, source=src != "none", input=signal, keys=keys, whole=True,
+            identity=identity,
+        )  # fmt: skip
+
+    def _keys(self, keys: Any) -> list[dict[str, Any]]:
+        """What each sidechain of a stage listens to, as fingerprints."""
+        out = []
+        for key in keys:
+            keyed_by = self.project.track(key["track"])
+            tap = self.post(keyed_by) if key["tap"] in POST_MIXER_TAPS else self.pre(keyed_by)
+            out.append({"track": key["track"], "fp": tap})
+        return out
 
     def reference(self, track: dict[str, Any]) -> str:
         """A job that asks Live for the whole track as saved (clips and every device that is on, fader at 0 dB):
@@ -368,7 +415,7 @@ class Render:
     # ---- running it --------------------------------------------------------------------------------------------------
 
     def load(self, fp: str) -> np.ndarray:
-        return np.load(self.path(fp))
+        return host.read_audio(self.path(fp), self.frames)
 
     def keep(self, fp: str, audio: np.ndarray) -> None:
         tmp = self.cache / f"{fp}.tmp.npy"

@@ -214,6 +214,20 @@ def open_device(device: dict[str, Any], blobs: Path, rate: int) -> Hosted:
     raise HostError(f"{device['name']} is a {device['kind']} device: the engine does not host it")
 
 
+def read_audio(file: str | Path, frames: int) -> np.ndarray:
+    """A file of the cache as float32 stereo of `frames`: an array of ours (.npy) or a file Live exported (.wav)."""
+    file = Path(file)
+    if file.suffix != ".wav":
+        return np.asarray(np.load(file))
+    import soundfile as sf
+
+    data, _rate = sf.read(file, dtype="float32", always_2d=True)
+    audio = np.zeros((2, frames), dtype=np.float32)
+    n = min(frames, len(data))
+    audio[:, :n] = data[:n].T[:2] if data.shape[1] > 1 else np.repeat(data[:n].T, 2, axis=0)
+    return audio
+
+
 def run_chain(job: dict[str, Any]) -> dict[str, Any]:
     """A stage, in a worker process: `devices` in order over the audio in `input` (a .npy, or None for an
     instrument fed `notes`), written to `output`. Answers what ran, for the render's record."""
@@ -221,7 +235,7 @@ def run_chain(job: dict[str, Any]) -> dict[str, Any]:
 
     began = time.time()
     rate, frames = int(job["rate"]), int(job["frames"])
-    audio = np.load(job["input"]) if job.get("input") else None
+    audio = read_audio(job["input"], frames) if job.get("input") else None
     notes = job.get("notes") or ()
     ran = []
     for i, device in enumerate(job["devices"]):

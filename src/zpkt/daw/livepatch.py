@@ -17,6 +17,7 @@ The patch set is rebuilt from the set file the project was imported from, so Liv
 from __future__ import annotations
 
 import copy
+import re
 import shutil
 import time
 import xml.etree.ElementTree as ET
@@ -26,18 +27,34 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from zpkt.daw import importer
+from zpkt.daw.model import sha
 from zpkt.daw.render import pan_gains
 from zpkt.live import als
 
 if TYPE_CHECKING:
     from zpkt.daw.render import Render
 
-PATCH_NAMES = ("lab_dawpatch_a", "lab_dawpatch_b")
+PATCH_PREFIX = "lab_dawpatch_"
+
+
+def is_patch(name: str | None) -> bool:
+    return bool(name) and str(name).startswith(PATCH_PREFIX)
+
+
+def patch_names(home: Path) -> tuple[str, str]:
+    """The two patch sets of the sets in `home`. Their names carry the folder, because Live is told to open a set
+    by its name and the rig looks a name up in every project's folder: one name in two folders would open the
+    other project's old patch set (it did, once: the export came back at the wrong tempo)."""
+    tag = sha(str(home.resolve()).encode())[:6]
+    return f"{PATCH_PREFIX}{tag}_a", f"{PATCH_PREFIX}{tag}_b"
+
+
 TRACKS = ("AudioTrack", "MidiTrack", "GroupTrack", "ReturnTrack")
 SEND_OFF = "0.0003162277571"
 
 
 POST_FX = "PostFxOut"
+MIXER_PARTS = ("Volume", "Pan", "Speaker")
 MAX_FADER = 1.99  # Live's fader stops at +6 dB
 POST_MIXER = "TrackOut"  # Live's name for a track's output after its fader ("Post Mixer"); a wrong name is silence
 
@@ -93,10 +110,11 @@ class Builder:
         main = live.find("MainTrack")
         if main is not None:
             self.originals[0] = copy.deepcopy(main)
-        self.clip = next((copy.deepcopy(c) for c in live.iter("AudioClip")), None)
-        self.shell = next((copy.deepcopy(t) for t in tracks if t.tag == "AudioTrack"), None)
-        if self.clip is None or self.shell is None:
-            raise PatchError("the set has no audio track with a clip to model the patch tracks on")
+        # The patch tracks are modelled on an audio track and a clip of the set itself (its own version of Live);
+        # a set with neither (MIDI tracks only) gets the model that comes with the package (Live 12).
+        model = ET.parse(Path(__file__).with_name("static") / "model.xml").getroot()
+        self.clip = next((copy.deepcopy(c) for c in live.iter("AudioClip")), model.find("AudioClip"))
+        self.shell = next((copy.deepcopy(t) for t in tracks if t.tag == "AudioTrack"), model.find("AudioTrack"))
         for t in list(tracks):
             if t.tag != "ReturnTrack":
                 tracks.remove(t)
@@ -123,9 +141,11 @@ class Builder:
     def _wav(self, fp: str) -> Path:
         import soundfile as sf
 
-        file = self.work / f"{fp}.wav"
+        # In the cache, beside the array: Live writes its analysis (.asd) next to the file, and so has nothing to
+        # analyse the next time this audio is played to it (2 s a file). A file Live exported is used as it is.
+        file = self.render.cache / f"{fp}.wav"
         if not file.exists():
-            sf.write(file, np.load(self.render.path(fp)).T, self.render.rate, subtype="FLOAT")
+            sf.write(file, self.render.load(fp).T, self.render.rate, subtype="FLOAT")
         return file
 
     def _audio_clip(self, fp: str) -> ET.Element:
@@ -174,8 +194,9 @@ class Builder:
                 ET.SubElement(markers, "WarpMarker", Id=str(i), SecTime=repr(sec), BeatTime=repr(beat))
         return clip
 
-    def _neutral(self, track: ET.Element, name: str, out: str = "AudioOut/Main") -> None:
-        """The track plays straight to the main at 0 dB: no group, no sends, no mixer automation."""
+    def _neutral(self, track: ET.Element, name: str, out: str = "AudioOut/Main", keep_mixer: bool = False) -> None:
+        """The track plays straight to the main at 0 dB: no group, no sends, no mixer automation. With `keep_mixer`
+        its fader, balance and switch stay as the set has them (a whole track of Live's)."""
         _set(track, "Name/EffectiveName", name)
         _set(track, "Name/UserName", name)
         _set(track, "TrackGroupId", -1)
@@ -186,18 +207,23 @@ class Builder:
         )
         _set(track, "DeviceChain/AudioOutputRouting/LowerDisplayString", "")
         mixer = track.find("DeviceChain/Mixer")
-        _set(mixer, "Volume/Manual", 1)
-        _set(mixer, "Pan/Manual", 0)
-        _set(mixer, "Speaker/Manual", "true")
+        if not keep_mixer:
+            _set(mixer, "Volume/Manual", 1)
+            _set(mixer, "Pan/Manual", 0)
+            _set(mixer, "Speaker/Manual", "true")
         _set(mixer, "SoloSink", "false")
         if mixer is not None:
             for send in mixer.findall("Sends/TrackSendHolder/Send/Manual"):
                 send.set("Value", SEND_OFF)
 
-    def _prune_envelopes(self, track: ET.Element) -> None:
-        """Keep only the automation of the devices still on the track."""
+    def _prune_envelopes(self, track: ET.Element, mixer: bool = False) -> None:
+        """Keep only the automation of the devices still on the track (and, with `mixer`, of its fader, balance
+        and switch)."""
         devices = track.find("DeviceChain/DeviceChain/Devices")
         kept = {e.get("Id") for e in devices.iter("AutomationTarget")} if devices is not None else set()
+        for part in MIXER_PARTS if mixer else ():
+            found = track.find(f"DeviceChain/Mixer/{part}")
+            kept |= {e.get("Id") for e in found.iter("AutomationTarget")} if found is not None else set()
         envelopes = track.find("AutomationEnvelopes/Envelopes")
         if envelopes is not None:
             for env in list(envelopes):
@@ -236,6 +262,14 @@ class Builder:
         for ref in track.iter("PointeeId"):
             if ref.get("Value") in remap:
                 ref.set("Value", remap[ref.get("Value", "")])
+        # What the track says about itself by its own number goes with it: a drum rack's chains play into the
+        # rack's return chain as "AudioOut/Track.<own id>/DeviceIn.0.R0,ChainIn". Left pointing at the old number
+        # they play straight out instead, past the return chain (heard as +7.5 dB on a 909 kit).
+        own = re.compile(rf"(?<=/Track\.){re.escape(track.get('Id', ''))}(?=/|,|$)")
+        for e in track.iter():
+            value = e.get("Value")
+            if value and "/Track." in value:
+                e.set("Value", own.sub(str(self.next_track), value))
         track.set("Id", str(self.next_track))
         self.next_track += 1
         return track.get("Id", "")
@@ -375,8 +409,14 @@ class Builder:
         name = f"dp{len(self.names):03d}"
         original = self.originals[job["track"]]
         wanted = set(job["devices"])
-        ours = bool(job["input"]) and self.render.path(job["input"]).exists()
-        if job["source"]:
+        feeds = self.render.jobs.get(job["input"]) if job["input"] else None
+        # What the stage hears is its own track's clips, as they are in the set: Live plays them itself. Nothing
+        # of ours has to be written as a file, and Live has nothing new to analyse (2 s a file).
+        own = bool(feeds and feeds["kind"] == "clips" and feeds.get("as_imported") and feeds["track"] == job["track"])
+        source = job["source"] or own
+        whole = bool(job.get("whole"))  # the stage is the track with its own mixer: what it gives is after the fader
+        ours = not source and bool(job["input"]) and self.render.path(job["input"]).exists()
+        if source:
             track = copy.deepcopy(original)
             devices = track.find("DeviceChain/DeviceChain/Devices")
             assert devices is not None
@@ -385,9 +425,17 @@ class Builder:
                     devices.remove(dev)
                 else:
                     _set(dev, "On/Manual", "true")  # asked for is on, whatever the set says (an edit can say so)
-            self._neutral(track, name)
+            self._neutral(track, name, keep_mixer=whole)
         else:
             track = self._new_shell(name, job["input"] if ours else None)
+            if whole:  # the original's fader, balance and switch, with their automation (copied just below)
+                mixer, theirs = track.find("DeviceChain/Mixer"), original.find("DeviceChain/Mixer")
+                if mixer is not None and theirs is not None:
+                    for part in MIXER_PARTS:
+                        old, new = mixer.find(part), theirs.find(part)
+                        if old is not None and new is not None:
+                            mixer.insert(list(mixer).index(old), copy.deepcopy(new))
+                            mixer.remove(old)
             devices = track.find("DeviceChain/DeviceChain/Devices")
             assert devices is not None
             source_devices = original.findall("DeviceChain/DeviceChain/Devices/*")
@@ -405,7 +453,7 @@ class Builder:
             for env in original.findall("AutomationEnvelopes/Envelopes/AutomationEnvelope"):
                 if envelopes is not None:
                     envelopes.append(copy.deepcopy(env))
-        self._prune_envelopes(track)
+        self._prune_envelopes(track, mixer=whole)
         ident = self._place(track)
         fader = self._fader_over(job["fp"])
         if fader is not None:
@@ -418,7 +466,7 @@ class Builder:
         else:
             self.names[job["fp"]] = name
             self.at[job["fp"]] = (ident, POST_MIXER)
-        if job["input"] and not ours and not job["source"]:
+        if job["input"] and not ours and not source:
             self._feed(track, ident, name, [(job["input"], 1.0)])
         self._rekey(track, job["keys"])
         return name
@@ -460,7 +508,7 @@ class Door:
         from zpkt.live.app_transport import via_app
 
         front, self.front = self.front, None
-        if not (self.restore and front and front not in PATCH_NAMES):
+        if not (self.restore and front and not is_patch(front)):
             return
         began = time.time()
         try:
@@ -470,25 +518,25 @@ class Door:
             self.waves.append({"restore_failed": str(exc)})
 
     def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
-        import soundfile as sf
-
+        from zpkt.live import config, rig, session
         from zpkt.live import render as live_render
-        from zpkt.live import rig, session
         from zpkt.live.app_transport import via_app
 
         began = time.time()
         home = Path(render.project.data["source"]["als"]).parent
         front, _guessed = session.front_set()
         if self.front is None:  # a patch set left in front by a run that was cut short: go back to the song instead
-            self.front = Path(render.project.data["source"]["als"]).stem if front in PATCH_NAMES else front
-        name = next(n for n in PATCH_NAMES if n != front)
+            self.front = Path(render.project.data["source"]["als"]).stem if is_patch(front) else front
+        name = next(n for n in patch_names(home) if n != front)
         work = render.project.dir / "patch" / f"{int(began)}"
         made = build(render, jobs, home / f"{name}.als", work)
+        if config.rig().set_path(name).resolve() != (home / f"{name}.als").resolve():
+            raise PatchError(f"Live would open {config.rig().set_path(name)} for {name}, not the patch set just made")
         names = made.names
         built = time.time()
         client = via_app("cli")
         try:
-            session.open_set(client, name, save_current=front not in PATCH_NAMES, timeout_s=300.0)
+            session.open_set(client, name, save_current=not is_patch(front), timeout_s=300.0)
         except session.Guard as exc:
             kept = work / "refused.als"
             shutil.copyfile(home / f"{name}.als", kept)
@@ -522,13 +570,7 @@ class Door:
                 file = work / f"x {track_name}.wav"
                 if not file.is_file():
                     raise PatchError(f"Live wrote no file for {job['track_name']} ({track_name})")
-                data, rate = sf.read(file, dtype="float32", always_2d=True)
-                if rate != render.rate:
-                    raise PatchError(f"Live exported at {rate} Hz, not {render.rate}")
-                audio = np.zeros((2, render.frames), dtype=np.float32)
-                n = min(render.frames, len(data))
-                audio[:, :n] = data[:n].T[:2] if data.shape[1] > 1 else np.repeat(data[:n].T, 2, axis=0)
-                render.keep(fp, audio)
+                render.adopt(fp, file)
             for fp, (after, left, right) in made.derive.items():
                 if not render.path(fp).exists():  # the sound before the fader, from the sound after it
                     render.keep(fp, render.load(after) / np.array([[left], [right]], dtype=np.float32))
@@ -559,7 +601,7 @@ class Door:
                     timeout=15,
                 )
                 time.sleep(1.0)
-            if front and front not in PATCH_NAMES:
+            if front and not is_patch(front):
                 session.open_set(client, front, save_current=False, timeout_s=300.0)
         except (ui.UiError, session.Guard) as exc:
             self.waves.append({"restore_failed": str(exc)})
