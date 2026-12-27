@@ -76,13 +76,14 @@ is -75.9 dB from Live's.
 | One fader changed, warm cache (4 stages back to Live: the song's bus and master chains are Live's) | 40 to 43 s | |
 | The same again, nothing changed | 0.6 s (all from the cache) | |
 | EQ Eight and Utility of our own: 7 Live stages, not 10 (`--stay`) | 36 to 39 s, as before | -80.6 dB |
+| The quick export and a patch set that Live need not ask about (below): one fader changed, `--stay` | **23 to 28 s** | |
 | One stem whose chain is an EQ Eight (Atmosphere 1), cold | **2.5 s**, no Live (33 s when Live did the EQ) | exact (-127 dB) |
 
 A cold render is still slower than Live's own, and all of what is left is Live. A render says where its time went
 (`of that: Live 35.3 s, the song back in front 13.4 s, our own jobs 0.1 s, writing files 1.1 s`). Inside a trip
-(measured): 3 to 4 s to build the patch set, 6 to 14 s for Live to open it, 22 to 24 s to export ten stages (13 to
-15 s of export dialog before the first file, then about half a second a track), and 13 to 15 s to open the song
-again. `--stay` leaves that last part out: the patch set stays in front and the next render without `--stay`
+(measured before the quick export, below): 3 to 4 s to build the patch set, 6 to 14 s for Live to open it, 22 to
+24 s to export ten stages (13 to 15 s of export dialog before the first file, then about half a second a track),
+and 13 to 15 s to open the song again. `--stay` leaves that last part out: the patch set stays in front and the next render without `--stay`
 brings the song back, also when it takes everything from the cache and makes no trip of its own (the rig keeps a
 note of the song, `stayed.json` beside the trust file). Stages in a row on one track that all go to Live are one stage, one track.
 
@@ -103,8 +104,38 @@ What the first native devices (EQ Eight, Utility) bought, measured: whatever rea
 of Live's needs no trip at all (the stem above: 2.5 s, not 33 s). The whole song is no faster yet, because its bus
 and master chains hold Live's dynamics (Glue Compressor, Multiband Dynamics, Limiter, an oversampled Saturator):
 the trip is made anyway, and inside a trip Live's own EQ costs about a second a track, which is what Live needs
-to read a file of ours instead. A trip's floor is 18 s for one stage (1.3 s to build, 4 s to open, 12.5 s to
+to read a file of ours instead. A trip's floor was 18 s for one stage (1.3 s to build, 4 s to open, 12.5 s to
 export) plus 10 to 13 s to bring the song back. So the song gets faster when the master chain is ours, not before.
+
+What a shorter trip bought (27 December 2026). Two things in a trip were waiting, not work:
+
+- **The export dialog.** The script that drives it waited a fixed time after each step, 7 s an export in all.
+  At the quick pace (`pace="quick"` of `zpkt.live.render.export`) it asks the interface instead: is the dialog
+  drawn, does the Go-to-folder field have the keys, has the Save panel arrived in the folder (its "Where" shows
+  the folder's name), does the name field hold the name. One export of a one-stage patch set: 12.6 s before,
+  6.2 to 6.9 s now (of the script's 5.3 s, 1.6 s is Live bringing up the Save panel, 1.3 s the folder sheet
+  opening and closing, 1.5 s the render). 48 quick exports in a row, none gave up; one that is unsure gives up
+  without saving and the export is tried again at the steady pace. The door, the checks and the labs use it.
+- **Live asking whether to save the patch set.** Setting the render's range (the loop brace, then Edit > Select
+  Loop) left the patch set with changes, so Live asked about them before it opened the next set: 3 to 5 s of
+  prompt, each trip after the first. It need not be set: a set just opened, with nothing selected, exports its
+  whole arrangement, bar 1 to the end of its last clip, whatever loop brace, selection and insert marker its
+  file stores (read off the dialog on seven lab sets). So where the patch set's last clip ends at the render's
+  end and the render starts at 0 (the door asks Live for the set's end), nothing is selected, the patch set
+  stays as it was written, and Live opens the next one without a word (that also saves the second the selecting
+  took). A render that starts inside the song selects as before.
+
+| The same trip, `--stay` | Before | Now |
+|---|---|---|
+| One stage (a return's fader on a lab copy of HW002) | 29.7 s (0.8 build, 13.3 open, 12.8 export) | **14.2 to 15.4 s** (0.8, 4.6 to 5.1, 6.0 to 7.0) |
+| HW002, one fader changed (3 stages) | 27 to 35 s | **16.1 s** (0.9, 5.9, 9.3) |
+| HW002, the whole song from an empty cache (9 stages) | trip 29 s (2.6, 7.5, 18.6) | trip 24.2 s (2.6, 8.9, 12.7) |
+| HW003 drums, one fader changed (4 stages, 132 s of audio) | 40 to 43 s | **23.1 to 28.1 s** (2.1 to 3.5, 5.0 to 9.2, 13.7 to 14.3) |
+
+HW002 from an empty cache is still exact after the change (Main and all stems, Premaster -132.9 dB). What is left
+of a one-stage trip: 3 s for Live to load a set with files it has not seen, 1.5 s for the app to hear of it,
+1.6 s for Live's Save panel, 1.3 s for its folder sheet, the render itself, and 2.5 s of our own reading and
+writing on the external disk.
 
 What drawn fades bought (HW002, nine tracks with them): Live is asked for 9 stages, not 18, and the trip of a cold
 whole-song check went from 34 s (3.2 to build, 6.9 to open, 24.0 to export) to 29 s (2.6, 7.5, 18.6). Three buses

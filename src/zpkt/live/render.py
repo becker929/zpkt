@@ -74,6 +74,7 @@ def export(
     tries: int = 2,
     tempo: float | None = None,
     silent_ok: bool = False,
+    pace: str = "steady",
 ) -> list[Path]:
     """Export [start_beat, start_beat + length_beats) and return the files Live wrote.
 
@@ -86,6 +87,12 @@ def export(
     error comes from the window-closing race); it retries only when nothing was written. The
     pointer is parked afterwards, since the script clicks the Save panel with cliclick.
 
+    `pace` is how the script waits for the dialogs: "steady" waits a fixed time after each step (7 s an export),
+    "quick" asks the interface whether it is ready (the script's `ready`: 5 s for an export that took 10 s) and
+    gives up without saving where steady would go on blind. Only the first try is quick: the next is steady. After
+    a quick script the export waits until Live's temporary file is gone from the folder, where the steady script
+    waits a second.
+
     Before anything, `room_for` refuses a disk too full for the render. With a range and the set's `tempo`, each
     written file is verified (`verify`): the wrong length, silence (unless `silent_ok`; a mode with one file per
     track allows it, since a track may be empty), NaN or an unreadable file stop the run.
@@ -95,6 +102,8 @@ def export(
         raise ValueError(f"{out.name}: export writes {sorted(FILE_TYPES)}")
     if (start_beat is None) != (length_beats is None):
         raise ValueError("give both start_beat and length_beats, or neither")
+    if pace not in ("steady", "quick"):
+        raise ValueError(f"pace is steady or quick, not {pace!r}")
     out.parent.mkdir(parents=True, exist_ok=True)
     seconds = audio.expected_seconds(length_beats, tempo) if tempo and length_beats is not None else 0.0
     room_for(out.parent, render_bytes(seconds, bits=bits, sample_rate=sample_rate))
@@ -103,15 +112,20 @@ def export(
     args = [str(out), FILE_TYPES[out.suffix.lower()], str(bits), str(sample_rate), "0", mode, "-1"]
     error = ""
     try:
-        for _ in range(tries):
+        for attempt in range(tries):
             t0 = time.time()
+            quick = pace == "quick" and attempt == 0
             if start_beat is not None and length_beats is not None:
                 timeops.select(client, start_beat, length_beats)
             try:
-                ui.osa_file(SCRIPT, *args, timeout=900)
+                ui.osa_file(SCRIPT, *args, *(["quick"] if quick else []), timeout=900)
                 ok = True
             except ui.UiError as exc:
                 ok, error = False, str(exc)[-400:]
+                if quick:
+                    bench.timing("export_quick_gave_up", time.time() - t0, err=error[-120:])
+            if quick and ok:
+                _wait_for_live_to_finish_writing(out.parent, since=t0 - 1)
             written = _written(out, mode, since=t0 - 1)
             if written and ok:
                 _wait_for_dialogs_to_close(written)
@@ -145,6 +159,16 @@ def _ours(f: Path, out: Path, mode: str) -> bool:
 def _written(out: Path, mode: str, since: float) -> list[Path]:
     """Files of this export (see _ours), new since `since`."""
     return sorted(f for f in out.parent.iterdir() if _ours(f, out, mode) and f.stat().st_mtime >= since)
+
+
+def _wait_for_live_to_finish_writing(folder: Path, since: float, timeout_s: float = 30.0) -> None:
+    """Live writes each file of an export as AbletonTmp-NNNN in the target folder and renames it once it is whole
+    (watched 27 December 2026). So while one made since `since` is there, the export has not finished."""
+    deadline = time.monotonic() + timeout_s
+    while any(f.stat().st_mtime >= since for f in folder.glob("AbletonTmp-*")):
+        if time.monotonic() > deadline:
+            stop(f"export: Live's temporary file stayed in {folder} for {timeout_s:g} s after the dialogs closed")
+        time.sleep(0.05)
 
 
 def _wait_for_dialogs_to_close(written: list[Path], timeout_s: float = 60.0) -> None:
