@@ -182,7 +182,7 @@ def open_set(client: McpTransport, name: str, *, save_current: bool = True, time
         stop(f"open: {name} is already open, and Live would not reload it; open another set first")
     if save_current and front == "" and _dialog_open():
         stop(f"open: Live has a dialog open, so {name} was not opened; answer it first")
-    if save_current and savable(front):
+    if save_current and front and savable(front):
         _save_front(front, "open")
     elif save_current and front and _unsaved():
         why = "belongs to a finished project" if keep_as_is(front) else "is not one of the rig's sets"
@@ -404,7 +404,7 @@ def restart(client: McpTransport, *, timeout_s: float = 240.0) -> float:
     A fresh Live uses less memory: 1.5 GB against 4.5 GB after many loads (FINDINGS).
     """
     front = _front()
-    if savable(front):
+    if front and savable(front):
         _save_front(front, "restart")
     elif front and keep_as_is(front) and _unsaved():
         stop(f"restart: {front} belongs to a finished project and has unsaved changes; Live would ask on quitting")

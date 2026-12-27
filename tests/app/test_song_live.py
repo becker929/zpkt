@@ -123,10 +123,9 @@ def test_the_song_tab_shows_lives_tracks_and_regions_under_the_ruler(browser, ri
     pg.wait_for_function("!document.querySelector('#songhead').hidden")
     head = pg.locator("#songhead").bounding_box()
     assert head["x"] + head["width"] / 2 == pytest.approx(ruler["x"] + ruler["width"] * 0.5, abs=2)
-    # no controls on the lanes; with no MIDI track in the set, the one key that makes a drum track
-    assert pg.locator("#song button:visible:not(#songtempo)").evaluate_all("els => els.map(e => e.dataset.st)") == [
-        "pick"
-    ]
+    # no controls on the lanes; with no MIDI track in the set, the key that makes a drum track, then the key into Collage
+    keys = pg.locator("#song button:visible:not(#songtempo)")
+    assert keys.evaluate_all("els => els.map(e => e.dataset.st || e.dataset.cg)") == ["pick", "open"]
     assert pg.locator("#song select, #song input").count() == 0
     add_clip(rig, -1, 8.0, 8.0, "new idea")  # a clip made in Live shows without a reload
     pg.wait_for_function("[...document.querySelectorAll('#lanes .rg')].some(e => e.textContent === 'new idea')")

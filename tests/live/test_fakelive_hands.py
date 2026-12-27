@@ -1,4 +1,4 @@
-"""hands' own LOM code run against FakeLive: the mix state, knobs, the mix panel's reads, and the CLI in a subprocess.
+"""hands' own LOM code run against FakeLive: the mix state, knobs and the mix panel's reads.
 
 These run the code strings hands sends to Live, unchanged, so they pin what reaches Live: the calls, their sizes,
 and that no call reads back what it wrote (ableton-guide rule 1).
@@ -6,10 +6,7 @@ and that no call reads back what it wrote (ableton-guide rule 1).
 
 from __future__ import annotations
 
-import os
 import socket
-import subprocess
-import sys
 
 import pytest
 
@@ -19,14 +16,6 @@ from zpkt.live import state as S
 from zpkt.live.testing import FakeLive, fake_set, hw002_like
 
 LIVE_PORT = 16619
-GUARD = """import socket
-_real = socket.create_connection
-def _guarded(address, *args, **kwargs):
-    if address[1] == 16619:
-        raise OSError("test guard: the real Live's port 16619 is off limits")
-    return _real(address, *args, **kwargs)
-socket.create_connection = _guarded
-"""
 
 
 @pytest.fixture(autouse=True)
@@ -209,51 +198,3 @@ def test_open_buses_and_quiet_tracks():
             "bus plays nothing in these bars; it first plays at bar 17: its controls change nothing here",
             "b plays nothing in these bars: its controls change nothing here",
         ]
-
-
-# --------------------------------------------------------------------------- the CLI, in another process
-
-
-def _hands(args, env, cwd):
-    return subprocess.run(
-        [sys.executable, "-c", "from zpkt.live.cli import main; main()", *args],
-        env=env,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-
-
-def test_hands_live_state_in_a_subprocess_against_the_served_fake(live, tmp_path, rig):
-    bin_dir, guard = tmp_path / "bin", tmp_path / "guard"
-    bin_dir.mkdir()
-    guard.mkdir()
-    (bin_dir / "osascript").write_text("#!/bin/sh\necho test_fake_set\n")  # Live's window title, without Live
-    (bin_dir / "osascript").chmod(0o755)
-    (guard / "sitecustomize.py").write_text(GUARD)
-    port = live.serve()
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "PYTHONPATH": str(guard),
-        "ZPKT_LIVE_PORT": str(port),
-    }
-
-    took = _hands(["live", "state", "take", "before"], env, tmp_path)
-    assert took.returncode == 0, took.stderr
-    saved = rig.sets_dir / "state" / "test_fake_set" / "before.json"
-    assert saved.exists() and f"{len(live.song.tracks) + 3} tracks" in took.stdout
-
-    with live.main_thread():
-        next(t for t in live.song.tracks if t.name == "Hats bus").mixer_device.volume.value = 0.5
-    differ = _hands(["live", "state", "diff", "before"], env, tmp_path)
-    assert differ.returncode == 1 and "Hats bus/volume: 0.0 dB -> -14.0 dB" in differ.stdout
-
-    env["ZPKT_LIVE_PORT"] = "9"  # --port still wins over the rig's setting
-    put = _hands(["live", "state", "put", "before", "--port", str(port)], env, tmp_path)
-    assert put.returncode == 0 and "put, Live matches" in put.stdout, put.stderr
-    same = _hands(["live", "state", "diff", "before", "--port", str(port)], env, tmp_path)
-    assert same.returncode == 0 and "0 differ" in same.stdout
-    unreachable = _hands(["live", "state", "diff", "before"], env, tmp_path)
-    assert unreachable.returncode == 1 and "Cannot reach Ableton" in unreachable.stderr

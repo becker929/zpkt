@@ -225,6 +225,9 @@ def test_the_tool_route_runs_a_command_as_agent_and_refuses_the_rest(asked):
         "measure_audio",
         "midi_notes",
         "tidy_midi",
+        "split_words",
+        "projects",
+        "open_project",
         "change_live",
         "propose_live",
         "timeline",
@@ -271,7 +274,7 @@ def test_a_real_claude_process_reaches_the_tools_through_the_mcp_server_and_the_
     inner = json.loads(json.loads(result["output"])["content"][0]["text"])
     assert inner["set"] == "HW002_121_pp_finish"
     assert (
-        "tools: make_page,read_state,read_measurement,bounce_audio,audio_known,measure_audio,midi_notes,tidy_midi,change_live"
+        "tools: make_page,read_state,read_measurement,bounce_audio,audio_known,measure_audio,midi_notes,tidy_midi,split_words"
         in "".join(e.get("content", "") for e in events if e["type"] == "message")
     )
     assert [r["who"] for r in asked.rig.desk.bus.log if r["kind"] == "desk.state"] == ["agent"]

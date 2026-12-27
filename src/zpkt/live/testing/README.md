@@ -68,5 +68,5 @@ uv run --all-extras pytest -q -p no:cacheprovider tests/live/test_fakelive*.py
 ```
 
 `test_fakelive.py` checks the fake against the Remote Script (its `serialize`, loaded by path), `test_fakelive_hands.py`
-runs hands' state, knobs and panel code against it (and `hands live state` in a subprocess), and
+runs hands' state, knobs and panel code against it, and
 `test_fakelive_pager.py` loads the mix desk's pager into it.

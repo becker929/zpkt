@@ -188,9 +188,9 @@ def _run(path: str, a: float, b: float, words: list[str], model_name: str = MODE
         from transformers import AutoProcessor, Wav2Vec2ForCTC
     except ImportError:
         raise SystemExit("the aligner needs the align extra: uv sync --extra align (macOS)") from None
-    proc = AutoProcessor.from_pretrained(model_name)  # type: ignore[no-untyped-call]
+    proc = AutoProcessor.from_pretrained(model_name)  # type: ignore[no-untyped-call,unused-ignore]
     model = Wav2Vec2ForCTC.from_pretrained(model_name)
-    model.eval()  # type: ignore[no-untyped-call]
+    model.eval()  # type: ignore[no-untyped-call,unused-ignore]
     x, sr = sf.read(path, always_2d=True)
     y = ss.resample_poly(x.mean(axis=1)[int(a * sr) : int(b * sr)], RATE, sr).astype("float32")
     with torch.no_grad():
