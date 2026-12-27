@@ -319,6 +319,8 @@ def _check(args: argparse.Namespace) -> int:
             cold = f"; from an empty cache {r['cold_db']} dB" if r.get("warm") else ""
             run.log(f"{what}: {r['verdict']} (residual {r.get('residual_db')} dB{cold})")
         run.result(results=results, counts=done["counts"], seconds=done["seconds"])
+        tidy.trim_cache(project)  # a check fills the cache as a render does
+        tidy.trim_fast()
     if args.as_json:
         print(json.dumps(results, indent=1))
     return 0
