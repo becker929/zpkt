@@ -28,6 +28,7 @@ LEDGER = "validation.json"
 MAX_SHIFT = 4096
 SILENT = "silent"
 TAKES = 3  # how often a plug-in check has Live render the same thing: three takes are three pairs to judge by
+MORE_TAKES = 5  # asked of Live before a plug-in with a motion of its own is called different: ten pairs
 UNRELATED_DB = -6.0
 EXACT_DB, INAUDIBLE_DB, CLOSE_DB = -90.0, -60.0, -30.0
 
@@ -413,14 +414,36 @@ def _plugins(
                     checks.append((track, device, render.plugin_check(track, index, probe, takes)))
     wanted = [fp for _t, _d, jobs in checks for fp in jobs.values()]
     done = render.run([], extra=wanted)
-    book = ledger(project)
-    out = []
-    for track, device, jobs in checks:
+
+    def judged(jobs: dict[str, str]) -> tuple[dict[str, Any], dict[str, Any]]:
         result, itself = among(
             render.heard(jobs["ours"]), [render.heard(fp) for k, fp in jobs.items() if k != "ours"], rate
         )
+        result.update(verdict=judge(result, itself), takes=len(jobs) - 1)
+        return result, itself
+
+    found = [judged(jobs) for _t, _d, jobs in checks]
+    # A plug-in with a motion of its own starts each take somewhere else in it, and three takes say little about
+    # how far that carries it (a reverb of HW003: the level of a band moves by up to 1.5 dB with where its 2 s
+    # motion stands; three takes of Live's happened to lie within 0.41 dB). Before such a one is called
+    # different, Live is asked for more takes.
+    unsure = [i for i, (r, _i) in enumerate(found) if r["verdict"].startswith("differs (and") and takes < MORE_TAKES]
+    if unsure:
+        say = log or (lambda _line: None)
+        say(f"check {len(unsure)} not within Live's own spread of {takes} takes: asking Live for {MORE_TAKES}")
+        for i in unsure:
+            track, device, _jobs = checks[i]
+            checks[i] = (track, device, render.plugin_check(track, device["index"], probe, MORE_TAKES))
+        more = render.run([], extra=[fp for i in unsure for fp in checks[i][2].values()])
+        for key in ("ours", "live", "light", "waves"):
+            done["counts"][key] += more["counts"][key]
+        done["seconds"] = round(done["seconds"] + more["seconds"], 1)
+        for i in unsure:
+            found[i] = judged(checks[i][2])
+    book = ledger(project)
+    out = []
+    for (track, device, _jobs), (result, itself) in zip(checks, found, strict=True):
         result.update(
-            verdict=judge(result, itself),
             live_itself={k: itself.get(k) for k in ("residual_db", "band_max_db", "envelope", "pairs")},
             track=track["name"],
             device=device["name"],

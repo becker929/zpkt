@@ -494,8 +494,9 @@ class Render:
         host ("ours") and in Live, `takes` times ("live", "live2", "live3": how close Live is to itself). Each
         take waits for the one before, so it is rendered by another load of Live, and every second one is that
         load's second export (`livepatch.Door.run`): the plug-in has then run through the range once already, as
-        when a person exports an open set again. A track nothing plays into in this range is fed `probe` instead, some other signal of the song; so is an audio device on a track that makes its own
-        sound (notes, or clips only Live can play) but has none of it in this range."""
+        when a person exports an open set again. A track nothing plays into in this range is fed `probe` instead,
+        some other signal of the song; so is an audio device on a track that makes its own sound (notes, or clips
+        only Live can play) but has none of it in this range."""
         src = plan.source(track)
         roles = {d["index"]: importer.role_of(self.project, d) for d in track["devices"]}
         own = src in ("midi", "live")  # the track makes its own sound: nothing is fed to the top of its chain

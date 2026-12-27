@@ -516,6 +516,56 @@ def test_a_check_asks_live_for_as_many_takes_as_it_is_told_and_every_second_is_a
     assert list(render.plugin_check(project.track("a"), 0)) == ["ours", "live", "live2"]
 
 
+def test_a_plugin_with_a_motion_of_its_own_gets_more_takes_before_it_is_called_different(
+    project: Project, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Three takes say little about how far a plug-in's own motion carries it. Ours outside their spread is not
+    yet a difference: Live is asked for five, and the ten pairs decide."""
+    from zpkt.daw import trust
+
+    monkeypatch.setattr(trust, "FILE", tmp_path / "trust.json", raising=False)
+    monkeypatch.setattr(trust, "update", lambda _results: None)
+    project.data["tracks"][0]["devices"] = [device(0, "vst3", "d", path="/x.vst3", role="audio")]
+    dry = np.random.default_rng(3).standard_normal((2, 3 * RATE)).astype(np.float32) * 0.2
+    levels = {"ours": 1.26, 0: 1.0, 1: 1.0, 2: 1.0, 3: 1.26, 4: 0.8}  # the motion: 2 dB up, 2 dB down
+
+    def take(which: Any, frames: int) -> np.ndarray:
+        wobble = np.random.default_rng(7 + list(levels).index(which)).standard_normal((2, frames)) * 0.02
+        return (dry[:, :frames] * levels[which] + wobble).astype(np.float32)
+
+    class Hosted(Render):  # our own render of the plug-in is there already: no plug-in is loaded in a test
+        def plugin_check(self, *args: Any, **more: Any) -> dict[str, str]:
+            jobs = super().plugin_check(*args, **more)
+            if not self.have(jobs["ours"]):
+                self.keep(jobs["ours"], take("ours", self.frames))
+            return jobs
+
+    asked: list[list[int]] = []
+
+    class Door:
+        def close(self) -> None:
+            pass
+
+        def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+            asked.append([job["take"] for job in jobs])
+            for job in jobs:
+                render.keep(job["fp"], take(job["take"], render.frames))
+
+    monkeypatch.setattr(validate, "Render", Hosted)
+    (found,) = validate.plugins(project, ["a"], 0.0, 2.0, live=Door(), rate=RATE)["results"]
+    assert asked == [[0], [1], [2], [3], [4]]  # three takes, and two more when ours lay outside them
+    assert found["takes"] == 5 and len(found["live_itself"]["pairs"]) == 10
+    assert found["verdict"].startswith("same sound")
+    levels["ours"] = 4.0  # 12 dB up: outside twice the spread of five takes too (their furthest pair: 4 dB)
+    asked.clear()
+    (found,) = validate.plugins(project, ["a"], 0.0, 3.0, live=Door(), rate=RATE)["results"]
+    assert len(asked) == 5 and found["takes"] == 5 and found["verdict"].startswith("differs")
+    levels.update({"ours": 1.0, 3: 1.0, 4: 1.0})  # within three takes: no more are asked for
+    asked.clear()
+    (found,) = validate.plugins(project, ["a"], 0.0, 4.0, live=Door(), rate=RATE)["results"]
+    assert asked == [[0], [1], [2]] and found["takes"] == 3 and found["verdict"].startswith("same sound")
+
+
 def test_two_unrelated_takes_of_lives_are_judged_by_their_bands_alone() -> None:
     ours = {"residual_db": 4.5, "band_max_db": 0.19, "envelope": 0.52}
     assert validate.judge(ours, {"residual_db": 1.3, "band_max_db": 0.17, "envelope": 0.93}).startswith("same sound")

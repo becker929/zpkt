@@ -617,9 +617,11 @@ class Door:
             # (3 to 5 s). The export script checks the range the dialog offers before it exports.
             # No tempo: the export then does not read every file through to check it (8 s for 15 song-length
             # files). `adopt` checks the length of each file it takes from its header instead.
-            # A second take of a check (`Render.plugin_check`) is Live's second export of the set it has open:
-            # the first one's files are thrown away.
-            for target in ([work / "first" / "x.wav"] if any(job.get("take", 0) % 2 for job in jobs) else []) + [out]:
+            # A second take of a check (`Render.plugin_check`) is Live's second export of the set it has open. A
+            # trip with such a take exports twice: the first export is for the other stages, the second for it.
+            twice = any(job.get("take", 0) % 2 for job in jobs)
+            for second in [False, True] if twice else [False]:
+                target = work / "second" / "x.wav" if second else out
                 target.parent.mkdir(parents=True, exist_ok=True)
                 live_render.export(
                     client,
@@ -632,16 +634,14 @@ class Door:
                     pace="quick",
                     stored=True,
                 )
-                if target != out:
-                    shutil.rmtree(target.parent, ignore_errors=True)
-            for fp, track_name in names.items():
-                if render.have(fp):
-                    continue  # a file of ours, there only to be heard by a stage
-                job = render.jobs[fp]
-                file = work / f"x {track_name}.wav"
-                if not file.is_file():
-                    raise PatchError(f"Live wrote no file for {job['track_name']} ({track_name})")
-                render.adopt(fp, file)
+                for fp, track_name in names.items():
+                    job = render.jobs[fp]
+                    if render.have(fp) or bool(job.get("take", 0) % 2) != second:
+                        continue  # a file of ours, there only to be heard by a stage; or the other export's
+                    file = target.parent / f"x {track_name}.wav"
+                    if not file.is_file():
+                        raise PatchError(f"Live wrote no file for {job['track_name']} ({track_name})")
+                    render.adopt(fp, file)
             for fp, (after, left, right) in made.derive.items():
                 if not render.have(fp):  # the sound before the fader, from the sound after it
                     render.link(fp, after, left, right)
