@@ -196,6 +196,19 @@ def tracks(
     return {"results": out, "counts": done["counts"], "seconds": done["seconds"]}
 
 
+def stem_tracks(project: Project) -> list[dict[str, Any]]:
+    """The tracks whose stems a whole-song check compares: every track but Main with a name of its own (Live names
+    a stem's file by its track)."""
+    names = [t["name"] for t in project.tracks]
+    return [t for t in project.tracks if t["kind"] != "main" and names.count(t["name"]) == 1]
+
+
+def stem_goals(render: Render) -> list[str]:
+    """What a whole-song check needs made besides Main: every stem, after its fader. A render makes only what its
+    goals need, and a stem that Live summed on the way to another stage is not one of Main's needs."""
+    return [fp for fp in (render.post(track) for track in stem_tracks(render.project)) if fp]
+
+
 def song(
     project: Project,
     start: float,
@@ -220,7 +233,7 @@ def song(
             "differ: check before editing, or drop the edits (`zpkt daw set PROJECT --clear`)"
         )
     render = Render(project, start, end, rate=rate, live=live, log=log)
-    done = render.run(["Main"])
+    done = render.run(["Main"], extra=stem_goals(render) if stems else [])
     source = Path(project.data["source"]["als"])
     client = via_app("cli")
     front, _guessed = session.front_set()
@@ -264,10 +277,9 @@ def song(
 
     stamp = {"start": start, "end": end, "rate": rate, "at": time.strftime("%Y-%m-%d %H:%M")}
     pairs: list[tuple[str, Path, str | None]] = [("Main", Path("main.wav"), done["fingerprints"]["Main"])]
-    names = [t["name"] for t in project.tracks]
-    for track in project.tracks if stems else []:
+    for track in stem_tracks(project) if stems else []:
         file = Path(f"s {track['name']}.wav")
-        if track["kind"] != "main" and names.count(track["name"]) == 1 and (work / file).is_file():
+        if (work / file).is_file():
             pairs.append((track["name"], file, render.post(track)))
 
     def judged(name: str, file: Path, fp: str | None, again: Path | None = None) -> dict[str, Any] | None:

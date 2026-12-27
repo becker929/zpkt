@@ -501,3 +501,23 @@ def test_a_result_with_nan_is_refused(project: Project) -> None:
     np.save(render.path(main), bad)
     with pytest.raises(RuntimeError, match="NaN"):
         Render(project, 0.0, 2.0, rate=RATE).write("Main", main)
+
+
+def test_a_song_check_has_every_stem_made_even_those_live_summed_on_its_way(project: Project) -> None:
+    project.track("a")["devices"] = [device(0, "live", "Eq8")]
+    project.main["devices"] = [device(0, "live", "Limiter")]
+
+    class Door:
+        def close(self) -> None:
+            pass
+
+        def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+            for job in jobs:  # one trip does both stages; the sums between them stay inside Live
+                render.keep(job["fp"], np.full((2, render.frames), 0.25, dtype=np.float32))
+
+    render = Render(project, 0.0, 2.0, rate=RATE, live=Door())
+    assert render.run(["Main"])["counts"]["waves"] == 1
+    stems = validate.stem_goals(render)
+    assert len(stems) == 2 and not all(render.have(fp) for fp in stems)  # Main is there; the stem of "a" is not
+    render.run(["Main"], extra=stems)
+    assert [float(render.load(fp).max()) for fp in stems] == [0.125, 1.0]
