@@ -48,7 +48,6 @@ import xml.etree.ElementTree as ET
 from typing import Any
 
 import numpy as np
-from scipy import signal
 
 LOW_CUT_48, LOW_CUT_12, LOW_SHELF, BELL, NOTCH, HIGH_SHELF, HIGH_CUT_12, HIGH_CUT_48 = range(8)
 BUTTERWORTH_8 = tuple(1.0 / (2.0 * math.cos(math.pi * (2 * k + 1) / 16.0)) for k in range(4))
@@ -56,6 +55,14 @@ STEEP_Q = 0.6060485  # measured: the 48 dB cuts' section Qs grow by this per dec
 ROOT_HALF = 1.0 / math.sqrt(2.0)
 ALL_DRY = 1e-9  # a dry/wet this low is all dry: a knob dragged to the bottom stores 9e-13, far under a file's last bit
 DC_HZ = 5.0  # Utility's DC filter: a 12 dB cut here with a Q of a half
+
+
+def _signal() -> Any:
+    """scipy's filters, loaded when a device first runs: the import takes 0.4 s, which a command that renders from
+    the cache (0.3 s for a whole song) or only reads a project need not spend."""
+    from scipy import signal
+
+    return signal
 
 
 def _value(dev: ET.Element, path: str, default: str = "") -> str:
@@ -210,7 +217,7 @@ def eq8_sections(settings: dict[str, Any], bands: list[dict[str, float]], rate: 
 
 
 def _filtered(sections: np.ndarray, audio: np.ndarray) -> np.ndarray:
-    return np.asarray(signal.sosfilt(sections, audio, axis=-1)) if len(sections) else audio
+    return np.asarray(_signal().sosfilt(sections, audio, axis=-1)) if len(sections) else audio
 
 
 def run_eq8(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
@@ -238,7 +245,7 @@ def run_eq8(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndar
 def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
     if settings.get("dc"):
         block = np.array([cookbook(LOW_CUT_12, DC_HZ, 0.0, 0.5, rate)])
-        audio = np.asarray(signal.sosfilt(block, audio, axis=-1))
+        audio = np.asarray(_signal().sosfilt(block, audio, axis=-1))
     left = -audio[0] if settings["invert_l"] else audio[0]
     right = -audio[1] if settings["invert_r"] else audio[1]
     if settings["channels"] == 0:
@@ -260,8 +267,8 @@ def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.
     else:
         side = side * settings["width"]
     if settings["bass_mono"] and not settings["mono"]:
-        high = signal.butter(3, settings["bass_freq"], "highpass", fs=rate, output="sos")
-        side = np.asarray(signal.sosfilt(high, side))
+        high = _signal().butter(3, settings["bass_freq"], "highpass", fs=rate, output="sos")
+        side = np.asarray(_signal().sosfilt(high, side))
     angle = (settings["balance"] + 1.0) * math.pi / 4.0
     gain = 0.0 if settings["mute"] else settings["gain"]
     return np.stack(
