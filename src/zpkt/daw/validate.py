@@ -176,8 +176,7 @@ def tracks(
     for name, ref_fp in refs.items():
         track = project.track(name)
         ours_fp = done["fingerprints"][name]
-        ours = render.load(ours_fp) if ours_fp else np.zeros((2, render.frames), dtype=np.float32)
-        result = compare(render.load(ref_fp), ours)
+        result = compare(render.heard(ref_fp), render.heard(ours_fp))
         stages = plan.stages(track)
         result.update(
             track=name,
@@ -268,13 +267,13 @@ def song(
         import soundfile as sf
 
         data, _rate = sf.read(file, dtype="float32", always_2d=True)
-        audio = np.zeros((2, render.frames), dtype=np.float32)
-        n = min(render.frames, len(data))
+        audio = np.zeros((2, render.asked_frames), dtype=np.float32)
+        n = min(render.asked_frames, len(data))
         audio[:, :n] = data[:n].T[:2] if data.shape[1] > 1 else np.repeat(data[:n].T, 2, axis=0)
         return audio
 
     def ours(fp: str | None) -> np.ndarray:
-        return render.load(fp) if fp else np.zeros((2, render.frames), dtype=np.float32)
+        return render.heard(fp)
 
     stamp = {"start": start, "end": end, "rate": rate, "at": time.strftime("%Y-%m-%d %H:%M")}
     pairs: list[tuple[str, Path, str | None]] = [("Main", Path("main.wav"), done["fingerprints"]["Main"])]
@@ -376,7 +375,7 @@ def _plugins(
     book = ledger(project)
     out = []
     for track, device, jobs in checks:
-        ref, ours, again = (render.load(jobs[k]) for k in ("live", "ours", "live2"))
+        ref, ours, again = (render.heard(jobs[k]) for k in ("live", "ours", "live2"))
         result = compare(ref, ours)
         itself = compare(ref, again)
         if result.get("note") is None:

@@ -389,11 +389,29 @@ the perc bus. Ours rings out until the silence rule above takes it. What is cut 
 less), so nothing was built for it. The silence rule itself is measured for VST3 and VST2 effects at 44.1 kHz with
 Live's blocks of 512 samples; an Audio Unit and an instrument are left as they come.
 
-The end of the range: a device of Live's that looks ahead (an oversampled Saturator, a Limiter) hears what comes
-after the range when Live exports the song. In a patch set it hears that too when its input is a track of Live's
-in the same set, but a file of ours or one from the cache stops at the end of the range. The last three samples of
-HW002's premaster then come out up to 0.05 lower (a whole-song check from a warm cache says -80 dB for that reason;
-from an empty cache it says -134 dB). Not fixed yet: every job would have to carry a short tail past its range.
+A stage of Live's that hears a file where Live's own song had nothing playing (found 27 December 2026, open).
+After an edit, a stage that is rendered again hears its unchanged inputs from the cache, as a clip of that file in
+the patch set. Where the song's own track had no clip yet, the file is digital silence, and Live's devices do not
+come out of a clip of silence as they come out of nothing. HW002, the kick's fader changed, then the song as it is
+checked from that warm cache: the kick's bus (EQ Eight, Multiband Dynamics, Saturator, Glue Compressor, a plug-in)
+is -73.2 dB from Live's own over the song and -67.2 dB over bars 9 to 24, Main -68.4 dB. 99 % of that is the first
+beat of the first kick, at beat 64 after 64 beats without one: the first 500 samples differ by 0.01 where the kick
+is at 0.03 to 0.18. The kick's own stem is exact (-171 dB), and the same check from an empty cache is exact, the
+stage then hearing Live's track. One experiment so far: the patch set again, with the bus's clip starting where its
+file first has sound, comes out at -93.9 dB, spread evenly over the song and not explained. So an edit upstream of
+a bus that starts in silence is "inaudible", not exact. Not built: a stand-in clip would play only where its file
+has sound, and what is left would have to be found first. An edit whose stages hear sound from the start (a hat's
+fader: the master stages read the buses from the cache) is exact, as below.
+
+The end of the range (fixed 27 December 2026, `render.TAIL_BEATS`): a device of Live's that looks ahead (an
+oversampled Saturator, a Limiter) hears what comes after the range when Live exports the song. In a patch set it
+hears that too when its input is a track of Live's in the same set, but a file of ours or one from the cache
+stopped at the end of the range, and the last three samples of HW002's premaster came out up to 0.05 lower (a
+whole-song check from a warm cache said -80 dB for that reason; from an empty cache -134 dB). Every job now renders
+a beat past the range that was asked for, Live's stages included (the patch set's selection reaches a beat past
+it, which Live exports also after the last clip), and what is written out or compared is cut to the range. HW002,
+a hat's fader changed and then the song as it is checked from that warm cache: Main -131.8 dB, Premaster -132.3 dB,
+all 26 exact. A lab's probe carries no tail.
 
 A device of Live's that moves by itself, on a return: Live's Reverb with Chorus or Spin on comes out of a patch
 set as the same reverb with other samples (HW002's return A with sends up: -22.5 dB from Live's own, every band

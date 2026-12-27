@@ -102,6 +102,22 @@ def test_main_is_the_tracks_placed_faded_and_summed(project: Project) -> None:
     assert done["counts"]["live"] == 0
 
 
+def test_every_job_carries_a_beat_past_the_range_and_what_goes_out_is_cut_to_it(project: Project) -> None:
+    from zpkt.daw.render import TAIL_BEATS, beats_to_frames
+
+    render = Render(project, 0.0, 1.0, rate=RATE)  # track a's clip starts at beat 1: right after the range
+    asked, tail = beats_to_frames(1.0, TEMPO, RATE), beats_to_frames(TAIL_BEATS, TEMPO, RATE)
+    assert (render.asked_end, render.end, render.asked_frames, render.frames) == (1.0, 2.0, asked, asked + tail)
+    done = render.run(["Main", "a"])
+    held = render.load(done["fingerprints"]["a"])  # what a stage of Live's would be given: it goes on after the range
+    assert held.shape[1] == asked + tail and np.abs(held[:, :asked]).max() == 0 and np.abs(held[:, asked:]).max() > 0
+    assert render.heard(done["fingerprints"]["a"]).shape[1] == asked and render.heard(None).shape == (2, asked)
+    for name in ("Main", "a"):  # the file somebody asked for is the range, named by it
+        assert sf.info(done["files"][name]).frames == asked and "_0-1_" in done["files"][name].name
+    assert Render(project, 0.0, 1.0, rate=RATE, tail=0.0).frames == asked  # a lab's probe carries none
+    assert Render(project, rate=RATE).asked_end == project.end_beat()
+
+
 def test_a_second_render_comes_from_the_cache_and_an_edit_redoes_only_what_follows(project: Project) -> None:
     first = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
     again = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])

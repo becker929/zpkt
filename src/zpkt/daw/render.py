@@ -37,6 +37,12 @@ MIXER_FLAGS = ("mixer automation", "track delay", "frozen")  # what makes a trac
 MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
 POST_MIXER_TAPS = ("TrackOut", "PostMixerOut")  # a key taken after the keying track's fader
 ENGINE = 10  # raise it when the engine's own sound changes: every cached file made before is then left behind
+# Every job renders this many beats past the range asked for, and what goes out is cut to the range. A device of
+# Live's that looks ahead (an oversampled Saturator, a Limiter, a compressor) hears what comes after the range
+# when Live exports the song; with a file that stops at the range's end it heard nothing there, and the last
+# samples came out different (-80 dB over a whole song from a warm cache, -63 dB over 16 bars from its middle).
+# A beat is far more than any look-ahead and keeps the range on the grid the export dialog's fields can say.
+TAIL_BEATS = 1.0
 
 
 class NeedsLive(RuntimeError):
@@ -194,13 +200,16 @@ class Render:
         log: Callable[[str], None] | None = None,
         merge: bool = True,
         salt: str = "",
+        tail: float = TAIL_BEATS,
     ) -> None:
         self.project = project
         self.start = float(start)
-        self.end = float(end if end is not None else project.end_beat())
+        self.asked_end = float(end if end is not None else project.end_beat())  # where what goes out stops
+        self.end = self.asked_end + tail  # where every job stops (TAIL_BEATS)
         self.rate = rate
         self.tempo = project.tempo
         self.frames = beats_to_frames(self.end - self.start, self.tempo, rate)
+        self.asked_frames = beats_to_frames(self.asked_end - self.start, self.tempo, rate)
         self.workers = workers or max(2, (os.cpu_count() or 4) - 2)
         self.live = live
         self.merge = merge  # give Live a trusted plug-in too when it stands between two of Live's stages
@@ -385,11 +394,11 @@ class Render:
 
         out_dir = self.project.dir / "renders"
         out_dir.mkdir(exist_ok=True)
-        audio = self.load(fp) if fp else np.zeros((2, self.frames), dtype=np.float32)
+        audio = self.heard(fp)
         if not np.isfinite(audio).all():  # a stem of Live's is taken by its header alone; what goes out is looked at
             raise RuntimeError(f"{name} has NaN or infinite samples: a stage upstream blew up; render it --fresh")
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
-        file = out_dir / f"{safe}_{self.start:g}-{self.end:g}_{(fp or 'silent')[:8]}.wav"
+        file = out_dir / f"{safe}_{self.start:g}-{self.asked_end:g}_{(fp or 'silent')[:8]}.wav"
         sf.write(file, audio.T, self.rate, subtype="FLOAT")
         return file
 
@@ -584,6 +593,13 @@ class Render:
         )
 
     # ---- running it --------------------------------------------------------------------------------------------------
+
+    def heard(self, fp: str | None) -> np.ndarray:
+        """The audio of `fp` over the range that was asked for (silence for None): a job's own audio goes on for
+        TAIL_BEATS after it, and that part is never written out or compared."""
+        if fp is None:
+            return np.zeros((2, self.asked_frames), dtype=np.float32)
+        return self.load(fp)[:, : self.asked_frames]
 
     def load(self, fp: str) -> np.ndarray:
         """The audio of `fp`. Not to be changed in place: it may be the one copy that is on its way to the cache."""
