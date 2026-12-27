@@ -25,6 +25,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from zpkt.daw import importer, places
 from zpkt.daw.model import MAIN_ID, sha
 from zpkt.daw.render import pan_gains
@@ -56,6 +58,11 @@ POST_FX = "PostFxOut"
 MIXER_PARTS = ("Volume", "Pan", "Speaker")
 MAX_FADER = 1.99  # Live's fader stops at +6 dB
 POST_MIXER = "TrackOut"  # Live's name for a track's output after its fader ("Post Mixer"); a wrong name is silence
+
+
+STANDIN_GAPS = True  # play a file of the cache to Live only where it holds sound (`Builder._sounding`)
+GAP_BLOCK = 512  # the blocks Live works in, counted from the start of the range
+GAP_START = "clip"  # where a stretch starts: the song's clip, or (experiments) "sample" or "block"
 
 
 class LiveDied(RuntimeError):
@@ -147,24 +154,64 @@ class Builder:
             sf.write(file, self.render.load(fp).T, self.render.rate, subtype="FLOAT")
         return file
 
-    def _audio_clip(self, fp: str) -> ET.Element:
+    def _sounding(self, fp: str) -> list[tuple[int, int]]:
+        """The stretches of the file that Live is to play, as (first frame, frame after the last). Where the song
+        itself has nothing playing into a stage, Live's devices rest, and one whose resting state is not its
+        state after silence (an upward compressor: Multiband Dynamics) comes out of that rest differently than
+        out of a clip that plays digital silence (`STANDIN_GAPS`). So a file of the cache is played only where it
+        holds sound, on the grid of blocks Live works in, and a stretch starts where the song's own clip starts
+        (`Render.playing`): Live wakes a stage's devices on that sample, not on the block's first. Sound that no
+        clip of the song explains (what a device lets ring) starts on its own first sample."""
+        audio = self.render.load(fp)
+        frames = audio.shape[1]
+        count = -(-frames // GAP_BLOCK)
+        padded = np.zeros((audio.shape[0], count * GAP_BLOCK), dtype=audio.dtype)
+        padded[:, :frames] = audio
+        loud = np.abs(padded).reshape(audio.shape[0], count, GAP_BLOCK).max(axis=(0, 2)) > 0
+        edges = np.flatnonzero(np.diff(np.concatenate([[False], loud, [False]]).astype(np.int8)))
+        playing = self.render.playing(fp)
+        out: list[tuple[int, int]] = []
+        for lo, hi in zip(edges[::2], edges[1::2], strict=True):
+            first, after = int(lo) * GAP_BLOCK, min(int(hi) * GAP_BLOCK, frames)
+            if GAP_START != "block":
+                sound = first + int(np.argmax(np.any(audio[:, first:after] != 0, axis=0)))
+                clip = [p for p, q in playing if p <= sound < q] if GAP_START == "clip" else []
+                first = max(clip[0], out[-1][1] if out else 0) if clip else sound
+            out.append((first, after))
+        return out
+
+    def _audio_clips(self, fp: str) -> list[ET.Element]:
+        """The clips that play a file of the cache from the start of the range: one over the whole of it, or
+        (`STANDIN_GAPS`) one over each stretch that holds sound."""
+        frames = self.render.frames
+        if not STANDIN_GAPS:
+            return [self._audio_clip(fp, 0, frames, 0)]
+        return [self._audio_clip(fp, lo, hi, k) for k, (lo, hi) in enumerate(self._sounding(fp))]
+
+    def _audio_clip(self, fp: str, first: int, after: int, ident: int) -> ET.Element:
+        """A clip that plays frames `first` up to `after` of the file, each where it belongs in the range."""
         r = self.render
         file = self._wav(fp)
         seconds = r.frames / r.rate
+        per_beat = 60.0 / r.tempo * r.rate
+        # An edge a quarter of a sample early: Live starts a clip on the first whole sample at or after its beat
+        # and ends it on the sample before its end, so a rounding error cannot move either by a sample.
+        start = r.start if first == 0 else r.start + (first - 0.25) / per_beat
+        end = r.end if after >= r.frames else r.start + (after - 0.25) / per_beat
         clip = copy.deepcopy(self.clip)
         assert clip is not None
-        clip.set("Time", f"{r.start:g}")
-        clip.set("Id", "0")
+        clip.set("Time", repr(float(start)))
+        clip.set("Id", str(ident))
         for path, value in (
-            ("CurrentStart", r.start),
-            ("CurrentEnd", r.end),
-            ("Loop/LoopStart", 0),
-            ("Loop/LoopEnd", seconds),
+            ("CurrentStart", repr(float(start))),
+            ("CurrentEnd", repr(float(end))),
+            ("Loop/LoopStart", repr(first / r.rate)),
+            ("Loop/LoopEnd", repr(after / r.rate) if after < r.frames else seconds),
             ("Loop/StartRelative", 0),
             ("Loop/LoopOn", "false"),
-            ("Loop/OutMarker", seconds),
-            ("Loop/HiddenLoopStart", 0),
-            ("Loop/HiddenLoopEnd", seconds),
+            ("Loop/OutMarker", repr(after / r.rate) if after < r.frames else seconds),
+            ("Loop/HiddenLoopStart", repr(first / r.rate)),
+            ("Loop/HiddenLoopEnd", repr(after / r.rate) if after < r.frames else seconds),
             ("Name", "patch"),
             ("IsWarped", "false"),
             ("Disabled", "false"),
@@ -247,7 +294,8 @@ class Builder:
         if fp:
             events = track.find("DeviceChain/MainSequencer/Sample/ArrangerAutomation/Events")
             assert events is not None
-            events.append(self._audio_clip(fp))
+            for clip in self._audio_clips(fp):
+                events.append(clip)
         self._neutral(track, name, out)
         return track
 

@@ -13,6 +13,7 @@ validation.json, newest per track and range, so the coverage page can say what i
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -21,9 +22,10 @@ from typing import Any
 import numpy as np
 
 from zpkt.daw import importer, plan, trust
-from zpkt.daw.model import Project
-from zpkt.daw.render import LiveDoor, Render
+from zpkt.daw.model import Project, sha
+from zpkt.daw.render import LiveDoor, Render, same
 
+RANGE = "range.json"  # in a folder of Live's own export: what was exported
 LEDGER = "validation.json"
 MAX_SHIFT = 4096
 SILENT = "silent"
@@ -242,6 +244,7 @@ def song(
         session.open_set(client, source.stem, save_current=bool(front) and not front.startswith("lab_dawpatch"))
     work = project.dir / "refs" / time.strftime("%Y%m%d-%H%M%S")
     work.mkdir(parents=True)
+    (work / RANGE).write_text(json.dumps(_range(project, start, end, rate)))  # what these files are (`own_stems`)
     began = time.time()
 
     def export(name: str, mode: str) -> None:
@@ -322,7 +325,102 @@ def song(
     for result in results:
         book[f"song|{result['track']}|{start:g}-{end:g}"] = result
     (project.dir / LEDGER).write_text(json.dumps(book, indent=1))
+    only(project, work, start, end, rate)
     return {"results": results, "counts": done["counts"], "seconds": done["seconds"], "refs": str(work)}
+
+
+def only(project: Project, keep: Path, start: float, end: float, rate: int) -> None:
+    """Of Live's own exports of this range, keep the one in `keep`. They are 0.3 to 2.5 GB each, a newer one of
+    the same range replaces an older, and one that does not say what it is of is of no use to anybody."""
+    for folder in (project.dir / "refs").glob("*/"):
+        note = folder / RANGE
+        told = json.loads(note.read_text()) if note.is_file() else {}
+        if folder != keep and [told.get(k) for k in ("start", "end", "rate")] in ([start, end, rate], [None] * 3):
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def _range(project: Project, start: float, end: float, rate: int) -> dict[str, Any]:
+    """What an export of Live's own was made of: the range, the rate and the song as the engine reads it. Not
+    the set's file: Live saves a song when a patch set is opened over it, and the file is then another although
+    the song is not."""
+    tracks = [[same(t), [same(d) for d in t["devices"] if d["on"] and d["kind"] != "pass"]] for t in project.tracks]
+    song = sha(json.dumps([project.tempo, tracks]).encode())
+    return {"start": start, "end": end, "rate": rate, "song": song}
+
+
+def own_stems(project: Project, start: float, end: float, rate: int) -> Path | None:
+    """The newest folder of Live's own export of this range of the song as it is now: a whole-song check with
+    stems keeps it, and says in it what it exported."""
+    for folder in sorted((project.dir / "refs").glob("*/"), reverse=True):
+        note, wanted = folder / RANGE, _range(project, start, end, rate)
+        if note.is_file() and (folder / "main.wav").is_file() and json.loads(note.read_text()) == wanted:
+            return folder
+    return None
+
+
+def warm(
+    project: Project,
+    start: float,
+    end: float,
+    *,
+    live: LiveDoor,
+    rate: int = 44100,
+    log: Any = None,
+) -> dict[str, Any]:
+    """Every stage of Live's once more, each hearing all its inputs from the cache's files, against Live's own
+    stem of its track: what an edit elsewhere in the song makes of the stage. A whole-song check from an empty
+    cache does not show this: there most stages hear their inputs from other tracks of the same patch set.
+    One trip. Live's own stems are the ones the last whole-song check of this range kept. Results go to the
+    ledger under "warm|<track>|<range>", each with the whole-song check's residual beside it ("cold_db")."""
+    import soundfile as sf
+
+    say = log or (lambda _line: None)
+    render = Render(project, start, end, rate=rate, live=live, log=log)
+    if project.data.get("edits"):
+        raise RuntimeError(
+            f"the project has {len(project.data['edits'])} edit(s) that Live's set does not have: check before "
+            "editing, or drop the edits (`zpkt daw set PROJECT --clear`)"
+        )
+    refs = own_stems(project, start, end, rate)
+    if refs is None:
+        raise RuntimeError("Live's own export of this range is not kept: run the whole-song check first (--song)")
+    render.run(["Main"], extra=stem_goals(render))  # the song as it is: what the stages will hear
+    main = next(t for t in project.tracks if t["kind"] == "main")
+    take = 2 * int(time.time())  # a take nobody has asked for before (even: not a second export): Live works anew
+    twins: dict[str, tuple[Path, str]] = {}
+    made: list[str] = []
+    for track in [*stem_tracks(project), main]:
+        post = render.post(track)
+        if not post:
+            continue
+        chain = post if render.jobs[post]["kind"] != "fader" else render.jobs[post]["deps"][0]
+        file = refs / ("main.wav" if track["kind"] == "main" else f"s {track['name']}.wav")
+        if render.jobs[chain]["kind"] == "live" and "ident" in render.jobs[chain] and file.is_file():
+            twin = render.again(chain, take)
+            twins[track["name"]] = (file, twin if chain == post else str(render.faded(track, twin)))
+            made += [twin, twins[track["name"]][1]]
+    say(f"warm  {len(twins)} stages of Live's again, each from the cache's files")
+    done = render.run([], extra=[fp for _file, fp in twins.values()])
+    book = ledger(project)
+    results = []
+    for name, (file, fp) in twins.items():
+        data, _rate = sf.read(file, dtype="float32", always_2d=True)
+        theirs = np.zeros((2, render.asked_frames), dtype=np.float32)
+        n = min(render.asked_frames, len(data))
+        theirs[:, :n] = data[:n].T[:2] if data.shape[1] > 1 else np.repeat(data[:n].T, 2, axis=0)
+        result = measured(theirs, render.heard(fp), rate)
+        cold = book.get(f"song|{name}|{start:g}-{end:g}") or {}
+        result.update(
+            track=name, warm=True, cold_db=cold.get("residual_db"), cold_verdict=cold.get("verdict"), start=start,
+            end=end, rate=rate, at=time.strftime("%Y-%m-%d %H:%M"),
+        )  # fmt: skip
+        book[f"warm|{name}|{start:g}-{end:g}"] = result
+        results.append(result)
+    (project.dir / LEDGER).write_text(json.dumps(book, indent=1))
+    for fp in made:  # nobody will ask for these again
+        for file in render.cache.glob(f"{fp}.*"):
+            file.unlink(missing_ok=True)
+    return {"results": results, "counts": done["counts"], "seconds": done["seconds"], "refs": str(refs)}
 
 
 def plugins(

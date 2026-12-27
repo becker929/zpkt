@@ -11,6 +11,7 @@ zpkt daw render song_HW003_drums --end 32 # Main, beats 0 to 32, 32-bit float WA
 zpkt daw render song_HW003_drums --variant "as is" --vary "Fills 4.volume=-6dB,-12dB"   # three states, one run
 zpkt daw set song_HW003_drums "Fills 4.volume=-6dB"  # edit the project itself (Live's set is not touched)
 zpkt daw check song_HW003_drums --song               # Main and every stem against Live's own export of the set
+zpkt daw check song_HW003_drums --warm               # each stage of Live's again, hearing files, as after an edit
 zpkt daw check song_HW003_drums --plugins --end 32   # each plug-in and each device of ours against Live
 zpkt daw trust                            # which plug-ins and which of Live's devices the engine does itself
 zpkt daw status                           # running, done, failed; also the page at /daw/ of the app
@@ -357,6 +358,11 @@ on a set with an instrument behind audio). `validate.tracks` compares a whole tr
 `validate.song` is the check of the whole: Live exports Main and every track from the set itself, and each is
 compared with what the engine made for it. A stem that differs names the track to look at. A render or a check
 imports the set again first when its file has changed since the import.
+`validate.warm` (`check --warm`) is the check of what an edit leaves: Live makes every one of its stages once
+more, in one trip, each hearing all of its inputs from the cache's files, and each is held against Live's own
+stem of its track (the files the last whole-song check of that range kept, which say what they are of). From an
+empty cache most stages hear their inputs from other tracks of the same patch set, so a whole-song check does not
+show how a stage takes a file; after an edit elsewhere in the song that is how every stage behind it runs.
 
 | Verdict | Meaning |
 |---|---|
@@ -401,7 +407,8 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
   export of the open set is further from its first (+3 dB, 2.1 dB in a band). Not found: what Live does that we
   do not. The order of a chord's notes matters (lowest first is closest of all 24 orders, highest first +1.9 dB);
   a sample earlier or later, the note-offs' order and the silence before the render do not. On a track of single
-  notes (MonoSaw 5) ours is the same to the sample.
+  notes (MonoSaw 5) ours is the same to the sample. Open, and Anthony's to decide by ear (27 December 2026):
+  whether that passes. Until he has listened, Serum 2 stays ours.
 
 ## Songs checked against Live (`zpkt daw check PROJECT --song`)
 
@@ -428,19 +435,29 @@ the perc bus. Ours rings out until the silence rule above takes it. What is cut 
 less), so nothing was built for it. The silence rule itself is measured for VST3 and VST2 effects at 44.1 kHz with
 Live's blocks of 512 samples; an Audio Unit and an instrument are left as they come.
 
-A stage of Live's that hears a file where Live's own song had nothing playing (found 27 December 2026, open).
-After an edit, a stage that is rendered again hears its unchanged inputs from the cache, as a clip of that file in
-the patch set. Where the song's own track had no clip yet, the file is digital silence, and Live's devices do not
-come out of a clip of silence as they come out of nothing. HW002, the kick's fader changed, then the song as it is
-checked from that warm cache: the kick's bus (EQ Eight, Multiband Dynamics, Saturator, Glue Compressor, a plug-in)
-is -73.2 dB from Live's own over the song and -67.2 dB over bars 9 to 24, Main -68.4 dB. 99 % of that is the first
-beat of the first kick, at beat 64 after 64 beats without one: the first 500 samples differ by 0.01 where the kick
-is at 0.03 to 0.18. The kick's own stem is exact (-171 dB), and the same check from an empty cache is exact, the
-stage then hearing Live's track. One experiment so far: the patch set again, with the bus's clip starting where its
-file first has sound, comes out at -93.9 dB, spread evenly over the song and not explained. So an edit upstream of
-a bus that starts in silence is "inaudible", not exact. Not built: a stand-in clip would play only where its file
-has sound, and what is left would have to be found first. An edit whose stages hear sound from the start (a hat's
-fader: the master stages read the buses from the cache) is exact, as below.
+A stage of Live's that hears a file where Live's own song had nothing playing (found and fixed 27 December
+2026, `livepatch.STANDIN_GAPS`). After an edit, a stage that is rendered again hears its unchanged inputs from the
+cache, as a clip of that file in the patch set. Where the song's own track had no clip yet, the file is digital
+silence, and to Live's devices a clip of silence is not nothing: while nothing plays into a stage its devices
+rest, and while a clip plays they run, on zeros as on anything else. Multiband Dynamics lifts what lies under its
+lower threshold, so after 12 seconds of zeros it stood at its highest gain, and the first kick after them came out
+up to half again as loud in its first samples. That was HW002's kick bus (EQ Eight, Multiband Dynamics, Saturator,
+Glue Compressor, a plug-in) over bars 9 to 24, the kick entering at beat 64: -67.2 dB from Live's own, all of it in
+the 0.6 s after that first kick, and exact from an empty cache, the stage then hearing Live's track. Now the patch
+set plays a file only where it holds sound (in blocks of 512 samples from the start of the range), and a stretch
+starts on the sample where the song's own clip starts (`Render.playing`), because Live wakes a stage's devices on
+that sample. Measured on that bus, one trip each: the clip from the start of its block (304 samples of zeros
+before the kick) -78.5 dB; from the file's first sample of sound, which is one sample after the clip's start,
+-126.1 dB; from the clip's start, the same to the sample. `zpkt daw check PROJECT --warm` is the check that
+shows this (it has every stage of Live's hear files): HW002 over bars 9 to 24, all 9 stages exact.
+
+Left open, inaudible (27 December 2026): HW003's kick bus over the whole song is -85.3 dB from Live's own from an
+empty cache (was -76.0 dB before the stand-in clips) and -73.3 dB in the warm check; the kick group -115.1 and
+-87.1 dB; Main -89.4 dB both ways. It sits in two places: where the kick group rings on after its last clip (from
+2.2 s after the clip's end, where the kick's own instrument stops), and over the second kick section (beats 273
+to 305: -61 dB in its first beat, about -81 dB after). The chain has a VST2 plug-in in it, which Live runs in
+whole blocks, so its devices may wake on a block's edge there and not on the clip's sample. Not looked into
+further: nobody can hear it.
 
 The end of the range (fixed 27 December 2026, `render.TAIL_BEATS`): a device of Live's that looks ahead (an
 oversampled Saturator, a Limiter) hears what comes after the range when Live exports the song. In a patch set it

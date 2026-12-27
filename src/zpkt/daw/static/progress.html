@@ -53,10 +53,11 @@ function project(p) {
   const t = p.totals, share = t.devices ? 100 * t.devices_ours / t.devices : 0;
   const live = Object.entries(p.live_devices).slice(0, 8).map(([k, v]) => `${esc(k)} ×${v}`).join(" · ");
   const row = c => `<div class="row"><span class="tag ${cls(c.verdict)}">${esc((c.verdict || "").split(" (")[0])}</span>
-    <span class="grow">${esc(c.what)}</span><span class="dim">${level(c)}</span></div>`;
+    <span class="grow">${esc(c.what)}</span><span class="dim">${level(c)}${c.warm ? " · empty cache " + level({residual_db: c.cold_db, verdict: "exact"}) : ""}</span></div>`;
   const late = (p.late || []).map(r => `${esc(r.name)} into ${esc(r.into)}: ${r.samples == null ? "not asked yet" : r.samples + " samples"}`).join(" · ");
   const whole = p.checks.filter(c => c.song), song = whole.map(row).join("");
-  const checks = p.checks.filter(c => !c.song).map(row).join("");
+  const again = p.checks.filter(c => c.warm), warm = again.map(row).join("");
+  const checks = p.checks.filter(c => !c.song && !c.warm).map(row).join("");
   return `<h2>${esc(p.name)}</h2>
     <div class="card"><div class="nums">
       <div><b>${t.devices_ours} / ${t.devices}</b>devices ours</div>
@@ -67,6 +68,7 @@ function project(p) {
       ${late ? `<div class="dim">returns Live plays late: ${late}</div>` : ""}</div>
     <div class="card">${p.runs.map(run).join("") || '<span class="dim">no runs yet</span>'}</div>
     ${song ? `<h2>the whole song against Live's own export · beats ${esc(whole[0].range)} · ${esc(whole[0].at || "")}</h2><div class="card">${song}</div>` : ""}
+    ${warm ? `<h2>after an edit: each stage of Live's again, hearing files · beats ${esc(again[0].range)} · ${esc(again[0].at || "")}</h2><div class="card">${warm}</div>` : ""}
     ${checks ? `<h2>ours against Live</h2><div class="card">${checks}</div>` : ""}`;
 }
 async function tick() {
