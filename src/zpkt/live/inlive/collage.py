@@ -321,7 +321,8 @@ def midi_write(track, wanted) -> None:
     for a, b in itertools.pairwise(wanted):
         if float(b["start"]) < float(a["end"]) - TOUCH:
             raise InTheWay([{"start": float(b["start"]), "end": float(b["end"]), "name": str(b.get("name") or "")}])
-    kept, going = [], []
+    kept: list[Any] = []
+    going: list[float] = []
     for c in midi_clips(track):
         match = next((w for w in wanted if not any(w is k for k in kept) and _same_midi(c, w)), None)
         if match is None:
@@ -339,7 +340,7 @@ def midi_write(track, wanted) -> None:
             c = track.create_midi_clip(float(w["start"]), float(w["end"]) - float(w["start"]))
             shift = float(c.start_marker)  # a note's time is the clip's own (inlive.steps.add_notes)
             notes = [
-                Live.Clip.MidiNoteSpecification(  # noqa: F821 (Live is in the scope the Remote Script runs code in)
+                Live.Clip.MidiNoteSpecification(  # type: ignore[name-defined]  # noqa: F821 (Live is in the scope the Remote Script runs code in)
                     pitch=int(n[0]),
                     start_time=float(n[1]) + shift,
                     duration=float(n[2]),
@@ -735,7 +736,8 @@ def lane_put(song, index: int, pieces):
     if is_midi(track):
         return _midi_put(song, index, track, before, pieces)
     wanted = sorted(pieces, key=lambda p: float(p["start"]))
-    kept, going = [], []
+    kept: list[Any] = []
+    going: list[Any] = []
     for c in audio_clips(track):
         match = next(
             (
@@ -799,7 +801,7 @@ def _midi_put(song, index: int, track, before, pieces):
 def same_lane(a, b) -> bool:
     """Do two snapshots of a lane hold the same clips (start, end, file), to Live's float noise?"""
 
-    def key(snap):
+    def key(snap: Any) -> list[Any]:
         return sorted(
             (round(float(c["start"]), 3), round(float(c["end"]), 3), str(c["file"]), str(c.get("notes", "")))
             for c in snap["clips"]
@@ -833,7 +835,7 @@ def _lane_write(track, going, kept, wanted) -> None:
             raise LookupError(f"no clip at beat {float(p['start']):g} after writing the lane")
         if p.get("gain_db") is None:
             c.gain = 0.0
-        elif shown_db(c) is None or abs(shown_db(c) - float(p["gain_db"])) > 0.01:
+        elif (shown := shown_db(c)) is None or abs(shown - float(p["gain_db"])) > 0.01:
             put_gain_db(c, float(p["gain_db"]))
 
 

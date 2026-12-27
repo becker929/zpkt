@@ -456,7 +456,7 @@ class HalfDone(ValueError):
     """Live refused a lane's clips partway and the lane could not be put back: `before` and `after` are its snapshots,
     so the caller can keep a History row whose undo puts it back."""
 
-    def __init__(self, message: str, before: list[dict[str, Any]], after: list[dict[str, Any]]):
+    def __init__(self, message: str, before: list[LaneSnap], after: list[LaneSnap]):
         super().__init__(message)
         self.before, self.after = before, after
 
