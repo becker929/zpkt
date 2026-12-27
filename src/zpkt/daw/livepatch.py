@@ -25,7 +25,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from zpkt.daw import importer
+from zpkt.daw import importer, places
 from zpkt.daw.model import MAIN_ID, sha
 from zpkt.daw.render import pan_gains
 from zpkt.live import als
@@ -585,7 +585,7 @@ class Door:
             song = Path(render.project.data["source"]["als"]).stem
             self.front = (left_behind() or song) if is_patch(front) else front
         name = next(n for n in patch_names(home) if n != front)
-        work = render.project.dir / "patch" / f"{int(began)}"
+        work = places.trips(render.project) / f"{int(began)}"
         made = build(render, jobs, home / f"{name}.als", work)
         if config.rig().set_path(name).resolve() != (home / f"{name}.als").resolve():
             raise PatchError(f"Live would open {config.rig().set_path(name)} for {name}, not the patch set just made")

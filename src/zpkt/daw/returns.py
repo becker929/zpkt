@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from zpkt.daw import places
 from zpkt.daw.model import Project, sha
 
 if TYPE_CHECKING:
@@ -232,7 +233,7 @@ def measure(project: Project, rate: int, door: Any, log: Callable[[str], None] |
     home = Path(project.data["source"]["als"]).parent
     tag = f"{livepatch.PATCH_PREFIX}{sha(str(home.resolve()).encode())[:6]}"
     name = door.spare((f"{tag}_p", f"{tag}_q"))  # Live does not open again the set it has in front
-    work = project.dir / "patch" / f"late-{int(began)}"
+    work = places.trips(project) / f"late-{int(began)}"
     work.mkdir(parents=True, exist_ok=True)
     try:
         build(project, made, home / f"{name}.als")

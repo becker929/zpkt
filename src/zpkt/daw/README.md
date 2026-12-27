@@ -76,7 +76,8 @@ is -75.9 dB from Live's.
 | One fader changed, warm cache (4 stages back to Live: the song's bus and master chains are Live's) | 40 to 43 s | |
 | The same again, nothing changed | 0.6 s (all from the cache) | |
 | EQ Eight and Utility of our own: 7 Live stages, not 10 (`--stay`) | 36 to 39 s, as before | -80.6 dB |
-| The quick export and a patch set that Live need not ask about (below): one fader changed, `--stay` | **23 to 28 s** | |
+| The quick export and a patch set that Live need not ask about (below): one fader changed, `--stay` | 23 to 28 s | |
+| The same with the cache and the trip's files on a fast disk (`zpkt daw fast`, below) | **8.8 s** | |
 | One stem whose chain is an EQ Eight (Atmosphere 1), cold | **2.5 s**, no Live (33 s when Live did the EQ) | exact (-127 dB) |
 
 A cold render is still slower than Live's own, and all of what is left is Live. A render says where its time went
@@ -136,6 +137,27 @@ HW002 from an empty cache is still exact after the change (Main and all stems, P
 of a one-stage trip: 3 s for Live to load a set with files it has not seen, 1.5 s for the app to hear of it,
 1.6 s for Live's Save panel, 1.3 s for its folder sheet, the render itself, and 2.5 s of our own reading and
 writing on the external disk.
+
+What a fast disk bought (`places.py`, 27 December 2026). Most of that rest was the disk. This rig's projects are
+on a USB disk that reads and writes 80 MB a second; its internal disk does 400 and more. In a trip Live reads
+every stage's input from the cache and writes a file a track (25 MB each for HW002, 46 MB for HW003), the engine
+reads the inputs of its own sums (2.5 s for eight of them, cold every time: files of that size do not stay in
+memory between two runs) and Live loads the set faster when its files are quick to open. So a rig can name a
+folder on a fast disk, `zpkt daw fast DIR [--gb N]`: each project's cache and the files of its trips then live
+there (a folder a project), and the project's own folder keeps the project, its blobs, the renders somebody asked
+for, Live's reference exports and the run records. A project's cache is moved there once, at its next render. All
+of the fast folder can be made again, so it has one budget for all projects (10 GB if none is named; here 8) and
+gives up the file not used for the longest, whichever project it is from. `zpkt daw fast` says what is set and
+how full it is, `--off` goes back (and deletes the fast caches). The setting is the rig's
+(`<data_dir>/daw/settings.json`), and the progress page shows it.
+
+| One fader changed, `--stay` | Before today | Quick export | And the fast disk |
+|---|---|---|---|
+| A return's fader on a lab copy of HW002 (1 stage) | 29.7 s | 14.2 to 15.4 s | **8.5 s** (0.5 build, 2.9 open, 5.0 export) |
+| HW002 (3 stages) | 27 to 35 s | 16.1 s | **8.9 to 10.8 s** (0.5, 2.2 to 4.0, 6.0 to 6.3) |
+| HW003 drums (4 stages, 132 s of audio) | 40 to 43 s | 23.1 to 28.1 s | **8.8 s** (1.2, 1.2, 6.2) |
+
+Live's own export of HW003 takes 28 s and somebody to move the fader first.
 
 What drawn fades bought (HW002, nine tracks with them): Live is asked for 9 stages, not 18, and the trip of a cold
 whole-song check went from 34 s (3.2 to build, 6.9 to open, 24.0 to export) to 29 s (2.6, 7.5, 18.6). Three buses
@@ -395,6 +417,7 @@ Edits cannot move or change clips yet.
 | `plan` | stages, coverage |
 | `render` | jobs, cache, parallel run, mixing |
 | `tidy` | what a project's folder may keep: the cache's budget, old trip folders, old references |
+| `places` | where a project's cache and trip files live: its own folder, or the rig's fast disk |
 | `edits` | edits to a project and the variants of a render |
 | `host`, `vst2`, `vst3` | plug-in hosting |
 | `native` | Live's EQ Eight and Utility, and a Saturator that is all dry, as measured |

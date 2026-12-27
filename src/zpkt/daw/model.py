@@ -2,7 +2,8 @@
 
     <dir>/project.json     tempo, tracks (clips, devices, fader, balance, sends, where each plays into), returns, main
     <dir>/blobs/<sha256>   what a device or track is made of: a plug-in's saved state, a Live device's or track's XML
-    <dir>/cache/           rendered audio, each file named by the fingerprint of everything that made it
+    <dir>/cache/           rendered audio, each file named by the fingerprint of everything that made it (on the
+                           rig's fast disk instead, with the files of the trips to Live, when it names one: places.py)
     <dir>/renders/         what `zpkt daw render` was asked for
 
 The project is plain data (dicts and lists, as the JSON holds them) behind a thin class, so an agent can read and edit
