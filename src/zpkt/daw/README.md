@@ -25,11 +25,30 @@ zpkt daw status                           # running, done, failed; also the page
    engine version, the range, the clips, the devices' blobs and the fingerprints of its inputs), before any audio
    exists. A job whose file is in `cache/` is not run again: after an edit only what depends on it is rendered.
    Jobs of ours run in parallel, one process per plug-in chain.
-4. **Live's stages** (`livepatch.py`) go out in waves. All Live stages that are ready are written as one patch set
-   (`lab_dawpatch_a.als` beside the source set): one track per stage, holding the original track (a source stage)
-   or our audio as an unwarped clip followed by the original devices. Live exports all tracks at once and each
-   file goes into the cache. The set that was in front is opened again. Everything goes through the zpkt app.
-5. **Mixing** (faders, balance, groups, sends, returns, Main) is ours.
+4. **Live's stages** (`livepatch.py`) go out in as few trips as possible, because a trip costs about 20 s whatever
+   it holds. One trip takes every Live stage whose input we have, and every stage whose input Live can make on the
+   way: the stages are wired to each other inside one patch set (`lab_dawpatch_a.als` beside the source set). A
+   stage is one track: the original track (a source stage), or our audio as an unwarped clip, or a track that
+   hears another track of the set, followed by the original devices. A stage's fader is set on its own track (the
+   file is then the sound after the fader, and the sound before it is that divided by the fader's gains); a sum
+   is the parts playing into the track that hears it. Live exports all tracks at once and each file goes into
+   the cache. A trusted plug-in that stands behind a stage of Live's is given to Live too (`merge`): hosting it
+   ourselves would cost a second trip. The set that was in front is opened again once, after the last trip.
+5. **Mixing** (faders, balance, groups, sends, returns, Main) is ours when the parts are ours, and exact: Live's
+   fader and balance law is measured (below).
+
+## How fast, how close (HW003 drums, the whole song: 132 s of audio, 13 Live stages)
+
+| | Time | Against Live's own export of Main |
+|---|---|---|
+| Live's own export | 28 s | (two exports of one load differ by -96 dB) |
+| First version: a trip per chain level | 151 s for 32 beats | -66.8 dB |
+| One trip, a track per job | 121 s | -53 dB |
+| One trip, a track per stage, Live's clip and fader rules | 66 to 78 s | **-81.9 dB**, every stem exact but one bus |
+| The same again, nothing changed | 0.2 s (all from the cache) | |
+
+A cold render is still slower than Live's own (Live renders each track of a patch set in a pass of its own, and
+the export dialog costs about 10 s). The gain is after an edit: only the stages behind the edit are rendered.
 
 ## Plug-in hosting
 
@@ -43,7 +62,16 @@ zpkt daw status                           # running, done, failed; also the page
 
 - Clips and notes start on the next whole sample (`ceil`), never the nearest.
 - An unfaded clip edge is not a hard cut: Live fades it over 4 ms with a smoothstep curve, evaluated every 32
-  samples (measured at 44.1 kHz only).
+  samples (measured at 44.1 kHz only). The fade in starts on the clip's first sample. The fade out starts on the
+  first sample at or after (the clip's exact end - 4 ms), so it can end a sample before the clip does.
+- A clip that starts exactly where another clip of the track ends gets no fade in (the other still fades out).
+- The fader is a plain gain up to +6 dB; at its bottom (-70 dB, shown as -inf) it is silence. The balance is
+  sine-shaped: 0 dB in the middle, +3 dB on one side and nothing on the other at either end. Both measured to
+  -140 dB.
+- A track hears another track's output after the fader as `AudioIn/Track.N/TrackOut` and before it as
+  `.../PostFxOut`. A name Live does not know is not an error: the track is silent.
+- An instrument or a MIDI effect on an audio track makes Live quit when it loads the set. The builder refuses to
+  make such a set.
 - An export runs plug-ins in offline mode, and they have already run in the open set: we give each one a second
   of silence first.
 - Plug-in delay is compensated by what the plug-in reports at Live's device rate (48 kHz), not the export rate.
@@ -77,9 +105,8 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
 
 ## Known gaps
 
-The pan law (3 dB) is a guess not yet checked against Live. Sends, returns and Main have not been checked end to
-end. Live crashed loading one patch set (24 stages, 26 December 2026); the Live door now says so and keeps the
-set (`<project>/patch/<time>/refused.als`), but the cause is not found.
+Automation and the whole-track fallback are not built. Sends and returns are wired but no song with a send that
+is up has been checked yet. Clips shorter than 8 ms and rates other than 44.1 kHz are not measured.
 
 ## Modules
 
