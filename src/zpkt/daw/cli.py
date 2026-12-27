@@ -56,6 +56,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--track", action="append", help="a track to render (repeat; default Main)")
     c.add_argument("--pre", action="store_true", help="before the track's fader instead of after it")
     c.add_argument("--no-live", action="store_true", help="never ask Live; fail, saying what needs it")
+    c.add_argument(
+        "--stay",
+        action="store_true",
+        help="leave the patch set in front in Live instead of opening the song again (10 to 14 s less); the next "
+        "render without --stay brings the song back",
+    )
     c.add_argument("--all-ours", action="store_true", help="host every plug-in, checked or not")
     c.add_argument("--fresh", action="store_true", help="render everything again, taking nothing from the cache")
     c.add_argument(
@@ -173,7 +179,7 @@ def _door(args: argparse.Namespace) -> Any:
         return None
     from zpkt.daw import livepatch
 
-    return livepatch.Door()
+    return livepatch.Door(restore=not getattr(args, "stay", False))
 
 
 def _render(args: argparse.Namespace) -> int:
@@ -214,13 +220,18 @@ def _render(args: argparse.Namespace) -> int:
             sheet = logbook.rendered(project, name, path, fp, render.start, render.end)
             files[f"{name} [{label}]"] = {"file": str(path), "variant": label, **sheet}
             run.log(f"{name} [{label}]: {path}")
-        answer = {"files": files, "counts": done["counts"], "seconds": done["seconds"]}
+        answer = {"files": files, "counts": done["counts"], "seconds": done["seconds"], "spent": done["spent"]}
         run.result(**answer)
-        c = done["counts"]
+        c, s = done["counts"], done["spent"]
         run.log(
             f"{done['seconds']} s: {c['jobs']} jobs, {c['cached']} from the cache, {c['ours']} plug-in chains ours, "
             f"{c['live']} stages by Live in {c['waves']} waves"
         )
+        if c["waves"]:
+            run.log(
+                f"of that: Live {s['live']} s, the song back in front {s['back']} s, our own jobs {s['ours']} s, "
+                f"writing files {s['files']} s"
+            )
     if args.as_json:
         print(json.dumps(answer, indent=1))
     return 0

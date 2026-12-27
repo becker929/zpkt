@@ -24,8 +24,6 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-
 from zpkt.daw import importer
 from zpkt.daw.model import sha
 from zpkt.daw.render import pan_gains
@@ -305,7 +303,7 @@ class Builder:
         """The fader job that follows `fp`, when Live can do it on the same track: it is still to be made, and
         loud enough on both sides that the sound before it can be had back from the sound after it."""
         fader = self.faders.get(fp)
-        if fader is None or self.render.path(fader["fp"]).exists():
+        if fader is None or self.render.have(fader["fp"]):
             return None
         left, right = pan_gains(fader["pan"])
         if min(left, right) * fader["volume"] < 1e-3 or fader["volume"] > MAX_FADER:
@@ -317,7 +315,7 @@ class Builder:
         yet: a clip of a file we have, a stage of Live's, or a fader or sum Live does between two of them."""
         if fp in self.at:
             return self.at[fp]
-        if self.render.path(fp).exists():
+        if self.render.have(fp):
             self.at[fp] = (self._place(self._new_shell(f"in{len(self.at):03d}", fp)), POST_MIXER)
             return self.at[fp]
         job = self.render.jobs[fp]
@@ -326,7 +324,7 @@ class Builder:
             return self.at[fp]
         if job["kind"] == "fader":
             dep = job["deps"][0]
-            if self.render.jobs[dep]["kind"] == "live" and not self.render.path(dep).exists():
+            if self.render.jobs[dep]["kind"] == "live" and not self.render.have(dep):
                 self.add(self.render.jobs[dep])  # the stage's own track carries the fader, when it can
             if fp not in self.at:
                 self._bus(job, [(dep, 1.0)], fader=job)
@@ -359,7 +357,7 @@ class Builder:
 
         def spread(fp: str, gain: float) -> None:
             job = self.render.jobs[fp]
-            if job["kind"] == "mix" and not self.render.path(fp).exists() and fp not in self.at:
+            if job["kind"] == "mix" and not self.render.have(fp) and fp not in self.at:
                 for dep, inner in zip(job["deps"], job["gains"], strict=True):
                     spread(dep, gain * inner)  # a sum inside a sum: its parts play straight in, with both gains
             else:
@@ -388,7 +386,7 @@ class Builder:
         for key in keys:
             if not key["fp"]:
                 continue
-            if self.render.path(key["fp"]).exists() and key["fp"] not in self.at:
+            if self.render.have(key["fp"]) and key["fp"] not in self.at:
                 shell = self._new_shell(f"key{len(self.at):03d}", key["fp"], out="AudioOut/None")
                 self.at[key["fp"]] = (self._place(shell), POST_FX)
             made[key["track"]] = self.where(key["fp"])
@@ -415,7 +413,7 @@ class Builder:
         own = bool(feeds and feeds["kind"] == "clips" and feeds.get("as_imported") and feeds["track"] == job["track"])
         source = job["source"] or own
         whole = bool(job.get("whole"))  # the stage is the track with its own mixer: what it gives is after the fader
-        ours = not source and bool(job["input"]) and self.render.path(job["input"]).exists()
+        ours = not source and bool(job["input"]) and self.render.have(job["input"])
         if source:
             track = copy.deepcopy(original)
             devices = track.find("DeviceChain/DeviceChain/Devices")
@@ -534,6 +532,7 @@ class Door:
             raise PatchError(f"Live would open {config.rig().set_path(name)} for {name}, not the patch set just made")
         names = made.names
         built = time.time()
+        render.release()  # from here on Live works and we wait: the time to write our own audio to the cache
         client = via_app("cli")
         try:
             session.open_set(client, name, save_current=not is_patch(front), timeout_s=300.0)
@@ -564,7 +563,7 @@ class Door:
                 silent_ok=True,
             )
             for fp, track_name in names.items():
-                if render.path(fp).exists():
+                if render.have(fp):
                     continue  # a file of ours, there only to be heard by a stage
                 job = render.jobs[fp]
                 file = work / f"x {track_name}.wav"
@@ -572,8 +571,8 @@ class Door:
                     raise PatchError(f"Live wrote no file for {job['track_name']} ({track_name})")
                 render.adopt(fp, file)
             for fp, (after, left, right) in made.derive.items():
-                if not render.path(fp).exists():  # the sound before the fader, from the sound after it
-                    render.keep(fp, render.load(after) / np.array([[left], [right]], dtype=np.float32))
+                if not render.have(fp):  # the sound before the fader, from the sound after it
+                    render.link(fp, after, left, right)
         except BaseException:
             self.close()
             raise
