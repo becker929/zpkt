@@ -21,7 +21,7 @@ PREFIX = "/daw"
 
 
 def state() -> dict[str, Any]:
-    from zpkt.daw import plan, returns, runs, trust, validate
+    from zpkt.daw import places, plan, returns, runs, tidy, trust, validate
 
     projects: list[dict[str, Any]] = []
     plan.use_trust(trust.trusted())
@@ -73,7 +73,11 @@ def state() -> dict[str, Any]:
         }
         for n, r in sorted(book.items())
     ]
-    return {"projects": projects, "trust": plugins}
+    fast = places.fast()  # where the caches are when the rig keeps them on a fast disk, and how full that is
+    held = (
+        {"dir": str(fast), "used_gb": round(tidy.size(fast) / 1e9, 1), "budget_gb": places.fast_gb()} if fast else None
+    )
+    return {"projects": projects, "trust": plugins, "fast": held}
 
 
 def finite(value: Any) -> Any:

@@ -21,6 +21,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from zpkt.daw import places
 from zpkt.daw.model import Project
 
 CACHE_GB = 12.0
@@ -32,11 +33,24 @@ def size(folder: Path) -> int:
 
 def trim_cache(project: Project, budget_gb: float = CACHE_GB) -> int:
     """Delete the cache's least recently used files until it is under `budget_gb`. Answers the bytes freed."""
-    cache = project.dir / "cache"
-    if not cache.is_dir():
+    return _trim([places.cache(project)], budget_gb)
+
+
+def trim_fast(budget_gb: float | None = None) -> int:
+    """The same for the rig's fast folder as a whole (zpkt.daw.places): every project's cache there shares one
+    budget, and the file not used for the longest goes first, whichever project it belongs to."""
+    home = places.fast()
+    if home is None or not home.is_dir():
         return 0
+    return _trim(
+        [d / "cache" for d in home.iterdir() if d.is_dir()], places.fast_gb() if budget_gb is None else budget_gb
+    )
+
+
+def _trim(caches: list[Path], budget_gb: float) -> int:
     files = sorted(
-        ((f.stat().st_mtime, f.stat().st_size, f) for f in cache.iterdir() if f.is_file()), key=lambda x: x[0]
+        ((f.stat().st_mtime, f.stat().st_size, f) for c in caches if c.is_dir() for f in c.iterdir() if f.is_file()),
+        key=lambda x: x[0],
     )
     total, freed = sum(n for _t, n, _f in files), 0
     for _t, n, f in files:
@@ -49,8 +63,8 @@ def trim_cache(project: Project, budget_gb: float = CACHE_GB) -> int:
 
 def tidy(project: Project, cache_gb: float = CACHE_GB) -> dict[str, Any]:
     freed = {"patch": 0, "refs": 0, "lab": 0, "cache": 0}
-    patch = project.dir / "patch"
-    for folder in sorted(patch.iterdir()) if patch.is_dir() else []:
+    homes = {project.dir / "patch", places.trips(project)}  # also what was left where trips used to be kept
+    for folder in sorted(f for patch in homes if patch.is_dir() for f in patch.iterdir()):
         if not folder.is_dir():
             continue  # a set kept at the top (one that made Live quit) stays
         before = size(folder)
@@ -69,6 +83,7 @@ def tidy(project: Project, cache_gb: float = CACHE_GB) -> dict[str, Any]:
             if folder != newest:
                 freed[kept] += size(folder)
                 shutil.rmtree(folder)
-    freed["cache"] = trim_cache(project, cache_gb)
-    left = {name: size(project.dir / name) for name in ("cache", "patch", "refs", "renders")}
+    freed["cache"] = trim_cache(project, cache_gb) + trim_fast()
+    left = {name: size(project.dir / name) for name in ("refs", "renders")}
+    left = {"cache": size(places.cache(project)), "patch": size(places.trips(project)), **left}
     return {"freed": freed, "left": left}

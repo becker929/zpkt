@@ -638,3 +638,43 @@ def test_a_set_just_opened_exports_its_whole_arrangement() -> None:
     assert not livepatch.whole_song(0.0, 192.0, 190.0)  # the set's last clip ends before the range does
     assert not livepatch.whole_song(0.0, 64.0, 192.0)  # a track of Live's own plays on after the range
     assert not livepatch.whole_song(16.0, 192.0, 192.0)  # the range starts inside the song
+
+
+def test_a_rig_can_keep_caches_and_trip_files_on_a_fast_disk(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    from zpkt.daw import places, tidy
+
+    monkeypatch.setattr(runs, "home", lambda: tmp_path / "home")
+    assert places.fast() is None and places.cache(project) == project.dir / "cache"  # as it always was
+    assert places.trips(project) == project.dir / "patch"
+    first = Render(project, 0.0, 2.0, rate=RATE)
+    made = first.post(project.main)
+    first.run(["Main"])
+    first.settle()
+    old = sorted(f.name for f in (project.dir / "cache").iterdir())
+    assert old
+
+    places.set_fast(tmp_path / "ssd", gb=1.0)
+    here = places.cache(project)
+    assert here.parent.parent == tmp_path / "ssd" and here.parent.name.startswith("song-") and here.name == "cache"
+    assert places.trips(project) == here.parent / "patch"
+    said: list[str] = []
+    again = Render(project, 0.0, 2.0, rate=RATE, log=said.append)  # the cache it had comes along, once
+    assert sorted(f.name for f in here.iterdir()) == old and not any((project.dir / "cache").iterdir())
+    assert "moving the cache" in said[0] and again.have(made)
+    assert again.run(["Main"])["counts"]["cached"] == again.run(["Main"])["counts"]["jobs"]
+    Render(project, 0.0, 2.0, rate=RATE, log=said.append)
+    assert sum("moving the cache" in line for line in said) == 1  # nothing to move the second time
+
+    other = tmp_path / "ssd" / "other-12345678" / "cache"  # another project's cache shares the budget
+    other.mkdir(parents=True)
+    (other / "stale.npy").write_bytes(b"0" * 2000)
+    os.utime(other / "stale.npy", (1, 1))
+    assert tidy.trim_fast(budget_gb=sum(f.stat().st_size for f in here.iterdir()) / 1e9) == 2000
+    assert not (other / "stale.npy").exists() and sorted(f.name for f in here.iterdir()) == old
+
+    places.set_fast(None)
+    assert places.fast() is None and places.cache(project) == project.dir / "cache"

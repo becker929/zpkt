@@ -29,7 +29,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from zpkt.daw import host, importer, native, plan
+from zpkt.daw import host, importer, native, places, plan
 from zpkt.daw.model import Project, fingerprint
 
 RATE = 44100
@@ -211,7 +211,8 @@ class Render:
         self._pre: dict[int, str | None] = {}
         self._unmeasured: list[str] = []
         self._base = [ENGINE, self.start, self.end, rate, self.tempo, *([salt] if salt else [])]  # salt: use no cache
-        self.cache = project.dir / "cache"
+        places.move_in(project, self.log)  # once, after the rig named a fast disk
+        self.cache = places.cache(project)
         self.cache.mkdir(parents=True, exist_ok=True)
         # Audio made in this run is written to the cache behind the render's back (a song-length array takes half
         # a second on a slow disk, the arithmetic that made it a millisecond) and is read from memory meanwhile.

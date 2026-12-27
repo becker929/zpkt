@@ -20,13 +20,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import edits, importer, logbook, plan, runs, tidy, trust
+from zpkt.daw import edits, importer, logbook, places, plan, runs, tidy, trust
 from zpkt.daw.model import VERSION, Project, sha
 from zpkt.live import config
 
@@ -99,6 +100,10 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c = sub.add_parser("clean", help="delete what runs left behind: old trip folders, old references, old cache")
     c.add_argument("project", nargs="?", help="one project (default: all)")
     c.add_argument("--cache-gb", type=float, default=tidy.CACHE_GB, help="what the cache of a project may keep")
+    c = sub.add_parser("fast", help="keep every project's cache and trip files on a fast disk (or say where they are)")
+    c.add_argument("folder", nargs="?", help="a folder on the fast disk; none: say what is set")
+    c.add_argument("--gb", type=float, help=f"what all the caches there may keep together (default {places.FAST_GB:g})")
+    c.add_argument("--off", action="store_true", help="back to each project's own folder; the fast caches are deleted")
     c = sub.add_parser("status", help="what is running, done and failed")
     c.add_argument("project", nargs="?")
     c.add_argument("--json", action="store_true", dest="as_json")
@@ -249,6 +254,7 @@ def _render(args: argparse.Namespace) -> int:
         if args.fresh:
             render.discard()  # a fresh run's audio will never be asked for again
         tidy.trim_cache(project)
+        tidy.trim_fast()
     if args.as_json:
         print(json.dumps(answer, indent=1))
     return 0
@@ -356,6 +362,35 @@ def _clean(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fast(args: argparse.Namespace) -> int:
+    was = places.fast()
+    if args.off:
+        places.set_fast(None)
+        if was and was.is_dir():  # all of it can be made again, and nothing reads it from here on
+            freed = tidy.size(was)
+            for folder in was.iterdir():
+                if folder.is_dir() and ((folder / "cache").is_dir() or (folder / "patch").is_dir()):
+                    shutil.rmtree(folder)
+            print(f"off: caches are each project's own again; {freed / 1e9:.1f} GB deleted from {was}")
+        return 0
+    if args.folder or args.gb is not None:
+        named = Path(args.folder).expanduser().resolve() if args.folder else was
+        if named is None:
+            print("name a folder: zpkt daw fast DIR", file=sys.stderr)
+            return 1
+        places.set_fast(named, args.gb)
+    now = places.fast()
+    if now is None:
+        print("no fast folder: each project keeps its cache and its trips' files in its own folder")
+        return 0
+    free = shutil.disk_usage(now).free if now.is_dir() else 0
+    print(f"{now}: {tidy.size(now) / 1e9:.1f} of {places.fast_gb():g} GB used, {free / 1e9:.0f} GB free on its disk")
+    for folder in sorted(now.iterdir()) if now.is_dir() else []:
+        if folder.is_dir():
+            print(f"  {folder.name}: {tidy.size(folder) / 1e9:.1f} GB")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
@@ -369,6 +404,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "status": lambda: _status(args),
             "set": lambda: _set(args),
             "clean": lambda: _clean(args),
+            "fast": lambda: _fast(args),
             "lab": lambda: _lab(args),
         }
         code = commands[args.command]()
