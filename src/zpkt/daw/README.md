@@ -175,6 +175,15 @@ hats bus 7.1 s, where each was a trip of about 30 s.
   of silence first.
 - Plug-in delay is compensated by what the plug-in reports at Live's device rate (48 kHz), not the export rate.
 - Some plug-ins apply their state only on the main run loop: we turn it after setting state.
+- Behind a plug-in Live plays nothing where the sound stays under -100 dB (`host.live_silence`). Live looks at
+  the plug-in's own output (not its input, not the end of the chain) in blocks of 512 samples from where the render
+  starts, in the plug-in's own time, before its delay is taken out. A block whose peak is under 0.00001 on both
+  sides is quiet; a quiet block with two quiet blocks before it becomes silence, and what came before the start
+  counts as quiet. One loud block and the plug-in is heard again at once. Live's own devices and a track without
+  devices do none of this. Measured in a lab of 287 blocks at set levels through a VST3 and a VST2 plug-in
+  (`tests/daw/data/live_silence.json`): the rule agrees with Live on every block and the files are then the same
+  to the last bit. It was found on HW002's transitions bus (a downlifter at -68 dB into a transient shaper):
+  493 of 6201 blocks silent in Live, the bus -84.6 dB from Live's without the rule and -140.1 dB with it.
 
 ## Live's own devices, in our version (`native.py`)
 
@@ -257,7 +266,7 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
 | Song | What is in it | Main against Live's own export |
 |---|---|---|
 | HW003 drums (56 tracks, 132 s) | plain audio clips, drum rack, 7 Live stages (13 at first), sidechains, groups | -80.6 to -89.5 dB; every stem exact but one bus (-76 to -85 dB; Live does not repeat it either) |
-| HW002 pp v1203 (35 tracks, 72 s) | loops laid end to end (239 seams), clips with drawn fades, 9 Live stages (18 before the fades were ours), groups, two returns | **exact** (-102 dB; -134 dB while Live played the clips with drawn fades), 24 of 25 stems exact, one bus inaudible (-85 dB, Live's silence under -100 dB, below) |
+| HW002 pp v1203 (35 tracks, 72 s) | loops laid end to end (239 seams), clips with drawn fades, 9 Live stages (18 before the fades were ours), groups, two returns | **exact** (-132 dB), and all 25 stems exact |
 | Mossy r1 s01 a (4 tracks, 124 s) | MIDI only, a 909 drum rack, two Serum 2, automated faders | as close as Live is to itself (Live's two takes of the drums differ by -14.4 dB, ours from Live's by -14.2 dB; Main by -15.7 dB) |
 
 The numbers are with EQ Eight, Utility and the all-dry Saturator in the engine's own version (27 December 2026).
@@ -271,11 +280,11 @@ is as close as Live's own two takes are.
 
 ## Known gaps
 
-Live's silence: behind a hosted plug-in Live plays nothing where the sound stays under about -100 dB (0.00001)
-for a few blocks of 512 samples, and ours plays the quiet sound. Seen on HW002's transitions bus (EQ Eight, then a
-transient shaper, fed by a downlifter at -68 dB): 493 of its 6201 blocks are silent in Live and not here, the bus is
--84.6 dB from Live's and Main -102 dB. Where both sound, the samples are the same. The rule is not pinned down (a
-block goes silent two or three blocks after the level drops, sooner after the input stops), so it is not ours yet.
+What rings on after a bus's input has stopped: Live cuts it off in the middle of a block, 33 samples after the
+last clip feeding HW002's transitions bus ends and 1090 samples after a crash file's sound ends inside its clip on
+the perc bus. Ours rings out until the silence rule above takes it. What is cut is under -150 dB (0.00000003 and
+less), so nothing was built for it. The silence rule itself is measured for VST3 and VST2 effects at 44.1 kHz with
+Live's blocks of 512 samples; an Audio Unit and an instrument are left as they come.
 
 The end of the range: a device of Live's that looks ahead (an oversampled Saturator, a Limiter) hears what comes
 after the range when Live exports the song. In a patch set it hears that too when its input is a track of Live's
