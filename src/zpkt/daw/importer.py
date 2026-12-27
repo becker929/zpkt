@@ -62,6 +62,45 @@ def find_bundle(name: str, dirs: tuple[str, ...], suffix: str) -> str:
     return ""
 
 
+INSTRUMENTS = frozenset(
+    [
+        "Operator",
+        "OriginalSimpler",
+        "MultiSampler",
+        "UltraAnalog",
+        "Collision",
+        "LoungeLizard",
+        "StringStudio",
+        "InstrumentVector",
+        "Drift",
+        "InstrumentMeld",
+        "InstrumentImpulse",
+        "DrumCell",
+        "InstrumentGroupDevice",
+        "DrumGroupDevice",
+        "MxDeviceInstrument",
+    ]
+)
+
+
+def role(dev: ET.Element) -> str:
+    """What a device takes and gives: "instrument" (notes in, sound out), "midi" (notes in, notes out) or
+    "audio". Only an audio device can stand on an audio track: Live quits when a set puts an instrument there."""
+    if dev.tag in INSTRUMENTS:
+        return "instrument"
+    if dev.tag.startswith("Midi") or dev.tag == "MxDeviceMidiEffect":
+        return "midi"
+    if dev.tag in ("PluginDevice", "AuPluginDevice"):
+        if (
+            _v(dev, "PluginDesc/Vst3PluginInfo/DeviceType") == "1"
+            or _v(dev, "PluginDesc/VstPluginInfo/Category") == "2"
+        ):
+            return "instrument"
+        if _v(dev, "PluginDesc/AuPluginInfo/ComponentType") in ("1635085685", "aumu"):
+            return "instrument"
+    return "audio"
+
+
 def _automated(track: ET.Element) -> set[str]:
     """The ids of the track's automation targets that have a real envelope (more than a starting value)."""
     ids = set()

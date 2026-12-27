@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -54,6 +55,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--pre", action="store_true", help="before the track's fader instead of after it")
     c.add_argument("--no-live", action="store_true", help="never ask Live; fail, saying what needs it")
     c.add_argument("--all-ours", action="store_true", help="host every plug-in, checked or not")
+    c.add_argument("--fresh", action="store_true", help="render everything again, taking nothing from the cache")
     c.add_argument("--workers", type=int, help="plug-in chains rendered at once (default: the cores, less two)")
     span(c)
     c = project_command("check", "compare our sound with Live's and keep the verdicts")
@@ -133,8 +135,9 @@ def _render(args: argparse.Namespace) -> int:
     with runs.Run(project, "render", asked) as run:
         run.echo = not args.as_json
         render = Render(
-            project, args.start, args.end, rate=args.rate, workers=args.workers, live=_door(args), log=run.log
-        )
+            project, args.start, args.end, rate=args.rate, workers=args.workers, live=_door(args), log=run.log,
+            salt=str(time.time()) if args.fresh else "",
+        )  # fmt: skip
         try:
             done = render.run(targets, stage="pre" if args.pre else "post")
         except NeedsLive as exc:

@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import json
 import time
+import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
 
-from zpkt.daw import plan, trust
+from zpkt.daw import importer, plan, trust
 from zpkt.daw.model import Project
 from zpkt.daw.render import LiveDoor, Render
 
@@ -156,7 +157,7 @@ def tracks(
     log: Any = None,
 ) -> dict[str, Any]:
     """Validate each named track over [start, end) and keep the results."""
-    render = Render(project, start, end, rate=rate, live=live, log=log)
+    render = Render(project, start, end, rate=rate, live=live, log=log, merge=False)  # ours stays ours: it is the test
     refs = {}
     for name in names:
         track = project.track(name)
@@ -223,6 +224,9 @@ def _plugins(
             if stage["by"] == "ours":
                 for index in stage["devices"]:
                     device = next(d for d in track["devices"] if d["index"] == index)
+                    kind = importer.role(ET.fromstring(project.blob(device["xml"])))
+                    if kind != "audio" and not (plan.source(track) == "midi" and render.pre(track)):
+                        continue  # an instrument with no notes in this range: nothing to compare, and no probe fits it
                     checks.append((track, device, render.plugin_check(track, index, probe)))
     wanted = [fp for _t, _d, jobs in checks for fp in jobs.values()]
     done = render.run([], extra=wanted)

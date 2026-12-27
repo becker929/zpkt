@@ -222,3 +222,78 @@ def test_the_command_line_reads_its_arguments() -> None:
     args = cli.parse_args(["render", "song", "--track", "a", "--track", "b", "--end", "32", "--no-live"])
     assert (args.track, args.start, args.end, args.no_live) == (["a", "b"], 0.0, 32.0, True)
     assert cli.parse_args(["trust", "Serum 2 (vst3)", "--ours"]).ours
+
+
+def test_a_clip_that_starts_where_another_ends_gets_no_fade_in(project: Project) -> None:
+    ones = project.track("b")["clips"][0]["file"]
+    project.track("b")["clips"] = [clip(Path(ones), 0.0, 1.0), clip(Path(ones), 1.0, 2.0)]
+    project.track("a")["on"] = False
+    done = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+    audio, _ = sf.read(done["files"]["Main"], dtype="float32")
+    assert audio[0, 0] == 0.0  # the first clip fades in
+    assert audio[22049, 0] < 0.01  # and out
+    assert audio[22050, 0] == 1.0  # the second starts at full level
+
+
+def test_the_fade_out_begins_at_the_first_sample_after_the_exact_end_less_four_milliseconds(project: Project) -> None:
+    ones = project.track("b")["clips"][0]["file"]
+    project.data["tempo"] = 153.0  # 0.7 beats is 12105.88 samples: the clip ends between two samples
+    project.track("b")["clips"] = [clip(Path(ones), 5.9, 6.6)]
+    project.track("a")["on"] = False
+    done = Render(project, 0.0, 8.0, rate=RATE).run(["Main"])
+    audio, _ = sf.read(done["files"]["Main"], dtype="float32")
+    first, last = clip_frame(5.9, 153.0, RATE), clip_frame(6.6, 153.0, RATE)
+    assert last - first == 12106
+    assert audio[last - 1, 0] == 0.0  # the fade is over one sample before the clip is
+    assert audio[last - 178, 0] == 1.0 and audio[last - 176, 0] < 1.0
+
+
+def test_a_fader_at_its_bottom_is_silence(project: Project) -> None:
+    project.track("b")["volume"] = 0.0003162277571  # -70 dB on Live's fader, which Live plays as nothing
+    project.track("a")["on"] = False
+    assert Render(project, 0.0, 2.0, rate=RATE).post(project.main) is None
+
+
+def test_a_plug_in_of_ours_behind_a_stage_of_lives_is_given_to_live(project: Project) -> None:
+    project.track("a")["devices"] = [device(0, "live", "Eq8"), device(1, "vst2", "LFOTool")]
+    merged = Render(project, 0.0, 2.0, rate=RATE)
+    merged.pre(project.track("a"))
+    assert sorted(j["kind"] for j in merged.jobs.values()) == ["clips", "live", "live"]
+    apart = Render(project, 0.0, 2.0, rate=RATE, merge=False)
+    apart.pre(project.track("a"))
+    assert sorted(j["kind"] for j in apart.jobs.values()) == ["clips", "live", "ours"]
+
+
+def test_one_trip_to_live_takes_every_stage_it_can_wire_together(project: Project) -> None:
+    project.track("a")["devices"] = [device(0, "live", "Eq8")]
+    project.main["devices"] = [device(0, "live", "Limiter")]
+    render = Render(project, 0.0, 2.0, rate=RATE)
+    order = render.needed([render.post(project.main)])
+    for fp in order:
+        if render.jobs[fp]["kind"] == "clips":
+            render._light(render.jobs[fp])
+    todo = [fp for fp in order if not render.path(fp).exists()]
+    assert sorted(j["track_name"] for j in render._wave(todo)) == ["Main", "a"]  # Main hears a through Live
+
+
+def test_fresh_takes_nothing_from_the_cache(project: Project) -> None:
+    first = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+    again = Render(project, 0.0, 2.0, rate=RATE, salt="now").run(["Main"])
+    assert again["counts"]["cached"] == 0 and again["fingerprints"] != first["fingerprints"]
+
+
+def test_only_an_audio_device_may_stand_on_an_audio_track() -> None:
+    import xml.etree.ElementTree as ET
+
+    from zpkt.daw import importer
+
+    serum = ET.fromstring(
+        "<PluginDevice><PluginDesc><Vst3PluginInfo><DeviceType Value='1'/></Vst3PluginInfo></PluginDesc></PluginDevice>"
+    )
+    reverb = ET.fromstring(
+        "<PluginDevice><PluginDesc><Vst3PluginInfo><DeviceType Value='2'/></Vst3PluginInfo></PluginDesc></PluginDevice>"
+    )
+    assert importer.role(serum) == "instrument" and importer.role(reverb) == "audio"
+    assert importer.role(ET.fromstring("<Operator/>")) == "instrument"
+    assert importer.role(ET.fromstring("<MidiArpeggiator/>")) == "midi"
+    assert importer.role(ET.fromstring("<Eq8/>")) == "audio"
