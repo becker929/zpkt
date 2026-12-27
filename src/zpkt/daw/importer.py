@@ -19,6 +19,7 @@ from typing import Any
 from zpkt.daw.model import Project, sha
 
 TRACK_KINDS = {"AudioTrack": "audio", "MidiTrack": "midi", "GroupTrack": "group", "ReturnTrack": "return"}
+SHORTEST_FADE_S = 0.004  # Live's default fade at a clip's edge
 PASS_DEVICES = ("zpkt loudness", "zpkt listen", "zpkt desk meter")  # zpkt's own Max meters: sound goes through as is
 VST3_DIRS = ("/Library/Audio/Plug-Ins/VST3", "~/Library/Audio/Plug-Ins/VST3")
 AU_DIRS = ("/Library/Audio/Plug-Ins/Components", "~/Library/Audio/Plug-Ins/Components")
@@ -226,6 +227,10 @@ def _audio_clip(clip: ET.Element) -> dict[str, Any]:
         and out["fade_out"] == 0
         and (envelopes is None or len(envelopes) == 0)
         and Path(str(out["file"])).suffix
+        # Only Live's default edges are measured. With a fade dragged to nothing Live does something else again
+        # (a 1 ms fade after the clip's end, a crossfade after a seam instead of before it).
+        and out["edge_in"]
+        and out["edge_out"]
     )
     return out
 
@@ -284,6 +289,9 @@ def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
     for c in elem.findall("DeviceChain/MainSequencer/ClipTimeable/ArrangerAutomation/Events/MidiClip"):
         clips.append(_midi_clip(c))
     clips = [c for c in clips if not c.pop("off")]
+    for c in clips:  # shorter than its two edge fades: Live shortens the fades by rules that are not measured
+        if c["kind"] == "audio" and (c["end"] - c["start"]) * 60.0 / project.tempo < 2 * SHORTEST_FADE_S:
+            c["plain"] = False
     if mixer is not None and _targets(mixer) & automated:
         flags.append("mixer automation")
     if _f(elem, "TrackDelay/Value") != 0:

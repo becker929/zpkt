@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 PROJECT = "project.json"
-VERSION = 4  # 4: tracks and devices carry a print that outlives a save of the set, and devices their role
+VERSION = 5  # raise it when an import would read a set differently: older projects are then imported again
 PLUGIN_KINDS = ("vst2", "vst3", "au")
 
 
