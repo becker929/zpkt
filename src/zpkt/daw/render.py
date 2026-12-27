@@ -15,6 +15,7 @@ render's rate, as .npy.
 
 from __future__ import annotations
 
+import copy
 import os
 import time
 from collections.abc import Callable, Sequence
@@ -25,13 +26,14 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from zpkt.daw import host, plan
+from zpkt.daw import host, importer, plan
 from zpkt.daw.model import Project, fingerprint
 
 RATE = 44100
+MIXER_FLAGS = ("mixer automation", "track delay", "frozen")  # what makes a track one stem of Live's, fader and all
 MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
 POST_MIXER_TAPS = ("TrackOut", "PostMixerOut")  # a key taken after the keying track's fader
-ENGINE = 7  # raise it when the engine's own sound changes: every cached file made before is then left behind
+ENGINE = 8  # raise it when the engine's own sound changes: every cached file made before is then left behind
 
 
 class NeedsLive(RuntimeError):
@@ -55,6 +57,11 @@ class LiveDoor(Protocol):
 
 EDGE_FADE_S = 0.004  # Live's default fade at a clip's edge
 EDGE_STEP = 32  # Live works the fade out every 32 samples and draws straight lines between
+
+
+def same(thing: dict[str, Any]) -> str:
+    """What stands for a track or a device in a fingerprint: its XML, less what Live changes on every save."""
+    return str(thing.get("print") or thing["xml"])
 
 
 def beats_to_frames(beats: float, tempo: float, rate: int) -> int:
@@ -157,7 +164,23 @@ class Render:
         self.cache.mkdir(parents=True, exist_ok=True)
 
     def path(self, fp: str) -> Path:
-        return self.cache / f"{fp}.npy"
+        """Where the audio of `fp` is, or will be: an array of ours (.npy), or a file Live exported, kept as it
+        came (.wav: taking it into the cache is a rename, not a read and a write of 46 MB a file)."""
+        ours = self.cache / f"{fp}.npy"
+        theirs = ours.with_suffix(".wav")
+        return theirs if theirs.exists() and not ours.exists() else ours
+
+    def adopt(self, fp: str, file: Path) -> None:
+        """A 32-bit float WAV at the render's rate becomes the audio of `fp`. No copy: the file moves."""
+        import soundfile as sf
+
+        info = sf.info(file)
+        if info.samplerate != self.rate:
+            raise RuntimeError(f"{file.name} is at {info.samplerate} Hz, not {self.rate}")
+        try:
+            file.replace(self.cache / f"{fp}.wav")
+        except OSError:  # another volume: copy
+            self.keep(fp, host.read_audio(file, self.frames))
 
     # ---- the graph ---------------------------------------------------------------------------------------------------
 
@@ -182,7 +205,9 @@ class Render:
             ]
             if clips:
                 stamp = [[c, os.path.getmtime(c["file"]), os.path.getsize(c["file"])] for c in clips]
-                parts.append((self._job("clips", [], track, clips=clips, identity=stamp), 1.0))
+                as_imported = not track.get("clips_edited")  # the set's own clips: Live can play them itself
+                job = self._job("clips", [], track, clips=clips, as_imported=as_imported, identity=stamp)
+                parts.append((job, 1.0))
         for feeder in self.project.feeders(track):
             fp = self.post(feeder)
             if fp:
@@ -202,6 +227,27 @@ class Render:
             return parts[0][0]
         return self._job("mix", [p[0] for p in parts], track, gains=[p[1] for p in parts])
 
+    def fork(self, project: Project) -> Render:
+        """The same render of another state of the project (a variant: `edits.apply`). The two share their jobs and
+        the cache, so what they have in common is made once and one `run` (of either, with the other's
+        fingerprints as `extra`) finishes both, in one trip to Live."""
+        other = copy.copy(self)
+        other.project = project
+        other._pre, other._post = {}, {}
+        return other
+
+    def write(self, name: str, fp: str | None) -> Path:
+        """The audio of `fp` as a file in the project's renders folder."""
+        import soundfile as sf
+
+        out_dir = self.project.dir / "renders"
+        out_dir.mkdir(exist_ok=True)
+        audio = self.load(fp) if fp else np.zeros((2, self.frames), dtype=np.float32)
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
+        file = out_dir / f"{safe}_{self.start:g}-{self.end:g}_{(fp or 'silent')[:8]}.wav"
+        sf.write(file, audio.T, self.rate, subtype="FLOAT")
+        return file
+
     def pre(self, track: dict[str, Any]) -> str | None:
         """The fingerprint of the track's signal after its chain, before its fader (None: the track is silent)."""
         if track["id"] in self._pre:
@@ -212,8 +258,19 @@ class Render:
         stages = plan.stages(track)
         if signal is None and src in ("none", "clips"):
             stages = []  # nothing plays into it
+        run: dict[str, Any] | None = None  # stages in a row that Live gets, as one stage: one track of a patch set
         for i, stage in enumerate(stages):
+            to_live = stage["by"] == "live" or bool(run) or bool(signal and self.from_live(signal))
+            if self.merge and to_live:
+                # A plug-in of ours behind a stage of Live's goes to Live with it: hosting it would cut Live's work
+                # in two trips, and Live's rendering of a plug-in is the reference anyway.
+                run = run or {"by": "live", "devices": [], "keys": [], "source": stage["source"], "first": i == 0}
+                run["devices"] += stage["devices"]
+                run["keys"] += stage["keys"]
+                continue
             signal = self._stage(track, stage, signal, first=i == 0)
+        if run:
+            signal = self._stage(track, run, signal, first=run["first"])
         self._pre[track["id"]] = signal
         return signal
 
@@ -243,15 +300,11 @@ class Render:
         by_index = {d["index"]: d for d in track["devices"]}
         indices = list(only if only is not None else stage["devices"])
         devices = [by_index[k] for k in indices]
-        identity: dict[str, Any] = {"devices": [d["xml"] for d in devices]}
+        identity: dict[str, Any] = {"devices": [same(d) for d in devices]}
         if take:
             identity["take"] = take
         from_notes = plan.source(track) == "midi" and first
         side = by or stage["by"]
-        if by is None and side == "ours" and self.merge and signal and self.from_live(signal):
-            # Live makes what this plug-in hears and so has to be visited anyway. A plug-in of ours here would cut
-            # Live's work in two trips; in Live it is one, and Live's rendering of a plug-in is the reference.
-            side = "live"
         if side == "ours":
             notes = expand_notes(track["clips"], self.start, self.end) if from_notes else []
             identity["notes"] = notes
@@ -263,7 +316,7 @@ class Render:
             keys.append({"track": key["track"], "fp": tap})
         source = stage["source"] or from_notes
         if source:
-            identity["source"] = track["xml"]
+            identity["source"] = same(track)
         identity["keys"] = [k["fp"] for k in keys]
         deps = ([signal] if signal else []) + [k["fp"] for k in keys if k["fp"]] + ([after] if after else [])
         return self._job(
@@ -284,8 +337,15 @@ class Render:
                 raise ValueError(f"device {index} of {track['name']} is not one the engine hosts")
             at = stage["devices"].index(index)
             first = i == 0
-            if at:
-                signal = self._stage(track, stage, signal, first=first, only=stage["devices"][:at])
+            before = stage["devices"][:at]
+            if not (first and plan.source(track) == "midi"):
+                # No notes play here, so the plug-in hears the probe. An instrument or a MIDI effect before it has
+                # nothing to do with that (and Live quits on a set with an instrument behind audio): leave it out.
+                by_index = {d["index"]: d for d in track["devices"]}
+                audio = [importer.role_of(self.project, by_index[k]) == "audio" for k in before]
+                before = before[len(audio) - audio[::-1].index(False) :] if False in audio else before
+            if before:
+                signal = self._stage(track, stage, signal, first=first, only=before)
                 first = False
             live = self._stage(track, stage, signal, first=first, only=[index], by="live")
             return {
@@ -300,11 +360,40 @@ class Render:
         if track["id"] in self._post:
             return self._post[track["id"]]
         self._post[track["id"]] = None
+        if track["on"] and any(f.startswith(MIXER_FLAGS) for f in track["flags"]):
+            self._post[track["id"]] = self._whole(track)
+            return self._post[track["id"]]
         signal = self.pre(track) if track["on"] and track["volume"] > MIN_GAIN else None
         if signal and (track["volume"] != 1.0 or track["pan"] != 0.0):
             signal = self._job("fader", [signal], track, volume=track["volume"], pan=track["pan"])
         self._post[track["id"]] = signal
         return signal
+
+    def _whole(self, track: dict[str, Any]) -> str | None:
+        """A job that asks Live for the track as one stem, after its fader: what plays into it, every device that
+        is on, and its own mixer with the automation, the delay and whatever else the engine does not do itself."""
+        src = plan.source(track)
+        signal = self._input(track) if src == "none" else None
+        if src == "none" and signal is None:
+            return None  # a group or a return that nothing plays into
+        active = [d["index"] for d in track["devices"] if d["on"] and d["kind"] != "pass"]
+        keys = self._keys(d["key"] for d in track["devices"] if d["index"] in active and d.get("key"))
+        deps = ([signal] if signal else []) + [k["fp"] for k in keys if k["fp"]]
+        devices = [same(d) for d in track["devices"] if d["index"] in active]
+        identity = {"whole": same(track), "devices": devices, "input": signal, "keys": [k["fp"] for k in keys]}
+        return self._job(
+            "live", deps, track, devices=active, source=src != "none", input=signal, keys=keys, whole=True,
+            identity=identity,
+        )  # fmt: skip
+
+    def _keys(self, keys: Any) -> list[dict[str, Any]]:
+        """What each sidechain of a stage listens to, as fingerprints."""
+        out = []
+        for key in keys:
+            keyed_by = self.project.track(key["track"])
+            tap = self.post(keyed_by) if key["tap"] in POST_MIXER_TAPS else self.pre(keyed_by)
+            out.append({"track": key["track"], "fp": tap})
+        return out
 
     def reference(self, track: dict[str, Any]) -> str:
         """A job that asks Live for the whole track as saved (clips and every device that is on, fader at 0 dB):
@@ -326,13 +415,13 @@ class Render:
             source=True,
             input=None,
             keys=keys,
-            identity={"reference": track["xml"], "keys": [k["fp"] for k in keys]},
+            identity={"reference": same(track), "devices": [same(d) for d in active], "keys": [k["fp"] for k in keys]},
         )
 
     # ---- running it --------------------------------------------------------------------------------------------------
 
     def load(self, fp: str) -> np.ndarray:
-        return np.load(self.path(fp))
+        return host.read_audio(self.path(fp), self.frames)
 
     def keep(self, fp: str, audio: np.ndarray) -> None:
         tmp = self.cache / f"{fp}.tmp.npy"
@@ -483,17 +572,7 @@ class Render:
                 pool.shutdown()
             if counts["waves"] and self.live is not None:
                 self.live.close()
-        files = {}
-        out_dir = self.project.dir / "renders"
-        out_dir.mkdir(exist_ok=True)
-        import soundfile as sf
-
-        for name, made in wanted.items():
-            audio = self.load(made) if made else np.zeros((2, self.frames), dtype=np.float32)
-            safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
-            file = out_dir / f"{safe}_{self.start:g}-{self.end:g}_{(made or 'silent')[:8]}.wav"
-            sf.write(file, audio.T, self.rate, subtype="FLOAT")
-            files[name] = file
+        files = {name: self.write(name, made) for name, made in wanted.items()}
         return {
             "files": files,
             "fingerprints": wanted,

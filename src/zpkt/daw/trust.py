@@ -56,7 +56,7 @@ def update(results: Iterable[dict[str, Any]], file: Path | None = None) -> dict[
             "at": r.get("at"),
         }
     for row in book.values():
-        verdicts = [c["verdict"] for c in row["checks"].values()]
+        verdicts = [c["verdict"] for c in row["checks"].values() if c["verdict"] != "silent"]  # silence proves nothing
         row["worst"] = max(verdicts, key=_rank) if verdicts else "unchecked"
         passed = bool(verdicts) and all(v.startswith(PASSING) for v in verdicts)
         row["ours"] = passed if row.get("override") is None else bool(row["override"])

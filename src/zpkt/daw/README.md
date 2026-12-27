@@ -8,6 +8,8 @@ is a thing to take over later, and nothing is taken over until our sound has bee
 zpkt daw import song_HW003_drums          # a project from a Live set (name or path)
 zpkt daw plan song_HW003_drums            # what is ours, what still goes to Live
 zpkt daw render song_HW003_drums --end 32 # Main, beats 0 to 32, 32-bit float WAV
+zpkt daw render song_HW003_drums --variant "as is" --vary "Fills 4.volume=-6dB,-12dB"   # three states, one run
+zpkt daw set song_HW003_drums "Fills 4.volume=-6dB"  # edit the project itself (Live's set is not touched)
 zpkt daw check song_HW003_drums --song               # Main and every stem against Live's own export of the set
 zpkt daw check song_HW003_drums --plugins --end 32   # each hosted plug-in against Live
 zpkt daw trust                            # which plug-ins the engine hosts itself
@@ -38,6 +40,19 @@ zpkt daw status                           # running, done, failed; also the page
 5. **Mixing** (faders, balance, groups, sends, returns, Main) is ours when the parts are ours, and exact: Live's
    fader and balance law is measured (below).
 
+## Edits and variants
+
+The project is ours to change (`edits.py`): a fader, a balance, a send, a track's switch, a device's switch, one
+line each (`Fills 4.volume=-6dB`, `Kick bus/desk Sat.on=false`). `zpkt daw set` keeps an edit in the project
+(importing the set again makes the kept edits again; `--clear` drops them).
+
+A render can make several states of the project at once: each `--variant "edit; edit"` is one, `--vary
+"a.volume=-6dB,-3dB,0dB"` is one per value, `"as is"` is the project unchanged. The variants share their jobs: what
+they have in common is made once, and all that Live has to do for all of them goes into one patch set, one trip.
+Five variants of the whole HW003 drums song took 105 s (61 jobs, 19 Live stages, one trip); Live alone needs five
+exports of 28 s and somebody to make each edit. Checked against Live: with Collage switched off in both, our Main
+is -75.9 dB from Live's.
+
 ## How fast, how close (HW003 drums, the whole song: 132 s of audio, 13 Live stages)
 
 | | Time | Against Live's own export of Main |
@@ -45,11 +60,14 @@ zpkt daw status                           # running, done, failed; also the page
 | Live's own export | 28 s | (two exports of one load differ by -96 dB) |
 | First version: a trip per chain level | 151 s for 32 beats | -66.8 dB |
 | One trip, a track per job | 121 s | -53 dB |
-| One trip, a track per stage, Live's clip and fader rules | 66 to 78 s | **-81.9 dB**, every stem exact but one bus |
+| One trip, a track per stage, Live's clip and fader rules | 66 to 82 s | **-81.9 dB**, every stem exact but one bus |
+| Live plays the tracks' own clips; its files are renamed into the cache | 62 s | -81.9 dB |
 | The same again, nothing changed | 0.2 s (all from the cache) | |
 
-A cold render is still slower than Live's own (Live renders each track of a patch set in a pass of its own, and
-the export dialog costs about 10 s). The gain is after an edit: only the stages behind the edit are rendered.
+A cold render is still slower than Live's own. Where a trip's time goes now (measured): 4 s to build the patch
+set, 8 to 10 s for Live to open it, 13 to 15 s of export dialog before the first file, half a second per track,
+and 10 to 14 s to open the song again. Stages in a row on one track that all go to Live are one stage, one track. The gain is after an
+edit, and with variants: only the stages behind an edit are rendered, and many states share one trip.
 
 ## Plug-in hosting
 
@@ -73,6 +91,18 @@ the export dialog costs about 10 s). The gain is after an edit: only the stages 
   `.../PostFxOut`. A name Live does not know is not an error: the track is silent.
 - An instrument or a MIDI effect on an audio track makes Live quit when it loads the set. The builder refuses to
   make such a set.
+- A track names itself by its number inside its own devices (a drum rack's chains play into the rack's return
+  chain as `AudioOut/Track.<id>/DeviceIn.0.R0,ChainIn`). A copy with a new number must carry those along, or the
+  chains play past the return chain.
+- Saving a set changes its file without changing its sound: Live gives presets and file references new numbers,
+  counts takes, notes what was last selected, and a plug-in that zips its state (Kilohearts) zips it with the time
+  of day. Fingerprints are made of a print without all that (`importer.stable`), and a track's print leaves its
+  devices out. Before, every trip to Live (which saves the song first) emptied the cache for the next render.
+- Live opens a set by name, and the rig looks a name up in every project's folder: patch sets are named after
+  their folder (`lab_dawpatch_<tag>_a`), or Live opens another project's old one.
+- Live analyses every audio file it has not seen (it writes an .asd beside it), about 2 s for two minutes of
+  audio, and the export waits for it. Audio of ours that Live has to hear is written into the cache once, so its
+  .asd is there the next time; a track's own clips are played by Live itself.
 - An export runs plug-ins in offline mode, and they have already run in the open set: we give each one a second
   of silence first.
 - Plug-in delay is compensated by what the plug-in reports at Live's device rate (48 kHz), not the export rate.
@@ -107,10 +137,24 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
 - Tracks with automation (mixer or device): the plan names them (`whole`), the render does not handle them yet.
 - Plug-ins not yet matching: Serum 2 (its controller state is not applied), SSL FlexVerb, Supermassive as VST2.
 
+## Songs checked against Live (`zpkt daw check PROJECT --song`)
+
+| Song | What is in it | Main against Live's own export |
+|---|---|---|
+| HW003 drums (56 tracks, 132 s) | plain audio clips, drum rack, 13 Live stages, sidechains, groups | -81.9 dB; every stem exact but one bus (-76 dB) |
+| Mossy r1 s01 a (4 tracks, 124 s) | MIDI only, a 909 drum rack, two Serum 2, automated faders | as close as Live is to itself (Live's two takes of the drums differ by -14.4 dB, ours from Live's by -14.3 dB) |
+
+When something differs, the check has Live export the same again: an instrument with something random in it
+differs from itself, and then the verdict is "same sound (Live does not repeat itself)" if the level in every band
+is as close as Live's own two takes are.
+
 ## Known gaps
 
-Automation and the whole-track fallback are not built. Sends and returns are wired but no song with a send that
-is up has been checked yet. Clips shorter than 8 ms and rates other than 44.1 kHz are not measured.
+Automation of a fader, a track delay and a frozen track are Live's: such a track goes to Live as one stem with its
+own mixer (`Render._whole`). Automation of a device keeps the device with Live. Not done: a track that takes its
+input from another track's output (flagged at import), tempo automation, sends with automation. Sends and returns
+are wired but no song with a send that is up has been checked yet. Clips shorter than 8 ms and rates other than
+44.1 kHz are not measured. Edits cannot move or change clips yet.
 
 ## Modules
 
@@ -120,6 +164,7 @@ is up has been checked yet. Clips shorter than 8 ms and rates other than 44.1 kH
 | `importer` | `.als` to project |
 | `plan` | stages, coverage |
 | `render` | jobs, cache, parallel run, mixing |
+| `edits` | edits to a project and the variants of a render |
 | `host`, `vst2`, `vst3` | plug-in hosting |
 | `livepatch` | patch sets and the door to Live |
 | `validate`, `trust` | our sound against Live's; which plug-ins are ours |

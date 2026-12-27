@@ -258,7 +258,8 @@ def test_a_plug_in_of_ours_behind_a_stage_of_lives_is_given_to_live(project: Pro
     project.track("a")["devices"] = [device(0, "live", "Eq8"), device(1, "vst2", "LFOTool")]
     merged = Render(project, 0.0, 2.0, rate=RATE)
     merged.pre(project.track("a"))
-    assert sorted(j["kind"] for j in merged.jobs.values()) == ["clips", "live", "live"]
+    assert sorted(j["kind"] for j in merged.jobs.values()) == ["clips", "live"]  # and as one stage: one track
+    assert next(j["devices"] for j in merged.jobs.values() if j["kind"] == "live") == [0, 1]
     apart = Render(project, 0.0, 2.0, rate=RATE, merge=False)
     apart.pre(project.track("a"))
     assert sorted(j["kind"] for j in apart.jobs.values()) == ["clips", "live", "ours"]
@@ -316,3 +317,89 @@ def test_a_project_is_imported_again_when_its_set_has_changed(tmp_path: Path, mo
     assert cli._current("s").tempo == 120
     write(140)
     assert cli._current("s").tempo == 140
+
+
+def test_an_edit_changes_the_project_and_is_kept_in_it(project: Project) -> None:
+    from zpkt.daw import edits
+
+    project.save()
+    edits.keep(project, ["a.volume=-6dB", "b.pan=-1", "b.on=off"])
+    again = Project.load(project.dir)
+    assert again.track("a")["volume"] == pytest.approx(0.501187)
+    assert again.track("b")["pan"] == -1.0 and again.track("b")["on"] is False
+    assert again.data["edits"] == ["a.volume=-6dB", "b.pan=-1", "b.on=off"]
+    with pytest.raises(RuntimeError):
+        edits.change(project, "nobody.volume=1")
+    with pytest.raises(RuntimeError):
+        edits.change(project, "a.colour=red")
+
+
+def test_variants_share_one_run_and_what_they_have_in_common(project: Project) -> None:
+    from zpkt.daw import edits
+
+    render = Render(project, 0.0, 2.0, rate=RATE)
+    wanted = edits.variants(["a.volume=0.25,0.125"], ["as is"])
+    assert [label for label, _ in wanted] == ["as is", "a.volume=0.25", "a.volume=0.125"]
+    forks = [render.fork(edits.apply(project, lines)) for _label, lines in wanted]
+    made = [fork.post(fork.project.main) for fork in forks]
+    assert len(set(made)) == 3 and project.track("a")["volume"] == 0.5  # the project itself is untouched
+    done = render.run([], extra=[fp for fp in made if fp])
+    clips = [j for j in render.jobs.values() if j["kind"] == "clips"]
+    assert len(clips) == 2 and done["counts"]["jobs"] == 2 + 3 + 3  # two clips once, three faders, three sums
+    levels = [float(np.abs(render.load(fp)).sum()) for fp in made if fp]
+    assert levels[0] > levels[1] > levels[2]
+
+
+def test_a_check_of_silence_earns_no_trust(tmp_path: Path) -> None:
+    silent = np.zeros((2, 100), dtype=np.float32)
+    result = validate.compare(silent, silent)
+    assert validate.judge(result, result) == "silent"
+    row = {"device": "Verb", "kind": "vst3", "track": "a", "index": 0, "start": 0.0, "end": 4.0, "verdict": "silent"}
+    book = trust.update([row], tmp_path / "trust.json")
+    assert book["Verb (vst3)"]["ours"] is False and book["Verb (vst3)"]["worst"] == "unchecked"
+    book = trust.update([{**row, "track": "b", "verdict": "exact"}], tmp_path / "trust.json")
+    assert book["Verb (vst3)"]["ours"] is True
+
+
+def test_patch_sets_are_named_after_their_folder(tmp_path: Path) -> None:
+    from zpkt.daw import livepatch
+
+    here, there = livepatch.patch_names(tmp_path / "a"), livepatch.patch_names(tmp_path / "b")
+    assert len({*here, *there}) == 4 and all(livepatch.is_patch(n) for n in (*here, *there))
+    assert not livepatch.is_patch("song_x") and not livepatch.is_patch(None)
+
+
+def test_a_copied_track_keeps_pointing_at_itself() -> None:
+    import xml.etree.ElementTree as ET
+
+    from zpkt.daw import livepatch
+
+    track = ET.fromstring(
+        "<MidiTrack Id='1'><A><Target Value='AudioOut/Track.1/DeviceIn.0.R0,ChainIn'/></A>"
+        "<B><Target Value='AudioIn/Track.12/PostFxOut'/></B><C><Target Value='AudioOut/Main'/></C></MidiTrack>"
+    )
+    builder = object.__new__(livepatch.Builder)
+    builder.next_id, builder.next_track = 5000, 1003
+    assert builder._fresh(track) == "1003"
+    values = [e.get("Value") for e in track.iter("Target")]
+    assert values == ["AudioOut/Track.1003/DeviceIn.0.R0,ChainIn", "AudioIn/Track.12/PostFxOut", "AudioOut/Main"]
+
+
+def test_two_unrelated_takes_of_lives_are_judged_by_their_bands_alone() -> None:
+    ours = {"residual_db": 4.5, "band_max_db": 0.19, "envelope": 0.52}
+    assert validate.judge(ours, {"residual_db": 1.3, "band_max_db": 0.17, "envelope": 0.93}).startswith("same sound")
+    assert validate.judge(ours, {"residual_db": -14.0, "band_max_db": 0.17, "envelope": 0.93}).startswith("differs")
+    loud = {"residual_db": 2.9, "band_max_db": 7.5, "envelope": 1.0}
+    assert validate.judge(loud, {"residual_db": 1.3, "band_max_db": 0.17, "envelope": 0.93}).startswith("differs")
+
+
+def test_saving_the_set_again_does_not_change_a_fingerprint() -> None:
+    from zpkt.daw import importer
+
+    before = b'<PluginDevice Id="3"><VstPreset Id="541"><Buffer>abcd</Buffer></VstPreset><TakeCounter Value="5" /></PluginDevice>'
+    after = b'<PluginDevice Id="3"><VstPreset Id="543"><Buffer>abcd</Buffer></VstPreset><TakeCounter Value="6" /></PluginDevice>'
+    other = b'<PluginDevice Id="3"><VstPreset Id="541"><Buffer>abce</Buffer></VstPreset><TakeCounter Value="5" /></PluginDevice>'
+    assert importer.stable(before) == importer.stable(after) != importer.stable(other)
+    zipped = b'<ProcessorState>\n\t0100504B0304140008080800950C9B5D0000\n\t1111</ProcessorState><LastSelectedTimeableIndex Value="3" />'
+    rezipped = b'<ProcessorState>\n\t0100504B03041400080808004E0C9B5D0000\n\t1111</ProcessorState><LastSelectedTimeableIndex Value="9" />'
+    assert importer.stable(zipped) == importer.stable(rezipped) != importer.stable(zipped.replace(b"1111", b"1112"))

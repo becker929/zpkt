@@ -9,6 +9,7 @@ back to it exactly as they were saved. What the engine cannot yet carry over is 
 
 from __future__ import annotations
 
+import copy
 import gzip
 import re
 import xml.etree.ElementTree as ET
@@ -116,6 +117,24 @@ def _targets(elem: ET.Element) -> set[str]:
     return {e.attrib["Id"] for e in elem.iter("AutomationTarget")}
 
 
+def stable(xml: bytes) -> str:
+    """A print of a track's or a device's XML that stays the same when Live saves the set again. Live gives new
+    numbers to presets and file references on every save, counts takes and notes what was last selected; none of
+    that is sound, and a fingerprint made of it would throw the cache away each time the set is saved."""
+    xml = re.sub(rb' Id="-?\d+"', b"", xml)
+    xml = re.sub(rb'<(TakeCounter|LastSelected\w+) Value="-?\d+"', rb"<\1", xml)  # counters and what was last clicked
+    xml = re.sub(rb"\s+", b"", xml)
+    # A plug-in that keeps its state as a zip (Kilohearts) zips it anew on every save: the same bytes, another time
+    # of day in each zip header (the local one, 504B0304, and the directory's, 504B0102).
+    xml = re.sub(rb"(504B0304[0-9A-F]{12}|504B0102[0-9A-F]{16})[0-9A-F]{8}", rb"\g<1>00000000", xml)
+    return sha(xml)
+
+
+def role_of(project: Project, device: dict[str, Any]) -> str:
+    """`role` of a project's device (projects imported before the role was kept read it from the device's XML)."""
+    return device.get("role") or role(ET.fromstring(project.blob(device["xml"])))
+
+
 def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) -> dict[str, Any]:
     xml = ET.tostring(dev)
     out: dict[str, Any] = {
@@ -125,7 +144,9 @@ def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) 
         "on": _v(dev, "On/Manual", "true") == "true",
         "index": index,
         "xml": project.put(xml),
+        "print": stable(xml),
         "automated": bool(_targets(dev) & automated),
+        "role": role(dev),
     }
     vst2, vst3, au = dev.find("PluginDesc/VstPluginInfo"), dev.find("PluginDesc/Vst3PluginInfo"), None
     if dev.tag == "AuPluginDevice":
@@ -238,6 +259,17 @@ def _out(track: ET.Element) -> str:
     return {"AudioOut/Main": "main", "AudioOut/GroupTrack": "group"}.get(target, "none")
 
 
+def _bare(track: ET.Element) -> ET.Element:
+    """The track without its devices. Each device has a print of its own, and a device that is off or only measures
+    is no part of the sound: one of them (a meter that zips its state with the time of day) would otherwise change
+    the track's print on every save."""
+    bare = copy.deepcopy(track)
+    devices = bare.find("DeviceChain/DeviceChain/Devices")
+    for dev in list(devices) if devices is not None else []:
+        devices.remove(dev)  # type: ignore[union-attr]
+    return bare
+
+
 def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
     chain = elem.find("DeviceChain")
     mixer = chain.find("Mixer") if chain is not None else None
@@ -277,6 +309,7 @@ def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
         "clips": sorted(clips, key=lambda c: c["start"]),
         "devices": devices,
         "xml": project.put(ET.tostring(elem)),
+        "print": stable(ET.tostring(_bare(elem))),
         "flags": flags,
     }
 
