@@ -25,8 +25,15 @@ from zpkt.daw import vst2
 BLOCK = 512
 LIVE_DEVICE_RATE = 48000  # Live compensates a plug-in's delay as reported at its audio device's rate, not the export's
 SETTLE_S = 0.5  # main run loop time a plug-in gets to take its state in
-WARM_S = 1.0  # silence a plug-in is run on, transport stopped, before the render: in Live the engine is always
-# running, so a plug-in's smoothed settings have arrived by the time an export starts (measured on Dist COLDFIRE)
+# Silence a plug-in is run on, transport stopped, before the render: in Live the engine is always running, so a
+# plug-in's smoothed settings have arrived by the time an export starts (measured on Dist COLDFIRE). How long is
+# not a thing to get right: a plug-in with a motion that runs from when it was loaded (Supermassive) stands
+# somewhere else in it at each load of Live's. One fresh take of the VST2 was closest to ours with 2.06 to 2.09 s;
+# two fresh takes of the VST3, whose motion there takes 2 s, lay 0.65 s apart in it (ours matches the one to
+# -25 dB with 0.25 s or 2.25 s, the other to -14 dB with 0.9 s or 2.9 s). About two seconds it is.
+WARM_S = 2.07
+LEAD_FRAMES = 4608  # silence Live runs a plug-in on between its reset and an export's first sample (`lead_in`)
+VERSION = 3  # raise it when a hosted plug-in's sound changes: what the host rendered before is then left behind
 SILENCE_BLOCK = 512  # Live's silence behind a plug-in is decided a block of this many samples at a time
 SILENCE_PEAK = 1e-5  # -100 dB: a block that stays under it is quiet (`live_silence`)
 NAME_BYTES = 28  # a program's name in the parameter-style state a set keeps for a VST2 without chunks
@@ -90,6 +97,17 @@ def live_silence(out: np.ndarray) -> np.ndarray:
     return np.where(keep, out, np.zeros((), dtype=out.dtype))
 
 
+def lead_in(tempo: float, start_beat: float, rate: int) -> tuple[int, float]:
+    """The silence a plug-in runs on before the first sample of a render, as (frames, the beat it starts at).
+
+    Measured (27 December 2026, SSL FlexVerb as a VST2, a reverb whose motion starts when the plug-in is reset):
+    four separate loads of Live's export the same samples, and our host makes those samples when the plug-in has
+    run on 4608 samples of silence (nine blocks of 512) after its reset: -19.6 dB without them, -32.6 dB with 4096,
+    -38.4 dB with 4352 or 4864, exact with 4608, on two tracks. Whether the transport is called playing during
+    them makes no difference to it. A plug-in that keeps no motion of its own sounds the same either way."""
+    return LEAD_FRAMES, start_beat - LEAD_FRAMES * tempo / 60.0 / rate
+
+
 class Hosted:
     """A device open in a host. `transport` is true when the plug-in is told the tempo and position."""
 
@@ -122,7 +140,13 @@ class HostedVst2(Hosted):
         self.is_instrument = self.fx.is_synth
         kind = device.get("state_kind", "FBCh")
         if state and self.fx.has_chunks and kind in ("FBCh", "FPCh"):
-            self.fx.set_chunk(state, program=kind == "FPCh")
+            # Twice. Supermassive (VST2) starts out from memory it never wrote: the first one a process loads and
+            # a later one, which finds what the one before it left there, differed for their first three seconds
+            # (-5.7 dB in the first), and so did the same render from one run to the next. Given its state a
+            # second time it starts the same way every time (27 December 2026: 72 renders of three of them, 8 and
+            # 10 at once, in new and in used processes, all the same; before, the same render came out in two ways).
+            for _ in range(2):
+                self.fx.set_chunk(state, program=kind == "FPCh")
         elif state and self.fx.params:
             size = NAME_BYTES + 4 * self.fx.params
             at = int(device.get("program", 0)) * size + NAME_BYTES
@@ -141,6 +165,9 @@ class HostedVst2(Hosted):
         delay = self.delay
         total = frames + delay
         fed = _stereo(audio, total) if audio is not None else None
+        lead, lead_beat = lead_in(tempo, start_beat, self.rate)
+        if lead:
+            self.fx.process(frames=lead, tempo=tempo, start_beat=lead_beat)
         out = self.fx.process(
             fed, frames=total, midi=_events(notes, tempo, self.rate), tempo=tempo, start_beat=start_beat
         )
@@ -175,6 +202,9 @@ class HostedVst3(Hosted):
         total = frames + delay
         fed = _stereo(audio, total) if audio is not None else None
         events = [(frame, data[1], float(data[2]), data[0] == 0x90) for frame, data in _events(notes, tempo, self.rate)]
+        lead, lead_beat = lead_in(tempo, start_beat, self.rate)
+        if lead:
+            self.fx.process(frames=lead, tempo=tempo, start_beat=lead_beat)
         out = self.fx.process(fed, frames=total, notes=events, tempo=tempo, start_beat=start_beat)
         if fed is not None:
             out = live_silence(out)

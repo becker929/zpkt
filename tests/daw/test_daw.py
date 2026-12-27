@@ -478,6 +478,94 @@ def test_a_patch_set_stores_its_range_as_its_time_selection(tmp_path: Path, monk
     assert stored == ["32", "96.5"] and saved == [tmp_path / "p.als"]
 
 
+def test_our_render_is_judged_among_several_takes_of_lives() -> None:
+    rng = np.random.default_rng(3)
+    dry = rng.standard_normal((2, RATE)).astype(np.float32) * 0.2
+
+    def take(seed: int) -> np.ndarray:  # the same sound with a motion of its own: no two takes share their samples
+        wobble = np.random.default_rng(seed).standard_normal((2, RATE)).astype(np.float32) * 0.05
+        return dry + wobble
+
+    takes = [take(1), take(2), take(3)]
+    ours, itself = validate.among(take(9), takes, RATE)
+    assert len(ours["to_takes"]) == 3 and len(itself["pairs"]) == 3  # each take of Live's, and each pair of them
+    assert itself["residual_db"] == max(p["residual_db"] for p in itself["pairs"]) > validate.CLOSE_DB
+    assert itself["band_max_db"] == max(p["band_max_db"] for p in itself["pairs"])  # Live at its furthest from Live
+    assert itself["envelope"] == min(p["envelope"] for p in itself["pairs"])
+    assert ours["band_max_db"] == float(np.median([t["band_max_db"] for t in ours["to_takes"]]))  # ours: the middle
+    assert validate.judge(ours, itself).startswith("same sound")
+    louder, itself = validate.among(take(9) * 2.0, takes, RATE)  # 6 dB up in every band: not the same sound
+    assert validate.judge(louder, itself).startswith("differs")
+    # A plug-in Live repeats to the sample is judged by the samples: one take of Live's that ours equals is enough.
+    exact, itself = validate.among(takes[1], [takes[1], takes[1]], RATE)
+    assert validate.judge(exact, itself) == "exact" and itself["residual_db"] == float("-inf")
+    near, itself = validate.among(take(9), [takes[1], takes[1]], RATE)
+    assert validate.judge(near, itself) == "differs"
+
+
+def test_a_check_asks_live_for_as_many_takes_as_it_is_told_and_every_second_is_a_second_export(
+    project: Project,
+) -> None:
+    project.data["tracks"][0]["devices"] = [device(0, "vst3", "d", path="/x.vst3", role="audio")]
+    render = Render(project, 0.0, 2.0, rate=RATE)
+    jobs = render.plugin_check(project.track("a"), 0, None, 3)
+    assert list(jobs) == ["ours", "live", "live2", "live3"] and len(set(jobs.values())) == 4
+    assert [render.jobs[jobs[k]]["take"] for k in ("live", "live2", "live3")] == [0, 1, 2]
+    # Each take waits for the one before: another trip, so another load of Live's.
+    assert jobs["live"] in render.jobs[jobs["live2"]]["deps"] and jobs["live2"] in render.jobs[jobs["live3"]]["deps"]
+    assert list(render.plugin_check(project.track("a"), 0)) == ["ours", "live", "live2"]
+
+
+def test_a_plugin_with_a_motion_of_its_own_gets_more_takes_before_it_is_called_different(
+    project: Project, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Three takes say little about how far a plug-in's own motion carries it. Ours outside their spread is not
+    yet a difference: Live is asked for five, and the ten pairs decide."""
+    from zpkt.daw import trust
+
+    monkeypatch.setattr(trust, "FILE", tmp_path / "trust.json", raising=False)
+    monkeypatch.setattr(trust, "update", lambda _results: None)
+    project.data["tracks"][0]["devices"] = [device(0, "vst3", "d", path="/x.vst3", role="audio")]
+    dry = np.random.default_rng(3).standard_normal((2, 3 * RATE)).astype(np.float32) * 0.2
+    levels = {"ours": 1.26, 0: 1.0, 1: 1.0, 2: 1.0, 3: 1.26, 4: 0.8}  # the motion: 2 dB up, 2 dB down
+
+    def take(which: Any, frames: int) -> np.ndarray:
+        wobble = np.random.default_rng(7 + list(levels).index(which)).standard_normal((2, frames)) * 0.02
+        return (dry[:, :frames] * levels[which] + wobble).astype(np.float32)
+
+    class Hosted(Render):  # our own render of the plug-in is there already: no plug-in is loaded in a test
+        def plugin_check(self, *args: Any, **more: Any) -> dict[str, str]:
+            jobs = super().plugin_check(*args, **more)
+            if not self.have(jobs["ours"]):
+                self.keep(jobs["ours"], take("ours", self.frames))
+            return jobs
+
+    asked: list[list[int]] = []
+
+    class Door:
+        def close(self) -> None:
+            pass
+
+        def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+            asked.append([job["take"] for job in jobs])
+            for job in jobs:
+                render.keep(job["fp"], take(job["take"], render.frames))
+
+    monkeypatch.setattr(validate, "Render", Hosted)
+    (found,) = validate.plugins(project, ["a"], 0.0, 2.0, live=Door(), rate=RATE)["results"]
+    assert asked == [[0], [1], [2], [3], [4]]  # three takes, and two more when ours lay outside them
+    assert found["takes"] == 5 and len(found["live_itself"]["pairs"]) == 10
+    assert found["verdict"].startswith("same sound")
+    levels["ours"] = 4.0  # 12 dB up: outside twice the spread of five takes too (their furthest pair: 4 dB)
+    asked.clear()
+    (found,) = validate.plugins(project, ["a"], 0.0, 3.0, live=Door(), rate=RATE)["results"]
+    assert len(asked) == 5 and found["takes"] == 5 and found["verdict"].startswith("differs")
+    levels.update({"ours": 1.0, 3: 1.0, 4: 1.0})  # within three takes: no more are asked for
+    asked.clear()
+    (found,) = validate.plugins(project, ["a"], 0.0, 4.0, live=Door(), rate=RATE)["results"]
+    assert asked == [[0], [1], [2]] and found["takes"] == 3 and found["verdict"].startswith("same sound")
+
+
 def test_two_unrelated_takes_of_lives_are_judged_by_their_bands_alone() -> None:
     ours = {"residual_db": 4.5, "band_max_db": 0.19, "envelope": 0.52}
     assert validate.judge(ours, {"residual_db": 1.3, "band_max_db": 0.17, "envelope": 0.93}).startswith("same sound")

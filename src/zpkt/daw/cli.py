@@ -84,6 +84,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--song", action="store_true", help="Main and every stem against Live's own export of the set")
     c.add_argument("--no-stems", action="store_true", help="with --song: Main only")
     c.add_argument("--plugins", action="store_true", help="check each hosted plug-in on the tracks named (or all)")
+    c.add_argument("--takes", type=int, default=3, help="with --plugins: how often Live renders each (default 3)")
     c.add_argument("--track", action="append", help="a track to check (repeat)")
     span(c)
     c = sub.add_parser("trust", help="which plug-ins the engine hosts itself")
@@ -280,7 +281,9 @@ def _check(args: argparse.Namespace) -> int:
         elif args.plugins:
             plan.use_trust(None)
             names = args.track or _hosted_tracks(project)
-            done = validate.plugins(project, names, args.start, end, live=livepatch.Door(), rate=args.rate, log=run.log)
+            done = validate.plugins(
+                project, names, args.start, end, live=livepatch.Door(), rate=args.rate, log=run.log, takes=args.takes
+            )
             results = done["results"]
         else:
             if not args.track:

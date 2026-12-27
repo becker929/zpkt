@@ -27,6 +27,8 @@ from zpkt.daw.render import LiveDoor, Render
 LEDGER = "validation.json"
 MAX_SHIFT = 4096
 SILENT = "silent"
+TAKES = 3  # how often a plug-in check has Live render the same thing: three takes are three pairs to judge by
+MORE_TAKES = 5  # asked of Live before a plug-in with a motion of its own is called different: ten pairs
 UNRELATED_DB = -6.0
 EXACT_DB, INAUDIBLE_DB, CLOSE_DB = -90.0, -60.0, -30.0
 
@@ -126,7 +128,9 @@ def bands(ref: np.ndarray, ours: np.ndarray, rate: int) -> dict[str, float]:
 def judge(ours: dict[str, Any], itself: dict[str, Any] | None) -> str:
     """The verdict in words. A plug-in that does not repeat itself in Live (a reverb with its own motion, a synth
     with free oscillators) cannot be matched sample for sample by anyone: it is judged by its sound, against how
-    far Live's two renders are from each other."""
+    far Live's own takes are from each other (`among`). A few takes cannot say exactly how far Live strays from
+    itself, so ours may be up to twice as far from them as their own furthest pair: in the level of each
+    third-octave band (at least 0.5 dB) and in how unlike the loudness curves are (at least 0.02)."""
     if ours.get("note") == "both silent":
         return SILENT  # nothing played: nothing was compared, and nobody earns trust by it
     if ours["residual_db"] < EXACT_DB:
@@ -135,13 +139,11 @@ def judge(ours: dict[str, Any], itself: dict[str, Any] | None) -> str:
         return "inaudible"
     if itself and itself["residual_db"] > CLOSE_DB:  # Live does not repeat itself here
         slack_db = max(0.5, 2 * itself.get("band_max_db", 0.0))
+        unlike = max(0.02, 2 * (1 - itself.get("envelope", 1)))
         # Two takes of Live's that have nothing in common sample for sample (a synth with free oscillators) do not
-        # share a loudness curve either, and one pair of takes cannot say how far apart curves may be: then only
-        # the level in each band is judged.
+        # share a loudness curve either: then only the level in each band is judged.
         unrelated = itself["residual_db"] > UNRELATED_DB
-        if ours.get("band_max_db", 99) <= slack_db and (
-            unrelated or ours.get("envelope", 0) >= min(0.99, itself.get("envelope", 1) - 0.01)
-        ):
+        if ours.get("band_max_db", 99) <= slack_db and (unrelated or 1 - ours.get("envelope", 0) <= unlike):
             return "same sound (Live does not repeat itself)"
         return "differs (and Live does not repeat itself)"
     if ours["residual_db"] < CLOSE_DB:
@@ -332,20 +334,60 @@ def plugins(
     live: LiveDoor,
     rate: int = 44100,
     log: Any = None,
+    takes: int = TAKES,
 ) -> dict[str, Any]:
     """Check every hosted plug-in on the named tracks: the plug-in in our host against the same plug-in in Live,
-    both fed the signal that really reaches it, and Live against itself. Results go to the ledger under
-    "plugin|<track>|<index>|<range>"."""
+    both fed the signal that really reaches it, and Live against itself (`takes` separate loads of Live's).
+    Results go to the ledger under "plugin|<track>|<index>|<range>"."""
     was = plan._trusted
     plan.use_trust(None)  # a check runs every plug-in in our host, trusted or not: that is how one earns trust
     try:
-        return _plugins(project, names, start, end, live=live, rate=rate, log=log)
+        return _plugins(project, names, start, end, live=live, rate=rate, log=log, takes=takes)
     finally:
         plan.use_trust(was)
 
 
+def measured(ref: np.ndarray, ours: np.ndarray, rate: int) -> dict[str, Any]:
+    """`compare`, and where both sides sound also `bands`."""
+    found = compare(ref, ours)
+    if found.get("note") is None:
+        found.update(bands(ref, ours, rate))
+    return found
+
+
+def among(ours: np.ndarray, takes: Sequence[np.ndarray], rate: int) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Our render among Live's takes of the same thing, as (ours, itself) for `judge`. `ours` is our render against
+    Live's first take, with the residual of the take it is closest to and, for the measures of the sound, the
+    middle value over all takes ("to_takes" has each). `itself` is the two takes of Live's that are furthest
+    apart, measure by measure ("pairs" has each pair): how far anything that is Live's can be from Live."""
+    to_takes = [measured(take, ours, rate) for take in takes]
+    pairs = [measured(a, b, rate) for i, a in enumerate(takes) for b in takes[i + 1 :]]
+    short = ("residual_db", "band_max_db", "envelope")
+    result = dict(to_takes[0], to_takes=[{k: m.get(k) for k in short} for m in to_takes])
+    result["residual_db"] = min(m["residual_db"] for m in to_takes)
+    sounding = [m for m in to_takes if "band_max_db" in m]
+    if sounding and "band_max_db" in result:
+        result["band_max_db"] = float(np.median([m["band_max_db"] for m in sounding]))
+        result["envelope"] = float(np.median([m["envelope"] for m in sounding]))
+    itself: dict[str, Any] = {"pairs": [{k: m.get(k) for k in short} for m in pairs]}
+    itself["residual_db"] = max(m["residual_db"] for m in pairs)
+    apart = [m for m in pairs if "band_max_db" in m]
+    if apart:
+        itself["band_max_db"] = max(m["band_max_db"] for m in apart)
+        itself["envelope"] = min(m["envelope"] for m in apart)
+    return result, itself
+
+
 def _plugins(
-    project: Project, names: Sequence[str], start: float, end: float, *, live: LiveDoor, rate: int, log: Any
+    project: Project,
+    names: Sequence[str],
+    start: float,
+    end: float,
+    *,
+    live: LiveDoor,
+    rate: int,
+    log: Any,
+    takes: int = TAKES,
 ) -> dict[str, Any]:
     render = Render(project, start, end, rate=rate, live=live, log=log, merge=False)  # ours stays ours: the test
     checks: list[tuple[dict[str, Any], dict[str, Any], dict[str, str]]] = []
@@ -369,22 +411,40 @@ def _plugins(
                     kind = importer.role_of(project, device)
                     if kind != "audio" and not (plan.source(track) == "midi" and render.pre(track)):
                         continue  # an instrument with no notes in this range: nothing to compare, and no probe fits it
-                    checks.append((track, device, render.plugin_check(track, index, probe)))
+                    checks.append((track, device, render.plugin_check(track, index, probe, takes)))
     wanted = [fp for _t, _d, jobs in checks for fp in jobs.values()]
     done = render.run([], extra=wanted)
+
+    def judged(jobs: dict[str, str]) -> tuple[dict[str, Any], dict[str, Any]]:
+        result, itself = among(
+            render.heard(jobs["ours"]), [render.heard(fp) for k, fp in jobs.items() if k != "ours"], rate
+        )
+        result.update(verdict=judge(result, itself), takes=len(jobs) - 1)
+        return result, itself
+
+    found = [judged(jobs) for _t, _d, jobs in checks]
+    # A plug-in with a motion of its own starts each take somewhere else in it, and three takes say little about
+    # how far that carries it (a reverb of HW003: the level of a band moves by up to 1.5 dB with where its 2 s
+    # motion stands; three takes of Live's happened to lie within 0.41 dB). Before such a one is called
+    # different, Live is asked for more takes.
+    unsure = [i for i, (r, _i) in enumerate(found) if r["verdict"].startswith("differs (and") and takes < MORE_TAKES]
+    if unsure:
+        say = log or (lambda _line: None)
+        say(f"check {len(unsure)} not within Live's own spread of {takes} takes: asking Live for {MORE_TAKES}")
+        for i in unsure:
+            track, device, _jobs = checks[i]
+            checks[i] = (track, device, render.plugin_check(track, device["index"], probe, MORE_TAKES))
+        more = render.run([], extra=[fp for i in unsure for fp in checks[i][2].values()])
+        for key in ("ours", "live", "light", "waves"):
+            done["counts"][key] += more["counts"][key]
+        done["seconds"] = round(done["seconds"] + more["seconds"], 1)
+        for i in unsure:
+            found[i] = judged(checks[i][2])
     book = ledger(project)
     out = []
-    for track, device, jobs in checks:
-        ref, ours, again = (render.heard(jobs[k]) for k in ("live", "ours", "live2"))
-        result = compare(ref, ours)
-        itself = compare(ref, again)
-        if result.get("note") is None:
-            result.update(bands(ref, ours, rate))
-        if itself.get("note") is None:
-            itself.update(bands(ref, again, rate))
+    for (track, device, _jobs), (result, itself) in zip(checks, found, strict=True):
         result.update(
-            verdict=judge(result, itself),
-            live_itself={k: itself.get(k) for k in ("residual_db", "band_max_db", "envelope")},
+            live_itself={k: itself.get(k) for k in ("residual_db", "band_max_db", "envelope", "pairs")},
             track=track["name"],
             device=device["name"],
             kind="native" if device.get("native") is not None and device["kind"] == "live" else device["kind"],
