@@ -89,13 +89,24 @@ def clip_frame(beats: float, tempo: float, rate: int) -> int:
     return int(np.ceil(beats * 60.0 / tempo * rate - 1e-6))
 
 
-def edge_fade(rate: int) -> np.ndarray:
-    """Live's default fade-in at a clip edge, sample by sample: a smoothstep over 4 ms, measured from Live's own
-    export of a constant signal (44.1 kHz, Live 12.4): exact at every 32nd sample, straight lines between."""
-    length = int(EDGE_FADE_S * rate)
+def fade_curve(length: int) -> np.ndarray:
+    """A fade-in of Live's over `length` samples, sample by sample: a smoothstep, exact at every 32nd sample with
+    straight lines between (measured from Live's own export of a constant signal, 44.1 kHz, Live 12.4)."""
     knots = np.append(np.arange(0, length, EDGE_STEP), length)
-    u = knots / length
+    u = knots / max(length, 1)
     return np.interp(np.arange(length), knots, 3 * u**2 - 2 * u**3).astype(np.float32)
+
+
+def edge_fade(rate: int) -> np.ndarray:
+    """Live's default fade-in at a clip edge: 4 ms."""
+    return fade_curve(int(EDGE_FADE_S * rate))
+
+
+def drawn_fade(seconds: float, rate: int) -> np.ndarray:
+    """A fade a person drew on a clip (its length is stored in seconds): the same curve as the default edge, over
+    the whole samples in its length (13.333 ms at 44.1 kHz is 587.99 samples: 587). A length of a whole number of
+    samples is not ours: Live makes 4409 of 0.1 s and 882 of 0.02 s (`importer.whole_samples`)."""
+    return fade_curve(int(seconds * rate))
 
 
 def pan_gains(pan: float) -> tuple[float, float]:
@@ -296,12 +307,14 @@ class Render:
         parts: list[tuple[str, float]] = []
         src = plan.source(track)
         if src == "clips":
-            ends = {round(c["end"], 6) for c in track["clips"]}
+            # Only two default edges that meet are crossfaded. A fade drawn on either side keeps the two clips apart:
+            # the earlier one fades to nothing at the seam and the later one starts from nothing there.
+            ends = {round(c["end"], 6) for c in track["clips"] if c.get("edge_out", True)}
             lead = EDGE_FADE_S * self.tempo / 60.0  # a clip that touches the one before is heard 4 ms early
             clips = [  # butt: it starts where another ends; Live crossfades the two before the seam
                 {**c, "butt": butt}
                 for c in track["clips"]
-                for butt in [round(c["start"], 6) in ends]
+                for butt in [c.get("edge_in", True) and round(c["start"], 6) in ends]
                 if c["end"] > self.start and c["start"] - (lead if butt else 0.0) < self.end
             ]
             if clips:
@@ -596,9 +609,27 @@ class Render:
                 room = clip_frame(clip["end"], self.tempo, self.rate) - clip_frame(clip["start"], self.tempo, self.rate)
                 data = np.array(data[:, :room])
                 n = min(len(fade), data.shape[1] // 2)
-                if clip.get("edge_in", True) and not clip.get("butt") and n:
+                if not clip.get("edge_in", True):
+                    # A fade drawn on the clip: from nothing on the clip's first sample, inside the clip.
+                    drawn = drawn_fade(clip["fade_in"], self.rate)[: data.shape[1]]
+                    data[:, : len(drawn)] *= drawn
+                elif not clip.get("butt") and n:
                     data[:, :n] *= fade[:n]
-                if clip.get("edge_out", True) and n and data.shape[1] == room:
+                # A fade out belongs to the clip's end, not to the file's: a file that stops a sample short of the
+                # clip (a clip drawn to the end of its file often ends a hair after it) is faded all the same.
+                if not clip.get("edge_out", True):
+                    # It begins on the first sample at or after (the clip's exact end - its length) and is at
+                    # nothing one sample before its length is up; what is left of the clip is silent.
+                    drawn = drawn_fade(clip["fade_out"], self.rate)
+                    exact_end = clip["end"] * 60.0 / self.tempo * self.rate
+                    begin = int(np.ceil(exact_end - clip["fade_out"] * self.rate - 1e-6)) - clip_frame(
+                        clip["start"], self.tempo, self.rate
+                    )
+                    begin = max(begin, 0)
+                    span = data[:, begin : begin + len(drawn)]
+                    span *= (1.0 - drawn)[: span.shape[1]]
+                    data[:, begin + len(drawn) :] = 0.0
+                elif n:
                     # The fade out begins on the first sample at or after (the clip's exact end - 4 ms): with an
                     # end between two samples that can be one sample before (the last sample - the fade's length).
                     exact_end = clip["end"] * 60.0 / self.tempo * self.rate
@@ -606,9 +637,10 @@ class Render:
                         clip["start"], self.tempo, self.rate
                     )
                     if n == len(fade) and 0 <= begin <= room - n:
-                        data[:, begin : begin + n] *= 1.0 - fade
+                        span = data[:, begin : begin + n]
+                        span *= (1.0 - fade)[: span.shape[1]]
                         data[:, begin + n :] = 0.0
-                    else:  # a clip shorter than two fades: not measured, the fades meet in its middle
+                    elif data.shape[1] == room:  # shorter than two fades: not measured, they meet in its middle
                         data[:, room - n :] *= (1.0 - fade)[len(fade) - n :]
                 if at < 0:
                     data, at = data[:, -at:], 0

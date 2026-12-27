@@ -105,6 +105,11 @@ the trip is made anyway, and inside a trip Live's own EQ costs about a second a 
 to read a file of ours instead. A trip's floor is 18 s for one stage (1.3 s to build, 4 s to open, 12.5 s to
 export) plus 10 to 13 s to bring the song back. So the song gets faster when the master chain is ours, not before.
 
+What drawn fades bought (HW002, nine tracks with them): Live is asked for 9 stages, not 18, and the trip of a cold
+whole-song check went from 34 s (3.2 to build, 6.9 to open, 24.0 to export) to 29 s (2.6, 7.5, 18.6). Three buses
+are now ours end to end, so their stems need no Live at all, fresh: a riser 0.6 s, the transitions bus 4.5 s, the
+hats bus 7.1 s, where each was a trip of about 30 s.
+
 ## Plug-in hosting
 
 | Kind | Host | Notes |
@@ -117,8 +122,22 @@ export) plus 10 to 13 s to bring the song back. So the song gets faster when the
 
 - Clips and notes start on the next whole sample (`ceil`), never the nearest.
 - An unfaded clip edge is not a hard cut: Live fades it over 4 ms with a smoothstep curve, evaluated every 32
-  samples (measured at 44.1 kHz only). The fade in starts on the clip's first sample. The fade out starts on the
+  samples (measured at 44.1 and 48 kHz). The fade in starts on the clip's first sample. The fade out starts on the
   first sample at or after (the clip's exact end - 4 ms), so it can end a sample before the clip does.
+- A fade drawn on a clip is the same curve, longer. Its length is stored in seconds (HW002's are 13.333 ms, not the
+  5 ms a reading in beats would give) and it lasts the whole samples in that: 587 of 587.99. The fade in starts on
+  the clip's first sample; the fade out starts on the first sample at or after (the clip's exact end - its
+  length), and what is left of the clip after it is silent. Measured on 36 lab cases at 44.1 kHz and again at
+  48 kHz, each exact to one step of a 32-bit float (-151 to -173 dB); 13 of them are a test
+  (`tests/daw/data/live_fades.npz`).
+- A drawn fade on either side of a seam keeps the two clips apart: no crossfade, the earlier clip is at nothing on
+  the seam and the later one starts from nothing there (with its own fade, drawn or default).
+- A fade out belongs to the clip's end, not the file's. A clip drawn to the end of its file often ends a hair after
+  it (HW002's risers: 0.002 samples), so the file gives one sample less than the clip holds; Live fades it out all
+  the same. Before this was known such a clip played to its file's end unfaded (a riser was -57 dB from Live's).
+- Not ours, and left to Live (`plain` is false): a drawn fade a whole number of samples long (Live makes 4409
+  samples of 0.1 s but 882 of 0.02 s, and the rule behind that is not found), a fade with its curve bent, fades
+  longer than the clip (Live shortens them).
 - Two clips that touch are crossfaded in the 4 ms before the seam: the earlier fades out, and the later one's file
   fades in from what it holds before the clip's first sample, with the same curve. A clip cut in two therefore
   plays through the cut untouched. Where the later clip's file begins inside those 4 ms, a straight ramp from
@@ -131,7 +150,8 @@ export) plus 10 to 13 s to bring the song back. So the song gets faster when the
   clip's end, and puts the crossfade after the seam instead of before it), and so is a clip shorter than its two
   fades (8 ms): Live shortens the fades. Neither is ours; such clips are Live's (`plain` is false).
 - A clip edge whose beat lands within a rounding error of a whole sample can be one sample later in Live than
-  here (seen only with made-up beat values; a tolerance of a millionth of a sample is ours).
+  here (seen only with made-up beat values: a clip at beat 5.333 at 48 kHz, which is sample 95994 exactly, starts
+  on 95995 in Live; a tolerance of a millionth of a sample is ours).
 - The fader is a plain gain up to +6 dB; at its bottom (-70 dB, shown as -inf) it is silence. The balance is
   sine-shaped: 0 dB in the middle, +3 dB on one side and nothing on the other at either end. Both measured to
   -140 dB.
@@ -228,7 +248,7 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
   Compressor, Limiter, Multiband Dynamics, the instruments and racks. The buses and the master chain of both HW
   songs hold a Saturator, a Glue Compressor or a Limiter, so every render that changes anything still makes one
   trip. Those three are the ones to take over next.
-- Warped clips, clips with explicit fades or pitch, Live's instruments, frozen tracks.
+- Warped clips, clips with pitch, clips whose fades are not measured (above), Live's instruments, frozen tracks.
 - Tracks with automation (mixer or device): the plan names them (`whole`), the render does not handle them yet.
 - Plug-ins not yet matching: Serum 2 (its controller state is not applied), SSL FlexVerb, Supermassive as VST2.
 
@@ -237,7 +257,7 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
 | Song | What is in it | Main against Live's own export |
 |---|---|---|
 | HW003 drums (56 tracks, 132 s) | plain audio clips, drum rack, 7 Live stages (13 at first), sidechains, groups | -80.6 to -89.5 dB; every stem exact but one bus (-76 to -85 dB; Live does not repeat it either) |
-| HW002 pp v1203 (35 tracks, 72 s) | loops laid end to end (239 seams), 18 Live stages, groups, two returns | **exact** (-134 dB), and all 25 stems exact |
+| HW002 pp v1203 (35 tracks, 72 s) | loops laid end to end (239 seams), clips with drawn fades, 9 Live stages (18 before the fades were ours), groups, two returns | **exact** (-102 dB; -134 dB while Live played the clips with drawn fades), 24 of 25 stems exact, one bus inaudible (-85 dB, Live's silence under -100 dB, below) |
 | Mossy r1 s01 a (4 tracks, 124 s) | MIDI only, a 909 drum rack, two Serum 2, automated faders | as close as Live is to itself (Live's two takes of the drums differ by -14.4 dB, ours from Live's by -14.2 dB; Main by -15.7 dB) |
 
 The numbers are with EQ Eight, Utility and the all-dry Saturator in the engine's own version (27 December 2026).
@@ -251,6 +271,12 @@ is as close as Live's own two takes are.
 
 ## Known gaps
 
+Live's silence: behind a hosted plug-in Live plays nothing where the sound stays under about -100 dB (0.00001)
+for a few blocks of 512 samples, and ours plays the quiet sound. Seen on HW002's transitions bus (EQ Eight, then a
+transient shaper, fed by a downlifter at -68 dB): 493 of its 6201 blocks are silent in Live and not here, the bus is
+-84.6 dB from Live's and Main -102 dB. Where both sound, the samples are the same. The rule is not pinned down (a
+block goes silent two or three blocks after the level drops, sooner after the input stops), so it is not ours yet.
+
 The end of the range: a device of Live's that looks ahead (an oversampled Saturator, a Limiter) hears what comes
 after the range when Live exports the song. In a patch set it hears that too when its input is a track of Live's
 in the same set, but a file of ours or one from the cache stops at the end of the range. The last three samples of
@@ -260,7 +286,9 @@ from an empty cache it says -134 dB). Not fixed yet: every job would have to car
 Automation of a fader, a track delay and a frozen track are Live's: such a track goes to Live as one stem with its
 own mixer (`Render._whole`). Automation of a device keeps the device with Live. Not done: a track that takes its
 input from another track's output (flagged at import), tempo automation, sends with automation. Sends and returns
-are wired but no song with a send that is up has been checked yet. Rates other than 44.1 kHz are not measured.
+are wired but no song with a send that is up has been checked yet. At 48 kHz the device lab (165 cases: EQ Eight
+worst -105.6 dB, Utility worst -95.5 dB, both in the DC and 30 Hz corners) and the fade lab (36 cases, exact) are
+measured; a whole song is not, and other rates are not measured at all.
 Edits cannot move or change clips yet.
 
 ## Modules
