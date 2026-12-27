@@ -250,8 +250,8 @@ def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.
     shaped = settings["mono"] or settings["ms_on"] or settings["width"] != 1.0 or settings["bass_mono"]
     if not (shaped or settings.get("dc") or settings["balance"] != 0.0):
         # Only a gain (and switches): one multiplication in single precision, as Live does it. Bit for bit Live's.
-        gain = np.float32(0.0 if settings["mute"] else settings["gain"])
-        return np.stack([left, right]).astype(np.float32) * gain
+        single = np.float32(0.0 if settings["mute"] else settings["gain"])
+        return np.stack([left, right]).astype(np.float32) * single
     mid, side = (left + right) / 2.0, (left - right) / 2.0
     if settings["mono"]:
         side = np.zeros_like(side)
