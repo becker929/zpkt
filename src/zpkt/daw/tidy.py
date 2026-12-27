@@ -9,8 +9,8 @@ A song-length array is 46 MB and a cold render makes thirty of them, so a night 
   folder that holds a set Live refused keeps the set.
 - `refs/<stamp>/`: Live's own exports of a whole-song check. The newest stays, to look at.
 - `lab/<stamp>/`: Live's exports of a device lab (zpkt.daw.lab). The newest stays.
-- `cache/`: the files not used for the longest time, until the cache is under its budget. Anything in it can be made
-  again.
+- `cache/`: until the cache is under its budget, first what the engine made itself (made again in a moment), the
+  file not used for the longest first; what Live made (a trip each) only when none of ours is left.
 
 `renders/` is never touched: those are the files somebody asked for.
 """
@@ -48,9 +48,11 @@ def trim_fast(budget_gb: float | None = None) -> int:
 
 
 def _trim(caches: list[Path], budget_gb: float) -> int:
+    # What Live made (.wav) cost a trip of ten seconds and more; what the engine made itself (.npy) is made again
+    # in a moment. So ours goes first, the oldest first, and Live's only when none of ours is left.
     files = sorted(
         ((f.stat().st_mtime, f.stat().st_size, f) for c in caches if c.is_dir() for f in c.iterdir() if f.is_file()),
-        key=lambda x: x[0],
+        key=lambda x: (x[2].suffix == ".wav", x[0]),
     )
     total, freed = sum(n for _t, n, _f in files), 0
     for _t, n, f in files:
