@@ -119,12 +119,21 @@ What a shorter trip bought (27 December 2026). Two things in a trip were waiting
   without saving and the export is tried again at the steady pace. The door, the checks and the labs use it.
 - **Live asking whether to save the patch set.** Setting the render's range (the loop brace, then Edit > Select
   Loop) left the patch set with changes, so Live asked about them before it opened the next set: 3 to 5 s of
-  prompt, each trip after the first. It need not be set: a set just opened, with nothing selected, exports its
-  whole arrangement, bar 1 to the end of its last clip, whatever loop brace, selection and insert marker its
-  file stores (read off the dialog on seven lab sets). So where the patch set's last clip ends at the render's
-  end and the render starts at 0 (the door asks Live for the set's end), nothing is selected, the patch set
-  stays as it was written, and Live opens the next one without a word (that also saves the second the selecting
-  took). A render that starts inside the song selects as before.
+  prompt, each trip after the first. It need not be set by hand: a set just opened offers its export dialog
+  the time selection its file stores. Not the loop brace, and not the end of its last clip: four copies of one
+  patch set, each with another selection and loop written into its file, offered exactly the selection (also
+  one that reaches a bar past the last clip, and one written backwards). So the builder writes the render's
+  range into the patch set's file as its time selection, the door selects nothing, the patch set stays as it
+  was written, and Live opens the next one without a word (that also saves the second the selecting took). It
+  holds for a part of the song and for a range that ends after the song as well.
+  The export script does not take this on trust: it reads the range the dialog offers and exports nothing if
+  that is not the range asked for (1.2 s to say no); the next try selects by hand as before, and
+  `export_stored_range_differs` goes to the rig's `bench.jsonl`. A range the dialog's fields cannot say (off the
+  sixteenth grid, a bar not counted in quarters) is selected by hand from the start.
+  (A first reading of this, the same day, was wrong: "nothing selected exports the whole arrangement". The
+  songs' files happened to store the whole song as their selection, and the lab sets that should have shown
+  otherwise had the wrong element edited. A render that ended a bar after the song's last clip came back a bar
+  short, the length check stopped it, and that is how it was found.)
 
 | The same trip, `--stay` | Before | Now |
 |---|---|---|

@@ -75,10 +75,18 @@ def export(
     tempo: float | None = None,
     silent_ok: bool = False,
     pace: str = "steady",
+    stored: bool = False,
 ) -> list[Path]:
     """Export [start_beat, start_beat + length_beats) and return the files Live wrote.
 
-    Without a range the dialog keeps Live's own: the loop brace if set, else the whole song.
+    Without a range the dialog keeps Live's own: the time selection, which in a set just opened is the one its
+    file stores (measured 27 December 2026: not the loop brace, and not the end of the last clip).
+
+    `stored` says that the set's file stores this very range as its time selection and that the set was just
+    opened. Nothing is then selected: selecting takes a second and leaves the set with changes, which Live asks
+    about before it opens the next set (3 to 5 s). The script reads the range the dialog offers and exports
+    nothing if it is another (`dialog_range`); the next try selects the range as always. A range the dialog's
+    fields cannot say (off the sixteenth grid, a bar that is not in quarters) is selected as always.
     `mode` is "Main", a track's name (Live adds " <name>" to the file name), "All Individual
     Tracks" or "Selected Tracks Only" (one file per track, `out` as the prefix).
 
@@ -110,19 +118,29 @@ def export(
     if clash := sorted(f.name for f in out.parent.iterdir() if _ours(f, out, mode)):
         stop(f"export: target not empty, {', '.join(clash)} already in {out.parent}")
     args = [str(out), FILE_TYPES[out.suffix.lower()], str(bits), str(sample_rate), "0", mode, "-1"]
+    expect = ""
+    if stored:
+        if start_beat is None or length_beats is None:
+            raise ValueError("stored: give the range the set's file stores")
+        numerator, denominator = client.run("result = [song.signature_numerator, song.signature_denominator]")
+        expect = dialog_range(start_beat, length_beats, int(numerator), int(denominator)) or ""
     error = ""
     try:
         for attempt in range(tries):
             t0 = time.time()
             quick = pace == "quick" and attempt == 0
-            if start_beat is not None and length_beats is not None:
+            trusted = bool(expect) and attempt == 0  # the file's own selection, checked in the dialog
+            if start_beat is not None and length_beats is not None and not trusted:
                 timeops.select(client, start_beat, length_beats)
             try:
-                ui.osa_file(SCRIPT, *args, *(["quick"] if quick else []), timeout=900)
+                tail = ["quick" if quick else "steady", expect] if trusted else (["quick"] if quick else [])
+                ui.osa_file(SCRIPT, *args, *tail, timeout=900)
                 ok = True
             except ui.UiError as exc:
                 ok, error = False, str(exc)[-400:]
-                if quick:
+                if trusted and "range: the dialog offers" in error:
+                    bench.timing("export_stored_range_differs", time.time() - t0, err=error[-120:])
+                elif quick:
                     bench.timing("export_quick_gave_up", time.time() - t0, err=error[-120:])
             if quick and ok:
                 _wait_for_live_to_finish_writing(out.parent, since=t0 - 1)
@@ -146,6 +164,21 @@ def export(
         stop(f"export: nothing written after {tries} tries: {error}")
     finally:
         ui.park_cursor()
+
+
+def dialog_range(start_beat: float, length_beats: float, numerator: int = 4, denominator: int = 4) -> str | None:
+    """[start_beat, start_beat + length_beats) as the export dialog's six fields read it, "bar,beat,sixteenth,
+    bars,beats,sixteenths" (beats 32 to 96 of a 4/4 set: "9,1,1,16,0,0"), or None where the fields cannot say it:
+    a range off the sixteenth grid, or a bar that is not counted in quarters."""
+    if denominator != 4 or numerator < 1 or start_beat < 0 or length_beats <= 0:
+        return None
+    sixteenths = [start_beat * 4, length_beats * 4]
+    if any(abs(x - round(x)) > 1e-6 for x in sixteenths):
+        return None
+    start, length = (round(x) for x in sixteenths)
+    bar = numerator * 4  # sixteenths in a bar
+    fields = [start // bar + 1, start % bar // 4 + 1, start % 4 + 1, length // bar, length % bar // 4, length % 4]
+    return ",".join(str(n) for n in fields)
 
 
 def _ours(f: Path, out: Path, mode: str) -> bool:
