@@ -297,3 +297,22 @@ def test_only_an_audio_device_may_stand_on_an_audio_track() -> None:
     assert importer.role(ET.fromstring("<Operator/>")) == "instrument"
     assert importer.role(ET.fromstring("<MidiArpeggiator/>")) == "midi"
     assert importer.role(ET.fromstring("<Eq8/>")) == "audio"
+
+
+def test_a_project_is_imported_again_when_its_set_has_changed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import gzip
+
+    from zpkt.daw import cli, runs
+
+    def write(tempo: int) -> None:
+        xml = f"<Ableton><LiveSet><Tracks/><MainTrack><DeviceChain><Mixer><Tempo><Manual Value='{tempo}'/></Tempo></Mixer></DeviceChain></MainTrack></LiveSet></Ableton>"
+        (tmp_path / "s.als").write_bytes(gzip.compress(xml.encode()))
+
+    monkeypatch.setattr(runs, "home", lambda: tmp_path / "home")
+    (tmp_path / "home").mkdir()
+    write(120)
+    with pytest.raises(SystemExit):
+        cli.main(["import", str(tmp_path / "s.als"), "--to", str(tmp_path / "p")])
+    assert cli._current("s").tempo == 120
+    write(140)
+    assert cli._current("s").tempo == 140

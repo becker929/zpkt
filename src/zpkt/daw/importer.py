@@ -291,7 +291,7 @@ def from_als(als: str | Path, folder: str | Path, name: str | None = None) -> Pr
     main = live.find("MainTrack")
     tempo = _f(main, "DeviceChain/Mixer/Tempo/Manual", 120.0)
     project = Project.new(folder, name or als.stem, tempo)
-    tracks = [_track(project, t, TRACK_KINDS[t.tag]) for t in live.find("Tracks") or [] if t.tag in TRACK_KINDS]
+    tracks = [_track(project, t, TRACK_KINDS[t.tag]) for t in live.findall("Tracks/*") if t.tag in TRACK_KINDS]
     if main is not None:
         main_track = _track(project, main, "main")
         main_track["id"], main_track["name"] = 0, "Main"

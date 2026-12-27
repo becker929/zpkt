@@ -4,7 +4,8 @@
     zpkt daw list                  the projects on this rig
     zpkt daw plan PROJECT          what the engine does itself and what it still asks of Live
     zpkt daw render PROJECT        render Main (or --track NAME ...) over --start/--end beats
-    zpkt daw check PROJECT         our sound against Live's: --plugins (each hosted plug-in) or --track NAME ...
+    zpkt daw check PROJECT         our sound against Live's: --song (Main and every stem against Live's own export),
+                                   --plugins (each hosted plug-in) or --track NAME ...
     zpkt daw trust                 which plug-ins the engine hosts itself; `trust NAME --ours|--live|--auto`
     zpkt daw status [PROJECT]      what is running, done and failed, with the latest lines
 
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.daw import importer, logbook, plan, runs, trust
-from zpkt.daw.model import Project
+from zpkt.daw.model import Project, sha
 from zpkt.live import config
 
 
@@ -59,6 +60,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--workers", type=int, help="plug-in chains rendered at once (default: the cores, less two)")
     span(c)
     c = project_command("check", "compare our sound with Live's and keep the verdicts")
+    c.add_argument("--song", action="store_true", help="Main and every stem against Live's own export of the set")
+    c.add_argument("--no-stems", action="store_true", help="with --song: Main only")
     c.add_argument("--plugins", action="store_true", help="check each hosted plug-in on the tracks named (or all)")
     c.add_argument("--track", action="append", help="a track to check (repeat)")
     span(c)
@@ -88,6 +91,18 @@ def _import(args: argparse.Namespace) -> int:
     return 0
 
 
+def _current(key: str) -> Project:
+    """The project, imported again first when the set it came from has changed since."""
+    project = runs.find(key)
+    source = project.data.get("source", {})
+    als = Path(source.get("als", ""))
+    if als.is_file() and sha(als.read_bytes()) != source.get("sha"):
+        print(f"{als.name} has changed since the import: importing it again", flush=True)
+        project = importer.from_als(als, project.dir, project.data["name"])
+        runs.register(project)
+    return project
+
+
 def _list() -> int:
     known = runs.projects()
     for name, folder in sorted(known.items()):
@@ -98,7 +113,7 @@ def _list() -> int:
 
 
 def _plan(args: argparse.Namespace) -> int:
-    project = runs.find(args.project)
+    project = _current(args.project)
     plan.use_trust(None if args.all else trust.trusted())
     cover = plan.coverage(project)
     if args.as_json:
@@ -128,7 +143,7 @@ def _door(args: argparse.Namespace) -> Any:
 def _render(args: argparse.Namespace) -> int:
     from zpkt.daw.render import NeedsLive, Render
 
-    project = runs.find(args.project)
+    project = _current(args.project)
     plan.use_trust(None if args.all_ours else trust.trusted())
     targets = args.track or ["Main"]
     asked = {"tracks": targets, "start": args.start, "end": args.end, "rate": args.rate, "live": not args.no_live}
@@ -167,18 +182,24 @@ def _hosted_tracks(project: Project) -> list[str]:
 def _check(args: argparse.Namespace) -> int:
     from zpkt.daw import livepatch, validate
 
-    project = runs.find(args.project)
+    project = _current(args.project)
     end = args.end if args.end is not None else project.end_beat()
     with runs.Run(project, "check", {"plugins": args.plugins, "tracks": args.track, "start": args.start}) as run:
         run.echo = not args.as_json
-        if args.plugins:
+        if args.song:
+            plan.use_trust(trust.trusted())
+            done = validate.song(
+                project, args.start, end, live=livepatch.Door(), rate=args.rate, stems=not args.no_stems, log=run.log
+            )
+            results = done["results"]
+        elif args.plugins:
             plan.use_trust(None)
             names = args.track or _hosted_tracks(project)
             done = validate.plugins(project, names, args.start, end, live=livepatch.Door(), rate=args.rate, log=run.log)
             results = done["results"]
         else:
             if not args.track:
-                print("name the tracks to check (--track NAME), or --plugins", file=sys.stderr)
+                print("say what to check: --song, --plugins or --track NAME", file=sys.stderr)
                 return 2
             plan.use_trust(trust.trusted())
             done = validate.tracks(
