@@ -118,6 +118,28 @@ def test_every_job_carries_a_beat_past_the_range_and_what_goes_out_is_cut_to_it(
     assert Render(project, rate=RATE).asked_end == project.end_beat()
 
 
+def test_a_range_is_cut_out_of_the_whole_song_and_another_range_asks_for_nothing_new(project: Project) -> None:
+    """Over the whole song a job's fingerprint does not know the range: what was made for one range serves the
+    next, and the range is the same samples as that stretch of the whole."""
+    whole = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+    first = Render(project, 1.0, 2.0, rate=RATE, whole=True)
+    done = first.run(["Main"])
+    audio, _rate = sf.read(done["files"]["Main"], dtype="float32")
+    full, _rate = sf.read(whole["files"]["Main"], dtype="float32")
+    assert len(audio) == RATE // 2 and np.array_equal(audio, full[RATE // 2 :])
+    second = Render(project, 0.0, 1.0, rate=RATE, whole=True)
+    again = second.run(["Main"])
+    assert (
+        again["fingerprints"]["Main"] == done["fingerprints"]["Main"]
+        and again["counts"]["cached"] == again["counts"]["jobs"]
+    )
+    assert again["files"]["Main"] != done["files"]["Main"]  # each range its own file
+    cold = Render(project, 1.0, 2.0, rate=RATE)
+    assert cold.run(["Main"])["fingerprints"]["Main"] != done["fingerprints"]["Main"]
+    project.track("a")["clips"][0]["end"] = 4000.0  # a set too long to be a song keeps its ranges apart
+    assert not Render(project, 0.0, 2.0, rate=RATE, whole=True).whole
+
+
 def test_a_second_render_comes_from_the_cache_and_an_edit_redoes_only_what_follows(project: Project) -> None:
     first = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
     again = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])

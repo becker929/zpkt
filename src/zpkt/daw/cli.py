@@ -67,6 +67,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "render without --stay brings the song back",
     )
     c.add_argument("--all-ours", action="store_true", help="host every plug-in, checked or not")
+    c.add_argument(
+        "--cold",
+        action="store_true",
+        help="render the range alone, its devices starting cold as in Live's own export of it; by default every "
+        "stage is made over the whole song once and any range is cut out of that",
+    )
     c.add_argument("--fresh", action="store_true", help="render everything again, taking nothing from the cache")
     c.add_argument(
         "--variant", action="append", default=[], metavar="EDITS",
@@ -222,7 +228,7 @@ def _render(args: argparse.Namespace) -> int:
         run.echo = not args.as_json
         render = Render(
             project, args.start, args.end, rate=args.rate, workers=args.workers, live=_door(args), log=run.log,
-            salt=str(time.time()) if args.fresh else "",
+            salt=str(time.time()) if args.fresh else "", whole=not args.cold,
         )  # fmt: skip
         stage = "pre" if args.pre else "post"
         forks = [(label, render.fork(edits.apply(project, lines))) for label, lines in wanted]
@@ -238,12 +244,14 @@ def _render(args: argparse.Namespace) -> int:
             raise
         files = {}
         for name, path in done["files"].items():
-            sheet = logbook.rendered(project, name, path, done["fingerprints"][name], render.start, render.asked_end)
+            sheet = logbook.rendered(
+                project, name, path, done["fingerprints"][name], render.asked_start, render.asked_end
+            )
             files[name] = {"file": str(path), **sheet}
             run.log(f"{name}: {path}")
         for (label, name), fp in made.items():
             path = render.write(name, fp)
-            sheet = logbook.rendered(project, name, path, fp, render.start, render.asked_end)
+            sheet = logbook.rendered(project, name, path, fp, render.asked_start, render.asked_end)
             files[f"{name} [{label}]"] = {"file": str(path), "variant": label, **sheet}
             run.log(f"{name} [{label}]: {path}")
         answer = {"files": files, "counts": done["counts"], "seconds": done["seconds"], "spent": done["spent"]}
