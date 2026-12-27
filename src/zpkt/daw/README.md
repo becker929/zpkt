@@ -238,8 +238,16 @@ hats bus 7.1 s, where each was a trip of about 30 s.
 - Live analyses every audio file it has not seen (it writes an .asd beside it), about 2 s for two minutes of
   audio, and the export waits for it. Audio of ours that Live has to hear is written into the cache once, so its
   .asd is there the next time; a track's own clips are played by Live itself.
-- An export runs plug-ins in offline mode, and they have already run in the open set: we give each one a second
-  of silence first.
+- An export runs plug-ins in offline mode, and they have already run in the open set. Live runs a plug-in it has
+  just loaded for about two seconds and then lets it rest: Supermassive as a VST2 keeps a motion that runs from
+  when it was loaded, and four exports of Live's, each of a set just opened, are closest to ours when ours has
+  run on 2.06 to 2.09 s of silence first (-12 dB from them, from -6 dB with one second; they are -14 to -21 dB
+  from each other, a block or two of running time apart). We give each plug-in 2.07 s (`host.WARM_S`).
+- Between a plug-in's reset and the first sample of an export Live runs it on 4608 samples of silence, nine
+  blocks of 512 (`host.lead_in`). Found on SSL FlexVerb, a reverb whose motion starts at the reset: Live exports
+  the same samples every time, and ours were -19.6 dB from them. With 4096 samples of silence first -32.6 dB,
+  with 4352 or 4864 -38.4 dB, with 4608 the same samples, on two tracks. The block size we run a plug-in with
+  (64 to 2048) changes nothing in it or in Supermassive.
 - Plug-in delay is compensated by what the plug-in reports at Live's device rate (48 kHz), not the export rate.
 - Some plug-ins apply their state only on the main run loop: we turn it after setting state.
 - Behind a plug-in Live plays nothing where the sound stays under -100 dB (`host.live_silence`). Live looks at
@@ -333,8 +341,10 @@ the copies are `lab_hw002_sends*.als`, each checked with `zpkt daw check --song`
 
 ## Trust: what is checked, and what the verdicts mean
 
-`validate.plugins` runs each hosted plug-in and each native device twice in Live (two separate loads) and once
-here, all fed the signal that really reaches it in the song, and compares them. Where nothing reaches it in the
+`validate.plugins` runs each hosted plug-in and each native device three times in Live (`--takes`) and once
+here, all fed the signal that really reaches it in the song, and compares them. Each take is another load of
+Live's, and every second one is that load's second export: the plug-in has then run through the range once
+already, as when a person exports an open set again. Where nothing reaches it in the
 range checked, it hears another signal of the song instead (and an instrument before it is left out: Live quits
 on a set with an instrument behind audio). `validate.tracks` compares a whole track.
 `validate.song` is the check of the whole: Live exports Main and every track from the set itself, and each is
@@ -345,8 +355,19 @@ imports the set again first when its file has changed since the import.
 |---|---|
 | exact | residual below -90 dB: the same audio |
 | inaudible | residual below -60 dB |
-| same sound | Live does not repeat itself either, and we differ from Live no more than Live does |
+| same sound | Live does not repeat itself either, and ours is as close to Live's takes as they are to each other |
 | close, differs | not ours yet |
+
+"As close as Live is to itself" (Anthony, 27 December 2026) is the rule for a plug-in Live does not repeat.
+`validate.among` puts our render among Live's takes: ours is its middle distance to them, Live's is the two takes
+furthest apart, each in the level of every third-octave band and in how alike the loudness curves are (10 ms
+steps). Three takes cannot say exactly how far Live strays from itself, so ours may be up to twice as far: at
+least 0.5 dB in a band and 0.02 in the curves' likeness (`validate.judge`). A plug-in Live repeats to the sample
+is judged by the samples alone. Why a second export is among the takes: the first run with four fresh loads had
+Live's takes of Supermassive (VST2) -10 to -21 dB from each other, since every set had been open equally long,
+and ours -3 to -7 dB from them, which read as a difference of ours. Live's second export of the same open set is
+-2 to -7 dB from its first. Serum 2 is further still: its second export shares nothing with its first (+3 dB,
+1.6 dB in a band), where four fresh loads were the same to the sample.
 
 `trust.py` keeps the verdicts per plug-in for the whole rig (`<data_dir>/daw/trust.json`). A plug-in is hosted by
 us only while every check of it passed; otherwise its stage goes to Live, which is always right. A person can

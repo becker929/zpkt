@@ -617,17 +617,23 @@ class Door:
             # (3 to 5 s). The export script checks the range the dialog offers before it exports.
             # No tempo: the export then does not read every file through to check it (8 s for 15 song-length
             # files). `adopt` checks the length of each file it takes from its header instead.
-            live_render.export(
-                client,
-                out,
-                render.start,
-                render.end - render.start,
-                mode="All Individual Tracks",
-                bits=32,
-                sample_rate=render.rate,
-                pace="quick",
-                stored=True,
-            )
+            # A second take of a check (`Render.plugin_check`) is Live's second export of the set it has open:
+            # the first one's files are thrown away.
+            for target in ([work / "first" / "x.wav"] if any(job.get("take", 0) % 2 for job in jobs) else []) + [out]:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                live_render.export(
+                    client,
+                    target,
+                    render.start,
+                    render.end - render.start,
+                    mode="All Individual Tracks",
+                    bits=32,
+                    sample_rate=render.rate,
+                    pace="quick",
+                    stored=True,
+                )
+                if target != out:
+                    shutil.rmtree(target.parent, ignore_errors=True)
             for fp, track_name in names.items():
                 if render.have(fp):
                     continue  # a file of ours, there only to be heard by a stage

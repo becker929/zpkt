@@ -463,11 +463,15 @@ class Render:
         identity: dict[str, Any] = {"devices": [same(d) for d in devices]}
         if take:
             identity["take"] = take
+        if take % 2:
+            identity["second"] = True  # Live's second export of the set it has open (`livepatch.Door.run`)
         from_notes = plan.source(track) == "midi" and first
         side = by or stage["by"]
         if side == "ours":
             notes = expand_notes(track["clips"], self.start, self.end) if from_notes else []
             identity["notes"] = notes
+            if any(d["kind"] != "live" for d in devices):
+                identity["host"] = host.VERSION  # only what the plug-in host made is left behind when it changes
             return self._job("ours", [signal] if signal else [], track, devices=devices, notes=notes, identity=identity)
         keys = []
         for key in stage["keys"]:
@@ -480,14 +484,17 @@ class Render:
         identity["keys"] = [k["fp"] for k in keys]
         deps = ([signal] if signal else []) + [k["fp"] for k in keys if k["fp"]] + ([after] if after else [])
         return self._job(
-            "live", deps, track, devices=indices, source=source, input=signal, keys=keys, identity=identity
+            "live", deps, track, devices=indices, source=source, input=signal, keys=keys, take=take, identity=identity
         )
 
-    def plugin_check(self, track: dict[str, Any], index: int, probe: str | None = None) -> dict[str, str]:
+    def plugin_check(
+        self, track: dict[str, Any], index: int, probe: str | None = None, takes: int = 2
+    ) -> dict[str, str]:
         """Jobs that run one hosted plug-in of the track both ways on the signal that really reaches it: in our
-        host ("ours") and in Live, twice ("live", "live2": how close Live is to itself; the second waits for the
-        first, so it is rendered by another load of Live). A track nothing plays into in this range is fed
-        `probe` instead, some other signal of the song; so is an audio device on a track that makes its own
+        host ("ours") and in Live, `takes` times ("live", "live2", "live3": how close Live is to itself). Each
+        take waits for the one before, so it is rendered by another load of Live, and every second one is that
+        load's second export (`livepatch.Door.run`): the plug-in has then run through the range once already, as
+        when a person exports an open set again. A track nothing plays into in this range is fed `probe` instead, some other signal of the song; so is an audio device on a track that makes its own
         sound (notes, or clips only Live can play) but has none of it in this range."""
         src = plan.source(track)
         roles = {d["index"]: importer.role_of(self.project, d) for d in track["devices"]}
@@ -522,12 +529,12 @@ class Render:
         if before:
             signal = self._stage(track, stage, signal, first=first, only=before)
             first = False
-        live = self._stage(track, stage, signal, first=first, only=[index], by="live")
-        return {
-            "ours": self._stage(track, stage, signal, first=first, only=[index]),
-            "live": live,
-            "live2": self._stage(track, stage, signal, first=first, only=[index], by="live", take=1, after=live),
-        }
+        jobs = {"ours": self._stage(track, stage, signal, first=first, only=[index])}
+        last = None
+        for take in range(max(2, takes)):
+            last = self._stage(track, stage, signal, first=first, only=[index], by="live", take=take, after=last)
+            jobs["live" if take == 0 else f"live{take + 1}"] = last
+        return jobs
 
     def post(self, track: dict[str, Any]) -> str | None:
         """The fingerprint of what the track sends on, after its fader and balance (None: silent)."""

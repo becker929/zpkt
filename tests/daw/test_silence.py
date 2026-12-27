@@ -64,9 +64,10 @@ def test_the_blocks_are_counted_in_the_plug_in_s_own_time() -> None:
     class Delayed:
         latency = 95
 
-        def process(self, fed: np.ndarray, *, frames: int, **_more: Any) -> np.ndarray:
+        def process(self, fed: np.ndarray | None = None, *, frames: int, **_more: Any) -> np.ndarray:
             out = np.zeros((2, frames), dtype=np.float32)
-            out[:, self.latency :] = fed[:, : frames - self.latency]
+            if fed is not None:  # not the silence it is run on before the render (`host.lead_in`)
+                out[:, self.latency :] = fed[:, : frames - self.latency]
             return out
 
     hosted = host.HostedVst3.__new__(host.HostedVst3)
