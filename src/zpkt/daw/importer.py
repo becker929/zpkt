@@ -289,9 +289,9 @@ def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
     for c in elem.findall("DeviceChain/MainSequencer/ClipTimeable/ArrangerAutomation/Events/MidiClip"):
         clips.append(_midi_clip(c))
     clips = [c for c in clips if not c.pop("off")]
-    for c in clips:  # shorter than its two edge fades: Live shortens the fades by rules that are not measured
-        if c["kind"] == "audio" and (c["end"] - c["start"]) * 60.0 / project.tempo < 2 * SHORTEST_FADE_S:
-            c["plain"] = False
+    for one in clips:  # shorter than its two edge fades: Live shortens the fades by rules that are not measured
+        if one["kind"] == "audio" and (one["end"] - one["start"]) * 60.0 / project.tempo < 2 * SHORTEST_FADE_S:
+            one["plain"] = False
     if mixer is not None and _targets(mixer) & automated:
         flags.append("mixer automation")
     if _f(elem, "TrackDelay/Value") != 0:
