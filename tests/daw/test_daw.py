@@ -224,18 +224,38 @@ def test_the_command_line_reads_its_arguments() -> None:
     assert cli.parse_args(["trust", "Serum 2 (vst3)", "--ours"]).ours
 
 
-def test_a_clip_that_starts_where_another_ends_gets_no_fade_in(project: Project) -> None:
+def test_two_clips_that_touch_are_crossfaded_before_the_seam(project: Project, tmp_path: Path) -> None:
+    rise = tmp_path / "rise.wav"  # every sample its own value, so a sample says where in the file it came from
+    sf.write(
+        rise, np.repeat(np.linspace(0.1, 0.9, 2 * RATE, dtype=np.float32)[:, None], 2, axis=1), RATE, subtype="FLOAT"
+    )
     ones = project.track("b")["clips"][0]["file"]
-    project.track("b")["clips"] = [clip(Path(ones), 0.0, 1.0), clip(Path(ones), 1.0, 2.0)]
     project.track("a")["on"] = False
-    done = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
-    audio, _ = sf.read(done["files"]["Main"], dtype="float32")
+    fade = edge_fade(RATE)
+
+    # A clip cut in two: the later half fades in from the file's own run-up while the earlier fades out.
+    project.track("b")["clips"] = [clip(rise, 0.0, 1.0, to_s=0.5), clip(rise, 1.0, 2.0, from_s=0.5, to_s=1.0)]
+    audio, _ = sf.read(Render(project, 0.0, 2.0, rate=RATE).run(["Main"])["files"]["Main"], dtype="float32")
+    whole, _ = sf.read(rise, dtype="float32")
+    assert np.abs(audio[200:43000, 0] - whole[200:43000, 0]).max() < 1e-6  # through the cut as if it were not there
+
+    # The later clip starts at its file's first sample: a ramp up to that sample stands for the missing run-up.
+    project.track("b")["clips"] = [clip(Path(ones), 0.0, 1.0), clip(Path(ones), 1.0, 2.0)]
+    audio, _ = sf.read(Render(project, 0.0, 2.0, rate=RATE).run(["Main"])["files"]["Main"], dtype="float32")
     assert audio[0, 0] == 0.0  # the first clip fades in
-    assert audio[22049, 0] < 0.01  # and out
     assert audio[22050, 0] == 1.0  # the second starts at full level
+    assert audio[22050 - 88, 0] == pytest.approx((1 - fade[88]) + fade[88] * 88 / 176, abs=1e-6)
+    assert audio[22050 - 1, 0] == pytest.approx((1 - fade[175]) + fade[175] * 175 / 176, abs=1e-6)
+
+    # A render that stops at the seam still hears the later clip coming.
+    project.track("b")["clips"] = [clip(Path(ones), 0.0, 1.0), clip(rise, 1.0, 2.0, from_s=0.5, to_s=1.0)]
+    audio, _ = sf.read(Render(project, 0.0, 1.0, rate=RATE).run(["Main"])["files"]["Main"], dtype="float32")
+    assert audio[22050 - 88, 0] == pytest.approx((1 - fade[88]) + fade[88] * whole[22050 - 88, 0], abs=1e-6)
 
 
-def test_the_fade_out_begins_at_the_first_sample_after_the_exact_end_less_four_milliseconds(project: Project) -> None:
+def test_the_fade_out_begins_at_the_first_sample_after_the_exact_end_less_four_milliseconds(
+    project: Project, tmp_path: Path
+) -> None:
     ones = project.track("b")["clips"][0]["file"]
     project.data["tempo"] = 153.0  # 0.7 beats is 12105.88 samples: the clip ends between two samples
     project.track("b")["clips"] = [clip(Path(ones), 5.9, 6.6)]
@@ -246,6 +266,15 @@ def test_the_fade_out_begins_at_the_first_sample_after_the_exact_end_less_four_m
     assert last - first == 12106
     assert audio[last - 1, 0] == 0.0  # the fade is over one sample before the clip is
     assert audio[last - 178, 0] == 1.0 and audio[last - 176, 0] < 1.0
+
+    project.data["tempo"] = 160.0  # 4.25 beats is 70284.375 samples: the file is read up to the sample before the end
+    project.track("b")["clips"] = [clip(Path(ones), 0.0, 4.25, to_s=4.25 * 0.375)]
+    long = tmp_path / "long.wav"
+    sf.write(long, np.ones((2 * RATE, 2), dtype=np.float32), RATE, subtype="FLOAT")
+    project.track("b")["clips"][0]["file"] = str(long)
+    audio, _ = sf.read(Render(project, 0.0, 8.0, rate=RATE).run(["Main"])["files"]["Main"], dtype="float32")
+    last = clip_frame(4.25, 160.0, RATE)
+    assert last == 70285 and audio[last - 1, 0] == 0.0 and audio[last - 178, 0] == 1.0 and 0 < audio[last - 2, 0] < 0.01
 
 
 def test_a_fader_at_its_bottom_is_silence(project: Project) -> None:

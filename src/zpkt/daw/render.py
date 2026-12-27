@@ -33,7 +33,7 @@ RATE = 44100
 MIXER_FLAGS = ("mixer automation", "track delay", "frozen")  # what makes a track one stem of Live's, fader and all
 MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
 POST_MIXER_TAPS = ("TrackOut", "PostMixerOut")  # a key taken after the keying track's fader
-ENGINE = 8  # raise it when the engine's own sound changes: every cached file made before is then left behind
+ENGINE = 9  # raise it when the engine's own sound changes: every cached file made before is then left behind
 
 
 class NeedsLive(RuntimeError):
@@ -95,7 +95,9 @@ def read_clip(clip: dict[str, Any], rate: int) -> np.ndarray:
 
     info = sf.info(clip["file"])
     first = max(0, round(clip["from_s"] * info.samplerate))
-    last = min(info.frames, round(clip["to_s"] * info.samplerate)) if clip["to_s"] > clip["from_s"] else info.frames
+    # Up to the last sample that begins before the clip's end: an end between two samples takes the one before it.
+    stop = int(np.ceil(clip["to_s"] * info.samplerate - 1e-6))
+    last = min(info.frames, stop) if clip["to_s"] > clip["from_s"] else info.frames
     data, _ = sf.read(clip["file"], start=first, stop=last, dtype="float32", always_2d=True)
     data = data.T
     if info.samplerate != rate:
@@ -105,6 +107,27 @@ def read_clip(clip: dict[str, Any], rate: int) -> np.ndarray:
     if data.shape[0] == 1:
         data = np.repeat(data, 2, axis=0)
     return np.asarray(data[:2] * clip["gain"], dtype=np.float32)
+
+
+def read_runup(clip: dict[str, Any], rate: int, frames: int) -> np.ndarray:
+    """What the clip's file holds just before the part the clip plays: up to `frames` frames at `rate`, with the
+    clip's gain; fewer where the file begins. Live plays it under the end of a clip that this one touches."""
+    import soundfile as sf
+
+    info = sf.info(clip["file"])
+    first = max(0, round(clip["from_s"] * info.samplerate))
+    begin = max(0, first - int(np.ceil(frames * info.samplerate / rate)))
+    if begin == first or frames <= 0:
+        return np.zeros((2, 0), dtype=np.float32)
+    data, _ = sf.read(clip["file"], start=begin, stop=first, dtype="float32", always_2d=True)
+    data = data.T
+    if info.samplerate != rate:
+        import soxr
+
+        data = soxr.resample(data.T, info.samplerate, rate, quality="VHQ").T
+    if data.shape[0] == 1:
+        data = np.repeat(data, 2, axis=0)
+    return np.asarray(data[:2, -frames:] * clip["gain"], dtype=np.float32)
 
 
 def expand_notes(clips: Sequence[dict[str, Any]], start: float, end: float) -> list[list[float]]:
@@ -198,10 +221,12 @@ class Render:
         src = plan.source(track)
         if src == "clips":
             ends = {round(c["end"], 6) for c in track["clips"]}
-            clips = [  # butt: it starts where another ends, and Live then gives it no fade-in
-                {**c, "butt": round(c["start"], 6) in ends}
+            lead = EDGE_FADE_S * self.tempo / 60.0  # a clip that touches the one before is heard 4 ms early
+            clips = [  # butt: it starts where another ends; Live crossfades the two before the seam
+                {**c, "butt": butt}
                 for c in track["clips"]
-                if c["end"] > self.start and c["start"] < self.end
+                for butt in [round(c["start"], 6) in ends]
+                if c["end"] > self.start and c["start"] - (lead if butt else 0.0) < self.end
             ]
             if clips:
                 stamp = [[c, os.path.getmtime(c["file"]), os.path.getsize(c["file"])] for c in clips]
@@ -436,6 +461,8 @@ class Render:
             for clip in job["clips"]:
                 data = read_clip(clip, self.rate)
                 at = clip_frame(clip["start"], self.tempo, self.rate) - clip_frame(self.start, self.tempo, self.rate)
+                if clip.get("butt") and clip.get("edge_in", True) and data.shape[1]:
+                    self._run_up(out, clip, data[:, :1].copy(), at)
                 room = clip_frame(clip["end"], self.tempo, self.rate) - clip_frame(clip["start"], self.tempo, self.rate)
                 data = np.array(data[:, :room])
                 n = min(len(fade), data.shape[1] // 2)
@@ -466,6 +493,32 @@ class Render:
             out[0] *= np.float32(left)
             out[1] *= np.float32(right)
         self.keep(job["fp"], out)
+
+    def _run_up(self, out: np.ndarray, clip: dict[str, Any], first: np.ndarray, at: int) -> None:
+        """Live crossfades two clips that touch, in the 4 ms before the seam: while the earlier clip fades out, the
+        later one's file fades in, from what it holds before the clip's first sample (a clip cut in two plays
+        through the cut untouched). Where the file begins inside those 4 ms, a straight ramp from nothing at the
+        fade's start up to the file's first sample stands for what is missing. Measured on Live's own export of
+        31 seams (44.1 kHz, Live 12.4): exact to -160 dB."""
+        fade = edge_fade(self.rate)
+        exact_start = clip["start"] * 60.0 / self.tempo * self.rate
+        begin = int(np.ceil(exact_start - EDGE_FADE_S * self.rate - 1e-6)) - clip_frame(
+            self.start, self.tempo, self.rate
+        )
+        count = at - begin  # the fade's length, or one more: the earlier clip's fade can end a sample early
+        if count <= 0:
+            return
+        before = read_runup(clip, self.rate, count)
+        missing = count - before.shape[1]
+        sound = np.empty((2, count), dtype=np.float32)
+        sound[:, missing:] = before
+        if missing:
+            start_of_file = before[:, :1] if before.shape[1] else first
+            sound[:, :missing] = start_of_file * (np.arange(missing, dtype=np.float32) / np.float32(missing))
+        sound[:, : len(fade)] *= fade[:count]
+        low, high = max(begin, 0), min(at, self.frames)
+        if high > low:
+            out[:, low:high] += sound[:, low - begin : high - begin]
 
     def _ours(self, job: dict[str, Any]) -> dict[str, Any]:
         return {

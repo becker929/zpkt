@@ -83,7 +83,19 @@ edit, and with variants: only the stages behind an edit are rendered, and many s
 - An unfaded clip edge is not a hard cut: Live fades it over 4 ms with a smoothstep curve, evaluated every 32
   samples (measured at 44.1 kHz only). The fade in starts on the clip's first sample. The fade out starts on the
   first sample at or after (the clip's exact end - 4 ms), so it can end a sample before the clip does.
-- A clip that starts exactly where another clip of the track ends gets no fade in (the other still fades out).
+- Two clips that touch are crossfaded in the 4 ms before the seam: the earlier fades out, and the later one's file
+  fades in from what it holds before the clip's first sample, with the same curve. A clip cut in two therefore
+  plays through the cut untouched. Where the later clip's file begins inside those 4 ms, a straight ramp from
+  nothing (at the fade's start) up to the file's first sample stands for what is missing. After the seam the
+  later clip plays at full level. Clips with a gap between them, however small, fade on their own. Measured on
+  a lab set of 31 seams (two exports of Live's): exact to -140 dB. Before, a seam was a 4 ms dip: the HW002
+  song's ride and chord loops were only -34 to -46 dB from Live's.
+- A clip's end between two samples plays the sample before it; the file is read that far.
+- A clip whose default fade was dragged to nothing is another case again (Live plays 1 ms of the file past the
+  clip's end, and puts the crossfade after the seam instead of before it), and so is a clip shorter than its two
+  fades (8 ms): Live shortens the fades. Neither is ours; such clips are Live's (`plain` is false).
+- A clip edge whose beat lands within a rounding error of a whole sample can be one sample later in Live than
+  here (seen only with made-up beat values; a tolerance of a millionth of a sample is ours).
 - The fader is a plain gain up to +6 dB; at its bottom (-70 dB, shown as -inf) it is silence. The balance is
   sine-shaped: 0 dB in the middle, +3 dB on one side and nothing on the other at either end. Both measured to
   -140 dB.
@@ -141,7 +153,8 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
 
 | Song | What is in it | Main against Live's own export |
 |---|---|---|
-| HW003 drums (56 tracks, 132 s) | plain audio clips, drum rack, 13 Live stages, sidechains, groups | -81.9 dB; every stem exact but one bus (-76 dB) |
+| HW003 drums (56 tracks, 132 s) | plain audio clips, drum rack, 13 Live stages, sidechains, groups | -81.9 to -89.5 dB; every stem exact but one bus (-76 to -85 dB; Live does not repeat it either) |
+| HW002 pp v1203 (35 tracks, 72 s) | loops laid end to end (239 seams), 19 Live stages, groups, two returns | **exact** (-134 dB), and all 25 stems exact |
 | Mossy r1 s01 a (4 tracks, 124 s) | MIDI only, a 909 drum rack, two Serum 2, automated faders | as close as Live is to itself (Live's two takes of the drums differ by -14.4 dB, ours from Live's by -14.3 dB) |
 
 When something differs, the check has Live export the same again: an instrument with something random in it
@@ -153,8 +166,8 @@ is as close as Live's own two takes are.
 Automation of a fader, a track delay and a frozen track are Live's: such a track goes to Live as one stem with its
 own mixer (`Render._whole`). Automation of a device keeps the device with Live. Not done: a track that takes its
 input from another track's output (flagged at import), tempo automation, sends with automation. Sends and returns
-are wired but no song with a send that is up has been checked yet. Clips shorter than 8 ms and rates other than
-44.1 kHz are not measured. Edits cannot move or change clips yet.
+are wired but no song with a send that is up has been checked yet. Rates other than 44.1 kHz are not measured.
+Edits cannot move or change clips yet.
 
 ## Modules
 
