@@ -36,7 +36,7 @@ RATE = 44100
 MIXER_FLAGS = ("mixer automation", "track delay", "frozen")  # what makes a track one stem of Live's, fader and all
 MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
 POST_MIXER_TAPS = ("TrackOut", "PostMixerOut")  # a key taken after the keying track's fader
-ENGINE = 9  # raise it when the engine's own sound changes: every cached file made before is then left behind
+ENGINE = 10  # raise it when the engine's own sound changes: every cached file made before is then left behind
 
 
 class NeedsLive(RuntimeError):

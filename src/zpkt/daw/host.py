@@ -27,6 +27,8 @@ LIVE_DEVICE_RATE = 48000  # Live compensates a plug-in's delay as reported at it
 SETTLE_S = 0.5  # main run loop time a plug-in gets to take its state in
 WARM_S = 1.0  # silence a plug-in is run on, transport stopped, before the render: in Live the engine is always
 # running, so a plug-in's smoothed settings have arrived by the time an export starts (measured on Dist COLDFIRE)
+SILENCE_BLOCK = 512  # Live's silence behind a plug-in is decided a block of this many samples at a time
+SILENCE_PEAK = 1e-5  # -100 dB: a block that stays under it is quiet (`live_silence`)
 NAME_BYTES = 28  # a program's name in the parameter-style state a set keeps for a VST2 without chunks
 _B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
 
@@ -64,6 +66,28 @@ def _events(notes: Sequence[Note], tempo: float, rate: int) -> list[tuple[int, b
         out.append((on, 1, bytes([0x90, int(pitch), max(1, min(127, round(velocity)))])))
         out.append((off, 0, bytes([0x80, int(pitch), 64])))
     return [(frame, data) for frame, _order, data in sorted(out)]  # at one frame a note ends before the next starts
+
+
+def live_silence(out: np.ndarray) -> np.ndarray:
+    """A plug-in's output as Live passes it on: where it stays under -100 dB, Live plays nothing.
+
+    Measured (27 December 2026, a lab of block patterns around -100 dB through a VST3 and a VST2 plug-in, Live's own
+    devices and no device): Live looks at a plug-in's own output in blocks of 512 samples counted from where the
+    render starts, in the plug-in's own time (before its delay is taken out). A block whose peak on either side is
+    under 0.00001 is quiet. A quiet block with two quiet blocks before it is replaced by silence; what came before
+    the start counts as quiet, so a render that starts quiet starts silent. One loud block and the plug-in is heard
+    again at once. Live's own devices and a track without devices do none of this."""
+    frames = out.shape[1]
+    count = -(-frames // SILENCE_BLOCK)
+    padded = np.zeros((out.shape[0], count * SILENCE_BLOCK), dtype=out.dtype)
+    padded[:, :frames] = out
+    quiet = np.abs(padded).reshape(out.shape[0], count, SILENCE_BLOCK).max(axis=(0, 2)) < SILENCE_PEAK
+    before = np.concatenate([[True, True], quiet])
+    silent = quiet & before[1:-1] & before[:-2]
+    if not silent.any():
+        return out
+    keep = np.repeat(~silent, SILENCE_BLOCK)[:frames]
+    return np.where(keep, out, np.zeros((), dtype=out.dtype))
 
 
 class Hosted:
@@ -120,6 +144,8 @@ class HostedVst2(Hosted):
         out = self.fx.process(
             fed, frames=total, midi=_events(notes, tempo, self.rate), tempo=tempo, start_beat=start_beat
         )
+        if fed is not None:
+            out = live_silence(out)
         return _stereo(out[:, delay:], frames)
 
     def close(self) -> None:
@@ -150,6 +176,8 @@ class HostedVst3(Hosted):
         fed = _stereo(audio, total) if audio is not None else None
         events = [(frame, data[1], float(data[2]), data[0] == 0x90) for frame, data in _events(notes, tempo, self.rate)]
         out = self.fx.process(fed, frames=total, notes=events, tempo=tempo, start_beat=start_beat)
+        if fed is not None:
+            out = live_silence(out)
         return _stereo(out[:, delay:], frames)
 
     def close(self) -> None:
