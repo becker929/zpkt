@@ -75,6 +75,8 @@ is -75.9 dB from Live's.
 | The same with `--stay` (the patch set stays in front) | 36 to 41 s | -81.9 dB |
 | One fader changed, warm cache (4 stages back to Live: the song's bus and master chains are Live's) | 40 to 43 s | |
 | The same again, nothing changed | 0.6 s (all from the cache) | |
+| EQ Eight and Utility of our own: 7 Live stages, not 10 (`--stay`) | 36 to 39 s, as before | -80.6 dB |
+| One stem whose chain is an EQ Eight (Atmosphere 1), cold | **2.5 s**, no Live (33 s when Live did the EQ) | exact (-127 dB) |
 
 A cold render is still slower than Live's own, and all of what is left is Live. A render says where its time went
 (`of that: Live 35.3 s, the song back in front 13.4 s, our own jobs 0.1 s, writing files 1.1 s`). Inside a trip
@@ -92,9 +94,16 @@ longer reads every file through to check it (1 to 2 s a trip, 8 s for 15 files t
 checks each file's length from its header, and the file a render gives out is checked for NaN and infinity.
 
 To get under Live's own time the trip itself has to go, and that means stages the engine does itself: this song
-has no hosted plug-in at all (its ten stages are Live's own devices), so the next step for speed is the same as
+has no hosted plug-in at all (its stages are Live's own devices), so the next step for speed is the same as
 for independence, native versions of Live's devices, checked the way plug-ins are. The gain is after an
 edit, and with variants: only the stages behind an edit are rendered, and many states share one trip.
+
+What the first native devices (EQ Eight, Utility) bought, measured: whatever reaches its goal without a device
+of Live's needs no trip at all (the stem above: 2.5 s, not 33 s). The whole song is no faster yet, because its bus
+and master chains hold Live's dynamics (Glue Compressor, Multiband Dynamics, Limiter, an oversampled Saturator):
+the trip is made anyway, and inside a trip Live's own EQ costs about a second a track, which is what Live needs
+to read a file of ours instead. A trip's floor is 18 s for one stage (1.3 s to build, 4 s to open, 12.5 s to
+export) plus 10 to 13 s to bring the song back. So the song gets faster when the master chain is ours, not before.
 
 ## Plug-in hosting
 
@@ -227,9 +236,14 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
 
 | Song | What is in it | Main against Live's own export |
 |---|---|---|
-| HW003 drums (56 tracks, 132 s) | plain audio clips, drum rack, 13 Live stages, sidechains, groups | -81.9 to -89.5 dB; every stem exact but one bus (-76 to -85 dB; Live does not repeat it either) |
-| HW002 pp v1203 (35 tracks, 72 s) | loops laid end to end (239 seams), 19 Live stages, groups, two returns | **exact** (-134 dB), and all 25 stems exact |
-| Mossy r1 s01 a (4 tracks, 124 s) | MIDI only, a 909 drum rack, two Serum 2, automated faders | as close as Live is to itself (Live's two takes of the drums differ by -14.4 dB, ours from Live's by -14.3 dB) |
+| HW003 drums (56 tracks, 132 s) | plain audio clips, drum rack, 7 Live stages (13 at first), sidechains, groups | -80.6 to -89.5 dB; every stem exact but one bus (-76 to -85 dB; Live does not repeat it either) |
+| HW002 pp v1203 (35 tracks, 72 s) | loops laid end to end (239 seams), 18 Live stages, groups, two returns | **exact** (-134 dB), and all 25 stems exact |
+| Mossy r1 s01 a (4 tracks, 124 s) | MIDI only, a 909 drum rack, two Serum 2, automated faders | as close as Live is to itself (Live's two takes of the drums differ by -14.4 dB, ours from Live's by -14.2 dB; Main by -15.7 dB) |
+
+The numbers are with EQ Eight, Utility and the all-dry Saturator in the engine's own version (27 December 2026).
+With the kick's EQ ours in front of Live's compressor, HW002's Main was -91.9 dB, not -134 dB: our EQ is within
+-136 dB of Live's, and the bus compressor, the multiband dynamics and the limiter behind it make -89 dB of that.
+A native device right before a stage of Live's on its own track therefore goes to Live with that stage.
 
 When something differs, the check has Live export the same again: an instrument with something random in it
 differs from itself, and then the verdict is "same sound (Live does not repeat itself)" if the level in every band
