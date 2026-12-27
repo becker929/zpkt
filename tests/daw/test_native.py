@@ -195,3 +195,21 @@ def test_a_device_behind_an_instrument_of_live_s_hears_the_probe_where_the_track
     jobs = playing.plugin_check(track, 1, playing.pre(project.track("a")))
     fed = playing.jobs[playing.jobs[jobs["live"]]["input"]]
     assert fed["kind"] == "live" and fed["source"] and fed["devices"] == [0]  # Live plays the notes itself
+
+
+def test_a_native_device_in_front_of_a_stage_of_live_s_goes_to_live_with_it(project: Project) -> None:
+    """Live has that track anyway, and its own EQ in front of its own compressor gives the song's own bits. Ours is
+    within -140 dB of that, which a compressor and a limiter behind it turn into -90 dB (seen on HW002)."""
+    track = project.track("a")
+    track["devices"].append(device(1, name="Compressor", tag="Compressor2"))
+    try:
+        plan.use_trust({"Eq8 (native)"})
+        assert [s["by"] for s in plan.stages(track)] == ["ours", "live"]
+        render = Render(project, 0.0, 1.0, rate=RATE)
+        job = render.jobs[render.pre(track)]
+        assert job["kind"] == "live" and job["devices"] == [0, 1]
+        assert render.jobs[job["input"]]["kind"] == "clips"  # which Live plays itself: they are the set's own
+        checking = Render(project, 0.0, 1.0, rate=RATE, merge=False)  # a check keeps ours apart: that is the test
+        assert checking.jobs[checking.jobs[checking.pre(track)]["input"]]["kind"] == "ours"
+    finally:
+        plan.use_trust(None)

@@ -63,11 +63,16 @@ EDGE_FADE_S = 0.004  # Live's default fade at a clip's edge
 EDGE_STEP = 32  # Live works the fade out every 32 samples and draws straight lines between
 
 
+def arithmetic_device(device: dict[str, Any]) -> bool:
+    """Is this a device of Live's that the engine has its own version of (zpkt.daw.native)?"""
+    return device["kind"] == "live" and device.get("native") is not None
+
+
 def arithmetic(job: dict[str, Any]) -> bool:
     """Is this stage of ours nothing but Live's devices in the engine's own version? Then no plug-in has to be
     opened for it and it is worked out here, not in a worker of its own."""
     devices = job.get("devices") or []
-    return bool(devices) and all(d["kind"] == "live" and d.get("native") is not None for d in devices)
+    return bool(devices) and all(arithmetic_device(d) for d in devices)
 
 
 def same(thing: dict[str, Any]) -> str:
@@ -357,8 +362,14 @@ class Render:
         if signal is None and src in ("none", "clips"):
             stages = []  # nothing plays into it
         run: dict[str, Any] | None = None  # stages in a row that Live gets, as one stage: one track of a patch set
+        by_index = {d["index"]: d for d in track["devices"]}
         for i, stage in enumerate(stages):
             to_live = stage["by"] == "live" or bool(run) or bool(signal and self.from_live(signal))
+            if not to_live and i + 1 < len(stages) and stage["devices"]:
+                # Devices of Live's in our own version, right before a stage of Live's: Live has this track anyway,
+                # and its own EQ in front of its own compressor is the same bits as in the song. Ours would be
+                # within -140 dB, which a compressor and a limiter behind it turn into -90 dB.
+                to_live = all(arithmetic_device(by_index[k]) for k in stage["devices"])
             if self.merge and to_live:
                 # A plug-in of ours behind a stage of Live's goes to Live with it: hosting it would cut Live's work
                 # in two trips, and Live's rendering of a plug-in is the reference anyway.

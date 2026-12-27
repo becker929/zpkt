@@ -29,7 +29,10 @@ Utility (`StereoGain`), in this order: the DC filter (a cookbook 12 dB low cut a
 switches, channel mode (left, stereo, right, swap), then mid and side: width scales the side (mono: no side; with
 the mid/side balance on, the mid is min(1, 2 - b) and the side min(1, b)), bass mono high-passes the side with a
 third-order Butterworth filter at its frequency, then the balance (the mixer's own sine law, unity in the middle),
-the gain and mute. Not taken: the legacy mode. On a step or a ramp the DC filter is within -90 dB of Live, not
+the gain and mute. A Utility that is only a gain (17 of the 20 in the two HW songs) is one multiplication in single
+precision and comes out bit for bit as Live's; with width or balance in play it is within -110 dB (Live's balance
+is up to 3 millionths under the sine law, as a table read between its entries would be). Not taken: the legacy
+mode. On a step or a ramp the DC filter is within -90 dB of Live, not
 -110: Live's own rounding shows there, and no setting of the filter comes closer.
 
 Saturator: only with dry/wet at the bottom (0, or the 9e-13 a dragged knob stores), where Live passes the input
@@ -222,7 +225,11 @@ def run_eq8(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndar
             mid = _filtered(first, (audio[0] + audio[1]) / 2.0)
             side = _filtered(second, (audio[0] - audio[1]) / 2.0)
             out = np.stack([mid + side, mid - side])
-    return np.asarray(out * 10.0 ** (settings["gain_db"] / 20.0))
+    if settings["gain_db"] == 0.0:
+        return np.asarray(out)
+    # The output gain is a multiplication in single precision, as Live does it: with no band on, the result is
+    # Live's bit for bit.
+    return np.asarray(out, dtype=np.float32) * np.float32(10.0 ** (settings["gain_db"] / 20.0))
 
 
 # ---- Utility ----------------------------------------------------------------------------------------------------------
@@ -240,6 +247,11 @@ def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.
         left = right
     elif settings["channels"] == 3:
         left, right = right, left
+    shaped = settings["mono"] or settings["ms_on"] or settings["width"] != 1.0 or settings["bass_mono"]
+    if not (shaped or settings.get("dc") or settings["balance"] != 0.0):
+        # Only a gain (and switches): one multiplication in single precision, as Live does it. Bit for bit Live's.
+        gain = np.float32(0.0 if settings["mute"] else settings["gain"])
+        return np.stack([left, right]).astype(np.float32) * gain
     mid, side = (left + right) / 2.0, (left - right) / 2.0
     if settings["mono"]:
         side = np.zeros_like(side)
