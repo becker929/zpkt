@@ -1,0 +1,284 @@
+"""Read an Ableton Live set (.als) into a zpkt.daw project: what plays where, through what, and at what level.
+
+    project = importer.from_als("song_HW003_drums.als", "projects/HW003/daw/drums")
+
+Nothing here opens Live. Each track's and device's XML is kept as a blob, so the parts only Live can render are sent
+back to it exactly as they were saved. What the engine cannot yet carry over is written on the track as a flag
+(`flags`), never dropped silently: automation, a track delay, a tap from another track's output, a tempo change.
+"""
+
+from __future__ import annotations
+
+import gzip
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+
+from zpkt.daw.model import Project, sha
+
+TRACK_KINDS = {"AudioTrack": "audio", "MidiTrack": "midi", "GroupTrack": "group", "ReturnTrack": "return"}
+PASS_DEVICES = ("zpkt loudness", "zpkt listen", "zpkt desk meter")  # zpkt's own Max meters: sound goes through as is
+VST3_DIRS = ("/Library/Audio/Plug-Ins/VST3", "~/Library/Audio/Plug-Ins/VST3")
+AU_DIRS = ("/Library/Audio/Plug-Ins/Components", "~/Library/Audio/Plug-Ins/Components")
+SILENT = 0.0004  # a send at Live's lowest setting sends nothing
+BEFORE_TIME = -1e6  # an automation event before the song: the value it starts with
+
+
+def read_xml(als: str | Path) -> ET.Element:
+    raw = Path(als).read_bytes()
+    return ET.fromstring(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)
+
+
+def _v(elem: ET.Element | None, path: str, default: str = "") -> str:
+    found = elem.find(path) if elem is not None else None
+    return found.attrib.get("Value", default) if found is not None else default
+
+
+def _f(elem: ET.Element | None, path: str, default: float = 0.0) -> float:
+    try:
+        return float(_v(elem, path, str(default)))
+    except ValueError:
+        return default
+
+
+def _hex(elem: ET.Element | None) -> bytes:
+    return bytes.fromhex(re.sub(r"\s", "", elem.text or "")) if elem is not None else b""
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def find_bundle(name: str, dirs: tuple[str, ...], suffix: str) -> str:
+    """The plug-in bundle a device's name means, searched by name in the plug-in folders ("" when none is there)."""
+    want = _norm(name)
+    for d in dirs:
+        root = Path(d).expanduser()
+        if root.is_dir():
+            for bundle in sorted(root.rglob(f"*{suffix}")):
+                if _norm(bundle.stem) == want:
+                    return str(bundle)
+    return ""
+
+
+def _automated(track: ET.Element) -> set[str]:
+    """The ids of the track's automation targets that have a real envelope (more than a starting value)."""
+    ids = set()
+    for env in track.findall("AutomationEnvelopes/Envelopes/AutomationEnvelope"):
+        events = env.find("Automation/Events")
+        times = [float(e.attrib.get("Time", "0")) for e in events] if events is not None else []
+        if len(times) > 1 or any(t > BEFORE_TIME for t in times):
+            ids.add(_v(env, "EnvelopeTarget/PointeeId"))
+    return ids
+
+
+def _targets(elem: ET.Element) -> set[str]:
+    return {e.attrib["Id"] for e in elem.iter("AutomationTarget")}
+
+
+def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) -> dict[str, Any]:
+    xml = ET.tostring(dev)
+    out: dict[str, Any] = {
+        "kind": "live",
+        "tag": dev.tag,
+        "name": _v(dev, "UserName") or dev.tag,
+        "on": _v(dev, "On/Manual", "true") == "true",
+        "index": index,
+        "xml": project.put(xml),
+        "automated": bool(_targets(dev) & automated),
+    }
+    vst2, vst3, au = dev.find("PluginDesc/VstPluginInfo"), dev.find("PluginDesc/Vst3PluginInfo"), None
+    if dev.tag == "AuPluginDevice":
+        au = dev.find("PluginDesc/AuPluginInfo")
+    if vst2 is not None:
+        preset = vst2.find("Preset/VstPreset")
+        kind = int(_v(preset, "Type", "0")).to_bytes(4, "big").decode("latin1")
+        out.update(
+            kind="vst2",
+            name=_v(vst2, "PlugName"),
+            path=_v(vst2, "Path"),
+            state=project.put(_hex(preset.find("Buffer") if preset is not None else None)),
+            state_kind=kind,
+            program=int(_v(preset, "ProgramNumber", "0")),
+        )
+    elif vst3 is not None:
+        preset = vst3.find("Preset/Vst3Preset")
+        name = _v(vst3, "Name")
+        out.update(
+            kind="vst3",
+            name=name,
+            path=find_bundle(name, VST3_DIRS, ".vst3"),
+            state=project.put(_hex(preset.find("ProcessorState") if preset is not None else None)),
+            controller=project.put(_hex(preset.find("ControllerState") if preset is not None else None)),
+        )
+    elif au is not None:
+        preset = au.find("Preset/AuPreset")
+        name = _v(au, "Name")
+        out.update(
+            kind="au",
+            name=name,
+            path=find_bundle(name, AU_DIRS, ".component"),
+            state=project.put(_hex(preset.find("Buffer") if preset is not None else None)),
+        )
+    elif dev.tag.startswith("MxDevice"):
+        patch = Path(_v(dev, "SourceContext/Value/BranchSourceContext/OriginalFileRef/FileRef/Path") or "").stem
+        patch = patch or Path(next((p.attrib["Value"] for p in dev.iter("Path") if p.attrib.get("Value")), "")).stem
+        out["name"] = patch or out["name"]
+        if patch in PASS_DEVICES:
+            out["kind"] = "pass"
+    if out["kind"] in ("vst2", "vst3", "au") and not out.get("path"):
+        out["kind"], out["missing"] = "live", True  # not installed where we look: Live still knows where it is
+    if out["kind"] == "live":
+        for side in dev.iter("SideChain"):
+            target = _v(side, "RoutedInput/Routable/Target")
+            hit = re.match(r"AudioIn/Track\.(\d+)/(\w+)", target)
+            if hit and _v(side, "OnOff/Manual") == "true":
+                out["key"] = {"track": int(hit.group(1)), "tap": hit.group(2)}
+    return out
+
+
+def _audio_clip(clip: ET.Element) -> dict[str, Any]:
+    warped = _v(clip, "IsWarped") == "true"
+    out = {
+        "kind": "audio",
+        "name": _v(clip, "Name"),
+        "start": float(clip.attrib["Time"]),
+        "end": _f(clip, "CurrentEnd"),
+        "file": _v(clip, "SampleRef/FileRef/Path"),
+        "warped": warped,
+        "mode": int(_v(clip, "WarpMode", "0")),
+        "from_s": _f(clip, "Loop/LoopStart"),
+        "to_s": _f(clip, "Loop/LoopEnd"),
+        "gain": _f(clip, "SampleVolume", 1.0),
+        "pitch": _f(clip, "PitchCoarse") + _f(clip, "PitchFine") / 100.0,
+        "fade_in": _f(clip, "Fades/FadeInLength"),
+        "fade_out": _f(clip, "Fades/FadeOutLength"),
+        "edge_in": _v(clip, "Fades/IsDefaultFadeIn", "true") == "true",
+        "edge_out": _v(clip, "Fades/IsDefaultFadeOut", "true") == "true",
+        "off": _v(clip, "Disabled") == "true",
+    }
+    envelopes = clip.find("Envelopes/Envelopes")
+    out["plain"] = bool(
+        not warped
+        and out["pitch"] == 0
+        and out["fade_in"] == 0
+        and out["fade_out"] == 0
+        and (envelopes is None or len(envelopes) == 0)
+        and Path(str(out["file"])).suffix
+    )
+    return out
+
+
+def _midi_clip(clip: ET.Element) -> dict[str, Any]:
+    notes = []
+    for key in clip.findall("Notes/KeyTracks/KeyTrack"):
+        pitch = int(_v(key, "MidiKey", "60"))
+        for n in key.findall("Notes/MidiNoteEvent"):
+            if n.attrib.get("IsEnabled", "true") == "true":
+                notes.append([pitch, float(n.attrib["Time"]), float(n.attrib["Duration"]), float(n.attrib["Velocity"])])
+    return {
+        "kind": "midi",
+        "name": _v(clip, "Name"),
+        "start": float(clip.attrib["Time"]),
+        "end": _f(clip, "CurrentEnd"),
+        "loop_start": _f(clip, "Loop/LoopStart"),
+        "loop_end": _f(clip, "Loop/LoopEnd"),
+        "start_rel": _f(clip, "Loop/StartRelative"),
+        "loop_on": _v(clip, "Loop/LoopOn") == "true",
+        "off": _v(clip, "Disabled") == "true",
+        "notes": sorted(notes, key=lambda n: (n[1], n[0])),
+    }
+
+
+def _out(track: ET.Element) -> str:
+    target = _v(track, "DeviceChain/AudioOutputRouting/Target")
+    hit = re.match(r"AudioOut/Track\.(\d+)/TrackIn", target)
+    if hit:
+        return f"track:{hit.group(1)}"
+    return {"AudioOut/Main": "main", "AudioOut/GroupTrack": "group"}.get(target, "none")
+
+
+def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
+    chain = elem.find("DeviceChain")
+    mixer = chain.find("Mixer") if chain is not None else None
+    automated = _automated(elem)
+    flags = []
+    devices = [
+        _device(project, d, i, automated) for i, d in enumerate(elem.findall("DeviceChain/DeviceChain/Devices/*"))
+    ]
+    clips: list[dict[str, Any]] = []
+    for c in elem.findall("DeviceChain/MainSequencer/Sample/ArrangerAutomation/Events/AudioClip"):
+        clips.append(_audio_clip(c))
+    for c in elem.findall("DeviceChain/MainSequencer/ClipTimeable/ArrangerAutomation/Events/MidiClip"):
+        clips.append(_midi_clip(c))
+    clips = [c for c in clips if not c.pop("off")]
+    if mixer is not None and _targets(mixer) & automated:
+        flags.append("mixer automation")
+    if _f(elem, "TrackDelay/Value") != 0:
+        flags.append("track delay")
+    if re.match(r"AudioIn/Track\.", _v(chain, "AudioInputRouting/Target")) and clips == [] and kind == "audio":
+        tap = _v(chain, "AudioInputRouting/Target")
+        if not tap.endswith("/TrackIn") and _v(chain, "MainSequencer/MonitoringEnum") != "2":
+            flags.append(f"takes its input from {tap}")
+    if _v(elem, "Freeze") == "true":
+        flags.append("frozen")
+    return {
+        "id": int(elem.attrib.get("Id", "-1")),
+        "name": _v(elem, "Name/EffectiveName"),
+        "kind": kind,
+        "group": int(_v(elem, "TrackGroupId", "-1")),
+        "out": "none" if kind == "main" else _out(elem),
+        "volume": _f(mixer, "Volume/Manual", 1.0),
+        "pan": _f(mixer, "Pan/Manual", 0.0),
+        "on": _v(mixer, "Speaker/Manual", "true") == "true",
+        "sends": [0.0 if (g := _f(s, "Send/Manual")) < SILENT else g for s in (mixer.findall("Sends/TrackSendHolder"))]
+        if mixer is not None
+        else [],
+        "clips": sorted(clips, key=lambda c: c["start"]),
+        "devices": devices,
+        "xml": project.put(ET.tostring(elem)),
+        "flags": flags,
+    }
+
+
+def from_als(als: str | Path, folder: str | Path, name: str | None = None) -> Project:
+    """Make (or remake) the project in `folder` from the set file. The cache of an earlier import is kept."""
+    als = Path(als)
+    root = read_xml(als)
+    live = root.find("LiveSet")
+    if live is None:
+        raise ValueError(f"{als} is not a Live set")
+    main = live.find("MainTrack")
+    tempo = _f(main, "DeviceChain/Mixer/Tempo/Manual", 120.0)
+    project = Project.new(folder, name or als.stem, tempo)
+    tracks = [_track(project, t, TRACK_KINDS[t.tag]) for t in live.find("Tracks") or [] if t.tag in TRACK_KINDS]
+    if main is not None:
+        main_track = _track(project, main, "main")
+        main_track["id"], main_track["name"] = 0, "Main"
+        # Main's mixer also holds the tempo and the time signature: they are not the fader's automation.
+        moved = _automated(main)
+        tempo_target = main.find("DeviceChain/Mixer/Tempo/AutomationTarget")
+        tempo_id = tempo_target.attrib["Id"] if tempo_target is not None else ""
+        mixer = main.find("DeviceChain/Mixer")
+        mixer_ids = (_targets(mixer) if mixer is not None else set()) - {tempo_id} - _time_signature_targets(main)
+        flags = [f for f in main_track["flags"] if f != "mixer automation"]
+        if tempo_id in moved:
+            flags.append("tempo automation")
+        if mixer_ids & moved:
+            flags.append("mixer automation")
+        main_track["flags"] = flags
+        tracks.append(main_track)
+    project.data["tracks"] = tracks
+    project.data["source"] = {
+        "als": str(als.resolve()),
+        "sha": sha(als.read_bytes()),
+        "creator": root.attrib.get("Creator", ""),
+        "next_id": int(_v(live, "NextPointeeId", "0")),
+    }
+    project.save()
+    return project
+
+
+def _time_signature_targets(main: ET.Element) -> set[str]:
+    return {e.attrib["Id"] for sig in main.iter("TimeSignature") for e in sig.iter("AutomationTarget")}

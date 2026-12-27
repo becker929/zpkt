@@ -1,0 +1,224 @@
+"""zpkt.daw without Live and without plug-ins: the project, the plan, the render's own arithmetic and cache, the
+verdicts, the trust file, the run records and the progress page."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from zpkt.app.adapters import daw as daw_adapter
+from zpkt.app.mounts import Request
+from zpkt.daw import cli, plan, runs, trust, validate
+from zpkt.daw.model import Project, fingerprint
+from zpkt.daw.render import NeedsLive, Render, clip_frame, edge_fade, expand_notes, pan_gains
+
+RATE = 44100
+TEMPO = 120.0  # a beat is 22050 frames
+
+
+def clip(file: Path, start: float, end: float, **more: Any) -> dict[str, Any]:
+    return {
+        "kind": "audio", "file": str(file), "start": start, "end": end, "from_s": 0.0, "to_s": 0.0, "gain": 1.0,
+        "pitch": 0, "fade_in": 0, "fade_out": 0, "plain": True, **more,
+    }  # fmt: skip
+
+
+def track(ident: int, name: str, kind: str = "audio", **more: Any) -> dict[str, Any]:
+    return {
+        "id": ident, "name": name, "kind": kind, "group": -1, "out": "main", "volume": 1.0, "pan": 0.0, "on": True,
+        "sends": [], "clips": [], "devices": [], "xml": f"xml-{ident}", "flags": [], **more,
+    }  # fmt: skip
+
+
+def device(index: int, kind: str, name: str, **more: Any) -> dict[str, Any]:
+    return {"index": index, "kind": kind, "name": name, "tag": name, "on": True, "automated": False,
+            "xml": f"dev-{name}-{index}", **more}  # fmt: skip
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Project:
+    ones = tmp_path / "ones.wav"
+    sf.write(ones, np.ones((RATE, 2), dtype=np.float32), RATE, subtype="FLOAT")
+    p = Project.new(tmp_path / "proj", "song", TEMPO)
+    p.data["tracks"] = [
+        track(1, "a", clips=[clip(ones, 1.0, 2.0)], volume=0.5),
+        track(2, "b", clips=[clip(ones, 0.0, 1.0, edge_in=False, edge_out=False)]),
+        track(0, "Main", "main", out="none"),
+    ]
+    p.save()
+    return p
+
+
+@pytest.fixture(autouse=True)
+def all_trusted() -> Any:
+    plan.use_trust(None)
+    yield
+    plan.use_trust(None)
+
+
+def test_a_project_is_saved_and_loaded_with_its_blobs(project: Project) -> None:
+    name = project.put(b"state")
+    again = Project.load(project.dir)
+    assert again.blob(name) == b"state"
+    assert again.track("a")["volume"] == 0.5
+    assert [t["name"] for t in again.feeders(again.main)] == ["a", "b"]
+    assert again.end_beat() == 2.0
+
+
+def test_a_fingerprint_follows_what_it_is_made_of() -> None:
+    assert fingerprint("x", [1, 2.0], {"a": 1}) == fingerprint("x", [1, 2.0], {"a": 1})
+    assert fingerprint("x", [1, 2.0], {"a": 1}) != fingerprint("x", [1, 2.0], {"a": 2})
+
+
+def test_a_clip_edge_falls_on_the_next_whole_sample() -> None:
+    assert clip_frame(1.0, 120.0, RATE) == 22050
+    assert clip_frame(1.0, 153.0, RATE) == 17295  # 17294.1 frames: Live starts on the sample after
+
+
+def test_the_edge_fade_is_four_milliseconds_and_rises_from_nothing() -> None:
+    fade = edge_fade(RATE)
+    assert len(fade) == 176 and fade[0] == 0.0
+    assert np.all(np.diff(fade) >= 0) and 0.99 < fade[-1] < 1.0
+
+
+def test_the_balance_is_unity_in_the_middle() -> None:
+    assert pan_gains(0.0) == pytest.approx((1.0, 1.0))
+    assert pan_gains(1.0) == pytest.approx((0.0, 2**0.5), abs=1e-9)
+
+
+def test_main_is_the_tracks_placed_faded_and_summed(project: Project) -> None:
+    done = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+    audio, rate = sf.read(done["files"]["Main"], dtype="float32")
+    assert rate == RATE and len(audio) == RATE  # two beats at 120
+    assert audio[1000, 0] == 1.0  # b, hard edges, at full level
+    assert audio[22050, 0] == 0.0  # a begins with Live's fade
+    assert audio[22050 + 5000, 0] == pytest.approx(0.5)  # a, behind its fader
+    assert audio[-1, 0] < 0.01  # and ends with the fade
+    assert done["counts"]["live"] == 0
+
+
+def test_a_second_render_comes_from_the_cache_and_an_edit_redoes_only_what_follows(project: Project) -> None:
+    first = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+    again = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+    assert again["counts"]["cached"] == again["counts"]["jobs"] == first["counts"]["jobs"]
+    assert again["fingerprints"] == first["fingerprints"]
+    project.track("a")["volume"] = 0.25
+    edited = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+    assert edited["fingerprints"] != first["fingerprints"]
+    assert edited["counts"]["jobs"] - edited["counts"]["cached"] == 2  # a's fader and the sum; the clips are kept
+
+
+def test_a_muted_track_is_left_out(project: Project) -> None:
+    project.track("b")["on"] = False
+    done = Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+    audio, _ = sf.read(done["files"]["Main"], dtype="float32")
+    assert not audio[: RATE // 2].any()
+
+
+def test_a_device_of_lives_needs_live_and_says_so(project: Project) -> None:
+    project.track("a")["devices"] = [device(0, "live", "Eq8")]
+    with pytest.raises(NeedsLive, match="a \\(1 devices\\)"):
+        Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+
+
+def test_the_plan_cuts_a_chain_where_the_owner_changes() -> None:
+    t = track(1, "t", devices=[
+        device(0, "live", "Eq8"), device(1, "vst2", "LFOTool"), device(2, "pass", "meter"),
+        device(3, "vst3", "Serum 2"), device(4, "live", "Utility"), device(5, "vst2", "Off", on=False),
+    ])  # fmt: skip
+    assert [(s["by"], s["devices"]) for s in plan.stages(t)] == [("live", [0]), ("ours", [1, 3]), ("live", [4])]
+    plan.use_trust({"LFOTool (vst2)"})  # Serum is not trusted: it goes to Live with what follows it
+    assert [(s["by"], s["devices"]) for s in plan.stages(t)] == [("live", [0]), ("ours", [1]), ("live", [3, 4])]
+
+
+def test_a_warped_clip_or_an_automated_plug_in_is_lives() -> None:
+    t = track(1, "t", clips=[{"kind": "audio", "plain": False}])
+    assert plan.source(t) == "live" and plan.stages(t)[0]["source"]
+    assert not plan.hosted(device(0, "vst2", "LFOTool", automated=True))
+
+
+def test_looped_midi_notes_are_played_out() -> None:
+    notes = [[36, 0.0, 0.25, 100], [38, 1.0, 0.25, 90]]
+    c = {"kind": "midi", "start": 4.0, "end": 8.0, "loop_start": 0.0, "loop_end": 2.0, "start_rel": 0.0,
+         "loop_on": True, "notes": notes}  # fmt: skip
+    played = expand_notes([c], 4.0, 8.0)
+    assert [(n[0], n[1]) for n in played] == [(36, 0.0), (38, 1.0), (36, 2.0), (38, 3.0)]
+
+
+def test_the_null_test_finds_the_same_a_shift_and_a_difference() -> None:
+    rng = np.random.default_rng(1)
+    ref = rng.standard_normal((2, 20000)).astype(np.float32) * 0.1
+    assert validate.compare(ref, ref.copy())["verdict"] == "exact"
+    shifted = np.roll(ref, 3, axis=1)
+    assert validate.compare(ref, shifted)["shift"] != 0
+    other = rng.standard_normal((2, 20000)).astype(np.float32) * 0.1
+    assert validate.compare(ref, other)["verdict"] == "differs"
+    assert validate.compare(np.zeros((2, 100), np.float32), np.zeros((2, 100), np.float32))["verdict"] == "exact"
+
+
+def test_trust_takes_every_check_passing_and_a_person_can_overrule(tmp_path: Path) -> None:
+    file = tmp_path / "trust.json"
+    row = {"device": "LFOTool", "kind": "vst2", "track": "t", "index": 1, "start": 0.0, "end": 32.0}
+    trust.update([{**row, "verdict": "exact"}], file)
+    assert trust.trusted(file) == {"LFOTool (vst2)"}
+    trust.update([{**row, "track": "u", "verdict": "differs"}], file)
+    assert trust.trusted(file) == set() and trust.load(file)["LFOTool (vst2)"]["worst"] == "differs"
+    trust.set_override("LFOTool (vst2)", True, file)
+    assert trust.trusted(file) == {"LFOTool (vst2)"}
+    trust.set_override("LFOTool (vst2)", None, file)
+    assert trust.trusted(file) == set()
+
+
+def test_a_run_is_written_down_and_a_failure_says_why(project: Project, tmp_path: Path) -> None:
+    book = tmp_path / "projects.json"
+    runs.register(project, book)
+    assert runs.find("song", book).dir == project.dir
+    with pytest.raises(KeyError, match="no project"):
+        runs.find("other", book)
+    with runs.Run(project, "render") as run:
+        run.echo = False
+        run.log("one")
+        run.result(files=1)
+    with pytest.raises(RuntimeError), runs.Run(project, "check") as run:
+        run.echo = False
+        raise RuntimeError("Live quit")
+    by = {r["what"]: r for r in runs.recent(project)}
+    assert by["render"]["state"] == "done" and by["render"]["result"] == {"files": 1}
+    assert by["render"]["lines"][0].endswith("one")
+    assert by["check"]["state"] == "failed" and "Live quit" in by["check"]["error"]
+
+
+def test_a_run_whose_process_is_gone_reads_as_stopped(project: Project) -> None:
+    run = runs.Run(project, "render")
+    run.record["pid"] = 0
+    run._write()
+    assert runs.recent(project)[0]["state"] == "stopped"
+
+
+def test_the_progress_page_reads_the_runs(project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runs, "home", lambda: tmp_path / "home")
+    monkeypatch.setattr(trust, "path", lambda: tmp_path / "home" / "trust.json")
+    runs.register(project)
+    with runs.Run(project, "render") as run:
+        run.echo = False
+    mount = daw_adapter.DawMount()
+
+    def get(rest: str, method: str = "GET") -> Any:
+        return mount.handle(Request(method, "/daw" + rest, rest, {}, lambda _n: None, None))
+
+    state = json.loads(get("/state.json").body)
+    assert state["projects"][0]["name"] == "song" and state["projects"][0]["runs"][0]["state"] == "done"
+    assert state["projects"][0]["totals"]["tracks"] == 3
+    assert b"zpkt daw" in get("/").body
+    assert get("/", "POST").code == 405 and get("/other").code == 404
+
+
+def test_the_command_line_reads_its_arguments() -> None:
+    args = cli.parse_args(["render", "song", "--track", "a", "--track", "b", "--end", "32", "--no-live"])
+    assert (args.track, args.start, args.end, args.no_live) == (["a", "b"], 0.0, 32.0, True)
+    assert cli.parse_args(["trust", "Serum 2 (vst3)", "--ours"]).ours

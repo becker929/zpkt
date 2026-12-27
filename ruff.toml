@@ -21,6 +21,7 @@ ignore = [
 ]
 
 [lint.per-file-ignores]
+"src/zpkt/daw/vst[23].py" = ["RUF012"]  # ctypes _fields_ are the binary layout, not shared state
 "src/zpkt/live/remote_scripts/**" = ["SIM105", "UP031"]   # runs inside Live: kept in the plain style Live's own scripts use
 "**/tests/**" = ["B011"]
 # zpkt.live's tests: fakes that close over loop variables and are called inside the loop, match= patterns written as

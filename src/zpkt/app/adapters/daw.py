@@ -1,0 +1,97 @@
+"""The DAW adapter: the progress page of zpkt.daw, under /daw.
+
+    /daw/              the page: what is running, done and failed (and why), the latest lines, coverage, verdicts
+    /daw/state.json    the same, as data
+
+It only reads the files zpkt.daw writes (zpkt.daw.runs, the validation ledger, the trust file), so it shows a run
+from any process and sends no Command.
+"""
+
+from __future__ import annotations
+
+import json
+from importlib import resources
+from typing import Any
+
+from zpkt.app.adapters import AdapterSpec, AppContext
+from zpkt.app.mounts import MountReply, Request
+
+PREFIX = "/daw"
+
+
+def state() -> dict[str, Any]:
+    from zpkt.daw import plan, runs, trust, validate
+
+    projects: list[dict[str, Any]] = []
+    plan.use_trust(trust.trusted())
+    for name, folder in sorted(runs.projects().items()):
+        try:
+            project = runs.find(name)
+            cover = plan.coverage(project)
+            book = validate.ledger(project)
+        except Exception as exc:  # one unreadable project must not hide the others
+            projects.append({"name": name, "folder": str(folder), "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        checks = [
+            {
+                "what": v["track"] + (f" / {v['device']}" if v.get("device") else ""),
+                "plugin": key.startswith("plugin|"),
+                "verdict": v.get("verdict"),
+                "residual_db": v.get("residual_db"),
+                "at": v.get("at"),
+            }
+            for key, v in book.items()
+        ]
+        projects.append(
+            {
+                "name": name,
+                "folder": str(folder),
+                "totals": cover["totals"],
+                "live_devices": cover["live_devices"],
+                "runs": runs.recent(project, 12),
+                "checks": checks,
+            }
+        )
+    book = trust.load()
+    plugins = [
+        {
+            "name": n,
+            "ours": bool(r.get("ours")),
+            "worst": r.get("worst", "unchecked"),
+            "checks": len(r.get("checks", {})),
+        }
+        for n, r in sorted(book.items())
+    ]
+    return {"projects": projects, "trust": plugins}
+
+
+class DawMount:
+    def handle(self, request: Request) -> MountReply:
+        if request.method not in ("GET", "HEAD"):
+            return MountReply(405, b"this page only reads", "text/plain")
+        if request.rest in ("", "/"):
+            page = resources.files("zpkt.daw").joinpath("static/progress.html").read_bytes()
+            return MountReply(200, page, "text/html; charset=utf-8")
+        if request.rest == "/state.json":
+            return MountReply(200, json.dumps(state(), default=str).encode())
+        return MountReply(404, b"not found", "text/plain")
+
+
+class DawAdapter:
+    name = "daw"
+
+    def __init__(self, context: AppContext) -> None:
+        self.context = context
+
+    def start(self) -> None:
+        self.context.desk.mounts.add(PREFIX, DawMount())
+
+    def stop(self) -> None:
+        self.context.desk.mounts.remove(PREFIX)
+
+
+def make(context: AppContext) -> DawAdapter:
+    return DawAdapter(context)
+
+
+ADAPTER = AdapterSpec("daw", make)

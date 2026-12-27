@@ -1,0 +1,439 @@
+"""Render a project: a graph of small jobs, each named by a fingerprint of everything that made it, run in parallel.
+
+    result = render.Render(project, start=0, end=64).run(["Main"])        # {"files": {"Main": Path}, "jobs": ..., ...}
+
+Every signal in the song is one job: a track's own clips, the sum of what plays into a track, a stage of its chain
+(ours, in a worker process; or Live's, patched out), its fader. A job's fingerprint is made from its settings and
+its inputs' fingerprints, never from audio, so the whole graph is known before anything runs, and a job whose file
+is already in the cache is not run again: after an edit only what the edit reaches is rendered.
+
+Jobs that are ours run as soon as their inputs are there, as many at once as there are workers. Jobs for Live wait
+until nothing else can run, then go to Live together as one patch set and one export (`live`, a zpkt.daw.livepatch
+door; without one the render stops there and says what it needs). Audio in the cache is float32 stereo at the
+render's rate, as .npy.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ProcessPoolExecutor, as_completed
+from multiprocessing import get_context
+from pathlib import Path
+from typing import Any, Protocol
+
+import numpy as np
+
+from zpkt.daw import host, plan
+from zpkt.daw.model import Project, fingerprint
+
+RATE = 44100
+ENGINE = 5  # raise it when the engine's own sound changes: every cached file made before is then left behind
+
+
+class NeedsLive(RuntimeError):
+    """The render reached stages only Live can do and has no door to Live."""
+
+    def __init__(self, jobs: list[dict[str, Any]]) -> None:
+        names = sorted({f"{j['track_name']} ({len(j['devices'])} devices)" for j in jobs})
+        super().__init__(f"{len(jobs)} stage(s) need Live: {', '.join(names[:8])}{' ...' if len(names) > 8 else ''}")
+        self.jobs = jobs
+
+
+class LiveDoor(Protocol):
+    def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+        """Render every job's audio to render.path(job["fp"])."""
+        ...
+
+
+EDGE_FADE_S = 0.004  # Live's default fade at a clip's edge
+EDGE_STEP = 32  # Live works the fade out every 32 samples and draws straight lines between
+
+
+def beats_to_frames(beats: float, tempo: float, rate: int) -> int:
+    return round(beats * 60.0 / tempo * rate)
+
+
+def clip_frame(beats: float, tempo: float, rate: int) -> int:
+    """The frame a clip edge at `beats` falls on: Live starts on the first whole sample at or after the beat."""
+    return int(np.ceil(beats * 60.0 / tempo * rate - 1e-6))
+
+
+def edge_fade(rate: int) -> np.ndarray:
+    """Live's default fade-in at a clip edge, sample by sample: a smoothstep over 4 ms, measured from Live's own
+    export of a constant signal (44.1 kHz, Live 12.4): exact at every 32nd sample, straight lines between."""
+    length = int(EDGE_FADE_S * rate)
+    knots = np.append(np.arange(0, length, EDGE_STEP), length)
+    u = knots / length
+    return np.interp(np.arange(length), knots, 3 * u**2 - 2 * u**3).astype(np.float32)
+
+
+def pan_gains(pan: float) -> tuple[float, float]:
+    """Left and right gain of Live's stereo balance at `pan` (-1 to 1)."""
+    side = float(np.sqrt(2.0))  # Live's manual: 0 dB in the middle, +3 dB at either end, sine curves between
+    angle = (pan + 1.0) * np.pi / 4.0
+    return float(np.cos(angle) * side), float(np.sin(angle) * side)
+
+
+def read_clip(clip: dict[str, Any], rate: int) -> np.ndarray:
+    """The part of the file a plain clip plays, stereo at `rate`, with the clip's gain."""
+    import soundfile as sf
+
+    info = sf.info(clip["file"])
+    first = max(0, round(clip["from_s"] * info.samplerate))
+    last = min(info.frames, round(clip["to_s"] * info.samplerate)) if clip["to_s"] > clip["from_s"] else info.frames
+    data, _ = sf.read(clip["file"], start=first, stop=last, dtype="float32", always_2d=True)
+    data = data.T
+    if info.samplerate != rate:
+        import soxr
+
+        data = soxr.resample(data.T, info.samplerate, rate, quality="VHQ").T
+    if data.shape[0] == 1:
+        data = np.repeat(data, 2, axis=0)
+    return np.asarray(data[:2] * clip["gain"], dtype=np.float32)
+
+
+def expand_notes(clips: Sequence[dict[str, Any]], start: float, end: float) -> list[list[float]]:
+    """Every note the MIDI clips play in [start, end), with its beat counted from `start`; loops are played out."""
+    out = []
+    for clip in clips:
+        if clip["kind"] != "midi":
+            continue
+        loop = clip["loop_end"] - clip["loop_start"]
+        length = clip["end"] - clip["start"]
+        offset = clip["loop_start"] + clip["start_rel"]  # the clip-time that sounds at the clip's first beat
+        rounds = int(np.ceil((length + clip["start_rel"]) / loop)) + 1 if clip["loop_on"] and loop > 0 else 1
+        for k in range(rounds):
+            for pitch, at, dur, vel in clip["notes"]:
+                if clip["loop_on"] and not (clip["loop_start"] <= at < clip["loop_end"]) and k > 0:
+                    continue
+                song = clip["start"] + (at - offset) + k * loop
+                stop = min(song + dur, clip["end"])
+                if song < clip["start"] or song >= clip["end"] or song >= end or song < start:
+                    continue
+                out.append([pitch, song - start, stop - song, vel])
+    return sorted(out, key=lambda n: (n[1], n[0]))
+
+
+class Render:
+    """One render of a range of a project."""
+
+    def __init__(
+        self,
+        project: Project,
+        start: float = 0.0,
+        end: float | None = None,
+        *,
+        rate: int = RATE,
+        workers: int | None = None,
+        live: LiveDoor | None = None,
+        log: Callable[[str], None] | None = None,
+    ) -> None:
+        self.project = project
+        self.start = float(start)
+        self.end = float(end if end is not None else project.end_beat())
+        self.rate = rate
+        self.tempo = project.tempo
+        self.frames = beats_to_frames(self.end - self.start, self.tempo, rate)
+        self.workers = workers or max(2, (os.cpu_count() or 4) - 2)
+        self.live = live
+        self.log = log or (lambda _line: None)
+        self.jobs: dict[str, dict[str, Any]] = {}
+        self._post: dict[int, str | None] = {}
+        self._pre: dict[int, str | None] = {}
+        self._base = [ENGINE, self.start, self.end, rate, self.tempo]
+        self.cache = project.dir / "cache"
+        self.cache.mkdir(parents=True, exist_ok=True)
+
+    def path(self, fp: str) -> Path:
+        return self.cache / f"{fp}.npy"
+
+    # ---- the graph ---------------------------------------------------------------------------------------------------
+
+    def _job(self, kind: str, deps: Sequence[str], track: dict[str, Any], **params: Any) -> str:
+        fp = fingerprint(kind, self._base, list(deps), params.pop("identity", params))
+        self.jobs.setdefault(
+            fp,
+            {"fp": fp, "kind": kind, "deps": list(deps), "track": track["id"], "track_name": track["name"], **params},
+        )
+        return fp
+
+    def _input(self, track: dict[str, Any]) -> str | None:
+        """What arrives at the top of the track's chain: its own clips and everything that plays into it."""
+        parts: list[tuple[str, float]] = []
+        src = plan.source(track)
+        if src == "clips":
+            clips = [c for c in track["clips"] if c["end"] > self.start and c["start"] < self.end]
+            if clips:
+                stamp = [[c, os.path.getmtime(c["file"]), os.path.getsize(c["file"])] for c in clips]
+                parts.append((self._job("clips", [], track, clips=clips, identity=stamp), 1.0))
+        for feeder in self.project.feeders(track):
+            fp = self.post(feeder)
+            if fp:
+                parts.append((fp, 1.0))
+        if track["kind"] == "return":
+            index = self.project.returns.index(track)
+            for sender in self.project.tracks:
+                if sender["kind"] in ("return", "main") or index >= len(sender["sends"]):
+                    continue
+                gain = sender["sends"][index]
+                fp = self.post(sender) if gain > 0 else None
+                if fp:
+                    parts.append((fp, gain))
+        if not parts:
+            return None
+        if len(parts) == 1 and parts[0][1] == 1.0:
+            return parts[0][0]
+        return self._job("mix", [p[0] for p in parts], track, gains=[p[1] for p in parts])
+
+    def pre(self, track: dict[str, Any]) -> str | None:
+        """The fingerprint of the track's signal after its chain, before its fader (None: the track is silent)."""
+        if track["id"] in self._pre:
+            return self._pre[track["id"]]
+        self._pre[track["id"]] = None  # a routing loop ends here
+        src = plan.source(track)
+        signal = self._input(track)
+        stages = plan.stages(track)
+        if signal is None and src in ("none", "clips"):
+            stages = []  # nothing plays into it
+        for i, stage in enumerate(stages):
+            signal = self._stage(track, stage, signal, first=i == 0)
+        self._pre[track["id"]] = signal
+        return signal
+
+    def _stage(
+        self,
+        track: dict[str, Any],
+        stage: dict[str, Any],
+        signal: str | None,
+        *,
+        first: bool,
+        only: Sequence[int] | None = None,
+        by: str | None = None,
+        take: int = 0,
+        after: str | None = None,
+    ) -> str:
+        """The job for one stage of a track's chain, fed `signal`. `only` narrows it to some of its devices, `by`
+        gives it to the other side ("ours" or "live") and `take` asks for another rendering of the same thing:
+        the three are how a check compares one plug-in in our host with the same plug-in in Live."""
+        by_index = {d["index"]: d for d in track["devices"]}
+        indices = list(only if only is not None else stage["devices"])
+        devices = [by_index[k] for k in indices]
+        identity: dict[str, Any] = {"devices": [d["xml"] for d in devices]}
+        if take:
+            identity["take"] = take
+        from_notes = plan.source(track) == "midi" and first
+        if (by or stage["by"]) == "ours":
+            notes = expand_notes(track["clips"], self.start, self.end) if from_notes else []
+            identity["notes"] = notes
+            return self._job("ours", [signal] if signal else [], track, devices=devices, notes=notes, identity=identity)
+        keys = []
+        for key in stage["keys"]:
+            keyed_by = self.project.track(key["track"])
+            tap = self.post(keyed_by) if key["tap"] == "PostMixerOut" else self.pre(keyed_by)
+            keys.append({"track": key["track"], "fp": tap})
+        source = stage["source"] or from_notes
+        if source:
+            identity["source"] = track["xml"]
+        identity["keys"] = [k["fp"] for k in keys]
+        deps = ([signal] if signal else []) + [k["fp"] for k in keys if k["fp"]] + ([after] if after else [])
+        return self._job(
+            "live", deps, track, devices=indices, source=source, input=signal, keys=keys, identity=identity
+        )
+
+    def plugin_check(self, track: dict[str, Any], index: int, probe: str | None = None) -> dict[str, str]:
+        """Jobs that run one hosted plug-in of the track both ways on the signal that really reaches it: in our
+        host ("ours") and in Live, twice ("live", "live2": how close Live is to itself; the second waits for the
+        first, so it is rendered by another load of Live). A track nothing plays into in this range is fed
+        `probe` instead, some other signal of the song."""
+        signal = self._input(track) or (probe if plan.source(track) != "midi" else None)
+        for i, stage in enumerate(plan.stages(track)):
+            if index not in stage["devices"]:
+                signal = self._stage(track, stage, signal, first=i == 0)
+                continue
+            if stage["by"] != "ours":
+                raise ValueError(f"device {index} of {track['name']} is not one the engine hosts")
+            at = stage["devices"].index(index)
+            first = i == 0
+            if at:
+                signal = self._stage(track, stage, signal, first=first, only=stage["devices"][:at])
+                first = False
+            live = self._stage(track, stage, signal, first=first, only=[index], by="live")
+            return {
+                "ours": self._stage(track, stage, signal, first=first, only=[index]),
+                "live": live,
+                "live2": self._stage(track, stage, signal, first=first, only=[index], by="live", take=1, after=live),
+            }
+        raise ValueError(f"{track['name']} has no active device {index}")
+
+    def post(self, track: dict[str, Any]) -> str | None:
+        """The fingerprint of what the track sends on, after its fader and balance (None: silent)."""
+        if track["id"] in self._post:
+            return self._post[track["id"]]
+        self._post[track["id"]] = None
+        signal = self.pre(track) if track["on"] else None
+        if signal and (track["volume"] != 1.0 or track["pan"] != 0.0):
+            signal = self._job("fader", [signal], track, volume=track["volume"], pan=track["pan"])
+        self._post[track["id"]] = signal
+        return signal
+
+    def reference(self, track: dict[str, Any]) -> str:
+        """A job that asks Live for the whole track as saved (clips and every device that is on, fader at 0 dB):
+        what `pre` should sound like. Only for a track that starts at its own clips."""
+        if plan.source(track) == "none":
+            raise ValueError(f"{track['name']} has no clips of its own: Live cannot render it alone")
+        active = [d for d in track["devices"] if d["on"] and d["kind"] != "pass"]
+        keys = []
+        for device in active:
+            if device.get("key"):
+                keyed_by = self.project.track(device["key"]["track"])
+                tap = self.post(keyed_by) if device["key"]["tap"] == "PostMixerOut" else self.pre(keyed_by)
+                keys.append({"track": device["key"]["track"], "fp": tap})
+        return self._job(
+            "live",
+            [k["fp"] for k in keys if k["fp"]],
+            track,
+            devices=[d["index"] for d in active],
+            source=True,
+            input=None,
+            keys=keys,
+            identity={"reference": track["xml"], "keys": [k["fp"] for k in keys]},
+        )
+
+    # ---- running it --------------------------------------------------------------------------------------------------
+
+    def _load(self, fp: str) -> np.ndarray:
+        return np.load(self.path(fp))
+
+    def _save(self, fp: str, audio: np.ndarray) -> None:
+        tmp = self.cache / f"{fp}.tmp.npy"
+        np.save(tmp, np.ascontiguousarray(audio, dtype=np.float32))
+        tmp.replace(self.path(fp))
+
+    def _light(self, job: dict[str, Any]) -> None:
+        """The jobs that are plain arithmetic: placing clips, summing, the fader."""
+        out = np.zeros((2, self.frames), dtype=np.float32)
+        if job["kind"] == "clips":
+            fade = edge_fade(self.rate)
+            for clip in job["clips"]:
+                data = read_clip(clip, self.rate)
+                at = clip_frame(clip["start"], self.tempo, self.rate) - clip_frame(self.start, self.tempo, self.rate)
+                room = clip_frame(clip["end"], self.tempo, self.rate) - clip_frame(clip["start"], self.tempo, self.rate)
+                data = np.array(data[:, :room])
+                n = min(len(fade), data.shape[1] // 2)
+                if clip.get("edge_in", True) and n:
+                    data[:, :n] *= fade[:n]
+                if clip.get("edge_out", True) and n and data.shape[1] == room:
+                    data[:, room - n :] *= (1.0 - fade)[len(fade) - n :]
+                if at < 0:
+                    data, at = data[:, -at:], 0
+                data = data[:, : max(0, self.frames - at)]
+                out[:, at : at + data.shape[1]] += data
+        elif job["kind"] == "mix":
+            for dep, gain in zip(job["deps"], job["gains"], strict=True):
+                out += self._load(dep) * np.float32(gain)
+        elif job["kind"] == "fader":
+            left, right = pan_gains(job["pan"])
+            out = self._load(job["deps"][0]) * np.float32(job["volume"])
+            out[0] *= np.float32(left)
+            out[1] *= np.float32(right)
+        self._save(job["fp"], out)
+
+    def _ours(self, job: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "rate": self.rate,
+            "frames": self.frames,
+            "tempo": self.tempo,
+            "start_beat": self.start,
+            "input": str(self.path(job["deps"][0])) if job["deps"] else None,
+            "notes": job["notes"],
+            "devices": job["devices"],
+            "blobs": str(self.project.dir / "blobs"),
+            "output": str(self.path(job["fp"])),
+        }
+
+    def needed(self, targets: Sequence[str]) -> list[str]:
+        """The fingerprints of every job the targets depend on, inputs before what uses them."""
+        order: list[str] = []
+        seen: set[str] = set()
+
+        def walk(fp: str) -> None:
+            if fp in seen:
+                return
+            seen.add(fp)
+            for dep in self.jobs[fp]["deps"]:
+                walk(dep)
+            order.append(fp)
+
+        for fp in targets:
+            walk(fp)
+        return order
+
+    def run(self, targets: Sequence[str] = ("Main",), stage: str = "post", extra: Sequence[str] = ()) -> dict[str, Any]:
+        """Render the named tracks (after the fader, or `stage="pre"` before it) and answer their files. `extra`
+        names more jobs to finish in the same run (their audio stays in the cache)."""
+        began = time.time()
+        wanted: dict[str, str | None] = {}
+        for name in targets:
+            track = self.project.track(name)
+            wanted[track["name"]] = self.post(track) if stage == "post" else self.pre(track)
+        order = self.needed([fp for fp in wanted.values() if fp] + list(extra))
+        todo = [fp for fp in order if not self.path(fp).exists()]
+        counts = {"jobs": len(order), "cached": len(order) - len(todo), "ours": 0, "live": 0, "light": 0, "waves": 0}
+        record: list[dict[str, Any]] = []
+        self.log(f"{len(order)} jobs, {counts['cached']} already in the cache")
+        pool: ProcessPoolExecutor | None = None
+        try:
+            while todo:
+                ready = [fp for fp in todo if all(self.path(d).exists() for d in self.jobs[fp]["deps"])]
+                if not ready:
+                    raise RuntimeError("the render cannot go on: jobs wait on inputs that never arrive")
+                heavy = [fp for fp in ready if self.jobs[fp]["kind"] == "ours"]
+                light = [fp for fp in ready if self.jobs[fp]["kind"] in ("clips", "mix", "fader")]
+                if heavy or light:
+                    futures: dict[Future[dict[str, Any]], str] = {}
+                    if heavy:
+                        pool = pool or ProcessPoolExecutor(self.workers, mp_context=get_context("spawn"))
+                        futures = {pool.submit(host.run_chain, self._ours(self.jobs[fp])): fp for fp in heavy}
+                    for fp in light:
+                        self._light(self.jobs[fp])
+                        counts["light"] += 1
+                    for done in as_completed(futures):
+                        job = self.jobs[futures[done]]
+                        answer = done.result()
+                        counts["ours"] += 1
+                        record.append({"track": job["track_name"], **answer, "output": job["fp"]})
+                        self.log(f"ours  {job['track_name']}: {len(job['devices'])} devices, {answer['seconds']} s")
+                else:
+                    wave = [self.jobs[fp] for fp in ready]
+                    if self.live is None:
+                        raise NeedsLive([self.jobs[fp] for fp in todo if self.jobs[fp]["kind"] == "live"])
+                    t0 = time.time()
+                    self.log(f"live  wave {counts['waves'] + 1}: {len(wave)} stages")
+                    self.live.run(wave, self)
+                    counts["live"] += len(wave)
+                    counts["waves"] += 1
+                    record.append({"wave": counts["waves"], "stages": len(wave), "seconds": round(time.time() - t0, 1)})
+                todo = [fp for fp in todo if not self.path(fp).exists()]
+        finally:
+            if pool:
+                pool.shutdown()
+        files = {}
+        out_dir = self.project.dir / "renders"
+        out_dir.mkdir(exist_ok=True)
+        import soundfile as sf
+
+        for name, made in wanted.items():
+            audio = self._load(made) if made else np.zeros((2, self.frames), dtype=np.float32)
+            safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
+            file = out_dir / f"{safe}_{self.start:g}-{self.end:g}_{(made or 'silent')[:8]}.wav"
+            sf.write(file, audio.T, self.rate, subtype="FLOAT")
+            files[name] = file
+        return {
+            "files": files,
+            "fingerprints": wanted,
+            "counts": counts,
+            "record": record,
+            "seconds": round(time.time() - began, 2),
+        }

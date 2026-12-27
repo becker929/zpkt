@@ -71,3 +71,7 @@ tracks, 512 bars, and stems of groups and returns. The songbuild docstring has e
 | Driving Live: modules, commands, settings | [`../src/zpkt/live/README.md`](../src/zpkt/live/README.md) |
 | What crashes Live from LOM code | [`../agent/skills/ableton-guide/SKILL.md`](../agent/skills/ableton-guide/SKILL.md) |
 | Measuring renders | [`../src/zpkt/audio/README.md`](../src/zpkt/audio/README.md) |
+
+## A render without opening the set in Live
+
+`zpkt daw import SET`, then `zpkt daw render SET --track NAME --start 0 --end 32`: the DAW of our own renders what it can itself, in parallel and from its cache, and sends only Live's own devices out to Live. `zpkt daw plan SET` says which; `src/zpkt/daw/README.md` has the rest.
