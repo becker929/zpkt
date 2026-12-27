@@ -159,6 +159,10 @@ how full it is, `--off` goes back (and deletes the fast caches). The setting is 
 
 Live's own export of HW003 takes 28 s and somebody to move the fader first.
 
+A command that only reads a project (`plan`, `list`, `status`, `fast`) took 0.38 s, nearly all of it loading
+scipy's filters for the native devices; they now load when a device first runs, and such a command takes 0.07 s.
+A render still loads them, to measure what it made for the audio log.
+
 What drawn fades bought (HW002, nine tracks with them): Live is asked for 9 stages, not 18, and the trip of a cold
 whole-song check went from 34 s (3.2 to build, 6.9 to open, 24.0 to export) to 29 s (2.6, 7.5, 18.6). Three buses
 are now ours end to end, so their stems need no Live at all, fresh: a riser 0.6 s, the transitions bus 4.5 s, the
