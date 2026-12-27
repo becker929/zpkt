@@ -59,6 +59,11 @@ EDGE_FADE_S = 0.004  # Live's default fade at a clip's edge
 EDGE_STEP = 32  # Live works the fade out every 32 samples and draws straight lines between
 
 
+def same(thing: dict[str, Any]) -> str:
+    """What stands for a track or a device in a fingerprint: its XML, less what Live changes on every save."""
+    return str(thing.get("print") or thing["xml"])
+
+
 def beats_to_frames(beats: float, tempo: float, rate: int) -> int:
     return round(beats * 60.0 / tempo * rate)
 
@@ -295,7 +300,7 @@ class Render:
         by_index = {d["index"]: d for d in track["devices"]}
         indices = list(only if only is not None else stage["devices"])
         devices = [by_index[k] for k in indices]
-        identity: dict[str, Any] = {"devices": [d["xml"] for d in devices]}
+        identity: dict[str, Any] = {"devices": [same(d) for d in devices]}
         if take:
             identity["take"] = take
         from_notes = plan.source(track) == "midi" and first
@@ -311,7 +316,7 @@ class Render:
             keys.append({"track": key["track"], "fp": tap})
         source = stage["source"] or from_notes
         if source:
-            identity["source"] = track["xml"]
+            identity["source"] = same(track)
         identity["keys"] = [k["fp"] for k in keys]
         deps = ([signal] if signal else []) + [k["fp"] for k in keys if k["fp"]] + ([after] if after else [])
         return self._job(
@@ -374,7 +379,8 @@ class Render:
         active = [d["index"] for d in track["devices"] if d["on"] and d["kind"] != "pass"]
         keys = self._keys(d["key"] for d in track["devices"] if d["index"] in active and d.get("key"))
         deps = ([signal] if signal else []) + [k["fp"] for k in keys if k["fp"]]
-        identity = {"whole": track["xml"], "input": signal, "keys": [k["fp"] for k in keys]}
+        devices = [same(d) for d in track["devices"] if d["index"] in active]
+        identity = {"whole": same(track), "devices": devices, "input": signal, "keys": [k["fp"] for k in keys]}
         return self._job(
             "live", deps, track, devices=active, source=src != "none", input=signal, keys=keys, whole=True,
             identity=identity,
@@ -409,7 +415,7 @@ class Render:
             source=True,
             input=None,
             keys=keys,
-            identity={"reference": track["xml"], "keys": [k["fp"] for k in keys]},
+            identity={"reference": same(track), "devices": [same(d) for d in active], "keys": [k["fp"] for k in keys]},
         )
 
     # ---- running it --------------------------------------------------------------------------------------------------

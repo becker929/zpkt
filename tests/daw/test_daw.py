@@ -391,3 +391,15 @@ def test_two_unrelated_takes_of_lives_are_judged_by_their_bands_alone() -> None:
     assert validate.judge(ours, {"residual_db": -14.0, "band_max_db": 0.17, "envelope": 0.93}).startswith("differs")
     loud = {"residual_db": 2.9, "band_max_db": 7.5, "envelope": 1.0}
     assert validate.judge(loud, {"residual_db": 1.3, "band_max_db": 0.17, "envelope": 0.93}).startswith("differs")
+
+
+def test_saving_the_set_again_does_not_change_a_fingerprint() -> None:
+    from zpkt.daw import importer
+
+    before = b'<PluginDevice Id="3"><VstPreset Id="541"><Buffer>abcd</Buffer></VstPreset><TakeCounter Value="5" /></PluginDevice>'
+    after = b'<PluginDevice Id="3"><VstPreset Id="543"><Buffer>abcd</Buffer></VstPreset><TakeCounter Value="6" /></PluginDevice>'
+    other = b'<PluginDevice Id="3"><VstPreset Id="541"><Buffer>abce</Buffer></VstPreset><TakeCounter Value="5" /></PluginDevice>'
+    assert importer.stable(before) == importer.stable(after) != importer.stable(other)
+    zipped = b'<ProcessorState>\n\t0100504B0304140008080800950C9B5D0000\n\t1111</ProcessorState><LastSelectedTimeableIndex Value="3" />'
+    rezipped = b'<ProcessorState>\n\t0100504B03041400080808004E0C9B5D0000\n\t1111</ProcessorState><LastSelectedTimeableIndex Value="9" />'
+    assert importer.stable(zipped) == importer.stable(rezipped) != importer.stable(zipped.replace(b"1111", b"1112"))

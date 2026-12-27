@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.daw import edits, importer, logbook, plan, runs, trust
-from zpkt.daw.model import Project, sha
+from zpkt.daw.model import VERSION, Project, sha
 from zpkt.live import config
 
 
@@ -108,8 +108,13 @@ def _current(key: str) -> Project:
     project = runs.find(key)
     source = project.data.get("source", {})
     als = Path(source.get("als", ""))
-    if als.is_file() and sha(als.read_bytes()) != source.get("sha"):
+    if not als.is_file():
+        return project
+    if sha(als.read_bytes()) != source.get("sha"):
         print(f"{als.name} has changed since the import: importing it again", flush=True)
+        project = _again(project)
+    elif project.data.get("version") != VERSION:
+        print(f"{project.data['name']} was imported by an older version: importing it again", flush=True)
         project = _again(project)
     return project
 

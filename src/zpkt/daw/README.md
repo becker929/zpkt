@@ -94,6 +94,10 @@ edit, and with variants: only the stages behind an edit are rendered, and many s
 - A track names itself by its number inside its own devices (a drum rack's chains play into the rack's return
   chain as `AudioOut/Track.<id>/DeviceIn.0.R0,ChainIn`). A copy with a new number must carry those along, or the
   chains play past the return chain.
+- Saving a set changes its file without changing its sound: Live gives presets and file references new numbers,
+  counts takes, notes what was last selected, and a plug-in that zips its state (Kilohearts) zips it with the time
+  of day. Fingerprints are made of a print without all that (`importer.stable`), and a track's print leaves its
+  devices out. Before, every trip to Live (which saves the song first) emptied the cache for the next render.
 - Live opens a set by name, and the rig looks a name up in every project's folder: patch sets are named after
   their folder (`lab_dawpatch_<tag>_a`), or Live opens another project's old one.
 - Live analyses every audio file it has not seen (it writes an .asd beside it), about 2 s for two minutes of
