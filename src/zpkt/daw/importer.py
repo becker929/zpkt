@@ -116,6 +116,11 @@ def _targets(elem: ET.Element) -> set[str]:
     return {e.attrib["Id"] for e in elem.iter("AutomationTarget")}
 
 
+def role_of(project: Project, device: dict[str, Any]) -> str:
+    """`role` of a project's device (projects imported before the role was kept read it from the device's XML)."""
+    return device.get("role") or role(ET.fromstring(project.blob(device["xml"])))
+
+
 def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) -> dict[str, Any]:
     xml = ET.tostring(dev)
     out: dict[str, Any] = {
@@ -126,6 +131,7 @@ def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) 
         "index": index,
         "xml": project.put(xml),
         "automated": bool(_targets(dev) & automated),
+        "role": role(dev),
     }
     vst2, vst3, au = dev.find("PluginDesc/VstPluginInfo"), dev.find("PluginDesc/Vst3PluginInfo"), None
     if dev.tag == "AuPluginDevice":

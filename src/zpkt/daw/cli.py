@@ -4,6 +4,7 @@
     zpkt daw list                  the projects on this rig
     zpkt daw plan PROJECT          what the engine does itself and what it still asks of Live
     zpkt daw render PROJECT        render Main (or --track NAME ...) over --start/--end beats
+    zpkt daw set PROJECT EDIT ...  edit the project ("Fills 4.volume=-6dB", "Kick bus/desk Sat.on=false"); --clear
     zpkt daw check PROJECT         our sound against Live's: --song (Main and every stem against Live's own export),
                                    --plugins (each hosted plug-in) or --track NAME ...
     zpkt daw trust                 which plug-ins the engine hosts itself; `trust NAME --ours|--live|--auto`
@@ -23,7 +24,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import importer, logbook, plan, runs, trust
+from zpkt.daw import edits, importer, logbook, plan, runs, trust
 from zpkt.daw.model import Project, sha
 from zpkt.live import config
 
@@ -57,8 +58,19 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--no-live", action="store_true", help="never ask Live; fail, saying what needs it")
     c.add_argument("--all-ours", action="store_true", help="host every plug-in, checked or not")
     c.add_argument("--fresh", action="store_true", help="render everything again, taking nothing from the cache")
+    c.add_argument(
+        "--variant", action="append", default=[], metavar="EDITS",
+        help='render the project with these edits made ("a.volume=-6dB; b.on=false", or "as is"); repeatable: '
+        "all variants are made in one run and share one trip to Live",
+    )  # fmt: skip
+    c.add_argument(
+        "--vary", action="append", default=[], metavar="EDIT", help='a variant per value: "a.volume=-6dB,-3dB,0dB"'
+    )
     c.add_argument("--workers", type=int, help="plug-in chains rendered at once (default: the cores, less two)")
     span(c)
+    c = project_command("set", "edit the project: a fader, a balance, a send, a switch (see edits.py)")
+    c.add_argument("edit", nargs="*", help='"<track>.<field>=<value>" or "<track>/<device>.on=false"')
+    c.add_argument("--clear", action="store_true", help="drop every edit: import the set again as it is")
     c = project_command("check", "compare our sound with Live's and keep the verdicts")
     c.add_argument("--song", action="store_true", help="Main and every stem against Live's own export of the set")
     c.add_argument("--no-stems", action="store_true", help="with --song: Main only")
@@ -98,9 +110,28 @@ def _current(key: str) -> Project:
     als = Path(source.get("als", ""))
     if als.is_file() and sha(als.read_bytes()) != source.get("sha"):
         print(f"{als.name} has changed since the import: importing it again", flush=True)
-        project = importer.from_als(als, project.dir, project.data["name"])
-        runs.register(project)
+        project = _again(project)
     return project
+
+
+def _again(project: Project, keep_edits: bool = True) -> Project:
+    """Import the project's set again; the project's own edits are made again on top (or dropped)."""
+    made = project.data.get("edits", []) if keep_edits else []
+    project = importer.from_als(project.data["source"]["als"], project.dir, project.data["name"])
+    if made:
+        edits.keep(project, made)
+    runs.register(project)
+    return project
+
+
+def _set(args: argparse.Namespace) -> int:
+    project = _current(args.project)
+    if args.clear:
+        project = _again(project, keep_edits=False)
+    edits.keep(project, args.edit)
+    made = project.data.get("edits", [])
+    print(f"{project.data['name']}: {len(made)} edit(s)" + "".join(f"\n  {line}" for line in made))
+    return 0
 
 
 def _list() -> int:
@@ -147,14 +178,24 @@ def _render(args: argparse.Namespace) -> int:
     plan.use_trust(None if args.all_ours else trust.trusted())
     targets = args.track or ["Main"]
     asked = {"tracks": targets, "start": args.start, "end": args.end, "rate": args.rate, "live": not args.no_live}
+    wanted = edits.variants(args.vary, args.variant)
+    if wanted:
+        asked["variants"] = [label for label, _lines in wanted]
     with runs.Run(project, "render", asked) as run:
         run.echo = not args.as_json
         render = Render(
             project, args.start, args.end, rate=args.rate, workers=args.workers, live=_door(args), log=run.log,
             salt=str(time.time()) if args.fresh else "",
         )  # fmt: skip
+        stage = "pre" if args.pre else "post"
+        forks = [(label, render.fork(edits.apply(project, lines))) for label, lines in wanted]
+        made = {  # variant, track: the fingerprint of its audio
+            (label, name): (fork.pre(fork.project.track(name)) if args.pre else fork.post(fork.project.track(name)))
+            for label, fork in forks
+            for name in targets
+        }
         try:
-            done = render.run(targets, stage="pre" if args.pre else "post")
+            done = render.run([] if forks else targets, stage=stage, extra=[fp for fp in made.values() if fp])
         except NeedsLive as exc:
             run.log(f"{len(exc.jobs)} stages need Live; run without --no-live, with the zpkt app running")
             raise
@@ -163,6 +204,11 @@ def _render(args: argparse.Namespace) -> int:
             sheet = logbook.rendered(project, name, path, done["fingerprints"][name], render.start, render.end)
             files[name] = {"file": str(path), **sheet}
             run.log(f"{name}: {path}")
+        for (label, name), fp in made.items():
+            path = render.write(name, fp)
+            sheet = logbook.rendered(project, name, path, fp, render.start, render.end)
+            files[f"{name} [{label}]"] = {"file": str(path), "variant": label, **sheet}
+            run.log(f"{name} [{label}]: {path}")
         answer = {"files": files, "counts": done["counts"], "seconds": done["seconds"]}
         run.result(**answer)
         c = done["counts"]
@@ -253,6 +299,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "check": lambda: _check(args),
             "trust": lambda: _trust(args),
             "status": lambda: _status(args),
+            "set": lambda: _set(args),
         }
         code = commands[args.command]()
     except KeyError as exc:

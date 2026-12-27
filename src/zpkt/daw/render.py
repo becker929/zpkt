@@ -15,6 +15,7 @@ render's rate, as .npy.
 
 from __future__ import annotations
 
+import copy
 import os
 import time
 from collections.abc import Callable, Sequence
@@ -25,7 +26,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from zpkt.daw import host, plan
+from zpkt.daw import host, importer, plan
 from zpkt.daw.model import Project, fingerprint
 
 RATE = 44100
@@ -202,6 +203,27 @@ class Render:
             return parts[0][0]
         return self._job("mix", [p[0] for p in parts], track, gains=[p[1] for p in parts])
 
+    def fork(self, project: Project) -> Render:
+        """The same render of another state of the project (a variant: `edits.apply`). The two share their jobs and
+        the cache, so what they have in common is made once and one `run` (of either, with the other's
+        fingerprints as `extra`) finishes both, in one trip to Live."""
+        other = copy.copy(self)
+        other.project = project
+        other._pre, other._post = {}, {}
+        return other
+
+    def write(self, name: str, fp: str | None) -> Path:
+        """The audio of `fp` as a file in the project's renders folder."""
+        import soundfile as sf
+
+        out_dir = self.project.dir / "renders"
+        out_dir.mkdir(exist_ok=True)
+        audio = self.load(fp) if fp else np.zeros((2, self.frames), dtype=np.float32)
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
+        file = out_dir / f"{safe}_{self.start:g}-{self.end:g}_{(fp or 'silent')[:8]}.wav"
+        sf.write(file, audio.T, self.rate, subtype="FLOAT")
+        return file
+
     def pre(self, track: dict[str, Any]) -> str | None:
         """The fingerprint of the track's signal after its chain, before its fader (None: the track is silent)."""
         if track["id"] in self._pre:
@@ -212,8 +234,19 @@ class Render:
         stages = plan.stages(track)
         if signal is None and src in ("none", "clips"):
             stages = []  # nothing plays into it
+        run: dict[str, Any] | None = None  # stages in a row that Live gets, as one stage: one track of a patch set
         for i, stage in enumerate(stages):
+            to_live = stage["by"] == "live" or bool(run) or bool(signal and self.from_live(signal))
+            if self.merge and to_live:
+                # A plug-in of ours behind a stage of Live's goes to Live with it: hosting it would cut Live's work
+                # in two trips, and Live's rendering of a plug-in is the reference anyway.
+                run = run or {"by": "live", "devices": [], "keys": [], "source": stage["source"], "first": i == 0}
+                run["devices"] += stage["devices"]
+                run["keys"] += stage["keys"]
+                continue
             signal = self._stage(track, stage, signal, first=i == 0)
+        if run:
+            signal = self._stage(track, run, signal, first=run["first"])
         self._pre[track["id"]] = signal
         return signal
 
@@ -248,10 +281,6 @@ class Render:
             identity["take"] = take
         from_notes = plan.source(track) == "midi" and first
         side = by or stage["by"]
-        if by is None and side == "ours" and self.merge and signal and self.from_live(signal):
-            # Live makes what this plug-in hears and so has to be visited anyway. A plug-in of ours here would cut
-            # Live's work in two trips; in Live it is one, and Live's rendering of a plug-in is the reference.
-            side = "live"
         if side == "ours":
             notes = expand_notes(track["clips"], self.start, self.end) if from_notes else []
             identity["notes"] = notes
@@ -284,8 +313,15 @@ class Render:
                 raise ValueError(f"device {index} of {track['name']} is not one the engine hosts")
             at = stage["devices"].index(index)
             first = i == 0
-            if at:
-                signal = self._stage(track, stage, signal, first=first, only=stage["devices"][:at])
+            before = stage["devices"][:at]
+            if not (first and plan.source(track) == "midi"):
+                # No notes play here, so the plug-in hears the probe. An instrument or a MIDI effect before it has
+                # nothing to do with that (and Live quits on a set with an instrument behind audio): leave it out.
+                by_index = {d["index"]: d for d in track["devices"]}
+                audio = [importer.role_of(self.project, by_index[k]) == "audio" for k in before]
+                before = before[len(audio) - audio[::-1].index(False) :] if False in audio else before
+            if before:
+                signal = self._stage(track, stage, signal, first=first, only=before)
                 first = False
             live = self._stage(track, stage, signal, first=first, only=[index], by="live")
             return {
@@ -483,17 +519,7 @@ class Render:
                 pool.shutdown()
             if counts["waves"] and self.live is not None:
                 self.live.close()
-        files = {}
-        out_dir = self.project.dir / "renders"
-        out_dir.mkdir(exist_ok=True)
-        import soundfile as sf
-
-        for name, made in wanted.items():
-            audio = self.load(made) if made else np.zeros((2, self.frames), dtype=np.float32)
-            safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
-            file = out_dir / f"{safe}_{self.start:g}-{self.end:g}_{(made or 'silent')[:8]}.wav"
-            sf.write(file, audio.T, self.rate, subtype="FLOAT")
-            files[name] = file
+        files = {name: self.write(name, made) for name, made in wanted.items()}
         return {
             "files": files,
             "fingerprints": wanted,

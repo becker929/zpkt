@@ -258,7 +258,8 @@ def test_a_plug_in_of_ours_behind_a_stage_of_lives_is_given_to_live(project: Pro
     project.track("a")["devices"] = [device(0, "live", "Eq8"), device(1, "vst2", "LFOTool")]
     merged = Render(project, 0.0, 2.0, rate=RATE)
     merged.pre(project.track("a"))
-    assert sorted(j["kind"] for j in merged.jobs.values()) == ["clips", "live", "live"]
+    assert sorted(j["kind"] for j in merged.jobs.values()) == ["clips", "live"]  # and as one stage: one track
+    assert next(j["devices"] for j in merged.jobs.values() if j["kind"] == "live") == [0, 1]
     apart = Render(project, 0.0, 2.0, rate=RATE, merge=False)
     apart.pre(project.track("a"))
     assert sorted(j["kind"] for j in apart.jobs.values()) == ["clips", "live", "ours"]
@@ -316,3 +317,34 @@ def test_a_project_is_imported_again_when_its_set_has_changed(tmp_path: Path, mo
     assert cli._current("s").tempo == 120
     write(140)
     assert cli._current("s").tempo == 140
+
+
+def test_an_edit_changes_the_project_and_is_kept_in_it(project: Project) -> None:
+    from zpkt.daw import edits
+
+    project.save()
+    edits.keep(project, ["a.volume=-6dB", "b.pan=-1", "b.on=off"])
+    again = Project.load(project.dir)
+    assert again.track("a")["volume"] == pytest.approx(0.501187)
+    assert again.track("b")["pan"] == -1.0 and again.track("b")["on"] is False
+    assert again.data["edits"] == ["a.volume=-6dB", "b.pan=-1", "b.on=off"]
+    with pytest.raises(RuntimeError):
+        edits.change(project, "nobody.volume=1")
+    with pytest.raises(RuntimeError):
+        edits.change(project, "a.colour=red")
+
+
+def test_variants_share_one_run_and_what_they_have_in_common(project: Project) -> None:
+    from zpkt.daw import edits
+
+    render = Render(project, 0.0, 2.0, rate=RATE)
+    wanted = edits.variants(["a.volume=0.25,0.125"], ["as is"])
+    assert [label for label, _ in wanted] == ["as is", "a.volume=0.25", "a.volume=0.125"]
+    forks = [render.fork(edits.apply(project, lines)) for _label, lines in wanted]
+    made = [fork.post(fork.project.main) for fork in forks]
+    assert len(set(made)) == 3 and project.track("a")["volume"] == 0.5  # the project itself is untouched
+    done = render.run([], extra=[fp for fp in made if fp])
+    clips = [j for j in render.jobs.values() if j["kind"] == "clips"]
+    assert len(clips) == 2 and done["counts"]["jobs"] == 2 + 3 + 3  # two clips once, three faders, three sums
+    levels = [float(np.abs(render.load(fp)).sum()) for fp in made if fp]
+    assert levels[0] > levels[1] > levels[2]

@@ -383,6 +383,8 @@ class Builder:
             for i, dev in enumerate(list(devices)):
                 if i not in wanted:
                     devices.remove(dev)
+                else:
+                    _set(dev, "On/Manual", "true")  # asked for is on, whatever the set says (an edit can say so)
             self._neutral(track, name)
         else:
             track = self._new_shell(name, job["input"] if ours else None)
@@ -398,6 +400,7 @@ class Builder:
                         "follow audio; Live quits on such a set, so it was not made"
                     )
                 devices.append(copy.deepcopy(source_devices[i]))
+                _set(devices[-1], "On/Manual", "true")
             envelopes = track.find("AutomationEnvelopes/Envelopes")
             for env in original.findall("AutomationEnvelopes/Envelopes/AutomationEnvelope"):
                 if envelopes is not None:
@@ -476,8 +479,8 @@ class Door:
         began = time.time()
         home = Path(render.project.data["source"]["als"]).parent
         front, _guessed = session.front_set()
-        if self.front is None:
-            self.front = front
+        if self.front is None:  # a patch set left in front by a run that was cut short: go back to the song instead
+            self.front = Path(render.project.data["source"]["als"]).stem if front in PATCH_NAMES else front
         name = next(n for n in PATCH_NAMES if n != front)
         work = render.project.dir / "patch" / f"{int(began)}"
         made = build(render, jobs, home / f"{name}.als", work)

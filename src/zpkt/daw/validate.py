@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import time
-import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -207,6 +206,11 @@ def song(
     from zpkt.live.app_transport import via_app
 
     say = log or (lambda _line: None)
+    if project.data.get("edits"):
+        raise RuntimeError(
+            f"the project has {len(project.data['edits'])} edit(s) that Live's set does not have, so the two would "
+            "differ: check before editing, or drop the edits (`zpkt daw set PROJECT --clear`)"
+        )
     render = Render(project, start, end, rate=rate, live=live, log=log)
     done = render.run(["Main"])
     source = Path(project.data["source"]["als"])
@@ -300,7 +304,7 @@ def plugins(
 def _plugins(
     project: Project, names: Sequence[str], start: float, end: float, *, live: LiveDoor, rate: int, log: Any
 ) -> dict[str, Any]:
-    render = Render(project, start, end, rate=rate, live=live, log=log)
+    render = Render(project, start, end, rate=rate, live=live, log=log, merge=False)  # ours stays ours: the test
     checks: list[tuple[dict[str, Any], dict[str, Any], dict[str, str]]] = []
     probe = next(
         (fp for t in project.tracks if plan.source(t) != "none" and plan.whole(t) == [] and (fp := render.pre(t))),
@@ -312,7 +316,7 @@ def _plugins(
             if stage["by"] == "ours":
                 for index in stage["devices"]:
                     device = next(d for d in track["devices"] if d["index"] == index)
-                    kind = importer.role(ET.fromstring(project.blob(device["xml"])))
+                    kind = importer.role_of(project, device)
                     if kind != "audio" and not (plan.source(track) == "midi" and render.pre(track)):
                         continue  # an instrument with no notes in this range: nothing to compare, and no probe fits it
                     checks.append((track, device, render.plugin_check(track, index, probe)))

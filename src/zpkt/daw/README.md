@@ -8,6 +8,8 @@ is a thing to take over later, and nothing is taken over until our sound has bee
 zpkt daw import song_HW003_drums          # a project from a Live set (name or path)
 zpkt daw plan song_HW003_drums            # what is ours, what still goes to Live
 zpkt daw render song_HW003_drums --end 32 # Main, beats 0 to 32, 32-bit float WAV
+zpkt daw render song_HW003_drums --variant "as is" --vary "Fills 4.volume=-6dB,-12dB"   # three states, one run
+zpkt daw set song_HW003_drums "Fills 4.volume=-6dB"  # edit the project itself (Live's set is not touched)
 zpkt daw check song_HW003_drums --song               # Main and every stem against Live's own export of the set
 zpkt daw check song_HW003_drums --plugins --end 32   # each hosted plug-in against Live
 zpkt daw trust                            # which plug-ins the engine hosts itself
@@ -38,6 +40,19 @@ zpkt daw status                           # running, done, failed; also the page
 5. **Mixing** (faders, balance, groups, sends, returns, Main) is ours when the parts are ours, and exact: Live's
    fader and balance law is measured (below).
 
+## Edits and variants
+
+The project is ours to change (`edits.py`): a fader, a balance, a send, a track's switch, a device's switch, one
+line each (`Fills 4.volume=-6dB`, `Kick bus/desk Sat.on=false`). `zpkt daw set` keeps an edit in the project
+(importing the set again makes the kept edits again; `--clear` drops them).
+
+A render can make several states of the project at once: each `--variant "edit; edit"` is one, `--vary
+"a.volume=-6dB,-3dB,0dB"` is one per value, `"as is"` is the project unchanged. The variants share their jobs: what
+they have in common is made once, and all that Live has to do for all of them goes into one patch set, one trip.
+Five variants of the whole HW003 drums song took 105 s (61 jobs, 19 Live stages, one trip); Live alone needs five
+exports of 28 s and somebody to make each edit. Checked against Live: with Collage switched off in both, our Main
+is -75.9 dB from Live's.
+
 ## How fast, how close (HW003 drums, the whole song: 132 s of audio, 13 Live stages)
 
 | | Time | Against Live's own export of Main |
@@ -45,11 +60,14 @@ zpkt daw status                           # running, done, failed; also the page
 | Live's own export | 28 s | (two exports of one load differ by -96 dB) |
 | First version: a trip per chain level | 151 s for 32 beats | -66.8 dB |
 | One trip, a track per job | 121 s | -53 dB |
-| One trip, a track per stage, Live's clip and fader rules | 66 to 78 s | **-81.9 dB**, every stem exact but one bus |
+| One trip, a track per stage, Live's clip and fader rules | 66 to 82 s | **-81.9 dB**, every stem exact but one bus |
 | The same again, nothing changed | 0.2 s (all from the cache) | |
 
-A cold render is still slower than Live's own (Live renders each track of a patch set in a pass of its own, and
-the export dialog costs about 10 s). The gain is after an edit: only the stages behind the edit are rendered.
+A cold render is still slower than Live's own. Where a trip's time goes (measured): 6 s to build the patch set
+(4 s of it writing our audio as files), 8 s for Live to open it, 15 s for Live to analyse those files (it writes an
+.asd for each), 15 s of export dialog before the first file, half a second per track, and 10 to 14 s to open the
+song again. Stages in a row on one track that all go to Live are one stage, one track. The gain is after an
+edit, and with variants: only the stages behind an edit are rendered, and many states share one trip.
 
 ## Plug-in hosting
 
