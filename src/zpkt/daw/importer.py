@@ -21,6 +21,9 @@ from zpkt.daw.model import MAIN_ID, Project, sha
 
 TRACK_KINDS = {"AudioTrack": "audio", "MidiTrack": "midi", "GroupTrack": "group", "ReturnTrack": "return"}
 SHORTEST_FADE_S = 0.004  # Live's default fade at a clip's edge
+FADE_RATES = (44100, 48000)
+FADE_SIDES = (("edge_in", "fade_in"), ("edge_out", "fade_out"))
+FADE_BENDS = ("FadeInCurveSkew", "FadeInCurveSlope", "FadeOutCurveSkew", "FadeOutCurveSlope", "CrossfadeInState")
 PASS_DEVICES = ("zpkt loudness", "zpkt listen", "zpkt desk meter")  # zpkt's own Max meters: sound goes through as is
 VST3_DIRS = ("/Library/Audio/Plug-Ins/VST3", "~/Library/Audio/Plug-Ins/VST3")
 AU_DIRS = ("/Library/Audio/Plug-Ins/Components", "~/Library/Audio/Plug-Ins/Components")
@@ -204,6 +207,13 @@ def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) 
     return out
 
 
+def whole_samples(seconds: float) -> bool:
+    """Is a drawn fade of this length a whole number of samples long at a rate we render at? Then Live's own
+    rounding decides whether it is one sample shorter (0.1 s is 4409 samples at 44.1 kHz, 0.02 s is 882), and
+    the engine cannot say which: such a clip stays Live's."""
+    return any(abs(seconds * rate - round(seconds * rate)) < 1e-3 for rate in FADE_RATES)
+
+
 def _audio_clip(clip: ET.Element) -> dict[str, Any]:
     warped = _v(clip, "IsWarped") == "true"
     out = {
@@ -225,17 +235,24 @@ def _audio_clip(clip: ET.Element) -> dict[str, Any]:
         "off": _v(clip, "Disabled") == "true",
     }
     envelopes = clip.find("Envelopes/Envelopes")
+    # Two kinds of edge are measured: Live's default one (4 ms), and a fade drawn on an unwarped clip with the
+    # curve left as it comes (its length is in seconds). With a fade dragged to nothing Live does something else
+    # again (a 1 ms fade after the clip's end, a crossfade after a seam instead of before it), and a bent curve
+    # is not measured.
+    straight = all(_f(clip, f"Fades/{name}") == 0 for name in FADE_BENDS) and _v(clip, "Fade", "true") == "true"
+    sides: tuple[tuple[bool, float], ...] = (
+        (bool(out["edge_in"]), float(out["fade_in"])),  # type: ignore[arg-type]
+        (bool(out["edge_out"]), float(out["fade_out"])),  # type: ignore[arg-type]
+    )
+    edges = all(
+        length == 0 if default else length > 0 and straight and not whole_samples(length) for default, length in sides
+    )
     out["plain"] = bool(
         not warped
         and out["pitch"] == 0
-        and out["fade_in"] == 0
-        and out["fade_out"] == 0
+        and edges
         and (envelopes is None or len(envelopes) == 0)
         and Path(str(out["file"])).suffix
-        # Only Live's default edges are measured. With a fade dragged to nothing Live does something else again
-        # (a 1 ms fade after the clip's end, a crossfade after a seam instead of before it).
-        and out["edge_in"]
-        and out["edge_out"]
     )
     return out
 
@@ -294,8 +311,11 @@ def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
     for c in elem.findall("DeviceChain/MainSequencer/ClipTimeable/ArrangerAutomation/Events/MidiClip"):
         clips.append(_midi_clip(c))
     clips = [c for c in clips if not c.pop("off")]
-    for one in clips:  # shorter than its two edge fades: Live shortens the fades by rules that are not measured
-        if one["kind"] == "audio" and (one["end"] - one["start"]) * 60.0 / project.tempo < 2 * SHORTEST_FADE_S:
+    for one in clips:  # shorter than its two fades: Live shortens the fades by rules that are not measured
+        if one["kind"] != "audio":
+            continue
+        fades = sum(SHORTEST_FADE_S if one[edge] else one[fade] for edge, fade in FADE_SIDES)
+        if (one["end"] - one["start"]) * 60.0 / project.tempo < max(fades, 2 * SHORTEST_FADE_S):
             one["plain"] = False
     if mixer is not None and _targets(mixer) & automated:
         flags.append("mixer automation")

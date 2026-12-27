@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 PROJECT = "project.json"
-VERSION = 8  # raise it when an import would read a set differently: older projects are then imported again
+VERSION = 9  # raise it when an import would read a set differently: older projects are then imported again
 MAIN_ID = -2  # the main track's id. Live gives it none, and a track of the set may well have the id 0
 PLUGIN_KINDS = ("vst2", "vst3", "au")
 
