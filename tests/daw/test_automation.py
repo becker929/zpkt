@@ -601,3 +601,19 @@ def test_a_drawn_envelope_is_heard(tmp_path: Path) -> None:
         render._light(render.jobs[fp])
     assert abs(20 * np.log10(render.load(fader)[0][RATE] / 0.5) + 7.0) < 0.02  # half-way down
     assert abs(20 * np.log10(render.load(send)[0][RATE] / 0.5) + 17.0) < 0.02  # after the fader: both
+
+
+def test_a_clip_with_a_moving_envelope_makes_its_track_lives() -> None:
+    from zpkt.daw.render import MIXER_FLAGS
+
+    def clip(*values: float) -> ET.Element:
+        events = "".join(f'<FloatEvent Time="{i}" Value="{v}" />' for i, v in enumerate(values))
+        return ET.fromstring(
+            "<MidiClip><Envelopes><Envelopes><ClipEnvelope><EnvelopeTarget><PointeeId Value='5' /></EnvelopeTarget>"
+            f"<Automation><Events>{events}</Events></Automation></ClipEnvelope></Envelopes></Envelopes></MidiClip>"
+        )
+
+    assert importer.clip_moves(clip(0.0, 8191.0, 0.0))  # a pitch bend, say
+    assert not importer.clip_moves(clip(0.5, 0.5)) and not importer.clip_moves(ET.fromstring("<AudioClip />"))
+    track = {"flags": ["clip envelopes"]}
+    assert plan.whole(track) == ["clip envelopes"] and "clip envelopes" in MIXER_FLAGS  # one stem of Live's

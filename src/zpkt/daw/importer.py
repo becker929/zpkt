@@ -127,6 +127,15 @@ def _automated(track: ET.Element) -> dict[str, list[list[Any]]]:
     return found
 
 
+def clip_moves(clip: ET.Element) -> bool:
+    """Does the clip hold an envelope that moves something (more than one value in it)?"""
+    for env in clip.findall("Envelopes/Envelopes/ClipEnvelope"):
+        events = env.find("Automation/Events")
+        if len({e.attrib.get("Value") for e in (events if events is not None else [])}) > 1:
+            return True
+    return False
+
+
 def _settle(track: ET.Element) -> None:
     """An envelope that never moves changes nothing but what the setting is: the setting takes the envelope's value
     (Live plays that, whatever the setting itself says) and the envelope is gone. A plug-in's parameter keeps its
@@ -477,10 +486,17 @@ def _track(project: Project, elem: ET.Element, kind: str, pre: Sequence[bool] = 
         _device(project, d, i, automated) for i, d in enumerate(elem.findall("DeviceChain/DeviceChain/Devices/*"))
     ]
     clips: list[dict[str, Any]] = []
+    enveloped = False
     for c in elem.findall("DeviceChain/MainSequencer/Sample/ArrangerAutomation/Events/AudioClip"):
         clips.append(_audio_clip(c))
+        enveloped |= not clips[-1]["off"] and clip_moves(c)
     for c in elem.findall("DeviceChain/MainSequencer/ClipTimeable/ArrangerAutomation/Events/MidiClip"):
         clips.append(_midi_clip(c))
+        enveloped |= not clips[-1]["off"] and clip_moves(c)
+    if enveloped:
+        # An envelope inside a clip (pitch bend, a MIDI controller, a device's setting or the mixer, moved while
+        # the clip plays): the engine plays none of them, so the track is Live's, as one stem.
+        flags.append("clip envelopes")
     clips = [c for c in clips if not c.pop("off")]
     for one in clips:  # shorter than its two fades: Live shortens the fades by rules that are not measured
         if one["kind"] != "audio":

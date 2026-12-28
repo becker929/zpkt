@@ -240,10 +240,50 @@ Followed (`native.EASED`, `native.eases`): those three numbers. Not followed, an
 - Dry/Wet (it has other times: 235 samples before a point, steps of 8), the knee, attack and release: seen in the
   lab, no rule made. The threshold or the ratio with lookahead and makeup both on: not measured.
 
+### Tempo and envelopes inside clips: what it would take
+
+Neither is played by the engine. Looked into on 28 December 2026, in the sets of the twelve projects there are:
+
+**Tempo.** No set of ours has a tempo envelope. The importer flags one on the main (`tempo automation`), which
+leaves the song to Live. To play it:
+
+1. Keep the envelope (the main's `Mixer/Tempo`) in the project, and make a clock of it: beats to seconds, where the
+   tempo is straight lines between points (inside a line, 60 / slope x ln(tempo at the end / tempo at the start)).
+2. Put every place that turns beats into samples through that clock. Today each multiplies by 60 / tempo itself:
+   29 places in ten modules (`render` 10, `native` 4, `host` 4, `edits` 3, the rest 8): where clips start and end,
+   their fades, the notes, every envelope's points (`frame_of`, `glide`, `eased`, `param_steps`), the range and
+   length of a render.
+3. Tell the plug-ins: both hosts give a block its tempo and beat from one number (`Vst2.process`, `Vst3.process`);
+   a plug-in that follows the clock (LFOTool, a synced delay) needs both from the clock, block by block.
+4. Measure first what nobody knows: whether Live moves the tempo on every sample or in steps (it steps a plug-in's
+   parameter every 200 samples), and where a step falls. A lab set with a tempo envelope, unwarped clips and notes
+   at known beats tells it from one export; `lab.py` has no such case yet, and `livepatch.Builder` would have to
+   keep the main's tempo envelope.
+
+Unwarped clips keep their speed and only start elsewhere; warped ones stretch with the tempo, which is Live's
+anyway; the smoothing times are in samples and stay. Every exact check rides on (4), so it is days, not hours.
+
+**Envelopes inside clips.** One set has them (the HW003 lanes collage: 17 clips, 8 of them in the arrangement, on
+six tracks). Three kinds:
+
+- MIDI controllers in a MIDI clip (pitch bend, channel pressure, a controller: the track's
+  `MidiControllers/ControllerTargets.N`): all 8 in the arrangement are these. To play them the hosts must send
+  more than notes. A VST2 takes the MIDI bytes as it takes notes. A VST3 has no MIDI controllers: its
+  `IMidiMapping` says which parameter a controller is, and the value goes in as a parameter change (the queue is
+  there since the plug-in parameters). To measure: how often Live sends a gliding controller, and what a looping
+  clip does with an envelope of another length.
+- A device's setting or the mixer, moved by the clip on top of the track's own envelope (seen in Session clips
+  only). The same `moves` as an envelope of the track, once the rule for the two together is measured.
+- An audio clip's own gain or pitch: with warping, and Live's.
+
+Until then a track with such a clip in the arrangement is Live's, as one stem (`clip envelopes`,
+`importer.clip_moves`). Before 28 December 2026 the importer did not look, and the engine played those clips
+without their envelopes.
+
 An envelope that never moves only sets the value (`importer._settle`). What the engine plays is `followed` on the
 device, with `switch` and `moves`; `moves` on a track is its mixer, `send_moves` its sends. Still Live's: a
 plug-in's parameters and the Compressor's numbers where the lists above say so, a gliding number of any other
-device, a send to a "Pre" return, the tempo, a pad's volume, and envelopes inside clips. A plug-in that follows the song's clock (LFOTool) and is switched off
+device, a send to a "Pre" return, the tempo, a pad's volume, and envelopes inside clips (the section above). A plug-in that follows the song's clock (LFOTool) and is switched off
 for a while is given the song without that stretch, so its clock is that much behind afterwards.
 
 ## Rounds of our own renders
