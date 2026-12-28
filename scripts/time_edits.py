@@ -12,11 +12,19 @@ With `--kept` each edit is given the time to be proved (zpkt.daw.keep) before th
 the quick render was, and which plug-in was at fault. Two times are taken of each edit: until the edited place can be
 heard (zpkt.daw.first), with how far that sound is from the song's own there, and until the song is done.
 
+`--times-only` proves nothing, and takes a third of the time. The next edit comes half a second after the last one. By
+then the plug-ins have mostly heard what was joined, and the proof has not begun (it waits for `keep.PAUSE_S`). What
+they still have to hear is in the next edit's time, as for somebody who edits that quickly.
+
+`--check` also plays each plug-in in one piece at the end, against what it holds (`zpkt daw keep --check`). That is for
+one that was never checked, or where the way sound is joined has changed.
+
 Other work on the computer slows an edit down. So a yardstick is taken before each step (scripts/yardstick.py), and the
 table has what the song would have taken on a free computer: a rough span.
 
 With `--kept` the song is rendered as it is first, so that its plug-ins are open. The first edit moves the track's clip by a hair and copies it to the middle of the song. So no edit after it can be
-in the cache. The cuts are made where notes play. At the end the song is rendered once from nothing and compared.
+in the cache. The cuts are made where notes play. At the end the song is rendered once from nothing and compared, but not
+with `--times-only`.
 """
 
 from __future__ import annotations
@@ -110,6 +118,8 @@ def main() -> None:
     p.add_argument("track")
     p.add_argument("--late", required=True)
     p.add_argument("--kept", action="store_true")
+    p.add_argument("--times-only", action="store_true", help="wait for no proof, and compare nothing")
+    p.add_argument("--check", action="store_true", help="also play each plug-in in one piece, with --kept")
     p.add_argument("--knob", help="a plug-in's parameter to turn as well: <track>/<device>.param<N> (host.PARAMS)")
     p.add_argument("--with", dest="first", default="", help="edits that every render has, split by ;")
     p.add_argument("flags", nargs="*")
@@ -137,12 +147,14 @@ def main() -> None:
         if ran.returncode:
             sys.exit(f"{what}: it failed, so there is nothing to time")
         file, there, song = str(re.findall(r": (/.*\.wav)", said)[-1]), "", ""
-        if keeper and not fresh:
+        if args.times_only:
+            time.sleep(0.5)
+        elif keeper and not fresh:
             shutil.copy(file, quick)
             keeper.wait("warm:", "the quick render could not")
             song = apart(sf.read(file)[0], sf.read(quick)[0]) + (", joined" if "goes on as before" in said else "")
         place = re.search(r"first, beats ([\d.]+) to .*?: (/.*?\.wav)", said)
-        if place:
+        if place and not args.times_only:
             heard, rate = sf.read(place[2])
             at, whole = round(float(place[1]) * 60 / project.tempo * rate), sf.read(file)[0]
             there = f"{apart(whole[at : at + len(heard) - rate // 50], heard[: len(heard) - rate // 50])}"
@@ -184,26 +196,29 @@ def main() -> None:
             )
             hear("knob, one bar in the middle", f"{args.knob}@ {points}")
         last = hear("fader, late in the routing", f"{args.late}.volume=-{random.uniform(1, 3):.3f}dB")
-        if keeper:  # which plug-in's joins are the least exact
+        if keeper:
             print(keeper.uses(), flush=True)
+        if keeper and args.check:  # which plug-in's joins are the least exact
             print("== what each plug-in holds, against itself in one piece", flush=True)
             subprocess.run([*ZPKT, "keep", "--check"], check=True)
-        whole = hear("the last one from nothing", fresh=True)
+        whole = "" if args.times_only else hear("the last one from nothing", fresh=True)
         sticks.append(yard.take())
     finally:
         yard.close()
         if keeper:
             keeper.close()
 
-    print(
-        "\n the song   the place   both on a free computer, about   how far each was from the song once it was proved"
-    )
+    far = "not proved: only times" if args.times_only else "how far each was from the song once it was proved"
+    print(f"\n the song   the place   both on a free computer, about   {far}")
     for k, (what, sooner, there, seconds, song) in enumerate(took):
         ahead = f"{sooner:9.2f} s" if sooner else " " * 11
         spans = [yard.free(s, sticks[k : k + 2]) for s in (seconds, sooner) if s]
         free = "; ".join(f"{low:.1f} to {high:.1f}" for low, high in spans)
         far = "; ".join(x for x in (there and f"place {there}", song) if x)
         print(f"{seconds:7.2f} s {ahead}   {free:>26} s   {what}: {far}")
+    if not whole:
+        print("the sound was neither proved nor compared with a render from nothing")
+        return
     right = sf.read(whole)[0]
     print(f"the last edit's file and a render from nothing are {apart(right, sf.read(last)[0])} apart")
     if args.kept:

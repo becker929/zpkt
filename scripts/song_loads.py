@@ -107,12 +107,12 @@ def main() -> None:
     if "--time" not in sys.argv or not weight:
         return
     print(f"\nThe heaviest is {name}, with {weight} plug-ins. Its tracks {' and '.join(tracks)} are edited", flush=True)
-    failed = 0
+    failed, passed_on = 0, [word for word in sys.argv[1:] if word in ("--times-only", "--check")]
     for track in tracks:
         ran = subprocess.run(
             [
                 sys.executable, "scripts/time_edits.py", name, track, "--late", "Main", "--kept", "--with",
-                "; ".join(lines), "--", "--all-ours",
+                "; ".join(lines), *passed_on, "--", "--all-ours",
             ]
         )  # fmt: skip
         failed |= ran.returncode
