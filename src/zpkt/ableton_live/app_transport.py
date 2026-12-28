@@ -1,7 +1,7 @@
 """A Live transport that goes through the app: the same code strings, queued and logged by the zpkt app.
 
 `LiveClient.via_app()` makes one. It is the one-line switch for a caller that used to open its own connection (the
-`zpkt` command, music-bot's booth, zpkt-demo): the code runs in the app's one connection, under its lock, and the app
+`zpkt` command, zpkt-demo): the code runs in the app's one connection, under its lock, and the app
 logs who asked. `via()` chooses by the ZPKT_LIVE_VIA setting. The HTTP is the app client's (zpkt.app.client); this
 library never imports zpkt.app: it asks for a client through `AppClientLike`, and `make_client` finds the app's.
 """

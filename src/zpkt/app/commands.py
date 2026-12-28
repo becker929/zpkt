@@ -14,6 +14,10 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from zpkt.ableton_live import describe, tempo
+from zpkt.ableton_live import page as P
+from zpkt.ableton_live import state as S
+from zpkt.ableton_live.describe import Description
 from zpkt.app import (
     change,
     collage_commands,
@@ -27,10 +31,6 @@ from zpkt.app import (
 )
 from zpkt.app import deskstate as D
 from zpkt.app.bus import OK, BadRequest, Bus, Command, Reply
-from zpkt.ableton_live import describe, tempo
-from zpkt.ableton_live import page as P
-from zpkt.ableton_live import state as S
-from zpkt.ableton_live.describe import Description
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk

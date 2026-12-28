@@ -11,33 +11,33 @@ Report numbers first, then what they mean.
 - HW002: 160 BPM, 44.1 kHz. A 1-minute demo exists (`audio/hw002/`).
 - The published notes are at anthonybecker.me/notes. The research code is
   in `github.com/becker929/anthonybecker.me` under `research/sound-function/repo`.
-- ears' own profile (`zpkt audio analyze`) is the older perception layer. Its loudness
+- zpkt.audio's own profile (`zpkt audio analyze`) is the older perception layer. Its loudness
   numbers are NOT calibrated (see LEARNINGS.md, L-003). Use these meters instead.
 
 ## Commands
 
 ```
-python3 -m mlab calibrate                 # run all known-answer tests, write calibration/CALIBRATION.md
-python3 -m mlab measure FILE [--json]     # loudness, peaks, dynamics, spectrum summary
-python3 -m mlab review FILE [--refs DIR]  # premaster review: checklist + sheet + refs + feedback
-python3 -m mlab premaster FILE            # Ch.14 checklist: PASS / WARN / FAIL per item
-python3 -m mlab deliver FILE              # YouTube Short: normalization + codec round-trip
-python3 -m mlab bitdepth FILE             # effective bits, dither detection, DC
-python3 -m mlab spectrum FILE [--ref R]   # 1/3-octave tonal balance, optional vs reference
-python3 -m mlab eq-diff DRY WET           # the EQ curve a device actually applied
-python3 -m mlab comp-probe DRY WET        # gain-reduction curve, threshold/ratio/attack/release estimate
-python3 -m mlab refs FILE DIR [--peaks]   # vs a folder of references; --peaks: tempo, breaks, peak window vs peak window
-python3 -m mlab match A B [...]           # write loudness-matched copies to audio/renders/
-python3 -m mlab abx A B                   # blind ABX session files + answer key
-python3 -m mlab kcal                      # K-System pink-noise calibration files
-python3 -m mlab als FILE.als              # Ableton set: tempo, tracks, main-bus chain
-python3 -m mlab hyp run hypotheses/H###.yaml
+zpkt audio calibrate                 # run all known-answer tests, write calibration/CALIBRATION.md
+zpkt audio measure FILE [--json]     # loudness, peaks, dynamics, spectrum summary
+zpkt audio review FILE [--refs DIR]  # premaster review: checklist + sheet + refs + feedback
+zpkt audio premaster FILE            # Ch.14 checklist: PASS / WARN / FAIL per item
+zpkt audio deliver FILE              # YouTube Short: normalization + codec round-trip
+zpkt audio bitdepth FILE             # effective bits, dither detection, DC
+zpkt audio spectrum FILE [--ref R]   # 1/3-octave tonal balance, optional vs reference
+zpkt audio eq-diff DRY WET           # the EQ curve a device actually applied
+zpkt audio comp-probe DRY WET        # gain-reduction curve, threshold/ratio/attack/release estimate
+zpkt audio refs FILE DIR [--peaks]   # vs a folder of references; --peaks: tempo, breaks, peak window vs peak window
+zpkt audio match A B [...]           # write loudness-matched copies to audio/renders/
+zpkt audio abx A B                   # blind ABX session files + answer key
+zpkt audio kcal                      # K-System pink-noise calibration files
+zpkt audio als FILE.als              # Ableton set: tempo, tracks, main-bus chain
+zpkt audio hyp run hypotheses/H###.yaml
 python3 -m pytest calibration -q          # same checks as `calibrate`, as tests
 ```
 
-Install once: `uv sync --extra audio` at the repo root. The meters are `zpkt.audio.meters` (once `ears.meters`, before
+Install once: `uv sync --extra audio` at the repo root. The meters are `zpkt.audio.meters` (once `zpkt.audio.meters`, before
 that the mlab project).
-Run the commands above from this folder inside that environment: `uv run python -m mlab ...`, `uv run zpkt audio ...`
+Run the commands above from this folder inside that environment: `uv run zpkt audio ...`, `uv run zpkt audio ...`
 or `uv run zpkt audio ...` (uv finds the project at the repo root). The code is in `src/zpkt/audio/meters/`.
 ffmpeg is needed for mp3/m4a input, codec simulation and the cross-check.
 
@@ -81,7 +81,7 @@ ffmpeg is needed for mp3/m4a input, codec simulation and the cross-check.
 1. Anthony states a claim from the book.
 2. Copy `hypotheses/TEMPLATE.yaml` → `hypotheses/H###-slug.yaml`. Fill in
    claim, chapter, variants, the metric that decides it, and the threshold.
-3. `python3 -m mlab hyp run hypotheses/H###-slug.yaml`
+3. `zpkt audio hyp run hypotheses/H###-slug.yaml`
 4. Read `hypotheses/results/H###-slug/report.md`. Add a listening step
    (ABX) if the claim is about audibility.
 5. Log the verdict in LEARNINGS.md and STATUS.md.

@@ -1,20 +1,20 @@
-"""Storage sweeping: delete the files hands made that nothing can need again, so renders do not fill the disk.
+"""Storage sweeping: delete the files zpkt.ableton_live made that nothing can need again, so renders do not fill the disk.
 
 Three kinds of file are swept, and nothing else is ever touched:
 
   take        Live's own recording of a render ("Render 0001 [2026-11-18 182434].wav" and its .asd, in the
-              project's Samples/Recorded). hands copies the take out and deletes it, but a render that failed, or
-              an older hands, leaves it behind. Kept if any Live set in the project uses it, or the open set does.
+              project's Samples/Recorded). zpkt.ableton_live copies the take out and deletes it, but a render that failed, or
+              an older zpkt.ableton_live, leaves it behind. Kept if any Live set in the project uses it, or the open set does.
   scratch     the hidden working copy of a take in the renders folder (.NAME.take.wav).
   superseded  renders a panel or song has moved on from: every version but its last two (the before/after
               deck), and every grid but its newest. Grid files of a panel that no longer exists count too.
               These go only once they are KEEP_DAYS old, or at once when the disk is nearly full.
 
-The last render of everything, anything hands did not name, and anything younger than an hour stay.
+The last render of everything, anything zpkt.ableton_live did not name, and anything younger than an hour stay.
 
-  hands sweep                    what would go, and how much space it is
-  hands sweep --apply            delete it
-  hands sweep --project DIR      also look for takes in this Live project
+  zpkt ableton_live sweep                    what would go, and how much space it is
+  zpkt ableton_live sweep --apply            delete it
+  zpkt ableton_live sweep --project DIR      also look for takes in this Live project
 
 Every render calls make_room first: under LOW free it sweeps, and if there is still not room for the take it
 refuses, because Live crashes when it cannot write a recording.
@@ -280,7 +280,7 @@ def make_room(out_dir: Path, seconds: float = 0.0, *, free: Callable[[Path], int
     from zpkt.ableton_live.panel import PanelError
 
     out_dir = Path(out_dir)
-    need = FLOOR + int(seconds * TAKE_BYTES_PER_SECOND) * 2  # Live's take, and the copy hands cuts from
+    need = FLOOR + int(seconds * TAKE_BYTES_PER_SECOND) * 2  # Live's take, and the copy zpkt.ableton_live cuts from
     have = free(out_dir)
     if have >= max(LOW, need):
         return
@@ -291,5 +291,5 @@ def make_room(out_dir: Path, seconds: float = 0.0, *, free: Callable[[Path], int
             f"not rendering: only {size(have)} is free on this disk"
             + (f" after sweeping {size(result['bytes'])} of old renders" if result["bytes"] else "")
             + f", and this take needs {size(need)}. Live crashes when it cannot write a recording. "
-            "Free some space and render again (`zpkt ableton_live sweep --project DIR` shows what hands can delete)"
+            "Free some space and render again (`zpkt ableton_live sweep --project DIR` shows what zpkt.ableton_live can delete)"
         )

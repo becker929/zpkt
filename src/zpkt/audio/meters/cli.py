@@ -1,4 +1,4 @@
-"""Command line: python3 -m mlab <command> ...   (run from the lab root)."""
+"""Command line: zpkt audio <command> ...   (run from the lab root)."""
 
 from __future__ import annotations
 
@@ -432,7 +432,7 @@ def cmd_calibrate(a: argparse.Namespace) -> None:
 
 
 def parser(prog: str = "mlab") -> argparse.ArgumentParser:
-    """The argument parser: one subcommand per instrument. `ears` offers the same subcommands (audio/cli.py)."""
+    """The argument parser: one subcommand per instrument. `zpkt audio` offers the same subcommands (audio/cli.py)."""
     p = argparse.ArgumentParser(prog=prog, description="Calibrated mastering instruments (HW002 lab)")
     sp = p.add_subparsers(dest="cmd", required=True)
     p.set_defaults(commands={})  # subcommand -> its help line, for commands()

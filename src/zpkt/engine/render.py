@@ -288,8 +288,8 @@ def measure(
 ) -> tuple[list[dict[str, Any]], str | None]:
     """Each file's entry as render.bounce answers it ({what, file, bars, **sheet}, and `copied`, its name in OUT);
     the first refusal, in words, or None."""
-    from zpkt.audio import brief
     from zpkt.ableton_live import audio as live_audio
+    from zpkt.audio import brief
 
     tempo = float(projects.tempo_text(float(spec["tempo"])))
     beats = (bars[1] - bars[0] + 1) * projects.BEATS_PER_BAR

@@ -1,4 +1,4 @@
-"""`zpkt ableton_live live ...`: one-shot commands against the running Live, for shells and skills.
+"""`zpkt ableton_live ...`: one-shot commands against the running Live, for shells and skills.
 
 This module parses arguments and prints; the work is in the library (session, render, ui, agent). The mix state's
 commands are in state_cli, and the commands that build a set (reset, clip, device, surface) in edit_cli.

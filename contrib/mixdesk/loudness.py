@@ -26,8 +26,8 @@ from pathlib import Path
 from typing import Any
 
 from meter import TEMPLATE, USER_LIB, _read, _write
-from zpkt.audio.meters.loudness import k_weighting
 from zpkt.ableton_live.loudness import LOUD_PORT, NAME, SLOT, parse
+from zpkt.audio.meters.loudness import k_weighting
 
 RATES = (44100, 48000, 88200, 96000)
 INTERVAL_MS = 100

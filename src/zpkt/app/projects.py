@@ -40,10 +40,10 @@ import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from zpkt.app import effects
-from zpkt.app.bus import BadRequest, Command, Reply
 from zpkt.ableton_live import config, session
 from zpkt.ableton_live.library import workflow
+from zpkt.app import effects
+from zpkt.app.bus import BadRequest, Command, Reply
 
 if TYPE_CHECKING:
     from zpkt.app.bus import Bus

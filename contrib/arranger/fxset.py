@@ -497,7 +497,7 @@ def candidates() -> list[Cand]:
 
 
 def lo() -> Any:
-    """hands' LiveOps for the transition sets (hands' own data and renders under DATA/fx)."""
+    """zpkt.ableton_live's LiveOps for the transition sets (zpkt.ableton_live's own data and renders under DATA/fx)."""
     return hw002.live_ops(FX)
 
 

@@ -28,7 +28,7 @@ def remote():
 
 def test_cli_live_reset_refuses_a_set_in_use(remote):
     live = remote(lambda m: {"status": "ok", "result": [25, 140]})
-    res = CliRunner().invoke(app, ["live", "reset", "--port", str(live.port)])
+    res = CliRunner().invoke(app, ["ableton_live", "reset", "--port", str(live.port)])
     assert res.exit_code == 1 and "25 tracks and 140 arrangement clips" in res.output
 
 
@@ -37,7 +37,7 @@ def test_cli_live_reset(remote):
     live = remote(lambda m: {"status": "ok", "result": [1, 0] if "arrangement_clips) for" in json.dumps(m) else done})
     runner = CliRunner()
     res = runner.invoke(
-        app, ["live", "reset", "--track-name", "Operator", "--tempo", "124.0", "--port", str(live.port)]
+        app, ["ableton_live", "reset", "--track-name", "Operator", "--tempo", "124.0", "--port", str(live.port)]
     )
     assert res.exit_code == 0
     data = json.loads(res.stdout)
@@ -51,7 +51,7 @@ def test_cli_live_clip_create(remote):
     res = runner.invoke(
         app,
         [
-            "live",
+            "ableton_live",
             "clip",
             "create",
             "Operator",
@@ -90,15 +90,15 @@ def test_cli_live_device_commands(remote):
     port = ["--port", str(live.port)]
     runner = CliRunner()
 
-    res_load = runner.invoke(app, ["live", "device", "load", "Operator", "Operator", *port])
+    res_load = runner.invoke(app, ["ableton_live", "device", "load", "Operator", "Operator", *port])
     assert res_load.exit_code == 0
     assert json.loads(res_load.stdout)["device"] == "Operator"
 
-    res_set = runner.invoke(app, ["live", "device", "set", "Operator", "--param", "Filter Freq=0.76", *port])
+    res_set = runner.invoke(app, ["ableton_live", "device", "set", "Operator", "--param", "Filter Freq=0.76", *port])
     assert res_set.exit_code == 0
     assert json.loads(res_set.stdout)["count"] == 1
 
-    res_list = runner.invoke(app, ["live", "device", "list", "Operator", *port])
+    res_list = runner.invoke(app, ["ableton_live", "device", "list", "Operator", *port])
     assert res_list.exit_code == 0
     assert json.loads(res_list.stdout)[0]["name"] == "Filter Freq"
 
@@ -112,7 +112,9 @@ def test_cli_live_surface_apply(remote):
     )
     runner = CliRunner()
     state = json.dumps({"values": {"cutoff": 3800, "spread": 65}})
-    res = runner.invoke(app, ["live", "surface", "apply", state, "--track", "Operator", "--port", str(live.port)])
+    res = runner.invoke(
+        app, ["ableton_live", "surface", "apply", state, "--track", "Operator", "--port", str(live.port)]
+    )
     assert res.exit_code == 0
     data = json.loads(res.stdout)
     assert data["count"] == 2

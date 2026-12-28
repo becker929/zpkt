@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from zpkt.app.bus import Command
 from zpkt.ableton_live import steps, tidy
+from zpkt.app.bus import Command
 
 # MonoSaw 5's line in HW003 (7 December 2026), as Live had it: on the 16th grid, rough ends, and the phrases of
 # bars 9, 11 and 12-13 a 16th late, an 8th late and a 16th early against the figure (beat 1, beat 2½)

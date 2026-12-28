@@ -16,14 +16,14 @@ from typing import Any
 
 import pytest
 
+from tests.ableton_live.test_listen import RATE as DEVICE_RATE
+from tests.ableton_live.test_listen import Device, continuous
 from tests.app.conftest import Rig, free_port, wait_for
-from tests.live.test_listen import RATE as DEVICE_RATE
-from tests.live.test_listen import Device, continuous
+from zpkt.ableton_live.listen import CONTROL_PORT, LISTEN_PORT, encode_message
 from zpkt.app.adapters import AdapterError, AppContext, discover
 from zpkt.app.adapters.listen import ListenAdapter, source_from
 from zpkt.app.listen import FRAME, capture, device
 from zpkt.app.listen.hub import QUEUE_CHUNKS, Hub, Listener
-from zpkt.ableton_live.listen import CONTROL_PORT, LISTEN_PORT, encode_message
 
 CHUNK_FRAMES = 960  # 20 ms at 48 kHz, as the real capture gives
 

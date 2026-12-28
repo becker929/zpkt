@@ -212,8 +212,8 @@ def levels(desk: Desk, cmd: Command) -> Reply:
 
 
 def take_all(desk: Desk, cmd: Command) -> Reply:
-    from zpkt.app import collage_commands, songs
     from zpkt.ableton_live import config
+    from zpkt.app import collage_commands, songs
 
     s = desk.settings.set_name
     n = rounds.number_of(cmd.args)

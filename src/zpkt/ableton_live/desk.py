@@ -1,4 +1,4 @@
-"""The mix desk recipe's "desk": the contract hands reads it by, so core never imports the desk's own code.
+"""The mix desk recipe's "desk": the contract zpkt.ableton_live reads it by, so core never imports the desk's own code.
 
 contrib/mixdesk/recipe.py writes it into the arrangement recipe (the HW002 finishing chain): the returns with their
 devices, the desk's device chains ("desk EQ", "desk Sat", ...) on each track, every track's mixer, the switches it

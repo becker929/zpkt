@@ -1,6 +1,6 @@
 # zpkt.audio: measure a render
 
-`zpkt.audio` (until 24 Nov 2026 the `ears` package; `ears` still works as a command and an import) takes an audio file and says what is in it, as numbers. It is what an agent uses instead of
+`zpkt.audio` (until 24 Nov 2026 the `zpkt audio` package; `zpkt audio` still works as a command and an import) takes an audio file and says what is in it, as numbers. It is what an agent uses instead of
 listening, and what I use to check that a render is what I think it is.
 
 It has two layers. The core is a set of calibrated meters (`zpkt.audio.meters`): loudness, true peak,
@@ -8,9 +8,8 @@ dynamics, spectra, a mix against references, EQ fitting. Each one is checked aga
 answer is known before it is trusted. Around it sits a profile of a file (`zpkt audio analyze`) with an
 embedding, and your own corpus of reference tracks to place a render in.
 
-The meters were their own project, `mlab`, until 24 November 2026. The `mlab` command and
-`import zpkt.audio.meters` still work and reach the same code. Old names and new: `ears.X` is `zpkt.audio.X`,
-`ears.meters.X` and `mlab.X` are `zpkt.audio.meters.X`; `ears ...` is `zpkt audio ...`.
+The meters were their own project, the mastering lab, until 24 November 2026; they are `zpkt.audio.meters` and
+their commands are `zpkt audio COMMAND`.
 
 ## Run it
 
@@ -26,8 +25,8 @@ uv run zpkt audio corpus distance take.wav         # where a render sits among t
 uv run zpkt audio --help                           # every command
 ```
 
-`ears` and `zpkt audio` are the same command. `ears COMMAND` runs every meter command; `mlab COMMAND`
-and `python -m mlab COMMAND` run the same meter commands with the same flags. The mastering lab's
+`zpkt audio` and `zpkt audio` are the same command. `zpkt.audio COMMAND` runs every meter command; `zpkt audio COMMAND`
+and `zpkt audio COMMAND` run the same meter commands with the same flags. The mastering lab's
 guides, hypotheses, reports and calibration live in [`audio/mlab/`](../../../audio/mlab/): start at
 [`audio/mlab/INDEX.md`](../../../audio/mlab/INDEX.md). Run lab commands from that folder; uv finds the
 project at the repo root.
@@ -73,7 +72,7 @@ defaults (drop at 24 s, bar 1.5 s).
 ## Your reference corpus
 
 A corpus is a folder of tracks you want yours to sit among. No audio or measurements ship with
-ears; you bring the folder.
+zpkt.audio; you bring the folder.
 
 ```bash
 uv run zpkt audio corpus build ~/Music/references           # writes ~/.cache/zpkt/corpus.json
@@ -124,17 +123,16 @@ CLAP. It is 22 MB and is not in this repo.
 audio/scripts/fetch_model.sh  # downloads to ~/.cache/zpkt/models/dclap and checks the hashes
 ```
 
-ears looks there by default; `EARS_DCLAP_MODEL` points it at another copy. Everything except
+zpkt.audio looks there by default; `EARS_DCLAP_MODEL` points it at another copy. Everything except
 embeddings works without the model. Beat tracking (`--rhythm`) and pitch (`--pitch`) need madmom and
-basic-pitch, which ears does not install: `uv pip install madmom basic-pitch` if you want them.
+basic-pitch, which zpkt.audio does not install: `uv pip install madmom basic-pitch` if you want them.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `src/zpkt/audio/meters/` | The calibrated meters, one module per job: `loudness`, `dynamics`, `spectrum`, `bitdepth`, `sections`, `target`, `eqfit`, `premaster`, `delivery`, `compare`, `measure` (the sheet), `hypothesis`, `als`, `dsp` and `siggen` (reference processors and test signals). `bands`, `references`, `windows` hold those definitions once; `printouts` formats the long reports; `cli` is the `mlab` command. |
-| `src/zpkt/audio/` | The profile (`analyzer`, `features`, `loudness`, `embeddings`, `rhythm`, `pitch`, `models`), the corpus (`corpus`), pairwise comparison (`similarity`) and the `ears` command (`cli`). |
-| `src/ears/`, `src/mlab/` | The old names: `ears.X` is `zpkt.audio.X` and `mlab.X` is `zpkt.audio.meters.X`, the same modules (`zpkt._aliases`). |
+| `src/zpkt/audio/` | The profile (`analyzer`, `features`, `loudness`, `embeddings`, `rhythm`, `pitch`, `models`), the corpus (`corpus`), pairwise comparison (`similarity`) and the `zpkt audio` command (`cli`). |
 | `audio/mlab/` | The mastering lab's files: guides, hypotheses, reports, spikes, calibration. `measure` and `review` write their sheets to its `reports/`, or to `ZPKT_REPORTS_DIR` when set (an agent in a read-only checkout). |
 | `audio/scripts/` | `fetch_model.sh`; `gen_schema.py` writes `lib/contracts/audio-profile.schema.json` from `models.py`. |
 
@@ -152,5 +150,5 @@ GOLDEN_EXACT=1 uv run --all-extras pytest -p no:cacheprovider tests/audio   # ev
 Signals are synthesised. `audio/mlab/calibration/` holds the known-answer checks: each meter against a
 standard's test case, a closed-form answer or an independent implementation. `tests/audio/golden/` pins
 what every meter and command reports today, so a refactor cannot move a number unnoticed. A golden
-that stops matching is a change in what ears reports: say so, do not rewrite the file. The contract
+that stops matching is a change in what zpkt.audio reports: say so, do not rewrite the file. The contract
 test fails if `lib/contracts/audio-profile.schema.json` is stale.

@@ -5,8 +5,8 @@ output against these files in its tests, so a join cannot drift silently.
 
 | File | Producer | Consumer | Source of truth |
 |---|---|---|---|
-| `project-config.schema.json` | a person | `zpkt ableton_live` (`zpkt ableton_live execute --config`; once `hands`) | generated from `src/zpkt/ableton_live/models.py` by `ableton_live/tools/gen_schemas.py` |
-| `audio-profile.schema.json` | `zpkt audio analyze --json` (once `ears`) | agents and scripts reading a profile | generated from `src/zpkt/audio/models.py` by `audio/scripts/gen_schema.py` |
+| `project-config.schema.json` | a person | `zpkt ableton_live` (`zpkt ableton_live execute --config`) | generated from `src/zpkt/ableton_live/models.py` by `ableton_live/tools/gen_schemas.py` |
+| `audio-profile.schema.json` | `zpkt audio analyze --json` | agents and scripts reading a profile | generated from `src/zpkt/audio/models.py` by `audio/scripts/gen_schema.py` |
 | `desk.schema.json` | the mix desk (`contrib/mixdesk/recipe.py write`, the recipe's `desk`) | `zpkt ableton_live state diff\|put RECIPE.json` | generated from `src/zpkt/ableton_live/desk.py` by `ableton_live/tools/gen_schemas.py` |
 | `mixdesk-message.schema.json` | the mix desk's pager (UDP datagrams) and server (server-sent events) | the desk's server and page | generated from `contrib/mixdesk/protocol.py` by `contrib/mixdesk/gen_schema.py` |
 | `mixdesk-surface.schema.json` | the mix desk's "Make a surface" (`<sets_dir>/surfaces/<set>/*.json`) | the desk's server and pager | generated from `contrib/mixdesk/surfaces.py` by `contrib/mixdesk/gen_schema.py` |
@@ -22,8 +22,6 @@ output against these files in its tests, so a join cannot drift silently.
 | `ask-tool.schema.json` | an agent's MCP server (`zpkt.app.ask.mcp`) | `POST /app/ask/api/tool` | written by hand to match `src/zpkt/app/ask/tools.py` |
 | `ability.schema.json` | the app, when a proposal's card is answered with "Always" (`<abilities_dir>/<name>.json`) | the app (`zpkt.app.abilities`: `ability.run`, the agents' tool list), a person reading what an agent may run | written by hand to match `src/zpkt/app/abilities.py`; `tests/app/test_abilities.py` checks a kept file against it |
 
-The music bot's and booth's contracts (`score.schema.json`, `booth-*.schema.json`) moved with them to the private
-repo `becker929/music-bot` (its `contracts/`) on 24 November 2026.
 
 taste, engineer and the letta-vibe agent, which used the old `feedback` and `verdict` contracts, were removed on
 24 November 2026 (git tag `pre-upgrade-2026-11-24`). `project-config` (`src/zpkt/ableton_live/models.py`) stays for now.

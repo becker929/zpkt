@@ -1,5 +1,5 @@
 -- A/B the mix against reference tracks, and show Live's master Spectrum.
--- Each hotkey runs the `hands` CLI (ableton_live/src/ableton_live/ab.py), which talks to
+-- Each hotkey runs the `zpkt ableton_live` CLI (ableton_live/src/ableton_live/ab.py), which talks to
 -- Live through the AbletonLiveMCP remote script on 127.0.0.1:16619.
 -- Reference tracks are audio tracks named "REF <name>".
 
@@ -35,10 +35,10 @@ end
 ---@param cfg table { bin, toggle, toggleSpectrum, spectrum, next } with {mods, key} per hotkey
 function M.bind(cfg)
   local actions = {
-    toggle         = { "ab", "toggle" },
-    toggleSpectrum = { "ab", "toggle", "--spectrum" },
-    spectrum       = { "spectrum" },
-    next           = { "ab", "next" },
+    toggle         = { "ableton_live", "ab", "toggle" },
+    toggleSpectrum = { "ableton_live", "ab", "toggle", "--spectrum" },
+    spectrum       = { "ableton_live", "spectrum" },
+    next           = { "ableton_live", "ab", "next" },
   }
   for name, args in pairs(actions) do
     local hk = cfg[name]

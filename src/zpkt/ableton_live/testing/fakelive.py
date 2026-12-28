@@ -84,7 +84,7 @@ def load_remote_script() -> types.ModuleType:
     if not REMOTE_SCRIPT.exists():
         raise FileNotFoundError(
             f"FakeLive runs the Remote Script itself and needs {REMOTE_SCRIPT}; "
-            "use hands from its checkout (an editable install)"
+            "use zpkt.ableton_live from its checkout (an editable install)"
         )
     framework, surface = types.ModuleType("_Framework"), types.ModuleType("_Framework.ControlSurface")
     surface.ControlSurface = type("ControlSurface", (), {})  # type: ignore[attr-defined]

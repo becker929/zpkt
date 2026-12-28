@@ -5,23 +5,23 @@ This folder holds calibrated measuring tools, guides and a hypothesis runner.
 Start here. Agents: read `CLAUDE.md` next.
 
 Lives at `audio/mlab` in the zpkt repo. Started 2026-09-25.
-The code is the ears package's calibrated meters, `zpkt.audio.meters` (`src/zpkt/audio/meters/`).
-Run the commands below from this folder with `uv run` in front; `mlab` and `ears` take the same commands.
+The code is the zpkt.audio package's calibrated meters, `zpkt.audio.meters` (`src/zpkt/audio/meters/`).
+Run the commands below from this folder with `uv run` in front; `mlab` and `zpkt audio` take the same commands.
 
 ## Start here
 
 | If you want to… | Open |
 |---|---|
 | Know what state the lab is in | [STATUS.md](STATUS.md) |
-| Hand Claude a hypothesis | [hypotheses/TEMPLATE.yaml](hypotheses/TEMPLATE.yaml), then `python3 -m mlab hyp run <file>` |
-| Measure a bounce | `python3 -m mlab measure <file.wav>` |
-| Review a premaster (checklist + measures + refs + feedback) | `python3 -m mlab review <file.wav>` |
-| Check a premaster before mastering | `python3 -m mlab premaster <file.wav>` |
-| See what YouTube will do to a master | `python3 -m mlab deliver <file.wav>` |
-| Level-matched A/B or blind ABX | `python3 -m mlab abx <a.wav> <b.wav>` |
-| Compare a mix with references, build and drop | `python3 -m mlab target <mix.wav> --refs refs.json --set hw002` |
-| Fit EQ moves on bus stems to the references | `python3 -m mlab eqfit --stems <a.wav> <b.wav> … --moves moves.json --refs refs.json` |
-| Prove the meters are right | `python3 -m mlab calibrate` (writes [calibration/CALIBRATION.md](calibration/CALIBRATION.md)) |
+| Hand Claude a hypothesis | [hypotheses/TEMPLATE.yaml](hypotheses/TEMPLATE.yaml), then `zpkt audio hyp run <file>` |
+| Measure a bounce | `zpkt audio measure <file.wav>` |
+| Review a premaster (checklist + measures + refs + feedback) | `zpkt audio review <file.wav>` |
+| Check a premaster before mastering | `zpkt audio premaster <file.wav>` |
+| See what YouTube will do to a master | `zpkt audio deliver <file.wav>` |
+| Level-matched A/B or blind ABX | `zpkt audio abx <a.wav> <b.wav>` |
+| Compare a mix with references, build and drop | `zpkt audio target <mix.wav> --refs refs.json --set hw002` |
+| Fit EQ moves on bus stems to the references | `zpkt audio eqfit --stems <a.wav> <b.wav> … --moves moves.json --refs refs.json` |
+| Prove the meters are right | `zpkt audio calibrate` (writes [calibration/CALIBRATION.md](calibration/CALIBRATION.md)) |
 | Look up a term | [GLOSSARY.md](GLOSSARY.md) |
 | Read what we have learned | [LEARNINGS.md](LEARNINGS.md) |
 

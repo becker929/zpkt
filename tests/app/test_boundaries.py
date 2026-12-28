@@ -75,7 +75,9 @@ def test_known_debt_does_not_grow_and_is_removed_when_paid():
 
 def test_the_check_sees_what_it_looks_for(tmp_path):
     f = tmp_path / "x.py"
-    f.write_text("import socket\nfrom zpkt.ableton_live.transport import LiveClient\ns = socket.socket()\nc = LiveClient()\n")
+    f.write_text(
+        "import socket\nfrom zpkt.ableton_live.transport import LiveClient\ns = socket.socket()\nc = LiveClient()\n"
+    )
     got = violations_in(f)
     assert len(got) == 2 and "socket.socket" in got[0] and "LiveClient" in got[1]
 

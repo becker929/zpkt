@@ -1,4 +1,4 @@
-"""The `hands` command: drive Ableton Live from a shell.
+"""The `zpkt ableton_live` command: drive Ableton Live from a shell.
 
     live     — one-shot commands against the open set: exec, check, save, export, the mix state (zpkt.ableton_live.live_cli)
     panel    — an instrument, a riff, a render and its control panel for Zpkt web; song, sweep (zpkt.ableton_live.panel_cli)
@@ -31,9 +31,9 @@ from zpkt.ableton_live.panel_cli import song_app, sweep_command
 from zpkt.ableton_live.rig_cli import app as rig_app
 from zpkt.ableton_live.serum2.cli import app as serum2_app
 
-app = typer.Typer(name="hands", help="DAW control layer for Ableton Live.")
+app = typer.Typer(name="zpkt ableton_live", help="DAW control layer for Ableton Live.")
 project_cli.register(app)
-app.add_typer(live_app, name="live")
+app.add_typer(live_app, name="ableton_live")
 app.add_typer(library_app, name="library")
 app.add_typer(serum2_app, name="serum2")
 app.add_typer(als_cli.app, name="als")
@@ -148,7 +148,7 @@ def spectrum_cmd(
 
 
 def main(args: list[str] | None = None, prog_name: str | None = None) -> None:
-    """The `hands` command. A failure nobody planned for ends in one line an agent can act on, not a traceback
+    """The `zpkt ableton_live` command. A failure nobody planned for ends in one line an agent can act on, not a traceback
     (set HANDS_TRACEBACK=1 to see it). `zpkt ableton_live` passes its arguments and the name to show in usage."""
     import os
     import sys

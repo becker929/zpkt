@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from zpkt.ableton_live.testing.lom import Clip as LomClip
+from zpkt.ableton_live.testing.sets import add_collage
 from zpkt.app import clipmoves
 from zpkt.app.bus import Command
 from zpkt.app.clipmoves import Clip
-from zpkt.ableton_live.testing.lom import Clip as LomClip
-from zpkt.ableton_live.testing.sets import add_collage
 
 B = 4.0
 LENGTHS = {"Drums": 16, "Voices": 16, "Synths": 16, "Synths 2": 8}

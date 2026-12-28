@@ -54,7 +54,7 @@ def build() -> dict:
         "$schema": "http://json-schema.org/draft-07/schema#",
         "$id": "https://github.com/becker929/zpkt/lib/contracts/audio-profile.schema.json",
         "title": "AudioProfile",
-        "description": "What ears measured about one audio file. Produced by `zpkt audio analyze --json`; "
+        "description": "What zpkt.audio measured about one audio file. Produced by `zpkt audio analyze --json`; "
         "generated from src/zpkt/audio/models.py — do not edit by hand.",
         "required": ["clip_id", "audio_path"],
         **body,

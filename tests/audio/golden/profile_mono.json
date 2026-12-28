@@ -78,7 +78,7 @@
  "embedding": null,
  "description": "",
  "errors": [
-  "run_pitch_task failed: basic-pitch is not installed: run `uv pip install basic-pitch` in ears/",
-  "run_rhythm_task failed: madmom is not installed: run `uv pip install madmom` in ears/ (it needs Cython)"
+  "run_pitch_task failed: basic-pitch is not installed: run `uv pip install basic-pitch` at the repo root",
+  "run_rhythm_task failed: madmom is not installed: run `uv pip install madmom` at the repo root (it needs Cython)"
  ]
 }

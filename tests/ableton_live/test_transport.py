@@ -173,7 +173,7 @@ def test_mock_transport_runs_and_raises():
 def test_cli_exec_prepends_helpers(remote):
     seen = []
     live = remote(lambda m: seen.append(m["code"]) or {"status": "ok", "result": 3})
-    out = CliRunner().invoke(app, ["live", "exec", "--json", "1 + 2", "--port", str(live.port)])
+    out = CliRunner().invoke(app, ["ableton_live", "exec", "--json", "1 + 2", "--port", str(live.port)])
     assert out.exit_code == 0 and out.stdout.strip() == "3"
     code = seen[0]
     assert "def select_track(t):" in code and code.rstrip().endswith("result = (1 + 2)")
@@ -191,11 +191,11 @@ def test_cli_exec_and_ping(remote):
         )
     )
     port = ["--port", str(live.port)]
-    out = CliRunner().invoke(app, ["live", "exec", "--json", "--raw", "[1, 2]", *port])
+    out = CliRunner().invoke(app, ["ableton_live", "exec", "--json", "--raw", "[1, 2]", *port])
     assert out.exit_code == 0 and out.stdout.strip() == "[1, 2]"
-    bad = CliRunner().invoke(app, ["live", "exec", "--raw", "nope", *port])
+    bad = CliRunner().invoke(app, ["ableton_live", "exec", "--raw", "nope", *port])
     assert bad.exit_code == 1 and "ERROR: NameError" in bad.stderr
-    pong = CliRunner().invoke(app, ["live", "ping", *port])
+    pong = CliRunner().invoke(app, ["ableton_live", "ping", *port])
     assert pong.exit_code == 0 and pong.stdout.startswith("pong in")
 
 
@@ -206,7 +206,8 @@ def test_clients_default_to_the_rig_port(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "argv", [["live", "exec", "--json", "--raw", "1 + 2"], ["ab", "status"], ["sweep", "--json", "--out", "{tmp}"]]
+    "argv",
+    [["ableton_live", "exec", "--json", "--raw", "1 + 2"], ["ab", "status"], ["sweep", "--json", "--out", "{tmp}"]],
 )
 def test_cli_commands_without_port_use_the_rig_port(remote, monkeypatch, tmp_path, argv):
     live = remote(

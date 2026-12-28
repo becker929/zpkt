@@ -19,13 +19,13 @@ Neither shell can reach drive.google.com directly.
 We got `HW002_1min-2026-08-13T2107.mp3` (3.4 MB). `HW002_9.mp3` (10.9 MB) and `HW002.zip` (230 MB) are unreachable.
 Change: Anthony drops exports into `~/Music/hw002-mastering-lab/audio/inbox/` directly.
 
-**L-003 · 2026-09-25 · `ears` loudness numbers are not calibrated.**
+**L-003 · 2026-09-25 · `zpkt audio` loudness numbers are not calibrated.**
 In `becker929/audio/src/audio/loudness.py`, `true_peak_db` is the linear sample maximum.
 It is neither in dB nor a true peak.
 Mono input is duplicated into two channels, which adds about 3 dB to LUFS.
 Short-term and momentary values run the gated integrated meter on short blocks.
 The research notes already warned that LUFS and true peak were not valid on those taps.
-Change: use `mlab.loudness` (EBU 3341/3342 checks, ffmpeg cross-check). Port it to `ears` later if wanted.
+Change: use `mlab.loudness` (EBU 3341/3342 checks, ffmpeg cross-check). Port it to `zpkt audio` later if wanted.
 
 **L-004 · 2026-09-25 · Cutting audio mid-waveform creates real inter-sample overs.**
 A test sine that starts abruptly read up to +0.9 dB above its true amplitude.

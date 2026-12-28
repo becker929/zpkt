@@ -1,5 +1,5 @@
 """Small made-up data in the shapes the arranger's files have (loops.json, fx.json, an arrangement), and a stand-in
-for hands' LiveOps that records every step and answers from a tiny model of the mix set. Nothing here is real data."""
+for zpkt.ableton_live's LiveOps that records every step and answers from a tiny model of the mix set. Nothing here is real data."""
 
 from __future__ import annotations
 

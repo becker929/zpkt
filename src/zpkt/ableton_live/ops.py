@@ -47,7 +47,7 @@ class LiveOps:
         return self.client.run(code)
 
     def guard(self, where: str) -> str:
-        """hands' session guard: no dialog, one of our sets in front, the LOM answering. Returns the front set."""
+        """zpkt.ableton_live's session guard: no dialog, one of our sets in front, the LOM answering. Returns the front set."""
         return session.check(self.client, where)
 
     def setp(self, device: str, params: dict[str, Any]) -> None:

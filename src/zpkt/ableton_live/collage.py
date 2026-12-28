@@ -466,7 +466,14 @@ def put_lane(live: McpTransport, track: int, pieces: Sequence[Mapping[str, Any]]
     another): the clips already right stay, the others go, the missing are made. {"before", "after"}: the lane, for
     undo. One call."""
     keys = ("file", "start", "gain_db", "warping", "bpm", "warp_mode", "name", "color", "muted")
-    midi = ("start", "end", "notes", "name", "color", "muted")  # a MIDI lane's pieces (zpkt.ableton_live.lane.midi_plan)
+    midi = (
+        "start",
+        "end",
+        "notes",
+        "name",
+        "color",
+        "muted",
+    )  # a MIDI lane's pieces (zpkt.ableton_live.lane.midi_plan)
     sent = [{k: p[k] for k in (midi if p.get("midi") else keys)} for p in pieces]
     did = _run(live, "lane_put(song, **_a)", index=_index(track), pieces=sent)
     if "error" in did and "before" in did:  # Live refused partway and the lane is not as it was

@@ -1,10 +1,10 @@
-"""`hands serum2 ...`: Serum 2 patches and knobs without its window.
+"""`zpkt ableton_live serum2 ...`: Serum 2 patches and knobs without its window.
 
-    hands serum2 presets [QUERY]                          factory presets matching QUERY
-    hands serum2 render PRESET [--notes 69,72] [--wav F]  offline check of a preset
-    hands serum2 render PRESET --line @LINE.json --bpm 124 [--transpose 0,0,0,1] [--wav F]
+    zpkt ableton_live serum2 presets [QUERY]                          factory presets matching QUERY
+    zpkt ableton_live serum2 render PRESET [--notes 69,72] [--wav F]  offline check of a preset
+    zpkt ableton_live serum2 render PRESET --line @LINE.json --bpm 124 [--transpose 0,0,0,1] [--wav F]
                                                           the preset playing a steps line (#227) at tempo
-    hands serum2 apply SET.als TRACK --preset P [--knob NAME ...] [--mod SPEC ...] [--param NAME=RAW ...]
+    zpkt ableton_live serum2 apply SET.als TRACK --preset P [--knob NAME ...] [--mod SPEC ...] [--param NAME=RAW ...]
 
 `apply` backs the set up (SET.als -> SET.<timestamp>.bak.als), writes the preset (plus edits) into
 the track's Serum 2 and configures the knobs in encoder order, in place. Live must then reload

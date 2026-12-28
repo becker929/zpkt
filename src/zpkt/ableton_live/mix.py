@@ -1,6 +1,6 @@
 """Mix panels: faders and device knobs on tracks that are already in the set, heard on bars of the arrangement.
 
-    hands panel make --spec '{"name": "buses", "bars": [17, 8], "faders": ["bus-kick", "bus-hats"],
+    zpkt ableton_live panel make --spec '{"name": "buses", "bars": [17, 8], "faders": ["bus-kick", "bus-hats"],
         "devices": [{"track": "bus-kick", "device": "Saturator", "params": {"Drive": "6 dB"}, "controls": ["Drive"]}]}'
 
 Where an instrument panel renders its own riff, a mix panel renders what the arrangement plays in those bars, in

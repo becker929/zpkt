@@ -11,7 +11,7 @@ beside Claude Code, and he can reach it two ways:
 ## How zpkt is set up for it
 
 - **Rules:** `.gemini/settings.json` makes Gemini CLI read `AGENTS.md`, which links to `CLAUDE.md`. Both agents get
-  the same rules: Live through `hands`, images only through the image wall's `images` command (becker929/image-wall), and nothing personal in the core.
+  the same rules: Live through `zpkt ableton_live`, images only through the image wall's `images` command (becker929/image-wall), and nothing personal in the core.
 - **Skills:** `.agents/skills/` links to the skills in `agent/skills/`, as `.claude/skills/` does for Claude Code.
 - **Key:** `harness gemini` and the page both take the key from the Keychain's `zpkt-gemini-api-key` (or
   `HARNESS_GEMINI`), the same key the images use. They put it only in Gemini CLI's environment, and never write it
@@ -25,7 +25,7 @@ beside Claude Code, and he can reach it two ways:
 
 The harness runs one `gemini --acp` process and talks to it in ACP (Agent Client Protocol: JSON-RPC on its stdio).
 It starts the process on first use and starts it again if it dies. Gemini CLI works in the checkout the harness runs
-from, with its own tools: it reads, edits, runs shell commands and drives Live through `hands`.
+from, with its own tools: it reads, edits, runs shell commands and drives Live through `zpkt ableton_live`.
 
 - **Modes**, chosen per session above the composer:
   - **Asks first** (the default): every edit and command waits for an answer on the phone, and a notification goes

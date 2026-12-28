@@ -9,11 +9,11 @@ import json
 import pytest
 
 from tests.app.conftest import wait_for
+from zpkt.ableton_live import describe
+from zpkt.ableton_live import page as P
 from zpkt.app import agent_commands
 from zpkt.app import pages as app_pages
 from zpkt.app.bus import Command
-from zpkt.ableton_live import describe
-from zpkt.ableton_live import page as P
 
 VOL, GAIN, DRYWET = "Kick bus/volume", "Kick bus/desk EQ/1 Gain A", "Kick bus/desk Glue/Dry/Wet"
 SPEC = {

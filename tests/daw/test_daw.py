@@ -287,7 +287,9 @@ def test_the_command_line_reads_its_arguments() -> None:
     args = cli.parse_args(["render", "song", "--track", "a", "--track", "b", "--end", "32", "--no-live"])
     assert (args.track, args.start, args.end, args.no_live) == (["a", "b"], 0.0, 32.0, True)
     assert cli._door(args) is None and cli._door(cli.parse_args(["render", "song"])) is None  # Live is not asked
-    assert cli._door(cli.parse_args(["render", "song", "--live"])) is not None  # unless the render is told to go
+    assert (
+        cli._door(cli.parse_args(["render", "song", "--ableton-live"])) is not None
+    )  # unless the render is told to go
     assert cli.parse_args(["trust", "Serum 2 (vst3)", "--ours"]).ours
 
 
@@ -900,8 +902,8 @@ def test_a_render_without_a_trip_brings_the_song_back_after_one_that_stayed(
 ) -> None:
     """`--stay` leaves the patch set in front. The next render without it opens the song again, also when it takes
     everything from the cache and never goes to Live (it did not, once, and the patch set stayed in front)."""
-    from zpkt.daw import livepatch
     from zpkt.ableton_live import app_transport, session
+    from zpkt.daw import livepatch
 
     note = tmp_path / "stayed.json"
     live = {"front": "lab_dawpatch_abc123_a"}

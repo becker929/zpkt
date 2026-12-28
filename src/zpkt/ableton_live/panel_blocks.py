@@ -116,7 +116,7 @@ def blocks(
         body,
         "```",
         "",
-        f"When the user's Surface state comes back: hands panel apply {panel['name']} --state '<that JSON>'. "
-        f'Several versions to compare at once: hands panel grid {panel["name"]} --axes \'{{"{panel["controls"][0]["id"] if panel["controls"] else "id"}": {{"steps": 4}}}}\'',
+        f"When the user's Surface state comes back: zpkt ableton_live panel apply {panel['name']} --state '<that JSON>'. "
+        f'Several versions to compare at once: zpkt ableton_live panel grid {panel["name"]} --axes \'{{"{panel["controls"][0]["id"] if panel["controls"] else "id"}": {{"steps": 4}}}}\'',
     ]
     return "\n".join(lines)

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "ears" / "mlab" / "calibration"))  # checks.py: the known-answer signals
+sys.path.insert(0, str(HERE.parents[1] / "audio" / "mlab" / "calibration"))  # checks.py: the known-answer signals
 
 
 @pytest.fixture

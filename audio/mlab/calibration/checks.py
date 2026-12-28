@@ -7,7 +7,7 @@ Each check returns rows: (instrument, case, expected, measured, tolerance, ok, b
   self-consistency               -> the instrument recovers a known processor's settings
   cross-check                    -> an independent implementation (pyloudnorm, ffmpeg ebur128)
 
-Run: python3 -m mlab calibrate   or   python3 -m pytest calibration -q
+Run: zpkt audio calibrate   or   python3 -m pytest calibration -q
 """
 
 from __future__ import annotations
@@ -1447,7 +1447,7 @@ def write_report(path, crosscheck=True):
     lines = [
         "# Calibration report",
         "",
-        f"Generated {dt.datetime.now().strftime('%Y-%m-%d %H:%M')} by `python3 -m mlab calibrate`.",
+        f"Generated {dt.datetime.now().strftime('%Y-%m-%d %H:%M')} by `zpkt audio calibrate`.",
         f"**{n_ok} / {len(rows)} checks pass.**",
         "",
         "Basis: EBU-3341/3342 and BS.1770 = published test cases, re-synthesised; analytic = closed-form; "

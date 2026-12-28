@@ -8,4 +8,4 @@ from __future__ import annotations
 
 from pathlib import Path
 
-ROOT = str(Path(__file__).resolve().parents[4] / "ears" / "mlab")  # src/zpkt/audio/meters -> audio/mlab
+ROOT = str(Path(__file__).resolve().parents[4] / "audio" / "mlab")  # src/zpkt/audio/meters -> audio/mlab

@@ -186,7 +186,9 @@ def test_cli_export_puts_bare_names_in_the_renders_folder(monkeypatch, rig):
         return [out]
 
     monkeypatch.setattr(render, "export", export)
-    result = CliRunner().invoke(app, ["live", "export", "take.wav", "--start", "8", "--length", "32", "--bits", "24"])
+    result = CliRunner().invoke(
+        app, ["ableton_live", "export", "take.wav", "--start", "8", "--length", "32", "--bits", "24"]
+    )
     assert result.exit_code == 0 and result.stdout.strip() == str(rig.renders_dir / "take.wav")
     assert seen == {
         "out": rig.renders_dir / "take.wav",
@@ -196,7 +198,7 @@ def test_cli_export_puts_bare_names_in_the_renders_folder(monkeypatch, rig):
         "bits": 24,
         "sample_rate": 44100,
     }
-    bad = CliRunner().invoke(app, ["live", "export", "take.wav", "--start", "8"])
+    bad = CliRunner().invoke(app, ["ableton_live", "export", "take.wav", "--start", "8"])
     assert bad.exit_code == 2
 
 

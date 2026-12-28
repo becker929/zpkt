@@ -25,10 +25,10 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+from zpkt.ableton_live import collage as live_collage
 from zpkt.app import change
 from zpkt.app.change import Batch, Step, StepFailed
 from zpkt.audio import takes
-from zpkt.ableton_live import collage as live_collage
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk
@@ -220,8 +220,8 @@ def check(desk: Desk, s: Step) -> str | None:
 
 
 def _bounce(desk: Desk, track: str, start: float, length: float, label: str) -> Any:
-    from zpkt.app import bounce_commands
     from zpkt.ableton_live import bounce as live_bounce
+    from zpkt.app import bounce_commands
 
     was = str(desk.monitor.message()["hearing"])
     found = live_bounce.facts(desk.conn, stop_playing=True)

@@ -150,7 +150,7 @@ You should see: a JSON list of the first six track names.
 You should see: an `ERROR:` line that says an agent changes Live only through the app (its `change_live` and `propose_live` tools), exit 1. Step 14
 still prints `160.0`.
 
-**17. [auto] `hands` from any folder.** `cd /tmp && ~/Desktop/zpkt-upgrade/zpkt ableton_live --help; cd -`
+**17. [auto] `zpkt ableton_live` from any folder.** `cd /tmp && ~/Desktop/zpkt-upgrade/zpkt ableton_live --help; cd -`
 You should see: the usage, listing `live`, `panel`, `song`, `rig`, `kit` and the rest.
 
 **18. [auto] The skill's doctor.** `bash agent/skills/ableton-live-control/scripts/doctor.sh`
@@ -277,7 +277,7 @@ You should see: a `grid …` line and one audio deck with versions A, B, C and D
 **40. [auto] Pick one.** `$H panel pick walk-bass 1 C`
 You should see: `picked …`. Live's Filter Freq takes version C's value. Nothing renders again.
 
-**41. [gui] In Zpkt web, with the upgraded `hands`.**
+**41. [gui] In Zpkt web, with the upgraded `zpkt ableton_live`.**
 Zpkt web runs `~/.local/bin/hands`, which points at zpkt-main. To try the upgrade there:
 `ln -sfn ~/Desktop/zpkt-upgrade/zpkt ableton_live ~/.local/bin/hands`.
 In Zpkt web on the phone, ask for a short saw bass with a cutoff knob.
@@ -426,7 +426,7 @@ agent to compare the numbers.
 **71. [you] Optional, on the real finishing set: one render each way.**
 Only if you saved HW002_121_pp_finish yourself in step 4. Open it yourself in Live (File > Open Recent). Then:
 ```bash
-cd ~/Desktop/zpkt-main && uv run --project hands python contrib/mixdesk/match.py render main-check
+cd ~/Desktop/zpkt-main && uv run --project zpkt.ableton_live python contrib/mixdesk/match.py render main-check
 cd ~/Desktop/zpkt-upgrade && uv run python contrib/mixdesk/match.py render upgrade-check
 uv run python contrib/mixdesk/match.py snapshot upgrade-check
 uv run zpkt audio measure ~/_agent_scratch/mixdesk/renders/main-check.flac
@@ -590,28 +590,7 @@ You should see: the file's path, and the image on the wall.
 
 ## Part 12. The repos that moved out
 
-These run from their own checkouts. Both take zpkt from `~/Desktop/zpkt-upgrade` for now.
-
-### music-bot (`~/Desktop/music-bot`)
-
-**101. [auto] Its tests.** `cd ~/Desktop/music-bot && make test`
-You should see: booth 86 passed, bot 27 of 27.
-
-**102. [auto] The booth without Live.**
-`cd booth && uv run booth check palettes/examples/clockwork.json && uv run booth plan palettes/examples/clockwork.json`
-You should see: `ok` with an estimate, then the tracks, note counts and mixer. While the booth's home is a link to
-the offload disk that is not there, both stop with `FileExistsError`: put `BOOTH_HOME=~/_agent_scratch/walk/booth-home`
-before each.
-
-**103. [gui] One watched booth export.**
-The booth's home, `~/_agent_scratch/booth`, is a link to the offload disk and is not there now. Restore it first.
-Then, with no booth serving (8794 free) and `booth_template` in front of Live:
-`uv run booth status`, `uv run booth close "watched run"` (only if nothing runs or waits),
-`uv run booth run palettes/examples/clockwork.json`, `uv run booth open`.
-You should see: JSON with `"state": "done"`, files including `video.mp4`, and `measure.lufs` near -14. The export
-goes through the moved Save As and export code.
-
-Moving the installed bot to this repo (`sudo bot/setup-mac.sh --update`) is a deploy step, not part of this check.
+These run from their own checkouts. They take zpkt from `~/Desktop/zpkt-upgrade` for now.
 
 ### zpkt-demo (`~/Desktop/zpkt-demo`)
 
@@ -674,6 +653,5 @@ The agent fills this first, with a note per failure. Then Anthony does the [you]
 | 89–92 | Gemini sessions and CLI, artist, lab-params | Pass ($0.05). Gemini runs `git status` without asking (its own rule). ntfy: Anthony to confirm the phone got it |
 | 94–97 | Checklist prototype | Pass (temp data, --no-model). `concepts/` has no index, as before the upgrade |
 | 98–100 | Image wall | Pass (thumb on a copy; one image, batch walk-check) |
-| 101–103 | music-bot: tests, booth check, watched export | 101–102 pass with BOOTH_HOME set (`booth check` crashes on the dangling ~/_agent_scratch/booth link). 103 not run: booth home is on the unplugged offload disk |
 | 104–105 | zpkt-demo: tests, livectl | Pass |
-| 106–108 | Put things back | Pass: history restored, walkthrough checkpoints moved to ~/_agent_scratch/walk, finishing set in front with no unsaved changes, the upgraded desk attached on 8985, hands link on zpkt-main |
+| 106–108 | Put things back | Pass: history restored, walkthrough checkpoints moved to ~/_agent_scratch/walk, finishing set in front with no unsaved changes, the upgraded desk attached on 8985, zpkt.ableton_live link on zpkt-main |

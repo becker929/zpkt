@@ -11,9 +11,9 @@ from __future__ import annotations
 import pytest
 
 from tests.app.conftest import wait_for
+from zpkt.ableton_live import steps
 from zpkt.app import steps_minilab
 from zpkt.app.bus import Command
-from zpkt.ableton_live import steps
 
 KICK, RIM, SNARE, HAT, OPEN = 36, 37, 38, 42, 46
 SPAN = {"track": "Drums", "bar": 5, "bars": 1}

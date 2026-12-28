@@ -483,7 +483,9 @@ def line_from_notes(
 
 # --------------------------------------------------------------------------- Live: tracks and sounds
 
-TrackRef = str | int  # a track by name, as everywhere in zpkt.ableton_live (zpkt.ableton_live.inlive.tracks), or by index
+TrackRef = (
+    str | int
+)  # a track by name, as everywhere in zpkt.ableton_live (zpkt.ableton_live.inlive.tracks), or by index
 
 
 class MidiTrack(TypedDict):

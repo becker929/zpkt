@@ -114,5 +114,7 @@ def front_set() -> str:
     except session.Guard as exc:
         fail(str(exc))
     if guessed:
-        print(f"(Live's window is not readable: using {name}, the set hands last saw open)", file=sys.stderr)
+        print(
+            f"(Live's window is not readable: using {name}, the set zpkt.ableton_live last saw open)", file=sys.stderr
+        )
     return name

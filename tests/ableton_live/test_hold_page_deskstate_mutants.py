@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from zpkt.app import deskstate
 from zpkt.ableton_live import hold, page
+from zpkt.app import deskstate
 
 
 def test_looking_for_the_holder_creates_the_lock_file_and_finds_nobody():

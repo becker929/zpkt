@@ -21,11 +21,11 @@ from typing import Any
 
 import pytest
 
+from zpkt.ableton_live import config, desk_pager
+from zpkt.ableton_live.testing import FakeLive, MiniLab_3, hw002_like
 from zpkt.app import desk as desk_module
 from zpkt.app import web
 from zpkt.app.connections import LiveConnections
-from zpkt.ableton_live import config, desk_pager
-from zpkt.ableton_live.testing import FakeLive, MiniLab_3, hw002_like
 
 
 def made_up_analysis() -> dict:

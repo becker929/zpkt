@@ -29,12 +29,12 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from zpkt.app import clipview, collage_commands, effects
-from zpkt.app.bus import BadRequest, Bus, Command, Reply
-from zpkt.audio import words as audio_words
 from zpkt.ableton_live import collage
 from zpkt.ableton_live import collage as live_collage
 from zpkt.ableton_live import lane as live_lane
+from zpkt.app import clipview, collage_commands, effects
+from zpkt.app.bus import BadRequest, Bus, Command, Reply
+from zpkt.audio import words as audio_words
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk

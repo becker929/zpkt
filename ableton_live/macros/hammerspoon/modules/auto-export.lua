@@ -32,7 +32,7 @@ _doExport = function(projectPath)
   notify.show("Exporting…")
   -- `zpkt ableton_live export` drives Live's Export dialog (one export path for zpkt) and prints the
   -- file it wrote. With no range it keeps Live's own: the loop brace, or the whole song.
-  local exported = shell.run(shell.quote(config.handsBin) .. " live export --bits 24 " .. shell.quote(outputPath))
+  local exported = shell.run(shell.quote(config.zpktBin) .. " ableton_live export --bits 24 " .. shell.quote(outputPath))
   if not exported.ok then
     log.warn("auto-export: export failed", { out = exported.out })
     notify.show("Export failed — check Ableton and try again")

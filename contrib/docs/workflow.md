@@ -2,7 +2,7 @@
 
 I make industrial hard techno Shorts for YouTube.
 Every track goes through seven steps, in this order.
-The order is the spine's lifecycle; ears and hands serve every step (see the README).
+The order is the spine's lifecycle; zpkt.audio and zpkt.ableton_live serve every step (see the README).
 
 | | Step | What it means here | Done when |
 |---|---|---|---|

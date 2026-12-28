@@ -1,4 +1,4 @@
-"""The ears command: every way of measuring a render, in one CLI.
+"""The zpkt.audio command: every way of measuring a render, in one CLI.
 
 Its own commands make an AudioProfile (`analyze`, `compare`) and place a render in your corpus (`corpus`). Every
 calibrated meter's command (`measure`, `target`, `eqfit`, ...) is here too, handed as it is to the meters' CLI
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import sys
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -22,8 +21,8 @@ from .models import AudioProfile, LoudnessFeatures, RhythmFeatures, SpectralFeat
 
 
 def program() -> str:
-    """The name to show in help: `zpkt audio`, or `ears` when it was started through the old alias."""
-    return "ears" if Path(sys.argv[0]).name == "ears" else "zpkt audio"
+    """The name to show in help."""
+    return "zpkt audio"
 
 
 PROG = program()
@@ -277,12 +276,12 @@ def _json_default(obj: Any) -> Any:
 
 
 def _add_meter_command(name: str, help_text: str) -> None:
-    """`ears NAME ...` runs `mlab NAME ...`: its arguments, --help included, go to the meters' parser unread."""
+    """`zpkt.audio NAME ...` runs `zpkt audio NAME ...`: its arguments, --help included, go to the meters' parser unread."""
 
     @app.command(
         name,
         help=f"{help_text}; `{name} --help` for its flags",
-        rich_help_panel="Calibrated meters (also `mlab COMMAND`)",
+        rich_help_panel="Calibrated meters (also `zpkt audio COMMAND`)",
         add_help_option=False,
         context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
     )

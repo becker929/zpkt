@@ -222,7 +222,7 @@ def _report(
             "## Listening",
             "",
             f"Blind ABX kit in `{os.path.relpath(abx_dir, lab_dir())}` (level-matched). "
-            "Score with `python3 -m mlab abx-score <folder> <answers>`.",
+            "Score with `zpkt audio abx-score <folder> <answers>`.",
         ]
     L_ += [
         "",

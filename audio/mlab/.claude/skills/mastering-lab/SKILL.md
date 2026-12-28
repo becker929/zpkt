@@ -10,7 +10,7 @@ Read `CLAUDE.md` and `STATUS.md` first. Run everything from the lab root.
 
 ## Before trusting a number
 
-1. `python3 -m pytest calibration -q` must pass (82 known-answer tests; `python3 -m mlab calibrate` adds 12 cross-checks).
+1. `python3 -m pytest calibration -q` must pass (82 known-answer tests; `zpkt audio calibrate` adds 12 cross-checks).
 2. After changing any file in `mlab/`, rerun it. After adding a meter, add its check to
    `calibration/checks.py` first (known answer, tolerance, basis).
 
@@ -18,14 +18,14 @@ Read `CLAUDE.md` and `STATUS.md` first. Run everything from the lab root.
 
 | Question | Command |
 |---|---|
-| How loud / how limited / how punchy? | `python3 -m mlab measure FILE` (sheet in `reports/`) |
-| Is this file fit to master? | `python3 -m mlab premaster FILE` |
-| What will YouTube and codecs do? | `python3 -m mlab deliver FILE` |
-| Word length, dither, DC? | `python3 -m mlab bitdepth FILE` |
-| Tonal balance, vs a reference, at another listening level? | `python3 -m mlab spectrum FILE [--ref R] [--phon 60]` |
-| What did a Live EQ / compressor really do? | `python3 -m mlab probe`, render in Live, then `eq-diff` / `comp-probe` |
-| Which version is better? | `python3 -m mlab match A B` or `python3 -m mlab abx A B` |
-| What is in the set? | `python3 -m mlab als SET.als` (a copy, never the original) |
+| How loud / how limited / how punchy? | `zpkt audio measure FILE` (sheet in `reports/`) |
+| Is this file fit to master? | `zpkt audio premaster FILE` |
+| What will YouTube and codecs do? | `zpkt audio deliver FILE` |
+| Word length, dither, DC? | `zpkt audio bitdepth FILE` |
+| Tonal balance, vs a reference, at another listening level? | `zpkt audio spectrum FILE [--ref R] [--phon 60]` |
+| What did a Live EQ / compressor really do? | `zpkt audio probe`, render in Live, then `eq-diff` / `comp-probe` |
+| Which version is better? | `zpkt audio match A B` or `zpkt audio abx A B` |
+| What is in the set? | `zpkt audio als SET.als` (a copy, never the original) |
 
 ## Report like this
 

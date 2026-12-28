@@ -336,7 +336,7 @@ def _drop(client: McpTransport, track: str) -> None:
 
 
 def read_file(f: Path, what: str) -> dict[str, Any]:
-    """A panel's or a song's file as hands wrote it. A file that is cut short or is not one of ours is an error
+    """A panel's or a song's file as zpkt.ableton_live wrote it. A file that is cut short or is not one of ours is an error
     the caller can act on, not a crash."""
     try:
         made = json.loads(f.read_text())
@@ -345,7 +345,7 @@ def read_file(f: Path, what: str) -> dict[str, Any]:
             f"the file of {what} cannot be read ({f.name}: {str(exc)[:80]}); make it again (--replace)"
         ) from exc
     if not isinstance(made, dict):
-        raise PanelError(f"the file of {what} is not one hands wrote ({f.name}); make it again (--replace)")
+        raise PanelError(f"the file of {what} is not one zpkt.ableton_live wrote ({f.name}); make it again (--replace)")
     return made
 
 
@@ -559,7 +559,9 @@ def apply(
     """Set a panel's values (from the page's Surface state, and/or a spec's changes) and render the next version."""
     f = _file(out_dir, name)
     if not f.exists():
-        raise PanelError(f"no panel {name!r} in {out_dir} (expected {f.name}); make it with `zpkt ableton_live panel make`")
+        raise PanelError(
+            f"no panel {name!r} in {out_dir} (expected {f.name}); make it with `zpkt ableton_live panel make`"
+        )
     from zpkt.ableton_live import shape
 
     panel = read_file(f, f"panel {name!r}")

@@ -235,8 +235,8 @@ def snapshot(set_name: str, into: Path) -> list[str]:
 def take(desk: Desk, cmd: Command) -> Reply:
     """Keep the version Live has now: the bars rendered (the mix, then each focus track alone), the set saved and
     copied, the step's files copied, and what the lanes hold."""
-    from zpkt.app import bounce_commands, collage_commands, songs
     from zpkt.ableton_live import config
+    from zpkt.app import bounce_commands, collage_commands, songs
 
     s = desk.settings.set_name
     n = number_of(cmd.args)
@@ -326,8 +326,8 @@ def verdict(desk: Desk, cmd: Command) -> Reply:
 def restore(desk: Desk, cmd: Command) -> Reply:
     """Put a version back: its saved set over the working one, its step files back, and Live opens the set again,
     dropping what Live had unsaved (the version is what is wanted)."""
-    from zpkt.app import round_strip
     from zpkt.ableton_live import config, session
+    from zpkt.app import round_strip
 
     s = desk.settings.set_name
     n = number_of(cmd.args)

@@ -19,7 +19,7 @@ app = typer.Typer(
     no_args_is_help=True,
     help="""Control panels for Zpkt web: one instrument, a riff, a render, the knobs.
 
-  hands panel make --spec - <<'JSON'
+  zpkt ableton_live panel make --spec - <<'JSON'
   {"name": "funk-bass", "instrument": "Operator", "tempo": 104,
    "params": {"Osc-A Wave": "Saw D", "Filter Freq": "600 Hz", "Filter Res": "40%"},
    "notes": [["A1", 0, 0.5, 110], ["C2", 0.75, 0.25, 90], ["E2", 1.5, 0.5, 100]], "beats": 16,
@@ -32,7 +32,7 @@ prints the audio block and the control panel block to paste into the answer. `zp
 
 A mix panel is the same thing over tracks already in the set, heard on bars of the arrangement:
 
-  hands panel make --spec '{"name": "buses", "bars": [17, 8], "faders": ["bus-kick", "bus-hats"],
+  zpkt ableton_live panel make --spec '{"name": "buses", "bars": [17, 8], "faders": ["bus-kick", "bus-hats"],
     "devices": [{"track": "bus-kick", "device": "Saturator", "params": {"Drive": "6 dB"}, "controls": ["Drive"]}]}'
 
 Several versions at once, for either kind: `zpkt ableton_live panel grid NAME --axes '{"cutoff": {"steps": 4}}'` renders
@@ -61,9 +61,9 @@ def _run(fn: Callable[..., Any], client: McpTransport, *args: Any, what: str = "
     one left is put back first."""
     from zpkt.ableton_live import hold
 
-    what = what or f"hands {fn.__module__.rsplit('.', 1)[-1]} {fn.__name__}".replace(
-        "hands versions", "hands panel"
-    ).replace("hands mix", "hands panel")
+    what = what or f"zpkt.ableton_live {fn.__module__.rsplit('.', 1)[-1]} {fn.__name__}".replace(
+        "zpkt ableton_live versions", "zpkt ableton_live panel"
+    ).replace("zpkt ableton_live mix", "zpkt ableton_live panel")
     try:
         with hold.using_live(what, client=client) as put_back:
             for line in put_back:
@@ -83,19 +83,19 @@ _NOISE = re.compile(
 
 
 def plain(exc: BaseException) -> str:
-    """An error from Live without the parts that are about hands' own code (which line of it, undo advice)."""
+    """An error from Live without the parts that are about zpkt.ableton_live's own code (which line of it, undo advice)."""
     text = _NOISE.sub("", str(exc)).strip()
     return text or f"Live could not do that ({type(exc).__name__}); check the names in the command against the set"
 
 
 def inside(exc: BaseException) -> str:
-    """One line for a failure hands did not expect: what, where, and the two things worth trying."""
+    """One line for a failure zpkt.ableton_live did not expect: what, where, and the two things worth trying."""
     tb = exc.__traceback__
     while tb and tb.tb_next:
         tb = tb.tb_next
     where = f"{Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}" if tb else "?"
     return (
-        f"hands failed inside ({type(exc).__name__}: {str(exc)[:200]} at {where}). Either a value in the JSON has the "
+        f"zpkt.ableton_live failed inside ({type(exc).__name__}: {str(exc)[:200]} at {where}). Either a value in the JSON has the "
         "wrong shape (compare it with the example in --help), or Live answered something odd: run `zpkt ableton_live rig reset` "
         "and try once more."
     )
@@ -170,7 +170,7 @@ def apply(
             return mix.apply(client, made, out, state_values=values, spec=changes, force=force)
         return panel.apply(client, name, out, state_values=values, spec=changes, force=force)
 
-    _run(apply, connect(LiveClient, host, port, direct=direct, keep=True), what="hands panel apply")
+    _run(apply, connect(LiveClient, host, port, direct=direct, keep=True), what="zpkt ableton_live panel apply")
 
 
 def _made(out: Path, name: str) -> dict[str, Any] | None:
@@ -273,14 +273,14 @@ def drop(
         made = _made(out, name)
         return mix.drop(client, made, out) if made and made.get("kind") == "mix" else panel.drop(client, name, out)
 
-    _run(drop, connect(LiveClient, host, port, direct=direct, keep=True), what="hands panel drop")
+    _run(drop, connect(LiveClient, host, port, direct=direct, keep=True), what="zpkt ableton_live panel drop")
 
 
 song_app = typer.Typer(
     no_args_is_help=True,
     help="""A song from panels: each panel's riff looped over the sections it plays in.
 
-  hands song make --spec '{"name": "night-drive", "tempo": 124, "sections": [
+  zpkt ableton_live song make --spec '{"name": "night-drive", "tempo": 124, "sections": [
     {"name": "intro", "bars": 8, "parts": ["nd-pad"]}, {"name": "drop", "bars": 16, "parts": ["nd-pad", "nd-bass"]}]}'
 
 The clips go past the end of the arrangement and stay until `zpkt ableton_live song drop`, so a mix panel can render bars
@@ -355,7 +355,7 @@ def sweep_command(
     port: int | None = PORT,
     direct: bool = DIRECT,
 ) -> None:
-    """Delete the files hands made that nothing can need again: leftover takes, old versions, old grids."""
+    """Delete the files zpkt.ableton_live made that nothing can need again: leftover takes, old versions, old grids."""
     from zpkt.ableton_live import sweep
 
     projects, in_use = list(project), set()

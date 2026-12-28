@@ -76,7 +76,7 @@ class Knob:
 
     @property
     def id(self) -> str:
-        """The id hands writes: "track/Tag#index/param", "track/plugin:Name/param", "track/Mixer/param"."""
+        """The id zpkt.ableton_live writes: "track/Tag#index/param", "track/plugin:Name/param", "track/Mixer/param"."""
         return f"{self.track}/{self._device_text('#')}/{self.param}"
 
     @property

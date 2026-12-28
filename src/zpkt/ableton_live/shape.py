@@ -126,7 +126,7 @@ WRONG = [
     (
         {"volume", "volumes", "level", "levels", "gain", "db", "values", "value"},
         "faders",
-        ' A level is set once the panel is made: hands panel apply NAME --spec \'{"values": {"Kick bus": "-3 dB"}}\'.',
+        ' A level is set once the panel is made: zpkt ableton_live panel apply NAME --spec \'{"values": {"Kick bus": "-3 dB"}}\'.',
     ),
     (
         {"eq", "effects", "effect", "fx", "plugins", "plugin", "saturator", "compressor", "device"},
@@ -138,7 +138,7 @@ WRONG = [
     (
         {"faders", "pans", "devices", "track", "tracks"},
         "values",
-        " To change which tracks or devices a mix panel has, make it again: hands panel make --replace --spec '{...}'.",
+        " To change which tracks or devices a mix panel has, make it again: zpkt ableton_live panel make --replace --spec '{...}'.",
     ),
     (
         {"bars", "faders", "devices"},

@@ -54,7 +54,7 @@ re-reads it when it restarts the pager).
 ## Matching the references (22 Nov 2026)
 
 Anthony: "We have done spectral analysis of the reference. Match that your best." The match is EQ on the buses, fitted
-with ears' calibrated `zpkt audio target` and `zpkt audio eqfit` (audio/mlab) and checked in Live:
+with zpkt.audio's calibrated `zpkt audio target` and `zpkt audio eqfit` (audio/mlab) and checked in Live:
 
 1. `match.py render base` and `match.py stems` render the set and each bus solo (bars 1-40, ~16 s each in Live).
    The six solos sum to the mix within -117 dB, so EQ on a bus can be predicted exactly from its solo. `zpkt audio eq-diff`
@@ -87,7 +87,7 @@ the finishing set its render nulls against the match render (-122 dB). The arran
    127.0.0.1:8985 (`tailscale serve --bg --https=8985 http://127.0.0.1:8985` for the tailnet). It answers for
    `localhost` and `*.ts.net` names only; another proxy's name goes in `ZPKT_APP_HOSTS`.
 
-The server loads `pager.py` into Live's Python through hands' Remote Script. The pager grabs the MiniLab's controls
+The server loads `pager.py` into Live's Python through zpkt.ableton_live's Remote Script. The pager grabs the MiniLab's controls
 from Live's factory MiniLab_3 script (as `src/zpkt/ableton_live/remote_scripts/ZpktMiniLabTempo` does, at a higher priority, so the
 tempo fader is the desk's fader 4 while the desk runs) and drives Live directly. Every change goes out as a UDP
 datagram to the server, which streams it to the page. If a set load rebuilds the factory script, the server notices
@@ -121,14 +121,14 @@ The bar under the page tabs keeps the mix's history (`history.py`):
   datagram says otherwise. The history is kept in `~/_agent_scratch/mixdesk/history/<set>.json` and outlives a
   server restart.
 - **Checkpoint** saves the whole mix (every fader, send, mute and device value of the set, about 3 s) as
-  `<sets_dir>/state/<set>/<name>.json`, a hands state: `zpkt ableton_live state diff NAME` and `put NAME` work on it too, and
+  `<sets_dir>/state/<set>/<name>.json`, a zpkt ableton_live state: `zpkt ableton_live state diff NAME` and `put NAME` work on it too, and
   every state there (B, `working-0854`, ...) is a checkpoint here. The server makes `start-<date>-<time>` when it starts,
   unless the desk made one in the last 12 hours.
 - **Normal / Highlight / Only changed**: compare **from** a checkpoint **to** now or another checkpoint. Highlight lights
   the controls that differ (with what they were) and dims the rest; Only changed hides the rest and the pages with
   nothing changed. The page tabs count the changed controls.
 - **revert** on a highlighted control, or **Revert these** for all of them, puts them back to the "from" checkpoint as
-  one undoable step. **Whole mix** puts back everything the checkpoint holds, controls outside the desk too (`hands
+  one undoable step. **Whole mix** puts back everything the checkpoint holds, controls outside the desk too (`zpkt.ableton_live
   live state put`); a `before-revert-...` checkpoint of the mix as it was is saved first, because only the desk's
   controls can be undone.
 
@@ -207,10 +207,10 @@ harness's Keychain item). When it is not, the page says so.
   that is not one of them is logged and dropped. `gen_schema.py` writes `lib/contracts/mixdesk-message.schema.json`
   and `mixdesk-surface.schema.json` from the types.
 - `pager.py` is the Live shell (listeners, grabs, LOM writes); `pagercore.py` holds its decisions and imports nothing.
-  The pager loads it, and hands' `inlive` helpers (tracks, keys, shown values), by path: Live's Python cannot import
-  hands. Both run on Live's Python 3.11.
-- `recipe.py` and `match.py snapshot` read the set with `hands.live.state`; `recipe.py apply` is `state.put` of the
-  desk. `finishing.py` holds the finishing sets' folder and names; each command line points hands' rig there when it
+  The pager loads it, and zpkt.ableton_live's `inlive` helpers (tracks, keys, shown values), by path: Live's Python cannot import
+  zpkt.ableton_live. Both run on Live's Python 3.11.
+- `recipe.py` and `match.py snapshot` read the set with `zpkt.ableton_live.state`; `recipe.py apply` is `state.put` of the
+  desk. `finishing.py` holds the finishing sets' folder and names; each command line points zpkt.ableton_live's rig there when it
   starts, so importing a script changes nothing.
 
 ## Testing
@@ -218,7 +218,7 @@ harness's Keychain item). When it is not, the page says so.
     .venv/bin/python -m pytest -q -p no:cacheprovider contrib/mixdesk/tests     # from the repo root
     .venv/bin/mypy --config-file contrib/mixdesk/mypy.ini
 
-The tests start the server in their own process on free ports, with the pager loaded into hands' FakeLive and its
+The tests start the server in their own process on free ports, with the pager loaded into zpkt.ableton_live's FakeLive and its
 fake MiniLab, and every file (history, checkpoints, surfaces, analysis) made up in a temporary folder. They never
 reach the running desk, Live or my files. `tests/data` holds the recipe's `desk` and a match snapshot as the code wrote
 them on FakeLive's HW002-like set before the upgrade; the tests check the bytes stay the same. `test_page.py` drives

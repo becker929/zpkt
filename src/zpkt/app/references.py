@@ -33,9 +33,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import soundfile as sf
 
+from zpkt.ableton_live import config, monitor_tracks
 from zpkt.app import deskstate, effects
 from zpkt.app.bus import BadRequest, Command, Reply
-from zpkt.ableton_live import config, monitor_tracks
 
 if TYPE_CHECKING:
     from zpkt.app.bus import Bus

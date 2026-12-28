@@ -101,7 +101,7 @@ DEVICES: dict[str, dict[str, Any]] = {
 
 
 def lo() -> Any:
-    """hands' LiveOps for the mix set (hands' own data and renders under DATA/mix2)."""
+    """zpkt.ableton_live's LiveOps for the mix set (zpkt.ableton_live's own data and renders under DATA/mix2)."""
     return hw002.live_ops(MIX2)
 
 

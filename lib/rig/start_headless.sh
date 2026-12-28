@@ -22,7 +22,7 @@ WIN_POS=${WIN_POS:-"0, 25"}
 WIN_SIZE=${WIN_SIZE:-"1440, 850"}
 PORT=${ABLETON_TCP_PORT:-16619}
 BOOT_TIMEOUT=${BOOT_TIMEOUT:-120}
-REPO=${0:A:h:h:h}/hands
+REPO=${0:A:h:h:h}
 
 step() { print -P "%B==>%b $*"; }
 fail() { print -P "%F{red}FAIL%f $*" >&2; exit 1; }

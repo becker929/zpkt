@@ -59,7 +59,7 @@ Live's audio engine has stalled.
   3. quit Live;
   4. relaunch it with `open -a "Ableton Live 12 Suite"`. It comes up on Untitled in about 6 s.
 
-  Use `hands.live.session.restart` only when the front set is clean, or is `SET` already saved. It saves
+  Use `zpkt.ableton_live.session.restart` only when the front set is clean, or is `SET` already saved. It saves
   whatever set from `sets_dir` is in front, dirty or not, which would overwrite a set we don't own. If a
   set that is not ours is dirty, stop and ask.
 - **Re-check after the restart.** Run `$S/run preflight.py --stage practice`. Once the run's own set is in
@@ -139,7 +139,7 @@ A named dialog was left open: the Export dialog or a Save panel.
 
 - **Fix.**
   1. Run `$S/run --zpkt ableton_live modals` to see it.
-  2. If the dialog is from this run's own interrupted export, `hands.live.ui.close_dialogs()` cancels the
+  2. If the dialog is from this run's own interrupted export, `zpkt.ableton_live.ui.close_dialogs()` cancels the
      Save panel and the Export dialog. Otherwise read it from a screenshot first.
 
 ## orphaned-osascript
@@ -151,7 +151,7 @@ An `osascript` from an earlier export is still running and holds the dialog.
   running.
 - **Fix.** If its command line shows it is this run's own export script, kill that pid, then clear the
   dialogs (`dialog`). If it belongs to someone else, leave it and report.
-- **Never.** Wrap an export in an outer timeout. `hands.live.ui.osa_file` has its own 900 s timeout. The
+- **Never.** Wrap an export in an outer timeout. `zpkt.ableton_live.ui.osa_file` has its own 900 s timeout. The
   Bash tool's own timeout counts as an outer one: run `render.py` in the background or with a 600000 ms
   timeout.
 

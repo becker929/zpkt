@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import pytest
 
-from zpkt.app import effects, jobs
-from zpkt.app.bus import Bus, Command, Refused, SetGuard, Spec
 from zpkt.ableton_live import session
 from zpkt.ableton_live.app_transport import AppTransport
+from zpkt.app import effects, jobs
+from zpkt.app.bus import Bus, Command, Refused, SetGuard, Spec
 
 PAGE_SET = "HW002_121_pp_finish"
 

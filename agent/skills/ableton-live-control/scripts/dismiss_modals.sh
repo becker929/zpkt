@@ -27,7 +27,7 @@
 # stalled accessibility tree fails fast. Still: prepend `timeout` at the CLI.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HANDS="$(cd "$DIR/../../../.." && pwd)"  # the zpkt project (the hands command is in it)
+HANDS="$(cd "$DIR/../../../.." && pwd)"  # the zpkt project (the zpkt command is in it)
 MODE="check"
 FLAG=""   # a string, not an array: macOS bash 3.2 calls an empty array unbound under set -u
 [ "${1:-}" = "--reap" ] && MODE="reap" && FLAG="--reap"

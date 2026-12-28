@@ -58,7 +58,7 @@ kickFuzz, desk); in the file their keys stay side by side, as they always were.
 |---|---|
 | `server.py` | The pages and their files: a table of routes grouped by page, each a short function. `make_server(data, port=...)` starts it anywhere. |
 | `arrangement.py` | The arrangement's typed shape, the one parse of each body a page sends, and what a save keeps. Pure. |
-| `hw002.py` | What every script shares about HW002: tempo, bar, the 40-bar span and the drop at bar 17, the set names, the data folder, and `live_ops` (hands' LiveOps for these sets). |
+| `hw002.py` | What every script shares about HW002: tempo, bar, the 40-bar span and the drop at bar 17, the set names, the data folder, and `live_ops` (zpkt.ableton_live's LiveOps for these sets). |
 | `bounce.py`, `mine.py`, `shorts.py`, `measure.py`, `refs.py` | The loops, the tabs, and the references for mix 1. |
 | `fxset.py` | The transition sounds, made in a copy of the set. |
 | `mixset.py`, `spectral.py` | The mix set, mix-2 batches, and the spectrum against the references. |
@@ -66,11 +66,11 @@ kickFuzz, desk); in the file their keys stay side by side, as they always were.
 | `kickfuzz.py`, `kickiso.py`, `kickdesign.py`, `kicktexture.py`, `kickshape.py` | The kick options and their measures. |
 
 Each script is a few library functions and a thin command at the bottom. Nothing changes the environment at import:
-hands' rig settings are pointed at the HW002 sets only when a command asks for Live (`hw002.live_ops`).
+zpkt.ableton_live's rig settings are pointed at the HW002 sets only when a command asks for Live (`hw002.live_ops`).
 
 ### Tests
 
-Offline, in hands' environment plus scipy and pyloudnorm for the measuring scripts:
+Offline, in zpkt.ableton_live's environment plus scipy and pyloudnorm for the measuring scripts:
 
     uv run --all-extras pytest -q contrib/arranger/tests     # from the repo root
 

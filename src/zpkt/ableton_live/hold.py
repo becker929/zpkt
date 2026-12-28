@@ -2,7 +2,7 @@
 
 Two things made a weird Live state possible however careful each command was (2026-11-20):
 
-- Nothing stopped two commands driving Live at once (an agent that runs two `hands` calls in parallel, a
+- Nothing stopped two commands driving Live at once (an agent that runs two `zpkt ableton_live` calls in parallel, a
   reset during a render). Each records through the same Render track and moves the same playhead.
 - A render changes Live for a while (a Render track, record mode, the tempo, a grid's fader values) and
   puts it back in a `finally`. A command that is killed (the web app's time limit, a crash, a restart)
@@ -45,7 +45,7 @@ class Busy(RuntimeError):
         what = holder.get("what") or "another hands command"
         age = f", for {time.time() - holder['at']:.0f} s" if isinstance(holder.get("at"), (int, float)) else ""
         super().__init__(
-            f"Live is busy with `{what}` (waited {waited:.0f} s{age}). Run one hands command at a time: "
+            f"Live is busy with `{what}` (waited {waited:.0f} s{age}). Run one `zpkt ableton_live` command at a time: "
             "wait for that one to finish, then run this again."
         )
 

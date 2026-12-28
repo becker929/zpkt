@@ -1,7 +1,7 @@
 """Several versions of a panel at once: a grid over its knobs and faders, heard side by side, and the pick.
 
-    hands panel grid funk-bass --axes '{"cutoff": {"from": "200 Hz", "to": "2 kHz", "steps": 4}, "resonance": {"values": ["10 %", "60 %"]}}'
-    hands panel pick funk-bass 1 C
+    zpkt ableton_live panel grid funk-bass --axes '{"cutoff": {"from": "200 Hz", "to": "2 kHz", "steps": 4}, "resonance": {"values": ["10 %", "60 %"]}}'
+    zpkt ableton_live panel pick funk-bass 1 C
 
 Every option is rendered in Live (the same render as `apply`), so what is compared is what Live plays. The
 options go into one deck (A, B, C, ...) that Zpkt web switches between on the bar. The panel's own values do
@@ -29,7 +29,9 @@ LETTERS = "ABCDEFGHIJKLMNOP"
 def load(out_dir: Path, name: str) -> dict[str, Any]:
     f = P._file(out_dir, name)
     if not f.exists():
-        raise P.PanelError(f"no panel {name!r} in {out_dir} (expected {f.name}); make it with `zpkt ableton_live panel make`")
+        raise P.PanelError(
+            f"no panel {name!r} in {out_dir} (expected {f.name}); make it with `zpkt ableton_live panel make`"
+        )
     return P.read_file(f, f"panel {name!r}")
 
 
@@ -132,7 +134,7 @@ def _render(
 
 
 def _matched(files: list[Path], results: list[dict[str, Any]]) -> list[str | None]:
-    """A copy of each render turned to the same RMS as the quietest (never up, so nothing clips): hands, not the page."""
+    """A copy of each render turned to the same RMS as the quietest (never up, so nothing clips): zpkt.ableton_live, not the page."""
     import numpy as np
     import soundfile as sf
 
@@ -190,7 +192,7 @@ def _print(panel: dict[str, Any], grid: dict[str, Any], lines: list[str]) -> str
             json.dumps(spec, ensure_ascii=False),
             "```",
             "",
-            f"To keep one: hands panel pick {panel['name']} {grid['id']} LETTER",
+            f"To keep one: zpkt ableton_live panel pick {panel['name']} {grid['id']} LETTER",
         ]
     )
 
@@ -285,7 +287,7 @@ def grid(
             later = re.search(r"first plays at bar (\d+)", " ".join(quiet))
             if later:
                 hint = (
-                    f" {quiet[0].split(':')[0]}. Move the panel there, then run this grid again: hands panel apply {name} --spec "
+                    f" {quiet[0].split(':')[0]}. Move the panel there, then run this grid again: zpkt ableton_live panel apply {name} --spec "
                     f"'{{\"bars\": [{later.group(1)}, {bars[1]}]}}'"
                 )
         raise P.PanelError(

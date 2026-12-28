@@ -7,7 +7,7 @@ import json
 import jsonschema
 import pytest
 
-from tests.live.test_page import SPEC
+from tests.ableton_live.test_page import SPEC
 from zpkt.ableton_live import describe as D
 from zpkt.ableton_live import page as P
 from zpkt.ableton_live import page_layout as L

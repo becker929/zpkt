@@ -16,8 +16,8 @@ import threading
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from zpkt.app.connections import LiveConnections
 from zpkt.ableton_live import watch
+from zpkt.app.connections import LiveConnections
 
 log = logging.getLogger(__name__)
 

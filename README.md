@@ -18,24 +18,8 @@ project, so nothing is installed globally. Each half has an extra: `zpkt[ableton
 `zpkt[audio]` brings librosa, scipy and onnxruntime. Another repo can depend on it by git URL:
 `zpkt[ableton_live] @ git+https://github.com/becker929/zpkt`.
 
-### The old names
-
-Until 24 Nov 2026 the halves were two projects, `hands` and `ears` (and the meters a third,
-`mlab`). The old names still work, as commands and as imports, so skills, scripts and habits keep
-working for a while:
-
-| Old | New |
-|---|---|
-| `hands ...` (command) | `zpkt ableton_live ...` |
-| `ears ...` (command) | `zpkt audio ...` |
-| `mlab ...`, `python -m mlab` | `zpkt audio ...` (the same meter commands); `mlab` is kept as is |
-| `import zpkt.ableton_live.X` | `zpkt.ableton_live.X` |
-| `import zpkt.ableton_live.X` | `zpkt.ableton_live.X` (flattened; `zpkt.ableton_live.live_cli` is `zpkt.ableton_live.live_cli`) |
-| `import zpkt.audio.X`, `ears.meters.X` | `zpkt.audio.X`, `zpkt.audio.meters.X` |
-| `import zpkt.audio.meters.X` | `zpkt.audio.meters.X` |
-
-An old name gives the same module object, not a copy (`hands.live.state is zpkt.ableton_live.state`).
-New code imports `zpkt`. [`src/zpkt/ableton_live/README.md`](src/zpkt/ableton_live/README.md#module-map) has the full module map.
+The package's two halves are `zpkt.ableton_live` and `zpkt.audio`; the commands are `zpkt ableton_live ...` and
+`zpkt audio ...`. [`src/zpkt/ableton_live/README.md`](src/zpkt/ableton_live/README.md) lists the modules.
 
 ## Ten-minute first run
 
@@ -88,10 +72,10 @@ projects and says where each track is in those steps.
 | Folder | What | Status |
 |---|---|---|
 | [`src/zpkt/`](src/zpkt/), [`tests/`](tests/), `agent/` | The package and its tests, and the skills. | Supported. Tests run on every push. |
-| [`hands/`](hands/), [`ears/`](ears/) | What is not Python package code: the rig's Hammerspoon macros, `zpkt ableton_live`, examples and the schema tools; the mastering lab (`audio/mlab/`: guides, reports, calibration checks). | Supported. |
+| [`ableton_live/`](ableton_live/), [`audio/`](audio/) | What is not Python package code: the rig's Hammerspoon macros, examples and the schema tools; the mastering lab (`audio/mlab/`: guides, reports, calibration checks). | Supported. |
 | [`lib/rig/`](lib/rig/) | Brings Live up on a headless Mac (virtual display, audio clock check). | Supported; written for my Mac mini. |
 | [`lib/contracts/`](lib/contracts/) | The JSON schemas the parts exchange. | Supported. |
-| [`contrib/`](contrib/) | My own setup around the core: phone pages for Gemini and the HW002 lab, the HW002 mix desk and arranger. The Bluesky music bot and its render booth, and the demo video tools, moved to their own private repos ([`contrib/README.md`](contrib/README.md)). | Works on my Mac. Read it for ideas; expect to adapt it. |
+| [`contrib/`](contrib/) | My own setup around the core: phone pages for Gemini and the HW002 lab, the HW002 mix desk and arranger. | Works on my Mac. Read it for ideas; expect to adapt it. |
 | [`prototypes/`](prototypes/) | Experiments beside the main path: a sound-library browser. | Runs; it says what state it is in. |
 | [`docs/`](docs/) | The getting-started guide, [how clients reach the app](docs/app-clients.md) and a [hand-run walkthrough](docs/walkthrough.md). My workflow, design notes and dated journal are in [`contrib/docs/`](contrib/docs/). | |
 
@@ -117,7 +101,7 @@ make test-all    # every part, contrib and prototypes included
 
 - The design and its history are written up on
   [anthonybecker.me](https://anthonybecker.me/notes/three-eras/) (notes 15 to 19).
-- zpkt grew out of several repos (hands, ears, taste, autodaw, hammerspoon-config). Every import
+- zpkt grew out of several repos (a Live driver, an audio measurer, taste, autodaw, hammerspoon-config). Every import
   kept its history: `git log --follow -- <file>` goes back to 2025.
 - The Remote Script in `src/zpkt/ableton_live/remote_scripts/AbletonLiveMCP/` is from
   [opendining/ableton-mcp-server](https://github.com/opendining/ableton-mcp-server) (MIT).

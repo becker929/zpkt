@@ -1,4 +1,4 @@
-"""Characterization of the `hands` commands that talk to Live and had no test of their own: what each prints, its
+"""Characterization of the `zpkt ableton_live` commands that talk to Live and had no test of their own: what each prints, its
 exit code and what it leaves in the set. Live is FakeLive, served on a free port; the GUI (window titles, dialogs,
 osascript) is stubbed. These pin today's behaviour so the refactors after them can show they change nothing.
 """
@@ -70,34 +70,34 @@ def invoke(*argv: str, **kwargs):
 
 
 def test_live_check_prints_the_front_set_or_the_guard(live, port, front):
-    ok = invoke("live", "check", *port)
+    ok = invoke("ableton_live", "check", *port)
     assert ok.exit_code == 0 and ok.stdout.strip() == "test_set"
     front["dialogs"] = 1
-    stopped = invoke("live", "check", *port)
+    stopped = invoke("ableton_live", "check", *port)
     assert stopped.exit_code == 1
     assert "GUARD: zpkt ableton_live check: 1 dialog(s) open in Live" in stopped.stderr
     front.update(dialogs=0, title="Anthony's set")
-    assert invoke("live", "check", *port).exit_code == 1
-    assert invoke("live", "check", "--any-set", *port).exit_code == 0
-    assert invoke("live", "check", "--expect", "test_other", *port).exit_code == 1
+    assert invoke("ableton_live", "check", *port).exit_code == 1
+    assert invoke("ableton_live", "check", "--any-set", *port).exit_code == 0
+    assert invoke("ableton_live", "check", "--expect", "test_other", *port).exit_code == 1
 
 
 def test_live_modals_reports_clean_open_and_what_the_script_says(monkeypatch):
     monkeypatch.setattr(ui, "reap_modals", lambda reap: "CLEAN\n")
     monkeypatch.setattr(ui, "dialogs", lambda: 0)
-    assert invoke("live", "modals").stdout.strip() == "CLEAN"
+    assert invoke("ableton_live", "modals").stdout.strip() == "CLEAN"
     monkeypatch.setattr(ui, "dialogs", lambda: 2)
-    out = invoke("live", "modals").stdout
+    out = invoke("ableton_live", "modals").stdout
     assert out.startswith("OPEN | 2 dialog(s) Live draws itself")
     asked = []
     monkeypatch.setattr(ui, "reap_modals", lambda reap: asked.append(reap) or "REAPED | Cancel")
-    assert invoke("live", "modals", "--reap").stdout.strip() == "REAPED | Cancel" and asked == [True]
+    assert invoke("ableton_live", "modals", "--reap").stdout.strip() == "REAPED | Cancel" and asked == [True]
 
     def broken(reap):
         raise ui.UiError("no accessibility")
 
     monkeypatch.setattr(ui, "reap_modals", broken)
-    res = invoke("live", "modals")
+    res = invoke("ableton_live", "modals")
     assert res.exit_code == 1 and "no accessibility" in res.stderr
 
 
@@ -108,20 +108,20 @@ def test_live_save_keeps_a_copy_and_the_state(live, port, front, rig, monkeypatc
     (rig.sets_dir / "test_set.als").write_bytes(b"als")
     saved = []
     monkeypatch.setattr(session, "save", lambda name: saved.append(name) or True)
-    res = invoke("live", "save", "--as", "test_copy", "--state", "kept", *port)
+    res = invoke("ableton_live", "save", "--as", "test_copy", "--state", "kept", *port)
     assert res.exit_code == 0, res.output
     assert saved == ["test_set"]
     assert f"saved {rig.sets_dir / 'test_set.als'}" in res.stdout
     assert (rig.sets_dir / "test_copy.als").read_bytes() == b"als"
     state = json.loads((rig.sets_dir / "state" / "test_set" / "kept.json").read_text())
     assert state["set"] == "test_set" and set(state["tracks"]) == {"kick", "REF Roses", "REF Hedon", "A-Space", "Main"}
-    again = invoke("live", "save", "--as", "test_copy", *port)
+    again = invoke("ableton_live", "save", "--as", "test_copy", *port)
     assert again.exit_code == 1 and "exists; pick another name" in again.stderr
 
 
 def test_live_save_says_when_there_was_nothing_to_save(front, rig, monkeypatch):
     monkeypatch.setattr(session, "save", lambda name: False)
-    res = invoke("live", "save")
+    res = invoke("ableton_live", "save")
     assert res.exit_code == 0 and res.stdout.strip() == f"nothing to save in {rig.sets_dir / 'test_set.als'}"
 
 
@@ -132,16 +132,16 @@ def test_live_save_falls_back_to_the_set_hands_last_saw(rig, monkeypatch):
     monkeypatch.setattr(ui, "front_title", unreadable)
     monkeypatch.setattr(session, "save", lambda name: True)
     (rig.data_dir / "live_loaded.json").write_text(json.dumps({"test_old": 1, "test_new": 2}))
-    res = invoke("live", "save")
+    res = invoke("ableton_live", "save")
     assert res.exit_code == 0 and "test_new.als" in res.stdout
-    assert "using test_new, the set hands last saw open" in res.stderr
+    assert "using test_new, the set zpkt.ableton_live last saw open" in res.stderr
     (rig.data_dir / "live_loaded.json").unlink()
-    res = invoke("live", "save")
+    res = invoke("ableton_live", "save")
     assert res.exit_code == 1 and "Live shows no set" in res.stderr
 
 
 def test_live_state_ls_lists_newest_first(front, rig):
-    res = invoke("live", "state", "ls")
+    res = invoke("ableton_live", "state", "ls")
     assert res.stdout.strip() == f"none in {rig.sets_dir / 'state' / 'test_set'}"
     folder = rig.sets_dir / "state" / "test_set"
     folder.mkdir(parents=True)
@@ -150,7 +150,7 @@ def test_live_state_ls_lists_newest_first(front, rig):
     for k, name in enumerate(("old", "new")):
         (folder / f"{name}.json").write_text("{}")
         os.utime(folder / f"{name}.json", (1_700_000_000 + k * 60, 1_700_000_000 + k * 60))
-    lines = invoke("live", "state", "ls").stdout.splitlines()
+    lines = invoke("ableton_live", "state", "ls").stdout.splitlines()
     assert [line.split()[0] for line in lines] == ["new", "old"]
     assert re.fullmatch(r"new\s+\d{4}-\d\d-\d\d \d\d:\d\d", lines[0])
 
@@ -165,28 +165,28 @@ def test_live_state_diff_of_two_files_needs_no_live(tmp_path):
     a, b = tmp_path / "a.json", tmp_path / "b.json"
     a.write_text(json.dumps(state(["0.0 dB", 0.85])))
     b.write_text(json.dumps(state(["-6.0 dB", 0.7])))
-    res = invoke("live", "state", "diff", str(a), str(b))
+    res = invoke("ableton_live", "state", "diff", str(a), str(b))
     assert res.exit_code == 1
     assert res.stdout == "2 values in A, 1 differ\nkick/volume: 0.0 dB -> -6.0 dB\n"
-    assert invoke("live", "state", "diff", str(a), str(a)).stdout == "2 values in A, 0 differ\nsame\n"
+    assert invoke("ableton_live", "state", "diff", str(a), str(a)).stdout == "2 values in A, 0 differ\nsame\n"
 
 
 # --------------------------------------------------------------------------- zpkt ableton_live audition
 
 
 def test_live_audition_plays_a_chord_and_leaves_the_set_as_it_was(live, port):
-    res = invoke("live", "audition", "kick", "--notes", "60,64", "--listen", "0.3", *port)
+    res = invoke("ableton_live", "audition", "kick", "--notes", "60,64", "--listen", "0.3", *port)
     assert res.exit_code == 0, res.output
     got = json.loads(res.stdout)
     assert set(got) == {"peak", "series", "sound"} and got["sound"] is False
     kick = live.song.tracks[0]
     assert kick.arrangement_clips == () and not live.song.is_playing and live.song.start_time == 0.0
     live.song.start_playing()
-    busy = invoke("live", "audition", "kick", "--listen", "0.1", *port)
+    busy = invoke("ableton_live", "audition", "kick", "--listen", "0.1", *port)
     assert busy.exit_code == 1 and "Live is playing" in busy.stderr
 
 
-# --------------------------------------------------------------------------- hands ab, spectrum
+# --------------------------------------------------------------------------- zpkt ableton_live ab, spectrum
 
 
 def test_ab_toggles_steps_and_reports(live, port):
@@ -219,7 +219,7 @@ def test_spectrum_adds_and_shows_the_master_spectrum(live, port):
     assert [d.class_name for d in live.song.master_track.devices] == ["SpectrumAnalyzer"]
 
 
-# --------------------------------------------------------------------------- hands record, kit
+# --------------------------------------------------------------------------- zpkt ableton_live record, kit
 
 
 def test_record_passes_its_options_to_the_recorder(monkeypatch, tmp_path):
@@ -277,7 +277,7 @@ def test_kit_commands_print_json_and_stop_on_a_guard(monkeypatch, tmp_path, rig)
     assert stopped.exit_code == 1 and "1 dialog(s) open" in stopped.stdout
 
 
-# --------------------------------------------------------------------------- hands rig
+# --------------------------------------------------------------------------- zpkt ableton_live rig
 
 
 def test_rig_check_and_reset_report_and_exit_by_readiness(monkeypatch):
@@ -328,7 +328,7 @@ def test_live_reload_counts_down_opens_and_waits_for_the_set(monkeypatch, tmp_pa
     monkeypatch.setenv("ZPKT_LIVE_PORT", str(live.serve()))
     rig_cache = transport.config.rig
     rig_cache.cache_clear()
-    res = invoke("live", "reload", str(tmp_path / "test_set.als"), "--seconds", "3")
+    res = invoke("ableton_live", "reload", str(tmp_path / "test_set.als"), "--seconds", "3")
     assert res.exit_code == 0, res.output
     assert res.stdout.strip() == "reloaded: test_set"
     assert ran[0][0] == "bash" and ran[0][1].endswith("macros/hammerspoon/scripts/rig-confirm.sh")
@@ -337,11 +337,11 @@ def test_live_reload_counts_down_opens_and_waits_for_the_set(monkeypatch, tmp_pa
     monkeypatch.setattr(
         subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 1 if argv[0] == "bash" else 0)
     )
-    cancelled = invoke("live", "reload", str(tmp_path / "test_set.als"))
+    cancelled = invoke("ableton_live", "reload", str(tmp_path / "test_set.als"))
     assert cancelled.exit_code == 1 and "cancelled" in cancelled.stderr
 
 
-# --------------------------------------------------------------------------- hands build, execute (the first design)
+# --------------------------------------------------------------------------- zpkt ableton_live build, execute (the first design)
 
 
 def test_build_prints_the_steps_and_runs_them_dry(tmp_path):

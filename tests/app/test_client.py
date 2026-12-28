@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from zpkt.app import client as client_module
-from zpkt.app.client import AppClient, AppDown
 from zpkt.ableton_live.app_transport import APP_DOWN, AppTransport, configured_via
 from zpkt.ableton_live.transport import LiveClient, LiveError
+from zpkt.app import client as client_module
+from zpkt.app.client import AppClient, AppDown
 
 
 @pytest.fixture()

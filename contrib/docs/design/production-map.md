@@ -57,7 +57,7 @@ transitions, mid-way through mix 1.
 | 5 | Bridge | `renders/vN` | | | **Recipe runner**, **pre-master check**, **versions and listening log** |
 | 6 | Master | the finished file | Mastering meters (`audio/mlab`) | | Anthony's mastering app is designed separately |
 | 7 | Release | the Short and where it went | | Art film (the art-film skill), publishing (site notes, /skrng, R2) | **Short hand-off** |
-| | Through every stage | | The recipe file; ears, hands, taste | `zpkt ableton_live library inventory` | **Track home** |
+| | Through every stage | | The recipe file; zpkt.audio, zpkt.ableton_live, taste | `zpkt ableton_live library inventory` | **Track home** |
 
 ## Notes on what is missing
 
@@ -85,7 +85,7 @@ brief) instead of a hard-coded list.
 ### Automation, low end, space (stage 4)
 
 - **Automation**: a lane per parameter over the bars, with shapes that snap to bars or sections (ramp, swell, dip,
-  tempo-synced movement, pump) and presets tied to the section changes. Written into the `.als` by `hands.als`
+  tempo-synced movement, pump) and presets tied to the section changes. Written into the `.als` by `zpkt.ableton_live.als`
   (`add_points` ramps and appends breakpoints). Heard the mix-2 way, as small batches rendered in Live over one stretch
   at a time: moving filters previewed in the browser would be exactly the plausible, wrong sketch the sound rule is
   there to prevent.

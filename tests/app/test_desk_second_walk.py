@@ -15,8 +15,8 @@ import pytest
 
 from tests.app.conftest import osc_spec, wait_for
 from tests.app.test_desk_touch import GAIN, RATIO, VOL, centre, ctl, drag, open_lead, place, settled, shown
-from zpkt.app.bus import Command
 from zpkt.ableton_live import meter
+from zpkt.app.bus import Command
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 

@@ -6,9 +6,9 @@ import json
 
 import pytest
 
+from zpkt.ableton_live import config
 from zpkt.app import moves_commands, projects
 from zpkt.app.bus import Command
-from zpkt.ableton_live import config
 
 
 @pytest.fixture
@@ -152,8 +152,8 @@ class FakeDesk:
 @pytest.fixture
 def stage(rig, monkeypatch):
     """HW9 with its collage set open in a Live that saves and opens at once."""
-    from zpkt.app import songs
     from zpkt.ableton_live import session
+    from zpkt.app import songs
 
     monkeypatch.setenv("ZPKT_SET_PREFIXES", "song_")
     config.rig.cache_clear()

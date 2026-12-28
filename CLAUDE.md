@@ -2,15 +2,12 @@
 
 A terminal agent can start with the one-page [`docs/agent-quickstart.md`](docs/agent-quickstart.md) instead of the long docs below.
 
-Where things are: one package, `zpkt` (`src/zpkt/`): `zpkt.app` is the one interface and the only door to Live (the mix desk's server, the command bus, the monitor, the MIDI adapter for the MiniLab, off by default; read `src/zpkt/app/README.md`; `zpkt.ableton_live` and `zpkt.audio` never open a connection, the app hands one in); `zpkt.daw` is a DAW of our own without a window (projects from Live sets, plug-in hosting, parallel cached renders, Live only for what only Live can do; read `src/zpkt/daw/README.md`; `zpkt daw`, progress at `/daw/`); `zpkt.ableton_live` drives Live (once `hands`), `zpkt.audio` measures
-renders (once `ears`; the lab with `audio/mlab/reports/`, the mastering and reference sheets, stays in `audio/mlab/`). The
-commands `zpkt ableton_live` and `zpkt audio` have the old names `hands`, `ears` and `mlab` as aliases, and so do the imports;
-new code imports `zpkt`. Tests are in `tests/ableton_live` and `tests/audio`. `hands/` keeps the rig macros and `zpkt ableton_live`; `agent/skills/` holds the skills for driving Live (linked into `.claude/skills/` and `.agents/skills/`),
+Where things are: one package, `zpkt` (`src/zpkt/`): `zpkt.app` is the one interface and the only door to Live (the mix desk's server, the command bus, the monitor, the MIDI adapter for the MiniLab, off by default; read `src/zpkt/app/README.md`; `zpkt.ableton_live` and `zpkt.audio` never open a connection, the app hands one in); `zpkt.daw` is a DAW of our own without a window (projects from Live sets, plug-in hosting, parallel cached renders, Live only for what only Live can do; read `src/zpkt/daw/README.md`; `zpkt daw`, progress at `/daw/`); `zpkt.ableton_live` drives Ableton Live, `zpkt.audio` measures
+renders (the lab with `audio/mlab/reports/`, the mastering and reference sheets, stays in `audio/mlab/`). The
+commands are `zpkt ableton_live` and `zpkt audio`; the names `live`, `hands`, `ears` and `mlab` were removed on 27 December 2026 (commands and imports), so do not bring them back. Tests are in `tests/ableton_live` and `tests/audio`. `ableton_live/` keeps the rig macros; `agent/skills/` holds the skills for driving Live (linked into `.claude/skills/` and `.agents/skills/`),
 `lib/` has the rig startup and the JSON contracts. `contrib/` is Anthony's own setup (Gemini CLI sessions and the
 HW002 lab in `contrib/harness`, the HW002 arranger and spectral comparison tools in `contrib/arranger`, the HW002 mix desk for the MiniLab 3 in `contrib/mixdesk`, publishing,
-and in `contrib/docs/` his workflow, design notes and dated journal); `prototypes/` holds experiments. The music bot
-and booth live in the private repo becker929/music-bot and the demo video tools in becker929/zpkt-demo; both use zpkt
-as a dependency, so keep `zpkt.ableton_live`'s public names working for them. The core is one uv project at the repo root (`uv run --all-extras pytest`, or `make test`); contrib and
+and in `contrib/docs/` his workflow, design notes and dated journal); `prototypes/` holds experiments. The core is one uv project at the repo root (`uv run --all-extras pytest`, or `make test`); contrib and
 prototypes parts with their own pyproject run from their folder. In non-interactive
 shells where `uv` is not on `PATH`, use `~/.local/bin/uv` or `.venv/bin/python` directly.
 

@@ -1,8 +1,8 @@
 # Probe packing: findings
 
 Study date: 2026-10-06. Ableton Live 12.4.6. The bench scripts and the batch scripts that used the method
-(`ableton_live/scripts/probe_pack/`) are in zpkt-archive since 24 Nov 2026; the method they led to is `hands.probe_kit`
-(`zpkt ableton_live kit`), the .als editor `hands.als`.
+(`ableton_live/scripts/probe_pack/`) are in zpkt-archive since 24 Nov 2026; the method they led to is `zpkt.ableton_live.probe_kit`
+(`zpkt ableton_live kit`), the .als editor `zpkt.ableton_live.als`.
 
 ## 1. Question and setup
 
@@ -19,12 +19,12 @@ A probe is one variant of an HW002 section. The tempo is 160 BPM. One bar lasts 
 **Setup.**
 
 - Live 12.4.6 on a 16 GB Apple-silicon Mac.
-- `zpkt/hands` drives Live. LOM calls cost about 0.85 s each through the bridge.
+- `zpkt.ableton_live` drives Live. LOM calls cost about 0.85 s each through the bridge.
 - Menus and dialogs are driven through AppleScript.
 - Renders are offline exports through Live's Export dialog, unless noted.
 - The test set has a kick group and a perc group: 7 tracks, one submix.
 - A 2-bar lead-in comes before the 20-bar shape. One export of it is 33 s.
-- Each timed step appends a row to `bench.jsonl` in the rig's data folder (`hands.steps.timing`).
+- Each timed step appends a row to `bench.jsonl` in the rig's data folder (`zpkt.ableton_live.steps.timing`).
 - Logged times are wall clock per step. Guard checks between steps are excluded. They add about 3 s per batch.
 
 | Run | What it tests | Script |
@@ -35,8 +35,8 @@ A probe is one variant of an HW002 section. The tempo is 160 BPM. One bar lasts 
 | E2 | reuse the S = 4 set: LOM edit + export, no reload | `bench_phase3.py reuse` |
 | E3 | horizontal: Duplicate Time to P = 1, 2, 4; export Main | `bench_phase3.py horiz` |
 | E4 | Bounce Groups to New Tracks as the renderer | `bench_e4_bounce.py` |
-| E5 | P = 16 × 20 bars; per-pattern automation written into the .als | `bench_e5_als.py`, `hands.als` |
-| E6 | P = 32 × 8 bars with the reusable kit | `hands.probe_kit` |
+| E5 | P = 16 × 20 bars; per-pattern automation written into the .als | `bench_e5_als.py`, `zpkt.ableton_live.als` |
+| E6 | P = 32 × 8 bars with the reusable kit | `zpkt.ableton_live.probe_kit` |
 | E7 | a hill climb in Live: 32 candidates per batch | `scripts/probe_pack/climb_live.py`, `score_patterns.py` (audio/mlab) |
 
 ## 2. Measured primitives
@@ -198,10 +198,10 @@ Measured order, slowest first: rendering, then load, then editing (when batched)
 
 ## 6. Recommended method
 
-Horizontal packing with automation written into the .als (E5, E6). S = 1. The code is `hands.probe_kit`.
+Horizontal packing with automation written into the .als (E5, E6). S = 1. The code is `zpkt.ableton_live.probe_kit`.
 
 1. Build a template once per shape and P (`probe_kit.template`). Trim the set to the shape. Run Duplicate Time log2(P) times. Save. About 40 s at P = 16, 80 s at P = 32.
-2. Per batch, in Python (`probe_kit.write_batch`): copy the template. Add donor devices. Write one step envelope per varied parameter, one level per pattern. Run `hands.als.check`. 0.8 s.
+2. Per batch, in Python (`probe_kit.write_batch`): copy the template. Add donor devices. Write one step envelope per varied parameter, one level per pattern. Run `zpkt.ableton_live.als.check`. 0.8 s.
 3. Load the batch set, export Main once, check it for silence and length, slice it per pattern (`probe_kit.render`).
 4. Put control patterns in every batch. Compare features, not samples.
 
@@ -246,7 +246,7 @@ That cut the spread of identical settings to 0.03 for the "space" score. A climb
 - **Group-device envelopes only through the .als.**
   - LOM cannot write arrangement automation. `Clip.automation_envelope` refuses arrangement clips.
   - Group tracks hold no clips, so their devices have no clip envelope at all.
-  - `hands.als` edits the XML directly and renumbers Pointee ids.
+  - `zpkt.ableton_live.als` edits the XML directly and renumbers Pointee ids.
   - A new device needs a donor copy from another set. Here a Reverb came from the S = 4 set.
   - The .als format is undocumented (schema "12.0_12402"). Recheck it after Live updates.
 - **What still needs the GUI.**
@@ -265,7 +265,7 @@ That cut the spread of identical settings to 0.03 for the "space" score. A climb
 ## 7. Safety lessons from running it
 
 - Keep each LOM call under the bridge's 12 s timeout. Fourteen group duplications in one call ran past it, Live kept working, and the next step met a "Save changes?" prompt.
-- Check for dialogs before and after every Live step (`hands.live.session.check`). Stop on anything unexpected; do not chain steps past a surprise.
+- Check for dialogs before and after every Live step (`zpkt.ableton_live.session.check`). Stop on anything unexpected; do not chain steps past a surprise.
 - An export can fail in its last second while the files are complete. Count the files before retrying, and never export over existing files: Live trashes them and renames the new ones.
 - After a quit, macOS can still report Live as running for a moment, and `open` then fails (-600). Wait for LaunchServices before relaunching.
 

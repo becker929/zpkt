@@ -24,7 +24,7 @@ Reference tracks, level-matched, show where your master sits in its genre.
 
 ## K-System calibration, step by step
 
-1. Run `python3 -m mlab kcal`. Files land in `audio/renders/k-system/`.
+1. Run `zpkt audio kcal`. Files land in `audio/renders/k-system/`.
 2. Pick K-14 for this music. (K-20 suits wide-dynamic material.)
 3. Play `K-14_500-2k_L.wav` on the left monitor only.
 4. With a phone SPL app (C-weighting, slow), set the monitor gain for 83 dB SPL at the listening spot.

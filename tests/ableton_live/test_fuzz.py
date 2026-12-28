@@ -316,7 +316,7 @@ def clean(result, argv) -> None:
     exc = result.exception
     if exc is not None and not isinstance(exc, SystemExit):
         tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)[-6:])
-        pytest.fail(f"traceback from: hands {' '.join(json.dumps(a) for a in argv)}\n{tb}")
+        pytest.fail(f"traceback from: zpkt.ableton_live {' '.join(json.dumps(a) for a in argv)}\n{tb}")
     assert result.exit_code in (0, 1, 2), (argv, result.exit_code)
     assert "Traceback (most recent call last)" not in result.output, argv
 
@@ -340,7 +340,7 @@ def commands(r: random.Random) -> list[str]:
             lambda: ["song", "drop", w()],
             lambda: (
                 [
-                    "live",
+                    "ableton_live",
                     "exec",
                     r.choice(
                         [
@@ -360,8 +360,8 @@ def commands(r: random.Random) -> list[str]:
                     *r.choice([[], ["--json"], ["--raw"]]),
                 ]
             ),
-            lambda: ["live", "check", *r.choice([[], ["--expect", w()], ["--any-set"]])],
-            lambda: ["live", "ping"],
+            lambda: ["ableton_live", "check", *r.choice([[], ["--expect", w()], ["--any-set"]])],
+            lambda: ["ableton_live", "ping"],
             lambda: ["rig", "check", *r.choice([[], ["--json"], ["--no-play"]])],
             lambda: (
                 [

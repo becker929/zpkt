@@ -35,11 +35,11 @@ ValhallaSupermassive, SSL Native FlexVerb, LFOTool (site records, 2026-09).
 
 ## Measuring a Live device (no automation needed)
 
-1. `python3 -m mlab probe` writes `audio/renders/probes/comp_probe.wav` and `eq_probe_pink.wav`.
+1. `zpkt audio probe` writes `audio/renders/probes/comp_probe.wav` and `eq_probe_pink.wav`.
 2. Drag a probe onto an empty audio track. Add the device. Set makeup to 0 dB.
 3. Export that track (32-bit float) into `audio/inbox/`.
-4. `python3 -m mlab comp-probe audio/renders/probes/comp_probe.wav audio/inbox/<render>.wav`
-   or `python3 -m mlab eq-diff audio/renders/probes/eq_probe_pink.wav audio/inbox/<render>.wav`.
+4. `zpkt audio comp-probe audio/renders/probes/comp_probe.wav audio/inbox/<render>.wav`
+   or `zpkt audio eq-diff audio/renders/probes/eq_probe_pink.wav audio/inbox/<render>.wav`.
 5. Log the numbers in `LEARNINGS.md` as a device map row.
 
 ## Driving Live from code (the earlier rig)
@@ -47,19 +47,19 @@ ValhallaSupermassive, SSL Native FlexVerb, LFOTool (site records, 2026-09).
 A native Claude session on the Mac drove Live in September 2026 (site notes 7 and 10).
 It used OSC for top-level parameters and the Live Object Model over MCP for everything else.
 Sets were opened as copies under `~/_agent_scratch/`, never saved.
-The skill lives in zpkt at `agent/skills/ableton-live-control/`; exports go through `zpkt ableton_live export` (zpkt `hands/`), which runs `ableton_live/src/ableton_live/live/export_audio.applescript`.
+The skill lives in zpkt at `agent/skills/ableton-live-control/`; exports go through `zpkt ableton_live export` (zpkt), which runs `ableton_live/src/ableton_live/live/export_audio.applescript`.
 
-That session is the "hands". This lab is the "ears". The hand-off:
+That session is the "zpkt.ableton_live". This lab is the "zpkt.audio". The hand-off:
 
-- The hands render variants into `~/Music/hw002-mastering-lab/audio/inbox/`,
+- The zpkt.ableton_live render variants into `~/Music/hw002-mastering-lab/audio/inbox/`,
   named `<set>__<track>__<param>=<value>.wav`, with a `.params.json` sidecar.
 - A hypothesis YAML lists them as `file:` variants.
-- `python3 -m mlab hyp run` measures and judges them.
+- `zpkt audio hyp run` measures and judges them.
 
-This Cowork session cannot do the hands' part (L-001). Its shell is a Linux VM.
+This Cowork session cannot do the zpkt.ableton_live's part (L-001). Its shell is a Linux VM.
 
 ## Reading a set without Live
 
-`python3 -m mlab als <copy-of-set>.als` lists tracks, devices (on/off), faders and the main chain.
+`zpkt audio als <copy-of-set>.als` lists tracks, devices (on/off), faders and the main chain.
 It flags a limiter left on Main, faders above +3 dB, and switched-off devices.
 It needs the `.als` file in a connected folder. `~/_tmsmsm/Active Tracks/HW002/` is not connected yet.

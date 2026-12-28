@@ -97,7 +97,7 @@ def test_missing_corpus_and_empty_folder_say_what_to_do(tmp_path) -> None:
     wav = tmp_path / "x.wav"
     tone(wav, 110, 0.5)
     res = runner.invoke(app, ["corpus", "distance", str(wav), "--corpus", str(tmp_path / "none.json")])
-    assert res.exit_code == 1 and "ears corpus build" in " ".join(res.output.split())
+    assert res.exit_code == 1 and "zpkt audio corpus build" in " ".join(res.output.split())
     (tmp_path / "empty").mkdir()
     res = runner.invoke(app, ["corpus", "build", str(tmp_path / "empty"), "--out", str(tmp_path / "c.json")])
     assert res.exit_code == 1 and "no audio files" in " ".join(res.output.split())

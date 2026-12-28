@@ -12,8 +12,8 @@ Measured on HW002 (docs/probe-packing-findings.md): about 4 s per 20-bar probe a
 positions and tails ring into the next one, so compare features, not samples, and keep control
 patterns in every batch. Every Live step is guarded (session.check) and stops on a surprise.
 
-    hands kit template KIT SRC_SET KEEP_START KEEP_END P [--lead 8]
-    hands kit render BATCH_SET KIT [--out DIR]
+    zpkt ableton_live kit template KIT SRC_SET KEEP_START KEEP_END P [--lead 8]
+    zpkt ableton_live kit render BATCH_SET KIT [--out DIR]
 """
 
 from __future__ import annotations

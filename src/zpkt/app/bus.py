@@ -38,9 +38,9 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from zpkt.app.connections import LiveBusy
 from zpkt.ableton_live.changes import WHO, Who
 from zpkt.ableton_live.transport import LiveError
+from zpkt.app.connections import LiveBusy
 
 Reply = tuple[int, dict[str, Any]]
 Effect = Literal[

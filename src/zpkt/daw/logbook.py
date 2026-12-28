@@ -10,8 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw.model import Project
 from zpkt.ableton_live import config
+from zpkt.daw.model import Project
 
 SOURCE = "daw"
 BEATS_PER_BAR = 4.0

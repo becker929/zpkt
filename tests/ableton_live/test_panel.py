@@ -1,4 +1,4 @@
-"""hands panel: a spec becomes a track, a render and a control panel; the set is left as it was."""
+"""zpkt ableton_live panel: a spec becomes a track, a render and a control panel; the set is left as it was."""
 
 from __future__ import annotations
 

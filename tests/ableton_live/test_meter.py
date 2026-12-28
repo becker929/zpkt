@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import struct
 
-from zpkt.audio.levels import SILENCE_DB, rms_to_db
 from zpkt.ableton_live import meter
+from zpkt.audio.levels import SILENCE_DB, rms_to_db
 
 
 def osc(levels: list[float], tag: str = "f") -> bytes:

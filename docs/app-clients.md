@@ -1,7 +1,7 @@
 # Talking to Live through the app
 
 I want one door to Live: `zpkt app`. Everything else is a client of it. The app queues each job, holds one lock, and
-writes down who asked. This page is for a program that used to open its own connection: music-bot's booth, zpkt-demo,
+writes down who asked. This page is for a program that used to open its own connection: zpkt-demo,
 a script.
 
 ## Step A: the one-line switch
@@ -23,7 +23,7 @@ Each transport has a group, so what one program does in one run is one group in 
 To switch without touching the code, set `ZPKT_LIVE_VIA=app` and build the client with `LiveClient.default("booth")`.
 `ZPKT_LIVE_VIA=direct` (or unset, through `default`) keeps the old direct connection.
 
-For music-bot's booth: where it builds `LiveClient(...)` (it passes `host` and `port` today), use
+For a program that builds its own client: where it builds `LiveClient(...)` (it passes `host` and `port` today), use
 `LiveClient.via_app("booth")`; `host` and `port` are not needed, the app has them. For zpkt-demo, the same with
 `"demo"`. I did not edit those repos.
 

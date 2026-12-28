@@ -1197,7 +1197,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   | What is kept | the newest bounces up to 2 GB (`KEEP_BYTES`); older ones go, each with its `.json` |
 
 - **Live only through the app.** Ask's agents have a shell, and `ZPKT_AGENT=1` is set in it. With that set, every
-  `zpkt ableton_live` (or `hands`) command that changes Live stops before it does anything and names `change_live` and
+  `zpkt ableton_live` (or `zpkt ableton_live`) command that changes Live stops before it does anything and names `change_live` and
   `propose_live`:
   `exec` of code that is not certainly a read, `state put`, `device load`, `panel`, `open`, `save`, `export`,
   `modals --reap`, `rig reset`, `rig output NAME`, with or without `--direct` or `ZPKT_LIVE_VIA=direct`

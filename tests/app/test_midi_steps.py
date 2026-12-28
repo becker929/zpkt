@@ -13,13 +13,13 @@ import pytest
 
 from tests.app.conftest import wait_for
 from tests.app.test_midi_adapter import Hands
+from zpkt.ableton_live import steps
 from zpkt.app.bus import Command
 from zpkt.app.minilab import feedback, mapper
 from zpkt.app.minilab.core import pagercore
 from zpkt.app.minilab.mapper import ControlView, MapState, PageView, Show, StepsView, Submit, View
 from zpkt.app.minilab.profile import Event, Hit, load_profile
 from zpkt.app.minilab.view import steps_view
-from zpkt.ableton_live import steps
 
 PROFILE = load_profile()
 KICK, RIM, SNARE, HAT, OPEN = 36, 37, 38, 42, 46

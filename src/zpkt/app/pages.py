@@ -18,11 +18,11 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from zpkt.app import organize, surfaces
-from zpkt.app.bus import BadRequest, Command, Reply
 from zpkt.ableton_live import describe, page, page_layout
 from zpkt.ableton_live.describe import Description
 from zpkt.ableton_live.inlive import keys
+from zpkt.app import organize, surfaces
+from zpkt.app.bus import BadRequest, Command, Reply
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk

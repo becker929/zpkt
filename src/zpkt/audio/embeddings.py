@@ -36,7 +36,9 @@ def embed(audio_path: str) -> np.ndarray:
 
     model = model_path()
     if not model.exists():
-        raise FileNotFoundError(f"DCLAP model not found at {model}; set EARS_DCLAP_MODEL (see ears/README.md)")
+        raise FileNotFoundError(
+            f"DCLAP model not found at {model}; set EARS_DCLAP_MODEL (see src/zpkt/audio/README.md)"
+        )
 
     session = ort.InferenceSession(str(model), providers=["CPUExecutionProvider"])
     audio, _ = librosa.load(audio_path, sr=_SR, mono=True)

@@ -1418,7 +1418,9 @@ class BrowserItem(LiveObject):
     ) -> None:
         super().__init__(None)
         self._name, self._children, self._loadable, self._device = name, list(children), loadable, device
-        self._chains = list(chains)  # a rack preset's chains, as zpkt.ableton_live.testing.sets describes them (a kit's pads)
+        self._chains = list(
+            chains
+        )  # a rack preset's chains, as zpkt.ableton_live.testing.sets describes them (a kit's pads)
         self._folder = bool(self._children) if folder is None else folder
 
     name = property(lambda self: self._name)

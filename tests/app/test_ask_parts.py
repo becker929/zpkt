@@ -165,7 +165,7 @@ def test_ask_modules_import_nothing_from_zpkt_live():
         imported |= {
             a.name for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.Import) for a in n.names
         }
-        live = {m for m in imported if m.startswith("zpkt.ableton_live") or m.startswith("hands")}
+        live = {m for m in imported if m.startswith("zpkt.ableton_live") or m.startswith("zpkt.ableton_live")}
         assert not live, f"{path.name} imports {live}"
 
 
@@ -194,11 +194,11 @@ def test_the_app_starts_web_and_agents_by_name_and_ask_data_goes_where_the_envir
     import urllib.request
 
     from tests.app.conftest import FakeMeter, make_settings
+    from zpkt.ableton_live.testing import FakeLive, hw002_like
     from zpkt.app import adapters, parse_args
     from zpkt.app.adapters import AppContext
     from zpkt.app.connections import LiveConnections
     from zpkt.app.desk import Desk
-    from zpkt.ableton_live.testing import FakeLive, hw002_like
 
     assert parse_args([]).adapters == "web,api,agents,listen,studio,daw"
     monkeypatch.setenv("ZPKT_ASK_DIR", str(tmp_path / "ask-data"))

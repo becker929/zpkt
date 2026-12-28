@@ -1,4 +1,4 @@
-"""Smoke tests for the hands package.
+"""Smoke tests for the zpkt.ableton_live package.
 
 All tests run offline using MockTransport — no Ableton required.
 """

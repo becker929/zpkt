@@ -1,6 +1,6 @@
 """The self-checks a .als must pass before Live loads it, and what changed against the set it was made from.
 
-hands als check FILE [--against SRC]
+zpkt ableton_live als check FILE [--against SRC]
 """
 
 from __future__ import annotations

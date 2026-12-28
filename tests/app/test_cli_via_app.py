@@ -51,7 +51,7 @@ def direct_live():
 
 
 def test_a_change_goes_through_the_app_and_is_recorded_as_cli(via, rig):
-    res = invoke("live", "exec", "song.tempo = 101.0", "--raw")
+    res = invoke("ableton_live", "exec", "song.tempo = 101.0", "--raw")
     assert res.exit_code == 0, res.output
     assert rig.live.song.tempo == 101.0
     ran = [e for e in rig.desk.bus.log if e["kind"] == "live.run"]
@@ -60,21 +60,21 @@ def test_a_change_goes_through_the_app_and_is_recorded_as_cli(via, rig):
 
 def test_a_read_may_run_direct_even_with_the_app_down(app_down, direct_live):
     fake, port = direct_live
-    res = invoke("live", "exec", "result = song.tempo", "--json", "--raw", *port)
+    res = invoke("ableton_live", "exec", "result = song.tempo", "--json", "--raw", *port)
     assert res.exit_code == 0 and json.loads(res.stdout) == fake.song.tempo
 
 
 def test_with_the_app_down_a_change_stops_and_says_what_to_do(app_down, direct_live):
     fake, port = direct_live
     before = fake.song.tempo
-    res = invoke("live", "exec", "song.tempo = 77.0", "--raw", *port)
+    res = invoke("ableton_live", "exec", "song.tempo = 77.0", "--raw", *port)
     assert res.exit_code == 1 and APP_NOT_RUNNING in res.stderr
     assert fake.song.tempo == before
 
 
 def test_direct_goes_to_live_and_says_the_change_is_not_recorded(app_down, direct_live):
     fake, port = direct_live
-    res = invoke("live", "exec", "song.tempo = 77.0", "--raw", "--direct", *port)
+    res = invoke("ableton_live", "exec", "song.tempo = 77.0", "--raw", "--direct", *port)
     assert res.exit_code == 0 and NOT_RECORDED in res.stderr
     assert fake.song.tempo == 77.0
 
@@ -82,14 +82,14 @@ def test_direct_goes_to_live_and_says_the_change_is_not_recorded(app_down, direc
 def test_the_environment_can_keep_the_old_direct_way(app_down, direct_live, monkeypatch):
     fake, port = direct_live
     monkeypatch.setenv("ZPKT_LIVE_VIA", "direct")
-    res = invoke("live", "exec", "song.tempo = 78.0", "--raw", *port)
+    res = invoke("ableton_live", "exec", "song.tempo = 78.0", "--raw", *port)
     assert res.exit_code == 0 and NOT_RECORDED not in res.stderr and fake.song.tempo == 78.0
 
 
 def test_exec_prints_the_same_through_the_app(via, rig):
-    res = invoke("live", "exec", "song.tempo = 100.0\nresult = [1, 'a']", "--json", "--raw")
+    res = invoke("ableton_live", "exec", "song.tempo = 100.0\nresult = [1, 'a']", "--json", "--raw")
     assert res.exit_code == 0 and json.loads(res.stdout) == [1, "a"]
-    bad = invoke("live", "exec", "song.tempo = nonsense", "--raw")
+    bad = invoke("ableton_live", "exec", "song.tempo = nonsense", "--raw")
     assert bad.exit_code == 1 and bad.stderr.startswith("ERROR:")
 
 
@@ -99,9 +99,9 @@ def test_state_put_through_the_app(via, rig, tmp_path, monkeypatch):
     monkeypatch.setattr(_ui, "front_title", lambda: "HW002_121_pp_finish")
     monkeypatch.setattr(_ui, "dialogs", lambda: 0)
     monkeypatch.setenv("ZPKT_SET_PREFIXES", "HW002")
-    taken = invoke("live", "state", "take", "mine", "--port", str(rig.live.serve()))  # a read: direct
+    taken = invoke("ableton_live", "state", "take", "mine", "--port", str(rig.live.serve()))  # a read: direct
     assert taken.exit_code == 0, taken.output
-    put = invoke("live", "state", "put", "mine")
+    put = invoke("ableton_live", "state", "put", "mine")
     assert put.exit_code == 0, put.output
     assert any(e["kind"] == "live.run" and e["who"] == "cli" for e in rig.desk.bus.log)
 
@@ -109,7 +109,7 @@ def test_state_put_through_the_app(via, rig, tmp_path, monkeypatch):
 def test_open_through_the_app_uses_the_apps_connection(via, rig, monkeypatch):
     seen = []
     monkeypatch.setattr(session, "open_set", lambda live, name, save_current: seen.append(type(live).__name__) or 1.0)
-    res = invoke("live", "open", "somewhere")
+    res = invoke("ableton_live", "open", "somewhere")
     assert res.exit_code == 0, res.output
     assert seen == ["AppTransport"]  # the CLI hands the app's transport to the library; nothing opens a socket
 
@@ -126,9 +126,9 @@ def test_reload_hands_the_probe_a_connection(app_down, direct_live, monkeypatch,
     from zpkt.ableton_live import config
 
     config.rig.cache_clear()
-    res = invoke("live", "reload", str(tmp_path / "test_set.als"), "--direct")
+    res = invoke("ableton_live", "reload", str(tmp_path / "test_set.als"), "--direct")
     assert res.exit_code == 0 and "reloaded: test_set" in res.stdout and NOT_RECORDED in res.stderr
-    stopped = invoke("live", "reload", str(tmp_path / "test_set.als"))
+    stopped = invoke("ableton_live", "reload", str(tmp_path / "test_set.als"))
     assert stopped.exit_code == 1 and APP_NOT_RUNNING in stopped.stderr
 
 
@@ -166,7 +166,7 @@ def test_the_app_down_message_for_a_panel_command(app_down):
 
 
 def test_a_read_goes_through_the_app_when_it_is_running(via, rig):
-    res = invoke("live", "exec", "result = song.tempo", "--raw")
+    res = invoke("ableton_live", "exec", "result = song.tempo", "--raw")
     assert res.exit_code == 0, res.output
     assert [e["who"] for e in rig.desk.bus.log if e["kind"] == "live.read"] == ["cli"]
 
@@ -174,7 +174,7 @@ def test_a_read_goes_through_the_app_when_it_is_running(via, rig):
 def test_a_read_with_the_app_down_goes_direct_without_complaint(app_down, direct_live, monkeypatch):
     fake, _ = direct_live
     monkeypatch.setenv("ZPKT_LIVE_PORT", str(fake.port))
-    res = invoke("live", "exec", "result = song.tempo", "--raw")
+    res = invoke("ableton_live", "exec", "result = song.tempo", "--raw")
     assert res.exit_code == 0, res.output
     assert NOT_RECORDED not in res.output and APP_NOT_RUNNING not in res.output
 
@@ -182,6 +182,6 @@ def test_a_read_with_the_app_down_goes_direct_without_complaint(app_down, direct
 def test_a_read_with_direct_skips_the_app(via, rig, direct_live):
     _, port = direct_live
     before = len(rig.desk.bus.log)
-    res = invoke("live", "exec", "result = song.tempo", "--raw", "--direct", *port)
+    res = invoke("ableton_live", "exec", "result = song.tempo", "--raw", "--direct", *port)
     assert res.exit_code == 0, res.output
     assert len(rig.desk.bus.log) == before

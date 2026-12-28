@@ -5,7 +5,7 @@ asking: the app stamps the call `cli`, `booth`, `demo` or `agent` by the token, 
 itself. The files are made when the app starts:
 
     app-token          the `zpkt` command (cli)
-    app-token-booth    music-bot's booth
+    app-token-booth    the booth
     app-token-demo     zpkt-demo
     app-token-agent    a coding agent in a terminal (ZPKT_AGENT=1)
 

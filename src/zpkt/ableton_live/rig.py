@@ -28,7 +28,7 @@ What the reset learned the hard way (2026-11-20):
 - A render that is killed half-way leaves Live changed (a Render track, record mode, a grid's fader
   values). Every command writes what it will put back to a file first (zpkt.ableton_live.hold); the soft
   step runs what is left there, before a restart saves the set and again after Live is back.
-- A reset holds the same lock as every command that drives Live. A person's reset stops a hands
+- A reset holds the same lock as every command that drives Live. A person's reset stops a zpkt.ableton_live
   command that still holds it (nothing should, by then); the agent's reset waits and then says so.
 - Whatever fails inside a reset, it ends with a report: `reset` never raises.
 - Restarting macOS audio needs root. It runs as `sudo -n`, so it works only once the user has
@@ -318,7 +318,11 @@ def _check(client: McpTransport | None, play: bool) -> Health:
         last = last_good_device()
         h.problems.append(
             "Live has no audio output device (it is silent): "
-            + (f"`zpkt ableton_live rig output '{last.split()[0]}'` puts back {last}" if last else "`zpkt ableton_live rig output NAME`")
+            + (
+                f"`zpkt ableton_live rig output '{last.split()[0]}'` puts back {last}"
+                if last
+                else "`zpkt ableton_live rig output NAME`"
+            )
         )
     if h.dialogs:
         h.problems.append(
@@ -332,7 +336,7 @@ def _check(client: McpTransport | None, play: bool) -> Health:
         h.needs = "wait"
         return h
     if not h.lom:
-        h.problems.append("Live does not answer hands (its Remote Script is silent)")
+        h.problems.append("Live does not answer zpkt.ableton_live (its Remote Script is silent)")
     if h.lom:
         try:
             state = client.run(_STATE)
@@ -479,7 +483,7 @@ def _unsaved() -> bool:
 
 def quit_live(report: Report, keep: bool, timeout_s: float = 45) -> None:
     """Quit Live. With keep, unsaved changes are saved first (the file is copied to set-backups/ before),
-    or, for a set hands cannot back up, left to Live's own recovery by stopping Live instead of quitting.
+    or, for a set zpkt.ableton_live cannot back up, left to Live's own recovery by stopping Live instead of quitting.
     The quit prompt is answered with Don't Save; a Live that will not go is stopped."""
     if not live_running():
         return
@@ -506,7 +510,7 @@ def quit_live(report: Report, keep: bool, timeout_s: float = 45) -> None:
             force = True
     elif unsaved:
         report.step(
-            f"{front or 'the open set'} has unsaved changes hands cannot back up; Live will offer to recover them"
+            f"{front or 'the open set'} has unsaved changes zpkt.ableton_live cannot back up; Live will offer to recover them"
         )
         force = True
     if not force:
@@ -563,7 +567,7 @@ def restart_audio(report: Report) -> bool:
 
 
 def launch(report: Report, set_path: Path | None, client: McpTransport, timeout_s: float = 180) -> bool:
-    """Open Live (with the set), answer its start-up messages, and wait until hands can drive it."""
+    """Open Live (with the set), answer its start-up messages, and wait until zpkt.ableton_live can drive it."""
     since = log_size()
     argv = ["open", "-a", config.rig().live_app] + ([str(set_path)] if set_path else [])
     opened = False
@@ -632,26 +636,26 @@ def reset(
 
 
 def _held(report: Report) -> AbstractContextManager[list[str]]:
-    """The lock every hands command holds while it drives Live. The agent's reset waits its turn. A person's
-    reset (the app refuses it while the app itself renders) stops a hands command that still holds the lock."""
+    """The lock every `zpkt ableton_live` command holds while it drives Live. The agent's reset waits its turn. A person's
+    reset (the app refuses it while the app itself renders) stops a `zpkt ableton_live` command that still holds the lock."""
     if os.environ.get("ZPKT_AGENT"):
-        return hold.using_live("hands rig reset", wait_s=120)
+        return hold.using_live("zpkt ableton_live rig reset", wait_s=120)
     h = hold.holder()
     pid = h.get("pid")
     if isinstance(pid, int) and pid != os.getpid():
         try:
             mine = (
-                "hands"
+                "zpkt.ableton_live"
                 in subprocess.run(
                     ["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5
                 ).stdout
             )
             if mine:
                 os.kill(pid, signal.SIGTERM)  # it unwinds through its `finally` blocks and puts Live back
-                report.step(f"stopped `{h.get('what') or 'a hands command'}`, which was still using Live")
+                report.step(f"stopped `{h.get('what') or 'a `zpkt ableton_live` command'}`, which was still using Live")
         except (OSError, subprocess.SubprocessError):
             pass
-    return hold.using_live("hands rig reset", wait_s=30)
+    return hold.using_live("zpkt ableton_live rig reset", wait_s=30)
 
 
 def _reset(report: Report, client: McpTransport, set_path: Path | None, level: str, keep: bool) -> None:

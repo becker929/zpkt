@@ -1,8 +1,8 @@
 """The `zpkt` command: `zpkt ableton_live ...` drives Ableton Live, `zpkt audio ...` measures renders, `zpkt app`
 starts the app.
 
-`zpkt ableton_live ping` is short for `zpkt ableton_live live ping`: the commands that talk to the open set are a
-group of their own, named `live`, and nobody should have to say it twice.
+`zpkt ableton_live ping` is short for `zpkt ableton_live ableton_live ping`: the commands that talk to the open set
+are a group of their own, named `ableton_live` too, and nobody should have to say it twice.
 
 Each half is imported only when asked for, so `zpkt ableton_live` runs where only zpkt[ableton_live] is installed.
 """
@@ -29,7 +29,7 @@ def live_args(args: list[str], commands: Collection[str], live_commands: Collect
     """The arguments the Live commands get for `zpkt ableton_live ARGS`. A first word that is a command of the `live` group, and
     not a top command itself, gets `live` put before it."""
     if args and args[0] in live_commands and args[0] not in commands:
-        return ["live", *args]
+        return ["ableton_live", *args]
     return args
 
 
@@ -53,7 +53,7 @@ def live_invocation(
 ) -> tuple[list[str], str]:
     """The arguments the Live commands get for `zpkt ableton_live ARGS`, and the program name to show in usage. A command of the
     `live` group gets `live` put before it and the name `zpkt`, so its usage reads `zpkt ableton_live state`, not
-    `zpkt ableton_live live state`; any other command is shown as `zpkt ableton_live ...`."""
+    `zpkt ableton_live state`; any other command is shown as `zpkt ableton_live ...`."""
     full = live_args(args, commands, live_commands)
     return (full, "zpkt") if full != args else (full, "zpkt ableton_live")
 
@@ -93,7 +93,7 @@ def main() -> None:
         from zpkt.ableton_live.cli import main as live_main
 
         group = typer.main.get_group(live_app)
-        live_group = group.commands["live"]
+        live_group = group.commands["ableton_live"]
         rest, prog = live_invocation(args[1:], list(group.commands), list(getattr(live_group, "commands", {})))
         live_main(rest, prog)
         return

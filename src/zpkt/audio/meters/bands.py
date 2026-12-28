@@ -1,7 +1,7 @@
 """Every frequency band mlab measures in, defined once, with the instruments that use it.
 
 Each meter answers its own question, so there are several band schemes, and they are not interchangeable. "sub"
-is 20-60 Hz in the tonal groups and the regions here, but 20-150 Hz in ears' band shares (audio/src/audio/loudness.py).
+is 20-60 Hz in the tonal groups and the regions here, but 20-150 Hz in zpkt.audio's band shares (audio/src/audio/loudness.py).
 
 | Scheme | Bands | Used by |
 |---|---|---|

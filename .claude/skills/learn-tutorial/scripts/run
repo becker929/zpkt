@@ -3,13 +3,13 @@
 #
 #   $S/run onsets.py WAV --bpm 123 ...          # a script in this folder
 #   $S/run W/tools/verify_x.py ARGS             # any other file (a path with a /): the zpkt project
-#   $S/run --in hands W/practice/tools/x.py     # any file, in a chosen project: mlab | hands | voice
-#   $S/run --zpkt ableton_live modals                  # the hands CLI
+#   $S/run --in zpkt W/practice/tools/x.py     # any file, in a chosen project: mlab | zpkt | voice
+#   $S/run --zpkt ableton_live modals                  # the zpkt.ableton_live CLI
 #   $S/run --which transcribe.py                # print the project only
 #
 # transcribe.py      -> contrib/voice  (parakeet-mlx; HF_HUB_OFFLINE=1, the model is cached)
 # everything else    -> the zpkt project at the repo root (zpkt.ableton_live for Live's GUI and LOM; zpkt.audio's
-#                       calibrated meters, numpy, scipy, soundfile; `--in mlab` and `--in hands` name it too)
+#                       calibrated meters, numpy, scipy, soundfile; `--in mlab` and `--in zpkt` name it too)
 #
 # --no-sync is deliberate: a plain `uv run` would sync contrib/voice without its `engines` extra and
 # remove parakeet-mlx, and in a fresh worktree it would build new venvs on a nearly full disk.
@@ -26,23 +26,23 @@ pick_root() {
   dirname "$common"
 }
 root="$(pick_root)"
-which=0 project="" hands_cli=0
+which=0 project="" live_cli=0
 case "${1:-}" in
   --which) which=1; shift ;;
-  --hands) hands_cli=1; shift ;;
+  --cli) live_cli=1; shift ;;
   --in)
     case "${2:-}" in
-      mlab|hands) project="$root" ;;
+      mlab|zpkt) project="$root" ;;
       voice) project="$root/contrib/voice"; export HF_HUB_OFFLINE=1 ;;
-      *) echo "--in takes mlab, hands or voice" >&2; exit 2 ;;
+      *) echo "--in takes mlab, zpkt or voice" >&2; exit 2 ;;
     esac
     shift 2 ;;
 esac
-if [[ $hands_cli == 1 ]]; then
+if [[ $live_cli == 1 ]]; then
   [[ -d "$root/.venv" ]] || { echo "no venv in $root: set ZPKT_ROOT to a checkout that has one" >&2; exit 2; }
-  exec nice -n 10 uv run -q --project "$root" --no-sync hands "$@"
+  exec nice -n 10 uv run -q --project "$root" --no-sync zpkt ableton_live "$@"
 fi
-script="${1:?usage: run [--in PROJECT] SCRIPT.py|PATH [ARGS...]  or  run --hands ARGS}"
+script="${1:?usage: run [--in PROJECT] SCRIPT.py|PATH [ARGS...]  or  run --cli ARGS}"
 shift
 if [[ "$script" == */* ]]; then file="$script"; else file="$here/$script"; fi
 if [[ -z "$project" ]]; then

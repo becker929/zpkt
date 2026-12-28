@@ -6,9 +6,9 @@ from __future__ import annotations
 
 import pytest
 
-from zpkt.app.bus import Command
 from zpkt.ableton_live import collage
 from zpkt.ableton_live.testing.lom import MidiNoteSpecification, Track
+from zpkt.app.bus import Command
 
 NOTES = [(60, 0.0, 1.0, 100), (64, 1.0, 1.0, 90), (67, 2.5, 1.0, 80), (72, 3.0, 0.5, 70)]
 

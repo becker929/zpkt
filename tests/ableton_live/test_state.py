@@ -144,6 +144,6 @@ def test_live_open_command_calls_open_set(monkeypatch):
     monkeypatch.setattr(
         session, "open_set", lambda client, name, save_current=True: seen.update(name=name, save=save_current) or 3.2
     )
-    res = CliRunner().invoke(app, ["live", "open", "HW_x.als", "--no-save"])
+    res = CliRunner().invoke(app, ["ableton_live", "open", "HW_x.als", "--no-save"])
     assert res.exit_code == 0 and "opened HW_x.als in 3.2 s" in res.output
     assert seen == {"name": "HW_x", "save": False}

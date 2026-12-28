@@ -1,4 +1,4 @@
-"""What ears reports on fixed synthetic audio, pinned (see golden_check.py): the profile, the corpus and the CLI.
+"""What zpkt.audio reports on fixed synthetic audio, pinned (see golden_check.py): the profile, the corpus and the CLI.
 
 Offline: no model (the embedding path runs on a stand-in for the ONNX session), no optional extractors.
 """

@@ -5,8 +5,8 @@ The list is chosen here, by hand, from what the HW002 experiments touched and wh
 the set is read from the Live set itself, so the lab's "set" mark is what Live has. Ranges and findings come from
 the experiments (batches 4-8, the b6 climbs).
 
-Knob ids follow hands (`track|Tag:index|param`, `track|plugin:Name|param`, `track|Mixer|Volume`). A device inside a
-drum rack or a clip property has no hands id; those say where they are (`kick|Drum Rack > VEC2 ... 052|...`) and are
+Knob ids follow zpkt.ableton_live (`track|Tag:index|param`, `track|plugin:Name|param`, `track|Mixer|Volume`). A device inside a
+drum rack or a clip property has no zpkt.ableton_live id; those say where they are (`kick|Drum Rack > VEC2 ... 052|...`) and are
 marked `nested`. Arrangement choices have no knob (`live: null`) and say which decision they come from.
 """
 

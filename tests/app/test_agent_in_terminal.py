@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 from typer.testing import CliRunner
 
-from zpkt.app.client import AppClient, caller
 from zpkt.ableton_live.app_transport import AppTransport
 from zpkt.ableton_live.cli import app as cli
+from zpkt.app.client import AppClient, caller
 
 
 @pytest.fixture()

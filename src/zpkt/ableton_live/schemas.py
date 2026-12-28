@@ -1,4 +1,4 @@
-"""Write hands' contracts in lib/contracts from the Pydantic models.
+"""Write zpkt.ableton_live's contracts in lib/contracts from the Pydantic models.
 
 The committed schemas were hand-written and had drifted (ProjectConfig was
 missing sample_base, mid_layer and arrangement). The models are the source
@@ -24,7 +24,7 @@ from zpkt.ableton_live.page_layout import Layout
 
 CONTRACTS = Path(__file__).resolve().parents[3] / "lib" / "contracts"
 DESCRIPTIONS = {
-    "project-config": "A declarative Live project for hands to build. Generated from src/zpkt/ableton_live/models.py — do not edit by hand.",
+    "project-config": "A declarative Live project for zpkt.ableton_live to build. Generated from src/zpkt/ableton_live/models.py — do not edit by hand.",
     "desk": "The mix desk recipe's desk (contrib/mixdesk/recipe.py writes it; `zpkt ableton_live state diff|put` read it as a partial state). Generated from src/zpkt/ableton_live/desk.py — do not edit by hand.",
     "page": "A page of controls for the one interface (<sets_dir>/pages/<set>/<id>.json): what an agent writes for 'I want to change this'. Version 2 of the mix desk's made surface. Generated from src/zpkt/ableton_live/page.py — do not edit by hand.",
     "page-layout": "A Page as the one interface draws it (the reply of the page.layout command): one panel per MiniLab page with all 20 slots, and each control's widget and label. Generated from src/zpkt/ableton_live/page_layout.py — do not edit by hand.",

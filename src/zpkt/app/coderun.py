@@ -23,9 +23,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from zpkt.app import abilities
 from zpkt.ableton_live import monitor_tracks
 from zpkt.ableton_live.agent import only_reads
+from zpkt.app import abilities
 
 LIVE_PYTHON = (3, 11)  # Live's own Python: code is parsed as that version reads it, as far as `ast` can tell
 RESULT_MAX = 1000  # characters of a result kept in a reply

@@ -1,4 +1,4 @@
-"""Device parameters by raw value, a few to a call: the one way hands writes and reads them in bulk.
+"""Device parameters by raw value, a few to a call: the one way zpkt.ableton_live writes and reads them in bulk.
 
 Each call touches one device and at most WRITE_CHUNK parameters (ableton-guide rule 2), and never reads back what it
 wrote: a read in the call that wrote crashes Live (rule 1), so callers read back in a later call. A value is clamped

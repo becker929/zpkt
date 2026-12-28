@@ -1,11 +1,11 @@
 -- Paths on this Mac. ZPKT_HOME names the clone (default ~/Desktop/zpkt).
 local HOME = os.getenv("HOME")
 local ZPKT = os.getenv("ZPKT_HOME") or (HOME .. "/Desktop/zpkt")
--- The zpkt `hands` CLI: Live control over the AbletonLiveMCP remote script.
-local handsBin = ZPKT .. "/hands/.venv/bin/hands"
+-- The zpkt `zpkt ableton_live` CLI: Live control over the AbletonLiveMCP remote script.
+local zpktBin = ZPKT .. "/.venv/bin/zpkt"
 
 return {
-  handsBin = handsBin,
+  zpktBin = zpktBin,
 
   musicApp = {
     name     = "Ableton Live 12 Suite",
@@ -36,7 +36,7 @@ return {
 
   -- A/B against "REF ..." tracks and the master Spectrum (modules/ab-hotkeys.lua).
   ab = {
-    bin            = handsBin,
+    bin            = zpktBin,
     toggle         = { mods = {"ctrl", "alt", "cmd"}, key = "a" },  -- mix <-> reference
     toggleSpectrum = { mods = {"ctrl", "alt", "cmd"}, key = "d" },  -- A/B and show Spectrum
     spectrum       = { mods = {"ctrl", "alt", "cmd"}, key = "s" },  -- Spectrum on/off

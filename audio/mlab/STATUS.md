@@ -2,7 +2,7 @@
 
 ## Ready
 
-- **Instruments** for all six subjects (`mlab/`), one CLI (`python3 -m mlab …`).
+- **Instruments** for all six subjects (`mlab/`), one CLI (`zpkt audio …`).
 - **Calibration**: 125 known-answer checks (2026-11-22: `target` and `eqfit` added), all passing, against EBU 3341/3342, BS.1770, ISO 226,
   analytic cases, planted faults, and cross-checks with pyloudnorm and ffmpeg.
   Latest: see `calibration/CALIBRATION.md`. Tests: `python3 -m pytest calibration -q`.
@@ -42,7 +42,7 @@ There is a steady DC offset while the kick plays, a low-mid hole, and a hard cut
    and bounces a premaster: Main, 32-bit float, no dither, Normalize off, main-bus limiter off,
    one bar pre-roll and the full tail. File goes in `audio/inbox/`.
 3. Anthony adds 3–5 references (WAV/FLAC preferred; MP3 320 is fine) to `audio/refs/`.
-4. Claude runs `python3 -m mlab review audio/inbox/<file>.wav` and gives feedback
+4. Claude runs `zpkt audio review audio/inbox/<file>.wav` and gives feedback
    (report in `reports/review-<file>.md`).
 5. Claude drives Live with the Ableton skill Anthony provides and renders a few master versions
    (hypotheses H010+), each measured and loudness-matched.

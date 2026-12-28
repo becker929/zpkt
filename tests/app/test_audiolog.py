@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 
 from tests.app.test_bounce import SR, ask, exports, tone  # noqa: F401  (exports is a fixture)
+from zpkt.ableton_live import soundstate
 from zpkt.app import audiolog
 from zpkt.audio.meters import loudness
-from zpkt.ableton_live import soundstate
 
 
 def a_synth(rig):
@@ -151,8 +151,8 @@ def play(rec, slot, bars, rms=0.1, per_bar=4.0, bar_s=1.5):
 
 
 def test_the_meters_write_each_tracks_bars_while_its_sound_holds(rig):
-    from zpkt.app.loudrec import LoudRecorder
     from zpkt.ableton_live import loudness
+    from zpkt.app.loudrec import LoudRecorder
 
     track, _ = a_synth(rig)
     with_meter(rig, track, 7)

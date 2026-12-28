@@ -13,8 +13,6 @@ site, my accounts and my rig. They are here to read and borrow from, not to inst
 Two parts left on 24 November 2026 for private repos of their own, with their history. They use zpkt as a
 dependency for making music:
 
-- `becker929/music-bot`: the Bluesky music bot, its booth (scores in, Live renders out; the only way the bot
-  reaches Live), their contracts (`score.schema.json`, `booth-*.schema.json`) and the bot's design note.
 - `becker929/zpkt-demo`: the tools that made the 33-second zpkt demo video from a screen recording of Live.
 
 My workflow, the design notes for these parts and a dated journal are in [`docs/`](docs/). The security model they share

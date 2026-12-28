@@ -8,7 +8,7 @@ default:
     live_app        ZPKT_LIVE_APP        Ableton Live 12 Suite
     live_port       ZPKT_LIVE_PORT       16619                  the AbletonLiveMCP Remote Script's port; a test
                                                                 points it at a FakeLive (zpkt.ableton_live.testing)
-    sets_dir        ZPKT_SETS_DIR        ~/Music/zpkt/sets      the Live sets hands opens, copies, saves
+    sets_dir        ZPKT_SETS_DIR        ~/Music/zpkt/sets      the Live sets zpkt.ableton_live opens, copies, saves
     projects_dir    ZPKT_PROJECTS_DIR    <sets_dir>/../projects one Live project folder per record, each with a
                                                                 project.toml (zpkt.app.projects); a set in one of
                                                                 them is found by its name, as one in sets_dir is
@@ -19,7 +19,7 @@ default:
                                                                 are named with the first one
     live_prefs_dir  ZPKT_LIVE_PREFS_DIR  the newest ~/Library/Preferences/Ableton/Live */ (Log.txt)
     library_dir     ZPKT_LIBRARY_DIR     ~/Music/zpkt/library   work-in-progress Live projects, one folder per
-                                                                track; read-only (hands library inventory)
+                                                                track; read-only (zpkt ableton_live library inventory)
     mixdesk_dir     ZPKT_MIXDESK_DIR     (empty: contrib/mixdesk of a source checkout)   the desk's own files
                                                                 (desk.json, sources.json, pager.py)
     arranger_dir    ZPKT_ARRANGER_DIR    ~/Music/zpkt/arranger  the arranger's data, read for the Song
@@ -72,7 +72,7 @@ LEGACY_DIRS = {
     "ask_dir": "~/_agent_scratch/zpkt-app/ask",
 }
 SCRATCH_PREFIX = "~/_agent_scratch"
-RETIRED = {"plans_dir": "the plan render cache; hands plan was archived on 24 Nov 2026 (zpkt-archive)"}
+RETIRED = {"plans_dir": "the plan render cache; zpkt.ableton_live plan was archived on 24 Nov 2026 (zpkt-archive)"}
 
 
 @dataclass(frozen=True)

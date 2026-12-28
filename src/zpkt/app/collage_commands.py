@@ -48,12 +48,12 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from zpkt.app import change, collage_moves, deskstate, effects, projects
-from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
-from zpkt.app.history import same
 from zpkt.ableton_live import chain
 from zpkt.ableton_live import collage as live_collage
 from zpkt.ableton_live.transport import LiveError
+from zpkt.app import change, collage_moves, deskstate, effects, projects
+from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
+from zpkt.app.history import same
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk

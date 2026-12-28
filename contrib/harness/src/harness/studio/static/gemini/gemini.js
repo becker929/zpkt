@@ -250,10 +250,10 @@ function paint() {
   raf = 0;
   const th = $('#thread');
   if (!cur) {
-    th.innerHTML = `<div class="empty"><h2>Gemini CLI in zpkt</h2><div>It works in the repo on the Mac: reads, edits, runs hands and ears. Pick how much it may do without asking, below.</div>
+    th.innerHTML = `<div class="empty"><h2>Gemini CLI in zpkt</h2><div>It works in the repo on the Mac: reads, edits, runs zpkt.ableton_live and ears. Pick how much it may do without asking, below.</div>
       <div class="tries">${[
         'What changed in zpkt this week?',
-        'Check that hands can reach Live, and tell me what set is open.',
+        'Check that zpkt.ableton_live can reach Live, and tell me what set is open.',
         'Read the newest journal entry and list its open questions.',
       ]
         .map((q) => `<button type="button" data-try="${esc(q)}">${esc(q)}</button>`)

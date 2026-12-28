@@ -1,7 +1,7 @@
 # humming
 
 A humming transcriber: turns a hummed idea into production data — notes,
-tempo, meter and key — for `hands` to act on. Its design bet is to ask
+tempo, meter and key — for `zpkt ableton_live` to act on. Its design bet is to ask
 instead of listening harder: constrain the voice, require two sources per
 fact, and ask the producer only where the sources disagree.
 

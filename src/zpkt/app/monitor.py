@@ -20,10 +20,10 @@ from typing import TYPE_CHECKING, Any
 
 import soundfile as sf
 
+from zpkt.ableton_live import monitor_tracks
 from zpkt.app import deskstate as D
 from zpkt.app import history
 from zpkt.app import protocol as P
-from zpkt.ableton_live import monitor_tracks
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk

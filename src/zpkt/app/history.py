@@ -77,10 +77,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from zpkt.app import protocol
 from zpkt.ableton_live import changes as live_changes
 from zpkt.ableton_live import config
 from zpkt.ableton_live import state as live_state
+from zpkt.app import protocol
 
 COALESCE_S = 2.0  # an entry not touched for this long is settled: it goes to the change stream
 SAME_CONTROL_S = 30.0  # the same control changed again by the same person within this long: the same step
@@ -237,7 +237,7 @@ class History:
         clock: Callable[[], float] = time.time,
         changes: live_changes.Stream | None = None,
     ) -> None:
-        """`directory` holds <set>.json (default history_dir()); `checkpoints` the set's hands states (default
+        """`directory` holds <set>.json (default history_dir()); `checkpoints` the set's zpkt.ableton_live states (default
         zpkt.ableton_live.state.folder(set_name)); `clock` gives seconds (tests pass their own); `changes` is the set's change
         stream (None: no stream is written)."""
         self.clock = clock
@@ -1124,7 +1124,7 @@ class History:
                         if d["name"] in main_saved and "Device On" in d["params"]:
                             on = main_saved[d["name"]]
                             d["params"]["Device On"] = live_state.ShownRaw.of("On" if on else "Off", on)
-            # hands' State does not list a checkpoint's "name" and "made_by"; its readers keep unknown keys
+            # zpkt.ableton_live's State does not list a checkpoint's "name" and "made_by"; its readers keep unknown keys
             marked: Any = {**full, "name": name, "made_by": "mixdesk"}
             live_state.save(marked, self.folder() / f"{name}.json", self.set_name)
             e = self._push({"k": "checkpoint", "name": name, "moves": [], "who": who}, keep_redo=True)

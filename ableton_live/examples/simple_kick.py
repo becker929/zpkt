@@ -1,4 +1,4 @@
-"""Minimal single-kick example for the hands layer.
+"""Minimal single-kick example for the zpkt.ableton_live layer.
 
 Demonstrates ProjectConfig → builder → dry-run output.
 """

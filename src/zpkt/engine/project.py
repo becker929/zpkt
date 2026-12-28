@@ -52,9 +52,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from zpkt.ableton_live import steps
 from zpkt.app import songbuild
 from zpkt.engine.kits import Kit, Sample
-from zpkt.ableton_live import steps
 
 BEATS_PER_BAR = 4  # the engine's bar, and the songs the builder makes (4/4)
 RETURNS = ("space", "echo")

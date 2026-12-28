@@ -35,7 +35,7 @@ Do not put it on a row that already has a controller.
 
 ## 3. Check the connection
 
-From the repo root (`uv sync --all-extras` once; `hands` is the old name of `zpkt ableton_live`, `ears` and `mlab` of `zpkt audio`):
+From the repo root (`uv sync --all-extras` once):
 
 ```bash
 uv run zpkt ableton_live ping

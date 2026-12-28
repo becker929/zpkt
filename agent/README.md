@@ -1,6 +1,6 @@
 # agent
 
-What an agent needs to drive Ableton Live through [`hands`](../hands/) without wrecking the set.
+What an agent needs to drive Ableton Live through [`zpkt ableton_live`](../src/zpkt/ableton_live/) without wrecking the set.
 These are plain Markdown skills with a few helper scripts. They were written for Claude Code and
 work with any agent that can read a file and run a shell command.
 
@@ -27,7 +27,7 @@ Nothing to install either. `.agents/skills/` links to the same folders, and `.ge
 makes Gemini CLI read `AGENTS.md` as its context file. Run `gemini` from the repo root (on
 Anthony's Mac, `harness gemini` adds the API key from the Keychain).
 
-The skills call `hands` by its path in this repo (`uv run --project <repo> hands …`), so keep the
+The skills call `zpkt ableton_live` by its path in this repo (`uv run --project <repo> zpkt.ableton_live …`), so keep the
 clone.
 
 ## The loop the skills assume
@@ -37,7 +37,7 @@ clone.
 2. **Act** in short steps: one `zpkt ableton_live exec` per change, never a long chain. Live runs the
    code on its main thread; a slow call freezes it.
 3. **Render**: `zpkt ableton_live export`.
-4. **Measure** the file with [`ears`](../ears/). A render that "succeeded" can still be silent.
+4. **Measure** the file with [`zpkt audio`](../src/zpkt/audio/). A render that "succeeded" can still be silent.
 5. **Report** the measurement, not the intent.
 
 ## Rules for agents in this repo
@@ -48,7 +48,7 @@ clone.
 
 ## Prefer MCP?
 
-The Remote Script that `hands` talks to is from
+The Remote Script that `zpkt ableton_live` talks to is from
 [opendining/ableton-mcp-server](https://github.com/opendining/ableton-mcp-server), which also
 ships an MCP server for the same bridge. It speaks the same protocol to the same port, so an
 agent can use it instead of `zpkt ableton_live exec`. The bridge serves one client at a time.

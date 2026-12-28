@@ -1,6 +1,6 @@
-"""hands' own LOM code run against FakeLive: the mix state, knobs and the mix panel's reads.
+"""zpkt.ableton_live's own LOM code run against FakeLive: the mix state, knobs and the mix panel's reads.
 
-These run the code strings hands sends to Live, unchanged, so they pin what reaches Live: the calls, their sizes,
+These run the code strings zpkt.ableton_live sends to Live, unchanged, so they pin what reaches Live: the calls, their sizes,
 and that no call reads back what it wrote (ableton-guide rule 1).
 """
 

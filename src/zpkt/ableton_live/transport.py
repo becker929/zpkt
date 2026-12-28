@@ -58,7 +58,7 @@ class LiveError(RuntimeError):
 
 @runtime_checkable
 class McpTransport(Protocol):
-    """What the rest of hands needs from a connection to Live."""
+    """What the rest of zpkt.ableton_live needs from a connection to Live."""
 
     def execute(self, code: str) -> McpResult:
         """Run code; report failure in the result."""

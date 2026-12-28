@@ -1,14 +1,14 @@
 # Contributing
 
 zpkt is the system I make my own tracks with, so it moves in whatever direction a track needs.
-Bug reports and small fixes to `hands`, `ears` and `agent` are welcome. For anything larger,
+Bug reports and small fixes to `zpkt ableton_live`, `zpkt audio` and `agent` are welcome. For anything larger,
 open an issue first.
 
 ## Setup
 
 ```bash
 make setup    # each core part's environment, and the Live Remote Script
-make test     # hands, ears, mlab
+make test     # zpkt.ableton_live, zpkt.audio, mlab
 ```
 
 The core (`zpkt.ableton_live`, `zpkt.audio`) is one uv project with one lockfile at the repo root:
@@ -17,7 +17,7 @@ The core (`zpkt.ableton_live`, `zpkt.audio`) is one uv project with one lockfile
 ## What a change needs
 
 - **Tests that run offline.** Nothing in the suites talks to Live, reads a real project or
-  needs audio files or models. `hands` tests use a fake Remote Script and fake GUI; `ears`
+  needs audio files or models. `zpkt ableton_live` tests use a fake Remote Script and fake GUI; `zpkt audio`
   tests synthesise their audio.
 - **Contracts stay current.** The schemas in `lib/contracts/` are generated from each part's
   models (`ableton_live/tools/gen_schemas.py`, `audio/scripts/gen_schema.py`). A test fails if a

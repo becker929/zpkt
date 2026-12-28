@@ -1,6 +1,6 @@
 #!/bin/bash
-# Download the DCLAP embedding model ears uses (AudioMuse-AI-DCLAP v1, AGPL-3.0, not ours to ship)
-# into ~/.cache/zpkt/models/dclap, check it, and print where it is. ears finds it there by default.
+# Download the DCLAP embedding model zpkt.audio uses (AudioMuse-AI-DCLAP v1, AGPL-3.0, not ours to ship)
+# into ~/.cache/zpkt/models/dclap, check it, and print where it is. zpkt.audio finds it there by default.
 #
 #   audio/scripts/fetch_model.sh
 #

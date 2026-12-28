@@ -5,8 +5,8 @@ clips, and devices on group tracks have no envelope object). A .als file is gzip
 so we edit the XML, load the set once and export once to render P parameter variants
 (zpkt.ableton_live.probe_kit). Nothing here opens Live; `save` writes only the file it is given.
 
-    hands als check FILE [--against SRC]     # self-checks, and what changed against the source
-    hands als params FILE TRACK DEVICE       # automatable element names of a device
+    zpkt ableton_live als check FILE [--against SRC]     # self-checks, and what changed against the source
+    zpkt ableton_live als params FILE TRACK DEVICE       # automatable element names of a device
 
 A knob is (track, device, param), named the way the .als names it (see `resolve`); values are in
 the parameter's Manual units, which are not always the LOM's (zpkt.ableton_live.knobs converts).

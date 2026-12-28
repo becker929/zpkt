@@ -23,9 +23,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from zpkt.ableton_live import config, export, openset, session, ui
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Command, Reply
-from zpkt.ableton_live import config, export, openset, session, ui
 
 if TYPE_CHECKING:
     from zpkt.app.bus import Bus

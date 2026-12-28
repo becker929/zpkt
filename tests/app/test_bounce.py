@@ -12,10 +12,10 @@ import soundfile as sf
 
 from tests.app.test_monitor import live_value, move
 from tests.app.test_web import first_control
+from zpkt.ableton_live import render
 from zpkt.app import bounce_commands
 from zpkt.app.ask import mcp, tools
 from zpkt.app.bus import Command
-from zpkt.ableton_live import render
 
 SR = 44100
 BAR_S = 1.5  # a bar of four beats at 160

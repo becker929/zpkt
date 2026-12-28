@@ -27,10 +27,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from zpkt.ableton_live import als
 from zpkt.daw import importer, places
 from zpkt.daw.model import MAIN_ID, sha
 from zpkt.daw.render import pan_gains
-from zpkt.ableton_live import als
 
 if TYPE_CHECKING:
     from zpkt.daw.render import Render

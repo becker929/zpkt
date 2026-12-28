@@ -26,7 +26,7 @@ export function toolKind(name, params = {}) {
   return 'other';
 }
 
-/** One tool call as verb + object, e.g. "ran ears analyze", "read spec.js". Template only: it cannot misstate the call. */
+/** One tool call as verb + object, e.g. "ran zpkt audio analyze", "read spec.js". Template only: it cannot misstate the call. */
 export function toolLine(name, params = {}) {
   const p = params || {};
   switch (toolKind(name, p)) {
@@ -121,7 +121,7 @@ export function topicFrom(params = {}) {
 /** A step never grows past this many tool calls: a long run becomes several steps, each with its own line. */
 export const STEP_MAX = 6;
 
-/** A command's output that says it failed: `hands` errors and guards, a Python traceback, a nonzero exit code. */
+/** A command's output that says it failed: `zpkt ableton_live` errors and guards, a Python traceback, a nonzero exit code. */
 export const FAILED_RUN = /^(ERROR|GUARD):|^Traceback \(most recent call last\)|Exit Code: [1-9]|WARNING: the render is silent/m;
 // What the CLI prints on every start; it says nothing about the turn.
 const LOG_NOISE = /YOLO mode is enabled|^\s*$/;

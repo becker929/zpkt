@@ -23,6 +23,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from zpkt.ableton_live import changes, config, desk_pager, loudness, meter, monitor_tracks, openset
+from zpkt.ableton_live import collage as live_collage
+from zpkt.ableton_live import state as live_state
+from zpkt.ableton_live import steps as live_steps
+from zpkt.ableton_live import writes as live_writes
+from zpkt.ableton_live.describe import Description
+from zpkt.ableton_live.transport import LiveError
 from zpkt.app import (
     abilities,
     audiolog,
@@ -54,13 +61,6 @@ from zpkt.app.connections import BUSY_WAIT_S, LiveConnections, bind_udp, open_co
 from zpkt.app.monitor import Monitor
 from zpkt.app.mounts import Mounts
 from zpkt.audio.levels import rms_to_db
-from zpkt.ableton_live import changes, config, desk_pager, loudness, meter, monitor_tracks, openset
-from zpkt.ableton_live import collage as live_collage
-from zpkt.ableton_live import state as live_state
-from zpkt.ableton_live import steps as live_steps
-from zpkt.ableton_live import writes as live_writes
-from zpkt.ableton_live.describe import Description
-from zpkt.ableton_live.transport import LiveError
 
 START_CHECKPOINT_H = 12  # a start makes a "start-..." checkpoint unless the desk made one this recently
 SUPERVISE_S = 5.0
@@ -141,7 +141,7 @@ class Settings:
     meter_port: int  # the Max for Live meter's OSC
     live_port: int | None  # the Remote Script's port; None is the rig's
     history_dir: Path
-    checkpoints_dir: Path  # hands states, <sets_dir>/state/<set>
+    checkpoints_dir: Path  # zpkt.ableton_live states, <sets_dir>/state/<set>
     surfaces_dir: Path  # made surfaces, <sets_dir>/surfaces/<set>
     pages_dir: Path | None = None  # Pages (zpkt.ableton_live.page), <sets_dir>/pages/<set>; None is that default
     align_beat: float = field(default_factory=default_align_beat)  # where the references start (the drop)

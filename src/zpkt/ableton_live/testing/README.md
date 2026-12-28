@@ -1,4 +1,4 @@
-# hands.testing: a fake Live for tests
+# zpkt.ableton_live.testing: a fake Live for tests
 
 I drive Live from zpkt by sending Python code strings to the AbletonLiveMCP Remote Script inside it. `FakeLive` runs
 those same strings offline. It loads its own copy of `src/zpkt/ableton_live/remote_scripts/AbletonLiveMCP` and runs that script's
@@ -13,7 +13,7 @@ from zpkt.ableton_live.testing import FakeLive, fake_set, hw002_like
 
 
 def test_take(tmp_path):
-    with FakeLive(hw002_like()) as live:  # an McpTransport: pass it wherever hands takes a client
+    with FakeLive(hw002_like()) as live:  # an McpTransport: pass it wherever zpkt.ableton_live takes a client
         st = state.take(live)
         assert st["tracks"]["Kick bus"]["mixer"]["volume"] == ["0.0 dB", 0.85]
         assert len(live.calls) == 7  # every call: code, seconds, status, readbacks
@@ -68,5 +68,5 @@ uv run --all-extras pytest -q -p no:cacheprovider tests/ableton_live/test_fakeli
 ```
 
 `test_fakelive.py` checks the fake against the Remote Script (its `serialize`, loaded by path), `test_fakelive_hands.py`
-runs hands' state, knobs and panel code against it, and
+runs zpkt.ableton_live's state, knobs and panel code against it, and
 `test_fakelive_pager.py` loads the mix desk's pager into it.

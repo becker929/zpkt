@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from zpkt.app.bus import Command
 from zpkt.ableton_live import config
 from zpkt.ableton_live.testing.sets import add_collage
+from zpkt.app.bus import Command
 
 
 def ask(rig, kind, args=None, who="you"):

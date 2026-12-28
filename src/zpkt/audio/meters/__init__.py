@@ -1,6 +1,6 @@
 """The calibrated meters: every instrument here has a known-answer check (audio/mlab/calibration).
 
-Until 24 Nov 2026 this was its own project, mlab, and `import zpkt.audio.meters` still reaches it (src/mlab). It was built
+Until 24 Nov 2026 this was its own project, the mastering lab. It was built
 while mastering HW002 and keeps the book's chapter numbers: loudness (Ch. 17-19), dynamics (Ch. 5-7),
 spectrum (Ch. 4), bitdepth (Ch. 15), premaster and als (Ch. 14), compare (Ch. 20-21), delivery (platforms and
 codecs), target and eqfit (a mix against references), sections, dsp (reference processors), siggen, measure

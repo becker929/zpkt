@@ -15,10 +15,10 @@ from tests.app.conftest import wait_for
 from tests.app.test_abilities import BPM, DOUBLE, READ_TEMPO, SET_TEMPO, batch
 from tests.app.test_ask_http import API, CONTRACTS, raw, script, start, text
 from tests.app.test_propose_tool import events, proposing, tap
+from zpkt.ableton_live import chain, newtrack
 from zpkt.app.ask import mcp, tools
 from zpkt.app.ask.gemini import is_app_tool
 from zpkt.app.ask.testing import Call, Hold
-from zpkt.ableton_live import chain, newtrack
 
 
 @pytest.fixture(autouse=True)

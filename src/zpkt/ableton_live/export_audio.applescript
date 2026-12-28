@@ -7,7 +7,7 @@
 -- pixel-guessing needed there. `cliclick` is still used for the native Save
 -- panel's filename field, which has no name/description to target directly.
 --
--- Usage (hands.live.render.export runs it; `zpkt ableton_live export` from a shell):
+-- Usage (zpkt.ableton_live.render.export runs it; `zpkt ableton_live export` from a shell):
 --   osascript export_audio.applescript <absOutPath> [fileType] [bitDepth] [sampleRate] [lengthBars] [trackMode] [startBar] [pace]
 --
 --   item 1  absOutPath   REQUIRED absolute path, e.g. /tmp/render.wav
@@ -101,7 +101,7 @@ property wantText : "" -- what a text field must hold for `ready` to say yes
 property wantFolder : "" -- the folder the Save panel must show
 
 -- This script moves the physical pointer (cliclick on the Save panel). Its caller,
--- hands.live.render.export, parks the pointer on the main display afterwards, on
+-- zpkt.ableton_live.render.export, parks the pointer on the main display afterwards, on
 -- success and on error alike.
 on run argv
 	return my doExport(argv)

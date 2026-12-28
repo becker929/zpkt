@@ -37,7 +37,7 @@ from zpkt.audio.meters import loudness as L
 from zpkt.audio.meters import spectrum as S
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-FIXTURES = os.path.join(ROOT, "ears", "mlab", "calibration", "fixtures")
+FIXTURES = os.path.join(ROOT, "audio", "mlab", "calibration", "fixtures")
 
 
 def fingerprint(y: np.ndarray) -> dict:

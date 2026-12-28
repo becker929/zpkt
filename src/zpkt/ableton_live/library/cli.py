@@ -1,6 +1,6 @@
 """`zpkt ableton_live library`: the library of WIP tracks, read-only.
 
-hands library inventory [--root DIR ...] [--exports DIR ...] [--records FILE] [--measure] [--json | --markdown]
+zpkt ableton_live library inventory [--root DIR ...] [--exports DIR ...] [--records FILE] [--measure] [--json | --markdown]
 """
 
 from __future__ import annotations

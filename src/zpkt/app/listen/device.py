@@ -17,9 +17,9 @@ import threading
 import time
 from collections.abc import Callable
 
+from zpkt.ableton_live.listen import CONTROL_PORT, DEFAULT_RATE, LISTEN_PORT, ListenSource
 from zpkt.app.connections import open_listen_sockets
 from zpkt.app.listen.capture import Unavailable
-from zpkt.ableton_live.listen import CONTROL_PORT, DEFAULT_RATE, LISTEN_PORT, ListenSource
 
 NAME = "live device"
 CONNECT_WAIT_S = 1.5  # how long the device is given to connect: it hears "/listen 1" about once a second

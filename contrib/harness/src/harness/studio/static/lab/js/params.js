@@ -2,7 +2,7 @@
 //
 // data/params.json lists them. Each one:
 //   id       short name used everywhere on the page ("kick.drive")
-//   live     the knob in Live, as hands names it: "track|device|param" (null for an arrangement choice)
+//   live     the knob in Live, as zpkt.ableton_live names it: "track|device|param" (null for an arrangement choice)
 //   stage    collage | arrange | kick | mix
 //   group    the rack it sits in on its stage
 //   label    what the control says

@@ -1,6 +1,6 @@
 """A song from panels: each panel's riff, looped over the sections it plays in, laid out in the arrangement.
 
-    hands song make --spec '{"name": "night-drive", "tempo": 124, "sections": [
+    zpkt ableton_live song make --spec '{"name": "night-drive", "tempo": 124, "sections": [
         {"name": "intro", "bars": 8, "parts": ["nd-pad"]},
         {"name": "drop", "bars": 16, "parts": ["nd-pad", "nd-bass", "nd-kick"]}]}'
 
@@ -142,7 +142,7 @@ def _text(song: dict[str, Any], result: dict[str, Any]) -> str:
         song["renders"][-1],
         "```",
         "",
-        f'To balance it: hands panel make --spec \'{{"name": "{song["name"]}-mix", "song": "{song["name"]}", "bars": [1, 8], '
+        f'To balance it: zpkt ableton_live panel make --spec \'{{"name": "{song["name"]}-mix", "song": "{song["name"]}", "bars": [1, 8], '
         f'"faders": ["panel NAME", ...]}}\', then `zpkt ableton_live song render {song["name"]}`.',
     ]
     return "\n".join(lines)

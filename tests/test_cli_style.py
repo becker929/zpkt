@@ -16,8 +16,8 @@ from zpkt.cli import live_invocation, plain_help
 def usage_of(args: list[str]) -> str:
     from zpkt.ableton_live.cli import app
 
-    hands = typer.main.get_group(app)
-    rest, prog = live_invocation(args, list(hands.commands), list(hands.commands["live"].commands))  # type: ignore[attr-defined]
+    group = typer.main.get_group(app)
+    rest, prog = live_invocation(args, list(group.commands), list(group.commands["ableton_live"].commands))  # type: ignore[attr-defined]
     result = CliRunner().invoke(app, [*rest, "--help"], prog_name=prog)
     assert result.exit_code == 0, result.output
     return result.output
@@ -45,12 +45,12 @@ def test_state_and_als_reads_take_json():
         assert "--json" in usage_of(words), words
 
 
-def test_audio_help_names_zpkt_audio_not_ears():
+def test_audio_help_names_zpkt_audio():
     from zpkt.audio import cli
 
     out = CliRunner().invoke(cli.app, ["--help"], prog_name="zpkt audio").output
-    assert "zpkt audio" in out and "ears: measure" not in out
-    assert cli.program() in ("zpkt audio", "ears")
+    assert "zpkt audio" in out
+    assert cli.program() == "zpkt audio"
 
 
 def test_help_is_plain_when_piped_or_no_color():

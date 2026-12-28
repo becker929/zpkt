@@ -45,7 +45,7 @@ def room_for(out_dir: Path, estimate_bytes: int, *, free: Callable[[Path], int] 
         stop(
             f"export refused: only {sweep.size(have)} is free on the disk of {out_dir}, and this render needs "
             f"{sweep.size(need)} (twice its size, at least {sweep.size(MIN_FREE_BYTES)}). Free some space "
-            "(`zpkt ableton_live sweep` shows what hands can delete) and render again"
+            "(`zpkt ableton_live sweep` shows what zpkt.ableton_live can delete) and render again"
         )
 
 

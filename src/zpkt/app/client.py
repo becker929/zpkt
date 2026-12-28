@@ -1,7 +1,7 @@
 """The client of the app: how a program that is not the app asks it to do something with Live.
 
 Standard library only, and no Live code: it sends JSON to the API (zpkt.app.adapters.api) and returns what came
-back. The `zpkt` command, music-bot's booth and zpkt-demo use it (docs/app-clients.md). Where the app is comes from
+back. The `zpkt` command and zpkt-demo use it (docs/app-clients.md). Where the app is comes from
 `ZPKT_APP_URL` (default http://127.0.0.1:8984); the token from the caller's own token file (zpkt.app.token). The
 app stamps each call by the token, so a caller is who its token file says.
 

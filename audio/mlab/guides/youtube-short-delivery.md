@@ -22,9 +22,9 @@
 ## Check before upload
 
 ```
-python3 -m mlab premaster audio/inbox/HW002_short_master.wav   # expect WARN on PLR only: it is a master
-python3 -m mlab deliver   audio/inbox/HW002_short_master.wav   # no codec overs; YouTube gain near 0
-python3 -m mlab measure   audio/inbox/HW002_short_master.wav --codecs
+zpkt audio premaster audio/inbox/HW002_short_master.wav   # expect WARN on PLR only: it is a master
+zpkt audio deliver   audio/inbox/HW002_short_master.wav   # no codec overs; YouTube gain near 0
+zpkt audio measure   audio/inbox/HW002_short_master.wav --codecs
 ```
 
 ## Check after upload (closes the loop on the platform model)

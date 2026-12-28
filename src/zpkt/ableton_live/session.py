@@ -68,7 +68,7 @@ def _loaded_file() -> Path:
 def _remember(name: str) -> None:
     """Note the set file's mtime as Live now holds it (just opened, or just saved by Live).
 
-    Kept on disk, not in memory: each `hands` command is its own process, and the next one is the
+    Kept on disk, not in memory: each `zpkt ableton_live` command is its own process, and the next one is the
     one that saves over the set.
     """
     record = _loaded_file()
@@ -325,7 +325,7 @@ def save(name: str | None = None, *, timeout_s: float = 30.0) -> bool:
 
 def front_set() -> tuple[str, bool]:
     """The open set's name, and whether it is a guess: Live's window title, else (the window on another Space, full
-    screen) the set hands last saw Live open or save, which each `zpkt ableton_live live ...` command keeps on disk. Guard if
+    screen) the set zpkt.ableton_live last saw Live open or save, which each `zpkt ableton_live ...` command keeps on disk. Guard if
     there is neither."""
     try:
         if title := ui.front_title():
@@ -337,7 +337,7 @@ def front_set() -> tuple[str, bool]:
     except (FileNotFoundError, ValueError):
         seen = {}
     if not seen:
-        stop("Live shows no set, and hands has not seen one opened or saved")
+        stop("Live shows no set, and zpkt.ableton_live has not seen one opened or saved")
     return max(seen, key=seen.get), True
 
 

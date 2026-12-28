@@ -58,7 +58,7 @@ Nothing is locked, in the spirit of the spine (`contrib/docs/design/studio-agent
     git.
 - **Sounds:** Live's own instruments, devices and packs only (look for the Lost and Found pack: instruments made from
   found objects). No purchased reference audio and nothing from Anthony's library.
-- **Live discipline** (`hands`):
+- **Live discipline** (`zpkt ableton_live`):
   - one checked step at a time;
   - `zpkt ableton_live modals` / `zpkt ableton_live check` before each step;
   - short LOM calls;
@@ -128,7 +128,7 @@ The music agent's account of SH001 as rendered (15 October 2026). The recipe is 
   heard), so they are as they were; the 18 combos with bass 1 or 3 were re-rendered. Probing and
   listening stand-ins: spectrograms, band shares and per-bar chroma against the chords (the beds put 83-93 % of their
   pitched energy on chord tones), since the agent cannot hear the renders.
-- **Gotchas:** two macOS permission prompts sat over Live all night and took every keystroke, so hands' export
+- **Gotchas:** two macOS permission prompts sat over Live all night and took every keystroke, so zpkt.ableton_live's export
   script could not type; `liveops.py` exports and saves through the menu bar and accessibility only (see its
   docstring). Live keeps one note per pitch and start (duplicates are dropped before writing). Selecting Main by LOM
   can silently fail right after a view change, and a device load then lands on another track (the selection is now

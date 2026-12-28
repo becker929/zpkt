@@ -1,6 +1,6 @@
 # zpkt.ableton_live: drive Ableton Live
 
-`zpkt.ableton_live` (until 24 Nov 2026 the `hands` package; `hands` still works as a command and an import) turns intent into changes in Ableton Live 12 and audio out of it. It is a library first
+`zpkt.ableton_live` (until 24 Nov 2026 the `zpkt ableton_live` package; `zpkt ableton_live` still works as a command and an import) turns intent into changes in Ableton Live 12 and audio out of it. It is a library first
 (set knobs in the open set, export a short loop, pack several variants into one render) and a CLI
 for shells, agents and hotkeys.
 
@@ -88,7 +88,7 @@ tailnet). Answer the problem by its kind (the `kind` in watch.json):
 | Kind | What it means | What to do |
 |---|---|---|
 | `prompt` | A macOS prompt (UserNotificationCenter, CoreServicesUIAgent, SecurityAgent, universalAccessAuthWarn, CoreLocationAgent) or another app's alert is in front of Live. It takes the keys meant for Live, and some freeze Live. `session.check` stops every step until it is gone. | It is Anthony's to answer: a permission is his decision. Read it (screenshot) and answer it at the rig, or by computer use when Anthony says which answer. Never send Return or Escape blind. |
-| `rig`: Live is not running / does not answer hands | Live crashed, quit, or its Remote Script is silent (a hang, or a modal such as a Save panel wedging its main thread). | `zpkt ableton_live rig check`; if nothing holds Live, `zpkt ableton_live rig reset` (it saves first). A Live that is drawn but frozen: screenshot, then a person decides about Force Quit. |
+| `rig`: Live is not running / does not answer zpkt.ableton_live | Live crashed, quit, or its Remote Script is silent (a hang, or a modal such as a Save panel wedging its main thread). | `zpkt ableton_live rig check`; if nothing holds Live, `zpkt ableton_live rig reset` (it saves first). A Live that is drawn but frozen: screenshot, then a person decides about Force Quit. |
 | `rig`: Live shows N dialog(s) | One of Live's own message boxes (named in its Log.txt) or a dialog is open. | `zpkt ableton_live rig reset --level soft` answers the plain ones; read any other in a screenshot first (`learn-tutorial` recovery.md, unnamed-dialog). |
 | `rig`: no audio output device / playhead does not move / macOS cannot play | Live is silent: renders would be silent too. | `zpkt ableton_live rig output NAME`, or `zpkt ableton_live rig reset`. A TV that is off as the default output is harmless when Live plays through the speakers. |
 | `rig`: busy / leftover Render tracks / an interrupted command | A command holds Live, or a killed one left changes. | Wait for the holder; otherwise `zpkt ableton_live rig reset --level soft` puts the notes back. |
@@ -116,7 +116,7 @@ tailnet). Answer the problem by its kind (the `kind` in watch.json):
 | `export.py` | `export(client, out, start, length, *, method="keys"\|"menu", staging=None, ...)`: both ways through the Export dialog; `export_by_menu` (no keystrokes, Main), `save_as(folder, name, *, project=True)`, `SavePanel(reach="where_popup"\|"go_to_folder")` |
 | `render.py` | `export(...)`, the keystroke method (`export_audio.applescript`). `pace="quick"` asks the dialogs whether they are ready where the default `"steady"` waits a fixed time after each step: 5 s for an export that took 10 s, and a quick try that is unsure gives up without saving and is tried again steady. `stored=True` says the set's file stores the range as its time selection (a set just opened offers its dialog that selection, not the loop brace or the last clip's end): nothing is selected, the script checks the range the dialog offers and exports nothing if it differs, and the next try selects as always. `zpkt.daw` uses it; everything else is steady until it has proved itself there (a give-up leaves `export_quick_gave_up` in `bench.jsonl`) |
 | `bounce.py` | one file for the mix or for one track, group or return: `facts(live, stop_playing=False)` (tempo, bar, song end, loop, tracks with kind, solo and mute, in one call) and `bounce(live, out, start_beat, length_beats, track=None, bits=24)` (one export, the file under the name asked for) |
-| `ops.py` | `LiveOps(client, staging=None, save_panel=SavePanel())`: `run`, `guard`, `setp` and `mixer` in shown units, `params`, `load_item`, `select_track`, `devices`, `export`, `save_as`, for scripts that build and render sets (the arranger, the mix desk; outside zpkt, the music bot's booth) |
+| `ops.py` | `LiveOps(client, staging=None, save_panel=SavePanel())`: `run`, `guard`, `setp` and `mixer` in shown units, `params`, `load_item`, `select_track`, `devices`, `export`, `save_as`, for scripts that build and render sets (the arranger, the mix desk) |
 | `timeops.py` | `select(client, start, length)` (when Edit > Select Loop stays grey it brings Live to the front and selects again), `delete`, `duplicate`, `copy`, `paste`, each checked by where the song ends |
 | `record.py` | `record_arrangement` (writes `<take>.timing.json`), `record_via_resampling`: real-time takes |
 | `panel.py` (+ `riff`, `panel_render`, `panel_blocks`, `mix`, `versions`, `song`) | `zpkt ableton_live panel` and `zpkt ableton_live song`: instrument and mix panels, grids of versions, songs over sections; `panel_blocks` prints what Zpkt web reads |
@@ -159,22 +159,6 @@ Knob values are in the .als's units (the parameter's Manual), as in probe kits a
 panels and the mix desk use Live's raw values instead. `units.UNITS` converts to the LOM's units and only holds conversions measured on
 real devices; a knob without one is refused rather than guessed.
 
-## Module map
-
-Every module of the old `hands` package is now `zpkt.ableton_live`'s, and `hands.live.*` is flattened into it. The old
-names still import, and give the same module (`zpkt._aliases`):
-
-| Old | New |
-|---|---|
-| `hands.<module>` (`hands.config`, `hands.als.file`, `hands.library.inventory`, `hands.testing.fakelive`, ...) | `zpkt.ableton_live.<module>` |
-| `hands.live.<module>` (`hands.live.state`, `hands.live.transport`, `hands.live.inlive.tracks`, ...) | `zpkt.ableton_live.<module>` |
-| `zpkt.ableton_live.live_cli` (`zpkt ableton_live live ...`) | `zpkt.ableton_live.live_cli` (`hands.cli`, the whole `hands` command, stays `zpkt.ableton_live.cli`) |
-| `ableton_live/remote_scripts/` | `src/zpkt/ableton_live/remote_scripts/` |
-| `ableton_live/tests/` | `tests/ableton_live/` |
-| `ears.<module>`, `ears.meters.<module>`, `mlab.<module>` | `zpkt.audio.<module>`, `zpkt.audio.meters.<module>` ([its README](../audio/README.md)) |
-
-The commands keep their names: `hands` is `zpkt ableton_live`, `ears` is `zpkt audio`, and `mlab` stays.
-
 ## Rig settings
 
 What differs per Mac stays out of the repo. With no file and no variables set, everything lives
@@ -186,7 +170,7 @@ Unknown keys are refused; `plans_dir`, retired with `zpkt ableton_live plan`, is
 |---|---|---|---|
 | `live_app` | `ZPKT_LIVE_APP` | `Ableton Live 12 Suite` | `open -a`, quit, restart |
 | `live_port` | `ZPKT_LIVE_PORT` | `16619` | the Remote Script's port, for every client and `--port` default; a test points it at a `FakeLive` |
-| `sets_dir` | `ZPKT_SETS_DIR` | `~/Music/zpkt/sets` | the Live sets hands opens, copies and saves (named without `.als`); must be a Live Project folder |
+| `sets_dir` | `ZPKT_SETS_DIR` | `~/Music/zpkt/sets` | the Live sets zpkt.ableton_live opens, copies and saves (named without `.als`); must be a Live Project folder |
 | `data_dir` | `ZPKT_DATA_DIR` | `~/Music/zpkt/data` | probe kits (`kits/`), batch renders, `bench.jsonl` |
 | `renders_dir` | `ZPKT_RENDERS_DIR` | `~/Music/zpkt/renders` | where `zpkt ableton_live export NAME` writes a bare file name |
 | `set_prefixes` | `ZPKT_SET_PREFIXES` (comma-separated) | `["zpkt_"]` | sets the guards accept as ours; new kit and batch sets get the first |
@@ -204,7 +188,7 @@ set_prefixes = ["MyProject_pp_", "MyProject_v_"]
 
 ## CLI
 
-Each of these is also `hands ...` (`zpkt ableton_live ping` is `zpkt ableton_live ping`). A command that changes Live goes through
+Each of these is also `zpkt.ableton_live ...` (`zpkt ableton_live ping` is `zpkt ableton_live ping`). A command that changes Live goes through
 `zpkt app` and refuses when it is not running; `--direct` skips the app and is not recorded.
 
 ```bash
