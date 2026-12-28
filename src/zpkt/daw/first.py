@@ -21,7 +21,8 @@ place. So that place is made first, from a bar before it (`stretch`), and only i
 in one bar. The stretch is made a little longer, until it has been the same as the song of before for `HOLD_S`, in what
 goes out and in every plug-in. Then the song is that of before with the stretch in it. Its plug-ins hear the edit once
 nobody waits (`render.Render.catch_up`), and the song is proved as every quick one is (`keep.Prover`). Where it does
-not go on as before, nothing of the stretch goes into the cache, and the song is rendered as if it had never been.
+not go on as before, it is played on to the song's end in the same way, all plug-ins at once, each a little behind the
+one before it. Only if some device had not run in is the song rendered as if the stretch had never been.
 """
 
 from __future__ import annotations

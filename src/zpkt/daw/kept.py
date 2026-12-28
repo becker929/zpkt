@@ -28,8 +28,15 @@ the music (Dist COLDFIRE), so stretches start in one where there is one near. Wh
 time (`plugins.json`).
 
 An output that is the old one again to within `TRIM_DB` keeps the old samples, and an input that differs from the
-last one by less than `HEARD_AS_ONE` is the last one. So a
-rounding of the last bit is not a change for every plug-in after it.
+last one by less than `HEARD_AS_ONE` is the last one. So a rounding of the last bit is not a change for every plug-in
+after it.
+
+**Where that is not exact enough.** Some distortions turn a change of the last bit into one of -50 dB, much later in
+the song too (Dist COLDFIRE in HW003). In such a plug-in's chain and in all that comes before it nothing is rounded:
+a stretch is joined only where it is the same to `EXACT_JOIN_DB` (`Seat.exacting`, `keep.House.exacting`), and the
+rest plays on to the song's end. Which plug-ins do that is found out by the first proof that shows a difference
+(`touchy`). Also, what is held after a render made of stretches is made once more in one piece while nobody waits
+(`KeptPlugin.afresh`): the next edit starts from there, and what a join left would stay in every one after it.
 
 **Knobs.** A parameter the song moves (`moves`, a set's envelopes; one that holds still is an envelope of one point)
 is a change like any other: rendering starts at the mark before the first place where its value is another one, and a

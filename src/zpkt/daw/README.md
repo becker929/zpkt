@@ -684,6 +684,11 @@ How one plug-in works:
   what they heard in a pause.
 - **A rounding is not a change.** Input within -140 dB of the last one counts as the last one. Output within -120 dB
   of the old one keeps the old samples. Else the last bit of one plug-in would make every plug-in after it start over.
+- **Before some distortions nothing is rounded.** Dist COLDFIRE can turn a change of the last bit into one of -50 dB.
+  The first proof finds such a plug-in, and `plugins.json` keeps its name. In its chain and before it, only sound that
+  matches to -200 dB is joined.
+- **What it holds is made exact while nobody waits.** After a render made of stretches it hears the song once more in
+  one piece. The next edit starts from there.
 - **Its first render is checked.** The plug-in itself plays the first ten seconds of sound once more. If its copy
   sounds different, it is rendered in one piece from then on.
 - **An instrument is not cut.** Which voice plays a note can hang on every note before it. After an edit it plays
