@@ -488,6 +488,20 @@ class Writer(livepatch.Builder):
 
     # ---- the whole ---------------------------------------------------------------------------------------------------
 
+    def _whole_paths(self) -> None:
+        """A set written into another folder: its files are found by their whole path. One that the source set
+        names from its own folder (Live then looks beside the set first, and here finds nothing: every sample
+        "could not be opened", 28 December 2026) is named by where it is."""
+        for ref in self.tree.iter("FileRef"):
+            kind, relative, path = ref.find("RelativePathType"), ref.find("RelativePath"), ref.find("Path")
+            if kind is None or relative is None or path is None or kind.get("Value") != "3":
+                continue
+            beside = self.source.parent / relative.get("Value", "")
+            if not Path(path.get("Value", "")).is_file() and beside.is_file():
+                path.set("Value", str(beside))
+            kind.set("Value", "0")
+            relative.set("Value", "")
+
     def write(self, out: Path, substitutes: bool = False) -> Path:
         out = Path(out).expanduser()
         if out.suffix != ".als":
@@ -532,6 +546,8 @@ class Writer(livepatch.Builder):
                 )
         _set(self.live, "NextPointeeId", self.next_id + 1)
         out.parent.mkdir(parents=True, exist_ok=True)
+        if out.parent.resolve() != self.source.parent.resolve():
+            self._whole_paths()
         als.save(self.tree, out, overwrite=False)
         report = als.check(str(out))
         if report.problems:
