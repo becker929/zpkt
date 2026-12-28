@@ -4,7 +4,8 @@
     zpkt daw list                  the projects on this rig
     zpkt daw plan PROJECT          what the engine does itself and what it still asks of Live
     zpkt daw render PROJECT        render Main (or --track NAME ...) over --start/--end beats
-    zpkt daw set PROJECT EDIT ...  edit the project ("Fills 4.volume=-6dB", "Kick bus/desk Sat.on=false"); --clear
+    zpkt daw set PROJECT EDIT ...  edit the project ("Fills 4.volume=-6dB", "Kick bus/desk Sat.on=false"), its clips
+                                   too ("Hats: move 16 32 to 48", "Bass: notes 32 36 36@0+0.5"; edits.py); --clear
     zpkt daw check PROJECT         our sound against Live's: --song (Main and every stem against Live's own export),
                                    --warm (each stage of Live's again from the cache's files, as after an edit),
                                    --plugins (each hosted plug-in) or --track NAME ...
@@ -93,8 +94,10 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     c.add_argument("--workers", type=int, help="plug-in chains rendered at once (default: the cores, less two)")
     span(c)
-    c = project_command("set", "edit the project: a fader, a balance, a send, a switch (see edits.py)")
-    c.add_argument("edit", nargs="*", help='"<track>.<field>=<value>" or "<track>/<device>.on=false"')
+    c = project_command("set", "edit the project: a fader, a balance, a send, a switch, the clips (see edits.py)")
+    c.add_argument(
+        "edit", nargs="*", help='"<track>.<field>=<value>", "<track>/<device>.on=false" or "<track>: cut 16 32"'
+    )
     c.add_argument("--clear", action="store_true", help="drop every edit: import the set again as it is")
     c = project_command("check", "compare our sound with Live's and keep the verdicts")
     c.add_argument("--song", action="store_true", help="Main and every stem against Live's own export of the set")
@@ -197,6 +200,10 @@ def _set(args: argparse.Namespace) -> int:
     if args.clear:
         project = _again(project, keep_edits=False)
     edits.keep(project, args.edit)
+    for line in args.edit:  # "<track>: clips" asks what the track holds now
+        hit = edits.ARRANGE.match(line)
+        if hit and hit["verb"] == "clips":
+            print(f"{hit['track']}:" + "".join(f"\n  {row}" for row in edits.listed(project.track(hit["track"]))))
     made = project.data.get("edits", [])
     print(f"{project.data['name']}: {len(made)} edit(s)" + "".join(f"\n  {line}" for line in made))
     return 0

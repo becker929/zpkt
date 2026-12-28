@@ -1154,3 +1154,31 @@ def test_a_fader_edit_that_cannot_be_heard_is_said(project: Project) -> None:
     assert heard[0] == 0.0 and heard[1] > 0.7 and not [s for s in said if "not heard" in s]
     a.update(flags=["frozen"], volume=0.0, xml=project.put(_mixer_xml(0.0, 0.0)))
     assert [s for s in _stem(project, ["a.volume=0.5"])[1] if "raise it in Live" in s]
+
+
+def test_the_arrangement_is_edited_a_line_each(project: Project, tmp_path: Path) -> None:
+    import soundfile as sf
+
+    from zpkt.daw import edits
+    from zpkt.daw.render import expand_notes
+
+    file = tmp_path / "ramp.wav"
+    sf.write(file, np.linspace(0.0, 1.0, 4 * 44100, dtype=np.float32), 44100, subtype="FLOAT")  # 8 beats at 120
+    audio = {**project.track("a"), "name": "au", "id": 90, "kind": "audio", "clips": [], "devices": []}
+    midi = {**audio, "name": "mi", "id": 91, "kind": "midi"}
+    project.data["tracks"] += [audio, midi]
+    project.data["tempo"] = 120.0
+    project.save()
+    edits.keep(project, [f"au: audio 4 {file} gain=-6dB", "au: cut 6 8", "au: move 8 12 to 16", "au: clips"])
+    clips = project.track("au")["clips"]
+    assert [(c["start"], c["end"], c["from_s"], c["to_s"]) for c in clips] == [(4, 6, 0, 1), (16, 20, 2, 4)]
+    assert clips[0]["edge_out"] and clips[0]["gain"] == pytest.approx(0.501187) and project.track("au")["clips_edited"]
+    assert "au: clips" not in project.data["edits"] and len(edits.listed(project.track("au"))) == 2
+    edits.keep(project, ["mi: notes 0 4 60@0+1 64@3+2v90", "mi: copy 2 4 to 8", "mi: cut 0 1"])
+    assert expand_notes(project.track("mi")["clips"], 0.0, 12.0) == [[64, 3.0, 1.0, 90.0], [64, 9.0, 1.0, 90.0]]
+    looped = {"kind": "audio", "warped": True, "loop": True, "rel": 1.0, "from_s": 0.0, "to_s": 4.0, "start": 0.0,
+              "end": 16.0, "pitch": 0.0}  # fmt: skip
+    assert edits.part(looped, 5.0, 9.0, 120.0)["rel"] == 2.0  # five beats on, in a loop of four that began at 1
+    for bad in ("mi: audio 0 " + str(file), "au: move 1 2", "au: notes 0 4 x", "nobody: cut 0 1", "au: audio 0 no.wav"):
+        with pytest.raises(RuntimeError):
+            edits.change(project, bad)
