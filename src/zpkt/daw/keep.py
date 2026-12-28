@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.daw import drumrack, host, kept, render, runs, workers
-from zpkt.daw.model import Device
+from zpkt.daw.model import Device, Move
 
 SEATS = 40  # so many plug-ins are kept open at most; the one not used for the longest is closed first
 SHARE = 0.25  # nor do the songs they hold take more of the machine's memory than this
@@ -83,9 +83,8 @@ def later(work: Callable[[], object]) -> None:
 
 
 def keepable(devices: Sequence[Device]) -> bool:
-    """Can every plug-in of this chain be kept open? Not an Audio Unit (pedalboard has it), nor one with envelopes on
-    its parameters or its own switch: those chains are rendered by a process of their own, as without `zpkt daw
-    keep`."""
+    """Can every plug-in of this chain be kept open? Not an Audio Unit (pedalboard has it), nor one with an envelope
+    on its own switch: those chains are rendered by a process of their own, as without `zpkt daw keep`."""
     for device in devices:
         inside = [d for chain in device.get("parallel") or [] for d in chain]
         rack = device.get("rack")
@@ -93,8 +92,6 @@ def keepable(devices: Sequence[Device]) -> bool:
         if not keepable(inside):
             return False
         if device["kind"] not in (*KINDS, "live", "parallel"):
-            return False
-        if device["kind"] in KINDS and device.get("moves"):
             return False
         if device.get("switch") and device.get("native") is None:  # it is given pieces of the song, one after another
             return False
@@ -111,8 +108,8 @@ class Lent(host.Hosted):
 
     transport = True
 
-    def __init__(self, house: House, fx: kept.KeptPlugin) -> None:
-        self.house, self.fx, self.name, self.rate = house, fx, fx.name, fx.rate
+    def __init__(self, house: House, fx: kept.KeptPlugin, moves: Sequence[Move] = ()) -> None:
+        self.house, self.fx, self.name, self.rate, self.moves = house, fx, fx.name, fx.rate, moves
 
     @property
     def delay(self) -> int:  # type: ignore[override]
@@ -120,6 +117,7 @@ class Lent(host.Hosted):
         return self.fx.delay
 
     def run(self, audio: Any, **asked: Any) -> Any:
+        self.fx.moves, self.fx.lag = self.moves, self.lag
         return self.fx.run(audio, **asked)
 
     def did(self) -> dict[str, Any]:
@@ -162,7 +160,7 @@ class House:
             else:
                 del self._free[fx]
             self._out[fx] = (settings, self.place)
-            return Lent(self, fx)
+            return Lent(self, fx, device.get("moves") or ())
 
     def _make_room(self) -> None:
         room = SHARE * os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")

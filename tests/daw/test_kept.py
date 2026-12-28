@@ -14,7 +14,7 @@ import pytest
 
 from tests.daw import toy
 from zpkt.daw import host, kept
-from zpkt.daw.model import Device
+from zpkt.daw.model import Device, Move
 
 RATE, TEMPO, SONG_S = 44100, 120.0, 40
 
@@ -125,6 +125,44 @@ def test_what_it_holds_is_checked_against_a_render_in_one_piece(built: Path, tmp
     found = fx.check()
     assert found["worst_s"] in (12.0, 12.5) and found["apart_db"] > -60
     del held
+
+
+def knob(param: int, *points: list[float]) -> list[Move]:
+    return [{"path": None, "events": list(points), "step": False, "param": param, "range": [0.0, 1.0]}]
+
+
+@pytest.mark.parametrize("lag", [0, 700])  # with a delay before it, its first block is a short one
+def test_a_knob_is_turned_on_the_open_plug_in(built: Path, tmp_path: Path, keep: Keep, lag: int) -> None:
+    device = toy.device(built, tmp_path, feedback=0.2, motion=0.5, delay=2000)  # its motion runs from the start
+    fx, sound = keep(device), song()
+
+    def turn(moves: list[Move]) -> dict[str, Any]:
+        with host.open_device({**device, "moves": moves}, tmp_path, RATE) as fresh:
+            fresh.lag, fx.lag, fx.moves = lag, lag, moves
+            assert (kept.apart_db(play(fresh, sound), play(fx, sound)) or 0) < -90
+        return fx.last
+
+    turn([])
+    assert turn(knob(0, [0, 0.5]))["from"] == 0
+    assert turn(knob(0, [0, 0.4]))["stretches"] == 3  # from the marks of before, where its motion stands right
+    drawn = turn(knob(0, [0, 0.4], [40, 0.4], [40, 0.1], [44, 0.1], [44, 0.4]))  # beats 40 to 44 are 20 to 22 s
+    assert 15 * RATE <= drawn["from"] <= 20 * RATE and drawn["to"] <= 26 * RATE
+    shorter = turn(knob(0, [0, 0.4], [40, 0.4], [40, 0.1], [42, 0.1], [42, 0.4]))
+    assert 15 * RATE <= shorter["from"] <= 21 * RATE and shorter["to"] <= 25 * RATE
+    assert turn(knob(0, [0, 0.4], [40, 0.4], [40, 0.1], [42, 0.1], [42, 0.4]))["how"] == "nothing changed"
+    gone = turn([])  # a copy that has heard the envelope gets the saved value back
+    assert gone["stretches"] == 3 or lag  # behind a delay its blocks lie elsewhere now, and no copy is of use
+
+
+def test_a_parameter_stands_right_when_a_copy_goes_on() -> None:
+    before, after = [(0, 1, 0.5), (0, 2, 0.1), (100, 1, 0.7)], [(0, 1, 0.5), (200, 1, 0.9)]
+    now = kept.turned(after, before, 150, {1: 0.0, 2: 0.3})
+    assert now == [(0, 1, 0.5), (150, 1, 0.5), (150, 2, 0.3), (200, 1, 0.9)]
+    assert kept.told(now, 151) == {1: 0.5, 2: 0.3}
+    assert kept.moved(after, before, 1000) == (0, 1000)  # the second parameter is not moved any more
+    assert kept.moved(after, [(0, 1, 0.5)], 1000) == (200, 1000)
+    assert kept.moved([(0, 1, 0.5), (100, 1, 0.7), (300, 1, 0.5)], [(0, 1, 0.5)], 1000) == (100, 300)
+    assert kept.moved(after, after, 1000) is None
 
 
 def test_what_sounds_as_before_keeps_its_samples() -> None:

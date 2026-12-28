@@ -52,6 +52,7 @@ NAME_BYTES = 28  # a program's name in the parameter-style state a set keeps for
 _B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
 
 Event = tuple[int, bytes]  # a MIDI message and its frame, counted from the stage's first
+Change = tuple[int, int, float]  # a parameter's new value: the frame, the parameter, the value from 0 to 1
 Note = Sequence[float]  # pitch, start beat, length in beats, velocity; beats count from the stage's first frame
 
 
@@ -189,7 +190,7 @@ def param_steps(
 
 def param_changes(
     moves: Sequence[Move], frames: int, rate: float, tempo: float, start_beat: float, lag: int = 0
-) -> list[tuple[int, int, float]]:
+) -> list[Change]:
     """Every parameter envelope of a plug-in (`moves`: {"param": its number or id, "events": points}) as what the
     host tells the plug-in: (frame, parameter, value), in order (`param_steps`)."""
     out = []
@@ -233,10 +234,19 @@ class Hosted:
 
     def span(
         self, fed: np.ndarray | None, out: np.ndarray, begin: int, end: int, events: Sequence[Event], tempo: float,
-        start_beat: float,
+        start_beat: float, changes: Sequence[Change] = (), first: int = 0,
     ) -> None:  # fmt: skip
-        """A plug-in over frames `begin` to `end` of `fed`, raw, into the same frames of `out` (zpkt.daw.kept)."""
+        """A plug-in over frames `begin` to `end` of `fed`, raw, into the same frames of `out` (zpkt.daw.kept). Of
+        `events` and `changes` it is given those in there. The first block is `first` frames long, if that is not 0."""
         raise NotImplementedError
+
+    def played(self, moves: Sequence[Move]) -> list[Move]:
+        """A plug-in's parameter envelopes as this one takes them: those of parameters it has, from 0 to 1."""
+        return list(moves)
+
+    def saved(self, _param: int) -> float | None:
+        """What a parameter is by the saved state, from 0 to 1, where the plug-in can say it."""
+        return None
 
     def ready(self) -> None:
         """What a plug-in still does after the main run loop has turned, before it can be run."""
@@ -278,7 +288,13 @@ class HostedVst2(Hosted):
                 self.fx.set(i, value)
         self.pdc_rate = int(device.get("pdc_rate") or LIVE_DEVICE_RATE)
         self.delay = 0
-        self.moves = [m for m in device.get("moves") or [] if 0 <= int(m.get("param", -1)) < self.fx.params]
+        self.moves = self.played(device.get("moves") or [])
+
+    def played(self, moves: Sequence[Move]) -> list[Move]:
+        return [m for m in moves if 0 <= int(m.get("param", -1)) < self.fx.params]
+
+    def saved(self, param: int) -> float | None:
+        return self.fx.get(param)
 
     def plugins(self) -> list[Hosted]:
         return [self]
@@ -315,11 +331,12 @@ class HostedVst2(Hosted):
 
     def span(
         self, fed: np.ndarray | None, out: np.ndarray, begin: int, end: int, events: Sequence[Event], tempo: float,
-        start_beat: float,
+        start_beat: float, changes: Sequence[Change] = (), first: int = 0,
     ) -> None:  # fmt: skip
         self.fx.process(
-            fed, frames=out.shape[1], midi=events, tempo=tempo, start_beat=start_beat, span=(begin, end), out=out
-        )
+            fed, frames=out.shape[1], midi=events, tempo=tempo, start_beat=start_beat, changes=changes, first=first,
+            span=(begin, end), out=out,
+        )  # fmt: skip
 
     def close(self) -> None:
         self.fx.close()
@@ -337,15 +354,18 @@ class HostedVst3(Hosted):
         self.is_instrument = self.fx.is_instrument
         if state:
             self.fx.set_state(state)
-        moves: list[Move] = [m for m in device.get("moves") or [] if int(m.get("param", -1)) >= 0]
-        for i, move in enumerate(moves):
+        self.moves = self.played(device.get("moves") or [])
+
+    def played(self, moves: Sequence[Move]) -> list[Move]:
+        found = [m for m in moves if int(m.get("param", -1)) >= 0]
+        for i, move in enumerate(found):
             # An envelope's values are on the plug-in's own scale (-1 to 1, 0.2 to 5: only the plug-in can say what
             # that is from 0 to 1), and Live draws its line between two points from 0 to 1, not on that scale
             # (kHs Transient Shaper's Speed, a logarithm: exact so, -25 dB from Live the other way).
             if list(move.get("range") or [0.0, 1.0]) != [0.0, 1.0]:
                 points = [[beat, self.fx.normalized(int(move["param"]), value)] for beat, value in move["events"]]
-                moves[i] = {**move, "events": points}
-        self.moves = moves
+                found[i] = {**move, "events": points}
+        return found
 
     def plugins(self) -> list[Hosted]:
         return [self]
@@ -383,12 +403,13 @@ class HostedVst3(Hosted):
 
     def span(
         self, fed: np.ndarray | None, out: np.ndarray, begin: int, end: int, events: Sequence[Event], tempo: float,
-        start_beat: float,
+        start_beat: float, changes: Sequence[Change] = (), first: int = 0,
     ) -> None:  # fmt: skip
         notes = [(frame, data[1], float(data[2]), data[0] == 0x90) for frame, data in events]
         self.fx.process(
-            fed, frames=out.shape[1], notes=notes, tempo=tempo, start_beat=start_beat, span=(begin, end), out=out
-        )
+            fed, frames=out.shape[1], notes=notes, tempo=tempo, start_beat=start_beat, changes=changes, first=first,
+            span=(begin, end), out=out,
+        )  # fmt: skip
 
     def close(self) -> None:
         self.fx.close()
