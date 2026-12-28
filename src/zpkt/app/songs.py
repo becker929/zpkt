@@ -21,18 +21,42 @@ import re
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from zpkt.ableton_live import config, export, openset, session, ui
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Command, Reply
 
 if TYPE_CHECKING:
+    from zpkt.ableton_live.transport import McpTransport
     from zpkt.app.bus import Bus
-    from zpkt.app.desk import Desk
 
 PREFIX = "song_"
 MAX_TITLE = 48
+
+
+class OpenSong(Protocol):
+    """The song the app is on, and what has to follow when that is another one. This is all that the commands here
+    and the projects' (zpkt.app.projects) use of the desk."""
+
+    @property
+    def set_name(self) -> str: ...
+
+    @property
+    def home_set(self) -> str:
+        """The set the mix desk's own pages and references were made for."""
+
+    @property
+    def conn(self) -> McpTransport: ...
+
+    def use_song(self, name: str) -> None:
+        """Move the app onto this set."""
+
+    def push_app(self, msg: dict[str, Any]) -> None:
+        """Tell every open page something."""
+
+    def forget_arrangement(self) -> None:
+        """The clips are read again: the set is not what it was."""
 
 
 def index_file() -> Path:
@@ -116,8 +140,8 @@ def is_desk_song(name: str, home: str, path: Path | None = None) -> bool:
     return bool(e and e.get("desk"))
 
 
-def listing(desk: Desk) -> dict[str, Any]:
-    """The songs the app knows, newest file first, with the one the desk is on."""
+def listing(front: str) -> dict[str, Any]:
+    """The songs the app knows, newest file first, with the one the desk is on (`front`)."""
     data = read_index()
     rig = config.rig()
     rows = []
@@ -125,9 +149,9 @@ def listing(desk: Desk) -> dict[str, Any]:
         f = rig.set_path(s["name"])  # in its project's folder, or in sets_dir
         if not f.exists():
             continue
-        rows.append({**s, "modified": f.stat().st_mtime, "current": s["name"] == desk.settings.set_name})
+        rows.append({**s, "modified": f.stat().st_mtime, "current": s["name"] == front})
     rows.sort(key=lambda r: -r["modified"])
-    return {"current": desk.settings.set_name, "songs": rows}
+    return {"current": front, "songs": rows}
 
 
 # ---- the steps in Live ----------------------------------------------------------------------------------------------
@@ -174,8 +198,8 @@ def _answers(conn: Any) -> bool:
 
 
 # ---- the commands ---------------------------------------------------------------------------------------------------
-def song_list(desk: Desk, cmd: Command) -> Reply:
-    return 200, listing(desk)
+def song_list(song: OpenSong, cmd: Command) -> Reply:
+    return 200, listing(song.set_name)
 
 
 def default_set() -> Path | None:
@@ -233,7 +257,7 @@ def live_app_dir() -> Path:
     return app if app.is_absolute() else Path("/Applications") / f"{app.name.removesuffix('.app')}.app"
 
 
-def song_new(desk: Desk, cmd: Command) -> Reply:
+def song_new(song: OpenSong, cmd: Command) -> Reply:
     title = clean_title(cmd.args.get("title"))
     name = file_name(title)
     rig = config.rig()
@@ -255,21 +279,21 @@ def song_new(desk: Desk, cmd: Command) -> Reply:
 
             rig.sets_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(template, rig.set_path(name))
-            session.open_set(desk.conn, name, save_current=True)
+            session.open_set(song.conn, name, save_current=True)
         else:
-            _new_empty_set(desk.conn)
+            _new_empty_set(song.conn)
             export.save_as(rig.sets_dir, name, project=False)
     except (session.Guard, ui.UiError, OSError) as exc:
         return 409, {"error": str(exc)}
     remember(name, title, desk=False)
-    desk.use_song(name)
-    return 200, {"ok": True, "name": name, "title": title, **listing(desk)}
+    song.use_song(name)
+    return 200, {"ok": True, "name": name, "title": title, **listing(song.set_name)}
 
 
-def song_save(desk: Desk, cmd: Command) -> Reply:
+def song_save(song: OpenSong, cmd: Command) -> Reply:
     front = _front()
-    if front != desk.settings.set_name:
-        return 409, {"error": f"Live has {front or 'an unsaved set'} open, not {desk.settings.set_name}"}
+    if front != song.set_name:
+        return 409, {"error": f"Live has {front or 'an unsaved set'} open, not {song.set_name}"}
     try:
         saved = session.save(front)
     except session.Guard as exc:
@@ -277,71 +301,71 @@ def song_save(desk: Desk, cmd: Command) -> Reply:
     return 200, {"ok": True, "saved": saved, "name": front}
 
 
-def song_save_as(desk: Desk, cmd: Command) -> Reply:
+def song_save_as(song: OpenSong, cmd: Command) -> Reply:
     title = clean_title(cmd.args.get("title"))
     name = file_name(title)
     rig = config.rig()
     if rig.set_path(name).exists():
         raise BadRequest(f"there is a song called {title} already; choose another name")
-    was = desk.settings.set_name
+    was = song.set_name
     try:
         export.save_as(rig.sets_dir, name, project=False)
     except (session.Guard, ui.UiError) as exc:
         return 409, {"error": str(exc)}
-    remember(name, title, desk=is_desk_song(was, desk.home_set))
+    remember(name, title, desk=is_desk_song(was, song.home_set))
     from zpkt.app import line_commands
 
     line_commands.copy(was, name)  # a new version starts with the timeline it was saved from
-    desk.use_song(name)
-    return 200, {"ok": True, "name": name, "title": title, **listing(desk)}
+    song.use_song(name)
+    return 200, {"ok": True, "name": name, "title": title, **listing(song.set_name)}
 
 
-def song_open(desk: Desk, cmd: Command) -> Reply:
+def song_open(song: OpenSong, cmd: Command) -> Reply:
     name = str(cmd.args.get("name") or "").removesuffix(".als")
     if entry(read_index(), name) is None:
         raise BadRequest(f"no song called {name}")
     if _front() == name:  # Live will not reload the set it has: the desk just follows it
-        desk.use_song(name)
+        song.use_song(name)
         remember(name)
-        return 200, {"ok": True, "name": name, "seconds": 0.0, **listing(desk)}
+        return 200, {"ok": True, "name": name, "seconds": 0.0, **listing(song.set_name)}
     discard = cmd.args.get("unsaved") == "discard"  # the caller chose to drop the front set's unsaved changes
     was = _front() if discard else None
-    desk.push_app({"t": "busy", "what": "Opening"})  # every page's Songs sheet waits, not only the one that asked
+    song.push_app({"t": "busy", "what": "Opening"})  # every page's Songs sheet waits, not only the one that asked
     try:
-        seconds = session.open_set(desk.conn, name, save_current=not discard)
+        seconds = session.open_set(song.conn, name, save_current=not discard)
     except session.Unsaved as exc:
         return 409, {"error": str(exc), "unsaved": exc.front}
     except session.Guard as exc:
         return 409, {"error": str(exc)}
     finally:
-        desk.push_app({"t": "busy", "what": ""})
+        song.push_app({"t": "busy", "what": ""})
     remember(name)
-    desk.use_song(openset.open_set_name(desk.conn) or name)
+    song.use_song(openset.open_set_name(song.conn) or name)
     dropped = {"unsaved_dropped": was or "an unsaved set"} if discard else {}  # any changes it had are gone
-    return 200, {"ok": True, "name": name, "seconds": round(seconds, 2), **dropped, **listing(desk)}
+    return 200, {"ok": True, "name": name, "seconds": round(seconds, 2), **dropped, **listing(song.set_name)}
 
 
-def song_reload(desk: Desk, cmd: Command) -> Reply:
+def song_reload(song: OpenSong, cmd: Command) -> Reply:
     """Open the song Live has in front again from its file, after the file was edited offline (a Serum preset written
     with zpkt.ableton_live.serum2, automation with zpkt.ableton_live.als.automate). Live's own unsaved changes are not saved: the
     file is newer. Behind the countdown a person at the Mac can cancel (session.reload_set)."""
     front = _front()
-    if front != desk.settings.set_name:
-        return 409, {"error": f"Live has {front or 'an unsaved set'} open, not {desk.settings.set_name}"}
+    if front != song.set_name:
+        return 409, {"error": f"Live has {front or 'an unsaved set'} open, not {song.set_name}"}
     path = config.rig().set_path(front)
     if not path.exists():
         return 409, {"error": f"there is no file for {front} to open again"}
     try:
-        session.reload_set(path, live=desk.conn, save_first=False)
+        session.reload_set(path, live=song.conn, save_first=False)
     except session.Guard as exc:
         return 409, {"error": str(exc)}
-    desk.forget_arrangement()
+    song.forget_arrangement()
     return 200, {"ok": True, "name": front}
 
 
-def owns(desk: Desk, cmd: Command) -> bool:
+def owns(front: str, cmd: Command) -> bool:
     """Is the command on a song of the agent's own (zpkt.app.effects.OWN_SONG_PREFIX)? song.new and song.open by the
-    song they name; every other command by the song the desk is on."""
+    song they name; every other command by the song the desk is on (`front`)."""
     from zpkt.app.effects import OWN_SONG_PREFIX
 
     try:
@@ -351,7 +375,7 @@ def owns(desk: Desk, cmd: Command) -> bool:
             return str(cmd.args.get("name") or "").removesuffix(".als").startswith(OWN_SONG_PREFIX)
     except BadRequest:
         return False
-    return desk.settings.set_name.startswith(OWN_SONG_PREFIX)
+    return front.startswith(OWN_SONG_PREFIX)
 
 
 COMMANDS = {
@@ -364,11 +388,11 @@ COMMANDS = {
 }
 
 
-def register(bus: Bus, desk: Desk) -> None:
+def register(bus: Bus, song: OpenSong) -> None:
     for kind, (handler, touches) in COMMANDS.items():
 
-        def run(cmd: Command, handler: Callable[[Desk, Command], Reply] = handler) -> Reply:
-            return handler(desk, cmd)
+        def run(cmd: Command, handler: Callable[[OpenSong, Command], Reply] = handler) -> Reply:
+            return handler(song, cmd)
 
         spec: dict[str, Any] = {"touches_live": touches}
         if touches:

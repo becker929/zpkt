@@ -31,6 +31,7 @@ from zpkt.app.change import Batch, Step, StepFailed
 from zpkt.audio import takes
 
 if TYPE_CHECKING:
+    from zpkt.ableton_live.transport import McpTransport
     from zpkt.app.desk import Desk
 
 MODES = ("quantize", "tempo")
@@ -116,8 +117,8 @@ result = [_c.sample_to_beat_time(s * _c.sample_rate) for s in {seconds!r}]"""
 )
 
 
-def _first(desk: Desk, s: Step) -> dict[str, Any]:
-    got = desk.conn.run(READ.format(lane=s.track, bar=s.args["bar"]))
+def _first(live: McpTransport, s: Step) -> dict[str, Any]:
+    got = live.run(READ.format(lane=s.track, bar=s.args["bar"]))
     if not got["found"]:
         raise StepFailed(f'the set has no track named "{s.track}"')
     if not got["audio"]:
@@ -159,9 +160,9 @@ def warped_bpm(c: dict[str, Any]) -> float | None:
     return (last[1] - m[0][1]) / (last[0] - m[0][0]) * 60.0
 
 
-def prepare(desk: Desk, s: Step) -> dict[str, Any]:
+def prepare(live: McpTransport, s: Step) -> dict[str, Any]:
     """Read the clip, its audio and the take's tempo; the plan and the markers. StepFailed says what is in the way."""
-    c = _first(desk, s)
+    c = _first(live, s)
     a, b = source_span(c)
     if b - a > MAX_TAKE_S:
         raise StepFailed(f"the clip plays {b - a:.0f} s of audio: at most {MAX_TAKE_S:g} s are warped at once")
@@ -207,10 +208,10 @@ def prepare(desk: Desk, s: Step) -> dict[str, Any]:
     }
 
 
-def check(desk: Desk, s: Step) -> str | None:
+def check(live: McpTransport, s: Step) -> str | None:
     """At check time: what would stop the step, or None. The card's line then says the take's tempo."""
     try:
-        made = prepare(desk, s)
+        made = prepare(live, s)
     except StepFailed as exc:
         return str(exc)
     s.args["_why"] = made["tempo"].why
@@ -236,7 +237,7 @@ def _bounce(desk: Desk, track: str, start: float, length: float, label: str) -> 
 
 
 def run(desk: Desk, batch: Batch, s: Step) -> None:
-    made = prepare(desk, s)
+    made = prepare(desk.conn, s)
     c, anchors, markers = made["clip"], made["anchors"], made["markers"]
     spb = 60.0 / c["tempo"]
     length = c["end"] - c["start"]
@@ -290,7 +291,7 @@ def run(desk: Desk, batch: Batch, s: Step) -> None:
         report.update(verdict=verdict, before=str(before_file), after=str(after_file))
         bad = [k for k in ("notes_kept", "timbre_kept") if not verdict["pass"][k]]
         if bad:
-            restore(desk, s, c)
+            restore(desk.conn, s, c)
             batch.extra.setdefault("warp", []).append(report)
             raise StepFailed(
                 f"the warp changed the music ({', '.join(bad)}: chroma {verdict['chroma']}, timbre "
@@ -299,10 +300,10 @@ def run(desk: Desk, batch: Batch, s: Step) -> None:
     batch.extra.setdefault("warp", []).append(report)
 
 
-def restore(desk: Desk, s: Step, c: dict[str, Any]) -> None:
+def restore(live: McpTransport, s: Step, c: dict[str, Any]) -> None:
     """The clip's warp as it was before the step: its old markers, or unwarped."""
     old = c["markers"][:-1] if c["warping"] and len(c["markers"]) > 2 else None
-    live_collage.markers(desk.conn, c["index"], c["start"], old, mode=c["mode"], expect=c["file"], fine=c["fine"])
+    live_collage.markers(live, c["index"], c["start"], old, mode=c["mode"], expect=c["file"], fine=c["fine"])
 
 
 RUNNER: change.Runner = run
