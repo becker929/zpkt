@@ -29,7 +29,7 @@ from typing import Any, Protocol, cast
 
 import numpy as np
 
-from zpkt.daw import drumrack, host, importer, kept, native, places, plan, workers
+from zpkt.daw import drumrack, host, importer, kept, lacks, native, places, plan, workers
 from zpkt.daw.jobs import Heard, Job, LiveJob, OursJob, Owner, Stage
 from zpkt.daw.model import AudioClip, Clip, Device, Key, Project, ProjectError, Track, fingerprint
 
@@ -70,11 +70,11 @@ def _ranged(answer: dict[str, Any], rate: int) -> str:
 
 
 class NeedsLive(RuntimeError):
-    """The render reached stages only Live can do and has no door to Live."""
+    """The render reached stages that the renderer cannot run, and has no door to Live. It says which devices they are."""
 
-    def __init__(self, jobs: list[LiveJob]) -> None:
-        names = sorted({f"{j['track_name']} ({len(j['devices'])} devices)" for j in jobs})
-        super().__init__(f"{len(jobs)} stage(s) need Live: {', '.join(names[:8])}{' ...' if len(names) > 8 else ''}")
+    def __init__(self, jobs: list[LiveJob], project: Project) -> None:
+        self.missing = lacks.missing(project, jobs)
+        super().__init__(lacks.said(self.missing))
         self.jobs = jobs
 
 
@@ -1299,6 +1299,8 @@ class Render:
         }
         record: list[dict[str, Any]] = []
         spent = {"ours": 0.0, "live": 0.0, "back": 0.0, "files": 0.0}  # seconds: where the run's time went
+        if self.live is None and (lives := [job for fp in todo if (job := self.jobs[fp])["kind"] == "live"]):
+            raise NeedsLive(lives, self.project)  # before anything is rendered for a song that cannot be finished
         self.log(f"{len(order)} jobs, {counts['cached']} already in the cache")
         crew: workers.Crew | None = None
         chains = [job for fp in todo if (job := self.jobs[fp])["kind"] == "ours" and not arithmetic(job)]
@@ -1380,8 +1382,7 @@ class Render:
                     spent["ours"] += time.time() - t0
                 else:
                     wave = self._wave(todo)
-                    if self.live is None:
-                        raise NeedsLive([job for fp in todo if (job := self.jobs[fp])["kind"] == "live"])
+                    assert self.live is not None
                     self.log(f"live  wave {counts['waves'] + 1}: {len(wave)} stages")
                     self.live.run(wave, self)
                     counts["live"] += len(wave)

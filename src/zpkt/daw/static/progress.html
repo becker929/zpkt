@@ -107,9 +107,9 @@ function project(p) {
     </div>
     <div class="card"><div class="nums">
       <div><b>${t.devices_ours} / ${t.devices}</b>devices ours</div>
-      <div><b>${t.live_stages}</b>stages to Live</div>
-      <div><b>${t.all_ours} / ${t.sounding}</b>tracks with no Live</div></div>
-      ${live ? `<div class="dim">still Live's: ${live}</div>` : ""}
+      <div><b>${t.live_stages}</b>stages missing</div>
+      <div><b>${t.all_ours} / ${t.sounding}</b>tracks whole</div></div>
+      ${live ? `<div class="dim">needs a stand-in: ${live}</div>` : ""}
       ${late ? `<div class="dim">returns Live plays late: ${late}</div>` : ""}
       ${past.length ? `<details data-id="${esc(p.name)}|runs" ${open.has(p.name + "|runs") ? "open" : ""}><summary>${past.length} past runs${failed ? ` · ${failed} failed` : ""}</summary>${past.map(run).join("")}</details>` : ""}</div>`;
 }
@@ -140,7 +140,7 @@ function overview(s) {
   return `<div class="card over"><div class="goal">Goal: these songs render without Live, sounding the same</div>
     <div class="big"><b>${ours} of ${all}</b> devices already run without Live</div>
     <div class="stack"><i class="ok" style="flex:${ours}"></i><i class="same" style="flex:${Math.max(all - ours, 0.001)}"></i></div>
-    <div class="trips">${songs.map(p => `<span>${esc(p.name)} <b>${p.totals.live_stages}</b> stages still Live&#39;s</span>`).join("")}</div>
+    <div class="trips">${songs.map(p => `<span>${esc(p.name)} <b>${p.totals.live_stages}</b> stages missing</span>`).join("")}</div>
     <div class="steps">
       ${step("did", "Songs read from Live sets", `${songs.length} songs`)}
       ${step("did", "Plug-ins run in our own host", `${plugsOurs} of ${plugs.length} trusted`)}
@@ -154,7 +154,7 @@ function overview(s) {
       ${step("did", "Only the changed bars run again", "an edit on the kick: 14 s to 6 s; -89 dB or closer to a full render")}
       ${step("doing", "The project written back into a Live set", "a new file, read back and null-tested without Live; not opened in Live yet")}
       ${step("doing", "Live's own devices rebuilt", `${native.length} of ${total} kinds`)}
-      ${step("todo", "No trip to Live at all", "when the list below is empty")}
+      ${step("todo", "Nothing left without a stand-in", "when the list below is empty")}
     </div>
     <details data-id="over|kinds" ${open.has("over|kinds") ? "open" : ""}><summary>Live's devices still to rebuild: ${kinds.length} kinds</summary>
       ${kinds.map(([k, v]) => `<div class="row"><span class="tag ${k === NOW.tag ? "running" : "livehost"}">${k === NOW.tag ? "now" : "Live"}</span>

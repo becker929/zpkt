@@ -13,6 +13,7 @@ of Live as one stem.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from zpkt.daw import drumrack, trust
@@ -22,13 +23,29 @@ from zpkt.daw.model import PLUGIN_KINDS, Device, Project, Track
 MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
 
 _trusted: set[str] | None = None  # None: every hosted plug-in is ours; a set: only these ("Name (kind)")
+_refused: frozenset[str] = frozenset()  # never ours, whatever _trusted says
 
 
-def use_trust(names: set[str] | None) -> None:
+def use_trust(names: set[str] | None, but: Iterable[str] = ()) -> None:
     """Choose which plug-ins the plan gives to the renderer: a set of trusted names (zpkt.daw.trust.trusted()), or
-    None for every plug-in it can host, checked or not."""
-    global _trusted
-    _trusted = names
+    None for every plug-in it can host, checked or not. The ones in `but` are left out either way."""
+    global _trusted, _refused
+    _trusted, _refused = names, frozenset(but)
+
+
+def alone(project: Project) -> list[str]:
+    """The trust of a render without Live: every plug-in is ours, but for those that a person set aside (`zpkt daw
+    trust NAME --ableton-live`). Answers the ones in the song that no check has passed."""
+    use_trust(None, trust.set_aside())
+    checked, needed = trust.trusted(), heard(project)
+    ours = {
+        trust.key(d)
+        for t in project.tracks
+        if t["id"] in needed
+        for d in t["devices"]
+        if d["on"] and not d.get("substitute") and d["kind"] in PLUGIN_KINDS and hosted(d)
+    }
+    return sorted(ours - checked)
 
 
 def hosted(device: Device) -> bool:
@@ -45,7 +62,8 @@ def hosted(device: Device) -> bool:
         return False
     if device.get("substitute"):
         return True  # put there to be ours (zpkt.daw.substitute): Live has no such device to be asked for
-    return _trusted is None or trust.key(device) in _trusted
+    name = trust.key(device)
+    return name not in _refused and (_trusted is None or name in _trusted)
 
 
 WHOLE_FLAGS = ("mixer automation", "track delay", "takes its input", "frozen", "tempo automation", "clip envelopes")

@@ -13,7 +13,7 @@ import soundfile as sf
 
 from zpkt.app.adapters import daw as daw_adapter
 from zpkt.app.mounts import Request
-from zpkt.daw import cli, edits, plan, runs, trust, validate
+from zpkt.daw import cli, edits, lacks, parts, plan, runs, trust, validate
 from zpkt.daw.model import MAIN_ID, Project, fingerprint
 from zpkt.daw.render import NeedsLive, Render, clip_frame, edge_fade, expand_notes, pan_gains
 
@@ -158,10 +158,16 @@ def test_a_muted_track_is_left_out(project: Project) -> None:
     assert not audio[: RATE // 2].any()
 
 
-def test_a_device_of_lives_needs_live_and_says_so(project: Project) -> None:
-    project.track("a")["devices"] = [device(0, "live", "Eq8")]
-    with pytest.raises(NeedsLive, match="a \\(1 devices\\)"):
-        Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+def test_what_a_song_lacks_is_named_by_track_and_device(project: Project) -> None:
+    devices = [device(0, "live", "GlueCompressor"), device(1, "vst2", "LFOTool"), device(2, "live", "AutoFilter2")]
+    project.track("a")["devices"] = devices
+    project.track("b")["clips"][0]["plain"] = False
+    with pytest.raises(NeedsLive) as stopped:
+        Render(project, 0.0, 2.0, rate=RATE, merge=False).run(["Main"])
+    assert stopped.value.missing["b"] == ["a stretched audio clip"]
+    assert "Glue Compressor" in stopped.value.missing["a"] and "LFOTool" not in str(stopped.value)
+    assert "cannot play 2 tracks" in str(stopped.value) and "substitutes.json" in str(stopped.value)
+    assert "ableton" not in str(stopped.value).lower()
 
 
 def test_the_plan_cuts_a_chain_where_the_owner_changes() -> None:
@@ -718,6 +724,34 @@ def test_the_sound_before_a_fader_is_kept_as_a_note(project: Project) -> None:
     assert np.allclose(render.load(stage), 0.5)  # the sound after the fader, divided by the fader's gains
 
 
+def test_sound_that_live_made_earlier_is_named(project: Project) -> None:
+    class Door:
+        def close(self) -> None:
+            pass
+
+        def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+            for job in jobs:
+                render.keep(job["fp"], np.full((2, render.frames), 0.25, dtype=np.float32))
+
+    project.track("a")["devices"] = [device(0, "live", "GlueCompressor")]
+    Render(project, 0.0, 2.0, rate=RATE, live=Door()).run(["Main"])
+    later = Render(project, 0.0, 2.0, rate=RATE)  # no Live: the sound of before is in the cache
+    done = later.run(["Main", "b"])
+    assert lacks.borrowed(later, [done["fingerprints"]["Main"]]) == {"a": ["Glue Compressor"]}
+    assert lacks.borrowed(later, [done["fingerprints"]["b"], None]) == {}
+
+
+def test_without_live_every_plug_in_is_hosted_but_those_a_person_set_aside(project: Project) -> None:
+    names = ("Checked", "New", "Refused")
+    project.track("a")["devices"] = [device(i, "vst3", name) for i, name in enumerate(names)]
+    trust.set_override("Checked (vst3)", True)
+    trust.set_override("Refused (vst3)", False)
+    assert plan.alone(project) == ["New (vst3)"]
+    assert [plan.hosted(d) for d in project.track("a")["devices"]] == [True, True, False]
+    assert parts._hostable(project.track("a")["devices"][2])
+    assert not plan.hosted(project.track("a")["devices"][2])  # asking that changed nothing
+
+
 def test_only_what_a_missing_goal_needs_is_made(project: Project) -> None:
     render = Render(project, 0.0, 2.0, rate=RATE)
     render.run(["Main"])
@@ -1070,6 +1104,26 @@ def test_substitutes_stand_in_for_live_s_devices(project: Project, tmp_path: Pat
         "live",
         "live",
     ]  # the project itself is as it was
+
+
+def test_an_edit_may_name_a_device_that_has_a_substitute(project: Project) -> None:
+    from zpkt.daw import substitute
+
+    project.track("a")["devices"] = [device(7, "live", "Limiter"), device(8, "live", "Roar")]
+    rows = [
+        {"track": "a", "index": 7, "tag": "Limiter", "with": [{"name": "Stand", "native": {"device": "StereoGain"}}]},
+        {"track": "a", "index": 8, "tag": "Roar", "with": [{"name": "Gone", "path": "/a.vst3", "state": "/no.state"}]},
+    ]
+    (project.dir / substitute.FILE).write_text(json.dumps(rows))
+    said: list[str] = []
+
+    def chain(*lines: str) -> list[tuple[str, bool]]:
+        return [(d["name"], d["on"]) for d in substitute.edited(project, lines, said.append).track("a")["devices"]]
+
+    assert chain("a.volume=-6dB") == [("Stand", True), ("Roar", True)]
+    assert len(said) == 1 and "/no.state is not there" in said[0]  # its file is gone: the device is still missing
+    assert chain("a/Limiter.on=false") == [("Limiter", False), ("Roar", True)]  # off, and so is its stand-in
+    assert chain("a/Stand.on=false") == [("Stand", False), ("Roar", True)]
 
 
 def test_a_substitute_can_be_chains_side_by_side_of_live_s_own_devices(project: Project) -> None:

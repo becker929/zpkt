@@ -540,11 +540,12 @@ TOOLS: tuple[Tool, ...] = (
         "the default), a track's, group's or return's name, or a list of up to 4 (one file each). `bars`: \"song\" "
         "(the default) or [first, last], whole bars from 1, both included. `project`: the `zpkt daw` project's name; "
         "leave it out for the project of the set the desk is on. `edits`: edit lines tried for this render only and "
-        "not kept (the same lines as daw_edit), so before and after is two calls. `substitutes: true` renders with "
-        "the project's stand-ins for Live's devices. The reply has `files`, each with `what`, `file`, `bars` and "
-        "the short sheet as bounce_audio's; each goes into the audio log for audio_known. If a stage is only "
-        "Live's and not in the cache the reply is 409 with `needs_live` (the tracks): nothing is sent to Live. "
-        "Then ask for tracks that need none, or use bounce_audio when the person wants Live's own render.",
+        "not kept (the same lines as daw_edit), so before and after is two calls. The project's stand-ins for Live's "
+        "devices are used by themselves; `substitutes: false` leaves them out. The reply has `files`, each with "
+        "`what`, `file`, `bars` and a short sheet (loudness, peaks, bands, stereo); each goes into the audio log. "
+        "`made_by_live_earlier` names sound that came out of the cache and that Live made once: say so. When the "
+        "song lacks something the reply is 409 with `missing`: for each track, the devices with no stand-in. Tell "
+        "the person which they are, or ask for tracks that are whole.",
         {
             "type": "object",
             "properties": {

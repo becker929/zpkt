@@ -290,8 +290,8 @@ read a render in numbers, `measure_audio`. The shell is for files: never use it 
 - `daw_render` (when it is among your tools; else use `bounce_audio`): render in the DAW of our own, without
   Live. This is the default way to render: Live's window is
   free, playback goes on, and what was made before comes back from the cache. `what` and `bars` ("song" or
-  `[first, last]`) as `bounce_audio`; `edits` are lines tried for this render only. If the reply says `needs_live`,
-  ask for tracks that need none, or use `bounce_audio` when the person wants Live's own render. After an edit the
+  `[first, last]`) as `bounce_audio`; `edits` are lines tried for this render only. If the reply has `missing`, the
+  song lacks a stand-in for those devices: tell the person which, or render tracks that are whole. After an edit the
   person gets a player with the edited bars at once, so do not post those bars again.
 - `daw_edit`: change a `zpkt daw` project a line each (`lines`: a fader, a switch, clips cut, moved or copied,
   notes, a new track, a new device) and keep it. The Live set is not touched. Hear it with `daw_render`.

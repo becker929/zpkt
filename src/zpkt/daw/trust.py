@@ -84,3 +84,8 @@ def set_override(name: str, ours: bool | None, file: Path | None = None) -> dict
 
 def trusted(file: Path | None = None) -> set[str]:
     return {name for name, row in load(file).items() if row.get("ours")}
+
+
+def set_aside(file: Path | None = None) -> set[str]:
+    """The plug-ins that a person said the renderer is not to host."""
+    return {name for name, row in load(file).items() if row.get("override") is False}
