@@ -286,6 +286,8 @@ def test_the_progress_page_answers_json_a_browser_reads(
 def test_the_command_line_reads_its_arguments() -> None:
     args = cli.parse_args(["render", "song", "--track", "a", "--track", "b", "--end", "32", "--no-live"])
     assert (args.track, args.start, args.end, args.no_live) == (["a", "b"], 0.0, 32.0, True)
+    assert cli._door(args) is None and cli._door(cli.parse_args(["render", "song"])) is None  # Live is not asked
+    assert cli._door(cli.parse_args(["render", "song", "--live"])) is not None  # unless the render is told to go
     assert cli.parse_args(["trust", "Serum 2 (vst3)", "--ours"]).ours
 
 

@@ -69,6 +69,17 @@ project's cache on the fast disk, `places.elsewhere`). When the cache runs over 
 itself goes first and what Live made last (`tidy._trim`). And a note beside the cache says which Live and which
 version of each plug-in filled it: when one of them is another now, the cache is emptied (`places.current`).
 
+## Live is not asked by default
+
+Since 27 December 2026 (Anthony: "we don't go to Live by default. We build inside our own daw by default going
+forward") `zpkt daw render` stays out of Live. It builds from what the engine does itself and from what Live has
+made before (the cache); when a stage that is only Live's is not there, it stops and names the tracks and their
+devices. `--live` lets that render make the trip. A check (`zpkt daw check`, `lab`) is about Live and always goes.
+A song is printed from Live once (`zpkt daw render SONG --live`, the whole song), and from then on an edit only
+needs Live where it changes what goes into one of Live's own devices. The way out of that is a substitute: a
+plug-in the engine hosts in place of the device of Live's, which Live can load too, so the set still opens and
+sounds the same when a person works in Live.
+
 ## Edits and variants
 
 The project is ours to change (`edits.py`): a fader, a balance, a send, a track's switch, a device's switch, one
