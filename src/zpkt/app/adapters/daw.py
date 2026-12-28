@@ -108,6 +108,21 @@ def _substitutes() -> list[dict[str, Any]]:
     return families
 
 
+def _compare_file(rest: str) -> MountReply:
+    """A file of a comparison (<data>/daw/compare/<name>/: data.json, speed.json and the excerpts to listen to)."""
+    from zpkt.daw import runs
+
+    parts = rest.split("/")
+    types = {".json": "application/json", ".wav": "audio/wav"}
+    kind = next((t for end, t in types.items() if rest.endswith(end)), None)
+    if len(parts) != 2 or kind is None or any(p in ("", ".", "..") or "\\" in p for p in parts):
+        return MountReply(404, b"not found", "text/plain")
+    file = runs.home() / "compare" / parts[0] / parts[1]
+    if not file.is_file():
+        return MountReply(404, b"not found", "text/plain")
+    return MountReply(200, file.read_bytes(), kind)
+
+
 def finite(value: Any) -> Any:
     """The same data with None for every float JSON has no word for (inf, -inf, nan)."""
     if isinstance(value, float):
@@ -129,6 +144,11 @@ class DawMount:
         if request.rest == "/state.json":
             # Python would write -Infinity and NaN, which no browser reads: the page then fails as a whole.
             return MountReply(200, json.dumps(finite(state()), default=str, allow_nan=False).encode())
+        if request.rest in ("/compare", "/compare/"):
+            page = resources.files("zpkt.daw").joinpath("static/compare.html").read_bytes()
+            return MountReply(200, page, "text/html; charset=utf-8")
+        if request.rest.startswith("/compare/"):
+            return _compare_file(request.rest[len("/compare/") :])
         return MountReply(404, b"not found", "text/plain")
 
 
