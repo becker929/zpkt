@@ -9,7 +9,7 @@ The state belongs to a set (a song, or a version of one) and is one file beside 
      "notes": [{"bars": [27, 27], "label": "quietest"}],
      "lanes": [{"name": "HW002 collage", "file": "/.../C1-no-drums.wav", "bpm": 160, "at": 1}]}
 
-Every change is one History row of kind "line" (zpkt.app.history.record_line) holding the state before and after,
+Every change is one History row of kind "line" (zpkt.app.history.History.keep) holding the state before and after,
 so the desk's undo and redo, and "Go back", take timeline changes back with Live's. Save as and starting a step copy
 the file to the new set (`copy`), so a new version starts with its timeline.
 
@@ -27,11 +27,14 @@ from __future__ import annotations
 import contextlib
 import json
 import shutil
+from collections.abc import Sequence
+from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from zpkt.app import effects, projects
 from zpkt.app.bus import BadRequest, Command, Reply
+from zpkt.app.history import Entry, Part
 
 if TYPE_CHECKING:
     from zpkt.app.bus import Bus
@@ -177,6 +180,20 @@ def put(desk: Desk, state: dict[str, Any]) -> None:
     desk.push_app({"t": "line", "set": name})
 
 
+def line_back(rows: Sequence[Entry]) -> dict[str, Any] | None:
+    """The timeline as the oldest of `rows` found it ("to") and as the newest left it ("from")."""
+    mine = [e["line"] for e in rows if e.get("line")]
+    return deepcopy({"from": mine[-1]["to"], "to": mine[0]["from"]}) if mine else None
+
+
+def line_put(desk: Desk, entry: Entry, forward: bool) -> list[str]:
+    put(desk, entry["line"]["to" if forward else "from"])
+    return []
+
+
+LINE = Part("line", line_back, line_put)
+
+
 def run_apply(desk: Desk, cmd: Command) -> Reply:
     name = desk.settings.set_name
     before = load(name)
@@ -187,9 +204,8 @@ def run_apply(desk: Desk, cmd: Command) -> Reply:
     entry = None
     if after != before:
         save(name, after)
-        entry = desk.history.record_line(
-            cmd.who, words_of(cmd.args["actions"], str(cmd.args.get("words") or "")), before, after
-        )
+        words = words_of(cmd.args["actions"], str(cmd.args.get("words") or ""))
+        entry = desk.history.keep(cmd.who, {"k": "line", "words": words, "line": {"from": before, "to": after}})
         desk.push(desk.history.view())
     event: dict[str, Any] = {"t": "line", "set": name, "who": cmd.who}
     if page:

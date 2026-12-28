@@ -18,18 +18,9 @@ from zpkt.ableton_live import describe, tempo
 from zpkt.ableton_live import page as P
 from zpkt.ableton_live import state as S
 from zpkt.ableton_live.describe import Description
-from zpkt.app import (
-    change,
-    collage_commands,
-    effects,
-    history,
-    line_commands,
-    monitor,
-    pages,
-    steps_commands,
-    surfaces,
-)
 from zpkt.app import deskstate as D
+from zpkt.app import effects, history, monitor, pages, surfaces
+from zpkt.app import undo as undo_parts
 from zpkt.app.bus import OK, BadRequest, Bus, Command, Reply
 
 if TYPE_CHECKING:
@@ -458,16 +449,7 @@ def _step(desk: Desk, cmd: Command, undo: bool) -> Reply:
         }
     if e is None:  # nothing to step: say so, never a quiet ok
         return 409, {"ok": False, "error": "Nothing to undo" if undo else "Nothing to redo", "entry": None}
-    steps = (e or {}).get("devices") or []  # a batch's device steps (zpkt.app.change): undo takes them back
-    missing, notes = change.replay(desk, pairs, history.turned(steps) if undo else steps)
-    if e and e.get("spans"):  # step patterns (zpkt.app.steps_commands): each span goes back to what it held
-        notes = [*notes, *steps_commands.swap(desk, e, forward=not undo)]
-    if e and e.get("lanes"):  # the collage (zpkt.app.collage_commands): its lanes hold what they held
-        notes = [*notes, *collage_commands.swap(desk, e, forward=not undo)]
-    elif e and (e.get("run") or [""])[0] == "fx":  # a lane's effect (collage.fx): the collage page reads it again
-        collage_commands.changed(desk)
-    if e and e.get("line"):  # the timeline (zpkt.app.line_commands): its marks, notes and lanes as they were
-        line_commands.put(desk, e["line"]["from" if undo else "to"])
+    missing, notes = undo_parts.put(desk, pairs, e, forward=not undo)
     desk.push(desk.history.view())
     desk.push_app(desk.monitor.message())
     said = desk.history.preview(e, "from" if undo else "to") or {}
@@ -533,15 +515,7 @@ def _gone_back(desk: Desk, pairs: list[list[Any]], entry: dict[str, Any] | None 
     that added or moved devices takes those steps back too (the entry's "devices")."""
     going = [[key, desk.place_of(key, raw), (desk.history.value(key) or [""])[0]] for key, raw in pairs]
     desk.push_app({"t": "own", "values": [g for g in going if g[1] is not None]})
-    missing, notes = change.replay(desk, pairs, (entry or {}).get("devices") or [])
-    if entry and entry.get("spans"):
-        notes = [*notes, *steps_commands.swap(desk, entry, forward=True)]
-    if entry and entry.get("lanes"):
-        notes = [*notes, *collage_commands.swap(desk, entry, forward=True)]
-    elif entry and entry.get("run"):  # a lane's effect: the collage page reads it again
-        collage_commands.changed(desk)
-    if entry and entry.get("line"):
-        line_commands.put(desk, entry["line"]["to"])
+    missing, notes = undo_parts.put(desk, pairs, entry, forward=True)
     desk.push(desk.history.view())
     desk.push_app(desk.monitor.message())
     reply: dict[str, Any] = {"ok": True, "moved": len(pairs), "missing": missing}
@@ -556,7 +530,7 @@ def history_back(desk: Desk, cmd: Command) -> Reply:
     desk.monitor.leave_pin()
     try:
         left = desk.history.stays_from(_int(cmd.args, "entry"))
-        pairs, entry = desk.history.back(_int(cmd.args, "entry"), cmd.who)
+        pairs, entry = desk.history.back(_int(cmd.args, "entry"), cmd.who, undo_parts.PARTS)
     except KeyError:
         return 409, {"error": "That step is not in effect any more."}
     code, reply = _gone_back(desk, pairs, entry)

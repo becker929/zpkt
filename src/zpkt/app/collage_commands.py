@@ -44,7 +44,8 @@ import json
 import math
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -53,12 +54,13 @@ from zpkt.ableton_live import collage as live_collage
 from zpkt.ableton_live.transport import LiveError
 from zpkt.app import change, collage_moves, deskstate, effects, projects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
-from zpkt.app.history import same
+from zpkt.app.history import Entry, Part, same
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk
 
 IN_THE_WAY = 409
+RUNS = ("move", "edit")  # the changes that join into one row when they follow one clip
 AUDIO = (".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg")
 MAX_TRAY = 400  # sounds the tray gives at most
 UNREADABLE = 422
@@ -357,9 +359,29 @@ def row(
     clip: dict[str, Any] | None = None,
 ) -> int:
     """Write the History row of a change Live has made; returns the entry's id. `clip` is the clip's place before
-    and after ({"from": [track, start], "to": [track, start]}): a move of it by the same hand soon after joins the
-    row."""
-    entry = desk.history.collage_change(cmd.who, what, words, [dict(b) for b in before], [dict(a) for a in after], clip)
+    and after ({"from": [track, start], "to": [track, start]}): a move (or an edit) of it by the same hand soon after
+    joins the row."""
+    was, now = [dict(b) for b in before], [dict(a) for a in after]
+
+    def grow(top: Entry) -> bool:
+        """A move of the clip the row on top moved last joins it (an edit joins an edit). The row's words say where
+        the clip is now, and its "from" lanes stay: they hold what was there before the first move of the run."""
+        if what not in RUNS or clip is None or top["k"] != "collage" or top.get("what") != what:
+            return False
+        last = (top.get("clip") or {}).get("to")
+        if last is None or last[0] != clip["from"][0] or abs(float(last[1]) - float(clip["from"][1])) >= 1e-6:
+            return False
+        lanes, names = top["lanes"], {lane["name"] for lane in was}
+        known = {lane["name"] for lane in lanes["from"]}
+        lanes["from"] = [*lanes["from"], *(lane for lane in was if lane["name"] not in known)]
+        lanes["to"] = [*now, *(lane for lane in lanes["to"] if lane["name"] not in names)]
+        top.update(count=int(top.get("count", 1)) + 1, words=words, clip={**top["clip"], "to": clip["to"]})
+        return True
+
+    entry: Entry = {"k": "collage", "what": what, "words": words, "count": 1, "lanes": {"from": was, "to": now}}
+    if clip is not None:
+        entry["clip"] = clip
+    entry = desk.history.keep(cmd.who, entry, grow)
     desk.push(desk.history.view())
     return int(entry["id"])
 
@@ -379,7 +401,21 @@ def changed(desk: Desk) -> None:
     desk.push({"t": "arr"})
 
 
-def swap(desk: Desk, entry: dict[str, Any], forward: bool) -> list[str]:
+def lanes_back(rows: Sequence[Entry]) -> dict[str, list[dict[str, Any]]] | None:
+    """What takes the collage changes of `rows` (oldest first, all in effect) back as one act: each lane they touched
+    as the oldest of them found it ("to"), and as the newest left it ("from"), for an undo of that."""
+    to: dict[str, dict[str, Any]] = {}
+    now: dict[str, dict[str, Any]] = {}
+    for e in rows:
+        lanes = e.get("lanes") or {}
+        for lane in lanes.get("from") or []:
+            to.setdefault(lane["name"], lane)
+        for lane in lanes.get("to") or []:
+            now[lane["name"]] = lane
+    return deepcopy({"from": list(now.values()), "to": list(to.values())}) if to or now else None
+
+
+def swap(desk: Desk, entry: Entry, forward: bool) -> list[str]:
     """Undo (`forward` false) or redo a History entry's collage lanes: they hold what the entry keeps from before
     (`lanes.from`) or after (`lanes.to`). A lane that is gone is named in the answer. One call to Live."""
     lanes = entry.get("lanes") or {}
@@ -393,6 +429,22 @@ def swap(desk: Desk, entry: dict[str, Any], forward: bool) -> list[str]:
     changed(desk)
     lost = [f"{name}: it would lie over another clip, so it was not put back" for name in did["lost"]]
     return [*(f"{name}: the lane is gone" for name in did["missing"]), *lost]
+
+
+def fx_back(rows: Sequence[Entry]) -> list[Any] | None:
+    """Which lane's effect is among `rows` (the "run" of the first). Its values and device go back by themselves."""
+    return next((list(e["run"]) for e in rows if (e.get("run") or [""])[0] == "fx"), None)
+
+
+def fx_put(desk: Desk, entry: Entry, forward: bool) -> list[str]:
+    """A lane's effect went back or forward: the collage page reads its lanes again (`swap` says so by itself)."""
+    if entry["run"][0] == "fx" and not entry.get("lanes"):
+        changed(desk)
+    return []
+
+
+LANES = Part("lanes", lanes_back, swap)
+FX = Part("run", fx_back, fx_put, follows=True)
 
 
 # ---- moves ---------------------------------------------------------------------------------------------------------

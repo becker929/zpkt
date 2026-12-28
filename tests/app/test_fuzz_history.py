@@ -87,7 +87,7 @@ class HistoryMachine(RuleBasedStateMachine):
     @rule(data=st.data())
     def back_to_a_step(self, data: st.DataObject) -> None:
         ids = [e["id"] for e in self.history.entries[: self.history.pos] if e["k"] != "checkpoint"]
-        writes, _ = self.history.back(data.draw(st.sampled_from(ids)))
+        writes, _ = self.history.back(data.draw(st.sampled_from(ids)), "you", ())
         self.clock[0] += 1
         self.apply(writes)
 
