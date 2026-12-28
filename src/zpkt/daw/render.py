@@ -261,7 +261,7 @@ class Render:
         """Take the audio of `fp` from another project's cache when one has it (a copy of the same set, a variant
         kept as a set of its own): a hard link, so it costs no room and each cache is trimmed by itself."""
         if self._others is None:
-            self._others = places.elsewhere(self.cache)
+            self._others = places.elsewhere(self.project)
         for suffix in (".npy", ".wav", ".link"):
             there = self._others.get(fp + suffix)
             if there is not None:
