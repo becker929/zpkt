@@ -65,8 +65,8 @@ are the same jobs). `--cold` renders the range alone as before. A set longer tha
 
 What else keeps a trip from being made twice: a file in the cache is named by the fingerprint of what made it,
 and that does not know the project, so a copy of a set takes what the original made (a hard link out of the other
-project's cache on the fast disk, `places.elsewhere`). When the cache runs over its budget, what the engine made
-itself goes first and what Live made last (`tidy._trim`). And a note beside the cache says which Live and which
+project's cache on the fast disk, `places.elsewhere`). When the cache runs over its budget, the file not used for
+the longest goes first, Live's or ours (`tidy._trim`). And a note beside the cache says which Live and which
 version of each plug-in filled it: when one of them is another now, the cache is emptied (`places.current`).
 
 ## Live is not asked by default

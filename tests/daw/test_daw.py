@@ -730,7 +730,7 @@ def test_a_fresh_run_leaves_nothing_in_the_cache_and_tidy_keeps_the_newest(proje
     assert done["freed"]["patch"] == 10 and done["freed"]["refs"] == 10 and done["left"]["renders"] > 0
 
 
-def test_what_live_made_is_the_last_to_leave_the_cache(tmp_path: Path) -> None:
+def test_what_was_not_used_for_the_longest_leaves_the_cache_first(tmp_path: Path) -> None:
     import os
 
     from zpkt.daw import tidy
@@ -738,8 +738,8 @@ def test_what_live_made_is_the_last_to_leave_the_cache(tmp_path: Path) -> None:
     for age, name in enumerate(("old-live.wav", "ours-a.npy", "ours-b.npy", "new-live.wav")):
         (tmp_path / name).write_bytes(b"x" * 1000)
         os.utime(tmp_path / name, (1000 + age, 1000 + age))
-    assert tidy._trim([tmp_path], 2500 / 1e9) == 2000  # both of ours go, although one of Live's is older
-    assert sorted(f.name for f in tmp_path.iterdir()) == ["new-live.wav", "old-live.wav"]
+    assert tidy._trim([tmp_path], 2500 / 1e9) == 2000  # the two oldest go, Live's or ours
+    assert sorted(f.name for f in tmp_path.iterdir()) == ["new-live.wav", "ours-b.npy"]
     assert tidy._trim([tmp_path], 1500 / 1e9) == 1000 and [f.name for f in tmp_path.iterdir()] == ["new-live.wav"]
 
 
