@@ -342,10 +342,13 @@ class Bus:
         gate: Gate | None = None,
         log_file: Any = None,
         owns: Callable[[Command], bool] | None = None,
+        without_live: str | None = None,
     ) -> None:
         """`guard` is the wrong-set guard (None: no check); `lock()` gives the context that holds Live for a command;
         `version_before(group)` saves an automatic version before an agent's first change of a group; `gate` makes
-        the checks before every move that touches Live (None: none)."""
+        the checks before every move that touches Live (None: none); `without_live` is said to every command that
+        touches Live, in an app that runs without it (None: it runs with Live)."""
+        self.without_live = without_live
         self.table: dict[str, Spec] = {}
         self.guard, self._lock, self.version_before, self.clock = guard, lock, version_before, clock
         self._holder: str | None = None  # the command that holds Live now (busy_with)
@@ -407,6 +410,8 @@ class Bus:
             check_who(cmd)
             check_caller(cmd, spec)
             check_agent(cmd, spec, self.owns)
+            if self.without_live and spec.touches_live:
+                return 409, {"error": f"{cmd.kind} works in Live, and {self.without_live}", "without_live": True}
             with self._held(cmd, spec):
                 if spec.effect == "move" and spec.touches_live and self.gate is not None:
                     self.gate.check(cmd)

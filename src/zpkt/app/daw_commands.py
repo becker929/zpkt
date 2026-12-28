@@ -2,9 +2,9 @@
 
 Anthony, 27 December 2026: "we don't go to Live by default. We build inside our own daw by default going forward."
 These two are how an agent does that from the app: it renders a project's tracks with the renderer, and it edits the
-project a line at a time (zpkt.daw.edits). Neither touches Live: a render here never sends a stage to Live (a stage
-only Live can make, and that is not in the cache, is named in the reply instead), and an edit changes the project's
-own file, never the Live set it came from. Both are makes (zpkt.app.effects).
+project a line at a time (zpkt.daw.edits). Neither touches Live. A render uses the project's stand-ins for Live's
+devices, and names the devices it still lacks. An edit changes the project's own file, never the Live set it came from.
+Both are makes (zpkt.app.effects).
 
 Every file a render makes is measured and written to the audio log (zpkt.daw.logbook), under the set the project
 came from and the fingerprint of the job that made it, so `audio.known` answers for it afterwards.
@@ -23,7 +23,7 @@ from zpkt.app import effects
 from zpkt.app.ask.store import Refused
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
 from zpkt.daw import cli as daw_cli
-from zpkt.daw import edits, first, keep, logbook, plan, runs, substitute, tidy, trust
+from zpkt.daw import edits, first, keep, lacks, logbook, plan, runs, substitute, tidy
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.render import NeedsLive, Render
 
@@ -115,41 +115,40 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
         raise BadRequest(f"'what' is \"mix\", a track's name, or a list of up to {MOST_TRACKS} names")
     lines = the_lines(args, "edits")
     with ONE:
-        project = the_project(desk, args)
-        if args.get("substitutes"):
-            project = substitute.applied(project)
+        original = project = the_project(desk, args)
+        if args.get("substitutes", True):  # its stand-ins for Live's devices, unless they are not wanted
+            project = substitute.applied(project, log.info)
+        stands_in = project is not original
         try:
-            variant = edits.apply(project, lines) if lines else project
+            variant = (
+                project
+                if not lines
+                else edits.apply(project, lines)
+                if not stands_in
+                else substitute.edited(original, lines, log.info)
+            )
             for name in names:
                 variant.track(name)
         except (ProjectError, KeyError, ValueError) as exc:
             return 422, {"ok": False, "error": str(exc.args[0] if exc.args else exc)}
         start, end = the_span(args, project)
-        plan.use_trust(trust.trusted())
+        unchecked = plan.alone(project)
         asked = {"tracks": names, "start": start, "end": end, "live": False, "by": "app", "edits": lines}
         with runs.Run(project, "render", asked) as run:
             run.echo = False
             keep.at_home()  # the app stays, and so do the plug-ins: an edit renders only what it changed
             quick = not args.get("exact")
             keep.prover.make_way()
-            merge = not args.get("substitutes")
+            merge = not stands_in
             render = Render(variant, start, end, log=run.log, whole=True, merge=merge, quick=quick)
-            stood_in[str(project.dir)] = bool(args.get("substitutes"))
+            stood_in[str(project.dir)] = stands_in
             if quick:
                 play_edited(cmd, render, names[0], run.log, saved=project)
             try:
                 done = render.run(names)
             except NeedsLive as exc:
-                needs = sorted({str(job["track_name"]) for job in exc.jobs})
-                run.result(needs_live=needs)
-                return 409, {
-                    "ok": False,
-                    "project": project.data["name"],
-                    "needs_live": needs,
-                    "error": f"{len(exc.jobs)} stage(s) are only Live's and not in the cache ({', '.join(needs[:8])}): "
-                    "nothing was sent to Live. Ask for tracks that need none, pass `substitutes: true` when the "
-                    "project has stand-ins, or use bounce_audio when the person wants Live's own render.",
-                }
+                run.result(missing=exc.missing)
+                return 409, {"ok": False, "project": project.data["name"], "missing": exc.missing, "error": str(exc)}
             except ProjectError as exc:
                 return 422, {"ok": False, "project": project.data["name"], "error": str(exc)}
             files = []
@@ -160,6 +159,7 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
                 )  # fmt: skip
                 files.append({"what": name, "file": str(path), "bars": logbook.bars(start, render.asked_end), **sheet})
             counts = done["counts"]
+            earlier = lacks.borrowed(render, list(done["fingerprints"].values()))
             run.result(files={f["what"]: f for f in files}, counts=counts, seconds=done["seconds"])
 
             def prove(exact: Render) -> None:
@@ -185,6 +185,8 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
         "seconds": done["seconds"],
         "jobs": counts["jobs"],
         "from_cache": counts["cached"],
+        **({"made_by_live_earlier": earlier} if earlier else {}),  # sound of the cache that Live once made
+        **({"unchecked_plugins": unchecked} if unchecked else {}),  # no check has compared these with Live
         "exact": not quick,  # a quick one is rendered again whole within the minute, into the same files
         **({"edits": lines, "kept": False} if lines else {}),
     }
@@ -206,7 +208,7 @@ def daw_edit(desk: Desk, cmd: Command) -> Reply:
         if stands_in is not None:  # it was rendered since the app started, so its plug-ins are open: heard at once
             try:
                 keep.prover.make_way()
-                plan.use_trust(trust.trusted())
+                plan.alone(project)
                 was, now = (substitute.applied(p) if stands_in else p for p in (before, project))
                 render = Render(now, whole=True, merge=not stands_in, quick=True)
                 play_edited(cmd, render, "Main", log.info, before=was)

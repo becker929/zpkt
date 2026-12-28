@@ -28,7 +28,13 @@ from zpkt.app.ask.service import Ask
 from zpkt.app.ask.tools import ToolGate
 
 GUIDE = Path(__file__).resolve().parents[1] / "static" / "ask" / "agent-guide.md"
+GUIDE_WITHOUT_LIVE = GUIDE.with_name("agent-guide-daw.md")  # in an app that runs without Live
 LINE_GUIDE = Path(__file__).resolve().parents[1] / "static" / "line" / "agent-line.md"  # the timeline's conversation
+
+LINE_WITHOUT_LIVE = (
+    "This conversation is on the timeline page. It shows a song that is open in Ableton Live, and this app runs without "
+    "Live, so it is empty. Say that in one line, and do what is asked with your other tools."
+)
 
 Secret = Callable[[str], str | None]
 
@@ -86,11 +92,14 @@ class AgentsAdapter:
         bus = self.context.bus
         agent_commands.register(bus, self.context.desk)
         providers = self.providers or self.default_providers()
-        guide = GUIDE.read_text() if GUIDE.exists() else ""
+        live = self.context.settings.live
+        guide = (GUIDE if live else GUIDE_WITHOUT_LIVE).read_text()
         self.ask = Ask(
             self.data_dir, providers, ToolGate(bus), guide, home=self.home, now=self.song_now, song=self.song_key
         )
-        if LINE_GUIDE.exists():
+        if not live:
+            self.ask.kind_guides["line"] = LINE_WITHOUT_LIVE
+        elif LINE_GUIDE.exists():
             self.ask.kind_guides["line"] = LINE_GUIDE.read_text().replace("{line rule}", LINE_RULE)
         self.ask.trusted_kinds.add("line")  # the timeline's proposals run without a card ("Bypass the ask for line")
         claude = providers.get("claude")
@@ -115,6 +124,11 @@ class AgentsAdapter:
         from zpkt.app import songs
 
         desk = self.context.desk
+        if not desk.settings.live:
+            from zpkt.daw import runs
+
+            names = ", ".join(sorted(runs.projects())) or "none yet"
+            return f"[The app, now: it runs without Ableton Live. The `zpkt daw` projects: {names}.]"
         name = desk.settings.set_name
         title = next((s["title"] for s in songs.read_index()["songs"] if s["name"] == name), name)
         state = desk.snapshot()

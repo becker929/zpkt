@@ -25,5 +25,9 @@ node_modules/
 !ableton_live/tests/fixtures/*.als
 .wrangler/
 
+# The guidance of whoever owns this checkout (make local-guidance)
+AGENTS.local.md
+CLAUDE.local.md
+
 # Agent worktrees (Claude Code)
 .claude/worktrees/

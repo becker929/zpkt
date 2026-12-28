@@ -262,12 +262,12 @@ def _eq(line: str, words: Sequence[str]) -> dict[str, Any]:
 
 def _hostable(device: Device) -> bool:
     """Can the renderer run it itself (whether the rig trusts it yet or not)?"""
-    was = plan._trusted
+    was = plan._trusted, plan._refused
     plan.use_trust(None)
     try:
         return plan.hosted(device)
     finally:
-        plan.use_trust(was)
+        plan.use_trust(*was)
 
 
 def add_device(project: Project, line: str) -> Device:

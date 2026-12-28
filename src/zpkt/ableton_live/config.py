@@ -32,6 +32,8 @@ default:
     scratch_dir     ZPKT_SCRATCH_DIR     ~/_agent_scratch       the desk's working files (History, surface jobs, the
                                                                 renders sources.json names): a "~/_agent_scratch/..."
                                                                 path in sources.json is read under it (scratch_path)
+    app_live        ZPKT_APP_LIVE        true                   false: `zpkt app` runs without Live, as with
+                                                                `--without-live` (src/zpkt/app/README.md)
 
 A front set without one of the prefixes means someone else is using Live, so the session guards
 stop rather than act on it. A key that is retired (RETIRED) is still accepted in the file, and ignored.
@@ -65,6 +67,7 @@ DEFAULTS = {
     "ask_dir": "~/Music/zpkt/ask",
     "abilities_dir": "",
     "scratch_dir": "~/_agent_scratch",
+    "app_live": True,
 }
 # Folders an older checkout of the app used when no setting names one; kept only so an existing rig carries on.
 LEGACY_DIRS = {
@@ -92,6 +95,7 @@ class Rig:
     mixdesk_dir: Path | None = None  # None: contrib/mixdesk of a source checkout
     scratch_dir: Path = field(default_factory=lambda: Path(SCRATCH_PREFIX).expanduser())
     projects_dir: Path | None = None  # None: "projects" beside sets_dir
+    app_live: bool = True  # false: the app never reaches Live
 
     @property
     def projects(self) -> Path:
@@ -176,7 +180,18 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
         abilities_dir=Path(values["abilities_dir"] or Path(values["sets_dir"]) / "abilities").expanduser(),
         scratch_dir=Path(values["scratch_dir"]).expanduser(),
         projects_dir=Path(values["projects_dir"]).expanduser() if values["projects_dir"] else None,
+        app_live=_switch("app_live", values["app_live"]),
     )
+
+
+def _switch(key: str, value: Any) -> bool:
+    """True or false from the file, or the same as text from the environment."""
+    said = {"true": True, "1": True, "on": True, "false": False, "0": False, "off": False}
+    if isinstance(value, bool):
+        return value
+    if str(value).strip().lower() in said:
+        return said[str(value).strip().lower()]
+    raise ValueError(f"{key} is true or false, not {value!r}")
 
 
 def _port(value: Any) -> int:

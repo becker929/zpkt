@@ -69,6 +69,24 @@ What two packages share goes in a layer below both. What a lower layer needs fro
 new package fails that test until it has a line there. One import still goes up, and `UPWARD` names it: the
 `zpkt ableton_live` commands look for the app's client.
 
+## Without Live
+
+`zpkt app --without-live` runs the app with Ableton Live closed. `app_live = false` in `rig.toml` (or
+`ZPKT_APP_LIVE=0`) does the same at every start. Use it when you work with `zpkt daw`.
+
+- **Nothing asks for Live.** The supervisor, the meters and the MiniLab link do not start. Neither do the `listen` and
+  `midi` adapters.
+- **Commands that work in Live answer 409.** The reply says why, and has `without_live`.
+- **The assistant works with `zpkt daw`.** It has `daw_render`, `daw_edit`, `measure_audio`, `read_measurement` and
+  `projects`, and a guide of its own (`static/ask/agent-guide-daw.md`).
+- **These pages still work:** Ask, `/daw/`, `/rounds/`, the studio's pages.
+- **These are about Live, so they stay empty:** the Desk, the Song tab, the timeline, Listen and the MiniLab.
+- **Listening rounds** come from `zpkt daw round`: render each version, then `take` its file. `round.take` is Live's.
+- **A song from a spec** is rendered by MotL: `zpkt build run SPEC.json --out DIR --motl CMD`. Without `--motl` the
+  build works in Live, and says so.
+
+`tests/app/test_without_live.py` starts the app this way, sends every command, and fails when one tries to reach Live.
+
 ## The bus
 
 `who` is one of `you`, `minilab`, `agent`, `booth`, `demo`, `cli`, `sys`. The web is always `you`. Each command has an

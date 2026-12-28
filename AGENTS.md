@@ -2,7 +2,14 @@
 
 A terminal agent can start with the one-page [`docs/agent-quickstart.md`](docs/agent-quickstart.md) instead of the long docs below.
 
-Where things are: one package, `zpkt` (`src/zpkt/`): `zpkt.app` is the one interface and the only door to Live (the mix desk's server, the command bus, the monitor, the MIDI adapter for the MiniLab, off by default; read `src/zpkt/app/README.md`; `zpkt.ableton_live` and `zpkt.audio` never open a connection, the app hands one in); `zpkt.daw` is a DAW of our own without a window (projects from Live sets, plug-in hosting, parallel cached renders, Live only for what only Live can do; read `src/zpkt/daw/README.md`; `zpkt daw`, progress at `/daw/`); `zpkt.ableton_live` drives Ableton Live, `zpkt.audio` measures
+**Your user's own guidance comes first.** If the repo root has an `AGENTS.local.md`, read it now. In a git worktree, look
+in the main checkout. It is not in git. Where it differs from this file, follow it. (`make local-guidance` sets it up.)
+
+**There are two equal ways to work**: `zpkt daw`, a DAW of its own that works with Live closed, and `zpkt ableton_live`,
+which drives Ableton Live. Use the one your user asks for, and do not switch on your own. Write about them as equals.
+`zpkt daw` never opens Live by itself; `tests/daw/test_wall.py` checks that.
+
+Where things are: one package, `zpkt` (`src/zpkt/`): `zpkt.app` is the one interface and the only door to Live (the mix desk's server, the command bus, the monitor, the MIDI adapter for the MiniLab, off by default; read `src/zpkt/app/README.md`; `zpkt.ableton_live` and `zpkt.audio` never open a connection, the app hands one in); `zpkt.daw` is a DAW of our own without a window (projects from Live sets, plug-in hosting, stand-ins for Live's devices, parallel cached renders; read `src/zpkt/daw/README.md`; `zpkt daw`, progress at `/daw/`); `zpkt.ableton_live` drives Ableton Live, `zpkt.audio` measures
 renders (the lab with `audio/mlab/reports/`, the mastering and reference sheets, stays in `audio/mlab/`). The
 commands are `zpkt ableton_live` and `zpkt audio`; the names `live`, `hands`, `ears` and `mlab` were removed on 27 December 2026 (commands and imports), so do not bring them back. Tests are in `tests/ableton_live` and `tests/audio`. `ableton_live/` keeps the rig macros; `agent/skills/` holds the skills for driving Live (linked into `.claude/skills/` and `.agents/skills/`),
 `lib/` has the rig startup and the JSON contracts. `contrib/` is Anthony's own setup (Gemini CLI sessions and the
@@ -11,7 +18,7 @@ and in `contrib/docs/` his workflow, design notes and dated journal); `prototype
 prototypes parts with their own pyproject run from their folder. In non-interactive
 shells where `uv` is not on `PATH`, use `~/.local/bin/uv` or `.venv/bin/python` directly.
 
-- **Check the "Common asks" table in `src/zpkt/ableton_live/README.md` before writing LOM code or searching modules.** Saving the
+- **In Live, check the "Common asks" table in `src/zpkt/ableton_live/README.md` before writing LOM code or searching modules.** Saving the
   set, keeping/comparing/restoring the whole mix and recipes are one command each there. When an ask takes you more
   than one command, add the command to zpkt.ableton_live and a row to that table in the same change.
 - **Read `agent/skills/ableton-guide/SKILL.md` before sending code to Live.** Work on copies of sets, keep each

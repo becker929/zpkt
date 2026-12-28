@@ -82,8 +82,9 @@ def test_the_plan_says_what_is_left_with_the_stand_ins(
         return capsys.readouterr().out
 
     said = plan_says("song")
-    assert "heard: 8 of 15 tracks. 0 of their 8 devices are ours; 8 stages go to Live" in said
-    assert "not counted: 7 tracks (7 stages would go to Live): old kick, down, empty group, nowhere" in said
+    assert "heard: 8 of 15 tracks. 0 of their 8 devices are ours; 8 stages are missing" in said
+    assert "not counted: 7 tracks (7 stages missing there): old kick, down, empty group, nowhere" in said
+    assert "need a stand-in: Reverb x8" in said and "stand-ins are in place" not in said  # it has none
 
     def stood_in(project: Project) -> Project:
         for one in project.data["tracks"]:
@@ -91,11 +92,10 @@ def test_the_plan_says_what_is_left_with_the_stand_ins(
         return project
 
     monkeypatch.setattr(
-        substitute, "applied", lambda project: stood_in(Project(project.dir, copy.deepcopy(project.data)))
+        substitute, "applied", lambda project, _log: stood_in(Project(project.dir, copy.deepcopy(project.data)))
     )
-    assert "stand-ins" not in said  # it has none
-    song.dir.mkdir(exist_ok=True)
-    (song.dir / substitute.FILE).write_text("{}")
-    assert "with its stand-ins (--substitutes): 0 stages go to Live. It needs no Live" in plan_says("song")
-    said = plan_says("song", "--substitutes")
-    assert "0 stages go to Live; 7 of the tracks need no Live at all" in said and "needed: none" in said
+    for asked in ([], ["--substitutes"]):  # the older word for what is the default now
+        said = plan_says("song", *asked)
+        assert "0 stages are missing; 7 of the tracks are whole" in said and "need a stand-in: none" in said
+        assert "stand-ins are in place" in said
+    assert "8 stages are missing" in plan_says("song", "--no-substitutes")

@@ -540,11 +540,12 @@ TOOLS: tuple[Tool, ...] = (
         "the default), a track's, group's or return's name, or a list of up to 4 (one file each). `bars`: \"song\" "
         "(the default) or [first, last], whole bars from 1, both included. `project`: the `zpkt daw` project's name; "
         "leave it out for the project of the set the desk is on. `edits`: edit lines tried for this render only and "
-        "not kept (the same lines as daw_edit), so before and after is two calls. `substitutes: true` renders with "
-        "the project's stand-ins for Live's devices. The reply has `files`, each with `what`, `file`, `bars` and "
-        "the short sheet as bounce_audio's; each goes into the audio log for audio_known. If a stage is only "
-        "Live's and not in the cache the reply is 409 with `needs_live` (the tracks): nothing is sent to Live. "
-        "Then ask for tracks that need none, or use bounce_audio when the person wants Live's own render.",
+        "not kept (the same lines as daw_edit), so before and after is two calls. The project's stand-ins for Live's "
+        "devices are used by themselves; `substitutes: false` leaves them out. The reply has `files`, each with "
+        "`what`, `file`, `bars` and a short sheet (loudness, peaks, bands, stereo); each goes into the audio log. "
+        "`made_by_live_earlier` names sound that came out of the cache and that Live made once: say so. When the "
+        "song lacks something the reply is 409 with `missing`: for each track, the devices with no stand-in. Tell "
+        "the person which they are, or ask for tracks that are whole.",
         {
             "type": "object",
             "properties": {
@@ -593,6 +594,8 @@ TOOLS: tuple[Tool, ...] = (
     ),
 )
 BY_NAME = {t.name: t for t in TOOLS}
+# The tools of an app that runs without Live: they read files, or work with the DAW of our own.
+WITHOUT_LIVE = ("daw_render", "daw_edit", "measure_audio", "read_measurement", "projects")
 
 
 # ---- abilities as tools ------------------------------------------------------------------------------------------
@@ -713,18 +716,23 @@ class ToolGate:
         return (list(reply.get("abilities") or []), int(reply.get("max") or 0)) if code == 200 else ([], 0)
 
     def tools(self) -> list[Tool]:
-        """The tools an agent has now: those built in (TOOLS), then one for each ability."""
+        """The tools an agent has now: those built in (TOOLS), then one for each ability. Without Live, only the
+        built-in ones that need none (WITHOUT_LIVE)."""
+        if self.bus.without_live:
+            return [BY_NAME[name] for name in WITHOUT_LIVE]
         return [*TOOLS, *(ability_tool(a) for a in self.abilities()[0])]
 
     def call(self, session_id: str, token: str, tool: str, args: dict[str, Any]) -> Reply:
         if not hmac.compare_digest(self.token(session_id), str(token)):
             return 403, {"error": "that token is not for this session"}
         group = f"ask-{session_id}"
-        if ABILITY_TOOL.fullmatch(str(tool)):  # no card, no wait: the person's "Always" is the standing yes
+        if (
+            ABILITY_TOOL.fullmatch(str(tool)) and not self.bus.without_live
+        ):  # no card, no wait: the person's "Always" is the standing yes
             name = tool[len(ABILITY_PREFIX) :]
             return self.bus.submit(Command("ability.run", "agent", {"name": name, "args": args}, group=group))
         spec = BY_NAME.get(tool)
-        if spec is None:
+        if spec is None or (self.bus.without_live and tool not in WITHOUT_LIVE):
             return 404, {"error": f"no tool {tool!r}; the tools are {', '.join(t.name for t in self.tools())}"}
         if spec.check:
             return self._proposed(session_id, spec, args)

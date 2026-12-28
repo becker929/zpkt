@@ -21,9 +21,10 @@
     zpkt daw speed [PROJECT]       how many times faster than real time each hosted plug-in renders here (speed.py)
     zpkt daw lab PROJECT CASES     ask Live how its own devices sound, a track a case (how a device is taken over)
 
-A render or check that needs Live goes through the running zpkt app (`zpkt app`), which is the only door to Live.
-A render does not go to Live unless it is told to (`--ableton-live`): it builds from what the renderer does itself and what
-Live has made before, and when a stage of Live's is not in the cache it stops and names the tracks and devices.
+None of these opens Live by itself. A render uses the project's stand-ins for Live's devices (zpkt.daw.substitute) and
+hosts every plug-in it can. Where a song still lacks something, it stops and names the track and the device.
+Three commands can work with Live, and only with `--ableton-live` on the line: `render`, `check` and `lab` (and `queue
+work`, which feeds Live the labs' jobs). They go through the running zpkt app (`zpkt app`), the only door to Live.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import edits, importer, logbook, places, plan, runs, tidy, trust, workers
+from zpkt.daw import edits, importer, lacks, logbook, places, plan, runs, substitute, tidy, trust, workers
 from zpkt.daw.model import VERSION, Project, sha
 
 
@@ -59,6 +60,18 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         c.add_argument("--rate", type=int, default=44100, help="the sample rate (default 44100)")
         c.add_argument("--json", action="store_true", dest="as_json", help="print the answer as JSON")
 
+    def stand_ins(c: argparse.ArgumentParser) -> None:
+        way = c.add_mutually_exclusive_group()
+        way.add_argument(
+            "--substitutes",
+            action="store_true",
+            help="with the project's stand-ins for Live's devices (substitutes.json): the default without --ableton-live",
+        )
+        way.add_argument("--no-substitutes", action="store_true", help="without them")
+
+    def with_live(c: argparse.ArgumentParser) -> None:
+        c.add_argument("--ableton-live", action="store_true", help="needed: this command works in Ableton Live")
+
     c = sub.add_parser("import", help="make a project from a Live set")
     c.add_argument("set", help="a set's name (found as zpkt ableton_live finds it) or a path to an .als")
     c.add_argument("--to", help="the project's folder (default: daw/<set name> beside the set)")
@@ -67,20 +80,17 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c = project_command("plan", "what the renderer does itself in this project and what it still asks of Live")
     c.add_argument("--json", action="store_true", dest="as_json")
     c.add_argument("--all", action="store_true", help="host every plug-in, checked or not")
-    c.add_argument(
-        "--substitutes", action="store_true", help="with the stand-ins for Live's devices (zpkt.daw.substitute)"
-    )
+    stand_ins(c)
     c = project_command("render", "render tracks of the project to 32-bit float WAV files")
     c.add_argument("--track", action="append", help="a track to render (repeat; default Main)")
     c.add_argument("--pre", action="store_true", help="before the track's fader instead of after it")
     c.add_argument(
-        "--ableton-live", action="store_true", help="let Live make the stages that are only Live's and not cached"
-    )
-    c.add_argument(
-        "--substitutes",
+        "--ableton-live",
         action="store_true",
-        help="use the project's substitutes.json: other plug-ins in the place of Live's devices (the sound changes)",
+        help="render with Live's own devices and let Live make what is not in the cache (add --substitutes to keep the "
+        "stand-ins)",
     )
+    stand_ins(c)
     c.add_argument("--no-live", action="store_true", help="the default since 27 Dec 2026; kept so old commands run")
     c.add_argument(
         "--stay",
@@ -156,6 +166,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--plugins", action="store_true", help="check each hosted plug-in on the tracks named (or all)")
     c.add_argument("--takes", type=int, default=3, help="with --plugins: how often Live renders each (default 3)")
     c.add_argument("--track", action="append", help="a track to check (repeat)")
+    with_live(c)
     span(c)
     c = sub.add_parser("trust", help="which plug-ins the renderer hosts itself")
     c.add_argument("name", nargs="?", help='a plug-in as the list names it, e.g. "Serum 2 (vst3)"')
@@ -179,11 +190,13 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--rate", type=int, default=44100)
     c.add_argument("--who", default="", help="who asks, for the progress page")
     c.add_argument("--wait", action="store_true", help="add: wait for the answer and print it")
+    with_live(c)
     c = sub.add_parser("lab", help="ask Live how its devices sound: a track a case, against the renderer's own version")
     c.add_argument("project", help="a project whose set has the devices to copy")
     c.add_argument("cases", help='a JSON file: {"name": [{"device": "Eq8", "set": {"XML path": value}}, ...]}')
     c.add_argument("--rate", type=int, default=44100)
     c.add_argument("--json", action="store_true", dest="as_json")
+    with_live(c)
     c = sub.add_parser("keep", help="stay between renders with the plug-ins open, so an edit costs what it changes")
     c.add_argument("--cores", type=int, help="how many one plug-in may use at once (default: the cores, less two)")
     c.add_argument(
@@ -280,12 +293,13 @@ def _list() -> int:
 
 def _plan(args: argparse.Namespace) -> int:
     project = _current(args.project)
-    from zpkt.daw import substitute
-
-    stands_in = (project.dir / substitute.FILE).exists()
-    if args.substitutes:
-        project = substitute.applied(project)
-    plan.use_trust(None if args.all else trust.trusted())
+    original = project
+    if not args.no_substitutes:
+        project = substitute.applied(project, _aside)
+    if args.all:
+        plan.use_trust(None)
+    else:
+        plan.alone(project)
     cover = plan.coverage(project)
     if args.as_json:
         print(json.dumps(cover, indent=1))
@@ -293,45 +307,60 @@ def _plan(args: argparse.Namespace) -> int:
     t = cover["totals"]
     print(
         f"heard: {t['sounding']} of {t['tracks']} tracks. {t['devices_ours']} of their {t['devices']} devices are ours; "
-        f"{t['live_stages']} stages go to Live; {t['all_ours']} of the tracks need no Live at all"
+        f"{t['live_stages']} stages are missing; {t['all_ours']} of the tracks are whole"
     )
     for row in cover["tracks"]:
         if row["heard"] and (row["path"] or row["whole"]):
-            whole = f"   (whole track to Live: {', '.join(row['whole'])})" if row["whole"] else ""
+            whole = f"   (the whole track is missing: {', '.join(row['whole'])})" if row["whole"] else ""
             print(f"  {row['name'][:28]:28} {row['path']}{whole}")
     needed = ", ".join(f"{k} x{v}" for k, v in cover["live_devices"].items())
-    print(f"Live's devices still needed: {needed or 'none'}")
-    if stands_in and not args.substitutes:
-        left = plan.coverage(substitute.applied(project))["totals"]["live_stages"]
-        print(f"with its stand-ins (--substitutes): {left} stages go to Live" + ("" if left else ". It needs no Live"))
+    print(f"devices that need a stand-in: {needed or 'none'}")
+    if project is not original:
+        print("the project's stand-ins are in place (--no-substitutes: the plan without them)")
     unheard = [row for row in cover["tracks"] if not row["heard"] and (row["path"] or row["whole"])]
     if unheard:
         names = ", ".join(row["name"] for row in unheard)
         stages = sum(row["live_stages"] for row in unheard)
-        print(
-            f"not heard in the song, and not counted: {len(unheard)} tracks ({stages} stages would go to Live): {names}"
-        )
+        print(f"not heard in the song, and not counted: {len(unheard)} tracks ({stages} stages missing there): {names}")
     return 0
 
 
+def _aside(line: str) -> None:
+    """What a stand-in's table says wrong, beside the answer: `--json` stays JSON."""
+    print(line, file=sys.stderr, flush=True)
+
+
+def _quiet(_line: str) -> None:
+    """It was said once already."""
+
+
 def _door(args: argparse.Namespace) -> Any:
-    if not getattr(args, "ableton_live", True) or getattr(args, "no_live", False):
-        return None  # a render stays out of Live unless told to go; a check is about Live and always goes
+    if not args.ableton_live or args.no_live:
+        return None  # a render stays out of Live unless it is told to go
     from zpkt.daw import livepatch
 
-    return livepatch.Door(restore=not getattr(args, "stay", False))
+    return livepatch.Door(restore=not args.stay)
 
 
 def _render(args: argparse.Namespace) -> int:
     from zpkt.daw import first, keep
     from zpkt.daw.render import NeedsLive, Render
 
-    project = _current(args.project)
-    if args.substitutes:
-        from zpkt.daw import substitute
+    original = project = _current(args.project)
+    if args.substitutes or not (args.no_substitutes or args.ableton_live):
+        project = substitute.applied(project, _aside)
+    stood_in = project is not original
 
-        project = substitute.applied(project)
-    plan.use_trust(None if args.all_ours else trust.trusted())
+    def varied(lines: list[str]) -> Project:
+        return substitute.edited(original, lines, _quiet) if stood_in else edits.apply(project, lines)
+
+    unchecked: list[str] = []
+    if args.all_ours:
+        plan.use_trust(None)
+    elif args.ableton_live and not args.no_live:
+        plan.use_trust(trust.trusted())
+    else:
+        unchecked = plan.alone(project)
     targets = args.track or ["Main"]
     asked = {
         "tracks": targets,
@@ -345,19 +374,21 @@ def _render(args: argparse.Namespace) -> int:
         asked["variants"] = [label for label, _lines in wanted]
     with runs.Run(project, "render", asked) as run:
         run.echo = not args.as_json
+        if unchecked:
+            run.log(f"hosted, though no check has compared them with Live yet: {', '.join(unchecked)}")
         quick = workers.hired is not None  # this is `zpkt daw keep`
         whole = args.whole_chains or args.exact or args.ableton_live  # what goes to Live is exact too
         if quick:
             keep.prover.make_way()
         render = Render(
             project, args.start, args.end, rate=args.rate, workers=args.workers, live=_door(args), log=run.log,
-            salt=str(time.time()) if args.fresh else "", whole=not args.cold, merge=not args.substitutes, ranges=not whole,
+            salt=str(time.time()) if args.fresh else "", whole=not args.cold, merge=not stood_in, ranges=not whole,
             quick=quick,
         )  # fmt: skip
 
         def go(render: Render) -> tuple[dict[str, Any], dict[tuple[str, str], str | None]]:
             """Everything that was asked for, with this render, and the fingerprint of each variant's tracks."""
-            forks = [(label, render.fork(edits.apply(project, lines))) for label, lines in wanted]
+            forks = [(label, render.fork(varied(lines))) for label, lines in wanted]
             made = {
                 (label, name): (fork.pre(fork.project.track(name)) if args.pre else fork.post(fork.project.track(name)))
                 for label, fork in forks
@@ -368,7 +399,7 @@ def _render(args: argparse.Namespace) -> int:
 
         house = keep.house()
         if quick and house is not None and len(wanted) <= 1 and not args.pre and not args.as_json:
-            state = render.fork(edits.apply(project, wanted[0][1]) if wanted else project)
+            state = render.fork(varied(wanted[0][1]) if wanted else project)
             first.hear(
                 state, house, targets, run.log, at=args.hear, play=args.play, saved=project,
                 tell=lambda f: run.log(
@@ -379,13 +410,7 @@ def _render(args: argparse.Namespace) -> int:
         try:
             done, made = go(render)
         except NeedsLive as exc:
-            run.log(
-                f"{len(exc.jobs)} stages are only Live's and not in the cache (--ableton-live sends them, with the app up):"
-            )
-            for job in exc.jobs:
-                on_track = {d["index"]: d["tag"] for d in project.track(job["track_name"])["devices"]}
-                tags = [on_track[i] for i in job.get("devices") or [] if i in on_track]
-                run.log(f"  {job['track_name']}: {', '.join(tags) or 'the track itself'}")
+            run.result(missing=exc.missing)
             raise
         files: dict[str, dict[str, Any]] = {}
         prints = {}
@@ -397,6 +422,9 @@ def _render(args: argparse.Namespace) -> int:
             files[what], prints[what] = {"file": str(render.write(name, fp)), "variant": label}, (name, fp)
             run.log(f"{what}: {files[what]['file']}")
         answer = {"files": files, "counts": done["counts"], "seconds": done["seconds"], "spent": done["spent"]}
+        if not done["counts"]["live"] and (earlier := lacks.borrowed(render, [fp for _name, fp in prints.values()])):
+            answer["made_by_live_earlier"] = earlier
+            run.log(lacks.borrowed_said(earlier))
         run.result(**answer)
 
         def measure() -> None:
@@ -415,7 +443,7 @@ def _render(args: argparse.Namespace) -> int:
             def exact() -> Render:
                 return Render(
                     project, args.start, args.end, rate=args.rate, workers=args.workers, whole=not args.cold,
-                    merge=not args.substitutes,
+                    merge=not stood_in,
                 )  # fmt: skip
 
             def prove(render: Render) -> None:
@@ -718,6 +746,11 @@ def _fast(args: argparse.Namespace) -> int:
     return 0
 
 
+def works_in_live(args: argparse.Namespace) -> bool:
+    """The commands that are about Live: they compare with it, or ask it how its devices sound."""
+    return args.command in ("check", "lab") or (args.command == "queue" and args.verb == "work")
+
+
 def _no_round(_args: argparse.Namespace) -> int:
     print("zpkt daw round: the rounds page is the app's, so run this as `zpkt daw round`", file=sys.stderr)
     return 1
@@ -729,6 +762,8 @@ def main(
     """`listening_round` runs `zpkt daw round`. The app keeps the rounds and sits above this package, so the `zpkt`
     command hands it in (zpkt.cli)."""
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    if works_in_live(args) and not args.ableton_live:
+        sys.exit(f"`zpkt daw {args.command}` works in Ableton Live, so it runs only with --ableton-live on the line.")
     try:
         commands: dict[str, Callable[[], int]] = {
             "import": lambda: _import(args),
@@ -752,5 +787,5 @@ def main(
     except KeyError as exc:
         sys.exit(str(exc.args[0]))
     except RuntimeError as exc:
-        sys.exit(f"{type(exc).__name__}: {exc}")
+        sys.exit(str(exc) if hasattr(exc, "missing") else f"{type(exc).__name__}: {exc}")
     sys.exit(code)

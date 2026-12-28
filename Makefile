@@ -1,7 +1,7 @@
 # zpkt: the core (zpkt.app, zpkt.ableton_live, zpkt.audio) is one uv project at the repo root; contrib and prototypes are their own.
 PYTEST   := uv run pytest -q -p no:cacheprovider
 
-.PHONY: setup remote-script format lint types test test-all check quick fuzz fuzz-corpus
+.PHONY: setup remote-script local-guidance format lint types test test-all check quick fuzz fuzz-corpus
 
 setup: remote-script  ## install the core's environment (every extra) and the Live Remote Script
 	uv sync -q --all-extras
@@ -9,6 +9,14 @@ setup: remote-script  ## install the core's environment (every extra) and the Li
 
 remote-script:
 	src/zpkt/ableton_live/remote_scripts/install.sh
+
+# Links, not copies, so an edit of FROM counts at once. Claude Code reads CLAUDE.local.md, the others AGENTS.local.md.
+local-guidance:  ## your own guidance for agents, on top of AGENTS.md: make local-guidance FROM=contrib/guidance.md
+	@test -f "$(FROM)" || { echo "Say which file: make local-guidance FROM=path/to/file.md"; exit 2; }
+	@for name in AGENTS.local.md CLAUDE.local.md; do \
+		if [ -e $$name ] && [ ! -L $$name ]; then echo "$$name is a file of its own: move it first."; exit 2; fi; done
+	@for name in AGENTS.local.md CLAUDE.local.md; do ln -sfn "$(FROM)" $$name; done
+	@echo "Agents that start here now read $(FROM) too."
 
 RUFF     := uvx ruff@0.14.6
 # Tests that time real threads and sockets: run alone after the parallel run (about 5 s), never under its load.

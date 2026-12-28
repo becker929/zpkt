@@ -1,9 +1,10 @@
-# zpkt: one installable package. zpkt.app is the one door to Live (the mix desk's server, the bus, the API, Ask);
-# zpkt.ableton_live drives Ableton Live; zpkt.audio measures renders (with the mastering lab's calibrated meters). Install a half with its extra: zpkt[ableton_live], zpkt[audio].
+# zpkt: one installable package. zpkt.daw is a DAW without a window; zpkt.ableton_live drives Ableton Live; zpkt.audio
+# measures renders (with the mastering lab's calibrated meters); zpkt.app is the interface and the one door to Live (the
+# bus, the API, Ask). Extras: zpkt[ableton_live], zpkt[audio].
 [project]
 name = "zpkt"
 version = "0.1.0"
-description = "Making music with Ableton Live from code: one door to Live (zpkt.app), drive Live (zpkt.ableton_live) and measure renders (zpkt.audio)"
+description = "Making music from code: a DAW without a window (zpkt.daw), a driver for Ableton Live (zpkt.ableton_live), an app for both (zpkt.app) and meters for the renders (zpkt.audio)"
 requires-python = ">=3.12"
 # What both halves need. zpkt.ableton_live needs nothing more, so zpkt[ableton_live] is these alone.
 dependencies = [
