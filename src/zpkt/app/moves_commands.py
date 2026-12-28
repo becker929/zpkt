@@ -29,6 +29,7 @@ under one set's name while Live has another open.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -37,7 +38,6 @@ from zpkt.app.bus import BadRequest, Command, Reply
 
 if TYPE_CHECKING:
     from zpkt.app.bus import Bus
-    from zpkt.app.desk import Desk
 
 FILE = "versions.json"
 MAX_SLOTS = 8  # versions beside zero: what one row of keys holds on a phone
@@ -45,8 +45,8 @@ MAX_BYTES = 2_000_000  # one piece as JSON, its undo steps included
 KEPT_GONE = 10
 
 
-def file_of(desk: Desk) -> Path:
-    return projects.step_dir(desk.settings.set_name) / FILE
+def file_of(set_name: str) -> Path:
+    return projects.step_dir(set_name) / FILE
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -110,12 +110,11 @@ def piece_arg(args: Any) -> dict[str, Any]:
     return st
 
 
-def read(desk: Desk, cmd: Command) -> Reply:
-    return told(load(file_of(desk)))
+def read(path: Path, cmd: Command) -> Reply:
+    return told(load(path))
 
 
-def keep(desk: Desk, cmd: Command) -> Reply:
-    path = file_of(desk)
+def keep(path: Path, cmd: Command) -> Reply:
     data = load(path)
     slot = slot_arg(cmd.args, data, zero=False)
     data["slots"][str(slot)] = piece_arg(cmd.args)
@@ -123,8 +122,7 @@ def keep(desk: Desk, cmd: Command) -> Reply:
     return told(data)
 
 
-def add(desk: Desk, cmd: Command) -> Reply:
-    path = file_of(desk)
+def add(path: Path, cmd: Command) -> Reply:
     data = load(path)
     if len(data["slots"]) >= MAX_SLOTS:
         raise BadRequest(f"there are {MAX_SLOTS} versions already: take one away first")
@@ -136,16 +134,14 @@ def add(desk: Desk, cmd: Command) -> Reply:
     return told(data)
 
 
-def go(desk: Desk, cmd: Command) -> Reply:
-    path = file_of(desk)
+def go(path: Path, cmd: Command) -> Reply:
     data = load(path)
     data["on"] = slot_arg(cmd.args, data, zero=True)
     store(path, data)
     return told(data)
 
 
-def drop(desk: Desk, cmd: Command) -> Reply:
-    path = file_of(desk)
+def drop(path: Path, cmd: Command) -> Reply:
     data = load(path)
     slot = slot_arg(cmd.args, data, zero=False)
     st = data["slots"].pop(str(slot))
@@ -162,11 +158,12 @@ def drop(desk: Desk, cmd: Command) -> Reply:
 COMMANDS = {"moves.read": read, "moves.keep": keep, "moves.add": add, "moves.go": go, "moves.drop": drop}
 
 
-def register(bus: Bus, desk: Desk) -> None:
+def register(bus: Bus, file: Callable[[], Path]) -> None:
+    """`file` says where the versions are, asked at every command: the desk may have moved to another song."""
     for kind, handler in COMMANDS.items():
 
         def run(cmd: Command, handler: Any = handler) -> Reply:
-            reply: Reply = handler(desk, cmd)
+            reply: Reply = handler(file(), cmd)
             return reply
 
         effects.register(bus, kind, run, touches_live=kind != "moves.read")

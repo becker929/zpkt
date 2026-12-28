@@ -19,16 +19,15 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 
+from zpkt.ableton_live.transport import McpTransport
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
-
-if TYPE_CHECKING:
-    from zpkt.app.desk import Desk
 
 RATE = 200  # outline values per second of file
 MAX_NOTES = 2000  # notes of one clip
@@ -73,44 +72,71 @@ for _i, _t in enumerate(song.tracks):
         _out[_k] = _d
 result = json.dumps(_out)"""
 
-_lock = threading.Lock()
-_kept: dict[str, Any] = {"view": None, "clips": None}
-_peaks: dict[tuple[str, float], dict[str, Any]] = {}
-
 
 def region_id(i: int, start: float) -> str:
     """The id arrangement.read gives a region (zpkt.app.deskstate: f"t{i}@{start:g}")."""
     return f"t{i}@{float(start):g}"
 
 
-def read_clips(desk: Desk) -> dict[str, Any]:
-    view = desk.arrangement()
-    with _lock:
-        if _kept["view"] is view and _kept["clips"] is not None:
-            return dict(_kept["clips"])
-    text = desk.conn.run(READ.replace("MAXM", str(MAX_MARKERS)).replace("MAXN", str(MAX_NOTES)))
-    raw = json.loads(text) if isinstance(text, str) else dict(text)
-    clips = {}
-    for key, d in raw.items():
-        i, _, start = key[1:].partition("@")
-        clips[region_id(int(i), float(start))] = d
-    with _lock:
-        _kept.update(view=view, clips=clips)
-    return clips
+class ClipView:
+    """The insides of the open set's clips, kept until they change. It needs two things: the song as it lies in Live
+    (`arrangement`, the same object until Live says that something changed) and Live itself (`live`)."""
 
+    def __init__(self, arrangement: Callable[[], dict[str, Any]], live: McpTransport) -> None:
+        self._arrangement = arrangement
+        self._live = live
+        self._lock = threading.Lock()
+        self._read: tuple[dict[str, Any], dict[str, Any]] | None = None  # the arrangement, and its clips' insides
+        self._outlines: dict[tuple[str, float], dict[str, Any]] = {}  # (file, when it was written) -> its outline
 
-def clips(desk: Desk, cmd: Command) -> Reply:
-    return 200, {"ok": True, "clips": read_clips(desk)}
+    def read(self) -> dict[str, Any]:
+        view = self._arrangement()
+        with self._lock:
+            if self._read is not None and self._read[0] is view:
+                return dict(self._read[1])
+        text = self._live.run(READ.replace("MAXM", str(MAX_MARKERS)).replace("MAXN", str(MAX_NOTES)))
+        raw = json.loads(text) if isinstance(text, str) else dict(text)
+        clips = {}
+        for key, d in raw.items():
+            i, _, start = key[1:].partition("@")
+            clips[region_id(int(i), float(start))] = d
+        with self._lock:
+            self._read = view, clips
+        return clips
+
+    def outline(self, path: Path) -> dict[str, Any]:
+        """`outline` of the file, kept as long as the file stays the same."""
+        key = (str(path), path.stat().st_mtime)
+        with self._lock:
+            if key in self._outlines:
+                return self._outlines[key]
+        got = outline(path)
+        with self._lock:
+            if len(self._outlines) > 64:
+                self._outlines.clear()
+            self._outlines[key] = got
+        return got
+
+    def clips(self, cmd: Command) -> Reply:
+        return 200, {"ok": True, "clips": self.read()}
+
+    def peaks(self, cmd: Command) -> Reply:
+        file = cmd.args.get("file")
+        if not isinstance(file, str) or not file:
+            raise BadRequest("'file' is the path of a file that a clip of the open set plays")
+        known = {d.get("file") for d in self.read().values() if d.get("kind") == "audio"}
+        if file not in known:
+            raise BadRequest("no clip of the open set plays that file")
+        path = Path(file)
+        if not path.is_file():
+            return 404, {"error": "the file is not on this Mac (moved or deleted)"}
+        return 200, {"ok": True, "file": file, **self.outline(path)}
 
 
 def outline(path: Path, rate: int = RATE) -> dict[str, Any]:
     """The loudest sample of each 1/rate s of the file (all channels), 0..255, and the file's length in seconds."""
     import soundfile
 
-    key = (str(path), path.stat().st_mtime)
-    with _lock:
-        if key in _peaks:
-            return _peaks[key]
     with soundfile.SoundFile(str(path)) as f:
         sr, frames = f.samplerate, f.frames
         step = max(1, sr // rate)
@@ -126,27 +152,9 @@ def outline(path: Path, rate: int = RATE) -> dict[str, Any]:
                 out.extend(np.minimum(255, np.round(a[:n].reshape(-1, step).max(axis=1) * 255)).astype(int).tolist())
             if len(a) > n:
                 out.append(int(min(255, round(float(a[n:].max()) * 255))))
-    got = {"rate": sr / step, "seconds": frames / sr, "peaks": out}
-    with _lock:
-        if len(_peaks) > 64:
-            _peaks.clear()
-        _peaks[key] = got
-    return got
+    return {"rate": sr / step, "seconds": frames / sr, "peaks": out}
 
 
-def peaks(desk: Desk, cmd: Command) -> Reply:
-    file = cmd.args.get("file")
-    if not isinstance(file, str) or not file:
-        raise BadRequest("'file' is the path of a file that a clip of the open set plays")
-    known = {d.get("file") for d in read_clips(desk).values() if d.get("kind") == "audio"}
-    if file not in known:
-        raise BadRequest("no clip of the open set plays that file")
-    path = Path(file)
-    if not path.is_file():
-        return 404, {"error": "the file is not on this Mac (moved or deleted)"}
-    return 200, {"ok": True, "file": file, **outline(path)}
-
-
-def register(bus: Bus, desk: Desk) -> None:
-    effects.register(bus, "arrangement.clips", lambda cmd: clips(desk, cmd))
-    effects.register(bus, "arrangement.peaks", lambda cmd: peaks(desk, cmd))
+def register(bus: Bus, view: ClipView) -> None:
+    effects.register(bus, "arrangement.clips", view.clips)
+    effects.register(bus, "arrangement.peaks", view.peaks)

@@ -69,13 +69,8 @@ def test_a_steps_files_are_in_its_project_and_a_plain_songs_where_they_were(rig)
     assert projects.step_dir("song_plain") == rig / "sets" / "collage" / "song_plain"
 
 
-class Desk:
-    class settings:
-        set_name = "song_plain"
-
-
 def ask(kind, **args):
-    return moves_commands.COMMANDS[kind](Desk, Command(kind, "you", args))
+    return moves_commands.COMMANDS[kind](moves_commands.file_of("song_plain"), Command(kind, "you", args))
 
 
 def test_versions_zero_is_empty_and_never_kept(rig):
