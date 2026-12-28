@@ -1,9 +1,9 @@
 """Helpers that run unchanged in zpkt.ableton_live and inside Live.
 
 Each module here is stdlib-only Python 3.11 (Live's own Python) and imports nothing from zpkt.ableton_live or from the others,
-so it works three ways: imported by hands, loaded by file path inside Live (contrib/mixdesk/pager.py), and sent to
+so it works three ways: imported by zpkt.ableton_live, loaded by file path inside Live (contrib/mixdesk/pager.py), and sent to
 Live as source at the top of a code string (`with_source`). One rule lives in one place that way, instead of once in
-zpkt.ableton_live and again in each code string. Their tests are ableton_live/tests/test_inlive.py.
+zpkt.ableton_live and again in each code string. Their tests are tests/ableton_live/test_inlive.py.
 """
 
 from __future__ import annotations

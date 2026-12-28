@@ -6,7 +6,7 @@ does), then Edit > Select Loop turns the brace into a time selection. Each edit 
 song.last_event_time: Delete Time moves the end back by the length, Duplicate and Paste forward,
 Copy not at all. An automation breakpoint just past the edited range can shift the end by up to a
 beat, so callers that know the absolute end, or that clips must double, can check that instead
-(docs/probe-packing-findings.md, "Duplicate Time quirks").
+(ableton_live/docs/probe-packing-findings.md, "Duplicate Time quirks").
 
 Positions are beats on the current (edited) timeline. Each edit takes 7-8 s in Live.
 """

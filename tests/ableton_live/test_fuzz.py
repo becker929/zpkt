@@ -1,7 +1,7 @@
 """Fuzz the commands the Zpkt agent runs: whatever the arguments and whatever Live answers, a command ends
 with an exit code and a message, never a Python traceback, and a reset always ends with a report.
 
-Seeded, so a failure repeats: `HANDS_FUZZ_SEED=7 HANDS_FUZZ_N=2000 pytest tests/test_fuzz.py`.
+Seeded, so a failure repeats: `HANDS_FUZZ_SEED=7 HANDS_FUZZ_N=2000 pytest tests/ableton_live/test_fuzz.py`.
 Live, AppleScript, sleeps and every subprocess are faked; nothing here touches the real rig.
 """
 

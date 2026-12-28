@@ -3,9 +3,9 @@
 The schema used to be hand-written and drifted from the code (source_path
 vs audio_path, centroid_hz vs spectral_centroid_mean). Generating it from
 the dataclasses makes the dataclasses the single source of truth;
-tests/test_contract.py fails if the committed file is stale.
+tests/audio/test_contract.py fails if the committed file is stale.
 
-    uv run python scripts/gen_schema.py
+    uv run python audio/scripts/gen_schema.py
 """
 
 from __future__ import annotations

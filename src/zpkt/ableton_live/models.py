@@ -271,8 +271,7 @@ class ArrangementConfig(BaseModel):
 class ProjectConfig(BaseModel):
     """Top-level declarative project configuration.
 
-    Produced by hands and consumed by the engineer's loop.
-    Serialises to JSON for cross-repo communication.
+    Written and read as JSON (project_cli.py, runner.py).
     """
 
     model_config = _FROZEN  # type: ignore[assignment]

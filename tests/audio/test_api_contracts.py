@@ -1,9 +1,9 @@
-"""The parts of mlab that other code calls, called the way that code calls them.
+"""The parts of the meters that other code calls, called the way that code calls them.
 
-- zpkt.ableton_live (ableton_live/src/ableton_live/library/inventory.py, measure_mlab) runs a one-line program against mlab's Python API in
-  a subprocess: io.load, then loudness.analyze, reading .integrated, .true_peak and .duration.
-- The mix-climb spike (spikes/hw002_mixclimb/features.py), which ableton_live/scripts/probe_pack/climb_live.py runs, calls
-  loudness.integrated, spectrum.stereo_by_band, sections._rel_third_octave, dynamics.micro and transient_contrast.
+- zpkt.ableton_live.library.inventory (measure_mlab) runs a one-line program against the meters' Python API in a
+  subprocess: io.load, then loudness.analyze, reading .integrated, .true_peak and .duration.
+- The mix-climb spike (audio/mlab/spikes/hw002_mixclimb/features.py) calls loudness.integrated,
+  spectrum.stereo_by_band, sections._rel_third_octave, dynamics.micro and transient_contrast.
 - The mix desk (contrib/mixdesk/match.py) writes eqfit moves files and reads eqfit's plan back.
 """
 

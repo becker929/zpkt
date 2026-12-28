@@ -268,7 +268,7 @@ def test_python_dash_m_and_usage(files) -> None:
     )
     assert res.returncode == 0 and json.loads(res.stdout)["effective_bits"] == 16
     res = subprocess.run([sys.executable, "-m", "zpkt.audio.meters"], capture_output=True, text=True, cwd=lab_root)
-    assert res.returncode == 2 and "usage: mlab" in res.stderr
+    assert res.returncode == 2 and "usage: zpkt audio" in res.stderr
     res = subprocess.run(
         [sys.executable, "-m", "zpkt.audio.meters", "--help"], capture_output=True, text=True, cwd=lab_root
     )

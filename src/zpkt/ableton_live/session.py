@@ -3,7 +3,7 @@
 Before and after each Live step, `check` makes sure Live is where the step expects it: no dialog
 open, one of our sets in front (config.set_prefixes: anything else means someone else is using
 Live), the expected set if one is named, and the LOM answering. A Guard means stop: never chain the
-next step past a surprise (docs/probe-packing-findings.md, section 7).
+next step past a surprise (ableton_live/docs/probe-packing-findings.md, section 7).
 
 Sets live in config.sets_dir and are named without ".als".
 """

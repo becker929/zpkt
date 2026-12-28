@@ -3,7 +3,7 @@
 The MiniLab link sends one JSON object per UDP datagram, {"t": KIND, ...}; the server streams those and its own kinds to the
 page as server-sent events. The short field names (n, s, r, b, p) are the wire protocol: keep them.
 lib/contracts/mixdesk-message.schema.json is these shapes as JSON Schema, written by gen_schema.py
-(tests/test_protocol.py fails when the two drift).
+(contrib/mixdesk/tests/test_protocol.py fails when the two drift).
 
 `parse_datagram` is the one parse of what arrives from the MiniLab link: it returns a typed message or raises BadMessage.
 """

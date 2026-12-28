@@ -126,3 +126,16 @@ def test_no_command_and_no_message_says_pager(capsys: pytest.CaptureFixture[str]
     old = re.compile(r"(?<![\w`'\"/$#.])pagers?\b(?!\.|_|-|`)", re.IGNORECASE)
     sources = [p for p in (ROOT / "src" / "zpkt").rglob("*.py") if p.name != "bus.py"]
     assert [f"{p.name}: {ln.strip()}" for p in sources for ln in p.read_text().splitlines() if old.search(ln)] == []
+
+
+def test_no_message_names_a_removed_command() -> None:
+    """`hands`, `ears` and `mlab` were commands until 27 December 2026. What the code says must not send anyone there."""
+    old = re.compile(r"""[`'" ](hands|ears|mlab) (command|reads|live|panel|plan|hyp|refs|probe)\b""")
+    package = ROOT / "src" / "zpkt"
+    found = [
+        f"{path.relative_to(package)}:{n}: {line.strip()}"
+        for path in sorted(package.rglob("*.py"))
+        for n, line in enumerate(path.read_text().splitlines(), 1)
+        if old.search(line)
+    ]
+    assert found == []

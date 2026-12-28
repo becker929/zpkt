@@ -279,10 +279,10 @@ You should see: `picked …`. Live's Filter Freq takes version C's value. Nothin
 
 **41. [gui] In Zpkt web, with the upgraded `zpkt ableton_live`.**
 Zpkt web runs `~/.local/bin/hands`, which points at zpkt-main. To try the upgrade there:
-`ln -sfn ~/Desktop/zpkt-upgrade/zpkt ableton_live ~/.local/bin/hands`.
+`ln -sfn ~/Desktop/zpkt-upgrade/.venv/bin/zpkt ~/.local/bin/hands`.
 In Zpkt web on the phone, ask for a short saw bass with a cutoff knob.
 You should see: a card with knobs and an A/B deck. It plays. Turning a knob and pressing Render gives the next
-version. Afterwards put the link back: `ln -sfn ~/Desktop/zpkt-main/zpkt ableton_live ~/.local/bin/hands`.
+version. Afterwards put the link back: `ln -sfn ~/Desktop/zpkt-main/.venv/bin/zpkt ~/.local/bin/hands`.
 
 **42. [auto] Drop it.** `$H sound-test drop walk-bass` (and any sound test step 41 made)
 You should see: the `panel walk-bass` track is gone. The renders stay in `renders/`.

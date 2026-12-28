@@ -26,4 +26,4 @@ listening:
   excerpt: [50, 15]
 interpretation_hint: >
   Absolute band shares only mean something against references in the genre.
-  Put 3-5 reference tracks in audio/refs/ and run 'python3 -m mlab refs <file> audio/refs'.
+  Put 3-5 reference tracks in audio/refs/ and run 'zpkt audio refs <file> audio/refs'.

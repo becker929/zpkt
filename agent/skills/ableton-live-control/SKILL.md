@@ -224,7 +224,7 @@ print(live.run("song.tracks[0].name"))   # raises LiveError on any failure
 the LiveAPI crashes easily (no post-set readback, no large parameter sweeps,
 sleep between browser loads, etc.). That guide mirrors the canonical
 `ableton-guide` skill in `agent/skills/`. The `zpkt.ableton_live` package
-(sessions, time edits, knobs, export; once `hands.live`) is the productionized
+(sessions, time edits, knobs, export) is the productionized
 consumer of this path and the best reference for real recipes.
 
 ### Gotchas (Path B)

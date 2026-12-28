@@ -11,7 +11,7 @@ The code runs on Live's main thread, as an expression if it parses as one, else 
 that may set `result`. The server stops waiting after 12 s and answers "Timed out after 12s"
 with a warning that the code may still be running, so keep each call well under that. A call
 costs about 0.85 s whatever it does, so batch edits into one call (50 parameter sets took
-0.76 s in one call and 42.6 s as 50 calls; docs/probe-packing-findings.md).
+0.76 s in one call and 42.6 s as 50 calls; ableton_live/docs/probe-packing-findings.md).
 
 LiveClient opens a connection per call: the server serves one connection at a time, and
 other tools share it. It retries only while connecting, when the request cannot have reached
