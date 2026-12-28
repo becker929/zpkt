@@ -12,8 +12,15 @@ A send is spelled three ways, for three places: by return name under a state's "
 "send Space" in a key, and as "send:Space" in a desk control's or a match plan's "param". `send_key`, `send_param`
 and `send_return` move between them.
 
+`StateKey` is a key taken apart, and the one place that does it: code that wants a key's track, device or parameter
+asks it, and never splits the text by hand (a parameter may hold a slash: "Dry/Wet"). Files, the API and Live hold the
+text, which is `str(key)`. zpkt.ableton_live.inlive.find reads a key by itself, since it is sent to Live alone;
+ableton_live/test_state_key.py holds the two together.
+
 Stdlib only, Python 3.11: this file also runs inside Live (zpkt.ableton_live.inlive).
 """
+
+from typing import NamedTuple
 
 MIXER = ("volume", "pan", "mute", "solo")
 SEND_IN_KEY = "send "
@@ -53,3 +60,37 @@ def send_return(text: str) -> str | None:
         if text.startswith(prefix):
             return text[len(prefix) :]
     return None
+
+
+def split_label(label: str) -> tuple[str, int]:
+    """A device label's name and which device of that name it is: ("Saturator", 2) of "Saturator#2". The other way of
+    device_label. A device that is really called "Saturator#2" reads the same, so look for the whole label first."""
+    name, hash_, nth = label.rpartition("#")
+    return (name, int(nth)) if hash_ and nth.isdecimal() and int(nth) >= 1 else (label, 1)
+
+
+class StateKey(NamedTuple):
+    """One value of the mix: a mixer value or a send of a track (no device), or a parameter of a device on it."""
+
+    track: str
+    device: str | None  # as device_label gives it ("EQ Eight#2"); None: a mixer value or a send
+    param: str  # "volume", "pan", "mute", "solo", "send Space", or the device parameter's name, slashes and all
+
+    @classmethod
+    def parse(cls, text: str) -> "StateKey":
+        """The key a text spells; ValueError when it has no track or no value. Whether the set has it, Live says."""
+        track, _, rest = text.partition("/")
+        if not track or not rest:
+            raise ValueError(f'"{text}" is not a state key: it is TRACK/VALUE, such as "Kick bus/volume"')
+        device, slash, param = rest.partition("/")
+        if not slash or rest in MIXER or rest.startswith(SEND_IN_KEY):
+            return cls(track, None, rest)
+        return cls(track, device, param)
+
+    @property
+    def send(self) -> str | None:
+        """The return this send goes to, by its short name ("Space"); None when it is no send."""
+        return send_return(self.param) if self.device is None else None
+
+    def __str__(self) -> str:
+        return f"{self.track}/{self.param}" if self.device is None else device_key(self.track, self.device, self.param)

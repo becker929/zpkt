@@ -18,6 +18,7 @@ from zpkt.ableton_live import describe, tempo
 from zpkt.ableton_live import page as P
 from zpkt.ableton_live import state as S
 from zpkt.ableton_live.describe import Description
+from zpkt.ableton_live.inlive.keys import mixer_key
 from zpkt.app import deskstate as D
 from zpkt.app import effects, history, monitor, pages, surfaces
 from zpkt.app import undo as undo_parts
@@ -305,7 +306,7 @@ def surface_mixer(desk: Desk, cmd: Command) -> Reply:
         {
             "name": f"Tracks {k + 1}–{min(k + MIXER_GROUP, len(names))}",
             "controls": [
-                {"target": f"{n}/volume", "role": "level", "label": lab}
+                {"target": mixer_key(n, "volume"), "role": "level", "label": lab}
                 for n, lab in zip(names[k : k + MIXER_GROUP], labels[k : k + MIXER_GROUP], strict=True)
             ],
         }

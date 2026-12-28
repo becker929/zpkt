@@ -43,6 +43,7 @@ from zpkt.ableton_live import config
 from zpkt.ableton_live.changes import Who
 from zpkt.ableton_live.describe import Description
 from zpkt.ableton_live.inlive import shown
+from zpkt.ableton_live.inlive.keys import StateKey
 
 SCHEMA = 2  # version 1 is the mix desk's made surface (contrib/mixdesk/surfaces.py)
 MAX_CONTROLS = 24
@@ -252,6 +253,15 @@ def short_label(text: str, limit: int = MAX_LABEL) -> str:
     return " ".join(words)[:limit].rstrip()
 
 
+def _in_key(ref: str) -> tuple[str, str]:
+    """The track and the parameter a control's ref names; a ref that is no state key (lint says so) is both."""
+    try:
+        key = StateKey.parse(ref)
+    except ValueError:
+        return ref, ref
+    return key.track, key.param
+
+
 def labels(page: Page, described: dict[str, Description]) -> dict[str, str]:
     """Each control's label by ref: the spec's, else Live's name shortened. Names alike within the page get the
     track's first word in front ("Kick Gain", "Hats Gain")."""
@@ -261,7 +271,7 @@ def labels(page: Page, described: dict[str, Description]) -> dict[str, str]:
             full[c.ref] = c.label
         else:
             d = described.get(c.ref)
-            full[c.ref] = d["name"] if d else c.ref.rsplit("/", 1)[-1]
+            full[c.ref] = d["name"] if d else _in_key(c.ref)[1]
     counts: dict[str, int] = {}
     for c in page.controls():
         if not c.label:
@@ -270,7 +280,7 @@ def labels(page: Page, described: dict[str, Description]) -> dict[str, str]:
     for c in page.controls():
         text = full[c.ref]
         if not c.label and counts[text] > 1:
-            text = f"{c.ref.split('/', 1)[0].split(' ')[0]} {text}"
+            text = f"{_in_key(c.ref)[0].split(' ')[0]} {text}"
         out[c.ref] = text if c.label else short_label(text)
     return out
 

@@ -12,6 +12,7 @@ import math
 from collections.abc import Callable, Collection, Mapping
 from typing import Any, TypedDict
 
+from zpkt.ableton_live.inlive.keys import mixer_key
 from zpkt.app import protocol as P
 
 SLOTS = ("A", "B", "W", "C")  # what is heard: the original render, the recipe's render, the working mix, the reference
@@ -214,7 +215,7 @@ def flag_changes(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[tu
     out: list[tuple[str, bool]] = []
     for flag in ("solo", "mute"):
         was, now = set(before.get(flag) or []), set(after.get(flag) or [])
-        out += [(f"{name}/{flag}", name in now) for name in sorted(was ^ now)]
+        out += [(mixer_key(name, flag), name in now) for name in sorted(was ^ now)]
     return out
 
 
