@@ -1,0 +1,842 @@
+"""One plug-in kept open between renders, so that an edit costs what it changes and not the song.
+
+    fx = kept.KeptPlugin(device, blobs, rate, cores=10)     # a host.Hosted like any other; it opens in the background
+    out = fx.run(audio, frames=n, tempo=153.0, start_beat=0.0)      # the first time: the song
+    out = fx.run(edited, frames=n, tempo=153.0, start_beat=0.0)     # again: only where `edited` is another sound
+
+The plug-in lives in a process of its own (its seat), opened, warm and never run there. What runs is a fork of that
+process: a copy of the open plug-in, made in milliseconds, that starts from the same memory every time. So nothing
+of one render is left in the next, and nothing is opened twice. Three things follow from it.
+
+**Marks.** While a fork renders the song it forks again every `MARK_S` seconds. That copy stops there and waits: it
+is the plug-in as it stands at that place of the song, with its tails, its envelopes and its slow motions.
+
+**Only what changed.** The next render's input is compared with the last one's. Rendering starts from the last mark
+before the first difference and goes on until the output is the old output again, after the last difference. The
+rest is taken from before.
+
+**Stretches.** Where much has changed (the first render, a fader before the plug-in), the changed part is cut into
+one stretch a core, each played by a fork of its own. A stretch starts from a mark where there is one: a reverb whose
+motion runs from when it was opened stands at the right point of it. Else it starts from the plug-in as it was opened.
+
+**Joins.** Nothing of this is taken on trust. A stretch that starts in the middle of the song has not heard what came
+before, so at first it sounds different. The stretch before it plays on into its place, and the two are compared all
+the while. Where they have been the same for a second, to within float rounding (`JOIN_DB`), the later one takes
+over. A new piece meets the old output the same way. Where two do not meet, the one before simply plays on through
+the other's place, as in a render in one piece, and tries the next one. Some plug-ins only ever forget in a pause of
+the music (Dist COLDFIRE), so stretches start in one where there is one near. What was learned is noted for the next
+time (`plugins.json`).
+
+An output that is the old one again to within `TRIM_DB` keeps the old samples, and an input that differs from the
+last one by less than `HEARD_AS_ONE` is the last one. So a
+rounding of the last bit is not a change for every plug-in after it.
+
+A join says nothing of what is asleep in the plug-in at that moment. That matters for an instrument: each of its
+voices can have a motion of its own, and which voice plays a note depends on all the notes before it. So an
+instrument is never cut into stretches. After an edit it plays from the mark before the first change to the song's
+end, which is always right. Each time, the seat looks back at whether it could have stopped sooner: whether, once the
+sound was the old one again for `SURE_S`, it stayed so to the end. After `PROOFS` times yes and never no, it stops
+there.
+
+When forks do not work for a plug-in, or its first render shows that a fork sounds different, its seat renders the
+song in one piece and opens the plug-in again.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import mmap
+import os
+import select
+import shutil
+import signal
+import sys
+import tempfile
+import threading
+import time
+import traceback
+from bisect import bisect_left
+from collections.abc import Sequence
+from multiprocessing import get_context
+from multiprocessing.connection import Connection
+from multiprocessing.shared_memory import SharedMemory
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from zpkt.daw import host
+from zpkt.daw.model import Device, sha
+
+BLOCK = host.BLOCK
+MARK_S = 8.0  # a mark every so many seconds of song; half of it for a slow plug-in, twice for a fast one
+SLOW, FAST = 60.0, 400.0  # times real time
+SEAM_S = 0.5  # two takes are compared in pieces of this length
+JOIN_S = 1.0  # so much has to be the same before one takes over from the other
+SURE_S = 8.0  # for an instrument
+JOIN_DB = -100.0  # what counts as the same there: stricter than the whole has to be, since a piece can be lucky
+WELL_DB, MORE_S = -130.0, 2.0  # and while it is not even that, it is given a little longer to get there
+TRIM_DB = -120.0
+HEARD_AS_ONE = 1e-7  # -140 dB of full scale: the last bit or two
+LONGEST_S = 8.0  # nor is a stretch ever made longer than this for a plug-in that forgets slowly
+TRIES = 3  # so many stretches that never met, and none that did: starting there is of no use
+RULES = 2  # of this file: what was learned under others is not used
+PROOFS = 3
+PROOF_S = 10.0  # so much of its first render is played once more, by the plug-in itself and not a copy
+SHORTEST_S = 2.0  # no stretch is shorter, nor than what the plug-in needs to forget
+SAME_DB = -90.0  # zpkt.daw.validate.EXACT_DB
+HEARD = 1e-5  # -100 dB: below it a seam is silent and proves nothing (host.SILENCE_PEAK)
+STEP = 32 * BLOCK  # a fork looks up from its work this often
+STALL_S = 15.0  # a fork that gets nowhere for so long is given up, and forks with it
+STOP = -1
+
+
+Piece = tuple[int, int, int, int]  # of a new sound: the fork that made it, the array it is in, from where, to where
+
+
+class Stuck(RuntimeError):
+    """A fork of the plug-in died or hangs."""
+
+
+def apart_db(one: np.ndarray, other: np.ndarray) -> float | None:
+    """How far two takes of one place are from each other, against the first's level. None: both are silent, and
+    nothing is known."""
+    level = float(np.sqrt(np.mean(np.square(one, dtype=np.float64))))
+    left = float(np.sqrt(np.mean(np.square(one - other, dtype=np.float64))))
+    if level <= HEARD:
+        return None if left <= HEARD else 0.0
+    return 20 * float(np.log10(max(left, 1e-15) / level))
+
+
+def sounding(events: Sequence[host.Event], frame: int) -> dict[int, bytes]:
+    """The notes that are on when `frame` starts, each with the message that began it."""
+    on: dict[int, bytes] = {}
+    for at, data in events:
+        if at >= frame:
+            break
+        if data[0] == 0x90:
+            on[data[1]] = data
+        else:
+            on.pop(data[1], None)
+    return on
+
+
+def joined(events: Sequence[host.Event], before: Sequence[host.Event], frame: int) -> list[host.Event]:
+    """`events` from `frame` on, for a plug-in that has played `before` until there: a note it holds that is not in
+    `events` ends at `frame`, one it does not hold yet begins."""
+    held, wanted = sounding(before, frame), sounding(events, frame)
+    ends = [(frame, bytes([0x80, pitch, 64])) for pitch in held if pitch not in wanted]
+    begins = [(frame, data) for pitch, data in wanted.items() if pitch not in held]
+    return [*ends, *begins, *events[bisect_left(events, frame, key=lambda e: e[0]) :]]
+
+
+def changed(events: Sequence[host.Event], before: Sequence[host.Event]) -> tuple[int, int] | None:
+    """The first and the last frame at which the two differ."""
+    apart = set(events) ^ set(before)
+    return (min(at for at, _data in apart), max(at for at, _data in apart)) if apart else None
+
+
+def _shared(shape: tuple[int, ...], kind: type) -> np.ndarray:
+    """An array that a process and its forks all see."""
+    size = max(1, int(np.prod(shape)) * np.dtype(kind).itemsize)
+    return np.frombuffer(mmap.mmap(-1, size), dtype=kind, count=int(np.prod(shape))).reshape(shape)
+
+
+def _come_in(fx: host.Hosted, tempo: float, start_beat: float, rate: int) -> None:
+    """The silence Live runs a plug-in on before the first sample, which is at `start_beat` (`host.lead_in`)."""
+    lead, lead_beat = host.lead_in(tempo, start_beat, rate)
+    if lead:
+        fx.span(None, np.zeros((2, lead), dtype=np.float32), 0, lead, (), tempo, lead_beat)
+
+
+def _pass_on(made: np.ndarray, out: np.ndarray, first: int, last: int, delay: int) -> None:
+    """Frames `first` to `last` of a plug-in's raw output, as the next device gets them, into `out`: Live's silence
+    in it (`host.live_silence`, which looks two blocks back) and its delay taken out."""
+    size = host.SILENCE_BLOCK
+    begin, end = first // size * size, min((-(-last // size) + 2) * size, made.shape[1])
+    back = max(0, begin - 2 * size)
+    piece = host.live_silence(made[:, back:end])[:, begin - back :]
+    ahead = max(0, delay - begin)
+    at = begin + ahead - delay
+    piece = piece[:, ahead : ahead + max(0, out.shape[1] - at)]
+    out[:, at : at + piece.shape[1]] = piece
+
+
+def _stereo_in(block: SharedMemory, frames: int) -> np.ndarray:
+    assert block.buf is not None
+    return np.frombuffer(block.buf, dtype=np.float32, count=2 * frames).reshape(2, frames)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+class Song:
+    """What a seat and its forks share about the song at hand: its shape, its sound, and the board on which each
+    fork writes where it is. It is made once for a shape and stays while the song keeps it."""
+
+    def __init__(self, shape: dict[str, Any], rate: int, cores: int, mark_s: float = MARK_S) -> None:
+        self.total, self.tempo, self.start_beat = int(shape["total"]), float(shape["tempo"]), float(shape["start"])
+        self.fed = bool(shape["fed"])
+        self.shape, self.rate, self.cores = shape, rate, cores
+        self.grid = int(mark_s * rate) // BLOCK * BLOCK
+        self.seam = int(SEAM_S * rate) // BLOCK * BLOCK
+        size = 2 * self.total * 4
+        self.blocks = [SharedMemory(create=True, size=size) for _ in range(2)]  # its client sees these two
+        self.input, self.old = (_stereo_in(b, self.total) for b in self.blocks)
+        self.new = _shared((2, 2, self.total), np.float32)  # stretches write by turns into one and the other
+        self.at = _shared((cores,), np.int64)  # the frame each fork has come to
+        self.until = _shared((cores,), np.int64)  # the frame each may go to; STOP sends it home
+        self.gone = _shared((cores,), np.int64)
+        self.into = _shared((cores,), np.int64)  # which of the two arrays of `new` each writes to
+        self.board = _shared((cores, self.total // self.grid + 2), np.int64)  # 1: that fork left a mark there
+        self.folder = Path(tempfile.mkdtemp(prefix="zpkt-kept-"))
+        self.home = os.getpid()
+        self.done = False  # `old` holds a finished render
+        self.events: list[host.Event] = []
+
+    def close(self) -> None:
+        shutil.rmtree(self.folder, ignore_errors=True)
+        self.input = self.old = np.zeros((2, 0), dtype=np.float32)
+        for block in self.blocks:
+            with contextlib.suppress(OSError, BufferError):
+                block.close()
+            with contextlib.suppress(OSError):
+                block.unlink()
+
+
+class Fork:
+    """The work of one fork: the plug-in, from `first` on, as far as the board lets it."""
+
+    def __init__(self, fx: host.Hosted, song: Song, task: dict[str, Any], events: list[host.Event]) -> None:
+        self.fx, self.song, self.task, self.events = fx, song, task, events
+        self.k = int(task["k"])
+
+    def run(self) -> None:
+        song, k = self.song, self.k
+        at = int(self.task["first"])
+        fed = song.input if song.fed else None
+        looked = time.monotonic()
+        while True:
+            until = int(song.until[k])
+            if until == STOP:
+                return
+            if at >= until:
+                time.sleep(0.0003)
+                if time.monotonic() - looked > 2:
+                    looked = time.monotonic()
+                    if not _alive(song.home):
+                        return
+                continue
+            stop = min(until, at + STEP, (at // song.grid + 1) * song.grid)
+            self.fx.span(fed, song.new[int(song.into[k])], at, stop, self.events, song.tempo, song.start_beat)
+            at = stop
+            song.at[k] = at
+            if at % song.grid == 0 and at < song.total and self._leave_mark(at):
+                return self.run()
+
+    def _leave_mark(self, at: int) -> bool:
+        """Leave a copy waiting here. Answers False at once to who goes on, and True, whenever the copy is wanted,
+        to a copy of it with a task of its own."""
+        # Its line is there before the mark is announced. Opened to read and write, it has no end to run into.
+        line = _line(self.song, self.task["take"], self.k, at)
+        os.mkfifo(line)
+        try:
+            copy = os.fork()
+        except OSError:  # so many processes are not allowed: the song goes on without this mark
+            return False
+        if copy:
+            self.song.board[self.k, at // self.song.grid] = 1
+            return False
+        ear = os.open(line, os.O_RDWR)
+        while True:
+            if not select.select([ear], [], [], 5.0)[0]:
+                self._reap()
+                if not _alive(self.song.home):
+                    os._exit(0)
+                continue
+            word = _hear(ear)
+            if not word:
+                os._exit(0)
+            if os.fork() == 0:
+                self.task = word["task"]
+                self.k = int(self.task["k"])
+                before, self.events = self.events, [(int(f), bytes(d)) for f, d in word["events"]]
+                self.events = joined(self.events, before, at)
+                return True
+            self._reap()
+
+    @staticmethod
+    def _reap() -> None:
+        with contextlib.suppress(OSError):
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+
+
+def _line(song: Song, take: int, k: int, at: int) -> str:
+    return str(song.folder / f"{take}-{k}-{at}")
+
+
+def _hear(ear: int) -> dict[str, Any]:
+    """One message: its length in 8 bytes, then itself as JSON."""
+
+    def read(count: int) -> bytes:
+        got = b""
+        while len(got) < count:
+            got += os.read(ear, count - len(got))
+        return got
+
+    return dict(json.loads(read(int.from_bytes(read(8), "big"))))
+
+
+def _tell(line: str, word: dict[str, Any]) -> None:
+    data = json.dumps(word).encode()
+    with open(os.open(line, os.O_RDWR), "wb") as f:
+        f.write(len(data).to_bytes(8, "big") + data)
+
+
+class Seat:
+    """The process that holds the open plug-in, and what it knows of the song."""
+
+    def __init__(self, device: Device, blobs: Path, rate: int, cores: int, book: Path | None) -> None:
+        self.device, self.blobs, self.rate, self.cores = device, blobs, rate, max(1, cores)
+        self.book = book
+        self.name = known_as(device)
+        self.fx = self._open()
+        self.song: Song | None = None
+        self.marks: dict[int, tuple[str, bool]] = {}  # frame: its line, and whether its sound is that of `old`
+        self.take = 0
+        self.worst = 0.0
+        self.pids: dict[int, int] = {}
+        self.used = False  # `fx` has played and is not fresh any more
+        known = noted(book).get(self.name, {})
+        self.forks = known.get("copies") is not False
+        self.proven = known.get("copies") is True  # see `_prove`
+        self.meets = float(known.get("meets", 0.0))  # after so many seconds a stretch sounded like the one before
+        self.jumps = bool(known.get("jumps", True))  # does it ever, when it starts far into the song as it was opened?
+        self.proofs = int(known.get("proofs", 0 if self.fx.is_instrument else PROOFS))  # see `_look_back`
+        self.pace = float(known.get("pace", 0.0))  # times real time
+        self.lost = int(known.get("lost", 0))  # renders in a row in which no stretch from a mark met the one before
+
+    def _open(self) -> host.Hosted:
+        fx = host.open_device(self.device, self.blobs, self.rate)
+        if isinstance(fx, host.HostedVst3):
+            fx.delay = fx.fx.latency  # as its `run` takes it: some plug-ins know it only once they have been run
+        return fx
+
+    def _write_book(self) -> None:
+        if self.book is not None:
+            learned = {"meets": self.meets, "jumps": self.jumps, "lost": self.lost}
+            note(self.book, self.name, proofs=self.proofs, pace=self.pace, **learned)
+
+    def shape(self, shape: dict[str, Any]) -> list[str]:
+        """Make room for a song of this shape. Answers the names of the two arrays its client uses."""
+        if self.song is None or self.song.shape != shape:
+            self._forget()
+            often = 0.5 if 0 < self.pace < SLOW else 2.0 if self.pace > FAST else 1.0
+            self.song = Song(shape, self.rate, self.cores, MARK_S * often)
+        return [block.name for block in self.song.blocks]
+
+    def _forget(self) -> None:
+        for at in list(self.marks):
+            self._dismiss(at)
+        if self.song is not None:
+            self.song.close()
+        self.song = None
+
+    def _dismiss(self, at: int) -> None:
+        line, _exact = self.marks.pop(at)
+        with contextlib.suppress(OSError):
+            _tell(line, {})
+
+    def run(self, asked: dict[str, Any]) -> dict[str, Any]:
+        """Render the song whose input is in the shared array, given where that input changed."""
+        song = self.song
+        assert song is not None
+        events = [(int(frame), bytes(data)) for frame, data in asked["events"]]
+        spans = [tuple(asked["changed"])] if asked["changed"] else []
+        notes = changed(events, song.events) if song.done else None
+        spans += [notes] if notes else []
+        before, song.events = song.events, events
+        if song.done and not spans:
+            return {"how": "nothing changed", "from": 0, "to": 0, "stretches": 0}
+        low = min(s[0] for s in spans) // BLOCK * BLOCK if song.done else 0
+        high = max(s[1] for s in spans) if song.done else song.total
+        if low >= song.total:
+            return {"how": "nothing changed", "from": 0, "to": 0, "stretches": 0}
+        if self.forks:
+            try:
+                answer = self._render(song, events, before, low, min(high, song.total))
+                if self.proven or self._prove(song, events):
+                    return answer
+                raise Stuck(f"a copy of {self.name} sounds different")
+            except (Stuck, OSError) as exc:
+                self.forks = False
+                self._send_home(song)
+                for at in list(self.marks):
+                    self._dismiss(at)
+                return {**self._whole(song, events), "forks": str(exc) or type(exc).__name__}
+        return self._whole(song, events)
+
+    def _whole(self, song: Song, events: list[host.Event]) -> dict[str, Any]:
+        """The song in one piece by the plug-in itself, which is then opened anew: it is not fresh any more."""
+        self._play(song, song.old, song.total, events)
+        song.done = True
+        return {"how": "in one piece", "from": 0, "to": song.total, "stretches": 1}
+
+    def _play(self, song: Song, out: np.ndarray, end: int, events: list[host.Event]) -> None:
+        self.renew()
+        self.used = True
+        _come_in(self.fx, song.tempo, song.start_beat, song.rate)
+        self.fx.span(song.input if song.fed else None, out, 0, end, events, song.tempo, song.start_beat)
+
+    def renew(self) -> None:
+        """Open the plug-in anew if it has played."""
+        if self.used:
+            self.fx.close()
+            self.fx = self._open()
+            self.used = False
+
+    def _prove(self, song: Song, events: list[host.Event]) -> bool:
+        """Does a copy of the plug-in sound like the plug-in? Asked once, of its first render that sounds: the plug-in
+        itself plays that as far as `PROOF_S` past the first sound. A copy has no threads but its own, and no plug-in
+        was made with that in mind."""
+        heard = np.flatnonzero(np.abs(song.old).max(axis=0) > 100 * HEARD)
+        if not len(heard):
+            return True
+        end = min(song.total, (int(heard[0]) + int(PROOF_S * song.rate)) // BLOCK * BLOCK)
+        own = np.zeros_like(song.old)
+        self._play(song, own, end, events)
+        apart = apart_db(own[:, :end], song.old[:, :end])
+        if apart is None:
+            return True
+        self.proven = apart < SAME_DB
+        if self.book is not None:
+            note(self.book, self.name, copies=self.proven)
+        return self.proven
+
+    # ---- with forks --------------------------------------------------------------------------------------------------
+
+    def _start(self, song: Song, k: int, task: dict[str, Any], events: list[host.Event], until: int) -> None:
+        """Send a fork off: from a mark, or from the plug-in as it was opened."""
+        song.at[k], song.until[k], song.gone[k], song.into[k] = task["first"], until, 0, k % 2
+        task = {**task, "k": k, "take": self.take}
+        line = self.marks[task["first"]][0] if task["from_mark"] else None
+        if line is not None:
+            _tell(line, {"task": task, "events": [[at, list(data)] for at, data in events]})
+            return
+        pid = os.fork()
+        if pid:
+            self.pids[k] = pid
+            return
+        fork = None
+        try:
+            first = int(task["first"])
+            _come_in(self.fx, song.tempo, song.start_beat + first * song.tempo / 60.0 / song.rate, song.rate)
+            fork = Fork(self.fx, song, task, joined(events, [], first))
+            fork.run()
+        finally:  # whoever comes back here is this fork, or one of a mark it left: `fork.k` says which
+            song.gone[fork.k if fork else k] = 1
+            os._exit(0)
+
+    def _await(self, song: Song, k: int, frame: int) -> None:
+        """Wait until fork `k` has come to `frame`."""
+        seen, since = -1, time.monotonic()
+        while song.at[k] < frame:
+            if song.at[k] != seen:
+                seen, since = int(song.at[k]), time.monotonic()
+            if song.gone[k] or time.monotonic() - since > STALL_S:
+                raise Stuck(f"a copy of {self.name} {'ended' if song.gone[k] else 'hangs'} at frame {seen}")
+            if k in self.pids and os.waitpid(self.pids[k], os.WNOHANG)[0]:
+                del self.pids[k]
+                raise Stuck(f"a copy of {self.name} ended at frame {seen}")
+            time.sleep(0.0003)
+
+    def _stop(self, song: Song, ks: Sequence[int]) -> None:
+        for k in ks:
+            song.until[k] = STOP
+        began = time.monotonic()
+        while not all(song.gone[k] for k in ks):
+            if time.monotonic() - began > STALL_S:
+                raise Stuck(f"a copy of {self.name} does not stop")
+            time.sleep(0.0002)
+        for k in ks:
+            pid = self.pids.pop(k, None)
+            if pid is not None:
+                with contextlib.suppress(OSError):
+                    os.waitpid(pid, 0)
+
+    def _send_home(self, song: Song) -> None:
+        song.until[:] = STOP
+        for pid in self.pids.values():
+            with contextlib.suppress(OSError):
+                os.kill(pid, 9)
+                os.waitpid(pid, 0)
+        self.pids.clear()
+
+    def _render(
+        self, song: Song, events: list[host.Event], before: list[host.Event], low: int, high: int
+    ) -> dict[str, Any]:
+        self.take += 1
+        self.worst = -400.0  # the join that held least well, in dB
+        song.board[:] = 0
+        exact = [at for at, (_line, good) in self.marks.items() if good and at <= low]
+        begin, sure = max(exact, default=0), self.proofs >= PROOFS
+        cuts = self._cuts(song, low, high) if sure and not self.fx.is_instrument else []
+        starts = [begin, *(at for at, _marked in cuts)]
+        tasks = [{"first": begin, "from_mark": bool(exact)}, *({"first": a, "from_mark": m} for a, m in cuts)]
+        place = min(-(-high // BLOCK) * BLOCK, song.total) if song.done and sure else song.total
+        ends = [*starts[1:], place]  # where each one's own place ends
+        began = time.monotonic()
+        for k, task in enumerate(tasks):
+            until = min(ends[k + 1], starts[k + 1] + self._ahead(song)) if k + 1 < len(tasks) else song.total
+            self._start(song, k, task, events, until)
+        # The first is right: it goes on from what was right. Each next one takes over where it sounds the same.
+        on, since, pieces = 0, low, list[Piece]()
+        for k in range(1, len(tasks)):
+            met = self._meet(song, on, song.new[k % 2], starts[k], ends[k], JOIN_S, k)
+            if met is not None:
+                self._stop(song, [on])
+                self.meets = max(self.meets, (met - starts[k]) / song.rate)
+                pieces.append((on, int(song.into[on]), since, met))
+                on, since = k, met
+                continue
+            # It has played through all of the other's place, and goes on into the next one's: in the array that the
+            # other has left, since the next one writes into its own.
+            song.until[on] = ends[k]
+            self._await(song, on, ends[k])
+            self._stop(song, [k])
+            pieces.append((on, int(song.into[on]), since, ends[k]))
+            since, song.into[on] = ends[k], k % 2
+            if not pieces[-1][0] and k == TRIES:
+                self._stop(song, range(k + 1, len(tasks)))
+                break
+        self._learn(tasks[1:], on > 0)
+        stop = None
+        if song.done and sure:
+            at = max(place, since)
+            stop = self._meet(song, on, song.old, at, song.total, SURE_S if self.fx.is_instrument else JOIN_S)
+        if stop is None:
+            stop = song.until[on] = song.total
+            self._await(song, on, stop)
+            if stop - begin > 10 * song.rate and not cuts:
+                self.pace = round((stop - begin) / song.rate / (time.monotonic() - began), 1)
+        self._stop(song, [on])
+        pieces.append((on, int(song.into[on]), since, stop))
+        back = self._look_back(song, song.new[0], high) if song.done and self.fx.is_instrument else {}
+        self._settle(song, pieces, low, stop)
+        self._write_book()
+        return {"how": "from marks" if exact else "from the start", "from": begin, "to": stop,
+                "stretches": len({piece[0] for piece in pieces}), "cut": len(cuts), "seam_db": round(self.worst, 1),
+                **back}  # fmt: skip
+
+    def _learn(self, tried: list[dict[str, Any]], met: bool) -> None:
+        """What the stretches of a render say of the plug-in, whether any of them met the one before or none."""
+        if met:
+            self.lost = 0
+        elif tried and len(tried) >= min(TRIES, self.cores - 1):
+            if all(task["from_mark"] for task in tried):
+                self.lost += 1
+            else:
+                self.jumps = False  # perhaps a motion that runs from when it was opened: now only from marks
+
+    def _ahead(self, song: Song) -> int:
+        """How far a stretch is sent into the next one's place without being asked."""
+        return int(min(max(2 * JOIN_S, self.meets), LONGEST_S) * song.rate) // BLOCK * BLOCK
+
+    def _cuts(self, song: Song, first: int, last: int) -> list[tuple[int, bool]]:
+        """Where the stretches after the first one start, and whether from a mark: evenly, a core each, but rather in
+        a pause of the music or shortly before one."""
+        if self.lost >= 2:
+            return []
+        shortest = int(min(max(SHORTEST_S, 1.25 * self.meets), LONGEST_S) * song.rate)
+        count, found = min(song.cores, (last - first) // shortest), list[tuple[int, bool]]()
+        near = (last - first) // max(count, 1) // 2
+        pauses, wakes = self._pauses(song)
+        for k in range(1, count):
+            even = first + k * (last - first) // count
+
+            def far(mark: int, even: int = even) -> float:
+                """How little a mark is worth here: how long until the music has paused, and how far off it is."""
+                after = wakes[np.searchsorted(wakes, mark)] - mark if len(wakes) and mark <= wakes[-1] else 2 * near
+                return min(float(after), 2 * near) + abs(mark - even) / 4
+
+            at = min((m for m in self.marks if abs(m - even) <= max(near, song.grid // 2)), key=far, default=-1)
+            marked = at >= 0
+            if not marked:
+                if not self.jumps:
+                    continue
+                quiet = pauses[np.abs(pauses - even) <= near]
+                at = int(quiet[np.argmin(np.abs(quiet - even))]) if len(quiet) else even // BLOCK * BLOCK
+            if at - (found[-1][0] if found else first) >= shortest // 2 and last - at >= shortest // 2:
+                found.append((at, marked))
+        return found
+
+    @staticmethod
+    def _pauses(song: Song) -> tuple[np.ndarray, np.ndarray]:
+        """The pieces of the song in which nothing goes into the plug-in, and where sound comes back after them."""
+        count = song.total // song.seam
+        if not song.fed or not count:
+            return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
+        level = np.abs(song.input[:, : count * song.seam]).reshape(2, count, song.seam).max(axis=(0, 2))
+        quiet = level < HEARD
+        return np.flatnonzero(quiet) * song.seam, (np.flatnonzero(quiet[:-1] & ~quiet[1:]) + 1) * song.seam
+
+    def _meet(
+        self, song: Song, on: int, other: np.ndarray, start: int, end: int, long_s: float, by: int | None = None
+    ) -> int | None:
+        """Let fork `on` play from `start` until it has been the same as `other` (which fork `by` is writing) for
+        `long_s` seconds that sound. Answers where that was, or None: not before `end`."""
+        at, held = start, 0
+        mine = song.new[int(song.into[on])]
+        while at + song.seam <= end:
+            stop = at + song.seam
+            if stop > song.until[on]:
+                song.until[on] = min(end, at + self._ahead(song))
+            for k in (on, by):
+                if k is not None:
+                    self._await(song, k, stop)
+            apart = apart_db(other[:, at:stop], mine[:, at:stop])
+            at = stop
+            if apart is None:
+                continue
+            held = held + 1 if apart < JOIN_DB else 0
+            long = held * SEAM_S
+            if long >= long_s and (apart < WELL_DB or long >= long_s + MORE_S or at + song.seam > end):
+                self.worst = max(self.worst, apart)
+                return at
+        return None
+
+    def _look_back(self, song: Song, new: np.ndarray, high: int) -> dict[str, Any]:
+        """An instrument has played to the song's end: would it have been right to stop where it sounded as before
+        for `SURE_S`? Counts the proofs, and answers after how many seconds that was."""
+        if self.proofs < 0 or self.proofs >= PROOFS:
+            return {}
+        met, held, after = -1, 0, 0
+        for at in range(-(-high // BLOCK) * BLOCK, song.total - song.seam + 1, song.seam):
+            apart = apart_db(song.old[:, at : at + song.seam], new[:, at : at + song.seam])
+            if apart is None:
+                continue
+            same = apart < JOIN_DB
+            if met < 0:
+                held = held + 1 if same else 0
+                met = at + song.seam if held * SEAM_S >= SURE_S else -1
+            elif same:
+                after += 1
+            else:
+                self.proofs = -1  # never: something was asleep
+                return {"met_s": round((met - high) / song.rate, 1), "kept_to_it": False}
+        if after * SEAM_S >= SURE_S:
+            self.proofs += 1
+        return {"met_s": round((met - high) / song.rate, 1), "kept_to_it": True} if met >= 0 else {"met_s": None}
+
+    def _settle(self, song: Song, pieces: list[Piece], low: int, stop: int) -> None:
+        """The new sound becomes the song's, and the marks left on the way take the place of the old ones there."""
+        begin, end = self._news(song, pieces, low, stop) if song.done else (low, stop)
+        for _k, into, a, b in pieces:
+            a, b = max(a, begin), min(b, end)
+            if a < b:
+                song.old[:, a:b] = song.new[into][:, a:b]
+        song.done = True
+        for k in range(song.cores):
+            for cell in np.flatnonzero(song.board[k]):
+                at = int(cell) * song.grid
+                line = _line(song, self.take, k, at)
+                if any(k == by and a <= at <= b for by, _into, a, b in pieces):
+                    if at in self.marks:
+                        self._dismiss(at)
+                    self.marks[at] = (line, True)
+                else:
+                    with contextlib.suppress(OSError):
+                        _tell(line, {})
+        for at, (line, exact) in list(self.marks.items()):
+            if exact and low < at < stop and not line.startswith(str(song.folder / f"{self.take}-")):
+                self.marks[at] = (line, False)  # it has heard the song as it was before
+
+    @staticmethod
+    def _news(song: Song, pieces: list[Piece], low: int, stop: int) -> tuple[int, int]:
+        """From where to where the new sound is another than the old: what lies around that keeps its old samples."""
+
+        def same(at: int) -> bool:
+            for _k, into, a, b in pieces:
+                a, b = max(a, at), min(b, at + song.seam, stop)
+                if a < b:
+                    apart = apart_db(song.old[:, a:b], song.new[into][:, a:b])
+                    if apart is not None and apart >= TRIM_DB:
+                        return False
+            return True
+
+        begin, end = low, stop
+        while begin < stop and same(begin):
+            begin += song.seam
+        while end > begin and same(end - song.seam):
+            end -= song.seam
+        return min(begin, stop), end
+
+    def close(self) -> None:
+        self._forget()
+
+
+def _serve(pipe: Connection, device: Device, blobs: str, rate: int, cores: int, book: str | None) -> None:
+    """The seat's process: open the plug-in, then answer one request at a time until the pipe closes."""
+    seat: Seat | None = None
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # ctrl-C in the terminal is for who asks, who then closes the pipe
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    try:
+        seat = Seat(device, Path(blobs), rate, cores, Path(book) if book else None)
+        pipe.send(("open", {"delay": seat.fx.delay, "instrument": seat.fx.is_instrument, "name": seat.fx.name}))
+        while True:
+            word, what = pipe.recv()
+            pipe.send(("done", seat.shape(what) if word == "shape" else seat.run(what)))
+            seat.renew()  # who asked has gone on by now
+    except (EOFError, OSError, KeyboardInterrupt):
+        pass
+    except Exception:
+        with contextlib.suppress(OSError):
+            pipe.send(("failed", traceback.format_exc()))
+    finally:
+        if seat is not None:
+            seat.close()
+        os._exit(0)  # some plug-ins crash while a process that held them is taken down
+
+
+class KeptPlugin(host.Hosted):
+    """A plug-in in a seat, used like one that is open here."""
+
+    transport = True
+
+    def __init__(self, device: Device, blobs: Path, rate: int, cores: int = 1, book: Path | None = None) -> None:
+        self.rate, self.name = rate, device["name"]
+        ours, theirs = get_context("spawn").Pipe()
+        self._pipe = ours
+        self._process = get_context("spawn").Process(
+            target=_serve, args=(theirs, device, str(blobs), rate, cores, str(book) if book else None), daemon=True
+        )
+        self._process.start()
+        theirs.close()
+        self._open = False
+        self.broken = False  # its process has ended: nothing more comes from it
+        self._names: list[str] = []
+        self._blocks: list[SharedMemory] = []
+        self._out = np.zeros((2, 0), dtype=np.float32)  # what the last render answered
+        self._lock = threading.Lock()
+        self.last: dict[str, Any] = {}  # how the last render was made
+        self.holds = 0  # bytes of sound: the song's input, its output, and twice the room to make a new one, its answer
+
+    def _answer(self) -> Any:
+        try:
+            word, what = self._pipe.recv()
+        except (EOFError, OSError) as exc:
+            self.broken = True
+            raise host.HostError(f"{self.name}: its process ended ({self._process.exitcode})") from exc
+        if word == "failed":
+            self.broken = True
+            raise host.HostError(f"{self.name} failed in its process:\n{what}")
+        return what
+
+    def wait(self) -> None:
+        """Until the plug-in is open and warm."""
+        if not self._open:
+            found = self._answer()
+            self.delay, self.is_instrument, self.name = found["delay"], found["instrument"], found["name"]
+            self._open = True
+
+    def _ask(self, word: str, what: Any) -> Any:
+        with contextlib.suppress(OSError):  # it has ended: `_answer` says so
+            self._pipe.send((word, what))
+        return self._answer()
+
+    def _attach(self, names: list[str]) -> bool:
+        """Look at the seat's two arrays. Answers whether they are the ones of before."""
+        if names == self._names:
+            return True
+        self._let_go()
+        self._names, self._blocks = names, [SharedMemory(name=name) for name in names]
+        return False
+
+    def _let_go(self) -> None:
+        for block in self._blocks:
+            with contextlib.suppress(OSError, BufferError):
+                block.close()
+        self._names, self._blocks = [], []
+
+    def run(
+        self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[host.Note] = ()
+    ) -> np.ndarray:
+        with self._lock:
+            self.wait()
+            began = time.perf_counter()
+            total = frames + self.delay
+            self.holds = 5 * 2 * total * 4
+            shape = {"total": total, "tempo": tempo, "start": start_beat, "fed": audio is not None}
+            known = self._attach(self._ask("shape", shape))
+            held, made = (_stereo_in(b, total) for b in self._blocks)
+            span = _put(held, host._stereo(audio, total), known) if audio is not None else None
+            events = [[at, list(data)] for at, data in host._events(notes, tempo, self.rate)]
+            answer = self._ask("run", {"changed": span, "events": events})
+            if audio is None:
+                out = np.array(made[:, self.delay :])
+            else:
+                if not known or self._out.shape[1] != frames:
+                    self._out, answer = np.zeros((2, frames), dtype=np.float32), {**answer, "from": 0, "to": total}
+                _pass_on(made, self._out, answer["from"], answer["to"], self.delay)
+                out = self._out.copy()
+            del held, made
+            self.last = {**answer, "seconds": round(time.perf_counter() - began, 4)}
+            return out
+
+    def did(self) -> dict[str, Any]:
+        return {"kept": self.last}
+
+    def close(self) -> None:
+        self._let_go()
+        with contextlib.suppress(OSError):
+            self._pipe.close()
+        self._process.join(5)
+        if self._process.is_alive():
+            self._process.kill()
+
+
+def _put(held: np.ndarray, fed: np.ndarray, known: bool) -> tuple[int, int] | None:
+    """Write `fed` over `held` and answer the first and last frame where they differed (None: nowhere)."""
+    if not known:
+        held[:] = fed
+        return 0, held.shape[1]
+    whole = held.shape[1] // BLOCK * BLOCK
+    other = np.abs(held - fed) > HEARD_AS_ONE
+    apart = np.flatnonzero(np.append(other[:, :whole].reshape(2, -1, BLOCK).any(axis=(0, 2)), other[:, whole:].any()))
+    if not len(apart):
+        return None
+    first, last = int(apart[0]) * BLOCK, min((int(apart[-1]) + 1) * BLOCK, held.shape[1])
+    held[:, first:last] = fed[:, first:last]
+    return first, last
+
+
+def noted(book: Path | None) -> dict[str, Any]:
+    """What is known of each plug-in as it is set (`known_as`): what a Seat learned."""
+    try:
+        held = json.loads(book.read_text()) if book else {}
+    except (OSError, ValueError):
+        return {}
+    known = held.items() if isinstance(held, dict) else ()
+    return {name: what for name, what in known if isinstance(what, dict) and what.get("rules") == RULES}
+
+
+def note(book: Path, name: str, **values: Any) -> None:
+    held = noted(book)
+    held[name] = {**held.get(name, {}), **values, "rules": RULES}
+    book.parent.mkdir(parents=True, exist_ok=True)
+    tmp = book.with_name(f"{book.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(held, indent=1, sort_keys=True))
+    tmp.replace(book)
+
+
+def known_as(device: Device) -> str:
+    """One name for a plug-in as it is set: the same settings are the same name."""
+    said = [device.get(what) for what in ("path", "state", "program", "state_kind", "pdc_rate")]
+    return f"{device['name']} ({device['kind']}) {sha(json.dumps(said).encode())[:12]}"

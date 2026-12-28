@@ -17,6 +17,8 @@ zpkt daw check song_HW003_drums --plugins --end 32   # each plug-in and each dev
 zpkt daw trust                            # which plug-ins and which of Live's devices the renderer does itself
 zpkt daw status                           # running, done, failed; also the page at /daw/ of the app
 zpkt daw clean                            # delete what runs left behind (old trip folders, references, cache)
+zpkt daw speed                            # how many times faster than real time each hosted plug-in renders here
+zpkt daw keep                             # in a terminal of its own: plug-ins stay open, renders go through it
 zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, a track a case
 ```
 
@@ -37,7 +39,8 @@ zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, 
    `--fresh` run takes its own audio out again), a trip's folder is deleted when its audio has moved into the
    cache, and `zpkt daw clean` also drops old references. A night of cold renders had left 60 GB behind.
    Jobs of ours run in parallel, one process per plug-in chain; each process opens its plug-ins when the render
-   starts, before its input is there (`workers.py`).
+   starts, before its input is there (`workers.py`). While `zpkt daw keep` runs, the plug-ins are open already and
+   render only what an edit changed (`kept.py`).
 4. **Live's stages** (`livepatch.py`) go out in as few trips as possible, because a trip costs about 20 s whatever
    it holds. One trip takes every Live stage whose input we have, and every stage whose input Live can make on the
    way: the stages are wired to each other inside one patch set (`lab_dawpatch_a.als` beside the source set). A
@@ -626,42 +629,65 @@ What is exact and what is not:
 - **Light jobs** (clips, sums, faders, Live's devices in our version) are still made over the whole song; they
   are about a second of the 6.4 s; 2 s more is the first chain opening its plug-ins.
 
-### Plug-ins kept open between renders: measured, not built
+### Plug-ins kept open between renders
 
-Every `zpkt daw render` is a new process that loads the plug-ins again. What keeping them open would save was
-measured by doing it by hand in one process (the five chains opened once, 4.0 s in a row, then four edits, each
-chain reset between renders as `ranges.reset` does):
+What was measured and planned here first is built now: see "Plug-ins kept open between edits". Where a chain's
+plug-ins are kept open, each one finds what changed in its own input, and `ranges.py` is left out. Every other
+render uses `ranges.py` as above: a plain `zpkt daw render`, and the chains that cannot be kept.
 
-| Edit (cache warm, chains known) | `zpkt daw render` (3 runs; the command as a whole) | Plug-ins already open (1 run each) |
-|---|---|---|
-| `kick: cut 4 32` | 6.0 to 6.4 s (6.9 to 7.5 s) | 4.3 s |
-| `kick: cut 20 24` | 5.8 to 6.9 s (6.8 to 8.0 s) | 3.2 s |
-| `kick: cut 4.5 32` | | 2.3 s |
-| `kick: cut 20 25` | | 3.2 s |
+## How fast a plug-in renders (`speed.py`)
 
-The two edits rendered both ways are the same samples. So a standing renderer is worth 2 to 3 s of an edit's 6 s
-(4 s of the command: a second of it is Python starting). What is left is the rack's piece itself, 1.7 to 2.9 s.
+`zpkt daw speed` times every hosted plug-in of every project, one at a time, each in its own process. Name a project
+to time only its plug-ins, or a bundle with `--plugin PATH`. A line gives the render speed as a multiple of real
+time: on a beat, and on the silence after it. A much lower number on silence means the plug-in's tail runs into
+numbers so small that the processor slows down. The hosts round those to zero while a plug-in runs (`fpu.py`), as a
+DAW's audio thread does, and the line says what the speed was without that. Opening and warming up are timed apart. On a Mac it also asks
+`sample` which functions the time goes to (`hot` in `<data_dir>/daw/speed.json`). A hot function in a system
+library, such as a lock or a sleep, is the host's to fix. One inside the plug-in is not.
 
-Why it is not built here: the saving is only real if the process stays, and the process that stays is the app,
-which is another lane's. The design, small:
+It also times a song of a minute and edits of it, through a plug-in that is kept open (next section). It says how far
+that sound is from the sound of a plug-in opened for each render. `repeat_db` is how far two such renders are from
+each other: some plug-ins never sound the same twice.
 
-- **One renderer per project, owned by the app's command bus.** It holds a `workers.Crew` that is not closed at the
-  end of a render: a worker stays with its chain open, and takes the next job for the same chain (`_serve` loops
-  instead of answering once). `Render.run` gets the crew handed in instead of making one.
-- **A chain is known by its devices** (the fingerprint of their prints and states, as the slot is minus the
-  track). A device whose settings changed is a new chain: its worker is sent home and a new one opened.
-- **Between jobs a worker resets its plug-ins** (`ranges.reset`), and takes fresh ones after a failed piece, as
-  `host.run_chain` does now.
-- **Workers go home** after ten minutes without a job, and when the project is closed. Twelve plug-ins held open
-  are 5 processes and about 1.5 GB here.
-- **The CLI** talks to the app's renderer when the app runs (`zpkt app`'s port), and renders by itself when not.
-- **The risk** is a plug-in that leaks or drifts over hours. The check is cheap: the first render of a day is
-  nulled against a render from fresh workers.
+The hosts also load plug-ins on Linux (`.so`, and `.vst3` bundles with a Linux build). Tests and timings use that;
+songs are still rendered on the Mac.
 
-Two more things measured as worth having and not built: sound handed from plug-in to plug-in a block at a time,
-so that the kick group's second COLDFIRE starts before the first is done (about 2 s of a cold render; our own
-devices work on whole arrays, which is in the way), and a piece per pad inside a Drum Rack, so that only
-FlexVerb's pad pays for FlexVerb (the rack is 1.7 to 2.9 s of every edit above).
+## Plug-ins kept open between edits (`keep.py`, `kept.py`)
+
+`zpkt daw keep` is a process that stays. While it runs, `zpkt daw render` hands its work to it and prints what it
+says. Every plug-in stays open there, up to 40 of them. A plug-in then renders only the part of the song that an edit
+changed. The jobs, the cache and the files are the same as without it.
+
+A render goes on without it in four cases. No keeper runs, or it runs older code (start it again after a pull). The
+render may go to Live (`--ableton-live`), or was asked to stay here (`--on-its-own`, `--fresh`). A chain with an
+Audio Unit, or with an envelope on a plug-in's parameter, is rendered by a process of its own as before.
+
+The app does this for its own renders (`daw_render`), without `zpkt daw keep`. It closes a plug-in that nothing has
+asked for in 20 minutes.
+
+How one plug-in works:
+
+- **It is never run itself.** A copy of its whole process is (`fork`), made in milliseconds. So each render starts
+  from the plug-in as it was opened, and nothing is opened twice.
+- **It leaves marks.** Every 8 seconds of song a copy stops and waits. It holds the plug-in as it stands there, with
+  its tails and envelopes. Slow plug-ins get twice as many marks, fast ones half as many.
+- **An edit starts at the last mark before it.** It ends where the new sound has been the old one again for a second.
+- **A change of everything is cut into one stretch a core.** The first render and a fader before the plug-in are
+  such changes. Each stretch plays on into the next one until both are the same for a second.
+- **The same means below -100 dB**, and it waits up to two seconds more for -130 dB. Where two stretches do not
+  meet, the earlier one plays on through the other's place and tries the next.
+- **Stretches start in a pause of the music where there is one.** Some plug-ins, such as Dist COLDFIRE, only forget
+  what they heard in a pause.
+- **A rounding is not a change.** Input within -140 dB of the last one counts as the last one. Output within -120 dB
+  of the old one keeps the old samples. Else the last bit of one plug-in would make every plug-in after it start over.
+- **Its first render is checked.** The plug-in itself plays the first ten seconds of sound once more. If its copy
+  sounds different, it is rendered in one piece from then on.
+- **An instrument is not cut.** Which voice plays a note can hang on every note before it. After an edit it plays
+  from the mark to the end of the song. Each time it looks whether it could have stopped sooner. After three times
+  yes and never no, it does. What was learned is in `<data_dir>/daw/plugins.json`.
+
+A plug-in that cannot be copied is rendered in one piece, and stays open all the same. Turning a plug-in's own knob
+makes it another plug-in here: it is opened, and plays the whole song once.
 
 ## Plug-in hosting
 
@@ -1017,6 +1043,8 @@ measured; a whole song is not, and other rates are not measured at all.
 | `host`, `vst2`, `vst3` | plug-in hosting |
 | `workers` | a render's worker processes: each opens its chain's plug-ins before the chain's input is there |
 | `ranges` | after an edit, a plug-in chain runs only the changed stretch, with a run-in and a tail, proved against its old sound |
+| `keep`, `kept` | the process that keeps plug-ins open between renders; one plug-in that renders only what changed |
+| `speed`, `fpu` | how fast plug-ins render; rounding the smallest numbers to zero while they do |
 | `native` | Live's EQ Eight and Utility, and a Saturator that is all dry, as measured |
 | `lab` | asking Live how a device sounds: a set with a track a case, and the renderer's version against it |
 | `returns` | how late Live plays a return that plays into a track: asking Live, keeping the answer |

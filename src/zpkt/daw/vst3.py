@@ -14,6 +14,10 @@ One instance is used by one thread, the process's main thread.
 from __future__ import annotations
 
 import ctypes
+import platform
+import sys
+import time
+from bisect import bisect_left
 from collections.abc import Sequence
 from ctypes import (
     CFUNCTYPE,
@@ -37,7 +41,8 @@ from pathlib import Path
 
 import numpy as np
 
-from zpkt.daw.vst2 import _corefoundation, blocks
+from zpkt.daw import fpu
+from zpkt.daw.vst2 import _corefoundation, _library, blocks
 
 OK, NO_INTERFACE = 0, -1
 AUDIO, EVENT, INPUT, OUTPUT = 0, 1, 0, 1
@@ -342,7 +347,25 @@ class Host(HostObject):
         return NO_INTERFACE
 
 
+def _linux_factory(bundle: Path) -> int:
+    """The factory of a bundle's shared library (Contents/<machine>-linux/<name>.so), on Linux."""
+    library = _library(bundle / "Contents" / f"{platform.machine()}-linux" / f"{bundle.stem}.so")
+    if hasattr(library, "ModuleEntry"):
+        library.ModuleEntry.argtypes, library.ModuleEntry.restype = [c_void_p], ctypes.c_bool
+        if not library.ModuleEntry(library._handle):
+            raise Vst3Error(f"{bundle} refused to start (ModuleEntry)")
+    if not hasattr(library, "GetPluginFactory"):
+        raise Vst3Error(f"{bundle} has no VST3 factory")
+    library.GetPluginFactory.restype = c_void_p
+    factory = library.GetPluginFactory()
+    if not factory:
+        raise Vst3Error(f"{bundle} gave no VST3 factory")
+    return int(factory)
+
+
 def _factory(bundle: Path) -> int:
+    if sys.platform != "darwin":
+        return _linux_factory(bundle)
     cf = _corefoundation()
     raw = str(bundle).encode()
     url = cf.CFURLCreateFromFileSystemRepresentation(None, raw, len(raw), True)
@@ -522,6 +545,9 @@ class Vst3:
 
     def idle(self, seconds: float = 0.5) -> None:
         """Let the plug-in's main-thread work run (see zpkt.daw.vst2.Vst2.idle)."""
+        if sys.platform != "darwin":
+            time.sleep(seconds)
+            return
         cf = _corefoundation()
         cf.CFRunLoopRunInMode.restype = c_int32
         cf.CFRunLoopRunInMode.argtypes = [c_void_p, c_double, ctypes.c_bool]
@@ -547,6 +573,7 @@ class Vst3:
         self.suspend()
         self.resume()
 
+    @fpu.flushing()
     def process(
         self,
         audio: np.ndarray | None = None,
@@ -559,13 +586,15 @@ class Vst3:
         changes: Sequence[tuple[int, int, float]] = (),
         first: int = 0,
         first_frame: int = 0,
+        span: tuple[int, int] | None = None,
+        out: np.ndarray | None = None,
     ) -> np.ndarray:
         """Run `audio` (channels, frames) through the plug-in, or `frames` of silence into an instrument.
 
         `notes` is (frame from the start, pitch, velocity 0 to 127, on or off), in order. `start_beat` is the song
         position of the first frame in quarter notes. `changes` is (frame from the start, the parameter's id, its
         new value from 0 to 1), in order: the plug-in is told each in the block that holds its frame. `first` makes
-        the first block that short (see zpkt.daw.vst2). The answer is the first output bus, stereo.
+        the first block that short, and `span` runs only those frames into `out` (see zpkt.daw.vst2). The answer is the first output bus, stereo.
         """
         if audio is None:
             if frames is None:
@@ -573,13 +602,14 @@ class Vst3:
             audio = np.zeros((2, frames), dtype=np.float32)
         audio = np.atleast_2d(np.asarray(audio, dtype=np.float32))
         total = audio.shape[1]
-        out = np.zeros((2, total), dtype=np.float32)
+        begin, end = span or (0, total)
+        out = np.zeros((2, total), dtype=np.float32) if out is None else out
         ctx = self.context
         ctx.tempo = float(tempo)
         ctx.state = TEMPO_VALID | MUSIC_VALID | BAR_VALID | SIG_VALID | CONT_VALID | (PLAYING if playing else 0)
         per_frame = tempo / 60.0 / self.rate
         queue = sorted(notes, key=lambda n: (n[0], n[3]))
-        at = 0
+        at = bisect_left(queue, begin, key=lambda n: n[0])
         moved = sorted(changes, key=lambda c: c[0])
         move_at = 0
         data = ProcessData(
@@ -594,7 +624,8 @@ class Vst3:
         )
         main_in = self._in[0] if self.in_buses else None
         main_out = self._out[0]
-        for start, n in blocks(total, self.block, first):
+        for ahead, n in blocks(end - begin, self.block, first):
+            start = begin + ahead
             if main_in is not None:
                 main_in[:, :] = 0.0
                 for ch in range(min(main_in.shape[0], 2)):

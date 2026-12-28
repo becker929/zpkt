@@ -16,7 +16,7 @@ import contextlib
 import threading
 import time
 import traceback
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from multiprocessing import get_context
 from multiprocessing.connection import Connection
@@ -24,6 +24,13 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.daw.model import Device
+
+hired: Callable[[int], Any] | None = None  # who renders the chains instead of a Crew of new processes (zpkt.daw.keep)
+
+
+def crew(size: int) -> Any:
+    """Who renders a render's chains: `size` processes at most, or whoever is `hired` for all renders."""
+    return hired(size) if hired is not None else Crew(size)
 
 
 def _serve(pipe: Connection, devices: Sequence[Device], blobs: str, rate: int) -> None:

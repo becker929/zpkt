@@ -17,6 +17,8 @@
     zpkt daw trust                 which plug-ins the renderer hosts itself; `trust NAME --ours|--ableton-live|--auto`
     zpkt daw status [PROJECT]      what is running, done and failed, with the latest lines
     zpkt daw clean [PROJECT]       delete what runs left behind (old trip folders, old references, old cache)
+    zpkt daw keep                  stay between renders with the plug-ins open: an edit then costs what it changes
+    zpkt daw speed [PROJECT]       how many times faster than real time each hosted plug-in renders here (speed.py)
     zpkt daw lab PROJECT CASES     ask Live how its own devices sound, a track a case (how a device is taken over)
 
 A render or check that needs Live goes through the running zpkt app (`zpkt app`), which is the only door to Live.
@@ -28,7 +30,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
+import signal
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -104,6 +108,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--vary", action="append", default=[], metavar="EDIT", help='a variant per value: "a.volume=-6dB,-3dB,0dB"'
     )
     c.add_argument("--workers", type=int, help="plug-in chains rendered at once (default: the cores, less two)")
+    c.add_argument("--on-its-own", action="store_true", help="render here even while `zpkt daw keep` runs")
     span(c)
     c = project_command("set", "edit the project: a fader, a balance, a send, a switch, the clips (see edits.py)")
     c.add_argument(
@@ -163,6 +168,15 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c = sub.add_parser("lab", help="ask Live how its devices sound: a track a case, against the renderer's own version")
     c.add_argument("project", help="a project whose set has the devices to copy")
     c.add_argument("cases", help='a JSON file: {"name": [{"device": "Eq8", "set": {"XML path": value}}, ...]}')
+    c.add_argument("--rate", type=int, default=44100)
+    c.add_argument("--json", action="store_true", dest="as_json")
+    c = sub.add_parser("keep", help="stay between renders with the plug-ins open, so an edit costs what it changes")
+    c.add_argument("--cores", type=int, help="how many one plug-in may use at once (default: the cores, less two)")
+    c = sub.add_parser("speed", help="how many times faster than real time each hosted plug-in renders here")
+    c.add_argument("project", nargs="?", help="only this project's plug-ins (default: those of every project)")
+    c.add_argument("--plugin", action="append", default=[], metavar="PATH", help="time this .vst or .vst3, as it opens")
+    c.add_argument("--only", metavar="TEXT", help="only plug-ins with this in their name")
+    c.add_argument("--no-profile", action="store_true", help="leave out where each plug-in spends its time")
     c.add_argument("--rate", type=int, default=44100)
     c.add_argument("--json", action="store_true", dest="as_json")
     c = sub.add_parser("clean", help="delete what runs left behind: old trip folders, old references, old cache")
@@ -274,6 +288,7 @@ def _door(args: argparse.Namespace) -> Any:
 
 
 def _render(args: argparse.Namespace) -> int:
+    from zpkt.daw import keep
     from zpkt.daw.render import NeedsLive, Render
 
     project = _current(args.project)
@@ -317,20 +332,29 @@ def _render(args: argparse.Namespace) -> int:
                 tags = [on_track[i] for i in job.get("devices") or [] if i in on_track]
                 run.log(f"  {job['track_name']}: {', '.join(tags) or 'the track itself'}")
             raise
-        files = {}
+        files: dict[str, dict[str, Any]] = {}
+        prints = {}
         for name, path in done["files"].items():
-            sheet = logbook.rendered(
-                project, name, path, done["fingerprints"][name], render.asked_start, render.asked_end
-            )
-            files[name] = {"file": str(path), **sheet}
+            files[name], prints[name] = {"file": str(path)}, (name, done["fingerprints"][name])
             run.log(f"{name}: {path}")
         for (label, name), fp in made.items():
-            path = render.write(name, fp)
-            sheet = logbook.rendered(project, name, path, fp, render.asked_start, render.asked_end)
-            files[f"{name} [{label}]"] = {"file": str(path), "variant": label, **sheet}
-            run.log(f"{name} [{label}]: {path}")
+            what = f"{name} [{label}]"
+            files[what], prints[what] = {"file": str(render.write(name, fp)), "variant": label}, (name, fp)
+            run.log(f"{what}: {files[what]['file']}")
         answer = {"files": files, "counts": done["counts"], "seconds": done["seconds"], "spent": done["spent"]}
         run.result(**answer)
+
+        def measure() -> None:
+            began = time.time()
+            for what, (name, fp) in prints.items():
+                path = Path(files[what]["file"])
+                files[what].update(logbook.rendered(project, name, path, fp, render.asked_start, render.asked_end))
+            run.result(files=files, measured=round(time.time() - began, 2))
+
+        if args.as_json:
+            measure()
+        else:
+            keep.later(measure)  # a second or two that nobody waits for while `zpkt daw keep` runs
         c, s = done["counts"], done["spent"]
         run.log(
             f"{done['seconds']} s: {c['jobs']} jobs, {c['cached']} from the cache, {c['ours']} plug-in chains ours, "
@@ -504,6 +528,60 @@ def _lab(args: argparse.Namespace) -> int:
     return 0
 
 
+def _keep(args: argparse.Namespace) -> int:
+    from zpkt.daw import keep
+
+    def ended(*_: object) -> None:
+        raise KeyboardInterrupt  # told to end some other way than ctrl-C: the plug-ins are closed all the same
+
+    signal.signal(signal.SIGTERM, ended)
+    keep.serve(main, args.cores or max(1, (os.cpu_count() or 4) - 2), lambda line: print(line, flush=True))
+    return 0
+
+
+def _rendered(args: argparse.Namespace, argv: Sequence[str]) -> int:
+    """A render, by the process that keeps the plug-ins open when there is one (zpkt.daw.keep)."""
+    if not (args.ableton_live or args.on_its_own or args.fresh):
+        from zpkt.daw import keep
+
+        code = keep.ask(argv)
+        if code is not None:
+            return code
+    return _render(args)
+
+
+def _speed(args: argparse.Namespace) -> int:
+    from zpkt.daw import speed
+
+    jobs = [(speed.as_it_opens(path), path.parent) for path in (Path(p).expanduser() for p in args.plugin)]
+    if not jobs:
+        found = [runs.find(name) for name in ([args.project] if args.project else sorted(runs.projects()))]
+        seen: set[str] = set()
+        for project in found:
+            for device in speed.unique(d for t in project.tracks for d in t["devices"]):
+                if trust.key(device) not in seen:
+                    seen.add(trust.key(device))
+                    jobs.append((device, project.dir / "blobs"))
+    jobs = [j for j in jobs if (args.only or "").lower() in j[0]["name"].lower()]
+    if not jobs:
+        print("no hosted plug-ins to time: name a project that has some, or --plugin PATH", file=sys.stderr)
+        return 1
+    here = speed.machine()
+
+    def say(line: str) -> None:
+        if not args.as_json:
+            print(line, flush=True)
+
+    under = ", this Python runs under Rosetta" if here["translated"] else ""
+    say(f"{here['chip']}, {here['cores']} cores, {here['process']}{under}")
+    rows = speed.measure(jobs, rate=args.rate, profile=not args.no_profile, log=say)
+    kept = speed.keep(rows)
+    if args.as_json:
+        print(json.dumps({"machine": here, "plugins": rows}, indent=1))
+    say(f"kept in {kept}")
+    return 0 if any("error" not in row for row in rows) else 1
+
+
 def _queue(args: argparse.Namespace) -> int:
     from zpkt.daw import queue
 
@@ -577,7 +655,7 @@ def main(
             "import": lambda: _import(args),
             "list": _list,
             "plan": lambda: _plan(args),
-            "render": lambda: _render(args),
+            "render": lambda: _rendered(args, sys.argv[1:] if argv is None else argv),
             "export-set": lambda: _export_set(args),
             "check": lambda: _check(args),
             "trust": lambda: _trust(args),
@@ -586,6 +664,8 @@ def main(
             "clean": lambda: _clean(args),
             "fast": lambda: _fast(args),
             "lab": lambda: _lab(args),
+            "speed": lambda: _speed(args),
+            "keep": lambda: _keep(args),
             "queue": lambda: _queue(args),
             "round": lambda: listening_round(args),
         }

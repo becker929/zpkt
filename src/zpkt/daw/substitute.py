@@ -30,23 +30,22 @@ import re
 from pathlib import Path
 from typing import Any, TypedDict
 
+import numpy as np
+
 from zpkt.daw.model import Device, Project, ProjectError, sha
 
 FILE = "substitutes.json"
 _B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
+_VALUE = {char: value for value, char in enumerate(_B64)}
 
 
 def _unjuce(text: str) -> bytes:
     """The bytes of JUCE's own base64 ("<size>.<characters>", six bits a character, low bit first)."""
     size, _, chars = text.strip().partition(".")
-    out = bytearray(int(size))
-    for n, char in enumerate(chars):
-        value = _B64.index(char)
-        for j in range(6):
-            bit = n * 6 + j
-            if value & (1 << j) and bit >> 3 < len(out):
-                out[bit >> 3] |= 1 << (bit & 7)
-    return bytes(out)
+    values = np.array([_VALUE[char] for char in chars], dtype=np.uint8)
+    bits = np.unpackbits(values[:, None], axis=1, bitorder="little")[:, :6].reshape(-1)
+    held = np.packbits(bits, bitorder="little").tobytes()[: int(size)]
+    return held.ljust(int(size), b"\0")
 
 
 def states(data: bytes) -> tuple[bytes, bytes]:

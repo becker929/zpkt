@@ -80,6 +80,10 @@ class Run:
         self.dir = project.dir / "runs"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.id = f"{time.strftime('%Y%m%d-%H%M%S')}-{what}"
+        same = 1
+        while (self.dir / f"{self.id}.json").exists():  # another in the same second
+            same += 1
+            self.id = f"{self.id.removesuffix(f'-{same - 1}')}-{same}"
         self.record: dict[str, Any] = {
             "id": self.id, "what": what, "asked": asked or {}, "state": "running", "began": time.time(),
             "pid": os.getpid(),
