@@ -738,6 +738,8 @@ class Seat:
         marked = bool(marks) and first - start <= FAR_S * song.rate
         if not marked:
             start = max(0, first - int(RUN_IN_S * song.rate)) // BLOCK * BLOCK if song.done else new["begin"]
+            if song.done and first <= FAR_S * song.rate:
+                start = 0  # before the song's first mark, which is never far: it hears all there is
         if song.done:
             song.trial[:, start:first] = song.input[:, start:first]
         self.take += 1
