@@ -716,8 +716,9 @@ of Main` with a file of that place, and then makes the song. Nobody has to wait 
   so a slow motion in it can stand elsewhere.
 - **It leaves a mark where the edit began.** So the next thing that is tried there starts right there.
 - **It is only for listening.** Nothing of it goes into the cache or into the finished render.
-- **In the app** the chat shows a player with those bars while `daw_render` still runs. Each edit has a file of its own
-  there, so an older player keeps its sound.
+- **In the app** the chat shows a player with those bars as soon as `daw_edit` has kept an edit. For a project's first
+  render since the app started, and for edits that are only tried, it comes while `daw_render` still runs. Each edit has
+  a file of its own there, so an older player keeps its sound.
 
 On the stand-in song (132 s, 4 cores) the place is made in 0.03 to 0.3 s, and the song in 0.3 to 2.5 s.
 `scripts/time_edits.py --kept` takes both times.

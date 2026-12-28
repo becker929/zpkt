@@ -11,6 +11,7 @@ import soundfile as sf
 
 from tests.app.test_ask_tools import call
 from tests.daw.test_liveset import a_set
+from zpkt.app import daw_commands
 from zpkt.audio import audiolog
 from zpkt.daw import importer, plan, runs, workers
 from zpkt.daw.model import Project
@@ -70,6 +71,30 @@ def test_an_agent_renders_in_the_engine_and_the_measurement_is_in_the_audio_log(
     code, no = call(asked, "daw_render", {"what": "au"})  # the desk's set has no project
     assert code == 400 and "name the 'project'" in no["error"]
     assert len(asked.rig.live.calls) == said_before  # nothing was said to Live in all of this
+
+
+def test_an_edit_is_heard_before_a_render_is_asked_for(asked, song: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    told = list[dict[str, Any]]()
+    monkeypatch.setattr(asked.ask.gate, "tell", lambda _session, event: told.append(event))
+    monkeypatch.setattr(daw_commands, "stood_in", {})
+    ours = Project.load(song.dir)  # the mix without the track that only Live can play
+    ours.data["tracks"] = [t for t in ours.tracks if t["name"] in ("au", "Main")]
+    ours.save()
+    call(asked, "daw_edit", {"project": "song", "lines": ["au.volume=-1dB"]})
+    assert told == []  # nothing was rendered yet, so no plug-in is open
+    assert call(asked, "daw_render", {"project": "song"})[0] == 200
+    told.clear()
+    code, reply = call(asked, "daw_edit", {"project": "song", "lines": ["au.volume=-6dB"]})
+    assert code == 200 and reply["kept"] == 1
+    (heard,) = told
+    assert heard["name"].startswith("The edited place: bars 1 to ") and Path(heard["file"]).is_file()
+    told.clear()
+    code, reply = call(asked, "daw_render", {"project": "song"})
+    assert code == 200 and told == []  # it was heard already
+    assert level(heard["file"]) == pytest.approx(level(reply["files"][0]["file"]), rel=0.05)
+    monkeypatch.setattr(daw_commands, "Render", lambda *_args, **_how: 1 / 0)
+    code, reply = call(asked, "daw_edit", {"project": "song", "lines": ["au.volume=-7dB"]})
+    assert code == 200 and reply["kept"] == 1  # a sound that cannot be made does not lose the edit
 
 
 def test_an_agent_edits_the_project_and_the_set_stays_as_it_was(asked, song: Project) -> None:

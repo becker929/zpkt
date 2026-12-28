@@ -381,15 +381,16 @@ class Heard:
 
 def hear(
     render: Render, house: House, names: Sequence[str], say: Callable[[str], None], *, at: float | None = None,
-    play: bool = False, saved: Project | None = None, apart: bool = False,
+    play: bool = False, saved: Project | None = None, before: Project | None = None, apart: bool = False,
 ) -> list[Heard]:  # fmt: skip
     """Before `render` makes the song: a file with the edited place for each of these tracks, in the beats that were
     asked for. None where nobody knows of an edit there, or where it cannot be made; that is said. `at` is another
-    beat to listen to, and `saved` the project without its edits, for the first render that this process makes of it.
+    beat to listen to. The edit is what is new since `before`; without that, since the last time here, and the first
+    time since `saved`, the project without its edits.
     `apart`: each edit has a file of its own, for who shows more than the last one."""
     began, project = time.perf_counter(), render.project
     folder = str(project.dir)
-    before, _last[folder] = _last.get(folder, saved), project
+    before, _last[folder] = before or _last.get(folder, saved), project
     where = place(before, project) if before is not None else None
     if at is None and where is not None:
         at = _spot.get(folder, where.begin) if where.everywhere else where.begin
