@@ -33,6 +33,7 @@ import monitor as MON
 import workspace as W
 from zpkt.ableton_live import hold
 from zpkt.ableton_live import state as S
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.ableton_live.ops import LiveOps
 
 DATA = Path(os.environ.get("ARRANGER_DATA", "~/_agent_scratch/arranger")).expanduser()
@@ -42,7 +43,7 @@ OWNED = [("kick", "EQ Eight", ["Device On"])]  # switches on devices the desk di
 NOTE = (__doc__ or "").split("\n\n")[2].replace("\n", " ")
 MONITOR_CLIPS = (
     "result = [[t.name, [[c.file_path, c.start_time, c.warping] for c in t.arrangement_clips]] "
-    "for t in song.tracks if t.name.startswith('mon ')]"
+    f"for t in song.tracks if t.name.startswith({MONITOR_PREFIX!r})]"
 )
 
 

@@ -27,9 +27,9 @@ import json
 from typing import TypedDict
 
 from zpkt.ableton_live import loudness
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.ableton_live.transport import McpTransport
 
-MONITOR_PREFIX = "mon "  # zpkt.ableton_live.steps.MONITOR_PREFIX (not imported: that module imports a lot)
 OURS = "zpkt "  # the app's own devices (the meters, Listen) pass the sound through untouched: never in a fingerprint
 
 _STATES = r"""

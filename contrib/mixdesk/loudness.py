@@ -26,13 +26,13 @@ from pathlib import Path
 from typing import Any
 
 from meter import TEMPLATE, USER_LIB, _read, _write
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.ableton_live.loudness import LOUD_PORT, NAME, SLOT, parse
 from zpkt.audio.meters.loudness import k_weighting
 
 RATES = (44100, 48000, 88200, 96000)
 INTERVAL_MS = 100
 RMS_SAMPLES = 4800  # average~'s window: 100 ms at 48 kHz (about 109 ms at 44.1 kHz)
-MONITOR_PREFIX = "mon "
 
 
 def coefficients(sr: int) -> list[str]:

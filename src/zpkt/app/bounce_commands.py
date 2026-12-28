@@ -49,6 +49,7 @@ from zpkt.ableton_live import audio as live_audio
 from zpkt.ableton_live import bounce as live_bounce
 from zpkt.ableton_live import config, render, session, soundstate, ui
 from zpkt.ableton_live import steps as live_steps
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.app import effects, loudrec
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
 from zpkt.audio import audiolog, brief, checks, shape
@@ -66,7 +67,6 @@ LISTED = 12  # bounces in a listing
 AUDIO = (".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg")
 DETAILS = ("summary", "spectrum", "over_time", "checks", "masking", "shape")
 MIX_WORDS = ("mix", "main", "master")
-MONITOR_PREFIX = live_steps.MONITOR_PREFIX
 FAILED = 409  # the export did not write the file, or the disk has no room: the answer says why
 REFUSED = 422  # the export wrote a file that is wrong (length, silence, NaN, unreadable): the answer says which
 BITS = 24  # a bounce's WAV (zpkt.ableton_live.bounce.bounce)

@@ -19,6 +19,7 @@ from zpkt.ableton_live import page as P
 from zpkt.ableton_live import state as S
 from zpkt.ableton_live.describe import Description
 from zpkt.ableton_live.inlive.keys import mixer_key
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.app import deskstate as D
 from zpkt.app import effects, history, monitor, pages, surfaces
 from zpkt.app import undo as undo_parts
@@ -293,7 +294,7 @@ def page_mixer(desk: Desk, cmd: Command) -> Reply:
     names = [
         str(n) for n in desk.conn.run("result = [t.name for t in song.tracks] + [t.name for t in song.return_tracks]")
     ]
-    names = [n for n in names if not n.casefold().startswith("mon ")][: P.MAX_CONTROLS - 1]
+    names = [n for n in names if not n.casefold().startswith(MONITOR_PREFIX)][: P.MAX_CONTROLS - 1]
     labels: list[str] = []
     for n in names:  # each fader is labelled with its track's name, cut to what fits and told apart
         short = n[: P.MAX_LABEL].strip() or "Track"
@@ -505,7 +506,7 @@ def history_revert(desk: Desk, cmd: Command) -> Reply:
         desk.write(pairs)
         rows = S.put(desk.conn, S.load(desk.history.folder() / f"{to}.json"))
         desk.push(desk.history.view())
-        return 200, {"ok": True, "left": [list(r) for r in rows if not r[0].startswith("mon ")][:20]}
+        return 200, {"ok": True, "left": [list(r) for r in rows if not r[0].startswith(MONITOR_PREFIX)][:20]}
     pairs, _ = desk.history.revert(to, keys, cmd.who)  # type: ignore[arg-type]
     return _gone_back(desk, pairs)
 

@@ -70,6 +70,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
+
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 MAX_TRACKS = 8
 MAX_BARS = 128
@@ -142,8 +144,8 @@ def check(spec: Any, engine: bool = False) -> list[str]:
             p.append(f"{where} is an object")
             continue
         name = t.get("name")
-        if not isinstance(name, str) or not name.strip() or name.strip().lower().startswith("mon "):
-            p.append(f"{where}: 'name' is a name that does not start with 'mon '")
+        if not isinstance(name, str) or not name.strip() or name.strip().lower().startswith(MONITOR_PREFIX):
+            p.append(f"{where}: 'name' is a name that does not start with {MONITOR_PREFIX!r}")
         elif name in names:
             p.append(f"{where}: two tracks are called {name!r}")
         else:

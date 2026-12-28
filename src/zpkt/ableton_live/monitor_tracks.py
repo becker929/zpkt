@@ -20,9 +20,10 @@ from typing import Any, NotRequired, TypedDict
 
 from zpkt.ableton_live.desk_pager import MODULE as PAGER_MODULE
 from zpkt.ableton_live.inlive import with_source
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.ableton_live.transport import McpTransport
 
-PREFIX = "mon "
+PREFIX = MONITOR_PREFIX
 MAIN_DEVICES = ("desk headroom", "desk Glue", "desk Utility")  # bypassed while a monitor track plays
 WORKING_MIX = "W"
 MISSING = "monitor tracks missing"
