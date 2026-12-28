@@ -342,7 +342,7 @@ class Fork:
             _span(self.fx, song, song.new[int(song.into[k])], at, stop, self.events, self.changes)
             at = stop
             song.at[k] = at
-            here = at == leave if trial else at % song.grid == 0 and at < song.total
+            here = at == leave or (at % song.grid == 0 and at < song.total and not (trial and leave < 0))
             if here and self._leave_mark(at):
                 return self.run()
 
@@ -357,7 +357,7 @@ class Fork:
         except OSError:  # so many processes are not allowed: the song goes on without this mark
             return False
         if copy:
-            if self.task.get("trial"):
+            if at == self.task.get("leave"):
                 self.song.left[0] = at
             else:
                 self.song.board[self.k, at // self.song.grid] = 1
@@ -429,6 +429,7 @@ class Seat:
         self.pids: dict[int, int] = {}
         self.used = False  # `fx` has played and is not fresh any more
         self.trying: dict[str, Any] | None = None  # the first listen that goes on (`listen`)
+        self.tried: dict[str, Any] | None = None  # the last one, until something else is played (`_adopt`)
         self.hot: list[int] = []  # the marks that first listens left where an edit began, the latest last
         self.saved: dict[int, float | None] = {}  # each parameter that was ever moved, as the saved state has it
         known = {**alike(book, self.name), **noted(book).get(self.name, {})}
@@ -462,6 +463,7 @@ class Seat:
         return [block.name for block in self.song.blocks]
 
     def _forget(self) -> None:
+        self._let_go()
         for at in list(self.marks):
             self._dismiss(at)
         if self.song is not None:
@@ -491,6 +493,9 @@ class Seat:
         high = max(s[1] for s in spans) if song.done else song.total
         if low >= song.total:
             return {"how": "nothing changed", "from": 0, "to": 0, "stretches": 0}
+        if found := self._adopt(song, low, high):
+            return found
+        self._let_go()
         if self.forks:
             try:
                 answer = self._render(song, low, min(high, song.total))
@@ -637,6 +642,7 @@ class Seat:
         until = int(asked["until"])
         if "begin" in asked:
             self.hush()
+            self._let_go()
             events = [(int(frame), bytes(data)) for frame, data in asked["events"]]
             changes = self._changes(song, asked["moves"], asked["lag"])
             begin = int(asked["begin"])
@@ -702,9 +708,11 @@ class Seat:
         if song.done:
             song.trial[:, start:first] = song.input[:, start:first]
         self.take += 1
+        song.board[:] = 0
         # Where the edit begins it leaves a mark: whoever tries something there tries the next thing there too. Not if
         # it has only run in: a render goes on from a mark as if the plug-in had heard the whole song.
         right = marked or start == 0
+        new["right"] = right and song.done
         song.left[0] = -1
         task = {"first": start, "from_mark": marked, "trial": True, "leave": first if song.done and right else -1}
         self._start(song, 0, task, until, new["events"], new["changes"])
@@ -718,6 +726,7 @@ class Seat:
             self._stop(song, [0])
         except Stuck:
             return self._send_home(song)
+        self.tried = new
         at = int(song.left[0])
         if at < 0:
             return
@@ -727,6 +736,37 @@ class Seat:
         self.hot = [*(m for m in self.hot if m in self.marks and m != at), at]
         if len(self.hot) > HOT:
             self._dismiss(self.hot.pop(0))
+
+    def _adopt(self, song: Song, low: int, high: int) -> dict[str, Any] | None:
+        """The song has changed between these frames. Is that what was listened to last? Then it has been played."""
+        new, self.tried = self.tried, None
+        if new is None:
+            return None
+        self.tried = new  # until it is known to be of use: its marks are let go of otherwise
+        first, last = int(new["from"]), int(new["at"])
+        if not new["right"] or first > low or last < high or (new["events"], new["changes"]) != (song.events, song.changes):
+            return None
+        if song.fed and np.abs(song.trial[:, first:last] - song.input[:, first:last]).max(initial=0) > HEARD_AS_ONE:
+            return None
+        if last < song.total:  # it has to have come back to the song of before
+            if self.fx.is_instrument and self.proofs < PROOFS:
+                return None
+            long = int((SURE_S if self.fx.is_instrument else JOIN_S) * self.rate)
+            if last - long < high or not alike_for(song.old[:, last - long : last], song.new[0][:, last - long : last], self.rate):
+                return None
+        self.tried = None
+        self._settle(song, [(0, 0, first, last)], first, last)
+        return {"sure": self.proofs >= PROOFS, "how": "listened to", "from": first, "to": last, "stretches": 1}
+
+    def _let_go(self) -> None:
+        """What was listened to last is not the song: nobody goes on from the marks that it left on the way."""
+        if self.tried is None or self.song is None:
+            return
+        self.tried = None
+        for cell in np.flatnonzero(self.song.board[0]):
+            with contextlib.suppress(OSError):
+                _tell(_line(self.song, self.take, 0, int(cell) * self.song.grid), {})
+        self.song.board[0] = 0
 
     # ---- with forks --------------------------------------------------------------------------------------------------
 
@@ -1192,7 +1232,8 @@ class Listening(host.Hosted):
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[host.Note] = ()
     ) -> np.ndarray:
         shift, total = self.begin + self.pad, self.frames + self.delay + self.pad
-        until = min((shift + frames - self.late) // BLOCK * BLOCK, total)
+        whole = self.begin + frames >= self.frames  # the song's end: nobody holds anything back any more
+        until = total if whole else min((shift + frames - self.late) // BLOCK * BLOCK, total)
         asked: dict[str, Any] = {"until": until, "settle": self.settles}
         if self.at < 0:
             shape = {"total": total, "tempo": tempo, "start": self.start_beat, "fed": audio is not None}
@@ -1203,7 +1244,7 @@ class Listening(host.Hosted):
             asked |= {"moves": list(self.moves), "lag": self.lag}
         if until > self.at:
             if audio is not None:
-                asked["piece"] = host._stereo(audio, frames)[:, self.at - shift : until - shift]
+                asked["piece"] = host._stereo(audio, max(frames, until - shift))[:, self.at - shift : until - shift]
             piece = self.fx.listen(asked)
             if piece is None:
                 raise host.HostError(f"{self.name} cannot be copied")
@@ -1211,7 +1252,7 @@ class Listening(host.Hosted):
             self._made[:, self.at - shift :] = piece
             self.at = until
         out = np.zeros((2, frames), dtype=np.float32)
-        heard = host.live_silence(self._made)[:, self.delay :]
+        heard = host.live_silence(self._made)[:, self.delay :][:, :frames]
         out[:, : heard.shape[1]] = heard
         return out
 
