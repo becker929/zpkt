@@ -131,7 +131,7 @@ def test_bad_requests_get_a_status_and_a_sentence(asked):
     bad = [
         ({"workspace": "nope", "prompt": "x"}, "Unknown workspace"),
         ({"workspace": "work", "prompt": " "}, "Empty prompt"),
-        ({"workspace": "work", "prompt": "x", "engine": "nope"}, "Invalid engine"),
+        ({"workspace": "work", "prompt": "x", "engine": "nope"}, "Invalid assistant"),
         ({"workspace": "work", "prompt": "x", "mode": "root"}, "Invalid mode"),
     ]
     for body, why in bad:

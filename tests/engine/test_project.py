@@ -1,5 +1,5 @@
-"""A song spec as the engine's project (zpkt.engine.project): notes, paints, lines, kits, names, the bounce and the
-automation the engine can and cannot play."""
+"""A song spec as MotL's project (zpkt.engine.project): notes, paints, lines, kits, names, the bounce and the
+automation MotL can and cannot play."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def test_head_tracks_and_the_bounce(kit: kits.Kit) -> None:
     assert lines(made.text, "bounce") == [["bounce", "2", "3"]]
     assert lines(made.text, "track") == [["track", "drums", "kit"], ["track", "bass", "synth"]]
     assert made.report["tracks"] == {"Drums": "drums", "Bass": "bass"}
-    assert "Bass: Operator as the engine's synth" in made.report["mapped"][0]
+    assert "Bass: Operator as MotL's synth" in made.report["mapped"][0]
 
 
 def test_a_pattern_sits_at_its_bar_and_is_stamped_onto_its_repeats(kit: kits.Kit) -> None:
@@ -343,7 +343,7 @@ def test_pads_are_the_kit_s_levels_plus_the_spec_s_and_only_what_is_not_zero_is_
         ["pad", "d", "42", "pan", "1"],  # 0.9 + 0.5, clamped; its tune 1.5 - 1.5 is 0: not written
     ]
     said = " | ".join(made.report["said"])
-    assert "'pads' 50 is not played" in said and "pad 42's pan 1.4 is past the engine's, so 1" in said
+    assert "'pads' 50 is not played" in said and "pad 42's pan 1.4 is past MotL's, so 1" in said
 
 
 def test_effect_automation_comes_back_to_the_effect_s_own_number_and_a_level_to_the_track_s(

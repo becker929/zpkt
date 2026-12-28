@@ -15,7 +15,7 @@ file from the same track (its warp markers and everything else Live keeps go alo
 the set. Each written clip is read back by the importer on the spot and has to give the project's clip.
 
 `verify` imports the written set into a folder of its own and holds the project against it: every track, clip and
-device. With `null` it also renders both in the engine and compares the audio. Nothing here opens Live, so
+device. With `null` it also renders both in the renderer and compares the audio. Nothing here opens Live, so
 whether Live loads the file as it stands is not known until somebody opens it there.
 """
 
@@ -460,7 +460,7 @@ class Writer(livepatch.Builder):
             if "native" in one:
                 tag = one["native"]["device"]
                 if tag not in ("Eq8", "StereoGain"):
-                    self.left.append(f"{what}: a {tag} of the engine's is not written yet; Live's device stays")
+                    self.left.append(f"{what}: a {tag} of the renderer's is not written yet; Live's device stays")
                     return
                 dev = parts._model(self.project, tag)
                 parts._write(dev, one["native"])
@@ -528,7 +528,7 @@ class Writer(livepatch.Builder):
                 self._substitute(row, self.by_id[track["id"]], own[track["id"]])
             if any(c.get("stretchable") for t in tracks for c in t["clips"]):
                 self.left.append(
-                    "stretched clips stay Live's own warping (the engine's stand-in is not a clip of Live's)"
+                    "stretched clips stay Live's own warping (the renderer's stand-in is not a clip of Live's)"
                 )
         _set(self.live, "NextPointeeId", self.next_id + 1)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -625,7 +625,7 @@ def verify(
     log: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Read the written set back without Live and hold it against the project: the data, and with `null` the
-    engine's render of each (Main, or every track that needs no Live when Main does). The set is imported into
+    renderer's render of each (Main, or every track that needs no Live when Main does). The set is imported into
     `keep`, or into a folder that is deleted again."""
     from zpkt.daw import places
 
@@ -654,7 +654,7 @@ def verify(
 def _null(
     want: Project, back: Project, start: float, end: float | None, rate: int, merge: bool, say: Callable[[str], None]
 ) -> dict[str, Any]:
-    """The engine's render of the project against its render of the set read back. Main when the engine can make
+    """The renderer's render of the project against its render of the set read back. Main when the renderer can make
     it without Live; else every track it can. The set read back is a project of its own with a cache of its own;
     `same_job` says where the two had the same fingerprint anyway (the same clips through the same devices)."""
     from zpkt.daw import validate

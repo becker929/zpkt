@@ -5,7 +5,7 @@
 
 For a wave of stages `build` writes a patch set beside the project's own set: one track per stage, named dp000,
 dp001, ... A stage that starts at a track's own clips is that track as saved, cut down to the stage's devices. A
-stage in the middle of a chain is a bare audio track holding one unwarped clip of the audio the engine made so far,
+stage in the middle of a chain is a bare audio track holding one unwarped clip of the audio the renderer made so far,
 at the same place in the song, followed by the stage's devices as saved. A device keyed from another track gets a
 silent-output track holding that key's audio. Every fader is at 0 dB and in the middle, every send is off and the
 returns and the main are empty, so each exported file is exactly the stage's output. Live opens the set, exports
@@ -152,7 +152,7 @@ class Builder:
         self.derive: dict[str, tuple[str, float, float]] = {}  # fingerprint -> (another, left, right): it, divided
         self.elems: dict[str, ET.Element] = {}
         self.pushed: set[str] = set()  # tracks that already play into another track
-        # A fader with envelopes is the engine's own arithmetic (native.mixer_gains): Live is not asked for it.
+        # A fader with envelopes is the renderer's own arithmetic (native.mixer_gains): Live is not asked for it.
         self.faders = {j["deps"][0]: j for j in render.jobs.values() if j["kind"] == "fader" and not j.get("moves")}
 
     # ---- pieces ------------------------------------------------------------------------------------------------------
@@ -418,7 +418,7 @@ class Builder:
 
     def _late(self, job: LateJob) -> None:
         """A track that hears the job's input and plays it on a number of samples later: Live's own track delay.
-        Its export is not taken (the engine moves the audio itself afterwards, which costs nothing)."""
+        Its export is not taken (the renderer moves the audio itself afterwards, which costs nothing)."""
         track = self._new_shell(f"dl{len(self.at):03d}", None)
         ident = self._place(track)
         provider, tap = self.where(job["deps"][0])

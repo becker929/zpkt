@@ -1,13 +1,13 @@
-"""Live's own devices, done by the engine itself: the ones whose arithmetic was measured in Live and is repeated here.
+"""Live's own devices, done by the renderer itself: the ones whose arithmetic was measured in Live and is repeated here.
 
-    settings = native.read(element)          # at import: what the device is set to, or None when the engine has
+    settings = native.read(element)          # at import: what the device is set to, or None when the renderer has
                                              # no version of it or it is set to something that was not measured
     out = native.run(settings, audio, rate)  # float32 stereo in, float32 stereo out
 
 How they were measured (zpkt.daw.lab): a set with one track a case, each a probe (an impulse on each side, noise,
 a step, a ramp) through one device with chosen settings, exported by Live. The impulse responses give the filters exactly;
 the noise says whether the whole signal agrees. Every setting below is within -110 dB of Live on its lab cases
-(tests/daw/data/live_devices.npz holds Live's responses, and the tests hold the engine to them). A native device
+(tests/daw/data/live_devices.npz holds Live's responses, and the tests hold the renderer to them). A native device
 still has to pass a check against Live on the rig before the plan uses it (zpkt.daw.trust, "Eq8 (native)").
 
 EQ Eight (`Eq8`), as Live 12 does it:
@@ -236,7 +236,7 @@ def run_device(
     key: np.ndarray | None = None,
     xml: bytes | None = None,
 ) -> np.ndarray:
-    """A project's device in the engine's own version: as it is set, or as its automation moves it (`moves`, with
+    """A project's device in the renderer's own version: as it is set, or as its automation moves it (`moves`, with
     the device's own XML) and switches it on and off (`switch`)."""
 
     def play(part: np.ndarray, part_key: np.ndarray | None, at: np.ndarray | None) -> np.ndarray:
@@ -343,7 +343,7 @@ def _same(value: Any) -> np.ndarray:
     return np.asarray(value, dtype=np.float64)
 
 
-# The numbers the engine follows as they glide: (device, where in its XML) -> (its name in the Utility's settings
+# The numbers the renderer follows as they glide: (device, where in its XML) -> (its name in the Utility's settings
 # or None, to the control's scale, back, seconds it runs late). Any other gliding number is Live's.
 SCALES: list[tuple[str, str, str | None, Any, Any, float]] = [
     ("StereoGain", r"Gain", "gain", _to_db, _from_db, 0.0),
@@ -534,8 +534,8 @@ def send_gains(events: list[list[Any]], frames: int, rate: float, tempo: float, 
 
 
 def follows(dev: ET.Element, moves: list[Move], tempo: float = 120.0) -> bool:
-    """Can the engine play this device of Live's with these envelopes on its settings (its own switch aside)? Every
-    switch and choice, as long as each state it is put in is one the engine has; a number only where its scale is
+    """Can the renderer play this device of Live's with these envelopes on its settings (its own switch aside)? Every
+    switch and choice, as long as each state it is put in is one the renderer has; a number only where its scale is
     known (`SCALES`, and `EASED` for the Compressor, where the envelope is one `eases` knows)."""
     if dev.tag not in READERS or any(m["path"] is None for m in moves):
         return False
@@ -666,7 +666,7 @@ def _moving_eq8(
 
 
 def read(dev: ET.Element) -> dict[str, Any] | None:
-    """What this device of Live's is set to, for `run`; None when the engine leaves it to Live."""
+    """What this device of Live's is set to, for `run`; None when the renderer leaves it to Live."""
     reader = READERS.get(dev.tag)
     try:
         return reader(dev) if reader else None
@@ -825,7 +825,7 @@ def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.
 
 def run_saturator(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
     if settings["wet"] > ALL_DRY:
-        raise ValueError("only a Saturator that is all dry is the engine's")
+        raise ValueError("only a Saturator that is all dry is the renderer's")
     return audio
 
 

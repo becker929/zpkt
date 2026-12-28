@@ -1,9 +1,9 @@
-"""Validated audio: the engine's render of a track against Live's own render of the same track, as numbers.
+"""Validated audio: the renderer's render of a track against Live's own render of the same track, as numbers.
 
     result = validate.tracks(project, ["perc 2", "Bass phrase end"], start=0, end=32, live=door)
 
 For each track Live is asked for the whole track as saved (`Render.reference`), in the same wave as the stages the
-engine patches out, and the engine's own result is compared with it: the residual (the difference's level against
+renderer patches out, and the renderer's own result is compared with it: the residual (the difference's level against
 the reference's, in dB: -inf is the same file), the best time shift and what is left after it, and the level
 difference. A verdict in words follows from the residual: "exact" (below -90 dB: the same audio to within float
 rounding), "inaudible" (below -60 dB), "close" (below -30 dB), "differs". Results are kept in the project's
@@ -222,7 +222,7 @@ def song(
     stems: bool = True,
     log: Any = None,
 ) -> dict[str, Any]:
-    """The whole check: Main as the engine renders it against Live's own export of the set the project came
+    """The whole check: Main as the renderer renders it against Live's own export of the set the project came
     from, and (with `stems`) every track after its fader against Live's stem of it. Live exports from the set
     itself, which is opened if it is not in front. Results go to the ledger under "song|<track>|<range>"."""
     from zpkt.ableton_live import render as live_render
@@ -340,7 +340,7 @@ def only(project: Project, keep: Path, start: float, end: float, rate: int) -> N
 
 
 def _range(project: Project, start: float, end: float, rate: int) -> dict[str, Any]:
-    """What an export of Live's own was made of: the range, the rate and the song as the engine reads it. Not
+    """What an export of Live's own was made of: the range, the rate and the song as the renderer reads it. Not
     the set's file: Live saves a song when a patch set is opened over it, and the file is then another although
     the song is not."""
     tracks = [[same(t), [same(d) for d in t["devices"] if d["on"] and d["kind"] != "pass"]] for t in project.tracks]

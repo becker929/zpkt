@@ -1,4 +1,4 @@
-"""Which plug-ins, and which of Live's own devices, the engine may do itself: the ones whose sound has been checked
+"""Which plug-ins, and which of Live's own devices, the renderer may do itself: the ones whose sound has been checked
 against Live's.
 
     trust.load()                      # {"Dist COLDFIRE (vst2)": {"ours": True, "checks": 3, "worst": "exact", ...}}
@@ -29,7 +29,7 @@ def path() -> Path:
 
 
 def key(device: Device) -> str:
-    """The name a device earns trust under: a plug-in by its name and kind, a device of Live's that the engine has
+    """The name a device earns trust under: a plug-in by its name and kind, a device of Live's that the renderer has
     its own version of (zpkt.daw.native) by what it is, whatever its track calls it."""
     if device.get("native") is not None and device["kind"] == "live":
         return f"{device['tag']} (native)"

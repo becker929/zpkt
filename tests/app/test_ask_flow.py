@@ -448,7 +448,9 @@ def test_a_turn_that_failed_says_so_once_in_a_sentence_with_what_to_do(asked, pa
     asked.providers["claude"].outcome = Outcome(None, None, "no such program")
     send(page, "and now")
     page.wait_for_function("document.querySelectorAll('.err').length === 2")
-    assert "could not start. Pick the other agent and send again." in page.locator(".err > span").nth(1).inner_text()
+    assert (
+        "could not start. Pick the other assistant and send again." in page.locator(".err > span").nth(1).inner_text()
+    )
 
 
 # ---- the thinking state ----------------------------------------------------------------------------------------------

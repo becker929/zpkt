@@ -1,7 +1,7 @@
-"""Compaction: one long conversation kept inside an engine's budget. Pure: events in, a plan or text out.
+"""Compaction: one long conversation kept inside an assistant's budget. Pure: events in, a plan or text out.
 
-The transcript on disk is never cut. When the part of it an engine would be handed is past the engine's budget, the
-service (service.py) has the engine write a summary of the older turns, starts the engine again on the summary and the
+The transcript on disk is never cut. When the part of it an assistant would be handed is past the assistant's budget, the
+service (service.py) has the assistant write a summary of the older turns, starts the assistant again on the summary and the
 last few turns word for word, and appends a `compacted` event that says where the kept turns begin (`keep_from`, a
 seq). Everything after reads the conversation from the last `compacted` event on. Tokens are estimated from
 characters. The pages an agent made are read from its make_page results, so their links survive whatever the summary
@@ -18,10 +18,10 @@ from typing import Any
 
 from zpkt.app.ask.events import ENGINES, Event, dialogue
 
-KEEP_TURNS = 3  # the last turns an engine gets word for word after a compaction
+KEEP_TURNS = 3  # the last turns an assistant gets word for word after a compaction
 CHARS_PER_TOKEN = 4
 BUDGET_TOKENS = {"claude": 100_000, "gemini": 200_000}  # compact when the conversation is estimated past this
-BUDGET_ENV = "ZPKT_ASK_COMPACT_TOKENS"  # "120000" for every engine, or "claude=120000,gemini=300000"; 0 is never
+BUDGET_ENV = "ZPKT_ASK_COMPACT_TOKENS"  # "120000" for every assistant, or "claude=120000,gemini=300000"; 0 is never
 RECENT_CHARS = 24_000
 SUMMARY_INPUT_CHARS = 160_000
 MAX_SUMMARY_CHARS = 12_000
@@ -40,7 +40,7 @@ Rules: keep names, numbers, file paths, page ids and links exactly as they were 
 
 
 def budgets(environ: Mapping[str, str], given: Mapping[str, int] | None = None) -> dict[str, int]:
-    """The budget of each engine in tokens: the defaults, then the environment's setting, then `given`."""
+    """The budget of each assistant in tokens: the defaults, then the environment's setting, then `given`."""
     out = dict(BUDGET_TOKENS)
     for part in (environ.get(BUDGET_ENV) or "").split(","):
         name, _, number = part.strip().rpartition("=")
@@ -53,7 +53,7 @@ def budgets(environ: Mapping[str, str], given: Mapping[str, int] | None = None) 
 
 
 def base(events: Sequence[Event]) -> Event | None:
-    """The last `compacted` event: where the conversation an engine is handed now begins."""
+    """The last `compacted` event: where the conversation an assistant is handed now begins."""
     return next((e for e in reversed(events) if e.get("type") == "compacted"), None)
 
 
@@ -63,7 +63,7 @@ def seq(e: Event) -> int:
 
 
 def window(events: Sequence[Event], upto: int | None = None) -> list[Event]:
-    """The events an engine that starts now must know of: all of them, or those from the last compaction's
+    """The events an assistant that starts now must know of: all of them, or those from the last compaction's
     `keep_from` on. `upto` leaves out a seq and all after it (the prompt being sent)."""
     b = base(events)
     start = int(b["keep_from"]) if b is not None and isinstance(b.get("keep_from"), int) else 0
@@ -75,7 +75,7 @@ def window(events: Sequence[Event], upto: int | None = None) -> list[Event]:
 
 
 def weigh(e: Event) -> int:
-    """About how many characters of an engine's context an event takes."""
+    """About how many characters of an assistant's context an event takes."""
     if e.get("parent"):
         return 0  # a subagent's own work stays in the subagent
     kind = e.get("type")
@@ -92,7 +92,7 @@ def weigh(e: Event) -> int:
 
 
 def estimate(events: Sequence[Event]) -> int:
-    """Tokens of the conversation as an engine holds it now. After a compaction that is the summary, the kept turns
+    """Tokens of the conversation as an assistant holds it now. After a compaction that is the summary, the kept turns
     as text, and everything since in full."""
     b = base(events)
     if b is None:
@@ -159,7 +159,7 @@ def page_lines(pages: Sequence[Mapping[str, Any]]) -> str:
 
 
 def summary_prompt(p: Plan) -> str:
-    """What the engine is asked, to write the summary."""
+    """What the assistant is asked, to write the summary."""
     parts = [INSTRUCTIONS]
     if p.earlier:
         parts.append(f"<earlier-summary>\n{p.earlier}\n</earlier-summary>")
@@ -193,7 +193,7 @@ def compacted(p: Plan, engine: str, summary: str, error: str = "") -> Event:
 
 
 def preamble(events: Sequence[Event], upto: int | None = None) -> str:
-    """What an engine that starts after a compaction reads before the person's words: the summary, the pages and
+    """What an assistant that starts after a compaction reads before the person's words: the summary, the pages and
     the turns since `keep_from`. Empty when the conversation was never compacted."""
     b = base(events)
     if b is None:

@@ -49,7 +49,7 @@ class AudioClip(_ClipBase):
     fade_out: float
     edge_in: NotRequired[bool]  # Live's default 4 ms edge, not a drawn fade; true in projects from before it was kept
     edge_out: NotRequired[bool]
-    plain: bool  # the engine plays it itself
+    plain: bool  # the renderer plays it itself
     # Projects from before 27 December 2026 have none of these seven:
     fades: NotRequired[bool]  # Live's fades are on
     loop: NotRequired[bool]
@@ -129,12 +129,12 @@ class Pad(Played):
 
 
 class Rack(TypedDict):
-    """A Drum Rack that the engine plays (zpkt.daw.drumrack)."""
+    """A Drum Rack that the renderer plays (zpkt.daw.drumrack)."""
 
     pads: list[Pad]
 
 
-# "vst2", "vst3" and "au" are hosted by the engine; "pass" is a meter (the sound goes through untouched); "live" is one
+# "vst2", "vst3" and "au" are hosted by the renderer; "pass" is a meter (the sound goes through untouched); "live" is one
 # of Live's own, rendered by Live unless `native` or `rack` is there; "parallel" is chains side by side (a substitute).
 DeviceKind = Literal["vst2", "vst3", "au", "pass", "live", "parallel"]
 
@@ -158,9 +158,9 @@ class Device(TypedDict):
     program: NotRequired[int]  # vst2
     pdc_rate: NotRequired[int]  # the rate its delay is asked at, when that is not Live's own; nothing sets it now
     missing: NotRequired[bool]  # a plug-in that is not installed where we look
-    native: NotRequired[dict[str, Any]]  # the settings of the engine's own version (zpkt.daw.native)
+    native: NotRequired[dict[str, Any]]  # the settings of the renderer's own version (zpkt.daw.native)
     automation: NotRequired[list[Move]]  # every envelope it has
-    followed: NotRequired[bool]  # the engine plays all of them itself (importer._followed) ...
+    followed: NotRequired[bool]  # the renderer plays all of them itself (importer._followed) ...
     switch: NotRequired[list[list[Any]]]  # ... its own switch's: [beat, on]
     moves: NotRequired[list[Move]]  # ... and its other settings'
     rack: NotRequired[Rack]

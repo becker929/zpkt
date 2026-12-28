@@ -8,7 +8,7 @@ counts between that track's input and the main. Measured on a copy of HW002 with
 oversampled Saturator 3), 582 into any of its buses. A device that is switched off counts as before. With the
 return moved by that much the Premaster is Live's to -152 dB; without, to -11 dB.
 
-The engine does not know what delay Live counts for each of its devices, so it asks Live, once a set: `measure`
+The renderer does not know what delay Live counts for each of its devices, so it asks Live, once a set: `measure`
 writes a copy of the set in which every device is switched off (every track of the copy is then a plain sum, and
 its delays are still the set's), sends one track to each such return, has Live export the copy's tracks and reads
 off them how late the return sits in the track it plays into. The numbers stay in the project (`late`), a sample

@@ -9,6 +9,9 @@ One word for one thing, on the screens, in the commands and in the docs. Anthony
 | **sound test** | One instrument on a test track, with a riff and the knobs to play it with. Over the set's own tracks: a mix test. | panel |
 | **checkpoint** | The whole mix, saved: every fader, send, mute and device value. | state |
 | **option** | One of the settings to switch between on a page with a compare, one pad each. | compare state |
+| **renderer** | The part of `zpkt daw` that makes the sound itself, with no Live. | engine |
+| **MotL** | The separate program that `zpkt build --motl` hands a song spec to. | engine |
+| **assistant** | Claude or Gemini, in Ask. | engine |
 
 An old command still works. It is the same command under its old name, and the help no longer lists it.
 
@@ -20,3 +23,6 @@ An old word stays where changing it would break something that is already saved:
   which Zpkt web reads. Saved songs name those tracks. The modules keep the word too (`zpkt.ableton_live.panel`).
 - **state**: the folder of the checkpoints (`<sets_dir>/state/`), `compare.states` in a page's file, and the code that
   reads them (`zpkt.ableton_live.state`). A control's name, such as `Kick bus/volume`, is still a state key.
+- **engine**: `rendered_by` in a build's `build.json`, the audio log's source and Ask's saved conversations. The
+  modules keep the word too (`zpkt.engine` for MotL, `zpkt.app.ask.engines`). Live's **audio engine** is Ableton's
+  own name for it.

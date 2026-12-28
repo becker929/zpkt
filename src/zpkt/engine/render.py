@@ -1,16 +1,16 @@
-"""Render a song spec with MotL's `song` (or `engine`, for a spec with no engine-only field) where the builder would
-ask Live to bounce, and measure it as Live's bounce is measured: `zpkt build run SPEC.json --out DIR --engine CMD`.
+"""Render a song spec with MotL's `song` (or `engine`, for a spec with no MotL-only field) where the builder would
+ask Live to bounce, and measure it as Live's bounce is measured: `zpkt build run SPEC.json --out DIR --motl CMD`.
 
     data = render.render(spec, Path("out"), ["python3", "-I", ".../targets/song.py"])
 
 It touches no Live and no app. In order, each a step of build.json (kind, args, status, reply, seconds, as the app
 path's steps): resolve each kit (zpkt.engine.kits), write OUT/project.txt (zpkt.engine.project), make the samples
 (OUT/samples, 48 kHz WAVs: the kits' samples and the audio tracks' clip files, converted with ffmpeg once and kept
-there: a file already a 48 kHz WAV the engine reads is copied), run the engine once for the mix and every stem (a
+there: a file already a 48 kHz WAV MotL reads is copied), run MotL once for the mix and every stem (a
 track, a group, `space` or `echo`), and measure each file with the short sheet
 `render.bounce` answers with (zpkt.audio.brief.short_sheet), after the same checks (zpkt.ableton_live.audio.check_audio:
 readable, finite, the length of the bars, not silent unless `silent_ok`). build.json then has the shape the app's
-path writes (id, song, steps, files with each file's sheet, ok), and says `rendered_by: "engine"`, the engine's
+path writes (id, song, steps, files with each file's sheet, ok), and says `rendered_by: "engine"`, MotL's
 command, what was mapped, skipped and ignored, and how many notes were dropped.
 
 Each file gets a .json beside it, as a bounce's has (what, bars, tempo), and its sheet and bar-by-bar loudness go
@@ -39,19 +39,19 @@ from zpkt.engine.spec import BuildFailed, Log, SpecError, check, song_name
 
 RATE = 48000
 PROJECT = "project.txt"
-SOURCE = "engine"  # the audio log's source for what the engine rendered
-READABLE = ("PCM_16", "PCM_24", "FLOAT")  # the WAV sample formats the engine reads
+SOURCE = "engine"  # the audio log's source for what MotL rendered
+READABLE = ("PCM_16", "PCM_24", "FLOAT")  # the WAV sample formats MotL reads
 FFMPEGS = ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg")  # Homebrew's, when ffmpeg is not on PATH
 OK, FAILED, REFUSED = 200, 500, 422
 
 logger = logging.getLogger(__name__)
 
-Convert = Callable[[Sample, Path], None]  # make a 48 kHz WAV the engine reads, at the path given
+Convert = Callable[[Sample, Path], None]  # make a 48 kHz WAV MotL reads, at the path given
 Run = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 
 class EngineError(RuntimeError):
-    """The engine or a conversion failed; the message says which and why."""
+    """MotL or a conversion failed; the message says which and why."""
 
 
 # ---- samples ---------------------------------------------------------------------------------------------------------
@@ -65,7 +65,7 @@ def ffmpeg() -> str:
 
 
 def ready_as_is(sample: Sample) -> bool:
-    """True when the sample is already a WAV the engine reads at 48 kHz and plays whole: it is copied."""
+    """True when the sample is already a WAV MotL reads at 48 kHz and plays whole: it is copied."""
     if sample.trimmed or sample.source.suffix.lower() != ".wav":
         return False
     import soundfile as sf
@@ -132,7 +132,7 @@ def _slug(text: str) -> str:
 
 def out_paths(out: Path, stamp: str, label: str, whats: Sequence[str], bars: Sequence[int]) -> list[Path]:
     """A new file in `out` for each of `whats`, named as a bounce is (<stamp>-<label what>-bars-<first>-<last>.wav):
-    the engine writes no file that is there already."""
+    MotL writes no file that is there already."""
     paths: list[Path] = []
     for what in whats:
         base = f"{stamp}-{_slug(f'{label} {what}')}-bars-{bars[0]}-{bars[1]}"
@@ -165,7 +165,7 @@ def render(
     run: Run = _run,
     audio_log: Path | None = None,
 ) -> dict[str, Any]:
-    """Render the spec with the engine at `engine_cmd` into `out`; the build log's data (also out/build.json).
+    """Render the spec with MotL at `engine_cmd` into `out`; the build log's data (also out/build.json).
     `resolve` finds a kit by name (default: zpkt.engine.kits.resolve over `libraries`, the Core Library when None);
     `audio_log` is the audio log's file (None: nothing is logged). Raises SpecError for a spec that
     cannot be built and BuildFailed at the first step that fails, which build.json names."""
@@ -173,7 +173,7 @@ def render(
     if problems:
         raise SpecError("; ".join(problems))
     if not engine_cmd:
-        raise BuildFailed("no engine: give the engine's command")
+        raise BuildFailed("no MotL: give MotL's command")
     began = time.monotonic()
     out.mkdir(parents=True, exist_ok=True)
     log = Log(out / "build.json", spec)
@@ -247,13 +247,13 @@ def render(
     names = made.report["tracks"]
     cmd = [*engine_cmd, str(out / PROJECT), str(paths[0])]
     for what, path in zip(whats[1:], paths[1:], strict=True):
-        cmd += [names.get(what, what), str(path)]  # a track's engine name, or a return's own
+        cmd += [names.get(what, what), str(path)]  # a track's MotL name, or a return's own
 
     def engine() -> dict[str, Any]:
         done = run(cmd)
         said = (done.stdout or "").strip() or (done.stderr or "").strip()
         if done.returncode != 0:
-            raise EngineError(f"the engine stopped (exit {done.returncode}): {said[:300]}")
+            raise EngineError(f"MotL stopped (exit {done.returncode}): {said[:300]}")
         return {"ok": True, "said": said[:300]}
 
     t0 = time.monotonic()
@@ -360,7 +360,7 @@ def run_file(
     audio_log: Path | None = None,
     convert: Convert = convert_with_ffmpeg,
 ) -> dict[str, Any]:
-    """`zpkt build run SPEC.json --out DIR --engine CMD`: the spec at `spec_path`, rendered into `out`. A clip's
+    """`zpkt build run SPEC.json --out DIR --motl CMD`: the spec at `spec_path`, rendered into `out`. A clip's
     `file` that is not absolute is relative to the spec's folder (OUT/spec.json keeps it as written)."""
     spec = json.loads(spec_path.read_text())
     out.mkdir(parents=True, exist_ok=True)

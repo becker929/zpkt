@@ -5,7 +5,7 @@ back. The `zpkt` command and zpkt-demo use it (docs/app-clients.md). Where the a
 `ZPKT_APP_URL` (default http://127.0.0.1:8984); the token from the caller's own token file (zpkt.app.token). The
 app stamps each call by the token, so a caller is who its token file says.
 
-A coding agent in a terminal runs with `ZPKT_AGENT=1` (Ask sets it for the engines it starts). Then the `zpkt`
+A coding agent in a terminal runs with `ZPKT_AGENT=1` (Ask sets it for the assistants it starts). Then the `zpkt`
 command is not `cli` but `agent`: it sends the agent's token, and the app holds it to the agent rule: it reads and
 makes pages, and no call of it changes Live.
 """

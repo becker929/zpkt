@@ -1,4 +1,4 @@
-"""The song spec's engine-only fields (zpkt.engine.spec.check): checked for the engine, refused by the Live path in
+"""The song spec's MotL-only fields (zpkt.engine.spec.check): checked for MotL, refused by the Live path in
 one sentence that names them."""
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def plain() -> dict[str, Any]:
 
 
 def full() -> dict[str, Any]:
-    """Every engine-only field."""
+    """Every MotL-only field."""
     s = plain()
     s["tracks"] = [
         {"name": "Drums", "group": ["Kick", "Chops"], "effects": [{"kind": "compress", "threshold_db": -12, "ratio": 2}],
@@ -71,21 +71,21 @@ def test_the_live_path_refuses_engine_only_fields_in_one_sentence_that_names_the
                   "'volume_db'", "'pan' (track 'Chops')", "'sends'", "'pads' (track 'Kick')", "'main'",
                   "'effect' (automation 2, 3)", "the returns ['space', 'echo']", "6 'bounce'.'stems'"):  # fmt: skip
         assert named in said, named
-    assert said.endswith("are engine-only: Live cannot build them from a spec, so render with --engine (zpkt.engine) "
+    assert said.endswith("are MotL-only: Live cannot build them from a spec, so render with --motl (zpkt.engine) "
                          "or take them out")  # fmt: skip
     one = plain()
     one["tracks"][0]["volume_db"] = -3
     assert song_spec.check(one) == [
-        "'volume_db' (track 'Kick') is engine-only: Live cannot build it from a spec, so render with --engine "
+        "'volume_db' (track 'Kick') is MotL-only: Live cannot build it from a spec, so render with --motl "
         "(zpkt.engine) or take it out"
     ]
 
 
 def test_the_live_build_stops_before_asking_the_app(tmp_path: Path) -> None:
     def submit(kind: str, args: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        raise AssertionError("the Live path asked the app for an engine-only spec")
+        raise AssertionError("the Live path asked the app for an MotL-only spec")
 
-    with pytest.raises(song_spec.SpecError, match="'main' is engine-only"):
+    with pytest.raises(song_spec.SpecError, match="'main' is MotL-only"):
         songbuild.build({**plain(), "main": {"effects": []}}, submit, tmp_path)
 
 
@@ -95,7 +95,7 @@ def test_the_engine_takes_64_tracks_and_512_bars_and_the_live_path_8_and_128() -
     many.update(bars=512, automation=[], bounce={})
     assert song_spec.check(many, engine=True) == []
     said = " | ".join(song_spec.check(many))
-    assert "1 to 8 tracks (64 with --engine)" in said and "1 to 128 (512 with --engine)" in said
+    assert "1 to 8 tracks (64 with --motl)" in said and "1 to 128 (512 with --motl)" in said
     many["tracks"].append({"name": "T64", "instrument": "Operator"})
     assert any("1 to 64 tracks" in p for p in song_spec.check(many, engine=True))
 
@@ -218,6 +218,6 @@ def test_zpkt_build_check_engine_checks_for_the_engine(tmp_path: Path) -> None:
     path = tmp_path / "spec.json"
     path.write_text(json.dumps(full()))
     live = CliRunner().invoke(songbuild_cli.app, ["check", str(path)])
-    assert live.exit_code == 1 and "engine-only" in live.output
-    engine = CliRunner().invoke(songbuild_cli.app, ["check", "--engine", str(path)])
+    assert live.exit_code == 1 and "MotL-only" in live.output
+    engine = CliRunner().invoke(songbuild_cli.app, ["check", "--motl", str(path)])
     assert engine.exit_code == 0 and engine.output.strip() == "ok: song_mossy_s1"

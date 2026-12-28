@@ -1,6 +1,6 @@
 """Other plug-ins in the place of Live's devices, so a song renders with no trip to Live.
 
-A project folder may hold `substitutes.json`: for a device of Live's that the engine cannot run, the plug-ins that
+A project folder may hold `substitutes.json`: for a device of Live's that the renderer cannot run, the plug-ins that
 stand in for it (they also load in Live, so the same choice can be made there by hand), or nothing at all for a
 device that does nothing in the song:
 
@@ -11,7 +11,7 @@ device that does nothing in the song:
 `state` is a file: the plug-in's processor state, or the state a pedalboard plug-in gives (`raw_state`, which wraps
 the processor's and the controller's). Two more things can stand in `with`:
 
-    {"name": "EQ Eight", "native": {"device": "Eq8", ...}}     a device of Live's in the engine's own version, by its
+    {"name": "EQ Eight", "native": {"device": "Eq8", ...}}     a device of Live's in the renderer's own version, by its
                                                                 settings (what `zpkt.daw.native.read` gives)
     {"name": "Rack", "parallel": [[...], [...]]}               chains side by side, each fed the same sound, summed:
                                                                 in Live an Audio Effect Rack with these chains

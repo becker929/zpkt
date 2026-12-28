@@ -15,7 +15,7 @@ Owner = Literal["ours", "live"]
 
 
 class Stage(TypedDict):
-    """Devices next to each other that the engine runs, or that Live does."""
+    """Devices next to each other that the renderer runs, or that Live does."""
 
     by: Owner
     devices: list[int]  # by their index
@@ -87,7 +87,7 @@ class RefaderJob(_JobBase):
 
 
 class OursJob(_JobBase):
-    """A stage that the engine runs."""
+    """A stage that the renderer runs."""
 
     kind: Literal["ours"]
     devices: list[Device]

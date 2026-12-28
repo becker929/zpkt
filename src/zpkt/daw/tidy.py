@@ -49,7 +49,7 @@ def trim_fast(budget_gb: float | None = None) -> int:
 def _trim(caches: list[Path], budget_gb: float) -> int:
     # The file not used for the longest goes first, whoever made it (a file's time is set anew each time it is
     # read). Live's files used to outrank ours; then a cache full of Live's old variants deleted everything the
-    # engine made the moment it was written, and every render of ours began from nothing.
+    # renderer made the moment it was written, and every render of ours began from nothing.
     files = sorted(
         ((f.stat().st_mtime, f.stat().st_size, f) for c in caches if c.is_dir() for f in c.iterdir() if f.is_file()),
         key=lambda x: x[0],

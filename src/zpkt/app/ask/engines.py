@@ -21,7 +21,7 @@ The app's tools run in every mode without a question from the mode. Four of them
 checks each batch whole and keeps it as one History row that one undo takes back (zpkt.app.change).
 `propose_live` is the other half of that decision: structure and code are ask first. It carries its own question,
 in every mode and for both engines: the app shows the batch as a card in the chat and runs it only after the
-person's tap (zpkt.app.propose, tools.py). That question is the app's, not the engine's permission prompt.
+person's tap (zpkt.app.propose, tools.py). That question is the app's, not the assistant's permission prompt.
 An ability (`ability_<name>`: code the person answered with "Always" on such a card, zpkt.app.abilities) is one
 more tool each. It runs in every mode with no question at all: that tap was the standing yes.
 """
@@ -54,9 +54,9 @@ CLAUDE_READS = ("Read", "Glob", "Grep")
 # tools are here so the agent never puts itself in plan mode, where it would only describe what it would do.
 CLAUDE_NEVER = ("Bash", "Edit", "Write", "NotebookEdit", "EnterPlanMode", "ExitPlanMode")
 MODEL_NAME = re.compile(r"^[\w.\-]+$")
-# A shell command of an agent is stopped after this long, for both engines (Anthony, 27 November 2026: a search of
+# A shell command of an agent is stopped after this long, for both assistants (Anthony, 27 November 2026: a search of
 # the whole home folder ran for minutes with nothing to stop it but his own Stop). The app's tools have their own
-# waits (mcp.py); this is for the engine's shell only.
+# waits (mcp.py); this is for the assistant's shell only.
 SHELL_LIMIT_S = 60.0
 APP_BIN = str(Path(sys.executable).parent)  # where the app's own `zpkt` command and Python are
 # Variables of a parent Claude Code session that must never leak into the child.

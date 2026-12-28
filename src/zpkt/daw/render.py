@@ -43,7 +43,7 @@ MIXER_FLAGS = (
 LIGHT = ("clips", "mix", "fader", "refader", "late", "send")  # jobs that are arithmetic on files we have
 MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
 POST_MIXER_TAPS = ("TrackOut", "PostMixerOut")  # a key taken after the keying track's fader
-ENGINE = 10  # raise it when the engine's own sound changes: every cached file made before is then left behind
+ENGINE = 10  # raise it when the renderer's own sound changes: every cached file made before is then left behind
 # Every job renders this many beats past the range asked for, and what goes out is cut to the range. A device of
 # Live's that looks ahead (an oversampled Saturator, a Limiter, a compressor) hears what comes after the range
 # when Live exports the song; with a file that stops at the range's end it heard nothing there, and the last
@@ -96,12 +96,12 @@ EDGE_STEP = 32  # Live works the fade out every 32 samples and draws straight li
 
 
 def arithmetic_device(device: Device) -> bool:
-    """Is this a device of Live's that the engine has its own version of (zpkt.daw.native)?"""
+    """Is this a device of Live's that the renderer has its own version of (zpkt.daw.native)?"""
     return device["kind"] == "live" and device.get("native") is not None
 
 
 def arithmetic(job: OursJob) -> bool:
-    """Is this stage of ours nothing but Live's devices in the engine's own version? Then no plug-in has to be
+    """Is this stage of ours nothing but Live's devices in the renderer's own version? Then no plug-in has to be
     opened for it and it is worked out here, not in a worker of its own."""
     devices = job["devices"]
     return bool(devices) and all(arithmetic_device(d) for d in devices)
@@ -262,7 +262,7 @@ def _stretched(clip: AudioClip, at_s: float, frames: int, rate: int, faster: flo
 
 
 def free_clip(clip: AudioClip, rate: int, tempo: float, frames: int) -> np.ndarray:
-    """`frames` frames of a clip the engine plays without being exact to the sample (`importer`: "free"), from the
+    """`frames` frames of a clip the renderer plays without being exact to the sample (`importer`: "free"), from the
     first whole sample at or after its start, with the clip's gain: a clip at another pitch, or a warped one,
     looped or not (stretched only where a stand-in for Live's warping was asked for: "stretch"). The frames past
     the clip's end are what the file holds next."""
@@ -378,7 +378,7 @@ class Render:
         self.workers = workers or max(2, (os.cpu_count() or 4) - 2)
         self.live = live
         # A plug-in chain that ran before runs only the stretch that changed (zpkt.daw.ranges). `zpkt daw render`
-        # asks for it; a check against Live and a lab run every chain whole, so a verdict is about the engine alone.
+        # asks for it; a check against Live and a lab run every chain whole, so a verdict is about the renderer alone.
         self.ranges = ranges
         self.merge = merge  # give Live a trusted plug-in too when it stands between two of Live's stages
         self._from_live: dict[str, bool] = {}
@@ -701,7 +701,7 @@ class Render:
             if track.get("clips_edited"):  # Live would play the set's own clips, not the project's
                 raise ProjectError(
                     f"{track['name']}: its clips were edited in the project, and they are played by Live "
-                    "(an instrument of Live's, or a clip only Live can play): the engine cannot have them heard yet"
+                    "(an instrument of Live's, or a clip only Live can play): the renderer cannot have them heard yet"
                 )
             identity["source"] = same(track)
         identity["keys"] = [k["fp"] for k in keys]
@@ -734,7 +734,7 @@ class Render:
         stages = plan.stages(track)
         mine = next((i for i, s in enumerate(stages) if index in s["devices"]), None)
         if mine is None or stages[mine]["by"] != "ours":
-            raise ValueError(f"device {index} of {track['name']} is not one the engine hosts")
+            raise ValueError(f"device {index} of {track['name']} is not one the renderer hosts")
         # Nothing reaches the chain in this range: an audio device then hears the probe. It enters behind the last
         # stage that makes sound from notes or clips of its own: such a stage has nothing to do with the probe, and
         # Live quits on a set that puts an instrument behind audio.
@@ -852,7 +852,7 @@ class Render:
 
     def _whole(self, track: Track) -> str | None:
         """A job that asks Live for the track as one stem, after its fader: what plays into it, every device that
-        is on, and its own mixer with the automation, the delay and whatever else the engine does not do itself."""
+        is on, and its own mixer with the automation, the delay and whatever else the renderer does not do itself."""
         src = plan.source(track)
         signal = self._input(track) if src == "none" else None
         if src == "none" and signal is None:
@@ -942,7 +942,7 @@ class Render:
 
     def _light(self, job: Job) -> None:
         """The jobs that are plain arithmetic: placing clips, summing, the fader, and Live's devices in the
-        engine's own version (zpkt.daw.native)."""
+        renderer's own version (zpkt.daw.native)."""
         out = np.zeros((2, self.frames), dtype=np.float32)
         if job["kind"] == "ours":
             if job["input"]:
@@ -1238,7 +1238,7 @@ class Render:
                         job, t1 = self.jobs[fp], time.time()
                         self._light(job)
                         counts["ours" if job["kind"] == "ours" else "light"] += 1
-                        if job["kind"] == "ours":  # a stage of Live's devices in the engine's own version
+                        if job["kind"] == "ours":  # a stage of Live's devices in the renderer's own version
                             names = ", ".join(d["tag"] for d in job["devices"])
                             self.log(f"ours  {job['track_name']}: {names} (native), {time.time() - t1:.2f} s")
                     for done in as_completed(futures):

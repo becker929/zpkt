@@ -3,7 +3,7 @@
     +track Hats2 audio                         an audio track, in front of the returns, playing into the main
     +track Lead midi after=Bass out=Drums bus  a MIDI track right after Bass that plays into the track Drums bus
     Lead/+device from=Bass/2                   a copy of Bass's device 2 (its place or its name) at the chain's end
-    Lead/+device utility gain=-6dB width=0.5   a Utility of Live's, in the engine's own version (zpkt.daw.native)
+    Lead/+device utility gain=-6dB width=0.5   a Utility of Live's, in the renderer's own version (zpkt.daw.native)
     Lead/+device eq hp=80 bell=1000,-3,2       an EQ Eight: hp, hp48, ls, bell, notch, hs, lp, lp48 = Hz[,dB[,Q]]
     Lead/+device ... at=0                      at a place in the chain (0 is the top) instead of its end
 
@@ -12,8 +12,8 @@ plays into: a group (it becomes a member), any other track, or `main`.
 
 Every device made here comes with the XML Live loads it from (a blob, as an imported device has): a copy keeps its
 own, a Utility or an EQ Eight is the set's own first one (or the model that comes with the package, Live 12) with
-the settings written in, and what the engine plays is read back from that XML by the importer. So the engine and a
-set written from the project (`zpkt daw export-set`) hold the same device. Only a device the engine can run itself
+the settings written in, and what the renderer plays is read back from that XML by the importer. So the renderer and a
+set written from the project (`zpkt daw export-set`) hold the same device. Only a device the renderer can run itself
 is added: a hosted plug-in, or one of Live's that it has its own version of.
 """
 
@@ -261,7 +261,7 @@ def _eq(line: str, words: Sequence[str]) -> dict[str, Any]:
 
 
 def _hostable(device: Device) -> bool:
-    """Can the engine run it itself (whether the rig trusts it yet or not)?"""
+    """Can the renderer run it itself (whether the rig trusts it yet or not)?"""
     was = plan._trusted
     plan.use_trust(None)
     try:
@@ -314,7 +314,7 @@ def add_device(project: Project, line: str) -> Device:
     device = importer._device(project, elem, index, {})
     if not _hostable(device):
         raise ProjectError(
-            f"{line!r}: {device['name']} ({device['tag']}) is a device only Live can run: the engine cannot add it "
+            f"{line!r}: {device['name']} ({device['tag']}) is a device only Live can run: the renderer cannot add it "
             "yet (a hosted plug-in, an EQ Eight or a Utility can be added)"
         )
     device["added"] = True

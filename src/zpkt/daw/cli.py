@@ -2,7 +2,7 @@
 
     zpkt daw import SET            make a project from a Live set (a set's name, or a path to an .als)
     zpkt daw list                  the projects on this rig
-    zpkt daw plan PROJECT          what the engine does itself and what it still asks of Live
+    zpkt daw plan PROJECT          what the renderer does itself and what it still asks of Live
     zpkt daw render PROJECT        render Main (or --track NAME ...) over --start/--end beats
     zpkt daw set PROJECT EDIT ...  edit the project ("Fills 4.volume=-6dB", "Kick bus/desk Sat.on=false"), its clips
                                    too ("Hats: move 16 32 to 48", "Bass: notes 32 36 36@0+0.5"; edits.py); --clear
@@ -14,13 +14,13 @@
     zpkt daw check PROJECT         our sound against Live's: --song (Main and every stem against Live's own export),
                                    --warm (each stage of Live's again from the cache's files, as after an edit),
                                    --plugins (each hosted plug-in) or --track NAME ...
-    zpkt daw trust                 which plug-ins the engine hosts itself; `trust NAME --ours|--ableton-live|--auto`
+    zpkt daw trust                 which plug-ins the renderer hosts itself; `trust NAME --ours|--ableton-live|--auto`
     zpkt daw status [PROJECT]      what is running, done and failed, with the latest lines
     zpkt daw clean [PROJECT]       delete what runs left behind (old trip folders, old references, old cache)
     zpkt daw lab PROJECT CASES     ask Live how its own devices sound, a track a case (how a device is taken over)
 
 A render or check that needs Live goes through the running zpkt app (`zpkt app`), which is the only door to Live.
-A render does not go to Live unless it is told to (`--ableton-live`): it builds from what the engine does itself and what
+A render does not go to Live unless it is told to (`--ableton-live`): it builds from what the renderer does itself and what
 Live has made before, and when a stage of Live's is not in the cache it stops and names the tracks and devices.
 """
 
@@ -60,7 +60,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--to", help="the project's folder (default: daw/<set name> beside the set)")
     c.add_argument("--name", help="the project's name (default: the set's)")
     sub.add_parser("list", help="the projects on this rig")
-    c = project_command("plan", "what the engine does itself in this project and what it still asks of Live")
+    c = project_command("plan", "what the renderer does itself in this project and what it still asks of Live")
     c.add_argument("--json", action="store_true", dest="as_json")
     c.add_argument("--all", action="store_true", help="host every plug-in, checked or not")
     c = project_command("render", "render tracks of the project to 32-bit float WAV files")
@@ -122,7 +122,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     c.add_argument(
         "--null", action="store_true",
-        help="also render the project and the set read back in the engine and compare the audio (no Live)",
+        help="also render the project and the set read back with the renderer and compare the audio (no Live)",
     )  # fmt: skip
     c.add_argument("--keep", help="keep the project made from the written set in this folder")
     span(c)
@@ -138,13 +138,13 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--takes", type=int, default=3, help="with --plugins: how often Live renders each (default 3)")
     c.add_argument("--track", action="append", help="a track to check (repeat)")
     span(c)
-    c = sub.add_parser("trust", help="which plug-ins the engine hosts itself")
+    c = sub.add_parser("trust", help="which plug-ins the renderer hosts itself")
     c.add_argument("name", nargs="?", help='a plug-in as the list names it, e.g. "Serum 2 (vst3)"')
     way = c.add_mutually_exclusive_group()
     way.add_argument("--ours", action="store_true", help="host it, whatever the checks say")
     way.add_argument("--ableton-live", action="store_true", help="always send it to Live")
     way.add_argument("--auto", action="store_true", help="go by the checks again")
-    c = sub.add_parser("round", help="a listening round of versions this engine rendered, on the app's /rounds/ page")
+    c = sub.add_parser("round", help="a listening round of versions zpkt daw rendered, on the app's /rounds/ page")
     c.add_argument("verb", choices=["new", "take", "ready", "read"])
     c.add_argument("set", help="the set the round is about (the app shows the rounds of the set it is on)")
     c.add_argument(
@@ -160,7 +160,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--rate", type=int, default=44100)
     c.add_argument("--who", default="", help="who asks, for the progress page")
     c.add_argument("--wait", action="store_true", help="add: wait for the answer and print it")
-    c = sub.add_parser("lab", help="ask Live how its devices sound: a track a case, against the engine's own version")
+    c = sub.add_parser("lab", help="ask Live how its devices sound: a track a case, against the renderer's own version")
     c.add_argument("project", help="a project whose set has the devices to copy")
     c.add_argument("cases", help='a JSON file: {"name": [{"device": "Eq8", "set": {"XML path": value}}, ...]}')
     c.add_argument("--rate", type=int, default=44100)
@@ -387,7 +387,7 @@ def _export_set(args: argparse.Namespace) -> int:
             worst = max((r["residual_db"] for r in heard), default=None)
             peak = max((r.get("peak", 0.0) for r in heard), default=0.0)
             run.log(
-                f"engine render of the project against the set read back ({null['compared']}): {len(heard)} compared, "
+                f"the project rendered against the set read back ({null['compared']}): {len(heard)} compared, "
                 f"the worst difference {worst} dB (-inf: the same samples), the loudest peak {peak:g}"
                 + (
                     f"; {len(null['needs_live'])} tracks need Live and were not compared"
@@ -497,7 +497,7 @@ def _lab(args: argparse.Namespace) -> int:
             said = "not taken over" if row["residual_db"] is None else f"{row['residual_db']} dB from Live"
             run.log(f"{row['case']} ({' > '.join(row['devices']) or 'no device'}): {said}")
         taken = [r["residual_db"] for r in rows if r["residual_db"] is not None]
-        run.log(f"{len(taken)} of {len(rows)} cases are the engine's too; the worst is {max(taken, default=None)} dB")
+        run.log(f"{len(taken)} of {len(rows)} cases are the renderer's too; the worst is {max(taken, default=None)} dB")
         run.result(rows=rows, folder=str(out))
     if args.as_json:
         print(json.dumps(rows, indent=1))

@@ -16,7 +16,7 @@ The arrangement is edited the same way, a line each, with the beats counted from
     Hats: clips                           (with `zpkt daw set`: nothing changes, the track's clips are listed)
 
 An envelope is drawn with `@` and its points, beat:value each; between two points the value glides, two points on
-one beat are a jump, and no points at all take the envelope away. The engine plays it by Live's rules (README,
+one beat are a jump, and no points at all take the envelope away. The renderer plays it by Live's rules (README,
 Automation); what it has no rule for is refused, because Live would not know of the envelope:
 
     Hats.volume@ 16:-6dB 32:0dB           the fader (pan, on and send<N> the same way)
@@ -33,7 +33,7 @@ A new track and a new device are a line each too (`parts.py`):
     Lead/+device from=Bass/2                   a copy of a device of another track (a hosted plug-in, or one of ours)
     Lead/+device utility gain=-6dB             a Utility; `eq hp=80 bell=1000,-3,2` an EQ Eight; at=0 for a place
 
-A cut edge gets Live's default edge. Clips the engine plays are heard at once; a track whose clips only Live can
+A cut edge gets Live's default edge. Clips the renderer plays are heard at once; a track whose clips only Live can
 play (an instrument of Live's, a stretched clip) needs a trip to Live with a patch set, as its devices do.
 
 `apply` makes an edited copy for a render to work from (a variant); `keep` writes the edits into the project,
@@ -303,7 +303,7 @@ def _note(owner: Track | Device, what: str, there: bool) -> None:
 
 def _draw_device(project: Project, device: Device, line: str, field: str, text: str) -> None:
     """An envelope on a device's switch or on one of its settings: the device's `automation`, read again by the
-    importer's own rule for what the engine follows. An envelope the engine cannot play is refused."""
+    importer's own rule for what the renderer follows. An envelope the renderer cannot play is refused."""
     from zpkt.daw import importer, plan
 
     def target(move: Move) -> str | None:
@@ -339,7 +339,7 @@ def _draw_device(project: Project, device: Device, line: str, field: str, text: 
     if not moves:
         device.pop("automation", None)
     if (moves and not device.get("followed")) or not plan.hosted({**device, "substitute": True}):
-        why = "the engine has no rule for it (README, Automation)" if moves else "Live would still play the set's"
+        why = "the renderer has no rule for it (README, Automation)" if moves else "Live would still play the set's"
         raise ProjectError(f"{line!r}: {why}, and Live does not know of an envelope drawn here")
     _note(device, field, bool(new["events"]))
 

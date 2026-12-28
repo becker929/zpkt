@@ -77,4 +77,4 @@ def test_a_round_that_cannot_be_made_says_why_on_one_line(
 
 def test_the_help_still_lists_the_command(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     code, out, _ = zpkt(monkeypatch, capsys, "daw", "--help")
-    assert code == 0 and "a listening round of versions this engine rendered" in " ".join(out.split())
+    assert code == 0 and "a listening round of versions zpkt daw rendered" in " ".join(out.split())
