@@ -8,6 +8,9 @@
                                    too ("Hats: move 16 32 to 48", "Bass: notes 32 36 36@0+0.5"; edits.py); --clear
                                    and new tracks and devices ("+track Lead midi", "Lead/+device from=Bass/2",
                                    "Lead/+device utility gain=-6dB"; parts.py)
+    zpkt daw export-set PROJECT OUT.als   the project written back into a Live set: a new file, a copy of the set
+                                   it came from with the edits in it (--substitutes: the stand-in plug-ins too); it
+                                   is read back and held against the project, --null renders both as well
     zpkt daw check PROJECT         our sound against Live's: --song (Main and every stem against Live's own export),
                                    --warm (each stage of Live's again from the cache's files, as after an edit),
                                    --plugins (each hosted plug-in) or --track NAME ...
@@ -104,6 +107,19 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         'or "<track>/+device utility gain=-6dB"',
     )
     c.add_argument("--clear", action="store_true", help="drop every edit: import the set again as it is")
+    c = project_command(
+        "export-set", "write the project back into a Live set: a new file, a copy of the set it came from"
+    )
+    c.add_argument("out", help="the new set's file (.als); it must not be there yet")
+    c.add_argument(
+        "--substitutes", action="store_true", help="put the project's stand-in plug-ins in the place of Live's devices"
+    )
+    c.add_argument(
+        "--null", action="store_true",
+        help="also render the project and the set read back in the engine and compare the audio (no Live)",
+    )  # fmt: skip
+    c.add_argument("--keep", help="keep the project made from the written set in this folder")
+    span(c)
     c = project_command("check", "compare our sound with Live's and keep the verdicts")
     c.add_argument("--song", action="store_true", help="Main and every stem against Live's own export of the set")
     c.add_argument("--no-stems", action="store_true", help="with --song: Main only")
@@ -328,6 +344,59 @@ def _render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _export_set(args: argparse.Namespace) -> int:
+    from zpkt.daw import liveset
+
+    project = _current(args.project)
+    # With substitutes the set read back holds the stand-ins as plug-ins like any other, which no check against
+    # Live has trusted yet: the comparison hosts every plug-in on both sides.
+    plan.use_trust(None if args.substitutes else trust.trusted())
+    with runs.Run(project, "export-set", {"out": args.out, "substitutes": args.substitutes}) as run:
+        run.echo = not args.as_json
+        made = liveset.export(project, args.out, args.substitutes, run.log)
+        wrote = ", ".join(f"{n} {what}" for what, n in made["written"].items()) or "nothing changed"
+        run.log(f"{made['set']}: a copy of {Path(made['source']).name} with {wrote}")
+        for line in made["left"]:
+            run.log(f"left out: {line}")
+        back = liveset.verify(
+            project, made["set"], args.substitutes, made["left"], args.null, args.start, args.end, args.rate,
+            args.keep, run.log,
+        )  # fmt: skip
+        run.log(
+            f"read back without Live: {back['tracks']} tracks, {back['clips']} clips, {back['devices']} devices; "
+            + (f"{len(back['differences'])} differences from the project" if back["differences"] else "as the project")
+        )
+        for line in back["differences"]:
+            run.log(f"  differs: {line}")
+        rows = back.get("null", {}).get("rows", [])
+        for row in rows:
+            logbook.checked(
+                project,
+                {**row, "start": args.start, "end": args.end if args.end is not None else project.end_beat(),
+                 "device": "set written back"},
+            )  # fmt: skip
+        if args.null:
+            null = back["null"]
+            heard = [r for r in rows if r.get("residual_db") is not None]
+            worst = max((r["residual_db"] for r in heard), default=None)
+            peak = max((r.get("peak", 0.0) for r in heard), default=0.0)
+            run.log(
+                f"engine render of the project against the set read back ({null['compared']}): {len(heard)} compared, "
+                f"the worst difference {worst} dB (-inf: the same samples), the loudest peak {peak:g}"
+                + (
+                    f"; {len(null['needs_live'])} tracks need Live and were not compared"
+                    if null.get("needs_live")
+                    else ""
+                )
+            )
+        run.log("Not checked: whether Live opens the file as it stands. Open it in Live once before relying on it.")
+        answer = {**made, "read_back": back}
+        run.result(**answer)
+    if args.as_json:
+        print(json.dumps(answer, indent=1))
+    return 1 if back["differences"] else 0
+
+
 def _hosted_tracks(project: Project) -> list[str]:
     return [t["name"] for t in project.tracks if any(s["by"] == "ours" for s in plan.stages(t))]
 
@@ -503,6 +572,7 @@ def main(
             "list": _list,
             "plan": lambda: _plan(args),
             "render": lambda: _render(args),
+            "export-set": lambda: _export_set(args),
             "check": lambda: _check(args),
             "trust": lambda: _trust(args),
             "status": lambda: _status(args),
