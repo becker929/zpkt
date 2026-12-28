@@ -175,3 +175,10 @@ def test_lane_put_puts_the_lane_back_whatever_live_refuses_partway(monkeypatch):
     monkeypatch.setattr(collage, "lane_snap", lambda index, track: next(snaps))
     got = collage.lane_put(object(), 3, [{"file": "b.wav", "start": 0.0}])
     assert got["why"] == "half" and got["before"] == [before] and got["after"] == [cut]
+
+
+def test_the_collage_code_knows_the_monitor_tracks_by_the_same_name() -> None:
+    """inlive/collage.py goes to Live alone, so it can't import the name from inlive/tracks.py. It has to agree."""
+    from zpkt.ableton_live.inlive import collage, tracks
+
+    assert collage.MONITOR_PREFIX == tracks.MONITOR_PREFIX

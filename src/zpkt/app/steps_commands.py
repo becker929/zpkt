@@ -41,6 +41,7 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from zpkt.ableton_live import steps as live_steps
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.ableton_live.transport import LiveError
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
@@ -49,7 +50,6 @@ from zpkt.app.history import Entry, Part
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk
 
-MONITOR_PREFIX = live_steps.MONITOR_PREFIX
 STEPS_PER_BAR = 16  # what the page and the MiniLab's two banks of 8 pads show of a bar
 DEFAULT_PITCHES = tuple(range(36, 44))  # C1 to G1: what a track with no Drum Rack and no notes offers
 MAX_TOTAL_BARS = 4096

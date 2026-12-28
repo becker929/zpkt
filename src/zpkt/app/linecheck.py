@@ -37,6 +37,7 @@ import urllib.error
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.app import bounce_commands
 from zpkt.app.audiocheck import WEB, LiveVia, NoBrowser, Stage, read_stream, words
 from zpkt.app.client import AppClient
@@ -352,7 +353,7 @@ def check(
             info = via.run(
                 "_last = 0.0\n_first = None\n"
                 "for _t in song.tracks:\n"
-                "    if _t.is_foldable or _t.name.startswith('mon '):\n"
+                f"    if _t.is_foldable or _t.name.startswith({MONITOR_PREFIX!r}):\n"
                 "        continue\n"
                 "    for _c in _t.arrangement_clips:\n"
                 "        _last = max(_last, float(_c.end_time))\n"

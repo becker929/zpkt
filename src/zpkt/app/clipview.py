@@ -25,6 +25,7 @@ from typing import Any
 
 import numpy as np
 
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.ableton_live.transport import McpTransport
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
@@ -33,10 +34,12 @@ RATE = 200  # outline values per second of file
 MAX_NOTES = 2000  # notes of one clip
 MAX_MARKERS = 600
 
-READ = """import json
+READ = (
+    f"import json\nMONITOR = {MONITOR_PREFIX!r}\n"
+    + """\
 _out = {}
 for _i, _t in enumerate(song.tracks):
-    if _t.name.startswith("mon ") or _t.is_foldable:
+    if _t.name.startswith(MONITOR) or _t.is_foldable:
         continue
     _rack = None
     if _t.has_midi_input:
@@ -71,6 +74,7 @@ for _i, _t in enumerate(song.tracks):
                         pass
         _out[_k] = _d
 result = json.dumps(_out)"""
+)
 
 
 def region_id(i: int, start: float) -> str:

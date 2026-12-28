@@ -89,6 +89,7 @@ from zpkt.ableton_live import config
 from zpkt.ableton_live import state as live_state
 from zpkt.ableton_live.inlive import keys
 from zpkt.ableton_live.inlive.keys import StateKey
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.app import protocol
 
 if TYPE_CHECKING:
@@ -995,7 +996,7 @@ class History:
         with self.lock:
             for tname, body in full["tracks"].items():
                 mix = body["mixer"]
-                if tname.startswith("mon "):
+                if tname.startswith(MONITOR_PREFIX):
                     mix["mute"], mix["solo"] = (
                         live_state.ShownRaw.of("True", True),
                         live_state.ShownRaw.of("False", False),

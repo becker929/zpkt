@@ -50,6 +50,7 @@ from typing import Any, NotRequired, TypedDict
 from zpkt.ableton_live.agent import with_prelude
 from zpkt.ableton_live.inlive import steps as inside
 from zpkt.ableton_live.inlive import with_source
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.ableton_live.transport import McpTransport
 
 BARS = (1, 2, 4)
@@ -69,7 +70,6 @@ PER_CALL = 16  # copies one call to Live makes: each call stays short (ableton-g
 COPY_PAUSE_S = 0.03
 MAX_PAINTED = 256  # clips `painted` reports at most
 MAX_KITS = 60  # kits `kits` gives at most
-MONITOR_PREFIX = "mon "  # the mix desk's monitor tracks: a new drum track goes in front of the first of them
 SETTLE_S = 0.3  # after a track is made or a kit loaded, before the set is read again (ableton-guide rule 3)
 POLLS = 12  # times the set is read after that, SETTLE_S apart, before the step counts as failed
 

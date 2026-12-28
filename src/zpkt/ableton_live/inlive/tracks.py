@@ -10,6 +10,8 @@ Stdlib only, Python 3.11: this file also runs inside Live (zpkt.ableton_live.inl
 """
 
 MAIN_NAMES = ("main", "master")
+# The names of the monitor tracks start with this ("mon A"). The app plays them; a song never has them.
+MONITOR_PREFIX = "mon "
 
 
 def is_main(name: str) -> bool:

@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.ableton_live.testing import devices
 from zpkt.ableton_live.testing.lom import (
     Chain,
@@ -275,5 +276,5 @@ def others_play_instruments(song: Song) -> None:
     for track in song._tracks:
         group = track._group
         in_collage = group is not None and str(group.name).lower().startswith("collage")
-        if track._kind == "audio" and not in_collage and not str(track.name).startswith("mon "):
+        if track._kind == "audio" and not in_collage and not str(track.name).startswith(MONITOR_PREFIX):
             track._kind = "midi"
