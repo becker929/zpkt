@@ -134,8 +134,9 @@ def test_reload_hands_the_probe_a_connection(app_down, direct_live, monkeypatch,
 
 # the commands that only look at Live (or at files): they take no --direct and may run with the app down
 LOOK_ONLY = {
-    "sweep", "live ping", "live check", "live save", "live describe", "live selection", "live state take",
-    "live state diff", "live device list", "live page lint", "panel params", "live modals", "live state ls",
+    "sweep", "ableton_live ping", "ableton_live check", "ableton_live save", "ableton_live describe",
+    "ableton_live selection", "ableton_live state take", "ableton_live state diff", "ableton_live device list",
+    "ableton_live page lint", "panel params", "ableton_live modals", "ableton_live state ls",
     "build", "library inventory", "serum2 presets", "serum2 render", "serum2 apply", "als check", "als params",
     "als mix", "rig check", "rig reset", "rig output",
 }  # fmt: skip

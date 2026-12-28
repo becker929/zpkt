@@ -1,6 +1,7 @@
 """The `zpkt ableton_live` command: drive Ableton Live from a shell.
 
-    live     — one-shot commands against the open set: exec, check, save, export, the mix state (zpkt.ableton_live.live_cli)
+    ableton_live — one-shot commands against the open set: exec, check, save, export, the mix state
+               (zpkt.ableton_live.live_cli); `zpkt ableton_live exec` is short for it
     panel    — an instrument, a riff, a render and its control panel for Zpkt web; song, sweep (zpkt.ableton_live.panel_cli)
     rig      — check the Live rig, and reset it when its state gets weird (zpkt.ableton_live.rig_cli)
     record   — record the output through a resampling track and export it
