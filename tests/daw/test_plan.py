@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +90,12 @@ def test_the_plan_says_what_is_left_with_the_stand_ins(
             one["devices"] = []  # nothing listens to the trigger any more
         return project
 
-    monkeypatch.setattr(substitute, "applied", stood_in)
+    monkeypatch.setattr(
+        substitute, "applied", lambda project: stood_in(Project(project.dir, copy.deepcopy(project.data)))
+    )
+    assert "stand-ins" not in said  # it has none
+    song.dir.mkdir(exist_ok=True)
+    (song.dir / substitute.FILE).write_text("{}")
+    assert "with its stand-ins (--substitutes): 0 stages go to Live. It needs no Live" in plan_says("song")
     said = plan_says("song", "--substitutes")
     assert "0 stages go to Live; 7 of the tracks need no Live at all" in said and "needed: none" in said
