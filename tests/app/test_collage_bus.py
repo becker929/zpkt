@@ -763,6 +763,22 @@ def test_a_clip_may_not_start_far_past_the_songs_end(coll):
     assert code == 200, got
 
 
+def test_a_moves_piece_may_start_at_bar_101_of_a_short_song(coll):
+    """Moves puts its piece far behind the song. The limit above refused its first sound from 8 December 2026 on."""
+    from zpkt.app import deskstate
+
+    syn1 = coll.lanes[0]
+    facts = deskstate.song_facts(coll.desk.snapshot())
+    per = facts["beats_per_bar"]
+    assert facts["bars"] < 85  # so bar 101 is past the room to grow
+    sound = {"track": syn1, "sound": "hit", "piece": True}
+    assert ask(coll, "collage.add", {**sound, "at": 1000 * per})[0] == 400  # still not a thousand bars out
+    code, got = ask(coll, "collage.add", {**sound, "at": 100 * per})
+    assert code == 200, got
+    code, got = ask(coll, "collage.move", {"track": syn1, "start": 100 * per, "to": 104 * per, "piece": True})
+    assert code == 200, got
+
+
 def test_a_move_to_where_the_clip_is_makes_no_row_and_a_negative_beat_says_so(coll):
     syn1 = coll.lanes[0]
     ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
