@@ -1,6 +1,6 @@
-"""References: the finished tracks a mix is measured against, and how mlab identifies each one.
+"""References: the finished tracks a mix is measured against, and how the meters identify each one.
 
-Two forms reach mlab, and each is read here and nowhere else:
+Two forms reach the meters, and each is read here and nowhere else:
 
 - A refs.json (written by the arranger, contrib/arranger/refs.py): {"refs": [{"id", "file", "drop", "barSeconds",
   "title"?, "bpm"?, "set"?}]}. `id` names the reference in every report; `drop` (s) and `barSeconds` place its build
@@ -30,7 +30,7 @@ class _ReferenceFields(TypedDict):
 
 
 class Reference(_ReferenceFields, total=False):
-    """One refs.json entry as mlab uses it. Keys it does not know are kept as they are."""
+    """One refs.json entry as the meters use it. Keys it does not know are kept as they are."""
 
     id: str
     title: str

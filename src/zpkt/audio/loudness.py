@@ -1,7 +1,7 @@
 """Loudness and spectral band energy extraction.
 
 BANDS is zpkt.audio's one band table: five coarse shares of the spectrum for a profile and a corpus. Its "sub" is
-20-150 Hz. mlab's bands (audio/mlab/mlab/bands.py) are finer and name other ranges (its sub is 20-60 Hz); the two
+20-150 Hz. The meters' bands (meters/bands.py) are finer and name other ranges (its sub is 20-60 Hz); the two
 are not interchangeable.
 """
 

@@ -431,8 +431,8 @@ def cmd_calibrate(a: argparse.Namespace) -> None:
     sys.exit(0 if ok else 1)
 
 
-def parser(prog: str = "mlab") -> argparse.ArgumentParser:
-    """The argument parser: one subcommand per instrument. `zpkt audio` offers the same subcommands (audio/cli.py)."""
+def parser(prog: str = "zpkt audio") -> argparse.ArgumentParser:
+    """The argument parser: one subcommand per instrument. `zpkt audio` offers the same subcommands (zpkt.audio.cli)."""
     p = argparse.ArgumentParser(prog=prog, description="Calibrated mastering instruments (HW002 lab)")
     sp = p.add_subparsers(dest="cmd", required=True)
     p.set_defaults(commands={})  # subcommand -> its help line, for commands()
@@ -592,7 +592,7 @@ def commands() -> dict[str, str]:
     return dict(parser().get_default("commands"))
 
 
-def main(argv: Sequence[str] | None = None, prog: str = "mlab") -> None:
+def main(argv: Sequence[str] | None = None, prog: str = "zpkt audio") -> None:
     a = parser(prog).parse_args(argv)
     a.fn(a)
 

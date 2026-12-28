@@ -15,7 +15,7 @@ and `send_return` move between them.
 `StateKey` is a key taken apart, and the one place that does it: code that wants a key's track, device or parameter
 asks it, and never splits the text by hand (a parameter may hold a slash: "Dry/Wet"). Files, the API and Live hold the
 text, which is `str(key)`. zpkt.ableton_live.inlive.find reads a key by itself, since it is sent to Live alone;
-ableton_live/test_state_key.py holds the two together.
+tests/ableton_live/test_state_key.py holds the two together.
 
 Stdlib only, Python 3.11: this file also runs inside Live (zpkt.ableton_live.inlive).
 """

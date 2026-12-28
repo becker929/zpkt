@@ -144,7 +144,7 @@ def test_corpus(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         },
     )
     corpus.save({**built, "version": 0}, tmp_path / "old.json")
-    with pytest.raises(ValueError, match="corpus version 0, this ears reads 2; rebuild it"):
+    with pytest.raises(ValueError, match="is version 0, and zpkt reads version 2: build it again"):
         corpus.load(tmp_path / "old.json")
 
 

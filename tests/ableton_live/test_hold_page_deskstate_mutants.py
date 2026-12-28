@@ -22,7 +22,7 @@ def test_busy_says_how_long_the_holder_has_held_live(monkeypatch):
 
 def test_busy_without_a_time_says_no_duration():
     msg = str(hold.Busy({}, 0.0))
-    assert "another hands command" in msg and "(waited 0 s)" in msg
+    assert "another zpkt command" in msg and "(waited 0 s)" in msg
 
 
 def desc(kind="continuous", name="Thing", unit=""):

@@ -6,7 +6,7 @@ panel: it opens the dialog with Cmd+Shift+R, sets the rendered
 track, file type, bit depth and sample rate, turns MP3 off, types the file name and waits for the
 file. The range is the arrangement's time selection, made by timeops.select, so the script never
 types into the range sliders. An export costs about 13 s plus 0.1 s per second of audio, most of
-the fixed part the dialog's own waiting (docs/probe-packing-findings.md).
+the fixed part the dialog's own waiting (ableton_live/docs/probe-packing-findings.md).
 
 Real-time takes through a resampling track are in zpkt.ableton_live.record; checks on the written audio
 are in zpkt.ableton_live.audio. Every export first refuses when the disk has too little room (`room_for`: Live fails or

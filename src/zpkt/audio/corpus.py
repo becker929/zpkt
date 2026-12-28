@@ -257,7 +257,10 @@ def load(path: Path | None = None) -> dict[str, Any]:
         raise FileNotFoundError(f"no corpus at {path}: build one with `zpkt audio corpus build FOLDER`")
     corpus = json.loads(path.read_text())
     if corpus.get("version") != VERSION:
-        raise ValueError(f"{path}: corpus version {corpus.get('version')!r}, this ears reads {VERSION}; rebuild it")
+        raise ValueError(
+            f"{path} is version {corpus.get('version')!r}, and zpkt reads version {VERSION}: build it again with "
+            "`zpkt audio corpus build FOLDER`"
+        )
     return corpus
 
 

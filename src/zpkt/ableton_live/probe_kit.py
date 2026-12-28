@@ -7,7 +7,7 @@
             copy of the kit (.als XML, zpkt.ableton_live.als). Pattern k starts at lead + k * pattern_beats.
   render    load the batch set, export Main once, check the render, slice one WAV per pattern.
 
-Measured on HW002 (docs/probe-packing-findings.md): about 4 s per 20-bar probe at P = 16 and
+Measured on HW002 (ableton_live/docs/probe-packing-findings.md): about 4 s per 20-bar probe at P = 16 and
 1.8 s per 8-bar probe at P = 32, with Live's memory flat in P. Patterns sit at different song
 positions and tails ring into the next one, so compare features, not samples, and keep control
 patterns in every batch. Every Live step is guarded (session.check) and stops on a surprise.

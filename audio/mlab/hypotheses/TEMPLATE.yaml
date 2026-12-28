@@ -1,5 +1,5 @@
 # Hypothesis template. Copy to hypotheses/H###-short-slug.yaml and fill in.
-# Run:  python3 -m mlab hyp run hypotheses/H###-short-slug.yaml   (inputs from $MLAB_DATA or audio/mlab)
+# Run:  zpkt audio hyp run hypotheses/H###-short-slug.yaml   (inputs from $MLAB_DATA or audio/mlab)
 # Output: hypotheses/results/H###-short-slug/{report.md, result.json, sheets/, audio/, abx/}
 
 id: H000

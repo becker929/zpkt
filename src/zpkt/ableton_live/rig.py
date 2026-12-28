@@ -260,7 +260,7 @@ class Health:
     render_tracks: int = 0
     undone: int = 0  # notes of things an interrupted command did not put back (zpkt.ableton_live.hold)
     problems: list[str] = field(default_factory=list)
-    needs: str = "nothing"  # nothing | soft | restart | wait (another hands command is using Live) | you (a prompt)
+    needs: str = "nothing"  # nothing | soft | restart | wait (another zpkt command is using Live) | you (a prompt)
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -331,7 +331,7 @@ def _check(client: McpTransport | None, play: bool) -> Health:
     busy = hold.holder() if not h.lom else {}
     if busy:  # the Remote Script serves one command at a time: silent is not broken
         h.problems.append(
-            f"Live is busy with `{busy.get('what') or 'another hands command'}`; check again when it is done"
+            f"Live is busy with `{busy.get('what') or 'another zpkt command'}`; check again when it is done"
         )
         h.needs = "wait"
         return h
@@ -624,7 +624,7 @@ def reset(
             _reset(report, client, set_path, level, keep)
     except hold.Busy as exc:
         report.needs_you.append(str(exc))
-        report.health = report.health or {"needs": "soft", "problems": ["Live is busy with another hands command"]}
+        report.health = report.health or {"needs": "soft", "problems": ["Live is busy with another zpkt command"]}
     except Exception as exc:
         report.step(f"the reset stopped ({type(exc).__name__}: {str(exc)[:160]})")
         report.health = check(client, play=False).as_dict()

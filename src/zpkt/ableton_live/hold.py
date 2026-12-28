@@ -38,11 +38,11 @@ STALE_S = 24 * 3600.0  # an undo note this old is for a set that has moved on: d
 
 
 class Busy(RuntimeError):
-    """Another hands command is using Live."""
+    """Another `zpkt ableton_live` command is using Live."""
 
     def __init__(self, holder: dict[str, Any], waited: float) -> None:
         self.holder = holder
-        what = holder.get("what") or "another hands command"
+        what = holder.get("what") or "another zpkt command"
         age = f", for {time.time() - holder['at']:.0f} s" if isinstance(holder.get("at"), (int, float)) else ""
         super().__init__(
             f"Live is busy with `{what}` (waited {waited:.0f} s{age}). Run one `zpkt ableton_live` command at a time: "
@@ -71,7 +71,7 @@ def holder() -> dict[str, Any]:
                     h = json.loads(f.read() or "{}")
                 except ValueError:
                     h = {}
-                return h if isinstance(h, dict) and h else {"what": "another hands command"}
+                return h if isinstance(h, dict) and h else {"what": "another zpkt command"}
             fcntl.flock(f, fcntl.LOCK_UN)
     except OSError:
         pass

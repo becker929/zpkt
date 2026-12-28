@@ -2,7 +2,7 @@
 
 Track "1-Audio" gets a Utility (StereoGain), a Decapitator (VST, two configured parameters) and an
 EQ Eight with one band, with values taken from HW002's rumble chain, whose LOM values are known
-(tests/test_knobs.py). Pointee ids 22100-22125 sit above the fixture's own (max 22030), and
+(tests/ableton_live/test_knobs.py). Pointee ids 22100-22125 sit above the fixture's own (max 22030), and
 NextPointeeId is raised to 22200, as Live keeps it.
 """
 

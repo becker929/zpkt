@@ -1,6 +1,6 @@
 """The bench log: how long Live steps take, appended to <data_dir>/bench.jsonl.
 
-The render cost model in docs/probe-packing-findings.md was fitted from this log.
+The render cost model in ableton_live/docs/probe-packing-findings.md was fitted from this log.
 """
 
 from __future__ import annotations
