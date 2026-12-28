@@ -369,8 +369,13 @@ one; Live's answers are kept as a test, `live_compressor.npz`):
 - Lookahead (1 ms, 10 ms) reads the level that many samples ahead; the sound is not moved.
 - Makeup adds 0.7 * (1 - 1/ratio) * the threshold's dB under 0. Output gain is in dB; dry/wet mixes linearly.
 - The sidechain's filter in its high-pass mode is the cookbook's 12 dB cut on what the level is read from.
+- A sidechain from another track ("keyed"): the level is read from that track's sound where the sidechain taps it
+  (the render hands it in: `Render._key`, a dependency of the stage like its input), and nothing else changes.
+  Checked on HW003's three sounding ones against Live's print of the whole song (RMS mode, ratios 1.3 to 4,
+  attacks 1 to 10 ms): -127, -129 and -135 dB, identical. With the sidechain on and nothing routed to it, Live
+  passes the sound through, and so do we.
 - Left to Live, not measured: expand mode, the linear envelope, auto release, the filter's other modes, and a
-  sidechain from another track (with the sidechain on and nothing routed to it, Live passes the sound through).
+  sidechain with a gain of its own or mixed with the input.
 
 Saturator, only where it does nothing: with dry/wet at the bottom (0, or the 9e-13 a dragged knob stores) Live
 passes the input on bit for bit, oversampling on or off. Three buses of each HW song hold one set so. The lab

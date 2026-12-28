@@ -243,6 +243,29 @@ def test_a_compressor_is_left_to_live_when_set_to_something_unmeasured() -> None
     read = native.read(compressor())
     assert read is not None and read["threshold"] == 0.25 and not read["peak"] and read["key_cut"] is None
     assert native.read(compressor(Model=0, SideChainEq_On=True, SideChainEq_Mode=5)) is not None
-    for left in ({"Model": 2}, {"LogEnvelope": False}, {"AutoReleaseControlOnOff": True}, {"keyed": True}):
-        assert native.read(compressor(**left)) is None  # expand, the linear envelope, auto release, another track's key
+    for left in ({"Model": 2}, {"LogEnvelope": False}, {"AutoReleaseControlOnOff": True}):
+        assert native.read(compressor(**left)) is None  # expand, the linear envelope, auto release
     assert native.read(compressor(SideChainEq_On=True, SideChainEq_Mode=3)) is None  # only the high-pass is measured
+
+
+def test_a_keyed_compressor_listens_to_the_other_track_and_to_nothing_without_one() -> None:
+    dev = ET.fromstring(
+        f"<Compressor2><Threshold>{manual(0.1)}</Threshold><Ratio>{manual(4)}</Ratio><Model>{manual(0)}</Model>"
+        f"<LogEnvelope>{manual(True)}</LogEnvelope><Attack>{manual(1)}</Attack><Release>{manual(30)}</Release>"
+        f'<SideChain><OnOff>{manual(True)}</OnOff><RoutedInput><Routable><Target Value="AudioIn/Track.7/PostFxOut" /></Routable><Volume>{manual(1)}</Volume></RoutedInput>'
+        f"<DryWet>{manual(1)}</DryWet></SideChain></Compressor2>"
+    )
+    settings = native.read(dev)
+    assert settings is not None and settings["keyed"]
+    for path in ("SideChain/DryWet/Manual", "SideChain/RoutedInput/Volume/Manual"):
+        other = ET.fromstring(ET.tostring(dev))
+        other.find(path).set("Value", "0.5")  # type: ignore[union-attr]
+        assert native.read(other) is None  # the key mixed with the input, or turned down: not measured
+    quiet = np.full((2, 4410), 0.01, dtype=np.float32)  # far under the threshold: on its own it is left alone
+    key = np.zeros((2, 4410), dtype=np.float32)
+    key[:, 2205:] = 1.0  # the other track comes in half way
+    assert np.array_equal(native.run(settings, quiet, RATE), quiet)  # nothing routed in: Live passes the sound on
+    out = native.run(settings, quiet, RATE, key)
+    assert np.array_equal(out[:, :2205], quiet[:, :2205])
+    # the key is 20 dB over the threshold after its gain: 15 dB down at 4:1 (and a knee that is past)
+    assert abs(20 * np.log10(out[0, -1] / 0.01) + 15.0) < 0.05

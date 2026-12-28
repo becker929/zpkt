@@ -512,12 +512,18 @@ class Render:
                 identity["host"] = host.VERSION  # only what the plug-in host made is left behind when it changes
             if any(d.get("rack") is not None for d in devices):
                 identity["rack"] = [drumrack.VERSION, host.VERSION]  # its pads' plug-ins are in the host too
-            return self._job("ours", [signal] if signal else [], track, devices=devices, notes=notes, identity=identity)
-        keys = []
-        for key in stage["keys"]:
-            keyed_by = self.project.track(key["track"])
-            tap = self.post(keyed_by) if key["tap"] in POST_MIXER_TAPS else self.pre(keyed_by)
-            keys.append({"track": key["track"], "fp": tap})
+            heard = {  # a keyed Compressor of ours, by its place in the stage: the sound of the track that keys it
+                str(i): self._key(d["key"])
+                for i, d in enumerate(devices)
+                if d.get("key") and (d.get("native") or {}).get("keyed")
+            }
+            if heard:
+                identity["keys"] = heard
+            deps = ([signal] if signal else []) + [fp for fp in heard.values() if fp]
+            return self._job(
+                "ours", deps, track, devices=devices, notes=notes, input=signal, keys=heard, identity=identity
+            )
+        keys = [{"track": key["track"], "fp": self._key(key)} for key in stage["keys"]]
         source = stage["source"] or from_notes
         if source:
             identity["source"] = same(track)
@@ -527,6 +533,13 @@ class Render:
             "live", deps, track, devices=indices, source=source, input=signal, keys=keys, take=take, ident=identity,
             identity=identity,
         )  # fmt: skip
+
+    def _key(self, key: dict[str, Any]) -> str | None:
+        """The fingerprint of what a sidechain listens to (None: silence, or a track the set no longer has)."""
+        keyed_by = next((t for t in self.project.tracks if t["id"] == key["track"]), None)
+        if keyed_by is None:
+            return None
+        return self.post(keyed_by) if key["tap"] in POST_MIXER_TAPS else self.pre(keyed_by)
 
     def plugin_check(
         self, track: dict[str, Any], index: int, probe: str | None = None, takes: int = 2
@@ -728,10 +741,11 @@ class Render:
         engine's own version (zpkt.daw.native)."""
         out = np.zeros((2, self.frames), dtype=np.float32)
         if job["kind"] == "ours":
-            if job["deps"]:
-                out = self.load(job["deps"][0])
-            for device in job["devices"]:
-                out = native.run(device["native"], out, self.rate)
+            if job["input"]:
+                out = self.load(job["input"])
+            for i, device in enumerate(job["devices"]):
+                key = job["keys"].get(str(i))
+                out = native.run(device["native"], out, self.rate, self.load(key) if key else None)
             self.keep(job["fp"], out)
             return
         if job["kind"] == "clips":
@@ -827,7 +841,8 @@ class Render:
             "frames": self.frames,
             "tempo": self.tempo,
             "start_beat": self.start,
-            "input": str(self.path(job["deps"][0])) if job["deps"] else None,
+            "input": str(self.path(job["input"])) if job["input"] else None,
+            "keys": {i: str(self.path(fp)) for i, fp in job["keys"].items() if fp},
             "notes": job["notes"],
             "devices": job["devices"],
             "blobs": str(self.project.dir / "blobs"),
