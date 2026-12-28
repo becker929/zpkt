@@ -19,6 +19,7 @@ sheets are the same numbers made the same way.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -118,14 +119,19 @@ def _lufs(x: np.ndarray, sr: int) -> float | None:
 
 def brief(path: str | Path, start_s: float = 0.0, end_s: float | None = None) -> dict[str, Any]:
     """The short sheet of a window of the file."""
-    x, sr = read(path, start_s, end_s)
+    return _brief(*read(path, start_s, end_s))
+
+
+def _brief(x: np.ndarray, sr: int) -> dict[str, Any]:
     mean_square = float(np.mean(x**2))
     peak = float(np.max(np.abs(x)))
-    freqs, power = _powers(x, sr)
+    with ThreadPoolExecutor(3) as pool:  # each is most of its time in numpy or scipy, which let the others run
+        powers, lufs, true = pool.submit(_powers, x, sr), pool.submit(_lufs, x, sr), pool.submit(true_peak_dbtp, x, sr)
+    freqs, power = powers.result()
     out: dict[str, Any] = {
         "seconds": round(len(x) / sr, 2),
-        "lufs": _lufs(x, sr),
-        "true_peak_db": None if (tp := true_peak_dbtp(x, sr)) is None else round(float(tp), 1),
+        "lufs": lufs.result(),
+        "true_peak_db": None if (tp := true.result()) is None else round(float(tp), 1),
         "peak_db": _amp_db(peak),
         "rms_db": _db(mean_square),
         "crest_db": round(_amp_db(peak) - _db(mean_square), 1) if peak > 1e-6 else 0.0,
@@ -152,8 +158,11 @@ def brief(path: str | Path, start_s: float = 0.0, end_s: float | None = None) ->
 def short_sheet(path: str | Path) -> dict[str, Any]:
     """A bounced file's sheet: `brief` of the whole file, its `crush` reading (the worst read; by_channel left out) and,
     when that reads as clipping or hard limiting, the note that says so."""
-    sheet = brief(path)
-    crushed = checks.crush(*read(path))
+    x, sr = read(path)
+    with ThreadPoolExecutor(1) as pool:
+        crush = pool.submit(checks.crush, x, sr)
+        sheet = _brief(x, sr)
+    crushed = crush.result()
     sheet["crush"] = {k: v for k, v in crushed.items() if k != "by_channel"}  # the worst read says enough
     if note := checks.crush_note(crushed):
         sheet["notes"] = [note]
