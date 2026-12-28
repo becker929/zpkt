@@ -71,7 +71,6 @@ AGENT_NOT_FROM_SHELL = (
     "ability, a tool named ability_<name> that runs with no question. Anything else (saving, opening a set, a "
     "reset, a render) is the user's to do: say so in one sentence. Commands that only read Live still work."
 )
-AGENT_READ_ONLY = AGENT_NOT_FROM_SHELL  # the older name
 
 
 def writes(source: str) -> bool:

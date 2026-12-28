@@ -148,15 +148,6 @@ def oversample_factor(sr: int) -> int:
     return 8 if sr < 96000 else (4 if sr < 192000 else 2)
 
 
-def true_peak_signal(x: FloatArray, sr: int, factor: int | None = None) -> FloatArray:
-    """Oversampled absolute signal (per channel). Used for TP and TP-aware limiting."""
-    f = factor or oversample_factor(sr)
-    # Long Kaiser-windowed FIR: flat passband to ~0.45 fs keeps the estimate honest
-    # for content near Nyquist, where inter-sample overs actually live.
-    up = signal.resample_poly(x, f, 1, axis=0, window=("kaiser", 10.0))
-    return np.abs(up)
-
-
 def true_peak_envelope(x: FloatArray, sr: int, factor: int | None = None, chunk: int = 1 << 18) -> FloatArray:
     """Per original sample: max over channels and the `factor` interpolated points after it.
     Chunked with 512-sample overlap so an 84 s file needs ~50 MB, not ~1 GB."""
@@ -167,6 +158,8 @@ def true_peak_envelope(x: FloatArray, sr: int, factor: int | None = None, chunk:
     for a in range(0, n, chunk):
         b = min(n, a + chunk)
         lo, hi = max(0, a - pad), min(n, b + pad)
+        # Long Kaiser-windowed FIR: flat passband to ~0.45 fs keeps the estimate honest
+        # for content near Nyquist, where inter-sample overs actually live.
         up = np.abs(signal.resample_poly(x[lo:hi], f, 1, axis=0, window=("kaiser", 10.0)))
         up = up[(a - lo) * f : (a - lo) * f + (b - a) * f]
         out[a:b] = up.reshape(b - a, f, -1).max(axis=(1, 2))

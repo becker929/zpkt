@@ -32,20 +32,11 @@ class AppClientLike(Protocol):
 
 
 ClientFactory = Callable[[str], AppClientLike]
-_factory: ClientFactory | None = None
-
-
-def set_client_factory(factory: ClientFactory | None) -> None:
-    """Hand in the function that builds the app's client, instead of the default (None goes back to the default)."""
-    global _factory
-    _factory = factory
 
 
 def make_client(who: str = "cli") -> AppClientLike:
-    """The app's client for `who`: the one handed in, else zpkt.app.client's AppClient, found by name so that this
-    library has no import of the app."""
-    if _factory is not None:
-        return _factory(who)
+    """The app's client for `who`: zpkt.app.client's AppClient, found by name so that this library has no import
+    of the app."""
     client_class: ClientFactory = importlib.import_module("zpkt.app.client").AppClient
     return client_class(who)
 

@@ -249,9 +249,6 @@ class SongStructure(BaseModel):
     sections: tuple[Section, ...] = ()
     beats_per_bar: int = Field(default=4, gt=0)
 
-    def total_beats(self) -> float:
-        return sum(s.length_bars * self.beats_per_bar for s in self.sections)
-
 
 class ArrangementConfig(BaseModel):
     """Arrangement view layout: which session clips go where."""
