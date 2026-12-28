@@ -218,3 +218,28 @@ def test_the_command_writes_a_set_and_says_what_it_did(
     assert done.value.code == 0 and (tmp_path / "cli.als").is_file()
     assert "2 clips written" in said and "as the project" in said and "the same samples" in said
     assert "Not checked: whether Live opens the file" in said
+
+
+def test_a_set_written_into_another_folder_names_its_files_by_their_whole_path(tmp_path: Path) -> None:
+    source, wav = a_set(tmp_path)
+    tree = als.load(str(source))
+    for ref in tree.iter("FileRef"):  # as Live saves a set whose samples are in its own project folder
+        for path, value in (("RelativePathType", "3"), ("RelativePath", wav.name), ("Path", "/gone/" + wav.name)):
+            found = ref.find(path)
+            assert found is not None
+            found.set("Value", value)
+    source.unlink()
+    als.save(tree, source, overwrite=False)
+    project = importer.from_als(source, tmp_path / "proj")
+
+    def refs(file: Path) -> set[tuple[str | None, ...]]:
+        return {
+            tuple(e.get("Value") if (e := ref.find(p)) is not None else None for p in ("RelativePathType", "Path"))
+            for ref in als.load(str(file)).iter("FileRef")
+            if (kind := ref.find("RelativePathType")) is not None and kind.get("Value") in ("0", "3")
+        }
+
+    beside = liveset.export(project, tmp_path / "beside.als")["set"]
+    assert refs(Path(beside)) == {("3", "/gone/" + wav.name)}  # in the set's own folder: as it was
+    away = liveset.export(project, tmp_path / "elsewhere" / "away.als")["set"]
+    assert refs(Path(away)) == {("0", str(wav))}
