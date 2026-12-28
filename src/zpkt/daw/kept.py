@@ -809,6 +809,9 @@ class Seat:
             if not alike and not gone_quiet(old, now, self.rate, self.exacting):
                 return None
         self.tried = None
+        if last == song.total and self.fx.is_instrument and not new["afresh"]:
+            self._look_back(song, song.new[0], high)
+            self._write_book()
         self._settle(song, [(0, 0, first, last)], first, last, anew=bool(new["afresh"]))
         return {"sure": self.proofs >= PROOFS, "how": "listened to", "from": first, "to": last, "stretches": 1}
 
