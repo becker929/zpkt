@@ -30,6 +30,7 @@ import numpy as np
 
 from zpkt.ableton_live import als
 from zpkt.daw import importer, places
+from zpkt.daw.jobs import FaderJob, Heard, Job, LateJob, LiveJob
 from zpkt.daw.model import MAIN_ID, Device, sha
 from zpkt.daw.render import pan_gains
 
@@ -356,11 +357,11 @@ class Builder:
         )
         _set(track, "DeviceChain/MainSequencer/MonitoringEnum", 0)
 
-    def _fader(self, track: ET.Element, fader: dict[str, Any]) -> None:
+    def _fader(self, track: ET.Element, fader: FaderJob) -> None:
         _set(track, "DeviceChain/Mixer/Volume/Manual", repr(float(fader["volume"])))
         _set(track, "DeviceChain/Mixer/Pan/Manual", repr(float(fader["pan"])))
 
-    def _fader_over(self, fp: str) -> dict[str, Any] | None:
+    def _fader_over(self, fp: str) -> FaderJob | None:
         """The fader job that follows `fp`, when Live can do it on the same track: it is still to be made, and
         loud enough on both sides that the sound before it can be had back from the sound after it."""
         fader = self.faders.get(fp)
@@ -385,8 +386,9 @@ class Builder:
             return self.at[fp]
         if job["kind"] == "fader":
             dep = job["deps"][0]
-            if self.render.jobs[dep]["kind"] == "live" and not self.render.have(dep):
-                self.add(self.render.jobs[dep])  # the stage's own track carries the fader, when it can
+            before = self.render.jobs[dep]
+            if before["kind"] == "live" and not self.render.have(dep):
+                self.add(before)  # the stage's own track carries the fader, when it can
             if fp not in self.at:
                 self._bus(job, [(dep, 1.0)], fader=job)
             return self.at[fp]
@@ -398,7 +400,7 @@ class Builder:
             return self.at[fp]
         raise PatchError(f"a {job['kind']} job cannot be done inside Live")
 
-    def _bus(self, job: dict[str, Any], parts: list[tuple[str, float]], fader: dict[str, Any] | None) -> None:
+    def _bus(self, job: Job, parts: list[tuple[str, float]], fader: FaderJob | None) -> None:
         """A track with no devices that hears `parts` and, with `fader`, sends them on through that fader."""
         name = f"dp{len(self.names):03d}"
         track = self._new_shell(name, None)
@@ -414,7 +416,7 @@ class Builder:
             self.at[job["fp"]] = (ident, POST_MIXER)
         self._feed(track, ident, name, parts)
 
-    def _late(self, job: dict[str, Any]) -> None:
+    def _late(self, job: LateJob) -> None:
         """A track that hears the job's input and plays it on a number of samples later: Live's own track delay.
         Its export is not taken (the engine moves the audio itself afterwards, which costs nothing)."""
         track = self._new_shell(f"dl{len(self.at):03d}", None)
@@ -455,7 +457,7 @@ class Builder:
                 _set(between, "DeviceChain/Mixer/Volume/Manual", repr(float(gain)))
                 self._place(between)
 
-    def _rekey(self, track: ET.Element, keys: list[dict[str, Any]]) -> None:
+    def _rekey(self, track: ET.Element, keys: list[Heard]) -> None:
         """Point each keyed device at the track of the set that holds its key's audio."""
         made: dict[int, tuple[str, str]] = {}
         for key in keys:
@@ -475,7 +477,7 @@ class Builder:
 
     # ---- a stage -----------------------------------------------------------------------------------------------------
 
-    def add(self, job: dict[str, Any]) -> str:
+    def add(self, job: LiveJob) -> str:
         """The track for one stage of Live's; answers its name. Asking twice makes it once."""
         if job["fp"] in self.at:
             return self.names.get(job["fp"], "")
@@ -490,7 +492,7 @@ class Builder:
         own = bool(feeds and feeds["kind"] == "clips" and feeds.get("as_imported") and feeds["track"] == job["track"])
         source = job["source"] or own
         whole = bool(job.get("whole"))  # the stage is the track with its own mixer: what it gives is after the fader
-        ours = not source and bool(job["input"]) and self.render.have(job["input"])
+        ours = not source and job["input"] is not None and self.render.have(job["input"])
         if original is None and (source or whole):
             raise PatchError(f"{job['track_name']} is a track the project added: Live has no clips of it to play")
         track: ET.Element
@@ -570,7 +572,7 @@ class Builder:
         return path
 
 
-def build(render: Render, jobs: list[dict[str, Any]], path: Path, work: Path) -> Builder:
+def build(render: Render, jobs: list[LiveJob], path: Path, work: Path) -> Builder:
     """Write the patch set for `jobs` at `path`. Answers the track whose export is the audio of each fingerprint:
     the jobs', and those of the faders and sums Live does between them."""
     work.mkdir(parents=True, exist_ok=True)
@@ -644,7 +646,7 @@ class Door:
         except session.Guard as exc:  # the render is done; say that the old set did not come back
             self.waves.append({"restore_failed": str(exc)})
 
-    def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+    def run(self, jobs: list[LiveJob], render: Render) -> None:
         from zpkt.ableton_live import config, rig, session
         from zpkt.ableton_live import render as live_render
         from zpkt.ableton_live.app_transport import via_app
@@ -711,7 +713,8 @@ class Door:
                 )
                 for fp, track_name in names.items():
                     job = render.jobs[fp]
-                    if render.have(fp) or bool(job.get("take", 0) % 2) != second:
+                    second_take = job["kind"] == "live" and bool(job.get("take", 0) % 2)
+                    if render.have(fp) or second_take != second:
                         continue  # a file of ours, there only to be heard by a stage; or the other export's
                     file = target.parent / f"x {track_name}.wav"
                     if not file.is_file():

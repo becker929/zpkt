@@ -13,11 +13,11 @@ import gzip
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, NotRequired, get_args, get_origin, get_type_hints
 
 import pytest
 
-from zpkt.daw import importer, plan
+from zpkt.daw import importer, jobs, plan
 from zpkt.daw.model import MAIN_ID, Project, fingerprint
 from zpkt.daw.render import Render
 
@@ -174,6 +174,22 @@ def drawn(length: float) -> str:
 
 def marked(bpm: float) -> str:
     return f'<WarpMarkers><WarpMarker SecTime="0" BeatTime="0" /><WarpMarker SecTime="60" BeatTime="{bpm}" /></WarpMarkers>'
+
+
+def test_each_kind_of_job_holds_what_its_class_says(song: Project) -> None:
+    """`Render._job` makes a job from what it is given, so mypy cannot see that nothing is missing: this does."""
+    song.data["tracks"][-3]["out"] = "track:4"  # the return called Space into a track: its sound comes late there
+    song.track("Bass")["send_moves"] = {"1": [[0.0, 0.5], [8.0, 1.0]]}  # an envelope on what it sends to Echo
+    render = Render(song, 0.0, 8.0, rate=RATE)
+    render._late = lambda _ret, _into: 64  # type: ignore[method-assign]  # as measured in Live
+    made = jobs_of(render)
+    render.plugin_check(song.track("Bus"), 1)
+    classes = {get_args(get_type_hints(c)["kind"])[0]: c for c in get_args(jobs.Job)}
+    assert {j["kind"] for j in made.values()} == set(classes)
+    for job in made.values():
+        says = get_type_hints(classes[job["kind"]], include_extras=True)
+        may = {k for k, v in says.items() if get_origin(v) is NotRequired}
+        assert set(says) - may <= set(job) <= set(says), job["kind"]
 
 
 def test_what_the_importer_reads_from_a_set_stays_the_same(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
