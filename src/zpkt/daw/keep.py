@@ -314,14 +314,13 @@ class Prover:
                 return
             try:
                 run(exact)
+                off = [row["devices"] for row in exact.proven if (row["apart_db"] or -400) >= kept.SAME_DB]
+                for fault in _house.doubt(off, enough) if off and _house is not None else []:
+                    say(f"at fault: {fault}. From now on it plays from an edit to the song's end")
             except Exception as exc:
                 if not enough.is_set():
                     say(f"the quick render could not be proved: {type(exc).__name__}: {exc}")
                 return
-            off = [row["devices"] for row in exact.proven if (row["apart_db"] or -400) >= kept.SAME_DB]
-            if off and _house is not None:
-                for fault in _house.doubt(off, enough):
-                    say(f"at fault: {fault}. From now on it plays from an edit to the song's end")
             say(told(exact.proven))
 
         self._thread = threading.Thread(target=work, name="daw-prover", daemon=True)
