@@ -475,21 +475,24 @@ def backup_set(path: Path) -> Path:
 
 
 def _unsaved() -> bool:
+    """Does Live have changes to save? (File > Save Live Set is enabled.) What cannot be read counts as unsaved, as in
+    zpkt.ableton_live.session: "nothing to save" ends in Don't Save, and that work would be gone."""
     try:
         return ui.menu_enabled("File", "Save Live Set")
     except ui.UiError:
-        return False
+        return True
 
 
 def quit_live(report: Report, keep: bool, timeout_s: float = 45) -> None:
     """Quit Live. With keep, unsaved changes are saved first (the file is copied to set-backups/ before),
     or, for a set zpkt.ableton_live cannot back up, left to Live's own recovery by stopping Live instead of quitting.
+    When Live's menu cannot be read, or a dialog hides it, the set counts as unsaved.
     The quit prompt is answered with Don't Save; a Live that will not go is stopped."""
     if not live_running():
         return
     answer_dialogs(report)
     front = set_window()
-    unsaved = keep and not open_dialogs() and _unsaved()
+    unsaved = keep and (open_dialogs() > 0 or _unsaved())  # a dialog that would not close greys Save out: cannot tell
     path = config.rig().set_path(front) if front else None
     force = False
     if unsaved and path and path.exists():
@@ -510,7 +513,8 @@ def quit_live(report: Report, keep: bool, timeout_s: float = 45) -> None:
             force = True
     elif unsaved:
         report.step(
-            f"{front or 'the open set'} has unsaved changes zpkt.ableton_live cannot back up; Live will offer to recover them"
+            f"{front or 'the open set'} may have unsaved changes that zpkt.ableton_live cannot back up; "
+            "Live will offer to recover them"
         )
         force = True
     if not force:
