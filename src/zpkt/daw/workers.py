@@ -134,4 +134,5 @@ class Crew:
             process.join(2)
             if process.is_alive():
                 process.terminate()
+                process.join(2)  # gone when `close` returns, not a moment later
             pipe.close()
