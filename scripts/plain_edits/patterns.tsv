@@ -1,0 +1,1384 @@
+level.down	take {n} dB off the {t}
+level.down	{t} down {n} dB
+level.down	{t} -{n} dB from where it sits now
+level.down	turn the {t} down by {n} dB
+level.down	could you drop the {t} {n} dB please
+level.down	{n} dB less {t}
+level.down	{n} decibels quieter on the {t}
+level.down	the {t} is too loud, pull it back {n} dB
+level.down	knock {n} dB off the {t}
+level.down	lower {t} by {n}
+level.down	i'd like the {t} {n} dB softer
+level.down	can the {t} come down {n} dB?
+level.down	shave {n}dB from the {t}
+level.down	minus {n} dB on top of whatever the {t} is at now
+level.down	the {t}'s fader needs to go down by {n} dB
+level.down	{t}: {n} dB lower
+level.down	cut the {t}'s level by {n} dB
+level.down	duck the {t} by {n} dB for the whole song
+level.down	bring {t} down another {n} dB
+level.down	that {t} is killing me, lose {n} dB
+level.down	{t} sits {n} dB too hot, fix that
+level.down	{n} dB too much {t}, trim it
+level.down	reduce the volume of the {t} by {n} decibels
+level.down	nudge the {t} down {n} dB
+level.down	would you mind making the {t} {n} dB quieter
+level.down	ease the {t} back by {n} dB
+level.down	tuck the {t} in, {n} dB lower
+level.down	let's try the {t} with {n} dB less level
+level.down	drop {n} on the {t}
+level.down	pull {n} dB out of the {t} fader
+level.down	{t} should be {n} dB quieter than it is
+level.down	whack {n} dB off {t}, it's drowning everything
+level.down	relative to now, {t} down {n}
+level.down	go {n} dB down on the {t}
+level.down	turn down {t}, {n} dB
+level.down	i can't hear anything over the {t}, dip it {n} dB
+level.down	{n}dB off {t}
+level.down	attenuate {t} by {n} dB
+level.down	the {t} needs to lose about {n} dB
+level.down	what if we took the {t} down by {n} dB? do it
+level.down	please reduce {t} {n} dB
+level.down	subtract {n} dB from the {t}'s current level
+level.down	{t} a bit quieter, say {n} dB down
+level.down	back the {t} off {n} dB
+level.down	scoot {t}'s volume down by {n} dB
+level.down	push the {t} further back in the mix, {n} dB lower
+level.down	my ears hurt, {t} down by {n} decibels
+level.down	{t} fader, down {n}
+level.down	set the {t} {n} dB below where it is right now
+level.down	still too much {t}, take away {n} dB more
+level.down	hey, can you get the {t} {n} dB lower for me
+level.down	less {t} by {n} dB
+level.down	{t} quieter by {n} dB
+level.down	decrease {t} gain {n} dB
+level.down	sink the {t} {n} dB into the mix
+level.down	drop {t}'s level a further {n} dB
+level.down	i overcooked the {t}, back it down {n} dB
+level.down	slide the {t} fader down by {n} dB from here
+level.down	{n} down on {t}
+level.down	just the {t}, {n} dB quieter, nothing else
+level.down	the {t} could stand to be {n} dB lower
+level.down	give the {t} a {n} dB cut in volume
+level.down	give me the {t} at its current level less {n} dB
+level.down	make it so the {t} plays {n} dB softer
+level.down	the vocal's getting buried, so take the {t} down {n} dB
+level.down	volume on {t}: reduce by {n} dB
+level.down	tone the {t} down by {n} dB, cheers
+level.down	{t} is way too loud mate, {n} dB off
+level.down	the {t} is poking out, lower it {n} decibels
+level.down	let's have {n} dB less of the {t}
+level.down	apply a {n} dB reduction to the {t} fader
+level.down	{t} lower, {n} dB
+level.down	trim {t} {n} dB
+level.down	could we lose {n} dB on {t}?
+level.down	remove {n} dB of level from the {t}
+level.down	i want to hear the {t} drop by {n} dB overall
+level.down	rein in the {t} by {n} dB
+level.down	chop {n} dB off the {t} volume
+level.down	the {t}'s volume, down {n} dB please
+level.down	{n} dB down for the {t}, then play it back
+level.down	i think {t} would sit better {n} dB lower, change it
+level.down	bump the {t} down {n} dB
+level.down	go easier on the {t}, {n} dB quieter
+level.down	pull {t} down by {n}
+level.down	the {t} came out {n} dB louder than i wanted, correct it
+level.down	dial the {t} back {n} dB
+level.down	quieten the {t} by {n} dB
+level.down	mix note: {t}, {n} dB softer
+level.down	the {t} has to drop {n} dB before i bounce this
+level.down	wind the {t} down by {n} decibels
+level.up	raise the {t} by {n} dB
+level.up	{t} up {n} dB
+level.up	{n} dB more {t}
+level.up	can you turn the {t} up {n} dB
+level.up	give the {t} another {n} dB
+level.up	{t} +{n} dB from where it is now
+level.up	i can barely hear the {t}, push it up {n} dB
+level.up	boost {t} by {n} decibels
+level.up	bump the {t} up by {n}
+level.up	add {n} dB to the {t}
+level.up	the {t} needs {n} dB more level
+level.up	{n} dB louder on the {t} please
+level.up	make {t} {n} dB louder
+level.up	the {t}'s getting lost, bring it up {n} dB
+level.up	{t}: {n} dB higher
+level.up	could the {t} go up by {n} dB?
+level.up	crank the {t} {n} dB
+level.up	lift {t} {n}dB
+level.up	i'd like {n} more dB on the {t}
+level.up	nudge the {t}'s fader up {n} dB
+level.up	turn up {t}, {n} dB
+level.up	{t} is {n} dB too quiet, sort it out
+level.up	the {t} should be {n} dB louder than it is
+level.up	slide the {t} fader up by {n} dB from here
+level.up	whoever mixed this hates the {t}, up {n} dB
+level.up	increase the volume of the {t} by {n} dB
+level.up	{n} up on {t}
+level.up	pull the {t} forward in the mix by {n} dB
+level.up	would you mind raising {t} {n} dB
+level.up	goose the {t} by {n} dB
+level.up	let's hear the {t} with {n} dB more volume
+level.up	stick another {n} dB on the {t}
+level.up	{t} louder by {n} dB
+level.up	not enough {t}, add {n} decibels
+level.up	gain up the {t}, {n} dB
+level.up	relative to now, {t} up {n}
+level.up	push {t} {n} dB
+level.up	i cut the {t} too much, put {n} dB back on
+level.up	whack the {t} up by {n} dB
+level.up	set the {t} {n} dB above its current level
+level.up	what about {n} dB more on the {t}? try it
+level.up	the {t} could use {n} dB of extra level
+level.up	more {t}, by {n} dB
+level.up	{t} fader up {n}
+level.up	go {n} dB up on the {t}
+level.up	hey, get the {t} {n} dB higher for me
+level.up	the {t} wants to come up {n} dB
+level.up	jack {t} up {n} dB
+level.up	{n}dB more on {t}
+level.up	just {t}, {n} dB louder, leave the rest alone
+level.up	{t}'s volume: increase by {n} dB
+level.up	apply a {n} dB boost to the {t} fader
+level.up	the bass is swallowing the {t}, so lift it {n} dB
+level.up	i want the {t} {n} decibels louder overall
+level.up	raise {t} a further {n} dB
+level.up	{t} higher, {n} dB
+level.up	let the {t} shine a bit, {n} dB up
+level.up	bring {t} up another {n}
+level.up	mix note: {t}, {n} dB louder
+level.up	feed me {n} dB more of that {t}
+level.up	can we have the {t} up {n} dB, thanks
+level.up	{t} sounds shy, give it {n} dB more
+level.up	edge the {t} upwards by {n} dB
+level.up	put the {t} {n} dB further up front
+level.up	hike {t} level by {n} dB
+level.up	i think {t} would work better {n} dB louder, change it
+level.up	beef up the {t} volume by {n} dB
+level.up	the {t} vanishes on my phone, turn it up by {n} dB
+level.up	step the {t} up {n} dB
+level.up	take the {t} up by {n} decibels
+level.up	{n} dB up for the {t}, then play it back
+level.up	please make the {t} louder, by {n} dB
+level.up	the {t} has to gain {n} dB before we print this
+level.up	have {t} come up {n} dB
+level.up	current {t} level plus {n} dB
+level.up	love the {t}, want it {n} dB louder
+level.up	turn the {t} volume up a good {n} dB
+level.up	i need {n} dB extra from the {t}
+level.up	the {t} is sitting too far back, {n} dB up
+level.up	add {n} to {t}'s fader
+level.to	set the {t} to -{n} dB
+level.to	{t} at -{n}
+level.to	{t} to minus {n} dB
+level.to	put the {t} fader at -{n} dB
+level.to	{t} = -{n} dB
+level.to	the {t} should sit at -{n} dB
+level.to	bring the {t} down to -{n} dB
+level.to	can you get the {t} to minus {n} dB please
+level.to	i want {t} at exactly -{n} dB
+level.to	{t}: level to -{n} dB
+level.to	park the {t} at -{n}
+level.to	-{n} dB as the {t}'s new level
+level.to	pull {t} back to -{n} dB
+level.to	make the {t}'s level -{n} dB
+level.to	{t} level equals minus {n} dB
+level.to	have the {t} sitting at minus {n} dB
+level.to	turn the {t} down until it reads -{n} dB
+level.to	bring {t} up to -{n} dB
+level.to	fader on the {t} to -{n}
+level.to	could the {t} be at -{n} dB instead?
+level.to	wherever the {t} is now, move it to -{n} dB
+level.to	let's land the {t} at -{n} dB
+level.to	change {t}'s volume to minus {n} dB
+level.to	the {t} is too loud, it belongs at -{n} dB
+level.to	leave the {t} at -{n} dB
+level.to	{t} volume -{n} dB, absolute not relative
+level.to	minus {n} dB is where i want the {t}
+level.to	dial {t} in at -{n} dB
+level.to	push the {t} up as far as -{n} dB
+level.to	the new level for the {t} is -{n} dB
+level.to	start the {t} at -{n} dB and we'll go from there
+level.to	drop the {t} to minus {n} dB
+level.to	stick {t} at -{n} dB
+level.to	get the {t} fader sat on -{n}
+level.to	please set {t} to minus {n}
+level.to	i had the {t} at -{n} dB yesterday, put it back there
+level.to	reset {t} to -{n} dB
+level.to	{t} fader position: -{n} dB
+level.to	let the {t} live at -{n} dB
+level.to	raise the {t} to -{n} dB
+level.to	lower {t} to -{n}
+level.to	{t} goes to -{n} dB
+level.to	what does the {t} sound like at -{n} dB? put it there
+level.to	type -{n} dB into the {t}'s fader
+level.to	the {t}'s level should read minus {n} dB
+level.to	adjust the {t} so it's at -{n} dB
+level.to	fix the {t} at -{n} dB for the whole tune
+level.to	for the {t}, a level of -{n} dB
+level.to	level the {t} off at minus {n} dB
+level.to	i'd be happier with the {t} at -{n} dB
+level.to	move {t}'s fader to -{n} dB
+level.to	slide the {t} to -{n} dB
+level.to	gain on {t} to -{n}
+level.to	place {t} at minus {n} dB in the mix
+level.to	can we try the {t} at -{n} dB
+level.to	make it read -{n} dB on the {t}
+level.to	take the {t} to -{n} dB
+level.to	the reference has {t} at -{n} dB, match that
+level.to	{t} volume to -{n} dB, cheers
+level.to	give the {t} a fader value of -{n} dB
+level.to	fader reading of -{n} on {t}
+level.to	volume of the {t}: minus {n} dB
+level.to	the {t} wants to be at -{n} dB
+level.to	bring the {t} in at minus {n} dB
+level.to	settle the {t} at -{n} dB
+level.to	hey, {t} at minus {n} please
+level.to	whatever it's on now, the {t} should be -{n} dB
+level.to	turn {t} to -{n} dB
+level.to	i'm after minus {n} dB on the {t}'s fader
+level.to	assign the {t} a volume of -{n} dB
+level.to	ok final answer, {t} at -{n} dB
+level.to	the {t} is fighting the vocal, set it to -{n} dB
+level.to	ease the {t} down to minus {n} decibels
+level.to	keep {t} at -{n} dB from now on
+level.to	bump the {t} up to -{n} dB
+level.to	let's say minus {n} dB for the {t} fader
+level.to	{t} channel, level at -{n} dB
+level.to	mix note: {t} lives at -{n}
+level.to	would you mind putting the {t} at -{n} dB
+level.to	have {t} hit -{n} dB on the fader
+level.zero	set the {t} to 0 dB
+level.zero	{t} at unity
+level.zero	put the {t} fader back to zero
+level.zero	{t} = 0 dB
+level.zero	can you reset the {t}'s level to unity gain
+level.zero	bring {t} up to 0
+level.zero	0 dB on the {t} fader please
+level.zero	i want the {t} sitting at zero dB
+level.zero	no boost or cut on the {t}, fader at unity
+level.zero	park {t}'s volume at 0.0 dB
+level.zero	unity gain for the {t}
+level.zero	the {t} fader should be at nought dB
+ask.amount	make the {t} louder
+ask.amount	{t} quieter
+ask.amount	turn the {t} down a bit
+ask.amount	can the {t} be brighter?
+ask.amount	the {t} should be wetter
+ask.amount	more reverb on the {t}
+ask.amount	narrow the {t}
+ask.amount	the {t} needs to go further left
+ask.amount	i want the {t} darker
+ask.amount	{t} up a touch
+ask.amount	bring the {t} up please
+ask.amount	the {t} is too loud
+ask.amount	i can't hear the {t} well enough, raise it
+ask.amount	pan the {t} more to the right
+ask.amount	widen {t}
+ask.amount	{t} a little drier
+ask.amount	less delay on the {t}
+ask.amount	could you push the {t} up slightly
+ask.amount	the {t} is too quiet for me
+ask.amount	take some top end off the {t}
+ask.amount	give the {t} more bass
+ask.amount	thin out the low end of the {t}
+ask.amount	{t} way louder
+ask.amount	tuck the {t} back in the mix a little
+ask.amount	pull {t} back towards the centre
+ask.amount	louder {t}
+ask.amount	the {t} sounds dull, add some highs
+ask.amount	i'd like a wider {t}
+ask.amount	{t} too harsh, soften the highs
+ask.amount	drop the {t}'s volume somewhat
+ask.amount	shift {t} a bit to the left
+ask.amount	more compression on the {t}
+ask.amount	turn up the {t}
+ask.amount	less {t}
+ask.amount	a lot more {t}
+ask.amount	can we get the {t} a hair lower in volume
+ask.amount	send more of the {t} to the reverb
+ask.amount	too much echo on {t}, dial it back
+ask.amount	nudge the {t} fader up
+ask.amount	the {t} could be quieter, couldn't it
+ask.amount	boost the mids on the {t}
+ask.amount	warm up the {t}, more low mids
+ask.amount	move the {t} over to the right a little
+ask.amount	lower the {t}
+ask.amount	the {t} is a tad too bright
+ask.amount	cut some mud from the {t}
+ask.amount	more distortion on the {t}
+ask.amount	ease off the drive on {t}
+ask.amount	{t} further back, softer
+ask.amount	the stereo width on the {t} is too much, rein it in
+ask.amount	let the {t} come forward, louder
+ask.amount	{t} a smidge louder please mate
+ask.amount	bring the {t} down, it's covering the vocal
+ask.amount	duller {t}, less treble
+ask.amount	add a bit of width to the {t}
+ask.amount	increase the {t} level
+ask.amount	{t} wetter
+ask.amount	reduce the {t} in the mix
+ask.amount	crank the {t}
+ask.amount	pan {t} away from the middle, leftwards
+ask.amount	the {t} is drowning in reverb, make it drier
+ask.amount	squash the {t} a little harder
+ask.amount	could {t} have a bit more air up top
+ask.amount	{t} not loud enough, fix it
+ask.amount	the {t}'s low end is boomy, trim it
+ask.amount	make {t} less wide
+ask.amount	a slightly longer reverb tail on the {t}
+ask.amount	higher volume for the {t}
+ask.amount	i need the {t} softer, not sure by how much
+ask.amount	bit more delay on {t}
+ask.other	make it hit harder
+ask.other	undo
+ask.other	what key is this in
+ask.other	this is sick
+ask.other	i don't like it
+ask.other	something feels off about the {t}
+ask.other	sounds great, well done
+ask.other	make it better
+ask.other	how long is the song?
+ask.other	the {t} makes me sad
+ask.other	can you fix the mix
+ask.other	what plugins are on the {t}?
+ask.other	it needs more energy
+ask.other	hmm
+ask.other	give it more vibe
+ask.other	who made the {t}?
+ask.other	i'm not sure about this section
+ask.other	do something with the {t}
+ask.other	make the {t} pop
+ask.other	what tempo are we at
+ask.other	that's perfect, don't change anything
+ask.other	it sounds muddy to me
+ask.other	where does the chorus start?
+ask.other	love the {t}
+ask.other	put it back how it was
+ask.other	make the {t} more interesting
+ask.other	is the {t} in tune?
+ask.other	this drop is boring
+ask.other	make it sound professional
+ask.other	can you hear the clipping or is it just me
+ask.other	let's try something different
+ask.other	more like the last version
+ask.other	what do you think of the {t}?
+ask.other	i want it to feel like summer
+ask.other	the {t} isn't working
+ask.other	yes
+ask.other	no, not that one
+ask.other	how loud is the {t} right now
+ask.other	could it be more emotional
+ask.other	it's nearly there
+ask.other	make the {t} sound expensive
+ask.other	redo that
+ask.other	why does the {t} sound weird
+ask.other	surprise me
+ask.other	the whole thing feels flat
+ask.other	which tracks are playing in the bridge?
+ask.other	sort out the {t}
+ask.other	i think the groove's a bit stiff
+ask.other	does this sound finished to you?
+ask.other	give the {t} some character
+ask.other	my neighbour hates this tune
+ask.other	go back a step
+ask.other	spice up the verse
+ask.other	what's on the master
+ask.other	the {t} has a nice feel to it
+ask.other	i wish it sounded like a proper club record
+ask.other	wait, stop
+ask.other	the {t} and the vocal don't get along
+ask.other	is there a crash before the drop?
+ask.other	clean everything up a bit
+ask.which	{t} {n} dB
+ask.which	{n} dB {t}
+ask.which	the {t}, {n} dB
+ask.which	{n} dB on the {t}
+ask.which	{t}: {n}dB
+ask.which	{t} by {n} dB
+ask.which	{n} decibels, {t}
+ask.which	change the {t} by {n} dB
+ask.which	{t} {n}
+ask.which	adjust the {t} {n} dB please
+ask.which	can you do {n} dB on the {t}
+ask.which	{t} fader {n} dB
+ask.which	move the {t} {n} dB
+ask.which	{n} dB for {t}
+ask.which	let's go {n} dB with the {t}
+ask.which	i'm thinking {n} dB on the {t}
+ask.which	something like {n} dB on the {t}, please
+ask.which	{t}, about {n} decibels
+ask.which	do the {t}, {n} dB
+ask.which	{t}... {n} dB, thanks
+ask.which	{n} dB, the {t} i mean
+ask.which	shift the {t}'s level {n} dB
+ask.which	try {n} dB on {t}
+ask.which	{t} volume {n} dB
+ask.which	how about {n} dB for the {t}?
+pan.left	pan the {t} {p} left
+pan.left	{t} {p} left
+pan.left	{p} left on the {t}
+pan.left	could you pan the {t} to the left by {p} please
+pan.left	the {t} should sit {p} left of centre
+pan.left	move {t} over to the left, {p}
+pan.left	left {p}, {t}
+pan.left	I want the {t} panned left at {p}
+pan.left	set the {t}'s pan to {p} left
+pan.left	nudge the {t} left, {p} should do it
+pan.left	can we have the {t} {p} to the left?
+pan.left	the {t} is stuck in the middle, put it {p} left
+pan.left	shift the {t} {p} toward the left speaker
+pan.left	{t}: pan L {p}
+pan.left	pan left {p} on {t}
+pan.left	place the {t} on the left side at {p}
+pan.left	let's try the {t} at {p} left
+pan.left	would you mind putting the {t} {p} over to the left
+pan.left	the {t} is crowding the centre, so pan it {p} left to make room
+pan.left	send the {t} leftwards in the stereo field, {p}
+pan.left	{t} panned {p} to the left
+pan.left	give the {t} a left pan of {p}
+pan.left	slide the {t} left to {p}
+pan.left	I'd like to hear the {t} coming from the left a bit, say {p}
+pan.left	what about {t} {p} left?
+pan.left	bring the {t} off centre, {p} on the left
+pan.left	{p} to the left for the {t}, please
+pan.left	lean the {t} left by {p}
+pan.left	too much in the centre, take the {t} {p} left
+pan.left	turn the pan knob on the {t} to the left, {p}
+pan.left	park the {t} at {p} left
+pan.left	tuck {t} over on the left, about {p}
+pan.left	stereo position for the {t}: {p} left
+pan.left	make the {t} sit left in the mix, pan amount {p}
+pan.left	the {t} needs to go left, {p}
+pan.left	okay, for the {t}, left pan, {p}
+pan.left	I hear the {t} on the left, so pan it there at {p}
+pan.left	get the {t} out of the middle and {p} to the left
+pan.left	pan position {p} left, that's for the {t}
+pan.left	please have the {t} lean to the left-hand side by {p}
+pan.right	pan the {t} {p} right
+pan.right	{t} right {p}
+pan.right	{p} right on {t}
+pan.right	please pan the {t} to the right by {p}
+pan.right	put the {t} {p} right of centre
+pan.right	the {t} wants to be on the right, {p}
+pan.right	{t}: pan R {p}
+pan.right	can you shift the {t} over to the right, {p}?
+pan.right	set pan on the {t} to {p} right
+pan.right	right {p} for the {t}
+pan.right	I'd put the {t} {p} to the right
+pan.right	ease the {t} right by {p}
+pan.right	the {t} is in the way, move it {p} to the right
+pan.right	how about the {t} sitting {p} right?
+pan.right	pan right by {p}, {t} only
+pan.right	{t} goes {p} to the right
+pan.right	let me hear the {t} at {p} right
+pan.right	position the {t} on the right-hand side at {p}
+pan.right	the {t} feels too central, pan it right {p}
+pan.right	{p} toward the right speaker for the {t}
+pan.right	scoot the {t} right, {p}
+pan.right	I need the {t} panned to the right at {p}
+pan.right	turn the {t}'s pan right to {p}
+pan.right	would you place the {t} on the right for me, {p} worth
+pan.right	{t} off to the right, {p}
+pan.right	take the {t} out of the centre and over to the right by {p}
+pan.right	make the {t}'s pan {p} right
+pan.right	the {t} lives on the right now, {p}
+pan.right	stick {t} {p} over on the right
+pan.right	swing the {t} to the right in the stereo image, {p}
+pan.right	the pan for {t} should be {p} right
+pan.right	right side please, {t}, {p}
+pan.right	get some width by panning the {t} {p} right
+pan.right	dial the {t} in at {p} right
+pan.right	maybe {p} to the right on the {t}?
+pan.right	lean {t} towards the right by {p}
+pan.right	everything's piled up in the middle, so {p} right on the {t}
+pan.right	pan amount {p}, right side, on the {t}
+pan.right	have the {t} come from the right, pan {p}
+pan.right	with the {t}, go right by {p}
+pan.center	centre the {t}
+pan.center	pan the {t} to the center
+pan.center	{t} dead centre
+pan.center	put the {t} back in the middle
+pan.center	{t} pan to zero
+pan.center	can you center the {t} please
+pan.center	the {t} should be right in the middle of the stereo field
+pan.center	reset the {t}'s panning
+pan.center	no pan on the {t}
+pan.center	the {t} is off to one side, bring it back to centre
+pan.center	{t}: pan C
+pan.center	I want the {t} straight up the middle
+pan.center	set the pan on {t} to center
+pan.center	centre pan for the {t}
+pan.center	take the panning off the {t}
+pan.center	could the {t} sit in the center?
+pan.center	undo the lean on the {t}, it belongs in the middle
+pan.center	the {t} is lopsided, pan it back to the middle
+pan.center	make {t} equal in both speakers, pan centred
+pan.center	center position, {t}
+pan.center	let's have the {t} panned centrally
+pan.center	pan knob at twelve o'clock on the {t}
+pan.center	{t} in the middle please, neither left nor right
+pan.center	why is the {t} off centre? pan it to the middle
+pan.center	return the {t} to a centre pan
+pan.hardleft	pan the {t} hard left
+pan.hardleft	{t} hard left
+pan.hardleft	all the way left with the {t}
+pan.hardleft	fully left on the {t}, please
+pan.hardleft	can you push the {t} all the way to the left?
+pan.hardleft	I want the {t} only in the left speaker, panned fully left
+pan.hardleft	hard-pan the {t} to the left
+pan.hardleft	the {t} should be fully left
+pan.hardleft	move {t} over to the left side, all the way
+pan.hardleft	hard left for the {t}
+pan.hardleft	the {t} isn't wide enough, throw it hard left
+pan.hardleft	crank the {t}'s pan knob all the way left
+pan.hardright	hard right on the {t}
+pan.hardright	pan {t} fully right
+pan.hardright	the {t} goes all the way right
+pan.hardright	{t}, hard right
+pan.hardright	would you put the {t} all the way over to the right please
+pan.hardright	take the {t} and hard-pan it right
+pan.hardright	fully to the right with the {t}
+pan.hardright	right speaker only for the {t}, pan it hard right
+pan.hardright	set the {t}'s pan all the way to the right
+pan.hardright	I'd like {t} panned hard to the right
+pan.hardright	still too close to the middle, the {t} needs to be fully right
+pan.hardright	how about the {t} hard right?
+send.to	set the {t}'s {r} send to {s}
+send.to	{t} {r} send {s}
+send.to	{r} send on the {t} at {s}
+send.to	send the {t} to the {r} at {s}
+send.to	{s} of {r} on the {t}
+send.to	{t} into {r}, {s}
+send.to	put {s} of the {t} into the {r}
+send.to	can you set the {r} send on {t} to {s} please
+send.to	the {t} needs some {r}, set the send to {s}
+send.to	I'd like the {t} going to the {r} at {s}
+send.to	make the {r} send {s} on the {t}
+send.to	{t}: {r} at {s}
+send.to	{s} on the {r} send for the {t}
+send.to	route the {t} to the {r} return with the send at {s}
+send.to	the {t} is too dry, give it {r} at {s}
+send.to	how about {s} {r} on the {t}?
+send.to	feed the {r} from the {t} at {s}
+send.to	have the {t} hit the {r} at {s}
+send.to	dial the {t}'s {r} send in at {s}
+send.to	the send from {t} to {r} should be {s}
+send.to	let's have {r} on the {t}, send level {s}
+send.to	send level {s}, {t} to {r}
+send.to	put {r} on the {t} at {s}
+send.to	change the {t}'s send into the {r} to {s}
+send.to	would you mind putting the {t} through the {r} at {s}
+send.to	I want {s} going from the {t} into the {r}
+send.to	{r} amount on the {t} to {s}
+send.to	the {t}'s {r} level should be {s}
+send.to	turn the {r} send knob on the {t} to {s}
+send.to	{t} sounds a bit naked, {r} send to {s}
+send.to	get the {t} into the {r} at a send of {s}
+send.to	for the {t}, {r} send equals {s}
+send.to	{r} on {t}: {s}
+send.to	adjust the {t}'s {r} so the send is at {s}
+send.to	could we hear the {t} with the {r} send at {s}?
+send.to	try the {t} with {s} of {r}
+send.to	stick the {t} in the {r}, {s}
+send.to	the {t} wants a {r} send of {s}
+send.to	bus the {t} out to the {r} at {s}
+send.to	tap the {t} into the {r} with {s} on the send
+send.to	wet the {t} up with {r}, send at {s}
+send.to	use {s} for the {r} send on {t}
+send.to	let {t} feed the {r} return at {s}
+send.to	that {t} needs space, so {s} into the {r}
+send.to	give the {t} {s} of {r}
+send.to	what does the {t} sound like with {r} at {s}? set it that way
+send.to	I think the {r} send for the {t} is wrong, it should be {s}
+send.to	drop the {t} into the {r} at {s}
+send.to	sends on the {t}: {r} to {s}
+send.to	set send, {t}, {r}, {s}
+send.to	pop some {r} on the {t}, {s} please
+send.to	{r} at {s} for the {t}, thanks
+send.to	the {r} on the {t} isn't right, make the send {s}
+send.to	open the {t}'s send to the {r}, level {s}
+send.to	let me have the {t} in the {r} at {s}
+send.to	have {s} of {r} on the {t} from now on
+send.to	lock the {t}'s {r} send at {s}
+send.to	I need the {r} send at {s} on the {t}
+send.to	bring the {t}'s {r} send to {s}
+send.to	the {t} should go to {r} at {s}, please
+send.to	the {r} return should get {s} from the {t}
+send.to	fix the {t}'s {r} send, it's meant to be {s}
+send.to	add {r} to the {t} by setting its send to {s}
+send.to	park the {r} send at {s} for {t}
+send.to	{s}, that's where I want the {t}'s {r} send
+send.to	can the {t} have {r} at {s}?
+send.to	move the {t}'s {r} fader to {s} on the send
+send.to	on the {t}, take the {r} send to {s}
+send.to	blend {r} in on the {t} with the send set at {s}
+send.to	{t}, send to {r}, {s}
+send.off	no {r} on the {t}
+send.off	take the {r} off the {t}
+send.off	{t}: {r} send off
+send.off	turn off the {t}'s send to the {r}
+send.off	kill the {r} on {t}
+send.off	I don't want any {r} on the {t} any more
+send.off	stop sending the {t} to the {r}
+send.off	can you remove the {r} from the {t} please
+send.off	the {t} should be completely dry, no {r} at all
+send.off	pull the {t} out of the {r} entirely
+send.off	lose the {r} on the {t}
+send.off	{r} send all the way down on the {t}
+send.off	mute the {r} send on the {t}
+send.off	the {t} is swimming in {r}, get rid of all of it
+send.off	zero {r} for the {t}
+send.off	{t} without the {r}, please
+send.off	why is there {r} on the {t}? take it out
+send.off	none of the {t} should reach the {r}
+send.off	cut the {t}'s {r} send completely
+send.off	disconnect the {t} from the {r} return
+eq.hp	high-pass the {t} at {h}
+eq.hp	low cut on the {t} at {h}
+eq.hp	{t} hpf {h}
+eq.hp	roll off everything below {h} on the {t}
+eq.hp	cut the lows on the {t} below {h}
+eq.hp	can you put a high-pass filter on the {t} at {h}?
+eq.hp	hp {h} on {t}
+eq.hp	{h} low cut, {t}
+eq.hp	the {t} is muddy, high-pass it at {h}
+eq.hp	get rid of everything under {h} on the {t}
+eq.hp	nothing below {h} on the {t} please
+eq.hp	filter out the {t}'s low end up to {h}
+eq.hp	I'd like the {t} high-passed at {h}
+eq.hp	set a low cut at {h} for the {t}
+eq.hp	there's rumble on the {t}, low cut at {h}
+eq.hp	clean up the bottom of the {t} with a high-pass at {h}
+eq.hp	{t}: low cut {h}
+eq.hp	the {t} doesn't need anything below {h}, filter it out
+eq.hp	add a hi-pass to the {t}, {h}
+eq.hp	chop off the {t} below {h}
+eq.hp	take out the sub on the {t}, everything beneath {h}
+eq.hp	high-pass filter, {h}, on the {t}
+eq.hp	would you roll the lows off the {t} from {h} down
+eq.hp	let only what's above {h} through on the {t}
+eq.hp	the {t} is clogging the low end, hpf at {h}
+eq.hp	trim the {t}'s bottom end with a low-cut filter at {h}
+eq.hp	lose the {t}'s lows below {h}
+eq.hp	{t} high-pass {h}
+eq.hp	high pass at {h} for the {t}, thanks
+eq.hp	EQ the {t} so there's nothing under {h}
+eq.hp	use the EQ to low-cut the {t} at {h}
+eq.hp	strip the low frequencies out of the {t}, cutoff {h}
+eq.hp	could we try a low cut around {h} on the {t}?
+eq.hp	I want the {t} to start at {h}, no lows beneath that
+eq.hp	hi-pass {t} from {h}
+eq.hp	put the {t}'s high-pass cutoff at {h}
+eq.hp	everything under {h} can go from the {t}
+eq.hp	too much boom in the {t}, cut it off below {h}
+eq.hp	make room down low by high-passing the {t} at {h}
+eq.hp	on the {t}, low-cut filter at {h}
+eq.hp	remove the {t}'s low end, {h} and down
+eq.hp	stick an HPF on the {t} at {h}
+eq.hp	keep the {t} above {h}, filter the rest off the bottom
+eq.hp	from {h} downwards, take it all out of the {t}
+eq.hp	the {t}'s low cut should be at {h}
+eq.lp	low-pass the {t} at {h}
+eq.lp	high cut on the {t} at {h}
+eq.lp	{t} lpf {h}
+eq.lp	roll off everything above {h} on the {t}
+eq.lp	put a low-pass filter on the {t} at {h} please
+eq.lp	lp {h} on {t}
+eq.lp	{h} high cut, {t}
+eq.lp	the {t} is too bright, low-pass it at {h}
+eq.lp	nothing over {h} on the {t}
+eq.lp	cut the highs on the {t} above {h}
+eq.lp	can you filter the top off the {t} from {h} up?
+eq.lp	I'd like the {t} low-passed at {h}
+eq.lp	{t}: hi cut {h}
+eq.lp	there's hiss on the {t}, high cut at {h}
+eq.lp	set a high-cut filter at {h} for the {t}
+eq.lp	get rid of everything above {h} on the {t}
+eq.lp	take the top end off the {t}, {h} and up
+eq.lp	darken the {t} with a low-pass at {h}
+eq.lp	add a lowpass to {t}, cutoff {h}
+eq.lp	only let the {t} through below {h}
+eq.lp	chop the {t} off above {h}
+eq.lp	make the {t} sound underwater, low-pass at {h}
+eq.lp	the {t}'s high cut should sit at {h}
+eq.lp	low-pass filter, {h}, on the {t}
+eq.lp	could we try rolling the highs off the {t} at {h}?
+eq.lp	strip out the {t}'s highs beyond {h}
+eq.lp	the {t} doesn't need any top above {h}, filter it out
+eq.lp	stick an LPF at {h} on the {t}
+eq.lp	everything over {h} can go from the {t}
+eq.lp	use EQ to high-cut the {t} at {h}
+eq.lp	{t} low-pass {h}
+eq.lp	keep the {t} under {h}, filter off the rest at the top
+eq.lp	the {t} is fizzy up top, cut it all above {h}
+eq.lp	close the filter on the {t} down to {h}, low-pass
+eq.lp	muffle the {t}, high cut from {h}
+eq.lp	would you mind low-passing {t} at {h}
+eq.lp	from {h} upwards, take it all out of the {t}
+eq.lp	tame that harsh {t} with a high cut at {h}
+eq.lp	low pass at {h} for the {t}, cheers
+eq.lp	no air on the {t} please, lowpass it at {h}
+eq.bell.down	cut {n} dB at {h} on the {t}
+eq.bell.down	{t} -{n} dB at {h}
+eq.bell.down	take {n} dB out of the {t} around {h}
+eq.bell.down	{n} dB off at {h} on the {t}
+eq.bell.down	dip the {t} by {n} dB at {h}
+eq.bell.down	can you pull {h} down {n} dB on the {t}?
+eq.bell.down	the {t} is boxy, cut {n} dB around {h}
+eq.bell.down	notch {n}dB out of the {t} at {h}
+eq.bell.down	{t}: {h} down {n} dB
+eq.bell.down	less {h} on the {t}, {n} dB less
+eq.bell.down	scoop the {t} at {h} by {n} dB
+eq.bell.down	bring down {h} on the {t} by {n} decibels
+eq.bell.down	there's a nasty ring at {h} in the {t}, drop it {n} dB
+eq.bell.down	I'd like {n} dB less at {h} on the {t}
+eq.bell.down	reduce the {t}'s {h} by {n} dB please
+eq.bell.down	EQ cut on the {t}, {h}, {n} dB
+eq.bell.down	could the {t} lose {n} dB at {h}?
+eq.bell.down	shave {n} dB off the {t} near {h}
+eq.bell.down	the {t} is honking at {h}, take {n} dB out
+eq.bell.down	attenuate {h} in the {t} by {n} dB
+eq.bell.down	{h} on the {t} is too much, pull it back {n} dB
+eq.bell.down	put a {n} dB dip at {h} on the {t}
+eq.bell.down	bell cut at {h}, {n} dB, on the {t}
+eq.bell.down	let's tame {h} on the {t}, {n} dB down
+eq.bell.down	carve {n}dB from the {t} around {h}
+eq.bell.down	too much {h} in the {t}, {n} dB less there
+eq.bell.down	minus {n} dB at {h} for the {t}
+eq.bell.down	would you duck the {h} area of the {t} by {n} dB
+eq.bell.down	on the {t}, lower {h} by {n}
+eq.bell.down	make a hole in the {t} at {h}, {n} dB deep
+eq.bell.down	turn down {h} on the {t}, {n} dB
+eq.bell.down	{n} decibels out at {h}, {t}
+eq.bell.down	use the EQ to remove {n} dB at {h} from the {t}
+eq.bell.down	soften the {t} by dropping {h} {n} dB
+eq.bell.down	the {t} hurts around {h}, knock {n} dB off there
+eq.bell.down	trim {h} by {n} dB on {t}
+eq.bell.down	mud on the {t} at {h}, cut it by {n} dB
+eq.bell.down	add an EQ band to the {t} at {h} and cut {n} dB
+eq.bell.down	drop {n} dB around {h} on {t}, thanks
+eq.bell.down	{t} EQ: cut {h} by {n} dB
+eq.bell.up	boost {n} dB at {h} on the {t}
+eq.bell.up	{t} +{n} dB at {h}
+eq.bell.up	add {n} dB to the {t} around {h}
+eq.bell.up	{n} dB up at {h} on the {t}
+eq.bell.up	bring out {h} on the {t} by {n} dB
+eq.bell.up	can you lift the {t} {n} dB around {h}?
+eq.bell.up	the {t} is dull, boost {h} by {n} dB
+eq.bell.up	{t}: {h} up {n} dB
+eq.bell.up	more {h} on the {t}, {n} dB more
+eq.bell.up	push {h} on the {t}, plus {n} dB
+eq.bell.up	I'd like {n} dB extra at {h} on the {t}
+eq.bell.up	raise the {t}'s {h} by {n} decibels please
+eq.bell.up	EQ boost on the {t}, {h}, {n} dB
+eq.bell.up	give the {t} {n} dB at {h}
+eq.bell.up	could the {t} have {n} dB more at {h}?
+eq.bell.up	the {t} isn't cutting through, add {n} dB at {h}
+eq.bell.up	bump {h} up {n} dB on the {t}
+eq.bell.up	put a {n} dB bell boost at {h} on {t}
+eq.bell.up	not enough {h} in the {t}, bring it up {n} dB
+eq.bell.up	make the {t} poke out at {h}, {n} dB louder there
+eq.bell.up	plus {n} dB at {h} for the {t}
+eq.bell.up	would you turn up {h} on the {t} by {n} dB
+eq.bell.up	{n}dB of boost near {h}, {t}
+eq.bell.up	crank {h} on {t} by {n} dB
+eq.bell.up	on the {t}, raise {h} by {n}
+eq.bell.up	the {t} has no body, {n} dB more around {h}
+eq.bell.up	use EQ to add {n} dB at {h} to the {t}
+eq.bell.up	let's get some presence on the {t}, {h} up by {n} dB
+eq.bell.up	emphasise {h} in the {t} by {n} dB
+eq.bell.up	an EQ peak on the {t} at {h}, {n} dB up
+eq.bell.up	add an EQ band to the {t}, {h}, boosted {n} dB
+eq.bell.up	increase the {t}'s level at {h} by {n} dB
+eq.bell.up	I'm missing the {t}'s attack, lift {h} by {n} dB
+eq.bell.up	nudge {h} up on the {t}, {n} dB
+eq.bell.up	{t} EQ: boost {h} by {n} dB
+eq.ls.down	low shelf on the {t}, down {n} dB at {h}
+eq.ls.down	cut the {t} {n} dB with a low shelf at {h}
+eq.ls.down	{t} low shelf {h} -{n} dB
+eq.ls.down	the {t} is too heavy, pull the lows down {n} dB with a shelf at {h}
+eq.ls.down	can you add a low shelf at {h} to the {t} and take off {n} dB?
+eq.ls.down	shelve the lows on the {t} down by {n} dB, low shelf at {h}
+eq.ls.down	{n} dB off the bottom of the {t}, low shelf from {h}
+eq.ls.down	I'd like a {n} dB low-shelf cut on the {t} at {h}
+eq.ls.down	lower the {t}'s low shelf at {h} by {n} dB
+eq.ls.down	use a low shelf at {h} to thin out the {t} by {n} decibels
+eq.ls.down	{t}: low-shelf cut, {h}, {n} dB
+eq.ls.down	boomy {t}, so drop a low shelf {n} dB at {h}
+eq.ls.up	low shelf on the {t}, up {n} dB at {h}
+eq.ls.up	boost the {t} {n} dB with a low shelf at {h}
+eq.ls.up	{t} low shelf {h} +{n} dB
+eq.ls.up	the {t} is thin, lift the lows {n} dB with a shelf at {h}
+eq.ls.up	could you put a low shelf on the {t} at {h} and add {n} dB
+eq.ls.up	{n} dB more bottom on the {t}, low shelf from {h}
+eq.ls.up	warm up the {t} using a low shelf at {h}, {n} dB of boost
+eq.ls.up	I want a {n} dB low-shelf boost at {h} on the {t}
+eq.ls.up	raise the {t}'s low shelf at {h} by {n} dB
+eq.ls.up	{t}: low-shelf boost, {h}, {n} dB
+eq.ls.up	plus {n} dB on a low shelf at {h} for the {t}
+eq.ls.up	how about fattening the {t} with a low shelf, {h}, {n} decibels up?
+eq.hs.down	high shelf on the {t}, down {n} dB at {h}
+eq.hs.down	cut the {t} {n} dB with a high shelf at {h}
+eq.hs.down	{t} high shelf {h} -{n} dB
+eq.hs.down	the {t} is too bright, bring the top down {n} dB with a shelf at {h}
+eq.hs.down	please add a high shelf to the {t} at {h}, cutting {n} dB
+eq.hs.down	{n} dB off the top of the {t}, high shelf from {h}
+eq.hs.down	lower the {t}'s high shelf at {h} by {n} dB
+eq.hs.down	could we darken the {t} with a high shelf at {h}, {n} dB down?
+eq.hs.down	I'd take {n} decibels out of the {t} with a high shelf at {h}
+eq.hs.down	{t}: high-shelf cut, {h}, {n} dB
+eq.hs.down	harsh {t}, so drop a high shelf {n} dB at {h}
+eq.hs.down	shelve the highs on the {t} down {n} dB, high shelf from {h}
+eq.hs.up	high shelf on the {t}, up {n} dB at {h}
+eq.hs.up	boost the {t} {n} dB with a high shelf at {h}
+eq.hs.up	{t} high shelf {h} +{n} dB
+eq.hs.up	the {t} needs air, add {n} dB with a high shelf at {h}
+eq.hs.up	can you brighten the {t} with a high shelf at {h}, {n} dB up?
+eq.hs.up	{n} dB more top on the {t}, high shelf from {h}
+eq.hs.up	raise the {t}'s high shelf at {h} by {n} dB
+eq.hs.up	I want a {n} dB high-shelf boost on the {t} at {h}
+eq.hs.up	{t}: high-shelf boost, {h}, {n} dB
+eq.hs.up	plus {n} dB on a high shelf at {h} for the {t}
+eq.hs.up	dull {t}, lift the top {n} dB using a shelf at {h}
+eq.hs.up	open up the {t}, high shelf at {h}, {n} decibels of boost
+eq.hs.up	shelve the highs up {n} dB on the {t}, high shelf from {h}
+eq.hs.up	put a high shelf at {h} on {t} and push it up {n} dB
+eq.hs.up	would a high shelf help the {t}? add {n} dB at {h}
+fade.out	fade {t} out over {b}
+fade.out	fade the {t} to silence across {b}
+fade.out	{b}: {t} fades to nothing
+fade.out	over {b}, take the {t} down gradually until it's gone
+fade.out	can you fade out the {t} during {b}?
+fade.out	{t} fade-out, {b}
+fade.out	I'd like the {t} to disappear slowly through {b}
+fade.out	let {t} die away to silence over {b}
+fade.out	the {t} just stops dead, give it a proper fade-out across {b} please
+fade.out	have the {t} tail off to complete silence during {b}
+fade.out	slow fade to zero on {t}, {b}
+fade.out	could we ease the {t} all the way out over {b} so it ends in silence
+fade.out	ramp {t}'s volume down to nothing in {b}
+fade.out	full level to silence on the {t}, spread across {b}
+fade.out	please draw a fade-out on {t} through {b}
+fade.out	by the end of {b} the {t} should have faded to silence
+fade.out	{t} needs to melt away to nothing over {b}
+fade.out	automate the {t} volume to silence over {b}
+fade.out	use {b} to fade the {t} away completely
+fade.out	would you mind fading {t} right down to silence across {b}?
+fade.out	gradual fade to silence, {t}, {b}
+fade.out	bring the {t}'s fader slowly down to off during {b}
+fade.out	{b} is where the {t} should fade out
+fade.out	make the {t} get quieter and quieter through {b} till you can't hear it
+fade.out	the end of the {t} feels abrupt, so fade it out over {b}
+fade.out	in {b}, smoothly fade {t} until there's nothing left
+fade.out	stick a fade-out on the {t} for {b}, mate
+fade.out	I want {t} gone by the end of {b}, but as a gradual fade, not a hard stop
+fade.out	dissolve {t} into silence across {b}
+fade.out	wind the {t} down to silent over the length of {b}
+fade.out	what if {t} slowly faded to silence in {b}? do that
+fade.out	put a long fade on the {t} so it reaches silence at the end of {b}
+fade.out	{t} out, slow fade, over {b}
+fade.out	during {b} pull {t} down bit by bit to total silence
+fade.out	let's say goodbye to the {t} with a fade to nothing through {b}
+fade.in	fade {t} in over {b}
+fade.in	bring the {t} up from silence across {b}
+fade.in	{b}: {t} fades in from nothing
+fade.in	start the {t} silent and let it swell to full level over {b}
+fade.in	can you fade in the {t} during {b}?
+fade.in	{t} fade-in, {b}
+fade.in	I'd like {t} to creep in from nothing through {b}
+fade.in	the {t} comes in way too suddenly, fade it in across {b}
+fade.in	have the {t} emerge slowly out of silence in {b}
+fade.in	from zero up to its normal level, gradually, on {t} in {b}
+fade.in	over {b}, raise the {t} smoothly from silence to where it sits now
+fade.in	ramp {t}'s volume up from nothing during {b}
+fade.in	could we ease the {t} in from silence over {b}
+fade.in	please draw a fade-in on the {t} through {b}
+fade.in	use {b} to fade {t} up from silent
+fade.in	silence to full on the {t}, spread across {b}
+fade.in	automate a fade from silence on {t} over {b}
+fade.in	let the {t} rise out of nowhere across {b}, nice and slow
+fade.in	would you mind fading {t} up from nothing across {b}?
+fade.in	{b} is where the {t} should fade in
+fade.in	{t} should be inaudible at the start of {b} and fully in by the end, as a smooth fade
+fade.in	gradual entrance for {t} from silence, {b}
+fade.in	slide the {t} fader up from off over the course of {b}
+fade.in	make {t} grow from silence through {b}
+fade.in	stick a fade-in on the {t} for {b}
+fade.in	instead of a hard entry, have {t} fade in during {b}
+fade.in	in {b}, slowly introduce the {t} from total silence
+fade.in	sneak {t} in with a long fade from zero over {b}
+fade.in	{t} in, slow fade from nothing, over {b}
+fade.in	what about the {t} fading in from silence across {b}? go for it
+fade.in	during {b} bring {t} in bit by bit, starting from nothing
+fade.in	I want to hear the {t} swell up from silence over {b}
+fade.in	let {t} bloom from silent to full through {b}
+fade.in	put a fade at the front of the {t} so it climbs from silence during {b}
+fade.in	ease in {t} from zero volume, {b}
+fade.to	fade {t} to -{n} dB over {b}
+fade.to	ramp the {t} to minus {n} dB across {b}
+fade.to	{t} slowly to -{n}dB, {b}
+fade.to	over {b}, ease {t} to minus {n} decibels
+fade.to	glide the {t} level to -{n} dB during {b}
+fade.to	automate {t}'s volume to reach -{n} dB by the end of {b}
+fade.to	can you gradually bring the {t} to minus {n} dB through {b}?
+fade.to	{b}: gradual move to -{n} dB on the {t}
+fade.to	I'd like the {t} to settle slowly at -{n} dB over the course of {b}
+fade.to	-{n} dB by the end of {b} for the {t}, as a slow ramp
+fade.to	don't jump, slide {t} to minus {n} dB smoothly across {b}
+fade.to	let {t} drift to -{n}dB over {b}
+fade.to	slow fade on {t}, landing at minus {n} dB, in {b}
+fade.to	could we have the {t} ease its way to -{n} dB during {b} please
+fade.to	draw a volume ramp on {t} through {b} that ends at -{n} dB
+fade.to	by the time {b} finishes, {t} should have glided to minus {n}
+fade.to	the {t} is too static, so automate it to -{n} dB gradually over {b}
+fade.to	use {b} to fade the {t} to minus {n} decibels
+fade.to	in {b}, take {t} steadily to -{n} dB, no sudden step
+fade.to	partial fade on the {t}, not to silence, just to -{n} dB, across {b}
+fade.to	smoothly move the {t} fader to -{n} dB through {b}
+fade.to	{t}, long fade to -{n}, {b}
+fade.to	would you slowly work the {t} to minus {n} dB across {b}?
+fade.to	gradual level change on {t} during {b}, target -{n} dB
+fade.to	bit by bit over {b}, get the {t} to minus {n} dB
+fade.to	have {t}'s volume glide to -{n} decibels in {b}
+fade.to	set up a slow ramp for the {t} over {b}, finishing on minus {n} dB
+fade.to	make the {t} fade across {b} and stop at -{n} dB
+fade.to	I want a smooth ride on the {t} fader to minus {n} dB over {b}
+fade.to	stretch the change out over {b}: {t} to -{n} dB
+fade.to	ease {t} into minus {n} dB during {b}
+fade.to	{b}, {t} volume automation, gentle slope to -{n}dB
+fade.to	the level shift on {t} should happen gradually in {b} and end up at -{n} dB
+fade.to	how about the {t} slowly heading to minus {n} dB through {b}? please add it
+fade.to	fade, don't cut: {t} at -{n} dB when {b} ends
+fade.to	through {b} move the {t} gently until it sits at -{n} dB
+fade.to	transition {t} to minus {n} dB little by little across {b}
+fade.to	nudge {t} along slowly in {b} till it hits -{n} dB
+fade.to	target minus {n} dB on the {t}, reached with a fade over {b}
+fade.to	please ramp volume on {t} during {b} so it arrives at -{n} dB
+fade.to	take all of {b} to bring {t} to -{n} dB
+fade.to	slow-ride the {t} to minus {n} over {b}
+fade.to	a graceful fade to -{n} decibels on the {t}, over {b} please
+fade.to	spread over {b}, {t} creeps to minus {n} dB
+fade.to	write in a gradual fade for {t}: {b}, final level -{n} dB
+fade.fromto	fade {t} from -{m} dB to -{n} dB over {b}
+fade.fromto	{t}: -{m} to -{n} dB across {b}
+fade.fromto	ramp the {t} from minus {m} to minus {n} dB during {b}
+fade.fromto	start the {t} at -{m} dB and glide to -{n} dB through {b}
+fade.fromto	over {b}, move {t} smoothly from minus {m} dB to minus {n} dB
+fade.fromto	can you automate {t} from -{m}dB to -{n}dB in {b}?
+fade.fromto	{b}, {t} volume, minus {m} gliding to minus {n} decibels
+fade.fromto	I want the {t} sitting at -{m} dB when {b} starts and at -{n} dB when it ends, with a smooth ramp between
+fade.fromto	draw a line on {t}'s volume from -{m} dB to -{n} dB across {b}
+fade.fromto	slow slide on the {t}, minus {m} dB into minus {n} dB, over {b}
+fade.fromto	begin at minus {m}, finish at minus {n} dB, that's the fade I need on {t} in {b}
+fade.fromto	please ease the {t} between -{m} dB and -{n} dB over the length of {b}, starting from the first value
+fade.fromto	-{m} dB to -{n} dB, {t}, gradual, {b}
+fade.fromto	during {b} have the {t} travel from minus {m} decibels to minus {n} decibels
+fade.fromto	{b} should open with {t} at -{m} dB and close with it at -{n} dB, fading all the way
+fade.fromto	could the {t} go gradually from -{m} to -{n} dB over {b}
+fade.fromto	put {t} at minus {m} dB, then let it drift to minus {n} dB across {b}
+fade.fromto	volume automation for the {t} through {b}: start -{m} dB, end -{n} dB
+fade.fromto	the {t} feels flat in {b}, so ride it from -{m} dB to -{n} dB
+fade.fromto	use {b} to take {t} gradually from minus {m} dB to minus {n} dB
+fade.fromto	write a fade on the {t}, {b}, going -{m}dB to -{n}dB
+fade.fromto	make {t}'s level sweep from -{m} dB until it reaches -{n} dB at the end of {b}
+fade.fromto	in {b} I'd like a steady ramp on {t} out of minus {m} and into minus {n} dB
+fade.fromto	glide {t}, first -{m} dB, last -{n} dB, over {b}
+fade.fromto	let the {t} fader crawl from minus {m} dB to minus {n} dB for the whole of {b}
+fade.fromto	would you fade {t} across {b}, with -{m} dB as the starting level and -{n} dB as the final one?
+fade.fromto	set a two-point fade on the {t} in {b}: minus {m} dB, then minus {n} dB
+fade.fromto	from -{m} dB, slowly bring {t} to -{n} dB through {b}
+fade.fromto	smooth volume change, {b}, {t} leaves minus {m} dB and lands on minus {n} dB
+fade.fromto	have {t} fade over {b}, -{m} decibels at the top, -{n} decibels at the bottom
+fade.pan	sweep {t}'s pan from -{p} to {p} over {b}
+fade.pan	pan the {t} left to right across {b}, -{p} to {p}
+fade.pan	{t} pan automation, {b}, -{p} gliding to {p}
+fade.pan	over {b}, move {t} from {p} left to {p} right
+fade.pan	can you make the {t} drift across the stereo field in {b}, starting at -{p} and ending at {p}?
+fade.pan	{b}: {t} pans slowly from -{p} to {p}
+fade.pan	I'd like the {t} to travel from the left at -{p} to the right at {p} during {b}
+fade.pan	start {t} panned at -{p} and slide it over to {p} by the end of {b}
+fade.pan	auto-pan style move on the {t}, one pass only, -{p} to {p}, through {b}
+fade.pan	let {t} wander from left to right in {b}, pan minus {p} up to {p}
+fade.pan	use {b} to sweep the {t} across the speakers, from {p} left to {p} right
+fade.pan	draw pan automation on {t} from -{p} to {p} across {b}
+fade.pan	the {t} is stuck in one spot, so pan it gradually from -{p} to {p} over {b}
+fade.pan	during {b} please glide the {t}'s panning from minus {p} to {p}
+fade.pan	left-to-right pan sweep, {t}, -{p} to {p}, {b}
+fade.pan	have {t} begin {b} at pan -{p} and finish at pan {p}, moving smoothly
+fade.pan	could we ramp the pan on the {t} through {b}? -{p} first, {p} last
+fade.pan	-{p} to {p} on {t}'s pan knob, gradually, in {b}
+fade.pan	make the {t} fly from the left speaker side to the right, -{p} to {p}, for {b}
+fade.pan	automate {t} so its position crosses from -{p} over to {p} in {b}
+mute	mute {t}
+mute	the {t} track can go on mute, please
+mute	silence the {t}
+mute	{t} off
+mute	turn {t} off
+mute	kill the {t}
+mute	I don't want to hear the {t} at all
+mute	can you mute {t}?
+mute	{t}: mute
+mute	let me hear the song without the {t}
+mute	shut the {t} up
+mute	take {t} out of the mix, just mute it
+mute	switch off the {t} track
+mute	put {t} on mute
+mute	no more {t}, mute it for the whole song
+mute	the {t} is getting on my nerves, mute it
+mute	could you silence {t} for now
+mute	mute button on the {t}
+mute	{t} should be silent from start to finish
+mute	hit mute on {t}
+mute	get the {t} muted
+mute	let's try it with {t} muted
+mute	I'd like the {t} silenced throughout
+mute	lose the {t} for the moment, mute the whole track
+mute	would you please turn the {t} track off
+mute	{t} muted, thanks
+mute	hush the {t}
+mute	make {t} silent
+mute	what does it sound like with no {t}? mute it for me
+mute	the {t} channel wants muting
+mute	stop the {t} from sounding
+mute	the {t} isn't working, switch it off
+mute	everything but the {t}, so mute that one
+mute	keep the {t} quiet for the entire track, as in fully muted
+mute	disable {t}'s output
+mute	mute the entire {t} track
+mute	go ahead and mute {t} while I listen to the rest
+mute	{t}, silence, whole song
+mute	have {t} not play at all
+mute	cut the sound on the whole {t} track, mute style
+mute	give me a break from the {t}, mute it
+mute	I need the {t} off right now
+mute	flip the {t} mute on
+mute	please leave the {t} silent all the way through
+mute	can we drop {t} from the mix entirely by muting it
+mute	zero sound from the {t}, please
+mute	time to mute {t}
+mute	set {t} to muted
+mute	pull the plug on {t}, mute the lot
+mute	is it better without {t}? turn that track off so I can check
+unmute	unmute {t}
+unmute	please get the {t} unmuted
+unmute	turn the {t} back on
+unmute	{t} on again
+unmute	bring back the {t}, it's muted
+unmute	can I hear {t} again? take the mute off
+unmute	{t}: unmute
+unmute	switch {t} back on
+unmute	take the {t} off mute
+unmute	I miss the {t}, unmute it
+unmute	lift the mute on {t}
+unmute	the {t} shouldn't be muted any more
+unmute	let {t} play again
+unmute	could you un-silence the {t}
+unmute	why is the {t} still muted? turn it on
+unmute	put the {t} track back in the mix, no more mute
+unmute	mute off for {t}
+unmute	okay, {t} can come back now, unmute
+unmute	get the {t} sounding again
+unmute	re-enable {t}
+unmute	I'd like the muted {t} audible again, please
+unmute	clear the mute on the {t}
+unmute	undo the mute on {t}
+unmute	release {t} from mute, thanks
+unmute	let's have the {t} track back on
+mute.bars	mute {t} in {b}
+mute.bars	mute the {t} for {b} only
+mute.bars	{b}: mute {t}
+mute.bars	silence the {t} during {b}
+mute.bars	{t} muted across {b}
+mute.bars	over {b}, keep {t} silent
+mute.bars	can you mute the {t} just in {b}?
+mute.bars	I want no sound from {t} in {b}, so mute it there
+mute.bars	turn {t} off for {b}, then back on
+mute.bars	put the {t} on mute through {b}
+mute.bars	{t} should be quiet as a mouse in {b}, fully muted
+mute.bars	automate a mute on the {t} for {b}
+mute.bars	only in {b}, silence {t}
+mute.bars	leave the {t} playing everywhere except {b}, mute it there
+mute.bars	{b} would hit harder with the {t} muted, please do that
+mute.bars	hush the {t} in {b}
+mute.bars	could {t} be muted for the length of {b}
+mute.bars	temporary mute, {t}, {b}
+mute.bars	the {t} gets in the way during {b}, mute that bit
+mute.bars	have the {t} go silent for {b} and return afterwards
+mute.bars	{t} mute on in {b}, off after
+mute.bars	switch the {t} off during {b}
+mute.bars	no {t} in {b}, just mute it
+mute.bars	let's hear {b} with {t} muted
+mute.bars	please mute {t} from the start to the end of {b}
+mute.bars	kill the sound of the {t} for {b}, using mute
+mute.bars	make {t} silent across {b} but nowhere else
+mute.bars	I'd rather not hear the {t} in {b}, could you mute it
+mute.bars	shush {t} for {b}
+mute.bars	the {t} needs a mute over {b}
+mute.bars	hold {t} on mute throughout {b}
+mute.bars	hit mute on the {t} when {b} begins and release it when it ends
+mute.bars	in {b} the {t} wants to be muted
+mute.bars	for {b}, and only then, {t} goes on mute
+mute.bars	give {t} a rest in {b}, muted please
+cut	cut {t} in {b}
+cut	delete the {t} clips in {b}
+cut	remove {t} from {b}
+cut	{b}: delete {t}
+cut	strip the {t} out of {b}
+cut	clear {t} across {b}
+cut	empty out the {t} track in {b}
+cut	can you take the {t} out of {b}?
+cut	get rid of the {t} part in {b}
+cut	erase what {t} plays in {b}
+cut	no {t} clips in {b}, delete them
+cut	I want {b} emptied on the {t} track
+cut	chop the {t} out during {b}
+cut	the {t} clutters {b}, so remove its clips there
+cut	wipe {t} over {b}
+cut	could you delete everything on the {t} in {b} please
+cut	leave a hole in the {t} at {b}, clips removed
+cut	{t} clips gone from {b}
+cut	slice out {b} from the {t} track and leave it empty
+cut	bin the {t} in {b}
+cut	please clear the {t}'s part for {b}
+cut	take away the {t} clips across {b}
+cut	{b} doesn't need {t}, cut it
+cut	pull {t}'s clips out of {b}
+cut	let's lose the {t} part in {b}, delete it
+cut	trim the {t} so there's nothing on it in {b}
+cut	remove the bit where {t} plays in {b}
+cut	scrap the {t} in {b}, clips and all
+cut	I'd like the {t} part cut from {b}
+cut	delete {b} on {t}
+cut	make {b} blank for the {t}, no clips at all
+cut	would you strip {t}'s clips from {b}
+cut	throw out whatever the {t} has in {b}
+cut	the {t} section in {b} can go, delete it
+cut	drop the {t} clips from {b}
+cut	over {b}, cut the {t} part out
+cut	rip out the {t} for {b}
+cut	{t}, {b}, remove
+cut	tidy up {b} by removing the {t} clips
+cut	hack the {t} out of {b} completely
+move	move {t} in {b} to {g}
+move	move the {t} clips from {b} to {g}
+move	{t}: shift {b} to {g}
+move	take the {t} part in {b} and move it to {g}
+move	can you slide what {t} plays in {b} over to {g}?
+move	the {t} part in {b} belongs at {g}, move it
+move	I'd like the {t} from {b} to start at {g} instead
+move	relocate {t}'s clips in {b} to {g}
+move	{b} of the {t} should sit at {g}, not where it is now
+move	pick up {t} from {b} and drop it at {g}
+move	drag the {t} in {b} to {g}
+move	cut {t} from {b} and paste it at {g}
+move	please move whatever the {t} does in {b} so it begins at {g}
+move	shift the {t} section, {b}, over to {g}
+move	{g} is where the {t} from {b} should go, move it there
+move	the {t} comes at the wrong time, so move {b} to {g}
+move	could we push {t}'s part from {b} to {g}
+move	transfer the {t} clips, {b}, to {g}, leaving the old spot empty
+move	let's have the {t} happen at {g} rather than in {b}
+move	bump the {t} bit in {b} to {g}
+move	{t}, {b}, move to {g}
+move	reposition {b} on the {t} track to {g}
+move	instead of {b}, play that {t} part at {g}
+move	grab the {t} in {b} and stick it at {g}, nothing left behind
+move	to {g}, please, with the {t} part that's in {b}
+move	I put the {t} in {b} but it should be at {g}, fix that
+move	swing the {t} part over from {b} to {g}
+move	would you move {b} of {t} so that it starts on {g}?
+move	carry the {t} from {b} across to {g} and clear the original place
+move	send {t}'s clips in {b} to a new home at {g}
+copy	copy {t} from {b} to {g}
+copy	copy the {t} clips in {b} to {g}
+copy	{t}: duplicate {b} at {g}
+copy	repeat the {t} part from {b} at {g}
+copy	can you paste what {t} plays in {b} at {g} too?
+copy	I want the {t} from {b} to happen again at {g}
+copy	use the same {t} as {b} at {g}
+copy	duplicate {t}'s part in {b} and put the copy at {g}
+copy	the {t} in {b} is great, let's hear it again from {g}
+copy	at {g}, bring back the {t} part from {b}
+copy	clone the {t} in {b} to {g}
+copy	{b} of {t}, copy to {g}
+copy	reuse the {t} clips from {b} at {g}
+copy	please put a second copy of the {t} from {b} at {g}
+copy	keep {t} in {b} and also place it at {g}
+copy	{g} needs {t}, borrow it from {b}
+copy	have {t} play the {b} part again starting at {g}
+copy	could you double up the {t} section in {b} so it also shows up at {g}
+copy	make {g} a repeat of the {t} from {b}
+copy	take the {t} in {b}, leave it there, and add the same thing at {g}
+copy	copy and paste {t}, {b}, onto {g}
+copy	same {t} again at {g} as in {b}
+copy	whatever the {t} does in {b}, do it at {g} as well
+copy	another go of the {t} part from {b}, this time at {g}
+copy	replicate {b} on the {t} track at {g}
+copy	grab a copy of {t} from {b} and drop it in at {g}
+copy	would you mind repeating {t}'s {b} at {g}?
+copy	{g} feels empty, so copy the {t} over from {b}
+copy	I'd like an extra copy of the {t} in {b} sitting at {g}
+copy	echo the arrangement: {t} from {b} returns at {g}, original stays
+copy	reprise the {t} from {b} at {g}
+copy	stick the {t} from {b} in at {g} too
+copy	let {t} repeat its {b} bit when we get to {g}
+copy	paste {b} of the {t} in at {g}
+copy	from {g}, run the {t} from {b} once more
+copy	the {t} clips in {b} should also be at {g}
+copy	make a duplicate of the {t} for {g}, taken from {b}
+copy	start a copy of {t}'s {b} on {g}
+copy	how about the {t} from {b} again at {g}? copy it over
+copy	both places please: {t} stays in {b} and gets copied to {g}
+tempo.to	set the tempo to {v}
+tempo.to	{v} BPM please
+tempo.to	make it {v} BPM
+tempo.to	tempo {v}
+tempo.to	can we run the whole song at {v} beats per minute?
+tempo.to	change the BPM to {v}
+tempo.to	I want this track at {v} BPM
+tempo.to	put the project tempo on {v}
+tempo.to	let's try {v} for the tempo
+tempo.to	the speed feels wrong, it should be {v} BPM
+tempo.to	song tempo: {v} BPM
+tempo.to	could you switch the tempo over to {v}
+tempo.to	take us to {v} BPM
+tempo.to	this should be a {v} BPM tune, set it to that
+tempo.to	have the click at {v} beats a minute
+tempo.to	lock the song in at {v} BPM
+tempo.to	what does it sound like at {v} BPM? set it so I can hear
+tempo.to	bpm = {v}
+tempo.to	go with {v} as the tempo from now on
+tempo.to	wherever the tempo is now, I need exactly {v} BPM
+tempo.up	speed it up by {v} BPM
+tempo.up	{v} BPM faster
+tempo.up	raise the tempo by {v}
+tempo.up	can you push the tempo up {v} beats per minute?
+tempo.up	add {v} BPM to the song's tempo
+tempo.up	the song drags, make it {v} BPM quicker
+tempo.up	tempo up {v}
+tempo.up	I'd like the whole thing to go faster by {v} BPM please
+tempo.up	bump the BPM up by {v}
+tempo.up	increase tempo, plus {v} BPM
+tempo.up	give it a bit more pace, {v} BPM more than now
+tempo.up	nudge the speed up {v} BPM
+tempo.up	let's play it {v} beats a minute faster than it is
+tempo.up	could the track move along quicker, say {v} BPM on top
+tempo.up	crank the tempo {v} BPM higher
+tempo.down	slow it down by {v} BPM
+tempo.down	{v} BPM slower
+tempo.down	lower the tempo by {v}
+tempo.down	can you bring the tempo down {v} beats per minute?
+tempo.down	take {v} BPM off the song's tempo
+tempo.down	the song feels rushed, make it {v} BPM slower
+tempo.down	tempo down {v}
+tempo.down	I'd like the whole thing more laid back, drop the speed by {v} BPM please
+tempo.down	knock {v} off the BPM
+tempo.down	decrease tempo, minus {v} BPM
+tempo.down	ease the pace, {v} BPM less than now
+tempo.down	pull the speed back {v} BPM
+tempo.down	let's play it {v} beats a minute slower than it is
+tempo.down	could it breathe a little, tempo reduced by {v} BPM
+tempo.down	shave {v} BPM from the tempo
+cannot	put a compressor on {t}
+cannot	compress the {t} 4:1 with a fast attack
+cannot	the {t} is too spiky, squash it with some compression
+cannot	sidechain the {t} to the kick
+cannot	make {t} duck whenever the kick hits
+cannot	can you add that pumping sidechain effect to the pads?
+cannot	stick a limiter on the master
+cannot	limit {t} so it never goes above -1 dB
+cannot	add a brickwall limiter to the {t} with a -0.3 dB ceiling
+cannot	saturate the {t} a bit
+cannot	some warm tape saturation on {t} please
+cannot	distort {t}
+cannot	run the {t} through a fuzz pedal
+cannot	I want the {t} crunchy, add overdrive
+cannot	bitcrush {t} down to 8 bits
+cannot	insert a new reverb plug-in on the {t}
+cannot	load Valhalla on {t}
+cannot	drop a ping-pong delay plug-in on the {t} channel
+cannot	could you add a new delay device to {t}, set to 1/8 dotted
+cannot	create a second reverb return with a shimmer plug-in
+cannot	transpose {t} up 3 semitones
+cannot	take the {t} down an octave
+cannot	pitch {t} up by 7 semitones
+cannot	change the whole song from A minor to C minor
+cannot	{t} is out of tune, fix it
+cannot	autotune the {t}
+cannot	detune {t} by 10 cents
+cannot	quantize {t} to 1/16
+cannot	snap the {t} hits to the grid
+cannot	the {t} timing is sloppy, tighten it up to the beat
+cannot	add 56% swing to the {t}
+cannot	give the drums an MPC groove
+cannot	can we make {t} shuffle more?
+cannot	humanize the {t} timing
+cannot	add a new synth track
+cannot	I need a cowbell track, make one
+cannot	put a fresh bass line in from bar 9
+cannot	create an 808 drum rack and program a beat
+cannot	add a string section to the chorus
+cannot	swap the {t} sound for a Rhodes
+cannot	replace {t} with a different sample
+cannot	change the first note of {t} to a G
+cannot	rewrite the {t} melody so it ends on the root
+cannot	add an extra ghost note to the {t} before beat 4
+cannot	take out every second hit of the {t} pattern
+cannot	put the {t} on steps 1, 5, 9 and 13
+cannot	make the chords in {t} sevenths
+cannot	write a fill for {t} in the last bar
+cannot	{t} should play eighth notes, not sixteenths
+cannot	lower the velocity of the off-beat notes in {t}
+cannot	rename {t} to lead 2
+cannot	call the {t} track something better, like dusty loop
+cannot	can you change the song title to midnight run?
+cannot	export the song as a wav
+cannot	bounce {t} to mp3
+cannot	render stems for every track at 24 bit
+cannot	send me a mixdown of this at 48 kHz
+cannot	export only the {t} as a separate file
+cannot	record a new take on {t}
+cannot	arm the {t} track for recording
+cannot	start recording my mic
+cannot	record 8 bars of guitar
+cannot	turn up the drive knob on {t}'s plug-in
+cannot	set the attack on the {t} synth to 20 ms
+cannot	open the cutoff knob in Serum on {t}
+cannot	switch the {t} synth to preset 12
+cannot	longer release on the {t}'s synth, around 400 ms
+cannot	increase the decay time inside the reverb plug-in to 3 seconds
+cannot	make the oscillator in {t} a saw wave
+cannot	make the song 3 minutes long
+cannot	shorten the whole track by 16 bars
+cannot	extend the song so it ends at bar 128
+cannot	add 8 more bars at the end of the song
+cannot	widen {t}
+cannot	make the {t} mono
+cannot	spread the {t} wider in stereo, about 140%
+cannot	put a chorus effect on the {t} for some width
+cannot	add a noise gate to {t}
+cannot	reverse the {t} sample
+cannot	time-stretch the {t} to half speed
+fade.into	fade the {t} in from silence to -{n} dB over {b}
+fade.into	bring {t} up from nothing to minus {n} dB across {b}
+fade.into	over {b}, have the {t} rise out of silence and land at -{n} dB
+fade.into	{t} from silence to -{n} dB, {b}
+fade.into	let the {t} swell from nothing up to minus {n} dB during {b}
+fade.into	I need {t} creeping in over {b}, starting silent and ending at -{n} dB
+fade.into	{b}: {t} grows from silence to -{n} dB
+fade.into	start the {t} at silence and ease it up to -{n} dB by the end of {b}
+fade.into	can {b} be a slow fade in for {t}, settling at minus {n} dB?
+fade.into	slowly open up the {t} from silence until it sits at -{n} dB, over {b}
+ask.other	don't touch the {t}
+ask.other	don't change {t}, it's perfect
+ask.other	leave the {t} alone
+ask.other	don't lower the {t} by {n} dB
+ask.other	I didn't ask for {t} to go down {n} dB
+ask.other	should the {t} come down {n} dB or is it fine?
+ask.other	why is the {t} {n} dB louder than before?
+ask.other	never mute the {t} again
+ask.other	what would happen if I cut the {t} in {b}?
+ask.other	everything except the {t} down {n} dB
+ask.other	all tracks but {t} should drop {n} dB
+ask.other	was the {t} always muted?

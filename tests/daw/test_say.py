@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ from scripts.score_plain_edits import ASKS, alike, heard_as, made_up
 
 from tests.daw.test_liveset import a_set
 from zpkt.ableton_live import config
-from zpkt.daw import cli, runs, say, words
+from zpkt.daw import cli, runs, say, say_daw, words
 from zpkt.daw.model import Project
 
 GIVEN = json.loads(ASKS.read_text())
@@ -38,7 +39,7 @@ def fade(track: str, param: str, begin: float, end: float, bars: int) -> Op:
 
 
 def told(song: Project, asked: str, *ops: Op) -> list[str]:
-    return say.understood(song, asked, lambda _prompt, _schema: json.dumps({"ops": ops}), "")
+    return say.understood(song, asked, lambda _prompt, _schema: json.dumps({"ops": ops}), "FIRST")
 
 
 # What a model that understands the words would answer: each fader is shown to it at 0 dB, and each stretch from bar 1.
@@ -149,7 +150,7 @@ def test_a_command_without_an_edit_is_refused_by_name(song: Project, asked: str,
 def test_an_answer_that_is_no_json_is_a_question_too(song: Project) -> None:
     for answer in ("", "{}", '{"ops": [{}]}', "sure!"):
         with pytest.raises(say.Unclear, match="other words"):
-            say.understood(song, "lower the hats by 3 dB", lambda *_, answer=answer: answer, "")
+            say.understood(song, "lower the hats by 3 dB", lambda *_, answer=answer: answer, "FIRST")
 
 
 def test_a_change_moves_what_is_drawn_and_a_new_level_does_not_guess(song: Project) -> None:
@@ -233,3 +234,81 @@ def test_two_ways_to_draw_the_same_are_the_same_answer(song: Project) -> None:
 )
 def test_numbers_are_read_from_words(song: Project, asked: str, value: float) -> None:
     assert [(n.value, n.unit, n.way) for n in words.read(song, asked).numbers] == [(value, "db", -1)]
+
+
+# ---- the second form (zpkt.daw.say_daw), trained on zpkt daw's own edits -----------------------------------------------
+
+
+def meant(song: Project, asked: str, *edits: Op) -> list[str]:
+    return say.understood(song, asked, lambda _prompt, _schema: json.dumps({"edits": edits}), "")
+
+
+@pytest.mark.parametrize(
+    ("asked", "edit"),
+    [
+        ("knock a couple of dB off the clap", {"do": "level", "track": "Clap", "by": -2}),
+        ("hats and ride down 2 dB", {"do": "level", "track": "Hats", "by": -2}),
+        ("the ride should sit at minus 15 dB", {"do": "level", "track": "Ride", "to": -15}),
+        ("hats 3 dB in bars 17 to 24", None),
+        ("move the ride 25% to the right", {"do": "pan", "track": "Ride", "side": "right", "far": 25}),
+        ("hard left on the riser", {"do": "pan", "track": "Riser", "side": "left"}),
+        ("send the clap to the reverb at -12 dB", {"do": "send", "track": "Clap", "return": "A-Reverb", "to": -12}),
+        ("no reverb on the kick, send to 0", {"do": "send", "track": "Kick", "return": "A-Reverb", "to": 0}),
+        ("cut 3 dB at 250 Hz on the bass", {"do": "eq", "track": "Bass", "band": "bell", "hz": 250, "db": -3}),
+        ("low pass the ride at 9k", {"do": "eq", "track": "Ride", "band": "lp", "hz": 9000}),
+        ("fade the pad out over bars 89 to 96", {"do": "fade_out", "track": "Pad"}),
+        ("fade the riser in from silence to -6 dB over bars 57 to 64", {"do": "fade_in", "track": "Riser", "to": -6}),
+        ("sweep the acid lead's pan from -0.5 to 0.5 over bars 1 to 16",
+         {"do": "fade_pan", "track": "Acid lead", "from": -0.5, "to": 0.5}),
+        ("mute the clap", {"do": "mute", "track": "Clap"}),
+        ("no hats in bars 1 to 16", {"do": "mute", "track": "Hats"}),
+        ("mute the kick for the last bar before bar 33", {"do": "mute", "track": "Kick"}),
+        ("cut the kick in bar 32", {"do": "cut", "track": "Kick"}),
+        ("copy the clap from bars 9-16 to bar 25", {"do": "copy", "track": "Clap"}),
+        ("move the riser in bars 57 to 64 to bar 49", {"do": "move", "track": "Riser"}),
+        ("repeat the hats of bars 1-4 at bar 5", {"do": "copy", "track": "Hats"}),
+    ],
+)  # fmt: skip
+def test_the_second_form_says_more_kinds_of_edit(song: Project, asked: str, edit: Op | None) -> None:
+    if edit is None:  # the words leave it open, so the model may decide, and here it asks
+        with pytest.raises(say.Unclear, match="by how much"):
+            meant(song, asked, {"do": "ask", "for": "amount"})
+        return
+    want = next(row["want"] for row in GIVEN["asks"] if row["say"] == asked)
+    got = meant(song, asked, edit)
+    assert alike(heard_as(song, got), heard_as(song, want)), got
+
+
+@pytest.mark.parametrize(
+    ("asked", "edits", "why"),
+    [
+        ("lower the hats by 3 dB", [{"do": "level", "track": "Hats", "to": -3}], "new level, or a change"),
+        ("lower the hats by 3 dB", [{"do": "level", "track": "Hats", "by": 3}], "more or less"),
+        ("lower the hats by 3 dB", [{"do": "level", "track": "Hats", "by": -4}], "no number for the level"),
+        ("pan the hats left 0.3", [{"do": "pan", "track": "Hats", "side": "right", "far": 0.3}], "to the left or"),
+        ("copy the clap to bar 25", [{"do": "copy", "track": "Clap"}], "which bars"),
+        ("copy the clap in bars 9 to 16 to bar 25", [{"do": "cut", "track": "Clap"}], "move or a copy"),
+        ("mute the clap and drop the hats 3 dB in bars 17 to 24",
+         [{"do": "mute", "track": "Clap"}, {"do": "level", "track": "Hats", "by": -3}], "only for the bars"),
+        ("speed it up by 5 BPM", [{"do": "tempo", "by": 5}], "from 132 to 137 BPM"),
+        ("compress the bass", [{"do": "cannot"}], "no edit for this"),
+        ("make the hats nicer", [{"do": "ask", "for": "meaning"}], "one change and its amount"),
+    ],
+)  # fmt: skip
+def test_the_second_form_is_held_against_the_words_too(song: Project, asked: str, edits: list[Op], why: str) -> None:
+    with pytest.raises(say.ProjectError, match=why):
+        meant(song, asked, *edits)
+
+
+def test_the_training_data_is_what_the_model_will_be_shown(tmp_path: Path) -> None:
+    ran = subprocess.run(
+        [sys.executable, "scripts/plain_edits/generate.py", "--count", "300", "--valid", "60", "--out", str(tmp_path)],
+        capture_output=True, text=True, check=False, cwd=ASKS.parents[3],
+    )  # fmt: skip
+    assert not ran.returncode, ran.stderr
+    rows = [json.loads(line) for name in ("train", "valid") for line in (tmp_path / f"{name}.jsonl").open()]
+    assert len(rows) == 360
+    for row in rows:
+        system, user, answer = (m["content"] for m in row["messages"])
+        assert system.startswith(say_daw.FIRST) and user
+        assert all(edit["do"] in say_daw.EDITS for edit in json.loads(answer)["edits"])

@@ -61,7 +61,7 @@ class Said:
 
 TOKEN = re.compile(r"[a-z]+|\d+", re.I)
 # Words an order is made of. A track is not named by one of these alone ("Left pad" is, "left" is not).
-PLAIN = frozenset(
+PLAIN = {"chop"} | frozenset(
     [
         "a",
         "an",
@@ -152,8 +152,15 @@ PLAIN = frozenset(
         "gain",
     ]
 )
+DOING = re.compile(
+    r"\b(?:ride|chop|pluck|sweep|stab|lead|loop)\s+(?:it|the|a|an|that|this|my)\b", re.I
+)  # orders, not names
 WHOLE = re.compile(
-    r"\b(?:the\s+)?(?:master|main|whole (?:song|mix|track)|(?<=the )(?:song|mix))(?:\s+(?:bus|out|track))?\b", re.I
+    r"\b(?:the\s+)?(?:master|main|whole (?:song|mix|track))(?:\s+(?:bus|out|track))?\b|(?<!in )\bthe (?:song|mix)\b",
+    re.I,
+)
+NOT_SOUND = re.compile(
+    r"\b(?:tempo|bpm|beats per minute|key|long|longer|shorter|length|minutes|minor|major|title|export)\b", re.I
 )
 
 
@@ -193,6 +200,9 @@ def _find(text: str, names: Sequence[str]) -> list[tuple[int, int, list[str]]]:
                     best = (long, part)
                     break
         long, found = best
+        order = DOING.match(text, spots[i][0])
+        if found and order and long == 1 and not re.search(r"\b(?:the|my|that|this)\s+$", text[: spots[i][0]], re.I):
+            found = []
         if found:
             out.append((spots[i][0], spots[i + long - 1][1], found))
         i += max(long, 1)
@@ -234,8 +244,11 @@ NUMBER = re.compile(
     rf"(?<![\w.])(?P<sign>[+\-\u2212])?\s?(?P<value>\d+(?:\.\d+)?|\.\d+)\s*(?P<unit>{UNIT})?(?![\w%])", re.I
 )
 DOWN = "lower|down|drop|quieter|softer|less|reduce|decrease|pull|cut|dip|attenuate|tuck|slower|slow|under|below|off"
-UP = "raise|up|boost|louder|more|bump|push|lift|increase|hotter|higher|faster|speed|above|give|another|extra"
+UP = "raise|up|boost|louder|bump|push|lift|increase|hotter|higher|faster|speed|above|forward"
 WAYS = re.compile(rf"\b(?:(?P<down>(?:{DOWN})(?:s|ed|ing)?|left)|(?P<up>(?:{UP})(?:s|ed|ing)?|right))\b", re.I)
+WEAK = re.compile(r"\b(?:give|another|extra|add|more)\b", re.I)  # up, when nothing else says a way
+AWAY = re.compile(r"\b(?:take|taking|knock|shave|chop|trim|lose)\b.*\b(?:off|away|out|from)\b", re.I)
+WISHED = re.compile(r"\b(?:than|too)\b", re.I)  # "2 dB louder than I wanted", "2 dB too quiet"
 GOAL = re.compile(r"(?:\b(?:to|at|from|to about|to around|at about|at around|is|be)|=)\s*$", re.I)
 MORE = re.compile(r"\s*(?:louder|quieter|softer|hotter|higher|lower|more|less|up|down|off)\b", re.I)  # right behind it
 FAR = re.compile(r"\b(?:by|another|extra)\s*(?:about\s+|around\s+)?$", re.I)
@@ -262,11 +275,16 @@ def _unit(text: str | None) -> tuple[str, float]:
 def _way(text: str, begin: int, end: int) -> int:
     """Which way the words around a number point: those right behind it first ("3 dB quieter"), else the nearest one
     in front of it, which may stand a clause earlier ("drop the hats and the clap 3 dB")."""
-    if re.search(r"\badd\s*$", text[:begin], re.I):
-        return 1  # "add 2 dB to it", but not "add an EQ, -2 dB"
     behind = SPLIT.split(text[end:], maxsplit=1)[0]
+    if WISHED.search(behind):
+        return 0
     hit = WAYS.search(behind) or next(reversed(list(WAYS.finditer(text[:begin]))), None)
-    return 0 if hit is None else -1 if hit["down"] else 1
+    if hit:
+        return -1 if hit["down"] else 1
+    around = SPLIT.split(text[:begin])[-1] + text[begin:end] + behind
+    if AWAY.search(around):
+        return -1
+    return 1 if WEAK.search(around) and "less" not in around.lower() else 0
 
 
 def _numbers(text: str, held: Sequence[str]) -> list[Number]:
@@ -276,14 +294,16 @@ def _numbers(text: str, held: Sequence[str]) -> list[Number]:
         front, way = text[: m.start()], _way(text, m.start(), m.end())
         clause = SPLIT.split(front)[-1]
         step: bool | None
-        if MORE.match(text[m.end() :]) and not re.search(r"\b(?:from|to)\s*$", front, re.I):
+        if WISHED.search(SPLIT.split(text[m.end() :], maxsplit=1)[0]):
+            step = None
+        elif MORE.match(text[m.end() :]) and not re.search(r"\b(?:from|to)\s*$", front, re.I):
             step = True  # "it should be 2 dB louder"
         elif GOAL.search(front) or re.match(r"\s*send\b", text[m.end() :], re.I):  # "a -18 dB send"
             step = False
         elif FAR.search(front):
             step = True
-        elif m["sign"] and PUT.search(clause) and not WAYS.search(clause):
-            step = False  # "set the hats volume -6 dB"
+        elif m["sign"] == "-":  # "set the hats volume -6 dB" is a level. "hats -6 dB" can be both
+            step = False if PUT.search(clause) and not WAYS.search(clause) else None
         else:
             step = True if way or m["sign"] else None
         if m["sign"]:
@@ -309,13 +329,16 @@ PART = re.compile(
 def _places(text: str, bars: int) -> tuple[str, list[tuple[int, int]], int | None]:
     """The text with each place written as "bars 17 to 24", the places, and the bar something is moved to."""
     places: list[tuple[int, int]] = []
+    lone: dict[tuple[int, int], int] = {}  # places that only one bar was named for
 
-    def put(first: float, last: float) -> str:
+    def put(first: float, last: float, one: bool = False) -> str:
         if first > bars:
             raise Unclear(f"bar {first:g} is after the song's end: it has {bars} bars")
         if not 1 <= first <= last:
             raise Unclear(f"bars {first:g} to {last:g} are no stretch of the song")
         places.append((int(first), int(min(last, bars))))
+        if one:
+            lone[places[-1]] = int(first)
         return f"bars {places[-1][0]} to {places[-1][1]}"
 
     goal: list[int] = []
@@ -335,7 +358,7 @@ def _places(text: str, bars: int) -> tuple[str, list[tuple[int, int]], int | Non
         (rf"\bbars?\s+(\d+){TO}(?:bar\s+)?(\d+)\b", lambda m: put(int(m[1]), int(m[2]))),
         (
             r"\bfrom bar\s+(\d+)(?:\s+(?:on|onwards?|to the end|until the end))?\b",
-            lambda m: "in " + put(int(m[1]), bars),
+            lambda m: "in " + put(int(m[1]), bars, True),
         ),
         (r"\bafter bar\s+(\d+)\b", lambda m: "in " + put(int(m[1]) + 1, bars)),
         (r"\b(?:until|till|up to|before) bar\s+(\d+)\b", lambda m: "in " + put(1, int(m[1]) - 1)),
@@ -345,8 +368,15 @@ def _places(text: str, bars: int) -> tuple[str, list[tuple[int, int]], int | Non
         text = re.sub(pattern, lambda m, write=write: done + write(m).replace("bar", done), text, flags=re.I)  # type: ignore[misc]
     onto = r"(?:to|at)" if re.search(r"\b(?:move|copy|repeat|duplicate|paste|shift)\b", text, re.I) else "to"
     text = re.sub(rf"\b{onto} bar\s+(\d+)\b", lambda m: aim(m).replace("bar", done), text, flags=re.I)
-    text = re.sub(r"\bbar\s+(\d+)\b", lambda m: put(int(m[1]), int(m[1])).replace("bar", done), text, flags=re.I)
+    text = re.sub(r"\bbar\s+(\d+)\b", lambda m: put(int(m[1]), int(m[1]), True).replace("bar", done), text, flags=re.I)
     text = text.replace(done + "in ", "in ").replace(done + done, "bar").replace(done, "bar")
+    if len(places) == 2 and not goal and len(alone := [p for p in places if p in lone]) == 1:
+        # "the same hats again at bar 33 as in bars 17 to 24"
+        text = re.sub(rf"\b(?:in )?bars {alone[0][0]} to {alone[0][1]}\b", f"at bar {lone[alone[0]]}", text).replace(
+            "at at ", "at "
+        )
+        places.remove(alone[0])
+        goal.append(lone[alone[0]])
     return text, places, goal[0] if goal else None
 
 
@@ -362,6 +392,7 @@ def read(project: Project, asked: str) -> Said:
     text = SPELLED.sub(lambda m: f"{COUNT[m[1].lower()] + (0.5 if m[2] else 0):g}", text)
     text = re.sub(r"\bminus\s+(?=\d)", "-", text, flags=re.I)
     text = re.sub(rf"(\d+)(\s+(?:{UNIT}))\s+and a half\b", r"\1.5\2", text, flags=re.I)
+    text = re.sub(r"\bbeats (?:per|a) minute\b", "BPM", text, flags=re.I)
     places_text, places, goal = _places(text, bars)
 
     tracks = [t for t in project.tracks if t["kind"] != "main"]
@@ -373,8 +404,9 @@ def read(project: Project, asked: str) -> Said:
         at = found[1]
     rest += places_text[at:]
     whole = next((t["name"] for t in project.tracks if t["kind"] == "main"), None)
-    if whole and not set(held) - sends and WHOLE.search(rest):
-        rest = WHOLE.sub(chr(MARK + len(held)), rest, count=1)
+    song = WHOLE.search(rest) if whole and not NOT_SOUND.search(rest) else None
+    if whole and song and (re.search("master|main", song[0], re.I) or not set(held) - sends):
+        rest = rest[: song.start()] + chr(MARK + len(held)) + rest[song.end() :]
         held.append(whole)
     if not places and (part := PART.search(rest)):
         raise Unclear(f"a project does not know where {part[0]!r} is. Say the bars, as in: bars 33 to 48")
@@ -389,7 +421,7 @@ def read(project: Project, asked: str) -> Said:
         return m[1]
 
     rest = LIST.sub(first, rest)
-    bare = re.sub(r"\bbars \d+ to \d+|\bto bar \d+", " ", rest)
+    bare = re.sub(r"\bbars \d+ to \d+|\b(?:to|at) bar \d+", " ", rest)
     named = [name for name in dict.fromkeys(held) if name not in sends]
     return Said(
         asked, re.sub(A, lambda m: held[ord(m[0]) - MARK], rest), named, alike,

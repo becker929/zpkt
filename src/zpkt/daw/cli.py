@@ -299,8 +299,6 @@ def _say(args: argparse.Namespace) -> int:
 
     rig, project, began = config.rig(), _current(args.project), time.perf_counter()
     model = say.local(args.model or rig.edit_model, rig.edit_model_runner, args.device)
-    if not rig.edit_model_prompt:
-        raise ProjectError("edit_model_prompt in rig.toml is empty: the model needs the sentence it was trained with")
     made = say.understood(project, " ".join(args.words), model, rig.edit_model_prompt)
     print(f"understood in {time.perf_counter() - began:.2f} s:" + "".join(f"\n  {line}" for line in made), flush=True)
     code = 0

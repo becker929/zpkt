@@ -357,12 +357,18 @@ would. A sentence that leaves something open is turned down, with what to add.
 
 The model only says what kind of edit is meant. Plain code reads the tracks, the numbers and the bars, does every sum,
 and refuses an answer that says more or less than the sentence. The model is shown each fader at 0 dB, so it cannot do
-the sums. Levels, pans, the first two sends, a new EQ and fades work. The model has no command for muting, or for
-moving and cutting clips. zpkt daw has no edit for a tempo, a compressor or a knob's new value. Those are refused by
-name.
+the sums. zpkt daw has no edit for a tempo, a compressor or a knob's new value. Those are refused by name.
 
-No model comes with zpkt. It is a GGUF file for llama.cpp (`brew install llama.cpp`), trained on edits to the song spec
-of `zpkt.engine`. Three settings in `rig.toml` name it: `edit_model`, `edit_model_prompt` and `edit_model_runner`.
+No model comes with zpkt. It is a GGUF file for llama.cpp (`brew install llama.cpp`). Three settings in `rig.toml` name
+it: `edit_model`, `edit_model_prompt` and `edit_model_runner`. There are two forms to train one on:
+
+- **The song spec's (`say.py`).** The commands are edits to the song spec of `zpkt.engine`. `edit_model_prompt` is the
+  sentence that the model was trained with. It has levels, pans, the first two sends, a new EQ and fades.
+- **zpkt daw's own (`say_daw.py`).** It is used when `edit_model_prompt` is empty. It adds muting, and cutting, moving
+  and copying bars. The model can also say that a sentence is unclear, or asks for something there is no edit for.
+
+`scripts/plain_edits/generate.py` writes training data for the second form. It fills the patterns of `patterns.tsv` with
+made-up songs, and tries every answer through the same code. No test sentence's wording is in it.
 
 `scripts/score_plain_edits.py` tries the model on the sentences of `tests/daw/data/plain_asks.json`. It counts right
 answers, refusals and wrong edits. `scripts/time_plain_edits.py` times a sentence from Enter to the sound.
@@ -1128,7 +1134,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `tidy` | what a project's folder may keep: the cache's budget, old trip folders, old references |
 | `places` | where a project's cache and trip files live: its own folder, or the rig's fast disk |
 | `edits` | edits to a project and the variants of a render |
-| `say`, `words` | an edit in plain words, read by a small model and by plain code |
+| `say`, `say_daw`, `words` | an edit in plain words, read by a small model and by plain code |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |

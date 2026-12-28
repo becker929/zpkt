@@ -185,7 +185,7 @@ class Step:
     """One edit that was understood. `to` is a new value and `by` a change of the old one: dB for "volume" (and for a
     send with `db`), -1 to 1 for "pan"."""
 
-    do: str  # volume, pan, send, fade or eq
+    do: str  # volume, pan, send, fade, eq, mute, unmute, cut, move or copy
     track: str
     to: float | None = None
     by: float | None = None
@@ -195,6 +195,8 @@ class Step:
     begin: float | None = None  # of a fade: where it comes from, when the sentence says so
     what: str = "volume"  # what a fade moves
     band: str = ""  # of an EQ: the words `edits` has for it
+    back: str = ""  # a send's return, by its name instead of its number
+    goal: int | None = None  # the bar that something is moved or copied to
 
 
 KINDS = {"volume": ("db", ""), "pan": ("%", ""), "send": ("db", "%", ""), "hz": ("hz", ""), "gain": ("db",)}
@@ -412,9 +414,9 @@ def _fade(asked: _Asked, op: dict[str, Any], place: tuple[int, int] | None) -> S
     return Step("fade", track, to=values[1], by=by, begin=values[0], bars=place, send=send, db=db, what=what)
 
 
-def _whole(said: Said, asked: _Asked, made: Sequence[Step]) -> None:
-    """Is all that the sentence says in what was understood?"""
-    if said.words & {"don't", "dont", "not", "except", "without", "unless", "undo"}:
+def _whole(said: Said, asked: _Asked, made: Sequence[Step], negated: bool = True) -> None:
+    """Is all that the sentence says in what was understood? `negated`: the model does not know "don't"."""
+    if negated and said.words & {"don't", "dont", "not", "except", "without", "unless", "undo"}:
         raise Unclear("say only what should change, one edit at a time")
     missing = [name for name in said.tracks if name not in {step.track for step in made}]
     if missing:
@@ -422,9 +424,11 @@ def _whole(said: Said, asked: _Asked, made: Sequence[Step]) -> None:
     if asked.left:
         n = asked.left[0]
         raise Unclear(f"what is the {n.value:g}{' ' + n.unit if n.unit else ''} for? Say one edit at a time")
-    if said.goal is not None:
-        raise CannotYet("the model does not know how to move or copy bars yet")
-    if any(sum((s.do, s.track, s.send) == (o.do, o.track, o.send) for o in made) > 1 for s in made):
+    if said.goal is not None and not any(step.goal for step in made):
+        raise CannotYet(
+            "the model did not take this for a move or a copy. Say it as in: copy the clap in bars 9 to 16 to bar 25"
+        )
+    if any(sum((s.do, s.track, s.send, s.back) == (o.do, o.track, o.send, o.back) for o in made) > 1 for s in made):
         raise Unclear("two of the edits change the same thing. Say one edit at a time")
 
 
@@ -510,6 +514,27 @@ def _points(points: Sequence[tuple[float, float]], text: Callable[[float], str])
     return " ".join(f"{beat:g}:{text(value)}" for beat, value in kept)
 
 
+def _moved(step: Step) -> str:
+    assert step.bars is not None
+    span = f"{(step.bars[0] - 1) * BAR:g} {step.bars[1] * BAR:g}"
+    return f"{step.track}: {step.do} {span}" + (f" to {(step.goal - 1) * BAR:g}" if step.goal else "")
+
+
+def _switched(project: Project, track: Track, step: Step) -> str:
+    now, new = ("on", "off") if step.do == "mute" else ("off", "on")
+    if (track.get("moves") or {}).get("on"):
+        raise CannotYet(f"{step.track} goes on and off in this song already. zpkt daw say cannot change that yet")
+    if step.bars is None:
+        return f"{step.track}.on={'true' if new == 'on' else 'false'}"
+    begin, end = (step.bars[0] - 1) * BAR, step.bars[1] * BAR
+    points = (
+        ([f"0:{now}"] if begin else [])
+        + [f"{begin:g}:{new}"]
+        + ([f"{end:g}:{now}"] if end < project.end_beat() else [])
+    )
+    return f"{step.track}.on@ {' '.join(points)}"
+
+
 def lines(project: Project, made: Sequence[Step]) -> list[str]:
     """The steps as lines of `zpkt.daw.edits`, with each sum done from the project's own values."""
     out = []
@@ -518,6 +543,11 @@ def lines(project: Project, made: Sequence[Step]) -> list[str]:
         if step.do == "eq":
             out.append(f"{step.track}/+device eq {step.band}")
             continue
+        if step.do in ("mute", "unmute", "cut", "move", "copy"):
+            out.append(_switched(project, track, step) if step.do.endswith("mute") else _moved(step))
+            continue
+        if step.back:
+            step = replace(step, send=1 + [t["name"] for t in project.returns].index(step.back))
         c = _control(track, step)
         new = _new(step, c)
         drawn = [(max(0.0, float(e[0])), float(e[1])) for e in c.drawn]
@@ -551,13 +581,21 @@ def lines(project: Project, made: Sequence[Step]) -> list[str]:
 
 
 def understood(project: Project, asked: str, model: Model, first: str) -> list[str]:
-    """The edit lines a sentence stands for. They are tried on a copy of the project, which stays as it is."""
+    """The edit lines a sentence stands for. They are tried on a copy of the project, which stays as it is. `first` is
+    the first form's opening sentence; without one the model is taken for the second form (zpkt.daw.say_daw)."""
+    from zpkt.daw import say_daw
+
     said = read(project, asked)
     if not said.tracks and not said.words & {"tempo", "bpm", "faster", "slower", "speed"}:
         names = [t["name"] for t in project.tracks if t["kind"] not in ("return", "main")]
         more = f" and {len(names) - 12} more" if len(names) > 12 else ""
         raise Unclear(f"which track? This song has {', '.join(names[:12])}{more}")
-    made = lines(project, steps(said, model(prompt(project, said, first), schema(said)), project.tempo))
+    _place(said)  # two places are asked about before the model is
+    if first:
+        meant = steps(said, model(prompt(project, said, first), schema(said)), project.tempo)
+    else:
+        meant = say_daw.steps(said, model(say_daw.prompt(project, said), say_daw.schema(said)), project.tempo)
+    made = lines(project, meant)
     if any(";" in line for line in made):
         raise CannotYet("a track with ';' in its name cannot be edited this way")
     tried = substitute.edited(project, made, lambda _line: None)
