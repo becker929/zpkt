@@ -28,7 +28,7 @@ from typing import Any
 
 import numpy as np
 
-from zpkt.daw import vst2
+from zpkt.daw import vst2, vst3
 from zpkt.daw.model import Device, Move
 
 BLOCK = 512
@@ -265,9 +265,9 @@ class Hosted:
 class HostedVst2(Hosted):
     transport = True
 
-    def __init__(self, device: Device, state: bytes, rate: int) -> None:
+    def __init__(self, device: Device, state: bytes, rate: int, fx: vst2.Vst2 | None = None) -> None:
         self.rate = rate
-        self.fx = vst2.Vst2(device["path"], rate=rate, block=BLOCK)
+        self.fx = fx or vst2.Vst2(device["path"], rate=rate, block=BLOCK)
         self.name = device["name"]
         self.is_instrument = self.fx.is_synth
         kind = device.get("state_kind", "FBCh")
@@ -345,11 +345,9 @@ class HostedVst2(Hosted):
 class HostedVst3(Hosted):
     transport = True
 
-    def __init__(self, device: Device, state: bytes, rate: int) -> None:
-        from zpkt.daw import vst3
-
+    def __init__(self, device: Device, state: bytes, rate: int, fx: vst3.Vst3 | None = None) -> None:
         self.rate = rate
-        self.fx = vst3.Vst3(device["path"], rate=rate, block=BLOCK, name=device["name"])
+        self.fx = fx or vst3.Vst3(device["path"], rate=rate, block=BLOCK, name=device["name"])
         self.name = device["name"]
         self.is_instrument = self.fx.is_instrument
         if state:
@@ -613,8 +611,16 @@ def open_chain(devices: Sequence[Device], blobs: Path, rate: int) -> list[Hosted
 lender: Callable[[Device, Path, int], Hosted] | None = None  # who has the plug-ins open already (zpkt.daw.keep)
 
 
-def load_device(device: Device, blobs: Path, rate: int) -> Hosted:
-    """A project's device loaded with its state, its plug-ins not yet ready to run (`settle`)."""
+def blank(device: Device, rate: int) -> vst2.Vst2 | vst3.Vst3:
+    """A VST2 or VST3 loaded, and not yet given the state the project holds for it (`load_device` does that)."""
+    if device["kind"] == "vst2":
+        return vst2.Vst2(device["path"], rate=rate, block=BLOCK)
+    return vst3.Vst3(device["path"], rate=rate, block=BLOCK, name=device["name"])
+
+
+def load_device(device: Device, blobs: Path, rate: int, loaded: vst2.Vst2 | vst3.Vst3 | None = None) -> Hosted:
+    """A project's device loaded with its state, its plug-ins not yet ready to run (`settle`). `loaded`: the plug-in
+    is there already (`blank`)."""
     if device.get("parallel") is not None:
         return HostedParallel(device, blobs, rate)
     if device.get("rack") is not None and device["kind"] == "live":
@@ -627,9 +633,11 @@ def load_device(device: Device, blobs: Path, rate: int) -> Hosted:
     if lender is not None and device["kind"] in ("vst2", "vst3"):
         return lender(device, blobs, rate)
     if device["kind"] == "vst2":
-        return HostedVst2(device, state, rate)
+        assert not isinstance(loaded, vst3.Vst3)
+        return HostedVst2(device, state, rate, loaded)
     if device["kind"] == "vst3":
-        return HostedVst3(device, state, rate)
+        assert not isinstance(loaded, vst2.Vst2)
+        return HostedVst3(device, state, rate, loaded)
     if device["kind"] == "au":
         controller = (blobs / device["controller"]).read_bytes() if device.get("controller") else b""
         return HostedPedalboard(device, state, controller, rate)

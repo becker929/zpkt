@@ -70,7 +70,7 @@ from typing import Any
 
 import numpy as np
 
-from zpkt.daw import host
+from zpkt.daw import host, vst2, vst3
 from zpkt.daw.model import Device, Move, sha
 
 BLOCK = host.BLOCK
@@ -393,11 +393,14 @@ def _tell(line: str, word: dict[str, Any]) -> None:
 class Seat:
     """The process that holds the open plug-in, and what it knows of the song."""
 
-    def __init__(self, device: Device, blobs: Path, rate: int, cores: int, book: Path | None) -> None:
+    def __init__(
+        self, device: Device, blobs: Path, rate: int, cores: int, book: Path | None,
+        loaded: vst2.Vst2 | vst3.Vst3 | None = None,
+    ) -> None:  # fmt: skip
         self.device, self.blobs, self.rate, self.cores = device, blobs, rate, max(1, cores)
         self.book = book
         self.name = known_as(device)
-        self.fx = self._open()
+        self.fx = self._open(loaded)
         self.song: Song | None = None
         self.marks: dict[int, tuple[str, bool]] = {}  # frame: its line, and whether its sound is that of `old`
         self.take = 0
@@ -405,7 +408,7 @@ class Seat:
         self.pids: dict[int, int] = {}
         self.used = False  # `fx` has played and is not fresh any more
         self.saved: dict[int, float | None] = {}  # each parameter that was ever moved, as the saved state has it
-        known = noted(book).get(self.name, {})
+        known = {**alike(book, self.name), **noted(book).get(self.name, {})}
         self.forks = known.get("copies") is not False
         self.proven = known.get("copies") is True  # see `_prove`
         self.meets = float(known.get("meets", 0.0))  # after so many seconds a stretch sounded like the one before
@@ -414,8 +417,9 @@ class Seat:
         self.pace = float(known.get("pace", 0.0))  # times real time
         self.lost = int(known.get("lost", 0))  # renders in a row in which no stretch from a mark met the one before
 
-    def _open(self) -> host.Hosted:
-        fx = host.open_device(self.device, self.blobs, self.rate)
+    def _open(self, loaded: vst2.Vst2 | vst3.Vst3 | None = None) -> host.Hosted:
+        fx = host.load_device(self.device, self.blobs, self.rate, loaded)
+        host.settle([fx])
         if isinstance(fx, host.HostedVst3):
             fx.delay = fx.fx.latency  # as its `run` takes it: some plug-ins know it only once they have been run
         return fx
@@ -465,7 +469,7 @@ class Seat:
         if self.forks:
             try:
                 answer = self._render(song, low, min(high, song.total))
-                if self.proven or self._prove(song):
+                if self.forks:
                     return answer
                 raise Stuck(f"a copy of {self.name} sounds different")
             except (Stuck, OSError) as exc:
@@ -510,23 +514,27 @@ class Seat:
             self.fx = self._open()
             self.used = False
 
-    def _prove(self, song: Song) -> bool:
-        """Does a copy of the plug-in sound like the plug-in? Asked once, of its first render that sounds: the plug-in
-        itself plays that as far as `PROOF_S` past the first sound. A copy has no threads but its own, and no plug-in
-        was made with that in mind."""
-        heard = np.flatnonzero(np.abs(song.old).max(axis=0) > 100 * HEARD)
-        if not len(heard):
-            return True
-        end = min(song.total, (int(heard[0]) + int(PROOF_S * song.rate)) // BLOCK * BLOCK)
-        own = np.zeros_like(song.old)
+    def _own_take(self, song: Song) -> np.ndarray:
+        """What the plug-in itself, and not a copy, plays as far as `PROOF_S` past the first sound that goes into it.
+        The copies are at work meanwhile, so nobody waits for this."""
+        first = min((at for at, _data in song.events), default=0)
+        if song.fed:
+            heard = np.flatnonzero(np.abs(song.input).max(axis=0) > 100 * HEARD)
+            first = int(heard[0]) if len(heard) else 0
+        end = min(song.total, (first + int(PROOF_S * song.rate)) // BLOCK * BLOCK)
+        own = np.zeros((2, song.total), dtype=np.float32)
         self._play(song, own, end)
-        apart = apart_db(own[:, :end], song.old[:, :end])
+        return own[:, :end]
+
+    def _prove(self, song: Song, own: np.ndarray) -> None:
+        """Does a copy of the plug-in sound like the plug-in (`own`)? Asked once for a plug-in as it is set, of its
+        first render that sounds. A copy has no threads but its own, and no plug-in was made with that in mind."""
+        apart = apart_db(own, song.old[:, : own.shape[1]])
         if apart is None:
-            return True
-        self.proven = apart < SAME_DB
+            return
+        self.proven = self.forks = apart < SAME_DB
         if self.book is not None:
             note(self.book, self.name, copies=self.proven)
-        return self.proven
 
     def check(self, rounding: bool = True) -> dict[str, Any]:
         """The song once more, by the plug-in itself and in one piece: how far what is held of it lies from that. A
@@ -633,6 +641,7 @@ class Seat:
         for k, task in enumerate(tasks):
             until = min(ends[k + 1], starts[k + 1] + self._ahead(song)) if k + 1 < len(tasks) else song.total
             self._start(song, k, task, until)
+        own = None if self.proven else self._own_take(song)
         # The first is right: it goes on from what was right. Each next one takes over where it sounds the same.
         on, since, pieces = 0, low, list[Piece]()
         for k in range(1, len(tasks)):
@@ -667,6 +676,8 @@ class Seat:
         pieces.append((on, int(song.into[on]), since, stop))
         back = self._look_back(song, song.new[0], high) if song.done and self.fx.is_instrument else {}
         self._settle(song, pieces, low, stop)
+        if own is not None:
+            self._prove(song, own)
         self._write_book()
         return {"how": "from marks" if exact else "from the start", "from": begin, "to": stop,
                 "stretches": len({piece[0] for piece in pieces}), "cut": len(cuts), "seam_db": round(self.worst, 1),
@@ -819,13 +830,18 @@ class Seat:
         self._forget()
 
 
-def _serve(pipe: Connection, device: Device, blobs: str, rate: int, cores: int, book: str | None) -> None:
-    """The seat's process: open the plug-in, then answer one request at a time until the pipe closes."""
+def _serve(pipe: Connection, device: Device, rate: int, cores: int) -> None:
+    """The seat's process: load the plug-in, be told its settings, then answer one request at a time until the pipe
+    closes."""
     seat: Seat | None = None
+    loaded = None
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # ctrl-C in the terminal is for who asks, who then closes the pipe
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     try:
-        seat = Seat(device, Path(blobs), rate, cores, Path(book) if book else None)
+        with contextlib.suppress(Exception):  # the seat tries once more, and says why it cannot be
+            loaded = host.blank(device, rate)
+        device, blobs, book = pipe.recv()
+        seat = Seat(device, Path(blobs), rate, cores, Path(book) if book else None, loaded)
         pipe.send(("open", {"delay": seat.fx.delay, "instrument": seat.fx.is_instrument, "name": seat.fx.name}))
         while True:
             word, what = pipe.recv()
@@ -845,19 +861,16 @@ def _serve(pipe: Connection, device: Device, blobs: str, rate: int, cores: int, 
 
 
 class KeptPlugin(host.Hosted):
-    """A plug-in in a seat, used like one that is open here."""
+    """A plug-in in a seat, used like one that is open here. Without `blobs` it is a spare: loaded and with no settings
+    yet, which `be` gives it. That is most of the way of opening it, made before anyone waits for it."""
 
     transport = True
 
-    def __init__(self, device: Device, blobs: Path, rate: int, cores: int = 1, book: Path | None = None) -> None:
+    def __init__(self, device: Device, blobs: Path | None, rate: int, cores: int = 1, book: Path | None = None) -> None:
         self.rate, self.name = rate, device["name"]
-        self.moves = device.get("moves") or ()
-        opened = {key: value for key, value in device.items() if key != "moves"}
         ours, theirs = get_context("spawn").Pipe()
         self._pipe = ours
-        self._process = get_context("spawn").Process(
-            target=_serve, args=(theirs, opened, str(blobs), rate, cores, str(book) if book else None), daemon=True
-        )
+        self._process = get_context("spawn").Process(target=_serve, args=(theirs, device, rate, cores), daemon=True)
         self._process.start()
         theirs.close()
         self._open = False
@@ -868,6 +881,18 @@ class KeptPlugin(host.Hosted):
         self._lock = threading.Lock()
         self.last: dict[str, Any] = {}  # how the last render was made
         self.holds = 0  # bytes of sound: the song's input, its output, and twice the room to make a new one, its answer
+        if blobs is not None:
+            self.be(device, blobs, book)
+
+    def be(self, device: Device, blobs: Path, book: Path | None = None) -> None:
+        """Take this device's settings, once."""
+        self.moves = device.get("moves") or ()
+        opened = {key: value for key, value in device.items() if key != "moves"}
+        with contextlib.suppress(OSError):  # it has ended: `wait` says so
+            self._pipe.send((opened, str(blobs), str(book) if book else None))
+
+    def lives(self) -> bool:
+        return self._process.is_alive()
 
     def _answer(self) -> Any:
         try:
@@ -974,6 +999,17 @@ def noted(book: Path | None) -> dict[str, Any]:
         return {}
     known = held.items() if isinstance(held, dict) else ()
     return {name: what for name, what in known if isinstance(what, dict) and what.get("rules") == RULES}
+
+
+def alike(book: Path | None, name: str) -> dict[str, Any]:
+    """What a plug-in may be expected to do because it did so with other settings. Only what cannot make a sound wrong
+    is taken over: how fast it is and how soon it forgets."""
+    kind = name.rsplit(" ", 1)[0]
+    others = [what for other, what in noted(book).items() if other.rsplit(" ", 1)[0] == kind and "pace" in what]
+    if not others:
+        return {}
+    paces = sorted(what["pace"] for what in others)
+    return {"meets": max(what["meets"] for what in others), "pace": paces[len(paces) // 2]}
 
 
 def note(book: Path, name: str, **values: Any) -> None:

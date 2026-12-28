@@ -259,6 +259,15 @@ def test_what_was_learned_outlives_a_torn_file(tmp_path: Path) -> None:
     assert kept.noted(book) == {}  # learned by other rules
 
 
+def test_other_settings_say_how_fast_it_is_and_nothing_of_its_sound(tmp_path: Path) -> None:
+    book = tmp_path / "plugins.json"
+    kept.note(book, "one (vst2) aa", copies=True, jumps=False, meets=1.5, pace=40.0, proofs=3)
+    kept.note(book, "one (vst3) bb", copies=True, jumps=True, meets=9.0, pace=90.0, proofs=3)
+    kept.note(book, "one (vst2) cc", copies=True)
+    assert kept.alike(book, "one (vst2) dd") == {"meets": 1.5, "pace": 40.0}
+    assert kept.alike(book, "two (vst2) dd") == {}
+
+
 def test_a_piece_of_the_output_is_silenced_as_the_whole_is() -> None:
     draw = np.random.default_rng(3)
     size, delay, frames = host.SILENCE_BLOCK, 700, 40 * host.SILENCE_BLOCK
