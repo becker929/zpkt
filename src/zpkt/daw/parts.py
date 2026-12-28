@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.daw import importer, native, plan
-from zpkt.daw.model import Project, ProjectError, sha
+from zpkt.daw.model import Device, Project, ProjectError, Track, TrackKind, sha
 
 TRACK = re.compile(r"^\+track\s+(?P<name>.+?)\s+(?P<kind>audio|midi)(?P<rest>(?:\s+(?:after|out)=.*)?)$")
 DEVICE = re.compile(r"^(?P<track>.+?)/\+device\s+(?P<rest>.+)$")
@@ -49,14 +49,14 @@ def _options(rest: str, names: Sequence[str]) -> dict[str, str]:
     }
 
 
-def _named(project: Project, line: str, name: str) -> dict[str, Any]:
+def _named(project: Project, line: str, name: str) -> Track:
     found = next((t for t in project.data["tracks"] if t["name"] == name), None)
     if found is None:
         raise ProjectError(f"{line!r}: no track {name!r}")
     return found
 
 
-def _family(project: Project, track: dict[str, Any]) -> list[dict[str, Any]]:
+def _family(project: Project, track: Track) -> list[Track]:
     """The track and, for a group, everything in it (members of members too), as they stand in the project."""
     out, ids = [track], {track["id"]}
     for t in project.data["tracks"]:
@@ -66,12 +66,13 @@ def _family(project: Project, track: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def add_track(project: Project, line: str) -> dict[str, Any]:
+def add_track(project: Project, line: str) -> Track:
     """`+track NAME audio|midi [after=TRACK] [out=TRACK|main]`: the new track, put into the project."""
     hit = TRACK.match(line)
     if not hit:
         raise ProjectError(f"{line!r}: write +track <name> audio|midi [after=<track>] [out=<track>|main]")
-    name, kind = hit["name"].strip(), hit["kind"]
+    name = hit["name"].strip()
+    kind: TrackKind = "midi" if hit["kind"] == "midi" else "audio"
     tracks = project.data["tracks"]
     if any(t["name"] == name for t in tracks):
         raise ProjectError(f"{line!r}: there is a track {name!r} already")
@@ -104,7 +105,7 @@ def add_track(project: Project, line: str) -> dict[str, Any]:
         at = next((i for i, t in enumerate(tracks) if t["kind"] in ("return", "main")), len(tracks))
     else:
         at = tracks.index(after) + 1
-    new = {
+    new: Track = {
         "id": max([t["id"] for t in tracks] + [0]) + 1,
         "name": name,
         "kind": kind,
@@ -259,7 +260,7 @@ def _eq(line: str, words: Sequence[str]) -> dict[str, Any]:
     return settings
 
 
-def _hostable(device: dict[str, Any]) -> bool:
+def _hostable(device: Device) -> bool:
     """Can the engine run it itself (whether the rig trusts it yet or not)?"""
     was = plan._trusted
     plan.use_trust(None)
@@ -269,7 +270,7 @@ def _hostable(device: dict[str, Any]) -> bool:
         plan.use_trust(was)
 
 
-def add_device(project: Project, line: str) -> dict[str, Any]:
+def add_device(project: Project, line: str) -> Device:
     """`TRACK/+device ...`: the new device, put into the track's chain."""
     from zpkt.daw.edits import _device
 

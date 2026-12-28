@@ -30,7 +30,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from zpkt.daw import drumrack, host, importer, native, places, plan, workers
-from zpkt.daw.model import Project, ProjectError, fingerprint
+from zpkt.daw.model import AudioClip, Clip, Device, Key, Project, ProjectError, Track, fingerprint
 
 RATE = 44100
 MIXER_FLAGS = (
@@ -94,7 +94,7 @@ EDGE_FADE_S = 0.004  # Live's default fade at a clip's edge
 EDGE_STEP = 32  # Live works the fade out every 32 samples and draws straight lines between
 
 
-def arithmetic_device(device: dict[str, Any]) -> bool:
+def arithmetic_device(device: Device) -> bool:
     """Is this a device of Live's that the engine has its own version of (zpkt.daw.native)?"""
     return device["kind"] == "live" and device.get("native") is not None
 
@@ -106,7 +106,7 @@ def arithmetic(job: dict[str, Any]) -> bool:
     return bool(devices) and all(arithmetic_device(d) for d in devices)
 
 
-def same(thing: dict[str, Any]) -> str:
+def same(thing: Track | Device) -> str:
     """What stands for a track or a device in a fingerprint: its XML, less what Live changes on every save."""
     return str(thing.get("print") or thing["xml"])
 
@@ -147,7 +147,7 @@ def pan_gains(pan: float) -> tuple[float, float]:
     return float(np.cos(angle) * side), float(np.sin(angle) * side)
 
 
-def read_clip(clip: dict[str, Any], rate: int) -> np.ndarray:
+def read_clip(clip: AudioClip, rate: int) -> np.ndarray:
     """The part of the file a plain clip plays, stereo at `rate`, with the clip's gain."""
     import soundfile as sf
 
@@ -220,7 +220,7 @@ def onsets(audio: np.ndarray, rate: int) -> list[int]:
     return out
 
 
-def _sliced(clip: dict[str, Any], at_s: float, frames: int, rate: int, faster: float) -> np.ndarray:
+def _sliced(clip: AudioClip, at_s: float, frames: int, rate: int, faster: float) -> np.ndarray:
     """`frames` frames of a clip in Beats mode at another tempo, from `at_s` in its file, the way Beats mode works:
     nothing is stretched. The file is cut where its sounds start, and each piece plays as it is from the moment its
     start falls on at the song's tempo, until the next one (cut short when the song is faster, silence after it
@@ -243,7 +243,7 @@ def _sliced(clip: dict[str, Any], at_s: float, frames: int, rate: int, faster: f
     return out
 
 
-def _stretched(clip: dict[str, Any], at_s: float, frames: int, rate: int, faster: float) -> np.ndarray:
+def _stretched(clip: AudioClip, at_s: float, frames: int, rate: int, faster: float) -> np.ndarray:
     """`frames` frames of a stretched clip from `at_s` in its file: `faster` times as fast at the clip's pitch,
     by Rubber Band. This is a stand-in for Live's warping (`substitute.applied` asks for it), not a copy of it."""
     import pedalboard
@@ -260,7 +260,7 @@ def _stretched(clip: dict[str, Any], at_s: float, frames: int, rate: int, faster
     return out
 
 
-def free_clip(clip: dict[str, Any], rate: int, tempo: float, frames: int) -> np.ndarray:
+def free_clip(clip: AudioClip, rate: int, tempo: float, frames: int) -> np.ndarray:
     """`frames` frames of a clip the engine plays without being exact to the sample (`importer`: "free"), from the
     first whole sample at or after its start, with the clip's gain: a clip at another pitch, or a warped one,
     looped or not (stretched only where a stand-in for Live's warping was asked for: "stretch"). The frames past
@@ -271,7 +271,9 @@ def free_clip(clip: dict[str, Any], rate: int, tempo: float, frames: int) -> np.
         speed = 2.0 ** (clip["pitch"] / 12.0)
         return _file_span(clip["file"], clip["from_s"] + late * speed, frames, rate, speed) * np.float32(clip["gain"])
     beat = 60.0 / tempo
-    faster = tempo / clip["bpm"]  # seconds of the file in a second of the song: 1 unless the clip is stretched
+    bpm = clip["bpm"]
+    assert bpm is not None  # the importer calls a warped clip free, or stretchable, only when it has one
+    faster = tempo / bpm  # seconds of the file in a second of the song: 1 unless the clip is stretched
     out = np.zeros((2, frames), dtype=np.float32)
     at = clip["from_s"] + (clip["rel"] if clip["loop"] else 0.0)  # in the clip's own beats
     gone = 0.0  # seconds of the clip before this pass of its loop; frame f sounds at `late` + f / rate
@@ -281,7 +283,7 @@ def free_clip(clip: dict[str, Any], rate: int, tempo: float, frames: int) -> np.
         until = frames if not clip["loop"] else min(frames, int(np.ceil((gone + left - late) * rate - 1e-6)))
         until = max(until, frame + 1)
         into = late + frame / rate - gone  # the pass has run this long at its first whole sample
-        begin = clip["at_s"] + at * 60.0 / clip["bpm"] + into * faster
+        begin = clip["at_s"] + at * 60.0 / bpm + into * faster
         if clip.get("stretch"):
             stand_in = _sliced if clip["mode"] == 0 and clip["pitch"] == 0 else _stretched
             out[:, frame:until] = stand_in(clip, begin, until - frame, rate, faster)
@@ -292,7 +294,7 @@ def free_clip(clip: dict[str, Any], rate: int, tempo: float, frames: int) -> np.
     return out * np.float32(clip["gain"])
 
 
-def read_runup(clip: dict[str, Any], rate: int, frames: int) -> np.ndarray:
+def read_runup(clip: AudioClip, rate: int, frames: int) -> np.ndarray:
     """What the clip's file holds just before the part the clip plays: up to `frames` frames at `rate`, with the
     clip's gain; fewer where the file begins. Live plays it under the end of a clip that this one touches."""
     import soundfile as sf
@@ -313,7 +315,7 @@ def read_runup(clip: dict[str, Any], rate: int, frames: int) -> np.ndarray:
     return np.asarray(data[:2, -frames:] * clip["gain"], dtype=np.float32)
 
 
-def expand_notes(clips: Sequence[dict[str, Any]], start: float, end: float) -> list[list[float]]:
+def expand_notes(clips: Sequence[Clip], start: float, end: float) -> list[list[float]]:
     """Every note the MIDI clips play in [start, end), with its beat counted from `start`; loops are played out."""
     out = []
     for clip in clips:
@@ -498,7 +500,7 @@ class Render:
 
     # ---- the graph ---------------------------------------------------------------------------------------------------
 
-    def _job(self, kind: str, deps: Sequence[str], track: dict[str, Any], **params: Any) -> str:
+    def _job(self, kind: str, deps: Sequence[str], track: Track, **params: Any) -> str:
         fp = fingerprint(kind, self._base, list(deps), params.pop("identity", params))
         self.jobs.setdefault(
             fp,
@@ -506,19 +508,20 @@ class Render:
         )
         return fp
 
-    def _input(self, track: dict[str, Any]) -> str | None:
+    def _input(self, track: Track) -> str | None:
         """What arrives at the top of the track's chain: its own clips and everything that plays into it."""
         parts: list[tuple[str, float]] = []
         src = plan.source(track)
         if src == "clips":
             # Only two default edges that meet are crossfaded. A fade drawn on either side keeps the two clips apart:
             # the earlier one fades to nothing at the seam and the later one starts from nothing there.
-            ends = {round(c["end"], 6) for c in track["clips"] if c.get("edge_out", True)}
+            own = [c for c in track["clips"] if c["kind"] == "audio"]  # every clip of the track, as `src` says
+            ends = {round(c["end"], 6) for c in own if c.get("edge_out", True)}
             lead = EDGE_FADE_S * self.tempo / 60.0  # a clip that touches the one before is heard 4 ms early
-            starts = {round(c["start"], 6) for c in track["clips"]}
-            clips = [  # butt: it starts where another ends; Live crossfades the two before the seam
+            starts = {round(c["start"], 6) for c in own}
+            clips: list[AudioClip] = [  # butt: it starts where another ends; Live crossfades the two before the seam
                 {**c, "butt": butt, "met": round(c["end"], 6) in starts}
-                for c in track["clips"]
+                for c in own
                 for butt in [c.get("edge_in", True) and round(c["start"], 6) in ends]
                 if c["end"] > self.start and c["start"] - (lead if butt else 0.0) < self.end
             ]
@@ -557,7 +560,7 @@ class Render:
             return parts[0][0]
         return self._job("mix", [p[0] for p in parts], track, gains=[p[1] for p in parts])
 
-    def _late(self, ret: dict[str, Any], into: dict[str, Any]) -> int:
+    def _late(self, ret: Track, into: Track) -> int:
         """How many samples later than the track's other inputs a return's sound enters the track it plays into
         (zpkt.daw.returns). Live is asked when the project does not know yet."""
         from zpkt.daw import returns
@@ -599,7 +602,7 @@ class Render:
         sf.write(file, audio.T, self.rate, subtype="FLOAT")
         return file
 
-    def pre(self, track: dict[str, Any]) -> str | None:
+    def pre(self, track: Track) -> str | None:
         """The fingerprint of the track's signal after its chain, before its fader (None: the track is silent)."""
         if track["id"] in self._pre:
             return self._pre[track["id"]]
@@ -641,7 +644,7 @@ class Render:
 
     def _stage(
         self,
-        track: dict[str, Any],
+        track: Track,
         stage: dict[str, Any],
         signal: str | None,
         *,
@@ -707,16 +710,14 @@ class Render:
             identity=identity,
         )  # fmt: skip
 
-    def _key(self, key: dict[str, Any]) -> str | None:
+    def _key(self, key: Key) -> str | None:
         """The fingerprint of what a sidechain listens to (None: silence, or a track the set no longer has)."""
         keyed_by = next((t for t in self.project.tracks if t["id"] == key["track"]), None)
         if keyed_by is None:
             return None
         return self.post(keyed_by) if key["tap"] in POST_MIXER_TAPS else self.pre(keyed_by)
 
-    def plugin_check(
-        self, track: dict[str, Any], index: int, probe: str | None = None, takes: int = 2
-    ) -> dict[str, str]:
+    def plugin_check(self, track: Track, index: int, probe: str | None = None, takes: int = 2) -> dict[str, str]:
         """Jobs that run one hosted plug-in of the track both ways on the signal that really reaches it: in our
         host ("ours") and in Live, `takes` times ("live", "live2", "live3": how close Live is to itself). Each
         take waits for the one before, so it is rendered by another load of Live, and every second one is that
@@ -764,7 +765,7 @@ class Render:
             jobs["live" if take == 0 else f"live{take + 1}"] = last
         return jobs
 
-    def post(self, track: dict[str, Any]) -> str | None:
+    def post(self, track: Track) -> str | None:
         """The fingerprint of what the track sends on, after its fader and balance (None: silent)."""
         if track["id"] in self._post:
             return self._post[track["id"]]
@@ -777,7 +778,7 @@ class Render:
         self._post[track["id"]] = signal
         return signal
 
-    def faded(self, track: dict[str, Any], signal: str | None) -> str | None:
+    def faded(self, track: Track, signal: str | None) -> str | None:
         """`signal`, the end of the track's chain, behind the track's fader and balance."""
         if signal and track.get("moves"):  # envelopes on its fader, balance or switch (native.mixer_gains)
             return self._job("fader", [signal], track, volume=track["volume"], pan=track["pan"], moves=track["moves"])
@@ -785,7 +786,7 @@ class Render:
             signal = self._job("fader", [signal], track, volume=track["volume"], pan=track["pan"])
         return signal
 
-    def _refaded(self, track: dict[str, Any], whole: str | None) -> str | None:
+    def _refaded(self, track: Track, whole: str | None) -> str | None:
         """`whole`, a stem of Live's with the fader and balance the set has, as it sounds with the project's: an edit
         of either is made on the stem, as the difference to what Live played. What cannot be made so is said."""
         if whole is None:
@@ -848,7 +849,7 @@ class Render:
             self._playing[fp] = merged
         return self._playing[fp]
 
-    def _whole(self, track: dict[str, Any]) -> str | None:
+    def _whole(self, track: Track) -> str | None:
         """A job that asks Live for the track as one stem, after its fader: what plays into it, every device that
         is on, and its own mixer with the automation, the delay and whatever else the engine does not do itself."""
         src = plan.source(track)
@@ -865,7 +866,7 @@ class Render:
             ident=identity, identity=identity,
         )  # fmt: skip
 
-    def _keys(self, keys: Any) -> list[dict[str, Any]]:
+    def _keys(self, keys: Iterable[Key]) -> list[dict[str, Any]]:
         """What each sidechain of a stage listens to, as fingerprints."""
         out = []
         for key in keys:
@@ -874,13 +875,13 @@ class Render:
             out.append({"track": key["track"], "fp": tap})
         return out
 
-    def reference(self, track: dict[str, Any]) -> str:
+    def reference(self, track: Track) -> str:
         """A job that asks Live for the whole track as saved (clips and every device that is on, fader at 0 dB):
         what `pre` should sound like. Only for a track that starts at its own clips."""
         if plan.source(track) == "none":
             raise ValueError(f"{track['name']} has no clips of its own: Live cannot render it alone")
         active = [d for d in track["devices"] if d["on"] and d["kind"] != "pass"]
-        keys = []
+        keys: list[dict[str, Any]] = []
         for device in active:
             if device.get("key"):
                 keyed_by = self.project.track(device["key"]["track"])
@@ -1035,7 +1036,7 @@ class Render:
             out = self.load(job["deps"][0]) * np.array([[job["left"]], [job["right"]]], dtype=np.float32)
         self.keep(job["fp"], out)
 
-    def _run_up(self, out: np.ndarray, clip: dict[str, Any], first: np.ndarray, at: int) -> None:
+    def _run_up(self, out: np.ndarray, clip: AudioClip, first: np.ndarray, at: int) -> None:
         """Live crossfades two clips that touch, in the 4 ms before the seam: while the earlier clip fades out, the
         later one's file fades in, from what it holds before the clip's first sample (a clip cut in two plays
         through the cut untouched). Where the file begins inside those 4 ms, a straight ramp from nothing at the

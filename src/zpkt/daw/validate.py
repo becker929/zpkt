@@ -22,7 +22,7 @@ from typing import Any
 import numpy as np
 
 from zpkt.daw import importer, plan, trust
-from zpkt.daw.model import Project, sha
+from zpkt.daw.model import Device, Project, Track, sha
 from zpkt.daw.render import LiveDoor, Render, same
 
 RANGE = "range.json"  # in a folder of Live's own export: what was exported
@@ -199,7 +199,7 @@ def tracks(
     return {"results": out, "counts": done["counts"], "seconds": done["seconds"]}
 
 
-def stem_tracks(project: Project) -> list[dict[str, Any]]:
+def stem_tracks(project: Project) -> list[Track]:
     """The tracks whose stems a whole-song check compares: every track but Main with a name of its own (Live names
     a stem's file by its track)."""
     names = [t["name"] for t in project.tracks]
@@ -488,7 +488,7 @@ def _plugins(
     takes: int = TAKES,
 ) -> dict[str, Any]:
     render = Render(project, start, end, rate=rate, live=live, log=log, merge=False)  # ours stays ours: the test
-    checks: list[tuple[dict[str, Any], dict[str, Any], dict[str, str]]] = []
+    checks: list[tuple[Track, Device, dict[str, str]]] = []
     probe = next(  # a signal of the song for devices that would hear nothing here: a track with clips in the range
         (
             fp

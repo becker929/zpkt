@@ -53,6 +53,8 @@ from typing import Any
 
 import numpy as np
 
+from zpkt.daw.model import Device, Move
+
 LOW_CUT_48, LOW_CUT_12, LOW_SHELF, BELL, NOTCH, HIGH_SHELF, HIGH_CUT_12, HIGH_CUT_48 = range(8)
 BUTTERWORTH_8 = tuple(1.0 / (2.0 * math.cos(math.pi * (2 * k + 1) / 16.0)) for k in range(4))
 STEEP_Q = 0.6060485  # measured: the 48 dB cuts' section Qs grow by this per decade of Q
@@ -226,7 +228,7 @@ def switched(
 
 
 def run_device(
-    device: dict[str, Any],
+    device: Device,
     audio: np.ndarray,
     rate: float,
     tempo: float,
@@ -531,7 +533,7 @@ def send_gains(events: list[list[Any]], frames: int, rate: float, tempo: float, 
     return glide(events, frames, rate, tempo, start_beat, send_way, send_gain)
 
 
-def follows(dev: ET.Element, moves: list[dict[str, Any]], tempo: float = 120.0) -> bool:
+def follows(dev: ET.Element, moves: list[Move], tempo: float = 120.0) -> bool:
     """Can the engine play this device of Live's with these envelopes on its settings (its own switch aside)? Every
     switch and choice, as long as each state it is put in is one the engine has; a number only where its scale is
     known (`SCALES`, and `EASED` for the Compressor, where the envelope is one `eases` knows)."""
@@ -575,7 +577,7 @@ def _put(dev: ET.Element, path: str, value: Any) -> None:
 
 def run_moving(
     dev: ET.Element,
-    moves: list[dict[str, Any]],
+    moves: list[Move],
     audio: np.ndarray,
     rate: float,
     tempo: float,
@@ -588,15 +590,16 @@ def run_moving(
     total = int(at[-1]) + 1 if at is not None and len(at) else audio.shape[1]
     where = np.arange(audio.shape[1]) if at is None else at
     dev = copy.deepcopy(dev)
-    jumps = [(m["path"], held(m["events"], total, rate, tempo, start_beat)) for m in moves if m["step"]]
+    placed = [(path, m) for m in moves if (path := m["path"]) is not None]  # `follows` takes no others
+    jumps = [(path, held(m["events"], total, rate, tempo, start_beat)) for path, m in placed if m["step"]]
     curves: dict[str, tuple[str | None, np.ndarray]] = {}
-    for m in moves:
+    for path, m in placed:
         if not m["step"] and dev.tag == "Compressor2":
-            known, to, back = EASED[m["path"]]
-            curves[m["path"]] = (known, eased(m["events"], total, rate, tempo, start_beat, to, back)[where])
+            known, to, back = EASED[path]
+            curves[path] = (known, eased(m["events"], total, rate, tempo, start_beat, to, back)[where])
         elif not m["step"]:
-            name, to, back, late = scale(dev.tag, m["path"])  # type: ignore[misc]
-            curves[m["path"]] = (name, glide(m["events"], total, rate, tempo, start_beat, to, back, late)[where])
+            name, to, back, late = scale(dev.tag, path)  # type: ignore[misc]
+            curves[path] = (name, glide(m["events"], total, rate, tempo, start_beat, to, back, late)[where])
     cuts = sorted({0, *(int(np.searchsorted(where, frame)) for _path, flips in jumps for frame, _value in flips)})
     cuts = [c for c in cuts if c < audio.shape[1]] + [audio.shape[1]]
     if dev.tag == "Eq8":
