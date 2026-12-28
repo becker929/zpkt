@@ -22,3 +22,5 @@ updates:
     ignore:
       # tensorflow_hub still imports pkg_resources, which setuptools 81 removed (prototypes/audio-browser).
       - { dependency-name: setuptools, versions: [">=81"] }
+      # silero-vad 6.3 still calls torch.jit.load, which torch 2.16 removed (prototypes/audio-browser).
+      - { dependency-name: torch, versions: [">=2.16"] }

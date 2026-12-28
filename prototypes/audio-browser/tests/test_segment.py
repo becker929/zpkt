@@ -575,3 +575,13 @@ def test_a_batch_of_quick_files_is_not_committed_one_at_a_time(
         assert done_hashes(conn, "fake") == {"d" * 64}
     finally:
         conn.close()
+
+
+def test_the_speech_detector_loads_its_model() -> None:
+    """Silero loads its model through torch, and torch 2.16 removed the call it uses. Needs the `segment` extra."""
+    torch = pytest.importorskip("torch")
+    silero = pytest.importorskip("silero_vad")
+
+    model = silero.load_silero_vad()
+
+    assert silero.get_speech_timestamps(torch.zeros(16000), model) == []

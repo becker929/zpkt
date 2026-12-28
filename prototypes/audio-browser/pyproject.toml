@@ -23,12 +23,15 @@ dependencies = [
 #
 # `setuptools` is here because tensorflow_hub still imports `pkg_resources`,
 # which setuptools 81 removed.
+#
+# torch stays under 2.16, which removed `torch.jit.load`: silero-vad 6.3 still
+# loads its model with it.
 segment = [
     "numpy>=1.26",
     "tensorflow>=2.16",
     "tensorflow-hub>=0.16",
     "setuptools<81",
-    "torch>=2.2",
+    "torch>=2.2,<2.16",
     "transformers>=4.40",
     "silero-vad>=5.1",
 ]
