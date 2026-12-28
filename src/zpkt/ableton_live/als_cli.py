@@ -29,6 +29,22 @@ def als_check(
         raise typer.Exit(1)
 
 
+@app.command("crash")
+def als_crash(
+    every: bool = typer.Option(False, "--all", help="List every report of Live's, not what the newest one says."),
+    as_json: bool = typer.Option(False, "--json", help="Print the result as JSON."),
+) -> None:
+    """The start of Live's latest crash report: what went wrong and where. Reads a file; Live is not touched."""
+    from zpkt.ableton_live.als import crash
+
+    found = crash.reports()
+    if not found:
+        print(json.dumps([]) if as_json else "no crash report of Live's on this Mac")
+        return
+    lines = [f.name for f in found] if every else crash.top(found[0])
+    print(json.dumps(lines) if as_json else "\n".join(lines))
+
+
 @app.command("params")
 def als_params(
     file: Path = typer.Argument(..., help="The .als to read."),

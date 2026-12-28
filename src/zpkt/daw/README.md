@@ -359,9 +359,16 @@ came out as the same samples. With `--substitutes` (13 stand-in plug-ins written
 left), 222 devices read back as the project with its substitutes, and Main over the whole song, 28 jobs made from
 the written set alone, is the same samples as the project rendered with `--substitutes`.
 
-Not checked: Live itself. The file passes the checks patch sets pass before they are given to Live
-(`zpkt.ableton_live.als.check`) and is built the way they are, but nobody has opened one of these in Live yet. The
-parts Live has never been handed in this form are the least sure: a plug-in device made for a plug-in the set did
+A copied part leaves behind what it says about its old place: an envelope that moves another track's settings, the
+settings kept for another plug-in, a rack's routes by its old place in the chain, the number Live gave the original
+for scripts. The written set is then searched for what Live never saves (`zpkt.ableton_live.als.faults`: clips that
+lie over each other, a track that plays into a group it is not in, a route to a device that is not there). A fault
+that the source has not stops the write, and the file is not kept.
+
+Not settled: Live itself. On 28 December 2026 Live quit after it had opened an edited set written back this way, and
+the cause is not known yet. `zpkt ableton_live als crash` prints the start of Live's latest crash report, and
+`zpkt ableton_live als check FILE --against SOURCE` says what a written set changed and which faults it brought in.
+The parts Live has never been handed in this form are the least sure: a plug-in device made for a plug-in the set did
 not hold (its parameter list is left empty for Live to fill), a new MIDI track, and notes written anew. Open the
 file in Live once before relying on it. Also not there: a set with no MIDI track cannot get a new one (the
 package's model is an audio track), a track whose fader has an envelope gets the edit as its fader's value (Live

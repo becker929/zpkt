@@ -27,6 +27,7 @@ the command and a row.
 | Open a set (saving the one in front) | `zpkt ableton_live open NAME` (`--no-save` discards it: answers Don't Save) |
 | Load a set from its file again, even the one in front (discards unsaved changes) | `zpkt ableton_live reopen [NAME]` |
 | What mix does a saved set hold? What differs between two saved sets? | `zpkt ableton_live als mix FILE [--against OTHER]` (offline, Live untouched) |
+| Live crashed: what does its crash report say? | `zpkt ableton_live als crash` (the start of the newest report; `--all` lists them; Live untouched) |
 | Automate a knob or fader over some bars (a filter sweep, a kick scoop) in the Arrangement | `zpkt ableton_live als automate SET.als OUT.als --spec writes.json --undo undo.json` (offline: ramps and steps over bounded bars, `als check`ed; load OUT on a copy; `zpkt.ableton_live.als.automate`) |
 | Save the set (an explicit save, not Live's backup) | `zpkt ableton_live save [--as NAME] [--state NAME]` |
 | Is sound getting from Live to the page? Which stretch breaks? | `zpkt app check-audio` (a 400 Hz test tone through every stage; `src/zpkt/app/README.md`, "Checking the sound's way") |
@@ -139,7 +140,7 @@ The commands below are short for the full path that the alert gives, which works
 | `rig.py`, `hold.py` | `zpkt ableton_live rig check/reset`; the one lock on Live and the notes that put an interrupted command's changes back |
 | `sysprompts.py`, `rigwatch.py`, `alerts.py` | `scan() -> (front app, [Prompt])`, `open_prompts()`; `run_once(answer_safe=False)` behind `zpkt ableton_live rig watch` (the watchdog); `message(problems, look) -> (title, body)`, its words on the phone |
 | `audio.py` | `check_audio(path, *, seconds)`, `slice_render`, `trim_take`, `best_lag`, `low_band`, `timeline_check` |
-| `als/` | the .als offline: `file.py` (load/save, `resolve`, `current_value`, `set_manual`, `set_steps`, `add_device_from_donor`, `xml_hash`), `check.py` (`check -> Report`, `list_params`), `mix.py` (`mix_state`, `mix_lines`), `automate.py` (`write` ramps and steps over a bar range, `read`, `restore`: zpkt#226); all as `zpkt.ableton_live.als.<name>` |
+| `als/` | the .als offline: `file.py` (load/save, `resolve`, `current_value`, `set_manual`, `set_steps`, `add_device_from_donor`, `xml_hash`), `check.py` (`check -> Report`, `list_params`), `faults.py` (`faults`: what Live never saves), `crash.py` (the start of Live's crash report), `mix.py` (`mix_state`, `mix_lines`), `automate.py` (`write` ramps and steps over a bar range, `read`, `restore`: zpkt#226); all as `zpkt.ableton_live.als.<name>` |
 | `probe_kit.py` | probe kits (`zpkt ableton_live kit`): `Kit`, `template`, `write_batch`, `render`, `merge_patterns`, `constant`, `scale`/`unscale`. Many variants of a section in one load and one export: the fast batch-render method |
 | `library/` | the WIP library, read-only: `inventory(...)` scores each track's seven steps (`contrib/docs/workflow.md`) |
 | `bench.py`, `config.py` | `timing(step, seconds, **fields)` to `<data_dir>/bench.jsonl`; `rig()`, the settings below |
@@ -217,6 +218,7 @@ zpkt ableton_live reset|clip create|device load/set/list   # build a set from th
 zpkt ableton_live export take.wav [--start 8 --length 32] [--mode Main] [--bits 24]
 zpkt ableton_live modals [--reap]                       # Live's modal dialogs; --reap presses only safe buttons
 zpkt ableton_live als check FILE.als [--against SRC.als]     # offline self-checks before Live loads a set
+zpkt ableton_live als crash [--all]                     # the start of Live's latest crash report
 zpkt ableton_live als params FILE.als TRACK DEVICE_TAG
 zpkt ableton_live als mix FILE.als [--against OTHER.als]      # the mix a saved set holds; what differs between two
 zpkt ableton_live kit template KIT SRC KEEP_START KEEP_END P [--lead 8]

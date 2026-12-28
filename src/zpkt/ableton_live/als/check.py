@@ -10,6 +10,7 @@ import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
+from zpkt.ableton_live.als.faults import faults, lanes, new_faults
 from zpkt.ableton_live.als.file import (
     DEFAULT_TIME,
     TRACK_TAGS,
@@ -98,6 +99,8 @@ def check(path: str | os.PathLike, against: str | os.PathLike | None = None) -> 
     _check_envelopes(rep, envs, targets, parent_map(root))
     if against:
         _diff_against(rep, tree, envs, npi, against)
+    else:  # Live's own sets have some of these, so on their own they are not problems
+        rep.lines += [f"  worth a look: {line}" for line in faults(root)]
     return rep
 
 
@@ -171,7 +174,7 @@ def _check_envelopes(rep: Report, envs: dict, targets: dict, pm: dict) -> None:
 
 
 def _diff_against(rep: Report, tree: ET.ElementTree, envs: dict, npi: int, against: str | os.PathLike) -> None:
-    """5. What changed compared with the source set: element counts, devices per track, envelopes."""
+    """5. What changed compared with the source set: element counts, tracks, clips and devices per track, envelopes."""
     say = rep.lines.append
     src = load(against)
     sroot, root = src.getroot(), tree.getroot()
@@ -184,6 +187,13 @@ def _diff_against(rep: Report, tree: ET.ElementTree, envs: dict, npi: int, again
         t for t in sorted(delta) if is_pointee_tag(t) or t.endswith("Event") or t in ("AutomationEnvelope", "PointeeId")
     ]
     say(f"    elements {sum(b.values()) - sum(a.values()):+d} in all; " + ", ".join(f"{t} {delta[t]:+d}" for t in keep))
+    rep.problems += new_faults(faults(sroot), faults(root))  # what Live never saves, and the source has not
+    was = {t.get("Id"): t for t in all_tracks(src)}
+    for t in all_tracks(tree):
+        if t.get("Id") not in was:
+            say(f"    + track {track_name(t)!r} ({t.tag})")
+        elif (line := _clips_changed(was[t.get("Id")], t)) is not None:
+            say(f"    clips on {track_name(t)!r}: {line}")
     sd = {track_name(t): [d.tag for d in devices(t)] for t in all_tracks(src)}
     for t in all_tracks(tree):
         before, now = sd.get(track_name(t)), [d.tag for d in devices(t)]
@@ -200,6 +210,14 @@ def _diff_against(rep: Report, tree: ET.ElementTree, envs: dict, npi: int, again
             say(f"    ~ envelope {desc}: now {shown}")
     for desc in old.keys() - envs.keys():
         say(f"    - envelope {desc}")
+
+
+def _clips_changed(before: ET.Element, now: ET.Element) -> str | None:
+    """How the clips of a track differ from the source's, in a line (None: they do not)."""
+    a, b = ([ET.tostring(c).strip() for lane in lanes(t) for c in lane] for t in (before, now))
+    if a == b:
+        return None
+    return f"{len(a)} -> {len(b)}, {sum(c not in a for c in b)} written anew"
 
 
 def list_params(path: str | os.PathLike, track: str, device: str, index: int = 0) -> list[str]:

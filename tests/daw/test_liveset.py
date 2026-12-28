@@ -243,3 +243,204 @@ def test_a_set_written_into_another_folder_names_its_files_by_their_whole_path(t
     assert refs(Path(beside)) == {("3", "/gone/" + wav.name)}  # in the set's own folder: as it was
     away = liveset.export(project, tmp_path / "elsewhere" / "away.als")["set"]
     assert refs(Path(away)) == {("0", str(wav))}
+
+
+# ---- what a copied part must not bring along ---------------------------------------------------------------------------
+
+
+def changed(source: Path, change: Any) -> None:
+    """The set with `change` made to its XML: more of what a set of Live's holds."""
+    tree = als.load(str(source))
+    root = tree.getroot()
+    assert root is not None
+    change(root)
+    source.unlink()
+    als.save(tree, source)
+
+
+def named(root: ET.Element, name: str) -> ET.Element:
+    return next(t for t in root.iter() if t.find("Name/EffectiveName") is not None and als.track_name(t) == name)
+
+
+def written(project: Project, out: Path, **how: Any) -> ET.Element:
+    root = als.load(liveset.export(project, out, **how)["set"]).getroot()
+    assert root is not None and als.faults(root) == []
+    return root
+
+
+RACK = (
+    '<DrumGroupDevice Id="{id}"><LomId Value="{lom}" /><On><Manual Value="true" /></On><UserName Value="" /><Branches>'
+    '<DrumBranch Id="0"><AudioOutputRouting><Target Value="AudioOut/Track.3/DeviceIn.{at}.R0,ChainIn" />'
+    "</AudioOutputRouting></DrumBranch></Branches></DrumGroupDevice>"
+)
+
+
+def rack_routes(root: ET.Element, track: str) -> list[str]:
+    return [str(t.get("Value")) for d in named(root, track).iter("DrumGroupDevice") for t in d.iter("Target")]
+
+
+def test_a_clip_made_from_another_tracks_clip_leaves_that_tracks_envelopes_behind(tmp_path: Path) -> None:
+    source, wav = a_set(tmp_path)
+
+    def envelope(root: ET.Element) -> None:
+        target = named(root, "au").find("DeviceChain/Mixer/Volume/ModulationTarget")
+        clip = next(root.iter("AudioClip"))
+        holder = clip.find("Envelopes/Envelopes")
+        assert target is not None and holder is not None
+        holder.append(
+            ET.fromstring(
+                f'<ClipEnvelope Id="0"><EnvelopeTarget><PointeeId Value="{target.get("Id")}" /></EnvelopeTarget>'
+                "<Automation><Events /></Automation></ClipEnvelope>"
+            )
+        )
+        lom = clip.find("LomId")
+        assert lom is not None
+        lom.set("Value", "77")
+
+    changed(source, envelope)
+    project = importer.from_als(source, tmp_path / "proj")
+    edits.keep(project, [f"bus: audio 0 {wav} length=2", "au: cut 1 2"])
+    root = written(project, tmp_path / "out.als")
+    assert not list(named(root, "bus").iter("ClipEnvelope"))
+    assert len(list(named(root, "au").iter("ClipEnvelope"))) == 2  # its own track's clips keep theirs, both halves
+    assert "77" not in {e.get("Value") for e in root.iter("LomId")}  # and the number Live gave the clip is on neither
+
+
+def test_what_plays_into_a_rack_follows_it_when_its_place_or_its_track_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, _wav = a_set(tmp_path)
+
+    def rack(root: ET.Element) -> None:
+        chain = named(root, "bus").find("DeviceChain/DeviceChain/Devices")
+        assert chain is not None
+        chain.append(ET.fromstring(RACK.format(id=1, at=1, lom=5)))
+
+    changed(source, rack)
+    project = importer.from_als(source, tmp_path / "proj")
+    assert rack_routes(written(project, tmp_path / "same.als"), "bus") == ["AudioOut/Track.3/DeviceIn.1.R0,ChainIn"]
+    edits.keep(project, ["bus/+device utility gain=-6dB at=0"])
+    root = written(project, tmp_path / "moved.als")
+    assert rack_routes(root, "bus") == ["AudioOut/Track.3/DeviceIn.2.R0,ChainIn"]
+    # a copy of the rack on another track plays into its own chains, not into the first one's
+    copied = copy.deepcopy(project.track("bus")["devices"][2])
+    copied.update({"index": 5000, "added": True})
+    project.track("mi")["devices"].append(copied)
+    root = written(project, tmp_path / "copied.als")
+    assert rack_routes(root, "bus") == ["AudioOut/Track.3/DeviceIn.2.R0,ChainIn"]
+    assert rack_routes(root, "mi") == ["AudioOut/Track.2/DeviceIn.0.R0,ChainIn"]
+    # left as they were, the routes are a fault, and the set is not kept
+    monkeypatch.setattr(liveset.Writer, "_reroute", lambda _self: None)
+    with pytest.raises(RuntimeError, match=r"DeviceIn\.1\.R0,ChainIn names a rack, and a Limiter is there"):
+        liveset.export(project, tmp_path / "left.als")
+    assert not (tmp_path / "left.als").exists()
+
+
+PLUGIN = (
+    '<PluginDevice Id="9"><On><Manual Value="true" /></On><UserName Value="" /><SourceContext><Value><Of Id="0" />'
+    '</Value></SourceContext><PluginDesc><Vst3PluginInfo Id="0"><NumAudioInputs Value="1" /><NumAudioOutputs Value="1" />'
+    '<Preset><Vst3Preset Id="1"><ParameterSettings><PluginParameterSettings Id="0"><ParameterId Value="48" />'
+    '</PluginParameterSettings></ParameterSettings><DeviceLomId Value="12" /><Uid><Fields.0 Value="1" /></Uid>'
+    '<DeviceType Value="2" /><ProcessorState /><ControllerState /><Name Value="" /></Vst3Preset></Preset>'
+    '<Name Value="Theirs" /><Uid><Fields.0 Value="1" /></Uid><DeviceType Value="2" /></Vst3PluginInfo></PluginDesc>'
+    '<ParameterList><PluginFloatParameter Id="0"><ParameterId Value="48" /></PluginFloatParameter></ParameterList>'
+    "</PluginDevice>"
+)
+
+
+def test_a_plug_in_made_from_another_ones_device_keeps_no_settings_of_that_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zpkt.daw import substitute, vst3
+
+    source, _wav = a_set(tmp_path)
+
+    def plugin(root: ET.Element) -> None:
+        chain = named(root, "au").find("DeviceChain/DeviceChain/Devices")
+        assert chain is not None
+        chain.append(ET.fromstring(PLUGIN))
+
+    changed(source, plugin)
+    project = importer.from_als(source, tmp_path / "proj")
+    (tmp_path / "state").write_bytes(b"state")
+    row = {"track": "bus", "index": 0, "tag": "Limiter",
+           "with": [{"name": "Ours", "path": str(tmp_path / "Ours.vst3"), "state": str(tmp_path / "state")}]}  # fmt: skip
+    (project.dir / "substitutes.json").write_text(json.dumps([row]))
+    monkeypatch.setattr(vst3, "classes", lambda _path: [("Ours", bytes(range(16)))])
+    monkeypatch.setattr(substitute, "states", lambda _raw: (b"\x01\x02", b"\x03"))
+    monkeypatch.setattr(substitute, "table", lambda _project: [row])
+    root = written(project, tmp_path / "subs.als", substitutes=True)
+    (made,) = named(root, "bus").iter("PluginDevice")
+    (theirs,) = named(root, "au").iter("PluginDevice")
+    assert not list(made.iter("ParameterId")) and not list(made.iter("Of"))
+    assert [e.get("Value") for e in made.iter("DeviceLomId")] == ["0"]
+    assert len(list(theirs.iter("ParameterId"))) == 2 and [e.get("Value") for e in theirs.iter("DeviceLomId")] == ["12"]
+
+
+def test_clips_that_meet_do_not_lie_over_each_other_and_a_crossfade_needs_its_neighbour(tmp_path: Path) -> None:
+    source, _wav = a_set(tmp_path)
+
+    def second(root: ET.Element) -> None:
+        events = named(root, "au").find(liveset.AUDIO_EVENTS)
+        assert events is not None
+        events.append(copy.deepcopy(events[0]))
+        for path, value in (("CurrentStart", "4"), ("CurrentEnd", "8"), ("Fades/CrossfadeInState", "1")):
+            found = events[1].find(path)
+            assert found is not None
+            found.set("Value", value)
+        events[1].set("Time", "4")
+        events[1].set("Id", "1")
+
+    changed(source, second)
+    project = importer.from_als(source, tmp_path / "proj")
+
+    def states(root: ET.Element) -> list[str | None]:
+        return [e.get("Value") for e in named(root, "au").iter("CrossfadeInState")]
+
+    assert states(written(project, tmp_path / "same.als")) == ["0", "1"]
+    apart = edits.apply(project, ["au: cut 3 4"])  # the clip it crossfades with ends before it now
+    assert states(written(apart, tmp_path / "apart.als")) == ["0", "0"]
+    # two sums of the same beats: the first clip ends a rounding error behind the start of the second
+    close = Project(project.dir, copy.deepcopy(project.data))
+    track = close.track("au")
+    track["clips"][0]["end"], track["clips_edited"] = 4.000000000000001, True
+    root = written(close, tmp_path / "close.als")
+    assert [e.get("Value") for e in named(root, "au").iter("CurrentEnd")] == ["4", "8"]
+
+
+def test_a_new_track_fits_the_set_and_new_notes_have_all_that_lives_have(tmp_path: Path) -> None:
+    source, _wav = a_set(tmp_path)
+
+    def scenes(root: ET.Element) -> None:
+        live = root.find("LiveSet")
+        assert live is not None
+        live.append(ET.fromstring('<Scenes><Scene Id="0" /><Scene Id="1" /></Scenes>'))
+        for slots in root.iter("ClipSlotList"):
+            for extra in list(slots)[2:]:
+                slots.remove(extra)
+        for lane in root.iter("SelectedDevice"):
+            lane.set("Value", "4")
+
+    changed(source, scenes)
+    project = importer.from_als(source, tmp_path / "proj")
+    edits.keep(project, ["+track Keys midi", "Keys: notes 0 2 48@0+1 50@1+1", "+track New audio"])
+    writer = liveset.Writer(project)
+    writer.shell = ET.parse(MODEL).getroot().find("AudioTrack")  # as in a set with no audio track
+    root = als.load(writer.write(tmp_path / "out.als")).getroot()
+    assert root is not None and als.faults(root) == []
+    new = named(root, "New")
+    assert {len(slots) for slots in new.iter("ClipSlotList")} == {2} and {len(s) for s in new.iter("Sends")} == {1}
+    assert {e.get("Value") for e in new.iter("SelectedDevice")} == {"0"}
+    want = {"Time", "Duration", "Velocity", "VelocityDeviation", "OffVelocity", "Probability", "IsEnabled", "NoteId"}
+    assert [set(n.attrib) for n in named(root, "Keys").iter("MidiNoteEvent")] == [want, want]
+
+
+def test_a_set_with_a_new_fault_is_not_kept_and_one_the_source_has_is_no_matter(tmp_path: Path) -> None:
+    source, _wav = a_set(tmp_path)
+    changed(source, lambda root: named(root, "au").find("DeviceChain/Mixer/Volume/Manual").set("Value", "3"))
+    project = importer.from_als(source, tmp_path / "proj")
+    assert als.faults(als.load(liveset.export(project, tmp_path / "as_it_was.als")["set"]).getroot())  # type: ignore[arg-type]
+    edits.keep(project, ["mi: notes 4 8 60@0+2 60@1+1"])  # two notes of one pitch at once
+    with pytest.raises(RuntimeError, match="notes of pitch 60 lie over each other"):
+        liveset.export(project, tmp_path / "notes.als")
+    assert not (tmp_path / "notes.als").exists()

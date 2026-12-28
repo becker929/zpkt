@@ -14,6 +14,10 @@ A clip that is as the set has it stays the set's own element. A changed one is w
 file from the same track (its warp markers and everything else Live keeps go along), a new file onto any clip of
 the set. Each written clip is read back by the importer on the spot and has to give the project's clip.
 
+What a copied part says about where it came from does not go along: an envelope that moves another track's settings,
+the settings kept for another plug-in, a route by a device's old place, a number Live gave the original for scripts.
+The written set may hold no fault (`als.faults`) that its source has not, or it is not kept.
+
 `verify` imports the written set into a folder of its own and holds the project against it: every track, clip and
 device. With `null` it also renders both in the renderer and compares the audio. Nothing here opens Live, so
 whether Live loads the file as it stands is not known until somebody opens it there.
@@ -25,7 +29,8 @@ import copy
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +48,8 @@ HEX_LINE = 80
 CLIP_SAME = ("file", "warped", "mode", "gain", "pitch", "fades", "loop", "bpm", "at_s")
 CLIP_DERIVED = ("plain", "free", "stretchable", "stretch")  # worked out by the importer from the rest
 CLOSE = 1e-9
+LAST_SELECTED = ("LastSelectedTimeableIndex", "LastSelectedClipEnvelopeIndex")
+RACKS = "Branches"  # what a device that holds chains of its own has in its XML
 
 
 def _num(value: float) -> str:
@@ -61,6 +68,12 @@ def _same(a: Any, b: Any) -> bool:
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
     return bool(a == b)
+
+
+def _nobody(elem: ET.Element) -> None:
+    """A copied part has no number of its own for Max and scripts: Live gives one when somebody asks."""
+    for e, at in als.lom_ids(elem):
+        e.set(at, "0")
 
 
 def _clip_read(elem: ET.Element) -> Clip:
@@ -97,6 +110,7 @@ class Writer(livepatch.Builder):
         if root is None or live is None or tracks is None:
             raise ProjectError(f"{source} is not a Live set")
         self.root, self.live, self.tracks = root, live, tracks
+        self.had = als.faults(root)  # what the set has of its own is not the writer's doing
         self.by_id = {int(t.get("Id", "-1")): t for t in tracks}
         main = live.find("MainTrack")
         if main is not None:
@@ -110,6 +124,12 @@ class Writer(livepatch.Builder):
             [int(_value(live, "NextPointeeId", "0"))] + [int(e.get("Id", "0")) + 1 for e in als.pointee_elements(root)]
         )
         self.next_track = max([i for i in self.by_id if i >= 0] + [0]) + 1
+        self.racks = {  # the racks by their place: what plays into one names it by its track and its place there
+            (ident, place): dev
+            for ident, track in self.by_id.items()
+            for place, dev in enumerate(track.findall(f"{DEVICES}/*"))
+            if dev.find(RACKS) is not None
+        }
         self.done: dict[str, int] = {}  # what was written, counted
         self.left: list[str] = []  # what was asked for and is not in the set, a line each
 
@@ -118,9 +138,34 @@ class Writer(livepatch.Builder):
 
     def _renumber(self, elem: ET.Element) -> None:
         """Numbers of its own for everything in a device that the set knows by number."""
+        fresh: dict[str, str] = {}
         for e in als.pointee_elements(elem):
+            fresh[e.get("Id", "")] = str(self.next_id)
             e.set("Id", str(self.next_id))
             self.next_id += 1
+        for ref in elem.iter("PointeeId"):
+            ref.set("Value", fresh.get(ref.get("Value", ""), ref.get("Value", "")))
+        _nobody(elem)
+
+    def _reroute(self) -> None:
+        """What plays into a rack names it by its track and its place in the chain. A device put in front moves the
+        rack, and a copied rack stands somewhere else: every such name is written for where the rack is now."""
+        now = {id(d): (i, k) for i, t in self.by_id.items() for k, d in enumerate(t.findall(f"{DEVICES}/*"))}
+        own = {id(d) for d in self.racks.values()}
+        for track in self.by_id.values():
+            copies = [d for d in track.findall(f"{DEVICES}/*") if d.find(RACKS) is not None and id(d) not in own]
+            inside = {id(e): d for d in copies for e in d.iter("Target")}
+            for e in track.iter("Target"):
+                value = e.get("Value", "")
+                hit = als.ROUTE.match(value)
+                rack = self.racks.get((int(hit["track"]), int(hit["place"]))) if hit and hit["place"] else None
+                if hit is None or rack is None:
+                    continue
+                copied = inside.get(id(e))  # a copied rack means itself, where it named the one it was made from
+                ident, place = now.get(id(copied if copied is not None and copied.tag == rack.tag else rack), (0, -1))
+                if place >= 0:
+                    head, between = value[: hit.start("track")], value[hit.end("track") : hit.start("place")]
+                    e.set("Value", f"{head}{ident}{between}{place}{value[hit.end('place') :]}")
 
     # ---- a track -----------------------------------------------------------------------------------------------------
 
@@ -141,6 +186,14 @@ class Writer(livepatch.Builder):
         for events in new.iter("Events"):
             _clear(events)
         _set(new, "TrackDelay/Value", 0)
+        _set(new, "LinkedTrackGroupId", -1)
+        for part in new.iter():  # what was open or selected on the track it is made from
+            if part.tag in ("SelectedDevice", "SelectedEnvelope", *LAST_SELECTED):
+                part.set("Value", "0")
+            elif part.tag == "IsContentSelectedInDocument":
+                part.set("Value", "false")
+        _nobody(new)
+        self._fit(new)
         chain = new.find("DeviceChain")
         for path, value in (
             ("AudioInputRouting/Target", "AudioIn/External/S0"),
@@ -154,6 +207,26 @@ class Writer(livepatch.Builder):
         self._fresh(new)
         self._count("new tracks")
         return new
+
+    def _fit(self, new: ET.Element) -> None:
+        """As many sends as the set has returns, and as many clip slots as it has scenes: a set with no audio track
+        gets its new one from the package's model, which was made for another set."""
+        wanted = [("DeviceChain/Mixer/Sends", sum(t.tag == "ReturnTrack" for t in self.tracks))]
+        scenes = self.live.find("Scenes")
+        if scenes is not None:
+            wanted += [(f"DeviceChain/{part}/ClipSlotList", len(scenes)) for part in als.SEQUENCERS]
+        for path, count in wanted:
+            row = new.find(path)
+            if row is None or len(row) == 0:
+                continue
+            for extra in list(row)[count:]:
+                row.remove(extra)
+            while len(row) < count:
+                one = copy.deepcopy(row[-1])
+                one.set("Id", str(int(one.get("Id", "0")) + 1))
+                for e in als.pointee_elements(one):  # `_fresh` gives each its number, and needs them told apart
+                    e.set("Id", f"{e.get('Id')}.{len(row)}")
+                row.append(one)
 
     def _route(self, elem: ET.Element, track: Track) -> None:
         """Where a new track plays into, and the group it is in."""
@@ -223,8 +296,11 @@ class Writer(livepatch.Builder):
 
     # ---- clips -------------------------------------------------------------------------------------------------------
 
-    def _audio(self, clip: AudioClip, like: ET.Element, same_file: bool) -> ET.Element:
+    def _audio(self, clip: AudioClip, like: ET.Element, same_file: bool, same_track: bool) -> ET.Element:
         new = copy.deepcopy(like)
+        _nobody(new)
+        if not same_track:  # its envelopes name the settings of the track it was on
+            _clear(new.find("Envelopes/Envelopes"))
         new.set("Time", _num(clip["start"]))
         coarse = round(clip["pitch"])
         for path, value in (
@@ -268,7 +344,14 @@ class Writer(livepatch.Builder):
                 ("SampleRef/DefaultSampleRate", info.samplerate),
             ):
                 _set(new, path, value)
-            _clear(new.find("Envelopes/Envelopes"))
+            for path in (
+                "Envelopes/Envelopes",
+                "SampleRef/SourceContext",
+                "Onsets/UserOnsets",
+                "SavedWarpMarkersForStretched",
+            ):
+                _clear(new.find(path))  # the other file's: its envelopes, where it came from, its transients
+            _set(new, "Onsets/HasUserOnsets", "false")
             markers = new.find("WarpMarkers")
             if markers is not None:  # as Live writes them for a clip it does not warp: the song's tempo
                 _clear(markers)
@@ -278,6 +361,7 @@ class Writer(livepatch.Builder):
 
     def _midi(self, clip: MidiClip, like: ET.Element) -> ET.Element:
         new = copy.deepcopy(like)
+        _nobody(new)
         new.set("Time", _num(clip["start"]))
         for path, value in (
             ("CurrentStart", _num(clip["start"])),
@@ -309,8 +393,8 @@ class Writer(livepatch.Builder):
             ):
                 ET.SubElement(
                     events, "MidiNoteEvent",
-                    {"Time": _num(at), "Duration": _num(length), "Velocity": _num(velocity), "OffVelocity": "64",
-                     "NoteId": str(serial)},
+                    {"Time": _num(at), "Duration": _num(length), "Velocity": _num(velocity), "VelocityDeviation": "0",
+                     "OffVelocity": "64", "Probability": "1", "IsEnabled": "true", "NoteId": str(serial)},
                 )  # fmt: skip
                 serial += 1
             ET.SubElement(key, "MidiKey", {"Value": str(pitch)})
@@ -352,7 +436,7 @@ class Writer(livepatch.Builder):
                 if like is None:
                     like = self.clip
                 assert like is not None
-                new = self._audio(clip, like, same_file)
+                new = self._audio(clip, like, same_file, any(like is e for e, _was in old))
             else:
                 like = old[0][0] if old else self.midi_clip
                 if like is None:
@@ -374,6 +458,7 @@ class Writer(livepatch.Builder):
         if gone:
             self._count("clips taken out", gone)
         made.sort(key=lambda c: float(c.get("Time", "0")))
+        self._meet(made, [e for e, _was in old])
         serial = max([int(e.get("Id", "0")) for e, _was in old] + [-1]) + 1  # a number no clip of the track had
         _clear(events)
         for c in made:
@@ -383,6 +468,30 @@ class Writer(livepatch.Builder):
             events.append(c)
         for c in others:
             events.append(c)
+
+    def _meet(self, clips: Sequence[ET.Element], before: Sequence[ET.Element]) -> None:
+        """Clips in a row, as Live keeps them: one ends where the next one starts, not a rounding error behind it,
+        and a clip crossfades only with one that touches it. `before` is the row as the set had it."""
+
+        def touching(row: Sequence[ET.Element]) -> set[int]:
+            return {id(b) for a, b in pairwise(row) if _same(importer._f(a, "CurrentEnd"), float(b.get("Time", "0")))}
+
+        for a, b in pairwise(clips):
+            end, start = importer._f(a, "CurrentEnd"), float(b.get("Time", "0"))
+            if end > start and _same(end, start):
+                _set(a, "CurrentEnd", _num(start))
+        had, has, kept = touching(before), touching(clips), {id(c) for c in before}
+        for clip in clips:
+            if id(clip) not in has and (id(clip) in had or id(clip) not in kept):
+                _set(clip, "Fades/CrossfadeInState", 0)
+
+    def _prune_moves(self, track: ET.Element, gone: Iterable[str | None]) -> None:
+        """The envelopes of settings that are not there any more: the track's own and those in its clips."""
+        lost = set(gone)
+        for holder in [*track.findall("AutomationEnvelopes/Envelopes"), *track.iter("Envelopes")]:
+            for env in list(holder):
+                if _value(env, "EnvelopeTarget/PointeeId") in lost:
+                    holder.remove(env)
 
     # ---- substitutes -------------------------------------------------------------------------------------------------
 
@@ -422,8 +531,12 @@ class Writer(livepatch.Builder):
                 "\n" + "\n".join(text[i : i + HEX_LINE] for i in range(0, len(text), HEX_LINE)) + "\n" if text else None
             )
         if _value(like, "PluginDesc/Vst3PluginInfo/Name") != name:
-            # Another plug-in's device: its list of parameters and its sidechain are not this one's.
-            _clear(dev.find("ParameterList"))
+            # Another plug-in's device: its list of parameters (on the device, and the settings of the same ones in
+            # its preset), the preset it was loaded from and its sidechain are not this one's.
+            for of_the_other in (dev.find("ParameterList"), preset.find("ParameterSettings"), preset.find("PresetRef")):
+                _clear(of_the_other)
+            for of_the_other in dev.findall("LastPresetRef/Value") + dev.findall("SourceContext/Value"):
+                _clear(of_the_other)
             try:
                 with vst3.Vst3(one["path"], cid=cid) as plug:
                     _set(info, "NumAudioInputs", len(plug.in_buses))
@@ -475,10 +588,7 @@ class Writer(livepatch.Builder):
         at = list(chain).index(old)
         gone = {e.get("Id") for e in als.pointee_elements(old)}
         chain.remove(old)
-        envelopes = elem.find("AutomationEnvelopes/Envelopes")
-        for env in list(envelopes) if envelopes is not None else []:
-            if _value(env, "EnvelopeTarget/PointeeId") in gone:  # it moved the device of Live's: nothing to move now
-                envelopes.remove(env)  # type: ignore[union-attr]
+        self._prune_moves(elem, gone)  # they moved the device of Live's: nothing to move now
         for k, dev in enumerate(new):
             taken = [int(d.get("Id", "0")) for d in chain]
             dev.set("Id", str(max(taken) + 1 if taken else 0))
@@ -544,15 +654,16 @@ class Writer(livepatch.Builder):
                 self.left.append(
                     "stretched clips stay Live's own warping (the renderer's stand-in is not a clip of Live's)"
                 )
+        self._reroute()
         _set(self.live, "NextPointeeId", self.next_id + 1)
         out.parent.mkdir(parents=True, exist_ok=True)
         if out.parent.resolve() != self.source.parent.resolve():
             self._whole_paths()
         als.save(self.tree, out, overwrite=False)
-        report = als.check(str(out))
-        if report.problems:
+        problems = als.check(str(out)).problems + als.new_faults(self.had, als.faults(self.root))
+        if problems:
             out.unlink()
-            raise ProjectError("the set failed its checks and was not kept: " + "; ".join(report.problems[:4]))
+            raise ProjectError("the set failed its checks and was not kept: " + "; ".join(problems[:4]))
         return out
 
 
