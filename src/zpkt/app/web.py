@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 from urllib.parse import parse_qs, urlparse
 
 from zpkt.ableton_live import desk_pager
@@ -240,8 +240,8 @@ APP_GET_ROUTES: dict[str, Callable[[Desk, dict[str, str]], Response]] = {
 
 
 def post_command(desk: Desk, body: dict[str, Any], who: Who = "you") -> Reply:
-    """Any command by kind: {"kind": "mix.set", "args": {...}, "group": "..."}. The web is "you"; the agents' route
-    (POST /api/agent/command) is "agent". The body can never say who, and never carries an approval."""
+    """Any command by kind: {"kind": "mix.set", "args": {...}, "group": "..."}. The web is "you", or whose token came
+    with it; the agents' route (POST /api/agent/command) is "agent". The body can never say who, and never carries an approval."""
     kind = body.get("kind")
     if not isinstance(kind, str):
         raise BadRequest("the body needs 'kind', the command's name")
@@ -339,13 +339,13 @@ def cross_site(
     return True
 
 
-def has_token(authorization: str | None) -> bool:
-    """Does an Authorization header carry one of the app's own caller tokens (zpkt.app.token)?"""
+def caller_of(authorization: str | None) -> Who | None:
+    """Whose token (zpkt.app.token) an Authorization header carries; None without one of the app's own."""
     scheme, _, sent = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not sent.strip():
-        return False
+        return None
     held = {who: found for who in tokens.CALLERS if (found := tokens.read_token(None, who))}
-    return tokens.who_holds(held, sent.strip()) is not None
+    return cast(Who | None, tokens.who_holds(held, sent.strip()))
 
 
 def parse_body(raw: bytes) -> dict[str, Any]:
@@ -583,6 +583,12 @@ class Handler(BaseHTTPRequestHandler):
         got = cookies.get(PAGE_COOKIE)
         return got is not None and hmac.compare_digest(got.value, secret)
 
+    def yours(self) -> bool:
+        """Is this request yours: from a page this server served, or with the token of a program you run? An agent's
+        token is not. A mount that acts for you asks this (Ask does)."""
+        caller = caller_of(self.headers.get("Authorization"))
+        return self._from_our_page() if caller is None else caller != "agent"
+
     def _refuse_host(self) -> bool:
         """Answer 403 to a request for a name this server does not answer for (DNS rebinding); True when it did."""
         if host_allowed(self.headers.get("Host"), self.desk.settings.hosts):
@@ -627,29 +633,31 @@ class Handler(BaseHTTPRequestHandler):
         if self._refuse_cross_site():
             return
         if self._mounted():
-            return  # a mount (Ask, the Song) holds its own session token
-        if not self.headers.get("Origin") and not has_token(self.headers.get("Authorization")):
+            return  # a mount does its own checks (Ask: `yours`, and a token for each session's agent)
+        caller = caller_of(self.headers.get("Authorization"))
+        if not self.headers.get("Origin") and caller is None:
             return self._json(
                 error_body("a write needs a page of this site (Origin) or a Bearer token: use the API"), 401
             )
-        if not has_token(self.headers.get("Authorization")) and not self._from_our_page():
+        if caller is None and not self._from_our_page():
             return self._json(
                 error_body("a write as you needs a page this server served: reload the page (or use the API)"), 401
             )
         if urlparse(self.path).path == "/api/references/upload":
             return self._upload_reference()
         kind = POST_ROUTES.get(self.path)
+        who: Who = caller or "you"  # a token says who asks, as on the API; without one it is you, at a page
         try:
             n = body_length(self.headers.get("Content-Length"))
             body = parse_body(self.rfile.read(n))
             if self.path == "/api/command":
-                code, reply = post_command(self.desk, body)
+                code, reply = post_command(self.desk, body, who)
             elif self.path == "/api/agent/command":
                 code, reply = post_command(self.desk, body, "agent")
             elif kind is None:
                 return self._json(error_body("not found"), 404)
             else:
-                code, reply = self.desk.bus.submit(Command(kind, "you", body))
+                code, reply = self.desk.bus.submit(Command(kind, who, body))
         except BadRequest as exc:
             code, reply = 400, error_body(str(exc))
         except TooBig:

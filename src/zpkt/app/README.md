@@ -368,7 +368,8 @@ separated). Any other `Host` gets 403, reads included. That stops DNS rebinding:
 127.0.0.1. A write that carries an `Origin` header (a browser always sends one) must name the site asked for, by `Host` or by
 the proxy's `X-Forwarded-Host` and `X-Forwarded-Proto` (`web.host_allowed`, `web.cross_site`). A write with no `Origin`
 (curl, a script) needs a Bearer token from the app's token store, as on the API, or it gets 401. Programs should use
-the API on 8984. Mounted routes (Ask, the Song) hold their own session tokens.
+the API on 8984. The token says who asked, as on the API: a command sent with the agent's token is the agent's. Ask's
+API answers its own page or your token; an agent it started has a token for its session, for its tools only.
 
 ## The shell: one look, one tab bar, one way to wait
 
