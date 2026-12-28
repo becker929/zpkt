@@ -208,8 +208,8 @@ def midi_clip(like: ET.Element, notes: list[tuple[float, int, dict[str, str]]]) 
 
 
 def build(full: Path, template: Path, out: Path, recipe: Path, loops: Path) -> dict[str, int]:
-    source = ET.fromstring(gzip.open(full).read())
-    target = ET.fromstring(gzip.open(template).read())
+    source = ET.fromstring(gzip.decompress(full.read_bytes()))
+    target = ET.fromstring(gzip.decompress(template.read_bytes()))
     tempo = float(_v(source, "LiveSet/MainTrack/DeviceChain/Mixer/Tempo/Manual", str(hw002.TEMPO_BPM)))
     clips = {c["id"]: c for c in json.loads(loops.read_text())["clips"]}
     wanted = windows(json.loads(recipe.read_text())["regions"], clips)
