@@ -33,7 +33,12 @@ from zpkt.daw import drumrack, host, importer, native, places, plan, workers
 from zpkt.daw.model import Project, ProjectError, fingerprint
 
 RATE = 44100
-MIXER_FLAGS = ("mixer automation", "track delay", "frozen")  # what makes a track one stem of Live's, fader and all
+MIXER_FLAGS = (
+    "mixer automation",
+    "track delay",
+    "frozen",
+    "clip envelopes",
+)  # what makes a track one stem of Live's, fader and all
 LIGHT = ("clips", "mix", "fader", "refader", "late", "send")  # jobs that are arithmetic on files we have
 MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
 POST_MIXER_TAPS = ("TrackOut", "PostMixerOut")  # a key taken after the keying track's fader

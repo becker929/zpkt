@@ -45,7 +45,7 @@ def hosted(device: dict[str, Any]) -> bool:
     return _trusted is None or trust.key(device) in _trusted
 
 
-WHOLE_FLAGS = ("mixer automation", "track delay", "takes its input", "frozen", "tempo automation")
+WHOLE_FLAGS = ("mixer automation", "track delay", "takes its input", "frozen", "tempo automation", "clip envelopes")
 
 
 def source(track: dict[str, Any]) -> str:
