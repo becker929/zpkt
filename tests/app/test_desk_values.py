@@ -117,6 +117,19 @@ def test_an_echo_that_comes_after_a_slow_write_is_not_a_new_move(tmp_path):
     assert len(h.entries) == 1 and h.entries[0]["moves"][0]["to"][1] == 0.4
 
 
+def test_a_late_echo_does_not_bring_back_the_value_before(tmp_path):
+    h, _, clock = make(tmp_path)
+    start = h.cur["A/volume"][1]
+    h.record([["A/volume", 0.5]], "you", "touch-1")
+    h.undo()
+    assert h.cur["A/volume"][1] == start
+    clock[0] += 0.1
+    assert h.seen("A/volume", "-6.0 dB", 0.5) is False  # the echo of the first write, after the undo
+    assert h.cur["A/volume"][1] == start
+    assert h.seen("A/volume", "0.0 dB", start) is False and h.cur["A/volume"] == ["0.0 dB", start]
+    assert h.expect == {}
+
+
 # ---- no call per update --------------------------------------------------------------------------------------------
 
 
