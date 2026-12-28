@@ -661,7 +661,8 @@ FlexVerb's pad pays for FlexVerb (the rack is 1.7 to 2.9 s of every edit above).
 `zpkt daw speed` times every hosted plug-in of every project, one at a time, each in its own process. Name a project
 to time only its plug-ins, or a bundle with `--plugin PATH`. A line gives the render speed as a multiple of real
 time: on a beat, and on the silence after it. A much lower number on silence means the plug-in's tail runs into
-numbers so small that the processor slows down. Opening and warming up are timed apart. On a Mac it also asks
+numbers so small that the processor slows down. The hosts round those to zero while a plug-in runs (`fpu.py`), as a
+DAW's audio thread does, and the line says what the speed was without that. Opening and warming up are timed apart. On a Mac it also asks
 `sample` which functions the time goes to (`hot` in `<data_dir>/daw/speed.json`). A hot function in a system
 library, such as a lock or a sleep, is the host's to fix. One inside the plug-in is not.
 

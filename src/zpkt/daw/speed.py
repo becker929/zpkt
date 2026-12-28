@@ -10,6 +10,7 @@ that crashes ends only its own line. It is opened the way a render opens it (zpk
 - `music_x`: how many times faster than real time it renders a beat (an instrument: notes).
 - `quiet_x`: the same over the silence after the beat. Much lower than `music_x` means its tails run into numbers
   so small that the processor handles each one in a slow way.
+- `quiet_plain_x`: `quiet_x` without the host's cure for that (zpkt.daw.fpu), as it was before 28 December 2026.
 - `live_mode_x`: a VST2 told that it plays live and not offline. Much higher than `music_x` means it switches to
   a costlier quality when it renders offline.
 - `hot`: on a Mac, where the time goes inside it: the functions and libraries at the top of the stack (`sample`).
@@ -34,7 +35,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from zpkt.daw import host, runs, trust
+from zpkt.daw import fpu, host, runs, trust
 from zpkt.daw.model import Device
 
 TEMPO = 160.0
@@ -93,6 +94,12 @@ def _sysctl(name: str) -> str:
         return ""
 
 
+def _flushes() -> bool:
+    """Does the host's cure for slow tails (zpkt.daw.fpu) work on this processor?"""
+    with fpu.flushing():
+        return fpu.is_on()
+
+
 def machine() -> dict[str, Any]:
     """What the timings were made on. `translated`: this Python runs under Rosetta, and every plug-in with it."""
     mac = sys.platform == "darwin"
@@ -100,6 +107,7 @@ def machine() -> dict[str, Any]:
         "chip": (_sysctl("machdep.cpu.brand_string") if mac else "") or platform.processor() or platform.machine(),
         "cores": os.cpu_count() or 1,
         "process": platform.machine(),
+        "flushes": _flushes(),
         "translated": mac and _sysctl("sysctl.proc_translated") == "1",
     }
 
@@ -195,6 +203,11 @@ def one(device: Device, blobs: Path, rate: int, profile: bool = True) -> dict[st
         }
         if profile:
             answer["hot"] = _profile(lambda: play(fx))
+    with host.open_device(device, blobs, rate) as fx:
+        fpu.wanted = False
+        play(fx)
+        answer["quiet_plain_x"] = _times(QUIET_S, lambda: rest(fx))
+        fpu.wanted = True
     if device["kind"] == "vst2":
         with host.open_device(device, blobs, rate) as fx:
             assert isinstance(fx, host.HostedVst2)
@@ -266,7 +279,8 @@ def said_of(row: dict[str, Any]) -> str:
         return f"{row['name'][:34]:34} {row['error']}"
     live = f", {row['live_mode_x']:.0f}x in live mode" if "live_mode_x" in row else ""
     return (
-        f"{row['name'][:34]:34} {row['music_x']:6.0f}x real time, {row['quiet_x']:6.0f}x on silence{live}; "
+        f"{row['name'][:34]:34} {row['music_x']:6.0f}x real time, {row['quiet_x']:6.0f}x on silence "
+        f"(was {row['quiet_plain_x']:.0f}x){live}; "
         f"opens in {row['open_s']:.2f} s, warms in {row['warm_s']:.2f} s"
     )
 

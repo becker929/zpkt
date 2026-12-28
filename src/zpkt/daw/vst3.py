@@ -40,6 +40,7 @@ from pathlib import Path
 
 import numpy as np
 
+from zpkt.daw import fpu
 from zpkt.daw.vst2 import _corefoundation, _library, blocks
 
 OK, NO_INTERFACE = 0, -1
@@ -571,6 +572,7 @@ class Vst3:
         self.suspend()
         self.resume()
 
+    @fpu.flushing()
     def process(
         self,
         audio: np.ndarray | None = None,

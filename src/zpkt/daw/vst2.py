@@ -22,6 +22,8 @@ from pathlib import Path
 
 import numpy as np
 
+from zpkt.daw import fpu
+
 MAGIC = 0x56737450  # 'VstP'
 
 # plug-in opcodes
@@ -350,6 +352,7 @@ class Vst2:
             box.events[i] = ctypes.pointer(ev)
         self._call(PROCESS_EVENTS, ptr=ctypes.byref(box))
 
+    @fpu.flushing()
     def process(
         self,
         audio: np.ndarray | None = None,

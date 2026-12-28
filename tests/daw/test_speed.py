@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from tests.daw import toy
-from zpkt.daw import host, speed
+from zpkt.daw import fpu, host, speed
 from zpkt.daw.model import Device
 
 REPORT = """Analysis of sampling python3.12 (pid 1) every 1 millisecond
@@ -60,6 +60,21 @@ def test_a_plug_in_is_timed_in_a_process_of_its_own(built: Path, tmp_path: Path)
     speed.keep([good])
     speed.keep([bad])
     assert set(speed.load()["plugins"]) == {"toy (vst2)", "gone (vst2)"}
+
+
+def test_a_plug_in_runs_with_tiny_numbers_rounded_to_zero(built: Path, tmp_path: Path) -> None:
+    """The echo of a single sample halves each pass: after some 115 of them it is below what is rounded."""
+    sound = np.zeros((2, 44100), dtype=np.float32)
+    sound[:, 0] = 1e-3
+    made = {}
+    for name, fpu.wanted in (("plain", False), ("rounded", True)):
+        fx = host.open_device(toy.device(built, tmp_path, feedback=0.5), tmp_path, 44100)
+        assert isinstance(fx, host.HostedVst2)
+        made[name] = fx.fx.process(sound)
+        fx.close()
+    assert not fpu.is_on()  # the thread is as it was
+    assert np.abs(made["plain"] - made["rounded"]).max() < 1e-37
+    assert np.count_nonzero(made["plain"]) > np.count_nonzero(made["rounded"])
 
 
 def test_each_plug_in_is_timed_once() -> None:
