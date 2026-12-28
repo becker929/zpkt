@@ -1,4 +1,4 @@
-"""Steps on the MiniLab, through the app: the pager's steps layer on the fake controller, the app's hand
+"""Steps on the MiniLab, through the app: the MiniLab link's steps layer on the fake controller, the app's hand
 (zpkt.app.steps_minilab) between it and the bus, and FakeLive behind. While the sequencer has a pattern in hand the
 pads are its steps: a press is steps.toggle as the minilab, the lit pads are the steps that are on, knobs 1-3 and
 the data knob set the focus, and the screen gets the same {"t": "steps"} message as for any other hand.
@@ -29,7 +29,7 @@ def ask(rig, kind, args=None, who="you"):
 
 
 def settle(rig):
-    """Wait until the hand has done everything it was given (the pager is told on the hand's own thread)."""
+    """Wait until the hand has done everything it was given (the MiniLab link is told on the hand's own thread)."""
     assert wait_for(rig.desk.steps_hand.idle)
 
 
@@ -104,7 +104,7 @@ def held(drums):
 
 def test_the_pads_are_steps_exactly_while_the_sequencer_has_something_in_hand(drums):
     rig = drums
-    assert lit(rig) == [] and rig.desk.steps_hand.calls == 0  # no focus: the pager was told nothing
+    assert lit(rig) == [] and rig.desk.steps_hand.calls == 0  # no focus: the MiniLab link was told nothing
     ask(rig, "steps.focus", {**SPAN, "pitch": KICK})
     assert wait_for(lambda: lit(rig) == [0, 12])  # bank A pad 1, bank B pad 5
     page = rig.state()["page"]
@@ -135,7 +135,7 @@ def test_the_pager_is_told_once_for_a_change_it_shows_and_not_at_all_for_one_it_
     hand = rig.desk.steps_hand
 
     def told(kind, args, calls):
-        """Do a command; the pager must have been told `calls` more times once the hand is done."""
+        """Do a command; the MiniLab link must have been told `calls` more times once the hand is done."""
         before, rev = hand.calls, (focus_of(rig) or {}).get("rev")
         assert ask(rig, kind, args)[0] == 200
         settle(rig)
@@ -211,7 +211,7 @@ def test_a_pad_in_each_bank_flips_its_step_as_the_minilab_and_every_page_hears_i
     assert [m["edit"] for m in edits] == [{"track": "Drums", "bar": 5, "bars": 1, "what": "toggle"}] * 2
     assert edits[-1]["focus"] == focus_of(rig) and edits[-1]["focus"]["steps"][9] == 110
     assert [m for m in heard(old_page) if m.get("edit")] == edits
-    assert not heard(shell, "step")  # the pager's own message is not a page's business
+    assert not heard(shell, "step")  # the MiniLab link's own message is not a page's business
     settle(rig)
     assert lit(rig) == [0, 2, 9, 12]
     press(rig, 0)  # a step that is on goes off
@@ -258,7 +258,7 @@ def test_a_pager_that_starts_again_is_told_the_focus(held):
 
 def test_a_pager_from_before_the_layer_is_loaded_again_once(drums):
     rig = drums
-    # the app was updated under a pager that holds the MiniLab: that pager has no steps layer
+    # the app was updated under a MiniLab link that holds the MiniLab: that MiniLab link has no steps layer
     rig.conn.run("import sys\nm = sys.modules['zpkt_mixdesk_pager']\ndel type(m.DESK).steps_layer\nresult = 1")
     page = rig.state()["page"]
     ask(rig, "steps.focus", {**SPAN, "pitch": KICK})
@@ -280,10 +280,10 @@ def test_knobs_1_to_3_set_the_velocity_length_and_swing_of_the_focus_and_knob_4_
     knobs[0].receive(77)
     assert wait_for(lambda: focus_of(rig)["velocity"] == 77)
     settle(rig)
-    assert rig.desk.steps_hand.calls == told  # the pager's own knob: it is not told back what it just said
-    # the hand has been off the knob for a while (within half a second the pager would not move it under the hand)
+    assert rig.desk.steps_hand.calls == told  # the MiniLab link's own knob: it is not told back what it just said
+    # the hand has been off the knob for a while (within half a second the MiniLab link would not move it under the hand)
     rig.conn.run("import sys\nsys.modules['zpkt_mixdesk_pager'].DESK.step_touched.clear()\nresult = 1")
-    ask(rig, "steps.focus", {"velocity": 50})  # from the page: the pager is told, and knob 1 follows
+    ask(rig, "steps.focus", {"velocity": 50})  # from the page: the MiniLab link is told, and knob 1 follows
     settle(rig)
     assert rig.desk.steps_hand.calls == told + 1 and knobs[0].sent[-1] == 50
     ask(rig, "steps.focus", {"velocity": 77})  # back to what the knob once said: told again all the same
@@ -374,7 +374,7 @@ def test_the_pad_selected_in_lives_drum_rack_chooses_the_sound_when_it_is_one_of
     assert by_minilab(rig, "steps.focus")[-1]["args"] == {"pitch": SNARE}
     settle(rig)
     assert lit(rig) == []  # the snare has no steps: the pads follow the sound
-    rig.conn.run(SELECT.format(note=40))  # an empty pad: the pager does not report it
+    rig.conn.run(SELECT.format(note=40))  # an empty pad: the MiniLab link does not report it
     rig.send({"t": "step_sound", "pitch": 41})  # and a note that is no sound of the kit is not taken from anyone
     rig.send({"t": "step_sound", "pitch": KICK})
     assert wait_for(lambda: focus_of(rig)["pitch"] == KICK)
@@ -391,7 +391,7 @@ def test_the_pagers_steps_messages_are_the_hands_and_never_the_states(held):
     assert wait_for(lambda: focus_of(rig)["velocity"] == 55)
     after = rig.state()
     assert {k: v for k, v in after.items() if k != "steps"} == {k: v for k, v in state.items() if k != "steps"}
-    assert [m["t"] for m in list(shell.queue)] == ["steps"]  # the focus, and not the pager's message
+    assert [m["t"] for m in list(shell.queue)] == ["steps"]  # the focus, and not the MiniLab link's message
     rig.send({"t": "step_knob", "what": "pitch", "value": 3})  # not a knob of the layer: dropped as a bad message
     rig.send({"t": "step", "pad": 99})
     settle(rig)

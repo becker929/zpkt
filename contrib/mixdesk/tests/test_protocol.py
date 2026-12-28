@@ -1,4 +1,4 @@
-"""protocol.py: what the server accepts from the pager."""
+"""protocol.py: what the server accepts from the MiniLab link."""
 
 from __future__ import annotations
 

@@ -76,7 +76,7 @@ def page_make(desk: Desk, cmd: Command) -> Reply:
 
 
 def state_read(desk: Desk, cmd: Command) -> Reply:
-    """What the desk shows now: the set, its pages, what is heard, and whether Live's pager is attached."""
+    """What the desk shows now: the set, its pages, what is heard, and whether the MiniLab link is attached."""
     state = desk.snapshot()
     return 200, {
         "set": desk.settings.set_name,

@@ -1,4 +1,4 @@
-"""The supervisor loads the pager again when Live raises from it (a set was opened under it), 25 Nov 2026."""
+"""The supervisor loads the MiniLab link again when Live raises from it (a set was opened under it), 25 Nov 2026."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ STALE = "Python argument types in None.None(DeviceParameter) did not match C++ s
 
 
 def a_desk(check):
-    """A Desk with only what one supervisor step touches: the pager check, a reload and the state."""
+    """A Desk with only what one supervisor step touches: the MiniLab link check, a reload and the state."""
     d = D.Desk.__new__(D.Desk)
     d._ensured = d._started = True
     d._stale_reload_at = 0.0

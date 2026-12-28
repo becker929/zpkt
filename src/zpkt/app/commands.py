@@ -35,7 +35,7 @@ POST_PATHS: dict[str, str] = {
     "/api/toggle": "mix.toggle",
     "/api/transport": "transport",
     "/api/monitor": "monitor.choose",
-    "/api/restart": "pager.restart",
+    "/api/restart": "minilab_link.restart",
     "/api/surface/make": "surface.make",
     "/api/surface/save": "surface.save",
     "/api/surface/remove": "surface.remove",
@@ -79,7 +79,7 @@ def _str(body: Any, name: str, default: str | None = None) -> str:
 
 
 def raw_from_norm(d: Description, n: float) -> float:
-    """The raw value for a position 0..1 on a control, as the pager's set_norm gives it: linear between the
+    """The raw value for a position 0..1 on a control, as the MiniLab link's set_norm gives it: linear between the
     parameter's min and max; a switch or list lands on a step."""
     n = max(0.0, min(1.0, n))
     if d["kind"] == "switch":
@@ -184,7 +184,7 @@ def _described(desk: Desk, keys: list[str]) -> dict[str, Description]:
 
 
 def _page_keys(desk: Desk, page: int, slots: list[str]) -> dict[str, str]:
-    """{slot: state key} of the controls on `page` that work (the pager reports a key for each)."""
+    """{slot: state key} of the controls on `page` that work (the MiniLab link reports a key for each)."""
     values = desk.snapshot()["values"]
     return {s: str(v["key"]) for s in slots if (v := values.get(f"{page}:{s}")) and v.get("key") and not v.get("err")}
 
@@ -385,7 +385,7 @@ def monitor_pin(desk: Desk, cmd: Command) -> Reply:
     return 200, {"ok": True, "hear": desk.monitor.message()}
 
 
-def pager_restart(desk: Desk, cmd: Command) -> Reply:
+def minilab_link_restart(desk: Desk, cmd: Command) -> Reply:
     desk.restart_pager()
     return OK
 
@@ -610,7 +610,7 @@ COMMANDS: dict[str, tuple[Handler, bool]] = {
     "monitor.choose": (monitor_choose, True),
     "monitor.hear": (monitor_hear, True),
     "monitor.pin": (monitor_pin, True),
-    "pager.restart": (pager_restart, True),
+    "minilab_link.restart": (minilab_link_restart, True),
     "page.lint": (pages.lint, True),
     "page.make": (pages.make, True),
     "page.layout": (pages.layout_of, True),

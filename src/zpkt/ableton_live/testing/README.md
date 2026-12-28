@@ -29,7 +29,7 @@ def test_take(tmp_path):
 - `live.fail_on(n, error)`, `live.time_out_on(n, runs=True)`, `live.lose_reply_on(n, runs=True)` make call n go
   wrong the ways Live's can, with the script's own replies.
 - `FakeLive(song, surfaces=[MiniLab_3()])` adds a fake MiniLab 3 for `contrib/mixdesk/pager.py`. A test plays a
-  control with `minilab.elements.encoders_raw[0].receive(64)` and runs what the pager deferred with `live.tick()`.
+  control with `minilab.elements.encoders_raw[0].receive(64)` and runs what the MiniLab link deferred with `live.tick()`.
   A pad and a knob take back what Live 12's own MiniLab_3 script sends them: `pad.send_value(red, green, blue)` is
   the LED's SysEx message (`pad.colour`, `pad.lit`), and `knob.realign_value()` takes no value (`knob.sent` has the
   values a script realigned it to).
@@ -69,4 +69,4 @@ uv run --all-extras pytest -q -p no:cacheprovider tests/ableton_live/test_fakeli
 
 `test_fakelive.py` checks the fake against the Remote Script (its `serialize`, loaded by path), `test_fakelive_hands.py`
 runs zpkt.ableton_live's state, knobs and panel code against it, and
-`test_fakelive_pager.py` loads the mix desk's pager into it.
+`test_fakelive_pager.py` loads the MiniLab link into it.

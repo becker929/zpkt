@@ -5,10 +5,10 @@
 > to `src/zpkt/app/` (the old module names here are aliases). `pager.py`, `desk.json`, `sources.json` and the page stay
 > here. See `src/zpkt/app/README.md`.
 >
-> The rules that the app and the pager share are in `src/zpkt/ableton_live/inlive/minilab.py`: pages, fader pickup, compare
-> states and the steps layer. The pager loads that file in Live, and the app's MIDI adapter (`zpkt app --adapters web,midi`,
-> off by default) imports it. `pagercore.py` keeps what only the pager needs. Keep both free of syntax newer than Live's
-> Python 3.11. The pager and ZpktMiniLabTempo stay the default until my gate.
+> The rules that the app and the MiniLab link share are in `src/zpkt/ableton_live/inlive/minilab.py`: pages, fader pickup, compare
+> options and the steps layer. The MiniLab link loads that file in Live, and the app's MIDI adapter (`zpkt app --adapters web,midi`,
+> off by default) imports it. `pagercore.py` keeps what only the MiniLab link needs. Keep both free of syntax newer than Live's
+> Python 3.11. The MiniLab link and ZpktMiniLabTempo stay the default until my gate.
 
 
 One screen for finishing HW002's mix in Live with an Arturia MiniLab 3. It shows every control that matters for the
@@ -37,7 +37,7 @@ Four more pages are layers: press an armed page's pad again to flip to it (the p
 | A4·2 | Match lows+mids | the break's low shelf and mid cut, the transitions' low cut, Main's mono-below and width |
 
 The big encoder steps through the pages too. `desk.json` holds the pages; edit it and press nothing else (the server
-re-reads it when it restarts the pager).
+re-reads it when it restarts the MiniLab link).
 
 - **Knobs** snap to the armed page's values (the MiniLab's knobs are realigned when a page is armed).
 - **Faders pick up**: after a page change a fader does nothing until it passes the value Live has. The page draws a
@@ -88,11 +88,11 @@ the finishing set its render nulls against the match render (-122 dB). The arran
    127.0.0.1:8985 (`tailscale serve --bg --https=8985 http://127.0.0.1:8985` for the tailnet). It answers for
    `localhost` and `*.ts.net` names only; another proxy's name goes in `ZPKT_APP_HOSTS`.
 
-The server loads `pager.py` into Live's Python through zpkt.ableton_live's Remote Script. The pager grabs the MiniLab's controls
+The server loads `pager.py` into Live's Python through zpkt.ableton_live's Remote Script. The MiniLab link grabs the MiniLab's controls
 from Live's factory MiniLab_3 script (as `src/zpkt/ableton_live/remote_scripts/ZpktMiniLabTempo` does, at a higher priority, so the
 tempo fader is the desk's fader 4 while the desk runs) and drives Live directly. Every change goes out as a UDP
 datagram to the server, which streams it to the page. If a set load rebuilds the factory script, the server notices
-within 5 s and starts the pager again.
+within 5 s and starts the MiniLab link again.
 
 Nothing in the page makes or plays sound: it shows and arms controls, and the mix is Live's (`contrib/docs/sound.md`).
 
@@ -118,7 +118,7 @@ The bar under the page tabs keeps the mix's history (`history.py`):
   this page or Live's own mouse. Moves of one control within 2 s are one step (a fader sweep), and a control moved back
   to where it started leaves no step. Moves the desk makes itself (a monitor switch bypassing Main's devices) are not
   steps. Each step says who made it (`"who"`: `you`, `minilab`, `agent`, or `sys` for the desk itself; a step from
-  before the field is `you`). The pager does not tell the MiniLab from the mouse yet, so a move is `you` unless a
+  before the field is `you`). The MiniLab link does not tell the MiniLab from the mouse yet, so a move is `you` unless a
   datagram says otherwise. The history is kept in `~/_agent_scratch/mixdesk/history/<set>.json` and outlives a
   server restart.
 - **Checkpoint** saves the whole mix (every fader, send, mute and device value of the set, about 3 s) as
@@ -177,9 +177,9 @@ Live in the browser. It makes and changes no sound: the stream is Live's own out
 
 The last page on the left, **＋ Make a page**: say what you want under your hands and press Make page.
 `surfaces.py` reads what the set holds (every track's mixer and devices, with what each parameter shows now and at
-its ends: the pager's `inventory`), asks Claude for one page as JSON (the Claude Code CLI, headless, no tools), checks
+its ends: the MiniLab link's `inventory`), asks Claude for one page as JSON (the Claude Code CLI, headless, no tools), checks
 every control against the set (what is not there is dropped and said so) and saves it as
-`<sets_dir>/surfaces/<set>/<name>.json`, with the request. The pager is reloaded with it and its page armed. Every
+`<sets_dir>/surfaces/<set>/<name>.json`, with the request. The MiniLab link is reloaded with it and its page armed. Every
 file in that folder is a page of the desk after desk.json's own; **Remove** moves a file to `removed/`. A surface
 file names its version (`"schema": 1`; a file without one is version 1), and keys a later version adds are kept
 when the desk reads or writes it. The file and its folder keep the old word, surface ([docs/words.md](../../docs/words.md)).
@@ -200,15 +200,15 @@ harness's Keychain item). When it is not, the page says so.
   POST route checks its body, and a bad one gets a 400 that says what is wrong. The HTML pages are a table of their
   own (`PAGES`), so a second page shares every route. `Settings` holds the ports, folders and the desk file
   (`Settings.from_env()` for the running desk; tests make their own).
-- `deskstate.py`: the pure rules. `reduce(state, message, now)` folds one pager message in; the loudness match,
+- `deskstate.py`: the pure rules. `reduce(state, message, now)` folds one MiniLab link message in; the loudness match,
   history labels and the seek rule are plain functions too. The page only paints what the server sends (the match's
   gains are in the state; what changed comes from `/api/compare`).
-- `protocol.py`: one type per message (`{"t": "v" | "pos" | "mon" | "loop" | "page" | "hw"}` from the pager,
+- `protocol.py`: one type per message (`{"t": "v" | "pos" | "mon" | "loop" | "page" | "hw"}` from the MiniLab link,
   `full`, `hist`, `meter`, `surface`, `desk` from the server). The short field names are the wire protocol. A datagram
   that is not one of them is logged and dropped. `gen_schema.py` writes `lib/contracts/mixdesk-message.schema.json`
   and `mixdesk-surface.schema.json` from the types.
 - `pager.py` is the Live shell (listeners, grabs, LOM writes); `pagercore.py` holds its own decisions and imports nothing.
-  The pager loads it, and zpkt.ableton_live's `inlive` helpers (the shared rules, tracks, keys, shown values), by path: Live's Python cannot import
+  The MiniLab link loads it, and zpkt.ableton_live's `inlive` helpers (the shared rules, tracks, keys, shown values), by path: Live's Python cannot import
   zpkt.ableton_live. Both run on Live's Python 3.11.
 - `recipe.py` and `match.py snapshot` read the set with `zpkt.ableton_live.state`; `recipe.py apply` is `state.put` of the
   desk. `finishing.py` holds the finishing sets' folder and names; each command line points zpkt.ableton_live's rig there when it
@@ -219,7 +219,7 @@ harness's Keychain item). When it is not, the page says so.
     .venv/bin/python -m pytest -q -p no:cacheprovider contrib/mixdesk/tests     # from the repo root
     .venv/bin/mypy --config-file contrib/mixdesk/mypy.ini
 
-The tests start the server in their own process on free ports, with the pager loaded into zpkt.ableton_live's FakeLive and its
+The tests start the server in their own process on free ports, with the MiniLab link loaded into zpkt.ableton_live's FakeLive and its
 fake MiniLab, and every file (history, checkpoints, surfaces, analysis) made up in a temporary folder. They never
 reach the running desk, Live or my files. `tests/data` holds the recipe's `desk` and a match snapshot as the code wrote
 them on FakeLive's HW002-like set before the upgrade; the tests check the bytes stay the same. `test_page.py` drives

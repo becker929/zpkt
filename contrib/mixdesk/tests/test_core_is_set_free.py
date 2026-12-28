@@ -1,4 +1,4 @@
-"""The desk's core (the reducer, the messages, the history, the pager's logic) knows no set and no desk file: it
+"""The desk's core (the reducer, the messages, the history, the MiniLab link's logic) knows no set and no desk file: it
 takes a page and a set name, so a second interface can import it unchanged."""
 
 from __future__ import annotations

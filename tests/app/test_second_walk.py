@@ -71,7 +71,7 @@ def test_the_flags_message_and_the_loops_span_are_in_the_protocol_and_the_state(
     loop = protocol.parse_message({"t": "loop", "loop": "drop", "start": 64.0, "length": 96.0})
     assert deskstate.reduce(state, loop, 0.0)["loop_span"] == [64.0, 96.0]
     old = deskstate.reduce(state, protocol.parse_message({"t": "loop", "loop": "drop"}), 0.0)
-    assert old["loop"] == "drop" and old["loop_span"] is None  # an older pager: the name alone
+    assert old["loop"] == "drop" and old["loop_span"] is None  # an older MiniLab link: the name alone
 
 
 def test_setting_the_loop_reports_where_it_is(rig):
@@ -184,7 +184,7 @@ def test_turning_the_spectrum_on_is_one_undoable_move_and_an_agent_may_not(rig, 
     assert rig.get("/api/hear")[1]["changed"] == 0
     assert rig.command("history.undo")[0] == 200 and not tool.present(rig.conn) and rig.state()["meter"] is False
     assert rig.command("history.redo")[0] == 200 and tool.present(rig.conn)
-    assert rig.desk.call("m.DESK.snapshot()")["meter"] is True  # the pager says so from inside Live
+    assert rig.desk.call("m.DESK.snapshot()")["meter"] is True  # the MiniLab link says so from inside Live
 
 
 def test_a_spectrum_that_cannot_be_turned_on_is_said_and_leaves_no_step(rig, monkeypatch):

@@ -1,5 +1,5 @@
 """zpkt.ableton_live.inlive: the helpers that run in zpkt.ableton_live and inside Live. Each is tested three ways: imported, loaded by
-file path with nothing but the stdlib (as the mix desk's pager loads it in Live), and sent as source in a code string
+file path with nothing but the stdlib (as the MiniLab link loads it in Live), and sent as source in a code string
 to FakeLive (as zpkt.ableton_live sends it)."""
 
 from __future__ import annotations

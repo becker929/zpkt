@@ -1,6 +1,6 @@
 """What every MiniLab control does, in each layer (DESIGN 3b): a table, and the small decisions it needs. Pure.
 
-Only the app reads this table. The rules that the pager in Live needs too are in zpkt.ableton_live.inlive.minilab.
+Only the app reads this table. The rules that the MiniLab link in Live needs too are in zpkt.ableton_live.inlive.minilab.
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """The mix desk's test rig: the server started in this process against zpkt.ableton_live.testing's FakeLive and fake MiniLab.
 
-Everything is made up and on free ports: the history, checkpoints, surfaces and analysis live in tmp_path, the pager
+Everything is made up and on free ports: the history, checkpoints, surfaces and analysis live in tmp_path, the MiniLab link
 sends its datagrams to a UDP port the test picked, and Live is a FakeLive served on its own TCP port. Nothing here
 reaches the running desk (:8985, UDP 8986/8987), Anthony's files or the real Live.
 """
@@ -145,7 +145,7 @@ class Rig:
         return self.request("POST", path, body=body if body is not None else {}, **kw)
 
     def send(self, data: bytes | dict) -> None:
-        """One datagram to the desk's UDP port, as the pager sends them."""
+        """One datagram to the desk's UDP port, as the MiniLab link sends them."""
         out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         out.sendto(
             data if isinstance(data, bytes) else json.dumps(data).encode(), ("127.0.0.1", self.desk.settings.udp_port)

@@ -14,7 +14,7 @@ targets go in, a plain model comes out, and the browser only draws it. The rules
 - The groups keep their facts (widget, role, weight, size, pair) for whoever reads the model. The shell's place for
   a control is its slot, so it does not use size or pair.
 
-`to_surfaces` turns a Page into the mix desk's made surfaces (one per MiniLab page), which is how the pager in Live
+`to_surfaces` turns a Page into the mix desk's made surfaces (one per MiniLab page), which is how the MiniLab link in Live
 takes a Page.
 
 lib/contracts/page-layout.schema.json is generated from `Layout` (ableton_live/tools/gen_schemas.py).
@@ -362,9 +362,9 @@ def to_surfaces(page: P.Page, described: dict[str, Description]) -> list[dict[st
 
 
 def surface_compare(page: P.Page, hardware: list[P.HardwarePage]) -> dict[str, Any] | None:
-    """The page's compare options as the pager in Live takes them (inlive.minilab.compare_state): which
+    """The page's compare options as the MiniLab link in Live takes them (inlive.minilab.compare_state): which
     pad holds which state, each state's writes as [key, raw], and where each target is in the set. The ranges are for
-    whoever works out the lit pad outside Live (the app's MIDI adapter); the pager reads them from Live."""
+    whoever works out the lit pad outside Live (the app's MIDI adapter); the MiniLab link reads them from Live."""
     if page.compare is None or not hardware:
         return None
     return {

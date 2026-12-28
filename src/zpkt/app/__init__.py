@@ -26,7 +26,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         default="web,api,agents,listen,studio,daw",
         help="adapters to start, comma separated (default: web,api,agents,listen,studio,daw; midi is off unless named)",
     )
-    p.add_argument("--no-supervise", action="store_true", help="do not start or watch the pager in Live")
+    p.add_argument("--no-supervise", action="store_true", help="do not start or watch the MiniLab link in Live")
     return p.parse_args(list(argv))
 
 

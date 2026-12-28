@@ -3,7 +3,7 @@
     zpkt app midi profile                 print the controller profile and what is still unverified (opens nothing)
     zpkt app midi learn CONTROL           listen on the MiniLab's port for one message and print it as a profile entry
     zpkt app midi latency [--seconds N]   start the app with the MIDI adapter and a probe; turn knobs for N seconds,
-                                          then read the knob-to-Live timings (the gate before the pager retires)
+                                          then read the knob-to-Live timings (the gate before the MiniLab link retires)
 
 `latency` talks to the real Live and the real MiniLab: run it on the rig, with Live's MiniLab 3 control surface set to
 None and the old desk stopped. The tests run the same code on fakes (`run_latency`, `learn_message`).
@@ -70,7 +70,7 @@ def run_latency(
     profile: Profile | None = None,
 ) -> dict[str, dict[str, float]]:
     """Run the MIDI adapter with a probe for `seconds` and return the summary. The adapter's own start and stop; the
-    app's other threads (the pager's reports, the supervisor) are the caller's."""
+    app's other threads (the MiniLab link's reports, the supervisor) are the caller's."""
     from zpkt.app.adapters.midi import MidiAdapter
 
     probe = LatencyProbe()
@@ -109,7 +109,7 @@ def _latency(args: argparse.Namespace) -> int:
     desk = Desk(Settings.from_env())
     context = AppContext(desk.bus, desk, desk.settings)
     (web,) = create(["web"], context)
-    web.start()  # the desk's threads: the pager's reports are what the echo is measured against
+    web.start()  # the desk's threads: the MiniLab link's reports are what the echo is measured against
     print(f"Turn knobs on the MiniLab for {args.seconds:g} seconds ...", flush=True)
     try:
         result = run_latency(context, open_port(profile, args.port), args.seconds, profile=profile)

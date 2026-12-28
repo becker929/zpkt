@@ -1,8 +1,8 @@
 """The MIDI adapter: the MiniLab 3, through raw MIDI, as one of the app's hands (who = minilab).
 
-It is off unless asked for (`zpkt app --adapters web,midi`). The pager in Live and ZpktMiniLabTempo stay the default
+It is off unless asked for (`zpkt app --adapters web,midi`). The MiniLab link in Live and ZpktMiniLabTempo stay the default
 until Anthony's gate; to try this one, set Live's MiniLab 3 control surface to None (so Live lets go of the ports) and
-stop the old pager's hold. Two programs on one controller would both act.
+stop the old MiniLab link's hold. Two programs on one controller would both act.
 
 The shell only moves data. A move arrives from the port, `zpkt.app.minilab.mapper.step` decides what it means, and the
 result is either a Command for the bus (stamped `minilab`, so history and undo cover it) or two lines for the display.

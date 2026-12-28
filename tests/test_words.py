@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from zpkt.ableton_live.cli import app as live_app
 from zpkt.app import effects, songbuild_cli
+from zpkt.app import parse_args as parse_app_args
 from zpkt.app.bus import RENAMED, Bus, Command, Spec
 from zpkt.daw import cli as daw_cli
 
@@ -115,3 +116,13 @@ def test_a_song_spec_goes_to_motl_and_the_old_option_still_works(tmp_path: Path)
     now, before = (CliRunner().invoke(songbuild_cli.app, ["check", way, str(spec)]) for way in ("--motl", "--engine"))
     assert now.output == before.output and "'bars'" not in now.output
     assert "'bars'" in CliRunner().invoke(songbuild_cli.app, ["check", str(spec)]).output
+
+
+def test_no_command_and_no_message_says_pager(capsys: pytest.CaptureFixture[str]) -> None:
+    """The script in Live is the MiniLab link. Its file and its name inside Live keep the old word."""
+    with pytest.raises(SystemExit):
+        parse_app_args(["--help"])
+    assert "MiniLab link" in " ".join(capsys.readouterr().out.split())
+    old = re.compile(r"(?<![\w`'\"/$#.])pagers?\b(?!\.|_|-|`)", re.IGNORECASE)
+    sources = [p for p in (ROOT / "src" / "zpkt").rglob("*.py") if p.name != "bus.py"]
+    assert [f"{p.name}: {ln.strip()}" for p in sources for ln in p.read_text().splitlines() if old.search(ln)] == []

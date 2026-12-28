@@ -6,7 +6,7 @@ All stay muted unless they are being heard, so a render of the set never doubles
 are bypassed (the clip was rendered after them) and put back when the working mix (W) is heard again.
 
 Every function takes the Live connection (the app hands it in) and keeps each call short, as the ableton guide asks.
-This is the logic that used to sit in contrib/mixdesk/pager.py (inside Live) and server.py; the pager keeps its own
+This is the logic that used to sit in contrib/mixdesk/pager.py (inside Live) and server.py; the MiniLab link keeps its own
 copy so the old desk still works.
 """
 
@@ -160,8 +160,8 @@ def switch_code(
     place: Place | None = None,
     main_all: bool = False,
 ) -> str:
-    """The Live code that makes `slot` heard. The result is a Switched dict. If the mix desk's pager runs in Live, it
-    is told the new choice too (so a pager reload carries it on) and its own listeners stay quiet for a moment.
+    """The Live code that makes `slot` heard. The result is a Switched dict. If the MiniLab link runs in Live, it
+    is told the new choice too (so a MiniLab link reload carries it on) and its own listeners stay quiet for a moment.
 
     With a `place` the same call moves the playhead and sets the loop (`placed_beat`), so the switch lands on the
     beat: the position is read and written inside Live, in one go with the solo, and no second call is waited for

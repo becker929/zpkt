@@ -223,7 +223,7 @@ def heard(q, kind="steps"):
 
 
 def asked(rig):
-    """How many times Live was asked, the MiniLab's lights aside: the pager is told the focus's steps on a thread
+    """How many times Live was asked, the MiniLab's lights aside: the MiniLab link is told the focus's steps on a thread
     of its own (zpkt.app.steps_minilab), whenever that suits it."""
     return len([c for c in rig.live.calls if "m.DESK.steps_layer" not in c.code])
 

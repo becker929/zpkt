@@ -230,7 +230,7 @@ def say(desk: Desk, edit: dict[str, Any] | None = None, src: str | None = None) 
     if edit:
         message["edit"] = edit
     desk.push(message)
-    desk.steps_hand.show()  # the MiniLab's pads: the pager is told (not in this thread) if what it shows changed
+    desk.steps_hand.show()  # the MiniLab's pads: the MiniLab link is told (not in this thread) if what it shows changed
     return focus
 
 
@@ -326,7 +326,7 @@ def edited(
     `step` is (pitch, step, velocity or 0) when one step is all that changed, which needs no call to Live;
     otherwise the focused row is read again when the change was to the focused span. `clips`: a clip came or
     went, so what the app read of the song is stale and the pages are told to read it again ({"t": "arr"}; the
-    pager says so too, a tick of Live later)."""
+    MiniLab link says so too, a tick of Live later)."""
     track, bar, bars = span
     if clips:
         desk.forget_arrangement()

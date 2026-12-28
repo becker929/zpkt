@@ -1,12 +1,12 @@
 """Watching the armed page in Live: the app tells the Remote Script what to watch, and Live's changes come back.
 
-The pager used its own listeners in Live to report a value that moved. The Remote Script now has one generic watch
+The MiniLab link used its own listeners in Live to report a value that moved. The Remote Script now has one generic watch
 (zpkt.ableton_live.watch): the app registers the current page's state keys, and each change is pushed back on the app's one
 connection. This service owns that: it registers a page's keys, re-registers when the connection was remade (the watches
 live as long as the connection), and gives each change to a callback as (state key, raw value) from `serve`'s thread.
 
-Built and tested on FakeLive. `zpkt app` does not turn it on yet: the pager's own reports still feed the desk until the
-pager retires (CHANGE-app-gateway.md), and a pushing connection must be held open (`open_connections(pushes=True)`).
+Built and tested on FakeLive. `zpkt app` does not turn it on yet: the MiniLab link's own reports still feed the desk until the
+MiniLab link retires (CHANGE-app-gateway.md), and a pushing connection must be held open (`open_connections(pushes=True)`).
 """
 
 from __future__ import annotations

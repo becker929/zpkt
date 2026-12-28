@@ -1,11 +1,11 @@
-"""The messages between the pager (inside Live), the server and the page: one typed definition per kind.
+"""The messages between the MiniLab link (inside Live), the server and the page: one typed definition per kind.
 
-The pager sends one JSON object per UDP datagram, {"t": KIND, ...}; the server streams those and its own kinds to the
+The MiniLab link sends one JSON object per UDP datagram, {"t": KIND, ...}; the server streams those and its own kinds to the
 page as server-sent events. The short field names (n, s, r, b, p) are the wire protocol: keep them.
 lib/contracts/mixdesk-message.schema.json is these shapes as JSON Schema, written by gen_schema.py
 (tests/test_protocol.py fails when the two drift).
 
-`parse_datagram` is the one parse of what arrives from the pager: it returns a typed message or raises BadMessage.
+`parse_datagram` is the one parse of what arrives from the MiniLab link: it returns a typed message or raises BadMessage.
 """
 
 # no "from __future__ import annotations": TypedDict reads NotRequired from the evaluated annotations
@@ -19,7 +19,7 @@ Who = Literal["you", "minilab", "agent", "sys"]
 WHO: tuple[str, ...] = get_args(Who)
 DEFAULT_WHO: Who = "you"  # a move that says nothing about who made it (every move before the field existed)
 
-# ---- from the pager ------------------------------------------------------------------------------------------------
+# ---- from the MiniLab link ------------------------------------------------------------------------------------------------
 
 
 class ValueMessage(TypedDict):
@@ -33,7 +33,7 @@ class ValueMessage(TypedDict):
     r: float | bool | None
     key: str | None
     sys: NotRequired[bool]  # the desk itself moved it (a monitor switch), so it is not a mix change: who "sys"
-    who: NotRequired[Who]  # who moved it; a pager that sends only "sys" is read by who_moved
+    who: NotRequired[Who]  # who moved it; a MiniLab link that sends only "sys" is read by who_moved
 
 
 class PositionMessage(TypedDict):
@@ -102,7 +102,7 @@ class ArrangementMessage(TypedDict):
     t: Literal["arr"]
 
 
-# The MiniLab while its pads are the step sequencer's steps (the pager's steps layer; zpkt.app.steps_minilab turns
+# The MiniLab while its pads are the step sequencer's steps (the MiniLab link's steps layer; zpkt.app.steps_minilab turns
 # these three into steps.toggle and steps.focus, as the minilab).
 
 
@@ -149,11 +149,11 @@ PagerMessage = (
 )
 
 
-# ---- from the server to the page (server-sent events), besides the pager's own, passed on as they came -------------
+# ---- from the server to the page (server-sent events), besides the MiniLab link's own, passed on as they came -------------
 
 
 class FullMessage(TypedDict):
-    """Everything at once (deskstate.DeskState): on connect, after a pager start, after a monitor change."""
+    """Everything at once (deskstate.DeskState): on connect, after a MiniLab link start, after a monitor change."""
 
     t: Literal["full"]
     state: dict[str, Any]
@@ -237,7 +237,7 @@ PageEvent = PagerMessage | FullMessage | HistoryMessage | MeterMessage | Surface
 
 
 class BadMessage(ValueError):
-    """A datagram that is not one of the pager's messages."""
+    """A datagram that is not one of the MiniLab link's messages."""
 
 
 _NUMBER = (int, float)
@@ -273,13 +273,13 @@ PAGER_KINDS = tuple(_KINDS)
 
 
 def parse_message(obj: Any) -> PagerMessage:
-    """A decoded datagram as the pager message it is; BadMessage says what is wrong with it."""
+    """A decoded datagram as the MiniLab link message it is; BadMessage says what is wrong with it."""
     if not isinstance(obj, dict):
-        raise BadMessage(f"a pager message is a JSON object, not {type(obj).__name__}")
+        raise BadMessage(f"a MiniLab link message is a JSON object, not {type(obj).__name__}")
     kind = obj.get("t")
     known = _KINDS.get(kind) if isinstance(kind, str) else None
     if known is None:
-        raise BadMessage(f"unknown message kind {kind!r}; the pager sends {', '.join(PAGER_KINDS)}")
+        raise BadMessage(f"unknown message kind {kind!r}; the MiniLab link sends {', '.join(PAGER_KINDS)}")
     message_type, fields = known
     for name in message_type.__required_keys__:  # type: ignore[attr-defined]
         if name not in obj:
@@ -306,7 +306,7 @@ def who_moved(message: ValueMessage) -> Who:
 
 
 def parse_datagram(data: bytes) -> PagerMessage:
-    """One UDP datagram from the pager -> its message; BadMessage for anything else."""
+    """One UDP datagram from the MiniLab link -> its message; BadMessage for anything else."""
     try:
         obj = json.loads(data)
     except (ValueError, RecursionError) as exc:

@@ -61,7 +61,7 @@ The repo's environment is now one `.venv` at the root, made by `uv sync --all-ex
 | Zpkt web | 8789, 8797 | not needed | `launchctl kickstart -k gui/$(id -u)/me.anthonybecker.zpkt-web` restarts it |
 
 Each `pkill` stops the restart loop and the server together. If `pgrep -fl mixdesk/server.py` still shows one after
-3 s, run the `pkill` again. A desk that starts does not replace the pager already loaded in Live: after every start,
+3 s, run the `pkill` again. A desk that starts does not replace the MiniLab link already loaded in Live: after every start,
 run `curl -s -X POST -H "Origin: http://127.0.0.1:8985" http://127.0.0.1:8985/api/restart`. It loads the new checkout's `pager.py` into Live.
 
 The walkthrough copies of the arranger and the harness use their own ports, so the running ones keep serving.
@@ -344,7 +344,7 @@ sleep 8; tail -5 ~/_agent_scratch/mixdesk-server.log
 You should see: `mix desk on http://127.0.0.1:8985`. The preflight shows 8985, 8986 and 8987 held from zpkt-upgrade.
 If the copy lacks monitor tracks, the log lists them being added (`mon A`, `mon B`, `mon C1`–`mon C4`).
 
-**54. [auto] Load the upgraded pager into Live.**
+**54. [auto] Load the upgraded MiniLab link into Live.**
 `curl -s -X POST -H "Origin: http://127.0.0.1:8985" http://127.0.0.1:8985/api/restart`, then
 `curl -s http://127.0.0.1:8985/api/state | python3 -c "import json,sys; print(json.load(sys.stdin)['live'])"`
 You should see: `{"ok": true}`, then `attached`.
@@ -636,7 +636,7 @@ The agent fills this first, with a note per failure. Then Anthony does the [you]
 | 28–35 | State take, diff, put; als mix | Pass |
 | 36–42 | Panels, grid, pick; Zpkt web | 36–40 and 42 pass. **41 is a coverage failure (requests)**. http://127.0.0.1:8789/ answers 403 (Tailscale login only). On the tailnet URL the in-app browser blocks every API request, so the agent could not ask. Moved to Anthony (phone) |
 | 43–52 | zpkt audio: measure, analyze, deliver, target, calibrate, inventory | Pass. `measure` writes its sheet into audio/mlab/reports in the checkout (removed each time) |
-| 53–56 | Desk starts from the upgrade, pager attached, page | Pass. The status reads `MiniLab 3 → Live` with a green dot (wording fixed) |
+| 53–56 | Desk starts from the upgrade, MiniLab link attached, page | Pass. The status reads `MiniLab 3 → Live` with a green dot (wording fixed) |
 | 57–59 | MiniLab: pages, pickup, knobs, switches | Anthony |
 | 60 | Monitor A / B / W / C (agent switches; Anthony listens) | Agent part pass: each slot solos its own monitor track, C seeks to the drop, W clears all solos, level-match gains are set. Listening: Anthony |
 | 61–63 | History, undo, checkpoints, revert | Pass, with the moves made in Live (the page has no knob input). Desk checkpoints are always filed under HW002_121_pp_finish, even on the copy; moves made by scripts are stamped `you` |

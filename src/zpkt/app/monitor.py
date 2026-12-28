@@ -52,7 +52,7 @@ class Monitor:
         self.main_saved: dict[str, float] | None = None  # Main's desk devices' On values while a monitor track plays
         self._pin: dict[str, list[Any]] | None = None  # the pinned values; None: the mix as first seen
         self._loop_before: str | None = None  # the loop that was on when the reference was chosen
-        self._loop_after: str | None = None  # a loop the pager is to set once the reference is left (place)
+        self._loop_after: str | None = None  # a loop the MiniLab link is to set once the reference is left (place)
         self._pin_name: str | None = (
             None  # the checkpoint chosen as the Pin (B) in History; None: the mix pinned as it was
         )
@@ -72,7 +72,7 @@ class Monitor:
         return want
 
     def adopt(self, snapshot: dict[str, Any] | None) -> None:
-        """What a pager (re)start reports of the monitor: Main's saved devices, so a bypass is not forgotten."""
+        """What a MiniLab link (re)start reports of the monitor: Main's saved devices, so a bypass is not forgotten."""
         if snapshot and "main_saved" in snapshot:
             with self._lock:
                 self.main_saved = snapshot["main_saved"]
@@ -147,7 +147,7 @@ class Monitor:
         elif before is not None and before in loops:
             out["loop"] = [float(loops[before][0]), float(loops[before][1])]
         elif before in D.LOOPS:
-            # the desk has not been told the loops' beats (the pager's report is still on its way): the pager
+            # the desk has not been told the loops' beats (the MiniLab link's report is still on its way): the MiniLab link
             # knows them, so it sets the loop right after the switch
             with self._lock:
                 self._loop_after = before
@@ -172,7 +172,7 @@ class Monitor:
             self.main_saved = out["main_saved"]
         with self._lock:
             after, self._loop_after = self._loop_after, None
-        if "error" in out:  # said as the pager says it: the choice stays as it was
+        if "error" in out:  # said as the MiniLab link says it: the choice stays as it was
             d.ingest({"t": "mon", "slot": st["monitor"]["slot"], "ref": st["monitor"]["ref"], "err": out["error"]})
             return
         if after is not None:
@@ -187,7 +187,7 @@ class Monitor:
 
     # ---- the transport ---------------------------------------------------------------------------------------------
     def transport(self, action: str, beat: float | None = None, loop: str | None = None) -> None:
-        """Play, pause, seek (the reference only from the drop) or set the loop, through the pager."""
+        """Play, pause, seek (the reference only from the drop) or set the loop, through the MiniLab link."""
         d = self.desk
         if action == "seek":
             where = D.seek_beat(float(beat or 0.0), d.monitor_choice()["slot"], d.settings.align_beat)

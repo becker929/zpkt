@@ -127,7 +127,7 @@ while IFS='|' read -r name proto port; do
 done <<'PORTS'
 Live's bridge (AbletonLiveMCP)|tcp|16619
 mix desk|tcp|8985
-mix desk pager datagrams|udp|8986
+mix desk MiniLab link datagrams|udp|8986
 mix desk meter|udp|8987
 arranger|tcp|8975
 arranger, walkthrough copy|tcp|8976

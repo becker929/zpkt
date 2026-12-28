@@ -1,11 +1,11 @@
-"""Knob-to-Live timings: the numbers the rig gate reads before the pager retires.
+"""Knob-to-Live timings: the numbers the rig gate reads before the MiniLab link retires.
 
-CHANGE-app-gateway.md: "Gate before the pager is retired: knob-to-Live latency measured on the rig, and Anthony
+CHANGE-app-gateway.md: "Gate before the MiniLab link is retired: knob-to-Live latency measured on the rig, and Anthony
 turning knobs." A `LatencyProbe` watches an adapter and keeps, for each batch a knob sent, three durations:
 
     queue   the knob moved -> the batch went to the bus (coalescing and the wait for the last batch)
     bus     the bus call: checks, the lock, Live's answer
-    echo    the batch went out -> Live reported the value back (the pager's, or the Remote Script's push)
+    echo    the batch went out -> Live reported the value back (the MiniLab link's, or the Remote Script's push)
 
 `summary` turns the samples into counts and percentiles; `zpkt app midi latency` prints it. The probe never talks to
 anything: it is told times. It is run on the rig by a person, never by a test against hardware.

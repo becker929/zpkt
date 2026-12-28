@@ -38,7 +38,7 @@ adapters        web · API · Ask (agents) · Song · Listen · MiniLab (off unl
    |
 the bus         bus.py       who, the checks, one dispatch table, a log
    |
-services        desk.py      state, history, checkpoints, the pager in Live
+services        desk.py      state, history, checkpoints, the MiniLab link in Live
                 monitor.py   Now, Pin, Reference, level match, transport
    |
 renderers       zpkt.daw     a DAW of our own: projects, plug-ins, cached renders
@@ -303,7 +303,7 @@ list) and `tests/app/test_ability_page.py` (the card and the sheet).
 ## What it serves
 
 `zpkt app` (or `uv run python contrib/mixdesk/server.py`, which starts the same thing) serves the web on 8985 as the
-mix desk always did (`MIXDESK_PORT`), with the pager's datagrams on 8986 and the meter on 8987. The API is a separate
+mix desk always did (`MIXDESK_PORT`), with the MiniLab link's datagrams on 8986 and the meter on 8987. The API is a separate
 port, 8984 (below). `ZPKT_DESK_URL` names the web server (pages, `/app/`), `ZPKT_APP_URL` the API.
 
 - `/` sends you to `/app/` (a 302). The old desk page is at `/desk/`; all its routes, event shapes and ports are as they
@@ -317,7 +317,7 @@ port, 8984 (below). `ZPKT_DESK_URL` names the web server (pages, `/app/`), `ZPKT
   bars, "Live", "N changed" with its checkpoint, the strip with the playhead, the spectrum, and the tempo and time
   signature (those two are on the Song tab). Their elements stay in the page, hidden by CSS, and the page still
   holds what they said (`S.state`, `S.hear`). The
-  set, the tempo, the signature, the length, the loop's span and every track's solo and mute come with the pager's
+  set, the tempo, the signature, the length, the loop's span and every track's solo and mute come with the MiniLab link's
   snapshot and its messages, so nothing asks Live for them. The level meter shows the peak of what Listen plays, in
   dB below full scale. `listen.js` sends it to the page as a `zpkt-listen` event. With Listen off the meter is
   hatched and says so ("Listen paused" when it was on on the page before, the button's own word). It reads samples
@@ -327,11 +327,11 @@ port, 8984 (below). `ZPKT_DESK_URL` names the web server (pages, `/app/`), `ZPKT
   keys: All (the whole song), Start (its beginning) and Peak. A key sets Live's loop to that span and turns
   looping on; the lit key again turns it off. Set while Live plays inside the span, nothing is interrupted;
   outside it, the playhead goes to the span's start. The spans are the desk's own for its set
-  (`pagercore.LOOPS`: whole, build, drop) and come with the pager's snapshot as `loops`; a span the set does not
+  (`pagercore.LOOPS`: whole, build, drop) and come with the MiniLab link's snapshot as `loops`; a span the set does not
   define is a key that cannot be pressed. The lit key says what loops; the Song tab draws the loop and the playhead.
   All of it is the `transport` command (`play`, `pause`, `stop`, `seek`, `loop`
   with `off`, `whole`, `build` or `drop`): a move of the transport, never a History row.
-- **Solo and mute** are lit beside Play whenever a track is soloed or muted, by anyone, in Live or here. The pager
+- **Solo and mute** are lit beside Play whenever a track is soloed or muted, by anyone, in Live or here. The MiniLab link
   listens to every track's solo and mute (never the monitor's own tracks) and sends the whole list on a change
   (`{"t": "flags"}`); the state holds it as `solo` and `mute`. Up to two tracks show by name, and a tap on a name
   clears it. More are a count that opens the list. Clearing is `mix.set` with the state key (`"Kick bus/solo"`):
@@ -419,7 +419,7 @@ A page links it and defines none of them itself.
   `/app/#page=<id>` opens the Desk on that saved Page. At once the desk shows that Page's title (from
   `GET /api/pages`) with "Loading", the loading line runs and the old controls dim; the address stays
   `#page=<id>` until that Page is the one on the desk. A Page that cannot be opened gets a plain message.
-- **Waiting.** A page change takes about a second: the command waits its turn for Live, the pager swaps what the
+- **Waiting.** A page change takes about a second: the command waits its turn for Live, the MiniLab link swaps what the
   MiniLab's controls mean, and only then does the `page` event come back. On the tap the button is marked
   (`is-waiting`), a lime line runs across the top of the desk area (`.loads.is-loading`), and the old controls dim and
   take no touch (anything with `data-stale` inside `.loads.is-pending`). The `page` event clears it. After 5 s, or when
@@ -465,17 +465,17 @@ in the Ask folder) are left where they are; nothing reads them.
 
 ## The MiniLab (the MIDI adapter)
 
-`zpkt app --adapters web,midi` adds the MiniLab 3 as a hand of the app. It is off unless you name it. The old pager in
+`zpkt app --adapters web,midi` adds the MiniLab 3 as a hand of the app. It is off unless you name it. The old MiniLab link in
 Live and ZpktMiniLabTempo stay the default until my gate (below), and the two must not run on one controller: to try
-the adapter, set Live's MiniLab 3 control surface to None (so Live lets go of the ports) and stop the pager's hold.
+the adapter, set Live's MiniLab 3 control surface to None (so Live lets go of the ports) and stop the MiniLab link's hold.
 
 It reads raw MIDI through mido (`uv sync --extra midi`), asks `zpkt.app.minilab.mapper` what each move means, and sends
 the answer to the bus as `who = "minilab"`, so history, undo and the change stream cover it like the web. It sends
 SysEx back: the display, the pad LEDs and the knob rings.
 
 - **The map** is data in `minilab/table.py` (`MINILAB_MAP`). Pickup, the pages, compare options and the steps layer are
-  in `zpkt.ableton_live.inlive.minilab`, the same file the pager loads in Live, so there is one copy of the rules. The
-  pager's own `HARDWARE` table is still in `contrib/mixdesk/pagercore.py`. The map is DESIGN 3b:
+  in `zpkt.ableton_live.inlive.minilab`, the same file the MiniLab link loads in Live, so there is one copy of the rules. The
+  MiniLab link's own `HARDWARE` table is still in `contrib/mixdesk/pagercore.py`. The map is DESIGN 3b:
   Shift layer, octave buttons for pages (Shift: loop window), the data knob (turn for focus, push to reset, Shift to
   scrub the bar), Hold for latch, the mod strip and the keys for the focused control, pitch bend as hold-to-hear (up for
   Pin, down for Ref), and the transport buttons (Live no longer reads them). ZpktMiniLabTempo's job is the "tempo"
@@ -487,8 +487,8 @@ SysEx back: the display, the pad LEDs and the knob rings.
   `zpkt app midi learn octave_up`. `ZPKT_MINILAB_PROFILE` names a corrected file, `ZPKT_MINILAB_PORT` the port.
 - **Feel.** A knob's stream is coalesced: the latest place per control is kept and one `page.set` batch goes out per
   tick. `zpkt app midi latency` runs the adapter with a probe and prints the knob-to-Live timings. Run it only on the
-  rig; it is the gate before the pager retires.
-- **Live's changes** still reach the app through the pager's reports. The Remote Script also has a generic watch now
+  rig; it is the gate before the MiniLab link retires.
+- **Live's changes** still reach the app through the MiniLab link's reports. The Remote Script also has a generic watch now
   (`zpkt.ableton_live.watch`, `zpkt.app.watching`): the app registers a page's keys and Live pushes each change on the same
   socket. It is built and tested on FakeLive and not turned on in `zpkt app` yet.
 
@@ -512,17 +512,17 @@ itself the rule stays "pages, never pad banks": the two banks differ only in thi
 The decisions are in `zpkt.ableton_live.inlive.minilab` (`steps_layer`, `pad_step`, `length_ladder`, `step_knob_value`,
 `step_sound`), shared by both ways the controller reaches the app:
 
-- **The pager in Live** (the rig's way). `zpkt.app.steps_minilab` is the app's side. When the focus changes, its
-  thread tells the pager what to show in one short call (`m.DESK.steps_layer(...)`: on or off, the 16 lights, the
+- **The MiniLab link in Live** (the rig's way). `zpkt.app.steps_minilab` is the app's side. When the focus changes, its
+  thread tells the MiniLab link what to show in one short call (`m.DESK.steps_layer(...)`: on or off, the 16 lights, the
   three knob values), and only when something shown has changed; a toggle from the page never waits for the
   controller's lights. A light is told at once; a knob value changed on the screen is told when the changes have
-  stopped for a moment. The pager reports a press as `{"t": "step", "pad": 0-15}`, a knob as `{"t": "step_knob"}`
+  stopped for a moment. The MiniLab link reports a press as `{"t": "step", "pad": 0-15}`, a knob as `{"t": "step_knob"}`
   and a sound as `{"t": "step_sound"}` (a `turn` of the data knob, or the `pitch` of the pad selected in the
   track's Drum Rack). The hand turns them into the commands above, in order, from its own thread; turns that
   arrive while a command is in Live become one command with the latest of each. A pad's light flips under the
-  finger, and when Live refuses the press the pager is told its lights again. A pager that was loaded before it
+  finger, and when Live refuses the press the MiniLab link is told its lights again. A MiniLab link that was loaded before it
   had this layer (the app updated under it) is loaded again, once, when the app finds that out.
-- **Keys choose the sound without being taken from the instrument.** The pager listens to
+- **Keys choose the sound without being taken from the instrument.** The MiniLab link listens to
   `view.selected_drum_pad` of the track's Drum Rack while the layer is on. Guess: with the rack's Auto Select on,
   Live selects the pad a played note lands on. If Live does not, or the track has no Drum Rack, the data knob and
   the page still choose the sound. Playing the pad that is selected already changes nothing.
@@ -530,13 +530,13 @@ The decisions are in `zpkt.ableton_live.inlive.minilab` (`steps_layer`, `pad_ste
   and Shift for the controls it names. A key that is one of the kit's sounds chooses it, in any octave; the pad
   LEDs, the knob rings and the display (the sound's name) follow the focus.
 - **The screen follows the controller** by the message it gets for any hand: `{"t": "steps", "focus", "edit"}`.
-- **What the pager sends a pad and a knob** is what Live 12's own MiniLab_3 script sends them, read from the
+- **What the MiniLab link sends a pad and a knob** is what Live 12's own MiniLab_3 script sends them, read from the
   installed script: a pad's colour as `send_value(red, green, blue)` (its LED's SysEx message), and a knob's place
   as the script's realign message. The compare pads' lights go the same way now. None of it has been seen on the
   hardware yet.
 
 `contrib/mixdesk/tests/test_pager_steps.py` plays the layer on the fake controller, `tests/app/test_steps_minilab.py`
-the pager with the app behind it, and `tests/app/test_midi_steps.py` the adapter.
+the MiniLab link with the app behind it, and `tests/app/test_midi_steps.py` the adapter.
 
 ## Pages
 
@@ -668,10 +668,10 @@ pages (`contrib/mixdesk/desk.json`) and a page made from a sentence.
   checks it. The command goes to `POST /api/agent/command`, so the app stamps it `who=agent`; an agent can make pages
   but cannot move Live without approval.
 - The linter is the gate. A rejected spec answers 422 with the reasons, nothing is saved, and the agent repairs it.
-- A good one is saved as `<sets_dir>/pages/<set>/<id>.json` and as one file in `surfaces/` per MiniLab page, so the pager in
+- A good one is saved as `<sets_dir>/pages/<set>/<id>.json` and as one file in `surfaces/` per MiniLab page, so the MiniLab link in
   Live and the old desk take it too. The commands are `page.make`, `page.lint`, `page.layout`, `page.list`,
   `page.organize` (rename, reorder, move, archive, restore, `archive_all`, `restore_all`, or delete an archived
-  made page; it writes `_organize.json` and reloads the pager, keeping the armed page where it can; a move, so the
+  made page; it writes `_organize.json` and reloads the MiniLab link, keeping the armed page where it can; a move, so the
   person's act and never an agent's; an empty desk is allowed; a deleted page's files go to "removed" folders)
   and `page.open` (open a saved page by id);
   `GET /api/pages` lists the saved pages and `GET /api/organize` lists every page unit (active and archived).
@@ -680,7 +680,7 @@ pages (`contrib/mixdesk/desk.json`) and a page made from a sentence.
 - `/app/` draws a saved Page from `page.layout` (the rules are `zpkt.ableton_live.page_layout`). Its `panels` list has one
   panel per MiniLab page, each with all 20 slots in the hardware's order; a slot names its control (`ref`), group
   and tint, or only its hardware name. The desk's own pages have no layout: the shell builds the same slots from
-  `/api/desk` and the values the pager reports.
+  `/api/desk` and the values the MiniLab link reports.
 
 ### Compare
 
@@ -711,15 +711,15 @@ Listen is on. This is how alternatives are tried; there is no other feature for 
   the knobs for those targets on the press, before Live answers, by the same path as a dragged knob.
 - **The lit pad is derived, never stored.** A pad is lit exactly when every one of its targets holds its value: a
   switch or a list exactly, a continuous value within a thousandth of its range (`zpkt.ableton_live.page.lit`; the page
-  and the pager hold the same rule). Turn one of those knobs and no pad is lit; turn it back and it is lit again.
-- **The MiniLab.** While such a page is armed, its option pads (both banks) do not arm pages: the pager reports the
-  press (`{"t": "pad"}`), the app does the same `page.compare` as `minilab`, and the pager lights the pad of the
+  and the MiniLab link hold the same rule). Turn one of those knobs and no pad is lit; turn it back and it is lit again.
+- **The MiniLab.** While such a page is armed, its option pads (both banks) do not arm pages: the MiniLab link reports the
+  press (`{"t": "pad"}`), the app does the same `page.compare` as `minilab`, and the MiniLab link lights the pad of the
   option that is on from Live's own values. The other pads arm their pages as always, and so does the big encoder.
   With the MIDI adapter the map sends `page.compare` itself and the LEDs are SysEx. Tested on the fake controller
   only: whether the pad's light shows on the real MiniLab 3 is not known.
 - **An agent** makes such a page with `make_page`, and changes one it made by sending the whole spec again with its
   `id`: the saved page is written over, and where it is on the desk it is redrawn in place (the MiniLab pages keep their
-  files and their place, the pager loads once, the desk stays on the page it was on). No value of the mix moves and
+  files and their place, the MiniLab link loads once, the desk stays on the page it was on). No value of the mix moves and
   no History row is written: `page.compare` is a move, so an agent cannot press. `desk.state` says, for each such
   page on the desk, its options and which is on.
 
@@ -767,7 +767,7 @@ the songs the app knows, newest first, each with Open. They are `song.save`, `so
   changes. New is File > New Live Set, then Save As under the new name. Live will not reload the set it has open, so
   Open on the song in front only moves the desk onto it.
 - **The desk follows the song** (`Desk.use_song`): History, checkpoints, Pages and the change stream are
-  the new song's, the wrong-set guard is held to it, the pager loads again, and the page is told (`{"t": "song"}`)
+  the new song's, the wrong-set guard is held to it, the MiniLab link loads again, and the page is told (`{"t": "song"}`)
   and reloads the desk. A song that is not a desk song gets none of desk.json's pages, and its own references (below).
 - The app starts on `songs.json`'s current song, or on `sources.json`'s set when there is none.
 
@@ -797,12 +797,12 @@ references, each with On C (what C plays) and remove, and the reference library 
   bars, and Live's playhead. The ruler's left cell says the tempo and the time signature ("160 · 4/4"). Session
   clips are never read. The lanes have no buttons; what changes the song is Steps and Paint (the next part).
   `arrangement.read` is the one read
-  (`Desk.arrangement`: one short call into the pager, `m.DESK.arrangement()`, and one for the MIDI tracks,
+  (`Desk.arrangement`: one short call into the MiniLab link, `m.DESK.arrangement()`, and one for the MIDI tracks,
   `zpkt.ableton_live.steps.midi_tracks`): `{set, bars, beats_per_bar, tracks:
   [{id, name, color, muted, midi, drum_rack, regions: [{id, start, end, name, color, muted}]}], locators: [{beat,
-  name}]}`, starts and ends in beats. It is kept until the pager says a clip, a track or a locator changed (`{"t":
+  name}]}`, starts and ends in beats. It is kept until the MiniLab link says a clip, a track or a locator changed (`{"t":
   "arr"}`, from listeners on every track's arrangement clips, on the list of tracks and on the locators; the app
-  says so itself after a step command made or deleted a clip, since the pager reports at most three changes a
+  says so itself after a step command made or deleted a clip, since the MiniLab link reports at most three changes a
   second), and the page reads again then. A region is an element
   of its own with an id that holds while it stays where it is (`t3@16`: track 3, from beat 16).
   `tests/app/test_song_live.py` checks the read and the page.

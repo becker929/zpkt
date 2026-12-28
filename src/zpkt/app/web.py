@@ -1,7 +1,7 @@
 """The Web adapter's server: the mix desk's HTTP server, moved into the app.
 
 It answers only for its own names (localhost, the tailnet proxy's name, the names in ZPKT_APP_HOSTS), and takes
-writes only from its own pages (`host_allowed`, `cross_site`). It serves the old desk page at /desk/ (/ redirects to /app/; same routes, same server-sent events, same ports: 8985, 8986 for the pager's
+writes only from its own pages (`host_allowed`, `cross_site`). It serves the old desk page at /desk/ (/ redirects to /app/; same routes, same server-sent events, same ports: 8985, 8986 for the MiniLab link's
 datagrams, 8987 for the meter) and the new shell at /app/ (the Hear bar and the Desk), both from the same state. Every
 POST is a Command on the bus (zpkt.app.bus), stamped who="you": the old paths are the commands under their old names,
 and POST /api/command takes any kind. The server holds no state of its own; the Desk does.
@@ -711,7 +711,7 @@ class DeskHTTPServer(ThreadingHTTPServer):
 
 
 def start(desk: Desk, supervise: bool = True, pages: Mapping[str, Path] | None = None) -> DeskHTTPServer:
-    """The desk's threads (pager datagrams, meter, supervisor) and its HTTP server for `pages`, not yet serving."""
+    """The desk's threads (MiniLab link datagrams, meter, supervisor) and its HTTP server for `pages`, not yet serving."""
     start_threads(desk, supervise)
     return DeskHTTPServer(("127.0.0.1", desk.settings.http_port), desk, pages)
 

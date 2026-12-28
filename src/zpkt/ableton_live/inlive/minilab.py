@@ -1,7 +1,7 @@
-"""The MiniLab's rules that the app and the pager share: pages and pads, fader pickup, compare options, and the steps
+"""The MiniLab's rules that the app and the MiniLab link share: pages and pads, fader pickup, compare options, and the steps
 layer (the pads as the step sequencer's 16 steps).
 
-The app uses them for the MiniLab over MIDI (zpkt.app.minilab), and the pager uses them for the MiniLab inside Live
+The app uses them for the MiniLab over MIDI (zpkt.app.minilab), and the MiniLab link uses them for the MiniLab inside Live
 (contrib/mixdesk/pager.py, which loads this file by path). So a pad or a knob does the same thing either way. Everything
 here takes plain values and returns plain values.
 

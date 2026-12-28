@@ -12,6 +12,7 @@ One word for one thing, on the screens, in the commands and in the docs. Anthony
 | **renderer** | The part of `zpkt daw` that makes the sound itself, with no Live. | engine |
 | **MotL** | The separate program that `zpkt build --motl` hands a song spec to. | engine |
 | **assistant** | Claude or Gemini, in Ask. | engine |
+| **MiniLab link** | The script inside Live that connects the MiniLab to the app. | pager |
 
 An old command still works. It is the same command under its old name, and the help no longer lists it.
 
@@ -26,3 +27,6 @@ An old word stays where changing it would break something that is already saved:
 - **engine**: `rendered_by` in a build's `build.json`, the audio log's source and Ask's saved conversations. The
   modules keep the word too (`zpkt.engine` for MotL, `zpkt.app.ask.engines`). Live's **audio engine** is Ableton's
   own name for it.
+- **pager**: the script's file (`contrib/mixdesk/pager.py`) and its name inside Live (`zpkt_mixdesk_pager`). With a
+  new name there, a running Live would hold two scripts, and both would take the MiniLab. The code around it keeps
+  the word too (`zpkt.ableton_live.desk_pager`). In the app's page code, a pager is a row of keys that turns pages.
