@@ -89,7 +89,8 @@ function row(r, i) {
   return `<div class="card"><div class="head"><b>${esc(r.track)}</b><span class="tag ${cls}">${word}</span></div>
     <div class="what">${esc(r.what)}</div>${clips}
     <div class="nums"><div><b>${d(r.lufs[0], r.lufs[1])}</b>loudness, LU</div><div><b>${d(r.peak[0], r.peak[1])}</b>peak, dB</div>
-      <div><b>${d(r.crest[0], r.crest[1])}</b>punch (crest), dB</div><div><b>${r.null}</b>null, dB</div></div>
+      <div><b>${d(r.crest[0], r.crest[1])}</b>punch (crest), dB</div><div><b>${r.null}</b>null, dB</div>
+      ${r.attack == null ? "" : `<div><b>${(r.attack >= 0 ? "+" : "") + r.attack.toFixed(1)}</b>kick attack (first 10 ms), dB</div>`}</div>
     ${octaves(r.octaves)}</div>`;
 }
 
