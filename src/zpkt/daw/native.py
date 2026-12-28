@@ -758,21 +758,50 @@ def _eq8_stateful(settings: dict[str, Any], audio: np.ndarray, rate: float, stat
     return np.asarray(out, dtype=np.float32) * np.float32(10.0 ** (settings["gain_db"] / 20.0))
 
 
-def _filtered(sections: np.ndarray, audio: np.ndarray) -> np.ndarray:
-    return np.asarray(_signal().sosfilt(sections, audio, axis=-1)) if len(sections) else audio
+class Memory:
+    """What a device keeps from one piece of a sound to the next (`run`): its filters and envelopes, in the order in
+    which it comes to them. The pieces one after another are then the whole sound to the last bit."""
+
+    def __init__(self, held: list[Any] | None = None) -> None:
+        self.held, self.turn = held or [], 0
+
+    def recall(self, nothing: Any) -> Any:
+        """What the filter or envelope whose turn it is has kept; `nothing` the first time."""
+        if self.turn == len(self.held):
+            self.held.append(nothing)
+        return self.held[self.turn]
+
+    def keep(self, state: Any) -> None:
+        self.held[self.turn] = state
+        self.turn += 1
+
+    def copy(self) -> Memory:
+        return Memory(list(self.held))  # no state is ever written into: a new one takes its place
 
 
-def run_eq8(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+def _filtered(sections: np.ndarray, audio: np.ndarray, memory: Memory | None = None) -> np.ndarray:
+    if not len(sections):
+        return audio
+    if memory is None:
+        return np.asarray(_signal().sosfilt(sections, audio, axis=-1))
+    out, state = _signal().sosfilt(
+        sections, audio, axis=-1, zi=memory.recall(np.zeros((len(sections), *audio.shape[:-1], 2)))
+    )
+    memory.keep(state)
+    return np.asarray(out)
+
+
+def run_eq8(settings: dict[str, Any], audio: np.ndarray, rate: float, memory: Memory | None = None) -> np.ndarray:
     first = eq8_sections(settings, settings["bands"], rate)
     if settings["channels"] == 0:
-        out = _filtered(first, audio)
+        out = _filtered(first, audio, memory)
     else:
         second = eq8_sections(settings, settings["bands_b"], rate)
         if settings["channels"] == 1:
-            out = np.stack([_filtered(first, audio[0]), _filtered(second, audio[1])])
+            out = np.stack([_filtered(first, audio[0], memory), _filtered(second, audio[1], memory)])
         else:
-            mid = _filtered(first, (audio[0] + audio[1]) / 2.0)
-            side = _filtered(second, (audio[0] - audio[1]) / 2.0)
+            mid = _filtered(first, (audio[0] + audio[1]) / 2.0, memory)
+            side = _filtered(second, (audio[0] - audio[1]) / 2.0, memory)
             out = np.stack([mid + side, mid - side])
     if settings["gain_db"] == 0.0:
         return np.asarray(out)
@@ -784,10 +813,10 @@ def run_eq8(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndar
 # ---- Utility ----------------------------------------------------------------------------------------------------------
 
 
-def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float, memory: Memory | None = None) -> np.ndarray:
     if settings.get("dc"):
         block = np.array([cookbook(LOW_CUT_12, DC_HZ, 0.0, 0.5, rate)])
-        audio = np.asarray(_signal().sosfilt(block, audio, axis=-1))
+        audio = _filtered(block, audio, memory)
     left = -audio[0] if settings["invert_l"] else audio[0]
     right = -audio[1] if settings["invert_r"] else audio[1]
     if settings["channels"] == 0:
@@ -812,7 +841,7 @@ def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.
         side = side * settings["width"]
     if settings["bass_mono"] and not settings["mono"]:
         high = _signal().butter(3, settings["bass_freq"], "highpass", fs=rate, output="sos")
-        side = np.asarray(_signal().sosfilt(high, side))
+        side = _filtered(high, side, memory)
     angle = (np.asarray(settings["balance"]) + 1.0) * math.pi / 4.0
     gain = 0.0 if settings["mute"] else settings["gain"]
     return np.stack(
@@ -823,7 +852,9 @@ def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.
     )
 
 
-def run_saturator(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+def run_saturator(
+    settings: dict[str, Any], audio: np.ndarray, rate: float, _memory: Memory | None = None
+) -> np.ndarray:
     if settings["wet"] > ALL_DRY:
         raise ValueError("only a Saturator that is all dry is the renderer's")
     return audio
@@ -845,23 +876,22 @@ def _jit(loop: Any) -> Any:
     return njit(cache=True)(loop)
 
 
-def _mean_square(square: np.ndarray, keep: float) -> np.ndarray:
+def _mean_square(square: np.ndarray, keep: float, state: float) -> tuple[np.ndarray, float]:
     out = np.empty(len(square))
-    state = np.float32(0.0)
+    held = np.float32(state)
     for i in range(len(square)):
-        state = np.float32(keep * state + (1.0 - keep) * square[i])
-        out[i] = state
-    return out
+        held = np.float32(keep * held + (1.0 - keep) * square[i])
+        out[i] = held
+    return out, float(held)
 
 
-def _ballistics(target: np.ndarray, attack: float, release: float) -> np.ndarray:
+def _ballistics(target: np.ndarray, attack: float, release: float, state: float) -> tuple[np.ndarray, float]:
     out = np.empty(len(target))
-    state = 0.0
     for i in range(len(target)):
         keep = attack if target[i] > state else release
         state = keep * state + (1.0 - keep) * target[i]
         out[i] = state
-    return out
+    return out, state
 
 
 _LOOPS: dict[str, Any] = {}
@@ -874,25 +904,29 @@ def _loop(name: str) -> Any:
 
 
 def run_compressor(
-    settings: dict[str, Any], audio: np.ndarray, rate: float, key: np.ndarray | None = None
-) -> np.ndarray:
+    settings: dict[str, Any], audio: np.ndarray, rate: float, key: np.ndarray | None = None,
+    memory: Memory | None = None, last: bool = True,
+) -> np.ndarray:  # fmt: skip
     """Live 12's Compressor, feed-forward, working on the gain in dB:
     the level is the mean of the two sides (of their absolute values in peak mode, of their squares through a 24 ms
     pole in RMS mode); the curve gives the reduction in dB, with a quadratic knee `knee` dB either side of the
     threshold; attack and release are one pole each on that reduction; lookahead reads the level that much ahead.
     A keyed one reads the level from `key` (the other track's sound) and from nothing when no key is given, as Live
     does with its sidechain on and nothing routed to it."""
+    memory = memory or Memory()
     if settings.get("keyed"):
         key = np.zeros_like(audio) if key is None else np.asarray(key, dtype=np.float64)[:, : audio.shape[1]]
     else:
         key = audio
     if settings["key_cut"]:
         freq, q = settings["key_cut"]
-        key = np.asarray(_signal().sosfilt(np.array([cookbook(LOW_CUT_12, freq, 0.0, q, rate)]), key, axis=-1))
+        key = _filtered(np.array([cookbook(LOW_CUT_12, freq, 0.0, q, rate)]), key, memory)
     if settings["peak"]:
         level = 20.0 * np.log10(np.maximum(np.abs(key).mean(axis=0), 1e-12))
     else:
-        mean = _loop("mean_square")(np.square(key).mean(axis=0), math.exp(-1.0 / (RMS_S * rate)))
+        square, slow = np.square(key).mean(axis=0), math.exp(-1.0 / (RMS_S * rate))
+        mean, state = _loop("mean_square")(square, slow, memory.recall(0.0))
+        memory.keep(state)
         level = 10.0 * np.log10(np.maximum(mean, 1e-24))
     # The threshold, the ratio and the output gain may each be one number or one for every sample (an envelope).
     threshold = 20.0 * np.log10(np.maximum(settings["threshold"], 1e-12))
@@ -904,12 +938,18 @@ def run_compressor(
         target = slope * np.maximum(over, 0.0)
     attack = math.exp(-1.0 / (settings["attack"] * 1e-3 * rate))
     release = math.exp(-1.0 / (settings["release"] * 1e-3 * rate))
-    reduction = _loop("ballistics")(np.ascontiguousarray(target), attack, release)
+    reduction, state = _loop("ballistics")(np.ascontiguousarray(target), attack, release, memory.recall(0.0))
+    memory.keep(state)
     ahead = round(LOOK_MS[settings["look"]] * rate / 1000.0)
     gain = settings["gain"]
     if ahead:  # the sound is held back that long: what is done to it, a gliding output gain too, is read ahead
-        reduction = np.concatenate([reduction[ahead:], np.full(ahead, reduction[-1])])
-        if np.ndim(gain):
+        before, early = memory.recall((audio[:, :0], ahead))  # sound that waits for it, and how much comes too early
+        skip, end = min(early, len(reduction)), reduction[-1]
+        audio, reduction = np.concatenate([before, audio], axis=1), reduction[skip:]
+        now = audio.shape[1] if last else len(reduction)
+        memory.keep((audio[:, now:], early - skip))
+        audio, reduction = audio[:, :now], np.concatenate([reduction, np.full(now - len(reduction), end)])
+        if np.ndim(gain):  # never in pieces
             gain = np.concatenate([gain[ahead:], np.full(ahead, gain[-1])])
     up = gain + (-threshold * slope * MAKEUP if settings["makeup"] else 0.0)
     wet = audio * np.power(10.0, (up - reduction) / 20.0)
@@ -919,11 +959,19 @@ def run_compressor(
 RUNNERS = {"Eq8": run_eq8, "StereoGain": run_utility, "Saturator": run_saturator, "Compressor2": run_compressor}
 
 
-def run(settings: dict[str, Any], audio: np.ndarray, rate: float, key: np.ndarray | None = None) -> np.ndarray:
+def run(
+    settings: dict[str, Any], audio: np.ndarray, rate: float, key: np.ndarray | None = None,
+    memory: Memory | None = None, last: bool = True,
+) -> np.ndarray:  # fmt: skip
     """The device's sound: `audio` (2 x frames) through it, at the rate of the render. Double precision inside, as
-    Live does it; float32 out. `key` is what a keyed Compressor listens to (the same shape)."""
+    Live does it; float32 out. `key` is what a keyed Compressor listens to (the same shape). With a `memory` the audio
+    is a piece of a longer sound, and goes on from the piece before. What a device that looks ahead cannot say yet
+    comes with the next piece, or with the `last` one."""
+    if memory is not None:
+        memory.turn = 0
     if settings["device"] == "Compressor2":
-        out = run_compressor(settings, np.asarray(audio, dtype=np.float64), float(rate), key)
+        out = run_compressor(settings, np.asarray(audio, dtype=np.float64), float(rate), key, memory, last)
     else:
-        out = RUNNERS[settings["device"]](settings, np.asarray(audio, dtype=np.float64), float(rate))
+        runner: Any = RUNNERS[settings["device"]]
+        out = runner(settings, np.asarray(audio, dtype=np.float64), float(rate), memory)
     return np.ascontiguousarray(out, dtype=np.float32)

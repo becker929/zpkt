@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import numpy as np
 import pytest
 import soundfile as sf
 
-from zpkt.daw import lab, native, plan, trust
+from zpkt.daw import first, lab, native, plan, trust
 from zpkt.daw.model import MAIN_ID, Project
 from zpkt.daw.render import NeedsLive, Render
 
@@ -292,3 +293,37 @@ def test_a_device_whose_switches_are_automated_is_followed_jump_by_jump() -> Non
     assert np.all(out[:, :RATE] == 0.5) and np.all(out[:, RATE : 2 * RATE] == 0.0) and np.all(out[:, 2 * RATE :] == 0.5)
     late = native.run_device(device, audio, RATE, 120.0, 3.0, None, ET.tostring(dev))  # from beat 3: muted, on at 4
     assert np.all(late[:, : RATE // 2] == 0.0) and np.all(late[:, RATE // 2 :] == 0.5)
+
+
+def test_a_device_given_a_sound_in_pieces_makes_the_whole_sound_to_the_last_bit() -> None:
+    noise = np.random.default_rng(3).standard_normal((2, 40000)).astype(np.float32) * 0.3
+    noise[:, 12000:20000] *= 0.02
+    key = np.roll(noise, 5000, axis=1)
+    squeeze = {"device": "Compressor2", "threshold": 0.05, "ratio": 4.0, "knee": 6.0, "attack": 2.0, "release": 80.0,
+               "peak": False, "look": 0, "gain": 3.0, "makeup": True, "wet": 0.7, "key_cut": None}  # fmt: skip
+    bands = [{"mode": 0, "freq": 60.0, "gain": 0.0, "q": 0.7}, {"mode": 3, "freq": 900.0, "gain": 4.0, "q": 1.2}]
+    eq = {
+        "device": "Eq8",
+        "channels": 2,
+        "bands": bands,
+        "bands_b": bands[1:],
+        "gain_db": -2.0,
+        "scale": 1.0,
+        "adaptive": False,
+    }
+    wide = {"device": "StereoGain", "dc": True, "invert_l": False, "invert_r": True, "channels": 1, "width": 1.4,
+            "mono": False, "ms_on": False, "ms": 1.0, "bass_mono": True, "bass_freq": 120.0, "balance": 0.2,
+            "mute": False, "gain": 0.8}  # fmt: skip
+    ahead = {**squeeze, "look": 2, "peak": True, "key_cut": [80.0, 0.7], "keyed": True}
+    for settings in (squeeze, ahead, eq, wide):
+        whole = native.run(settings, noise, RATE, key)
+        fx = first.Onward(cast(Any, SimpleNamespace(device={"native": settings}, rate=RATE, name="one")), late=700)
+        for frames in (900, 1500, 9000, 9100, 30000, 40000):
+            given = noise[:, :frames].copy()
+            given[:, max(0, frames - 700) :] = 0  # not the song's yet
+            fx.key = key[:, :frames]
+            made = fx.run(given, frames=frames, tempo=120.0, start_beat=0.0)
+            sure = frames - 700 - 441
+            assert np.array_equal(made[:, : max(0, sure)], whole[:, : max(0, sure)]), (settings["device"], frames)
+        made = fx.run(noise, frames=40000, tempo=120.0, start_beat=0.0)
+        assert np.array_equal(made, whole)
