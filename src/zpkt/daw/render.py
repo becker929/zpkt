@@ -732,12 +732,15 @@ class Render:
         if track["on"] and any(f.startswith(MIXER_FLAGS) for f in track["flags"]):
             self._post[track["id"]] = self._refaded(track, self._whole(track))
             return self._post[track["id"]]
-        signal = self.faded(track, self.pre(track) if track["on"] and track["volume"] > MIN_GAIN else None)
+        heard = track["on"] and (track["volume"] > MIN_GAIN or "volume" in track.get("moves", {}))
+        signal = self.faded(track, self.pre(track) if heard else None)
         self._post[track["id"]] = signal
         return signal
 
     def faded(self, track: dict[str, Any], signal: str | None) -> str | None:
         """`signal`, the end of the track's chain, behind the track's fader and balance."""
+        if signal and track.get("moves"):  # envelopes on its fader, balance or switch (native.mixer_gains)
+            return self._job("fader", [signal], track, volume=track["volume"], pan=track["pan"], moves=track["moves"])
         if signal and (track["volume"] != 1.0 or track["pan"] != 0.0):
             signal = self._job("fader", [signal], track, volume=track["volume"], pan=track["pan"])
         return signal
@@ -905,7 +908,8 @@ class Render:
             for i, device in enumerate(job["devices"]):
                 key = job["keys"].get(str(i))
                 heard = self.load(key) if key else None
-                out = native.run_device(device, out, self.rate, self.tempo, self.start, heard)
+                xml = self.project.blob(device["xml"]) if device.get("moves") else None
+                out = native.run_device(device, out, self.rate, self.tempo, self.start, heard, xml)
             self.keep(job["fp"], out)
             return
         if job["kind"] == "clips":
@@ -974,6 +978,11 @@ class Render:
             held = int(job["samples"])
             if held < self.frames:
                 out[:, held:] = self.load(job["deps"][0])[:, : self.frames - held]
+        elif job["kind"] == "fader" and job.get("moves"):
+            gains = native.mixer_gains(
+                job["moves"], job["volume"], job["pan"], self.frames, self.rate, self.tempo, self.start
+            )
+            out = self.load(job["deps"][0]) * gains.astype(np.float32)
         elif job["kind"] == "fader":
             left, right = pan_gains(job["pan"])
             out = self.load(job["deps"][0]) * np.float32(job["volume"])

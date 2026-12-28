@@ -2,6 +2,8 @@
 
     cases = {"bell": [{"device": "Eq8", "set": {"Bands.0/ParameterA/IsOn": True, "Bands.0/ParameterA/Gain": 6.0}}]}
     files = lab.run(project, cases, out)           # one track a case, exported by Live: {"bell": Path(...)}
+    {"device": "StereoGain", "auto": {"Gain": [[0, 1.0], [4, 0.25]]}}   # a setting with an envelope: [beat, value]
+    {"mixer": {"Volume": [[0, 1.0], [4, 0.1]]}}                         # the track's own fader, drawn
     table = lab.report(cases, files, project)      # per case: what Live did, and how close the engine's version is
 
 A case is a chain of devices, each a copy of one in the project's own set (so it is the set's version of Live) put
@@ -135,6 +137,36 @@ def _own(made: Builder, project: Project, spec: dict[str, Any]) -> ET.Element:
     return dev
 
 
+AUTO_IDS = 900_000_000  # ids for automated parameters until the builder gives the track its own (`_fresh`)
+
+
+def automate(track: ET.Element, target: ET.Element | None, points: list[list[Any]]) -> None:
+    """Draw an envelope for one parameter of the track (`target`: the parameter's element, in a device or in the
+    mixer): `points` are [beat, value], the first one also the value from before the song. A bool makes a switch's
+    events, an int a choice's, a float a number's (two points on one beat are a jump)."""
+    holder = target.find("AutomationTarget") if target is not None else None
+    envelopes = track.find("AutomationEnvelopes/Envelopes")
+    if holder is None or envelopes is None or not points:
+        raise PatchError("nothing to automate there: the setting has no automation target")
+    ident = str(AUTO_IDS + sum(1 for _ in track.iter("AutomationEnvelope")) + 1000 * len(list(track.iter("Devices"))))
+    taken = {e.get("Id") for e in track.iter("AutomationTarget")}
+    while ident in taken:
+        ident = str(int(ident) + 1)
+    holder.set("Id", ident)
+    env = ET.SubElement(envelopes, "AutomationEnvelope", Id=str(len(envelopes)))
+    ET.SubElement(ET.SubElement(env, "EnvelopeTarget"), "PointeeId", Value=ident)
+    auto = ET.SubElement(env, "Automation")
+    events = ET.SubElement(auto, "Events")
+    first = points[0][1]
+    tag = "BoolEvent" if isinstance(first, bool) else "EnumEvent" if isinstance(first, int) else "FloatEvent"
+    for n, (beat, value) in enumerate([[-63072000, first], *points]):
+        text = str(value).lower() if isinstance(value, bool) else repr(value)
+        ET.SubElement(events, tag, Id=str(n), Time=repr(beat), Value=text)
+    state = ET.SubElement(auto, "AutomationTransformViewState")
+    ET.SubElement(state, "IsTransformPending", Value="false")
+    ET.SubElement(state, "TimeAndValueTransforms")
+
+
 def build(
     render: Render, cases: dict[str, list[dict[str, Any]]], work: Path, inputs: dict[str, np.ndarray] | None = None
 ) -> Builder:
@@ -156,15 +188,23 @@ def build(
         devices = track.find("DeviceChain/DeviceChain/Devices")
         assert devices is not None
         for spec in chain:
+            if "mixer" in spec:  # the track's own fader, balance or switch, drawn: {"mixer": {"Volume": [[0, 1.0]]}}
+                for path, points in spec["mixer"].items():
+                    automate(track, track.find(f"DeviceChain/Mixer/{path}"), points)
+                continue
             if "track" in spec:
                 devices.append(_own(made, render.project, spec))
                 devices[-1].set("Id", str(len(devices) - 1))
+                for path, points in spec.get("auto", {}).items():
+                    automate(track, devices[-1].find(path), points)
                 continue
             if spec["device"] not in templates:
                 raise PatchError(f"the project's set has no {spec['device']} to copy: use a project whose set has one")
             made_device = device(templates[spec["device"]], spec.get("set", {}))
             made_device.set("Id", str(len(devices)))  # two copies of one device in a chain: Live refuses equal ids
             devices.append(made_device)
+            for path, points in spec.get("auto", {}).items():  # a setting drawn as the song goes: [[beat, value]]
+                automate(track, made_device.find(path), points)
         made._place(track)
     return made
 

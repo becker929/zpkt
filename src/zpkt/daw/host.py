@@ -263,11 +263,12 @@ class HostedNative(Hosted):
 
     transport = True  # it needs none
 
-    def __init__(self, device: dict[str, Any], rate: int) -> None:
+    def __init__(self, device: dict[str, Any], rate: int, blobs: Path | None = None) -> None:
         self.rate = rate
         self.name = device["name"]
         self.device = device
         self.key: np.ndarray | None = None  # what a keyed Compressor listens to: set before `run`
+        self.xml = (blobs / device["xml"]).read_bytes() if blobs is not None and device.get("moves") else None
 
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
@@ -276,7 +277,7 @@ class HostedNative(Hosted):
 
         fed = _stereo(audio if audio is not None else np.zeros((2, frames)), frames)
         key = _stereo(self.key, frames) if self.key is not None else None
-        return _stereo(native.run_device(self.device, fed, self.rate, tempo, start_beat, key), frames)
+        return _stereo(native.run_device(self.device, fed, self.rate, tempo, start_beat, key, self.xml), frames)
 
 
 class HostedRack(Hosted):
@@ -334,7 +335,7 @@ def open_device(device: dict[str, Any], blobs: Path, rate: int) -> Hosted:
     if device.get("rack") is not None and device["kind"] == "live":
         return HostedRack(device, blobs, rate)
     if device.get("native") is not None and device["kind"] == "live":
-        return HostedNative(device, rate)
+        return HostedNative(device, rate, blobs)
     state = (blobs / device["state"]).read_bytes() if device.get("state") else b""
     if not Path(device.get("path", "")).exists():
         raise HostError(f"{device['name']}: no plug-in at {device.get('path') or '(no path)'}")
@@ -362,6 +363,30 @@ def read_audio(file: str | Path, frames: int) -> np.ndarray:
     return audio
 
 
+def play(
+    fx: Hosted,
+    device: dict[str, Any],
+    audio: np.ndarray | None,
+    *,
+    frames: int,
+    rate: int,
+    tempo: float,
+    start_beat: float,
+    notes: Sequence[Note] = (),
+) -> np.ndarray:
+    """An open device over the sound. A plug-in whose own switch has an envelope (`switch`) is given only the
+    stretches it runs on, so it goes on where it stopped, as in Live (native.gate); its clock skips what it missed.
+    A device of Live's in our version does that itself (native.run_device)."""
+    if device.get("switch") and not isinstance(fx, HostedNative) and audio is not None:
+        from zpkt.daw import native
+
+        def part(piece: np.ndarray, _key: None, _at: Any) -> np.ndarray:
+            return fx.run(piece, frames=piece.shape[1], tempo=tempo, start_beat=start_beat)
+
+        return native.switched(device["switch"], _stereo(audio, frames), None, rate, tempo, start_beat, part)
+    return fx.run(audio, frames=frames, tempo=tempo, start_beat=start_beat, notes=notes)
+
+
 def run_chain(job: dict[str, Any]) -> dict[str, Any]:
     """A stage, in a worker process: `devices` in order over the audio in `input` (a .npy, or None for an
     instrument fed `notes`), written to `output`. `keys` names the file a keyed device listens to, by its place in
@@ -378,8 +403,15 @@ def run_chain(job: dict[str, Any]) -> dict[str, Any]:
             key = (job.get("keys") or {}).get(str(i))
             if key and isinstance(fx, HostedNative):
                 fx.key = read_audio(key, frames)
-            audio = fx.run(
-                audio, frames=frames, tempo=job["tempo"], start_beat=job["start_beat"], notes=notes if i == 0 else ()
+            audio = play(
+                fx,
+                device,
+                audio,
+                frames=frames,
+                rate=rate,
+                tempo=job["tempo"],
+                start_beat=job["start_beat"],
+                notes=notes if i == 0 else (),
             )
             kind = (
                 "native" if isinstance(fx, HostedNative) else "rack" if isinstance(fx, HostedRack) else device["kind"]

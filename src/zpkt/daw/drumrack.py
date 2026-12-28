@@ -101,15 +101,32 @@ def _simpler(dev: ET.Element) -> dict[str, Any] | None:
     }
 
 
-def read(dev: ET.Element, describe: Callable[[ET.Element, int], dict[str, Any]]) -> dict[str, Any] | None:
+def switches(dev: ET.Element) -> dict[str, ET.Element]:
+    """The automation targets of the pads' own switches, by id: the one envelope on a pad that `render` plays."""
+    found = {}
+    for branch in dev.findall("Branches/DrumBranch"):
+        target = branch.find("MixerDevice/Speaker/AutomationTarget")
+        if target is not None:
+            found[target.attrib.get("Id", "")] = branch
+    return found
+
+
+def read(
+    dev: ET.Element,
+    describe: Callable[[ET.Element, int], dict[str, Any]],
+    automated: dict[str, list[list[Any]]] | None = None,
+) -> dict[str, Any] | None:
     """What a Drum Rack holds, for `render`; None when it has something the engine does not play. `describe` makes
-    a pad's device into a device of the project (the importer's own way, so its plug-in states are kept)."""
+    a pad's device into a device of the project (the importer's own way, so its plug-in states are kept).
+    `automated` is the track's envelopes by target: a pad's switch that has one is kept as the pad's `switch`."""
     if dev.tag != "DrumGroupDevice" or dev.find("ReturnBranches/*") is not None:
         return None
     pads = []
     for branch in dev.findall("Branches/DrumBranch"):
         chain = branch.findall("DeviceChain/MidiToAudioDeviceChain/Devices/*")
-        if _v(branch, "MixerDevice/Speaker", "true") != "true" or not chain:
+        target = branch.find("MixerDevice/Speaker/AutomationTarget")
+        drawn = (automated or {}).get(target.attrib.get("Id", "")) if target is not None else None
+        if (_v(branch, "MixerDevice/Speaker", "true") != "true" and not drawn) or not chain:
             continue  # a pad that is switched off, or an empty one, makes no sound
         if _v(branch, "BranchInfo/ChokeGroup", "0") != "0" or float(_v(branch, "MixerDevice/Panorama", "0")) != 0.0:
             return None
@@ -126,6 +143,8 @@ def read(dev: ET.Element, describe: Callable[[ET.Element, int], dict[str, Any]])
             "plays": int(_v(branch, "BranchInfo/SendingNote", "60")),
             "volume": float(_v(branch, "MixerDevice/Volume", "1")),
         }
+        if drawn:
+            pad["switch"] = [p[:2] for p in drawn]  # switched off and on as the song goes: [beat, on]
         if first.tag == "OriginalSimpler":
             pad["simpler"] = _simpler(first)
             if pad["simpler"] is None:
@@ -136,7 +155,7 @@ def read(dev: ET.Element, describe: Callable[[ET.Element, int], dict[str, Any]])
                 return None
         else:
             return None
-        pad["devices"] = [describe(d, i) for i, d in enumerate(chain[1:], 1) if _v(d, "On", "true") == "true"]
+        pad["devices"] = [made for i, d in enumerate(chain[1:], 1) if (made := describe(d, i))["on"]]
         pads.append(pad)
     return {"pads": pads}
 
@@ -266,6 +285,12 @@ def render(
             audio = simpler(pad["simpler"], mine, frames, tempo, rate)
         for device in pad["devices"]:
             with host.open_device(device, blobs, rate) as fx:
-                audio = fx.run(audio, frames=frames, tempo=tempo, start_beat=start_beat)
-        out += np.asarray(audio, dtype=np.float64) * pad["volume"]
+                audio = host.play(fx, device, audio, frames=frames, rate=rate, tempo=tempo, start_beat=start_beat)
+        if pad.get("switch"):  # the pad's own switch with an envelope: faded as a track's is (native.mixer_gains)
+            from zpkt.daw import native
+
+            gains = native.mixer_gains({"on": pad["switch"]}, pad["volume"], 0.0, frames, rate, tempo, start_beat)
+            out += np.asarray(audio, dtype=np.float64) * gains
+        else:
+            out += np.asarray(audio, dtype=np.float64) * pad["volume"]
     return out

@@ -31,14 +31,13 @@ def use_trust(names: set[str] | None) -> None:
 def hosted(device: dict[str, Any]) -> bool:
     """Is this device rendered by the engine: a plug-in in its own hosts, or a device of Live's in its own version
     (zpkt.daw.native, with the settings the importer could read)?"""
-    if device.get("rack") is not None and not device["automated"]:
+    if device.get("rack") is not None and (not device["automated"] or device.get("followed")):
         return all(hosted(inner) for inner in drumrack.devices(device["rack"]))  # a Drum Rack: ours when its pads are
     if device.get("parallel") is not None:  # chains side by side (zpkt.daw.substitute): ours when every device is
         return all(hosted(inner) for chain in device["parallel"] for inner in chain)
-    # A device whose switches are automated has its `steps` (native.steps) and the engine can follow them
-    # (native.run_steps), but how Live cuts over at a switch has not been checked against Live yet: until it is,
-    # such a device stays Live's.
-    moving = device["automated"]
+    # A device with envelopes is ours when the engine plays all of them (`followed`, importer._followed): its own
+    # switch, and for a device of Live's in our version its other switches and the numbers whose scale is known.
+    moving = device["automated"] and not device.get("followed")
     if moving or not (device["kind"] in PLUGIN_KINDS or device.get("native") is not None):
         return False
     if device.get("substitute"):

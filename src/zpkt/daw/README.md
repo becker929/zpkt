@@ -138,12 +138,24 @@ other mode goes through Rubber Band (`render._stretched`; a beatbox clip in Tone
 semitones down: bands within 2 dB below 10 kHz). Not played yet: markers that are not on one line, clip envelopes,
 bent fades.
 
-## Automation (started)
+## Automation
 
-The importer keeps each device's envelopes (`automation`). An envelope that never moves is set on the device. For
-the engine's own devices whose switches are automated, `native.steps` gives the settings at each jump and
-`native.run_steps` plays them, but a device with steps stays Live's (`plan.hosted`) until the cut at a switch is
-checked against Live. Glides, plug-in parameters, automation inside racks and the mixer's are not followed.
+The engine plays the set's envelopes itself, by rules measured on Live (27 December 2026, Live 12.4, 44.1 kHz: 19
+lab tracks with an envelope each, `lab.automate`; the gains Live gave are in `tests/daw/data/live_automation.npz`):
+
+| what has the envelope | how Live plays it | the engine against Live |
+|---|---|---|
+| a device's own switch (any device: ours, a plug-in) | device and dry sound cross over in 44 samples (a raised cosine) from the first whole sample at or after the beat; switched off, the device stops and keeps its state, and goes on from there (a Compressor starts anew) | Utility -158 dB, EQ Eight -131 dB, Compressor -130 dB |
+| another switch or choice (Utility, EQ Eight, Compressor) | at once, on that sample; an EQ band switched on starts from nothing | -131 dB and exact |
+| a number of Utility (gain, width, balance) or EQ Eight (gain, frequency, Q, output) | a straight line between the points on the control's own scale (dB, square root, logarithm), smoothed over 4 ms; EQ Eight runs 5 ms late and gets new filters every 32 samples | -66 to -84 dB over the whole glide, at worst -49 dB in the 50 ms around a point |
+| the track's fader, balance and switch (the main's fader too) | the fader in dB down to -18 dB and by Live's own curve below (`native.FADER_DB`), the switch as a fade of 75 samples | -66 to -87 dB, the switch -155 dB |
+| a Drum Rack pad's switch | as a track's (not measured on a pad) | - |
+
+An envelope that never moves only sets the value (`importer._settle`). What the engine plays is `followed` on the
+device, with `switch` and `moves`; `moves` on a track is its mixer. Still Live's: a plug-in's parameters (a moving
+one makes the device Live's), a gliding number of any other device (the Compressor's included), sends, the tempo,
+a pad's volume, and envelopes inside clips. A plug-in that follows the song's clock (LFOTool) and is switched off
+for a while is given the song without that stretch, so its clock is that much behind afterwards.
 
 ## Rounds of our own renders
 
@@ -427,7 +439,7 @@ gain are one multiplication in single precision, and come out bit for bit as Liv
 (Live's coefficients differ from the cookbook's in the eighth digit, and about half the samples differ in their
 last bit). Utility's balance is within -110 dB: Live's is up to 3 millionths under the sine law.
 
-Left to Live: EQ Eight with oversampling on (measured, and not exact) and Utility's legacy mode (not measured). A device with automation is Live's too. The importer reads a device's settings into the
+Left to Live: EQ Eight with oversampling on (measured, and not exact) and Utility's legacy mode (not measured). A device with automation is the engine's when it follows all of it (see Automation). The importer reads a device's settings into the
 project (`native`) only when every one of them is a measured one; otherwise the device is a device of Live's as
 before. A native device earns trust like a plug-in, by a check against Live on the rig, under what it is
 ("Eq8 (native)") whatever its track calls it.
@@ -518,7 +530,7 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
   songs hold a Saturator, a Glue Compressor or a Limiter, so every render that changes anything still makes one
   trip. Those three are the ones to take over next.
 - Warped clips, clips with pitch, clips whose fades are not measured (above), Live's instruments, frozen tracks.
-- Tracks with automation (mixer or device): the plan names them (`whole`), the render does not handle them yet.
+- Tracks with automation the engine does not follow (a send, a plug-in's parameter): the plan names them (`whole`).
 - No plug-in of the two HW songs is left to Live since 27 December 2026 (`zpkt daw trust`; the full checks of
   HW003 over bars 1 to 8 and 1 to 16 and of HW002 over bars 9 to 24: 167 exact, 2 inaudible, 24 same sound, none
   failing). Exact: COLDFIRE, LFOTool, kHs Transient Shaper, SSL FlexVerb (since the lead-in). Inaudible:

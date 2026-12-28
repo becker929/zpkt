@@ -46,7 +46,9 @@ from __future__ import annotations
 import copy
 import json
 import math
+import re
 import xml.etree.ElementTree as ET
+from itertools import pairwise
 from typing import Any
 
 import numpy as np
@@ -198,55 +200,29 @@ def _read_compressor(dev: ET.Element) -> dict[str, Any] | None:
 READERS = {"Eq8": _read_eq8, "StereoGain": _read_utility, "Saturator": _read_saturator, "Compressor2": _read_compressor}
 
 
-def steps(dev: ET.Element, moves: list[dict[str, Any]]) -> list[list[Any]] | None:
-    """The device's settings as its automation switches them: [[beat, settings], ...], the first from before the
-    song; one entry when nothing ever changes. None when an envelope glides (only jumps are followed) or when the
-    device is set to something unmeasured at any point."""
-    if any(m["path"] is None or not m["step"] for m in moves):
-        return None
-    out: list[list[Any]] = []
-    for beat in sorted({e[0] for m in moves for e in m["events"]}):
-        at = copy.deepcopy(dev)
-        for m in moves:
-            value = [e[1] for e in m["events"] if e[0] <= beat][-1:]  # of points at one time the last one counts
-            manual = at.find(f"{m['path']}/Manual")
-            if manual is None:
-                return None
-            if value:
-                manual.set("Value", str(value[0]).lower() if isinstance(value[0], bool) else repr(value[0]))
-        settings = read(at)
-        if settings is None:
-            return None
-        if not out or out[-1][1] != settings:
-            out.append([beat, settings])
-    return out
-
-
-def run_steps(
-    switched: list[list[Any]],
+def switched(
+    events: list[list[Any]],
     audio: np.ndarray,
+    key: np.ndarray | None,
     rate: float,
     tempo: float,
     start_beat: float,
-    key: np.ndarray | None = None,
+    play: Any,
+    fresh: bool = False,
 ) -> np.ndarray:
-    """A device whose settings jump as the song goes (`steps`): each of its settings plays the whole sound, and the
-    result is each one's stretch of it, cut at the first whole sample at or after the beat of the jump."""
-    made: dict[str, np.ndarray] = {}
+    """A device whose own switch has an envelope (`gate`): `play(audio, key, at)` is the device, given only the
+    stretches it runs on (`at`: which frames of the render they are), so it goes on where it stopped. With `fresh`
+    it starts anew each time it is switched on (Live's Compressor does: exact to -127 dB; its EQ does not)."""
     frames = audio.shape[1]
-    cuts = [0] + [
-        min(frames, max(0, math.ceil((beat - start_beat) * 60.0 / tempo * rate - 1e-6))) for beat, _ in switched[1:]
-    ]
-    out = np.zeros((2, frames), dtype=np.float32)
-    for i, (_beat, settings) in enumerate(switched):
-        start, stop = cuts[i], cuts[i + 1] if i + 1 < len(cuts) else frames
-        if stop <= start:
-            continue
-        name = json.dumps(settings, sort_keys=True)
-        if name not in made:
-            made[name] = run(settings, audio, rate, key)
-        out[:, start:stop] = made[name][:, start:stop]
-    return out
+    at, weight = gate(events, frames, rate, tempo, start_beat)
+    if len(at) == frames and float(weight.min()) == 1.0:
+        return np.asarray(play(audio, key, None))
+    wet = np.array(audio, dtype=np.float64)
+    stretches = np.split(at, np.flatnonzero(np.diff(at) > 1) + 1) if fresh and len(at) else [at]
+    for part in stretches:
+        if len(part):
+            wet[:, part] = play(audio[:, part], key[:, part] if key is not None else None, part)
+    return np.ascontiguousarray(wet * weight + audio * (1.0 - weight), dtype=np.float32)
 
 
 def run_device(
@@ -256,11 +232,330 @@ def run_device(
     tempo: float,
     start_beat: float,
     key: np.ndarray | None = None,
+    xml: bytes | None = None,
 ) -> np.ndarray:
-    """A project's device in the engine's own version: as it is set, or as its automation switches it."""
-    if device.get("steps"):
-        return run_steps(device["steps"], audio, rate, tempo, start_beat, key)
-    return run(device["native"], audio, rate, key)
+    """A project's device in the engine's own version: as it is set, or as its automation moves it (`moves`, with
+    the device's own XML) and switches it on and off (`switch`)."""
+
+    def play(part: np.ndarray, part_key: np.ndarray | None, at: np.ndarray | None) -> np.ndarray:
+        if device.get("moves"):
+            if xml is None:
+                raise ValueError(f"{device.get('name')}: its settings move and its XML was not handed in")
+            return run_moving(ET.fromstring(xml), device["moves"], part, rate, tempo, start_beat, part_key, at)
+        return run(device["native"], part, rate, part_key)
+
+    if device.get("switch"):
+        fresh = device["native"]["device"] == "Compressor2"
+        return switched(device["switch"], audio, key, rate, tempo, start_beat, play, fresh)
+    return play(audio, key, None)
+
+
+# ---- Automation, as Live plays it ------------------------------------------------------------------------------------
+# Measured on Live 12.4 at 44.1 kHz (27 December 2026): a constant signal and noise through Utility, EQ Eight, a
+# Compressor, a plug-in and the mixer, with envelopes drawn on their switches and numbers.
+#   A device's own switch: from the first whole sample at or after the beat the device and the dry sound cross over
+#     in 44 samples (a raised cosine). Switched off, the device stops after those 44 samples and keeps its state;
+#     switched on, it goes on from there (a filter exact to -130 dB, a compressor and a plug-in the same way).
+#   Any other switch or choice: at once, on the first whole sample at or after the beat.
+#   A number: a straight line between its points on the control's own scale (Utility's gain and the fader in dB, its
+#     width as a square root, a frequency as a logarithm), smoothed over 177 samples around each point (two averages,
+#     of 86 and 92: Live's own curve at a jump is within 0.005 of that, and a glide's last 2 ms within 0.02).
+#     EQ Eight follows 220 samples later.
+#   The track's switch: a straight fade of 75 samples, the first step on the first whole sample at or after the beat. Its balance: a straight line.
+SWITCH_S = 44 / 44100
+SMOOTH_S = (86 / 44100, 92 / 44100, 88 / 44100)  # two averages, and how far ahead of a point they begin
+EQ_LATE_S = 220 / 44100
+SPEAKER_S = 75 / 44100
+SILENT_DB = -70.0
+EQ_BLOCK = 32  # samples between two settings of a gliding EQ
+
+FADER_STEP = 0.0125  # the fader below -18 dB (0.4 of its way): dB at every 0.0125 of the way, from Live's export
+FADER_DB = [
+    -65.494, -62.061, -59.474, -57.136, -54.926, -52.732, -50.606, -48.601, -46.563, -44.641, -42.787, -40.964,
+    -39.24, -37.556, -35.931, -34.385, -32.891, -31.462, -30.096, -28.79, -27.545, -26.368, -25.252, -24.193,
+    -23.204, -22.273, -21.404, -20.6, -19.857, -19.176, -18.558, -18.0,
+]  # fmt: skip
+FADER_WAY = [FADER_STEP * (i + 1) for i in range(len(FADER_DB))]
+FADER_OFF = 0.00032  # what the set holds for a fader all the way down: silence
+
+
+def fader_way(gain: Any) -> np.ndarray:
+    """Where the fader stands (0 to 1; 0.85 is 0 dB) for a gain: 40 dB over its length down to -18 dB, Live's own
+    curve below that."""
+    gain = np.asarray(gain, dtype=np.float64)
+    level = 20.0 * np.log10(np.maximum(gain, 1e-9))
+    low = np.where(
+        level < FADER_DB[0], FADER_STEP * gain / 10.0 ** (FADER_DB[0] / 20.0), np.interp(level, FADER_DB, FADER_WAY)
+    )
+    return np.where(gain <= FADER_OFF, 0.0, np.where(level >= -18.0, (level + 34.0) / 40.0, low))
+
+
+def fader_gain(way: Any) -> np.ndarray:
+    """The gain of the fader at `way` (the other direction of `fader_way`)."""
+    way = np.asarray(way, dtype=np.float64)
+    low = np.where(
+        way < FADER_STEP,
+        10.0 ** (FADER_DB[0] / 20.0) * np.maximum(way, 0.0) / FADER_STEP,
+        10.0 ** (np.interp(way, FADER_WAY, FADER_DB) / 20.0),
+    )
+    return np.where(way >= 0.4, 10.0 ** ((40.0 * way - 34.0) / 20.0), low)
+
+
+def _to_db(value: Any) -> np.ndarray:
+    return 20.0 * np.log10(np.maximum(np.asarray(value, dtype=np.float64), 10.0 ** (SILENT_DB / 20.0)))
+
+
+def _from_db(level: Any) -> np.ndarray:
+    level = np.asarray(level, dtype=np.float64)
+    return np.where(level <= SILENT_DB, 0.0, 10.0 ** (level / 20.0))
+
+
+def _same(value: Any) -> np.ndarray:
+    return np.asarray(value, dtype=np.float64)
+
+
+# The numbers the engine follows as they glide: (device, where in its XML) -> (its name in the Utility's settings
+# or None, to the control's scale, back, seconds it runs late). Any other gliding number is Live's.
+SCALES: list[tuple[str, str, str | None, Any, Any, float]] = [
+    ("StereoGain", r"Gain", "gain", _to_db, _from_db, 0.0),
+    ("StereoGain", r"StereoWidth", "width", np.sqrt, np.square, 0.0),
+    ("StereoGain", r"Balance", "balance", _same, _same, 0.0),
+    ("StereoGain", r"MidSideBalance", "ms", _same, _same, 0.0),
+    ("Eq8", r"Bands\.\d/Parameter[AB]/Gain", None, _same, _same, EQ_LATE_S),
+    ("Eq8", r"Bands\.\d/Parameter[AB]/(Freq|Q)", None, np.log, np.exp, EQ_LATE_S),
+    ("Eq8", r"GlobalGain|Scale", None, _same, _same, EQ_LATE_S),
+]
+
+
+def scale(tag: str, path: str | None) -> tuple[str | None, Any, Any, float] | None:
+    for device, pattern, name, to, back, late in SCALES:
+        if device == tag and path is not None and re.fullmatch(pattern, path):
+            return name, to, back, late
+    return None
+
+
+def frame_of(beat: float, rate: float, tempo: float, start_beat: float) -> int:
+    """The first whole sample at or after a beat, counted from the render's start."""
+    return math.ceil((beat - start_beat) * 60.0 / tempo * rate - 1e-6)
+
+
+def held(events: list[list[Any]], frames: int, rate: float, tempo: float, start_beat: float) -> list[tuple[int, Any]]:
+    """A switch's or a choice's envelope as (frame, value) from frame 0 on: each point holds until the next."""
+    out: list[tuple[int, Any]] = []
+    for beat, value in events:
+        at = min(frames, max(0, frame_of(beat, rate, tempo, start_beat)))
+        if out and out[-1][0] == at:
+            out[-1] = (at, value)  # of points on one sample the last one counts
+        elif not out or out[-1][1] != value:
+            out.append((at, value))
+    return out or [(0, None)]
+
+
+def glide(
+    events: list[list[Any]],
+    frames: int,
+    rate: float,
+    tempo: float,
+    start_beat: float,
+    to: Any = _same,
+    back: Any = _same,
+    late: float = 0.0,
+) -> np.ndarray:
+    """A number's envelope, sample by sample, as Live plays it: straight lines between its points on the control's
+    scale (`to`, `back`), smoothed, `late` seconds behind."""
+    first, second, lead = (max(1, round(seconds * rate)) for seconds in SMOOTH_S)
+    beats, values = [float(e[0]) for e in events], to(np.array([float(e[1]) for e in events]))
+    for i in range(1, len(beats)):  # two points on one beat are a jump: the second a hair later, for the lines
+        beats[i] = max(beats[i], beats[i - 1] + 1e-9)
+    pad = first + second
+    at = start_beat + (np.arange(-pad, frames + pad) - late * rate) * tempo / 60.0 / rate
+    window = np.convolve(np.ones(first) / first, np.ones(second) / second)
+    smooth = np.convolve(np.interp(at, beats, values), window, "full")
+    return np.asarray(back(smooth[pad + lead : pad + lead + frames]), dtype=np.float64)
+
+
+def gate(
+    events: list[list[Any]], frames: int, rate: float, tempo: float, start_beat: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """A device's own switch as the song goes: the frames the device runs on (it stops while it is off, a
+    crossover's length after the switch), and how much of it is heard on every frame (0 to 1)."""
+    length = max(1, round(SWITCH_S * rate))
+    curve = (1.0 - np.cos(np.pi * np.arange(length + 1) / length)) / 2.0
+    weight = np.zeros(frames)
+    runs = np.zeros(frames, dtype=bool)
+    flips = held(events, frames, rate, tempo, start_beat)
+    for i, (at, on) in enumerate(flips):
+        until = flips[i + 1][0] if i + 1 < len(flips) else frames
+        if on:
+            weight[at:until], runs[at:until] = 1.0, True
+            if i:  # switched on here: it comes in over the crossover
+                n = min(length, until - at)
+                weight[at : at + n] = curve[:n]
+        elif i:  # switched off here: it goes out over the crossover and runs that long
+            n = min(length, frames - at)
+            weight[at : at + n] = np.maximum(weight[at : at + n], 1.0 - curve[:n])
+            runs[at : at + n] = True
+    return np.flatnonzero(runs), weight
+
+
+def mixer_gains(
+    moves: dict[str, list[list[Any]]],
+    volume: float,
+    pan: float,
+    frames: int,
+    rate: float,
+    tempo: float,
+    start_beat: float,
+) -> np.ndarray:
+    """A track's fader, balance and switch as their envelopes move them: the gain of each side, sample by sample
+    (2 x frames). `volume` and `pan` are what the track has where there is no envelope."""
+    gain = np.full(frames, float(volume))
+    if moves.get("volume"):
+        gain = glide(moves["volume"], frames, rate, tempo, start_beat, fader_way, fader_gain)
+    angle = np.full(frames, float(pan))
+    if moves.get("pan"):
+        angle = glide(moves["pan"], frames, rate, tempo, start_beat)
+    if moves.get("on"):
+        length = max(1, round(SPEAKER_S * rate))
+        heard = np.zeros(frames)
+        flips: list[tuple[int, Any]] = []
+        for beat, value in moves["on"]:
+            at = min(frames, max(0, frame_of(beat, rate, tempo, start_beat)))
+            if not flips or flips[-1][1] != value:
+                flips.append((at, value))
+        for i, (at, on) in enumerate(flips):
+            until = flips[i + 1][0] if i + 1 < len(flips) else frames
+            heard[at:until] = 1.0 if on else 0.0
+            if i:
+                n = min(length, frames - at)
+                ramp = (np.arange(n) + 1.0) / length  # the first sample at or after the beat is one step in
+                heard[at : at + n] = np.maximum(heard[at : at + n], 1.0 - ramp) if not on else ramp
+        gain = gain * heard
+    angle = (angle + 1.0) * math.pi / 4.0
+    return np.stack([gain * math.sqrt(2.0) * np.cos(angle), gain * math.sqrt(2.0) * np.sin(angle)])
+
+
+def follows(dev: ET.Element, moves: list[dict[str, Any]]) -> bool:
+    """Can the engine play this device of Live's with these envelopes on its settings (its own switch aside)? Every
+    switch and choice, as long as each state it is put in is one the engine has; a number only where its scale is
+    known (`SCALES`)."""
+    if dev.tag not in READERS or any(m["path"] is None for m in moves):
+        return False
+    if any(not m["step"] and scale(dev.tag, m["path"]) is None for m in moves):
+        return False
+    if dev.tag == "Compressor2" and any(not m["step"] for m in moves):
+        return False
+    at = copy.deepcopy(dev)
+    for beat in sorted({e[0] for m in moves for e in m["events"]}):
+        for m in moves:
+            manual = at.find(f"{m['path']}/Manual")
+            value = [e[1] for e in m["events"] if e[0] <= beat][-1:]
+            if manual is None:
+                return False
+            if value:
+                manual.set("Value", str(value[0]).lower() if isinstance(value[0], bool) else repr(value[0]))
+        if read(at) is None:
+            return False
+    return True
+
+
+def _put(dev: ET.Element, path: str, value: Any) -> None:
+    manual = dev.find(f"{path}/Manual")
+    assert manual is not None
+    manual.set(
+        "Value",
+        str(value).lower()
+        if isinstance(value, (bool, np.bool_))
+        else repr(float(value))
+        if isinstance(value, (float, np.floating))
+        else str(value),
+    )
+
+
+def run_moving(
+    dev: ET.Element,
+    moves: list[dict[str, Any]],
+    audio: np.ndarray,
+    rate: float,
+    tempo: float,
+    start_beat: float,
+    key: np.ndarray | None = None,
+    at: np.ndarray | None = None,
+) -> np.ndarray:
+    """A device of Live's with envelopes on its settings (`follows` said yes). `at` says which frame of the render
+    each sample of `audio` is (a device that was switched off for a while is given the rest of the song only)."""
+    total = int(at[-1]) + 1 if at is not None and len(at) else audio.shape[1]
+    where = np.arange(audio.shape[1]) if at is None else at
+    dev = copy.deepcopy(dev)
+    jumps = [(m["path"], held(m["events"], total, rate, tempo, start_beat)) for m in moves if m["step"]]
+    curves = {}
+    for m in moves:
+        if not m["step"]:
+            name, to, back, late = scale(dev.tag, m["path"])  # type: ignore[misc]
+            curves[m["path"]] = (name, glide(m["events"], total, rate, tempo, start_beat, to, back, late)[where])
+    cuts = sorted({0, *(int(np.searchsorted(where, frame)) for _path, flips in jumps for frame, _value in flips)})
+    cuts = [c for c in cuts if c < audio.shape[1]] + [audio.shape[1]]
+    if dev.tag == "Eq8":
+        return _moving_eq8(dev, jumps, curves, cuts, where, audio, rate)
+    # Utility and the Compressor: each state of the switches plays the whole sound (their filters and envelopes run
+    # on whatever the switches say) and is heard for its stretch; a Utility's gliding numbers go in sample by sample.
+    out = np.zeros((2, audio.shape[1]), dtype=np.float32)
+    made: dict[str, np.ndarray] = {}
+    for start, stop in pairwise(cuts):
+        for path, flips in jumps:
+            _put(dev, path, [value for frame, value in flips if frame <= where[start]][-1])
+        settings = read(dev)
+        assert settings is not None
+        name = json.dumps(settings, sort_keys=True)
+        if name not in made:
+            for _path, (setting, curve) in curves.items():
+                assert setting is not None  # a Utility's number: `SCALES` names it
+                settings[setting] = curve
+            made[name] = run(settings, audio, rate, key)
+        out[:, start:stop] = made[name][:, start:stop]
+    return out
+
+
+def _moving_eq8(
+    dev: ET.Element,
+    jumps: list[tuple[str, list[tuple[int, Any]]]],
+    curves: dict[str, tuple[Any, np.ndarray]],
+    cuts: list[int],
+    where: np.ndarray,
+    audio: np.ndarray,
+    rate: float,
+) -> np.ndarray:
+    """EQ Eight as its settings move: a new set of filters every `EQ_BLOCK` samples while a number glides, each
+    filter keeping its state. A band switched on starts from nothing; one switched off is gone at once."""
+    audio = np.asarray(audio, dtype=np.float64)
+    out = np.zeros_like(audio)
+    state: dict[Any, np.ndarray] = {}
+    edges = set(cuts)
+    if curves:  # the grid is the song's, so a render of a part of it changes its filters on the same samples
+        moving = np.zeros(audio.shape[1], dtype=bool)
+        for _name, curve in curves.values():
+            moving[1:] |= np.diff(curve) != 0.0
+        on_grid = np.flatnonzero((where % EQ_BLOCK == 0) & moving)
+        edges |= {int(i) for i in on_grid}
+        if len(on_grid):
+            edges.add(min(audio.shape[1], int(np.flatnonzero(moving)[-1]) + 1))
+    order = sorted(edges)
+    for start, stop in pairwise(order):
+        middle = min(stop - 1, start + EQ_BLOCK // 2) if curves else start
+        for path, flips in jumps:
+            _put(dev, path, [value for frame, value in flips if frame <= where[start]][-1])
+        for path, (_name, curve) in curves.items():
+            _put(dev, path, float(curve[middle]))
+        settings = read(dev)
+        assert settings is not None
+        for side, bands in (("ParameterA", settings["bands"]), ("ParameterB", settings["bands_b"])):
+            on = [
+                i for i in range(8) if dev.find(f"Bands.{i}/{side}") is not None and _on(dev, f"Bands.{i}/{side}/IsOn")
+            ]
+            for number, band in zip(on, bands, strict=False):
+                band["band"] = number
+        out[:, start:stop] = _eq8_stateful(settings, audio[:, start:stop], rate, state)
+    return np.ascontiguousarray(out, dtype=np.float32)
 
 
 def read(dev: ET.Element) -> dict[str, Any] | None:
@@ -300,26 +595,60 @@ def cookbook(mode: int, freq: float, gain_db: float, q: float, rate: float) -> l
     return [b[0] / den[0], b[1] / den[0], b[2] / den[0], 1.0, den[1] / den[0], den[2] / den[0]]
 
 
+def _band_rows(settings: dict[str, Any], band: dict[str, float], rate: float) -> list[list[float]]:
+    """The biquads of one band (none when it does nothing)."""
+    mode, freq, q = int(band["mode"]), band["freq"], band["q"]
+    gain = band["gain"] * settings["scale"]
+    if mode in (LOW_CUT_48, HIGH_CUT_48):
+        k = 1.0 + STEEP_Q * math.log10(q / ROOT_HALF)
+        one = LOW_CUT_12 if mode == LOW_CUT_48 else HIGH_CUT_12
+        return [cookbook(one, freq, 0.0, section * k, rate) for section in BUTTERWORTH_8]
+    shelf = mode in (LOW_SHELF, HIGH_SHELF)
+    if shelf:
+        q = q / 4.0 if settings["legacy"] else ROOT_HALF + math.log10(q + 1.0 - ROOT_HALF)
+    if settings["adaptive"] and (mode == BELL or (shelf and settings["shelves"])):
+        q *= settings["factor"] ** (abs(gain) - 6.0)
+    if mode in (BELL, LOW_SHELF, HIGH_SHELF) and gain == 0.0:
+        return []  # no gain: the band does nothing
+    return [cookbook(mode, freq, gain, q, rate)]
+
+
 def eq8_sections(settings: dict[str, Any], bands: list[dict[str, float]], rate: float) -> np.ndarray:
     """The biquads of these bands, in order, as an array for sosfilt (no rows: nothing to do)."""
-    rows = []
-    for band in bands:
-        mode, freq, q = int(band["mode"]), band["freq"], band["q"]
-        gain = band["gain"] * settings["scale"]
-        if mode in (LOW_CUT_48, HIGH_CUT_48):
-            k = 1.0 + STEEP_Q * math.log10(q / ROOT_HALF)
-            one = LOW_CUT_12 if mode == LOW_CUT_48 else HIGH_CUT_12
-            rows += [cookbook(one, freq, 0.0, section * k, rate) for section in BUTTERWORTH_8]
-            continue
-        shelf = mode in (LOW_SHELF, HIGH_SHELF)
-        if shelf:
-            q = q / 4.0 if settings["legacy"] else ROOT_HALF + math.log10(q + 1.0 - ROOT_HALF)
-        if settings["adaptive"] and (mode == BELL or (shelf and settings["shelves"])):
-            q *= settings["factor"] ** (abs(gain) - 6.0)
-        if mode in (BELL, LOW_SHELF, HIGH_SHELF) and gain == 0.0:
-            continue  # no gain: the band does nothing
-        rows.append(cookbook(mode, freq, gain, q, rate))
+    rows = [row for band in bands for row in _band_rows(settings, band, rate)]
     return np.array(rows, dtype=np.float64).reshape(-1, 6)
+
+
+def _eq8_stateful(settings: dict[str, Any], audio: np.ndarray, rate: float, state: dict[Any, np.ndarray]) -> np.ndarray:
+    """A stretch of sound through EQ Eight with its filters' memories in `state`, by band (`band`: its number, which
+    `_moving_eq8` adds to the settings). A band that was not there starts from nothing; one that is gone, or whose
+    gain is nothing, is forgotten."""
+    used = set()
+
+    def through(side: str, bands: list[dict[str, float]], x: np.ndarray) -> np.ndarray:
+        for band in bands:
+            for n, row in enumerate(_band_rows(settings, band, rate)):
+                name = (side, band["band"], n)
+                zi = state.get(name)
+                if zi is None or zi.shape[1:-1] != x.shape[:-1]:
+                    zi = np.zeros((1, *x.shape[:-1], 2))
+                x, state[name] = _signal().sosfilt(np.array([row]), x, axis=-1, zi=zi)
+                used.add(name)
+        return x
+
+    if settings["channels"] == 0:
+        out = through("a", settings["bands"], audio)
+    elif settings["channels"] == 1:
+        out = np.stack([through("a", settings["bands"], audio[0]), through("b", settings["bands_b"], audio[1])])
+    else:
+        mid = through("a", settings["bands"], (audio[0] + audio[1]) / 2.0)
+        side = through("b", settings["bands_b"], (audio[0] - audio[1]) / 2.0)
+        out = np.stack([mid + side, mid - side])
+    for name in set(state) - used:
+        del state[name]
+    if settings["gain_db"] == 0.0:
+        return np.asarray(out)
+    return np.asarray(out, dtype=np.float32) * np.float32(10.0 ** (settings["gain_db"] / 20.0))
 
 
 def _filtered(sections: np.ndarray, audio: np.ndarray) -> np.ndarray:
@@ -360,27 +689,29 @@ def run_utility(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.
         left = right
     elif settings["channels"] == 3:
         left, right = right, left
-    shaped = settings["mono"] or settings["ms_on"] or settings["width"] != 1.0 or settings["bass_mono"]
-    if not (shaped or settings.get("dc") or settings["balance"] != 0.0):
+    # A number that glides (`run_moving`) comes as an array, a value a sample.
+    wide = bool(np.any(np.asarray(settings["width"]) != 1.0))
+    shaped = settings["mono"] or settings["ms_on"] or wide or settings["bass_mono"]
+    if not (shaped or settings.get("dc") or bool(np.any(np.asarray(settings["balance"]) != 0.0))):
         # Only a gain (and switches): one multiplication in single precision, as Live does it. Bit for bit Live's.
-        single = np.float32(0.0 if settings["mute"] else settings["gain"])
+        single = np.asarray(0.0 if settings["mute"] else settings["gain"], dtype=np.float32)
         return np.stack([left, right]).astype(np.float32) * single
     mid, side = (left + right) / 2.0, (left - right) / 2.0
     if settings["mono"]:
         side = np.zeros_like(side)
     elif settings["ms_on"]:
-        mid, side = mid * min(1.0, 2.0 - settings["ms"]), side * min(1.0, settings["ms"])
+        mid, side = mid * np.minimum(1.0, 2.0 - settings["ms"]), side * np.minimum(1.0, settings["ms"])
     else:
         side = side * settings["width"]
     if settings["bass_mono"] and not settings["mono"]:
         high = _signal().butter(3, settings["bass_freq"], "highpass", fs=rate, output="sos")
         side = np.asarray(_signal().sosfilt(high, side))
-    angle = (settings["balance"] + 1.0) * math.pi / 4.0
+    angle = (np.asarray(settings["balance"]) + 1.0) * math.pi / 4.0
     gain = 0.0 if settings["mute"] else settings["gain"]
     return np.stack(
         [
-            (mid + side) * (math.sqrt(2.0) * math.cos(angle) * gain),
-            (mid - side) * (math.sqrt(2.0) * math.sin(angle) * gain),
+            (mid + side) * (math.sqrt(2.0) * np.cos(angle) * gain),
+            (mid - side) * (math.sqrt(2.0) * np.sin(angle) * gain),
         ]
     )
 
