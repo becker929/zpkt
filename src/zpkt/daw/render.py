@@ -25,11 +25,12 @@ from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import numpy as np
 
 from zpkt.daw import drumrack, host, importer, native, places, plan, workers
+from zpkt.daw.jobs import Heard, Job, LiveJob, OursJob, Owner, Stage
 from zpkt.daw.model import AudioClip, Clip, Device, Key, Project, ProjectError, Track, fingerprint
 
 RATE = 44100
@@ -72,7 +73,7 @@ def _ranged(answer: dict[str, Any], rate: int) -> str:
 class NeedsLive(RuntimeError):
     """The render reached stages only Live can do and has no door to Live."""
 
-    def __init__(self, jobs: list[dict[str, Any]]) -> None:
+    def __init__(self, jobs: list[LiveJob]) -> None:
         names = sorted({f"{j['track_name']} ({len(j['devices'])} devices)" for j in jobs})
         super().__init__(f"{len(jobs)} stage(s) need Live: {', '.join(names[:8])}{' ...' if len(names) > 8 else ''}")
         self.jobs = jobs
@@ -83,7 +84,7 @@ class LiveDoor(Protocol):
         """The waves are over: put Live back as it was."""
         ...
 
-    def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+    def run(self, jobs: list[LiveJob], render: Render) -> None:
         """Render every job's audio to render.path(job["fp"])."""
         ...
 
@@ -99,10 +100,10 @@ def arithmetic_device(device: Device) -> bool:
     return device["kind"] == "live" and device.get("native") is not None
 
 
-def arithmetic(job: dict[str, Any]) -> bool:
+def arithmetic(job: OursJob) -> bool:
     """Is this stage of ours nothing but Live's devices in the engine's own version? Then no plug-in has to be
     opened for it and it is worked out here, not in a worker of its own."""
-    devices = job.get("devices") or []
+    devices = job["devices"]
     return bool(devices) and all(arithmetic_device(d) for d in devices)
 
 
@@ -383,7 +384,7 @@ class Render:
         self._from_live: dict[str, bool] = {}
         self._playing: dict[str, list[tuple[int, int]]] = {}
         self.log = log or (lambda _line: None)
-        self.jobs: dict[str, dict[str, Any]] = {}
+        self.jobs: dict[str, Job] = {}
         self._post: dict[int, str | None] = {}
         self._pre: dict[int, str | None] = {}
         self._unmeasured: list[str] = []
@@ -502,10 +503,8 @@ class Render:
 
     def _job(self, kind: str, deps: Sequence[str], track: Track, **params: Any) -> str:
         fp = fingerprint(kind, self._base, list(deps), params.pop("identity", params))
-        self.jobs.setdefault(
-            fp,
-            {"fp": fp, "kind": kind, "deps": list(deps), "track": track["id"], "track_name": track["name"], **params},
-        )
+        made = {"fp": fp, "kind": kind, "deps": list(deps), "track": track["id"], "track_name": track["name"], **params}
+        self.jobs.setdefault(fp, cast(Job, made))  # tests/daw/test_fingerprints_stay.py holds each kind to its class
         return fp
 
     def _input(self, track: Track) -> str | None:
@@ -612,7 +611,8 @@ class Render:
         stages = plan.stages(track)
         if signal is None and src in ("none", "clips"):
             stages = []  # nothing plays into it
-        run: dict[str, Any] | None = None  # stages in a row that Live gets, as one stage: one track of a patch set
+        run: Stage | None = None  # stages in a row that Live gets, as one stage: one track of a patch set
+        run_first = False
         by_index = {d["index"]: d for d in track["devices"]}
         for i, stage in enumerate(stages):
             to_live = stage["by"] == "live" or bool(run) or bool(signal and self.from_live(signal))
@@ -624,13 +624,14 @@ class Render:
             if self.merge and to_live:
                 # A plug-in of ours behind a stage of Live's goes to Live with it: hosting it would cut Live's work
                 # in two trips, and Live's rendering of a plug-in is the reference anyway.
-                run = run or {"by": "live", "devices": [], "keys": [], "source": stage["source"], "first": i == 0}
+                if run is None:
+                    run, run_first = {"by": "live", "devices": [], "keys": [], "source": stage["source"]}, i == 0
                 run["devices"] += stage["devices"]
                 run["keys"] += stage["keys"]
                 continue
             signal = self._stage(track, stage, signal, first=i == 0)
         if run:
-            signal = self._stage(track, run, signal, first=run["first"])
+            signal = self._stage(track, run, signal, first=run_first)
         self._pre[track["id"]] = signal
         return signal
 
@@ -645,12 +646,12 @@ class Render:
     def _stage(
         self,
         track: Track,
-        stage: dict[str, Any],
+        stage: Stage,
         signal: str | None,
         *,
         first: bool,
         only: Sequence[int] | None = None,
-        by: str | None = None,
+        by: Owner | None = None,
         take: int = 0,
         after: str | None = None,
     ) -> str:
@@ -694,7 +695,7 @@ class Render:
                 "ours", deps, track, devices=devices, notes=notes, input=signal, keys=heard, slot=slot,
                 identity=identity,
             )  # fmt: skip
-        keys = [{"track": key["track"], "fp": self._key(key)} for key in stage["keys"]]
+        keys: list[Heard] = [{"track": key["track"], "fp": self._key(key)} for key in stage["keys"]]
         source = stage["source"] or from_notes
         if source:
             if track.get("clips_edited"):  # Live would play the set's own clips, not the project's
@@ -866,9 +867,9 @@ class Render:
             ident=identity, identity=identity,
         )  # fmt: skip
 
-    def _keys(self, keys: Iterable[Key]) -> list[dict[str, Any]]:
+    def _keys(self, keys: Iterable[Key]) -> list[Heard]:
         """What each sidechain of a stage listens to, as fingerprints."""
-        out = []
+        out: list[Heard] = []
         for key in keys:
             keyed_by = self.project.track(key["track"])
             tap = self.post(keyed_by) if key["tap"] in POST_MIXER_TAPS else self.pre(keyed_by)
@@ -881,7 +882,7 @@ class Render:
         if plan.source(track) == "none":
             raise ValueError(f"{track['name']} has no clips of its own: Live cannot render it alone")
         active = [d for d in track["devices"] if d["on"] and d["kind"] != "pass"]
-        keys: list[dict[str, Any]] = []
+        keys: list[Heard] = []
         for device in active:
             if device.get("key"):
                 keyed_by = self.project.track(device["key"]["track"])
@@ -939,7 +940,7 @@ class Render:
         tmp.replace(self.cache / f"{fp}.npy")
         self._memory.pop(fp, None)  # from here on it is read from the file
 
-    def _light(self, job: dict[str, Any]) -> None:
+    def _light(self, job: Job) -> None:
         """The jobs that are plain arithmetic: placing clips, summing, the fader, and Live's devices in the
         engine's own version (zpkt.daw.native)."""
         out = np.zeros((2, self.frames), dtype=np.float32)
@@ -1062,7 +1063,7 @@ class Render:
         if high > low:
             out[:, low:high] += sound[:, low - begin : high - begin]
 
-    def _slot(self, job: dict[str, Any]) -> dict[str, Any]:
+    def _slot(self, job: OursJob) -> dict[str, Any]:
         """What is known of the job's chain from its earlier runs: {"runs": [{"fp", "input", "keys", "notes"}],
         the newest first, "steady": whether it can start mid-song (ranges.steady), if that was asked}."""
         try:
@@ -1071,7 +1072,7 @@ class Render:
             return {"runs": []}
         return held if isinstance(held, dict) and isinstance(held.get("runs"), list) else {"runs": []}
 
-    def _ran(self, job: dict[str, Any], answer: dict[str, Any]) -> None:
+    def _ran(self, job: OursJob, answer: dict[str, Any]) -> None:
         """Write down that the job's chain made this sound from this input."""
         if "slot" not in job:
             return
@@ -1085,7 +1086,7 @@ class Render:
         tmp.write_text(json.dumps(held))
         tmp.replace(note)
 
-    def _before(self, job: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    def _before(self, job: OursJob) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
         """The chain's earlier runs whose sound and inputs are all still there, as files, and what is known of
         whether it can start mid-song."""
         held = self._slot(job)
@@ -1105,7 +1106,7 @@ class Render:
             )
         return out, held.get("steady")
 
-    def _ours(self, job: dict[str, Any]) -> dict[str, Any]:
+    def _ours(self, job: OursJob) -> dict[str, Any]:
         before, steady = self._before(job) if self.ranges and "slot" in job else ([], None)
         return {
             "before": before,
@@ -1122,7 +1123,7 @@ class Render:
             "output": str(self.path(job["fp"])),
         }
 
-    def _wave(self, todo: Sequence[str]) -> list[dict[str, Any]]:
+    def _wave(self, todo: Sequence[str]) -> list[LiveJob]:
         """Every Live stage that one trip to Live can do: those whose input is a file we have, and those whose
         input Live can make on the way (another stage of the trip, through faders and sums). A stage that waits
         on a plug-in of ours, or on anything but its input (a key, an earlier take), waits for a later trip."""
@@ -1143,7 +1144,7 @@ class Render:
                     can[fp] = all(linkable(d) for d in job["deps"])
             return can[fp]
 
-        return [self.jobs[fp] for fp in todo if self.jobs[fp]["kind"] == "live" and linkable(fp)]
+        return [job for fp in todo if (job := self.jobs[fp])["kind"] == "live" and linkable(fp)]
 
     def needed(self, targets: Sequence[str]) -> list[str]:
         """The fingerprints of every job the targets depend on, inputs before what uses them."""
@@ -1199,39 +1200,40 @@ class Render:
         spent = {"ours": 0.0, "live": 0.0, "back": 0.0, "files": 0.0}  # seconds: where the run's time went
         self.log(f"{len(order)} jobs, {counts['cached']} already in the cache")
         crew: workers.Crew | None = None
-        chains = [fp for fp in todo if self.jobs[fp]["kind"] == "ours" and not arithmetic(self.jobs[fp])]
+        chains = [job for fp in todo if (job := self.jobs[fp])["kind"] == "ours" and not arithmetic(job)]
         if chains:
             # Every plug-in chain this run will make gets its process now, inputs before what hears them, and
             # opens its plug-ins while the chains before it run (zpkt.daw.workers).
             crew = workers.Crew(self.workers)
-            for fp in chains:
-                crew.expect(fp, self.jobs[fp]["devices"], self.project.dir / "blobs", self.rate)
+            for chain in chains:
+                crew.expect(chain["fp"], chain["devices"], self.project.dir / "blobs", self.rate)
         try:
             while todo:
                 ready = [fp for fp in todo if all(self.have(d) for d in self.jobs[fp]["deps"])]
                 if not ready:
                     raise RuntimeError("the render cannot go on: jobs wait on inputs that never arrive")
-                heavy = [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and not arithmetic(self.jobs[fp])]
+                ours = [job for fp in ready if (job := self.jobs[fp])["kind"] == "ours"]
+                heavy = {job["fp"]: job for job in ours if not arithmetic(job)}
                 if self.ranges:
                     # Of several states of one chain that has not run before (variants from an empty cache) the
                     # first goes alone: the others then run only the stretch where they differ from it.
                     first: dict[str, str] = {}
-                    for fp in heavy:
-                        first.setdefault(self.jobs[fp].get("slot", fp), fp)
-                    heavy = [
-                        fp
-                        for fp in heavy
-                        if first[self.jobs[fp].get("slot", fp)] == fp or self._slot(self.jobs[fp]).get("runs")
-                    ]
+                    for fp, job in heavy.items():
+                        first.setdefault(job.get("slot", fp), fp)
+                    heavy = {
+                        fp: job
+                        for fp, job in heavy.items()
+                        if first[job.get("slot", fp)] == fp or self._slot(job).get("runs")
+                    }
                 light = [fp for fp in ready if self.jobs[fp]["kind"] in LIGHT]
-                light += [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and arithmetic(self.jobs[fp])]
+                light += [job["fp"] for job in ours if arithmetic(job)]
                 t0 = time.time()
                 if heavy or light:
                     futures: dict[Future[dict[str, Any]], str] = {}
                     if heavy:
-                        self.settle(d for fp in heavy for d in self.jobs[fp]["deps"])  # a host reads files
+                        self.settle(d for job in heavy.values() for d in job["deps"])  # a host reads files
                         crew = crew or workers.Crew(self.workers)
-                        futures = {crew.run(fp, self._ours(self.jobs[fp])): fp for fp in heavy}
+                        futures = {crew.run(fp, self._ours(job)): fp for fp, job in heavy.items()}
                     for fp in light:
                         job, t1 = self.jobs[fp], time.time()
                         self._light(job)
@@ -1240,14 +1242,14 @@ class Render:
                             names = ", ".join(d["tag"] for d in job["devices"])
                             self.log(f"ours  {job['track_name']}: {names} (native), {time.time() - t1:.2f} s")
                     for done in as_completed(futures):
-                        job = self.jobs[futures[done]]
+                        made = heavy[futures[done]]
                         answer = done.result()
                         counts["ours"] += 1
-                        record.append({"track": job["track_name"], **answer, "output": job["fp"]})
-                        self._ran(job, answer)
+                        record.append({"track": made["track_name"], **answer, "output": made["fp"]})
+                        self._ran(made, answer)
                         if answer.get("range"):
                             counts["ranged"] += 1
-                            self.log(f"ours  {job['track_name']}: {answer['seconds']} s, {_ranged(answer, self.rate)}")
+                            self.log(f"ours  {made['track_name']}: {answer['seconds']} s, {_ranged(answer, self.rate)}")
                             continue
                         slow = max(answer["devices"], key=lambda d: float(d.get("seconds", 0.0)))
                         why = ""
@@ -1257,7 +1259,7 @@ class Render:
                             start = ranges.start_of(answer["steady"])
                             why = f"; asked where it can start mid-song: {'in ' + start if start else 'nowhere yet'}"
                         self.log(
-                            f"ours  {job['track_name']}: {len(job['devices'])} devices, {answer['seconds']} s "
+                            f"ours  {made['track_name']}: {len(made['devices'])} devices, {answer['seconds']} s "
                             f"(its plug-ins were opened in {answer.get('opening', 0.0)} s beforehand; the slowest, "
                             f"{slow['name']}, ran {slow.get('seconds', 0.0)} s{why})"
                         )
@@ -1265,7 +1267,7 @@ class Render:
                 else:
                     wave = self._wave(todo)
                     if self.live is None:
-                        raise NeedsLive([self.jobs[fp] for fp in todo if self.jobs[fp]["kind"] == "live"])
+                        raise NeedsLive([job for fp in todo if (job := self.jobs[fp])["kind"] == "live"])
                     self.log(f"live  wave {counts['waves'] + 1}: {len(wave)} stages")
                     self.live.run(wave, self)
                     counts["live"] += len(wave)

@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from zpkt.daw import drumrack, trust
+from zpkt.daw.jobs import Owner, Stage
 from zpkt.daw.model import PLUGIN_KINDS, Device, Project, Track
 
 _trusted: set[str] | None = None  # None: every hosted plug-in is ours; a set: only these ("Name (kind)")
@@ -68,16 +69,16 @@ def whole(track: Track) -> list[str]:
     return [f for f in track["flags"] if f.startswith(WHOLE_FLAGS)]
 
 
-def stages(track: Track) -> list[dict[str, Any]]:
+def stages(track: Track) -> list[Stage]:
     """The track's stages in order, before its fader."""
     src = source(track)
-    out: list[dict[str, Any]] = []
+    out: list[Stage] = []
     if src == "live":
         out.append({"by": "live", "devices": [], "source": True, "keys": []})
     for device in track["devices"]:
         if not device["on"] or device["kind"] == "pass":
             continue
-        by = "ours" if hosted(device) else "live"
+        by: Owner = "ours" if hosted(device) else "live"
         if not out or out[-1]["by"] != by:
             out.append({"by": by, "devices": [], "source": False, "keys": []})
         out[-1]["devices"].append(device["index"])
