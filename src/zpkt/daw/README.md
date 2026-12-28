@@ -702,6 +702,8 @@ off a whole one, with every join below -130 dB (28 December 2026). So three thin
   `proved` or `corrected`, and the run's record holds the numbers (`proven`).
 - **The plug-in at fault is found.** Each one of a chain that was off plays its song in one piece. One that differs is
   never cut or joined again: it plays from an edit to the song's end. `plugins.json` keeps that (`"proofs": -1`).
+- **Some plug-ins are not at fault and still off.** One Dist COLDFIRE in HW003 turns a change in its input's last bit
+  into -50 dB of its output. No join before it can be exact enough. The keeper then says `no fault`, and goes on as before.
 
 In the app `daw_render` is quick too, and `exact: true` waits for the whole render.
 
@@ -715,13 +717,19 @@ of Main` with a file of that place, and then makes the song. Nobody has to wait 
   worked out over those bars alone. Only a plug-in that has not heard the song yet starts four seconds earlier instead,
   so a slow motion in it can stand elsewhere.
 - **It leaves a mark where the edit began.** So the next thing that is tried there starts right there.
-- **It is only for listening.** Nothing of it goes into the cache or into the finished render.
+- **The song is there with it where it goes on as before.** After a cut, a note or a knob in one bar the place is played
+  on, for up to 16 seconds of song. It ends once the track and every plug-in have been the same as before for two
+  seconds. Then the finished song is the one of before with that stretch in it. The plug-ins hear the edit after the
+  answer, and the song is proved like every quick one. If such a song is ever off, that project gets no more of them
+  until the keeper starts again.
+- **Else it is only for listening.** Nothing of it goes into the cache or into the finished render.
 - **In the app** the chat shows a player with those bars as soon as `daw_edit` has kept an edit. For a project's first
   render since the app started, and for edits that are only tried, it comes while `daw_render` still runs. Each edit has
   a file of its own there, so an older player keeps its sound.
 
 On the stand-in song (132 s, 4 cores) the place is made in 0.03 to 0.3 s, and the song in 0.3 to 2.5 s.
-`scripts/time_edits.py --kept` takes both times.
+`scripts/time_edits.py --kept` takes both times. `scripts/plugin_takes.py` plays a track's plug-ins in each way that a
+quick render does, and says which way sounds different.
 
 **The plug-ins hear the song ahead of the first edit.** Once a render is proved and nobody waits, every chain that was
 not open yet is opened and plays the song (`House.warm`). A new `zpkt daw keep` does so with the last render, so a day's

@@ -17,6 +17,7 @@ nudged   the input changed in its last bit: how much the plug-in makes of nothin
 from __future__ import annotations
 
 import argparse
+import atexit
 import os
 import tempfile
 import time
@@ -144,6 +145,11 @@ def one(took: Took, before: Took, how: str) -> np.ndarray | str:
         return f"{type(exc).__name__}: {exc}"
 
 
+def quietly() -> None:
+    """Some plug-ins crash while a process that held them is taken down: it ends without that."""
+    atexit.register(os._exit, 0)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("song")
@@ -159,7 +165,9 @@ def main() -> None:
     folder = Path(tempfile.mkdtemp(prefix="zpkt-takes-"))
     befores, tooks = sent(song, args.tracks, folder), sent(edits.apply(song, [args.edit]), args.tracks, folder)
     # One new process for each: a process that has played a plug-in may play the next one differently.
-    with ProcessPoolExecutor(max(2, (os.cpu_count() or 4) // 3), get_context("spawn"), max_tasks_per_child=1) as pool:
+    with ProcessPoolExecutor(
+        max(2, (os.cpu_count() or 4) // 3), get_context("spawn"), initializer=quietly, max_tasks_per_child=1
+    ) as pool:
         waiting = [
             (took, pool.submit(one, took, before, "new"), {how: pool.submit(one, took, before, how) for how in WAYS})
             for before, took in zip(befores, tooks, strict=True)

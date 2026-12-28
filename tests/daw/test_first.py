@@ -216,10 +216,62 @@ def test_the_place_is_a_file_before_the_song_is_made(
     outside = render.Render(
         edits.apply(after, ["keys.volume=-4dB", "noise: cut 60 61"]), 40, 44, whole=True, quick=True
     )
-    assert first.hear(outside, house, ["Main"], said.append) == [] and said == []
+    assert first.hear(outside, house, ["Main"], said.append) == []
+    assert ["goes on as before" in line for line in said] == [True]  # after the cut, and after no fader
+    said.clear()
     monkeypatch.setattr(keep, "keepable", lambda _devices: False)
     assert first.hear(quick(edits.apply(after, ["keys.volume=-5dB"])), house, ["Main"], said.append) == []
     assert "does not come before the song: Main has a plug-in that cannot be kept open" in said[0]
+
+
+def test_the_song_goes_on_as_before_after_a_cut(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(first, "_last", {})
+    monkeypatch.setattr(first, "off", set())
+    quick(song).run()
+    said, told, lines = list[str](), list[first.Heard](), list[str]()
+    after = edits.apply(song, ["noise: cut 33 34"])
+    one = quick(after)
+    made = first.hear(one, house, ["Main"], said.append, saved=song, tell=told.append)
+    assert told == made and len(one.joined) == 1 and "goes on as before" in said[-1]
+    done = one.run()
+    assert (done["counts"]["ours"], done["exact"]) == (0, False)  # it is there, and still to be proved
+    got = np.array(one.load(done["fingerprints"]["Main"]))
+
+    exact, prover = render.Render(after, rate=RATE, whole=True), keep.Prover()
+    prover.prove(lambda: exact, lambda r: r.run(), lines.append, quick=one)
+    prover.wait()
+    assert {row["track"] for row in exact.proven} == {"keys", "noise", "Main"}
+    assert "proved: 3 chains" in lines[0] and not first.off
+    assert (kept.apart_db(exact.load(done["fingerprints"]["Main"]), got) or 0) < -100
+
+    # What does not go on as before is rendered: here a plug-in stays another for good.
+    monkeypatch.setattr(kept.Listening, "goes_on", lambda _self, _long: False)
+    other = quick(edits.apply(after, ["noise: cut 40 41"]))
+    first.hear(other, house, ["Main"], said.append)
+    assert not other.joined and other.run()["counts"]["ours"] == 2
+
+
+def test_a_song_that_was_joined_wrongly_is_the_last_one(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(first, "_last", {})
+    monkeypatch.setattr(first, "off", set())
+    quick(song).run()
+    after, lines = edits.apply(song, ["noise: cut 33 34", "noise: cut 60 64"]), list[str]()
+    with monkeypatch.context() as patch:
+        patch.setattr(first, "place", lambda *_a: first.Place(33.0, 34.0))  # it misses the second cut
+        first.hear(one := quick(after), house, ["Main"], lines.append, saved=song)
+    assert one.joined
+    one.run()
+    prover = keep.Prover()
+    prover.prove(lambda: render.Render(after, rate=RATE, whole=True), lambda r: r.run(), lines.append)
+    prover.wait()
+    assert any("corrected: the quick render was off in Main" in line for line in lines)
+    assert first.off == {str(song.dir)}
+    first.hear(two := quick(edits.apply(after, ["noise: cut 40 41"])), house, ["Main"], lines.append)
+    assert not two.joined
 
 
 def test_a_plug_in_that_ends_does_not_stop_the_song(

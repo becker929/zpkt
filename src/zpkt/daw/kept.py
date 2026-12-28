@@ -130,6 +130,14 @@ def compared(right: np.ndarray, other: np.ndarray, rate: int) -> dict[str, Any]:
     }
 
 
+def alike_for(one: np.ndarray, other: np.ndarray, rate: int) -> bool:
+    """Are two takes the same here, in each `SEAM_S`? Silence proves nothing: some of it has to sound."""
+    size = max(1, int(SEAM_S * rate))
+    found = [apart_db(one[:, at : at + size], other[:, at : at + size]) for at in range(0, one.shape[1], size)]
+    known = [apart for apart in found if apart is not None]
+    return bool(known) and max(known) < JOIN_DB
+
+
 def sounding(events: Sequence[host.Event], frame: int) -> dict[int, bytes]:
     """The notes that are on when `frame` starts, each with the message that began it."""
     on: dict[int, bytes] = {}
@@ -558,7 +566,8 @@ class Seat:
         plug-in that turns out to be wrong is never cut or joined again: it plays from an edit to the song's end. Only
         this plug-in's own part is in it, since both heard the same input. `rounding_db` is how far two whole renders of
         it are apart when their inputs differ in the last bit or two (`HEARD_AS_ONE`): some plug-ins answer that with a
-        thousand times as much, and then nothing before them can be exact enough."""
+        million times as much (Dist COLDFIRE in HW003: -50 dB), and then nothing before them can be exact enough. What
+        is no further off than that is not `at_fault`."""
         self.hush()
         song = self.song
         if song is None or not song.done:
@@ -569,22 +578,27 @@ class Seat:
         if apart is None:
             return {}
         found = compared(own, song.old, song.rate)
+        if song.fed and (rounding or apart >= SAME_DB):
+            found["rounding_db"] = self._of_nothing(song, own)
         if apart >= JOIN_DB and rounding:
             found |= self._who_differs(song, own)
-        if apart >= SAME_DB:  # a join held where it was made, and what the plug-in kept to itself came out later
+        found["at_fault"] = apart >= SAME_DB and apart > found.get("rounding_db", -400.0)
+        if found["at_fault"]:  # a join held where it was made, and what the plug-in kept to itself came out later
             self.proofs = -1
             self._write_book()
             self._forget()
-        elif song.fed and rounding:
-            fed, other = song.input, np.zeros((2, song.total), dtype=np.float32)
-            bits = np.random.default_rng(1).uniform(-HEARD_AS_ONE, HEARD_AS_ONE, fed.shape)
-            try:
-                song.input = np.asarray(np.where(fed == 0, 0, fed + bits), dtype=np.float32)
-                self._play(song, other, song.total)
-            finally:
-                song.input = fed
-            found["rounding_db"] = round(apart_db(own, other) or 0.0, 1)
         return found
+
+    def _of_nothing(self, song: Song, own: np.ndarray) -> float:
+        """How far the plug-in's sound is from `own` when its input changes in the last bit or two."""
+        fed, other = song.input, np.zeros((2, song.total), dtype=np.float32)
+        bits = np.random.default_rng(1).uniform(-HEARD_AS_ONE, HEARD_AS_ONE, fed.shape)
+        try:
+            song.input = np.asarray(np.where(fed == 0, 0, fed + bits), dtype=np.float32)
+            self._play(song, other, song.total)
+        finally:
+            song.input = fed
+        return round(apart_db(own, other) or 0.0, 1)
 
     def _who_differs(self, song: Song, own: np.ndarray) -> dict[str, Any]:
         """What is held of the song is not what the plug-in itself plays (`own`). Is that the plug-in, the copies or the
@@ -631,7 +645,10 @@ class Seat:
             return None
         at, new["at"] = new["at"], until
         if song.fed:
-            song.trial[:, at:until] = asked["piece"]
+            song.trial[:, at:until] = song.input[:, at:until]
+            # What is the same but for its last bits stays the same: a plug-in can make a lot of those (`check`), and
+            # would never sound as before again.
+            _put(song.trial[:, at:until], asked["piece"], known=song.done)
         if new["from"] is None:
             first = self._first_change(song, new, at, until)
             if first is None:
@@ -829,7 +846,7 @@ class Seat:
         if own is not None:
             self._prove(song, own)
         self._write_book()
-        return {"how": "from marks" if exact else "from the start", "from": begin, "to": stop,
+        return {"sure": self.proofs >= PROOFS, "how": "from marks" if exact else "from the start", "from": begin, "to": stop,
                 "stretches": len({piece[0] for piece in pieces}), "cut": len(cuts), "seam_db": round(self.worst, 1),
                 **back}  # fmt: skip
 
@@ -1032,6 +1049,7 @@ class KeptPlugin(host.Hosted):
         self._out = np.zeros((2, 0), dtype=np.float32)  # what the last render answered
         self._lock = threading.Lock()
         self.last: dict[str, Any] = {}  # how the last render was made
+        self.sure = False  # has it been seen to sound as before again for good? (`Seat._look_back`)
         self.holds = 0  # bytes of sound: the song's input, its output, and twice the room to make a new one, its answer
         if blobs is not None:
             self.be(device, blobs, book)
@@ -1099,6 +1117,7 @@ class KeptPlugin(host.Hosted):
             events = [[at + pad, list(data)] for at, data in host._events(notes, tempo, self.rate)]
             asked = {"changed": span and [at + pad for at in span], "events": events}
             answer = self._ask("run", {**asked, "moves": list(self.moves), "lag": self.lag})
+            self.sure = bool(answer.pop("sure", self.sure))
             if audio is None:
                 out = np.array(made[:, self.delay :])
             else:
@@ -1194,6 +1213,19 @@ class Listening(host.Hosted):
         heard = host.live_silence(self._made)[:, self.delay :]
         out[:, : heard.shape[1]] = heard
         return out
+
+    def goes_on(self, long_s: float) -> bool:
+        """Is the plug-in back at what it holds of the song: the same all the time, or again for `long_s`? An instrument
+        takes longer to show it, and is only believed once it has kept to that (`Seat._look_back`)."""
+        old = _stereo_in(self.fx._blocks[1], self.frames + self.delay + self.pad)
+        shift = self.begin + self.pad
+        old, made = old[:, shift : self.at], self._made[:, : self.at - shift]
+        if old.shape == made.shape and np.array_equal(old, made):
+            return True
+        if self.is_instrument and not self.fx.sure:
+            return False
+        long = int((SURE_S if self.is_instrument else long_s) * self.rate)
+        return made.shape[1] >= long and alike_for(old[:, -long:], made[:, -long:], self.rate)
 
     def close(self) -> None:
         with contextlib.suppress(host.HostError):  # its process has ended, and `run` has said so

@@ -260,21 +260,24 @@ class House:
         with self._lock, ThreadPoolExecutor(self.cores) as pool:
             return [said for _apart, said in sorted(pool.map(one, list(self._free)), reverse=True)]
 
-    def doubt(self, chains: Sequence[Sequence[Device]], enough: threading.Event) -> list[str]:
-        """These chains turned out to be off. Answers which of their plug-ins are at fault; each has noted that."""
+    def doubt(self, chains: Sequence[Sequence[Device]], enough: threading.Event) -> tuple[list[str], list[str]]:
+        """These chains turned out to be off. Answers which of their plug-ins are at fault (each has noted that), and
+        which make so much of the last bit of what they hear that no join before them can be exact enough."""
         places = {_place(chain) for chain in chains}
         with self._lock:
             asked = [fx for fx, (_what, place, _at) in self._free.items() if place in places]
-        faults = []
+        faults, touchy = [], []
         for fx in asked:
             if enough.is_set():
                 break
             found = fx.check(rounding=False)
             with contextlib.suppress(host.HostError):
                 fx.hush()  # answered once it is open again: the next render shall not wait for that
-            if found and found["apart_db"] >= kept.SAME_DB:
+            if found.get("rounding_db", -400.0) >= kept.SAME_DB:
+                touchy.append(f"{fx.name} ({found['rounding_db']} dB)")
+            if found.get("at_fault"):
                 faults.append(f"{fx.name} ({found['apart_db']} dB, most at {found['worst_s']:.0f} s)")
-        return faults
+        return faults, touchy
 
     def warm(self, made: render.Render, enough: threading.Event) -> int:
         """Have the plug-ins of every chain of this song open, and holding the song: then the first edit of a track is
@@ -398,14 +401,19 @@ class Prover:
 
     def prove(
         self, make: Callable[[], render.Render], run: Callable[[render.Render], object], say: Callable[[str], None],
-        last: Callable[[], object] = lambda: None,
+        last: Callable[[], object] = lambda: None, quick: render.Render | None = None,
     ) -> None:  # fmt: skip
         """Once it has been quiet for `PAUSE_S`: `run` the render that `make` answers, and `say` how far off the quick
-        one was. `last` is done when all of that is, if nothing else was asked for meanwhile."""
+        one was. `last` is done when all of that is, if nothing else was asked for meanwhile. The plug-ins of the
+        `quick` render hear it first if they have not yet (`catch_up`)."""
         self.make_way()
         enough = self._enough = threading.Event()
 
         def work() -> None:
+            from zpkt.daw import first
+
+            if quick is not None:
+                _catch_up(quick, say)
             if enough.wait(PAUSE_S):
                 return
             exact = self._render = make()
@@ -413,9 +421,15 @@ class Prover:
                 return
             try:
                 run(exact)
-                off = [row["devices"] for row in exact.proven if (row["apart_db"] or -400) >= kept.SAME_DB]
-                for fault in _house.doubt(off, enough) if off and _house is not None else []:
+                wrong = [row for row in exact.proven if (row["apart_db"] or -400) >= kept.SAME_DB]
+                off = [row["devices"] for row in wrong if row["devices"]]
+                faults, touchy = _house.doubt(off, enough) if off and _house is not None else ([], [])
+                for fault in faults:
                     say(f"at fault: {fault}. From now on it plays from an edit to the song's end")
+                for name in touchy:
+                    say(f"no fault: {name} is what it makes of a change in the last bit, and joins are not that exact")
+                if not touchy and any(row["fp"] in first.joined for row in wrong):  # rendered from now on, not joined
+                    first.off.add(str(exact.project.dir))
             except Exception as exc:
                 if not enough.is_set():
                     say(f"the quick render could not be proved: {type(exc).__name__}: {exc}")
@@ -427,6 +441,16 @@ class Prover:
                     last()
                     say(f"warm: every plug-in has heard the song ({count} chains just now)")
 
+        self._start(work)
+
+    def catch_up(self, quick: render.Render, say: Callable[[str], None]) -> None:
+        """An edit was heard and its song joined (zpkt.daw.first): have the plug-ins hear it too, while nobody waits. The
+        next render or edit waits until they have: it goes on from there."""
+        self.make_way()
+        self._enough = threading.Event()
+        self._start(lambda: _catch_up(quick, say))
+
+    def _start(self, work: Callable[[], None]) -> None:
         self._thread = threading.Thread(target=work, name="daw-prover", daemon=True)
         self._thread.start()
 
@@ -435,11 +459,19 @@ class Prover:
             self._thread.join()
 
 
+def _catch_up(quick: render.Render, say: Callable[[str], None]) -> None:
+    try:
+        quick.catch_up()
+    except Exception as exc:  # they play it when it is asked for
+        say(f"the plug-ins have not heard the last edit yet: {type(exc).__name__}: {exc}")
+
+
 def told(proven: Sequence[dict[str, Any]]) -> str:
     """What a proof found, as a line."""
     off = [row for row in proven if (row["apart_db"] or -400) >= kept.SAME_DB]
     if not off:
-        return f"proved: {len(proven)} chains rendered whole, and the quick render was the same sound"
+        chains = sum(bool(row["devices"]) for row in proven)
+        return f"proved: {chains} chains rendered whole, and the quick render was the same sound"
     each = (
         f"{row['track']} by {row['apart_db']} dB (most at {row['worst_s']:.0f} s: {row['worst_db']} dB)" for row in off
     )
@@ -566,9 +598,10 @@ def _again(command: Callable[[list[str]], None]) -> None:
     try:
         asked = json.loads(_last().read_text())
         argv = [word for word in asked["argv"] if word != "--play"]
-        os.chdir(asked["cwd"])
     except (OSError, ValueError, KeyError):
         return
+    with contextlib.suppress(OSError, KeyError):  # a folder that is gone: a render of a project needs none
+        os.chdir(asked["cwd"])
     say(f"warming up with the last render: {' '.join(argv)}")
     with open(os.devnull, "w") as nowhere, contextlib.redirect_stdout(nowhere), contextlib.redirect_stderr(nowhere):
         _run(command, argv)
