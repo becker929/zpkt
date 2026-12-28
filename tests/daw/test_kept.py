@@ -124,6 +124,7 @@ def test_what_it_holds_is_checked_against_a_render_in_one_piece(built: Path, tmp
     held[:, 12 * RATE : 13 * RATE] += np.float32(0.01)
     found = fx.check()
     assert found["worst_s"] in (12.0, 12.5) and found["apart_db"] > -60
+    assert found["repeat_db"] < -100 and found["copy_db"] < -100  # neither the plug-in nor its copies: what is held
     del held
 
 

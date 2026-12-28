@@ -569,6 +569,8 @@ class Seat:
         if apart is None:
             return {}
         found = compared(own, song.old, song.rate)
+        if apart >= JOIN_DB and rounding:
+            found |= self._who_differs(song, own)
         if apart >= SAME_DB:  # a join held where it was made, and what the plug-in kept to itself came out later
             self.proofs = -1
             self._write_book()
@@ -583,6 +585,28 @@ class Seat:
                 song.input = fed
             found["rounding_db"] = round(apart_db(own, other) or 0.0, 1)
         return found
+
+    def _who_differs(self, song: Song, own: np.ndarray) -> dict[str, Any]:
+        """What is held of the song is not what the plug-in itself plays (`own`). Is that the plug-in, the copies or the
+        joins? `repeat_db`: how far a second render of its own is from the first one. `copy_db`: how far one copy is that
+        plays the song from its start in one piece, most at `copy_s`."""
+        again = np.zeros((2, song.total), dtype=np.float32)
+        self._play(song, again, song.total)
+        found = {"repeat_db": round(apart_db(own, again) or 0.0, 1)}
+        if not self.forks:
+            return found
+        self.renew()
+        song.trial[:] = song.input
+        try:
+            self.take += 1
+            self._start(song, 0, {"first": 0, "from_mark": False, "trial": True, "leave": -1}, song.total)
+            self._await(song, 0, song.total)
+            self._stop(song, [0])
+        except (Stuck, OSError):
+            self._send_home(song)
+            return found
+        copied = compared(own, song.new[0], song.rate)
+        return {**found, "copy_db": copied["apart_db"], "copy_s": copied["worst_s"]}
 
     # ---- the edited place first --------------------------------------------------------------------------------------
 
@@ -661,9 +685,11 @@ class Seat:
         if song.done:
             song.trial[:, start:first] = song.input[:, start:first]
         self.take += 1
-        # Where the edit begins it leaves a mark: whoever tries something there tries the next thing there too.
+        # Where the edit begins it leaves a mark: whoever tries something there tries the next thing there too. Not if
+        # it has only run in: a render goes on from a mark as if the plug-in had heard the whole song.
+        right = marked or start == 0
         song.left[0] = -1
-        task = {"first": start, "from_mark": marked, "trial": True, "leave": first if song.done else -1}
+        task = {"first": start, "from_mark": marked, "trial": True, "leave": first if song.done and right else -1}
         self._start(song, 0, task, until, new["events"], new["changes"])
 
     def hush(self, _asked: None = None) -> None:

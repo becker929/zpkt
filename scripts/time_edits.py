@@ -62,7 +62,7 @@ class Keeper:
         threading.Thread(target=self._listen, daemon=True).start()
         self.wait("keeping plug-ins open")
         if keep._last().exists():  # it opens the plug-ins of the last render first
-            self.wait("warm", "the quick render could not")
+            self.wait("warm:", "the quick render could not")
 
     def _listen(self) -> None:
         for line in self._process.stdout or []:
@@ -109,7 +109,7 @@ def main() -> None:
         file, there = str(re.findall(r": (/.*\.wav)", said)[-1]), ""
         if keeper and not fresh:
             shutil.copy(file, quick)
-            keeper.wait("warm", "the quick render could not")
+            keeper.wait("warm:", "the quick render could not")
         place = re.search(r"first, beats ([\d.]+) to .*?: (/.*?\.wav)", said)
         if place:
             heard, rate = sf.read(place[2])
