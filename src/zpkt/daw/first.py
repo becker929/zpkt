@@ -51,6 +51,8 @@ if TYPE_CHECKING:
     from zpkt.daw.render import Render
 
 LEAD_S = 2.0
+PIECEWISE = {"mix": 0.0, "clips": 1.0, "fader": 1.0, "send": 1.0, "refader": 0.0}  # jobs that remember nothing: a
+# round works out only what is new, from so many seconds before it (an edge or a glide can begin there)
 PIECE_S = 0.5  # of the first round, after the edit begins; each next one is twice as long
 BAR = 4.0  # beats
 MOST_BARS = 4  # of an edit are listened to, and one after it
@@ -237,6 +239,8 @@ class First:
         self.jobs = self._needed()
         self._exacting = house.exacting(render.jobs)
         self._cached: dict[str, np.ndarray] = {}
+        self._sounds: dict[str, np.ndarray] = {}  # what a job of `PIECEWISE` has made
+        self._done: dict[str, int] = {}  # and so many frames of it are the song's
         self._opened: list[host.Hosted] = []
         self._chains: dict[str, list[host.Hosted]] = {}
         self._late: dict[str, int] = {}  # so many frames at the end of a job's sound are not made yet
@@ -337,6 +341,8 @@ class First:
 
         if before is not None:
             before.result()
+        if job["fp"] not in self._chains and job["kind"] in PIECEWISE:
+            return self._add(job, load, frames)
         if job["fp"] not in self._chains:
             return self.render.worked_out(job, load, self.beat, frames)
         assert job["kind"] == "ours"
@@ -353,6 +359,22 @@ class First:
             )  # fmt: skip
         assert audio is not None
         return audio
+
+    def _add(self, job: Job, load: Callable[[str], np.ndarray], frames: int) -> np.ndarray:
+        """What a job that remembers nothing makes, as far as it has not made it in an earlier round."""
+        fp, room = job["fp"], self._until - self.begin
+        made, done = self._sounds.get(fp), self._done.get(fp, 0)
+        if made is None or made.shape[1] < room:  # an earlier round may still be listened to: it keeps its own
+            more = np.zeros((2, room), dtype=np.float32)
+            if made is not None:
+                more[:, :done] = made[:, :done]
+            made = self._sounds[fp] = more
+        at = max(0, done - int(PIECEWISE[job["kind"]] * self.render.rate))
+        beat = self.beat + at / self.render.rate * self.render.tempo / 60.0
+        new = self.render.worked_out(job, lambda dep: load(dep)[:, at:], beat, frames - at)
+        made[:, done:frames] = new[:, done - at :]
+        self._done[fp] = max(done, frames - self._late[fp])
+        return made[:, :frames]
 
     def pieces(self) -> Iterator[list[np.ndarray]]:
         """The stretch in pieces, one after another, each a list with a sound for every goal."""
