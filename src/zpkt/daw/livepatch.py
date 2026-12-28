@@ -136,11 +136,11 @@ class Builder:
         for t in list(tracks):
             if t.tag != "ReturnTrack":
                 tracks.remove(t)
-        for t in [*tracks, main]:
-            if t is not None:
-                _clear(t.find("DeviceChain/DeviceChain/Devices"))
-                _clear(t.find("AutomationEnvelopes/Envelopes"))
-                _set(t, "DeviceChain/Mixer/Volume/Manual", 1)
+        for left in [*tracks, main]:
+            if left is not None:
+                _clear(left.find("DeviceChain/DeviceChain/Devices"))
+                _clear(left.find("AutomationEnvelopes/Envelopes"))
+                _set(left, "DeviceChain/Mixer/Volume/Manual", 1)
         self.next_id = max(
             [int(_value(live, "NextPointeeId", "0"))]
             + [int(e.get("Id", "0")) + 1 for t in self.originals.values() for e in als.pointee_elements(t)]
