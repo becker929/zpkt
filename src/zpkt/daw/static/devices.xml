@@ -1,0 +1,1505 @@
+<Devices>
+	<StereoGain Id="0">
+		<LomId Value="0" />
+		<LomIdView Value="0" />
+		<IsExpanded Value="true" />
+		<BreakoutIsExpanded Value="false" />
+		<On>
+			<LomId Value="0" />
+			<Manual Value="true" />
+			<AutomationTarget Id="1">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<MidiCCOnOffThresholds>
+				<Min Value="64" />
+				<Max Value="127" />
+			</MidiCCOnOffThresholds>
+		</On>
+		<ModulationSourceCount Value="0" />
+		<ParametersListWrapper LomId="0" />
+		<Pointee Id="2" />
+		<LastSelectedTimeableIndex Value="0" />
+		<LastSelectedClipEnvelopeIndex Value="0" />
+		<LastPresetRef>
+			<Value>
+				<AbletonDefaultPresetRef Id="0">
+					<FileRef>
+						<RelativePathType Value="7" />
+						<RelativePath Value="Devices/Audio Effects/Utility" />
+						<Path Value="" />
+						<Type Value="2" />
+						<LivePackName Value="" />
+						<LivePackId Value="" />
+						<OriginalFileSize Value="0" />
+						<OriginalCrc Value="0" />
+						<SourceHint Value="" />
+					</FileRef>
+					<DeviceId Name="" />
+				</AbletonDefaultPresetRef>
+			</Value>
+		</LastPresetRef>
+		<LockedScripts />
+		<IsFolded Value="false" />
+		<ShouldShowPresetName Value="true" />
+		<UserName Value="" />
+		<Annotation Value="" />
+		<SourceContext>
+			<Value>
+				<BranchSourceContext Id="0">
+					<OriginalFileRef>
+						<FileRef Id="0">
+							<RelativePathType Value="7" />
+							<RelativePath Value="Devices/Audio Effects/Utility" />
+							<Path Value="" />
+							<Type Value="2" />
+							<LivePackName Value="" />
+							<LivePackId Value="" />
+							<OriginalFileSize Value="0" />
+							<OriginalCrc Value="0" />
+							<SourceHint Value="" />
+						</FileRef>
+					</OriginalFileRef>
+					<BrowserContentPath Value="query:AudioFx#Utility" />
+					<LocalFiltersJson Value="" />
+					<PresetRef>
+						<AbletonDefaultPresetRef Id="0">
+							<FileRef>
+								<RelativePathType Value="7" />
+								<RelativePath Value="Devices/Audio Effects/Utility" />
+								<Path Value="" />
+								<Type Value="2" />
+								<LivePackName Value="" />
+								<LivePackId Value="" />
+								<OriginalFileSize Value="0" />
+								<OriginalCrc Value="0" />
+								<SourceHint Value="" />
+							</FileRef>
+							<DeviceId Name="" />
+						</AbletonDefaultPresetRef>
+					</PresetRef>
+					<BranchDeviceId Value="" />
+				</BranchSourceContext>
+			</Value>
+		</SourceContext>
+		<MpePitchBendUsesTuning Value="true" />
+		<ViewData Value="{}" />
+		<OverwriteProtectionNumber Value="3076" />
+		<PhaseInvertL>
+			<LomId Value="0" />
+			<Manual Value="false" />
+			<AutomationTarget Id="3">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<MidiCCOnOffThresholds>
+				<Min Value="64" />
+				<Max Value="127" />
+			</MidiCCOnOffThresholds>
+		</PhaseInvertL>
+		<PhaseInvertR>
+			<LomId Value="0" />
+			<Manual Value="false" />
+			<AutomationTarget Id="4">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<MidiCCOnOffThresholds>
+				<Min Value="64" />
+				<Max Value="127" />
+			</MidiCCOnOffThresholds>
+		</PhaseInvertR>
+		<ChannelMode>
+			<LomId Value="0" />
+			<Manual Value="1" />
+			<AutomationTarget Id="5">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<MidiControllerRange>
+				<Min Value="0" />
+				<Max Value="3" />
+			</MidiControllerRange>
+		</ChannelMode>
+		<StereoWidth>
+			<LomId Value="0" />
+			<Manual Value="1" />
+			<MidiControllerRange>
+				<Min Value="0" />
+				<Max Value="4" />
+			</MidiControllerRange>
+			<AutomationTarget Id="6">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<ModulationTarget Id="7">
+				<LockEnvelope Value="0" />
+			</ModulationTarget>
+		</StereoWidth>
+		<MidSideBalance>
+			<LomId Value="0" />
+			<Manual Value="1" />
+			<MidiControllerRange>
+				<Min Value="0" />
+				<Max Value="2" />
+			</MidiControllerRange>
+			<AutomationTarget Id="8">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<ModulationTarget Id="9">
+				<LockEnvelope Value="0" />
+			</ModulationTarget>
+		</MidSideBalance>
+		<MidSideBalanceOn Value="false" />
+		<Mono>
+			<LomId Value="0" />
+			<Manual Value="false" />
+			<AutomationTarget Id="10">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<MidiCCOnOffThresholds>
+				<Min Value="64" />
+				<Max Value="127" />
+			</MidiCCOnOffThresholds>
+		</Mono>
+		<BassMono>
+			<LomId Value="0" />
+			<Manual Value="false" />
+			<AutomationTarget Id="11">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<MidiCCOnOffThresholds>
+				<Min Value="64" />
+				<Max Value="127" />
+			</MidiCCOnOffThresholds>
+		</BassMono>
+		<BassMonoAudition Value="false" />
+		<BassMonoFrequency>
+			<LomId Value="0" />
+			<Manual Value="120" />
+			<MidiControllerRange>
+				<Min Value="50" />
+				<Max Value="500" />
+			</MidiControllerRange>
+			<AutomationTarget Id="12">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<ModulationTarget Id="13">
+				<LockEnvelope Value="0" />
+			</ModulationTarget>
+		</BassMonoFrequency>
+		<Balance>
+			<LomId Value="0" />
+			<Manual Value="0" />
+			<MidiControllerRange>
+				<Min Value="-1" />
+				<Max Value="1" />
+			</MidiControllerRange>
+			<AutomationTarget Id="14">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<ModulationTarget Id="15">
+				<LockEnvelope Value="0" />
+			</ModulationTarget>
+		</Balance>
+		<Gain>
+			<LomId Value="0" />
+			<Manual Value="0.5011872053" />
+			<MidiControllerRange>
+				<Min Value="0" />
+				<Max Value="56.2341309" />
+			</MidiControllerRange>
+			<AutomationTarget Id="16">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<ModulationTarget Id="17">
+				<LockEnvelope Value="0" />
+			</ModulationTarget>
+		</Gain>
+		<LegacyGain>
+			<LomId Value="0" />
+			<Manual Value="0" />
+			<MidiControllerRange>
+				<Min Value="-35" />
+				<Max Value="35" />
+			</MidiControllerRange>
+			<AutomationTarget Id="18">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<ModulationTarget Id="19">
+				<LockEnvelope Value="0" />
+			</ModulationTarget>
+		</LegacyGain>
+		<Mute>
+			<LomId Value="0" />
+			<Manual Value="false" />
+			<AutomationTarget Id="20">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<MidiCCOnOffThresholds>
+				<Min Value="64" />
+				<Max Value="127" />
+			</MidiCCOnOffThresholds>
+		</Mute>
+		<DcFilter>
+			<LomId Value="0" />
+			<Manual Value="false" />
+			<AutomationTarget Id="21">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<MidiCCOnOffThresholds>
+				<Min Value="64" />
+				<Max Value="127" />
+			</MidiCCOnOffThresholds>
+		</DcFilter>
+		<LegacyMode Value="false" />
+	</StereoGain>
+	<Eq8 Id="0">
+		<LomId Value="0" />
+		<LomIdView Value="0" />
+		<IsExpanded Value="false" />
+		<BreakoutIsExpanded Value="false" />
+		<On>
+			<LomId Value="0" />
+			<Manual Value="true" />
+			<AutomationTarget Id="1">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<MidiCCOnOffThresholds>
+				<Min Value="64" />
+				<Max Value="127" />
+			</MidiCCOnOffThresholds>
+		</On>
+		<ModulationSourceCount Value="0" />
+		<ParametersListWrapper LomId="0" />
+		<Pointee Id="2" />
+		<LastSelectedTimeableIndex Value="0" />
+		<LastSelectedClipEnvelopeIndex Value="0" />
+		<LastPresetRef>
+			<Value>
+				<AbletonDefaultPresetRef Id="2">
+					<FileRef>
+						<RelativePathType Value="7" />
+						<RelativePath Value="Devices/Audio Effects/EQ Eight" />
+						<Path Value="" />
+						<Type Value="2" />
+						<LivePackName Value="" />
+						<LivePackId Value="" />
+						<OriginalFileSize Value="0" />
+						<OriginalCrc Value="0" />
+						<SourceHint Value="" />
+					</FileRef>
+					<DeviceId Name="Eq8" />
+				</AbletonDefaultPresetRef>
+			</Value>
+		</LastPresetRef>
+		<LockedScripts />
+		<IsFolded Value="false" />
+		<ShouldShowPresetName Value="true" />
+		<UserName Value="" />
+		<Annotation Value="" />
+		<SourceContext>
+			<Value>
+				<BranchSourceContext Id="0">
+					<OriginalFileRef>
+						<FileRef Id="0">
+							<RelativePathType Value="7" />
+							<RelativePath Value="Devices/Audio Effects/EQ Eight" />
+							<Path Value="" />
+							<Type Value="2" />
+							<LivePackName Value="" />
+							<LivePackId Value="" />
+							<OriginalFileSize Value="0" />
+							<OriginalCrc Value="0" />
+							<SourceHint Value="" />
+						</FileRef>
+					</OriginalFileRef>
+					<BrowserContentPath Value="query:AudioFx#EQ%20Eight" />
+					<LocalFiltersJson Value="" />
+					<PresetRef>
+						<AbletonDefaultPresetRef Id="0">
+							<FileRef>
+								<RelativePathType Value="7" />
+								<RelativePath Value="Devices/Audio Effects/EQ Eight" />
+								<Path Value="" />
+								<Type Value="2" />
+								<LivePackName Value="" />
+								<LivePackId Value="" />
+								<OriginalFileSize Value="0" />
+								<OriginalCrc Value="0" />
+								<SourceHint Value="" />
+							</FileRef>
+							<DeviceId Name="Eq8" />
+						</AbletonDefaultPresetRef>
+					</PresetRef>
+					<BranchDeviceId Value="device:ableton:audiofx:Eq8" />
+				</BranchSourceContext>
+			</Value>
+		</SourceContext>
+		<MpePitchBendUsesTuning Value="true" />
+		<ViewData Value="{}" />
+		<OverwriteProtectionNumber Value="3076" />
+		<Precision Value="0" />
+		<Mode Value="0" />
+		<EditMode Value="false" />
+		<SelectedBand Value="2" />
+		<GlobalGain>
+			<LomId Value="0" />
+			<Manual Value="0" />
+			<MidiControllerRange>
+				<Min Value="-12" />
+				<Max Value="12" />
+			</MidiControllerRange>
+			<AutomationTarget Id="3">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<ModulationTarget Id="4">
+				<LockEnvelope Value="0" />
+			</ModulationTarget>
+		</GlobalGain>
+		<Scale>
+			<LomId Value="0" />
+			<Manual Value="1" />
+			<MidiControllerRange>
+				<Min Value="-2" />
+				<Max Value="2" />
+			</MidiControllerRange>
+			<AutomationTarget Id="5">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<ModulationTarget Id="6">
+				<LockEnvelope Value="0" />
+			</ModulationTarget>
+		</Scale>
+		<Bands.0>
+			<ParameterA>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="false" />
+					<AutomationTarget Id="7">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="1" />
+					<AutomationTarget Id="8">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="29.9500008" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="9">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="10">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="11">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="12">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="13">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="14">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterA>
+			<ParameterB>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="false" />
+					<AutomationTarget Id="15">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="1" />
+					<AutomationTarget Id="16">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="40" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="17">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="18">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="19">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="20">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="21">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="22">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterB>
+		</Bands.0>
+		<Bands.1>
+			<ParameterA>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="true" />
+					<AutomationTarget Id="23">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="3" />
+					<AutomationTarget Id="24">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="37.1500015" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="25">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="26">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="5.99500036" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="27">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="28">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="1.33500004" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="29">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="30">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterA>
+			<ParameterB>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="false" />
+					<AutomationTarget Id="31">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="2" />
+					<AutomationTarget Id="32">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="200" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="33">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="34">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="35">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="36">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="37">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="38">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterB>
+		</Bands.1>
+		<Bands.2>
+			<ParameterA>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="true" />
+					<AutomationTarget Id="39">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="3" />
+					<AutomationTarget Id="40">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="64.9499969" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="41">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="42">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="1.995" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="43">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="44">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="1.06500006" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="45">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="46">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterA>
+			<ParameterB>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="true" />
+					<AutomationTarget Id="47">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="3" />
+					<AutomationTarget Id="48">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="99.9999924" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="49">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="50">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="51">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="52">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="53">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="54">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterB>
+		</Bands.2>
+		<Bands.3>
+			<ParameterA>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="true" />
+					<AutomationTarget Id="55">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="3" />
+					<AutomationTarget Id="56">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="567.060608" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="57">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="58">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0.7978723645" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="59">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="60">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.9388285279" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="61">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="62">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterA>
+			<ParameterB>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="true" />
+					<AutomationTarget Id="63">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="3" />
+					<AutomationTarget Id="64">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="500" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="65">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="66">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="67">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="68">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="69">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="70">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterB>
+		</Bands.3>
+		<Bands.4>
+			<ParameterA>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="false" />
+					<AutomationTarget Id="71">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="3" />
+					<AutomationTarget Id="72">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="99.9999924" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="73">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="74">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="75">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="76">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="77">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="78">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterA>
+			<ParameterB>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="true" />
+					<AutomationTarget Id="79">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="3" />
+					<AutomationTarget Id="80">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="2000.00024" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="81">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="82">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="83">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="84">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="85">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="86">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterB>
+		</Bands.4>
+		<Bands.5>
+			<ParameterA>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="false" />
+					<AutomationTarget Id="87">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="3" />
+					<AutomationTarget Id="88">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="10000" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="89">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="90">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="91">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="92">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="93">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="94">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterA>
+			<ParameterB>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="true" />
+					<AutomationTarget Id="95">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="3" />
+					<AutomationTarget Id="96">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="10000" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="97">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="98">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="99">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="100">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="101">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="102">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterB>
+		</Bands.5>
+		<Bands.6>
+			<ParameterA>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="true" />
+					<AutomationTarget Id="103">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="5" />
+					<AutomationTarget Id="104">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="8002.5498" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="105">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="106">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="-2.5" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="107">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="108">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="109">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="110">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterA>
+			<ParameterB>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="false" />
+					<AutomationTarget Id="111">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="5" />
+					<AutomationTarget Id="112">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="5000.00098" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="113">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="114">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="115">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="116">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="117">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="118">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterB>
+		</Bands.6>
+		<Bands.7>
+			<ParameterA>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="false" />
+					<AutomationTarget Id="119">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="6" />
+					<AutomationTarget Id="120">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="18000.0039" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="121">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="122">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="123">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="124">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="125">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="126">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterA>
+			<ParameterB>
+				<IsOn>
+					<LomId Value="0" />
+					<Manual Value="false" />
+					<AutomationTarget Id="127">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiCCOnOffThresholds>
+						<Min Value="64" />
+						<Max Value="127" />
+					</MidiCCOnOffThresholds>
+				</IsOn>
+				<Mode>
+					<LomId Value="0" />
+					<Manual Value="6" />
+					<AutomationTarget Id="128">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<MidiControllerRange>
+						<Min Value="0" />
+						<Max Value="7" />
+					</MidiControllerRange>
+				</Mode>
+				<Freq>
+					<LomId Value="0" />
+					<Manual Value="18000.0039" />
+					<MidiControllerRange>
+						<Min Value="10" />
+						<Max Value="22000" />
+					</MidiControllerRange>
+					<AutomationTarget Id="129">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="130">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Freq>
+				<Gain>
+					<LomId Value="0" />
+					<Manual Value="0" />
+					<MidiControllerRange>
+						<Min Value="-15" />
+						<Max Value="15" />
+					</MidiControllerRange>
+					<AutomationTarget Id="131">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="132">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Gain>
+				<Q>
+					<LomId Value="0" />
+					<Manual Value="0.7071067095" />
+					<MidiControllerRange>
+						<Min Value="0.1000000015" />
+						<Max Value="18" />
+					</MidiControllerRange>
+					<AutomationTarget Id="133">
+						<LockEnvelope Value="0" />
+					</AutomationTarget>
+					<ModulationTarget Id="134">
+						<LockEnvelope Value="0" />
+					</ModulationTarget>
+				</Q>
+			</ParameterB>
+		</Bands.7>
+		<SpectrumAnalyzer>
+			<LomId Value="0" />
+			<LomIdView Value="0" />
+			<IsExpanded Value="false" />
+			<BreakoutIsExpanded Value="false" />
+			<On>
+				<LomId Value="0" />
+				<Manual Value="true" />
+				<AutomationTarget Id="135">
+					<LockEnvelope Value="0" />
+				</AutomationTarget>
+				<MidiCCOnOffThresholds>
+					<Min Value="64" />
+					<Max Value="127" />
+				</MidiCCOnOffThresholds>
+			</On>
+			<ModulationSourceCount Value="0" />
+			<ParametersListWrapper LomId="0" />
+			<Pointee Id="136" />
+			<LastSelectedTimeableIndex Value="0" />
+			<LastSelectedClipEnvelopeIndex Value="0" />
+			<LastPresetRef>
+				<Value />
+			</LastPresetRef>
+			<LockedScripts />
+			<IsFolded Value="false" />
+			<ShouldShowPresetName Value="true" />
+			<UserName Value="" />
+			<Annotation Value="" />
+			<SourceContext>
+				<Value />
+			</SourceContext>
+			<MpePitchBendUsesTuning Value="true" />
+			<ViewData Value="{}" />
+			<OverwriteProtectionNumber Value="3076" />
+			<ScaleYBegin Value="0" />
+			<ScaleYRange Value="80" />
+			<AutoScaleY Value="false" />
+			<ScaleXMode Value="1" />
+			<ShowBins Value="false" />
+			<ShowMax Value="true" />
+			<AnalyzeOn Value="true" />
+			<Length Value="2" />
+			<Window Value="3" />
+			<ChannelMode Value="2" />
+			<NumAverages Value="1" />
+			<MinRefreshTime Value="60" />
+		</SpectrumAnalyzer>
+		<Live8ShelfScaleLegacyMode Value="false" />
+		<AuditionOnOff Value="false" />
+		<AdaptiveQFactor Value="1.12" />
+		<AdaptiveQ>
+			<LomId Value="0" />
+			<Manual Value="true" />
+			<AutomationTarget Id="137">
+				<LockEnvelope Value="0" />
+			</AutomationTarget>
+			<MidiCCOnOffThresholds>
+				<Min Value="64" />
+				<Max Value="127" />
+			</MidiCCOnOffThresholds>
+		</AdaptiveQ>
+		<AdaptiveQAffectsShelves Value="false" />
+	</Eq8>
+</Devices>

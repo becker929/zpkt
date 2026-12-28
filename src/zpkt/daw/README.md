@@ -175,8 +175,20 @@ The arrangement is edited the same way (`edits.arrange`), with beats counted fro
 split (`edits.part`: an audio clip starts further into its file or its loop, a MIDI clip keeps the notes it played
 there) and gets Live's default edge. The engine plays the edited clips itself; a track whose clips Live has to play
 (an instrument of Live's, a clip only Live can stretch) stops the render with that said, since Live would play the
-set's own clips. Not there yet: making a new track, envelopes drawn from the command line, edits written back
-into a Live set.
+set's own clips.
+
+A new track and a new device are a line each as well (`parts.py`): `+track Hats2 audio`, `+track Lead midi
+after=Bass out=Drums bus` (as in Live, a track put behind a group's member joins the group; `out=` names the track
+it plays into, a group or any other), `Lead/+device from=Bass/2` (a copy of another track's device, by its place or
+its name), `Lead/+device utility gain=-6dB width=0.5`, `Lead/+device eq hp=80 bell=1000,-3,2 hs=8000,2`; `at=0`
+puts a device at a place in the chain instead of its end. Only what the engine can run itself is added: a hosted
+plug-in, an EQ Eight, a Utility, a Drum Rack of ours. Each new device has the XML Live loads it from, as an imported
+one has: a copy keeps its own, and a Utility or an EQ Eight is the set's own first one (or Live 12's, which comes
+with the package) with the settings written in and read back by the importer, so the engine and Live are given the
+same device. A new track has no track of Live's behind it, so its clips cannot be played by Live: an instrument of
+Live's on it is refused. On the HW003 drums song a new audio track (a file, a Utility, an EQ Eight, a copy of the
+hats bus's transient shaper) and a new MIDI track (a copy of Serum 2 and its reverb, four notes) rendered in 3.7 s,
+no Live. Not there yet: taking a track or a device out again (`--clear` drops every edit), a new group or return.
 
 A render can make several states of the project at once: each `--variant "edit; edit"` is one, `--vary
 "a.volume=-6dB,-3dB,0dB"` is one per value, `"as is"` is the project unchanged. The variants share their jobs: what
@@ -637,7 +649,6 @@ input from another track's output (flagged at import), tempo automation, sends w
 sends to another return. At 48 kHz the device lab (165 cases: EQ Eight
 worst -105.6 dB, Utility worst -95.5 dB, both in the DC and 30 Hz corners) and the fade lab (36 cases, exact) are
 measured; a whole song is not, and other rates are not measured at all.
-Edits cannot move or change clips yet.
 
 ## Modules
 
@@ -650,6 +661,7 @@ Edits cannot move or change clips yet.
 | `tidy` | what a project's folder may keep: the cache's budget, old trip folders, old references |
 | `places` | where a project's cache and trip files live: its own folder, or the rig's fast disk |
 | `edits` | edits to a project and the variants of a render |
+| `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `host`, `vst2`, `vst3` | plug-in hosting |
 | `native` | Live's EQ Eight and Utility, and a Saturator that is all dry, as measured |
 | `lab` | asking Live how a device sounds: a set with a track a case, and the engine's version against it |

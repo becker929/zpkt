@@ -15,6 +15,12 @@ The arrangement is edited the same way, a line each, with the beats counted from
     Bass: notes 32 36 36@0+0.5 43@1+0.25v90   a MIDI clip over beats 32 to 36: pitch@beat+length, v for velocity
     Hats: clips                           (with `zpkt daw set`: nothing changes, the track's clips are listed)
 
+A new track and a new device are a line each too (`parts.py`):
+
+    +track Hats2 audio                         an audio track; midi for notes; after=<track> out=<track>|main
+    Lead/+device from=Bass/2                   a copy of a device of another track (a hosted plug-in, or one of ours)
+    Lead/+device utility gain=-6dB             a Utility; `eq hp=80 bell=1000,-3,2` an EQ Eight; at=0 for a place
+
 A cut edge gets Live's default edge. Clips the engine plays are heard at once; a track whose clips only Live can
 play (an instrument of Live's, a stretched clip) needs a trip to Live with a patch set, as its devices do.
 
@@ -29,6 +35,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
+from zpkt.daw import parts
 from zpkt.daw.model import Project, ProjectError
 
 AS_IS = "as is"
@@ -203,6 +210,13 @@ def arrange(project: Project, track: dict[str, Any], line: str, verb: str, rest:
 
 def change(project: Project, line: str) -> None:
     """Make one edit in the project's data."""
+    line = line.strip()
+    if parts.TRACK.match(line) or line.startswith("+track"):
+        parts.add_track(project, line)
+        return
+    if parts.DEVICE.match(line):
+        parts.add_device(project, line)
+        return
     hit = ARRANGE.match(line)
     if hit:
         found = next((t for t in project.data["tracks"] if t["name"] == hit["track"]), None)
@@ -263,6 +277,6 @@ def variants(vary: Sequence[str], variant: Sequence[str]) -> list[tuple[str, lis
             out.append((line, [line]))
     for _label, lines in out:
         for line in lines:
-            if not ARRANGE.match(line):
+            if not (ARRANGE.match(line) or parts.is_part(line)):
                 parse(line)
     return out

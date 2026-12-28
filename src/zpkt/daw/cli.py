@@ -6,6 +6,8 @@
     zpkt daw render PROJECT        render Main (or --track NAME ...) over --start/--end beats
     zpkt daw set PROJECT EDIT ...  edit the project ("Fills 4.volume=-6dB", "Kick bus/desk Sat.on=false"), its clips
                                    too ("Hats: move 16 32 to 48", "Bass: notes 32 36 36@0+0.5"; edits.py); --clear
+                                   and new tracks and devices ("+track Lead midi", "Lead/+device from=Bass/2",
+                                   "Lead/+device utility gain=-6dB"; parts.py)
     zpkt daw check PROJECT         our sound against Live's: --song (Main and every stem against Live's own export),
                                    --warm (each stage of Live's again from the cache's files, as after an edit),
                                    --plugins (each hosted plug-in) or --track NAME ...
@@ -96,7 +98,10 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     span(c)
     c = project_command("set", "edit the project: a fader, a balance, a send, a switch, the clips (see edits.py)")
     c.add_argument(
-        "edit", nargs="*", help='"<track>.<field>=<value>", "<track>/<device>.on=false" or "<track>: cut 16 32"'
+        "edit",
+        nargs="*",
+        help='"<track>.<field>=<value>", "<track>/<device>.on=false", "<track>: cut 16 32", "+track <name> audio|midi" '
+        'or "<track>/+device utility gain=-6dB"',
     )
     c.add_argument("--clear", action="store_true", help="drop every edit: import the set again as it is")
     c = project_command("check", "compare our sound with Live's and keep the verdicts")

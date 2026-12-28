@@ -22,6 +22,7 @@ import re
 import shutil
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -88,6 +89,16 @@ def _clear(elem: ET.Element | None) -> None:
     if elem is not None:
         for child in list(elem):
             elem.remove(child)
+
+
+def added_device(project: Any, device: dict[str, Any], chain: Iterable[ET.Element]) -> ET.Element:
+    """A device the project added (zpkt.daw.parts), from its own XML: its place in the list of the chain's devices
+    is a number no other device there has, and it is switched as the project says."""
+    dev = ET.fromstring(project.blob(device["xml"]))
+    taken = [int(d.get("Id", "0")) for d in chain]
+    dev.set("Id", str(max(taken) + 1 if taken else 0))
+    _set(dev, "On/Manual", "true" if device["on"] else "false")
+    return dev
 
 
 class Builder:
@@ -468,8 +479,10 @@ class Builder:
         if job["fp"] in self.at:
             return self.names.get(job["fp"], "")
         name = f"dp{len(self.names):03d}"
-        original = self.originals[job["track"]]
-        wanted = set(job["devices"])
+        original = self.originals.get(job["track"])
+        # Devices the project added to the track (zpkt.daw.parts) are not in the set: each has its own XML.
+        mine = next((t for t in self.render.project.data["tracks"] if t["id"] == job["track"]), None)
+        added = {d["index"]: d for d in (mine["devices"] if mine else []) if d.get("added")}
         feeds = self.render.jobs.get(job["input"]) if job["input"] else None
         # What the stage hears is its own track's clips, as they are in the set: Live plays them itself. Nothing
         # of ours has to be written as a file, and Live has nothing new to analyse (2 s a file).
@@ -477,19 +490,25 @@ class Builder:
         source = job["source"] or own
         whole = bool(job.get("whole"))  # the stage is the track with its own mixer: what it gives is after the fader
         ours = not source and bool(job["input"]) and self.render.have(job["input"])
+        if original is None and (source or whole):
+            raise PatchError(f"{job['track_name']} is a track the project added: Live has no clips of it to play")
+        track: ET.Element
         if source:
+            assert original is not None
             track = copy.deepcopy(original)
             devices = track.find("DeviceChain/DeviceChain/Devices")
             assert devices is not None
-            for i, dev in enumerate(list(devices)):
-                if i not in wanted:
-                    devices.remove(dev)
-                else:
-                    _set(dev, "On/Manual", "true")  # asked for is on, whatever the set says (an edit can say so)
+            kept = dict(enumerate(list(devices)))
+            _clear(devices)
+            for i in job["devices"]:  # in the project's order: an added device stands where the project put it
+                dev = self._added(added[i], [*devices, *kept.values()]) if i in added else kept[i]
+                devices.append(dev)
+                _set(dev, "On/Manual", "true")  # asked for is on, whatever the set says (an edit can say so)
             self._neutral(track, name, keep_mixer=whole)
         else:
             track = self._new_shell(name, job["input"] if ours else None)
             if whole:  # the original's fader, balance and switch, with their automation (copied just below)
+                assert original is not None
                 mixer, theirs = track.find("DeviceChain/Mixer"), original.find("DeviceChain/Mixer")
                 if mixer is not None and theirs is not None:
                     for part in MIXER_PARTS:
@@ -499,19 +518,22 @@ class Builder:
                             mixer.remove(old)
             devices = track.find("DeviceChain/DeviceChain/Devices")
             assert devices is not None
-            source_devices = original.findall("DeviceChain/DeviceChain/Devices/*")
+            source_devices = original.findall("DeviceChain/DeviceChain/Devices/*") if original is not None else []
             for i in job["devices"]:
-                kind = importer.role(source_devices[i])
+                one = self._added(added[i], devices) if i in added else copy.deepcopy(source_devices[i])
+                kind = importer.role(one)
                 if kind != "audio":
                     what = "an instrument" if kind == "instrument" else "a MIDI effect"
                     raise PatchError(
-                        f"{job['track_name']}: device {i} ({source_devices[i].tag}) is {what} and was asked to "
+                        f"{job['track_name']}: device {i} ({one.tag}) is {what} and was asked to "
                         "follow audio; Live quits on such a set, so it was not made"
                     )
-                devices.append(copy.deepcopy(source_devices[i]))
+                devices.append(one)
                 _set(devices[-1], "On/Manual", "true")
             envelopes = track.find("AutomationEnvelopes/Envelopes")
-            for env in original.findall("AutomationEnvelopes/Envelopes/AutomationEnvelope"):
+            for env in (
+                original.findall("AutomationEnvelopes/Envelopes/AutomationEnvelope") if original is not None else []
+            ):
                 if envelopes is not None:
                     envelopes.append(copy.deepcopy(env))
         self._prune_envelopes(track, mixer=whole)
@@ -531,6 +553,10 @@ class Builder:
             self._feed(track, ident, name, [(job["input"], 1.0)])
         self._rekey(track, job["keys"])
         return name
+
+    def _added(self, device: dict[str, Any], chain: Iterable[ET.Element]) -> ET.Element:
+        """A device the project added, from its own XML, numbered as no other device of the chain is."""
+        return added_device(self.render.project, device, chain)
 
     def save(self, path: Path) -> Path:
         _set(self.live, "NextPointeeId", self.next_id + 1)

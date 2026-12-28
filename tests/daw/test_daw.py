@@ -1182,3 +1182,66 @@ def test_the_arrangement_is_edited_a_line_each(project: Project, tmp_path: Path)
     for bad in ("mi: audio 0 " + str(file), "au: move 1 2", "au: notes 0 4 x", "nobody: cut 0 1", "au: audio 0 no.wav"):
         with pytest.raises(RuntimeError):
             edits.change(project, bad)
+
+
+def test_a_track_and_a_device_are_added_a_line_each_and_the_engine_plays_them(project: Project, tmp_path: Path) -> None:
+    import xml.etree.ElementTree as ET
+
+    from zpkt.daw import importer, livepatch, native, parts
+
+    project.data["tracks"][:0] = [track(5, "grp", "group"), track(6, "in", group=5, out="group"), track(7, "bus")]
+    project.data["tracks"].insert(-1, track(8, "ret", "return"))
+    for t in project.data["tracks"]:
+        t["sends"] = [] if t["kind"] in ("return", "main") else [0.0]
+    edits.keep(project, ["+track Hats 2 audio", "+track Lead midi after=in out=bus", "+track In2 audio out=grp"])
+    names = [t["name"] for t in project.data["tracks"]]
+    assert names == ["grp", "in", "Lead", "In2", "bus", "a", "b", "Hats 2", "ret", "Main"]  # returns and main stay last
+    lead, in2, hats = project.track("Lead"), project.track("In2"), project.track("Hats 2")
+    assert (lead["group"], lead["out"], in2["group"], in2["out"], hats["out"]) == (5, "track:7", 5, "group", "main")
+    assert len({t["id"] for t in project.data["tracks"]}) == 10 and hats["sends"] == [0.0] and hats["added"]
+    # a new track plays: a file on it, a Utility and an EQ Eight of the engine's own behind it
+    ones = project.track("a")["clips"][0]["file"]
+    edits.keep(
+        project, [f"Hats 2: audio 1 {ones} length=1", "Hats 2/+device utility gain=-6dB", "a.on=off", "b.on=off"]
+    )
+    edits.keep(project, ["Hats 2/+device eq bell=1000,-3,2 hs=8000,2 gain=-1dB at=0"])
+    eq, utility = project.track("Hats 2")["devices"]
+    assert (eq["tag"], utility["tag"], eq["index"], utility["index"]) == ("Eq8", "StereoGain", 5001, 5000)
+    assert utility["native"]["gain"] == pytest.approx(0.501187) and plan.hosted(eq) and eq["added"]
+    assert [b["mode"] for b in eq["native"]["bands"]] == [3, 5] and eq["native"]["gain_db"] == -1.0
+    # each has the XML Live loads it from, and that reads back as the same device
+    assert native.read(ET.fromstring(project.blob(utility["xml"]))) == utility["native"]
+    render = Render(project, 0.0, 2.0, rate=RATE)
+    done = render.run(["Main"])
+    audio, _rate = sf.read(done["files"]["Main"], dtype="float32")
+    assert np.abs(audio[: RATE // 2 - 400]).max() == 0.0 and abs(float(audio[RATE - 2000, 0]) - 0.4467) < 0.02
+    # a copy of a device of another track: its own number there, its XML its own
+    again = Project.load(project.dir)
+    edits.keep(again, ["a/+device from=Hats 2/StereoGain", "a/+device from=Hats 2/5001 at=0"])
+    assert [d["tag"] for d in again.track("a")["devices"]] == ["Eq8", "StereoGain"]
+    assert again.data["edits"][-2:] == ["a/+device from=Hats 2/StereoGain", "a/+device from=Hats 2/5001 at=0"]
+    chain = ET.fromstring("<Devices><Eq8 Id='0'/><Eq8 Id='3'/></Devices>")
+    placed = livepatch.added_device(again, again.track("a")["devices"][1], chain)
+    assert placed.get("Id") == "4" and importer.role(placed) == "audio"
+    assert (
+        parts.is_part("+track x midi")
+        and edits.variants([], ["+track x midi; x.volume=-6dB"])[0][1][0] == "+track x midi"
+    )
+    again.track("b")["devices"] = [
+        device(0, "live", "Reverb", xml=again.put(b"<Reverb><On><Manual Value='true'/></On></Reverb>"))
+    ]
+    for bad in (
+        "+track a audio",  # the name is taken
+        "+track x group",
+        "+track x audio after=ret",
+        "+track x audio out=nobody",
+        "a/+device from=b/Reverb",  # only Live can run it
+        "a/+device utility gain=+60dB",
+        "a/+device eq bell=5",
+        "a/+device eq bell=100,0,1,2",
+        "a/+device utility at=9",
+        "Lead/+device utility",  # a MIDI track with no instrument: no sound to work on
+        "a/+device chorus",
+    ):
+        with pytest.raises(RuntimeError):
+            edits.change(again, bad)
