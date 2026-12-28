@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zpkt daw: Live or ours</title>
+<style>
+  :root { color-scheme: dark; --bg:#101214; --card:#191c20; --line:#2a2f36; --ink:#e6e8eb; --dim:#8b939e;
+          --ok:#58c08a; --warn:#e0b341; --bad:#e2675e; --live:#6ea8e8; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.4 -apple-system, system-ui, sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:14px 12px 80px; }
+  h1 { font-size:18px; margin:4px 0 2px; } .dim { color:var(--dim); font-size:12px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:22px 0 6px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:8px 0; }
+  .head { display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+  .head b { font-size:16px; } .what { color:var(--dim); font-size:12px; margin:2px 0 8px; }
+  .tag { font-size:11px; padding:1px 7px; border-radius:9px; border:1px solid currentColor; white-space:nowrap; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); } .livec { color:var(--live); }
+  .clip { display:flex; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--line); }
+  .clip .at { width:44px; color:var(--dim); font-size:12px; }
+  button { font:inherit; color:var(--ink); background:#22262c; border:1px solid var(--line); border-radius:8px;
+           min-height:40px; padding:0 14px; }
+  button.play { width:48px; padding:0; display:grid; place-items:center; }
+  button svg { width:16px; height:16px; fill:currentColor; }
+  .ab { display:flex; flex:1; } .ab button { flex:1; border-radius:0; }
+  .ab button:first-child { border-radius:8px 0 0 8px; } .ab button:last-child { border-radius:0 8px 8px 0; border-left:0; }
+  .ab button.on.l { background:var(--live); color:#0b0d0f; border-color:var(--live); }
+  .ab button.on.o { background:var(--ok); color:#0b0d0f; border-color:var(--ok); }
+  .prog { height:3px; background:var(--line); border-radius:2px; margin-top:2px; } .prog i { display:block; height:100%; width:0; background:var(--ink); }
+  .nums { display:flex; gap:16px; flex-wrap:wrap; font-size:12px; color:var(--dim); margin-top:8px; }
+  .nums b { display:block; font-size:16px; color:var(--ink); }
+  .oct { display:flex; align-items:center; gap:3px; height:64px; margin-top:8px; }
+  .oct .c { flex:1; height:100%; position:relative; }
+  .oct .c::before { content:""; position:absolute; left:0; right:0; top:50%; border-top:1px solid var(--line); }
+  .oct .c i { position:absolute; left:15%; right:15%; border-radius:2px; }
+  .oct .c span { position:absolute; left:0; right:0; bottom:-14px; text-align:center; font-size:9px; color:var(--dim); }
+  .octcap { font-size:11px; color:var(--dim); margin-top:18px; }
+  .sp { padding:8px 0; border-top:1px solid var(--line); } .sp:first-child { border-top:0; }
+  .sp .t { display:flex; justify-content:space-between; gap:8px; } .sp .t b { font-weight:600; }
+  .sp .b { display:flex; align-items:center; gap:8px; font-size:12px; margin-top:3px; }
+  .sp .b span { width:38px; color:var(--dim); } .sp .b i { display:block; height:10px; border-radius:3px; min-width:2px; }
+  .sp .b em { font-style:normal; font-variant-numeric:tabular-nums; }
+  .sp .n { font-size:12px; color:var(--dim); margin-top:2px; }
+  ul { margin:6px 0 0; padding-left:18px; font-size:13px; } li { margin:3px 0; }
+</style>
+<main>
+  <h1>HW003: Live or ours</h1>
+  <div class="dim" id="made"></div>
+  <div id="out"><div class="card dim">loading…</div></div>
+</main>
+<script>
+const NAME = new URLSearchParams(location.search).get("set") || "hw003";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const PLAY = '<svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg>';
+const STOP = '<svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10"/></svg>';
+const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+// How far apart two versions are, in a word. A null near 0 dB only says the waveforms differ; loudness and tone say
+// whether it is the same kind of sound.
+function verdict(r) {
+  if (r.null <= -110) return ["identical", "ok"];
+  if (r.null <= -70) return ["inaudible", "ok"];
+  const worst = Math.max(Math.abs(r.level), ...Object.values(r.octaves).map(Math.abs));
+  if (r.null <= -40) return ["small", "ok"];
+  if (worst <= 1) return ["same level and tone", "ok"];
+  if (worst <= 2) return ["close", "warn"];
+  return ["different", "bad"];
+}
+
+function octaves(o) {
+  const keys = Object.keys(o);
+  if (!keys.length) return "";
+  const cell = k => {
+    const v = Math.max(-6, Math.min(6, o[k])), h = Math.abs(v) / 6 * 50;
+    const col = Math.abs(o[k]) <= 1 ? "var(--ok)" : Math.abs(o[k]) <= 2 ? "var(--warn)" : "var(--bad)";
+    const pos = v >= 0 ? `bottom:50%;height:${h}%` : `top:50%;height:${h}%`;
+    return `<div class="c" title="${k} Hz: ${o[k]} dB"><i style="${pos};background:${col}"></i><span>${k >= 1000 ? k / 1000 + "k" : k}</span></div>`;
+  };
+  return `<div class="oct">${keys.map(cell).join("")}</div><div class="octcap">ours against Live by octave, ±6 dB (up = ours has more)</div>`;
+}
+
+function row(r, i) {
+  if (r.silent) return `<div class="card"><div class="head"><b>${esc(r.track)}</b><span class="tag dim">silent in this song</span></div><div class="what">${esc(r.what)}</div></div>`;
+  const [word, cls] = verdict(r);
+  const clips = r.clips.map((c, j) => `<div class="clip" data-live="${esc(c.live)}" data-ours="${esc(c.ours)}">
+      <span class="at">${clock(c.at)}</span><button class="play" aria-label="play">${PLAY}</button>
+      <div style="flex:1"><div class="ab"><button class="l on">Live</button><button class="o">Ours</button></div><div class="prog"><i></i></div></div></div>`).join("");
+  const d = (a, b) => (b - a >= 0 ? "+" : "") + (b - a).toFixed(1);
+  return `<div class="card"><div class="head"><b>${esc(r.track)}</b><span class="tag ${cls}">${word}</span></div>
+    <div class="what">${esc(r.what)}</div>${clips}
+    <div class="nums"><div><b>${d(r.lufs[0], r.lufs[1])}</b>loudness, LU</div><div><b>${d(r.peak[0], r.peak[1])}</b>peak, dB</div>
+      <div><b>${d(r.crest[0], r.crest[1])}</b>punch (crest), dB</div><div><b>${r.null}</b>null, dB</div></div>
+    ${octaves(r.octaves)}</div>`;
+}
+
+function speed(s) {
+  if (!s) return "";
+  const top = Math.max(...s.rows.flatMap(r => [r.ours, r.live].filter(v => v != null)));
+  const bar = (label, v, col) => v == null ? "" :
+    `<div class="b"><span>${label}</span><i style="width:${Math.max(0.5, v / top * 70)}%;background:${col}"></i><em>${v.toFixed(1)} s</em></div>`;
+  const one = r => `<div class="sp"><div class="t"><b>${esc(r.label)}</b>${r.ours != null && r.live != null ? `<span class="ok">${(r.live / r.ours).toFixed(1)}×</span>` : ""}</div>
+    ${bar("ours", r.ours, "var(--ok)")}${bar("Live", r.live, "var(--live)")}${r.note ? `<div class="n">${esc(r.note)}</div>` : ""}</div>`;
+  return `<h2>Speed</h2><div class="card">${s.rows.map(one).join("")}</div>
+    ${s.notes && s.notes.length ? `<div class="card"><ul>${s.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></div>` : ""}`;
+}
+
+// Playing: the two versions of a clip run together and one of them is muted, so the switch is instant and in place.
+// It only plays the rendered files; nothing here changes the sound.
+let now = null;
+const blobs = {};
+async function load(file) {
+  if (!blobs[file]) blobs[file] = fetch(`${NAME}/${encodeURIComponent(file)}`).then(r => r.blob()).then(b => URL.createObjectURL(b));
+  return blobs[file];
+}
+function stop() {
+  if (!now) return;
+  now.a.pause(); now.b.pause(); cancelAnimationFrame(now.raf);
+  now.el.querySelector(".play").innerHTML = PLAY; now.el.querySelector(".prog i").style.width = "0";
+  now = null;
+}
+async function play(el) {
+  const same = now && now.el === el;
+  stop();
+  if (same) return;
+  const [ua, ub] = await Promise.all([load(el.dataset.live), load(el.dataset.ours)]);
+  const a = new Audio(ua), b = new Audio(ub);
+  const ours = el.querySelector(".o").classList.contains("on");
+  a.muted = ours; b.muted = !ours;
+  now = {el, a, b, raf: 0};
+  el.querySelector(".play").innerHTML = STOP;
+  a.onended = stop;
+  await Promise.all([a.play(), b.play()]);
+  b.currentTime = a.currentTime;
+  const tick = () => { if (!now || now.a !== a) return; el.querySelector(".prog i").style.width = `${a.currentTime / (a.duration || 1) * 100}%`; now.raf = requestAnimationFrame(tick); };
+  tick();
+}
+function pick(el, ours) {
+  el.querySelector(".l").classList.toggle("on", !ours); el.querySelector(".o").classList.toggle("on", ours);
+  if (now && now.el === el) { now.b.currentTime = now.a.currentTime; now.a.muted = ours; now.b.muted = !ours; }
+}
+document.addEventListener("click", e => {
+  const clip = e.target.closest(".clip"); if (!clip) return;
+  if (e.target.closest(".play")) play(clip);
+  else if (e.target.closest(".l")) pick(clip, false);
+  else if (e.target.closest(".o")) pick(clip, true);
+});
+
+(async () => {
+  const get = f => fetch(`${NAME}/${f}`).then(r => r.ok ? r.json() : null).catch(() => null);
+  const [data, sp] = await Promise.all([get("data.json"), get("speed.json")]);
+  if (!data) { document.getElementById("out").innerHTML = '<div class="card dim">no comparison has been made yet</div>'; return; }
+  document.getElementById("made").textContent = `Live's own print against our engine with the substitutes, made ${data.made}`;
+  document.getElementById("out").innerHTML = "<h2>Sound</h2>" + data.rows.map(row).join("") + speed(sp);
+})();
+</script>
+</html>
