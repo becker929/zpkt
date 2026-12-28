@@ -533,10 +533,13 @@ def _gone_back(desk: Desk, pairs: list[list[Any]], entry: dict[str, Any] | None 
     that added or moved devices takes those steps back too (the entry's "devices")."""
     going = [[key, desk.place_of(key, raw), (desk.history.value(key) or [""])[0]] for key, raw in pairs]
     desk.push_app({"t": "own", "values": [g for g in going if g[1] is not None]})
-    missing, _ = change.replay(desk, pairs, (entry or {}).get("devices") or [])
-    notes = steps_commands.swap(desk, entry, forward=True) if entry and entry.get("spans") else []
+    missing, notes = change.replay(desk, pairs, (entry or {}).get("devices") or [])
+    if entry and entry.get("spans"):
+        notes = [*notes, *steps_commands.swap(desk, entry, forward=True)]
     if entry and entry.get("lanes"):
         notes = [*notes, *collage_commands.swap(desk, entry, forward=True)]
+    elif entry and entry.get("run"):  # a lane's effect: the collage page reads it again
+        collage_commands.changed(desk)
     if entry and entry.get("line"):
         line_commands.put(desk, entry["line"]["to"])
     desk.push(desk.history.view())
