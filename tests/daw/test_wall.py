@@ -33,6 +33,7 @@ COMMANDS: dict[str, list[tuple[list[str], int | str]]] = {
         (["song", "--track", "au", "--no-substitutes", "--no-live"], "au: Limiter"),
     ],
     "set": [(["song", "au.volume=-3dB", "au/Limiter.on=false"], 0)],
+    "say": [(["song", "au", "down", "3", "dB"], "no model")],
     "export-set": [(["song", "{tmp}/out.als", "--null"], 0)],
     "check": [(["song", flag], "only with --ableton-live") for flag in ("--song", "--warm", "--plugins")],
     "lab": [(["song", "{tmp}/cases.json"], "only with --ableton-live")],

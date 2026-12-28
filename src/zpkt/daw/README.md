@@ -346,6 +346,27 @@ Live's on it is refused. On the HW003 drums song a new audio track (a file, a Ut
 hats bus's transient shaper) and a new MIDI track (a copy of Serum 2 and its reverb, four notes) rendered in 3.7 s,
 no Live. Not there yet: taking a track or a device out again (`--clear` drops every edit), a new group or return.
 
+### Edits in plain words (`say.py`, `words.py`)
+
+    zpkt daw say song_HW003_drums "lower the kick by 3 dB in bars 17 to 24"
+    zpkt daw say song_HW003_drums "pan the clap 20% left" --lines     # only say what was understood
+
+A small model on this machine reads the sentence. The edit lines it stands for are printed, and the song is rendered
+with them as a variant, the edited place first (`keep`). Nothing is kept: the last line is the `zpkt daw set` that
+would. A sentence that leaves something open is turned down, with what to add.
+
+The model only says what kind of edit is meant. Plain code reads the tracks, the numbers and the bars, does every sum,
+and refuses an answer that says more or less than the sentence. The model is shown each fader at 0 dB, so it cannot do
+the sums. Levels, pans, the first two sends, a new EQ and fades work. The model has no command for muting, or for
+moving and cutting clips. zpkt daw has no edit for a tempo, a compressor or a knob's new value. Those are refused by
+name.
+
+No model comes with zpkt. It is a GGUF file for llama.cpp (`brew install llama.cpp`), trained on edits to the song spec
+of `zpkt.engine`. Three settings in `rig.toml` name it: `edit_model`, `edit_model_prompt` and `edit_model_runner`.
+
+`scripts/score_plain_edits.py` tries the model on the sentences of `tests/daw/data/plain_asks.json`. It counts right
+answers, refusals and wrong edits. `scripts/time_plain_edits.py` times a sentence from Enter to the sound.
+
 ### Back into a Live set (`liveset.py`)
 
 `zpkt daw export-set PROJECT OUT.als` writes the project back into a Live set, so that what was built here can be
@@ -1107,6 +1128,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `tidy` | what a project's folder may keep: the cache's budget, old trip folders, old references |
 | `places` | where a project's cache and trip files live: its own folder, or the rig's fast disk |
 | `edits` | edits to a project and the variants of a render |
+| `say`, `words` | an edit in plain words, read by a small model and by plain code |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |
