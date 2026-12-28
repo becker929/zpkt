@@ -705,6 +705,25 @@ off a whole one, with every join below -130 dB (28 December 2026). So three thin
 
 In the app `daw_render` is quick too, and `exact: true` waits for the whole render.
 
+**The edited place comes first** (`first.py`). While `zpkt daw keep` runs, a render first says `first, beats 156 to 168
+of Main` with a file of that place, and then makes the song. Nobody has to wait for bars they do not listen to.
+
+- **The place** is where the project differs from the last one that was rendered. It starts one to two bars before the
+  edit and ends a bar after it. An edit that is heard everywhere, like a fader, is listened to where the last one was.
+  `--hear BEAT` names another place, and `--play` plays the file at once (on a Mac).
+- **It sounds as it will in the song.** Each plug-in goes on from the last mark before the edit. Everything else is
+  worked out over those bars alone. Only a plug-in that has not heard the song yet starts four seconds earlier instead,
+  so a slow motion in it can stand elsewhere.
+- **It leaves a mark where the edit began.** So the next thing that is tried there starts right there.
+- **It is only for listening.** Nothing of it goes into the cache or into the finished render.
+
+On the stand-in song (132 s, 4 cores) the place is made in 0.03 to 0.3 s, and the song in 0.3 to 2.5 s.
+`scripts/time_edits.py --kept` takes both times.
+
+**The plug-ins hear the song ahead of the first edit.** Once a render is proved and nobody waits, every chain that was
+not open yet is opened and plays the song (`House.warm`). A new `zpkt daw keep` does so with the last render, so a day's
+first edit is like the next one. A render that is asked for meanwhile goes first.
+
 **A plug-in's own knob** can be turned in two ways:
 
 - **With an edit** (`Verb/Supermassive.param0@ 0:0.4`), on the plug-ins in `host.PARAMS`. The open plug-in is told the

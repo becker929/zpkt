@@ -1,0 +1,253 @@
+"""zpkt.daw.first: the edited place, before the song."""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any, cast
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from tests.daw import toy
+from zpkt.daw import drumrack, edits, first, host, keep, kept, plan, render, workers
+from zpkt.daw.model import MAIN_ID, Project, Simpler
+
+RATE = 44100
+LIKE = {"group": -1, "volume": 1.0, "pan": 0.0, "on": True, "sends": [], "flags": []}
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    folders = [tmp_path_factory.mktemp(name) for name in ("effect", "instrument")]
+    return toy.build(folders[0]), toy.build(folders[1], instrument=True)
+
+
+@pytest.fixture
+def song(built: tuple[Path, Path], tmp_path: Path) -> Project:
+    """40 s: notes through an instrument and an effect, noise through two chains side by side, and a plug-in on Main."""
+    effect, instrument = built
+    project = Project.new(tmp_path / "song", "song", 120.0)
+    blobs = project.dir / "blobs"
+    noise = tmp_path / "noise.wav"
+    sf.write(noise, np.random.default_rng(1).standard_normal((40 * RATE, 2)) * 0.1, RATE, subtype="FLOAT")
+    audio = {"kind": "audio", "file": str(noise), "gain": 1.0, "pitch": 0, "fade_in": 0, "fade_out": 0, "plain": True,
+             "warped": False, "loop": False}  # fmt: skip
+    clips = [
+        {**audio, "from_s": k * 8.0, "to_s": k * 8.0 + 8.0, "start": k * 16.0, "end": k * 16.0 + 16} for k in range(5)
+    ]
+    midi = {"kind": "midi", "start": 0.0, "end": 80.0, "loop_start": 0.0, "loop_end": 8.0, "start_rel": 0.0,
+            "loop_on": True, "notes": [[60, 0.0, 1.0, 100], [64, 2.5, 3.0, 90]]}  # fmt: skip
+
+    def plug(index: int, path: Path = effect, **how: Any) -> dict[str, Any]:
+        return {
+            **toy.device(path, blobs, **how),
+            "index": index,
+            "automated": False,
+            "print": f"{path}{sorted(how.items())}",
+        }
+
+    rows = {"index": 0, "kind": "parallel", "name": "rows", "tag": "rows", "on": True, "automated": False, "xml": "rows",
+            "print": "rows", "parallel": [[plug(0, feedback=0.3, delay=700)], [plug(0, delay=64)]]}  # fmt: skip
+    project.data["tracks"] = [
+        {**LIKE, "id": 1, "name": "keys", "kind": "midi", "out": "main", "clips": [midi], "xml": "1",
+         "devices": [plug(0, instrument), plug(1, feedback=0.4, delay=900, motion=0.3)]},
+        {**LIKE, "id": 2, "name": "noise", "kind": "audio", "out": "main", "clips": clips, "xml": "2", "devices": [rows]},
+        {**LIKE, "id": MAIN_ID, "name": "Main", "kind": "main", "out": "none", "clips": [], "xml": "3",
+         "devices": [plug(0, feedback=0.2, delay=300)]},
+    ]  # fmt: skip
+    return project
+
+
+@pytest.fixture
+def house(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[keep.House]:
+    found = keep.House(2, book=tmp_path / "plugins.json")
+    monkeypatch.setattr(workers, "hired", lambda size: keep.Crew(found, size))
+    monkeypatch.setattr(keep, "_house", found)
+    plan.use_trust(None)
+    yield found
+    found.close()
+
+
+def quick(project: Project) -> render.Render:
+    return render.Render(project, rate=RATE, whole=True, quick=True)
+
+
+def whole(project: Project) -> np.ndarray:
+    one = render.Render(project, rate=RATE, whole=True)
+    return one.load(one.run()["fingerprints"]["Main"] or "")
+
+
+def heard(
+    house: keep.House, before: Project, after: Project, at: float | None = None
+) -> tuple[first.First, np.ndarray]:
+    where = first.place(before, after)
+    assert where is not None
+    one = quick(after)
+    goal = one.post(after.track("Main"))
+    assert goal is not None
+    made = first.First(one, house, [goal], first.stretch(where, at), where.everywhere)
+    sound = np.concatenate([piece[0] for piece in made.pieces()], axis=1)
+    assert not one.have(goal) and not house._out
+    return made, sound
+
+
+def test_the_edited_place_sounds_as_it_will_in_the_song(song: Project, house: keep.House) -> None:
+    quick(song).run()
+    before, lines = song, list[str]()
+    for line, at in (
+        ("noise: cut 33 34", None),  # a place in the middle
+        ("keys: cut 40 44", None),  # notes
+        ("noise.volume=-3dB", 60.0),  # heard everywhere, and listened to at a place of its own
+        ("noise: cut 34 34.5", None),  # near the first one, whose mark is there
+    ):
+        lines.append(line)
+        after = edits.apply(song, lines)
+        made, sound = heard(house, before, after, at)
+        right = whole(after)[:, made.first : made.end]
+        assert sound.shape == right.shape and np.abs(right).max() > 0.05
+        assert (kept.apart_db(right, sound) or 0) < -100, line
+        quick(after).run()  # from the cache, where `whole` put it: so the plug-ins hold the song as it was at first
+        before = after
+
+
+def test_a_plug_in_that_has_not_heard_the_song_starts_a_little_earlier(song: Project, house: keep.House) -> None:
+    after = edits.apply(song, ["noise: cut 33 34", "keys.volume=-60dB"])  # what has a motion of its own is not heard
+    made, sound = heard(house, song, after, 33.0)
+    assert (kept.apart_db(whole(after)[:, made.first : made.end], sound) or 0) < -45
+
+
+def test_a_mark_is_left_where_the_edit_began(song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch) -> None:
+    device = song.track("Main")["devices"][0]
+    sound = np.random.default_rng(1).standard_normal((2, 20 * RATE)).astype(np.float32) * np.float32(0.1)
+    seat = kept.Seat(device, song.dir / "blobs", RATE, 1, None)
+    try:
+        delay = seat.fx.delay
+        seat.shape({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0})
+        assert seat.song is not None
+        seat.song.input[:] = sound
+        asked = {"events": [], "moves": [], "lag": 0}
+        seat.run({**asked, "changed": (0, sound.shape[1])})
+        old, at = seat.song.old.copy(), 13 * RATE
+        for value in (0.0, 0.2, 0.3):
+            tried = sound.copy()
+            tried[:, at:] = value
+            begin, until = 12 * RATE // 512 * 512, 14 * RATE // 512 * 512
+            told = list[dict[str, Any]]()
+            start = seat._start
+            with monkeypatch.context() as patch:
+                patch.setattr(seat, "_start", lambda *a, start=start, told=told: (told.append(a[2]), start(*a)))
+                got = seat.listen(
+                    {**asked, "begin": begin, "heed": begin, "until": until, "piece": tried[:, begin:until]}
+                )
+            seat.hush()
+            assert got is not None and told[0]["from_mark"]
+            with host.open_device(device, song.dir / "blobs", RATE) as fresh:
+                right = fresh.run(tried, frames=tried.shape[1], tempo=120.0, start_beat=0.0)
+            assert np.abs(got[:, delay:] - right[:, begin : until - delay]).max() < 1e-6
+            assert at // 512 * 512 in seat.marks and np.array_equal(seat.song.old, old)
+        assert told[0]["first"] == at // 512 * 512  # the second listen on starts right there
+        assert len(seat.hot) == 1
+    finally:
+        seat.close()
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "found"),
+    [
+        ([], ["noise: cut 20 21"], (20, 21, False)),
+        ([], ["noise: cut 15 17"], (15, 17, False)),
+        ([], ["keys: cut 8 9"], (8, 9, False)),  # the note of the loop's second round
+        (["noise: cut 20 21"], ["noise: cut 20 21", "noise: copy 0 1 to 40"], (40, 41, False)),
+        (["noise.volume=-3dB"], ["noise.volume=-3dB"], None),
+        ([], ["keys.volume=-3dB"], (0, 80, True)),
+        ([], ["noise.volume@ 0:0dB 24:0dB 24:-6dB"], (24, 80, True)),
+        (["noise.volume@ 0:0dB 24:0dB 24:-6dB"], ["noise.volume@ 0:0dB 24:0dB 24:-6dB 40:-6dB 48:0dB"], (40, 80, False)),
+    ],
+)  # fmt: skip
+def test_where_an_edit_is(
+    song: Project, before: list[str], after: list[str], found: tuple[float, float, bool] | None
+) -> None:
+    where = first.place(edits.apply(song, before), edits.apply(song, after))
+    assert (where and (where.begin, where.end, where.everywhere)) == found
+
+
+def test_what_is_listened_to_starts_a_bar_before_the_edit() -> None:
+    assert first.stretch(first.Place(33.0, 34.0)) == (28.0, 33.0, 38.0)
+    assert first.stretch(first.Place(2.0, 70.0)) == (0.0, 2.0, 22.0)  # of a long edit the first four bars
+    assert first.stretch(first.Place(0.0, 80.0, everywhere=True), 50.0) == (44.0, 50.0, 62.0)
+
+
+def test_a_hit_that_rings_when_the_stretch_begins_is_heard(tmp_path: Path) -> None:
+    file = tmp_path / "hit.wav"
+    sf.write(file, np.random.default_rng(1).standard_normal((RATE, 2)) * 0.1, RATE, subtype="FLOAT")
+    pad = cast(Simpler, {"file": str(file), "start": 0, "end": RATE - 1, "snap": False, "fade_out_ms": 1.0, "transpose": 0,
+                         "root": 60, "volume_db": 0.0, "velocity": 0.5})  # fmt: skip
+    notes = [[60, 0.0, 1.0, 100], [60, 3.0, 1.0, 100]]
+    song = drumrack.simpler(pad, notes, 4 * RATE, 120.0, RATE)
+    later = drumrack.simpler(pad, [[p, at - 0.5, long, v] for p, at, long, v in notes], 3 * RATE, 120.0, RATE)
+    assert np.array_equal(song[:, RATE // 4 : RATE // 4 + 3 * RATE], later)
+
+
+def test_a_file_with_the_place_is_said_before_the_song(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said, played = list[str](), list[Path]()
+    monkeypatch.setattr(first, "_play", played.append)
+    monkeypatch.setattr(first, "_last", {})
+    first.hear(quick(song), house, ["Main"], None, said.append)
+    assert said == []  # nobody knows of an edit
+    quick(song).run()
+    after = edits.apply(song, ["noise: cut 33 34"])
+    first.hear(quick(after), house, ["Main"], None, said.append, play=True)
+    file = song.dir / "renders" / "Main_first.wav"
+    assert len(said) == 1 and said[0].startswith(f"first, beats 28 to 38 of Main: {file} (in ") and played == [file]
+    sound, _rate = sf.read(file)
+    assert (kept.apart_db(whole(after)[:, 14 * RATE : 18 * RATE], sound.T[:, : 4 * RATE]) or 0) < -100
+    first.hear(quick(edits.apply(after, ["keys.volume=-3dB"])), house, ["Main"], None, said.append)
+    assert "beats 28 to 45 of Main" in said[1]  # an edit that is heard everywhere is listened to where the last one was
+    monkeypatch.setattr(keep, "keepable", lambda _devices: False)
+    first.hear(quick(edits.apply(after, ["keys.volume=-4dB"])), house, ["Main"], None, said.append)
+    assert "does not come before the song: Main has a plug-in that cannot be kept open" in said[2]
+    monkeypatch.undo()
+
+
+def test_a_plug_in_that_ends_does_not_stop_the_song(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = list[str]()
+    quick(song).run()
+    monkeypatch.setattr(kept.KeptPlugin, "listen", lambda self, _asked: self.stop() or self._ask("listen", {}))
+    first.hear(quick(edits.apply(song, ["noise: cut 33 34"])), house, ["Main"], 33.0, said.append)
+    assert "does not come before the song" in said[0] and not house._out
+    monkeypatch.undo()
+    assert np.abs(whole(edits.apply(song, ["noise: cut 33 34"]))).max() > 0.05
+
+
+def test_every_plug_in_hears_the_song_while_nobody_waits(song: Project, house: keep.House) -> None:
+    quick(song).run()
+    house.rest(0.0)  # as after a new start: the song is in the cache, and no plug-in holds it
+    assert not house._free
+    exact = render.Render(song, rate=RATE, whole=True)
+    exact.run()
+    assert house.warm(exact, threading.Event()) == 3
+    assert len(house._free) == 5 and all(fx.holds for fx in house._free) and not house._warming
+    assert house.warm(exact, threading.Event()) == 0
+    enough = threading.Event()
+    enough.set()
+    house.rest(0.0)
+    assert house.warm(exact, enough) == 0 and not house._free
+
+
+def test_it_warms_up_with_the_last_render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ran = list[list[str]]()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(keep, "_last", lambda: tmp_path / "last.json")
+    keep._again(ran.append)
+    assert ran == []
+    (tmp_path / "last.json").write_text(json.dumps({"cwd": str(tmp_path), "argv": ["render", "song", "--play"]}))
+    keep._again(ran.append)
+    assert ran == [["render", "song"]]

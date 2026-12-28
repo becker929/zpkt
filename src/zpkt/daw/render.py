@@ -359,6 +359,11 @@ def expand_notes(clips: Sequence[Clip], start: float, end: float) -> list[list[f
     return sorted(out, key=lambda n: (n[1], n[0]))
 
 
+def _safe(name: str) -> str:
+    """A track's name as a file can have it."""
+    return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
+
+
 class Render:
     """One render of a range of a project."""
 
@@ -650,9 +655,21 @@ class Render:
         audio = self.heard(fp)
         if not np.isfinite(audio).all():  # a stem of Live's is taken by its header alone; what goes out is looked at
             raise RuntimeError(f"{name} has NaN or infinite samples: a stage upstream blew up; render it --fresh")
-        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
-        file = out_dir / f"{safe}_{self.asked_start:g}-{self.asked_end:g}_{(fp or 'silent')[:8]}.wav"
+        file = out_dir / f"{_safe(name)}_{self.asked_start:g}-{self.asked_end:g}_{(fp or 'silent')[:8]}.wav"
         tmp = file.with_suffix(f".{os.getpid()}.tmp.wav")  # who plays the file of before goes on playing it
+        sf.write(tmp, audio.T, self.rate, subtype="FLOAT")
+        tmp.replace(file)
+        return file
+
+    def write_first(self, name: str, audio: np.ndarray) -> Path:
+        """A few bars that are there before the song (zpkt.daw.first), as a file that the next such takes over."""
+        import soundfile as sf
+
+        file = self.project.dir / "renders" / f"{_safe(name)}_first.wav"
+        file.parent.mkdir(exist_ok=True)
+        tmp = file.with_suffix(f".{os.getpid()}.tmp.wav")
+        out = min(audio.shape[1], int(0.02 * self.rate))  # it ends in the middle of the song
+        audio[:, audio.shape[1] - out :] *= 1.0 - fade_curve(out)
         sf.write(tmp, audio.T, self.rate, subtype="FLOAT")
         tmp.replace(file)
         return file
@@ -980,6 +997,21 @@ class Render:
                 return np.asarray(self.load(note["after"]) / gains, dtype=np.float32)
         return host.read_audio(self.path(fp), self.frames)
 
+    def piece(self, fp: str, begin: int, end: int) -> np.ndarray:
+        """Frames `begin` to `end` of the audio of `fp`, which is made: read without the rest where that can be."""
+        held, file = self._memory.get(fp), self.path(fp)
+        if held is None and not file.exists() and (note := self._link(fp)) is not None:
+            gains = np.array([[note["left"]], [note["right"]]], dtype=np.float32)
+            return np.asarray(self.piece(note["after"], begin, end) / gains, dtype=np.float32)
+        if held is None and file.suffix == ".npy":
+            held = np.load(file, mmap_mode="r")
+        if held is not None:
+            return np.array(held[:, begin:end])
+        import soundfile as sf
+
+        data, _rate = sf.read(file, start=begin, stop=end, dtype="float32", always_2d=True)
+        return host._stereo(data.T, end - begin)
+
     def keep(self, fp: str, audio: np.ndarray) -> None:
         audio = np.ascontiguousarray(audio, dtype=np.float32)
         audio.setflags(write=False)
@@ -1001,24 +1033,30 @@ class Render:
         self._memory.pop(fp, None)  # from here on it is read from the file
 
     def _light(self, job: Job) -> None:
+        """Make a job that is plain arithmetic."""
+        self.keep(job["fp"], self.worked_out(job, self.load, self.start, self.frames))
+
+    def worked_out(self, job: Job, load: Callable[[str], np.ndarray], start: float, frames: int) -> np.ndarray:
         """The jobs that are plain arithmetic: placing clips, summing, the fader, and Live's devices in the
-        renderer's own version (zpkt.daw.native)."""
-        out = np.zeros((2, self.frames), dtype=np.float32)
+        renderer's own version (zpkt.daw.native). The sound is `frames` long from beat `start`, and `load` answers
+        that stretch of the jobs it is made of."""
+        out = np.zeros((2, frames), dtype=np.float32)
         if job["kind"] == "ours":
             if job["input"]:
-                out = self.load(job["input"])
+                out = load(job["input"])
             for i, device in enumerate(job["devices"]):
                 key = job["keys"].get(str(i))
-                heard = self.load(key) if key else None
+                heard = load(key) if key else None
                 xml = self.project.blob(device["xml"]) if device.get("moves") else None
-                out = native.run_device(device, out, self.rate, self.tempo, self.start, heard, xml)
-            self.keep(job["fp"], out)
-            return
+                out = native.run_device(device, out, self.rate, self.tempo, start, heard, xml)
+            return out
         if job["kind"] == "clips":
             fade = edge_fade(self.rate)
             for clip in job["clips"]:
-                at = clip_frame(clip["start"], self.tempo, self.rate) - clip_frame(self.start, self.tempo, self.rate)
+                at = clip_frame(clip["start"], self.tempo, self.rate) - clip_frame(start, self.tempo, self.rate)
                 room = clip_frame(clip["end"], self.tempo, self.rate) - clip_frame(clip["start"], self.tempo, self.rate)
+                if at > frames + self.rate or at + room < -self.rate:  # not even its fades are heard here
+                    continue
                 if clip.get("free") and not clip.get("fades", True):
                     # Fades switched off: it starts at once, and what the file holds next fades out after its end
                     # (unless another clip starts there: then it stops at once too).
@@ -1027,13 +1065,13 @@ class Render:
                     data[:, room:] *= (1.0 - tail)[: data.shape[1] - room]
                     if at < 0:
                         data, at = data[:, -at:], 0
-                    data = data[:, : max(0, self.frames - at)]
+                    data = data[:, : max(0, frames - at)]
                     out[:, at : at + data.shape[1]] += data
                     continue
                 free = bool(clip.get("free"))
                 data = free_clip(clip, self.rate, self.tempo, room) if free else read_clip(clip, self.rate)
                 if clip.get("butt") and clip.get("edge_in", True) and data.shape[1] and not free:
-                    self._run_up(out, clip, data[:, :1].copy(), at)
+                    self._run_up(out, clip, data[:, :1].copy(), at, start)
                 data = np.array(data[:, :room])
                 n = min(len(fade), data.shape[1] // 2)
                 if not clip.get("edge_in", True):
@@ -1071,33 +1109,31 @@ class Render:
                         data[:, room - n :] *= (1.0 - fade)[len(fade) - n :]
                 if at < 0:
                     data, at = data[:, -at:], 0
-                data = data[:, : max(0, self.frames - at)]
+                data = data[:, : max(0, frames - at)]
                 out[:, at : at + data.shape[1]] += data
         elif job["kind"] == "mix":
             for dep, gain in zip(job["deps"], job["gains"], strict=True):
-                out += self.load(dep) * np.float32(gain)
+                out += load(dep) * np.float32(gain)
         elif job["kind"] == "late":
             held = int(job["samples"])
-            if held < self.frames:
-                out[:, held:] = self.load(job["deps"][0])[:, : self.frames - held]
+            if held < frames:
+                out[:, held:] = load(job["deps"][0])[:, : frames - held]
         elif job["kind"] == "fader" and job.get("moves"):
-            gains = native.mixer_gains(
-                job["moves"], job["volume"], job["pan"], self.frames, self.rate, self.tempo, self.start
-            )
-            out = self.load(job["deps"][0]) * gains.astype(np.float32)
+            gains = native.mixer_gains(job["moves"], job["volume"], job["pan"], frames, self.rate, self.tempo, start)
+            out = load(job["deps"][0]) * gains.astype(np.float32)
         elif job["kind"] == "send":
-            gains = native.send_gains(job["moves"], self.frames, self.rate, self.tempo, self.start)
-            out = self.load(job["deps"][0]) * gains.astype(np.float32)
+            gains = native.send_gains(job["moves"], frames, self.rate, self.tempo, start)
+            out = load(job["deps"][0]) * gains.astype(np.float32)
         elif job["kind"] == "fader":
             left, right = pan_gains(job["pan"])
-            out = self.load(job["deps"][0]) * np.float32(job["volume"])
+            out = load(job["deps"][0]) * np.float32(job["volume"])
             out[0] *= np.float32(left)
             out[1] *= np.float32(right)
         elif job["kind"] == "refader":
-            out = self.load(job["deps"][0]) * np.array([[job["left"]], [job["right"]]], dtype=np.float32)
-        self.keep(job["fp"], out)
+            out = load(job["deps"][0]) * np.array([[job["left"]], [job["right"]]], dtype=np.float32)
+        return out
 
-    def _run_up(self, out: np.ndarray, clip: AudioClip, first: np.ndarray, at: int) -> None:
+    def _run_up(self, out: np.ndarray, clip: AudioClip, first: np.ndarray, at: int, start: float) -> None:
         """Live crossfades two clips that touch, in the 4 ms before the seam: while the earlier clip fades out, the
         later one's file fades in, from what it holds before the clip's first sample (a clip cut in two plays
         through the cut untouched). Where the file begins inside those 4 ms, a straight ramp from nothing at the
@@ -1105,9 +1141,7 @@ class Render:
         31 seams (44.1 kHz, Live 12.4): exact to -160 dB."""
         fade = edge_fade(self.rate)
         exact_start = clip["start"] * 60.0 / self.tempo * self.rate
-        begin = int(np.ceil(exact_start - EDGE_FADE_S * self.rate - 1e-6)) - clip_frame(
-            self.start, self.tempo, self.rate
-        )
+        begin = int(np.ceil(exact_start - EDGE_FADE_S * self.rate - 1e-6)) - clip_frame(start, self.tempo, self.rate)
         count = at - begin  # the fade's length, or one more: the earlier clip's fade can end a sample early
         if count <= 0:
             return
@@ -1119,7 +1153,7 @@ class Render:
             start_of_file = before[:, :1] if before.shape[1] else first
             sound[:, :missing] = start_of_file * (np.arange(missing, dtype=np.float32) / np.float32(missing))
         sound[:, : len(fade)] *= fade[:count]
-        low, high = max(begin, 0), min(at, self.frames)
+        low, high = max(begin, 0), min(at, out.shape[1])
         if high > low:
             out[:, low:high] += sound[:, low - begin : high - begin]
 
@@ -1166,7 +1200,8 @@ class Render:
             )
         return out, held.get("steady")
 
-    def _ours(self, job: OursJob) -> dict[str, Any]:
+    def asks(self, job: OursJob) -> dict[str, Any]:
+        """The job as `host.run_chain` takes it."""
         before, steady = self._before(job) if self.ranges and "slot" in job else ([], None)
         return {
             "before": before,
@@ -1308,7 +1343,7 @@ class Render:
                             self._near |= set(heavy)
                         nears = {fp: self._near_path(fp) for fp in heavy}
                         before = {fp: np.load(near, mmap_mode="r") for fp, near in nears.items() if near.exists()}
-                        futures = {crew.run(fp, self._ours(job)): fp for fp, job in heavy.items()}
+                        futures = {crew.run(fp, self.asks(job)): fp for fp, job in heavy.items()}
                     for fp in light:
                         job, t1 = self.jobs[fp], time.time()
                         self._light(job)

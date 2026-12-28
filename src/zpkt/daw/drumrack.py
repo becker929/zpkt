@@ -245,7 +245,7 @@ def simpler(settings: Simpler, notes: Sequence[Sequence[float]], frames: int, te
         step = 2.0 ** ((settings["transpose"] + pitch - settings["root"]) / 12.0) * its_rate / rate
         first = int(np.ceil(at - 1e-6))  # as a clip's edge: the first whole sample at or after the beat
         count = int(np.ceil(sample.shape[1] / step))
-        if first >= frames or count <= 0:
+        if first >= frames or first + count <= 0 or count <= 0:
             continue
         hit = sample[:, :count].copy() if step == 1.0 else _between(sample, np.arange(count) * step)
         if fade:
@@ -257,8 +257,9 @@ def simpler(settings: Simpler, notes: Sequence[Sequence[float]], frames: int, te
                 hit = hit[:, : left + cut]
                 hit[:, left:] *= np.linspace(1.0, 0.0, hit.shape[1] - left, endpoint=False)
         level = settings["volume_db"] + settings["velocity"] * VELOCITY_DB * (round(velocity) - VELOCITY_ZERO)
-        keep = min(hit.shape[1], frames - first)
-        out[:, first : first + keep] += hit[:, :keep] * 10.0 ** (level / 20.0)
+        hit = hit[:, max(0, -first) : frames - first]  # it may have begun before the first frame
+        first = max(0, first)
+        out[:, first : first + hit.shape[1]] += hit * 10.0 ** (level / 20.0)
     return out
 
 

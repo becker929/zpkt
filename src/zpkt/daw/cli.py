@@ -114,6 +114,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         action="store_true",
         help="whole chains by new plug-ins, and nothing that was joined to the sound of before",
     )
+    c.add_argument(
+        "--hear", type=float, metavar="BEAT", help="while `zpkt daw keep` runs: the bars around this beat first"
+    )
+    c.add_argument(
+        "--play", action="store_true", help="while `zpkt daw keep` runs: play the edited place at once (a Mac)"
+    )
     span(c)
     c = project_command("set", "edit the project: a fader, a balance, a send, a switch, the clips (see edits.py)")
     c.add_argument(
@@ -298,7 +304,7 @@ def _door(args: argparse.Namespace) -> Any:
 
 
 def _render(args: argparse.Namespace) -> int:
-    from zpkt.daw import keep
+    from zpkt.daw import first, keep
     from zpkt.daw.render import NeedsLive, Render
 
     project = _current(args.project)
@@ -341,6 +347,10 @@ def _render(args: argparse.Namespace) -> int:
             extra = [fp for fp in made.values() if fp]
             return render.run([] if forks else targets, stage="pre" if args.pre else "post", extra=extra), made
 
+        house = keep.house()
+        if quick and house is not None and len(wanted) <= 1 and not args.pre and not args.as_json:
+            state = render.fork(edits.apply(project, wanted[0][1]) if wanted else project)
+            first.hear(state, house, targets, args.hear, run.log, play=args.play)
         try:
             done, made = go(render)
         except NeedsLive as exc:
