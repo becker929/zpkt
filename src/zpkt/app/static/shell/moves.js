@@ -244,13 +244,13 @@
       const h = w.from;
       drop(h);
       const lane = free(h.lane, w.start, w.start + w.len) ? h.lane : laneFor(w.role, w.start, w.start + w.len);
-      const r = await app().command("collage.move", {track: h.lane, start: h.start, to: w.start, ...(lane !== h.lane ? {to_track: lane} : {})}, undefined, true);
+      const r = await app().command("collage.move", {track: h.lane, start: h.start, to: w.start, piece: true, ...(lane !== h.lane ? {to_track: lane} : {})}, undefined, true);
       if (r.ok) occ[lane].push([w.start, w.start + w.len]);
       else { await send("collage.delete", {track: h.lane, start: h.start}); adds.push(w); }
     }
     for (const w of adds.sort((a, b) => a.start - b.start)) {
       const lane = laneFor(w.role, w.start, w.start + w.room);
-      await send("collage.add", {track: lane, sound: w.sound, at: w.start});
+      await send("collage.add", {track: lane, sound: w.sound, at: w.start, piece: true});
       occ[lane].push([w.start, w.start + w.len]);
       if (w.cuts) await send("collage.edit", {track: lane, start: w.start, out: +w.out.toFixed(6)});
       if (w.warp) await send("collage.warp", {track: lane, start: w.start, on: true, beats: w.warp, mode: "complex"});
