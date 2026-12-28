@@ -94,6 +94,7 @@ def test_the_log_keeps_one_peak_a_second(monkeypatch):
     assert audio_log.peak_db(b"") == -120.0 and audio_log.peak_db(b"\x00\x80") == 0.0
 
 
+@pytest.mark.browser  # it opens a WebKit of its own
 def test_check_audio_passes_its_own_stages_and_names_the_first_break(listening, capsys, monkeypatch):  # noqa: F811
     pytest.importorskip("playwright.sync_api")
     said = []
@@ -123,6 +124,7 @@ def test_check_audio_passes_its_own_stages_and_names_the_first_break(listening, 
     assert "The sound's way breaks at: stream-tone. 440 Hz, not 400" in capsys.readouterr().out
 
 
+@pytest.mark.browser  # so does this one
 def test_the_check_page_says_what_it_hears(listening):  # noqa: F811
     pytest.importorskip("playwright.sync_api")
     try:

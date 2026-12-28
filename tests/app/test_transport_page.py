@@ -9,19 +9,6 @@ import pytest
 from tests.app.conftest import wait_for
 from tests.app.test_zero_scroll import SCROLLERS
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
-
 
 @pytest.mark.parametrize(("width", "height"), [(375, 667), (1200, 800)])
 def test_play_pause_stop_and_the_three_loops(browser, rig, width, height):

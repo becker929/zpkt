@@ -12,25 +12,17 @@ import pytest
 from tests.app.test_web import first_control
 from zpkt.app.bus import Command
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 
 @pytest.fixture()
-def page(rig):
-    with playwright_sync.sync_playwright() as p:
-        try:
-            browser = p.webkit.launch()
-        except Exception as exc:  # the browser is not installed on this machine
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        context = browser.new_context(viewport={"width": 390, "height": 844})
-        pg = context.new_page()
-        errors: list[str] = []
-        pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.goto(rig.url + "/app/")
-        pg.wait_for_selector(".ctl .w")
-        pg.errors = errors  # type: ignore[attr-defined]
-        yield pg
-        browser.close()
+def page(rig, browser):
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    pg = context.new_page()
+    errors: list[str] = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(rig.url + "/app/")
+    pg.wait_for_selector(".ctl .w")
+    pg.errors = errors  # type: ignore[attr-defined]
+    yield pg
     assert errors == []
 
 

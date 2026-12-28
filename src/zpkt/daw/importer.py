@@ -345,6 +345,19 @@ def _bare(track: ET.Element) -> ET.Element:
     return bare
 
 
+def mixer_as_saved(project: Project, track: dict[str, Any]) -> dict[str, Any]:
+    """The track's fader and balance as the set has them, before any edit, and which of the two are automated:
+    {"volume", "pan", "automated": ["volume"]}."""
+    elem = ET.fromstring(project.blob(track["xml"]))
+    mixer, moved = elem.find("DeviceChain/Mixer"), _automated(elem)
+    parts = {"volume": mixer.find("Volume"), "pan": mixer.find("Pan")} if mixer is not None else {}
+    return {
+        "volume": _f(mixer, "Volume/Manual", 1.0),
+        "pan": _f(mixer, "Pan/Manual", 0.0),
+        "automated": [name for name, part in parts.items() if part is not None and _targets(part) & moved.keys()],
+    }
+
+
 def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
     chain = elem.find("DeviceChain")
     mixer = chain.find("Mixer") if chain is not None else None

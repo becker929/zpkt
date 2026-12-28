@@ -187,19 +187,22 @@ def write(
         inner = [(start, stored(v_in))] + [(t, stored(v)) for t, v in pts] + [(end, stored(pts[-1][1]))]
         inner += [(end, stored(v_out))]
     kept_before = [(t, v) for t, v in (before or [])[1:] if t < start]
+    arriving = [(t, v) for t, v in (before or [])[1:] if t == start][:1]  # what came before the range ends here
     kept_after = [(t, v) for t, v in (before or [])[1:] if t > end]
     default = (DEFAULT_TIME, before[0][1] if before else stored(_as_float(manual)))
     if not before and kind != "Float":
         default = (DEFAULT_TIME, manual)
-    rows: list[Event] = [default, *kept_before, *_squash(inner), *kept_after]
+    rows: list[Event] = [default, *kept_before, *_squash([*arriving, *inner]), *kept_after]
     _put(tree, tr, p, rows, kind)
     return {"before": before, "after": rows, "range_beats": (start, end)}
 
 
 def _squash(rows: Sequence[Event]) -> list[Event]:
-    """Drop exact repeats (same beat, same value) next to each other; a jump keeps both its events."""
+    """Drop exact repeats (same beat, same value) next to each other; a jump keeps its first and its last event."""
     out: list[Event] = []
     for r in rows:
+        if len(out) > 1 and out[-2][0] == out[-1][0] == r[0]:
+            out.pop()  # between the value that arrives and the one that leaves, nothing is ever played
         if not out or out[-1] != r:
             out.append(r)
     return out

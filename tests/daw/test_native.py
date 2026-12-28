@@ -269,6 +269,14 @@ def test_a_keyed_compressor_listens_to_the_other_track_and_to_nothing_without_on
     assert np.array_equal(out[:, :2205], quiet[:, :2205])
     # the key is 20 dB over the threshold after its gain: 15 dB down at 4:1 (and a knee that is past)
     assert abs(20 * np.log10(out[0, -1] / 0.01) + 15.0) < 0.05
+    # with its high-pass on, the filter is on the key: its highs still turn the sound down, its lows no longer do
+    cut = {**settings, "key_cut": [2000.0, 0.7071]}
+    time = np.arange(4410) / RATE
+    highs, lows = (np.tile(np.sin(2 * np.pi * hz * time), (2, 1)).astype(np.float32) for hz in (10000.0, 40.0))
+    assert abs(native.run(cut, quiet, RATE, highs)[0, -1]) < 0.005
+    assert np.array_equal(native.run(cut, quiet, RATE, lows), quiet)
+    loud = np.tile(np.sin(2 * np.pi * 10000.0 * time), (2, 1)).astype(np.float32)
+    assert np.array_equal(native.run(cut, loud, RATE), loud)  # nothing routed in: it never listens to itself
 
 
 def test_a_device_whose_switches_are_automated_is_followed_jump_by_jump() -> None:

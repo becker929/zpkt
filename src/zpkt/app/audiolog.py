@@ -41,7 +41,6 @@ from zpkt.audio.meters.loudness import ABS_GATE, OFFSET, REL_GATE_I, k_filter
 
 FILE = "audio-log.sqlite"
 BLOCK_S = 0.1  # a block of the bar-by-bar loudness
-SILENT_LUFS = -70.0  # BS.1770's absolute gate: under it, a block is silence
 LATEST = 5  # readings given back per thing asked about
 
 _SCHEMA = """

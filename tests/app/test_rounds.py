@@ -80,6 +80,19 @@ def test_audio_file_stays_in_its_round(desk: Any) -> None:
         assert rounds.audio_file("song_test", bad) is None
 
 
+def test_the_phone_hears_what_a_round_asks_and_what_to_do(desk: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    said: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(rounds, "notify", lambda *a: said.append(a))
+    n = rounds.create("song_test", {"question": "Which kick?", "bars": [1, 4], "versions": VERSIONS})["n"]
+    for key in "AB":
+        (rounds.folder("song_test", n) / key).mkdir(parents=True, exist_ok=True)
+        (rounds.folder("song_test", n) / key / "take.json").write_text("{}")
+    rounds.make_ready("song_test", n, "https://example.test/rounds/")
+    rounds.make_ready("song_test", n)
+    assert said[0][:2] == (f"zpkt: round {n} is ready to hear", "Which kick?\nTap to listen and pick one.")
+    assert "Tap" not in said[1][1]  # no link, nothing to tap
+
+
 def test_a_round_of_files_rendered_elsewhere_plays_and_is_picked_like_any_other(desk: Any, tmp_path: Path) -> None:
     import numpy as np
     import soundfile as sf

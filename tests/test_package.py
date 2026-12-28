@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import plistlib
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +40,16 @@ def test_each_part_prints_help(part: str) -> None:
 @pytest.mark.parametrize("old", ["hands", "ears", "mlab", "zpkt.live"])
 def test_the_old_names_are_gone(old: str) -> None:
     assert importlib.util.find_spec(old) is None and not (BIN / old).exists()
+
+
+def test_the_watchdogs_launch_file_runs_a_command_that_exists() -> None:
+    """launchd runs lib/rig's plist with nobody watching: a renamed command would only fail in its log."""
+    root = Path(__file__).resolve().parents[1]
+    plist = plistlib.loads((root / "lib" / "rig" / "me.anthonybecker.zpkt-watch.plist").read_bytes())
+    program, *args = plist["ProgramArguments"]
+    assert program.endswith("/.venv/bin/zpkt")
+    res = subprocess.run([str(BIN / "zpkt"), *args, "--help"], capture_output=True, text=True, env={"COLUMNS": "200"})
+    assert res.returncode == 0 and "rig watch" in res.stdout, res.stdout + res.stderr
 
 
 def test_live_imports_nothing_from_audio() -> None:

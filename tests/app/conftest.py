@@ -89,6 +89,28 @@ def made_up_analysis() -> dict:
 ANALYSIS = made_up_analysis()
 
 
+@pytest.fixture(scope="module")
+def webkit() -> Iterator[Any]:
+    """One headless WebKit for a file's tests. Not for the whole run: two of Playwright's loops cannot live in one
+    process, and a few tests start one of their own (zpkt.app.audiocheck, zpkt.app.movescheck)."""
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as p:
+        try:
+            made = p.webkit.launch()
+        except Exception as exc:  # not installed on this machine; CI fails instead (tests/conftest.py)
+            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
+        yield made
+        made.close()
+
+
+@pytest.fixture()
+def browser(webkit: Any) -> Iterator[Any]:
+    """The browser for one test. What the test opened is closed after it, so the next starts with nothing."""
+    yield webkit
+    for context in list(webkit.contexts):
+        context.close()
+
+
 @pytest.fixture(autouse=True)
 def throwaway_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Every test gets its own folders and a Live port nothing listens on (the discard port), so a test that forgets

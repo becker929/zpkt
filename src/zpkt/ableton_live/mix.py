@@ -56,7 +56,6 @@ def read_params(client: McpTransport, exprs: list[str]) -> list[dict[str, Any]]:
 
 # A panel being replaced: its devices are renamed and switched off (parked) while the new one is made, deleted
 # when it has rendered, and put back as they were if it fails. The name keeps whether the device was on.
-PARKED = (" (parked, on)", " (parked, off)")
 _EVERY = "for _t in list(song.tracks) + list(song.return_tracks) + [song.master_track]:\n"
 _PARK = (
     _EVERY

@@ -98,6 +98,9 @@ def beat_arg(args: Any, name: str) -> float:
 # How far past the song's end a clip may start: room to grow the song, never a clip a thousand bars out that nobody
 # hears or sees (the monkey's run of 8 December 2026 put one at bar 1251 of a 194-bar song).
 ROOM_BARS = 16
+# A Moves piece lies far behind the song on purpose (static/shell/moves.js): from bar 101, or from the first of the next
+# hundred past every clip. The page says so ("piece": true), and may then go to the end of that hundred.
+PIECE_BARS = 100
 MIN_BARS = 1
 MAX_BARS = 512
 
@@ -148,8 +151,9 @@ def length(desk: Desk, cmd: Command) -> Reply:
     return 200, {"ok": True, "bars": raw}
 
 
-def within_song(desk: Desk, at: float) -> None:
-    """Refuse (400) a clip start more than ROOM_BARS past the song's end; a song Live gave no length for is not held."""
+def within_song(desk: Desk, at: float, piece: bool = False) -> None:
+    """Refuse (400) a clip start more than ROOM_BARS past the song's end; a song Live gave no length for is not held.
+    A clip of a Moves `piece` may lie in the hundred bars that Moves keeps for one."""
     facts = deskstate.song_facts(desk.snapshot())
     per = float(facts["beats_per_bar"] or 4.0)
     if facts["bars"] is None:
@@ -157,6 +161,8 @@ def within_song(desk: Desk, at: float) -> None:
     target = saved_bars(desk)
     base = max(facts["bars"], target) if target is not None else facts["bars"]
     last = base + ROOM_BARS
+    if piece:
+        last = (int(base) // PIECE_BARS + 2) * PIECE_BARS
     if at >= last * per:
         from zpkt.app import round_strip
 
@@ -358,6 +364,13 @@ def row(
     return int(entry["id"])
 
 
+def half_done(desk: Desk, cmd: Command, role: str, half: live_collage.HalfDone) -> Reply:
+    """The answer when Live refused a change partway and the lane is not as it was: a row, so one undo puts it back."""
+    changed(desk)
+    entry = row(desk, cmd, "lane", f"{role} left half changed by Live", half.before, half.after)
+    return 500, {"error": f"{half} Undo puts {role} back.", "entry": entry, "half": True}
+
+
 def changed(desk: Desk) -> None:
     """A clip came, went or moved: what the app read of the song is stale, and the pages read it again."""
     with desk.lock:
@@ -390,10 +403,11 @@ def lane_name(snap: list[live_collage.LaneSnap], track: int) -> str:
 
 
 def add(desk: Desk, cmd: Command) -> Reply:
-    """Put a tray sound on a lane: {"track", "sound" (a tray id), "at" (beat)}. The clip is the whole file, unwarped,
-    named after the sound. 409 with "blocked" when it would lie over another clip; nothing has changed."""
+    """Put a tray sound on a lane: {"track", "sound" (a tray id), "at" (beat), "piece"? (true from the Moves page)}. The
+    clip is the whole file, unwarped, named after the sound. 409 with "blocked" when it would lie over another clip;
+    nothing has changed."""
     track, at = lane_arg(cmd.args), beat_arg(cmd.args, "at")
-    within_song(desk, at)
+    within_song(desk, at, cmd.args.get("piece") is True)
     sound_id = cmd.args.get("sound")
     sound = next((s for s in tray_sounds(desk) if s["id"] == str(sound_id)), None)
     if sound is None:
@@ -419,11 +433,11 @@ def add(desk: Desk, cmd: Command) -> Reply:
 
 
 def move(desk: Desk, cmd: Command) -> Reply:
-    """Move a clip: {"track", "start", "to", "to_track"?}. 409 with "blocked" when the new place has another clip;
-    nothing has changed. The answer has the clip where it is now."""
+    """Move a clip: {"track", "start", "to", "to_track"?, "piece"? (as in add)}. 409 with "blocked" when the new place
+    has another clip; nothing has changed. The answer has the clip where it is now."""
     track, start, to = lane_arg(cmd.args), beat_arg(cmd.args, "start"), beat_arg(cmd.args, "to")
     dest = lane_arg(cmd.args, "to_track") if cmd.args.get("to_track") is not None else track
-    within_song(desk, to)
+    within_song(desk, to, cmd.args.get("piece") is True)
     with asking():
         before = live_collage.snapshot(desk.conn, [track, dest])
         did = live_collage.move(desk.conn, track, start, to, dest)
@@ -522,7 +536,7 @@ def source_edit(desk: Desk, clip: live_collage.Clip) -> dict[str, Any]:
     return old
 
 
-def with_clip(desk: Desk, track: int, start: float, act: Any) -> Reply:
+def with_clip(desk: Desk, cmd: Command, track: int, start: float, act: Any) -> Reply:
     """Run `act(found, clip)` on the clip at `start` of lane `track`, as the lanes were last read; when the clip is
     not there, or Live says it plays another file by now, the lanes are read once more and it is run again."""
     for fresh in (False, True):
@@ -535,6 +549,8 @@ def with_clip(desk: Desk, track: int, start: float, act: Any) -> Reply:
             return reply
         except live_collage.Stale:
             continue
+        except live_collage.HalfDone as half:
+            return half_done(desk, cmd, live_collage.role_of(lane_name(half.after, track)), half)
         except ValueError as exc:  # zpkt.ableton_live.collage's: numbers that do not fit, a track that is no lane
             raise BadRequest(str(exc)) from None
         except Unreadable as exc:
@@ -605,7 +621,7 @@ def edit(desk: Desk, cmd: Command) -> Reply:
         entry = row(desk, cmd, "edit", words, did["before"], did["after"], place)
         return 200, {"ok": True, "clip": {**now, "edit": {**new}}, "entry": entry}
 
-    return with_clip(desk, track, start, act)
+    return with_clip(desk, cmd, track, start, act)
 
 
 # ---- warp and the metronome -----------------------------------------------------------------------------------------
@@ -739,7 +755,7 @@ def warp(desk: Desk, cmd: Command) -> Reply:
         }
         return 200, {**reply, "auto": auto} if auto else reply
 
-    return with_clip(desk, track, start, act)
+    return with_clip(desk, cmd, track, start, act)
 
 
 def metronome(desk: Desk, cmd: Command) -> Reply:
@@ -779,7 +795,7 @@ def split(desk: Desk, cmd: Command) -> Reply:
         made = [c for c in did["after"][0]["clips"] if start - 1e-6 <= float(c["start"]) <= at + 1e-6]
         return 200, {"ok": True, "clip": did["clip"], "clips": made, "entry": entry}
 
-    return with_clip(desk, track, start, act)
+    return with_clip(desk, cmd, track, start, act)
 
 
 def duplicate(desk: Desk, cmd: Command) -> Reply:

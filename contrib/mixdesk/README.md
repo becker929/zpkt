@@ -128,8 +128,8 @@ The bar under the page tabs keeps the mix's history (`history.py`):
   the controls that differ (with what they were) and dims the rest; Only changed hides the rest and the pages with
   nothing changed. The page tabs count the changed controls.
 - **revert** on a highlighted control, or **Revert these** for all of them, puts them back to the "from" checkpoint as
-  one undoable step. **Whole mix** puts back everything the checkpoint holds, controls outside the desk too (`zpkt.ableton_live
-  live state put`); a `before-revert-...` checkpoint of the mix as it was is saved first, because only the desk's
+  one undoable step. **Whole mix** puts back everything the checkpoint holds, controls outside the desk too (`zpkt
+  ableton_live state put`); a `before-revert-...` checkpoint of the mix as it was is saved first, because only the desk's
   controls can be undone.
 
 ## The page, and the live spectrum

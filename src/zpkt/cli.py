@@ -26,8 +26,8 @@ USAGE = """usage: zpkt COMMAND [ARGS]...
 
 
 def live_args(args: list[str], commands: Collection[str], live_commands: Collection[str]) -> list[str]:
-    """The arguments the Live commands get for `zpkt ableton_live ARGS`. A first word that is a command of the `live` group, and
-    not a top command itself, gets `live` put before it."""
+    """The arguments the Live commands get for `zpkt ableton_live ARGS`. A first word that is a command of the
+    `ableton_live` group, and not a top command itself, gets `ableton_live` put before it."""
     if args and args[0] in live_commands and args[0] not in commands:
         return ["ableton_live", *args]
     return args
@@ -51,9 +51,10 @@ def use_plain_help() -> None:
 def live_invocation(
     args: list[str], commands: Collection[str], live_commands: Collection[str]
 ) -> tuple[list[str], str]:
-    """The arguments the Live commands get for `zpkt ableton_live ARGS`, and the program name to show in usage. A command of the
-    `live` group gets `live` put before it and the name `zpkt`, so its usage reads `zpkt ableton_live state`, not
-    `zpkt ableton_live state`; any other command is shown as `zpkt ableton_live ...`."""
+    """The arguments the Live commands get for `zpkt ableton_live ARGS`, and the program name to show in usage. A
+    command of the `ableton_live` group gets `ableton_live` put before it and the name `zpkt`, so its usage reads
+    `zpkt ableton_live state`, not `zpkt ableton_live ableton_live state`; any other command is shown as
+    `zpkt ableton_live ...`."""
     full = live_args(args, commands, live_commands)
     return (full, "zpkt") if full != args else (full, "zpkt ableton_live")
 

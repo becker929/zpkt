@@ -463,8 +463,9 @@ class Gemini:
             }
         )
         if self.notify:
-            title = (tc.get("title") or "a tool")[:120]
-            asyncio.get_running_loop().run_in_executor(None, self.notify, "Gemini asks", title, sid)
+            wants = f"It wants to do this: {tc['title'][:120]}" if tc.get("title") else "It wants to use a tool."
+            body = f"{wants}\nIt waits until you answer. Tap to allow or refuse."
+            asyncio.get_running_loop().run_in_executor(None, self.notify, "zpkt: Gemini needs your OK", body, sid)
         try:
             choice = await fut
         finally:

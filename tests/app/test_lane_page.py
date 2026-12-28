@@ -42,51 +42,41 @@ RIFF = {
 KEYS = {**LANE, "track": 6, "name": "Keys 1", "role": "Keys", "color": "#36c", "midi": True, "regions": [RIFF],
         "outlines": {}}  # fmt: skip
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 
 @pytest.fixture()
-def page():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        pg = b.new_page(viewport={"width": 420, "height": 760})
-        pg.sent = []
-        pg.errors = []
-        pg.on("pageerror", lambda e: pg.errors.append(str(e)))
+def page(browser):
+    pg = browser.new_page(viewport={"width": 420, "height": 760})
+    pg.sent = []
+    pg.errors = []
+    pg.on("pageerror", lambda e: pg.errors.append(str(e)))
 
-        def api(route):
-            body = json.loads(route.request.post_data or "{}")
-            kind = body.get("kind")
-            pg.sent.append(body)
-            canned = {"arrangement.read": SONG, "arrangement.clips": {"ok": True, "clips": {}}, "lane.read": LANE}
-            canned["line.read"] = {"ok": True, "state": {"marks": [], "notes": [], "lanes": []}}
-            if kind == "lane.read" and body.get("args", {}).get("track") == 6:
-                canned["lane.read"] = KEYS
-            got = canned.get(kind, {"ok": True, "changed": True, "words": "done", "rev": "r1"})
-            route.fulfill(status=200, content_type="application/json", body=json.dumps(got))
+    def api(route):
+        body = json.loads(route.request.post_data or "{}")
+        kind = body.get("kind")
+        pg.sent.append(body)
+        canned = {"arrangement.read": SONG, "arrangement.clips": {"ok": True, "clips": {}}, "lane.read": LANE}
+        canned["line.read"] = {"ok": True, "state": {"marks": [], "notes": [], "lanes": []}}
+        if kind == "lane.read" and body.get("args", {}).get("track") == 6:
+            canned["lane.read"] = KEYS
+        got = canned.get(kind, {"ok": True, "changed": True, "words": "done", "rev": "r1"})
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(got))
 
-        def static(route):
-            path = route.request.url.split("zpkt.test", 1)[1].split("?")[0]
-            if path == "/line/":
-                return route.fulfill(
-                    status=200, content_type="text/html", body=(STATIC / "line/index.html").read_text()
-                )
-            if path.startswith("/app/shell/") and (STATIC / "shell" / path[11:]).is_file():
-                ctype = "text/css" if path.endswith(".css") else "application/javascript"
-                return route.fulfill(status=200, content_type=ctype, body=(STATIC / "shell" / path[11:]).read_bytes())
-            if path.startswith("/events"):
-                return route.fulfill(status=200, content_type="text/event-stream", body="")
-            route.fulfill(status=200, content_type="application/json", body="{}")
+    def static(route):
+        path = route.request.url.split("zpkt.test", 1)[1].split("?")[0]
+        if path == "/line/":
+            return route.fulfill(status=200, content_type="text/html", body=(STATIC / "line/index.html").read_text())
+        if path.startswith("/app/shell/") and (STATIC / "shell" / path[11:]).is_file():
+            ctype = "text/css" if path.endswith(".css") else "application/javascript"
+            return route.fulfill(status=200, content_type=ctype, body=(STATIC / "shell" / path[11:]).read_bytes())
+        if path.startswith("/events"):
+            return route.fulfill(status=200, content_type="text/event-stream", body="")
+        route.fulfill(status=200, content_type="application/json", body="{}")
 
-        pg.route("http://zpkt.test/**", static)
-        pg.route("http://zpkt.test/api/command", api)  # the later route is asked first
-        pg.goto("http://zpkt.test/line/")
-        pg.wait_for_selector('.ln[data-lane="5"]')
-        yield pg
-        b.close()
+    pg.route("http://zpkt.test/**", static)
+    pg.route("http://zpkt.test/api/command", api)  # the later route is asked first
+    pg.goto("http://zpkt.test/line/")
+    pg.wait_for_selector('.ln[data-lane="5"]')
+    yield pg
 
 
 def puts(page):

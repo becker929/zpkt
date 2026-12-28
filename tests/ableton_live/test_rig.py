@@ -189,6 +189,61 @@ def test_restart_without_a_snapshot_asks_for_the_device(rigstate, monkeypatch, t
     assert not report.ok and any("Audio Output Device" in n for n in report.needs_you)
 
 
+@pytest.fixture
+def leaving(rigstate, monkeypatch, tmp_path):
+    """Live with a set open, about to be quit: what was asked of macOS, in order. Nothing real is run or stopped."""
+    did = []
+
+    def run(cmd, **_kwargs):
+        return rig.subprocess.CompletedProcess(cmd, 0, "4242\n", "")
+
+    def kill(pid, _signal):
+        did.append(f"kill {pid}")
+        rigstate.update(running=False)
+
+    def popen(cmd, **_kwargs):
+        did.append("quit")
+        rigstate.update(running=False)
+
+    saved = tmp_path / "HW002_121_pp_mix.als"
+    saved.write_text("the set as it was last saved")
+    monkeypatch.setattr(rig.subprocess, "run", run)
+    monkeypatch.setattr(rig.subprocess, "Popen", popen)
+    monkeypatch.setattr(rig.os, "kill", kill)
+    monkeypatch.setattr(rig, "answer_dialogs", lambda report: None)
+    monkeypatch.setattr(rig, "press", lambda key: did.append(key))
+    monkeypatch.setattr(rig.config.Rig, "set_path", lambda self, name: saved)
+    return did
+
+
+def _no_menu(*_args, **_kwargs):
+    raise rig.ui.UiError("System Events got an error: not allowed assistive access")
+
+
+def test_a_reset_that_cannot_read_the_menu_never_answers_dont_save(leaving, monkeypatch):
+    monkeypatch.setattr(rig.ui, "osa", _no_menu)
+    report = rig.Report()
+    rig.quit_live(report, keep=True)
+    assert leaving == ["kill 4242"]  # stopped, not quit: Live offers to recover the work on its next start
+    assert report.backup and "Live will offer to recover it" in " ".join(report.steps)
+
+
+def test_a_dialog_that_will_not_close_counts_as_unsaved_too(leaving, rigstate, monkeypatch):
+    rigstate["dialogs"] = 1
+    monkeypatch.setattr(rig.ui, "osa", lambda *a, **k: "false")  # Save Live Set is greyed out behind the dialog
+    rig.quit_live(rig.Report(), keep=True)
+    assert leaving == ["kill 4242"]
+
+
+def test_a_set_with_nothing_to_save_is_quit_and_a_reset_told_to_discard_does_not_ask(leaving, rigstate, monkeypatch):
+    monkeypatch.setattr(rig.ui, "osa", lambda *a, **k: "false")
+    rig.quit_live(rig.Report(), keep=True)
+    rigstate["running"] = True
+    monkeypatch.setattr(rig.ui, "osa", _no_menu)
+    rig.quit_live(rig.Report(), keep=False)
+    assert leaving == ["quit", "quit"]
+
+
 def test_audio_restart_without_sudo_says_how(monkeypatch):
     monkeypatch.setattr(
         rig.subprocess, "run", lambda *a, **k: rig.subprocess.CompletedProcess(a, 1, "", "a password is required")

@@ -12,8 +12,6 @@ import pytest
 
 from zpkt.app.ask.testing import Call, Permit, Wait
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 BLOCK = '```zpkt-surface\n{"title": "Kick: decay", "controls": [{"kind": "knob", "id": "decay", "label": "Decay", "min": 50, "max": 800, "value": 240, "unit": "ms", "midiSlot": 0}, {"kind": "ab", "id": "ab", "a": {"src": "renders/before.wav"}, "b": {"src": "renders/after.wav"}}]}\n```'
 PAGE = {
     "title": "Kick: level",
@@ -69,17 +67,6 @@ def open_page(browser, asked, shell: bool = True, width: int = 390, height: int 
     pg.wait_for_selector("#box")
     pg.wait_for_selector("#tabs a")
     return pg
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 @pytest.fixture()

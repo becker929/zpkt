@@ -4,12 +4,8 @@ kept, and nothing scrolls at 375 x 812. The page makes no sound: every move is t
 
 from __future__ import annotations
 
-import pytest
-
 from tests.app.conftest import wait_for
-from tests.app.test_collage_page import PHONE, browser, coll, enter, no_scroll  # noqa: F401
-
-pytest.importorskip("playwright.sync_api")
+from tests.app.test_collage_page import PHONE, coll, enter, no_scroll  # noqa: F401
 
 ORIGIN = 400.0  # bar 101, in beats of four to the bar
 

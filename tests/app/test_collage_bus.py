@@ -317,6 +317,25 @@ def test_a_longer_clip_that_would_lie_over_its_neighbour_is_refused(coll):
     assert _lane(coll, syn1).arrangement_clips[0].name in ("Renamed", "Hit")
 
 
+def test_a_split_live_left_half_done_gets_a_history_row_that_undo_puts_back(coll, monkeypatch):
+    from zpkt.ableton_live import collage as live_collage
+
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    before = clips(coll, syn1)
+    real = live_collage.split
+
+    def half(*args):
+        did = real(*args)  # the lane did change in Live ...
+        raise live_collage.HalfDone("Live refused a clip.", did["before"], did["after"])  # ... and Live said no
+
+    monkeypatch.setattr(live_collage, "split", half)
+    code, got = ask(coll, "collage.split", {"track": syn1, "start": 8.0, "at": 8.0 + beats(coll, 0.5)})
+    assert code == 500 and got["half"] and "Undo puts Synths back" in got["error"], got
+    assert clips(coll, syn1) != before
+    assert ask(coll, "history.undo")[0] == 200 and clips(coll, syn1) == before
+
+
 def test_split_cuts_a_clip_in_two_with_no_fade_at_the_cut(coll):
     syn1 = coll.lanes[0]
     ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
@@ -741,6 +760,22 @@ def test_a_clip_may_not_start_far_past_the_songs_end(coll):
     assert code == 400 and "past the song's end" in got["error"] and clips(coll, syn1) == [(0.0, "Pad")]
     assert ask(coll, "collage.add", {"track": syn1, "sound": "hit", "at": last * per})[0] == 400
     code, got = ask(coll, "collage.move", {"track": syn1, "start": 0.0, "to": (last - 1) * per})
+    assert code == 200, got
+
+
+def test_a_moves_piece_may_start_at_bar_101_of_a_short_song(coll):
+    """Moves puts its piece far behind the song. The limit above refused its first sound from 8 December 2026 on."""
+    from zpkt.app import deskstate
+
+    syn1 = coll.lanes[0]
+    facts = deskstate.song_facts(coll.desk.snapshot())
+    per = facts["beats_per_bar"]
+    assert facts["bars"] < 85  # so bar 101 is past the room to grow
+    sound = {"track": syn1, "sound": "hit", "piece": True}
+    assert ask(coll, "collage.add", {**sound, "at": 1000 * per})[0] == 400  # still not a thousand bars out
+    code, got = ask(coll, "collage.add", {**sound, "at": 100 * per})
+    assert code == 200, got
+    code, got = ask(coll, "collage.move", {"track": syn1, "start": 100 * per, "to": 104 * per, "piece": True})
     assert code == 200, got
 
 

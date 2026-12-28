@@ -18,7 +18,6 @@ import soundfile as sf
 from zpkt.audio.levels import FLOOR, RATIO, SILENCE_DB, band_centers, rms_to_db
 
 FRAME = 8192  # samples in one spectrum frame
-NOT_A_NUMBER = float("nan")
 
 
 class Measure(TypedDict):

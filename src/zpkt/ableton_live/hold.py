@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.ableton_live.transport import LOST, UNREACHABLE, LiveError, McpTransport
+from zpkt.ableton_live.transport import APP_DOWN, APP_SAID, LOST, UNREACHABLE, LiveError, McpTransport
 
 LOCK, UNDO = "live.lock", "live-undo.json"
 STALE_S = 24 * 3600.0  # an undo note this old is for a set that has moved on: dropped, with a word
@@ -226,7 +226,8 @@ def settle(client: McpTransport, note_id: str) -> None:
 
 
 def _unreachable(exc: LiveError) -> bool:
-    return UNREACHABLE in str(exc) or LOST in str(exc) or "Timed out" in str(exc)
+    """Did the code not get as far as Live, or may it not have? Only Live's own refusal ends a note."""
+    return any(words in str(exc) for words in (UNREACHABLE, APP_DOWN, APP_SAID, LOST, "Timed out"))
 
 
 def replay(client: McpTransport) -> list[str]:

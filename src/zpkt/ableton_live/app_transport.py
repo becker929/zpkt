@@ -16,9 +16,7 @@ from collections.abc import Callable
 from typing import Any, Literal, Protocol
 
 from zpkt.ableton_live.agent import only_reads
-from zpkt.ableton_live.transport import McpResult, McpTransport, Transport
-
-APP_DOWN = "Cannot reach the zpkt app"  # unlike "Cannot reach Ableton", it names the app
+from zpkt.ableton_live.transport import APP_DOWN, APP_SAID, McpResult, McpTransport, Transport
 
 
 class AppClientLike(Protocol):
@@ -32,20 +30,11 @@ class AppClientLike(Protocol):
 
 
 ClientFactory = Callable[[str], AppClientLike]
-_factory: ClientFactory | None = None
-
-
-def set_client_factory(factory: ClientFactory | None) -> None:
-    """Hand in the function that builds the app's client, instead of the default (None goes back to the default)."""
-    global _factory
-    _factory = factory
 
 
 def make_client(who: str = "cli") -> AppClientLike:
-    """The app's client for `who`: the one handed in, else zpkt.app.client's AppClient, found by name so that this
-    library has no import of the app."""
-    if _factory is not None:
-        return _factory(who)
+    """The app's client for `who`: zpkt.app.client's AppClient, found by name so that this library has no import
+    of the app."""
     client_class: ClientFactory = importlib.import_module("zpkt.app.client").AppClient
     return client_class(who)
 
@@ -88,7 +77,7 @@ class AppTransport(Transport):
                 elapsed=r.get("elapsed"),
                 traceback=r.get("traceback"),
             )
-        return McpResult(status="error", error=f"the zpkt app said {status}: {reply.get('error', reply)}")
+        return McpResult(status="error", error=f"{APP_SAID} {status}: {reply.get('error', reply)}")
 
     def close(self) -> None:
         """Nothing is held open."""

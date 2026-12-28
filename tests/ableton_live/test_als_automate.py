@@ -51,6 +51,22 @@ def test_a_second_write_keeps_the_first_and_undo_takes_each_back():
     assert xml(tree) == clean  # no envelope again: byte for byte the set we started from
 
 
+@pytest.mark.parametrize("shape", ["ramp", "steps"])
+@pytest.mark.parametrize("first", [0.0, 4.0])
+def test_a_write_that_starts_on_a_jump_leaves_the_ramp_up_to_it_alone(shape, first):
+    tree = planted_tree()
+    A.write(tree, TRACK, DECAP, "Drive", 5, 8, [(0, 0.2), (16, 0.8)])  # up to 0.8 on beat 32 ...
+    A.write(tree, TRACK, DECAP, "Drive", 9, 12, [(0, 0.1), (16, 0.1)])  # ... and a jump down to 0.1 there
+    before = A.events(tree, TRACK, DECAP, "Drive")
+    A.write(tree, TRACK, DECAP, "Drive", 9, 9, [(first, 0.5)], shape=shape)
+    evs = A.events(tree, TRACK, DECAP, "Drive")
+    for beat in (15.0, 16.0, 20.0, 24.0, 31.0, 31.99, 36.0, 40.0, 47.0):  # outside the range: as it was
+        assert A.value_at(evs, "0", beat) == pytest.approx(A.value_at(before, "0", beat)), beat
+    assert A.value_at(evs, "0", 31.99) == pytest.approx(0.8, abs=0.001)
+    beats = [t for t, _ in evs]
+    assert max(beats.count(t) for t in beats) <= 2  # Live's own envelopes hold a jump as two events
+
+
 def test_a_switch_steps_but_does_not_ramp():
     tree = planted_tree()
     eq = ("Eq8", 0)

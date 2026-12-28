@@ -113,9 +113,13 @@ def move_in(project: Project, log: Callable[[str], None] | None = None) -> int:
     return moved
 
 
-def elsewhere(here: Path) -> dict[str, Path]:
+def elsewhere(project: Project) -> dict[str, Path]:
     """Every file in the caches of the rig's other projects, by name. A file is named by the fingerprint of what
-    made it, and that does not know which project asked: a copy of a set finds what the original had made."""
+    made it, and that does not know which project asked: a copy of a set finds what the original had made.
+
+    Nor does it know which version of Live or of a plug-in made it. So a cache is left out when the note beside it
+    names another version of one this project uses, or when it has no note."""
+    here, now = cache(project), versions(project)
     base = fast()
     if base is None or not base.is_dir():
         return {}
@@ -123,10 +127,22 @@ def elsewhere(here: Path) -> dict[str, Path]:
     for other in base.iterdir():
         folder = other / "cache"
         if folder != here and folder.is_dir():
+            made_by = _noted(other)
+            if made_by is None or any(made_by.get(name, version) != version for name, version in now.items()):
+                continue
             for file in folder.iterdir():
                 if file.suffix in (".npy", ".wav", ".link") and ".tmp" not in file.name:
                     found.setdefault(file.name, file)
     return found
+
+
+def _noted(home: Path) -> dict[str, str] | None:
+    """The versions that filled the cache in `home`, as `current` wrote them down; None when nobody did."""
+    try:
+        held = json.loads((home / "versions.json").read_text())
+    except (OSError, ValueError):
+        return None
+    return held if isinstance(held, dict) else None
 
 
 def versions(project: Project) -> dict[str, str]:
@@ -154,11 +170,7 @@ def versions(project: Project) -> dict[str, str]:
 def current(project: Project, log: Callable[[str], None] | None = None) -> bool:
     """Empty the project's cache when Live or one of its plug-ins is another version than the one that filled it
     (a note beside the cache says which did). Answers whether the cache was kept."""
-    note, now = _home(project) / "versions.json", versions(project)
-    try:
-        was = json.loads(note.read_text())
-    except (OSError, ValueError):
-        was = None
+    note, now, was = _home(project) / "versions.json", versions(project), _noted(_home(project))
     changed = [name for name in now if was is not None and name in was and was[name] != now[name]]
     if changed:
         folder = cache(project)

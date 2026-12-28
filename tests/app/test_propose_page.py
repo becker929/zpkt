@@ -14,8 +14,6 @@ from zpkt.ableton_live import chain, newtrack
 from zpkt.app.ask.testing import Call
 from zpkt.app.bus import Command
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 LONG_CODE = "\n".join(f"song.tempo = {90 + k}.0  # line {k} of a long routing change" for k in range(30))
 assert 1200 < len(LONG_CODE) < 2000
 BATCH = {
@@ -44,17 +42,6 @@ EMOJI = r"/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u"
 def no_waiting(monkeypatch):
     monkeypatch.setattr(chain.time, "sleep", lambda s: None)
     monkeypatch.setattr(newtrack.time, "sleep", lambda s: None)
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def test_the_card_can_be_decided_from_alone_on_a_phone_and_stays_to_say_what_happened(asked, browser):

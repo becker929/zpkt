@@ -13,7 +13,7 @@ import soundfile as sf
 
 from zpkt.app.adapters import daw as daw_adapter
 from zpkt.app.mounts import Request
-from zpkt.daw import cli, plan, runs, trust, validate
+from zpkt.daw import cli, edits, plan, runs, trust, validate
 from zpkt.daw.model import MAIN_ID, Project, fingerprint
 from zpkt.daw.render import NeedsLive, Render, clip_frame, edge_fade, expand_notes, pan_gains
 
@@ -186,6 +186,16 @@ def test_looped_midi_notes_are_played_out() -> None:
          "loop_on": True, "notes": notes}  # fmt: skip
     played = expand_notes([c], 4.0, 8.0)
     assert [(n[0], n[1]) for n in played] == [(36, 0.0), (38, 1.0), (36, 2.0), (38, 3.0)]
+
+
+def test_a_note_past_the_loops_end_is_never_heard_and_one_before_it_only_on_the_way_in() -> None:
+    notes = [[36, 0.0, 0.25, 100], [38, 1.0, 0.25, 90], [40, 2.0, 0.25, 80], [41, 2.5, 0.25, 80]]
+    c = {"kind": "midi", "start": 4.0, "end": 8.0, "loop_start": 1.0, "loop_end": 2.0, "start_rel": -1.0,
+         "loop_on": True, "notes": notes}  # fmt: skip
+    # the way in from clip beat 0, then the loop from 1 to 2 three times: the notes on 2 and 2.5 are behind its end
+    assert [(n[0], n[1]) for n in expand_notes([c], 4.0, 8.0)] == [(36, 0.0), (38, 1.0), (38, 2.0), (38, 3.0)]
+    once = {**c, "loop_on": False, "loop_start": 0.0, "start_rel": 0.0}
+    assert [n[0] for n in expand_notes([once], 4.0, 8.0)] == [36, 38, 40, 41]  # not looped: all of it
 
 
 def test_the_null_test_finds_the_same_a_shift_and_a_difference() -> None:
@@ -764,6 +774,11 @@ def test_a_copy_of_a_set_finds_what_the_original_made_and_a_new_version_empties_
     assert not places.current(copy, said.append) and not any(places.cache(copy).iterdir())
     assert said == ["cache emptied: Live changed version since it was filled"] and places.current(copy)
     assert any(places.cache(project).iterdir())  # the original's cache is its own
+    # ... and what the old Live made there is not borrowed back: it is made again
+    fresh = Render(copy, 0.0, 2.0, rate=RATE).run(["Main"])
+    assert fresh["counts"]["cached"] == 0
+    (places.cache(project).parent / "versions.json").unlink()  # nobody knows what filled it
+    assert places.elsewhere(copy) == {}
 
 
 def test_jobs_for_live_wait_in_one_line_and_go_in_one_trip(
@@ -1070,3 +1085,58 @@ def test_a_substitute_can_be_chains_side_by_side_of_live_s_own_devices(project: 
     with host.open_device(made, project.dir / "blobs", 44100) as fx:
         out = fx.run(audio, frames=64, tempo=120.0, start_beat=0.0)
     assert np.allclose(out, audio * 1.5, atol=1e-7)  # a quarter twice over, the sound as it came, and a quarter
+
+
+def _mixer_xml(volume: float, pan: float, moved: str = "") -> bytes:
+    """A track's XML with its fader and balance, and an envelope on the part called `moved`."""
+    envelope = (
+        "<AutomationEnvelope Id='0'><EnvelopeTarget><PointeeId Value='{}' /></EnvelopeTarget><Automation><Events>"
+        "<FloatEvent Id='0' Time='0' Value='1' /><FloatEvent Id='1' Time='4' Value='0.5' /></Events></Automation>"
+        "</AutomationEnvelope>"
+    ).format({"Volume": 11, "Pan": 12}.get(moved, 0))
+    return (
+        f"<AudioTrack><DeviceChain><Mixer><Volume><Manual Value='{volume}' /><AutomationTarget Id='11' /></Volume>"
+        f"<Pan><Manual Value='{pan}' /><AutomationTarget Id='12' /></Pan></Mixer></DeviceChain>"
+        f"<AutomationEnvelopes><Envelopes>{envelope if moved else ''}</Envelopes></AutomationEnvelopes></AudioTrack>"
+    ).encode()
+
+
+class StemDoor:
+    """Live rendering a whole track: a constant that already has the set's fader in it."""
+
+    def close(self) -> None:
+        pass
+
+    def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+        for job in jobs:
+            render.keep(job["fp"], np.full((2, render.frames), 0.5, dtype=np.float32))
+
+
+def _stem(project: Project, lines: list[str]) -> tuple[list[float], list[str]]:
+    """Left and right of track a with these edits, and what the render said."""
+    said: list[str] = []
+    render = Render(edits.apply(project, lines), 0.0, 2.0, rate=RATE, live=StemDoor(), log=said.append)
+    fp = render.post(render.project.track("a"))
+    render.run(["a"])
+    return [round(float(x), 5) for x in render.heard(fp)[:, 0]], said
+
+
+def test_a_fader_edit_is_heard_on_a_track_that_live_renders_whole(project: Project) -> None:
+    a = project.track("a")
+    a.update(flags=["track delay"], volume=0.5, pan=0.0, xml=project.put(_mixer_xml(0.5, 0.0)))
+    assert _stem(project, [])[0] == [0.5, 0.5]
+    assert _stem(project, ["a.volume=0.25"])[0] == [0.25, 0.25]  # half of what the set has
+    left, right = pan_gains(0.5)
+    assert _stem(project, ["a.pan=0.5"])[0] == [round(0.5 * left, 5), round(0.5 * right, 5)]
+    assert _stem(project, ["a.volume=-inf"])[0] == [0.0, 0.0]
+
+
+def test_a_fader_edit_that_cannot_be_heard_is_said(project: Project) -> None:
+    a = project.track("a")
+    a.update(flags=["mixer automation"], volume=0.5, xml=project.put(_mixer_xml(0.5, 0.0, "Volume")))
+    heard, said = _stem(project, ["a.volume=0.25"])
+    assert heard == [0.5, 0.5] and "a: its volume is automated in the set, so the edit of it is not heard" in said
+    heard, said = _stem(project, ["a.pan=1"])  # the balance is not automated: its edit is made
+    assert heard[0] == 0.0 and heard[1] > 0.7 and not [s for s in said if "not heard" in s]
+    a.update(flags=["frozen"], volume=0.0, xml=project.put(_mixer_xml(0.0, 0.0)))
+    assert [s for s in _stem(project, ["a.volume=0.5"])[1] if "raise it in Live" in s]

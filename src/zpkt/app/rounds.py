@@ -337,7 +337,8 @@ def make_ready(s: str, n: int, url: str | None = None) -> threading.Thread:
     r["state"] = "ready"
     r["ready"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     write_json(folder(s, n) / "round.json", r)
-    return notify(f"Round {n} ready", r["question"], url)
+    how = "Tap to listen and pick one." if url else "Open the Rounds page in zpkt to listen and pick one."
+    return notify(f"zpkt: round {n} is ready to hear", f"{r['question']}\n{how}", url)
 
 
 def verdict(desk: Desk, cmd: Command) -> Reply:

@@ -60,9 +60,6 @@ class ProjectBuilder:
             steps.extend(self._arrangement_steps())
         return steps
 
-    def reference_json(self) -> str:
-        return self._cfg.model_dump_json(indent=2)
-
     # ------------------------------------------------------------------
     # Track layout
     # ------------------------------------------------------------------

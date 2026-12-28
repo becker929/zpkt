@@ -279,6 +279,35 @@ def test_split_makes_two_clips_and_duplicate_copies_after_the_clip(live, tmp_pat
     assert starts(live, SYN2) == [(12.0, 16.0)]
 
 
+def test_a_split_or_an_edit_live_refuses_partway_leaves_the_clip(live, tmp_path):
+    """The old clip goes first, so a new one that Live will not make must bring it back."""
+    pad, left = wav(tmp_path / "pad.wav", 2.0), wav(tmp_path / "l.wav", 0.5)
+    broken = tmp_path / "broken.wav"
+    broken.write_bytes(b"no sound here")
+    collage.add(live, SYN, pad, 8.0, 4.0, "Pad")
+    collage.set_gain(live, SYN, 8.0, -6.0)
+    before = collage.read(live)["lanes"][0]["clips"]
+    for halves in ((left, broken), (broken, left)):
+        with pytest.raises(ValueError, match="back as it was"):
+            collage.split(live, SYN, 8.0, 9.0, *halves)
+        assert collage.read(live)["lanes"][0]["clips"] == before
+    with pytest.raises(ValueError, match="back as it was"):
+        collage.swap(live, SYN, 8.0, broken, 8.0, 1.0)
+    assert collage.read(live)["lanes"][0]["clips"] == before
+
+
+def test_a_split_that_cannot_be_put_back_says_so_with_the_lane_before_and_after(live, tmp_path):
+    pad, left = wav(tmp_path / "pad.wav", 2.0), wav(tmp_path / "l.wav", 0.5)
+    collage.add(live, SYN, pad, 8.0, 4.0, "Pad")
+    pad.write_bytes(b"gone since")  # the old clip's own file cannot be read either
+    with pytest.raises(collage.HalfDone) as half:
+        collage.split(live, SYN, 8.0, 9.0, left, tmp_path / "nothing.wav")
+    assert [c["start"] for c in half.value.before[0]["clips"]] == [8.0]
+    wav(pad, 2.0)
+    collage.restore(live, half.value.before)
+    assert starts(live, SYN) == [(8.0, 12.0)]
+
+
 def test_read_gives_the_lanes_devices_that_were_asked_for(live):
     from zpkt.ableton_live.testing import devices
 
