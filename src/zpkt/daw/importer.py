@@ -14,6 +14,7 @@ import gzip
 import json
 import re
 import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -210,7 +211,9 @@ def role_of(project: Project, device: dict[str, Any]) -> str:
     return device.get("role") or role(ET.fromstring(project.blob(device["xml"])))
 
 
-def _followed(out: dict[str, Any], dev: ET.Element, moves: list[dict[str, Any]], ours: bool) -> None:
+def _followed(
+    out: dict[str, Any], dev: ET.Element, moves: list[dict[str, Any]], ours: bool, tempo: float = 120.0
+) -> None:
     """What a device's envelopes do, for the engine: `switch` (the device's own switch as the song goes), `moves`
     (its other settings) and `followed` when the engine plays all of it (native.run_device, host.run_chain): a
     plug-in with nothing but its switch drawn, or with envelopes on parameters that `host.follows` takes and no
@@ -223,7 +226,9 @@ def _followed(out: dict[str, Any], dev: ET.Element, moves: list[dict[str, Any]],
     if switch:
         out["on"] = True  # at some point of the song
     hosted = out["kind"] in ("vst2", "vst3") and not switch and host.follows(out, rest)  # a plug-in's parameters
-    if (not rest and (ours or out["kind"] != "live")) or (rest and ((ours and native.follows(dev, rest)) or hosted)):
+    if (not rest and (ours or out["kind"] != "live")) or (
+        rest and ((ours and native.follows(dev, rest, tempo)) or hosted)
+    ):
         out["followed"] = True
         if switch:
             out["switch"] = switch[0]["events"]
@@ -288,14 +293,14 @@ def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, 
     elif out["kind"] in ("vst2", "vst3", "au") and out["automated"]:
         moves = _moves(dev, automated)
         if moves:
-            _followed(out, dev, moves, False)
+            _followed(out, dev, moves, False, project.tempo)
     elif out["kind"] == "live":
         moves = _moves(dev, automated) if out["automated"] else []
         settings = native.read(dev)  # a device of Live's the engine has its own version of, as it is set here
         if settings is not None:
             out["native"] = settings
         if moves:
-            _followed(out, dev, moves, settings is not None and dev.tag != "DrumGroupDevice")
+            _followed(out, dev, moves, settings is not None and dev.tag != "DrumGroupDevice", project.tempo)
         else:
             out["automated"] = False
         if dev.tag == "DrumGroupDevice":  # its pads' devices are devices of the project too (index: 1, 2... a pad)
@@ -461,7 +466,8 @@ def mixer_as_saved(project: Project, track: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
+def _track(project: Project, elem: ET.Element, kind: str, pre: Sequence[bool] = ()) -> dict[str, Any]:
+    """`pre`: which returns take what is sent to them before the sender's fader (the set's "Pre" buttons)."""
     chain = elem.find("DeviceChain")
     mixer = chain.find("Mixer") if chain is not None else None
     _settle(elem)
@@ -486,18 +492,32 @@ def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
             one["plain"] = one["free"] = False  # stretched: Live's own warping, which the engine does not copy
             one["stretchable"] = True
     moves: dict[str, list[list[Any]]] = {}
+    send_moves: dict[str, list[list[Any]]] = {}
     if mixer is not None and _targets(mixer) & automated.keys():
-        # The fader, the balance and the track's switch are the engine's (native.mixer_gains); an envelope on
-        # anything else in the mixer (a send, the main's tempo) leaves the track to Live.
+        # The fader, the balance and the track's switch are the engine's (native.mixer_gains), and so is a send to
+        # a return that is not set to "Pre" (native.send_gains); an envelope on anything else in the mixer (the
+        # main's tempo, a return's own send) leaves the track to Live.
         ids = {}
         for name, path in (("volume", "Volume"), ("pan", "Pan"), ("on", "Speaker")):
             target = mixer.find(f"{path}/AutomationTarget")
             if target is not None and target.attrib["Id"] in automated:
                 ids[target.attrib["Id"]] = name
-        if kind == "main" or (_targets(mixer) & automated.keys()) - ids.keys():
+        sent = {}
+        for index, holder in enumerate(mixer.findall("Sends/TrackSendHolder")):
+            target = holder.find("Send/AutomationTarget")
+            before = index < len(pre) and pre[index]
+            if (
+                target is not None
+                and target.attrib["Id"] in automated
+                and kind not in ("main", "return")
+                and not before
+            ):
+                sent[target.attrib["Id"]] = str(index)
+        if kind == "main" or (_targets(mixer) & automated.keys()) - ids.keys() - sent.keys():
             flags.append("mixer automation")
         else:
             moves = {name: [p[:2] for p in automated[ident]] for ident, name in ids.items()}
+            send_moves = {index: [p[:2] for p in automated[ident]] for ident, index in sent.items()}
     if _f(elem, "TrackDelay/Value") != 0:
         flags.append("track delay")
     if re.match(r"AudioIn/Track\.", _v(chain, "AudioInputRouting/Target")) and clips == [] and kind == "audio":
@@ -516,6 +536,7 @@ def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
         "pan": _f(mixer, "Pan/Manual", 0.0),
         "on": _v(mixer, "Speaker/Manual", "true") == "true" or "on" in moves,
         **({"moves": moves} if moves else {}),
+        **({"send_moves": send_moves} if send_moves else {}),  # the number of the return -> its send's envelope
         "sends": [0.0 if (g := _f(s, "Send/Manual")) < SILENT else g for s in (mixer.findall("Sends/TrackSendHolder"))]
         if mixer is not None
         else [],
@@ -537,9 +558,9 @@ def from_als(als: str | Path, folder: str | Path, name: str | None = None) -> Pr
     main = live.find("MainTrack")
     tempo = _f(main, "DeviceChain/Mixer/Tempo/Manual", 120.0)
     project = Project.new(folder, name or als.stem, tempo)
-    tracks = [_track(project, t, TRACK_KINDS[t.tag]) for t in live.findall("Tracks/*") if t.tag in TRACK_KINDS]
     # A return set to "Pre" takes what is sent to it before the sender's fader and balance.
     before = [e.get("Value") == "true" for e in live.findall("SendsPre/SendPreBool")]
+    tracks = [_track(project, t, TRACK_KINDS[t.tag], before) for t in live.findall("Tracks/*") if t.tag in TRACK_KINDS]
     for index, ret in enumerate(t for t in tracks if t["kind"] == "return"):
         ret["pre"] = index < len(before) and before[index]
     if main is not None:

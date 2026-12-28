@@ -151,7 +151,8 @@ class Builder:
         self.derive: dict[str, tuple[str, float, float]] = {}  # fingerprint -> (another, left, right): it, divided
         self.elems: dict[str, ET.Element] = {}
         self.pushed: set[str] = set()  # tracks that already play into another track
-        self.faders = {j["deps"][0]: j for j in render.jobs.values() if j["kind"] == "fader"}
+        # A fader with envelopes is the engine's own arithmetic (native.mixer_gains): Live is not asked for it.
+        self.faders = {j["deps"][0]: j for j in render.jobs.values() if j["kind"] == "fader" and not j.get("moves")}
 
     # ---- pieces ------------------------------------------------------------------------------------------------------
 

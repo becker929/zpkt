@@ -34,6 +34,7 @@ from zpkt.daw.model import Project, ProjectError, fingerprint
 
 RATE = 44100
 MIXER_FLAGS = ("mixer automation", "track delay", "frozen")  # what makes a track one stem of Live's, fader and all
+LIGHT = ("clips", "mix", "fader", "refader", "late", "send")  # jobs that are arithmetic on files we have
 MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
 POST_MIXER_TAPS = ("TrackOut", "PostMixerOut")  # a key taken after the keying track's fader
 ENGINE = 10  # raise it when the engine's own sound changes: every cached file made before is then left behind
@@ -513,12 +514,15 @@ class Render:
                 if sender["kind"] in ("return", "main") or index >= len(sender["sends"]):
                     continue
                 gain = sender["sends"][index]
-                if gain <= MIN_GAIN:
+                drawn = sender.get("send_moves", {}).get(str(index))  # an envelope on the send (native.send_gains)
+                if gain <= MIN_GAIN and not drawn:
                     continue
                 # Set to "Pre", a return takes the sender before its fader and balance. A track that is switched
                 # off sends nothing either way. Measured on Live's stems of five senders: exact to -140 dB.
                 fp = (self.pre(sender) if sender["on"] else None) if track.get("pre") else self.post(sender)
-                if fp:
+                if fp and drawn:
+                    parts.append((self._job("send", [fp], sender, moves=drawn, to=track["id"]), 1.0))
+                elif fp:
                     parts.append((fp, gain))
         if not parts:
             return None
@@ -987,6 +991,9 @@ class Render:
                 job["moves"], job["volume"], job["pan"], self.frames, self.rate, self.tempo, self.start
             )
             out = self.load(job["deps"][0]) * gains.astype(np.float32)
+        elif job["kind"] == "send":
+            gains = native.send_gains(job["moves"], self.frames, self.rate, self.tempo, self.start)
+            out = self.load(job["deps"][0]) * gains.astype(np.float32)
         elif job["kind"] == "fader":
             left, right = pan_gains(job["pan"])
             out = self.load(job["deps"][0]) * np.float32(job["volume"])
@@ -1053,7 +1060,7 @@ class Render:
                 elif job["kind"] == "live":
                     wired = {job["input"], *(k["fp"] for k in job["keys"])}  # what Live can hear inside the set
                     can[fp] = all(linkable(d) if d in wired else have(d) for d in job["deps"])
-                elif job["kind"] in ("mix", "fader", "late"):
+                elif job["kind"] in ("mix", "fader", "late") and not job.get("moves"):  # a moving fader is ours
                     can[fp] = all(linkable(d) for d in job["deps"])
             return can[fp]
 
@@ -1118,7 +1125,7 @@ class Render:
                 if not ready:
                     raise RuntimeError("the render cannot go on: jobs wait on inputs that never arrive")
                 heavy = [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and not arithmetic(self.jobs[fp])]
-                light = [fp for fp in ready if self.jobs[fp]["kind"] in ("clips", "mix", "fader", "refader", "late")]
+                light = [fp for fp in ready if self.jobs[fp]["kind"] in LIGHT]
                 light += [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and arithmetic(self.jobs[fp])]
                 t0 = time.time()
                 if heavy or light:

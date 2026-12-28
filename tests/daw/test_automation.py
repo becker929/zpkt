@@ -311,3 +311,147 @@ def test_a_plug_ins_parameter_envelopes_are_followed_where_they_were_measured() 
     assert not host.follows({**base, "name": "SSL Native FlexVerb"}, late)
     assert host.follows({**base, "name": "SSL Native FlexVerb"}, moves)
     assert not host.follows({**base, "name": "A plug-in nobody measured"}, moves)
+
+
+GLIDES = Path(__file__).parent / "data" / "live_glides.npz"
+
+
+def compressor(spec: dict[str, Any]) -> ET.Element:
+    values = {
+        "On": True, "Threshold": 1.0, "Ratio": 4.0, "Attack": 0.01, "Release": 1.0, "Knee": 0.0, "Model": 1,
+        "LogEnvelope": True, "Gain": 0.0, "GainCompensation": False, "DryWet": 1.0, "LookAhead": 0,
+        **spec.get("set", {}),
+    }  # fmt: skip
+    return ET.fromstring(
+        "<Compressor2>" + "".join(f"<{k}>{manual(v)}</{k}>" for k, v in values.items()) + "</Compressor2>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "close"),
+    [
+        ("compressor_gain", 0.03), ("compressor_threshold", 0.003), ("compressor_threshold_makeup", 0.005),
+        ("compressor_ratio", 0.003), ("compressor_gain_48k", 0.03), ("compressor_threshold_48k", 0.003),
+        ("send", 0.02), ("send_from_nothing", 0.004), ("send_and_fader", 0.006), ("send_48k", 0.02),
+    ],
+)  # fmt: skip
+def test_a_send_and_the_compressors_numbers_glide_as_live_plays_them(name: str, close: float) -> None:
+    """Ten cases Live exported (28 December 2026, Live 12.4): a constant signal through a Compressor with an
+    envelope on its output gain, threshold or ratio, or sent to a return through a send with an envelope (in one
+    case the fader moves too). The fixture holds the gain Live gave the left side, around every point of the
+    envelope and every 331st sample between. (The gain goes up to 4, and a fast glide's last 2 ms are the fader's.)"""
+    live = np.load(GLIDES)
+    spec = json.loads(str(live["cases"]))[name]
+    rate, frames, gain = spec["rate"], live[f"{name}_frames"], live[f"{name}_gain"]
+    audio = np.tile(np.array([[0.5], [-0.25]], dtype=np.float32), (1, 3 * rate))
+    if "mixer" in spec:
+        drawn = {k: move(k, points)["events"] for k, points in spec["mixer"].items()}
+        ours = audio.astype(np.float64)
+        if "Volume" in drawn:
+            ours = ours * native.mixer_gains({"volume": drawn.pop("Volume")}, 1.0, 0.0, 3 * rate, rate, TEMPO, 0.0)
+        (events,) = drawn.values()
+        ours = ours * native.send_gains(events, 3 * rate, rate, TEMPO, 0.0)
+    else:
+        dev = compressor(spec)
+        moves = [move(path, points) for path, points in spec["auto"].items()]
+        assert native.follows(dev, moves, TEMPO)
+        ours = native.run_moving(dev, moves, audio, rate, TEMPO, 0.0)
+    np.testing.assert_allclose(ours[0, frames] / 0.5, gain, atol=close)
+
+
+def test_the_send_and_its_way_are_one_curve() -> None:
+    ways = np.linspace(0.0, 1.0, 400)
+    np.testing.assert_allclose(native.send_way(native.send_gain(ways))[1:], ways[1:], atol=1e-9)
+    assert native.send_gain(0.0) == 0.0 and abs(float(native.send_gain(1.0)) - 1.0) < 1e-12
+    assert float(native.send_way(0.0003162277571)) == 0.0  # what the set holds for a send that is off
+
+
+def test_the_compressor_is_followed_where_its_envelope_is_one_that_was_measured() -> None:
+    glide = [[0.0, 0.0], [1.0, 0.0], [3.0, 12.0], [4.0, 3.0], [5.0, 3.0], [5.0, -6.0], [7.0, -6.0]]
+    assert native.eases(move("Gain", glide)["events"], TEMPO)  # level, glide, glide, level, jump, level
+    saw = [[0.0, 0.0], [4.0, 0.0], [4.0, 6.0], [8.0, 0.0]]
+    assert not native.eases(move("Gain", saw)["events"], TEMPO)  # a glide that begins at a jump
+    close = [[0.0, 0.0], [4.0, 6.0], [4.01, 0.0], [8.0, 0.0]]
+    assert not native.eases(move("Gain", close)["events"], TEMPO)  # two points 4 ms apart
+    dev = compressor({})
+    assert native.follows(dev, [move("Gain", glide), move("Threshold", [[0.0, 0.5], [4.0, 0.1]])], TEMPO)
+    assert not native.follows(dev, [move("Gain", saw)], TEMPO)
+    assert not native.follows(dev, [move("DryWet", [[0.0, 1.0], [4.0, 0.5]])], TEMPO)  # not measured
+    assert not native.follows(dev, [move("Attack", [[0.0, 1.0], [4.0, 5.0]])], TEMPO)
+    ahead = compressor({"set": {"LookAhead": 1, "GainCompensation": True}})
+    assert native.follows(ahead, [move("Gain", glide)], TEMPO)
+    assert not native.follows(ahead, [move("Threshold", [[0.0, 0.5], [4.0, 0.1]])], TEMPO)
+
+
+def test_a_gliding_output_gain_is_read_as_far_ahead_as_the_compressor_looks() -> None:
+    audio = np.tile(np.array([[0.5], [-0.25]], dtype=np.float32), (1, RATE))
+    moves = [move("Gain", [[0.0, 0.0], [0.5, 0.0], [1.5, 12.0]])]
+    plain = native.run_moving(compressor({}), moves, audio, RATE, TEMPO, 0.0)
+    ahead = native.run_moving(compressor({"set": {"LookAhead": 1}}), moves, audio, RATE, TEMPO, 0.0)
+    np.testing.assert_allclose(ahead[:, : RATE - 44], plain[:, 44:], rtol=1e-6)  # 1 ms: 44 samples
+
+
+def mixer_track(kind: str, envelope_on: str) -> ET.Element:
+    """A track of a set with an envelope on one part of its mixer (a path under its Mixer)."""
+    events = (
+        '<FloatEvent Time="-63072000" Value="1" /><FloatEvent Time="4" Value="1" /><FloatEvent Time="8" Value="0.1" />'
+    )
+    sends = "".join(
+        f'<TrackSendHolder Id="{i}"><Send>{manual(0.5)}<AutomationTarget Id="{20 + i}" /></Send></TrackSendHolder>'
+        for i in range(2)
+    )
+    track = ET.fromstring(
+        f'<{kind} Id="7"><Name><EffectiveName Value="t" /></Name><TrackGroupId Value="-1" />'
+        '<AutomationEnvelopes><Envelopes><AutomationEnvelope><EnvelopeTarget><PointeeId Value="0" /></EnvelopeTarget>'
+        f"<Automation><Events>{events}</Events></Automation></AutomationEnvelope></Envelopes></AutomationEnvelopes>"
+        '<DeviceChain><AudioOutputRouting><Target Value="AudioOut/Main" /></AudioOutputRouting>'
+        f'<Mixer><Volume>{manual(1.0)}<AutomationTarget Id="10" /></Volume><Pan>{manual(0.0)}'
+        f'<AutomationTarget Id="11" /></Pan><Speaker>{manual(True)}<AutomationTarget Id="12" /></Speaker>'
+        f"<Sends>{sends}</Sends></Mixer><DeviceChain><Devices /></DeviceChain></DeviceChain></{kind}>"
+    )
+    target = track.find(f"DeviceChain/Mixer/{envelope_on}/AutomationTarget")
+    pointee = track.find("AutomationEnvelopes/Envelopes/AutomationEnvelope/EnvelopeTarget/PointeeId")
+    assert target is not None and pointee is not None
+    pointee.set("Value", target.attrib["Id"])
+    return track
+
+
+def test_an_envelope_on_a_send_is_the_engines_unless_the_return_is_pre(tmp_path: Path) -> None:
+    project = Project.new(tmp_path / "proj", "lab", 120.0)
+    second = "Sends/TrackSendHolder[@Id='1']/Send"
+    track = importer._track(project, mixer_track("AudioTrack", second), "audio", [False, False])
+    assert track["flags"] == [] and "moves" not in track
+    assert track["send_moves"] == {"1": [[BEFORE, 1.0], [4.0, 1.0], [8.0, 0.1]]}
+    before = importer._track(project, mixer_track("AudioTrack", second), "audio", [False, True])
+    assert before["flags"] == ["mixer automation"] and "send_moves" not in before  # sent before the fader: Live's
+    ret = importer._track(project, mixer_track("ReturnTrack", second), "return", [False, False])
+    assert ret["flags"] == ["mixer automation"]  # a return that sends on
+    fader = importer._track(project, mixer_track("AudioTrack", "Volume"), "audio", [False, False])
+    assert fader["flags"] == [] and list(fader["moves"]) == ["volume"] and "send_moves" not in fader
+
+
+def test_a_send_with_an_envelope_reaches_its_return_as_drawn(tmp_path: Path) -> None:
+    import soundfile as sf
+
+    file = tmp_path / "level.wav"
+    sf.write(file, np.full(2 * RATE, 0.5, dtype=np.float32), RATE, subtype="FLOAT")
+    clip = {
+        "kind": "audio", "file": str(file), "start": 0.0, "end": 4.0, "from_s": 0.0, "to_s": 2.0, "gain": 1.0,
+        "pitch": 0, "plain": True, "fade_in": 0.0, "fade_out": 0.0, "edge_in": True, "edge_out": True,
+    }  # fmt: skip
+    common = {"group": -1, "out": "main", "volume": 1.0, "pan": 0.0, "on": True, "devices": [], "xml": "x", "flags": []}
+    project = Project.new(tmp_path / "proj", "lab", 120.0)
+    project.data["tracks"] = [
+        {**common, "id": 1, "name": "t", "kind": "audio", "sends": [0.0], "clips": [clip],
+         "send_moves": {"0": [[BEFORE, 1.0], [1.0, 1.0], [3.0, 0.1]]}},
+        {**common, "id": 2, "name": "A", "kind": "return", "sends": [], "clips": [], "pre": False},
+    ]  # fmt: skip
+    render = Render(project, 0.0, 4.0, rate=RATE)
+    fp = render.post(project.track("A"))
+    assert fp is not None and render.jobs[fp]["kind"] == "send"  # though the send itself stands at nothing
+    render._light(render.jobs[render.jobs[fp]["deps"][0]])
+    render._light(render.jobs[fp])
+    heard = render.load(fp)[0]
+    assert abs(heard[RATE // 4] - 0.5) < 1e-6  # all the way up: 0 dB
+    assert abs(20 * np.log10(heard[RATE] / 0.5) + 10.0) < 0.01  # half-way down to -20 dB: a send moves in dB
+    assert abs(heard[RATE * 3 // 2 + 2000] - 0.05) < 1e-5
