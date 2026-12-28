@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import typer
+from typer.testing import CliRunner
 
+from zpkt.ableton_live.cli import app as live_app
 from zpkt.app import effects
 from zpkt.app.bus import RENAMED, Bus, Command, Spec
 
@@ -58,3 +62,33 @@ def test_a_command_still_answers_to_its_old_name() -> None:
         assert [(c.kind, c.args) for c in asked] == [(new, {"a": 1})] and bus.kinds() == [new]
         assert new in effects.EFFECTS and old not in effects.EFFECTS
         assert bus.log[-1]["kind"] == new
+
+
+# The commands of `zpkt ableton_live` that have a new name: the new one -> the old one, which still works.
+COMMANDS = {("sound-test",): ("panel",)}
+
+
+def help_of(*words: str) -> str:
+    result = CliRunner().invoke(live_app, [*words, "--help"], prog_name="zpkt", env={"COLUMNS": "200"})
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+@pytest.mark.parametrize(("new", "old"), COMMANDS.items(), ids=lambda words: " ".join(words))
+def test_an_old_command_is_the_new_one_and_is_not_listed(new: tuple[str, ...], old: tuple[str, ...]) -> None:
+    listed = {line.split()[0] for line in help_of(*new[:-1]).splitlines() if line.startswith("  ") and line.split()}
+    assert new[-1] in listed and old[-1] not in listed
+    assert help_of(*old).splitlines()[1:] == help_of(*new).splitlines()[1:]  # all but the line with its name
+
+
+def helps(command: typer.core.TyperCommand | typer.core.TyperGroup, name: str) -> Iterator[tuple[str, str]]:
+    """Every command's own help and its options', by the command's name."""
+    yield name, " ".join([command.help or "", *(getattr(p, "help", None) or "" for p in command.params)])
+    for sub, inner in getattr(command, "commands", {}).items():
+        yield from helps(inner, f"{name} {sub}")
+
+
+def test_no_help_text_says_an_old_word() -> None:
+    old = re.compile(r"\bpanels?\b(?! (NAME|nd-))", re.IGNORECASE)
+    said = {name: old.findall(text) for name, text in helps(typer.main.get_command(live_app), "zpkt")}
+    assert len(said) > 60 and {name for name, found in said.items() if found} == set()

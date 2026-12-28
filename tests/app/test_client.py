@@ -43,7 +43,7 @@ def test_each_named_job_has_a_method(app_env, api):
     assert c.state_take()[0] == 200
     assert c.describe(["Kick bus/volume"])[1]["ok"]
     assert c.render_loop("x.mp3")[0] == 409  # a refusal is a status, not an exception
-    assert c.page_apply("ghost")[0] == 409
+    assert c.sound_test_apply("ghost")[0] == 409 == c.page_apply("ghost")[0]
     _, state = c.state_take()
     assert c.state_put(state["state"])[0] == 200
 

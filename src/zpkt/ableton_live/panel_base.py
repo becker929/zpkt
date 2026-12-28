@@ -1,4 +1,4 @@
-"""What the panel family (zpkt.ableton_live.panel, mix, versions, song) shares: its error and its limits."""
+"""What the sound test family (zpkt.ableton_live.panel, mix, versions, song) shares: its error and its limits."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ Note = tuple[int, float, float, int]
 
 
 class PanelError(RuntimeError):
-    """The panel cannot be made or changed as asked; the message says what to change."""
+    """The sound test cannot be made or changed as asked; the message says what to change."""
 
 
 def _track(name: str) -> str:
@@ -24,7 +24,7 @@ def _track(name: str) -> str:
 
 
 class Loc(str):
-    """Where a device is when it is not a panel track's instrument: the Live expression for it (zpkt.ableton_live.mix)."""
+    """Where a device is when it is not a sound test's instrument: the Live expression for it (zpkt.ableton_live.mix)."""
 
 
 def _device(name: str) -> str:

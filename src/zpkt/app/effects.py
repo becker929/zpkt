@@ -262,8 +262,7 @@ EFFECTS: dict[str, Effect] = {
     "live.transport": "move",
     "state.take": "read",
     "state.put": "move",
-    "panel.apply": "move",
-    "page.apply": "move",  # the older name of panel.apply
+    "sound_test.apply": "move",
     "describe": "read",
     # the agents' commands (zpkt.app.agent_commands)
     "page.draft": "make",

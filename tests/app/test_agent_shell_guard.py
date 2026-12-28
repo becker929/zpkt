@@ -43,7 +43,7 @@ WRITES = [
     ["ableton_live", "save"],
     ["ableton_live", "modals", "--reap"],
     ["ableton_live", "export", "x.wav", "--direct"],
-    ["panel", "make", "--spec", '{"name": "m", "bars": [1, 1], "faders": ["Kick bus"]}', "--direct"],
+    ["sound-test", "make", "--spec", '{"name": "m", "bars": [1, 1], "faders": ["Kick bus"]}', "--direct"],
     ["panel", "drop", "m", "--direct"],
     ["rig", "reset"],
     ["rig", "output", "Yeti"],

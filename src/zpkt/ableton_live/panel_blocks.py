@@ -1,5 +1,5 @@
-"""What `zpkt ableton_live panel` prints for Zpkt web: the zpkt-surface spec of a panel, and the facts line and fenced blocks
-(~/zpkt-web/lib/panels.mjs reads them: panelOutput). Pure functions over a panel's file."""
+"""What `zpkt ableton_live sound-test` prints for Zpkt web: the zpkt-surface spec of a sound test, and the facts line and fenced blocks
+(~/zpkt-web/lib/panels.mjs reads them: panelOutput). Pure functions over a sound test's file."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def _num(v: float) -> float | int:
 
 
 def surface(panel: dict[str, Any], ab: tuple[str, str] | None = None) -> dict[str, Any]:
-    """The zpkt-surface spec for a panel as it now stands; with `ab`, a before/after deck of two renders."""
+    """The zpkt-surface spec for a sound test as it now stands; with `ab`, a before/after deck of two renders."""
     controls = []
     for c in panel["controls"]:
         v = panel["values"].get(c["param"], c["min"])
@@ -116,7 +116,7 @@ def blocks(
         body,
         "```",
         "",
-        f"When the user's Surface state comes back: zpkt ableton_live panel apply {panel['name']} --state '<that JSON>'. "
-        f'Several versions to compare at once: zpkt ableton_live panel grid {panel["name"]} --axes \'{{"{panel["controls"][0]["id"] if panel["controls"] else "id"}": {{"steps": 4}}}}\'',
+        f"When the user's Surface state comes back: zpkt ableton_live sound-test apply {panel['name']} --state '<that JSON>'. "
+        f'Several versions to compare at once: zpkt ableton_live sound-test grid {panel["name"]} --axes \'{{"{panel["controls"][0]["id"] if panel["controls"] else "id"}": {{"steps": 4}}}}\'',
     ]
     return "\n".join(lines)

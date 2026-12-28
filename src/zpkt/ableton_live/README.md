@@ -44,7 +44,7 @@ the command and a row.
 | Bounce the mix or one track or group over bars, and read it in a few numbers | the app's `render.bounce {what, bars}` and `render.measure {file, detail, against}` (an Ask agent's `bounce_audio` and `measure_audio`); underneath `zpkt.ableton_live.bounce.bounce(live, out, start, length, track=None)` and `zpkt.audio.brief` |
 | Which output is Live playing through? / Play through another one | `zpkt ableton_live rig output [NAME]` (e.g. `Yeti`) |
 | Render many variants of a section in one export | `zpkt ableton_live kit template ...`, then `zpkt ableton_live kit render BATCH KIT` (probe kits: the fast batch-render method) |
-| Try a sound with knobs to turn | `zpkt ableton_live panel make --spec ...` (below) |
+| Try a sound with knobs to turn | `zpkt ableton_live sound-test make --spec ...` (below) |
 | What is on a track's chain? Add an audio effect, move a device, delete one | `zpkt.ableton_live.chain`: `look`, `add`, `move`, `delete` (each call short; the app's `live.change` uses them) |
 | Every track and device name of the open set, in one call | `zpkt.ableton_live.chain.set_names(live)` (`{"track": [...], "device": [...]}`) |
 | Make a new audio, MIDI or return track | `zpkt.ableton_live.newtrack.make(live, "audio", "Parallel")` (short calls: count, make, count, name; the app's `live.propose` uses it) |
@@ -135,7 +135,7 @@ The commands below are short for the full path that the alert gives, which works
 | `ops.py` | `LiveOps(client, staging=None, save_panel=SavePanel())`: `run`, `guard`, `setp` and `mixer` in shown units, `params`, `load_item`, `select_track`, `devices`, `export`, `save_as`, for scripts that build and render sets (the arranger, the mix desk) |
 | `timeops.py` | `select(client, start, length)` (when Edit > Select Loop stays grey it brings Live to the front and selects again), `delete`, `duplicate`, `copy`, `paste`, each checked by where the song ends |
 | `record.py` | `record_arrangement` (writes `<take>.timing.json`), `record_via_resampling`: real-time takes |
-| `panel.py` (+ `riff`, `panel_render`, `panel_blocks`, `mix`, `versions`, `song`) | `zpkt ableton_live panel` and `zpkt ableton_live song`: instrument and mix panels, grids of versions, songs over sections; `panel_blocks` prints what Zpkt web reads |
+| `panel.py` (+ `riff`, `panel_render`, `panel_blocks`, `mix`, `versions`, `song`) | `zpkt ableton_live sound-test` and `zpkt ableton_live song`: sound tests of an instrument or a mix, grids of versions, songs over sections; `panel_blocks` prints what Zpkt web reads |
 | `rig.py`, `hold.py` | `zpkt ableton_live rig check/reset`; the one lock on Live and the notes that put an interrupted command's changes back |
 | `sysprompts.py`, `rigwatch.py`, `alerts.py` | `scan() -> (front app, [Prompt])`, `open_prompts()`; `run_once(answer_safe=False)` behind `zpkt ableton_live rig watch` (the watchdog); `message(problems, look) -> (title, body)`, its words on the phone |
 | `audio.py` | `check_audio(path, *, seconds)`, `slice_render`, `trim_take`, `best_lag`, `low_band`, `timeline_check` |
@@ -227,25 +227,25 @@ zpkt ableton_live library inventory [--root DIR] [--exports DIR] [--measure] [--
 zpkt ableton_live ab toggle | next | status;  zpkt ableton_live spectrum
 ```
 
-### An instrument with its control panel: `zpkt ableton_live panel`
+### A sound test, an instrument with its knobs: `zpkt ableton_live sound-test`
 
 One command per step, for an agent answering in Zpkt web (or anyone at a shell):
 
 ```bash
-zpkt ableton_live panel params Operator --grep 'wave|filter'     # names, ranges, what Live shows, choices (cached after the first read)
-zpkt ableton_live panel make --spec - <<'JSON'                    # track + instrument + values + riff + render + the blocks to paste
+zpkt ableton_live sound-test params Operator --grep 'wave|filter'     # names, ranges, what Live shows, choices (cached after the first read)
+zpkt ableton_live sound-test make --spec - <<'JSON'                    # track + instrument + values + riff + render + the blocks to paste
 {"name": "funk-bass", "instrument": "Operator", "tempo": 104,
  "params": {"Osc-A Wave": "Saw D", "Filter Freq": "600 Hz", "Filter Res": "45 %"},
  "notes": [["A2", 0, 0.4, 115], ["C3", 1.5, 0.4, 105], ["E3", 3, 0.5, 110]], "beats": 8,
  "controls": [{"param": "Filter Freq", "label": "Cutoff"}, "Filter Res"]}
 JSON
-zpkt ableton_live panel make --spec '{"sound": "saw", "seq": "A B C D", "every": 4}'   # the short form: no parameter names, name made up
-zpkt ableton_live panel apply funk-bass --state '{"values": {"filter_freq": 0.7}}'   # the page's values back in; next version + A/B deck
-zpkt ableton_live panel grid funk-bass --axes '{"cutoff": {"from": "200 Hz", "to": "2 kHz", "steps": 4}}'   # 4 versions in one deck, A B C D
-zpkt ableton_live panel pick funk-bass 1 C                         # keep version C of grid 1 (sets Live; nothing is rendered again)
-zpkt ableton_live panel make --spec '{"name": "buses", "bars": [17, 8], "faders": ["bus-kick", "bus-hats"]}'   # a mix panel: tracks in the set, bars of the arrangement
-zpkt ableton_live song make --spec '{"name": "tune", "tempo": 124, "sections": [{"name": "intro", "bars": 8, "parts": ["funk-bass"]}]}'   # panels' riffs over sections
-zpkt ableton_live panel drop funk-bass                            # delete the track; renders stay
+zpkt ableton_live sound-test make --spec '{"sound": "saw", "seq": "A B C D", "every": 4}'   # the short form: no parameter names, name made up
+zpkt ableton_live sound-test apply funk-bass --state '{"values": {"filter_freq": 0.7}}'   # the page's values back in; next version + A/B deck
+zpkt ableton_live sound-test grid funk-bass --axes '{"cutoff": {"from": "200 Hz", "to": "2 kHz", "steps": 4}}'   # 4 versions in one deck, A B C D
+zpkt ableton_live sound-test pick funk-bass 1 C                         # keep version C of grid 1 (sets Live; nothing is rendered again)
+zpkt ableton_live sound-test make --spec '{"name": "buses", "bars": [17, 8], "faders": ["bus-kick", "bus-hats"]}'   # a mix test: tracks in the set, bars of the arrangement
+zpkt ableton_live song make --spec '{"name": "tune", "tempo": 124, "sections": [{"name": "intro", "bars": 8, "parts": ["funk-bass"]}]}'   # sound tests' riffs over sections
+zpkt ableton_live sound-test drop funk-bass                            # delete the track; renders stay
 ```
 
 `make` adds a track called `panel NAME` at the end of the open set and renders the riff past the end of the

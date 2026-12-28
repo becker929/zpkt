@@ -52,7 +52,7 @@ status, reply = app.render_loop("loop.wav", start=0, length=32)
 | set tempo | `set_tempo(bpm)` | `/live/tempo` | `song.tempo` |
 | transport | `transport("play"/"stop"/"seek"/"loop")` | `/live/transport` | play, stop, seek, loop |
 | state take / put | `state_take()`, `state_put(state)` | `/state/take`, `/state/put` | the mix as data, and back |
-| page apply | `page_apply(name, state=, spec=)` | `/page/apply` | a panel's values, next render |
+| sound test apply | `sound_test_apply(name, state=, spec=)` | `/sound-test/apply` | a sound test's values, next render |
 | describe | `describe(keys)` | `/describe` | kind, range and unit of each control |
 
 Every job takes `expect_set` in its args: the set it is for. If Live has another open, the app answers 409 and sends
@@ -92,8 +92,8 @@ app starts, then the set the app opened (`open_set`), or one a caller named and 
 
 `zpkt ableton_live ...` commands that change Live go through the app. With the app down they stop and say so. `--direct`
 talks to Live itself for repair and warns that the change is not recorded. Commands that only look (`ping`,
-`check`, `describe`, `selection`, `state take`, `state diff`, `device list`, `page lint`, `panel params`, and
+`check`, `describe`, `selection`, `state take`, `state diff`, `device list`, `page lint`, `sound-test params`, and
 `exec` of code that only reads) may run direct. Names, flags, output and exit codes are the same.
 
 `ZPKT_LIVE_VIA=direct` makes every command direct without the warning: the old way, for a program that has not
-moved yet (Zpkt web's `zpkt ableton_live panel` calls, until the app runs beside it).
+moved yet (Zpkt web's `zpkt ableton_live sound-test` calls, until the app runs beside it).

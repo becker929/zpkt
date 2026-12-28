@@ -17,7 +17,7 @@ def reset_set(
 
     This deletes every other track and every clip of the open set, so it refuses a set that has an
     arrangement or more than two tracks unless `force` is given. To add one instrument to a set that
-    is in use, `zpkt ableton_live panel make` does it without touching the rest.
+    is in use, `zpkt ableton_live sound-test make` does it without touching the rest.
     """
     if not force:
         tracks, clips = client.run(
@@ -26,7 +26,7 @@ def reset_set(
         if tracks > 2 or clips:
             raise RuntimeError(
                 f"the open set has {tracks} tracks and {clips} arrangement clips; a reset would delete them. "
-                "Use `zpkt ableton_live panel make` to add an instrument beside them, or pass --force."
+                "Use `zpkt ableton_live sound-test make` to add an instrument beside them, or pass --force."
             )
     code = f"""
 song.stop_playing()

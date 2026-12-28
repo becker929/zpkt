@@ -11,7 +11,7 @@ listens on 127.0.0.1 and turns away a request whose Host is not local. Only /hea
     POST /api/v1/command           {"kind", "args", "approval", "group"} ("who" may be sent; it must be the token's)
     POST /api/v1/live/run          the same, with the kind from the path: live/run, live/read, live/open-set,
     ...                            live/render-loop, live/tempo, live/transport, state/take, state/put,
-                                   page/apply, describe
+                                   sound-test/apply, describe
 
 An agent cannot claim your word: approval "user" from who "agent" is refused here, so no call of an agent moves
 Live. It makes pages (page.draft), with compare states for a change it suggests; the press is yours.
@@ -46,8 +46,9 @@ ROUTES: dict[str, str] = {
     "/live/transport": "live.transport",
     "/state/take": "state.take",
     "/state/put": "state.put",
-    "/panel/apply": "panel.apply",
-    "/page/apply": "panel.apply",  # the older path
+    "/sound-test/apply": "sound_test.apply",
+    "/panel/apply": "sound_test.apply",  # the two older paths
+    "/page/apply": "sound_test.apply",
     "/describe": "describe",
 }
 

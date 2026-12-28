@@ -51,7 +51,7 @@
 {"kind": "render.bounce", "who": "agent", "args": {"what": "kick", "bars": [1, 1]}}
 {"kind": "render.bounce", "who": "agent", "args": {"bars": [1, 2]}}
 {"kind": "monitor.hear", "who": "you", "args": {"hearing": "ref"}}
-{"kind": "panel.apply", "who": "cli", "args": {"name": "p", "out": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw4/test_page_apply_runs_the_panel0", "state": {"a": 1}}}
+{"kind": "sound_test.apply", "who": "cli", "args": {"name": "p", "out": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw4/test_page_apply_runs_the_panel0", "state": {"a": 1}}}
 {"kind": "render.bounce", "who": "you", "args": {"bars": [1, 1]}}
 {"kind": "measurement.read", "who": "agent", "args": {}}
 {"kind": "render.measure", "who": "agent", "args": {}}

@@ -165,7 +165,7 @@ def test_every_command_that_can_change_live_takes_direct():
 
 
 def test_the_app_down_message_for_a_panel_command(app_down):
-    res = invoke("panel", "drop", "x")
+    res = invoke("sound-test", "drop", "x")
     assert res.exit_code == 1 and APP_NOT_RUNNING in res.stderr
 
 

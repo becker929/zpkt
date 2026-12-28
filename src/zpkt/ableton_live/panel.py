@@ -1,12 +1,12 @@
-"""Control panels: one instrument on its own track, a riff, a render, and the knobs to play it with.
+"""Sound tests: one instrument on its own track, a riff, a render, and the knobs to play it with.
 
 `make` does in one command what otherwise takes an agent dozens of `zpkt ableton_live exec` calls: add a MIDI
 track at the end of the open set, load the instrument, set parameters (by raw value, by "50%", or by the
 text Live shows, "800 Hz"), write the riff past the end of the arrangement, render it and print the two
-blocks Zpkt web draws (the audio and the control panel). `apply` takes the panel's values as they come
+blocks Zpkt web draws (the audio and the knobs). `apply` takes the sound test's values as they come
 back from the page, sets them and renders the next version with a before/after deck.
 
-The open set is left as it was apart from the panel's own track: the riff's clip, the render track, the
+The open set is left as it was apart from the sound test's own track: the riff's clip, the render track, the
 tempo, the loop, the start marker, the position, the selection and the arm states are all put back.
 Everything a later `apply` needs is in <out>/<name>.panel.json.
 """
@@ -107,7 +107,7 @@ def _param(catalog: list[dict[str, Any]], name: str) -> dict[str, Any]:
         near = difflib.get_close_matches(str(name), list(by), n=6, cutoff=0.4) or _contains(str(name), list(by))
         raise PanelError(
             f"no parameter {name!r}; close names: {', '.join(near) or 'none'} "
-            "(`zpkt ableton_live panel params NAME --grep WORD` lists them)"
+            "(`zpkt ableton_live sound-test params NAME --grep WORD` lists them)"
         )
     return hit
 
@@ -122,7 +122,7 @@ def _contains(name: str, names: list[str]) -> list[str]:
 
 
 def read_catalog(client: McpTransport, track: str) -> list[dict[str, Any]]:
-    """Every parameter of the panel's instrument: name, range, value, what Live shows, and its choices."""
+    """Every parameter of the sound test's instrument: name, range, value, what Live shows, and its choices."""
     count = client.run(f"result = len({_device(track)}.parameters)")
     out: list[dict[str, Any]] = []
     for a in range(0, int(count), CHUNK):
@@ -296,7 +296,7 @@ result = _item.name
 
 
 def _load(client: McpTransport, track: str, instrument: str, state: dict[str, Any]) -> str:
-    """Add the panel's track at the end and load the instrument on it; return the device's name."""
+    """Add the sound test's track at the end and load the instrument on it; return the device's name."""
     idx = len(state["names"])
     parts = [p.strip().lower() for p in instrument.split("/") if p.strip()]
     # One call: every round trip to Live waits for its next tick, close to a second when Live is in the background.
@@ -336,7 +336,7 @@ def _drop(client: McpTransport, track: str) -> None:
 
 
 def read_file(f: Path, what: str) -> dict[str, Any]:
-    """A panel's or a song's file as zpkt.ableton_live wrote it. A file that is cut short or is not one of ours is an error
+    """A sound test's or a song's file as zpkt.ableton_live wrote it. A file that is cut short or is not one of ours is an error
     the caller can act on, not a crash."""
     try:
         made = json.loads(f.read_text())
@@ -350,7 +350,7 @@ def read_file(f: Path, what: str) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------
-# The control panel's knobs, read from Live
+# The sound test's knobs, read from Live
 
 
 def controls_for(
@@ -463,7 +463,7 @@ def make(
     force: bool = False,
     recorder: Callable[..., str | None] | None = None,
 ) -> str:
-    """Make a panel from a spec and render it; return the text to print."""
+    """Make a sound test from a spec and render it; return the text to print."""
     from zpkt.ableton_live import shape
 
     spec = expand(shape.clean(spec, shape.INSTRUMENT, "the spec"), new=True)
@@ -492,13 +492,13 @@ def make(
     if track in state["names"]:
         if not replace:
             raise PanelError(
-                f"a panel called {name!r} exists: change it with `zpkt ableton_live panel apply {name}`, or pass --replace"
+                f"a sound test called {name!r} exists: change it with `zpkt ableton_live sound-test apply {name}`, or pass --replace"
             )
         aside = track + ASIDE  # the old one stays until the new one has rendered: a spec with a
-        client.run(_rename_code(track, aside))  # mistake in it must not cost the panel it was to replace
+        client.run(_rename_code(track, aside))  # mistake in it must not cost the sound test it was to replace
         state = _state(client)
     unfinished = hold.note(
-        f"the track {track!r} of a panel that was not finished",
+        f"the track {track!r} of a sound test that was not finished",
         _drop_code(track) + ("\n" + _rename_code(aside, track) if aside else ""),
     )
     device = instrument
@@ -539,7 +539,7 @@ def make(
         raise
     hold.forget(unfinished)
     if aside:
-        with contextlib.suppress(Exception):  # the new panel is made; a leftover old track is only clutter
+        with contextlib.suppress(Exception):  # the new sound test is made; a leftover old track is only clutter
             _drop(client, aside)
     panel["renders"].append(_shown_path(out))
     hold.save_json(_file(out_dir, name), panel)
@@ -556,15 +556,15 @@ def apply(
     force: bool = False,
     recorder: Callable[..., str | None] | None = None,
 ) -> str:
-    """Set a panel's values (from the page's Surface state, and/or a spec's changes) and render the next version."""
+    """Set a sound test's values (from the page's Surface state, and/or a spec's changes) and render the next version."""
     f = _file(out_dir, name)
     if not f.exists():
         raise PanelError(
-            f"no panel {name!r} in {out_dir} (expected {f.name}); make it with `zpkt ableton_live panel make`"
+            f"no sound test {name!r} in {out_dir} (expected {f.name}); make it with `zpkt ableton_live sound-test make`"
         )
     from zpkt.ableton_live import shape
 
-    panel = read_file(f, f"panel {name!r}")
+    panel = read_file(f, f"sound test {name!r}")
     spec = expand(shape.clean(spec or {}, shape.INSTRUMENT_CHANGE, "--spec"), new=False)
     state_values = shape.state(state_values)
     track = panel["track"]
@@ -573,7 +573,7 @@ def apply(
         raise PanelError("Live is playing (maybe the user): not rendering; pass --force to stop it")
     if track not in state["names"]:
         raise PanelError(
-            f"the track {track!r} is not in the open set; make the panel again (`zpkt ableton_live panel make --replace`)"
+            f"the track {track!r} is not in the open set; make the sound test again (`zpkt ableton_live sound-test make --replace`)"
         )
     device = panel["device"]
     catalog = _catalog(client, track, device)
@@ -581,7 +581,7 @@ def apply(
     values: dict[str, float] = {}
     for cid, v in ((state_values or {}).get("values", state_values or {})).items():
         c = by_id.get(cid)
-        if c is None or isinstance(v, str):  # the deck's side, or a control this panel does not have
+        if c is None or isinstance(v, str):  # the deck's side, or a control this sound test does not have
             continue
         values[c["param"]] = (
             (c["max"] if v else c["min"]) if isinstance(v, bool) else max(c["min"], min(c["max"], float(v)))
@@ -607,7 +607,7 @@ def apply(
     out = out_dir / f"{name}-{panel['version']}.wav"
     notes = [tuple(n) for n in panel["notes"]]
     failed = hold.note(
-        f"the values of panel {name!r} from before a render that failed", set_code(panel, were) + "result = 'ok'"
+        f"the values of sound test {name!r} from before a render that failed", set_code(panel, were) + "result = 'ok'"
     )
     try:
         result = _render(
@@ -633,7 +633,7 @@ def apply(
 
 
 def drop(client: McpTransport, name: str, out_dir: Path) -> str:
-    """Delete a panel's track from the open set; its renders stay."""
+    """Delete a sound test's track from the open set; its renders stay."""
     track = TRACK_PREFIX + name
     names = client.run("result = [t.name for t in song.tracks]")
     if track not in names:
@@ -666,7 +666,7 @@ def params(client: McpTransport | None, instrument: str, grep: str = "") -> str:
                     raise
                 from zpkt.ableton_live import (
                     mix,
-                )  # not an instrument: an audio effect ("EQ Eight", "Saturator"), for a mix panel's devices
+                )  # not an instrument: an audio effect ("EQ Eight", "Saturator"), for a mix test's devices
 
                 try:
                     mix._add_device(client, track, instrument, instrument)

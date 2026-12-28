@@ -120,10 +120,11 @@ def test_every_tool_has_a_description_a_schema_and_a_unique_name(name):
 
 
 def test_the_older_command_names_and_keys_still_work(asked):
-    from zpkt.app.bus import Command
+    from zpkt.app.bus import RENAMED, Command
 
     bus = asked.rig.desk.bus
-    assert {"desk.state", "state.read", "panel.apply", "page.apply"} <= set(bus.kinds())
+    assert {"desk.state", "state.read", "sound_test.apply"} <= set(bus.kinds())
+    assert {RENAMED[old] for old in ("panel.apply", "page.apply")} == {"sound_test.apply"}
     assert bus.submit(Command("state.read", "agent", {}))[0] == 200
     for key in ("spec", "page"):  # `page` is the older key of page.draft
         code, reply = bus.submit(Command("page.draft", "agent", {key: PAGE}))

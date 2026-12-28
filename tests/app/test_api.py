@@ -342,20 +342,21 @@ def test_render_loop_says_why_an_export_failed(api, monkeypatch):
     assert code == 409 and "export failed" in body["error"]
 
 
-def test_page_apply_says_when_there_is_no_such_panel(api, tmp_path):
-    code, body = api.post("/page/apply", {"args": {"name": "ghost", "out": str(tmp_path)}})
-    assert code == 409 and "no panel 'ghost'" in body["error"]
-    assert api.post("/page/apply", {"args": {"name": "x", "state": [1]}})[0] == 400
+def test_sound_test_apply_says_when_there_is_no_such_sound_test(api, tmp_path):
+    for path in ("/sound-test/apply", "/panel/apply", "/page/apply"):  # its name now, and the two before it
+        code, body = api.post(path, {"args": {"name": "ghost", "out": str(tmp_path)}})
+        assert code == 409 and "no sound test 'ghost'" in body["error"]
+        assert api.post(path, {"args": {"name": "x", "state": [1]}})[0] == 400
 
 
-def test_page_apply_runs_the_panels_apply(api, tmp_path, monkeypatch):
+def test_sound_test_apply_renders_the_next_version(api, tmp_path, monkeypatch):
     from zpkt.ableton_live import panel
 
     (tmp_path / "p.json").write_text("{}")
     monkeypatch.setattr(panel, "_file", lambda out, name: out / "p.json")
     seen = []
     monkeypatch.setattr(panel, "apply", lambda live, name, out, **kw: seen.append((name, kw)) or "applied")
-    code, body = api.post("/page/apply", {"args": {"name": "p", "out": str(tmp_path), "state": {"a": 1}}})
+    code, body = api.post("/sound-test/apply", {"args": {"name": "p", "out": str(tmp_path), "state": {"a": 1}}})
     assert code == 200 and body["text"] == "applied"
     assert seen[0][0] == "p" and seen[0][1]["state_values"] == {"a": 1} and seen[0][1]["force"] is False
 

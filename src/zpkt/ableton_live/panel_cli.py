@@ -1,4 +1,4 @@
-"""`zpkt ableton_live panel ...`: an instrument, a riff, a render and its control panel, in one command each."""
+"""`zpkt ableton_live sound-test ...`: an instrument, a riff, a render and its knobs, in one command each."""
 
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ from zpkt.ableton_live.transport import LiveClient, LiveError, McpTransport
 
 app = typer.Typer(
     no_args_is_help=True,
-    help="""Control panels for Zpkt web: one instrument, a riff, a render, the knobs.
+    help="""Sound tests: one instrument, a riff, a render, the knobs.
 
-  zpkt ableton_live panel make --spec - <<'JSON'
+  zpkt ableton_live sound-test make --spec - <<'JSON'
   {"name": "funk-bass", "instrument": "Operator", "tempo": 104,
    "params": {"Osc-A Wave": "Saw D", "Filter Freq": "600 Hz", "Filter Res": "40%"},
    "notes": [["A1", 0, 0.5, 110], ["C2", 0.75, 0.25, 90], ["E2", 1.5, 0.5, 100]], "beats": 16,
@@ -27,19 +27,19 @@ app = typer.Typer(
   JSON
 
 It adds a track called "panel NAME" to the open set, renders the riff past the end of the arrangement and
-prints the audio block and the control panel block to paste into the answer. `zpkt ableton_live panel params Operator
+prints the audio block and the knobs' block to paste into the answer. `zpkt ableton_live sound-test params Operator
 --grep filter` lists parameter names, ranges and choices.
 
-A mix panel is the same thing over tracks already in the set, heard on bars of the arrangement:
+A mix test is the same thing over tracks already in the set, heard on bars of the arrangement:
 
-  zpkt ableton_live panel make --spec '{"name": "buses", "bars": [17, 8], "faders": ["bus-kick", "bus-hats"],
+  zpkt ableton_live sound-test make --spec '{"name": "buses", "bars": [17, 8], "faders": ["bus-kick", "bus-hats"],
     "devices": [{"track": "bus-kick", "device": "Saturator", "params": {"Drive": "6 dB"}, "controls": ["Drive"]}]}'
 
-Several versions at once, for either kind: `zpkt ableton_live panel grid NAME --axes '{"cutoff": {"steps": 4}}'` renders
-each one in Live and prints one deck (A, B, C, ...); `zpkt ableton_live panel pick NAME 1 C` keeps one.""",
+Several versions at once, for either kind: `zpkt ableton_live sound-test grid NAME --axes '{"cutoff": {"steps": 4}}'` renders
+each one in Live and prints one deck (A, B, C, ...); `zpkt ableton_live sound-test pick NAME 1 C` keeps one.""",
 )
 
-OUT = typer.Option(Path("renders"), "--out", help="Folder for the renders and the panel's file.")
+OUT = typer.Option(Path("renders"), "--out", help="Folder for the renders and the sound test's file.")
 FORCE = typer.Option(False, "--force", help="Render even if Live is playing (stops it).")
 
 
@@ -62,8 +62,8 @@ def _run(fn: Callable[..., Any], client: McpTransport, *args: Any, what: str = "
     from zpkt.ableton_live import hold
 
     what = what or f"zpkt.ableton_live {fn.__module__.rsplit('.', 1)[-1]} {fn.__name__}".replace(
-        "zpkt ableton_live versions", "zpkt ableton_live panel"
-    ).replace("zpkt ableton_live mix", "zpkt ableton_live panel")
+        "zpkt ableton_live versions", "zpkt ableton_live sound-test"
+    ).replace("zpkt ableton_live mix", "zpkt ableton_live sound-test")
     try:
         with hold.using_live(what, client=client) as put_back:
             for line in put_back:
@@ -103,15 +103,15 @@ def inside(exc: BaseException) -> str:
 
 @app.command()
 def make(
-    spec: str = typer.Option(..., "--spec", help="The panel as JSON: the text itself, @FILE, or - for stdin."),
-    replace: bool = typer.Option(False, "--replace", help="Replace the panel of the same name."),
+    spec: str = typer.Option(..., "--spec", help="The sound test as JSON: the text itself, @FILE, or - for stdin."),
+    replace: bool = typer.Option(False, "--replace", help="Replace the sound test of the same name."),
     out: Path = OUT,
     force: bool = FORCE,
     direct: bool = DIRECT,
     host: str = HOST,
     port: int | None = PORT,
 ) -> None:
-    """Load the instrument on a new track, set it, render the riff, print the audio and control panel blocks.
+    """Load the instrument on a new track, set it, render the riff, print the blocks for the audio and the knobs.
 
     The short form needs no parameter names: {"sound": "saw", "seq": "A B C D", "every": 4} is a saw playing
     one note on each downbeat. sound: saw, square, sine, triangle, noise, or pad / strings (layered saws that swell; chords are held) (an Operator with cutoff, resonance,
@@ -124,7 +124,7 @@ def make(
     bar) with rhythm (staccato-16ths, eighths, quarters, offbeats, whole, or beat offsets "0,0.75,1.5"), beats,
     tempo (only for the render), tail, controls (parameter names, or {param, label}), title.
 
-    Only a device's parameters can be set: what `zpkt ableton_live panel params NAME` lists. A sample or a wavetable is
+    Only a device's parameters can be set: what `zpkt ableton_live sound-test params NAME` lists. A sample or a wavetable is
     chosen by loading a preset as the instrument ("Wavetable/Basic Saw").
     """
     data = _json(spec, "--spec")
@@ -144,7 +144,7 @@ def make(
 
 @app.command()
 def apply(
-    name: str = typer.Argument(..., help="The panel's name."),
+    name: str = typer.Argument(..., help="The sound test's name."),
     state: str = typer.Option(
         None, "--state", help="The Surface state from the page (or its values), as JSON, @FILE or -."
     ),
@@ -157,24 +157,24 @@ def apply(
     host: str = HOST,
     port: int | None = PORT,
 ) -> None:
-    """Set the panel's values, render the next version, print it with a before/after deck."""
+    """Set the sound test's values, render the next version, print it with a before/after deck."""
     from zpkt.ableton_live import mix
 
     values, changes = _json(state, "--state"), _json(spec, "--spec")
 
     def apply(
         client: McpTransport,
-    ) -> str:  # the panel's file is read once Live is held: another apply may be writing it
+    ) -> str:  # the sound test's file is read once Live is held: another apply may be writing it
         made = _made(out, name)
         if made and made.get("kind") == "mix":
             return mix.apply(client, made, out, state_values=values, spec=changes, force=force)
         return panel.apply(client, name, out, state_values=values, spec=changes, force=force)
 
-    _run(apply, connect(LiveClient, host, port, direct=direct, keep=True), what="zpkt ableton_live panel apply")
+    _run(apply, connect(LiveClient, host, port, direct=direct, keep=True), what="zpkt ableton_live sound-test apply")
 
 
 def _made(out: Path, name: str) -> dict[str, Any] | None:
-    """The panel's file, if it is there and whole (a cut-short or foreign file reads as no panel)."""
+    """The sound test's file, if it is there and whole (a cut-short or foreign file reads as no sound test)."""
     try:
         made = json.loads(panel._file(out, name).read_text())
     except (OSError, ValueError):
@@ -184,7 +184,7 @@ def _made(out: Path, name: str) -> dict[str, Any] | None:
 
 @app.command()
 def grid(
-    name: str = typer.Argument(..., help="The panel's name."),
+    name: str = typer.Argument(..., help="The sound test's name."),
     axes: str = typer.Option(
         ...,
         "--axes",
@@ -202,7 +202,7 @@ def grid(
     """Render every combination (2 to 16 versions) and print them as one deck, A, B, C, ..., to hear side by side.
 
     One or two controls, by id, label or parameter name. A number is the raw value; text is what Live shows.
-    Without from/to, the whole range. The panel's own values do not move until `zpkt ableton_live panel pick`.
+    Without from/to, the whole range. The sound test's own values do not move until `zpkt ableton_live sound-test pick`.
     """
     from zpkt.ableton_live import versions
 
@@ -223,7 +223,7 @@ def grid(
 
 @app.command()
 def pick(
-    name: str = typer.Argument(..., help="The panel's name."),
+    name: str = typer.Argument(..., help="The sound test's name."),
     grid_id: int = typer.Argument(..., help="Which grid (its number)."),
     letter: str = typer.Argument(..., help="Which version: A, B, C, ..."),
     out: Path = OUT,
@@ -232,7 +232,7 @@ def pick(
     host: str = HOST,
     port: int | None = PORT,
 ) -> None:
-    """Make one version of a grid the panel's values, in Live too. Nothing is rendered again."""
+    """Make one version of a grid the sound test's values, in Live too. Nothing is rendered again."""
     from zpkt.ableton_live import versions
 
     _run(
@@ -260,30 +260,30 @@ def params(
 
 @app.command()
 def drop(
-    name: str = typer.Argument(..., help="The panel's name."),
+    name: str = typer.Argument(..., help="The sound test's name."),
     out: Path = OUT,
     direct: bool = DIRECT,
     host: str = HOST,
     port: int | None = PORT,
 ) -> None:
-    """Delete the panel's track from the open set. Its renders stay."""
+    """Delete the sound test's track from the open set. Its renders stay."""
     from zpkt.ableton_live import mix
 
     def drop(client: McpTransport) -> str:
         made = _made(out, name)
         return mix.drop(client, made, out) if made and made.get("kind") == "mix" else panel.drop(client, name, out)
 
-    _run(drop, connect(LiveClient, host, port, direct=direct, keep=True), what="zpkt ableton_live panel drop")
+    _run(drop, connect(LiveClient, host, port, direct=direct, keep=True), what="zpkt ableton_live sound-test drop")
 
 
 song_app = typer.Typer(
     no_args_is_help=True,
-    help="""A song from panels: each panel's riff looped over the sections it plays in.
+    help="""A song from sound tests: each sound test's riff looped over the sections it plays in.
 
   zpkt ableton_live song make --spec '{"name": "night-drive", "tempo": 124, "sections": [
     {"name": "intro", "bars": 8, "parts": ["nd-pad"]}, {"name": "drop", "bars": 16, "parts": ["nd-pad", "nd-bass"]}]}'
 
-The clips go past the end of the arrangement and stay until `zpkt ableton_live song drop`, so a mix panel can render bars
+The clips go past the end of the arrangement and stay until `zpkt ableton_live song drop`, so a mix test can render bars
 of the song ({"song": "night-drive", "bars": [9, 8], "faders": ["panel nd-pad", "panel nd-bass"]}).""",
 )
 
@@ -293,7 +293,7 @@ def song_make(
     spec: str = typer.Option(
         ...,
         "--spec",
-        help="The song as JSON, @FILE or -: name, tempo, sections [{name, bars, parts: [panel names]}], tail.",
+        help="The song as JSON, @FILE or -: name, tempo, sections [{name, bars, parts: [sound test names]}], tail.",
     ),
     out: Path = OUT,
     force: bool = FORCE,
@@ -319,7 +319,7 @@ def song_render(
     host: str = HOST,
     port: int | None = PORT,
 ) -> None:
-    """Render the song again as it now stands (after its panels or its mix changed)."""
+    """Render the song again as it now stands (after its sound tests or its mix changed)."""
     from zpkt.ableton_live import song
 
     _run(song.render, connect(LiveClient, host, port, direct=direct, keep=True), name, out, force=force)
@@ -333,7 +333,7 @@ def song_drop(
     host: str = HOST,
     port: int | None = PORT,
 ) -> None:
-    """Delete the song's clips from the arrangement. Its panels' tracks and its renders stay."""
+    """Delete the song's clips from the arrangement. Its sound tests' tracks and its renders stay."""
     from zpkt.ableton_live import song
 
     _run(song.drop, connect(LiveClient, host, port, direct=direct, keep=True), name, out)

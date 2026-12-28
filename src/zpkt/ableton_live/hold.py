@@ -267,7 +267,7 @@ def replay(client: McpTransport) -> list[str]:
 
 
 def save_json(path: Path, data: Any) -> None:
-    """Write a panel's or a song's file whole or not at all (a cut-short file reads as no panel)."""
+    """Write a sound test's or a song's file whole or not at all (a cut-short file reads as no sound test)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data))

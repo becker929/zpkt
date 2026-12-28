@@ -6,6 +6,7 @@ One word for one thing, on the screens, in the commands and in the docs. Anthony
 | Word | What it means | The old word |
 |---|---|---|
 | **page** | A set of up to 24 controls, on the app's Desk and on the MiniLab. | surface |
+| **sound test** | One instrument on a test track, with a riff and the knobs to play it with. Over the set's own tracks: a mix test. | panel |
 
 An old command still works. It is the same command under its old name, and the help no longer lists it.
 
@@ -13,3 +14,5 @@ An old word stays where changing it would break something that is already saved:
 
 - **surface**: the folder `<sets_dir>/surfaces/`, the files in it, and the old desk's routes (`/api/surface/...`).
   The code that reads those files keeps the word too (`zpkt.app.surfaces`).
+- **panel**: a sound test's track in Live (`panel NAME`), its file (`NAME.panel.json`) and the first line it prints,
+  which Zpkt web reads. Saved songs name those tracks. The modules keep the word too (`zpkt.ableton_live.panel`).

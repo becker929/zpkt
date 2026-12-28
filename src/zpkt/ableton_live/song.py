@@ -1,10 +1,10 @@
-"""A song from panels: each panel's riff, looped over the sections it plays in, laid out in the arrangement.
+"""A song from sound tests: each sound test's riff, looped over the sections it plays in, laid out in the arrangement.
 
     zpkt ableton_live song make --spec '{"name": "night-drive", "tempo": 124, "sections": [
         {"name": "intro", "bars": 8, "parts": ["nd-pad"]},
         {"name": "drop", "bars": 16, "parts": ["nd-pad", "nd-bass", "nd-kick"]}]}'
 
-The clips go past the end of whatever is already in the set, stay there (so mix panels can render bars of the
+The clips go past the end of whatever is already in the set, stay there (so mix tests can render bars of the
 song: {"song": "night-drive", "bars": [9, 8], ...}), and are deleted by `zpkt ableton_live song drop`. Rendered in Live,
 through Main, in real time.
 """
@@ -31,7 +31,7 @@ def _file(out_dir: Path, name: str) -> Path:
 def layout(
     spec: dict[str, Any], panels: dict[str, dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], dict[str, list[tuple[float, float, list[Any]]]], float]:
-    """Sections with their start beats, and per panel the runs it plays: (start, length, notes), in beats from the song's start."""
+    """Sections with their start beats, and per sound test the runs it plays: (start, length, notes), in beats from the song's start."""
     sections: list[dict[str, Any]] = []
     at = 0.0
     for i, s in enumerate(spec.get("sections") or []):
@@ -42,12 +42,12 @@ def layout(
         for p in parts:
             if p not in panels:
                 raise P.PanelError(
-                    f"section {i + 1} plays {p!r}, which is not an instrument panel here; panels: {', '.join(panels) or 'none'}"
+                    f"section {i + 1} plays {p!r}, which is not a sound test of an instrument here; sound tests: {', '.join(panels) or 'none'}"
                 )
         sections.append({"name": str(s.get("name") or f"part {i + 1}"), "bars": bars, "start": at, "parts": parts})
         at += bars * 4.0
     if not sections:
-        raise P.PanelError('a song needs "sections": [{"name", "bars", "parts": [panel names]}, ...]')
+        raise P.PanelError('a song needs "sections": [{"name", "bars", "parts": [sound test names]}, ...]')
     if at / 4 > BARS_MAX:
         raise P.PanelError(f"a song is at most {BARS_MAX} bars (it renders in real time); this one is {at / 4:g}")
     runs: dict[str, list[tuple[float, float, list[Any]]]] = {}
@@ -133,7 +133,7 @@ def _text(song: dict[str, Any], result: dict[str, Any]) -> str:
     ]
     if result["peak_dbfs"] > -0.3:
         lines.append(
-            "WARNING: the render reaches full scale. Turn the parts down (a mix panel with their faders) and render again."
+            "WARNING: the render reaches full scale. Turn the parts down (a mix test with their faders) and render again."
         )
     lines += [
         "Paste this block into your answer as it is:",
@@ -142,7 +142,7 @@ def _text(song: dict[str, Any], result: dict[str, Any]) -> str:
         song["renders"][-1],
         "```",
         "",
-        f'To balance it: zpkt ableton_live panel make --spec \'{{"name": "{song["name"]}-mix", "song": "{song["name"]}", "bars": [1, 8], '
+        f'To balance it: zpkt ableton_live sound-test make --spec \'{{"name": "{song["name"]}-mix", "song": "{song["name"]}", "bars": [1, 8], '
         f'"faders": ["panel NAME", ...]}}\', then `zpkt ableton_live song render {song["name"]}`.',
     ]
     return "\n".join(lines)
@@ -166,7 +166,7 @@ def make(
     for p in wanted:
         f = P._file(out_dir, p)
         if f.exists():
-            d = P.read_file(f, f"panel {p!r}")
+            d = P.read_file(f, f"sound test {p!r}")
             if d.get("kind") != "mix":
                 panels[p] = d
     sections, runs, total = layout(spec, panels)
@@ -176,7 +176,7 @@ def make(
         raise P.PanelError("Live is playing (maybe the user): not rendering; pass --force to stop it")
     for made in panels.values():
         if made["track"] not in state["names"]:
-            raise P.PanelError(f"the track {made['track']!r} is not in the open set; make that panel again")
+            raise P.PanelError(f"the track {made['track']!r} is not in the open set; make that sound test again")
     tempo = float(spec.get("tempo") or state["tempo"])
     lead = P.lead_beats(tempo)
     start = (int(state["end"] / 4) + 4) * 4.0 + math.ceil(lead / 4) * 4.0
@@ -225,7 +225,7 @@ def render(
     force: bool = False,
     recorder: Callable[..., str | None] | None = None,
 ) -> str:
-    """Render the song again as it now stands in the set (after its panels or its mix changed)."""
+    """Render the song again as it now stands in the set (after its sound tests or its mix changed)."""
     from zpkt.ableton_live.mix import song_of
 
     song = song_of(out_dir, name)
@@ -241,7 +241,7 @@ def render(
 
 
 def drop(client: McpTransport, name: str, out_dir: Path) -> str:
-    """Delete the song's clips from the arrangement; its panels' tracks and its renders stay."""
+    """Delete the song's clips from the arrangement; its sound tests' tracks and its renders stay."""
     _clear(client, name)
     _file(out_dir, name).unlink(missing_ok=True)
     return f"deleted the clips of the song {name!r}; its renders stay"

@@ -151,7 +151,7 @@ You should see: an `ERROR:` line that says an agent changes Live only through th
 still prints `160.0`.
 
 **17. [auto] `zpkt ableton_live` from any folder.** `cd /tmp && ~/Desktop/zpkt-upgrade/zpkt ableton_live --help; cd -`
-You should see: the usage, listing `live`, `panel`, `song`, `rig`, `kit` and the rest.
+You should see: the usage, listing `live`, `sound-test`, `song`, `rig`, `kit` and the rest.
 
 **18. [auto] The skill's doctor.** `bash agent/skills/ableton-live-control/scripts/doctor.sh`
 You should see: `[ok] Live process running` and `[ok] Path B MCP reachable (TCP 16619); LOM round-trip OK`, exit 0.
@@ -249,12 +249,12 @@ You should see: `N values in A (HW002_121_pp_walk.als), 0 differ in B (HW002_121
 Live must be stopped (not playing). Work in a scratch folder: `mkdir -p ~/_agent_scratch/walk && cd ~/_agent_scratch/walk`.
 `H=~/Desktop/zpkt-upgrade/zpkt ableton_live` saves typing.
 
-**36. [auto] Parameters.** `$H panel params Operator --grep 'wave|filter'`
+**36. [auto] Parameters.** `$H sound-test params Operator --grep 'wave|filter'`
 You should see: Operator's wave and filter parameters, with ranges and what Live shows.
 
-**37. [auto] Make a panel.**
+**37. [auto] Make a sound test.**
 ```bash
-$H panel make --spec - > panel.out <<'JSON'
+$H sound-test make --spec - > panel.out <<'JSON'
 {"name": "walk-bass", "instrument": "Operator", "tempo": 104,
  "params": {"Osc-A Wave": "Saw D", "Filter Freq": "600 Hz", "Filter Res": "45 %"},
  "notes": [["A2", 0, 0.4, 115], ["C3", 1.5, 0.4, 105], ["E3", 3, 0.5, 110]], "beats": 8,
@@ -271,10 +271,10 @@ node --input-type=module -e "import {readFileSync} from 'node:fs'; import {panel
 ```
 You should see: `panel walk-bass v1`, not `NOT PARSED`.
 
-**39. [auto] A grid.** `$H panel grid walk-bass --axes '{"cutoff": {"from": "200 Hz", "to": "2 kHz", "steps": 4}}'`
+**39. [auto] A grid.** `$H sound-test grid walk-bass --axes '{"cutoff": {"from": "200 Hz", "to": "2 kHz", "steps": 4}}'`
 You should see: a `grid …` line and one audio deck with versions A, B, C and D.
 
-**40. [auto] Pick one.** `$H panel pick walk-bass 1 C`
+**40. [auto] Pick one.** `$H sound-test pick walk-bass 1 C`
 You should see: `picked …`. Live's Filter Freq takes version C's value. Nothing renders again.
 
 **41. [gui] In Zpkt web, with the upgraded `zpkt ableton_live`.**
@@ -284,7 +284,7 @@ In Zpkt web on the phone, ask for a short saw bass with a cutoff knob.
 You should see: a card with knobs and an A/B deck. It plays. Turning a knob and pressing Render gives the next
 version. Afterwards put the link back: `ln -sfn ~/Desktop/zpkt-main/zpkt ableton_live ~/.local/bin/hands`.
 
-**42. [auto] Drop it.** `$H panel drop walk-bass` (and any panel step 41 made)
+**42. [auto] Drop it.** `$H sound-test drop walk-bass` (and any sound test step 41 made)
 You should see: the `panel walk-bass` track is gone. The renders stay in `renders/`.
 
 ## Part 6. zpkt audio: measure and analyze
