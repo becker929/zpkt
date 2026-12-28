@@ -76,6 +76,7 @@ def test_lives_clips_against_the_trees():
     assert "warped" in mc.differs([{**want[0], "warp": 8.0}], have)
 
 
+@pytest.mark.browser  # it opens a WebKit of its own
 def test_check_moves_makes_a_piece_and_leaves_nothing(coll, api):  # noqa: F811
     pytest.importorskip("playwright.sync_api")
     said = []

@@ -9,8 +9,6 @@ import pytest
 
 from zpkt.ableton_live.transport import LiveError
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 TABS = """() => [...document.querySelectorAll('#tabs > *')].map(e => { const r = e.getBoundingClientRect();
   return {t: e.dataset.t, text: e.textContent.trim(), tag: e.tagName, on: e.classList.contains('on'),
           w: Math.round(r.width), h: Math.round(r.height), inside: r.left >= 0 && r.right <= innerWidth + 0.5,
@@ -21,17 +19,6 @@ PENDING = """() => ({waiting: [...document.querySelectorAll('button.is-waiting')
   opacity: +getComputedStyle(document.querySelector('#desk [data-stale]')).opacity,
   line: getComputedStyle(document.querySelector('#main'), '::before').opacity,
   page: zpkt.S.state.page, slow: document.querySelector('#slow').hidden ? '' : document.querySelector('#slow').innerText})"""
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def open_app(browser, rig, width: int = 390, path: str = "/app/"):

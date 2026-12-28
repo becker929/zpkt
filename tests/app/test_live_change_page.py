@@ -3,24 +3,9 @@ much, and one Undo that takes the whole batch back. Skipped when playwright or i
 
 from __future__ import annotations
 
-import pytest
-
 from tests.app.test_desk_touch import open_lead
 from tests.app.test_live_change import BATCH, KICK, names, no_waiting  # noqa: F401  (the fixture)
 from zpkt.app.bus import Command
-
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def test_a_batch_is_one_history_row_with_who_why_and_a_count_and_one_undo(browser, rig):

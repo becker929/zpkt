@@ -8,8 +8,6 @@ import pytest
 from tests.app.conftest import wait_for
 from tests.app.test_listen import listening  # noqa: F401  (the fixture)
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 ADD = """() => {
   if (!document.getElementById('listen')) {   // the shell has the span once the tracks are merged
     const s = document.createElement('span'); s.id = 'listen';
@@ -21,17 +19,11 @@ ADD = """() => {
 
 
 @pytest.fixture()
-def page(listening):  # noqa: F811
-    with playwright_sync.sync_playwright() as p:
-        try:
-            browser = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        pg = browser.new_page(viewport={"width": 375, "height": 800})
-        pg.goto(listening.rig.url + "/app/")
-        pg.wait_for_selector("#hbot")
-        yield pg
-        browser.close()
+def page(listening, browser):  # noqa: F811
+    pg = browser.new_page(viewport={"width": 375, "height": 800})
+    pg.goto(listening.rig.url + "/app/")
+    pg.wait_for_selector("#hbot")
+    yield pg
 
 
 def test_a_tap_starts_the_sound_and_a_second_tap_stops_it(listening, page):  # noqa: F811
@@ -128,23 +120,15 @@ def test_unavailable_shows_the_reason_in_plain_words_on_a_tap(listening, page): 
     assert listening.source.streams == []
 
 
-def test_without_the_adapter_the_script_draws_nothing_and_breaks_nothing(rig):
-    with playwright_sync.sync_playwright() as p:
-        try:
-            browser = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        pg = browser.new_page()
-        errors: list[str] = []
-        pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.goto(rig.url + "/app/")
-        pg.wait_for_selector("#hbot")
-        from zpkt.app.listen.routes import SCRIPT
+def test_without_the_adapter_the_script_draws_nothing_and_breaks_nothing(rig, browser):
+    pg = browser.new_page()
+    errors: list[str] = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(rig.url + "/app/")
+    pg.wait_for_selector("#hbot")
+    from zpkt.app.listen.routes import SCRIPT
 
-        pg.evaluate(
-            "() => { const s = document.createElement('span'); s.id = 'listen'; document.body.appendChild(s); }"
-        )
-        pg.add_script_tag(content=SCRIPT.read_text(), type="module")
-        pg.wait_for_function("window.zpktListen && document.querySelector('#listen').children.length === 0")
-        browser.close()
+    pg.evaluate("() => { const s = document.createElement('span'); s.id = 'listen'; document.body.appendChild(s); }")
+    pg.add_script_tag(content=SCRIPT.read_text(), type="module")
+    pg.wait_for_function("window.zpktListen && document.querySelector('#listen').children.length === 0")
     assert errors == []

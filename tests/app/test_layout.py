@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import pytest
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 WIDTHS = [360, 390, 768, 1200, 1600]
 
 # Every visible control of /app/, as {tag, w, h, min}; plus the page's own overflow and the widest control card.
@@ -55,17 +53,6 @@ OLD_MEASURE = """() => {
           narrow: [...document.querySelectorAll('.knobs .ctl, .faders .ctl, .pads .ctl, .knobs, .faders, .ctl')]
             .filter(vis).map(e => [e.className, Math.round(e.getBoundingClientRect().width)]).filter(x => x[1] < 44)};
 }"""
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def open_app(browser, rig, width: int, path: str = "/app/", wait: str = ".ctl .w"):

@@ -10,7 +10,6 @@ from tests.app.test_ask_tab import FITS, chat, open_app, send, text
 from zpkt.ableton_live import chain, newtrack
 from zpkt.app.ask.testing import Call
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
 EMOJI = r"/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u"
 NO_PAGE_SCROLL = "document.documentElement.scrollHeight <= innerHeight && document.body.scrollHeight <= innerHeight"
 BROADER = {
@@ -32,17 +31,6 @@ HALVE = {
 def no_waiting(monkeypatch):
     monkeypatch.setattr(chain.time, "sleep", lambda s: None)
     monkeypatch.setattr(newtrack.time, "sleep", lambda s: None)
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def test_the_card_offers_always_and_says_what_it_kept(asked, browser):

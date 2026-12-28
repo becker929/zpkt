@@ -8,8 +8,6 @@ import pytest
 from tests.app.conftest import wait_for
 from zpkt.ableton_live import steps
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 PHONE = {"width": 375, "height": 812}
 DESKTOP = {"width": 1200, "height": 800}
 KICK, SNARE = 36, 38
@@ -18,17 +16,6 @@ KICK, SNARE = 36, 38
 @pytest.fixture(autouse=True)
 def no_waiting(monkeypatch):
     monkeypatch.setattr(steps.time, "sleep", lambda s: None)
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def song(browser, rig, viewport=PHONE):
@@ -124,7 +111,7 @@ def test_a_drum_track_from_the_picker_then_taps_on_pads_are_notes_in_live(browse
     # close: the lanes again, with a lane for the drum track and its region; the strip has the Steps key
     pg.locator('#steps [data-st="close"]').click()
     pg.wait_for_selector('#lanes .lane[data-name="Drums"] .rg')
-    assert pg.locator("#songnew").inner_text() == ""  # the set has a MIDI track now
+    assert pg.locator("#songnew [data-st]").count() == 0  # the set has a MIDI track now
     assert pg.locator("#songsel .sn").inner_text() == "Drums"
     steps_key = pg.locator('#songsel [data-st="open"]')
     assert steps_key.bounding_box()["height"] >= 43.9
@@ -537,7 +524,7 @@ def test_a_kit_of_sixteen_sounds_shows_a_part_at_a_time_and_every_sound_is_a_ste
     lane = pg.locator('#lanes .lane[data-name="Big"]')  # an empty MIDI track has a lane
     assert lane.locator(".rg").count() == 0
     lane.locator(".tr").click()
-    assert pg.locator("#songnew").inner_text() == ""  # the set has a MIDI track: no key to make one
+    assert pg.locator("#songnew [data-st]").count() == 0  # the set has a MIDI track: no key to make one
     pg.locator('#songsel [data-st="open"]').click()
     pg.wait_for_selector("#steps .st-pad:not([disabled])")
     shown = pg.locator("#st-ov .st-row:visible .n").all_inner_texts()

@@ -10,23 +10,10 @@ from tests.app.conftest import wait_for
 from tests.app.test_zero_scroll import SCROLLERS
 from zpkt.app.bus import Command
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 SPEC = {
     "title": "Kick: level",
     "groups": [{"name": "g", "controls": [{"target": "Kick bus/volume"}, {"target": "Kick bus/mute"}]}],
 }
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def units(rig, archived=False):

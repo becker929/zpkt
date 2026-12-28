@@ -16,23 +16,10 @@ from tests.app.conftest import osc_spec, wait_for
 from zpkt.ableton_live import meter
 from zpkt.app.bus import Command
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 VOL, RATIO, GAIN = "Kick bus/volume", "Kick bus/desk Glue/Ratio", "Kick bus/desk EQ/1 Gain A"
 SPEC = {"title": "Lead", "groups": [{"name": "g", "controls": [
     {"target": VOL, "label": "Level"}, {"target": GAIN, "label": "Tone"}, {"target": RATIO, "label": "Grit"},
     {"target": "Kick bus/mute", "label": "Space"}]}]}  # fmt: skip
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def open_lead(browser, rig, width=1200, height=800):
@@ -329,7 +316,7 @@ def test_a_checkpoint_is_named_saved_at_once_and_can_be_gone_back_to(browser, ri
     pg.click("#hver")  # no name typed: the date and time, shown as one
     stamp = r"^\d{1,2} [A-Z][a-z]{2}, \d\d:\d\d$"  # the rows are paged: the newest is the first of the first part
     pg.wait_for_function(f"/{stamp}/.test(document.querySelector('#hrows .he.cp:not(.saving) .ht')?.innerText || '')")
-    label = pg.locator("#hrows .he.cp .ht").first.inner_text()
+    label = pg.locator("#hrows .he.cp:not(.saving) .ht").first.inner_text()
     assert re.fullmatch(r"\d{1,2} [A-Z][a-z]{2}, \d\d:\d\d", label), label  # "25 Nov, 17:15"
     assert pg.errors == []  # type: ignore[attr-defined]
 
