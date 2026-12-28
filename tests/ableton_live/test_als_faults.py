@@ -120,4 +120,5 @@ def test_the_top_of_the_newest_crash_report(tmp_path, monkeypatch):
     assert shown[0] == "Live-2.ips: Live 12, 2026-12-28 11:30:00"
     assert "EXC_BAD_ACCESS SIGSEGV" in shown and "thread 1 Main" in shown
     assert shown[-2:] == ["  Live  load()", "  Some Plugin  0xff"]
-    assert CliRunner().invoke(app, ["als", "crash", "--all"]).stdout.split() == ["Live-2.ips", "Live-1.ips"]
+    every = CliRunner().invoke(app, ["als", "crash", "--all"]).stdout.splitlines()
+    assert every == [f"Live-{n}.ips: 12, Live load() < Some Plugin 0xff" for n in (2, 1)]  # the same place both times

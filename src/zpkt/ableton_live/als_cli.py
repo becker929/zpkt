@@ -31,7 +31,7 @@ def als_check(
 
 @app.command("crash")
 def als_crash(
-    every: bool = typer.Option(False, "--all", help="List every report of Live's, not what the newest one says."),
+    every: bool = typer.Option(False, "--all", help="A line for every report: when, and where in Live it was."),
     as_json: bool = typer.Option(False, "--json", help="Print the result as JSON."),
 ) -> None:
     """The start of Live's latest crash report: what went wrong and where. Reads a file; Live is not touched."""
@@ -41,7 +41,7 @@ def als_crash(
     if not found:
         print(json.dumps([]) if as_json else "no crash report of Live's on this Mac")
         return
-    lines = [f.name for f in found] if every else crash.top(found[0])
+    lines = [crash.line(f) for f in found] if every else crash.top(found[0])
     print(json.dumps(lines) if as_json else "\n".join(lines))
 
 

@@ -1,7 +1,7 @@
 """The start of the latest crash report macOS wrote about Live: what went wrong, on which thread, and where.
 
     zpkt ableton_live als crash          # the newest report
-    zpkt ableton_live als crash --all    # when each report was written
+    zpkt ableton_live als crash --all    # a line for each: when, and where in Live (the same place, the same crash)
 
 A report (`.ips`) is two JSON documents: a line about the app, then the crash. Only the thread that failed is shown.
 Nothing is sent anywhere.
@@ -24,10 +24,32 @@ def reports(folder: Path | None = None) -> list[Path]:
     return sorted(found, key=lambda f: f.stat().st_mtime, reverse=True)
 
 
-def top(file: Path, frames: int = FRAMES) -> list[str]:
+def _read(file: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     head, _line, rest = file.read_text(errors="replace").partition("\n")
-    app, body = json.loads(head), json.loads(rest)
-    images: list[dict[str, Any]] = body.get("usedImages", [])
+    return json.loads(head), json.loads(rest)
+
+
+def _thread(body: dict[str, Any]) -> dict[str, Any]:
+    at, threads = body.get("faultingThread"), body.get("threads", [])
+    return threads[at] if isinstance(at, int) and at < len(threads) else {}
+
+
+def _where(body: dict[str, Any], frame: dict[str, Any]) -> tuple[str, str]:
+    """(what the code is part of, the place in it)"""
+    index, images = frame.get("imageIndex", -1), body.get("usedImages", [])
+    image = images[index].get("name", "?") if 0 <= index < len(images) else "?"
+    return image, frame.get("symbol") or hex(frame.get("imageOffset", 0))
+
+
+def line(file: Path, frames: int = 4) -> str:
+    """One report in a line. Two of the same version of Live with the same places are the same crash."""
+    app, body = _read(file)
+    places = " < ".join(" ".join(_where(body, f)) for f in _thread(body).get("frames", [])[:frames])
+    return f"{file.name}: {app.get('app_version', '?')}, {places or 'no thread is named'}"
+
+
+def top(file: Path, frames: int = FRAMES) -> list[str]:
+    app, body = _read(file)
     out = [f"{file.name}: {app.get('app_name', '?')} {app.get('app_version', '?')}, {body.get('captureTime', '?')}"]
     if body.get("procLaunch"):
         out.append(f"started {body['procLaunch']}")
@@ -37,17 +59,12 @@ def top(file: Path, frames: int = FRAMES) -> list[str]:
         out.append(f"ended by {ended.get('namespace', '?')}: {ended['indicator']}")
     for source, lines in body.get("asi", {}).items():  # what the program itself said last
         out += [f"{source}: {line}" for line in lines]
-    at = body.get("faultingThread")
-    threads = body.get("threads", [])
-    thread = threads[at] if isinstance(at, int) and at < len(threads) else {}
-    out.append(f"thread {at} {thread.get('name') or thread.get('queue') or ''}".rstrip())
+    thread = _thread(body)
+    out.append(f"thread {body.get('faultingThread')} {thread.get('name') or thread.get('queue') or ''}".rstrip())
     stacks = [("thrown at", body.get("lastExceptionBacktrace", [])), ("", thread.get("frames", []))]
     for title, stack in stacks:
         if stack and title:
             out.append(title)
         for frame in stack[:frames]:
-            index = frame.get("imageIndex", -1)
-            image = images[index].get("name", "?") if 0 <= index < len(images) else "?"
-            where = frame.get("symbol") or hex(frame.get("imageOffset", 0))
-            out.append(f"  {image}  {where}"[:160])
+            out.append("  " + "  ".join(_where(body, frame))[:160])
     return out

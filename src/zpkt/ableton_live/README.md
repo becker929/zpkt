@@ -27,7 +27,7 @@ the command and a row.
 | Open a set (saving the one in front) | `zpkt ableton_live open NAME` (`--no-save` discards it: answers Don't Save) |
 | Load a set from its file again, even the one in front (discards unsaved changes) | `zpkt ableton_live reopen [NAME]` |
 | What mix does a saved set hold? What differs between two saved sets? | `zpkt ableton_live als mix FILE [--against OTHER]` (offline, Live untouched) |
-| Live crashed: what does its crash report say? | `zpkt ableton_live als crash` (the start of the newest report; `--all` lists them; Live untouched) |
+| Live crashed: what does its crash report say? | `zpkt ableton_live als crash` (the start of the newest report; `--all`: a line for each, with where in Live it was, so the same crash shows; Live untouched) |
 | Automate a knob or fader over some bars (a filter sweep, a kick scoop) in the Arrangement | `zpkt ableton_live als automate SET.als OUT.als --spec writes.json --undo undo.json` (offline: ramps and steps over bounded bars, `als check`ed; load OUT on a copy; `zpkt.ableton_live.als.automate`) |
 | Save the set (an explicit save, not Live's backup) | `zpkt ableton_live save [--as NAME] [--state NAME]` |
 | Is sound getting from Live to the page? Which stretch breaks? | `zpkt app check-audio` (a 400 Hz test tone through every stage; `src/zpkt/app/README.md`, "Checking the sound's way") |
