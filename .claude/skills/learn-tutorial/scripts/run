@@ -4,11 +4,11 @@
 #   $S/run onsets.py WAV --bpm 123 ...          # a script in this folder
 #   $S/run W/tools/verify_x.py ARGS             # any other file (a path with a /): the zpkt project
 #   $S/run --in hands W/practice/tools/x.py     # any file, in a chosen project: mlab | hands | voice
-#   $S/run --hands live modals                  # the hands CLI
+#   $S/run --zpkt ableton_live modals                  # the hands CLI
 #   $S/run --which transcribe.py                # print the project only
 #
 # transcribe.py      -> contrib/voice  (parakeet-mlx; HF_HUB_OFFLINE=1, the model is cached)
-# everything else    -> the zpkt project at the repo root (zpkt.live for Live's GUI and LOM; zpkt.audio's
+# everything else    -> the zpkt project at the repo root (zpkt.ableton_live for Live's GUI and LOM; zpkt.audio's
 #                       calibrated meters, numpy, scipy, soundfile; `--in mlab` and `--in hands` name it too)
 #
 # --no-sync is deliberate: a plain `uv run` would sync contrib/voice without its `engines` extra and

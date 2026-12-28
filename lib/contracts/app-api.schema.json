@@ -31,7 +31,7 @@
       "additionalProperties": true
     },
     "live_reply": {
-      "description": "What the Remote Script answered (zpkt.live.transport.McpResult).",
+      "description": "What the Remote Script answered (zpkt.ableton_live.transport.McpResult).",
       "type": "object",
       "required": ["status"],
       "properties": {

@@ -1,12 +1,11 @@
 # zpkt: one installable package. zpkt.app is the one door to Live (the mix desk's server, the bus, the API, Ask);
-# zpkt.live drives Ableton Live (was `hands`); zpkt.audio measures renders (was `ears`, with the mastering lab's
-# meters, once `mlab`). Install a half with its extra: zpkt[live], zpkt[audio].
+# zpkt.ableton_live drives Ableton Live; zpkt.audio measures renders (with the mastering lab's calibrated meters). Install a half with its extra: zpkt[ableton_live], zpkt[audio].
 [project]
 name = "zpkt"
 version = "0.1.0"
-description = "Making music with Ableton Live from code: one door to Live (zpkt.app), drive Live (zpkt.live) and measure renders (zpkt.audio)"
+description = "Making music with Ableton Live from code: one door to Live (zpkt.app), drive Live (zpkt.ableton_live) and measure renders (zpkt.audio)"
 requires-python = ">=3.12"
-# What both halves need. zpkt.live needs nothing more, so zpkt[live] is these alone.
+# What both halves need. zpkt.ableton_live needs nothing more, so zpkt[ableton_live] is these alone.
 dependencies = [
     "numpy>=2.5.5",
     "pydantic>=2.14.3",
@@ -16,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-live = []
+ableton_live = []
 audio = [
     "librosa>=0.11.0",
     "onnxruntime>=1.20.0",
@@ -55,18 +54,14 @@ align = [
 ]
 
 [project.scripts]
-zpkt = "zpkt.cli:main"                # zpkt app, zpkt live ..., zpkt audio ...
-hands = "zpkt.live.cli:main"          # the old name of `zpkt live`
-ears = "zpkt.audio.cli:main"          # the old name of `zpkt audio`: profiles, the corpus and every meter
-mlab = "zpkt.audio.meters.cli:main"   # the mastering lab's commands, as they were when mlab was its own project
+zpkt = "zpkt.cli:main"                # zpkt app, zpkt ableton_live ..., zpkt audio ...
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-# hands, ears and mlab: the old import names, kept as aliases (zpkt._aliases).
-packages = ["src/zpkt", "src/hands", "src/ears", "src/mlab"]
+packages = ["src/zpkt"]
 
 [dependency-groups]
 dev = [
@@ -78,30 +73,30 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# tests/live and tests/audio: each half's tests; ears/mlab/calibration: the meters' known-answer checks, kept with
+# tests/ableton_live and tests/audio: each half's tests; audio/mlab/calibration: the meters' known-answer checks, kept with
 # the lab. The helper modules (planted, signals, checks ...) import by their plain names.
-testpaths = ["tests", "ears/mlab/calibration"]
-pythonpath = ["tests/live", "tests/audio", "ears/mlab/calibration"]
+testpaths = ["tests", "audio/mlab/calibration"]
+pythonpath = ["tests/ableton_live", "tests/audio", "audio/mlab/calibration"]
 
 # mypy: `uv run --all-extras mypy` from the repo root. Every module is checked. zpkt.audio is strict throughout;
-# zpkt.live's library that drives Live and the modules written in the 2026-11 upgrade are strict, except that a reply
+# zpkt.ableton_live's library that drives Live and the modules written in the 2026-11 upgrade are strict, except that a reply
 # from Live may be returned as Any: the LOM answers dynamic data, and each reply is parsed where its shape matters
-# (zpkt.live.state, zpkt.live.desk).
+# (zpkt.ableton_live.state, zpkt.ableton_live.desk).
 [tool.mypy]
 python_version = "3.12"
 files = ["src"]
 mypy_path = "src"
-exclude = ["src/zpkt/live/remote_scripts/"]   # they run inside Live; AbletonLiveMCP is vendored as upstream wrote it
+exclude = ["src/zpkt/ableton_live/remote_scripts/"]   # they run inside Live; AbletonLiveMCP is vendored as upstream wrote it
 ignore_missing_imports = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 
-# zpkt.app.* and zpkt.live.* are strict (the list below); als and inlive keep their own looser settings.
-# Left as is: zpkt.live.als reads ElementTree's find() without checking for None (about 75 places), so a file that is
+# zpkt.app.* and zpkt.ableton_live.* are strict (the list below); als and inlive keep their own looser settings.
+# Left as is: zpkt.ableton_live.als reads ElementTree's find() without checking for None (about 75 places), so a file that is
 # not a set Live wrote fails with an AttributeError rather than a message. Optional checking is off there until it
 # reads through one checked helper.
 [[tool.mypy.overrides]]
-module = ["zpkt.live.als.*"]
+module = ["zpkt.ableton_live.als.*"]
 strict_optional = false
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
@@ -111,7 +106,7 @@ disallow_any_generics = false
 # The duck-typed helpers that also run inside Live take Live's objects (song, a parameter) unannotated; otherwise
 # they are as strict as the modules below.
 [[tool.mypy.overrides]]
-module = ["zpkt.live.inlive.*"]
+module = ["zpkt.ableton_live.inlive.*"]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 disallow_untyped_calls = true
@@ -124,15 +119,15 @@ warn_return_any = false
 # Once hands.live, and hands' modules written in the upgrade.
 [[tool.mypy.overrides]]
 module = [
-    "zpkt.live.agent", "zpkt.live.cli_options", "zpkt.live.desk", "zpkt.live.device", "zpkt.live.edit_cli",
-    "zpkt.live.export", "zpkt.live.hold", "zpkt.live.knobs", "zpkt.live.live_cli", "zpkt.live.midi", "zpkt.live.mix",
-    "zpkt.live.ops", "zpkt.live.panel", "zpkt.live.panel_base", "zpkt.live.panel_blocks", "zpkt.live.panel_cli",
-    "zpkt.live.panel_render", "zpkt.live.record", "zpkt.live.render", "zpkt.live.reset", "zpkt.live.riff",
-    "zpkt.live.rig", "zpkt.live.rig_cli", "zpkt.live.session", "zpkt.live.shape", "zpkt.live.song", "zpkt.live.state",
-    "zpkt.live.state_cli", "zpkt.live.surface", "zpkt.live.sweep", "zpkt.live.timeops", "zpkt.live.transport",
-    "zpkt.live.ui", "zpkt.live.units", "zpkt.live.versions", "zpkt.live.writes", "zpkt.live.tempo", "zpkt.live.watch",
-    "zpkt.live.bench", "zpkt.live.config", "zpkt.live.als_cli", "zpkt.live.kit_cli", "zpkt.live.project_cli",
-    "zpkt", "zpkt.cli", "zpkt._aliases", "zpkt.app", "zpkt.app.*", "zpkt.live.*", "hands", "hands.*", "ears", "mlab",
+    "zpkt.ableton_live.agent", "zpkt.ableton_live.cli_options", "zpkt.ableton_live.desk", "zpkt.ableton_live.device", "zpkt.ableton_live.edit_cli",
+    "zpkt.ableton_live.export", "zpkt.ableton_live.hold", "zpkt.ableton_live.knobs", "zpkt.ableton_live.live_cli", "zpkt.ableton_live.midi", "zpkt.ableton_live.mix",
+    "zpkt.ableton_live.ops", "zpkt.ableton_live.panel", "zpkt.ableton_live.panel_base", "zpkt.ableton_live.panel_blocks", "zpkt.ableton_live.panel_cli",
+    "zpkt.ableton_live.panel_render", "zpkt.ableton_live.record", "zpkt.ableton_live.render", "zpkt.ableton_live.reset", "zpkt.ableton_live.riff",
+    "zpkt.ableton_live.rig", "zpkt.ableton_live.rig_cli", "zpkt.ableton_live.session", "zpkt.ableton_live.shape", "zpkt.ableton_live.song", "zpkt.ableton_live.state",
+    "zpkt.ableton_live.state_cli", "zpkt.ableton_live.surface", "zpkt.ableton_live.sweep", "zpkt.ableton_live.timeops", "zpkt.ableton_live.transport",
+    "zpkt.ableton_live.ui", "zpkt.ableton_live.units", "zpkt.ableton_live.versions", "zpkt.ableton_live.writes", "zpkt.ableton_live.tempo", "zpkt.ableton_live.watch",
+    "zpkt.ableton_live.bench", "zpkt.ableton_live.config", "zpkt.ableton_live.als_cli", "zpkt.ableton_live.kit_cli", "zpkt.ableton_live.project_cli",
+    "zpkt", "zpkt.cli", "zpkt.app", "zpkt.app.*", "zpkt.ableton_live.*",
     "mlab.*", "zpkt.engine", "zpkt.engine.*", "zpkt.daw", "zpkt.daw.*",
 ]
 disallow_untyped_defs = true
@@ -163,7 +158,7 @@ strict_equality = true
 extra_checks = true
 
 [[tool.mypy.overrides]]
-# The lab's calibration checks, which `mlab calibrate` puts on the path at run time: reported, then ignored where
+# The lab's calibration checks, which `zpkt audio calibrate` puts on the path at run time: reported, then ignored where
 # imported, as when zpkt.audio was its own strict project.
 module = ["checks"]
 ignore_missing_imports = false

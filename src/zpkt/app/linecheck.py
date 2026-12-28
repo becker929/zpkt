@@ -153,7 +153,7 @@ def check(
     say: Callable[[Stage], None] = lambda s: None,
 ) -> list[Stage]:
     """Run the stages in order; `say` hears each as it ends."""
-    from zpkt.live import collage, probe
+    from zpkt.ableton_live import collage, probe
 
     out: dict[str, Stage] = {n: Stage(n) for n in STAGES}
 

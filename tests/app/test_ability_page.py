@@ -8,7 +8,7 @@ import pytest
 from tests.app.test_abilities import BPM, DOUBLE, SET_TEMPO, batch, keep
 from tests.app.test_ask_tab import FITS, chat, open_app, send, text
 from zpkt.app.ask.testing import Call
-from zpkt.live import chain, newtrack
+from zpkt.ableton_live import chain, newtrack
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 EMOJI = r"/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u"

@@ -1,4 +1,4 @@
-"""The `zpkt live` commands that change Live go through the app; with the app down they stop, unless --direct.
+"""The `zpkt ableton_live` commands that change Live go through the app; with the app down they stop, unless --direct.
 
 The app is the rig's (FakeLive, an API on a free port). Direct commands use a second FakeLive served on a free port.
 Nothing reaches the real Live: the discard port stands in for it.
@@ -12,10 +12,10 @@ import socket
 import pytest
 from typer.testing import CliRunner
 
-from zpkt.live import session, ui
-from zpkt.live.cli import app
-from zpkt.live.cli_options import APP_NOT_RUNNING, NOT_RECORDED
-from zpkt.live.testing import FakeLive, hw002_like
+from zpkt.ableton_live import session, ui
+from zpkt.ableton_live.cli import app
+from zpkt.ableton_live.cli_options import APP_NOT_RUNNING, NOT_RECORDED
+from zpkt.ableton_live.testing import FakeLive, hw002_like
 
 
 def invoke(*argv: str, **kw):
@@ -94,7 +94,7 @@ def test_exec_prints_the_same_through_the_app(via, rig):
 
 
 def test_state_put_through_the_app(via, rig, tmp_path, monkeypatch):
-    from zpkt.live import ui as _ui
+    from zpkt.ableton_live import ui as _ui
 
     monkeypatch.setattr(_ui, "front_title", lambda: "HW002_121_pp_finish")
     monkeypatch.setattr(_ui, "dialogs", lambda: 0)
@@ -123,7 +123,7 @@ def test_reload_hands_the_probe_a_connection(app_down, direct_live, monkeypatch,
     monkeypatch.setattr(ui, "dialogs", lambda: 0)
     monkeypatch.setattr(ui, "front_title", lambda: "test_set")
     monkeypatch.setenv("ZPKT_LIVE_PORT", str(fake.port))
-    from zpkt.live import config
+    from zpkt.ableton_live import config
 
     config.rig.cache_clear()
     res = invoke("live", "reload", str(tmp_path / "test_set.als"), "--direct")

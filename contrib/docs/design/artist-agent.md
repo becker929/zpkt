@@ -55,7 +55,7 @@ weather, figures on trails, constellations), type and illumination, sounds. New 
 through reviewed PRs; the agent composes and tunes them.
 
 Sounds are rendered in Live, never made in the browser (`contrib/docs/sound.md`). The check sounds' recipe
-(`hands/scripts/ui_sounds/`) is the pattern: the agent writes a variant and Live renders it.
+(`ableton_live/scripts/ui_sounds/`) is the pattern: the agent writes a variant and Live renders it.
 
 ### How it learns
 

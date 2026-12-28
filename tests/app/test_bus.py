@@ -8,7 +8,7 @@ import pytest
 
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, SetGuard, Spec
 from zpkt.app.connections import LiveBusy, LiveConnections
-from zpkt.live.transport import LiveError
+from zpkt.ableton_live.transport import LiveError
 
 
 def ok(cmd: Command):

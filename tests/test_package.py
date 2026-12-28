@@ -46,44 +46,44 @@ def test_zpkt_refuses_an_unknown_part() -> None:
 
 
 def test_old_and_new_names_are_the_same_modules() -> None:
-    import ears.meters.loudness
-    import hands.cli
-    import hands.live.cli
-    import hands.live.state
-    import hands.testing.fakelive
-    import mlab.loudness
+    import zpkt.audio.meters.loudness
+    import zpkt.ableton_live.cli
+    import zpkt.ableton_live.live_cli
+    import zpkt.ableton_live.state
+    import zpkt.ableton_live.testing.fakelive
+    import zpkt.audio.meters.loudness
 
     import zpkt.audio.meters.loudness
-    import zpkt.live.cli
-    import zpkt.live.live_cli
-    import zpkt.live.state
-    import zpkt.live.testing.fakelive
-    import zpkt.live.transport
-    from hands.live import transport
+    import zpkt.ableton_live.cli
+    import zpkt.ableton_live.live_cli
+    import zpkt.ableton_live.state
+    import zpkt.ableton_live.testing.fakelive
+    import zpkt.ableton_live.transport
+    from zpkt.ableton_live import transport
 
-    assert hands.live.state is zpkt.live.state
-    assert hands.live.cli is zpkt.live.live_cli  # the one flattened name that collided
-    assert hands.cli is zpkt.live.cli
-    assert transport is zpkt.live.transport
-    assert hands.testing.fakelive is zpkt.live.testing.fakelive
+    assert hands.live.state is zpkt.ableton_live.state
+    assert zpkt.ableton_live.live_cli is zpkt.ableton_live.live_cli  # the one flattened name that collided
+    assert hands.cli is zpkt.ableton_live.cli
+    assert transport is zpkt.ableton_live.transport
+    assert hands.testing.fakelive is zpkt.ableton_live.testing.fakelive
     assert ears.meters.loudness is zpkt.audio.meters.loudness is mlab.loudness
-    assert zpkt.live.state.__spec__.name == "zpkt.live.state"  # a module keeps its own spec
-    assert zpkt.live.cli is importlib.import_module("zpkt.live").cli  # an alias does not rebind zpkt.live's names
+    assert zpkt.ableton_live.state.__spec__.name == "zpkt.ableton_live.state"  # a module keeps its own spec
+    assert zpkt.ableton_live.cli is importlib.import_module("zpkt.ableton_live").cli  # an alias does not rebind zpkt.ableton_live's names
 
 
 def test_patching_the_old_name_patches_the_module(monkeypatch: pytest.MonkeyPatch) -> None:
-    import hands.config
+    import zpkt.ableton_live.config
 
-    from zpkt.live import config
+    from zpkt.ableton_live import config
 
     monkeypatch.setattr(hands.config, "rig", "patched")
     assert config.rig == "patched"
 
 
 def test_old_package_names_keep_their_exports() -> None:
-    import ears
-    import hands
-    import mlab
+    import zpkt.audio
+    import zpkt.ableton_live
+    import zpkt.audio.meters
     import zpkt.audio
 
     assert ears.analyze is zpkt.audio.analyze and ears.AudioProfile is zpkt.audio.AudioProfile
@@ -91,9 +91,9 @@ def test_old_package_names_keep_their_exports() -> None:
 
 
 def test_live_imports_nothing_from_audio() -> None:
-    """zpkt[live] installs without the audio extra, so the live CLI must not import its libraries."""
+    """zpkt[ableton_live] installs without the audio extra, so the live CLI must not import its libraries."""
     code = (
-        "import sys, zpkt.live.cli, zpkt.live.testing.fakelive, hands.live.state;"
+        "import sys, zpkt.ableton_live.cli, zpkt.ableton_live.testing.fakelive, hands.live.state;"
         "bad = sorted(m for m in sys.modules if m.split('.')[0] in ('scipy', 'librosa', 'pyloudnorm', 'onnxruntime')"
         " or m.startswith('zpkt.audio'));"
         "print(bad); sys.exit(1 if bad else 0)"
@@ -144,14 +144,14 @@ def test_zpkt_live_ping_help_is_hands_live_ping_help() -> None:
         [str(BIN / "zpkt"), "live", "live", "ping", "--help"], capture_output=True, text=True, env=env
     )
     assert short.returncode == 0, short.stderr
-    assert "Usage: zpkt live ping" in short.stdout and "zpkt live live" not in short.stdout
-    assert short.stdout == long.stdout.replace("zpkt live live ping", "zpkt live ping")
+    assert "Usage: zpkt ableton_live ping" in short.stdout and "zpkt ableton_live live" not in short.stdout
+    assert short.stdout == long.stdout.replace("zpkt ableton_live live ping", "zpkt ableton_live ping")
 
 
 def test_no_live_command_shares_a_name_with_a_hands_command() -> None:
     import typer
 
-    from zpkt.live.cli import app
+    from zpkt.ableton_live.cli import app
 
     hands = typer.main.get_group(app)
     assert not set(hands.commands) & set(hands.commands["live"].commands)  # type: ignore[attr-defined]

@@ -20,7 +20,7 @@ def test_committed_schema_is_current() -> None:
     import gen_schema
 
     assert json.loads(SCHEMA.read_text()) == gen_schema.build(), (
-        "stale contract: run `uv run --extra audio python ears/scripts/gen_schema.py`"
+        "stale contract: run `uv run --extra audio python audio/scripts/gen_schema.py`"
     )
 
 

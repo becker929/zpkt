@@ -1,6 +1,6 @@
 """Projects: one record from its first sound to its release (Anthony, 4 December 2026).
 
-Three levels. A project is one record. A step is one of the workflow's seven (zpkt.live.library.workflow), with
+Three levels. A project is one record. A step is one of the workflow's seven (zpkt.ableton_live.library.workflow), with
 one working set. A version is one attempt inside a step (zpkt.app.moves_commands keeps the collage's).
 
 Live sees nothing unusual: a project is an ordinary Live project folder in the rig's projects folder
@@ -42,8 +42,8 @@ from typing import TYPE_CHECKING, Any
 
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Command, Reply
-from zpkt.live import config, session
-from zpkt.live.library import workflow
+from zpkt.ableton_live import config, session
+from zpkt.ableton_live.library import workflow
 
 if TYPE_CHECKING:
     from zpkt.app.bus import Bus
@@ -238,7 +238,7 @@ CHANGE_THE_SET = ("project.open", "project.advance")
 
 def finished(set_name: str) -> bool:
     """Does the set belong to a project that is released or shelved? The rig never saves such a set for you
-    (zpkt.live.session.keep_as_is)."""
+    (zpkt.ableton_live.session.keep_as_is)."""
     found = of_set(set_name)
     return found is not None and found[0]["state"] != "open"
 

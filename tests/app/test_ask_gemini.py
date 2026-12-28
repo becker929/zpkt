@@ -286,7 +286,7 @@ def test_updates_for_no_running_turn_are_dropped(tmp_path):
 
 
 def test_geminis_process_is_marked_as_an_agents_shell(tmp_path, monkeypatch):
-    """ZPKT_AGENT=1 is in the engine's environment, as for Claude Code: the `zpkt live` commands that change Live
+    """ZPKT_AGENT=1 is in the engine's environment, as for Claude Code: the `zpkt ableton_live` commands that change Live
     refuse it (tests/app/test_agent_shell_guard.py), so the agent changes Live through the app's tool only."""
     from zpkt.app.ask import gemini
 

@@ -18,12 +18,12 @@ BIN = Path(sys.executable).parent
 
 
 def test_mlab_names_are_the_meters_modules() -> None:
-    import mlab.loudness
-    from mlab.util import db
-
-    import mlab
     import zpkt.audio.meters.loudness
-    from mlab import target
+    from zpkt.audio.meters.util import db
+
+    import zpkt.audio.meters
+    import zpkt.audio.meters.loudness
+    from zpkt.audio.meters import target
 
     assert mlab.loudness is zpkt.audio.meters.loudness and target is importlib.import_module("zpkt.audio.meters.target")
     assert db is importlib.import_module("zpkt.audio.meters.util").db

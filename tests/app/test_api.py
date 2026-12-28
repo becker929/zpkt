@@ -294,7 +294,7 @@ def test_a_caller_that_names_its_set_is_refused_when_live_has_another(api, rig, 
 
 
 def test_render_loop_hands_the_range_to_the_export(api, rig, tmp_path, monkeypatch):
-    from zpkt.live import render
+    from zpkt.ableton_live import render
 
     asked = []
     monkeypatch.setattr(
@@ -311,7 +311,7 @@ def test_render_loop_hands_the_range_to_the_export(api, rig, tmp_path, monkeypat
 
 
 def test_render_loop_says_why_an_export_failed(api, monkeypatch):
-    from zpkt.live import render
+    from zpkt.ableton_live import render
 
     def refuse(*a, **k):
         raise ValueError("x.mp3: export writes ['.aif']")
@@ -328,7 +328,7 @@ def test_page_apply_says_when_there_is_no_such_panel(api, tmp_path):
 
 
 def test_page_apply_runs_the_panels_apply(api, tmp_path, monkeypatch):
-    from zpkt.live import panel
+    from zpkt.ableton_live import panel
 
     (tmp_path / "p.json").write_text("{}")
     monkeypatch.setattr(panel, "_file", lambda out, name: out / "p.json")

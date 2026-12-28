@@ -1,6 +1,6 @@
 """The app's test rig: the app started in this process on FakeLive, a fake meter and free ports.
 
-Live is a FakeLive handed straight to the app's connections (no TCP port), the MiniLab is zpkt.live.testing's fake, the
+Live is a FakeLive handed straight to the app's connections (no TCP port), the MiniLab is zpkt.ableton_live.testing's fake, the
 meter is a queue of made-up datagrams, and every file lives in tmp_path. Nothing here reaches the running desk
 (:8985-8987), Anthony's files, a MiniLab or the real Live.
 """
@@ -24,8 +24,8 @@ import pytest
 from zpkt.app import desk as desk_module
 from zpkt.app import web
 from zpkt.app.connections import LiveConnections
-from zpkt.live import config, desk_pager
-from zpkt.live.testing import FakeLive, MiniLab_3, hw002_like
+from zpkt.ableton_live import config, desk_pager
+from zpkt.ableton_live.testing import FakeLive, MiniLab_3, hw002_like
 
 
 def made_up_analysis() -> dict:

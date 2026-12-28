@@ -137,7 +137,7 @@ glue", "move the EQ after the compressor"), make it, with `change_live`. Do not 
   it. One undo there takes the whole batch back.
 - It sets values, and adds, bypasses, enables and reorders devices on tracks that exist. It cannot remove a device,
   make a track, change routing or clips, or run code in Live: those are `propose_live` (next).
-- Never try to reach Live from the shell: no `zpkt live`, no `hands`, no script of your own. Those commands refuse
+- Never try to reach Live from the shell: no `zpkt ableton_live`, no `hands`, no script of your own. Those commands refuse
   you, and a change made around the app would have no undo.
 
 ```json

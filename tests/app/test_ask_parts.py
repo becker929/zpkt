@@ -156,7 +156,7 @@ def test_notes_lines_are_checked_before_they_are_written():
 
 
 def test_ask_modules_import_nothing_from_zpkt_live():
-    """An agent's way in is the app's commands. The ask package and the tool table never touch zpkt.live;
+    """An agent's way in is the app's commands. The ask package and the tool table never touch zpkt.ableton_live;
     agent_commands.py is the one place that does, as the app's own service, through the app's connection."""
     for path in (SRC / "app" / "ask").glob("*.py"):
         imported = {
@@ -165,7 +165,7 @@ def test_ask_modules_import_nothing_from_zpkt_live():
         imported |= {
             a.name for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.Import) for a in n.names
         }
-        live = {m for m in imported if m.startswith("zpkt.live") or m.startswith("hands")}
+        live = {m for m in imported if m.startswith("zpkt.ableton_live") or m.startswith("hands")}
         assert not live, f"{path.name} imports {live}"
 
 
@@ -198,7 +198,7 @@ def test_the_app_starts_web_and_agents_by_name_and_ask_data_goes_where_the_envir
     from zpkt.app.adapters import AppContext
     from zpkt.app.connections import LiveConnections
     from zpkt.app.desk import Desk
-    from zpkt.live.testing import FakeLive, hw002_like
+    from zpkt.ableton_live.testing import FakeLive, hw002_like
 
     assert parse_args([]).adapters == "web,api,agents,listen,studio,daw"
     monkeypatch.setenv("ZPKT_ASK_DIR", str(tmp_path / "ask-data"))

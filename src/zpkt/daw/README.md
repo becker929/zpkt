@@ -142,7 +142,7 @@ export) plus 10 to 13 s to bring the song back. So the song gets faster when the
 What a shorter trip bought (27 December 2026). Two things in a trip were waiting, not work:
 
 - **The export dialog.** The script that drives it waited a fixed time after each step, 7 s an export in all.
-  At the quick pace (`pace="quick"` of `zpkt.live.render.export`) it asks the interface instead: is the dialog
+  At the quick pace (`pace="quick"` of `zpkt.ableton_live.render.export`) it asks the interface instead: is the dialog
   drawn, does the Go-to-folder field have the keys, has the Save panel arrived in the folder (its "Where" shows
   the folder's name), does the name field hold the name. One export of a one-stage patch set: 12.6 s before,
   6.2 to 6.9 s now (of the script's 5.3 s, 1.6 s is Live bringing up the Save panel, 1.3 s the folder sheet

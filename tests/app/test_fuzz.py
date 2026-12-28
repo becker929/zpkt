@@ -31,7 +31,7 @@ from hypothesis import strategies as st
 
 from zpkt.app import change, deskstate, protocol, references, songs, web
 from zpkt.app.bus import BadRequest, Command
-from zpkt.live import monitor_tracks, page, ui
+from zpkt.ableton_live import monitor_tracks, page, ui
 
 EXAMPLES = int(os.environ.get("FUZZ_EXAMPLES", "60"))
 FUZZ = settings(

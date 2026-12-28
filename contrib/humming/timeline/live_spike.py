@@ -18,8 +18,8 @@ import numpy as np
 
 from timeline import features as F
 from timeline import validate as V
-from zpkt.live import bounce
-from zpkt.live.app_transport import AppTransport, make_client
+from zpkt.ableton_live import bounce
+from zpkt.ableton_live.app_transport import AppTransport, make_client
 
 BPM = 153.0
 AT = 16.0  # the clip's place in the arrangement, beats (bar 5)

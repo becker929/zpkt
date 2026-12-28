@@ -254,7 +254,7 @@ def save(corpus: dict[str, Any], path: Path) -> Path:
 def load(path: Path | None = None) -> dict[str, Any]:
     path = Path(path).expanduser() if path else default_path()
     if not path.is_file():
-        raise FileNotFoundError(f"no corpus at {path}: build one with `ears corpus build FOLDER`")
+        raise FileNotFoundError(f"no corpus at {path}: build one with `zpkt audio corpus build FOLDER`")
     corpus = json.loads(path.read_text())
     if corpus.get("version") != VERSION:
         raise ValueError(f"{path}: corpus version {corpus.get('version')!r}, this ears reads {VERSION}; rebuild it")

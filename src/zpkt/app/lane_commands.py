@@ -2,13 +2,13 @@
 one collage lane's clips as regions the page may split, drag, fade and give a gain, overlapping ones crossfaded. A
 MIDI lane's clips are regions too, with their notes: split, dragged, copied, never overlapping, no gain or fades.
 
-    lane.read {track}                         the lane as regions (zpkt.live.lane), the sounds' outlines, a rev (read)
+    lane.read {track}                         the lane as regions (zpkt.ableton_live.lane), the sounds' outlines, a rev (read)
     lane.put {track, regions, rev, words?}    the lane holds exactly these regions (a move)
     lane.words {track, bar?}                  the lane's clips (or the one at `bar`) cut into words (a move an agent
                                               may make: zpkt.app.effects)
 
-The page edits the regions in hand and sends the whole lane back: zpkt.live.lane.plan cuts and mixes the files
-that play them (offline, as collage edits always have), and zpkt.live.collage.put_lane makes the lane hold exactly
+The page edits the regions in hand and sends the whole lane back: zpkt.ableton_live.lane.plan cuts and mixes the files
+that play them (offline, as collage edits always have), and zpkt.ableton_live.collage.put_lane makes the lane hold exactly
 those clips, in one call to Live. A region may only play a sound the lane already plays, and a page that edited an
 older lane (its `rev` differs) is refused with 409, so it reads again. Regions at two tempos that overlap are 409
 too: a crossfade of them would need a stretch outside Live.
@@ -32,9 +32,9 @@ from typing import TYPE_CHECKING, Any
 from zpkt.app import clipview, collage_commands, effects
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
 from zpkt.audio import words as audio_words
-from zpkt.live import collage
-from zpkt.live import collage as live_collage
-from zpkt.live import lane as live_lane
+from zpkt.ableton_live import collage
+from zpkt.ableton_live import collage as live_collage
+from zpkt.ableton_live import lane as live_lane
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk
@@ -56,7 +56,7 @@ def _lane(desk: Desk, args: Any) -> tuple[live_collage.Collage, live_collage.Lan
         if not names:
             raise BadRequest(f"{track!r} is not a collage lane: this set has no collage lanes")
         raise BadRequest(f"{track!r} is not a collage lane (the lanes: {names})")
-    if lane.get("midi"):  # a MIDI lane: its clips are notes, each one region (zpkt.live.lane's MIDI part)
+    if lane.get("midi"):  # a MIDI lane: its clips are notes, each one region (zpkt.ableton_live.lane's MIDI part)
         return found, lane, live_lane.midi_regions_of(lane["clips"], found["tempo"])
     try:
         regions = live_lane.regions_of(lane["clips"], found["tempo"], collage_commands.clips_dir(desk))
@@ -103,7 +103,7 @@ def _also(asked: object, sources: dict[str, dict[str, Any]]) -> dict[str, dict[s
 def markers(desk: Desk, cmd: Command) -> Reply:
     """{"track", "at" (the beat a clip of the lane starts on), "markers" ([[seconds into its file, beat into the
     clip], ...], the first for the file's start), "mode" (a warp mode by name, optional)}: the clip stays whole and
-    is warped through these points (zpkt.live.collage.markers). {"clip", "markers"}."""
+    is warped through these points (zpkt.ableton_live.collage.markers). {"clip", "markers"}."""
     _, lane, _ = _lane(desk, cmd.args)
     asked, at, mode = cmd.args.get("markers"), cmd.args.get("at"), cmd.args.get("mode")
     if isinstance(at, bool) or not isinstance(at, (int, float)):

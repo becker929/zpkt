@@ -252,5 +252,5 @@
   ],
   "title": "Inventory",
   "type": "object",
-  "description": "Each WIP track's place in the seven workflow steps (contrib/docs/workflow.md), from `hands library inventory --json`. Generated from src/zpkt/live/library/models.py \u2014 do not edit by hand."
+  "description": "Each WIP track's place in the seven workflow steps (contrib/docs/workflow.md), from `zpkt ableton_live library inventory --json`. Generated from src/zpkt/ableton_live/library/models.py \u2014 do not edit by hand."
 }

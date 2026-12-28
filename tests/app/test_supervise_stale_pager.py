@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from zpkt.app import desk as D
-from zpkt.live.transport import LiveError, McpResult
+from zpkt.ableton_live.transport import LiveError, McpResult
 
 STALE = "Python argument types in None.None(DeviceParameter) did not match C++ signature"
 

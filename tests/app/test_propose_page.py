@@ -12,7 +12,7 @@ from tests.app.test_live_change import KICK, VOL, names
 from tests.app.test_live_propose import HATS, whole
 from zpkt.app.ask.testing import Call
 from zpkt.app.bus import Command
-from zpkt.live import chain, newtrack
+from zpkt.ableton_live import chain, newtrack
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 

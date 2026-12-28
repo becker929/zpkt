@@ -9,7 +9,7 @@ The device ("zpkt listen") passes the audio through untouched. Beside it, the st
 which is emptied every INTERVAL_MS (one audio buffer of Live's at a time, as a matrix of float32), and jit.net.send sends each matrix
 to 127.0.0.1:LISTEN_PORT over TCP. It sends only while asked: "/listen 1" on UDP CONTROL_PORT starts the clock that
 empties jit.catch~, "/listen 0" stops it, and a watchdog stops it when no "/listen 1" has come for WATCHDOG_MS. The
-reading side is zpkt.live.listen. No sound is made or changed (contrib/docs/sound.md): the stream is Live's own
+reading side is zpkt.ableton_live.listen. No sound is made or changed (contrib/docs/sound.md): the stream is Live's own
 output, played as it is.
 
 Like the meter, it is written from Live's own "Max Audio Effect" template (the .amxd header and its
@@ -28,7 +28,7 @@ from array import array
 from pathlib import Path
 
 from meter import TEMPLATE, USER_LIB, _read, _write
-from zpkt.live.listen import (
+from zpkt.ableton_live.listen import (
     CHANNELS,
     CONTROL_PORT,
     INTERVAL_MS,
@@ -160,7 +160,7 @@ def make() -> Path:
 
 def install() -> None:
     """Load the device last on Main through the Live browser (once: does nothing if Main has it). Through the app."""
-    from zpkt.live.transport import LiveClient
+    from zpkt.ableton_live.transport import LiveClient
 
     live = LiveClient.via_app("cli")
     if NAME in live.run("result = [d.name for d in song.master_track.devices]"):

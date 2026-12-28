@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from zpkt.live.meter import (  # noqa: F401  (parsing lives in zpkt.live)
+from zpkt.ableton_live.meter import (  # noqa: F401  (parsing lives in zpkt.ableton_live)
     BANDS,
     BASE_HZ,
     METER_PORT,
@@ -133,7 +133,7 @@ def install(live=None, log=print) -> bool:
     connection to use: the app hands in its own, so the job takes its turn for Live; None opens one (the command
     line). Returns True when it put the device there, False when Main had it. Raises MeterError when it cannot."""
     if live is None:
-        from zpkt.live.transport import LiveClient
+        from zpkt.ableton_live.transport import LiveClient
 
         live = LiveClient(timeout=15.0, retries=1)
     if present(live):

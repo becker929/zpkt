@@ -432,7 +432,7 @@ def cmd_calibrate(a: argparse.Namespace) -> None:
 
 
 def parser(prog: str = "mlab") -> argparse.ArgumentParser:
-    """The argument parser: one subcommand per instrument. `ears` offers the same subcommands (ears/cli.py)."""
+    """The argument parser: one subcommand per instrument. `ears` offers the same subcommands (audio/cli.py)."""
     p = argparse.ArgumentParser(prog=prog, description="Calibrated mastering instruments (HW002 lab)")
     sp = p.add_subparsers(dest="cmd", required=True)
     p.set_defaults(commands={})  # subcommand -> its help line, for commands()
@@ -588,7 +588,7 @@ def parser(prog: str = "mlab") -> argparse.ArgumentParser:
 
 
 def commands() -> dict[str, str]:
-    """{subcommand: its one-line help}, in the order `mlab --help` lists them."""
+    """{subcommand: its one-line help}, in the order `zpkt audio --help` lists them."""
     return dict(parser().get_default("commands"))
 
 

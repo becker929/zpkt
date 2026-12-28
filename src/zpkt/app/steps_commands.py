@@ -1,6 +1,6 @@
 """Steps: a pattern on the Song. The app's commands for the step sequencer (the Song tab's Steps and Paint).
 
-A pattern is an Arrangement MIDI clip of 1, 2 or 4 bars on a MIDI track (zpkt.live.steps; never a Session clip).
+A pattern is an Arrangement MIDI clip of 1, 2 or 4 bars on a MIDI track (zpkt.ableton_live.steps; never a Session clip).
 The page, the API and later the MiniLab all pass this one door:
 
     steps.tracks                                   the set's MIDI tracks (read)
@@ -23,7 +23,7 @@ The changing ones are moves (zpkt.app.effects): the bus holds them to the page's
 them from an agent. None of them ever names a monitor track ("mon ..."): `the_track` is the rail.
 
 Undo: every changing command is one History row (an entry of kind "steps", zpkt.app.history) that keeps what each
-span of the Arrangement held before; undo and redo write that back (`swap`, over zpkt.live.steps.restore). A run
+span of the Arrangement held before; undo and redo write that back (`swap`, over zpkt.ableton_live.steps.restore). A run
 of edits to one pattern is one row. A new track is not undone: its row says so.
 
 The focus is the one piece of state here (`Desk.steps_focus`, in `/api/state`, in the agents' `desk.state`, and
@@ -41,8 +41,8 @@ from typing import TYPE_CHECKING, Any
 
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
-from zpkt.live import steps as live_steps
-from zpkt.live.transport import LiveError
+from zpkt.ableton_live import steps as live_steps
+from zpkt.ableton_live.transport import LiveError
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk
@@ -60,7 +60,7 @@ _ASKED_WRONG = re.compile(r"(no track, return or Main named '[^']*'|'[^']*' is n
 
 @contextlib.contextmanager
 def asking() -> Iterator[None]:
-    """Around a zpkt.live.steps call: a value it refuses, or a track the set lacks, is the caller's 400."""
+    """Around a zpkt.ableton_live.steps call: a value it refuses, or a track the set lacks, is the caller's 400."""
     try:
         yield
     except ValueError as exc:
@@ -125,12 +125,12 @@ def the_span(args: Any) -> tuple[str, int, int, int]:
 
 
 def plain(answer: Mapping[str, object]) -> dict[str, Any]:
-    """An answer of zpkt.live.steps (one of several typed shapes) as a plain dict."""
+    """An answer of zpkt.ableton_live.steps (one of several typed shapes) as a plain dict."""
     return dict(answer)
 
 
 def in_the_way(did: Mapping[str, object]) -> Reply | None:
-    """The 409 for an answer of zpkt.live.steps that says nothing was changed ({"error", "blocked"?}); None for
+    """The 409 for an answer of zpkt.ableton_live.steps that says nothing was changed ({"error", "blocked"?}); None for
     one that did its work."""
     if "error" not in did:
         return None
@@ -693,7 +693,7 @@ def line(desk: Desk, cmd: Command) -> Reply:
     """Write a monophonic line (zpkt#227): {"track", "bar", "line": {"bars", "steps_per_bar"?, "steps": [{pitch,
     velocity, gate?} | pitch | null | "~"], "gate"?}, "transpose"?: [semitones per pass], "name"?}. The span from
     "bar" (the line's bars times the passes) then holds exactly those notes in one clip, through
-    zpkt.live.steps.write_line; 409 with "blocked" when clips are in the way (nothing has changed). One History
+    zpkt.ableton_live.steps.write_line; 409 with "blocked" when clips are in the way (nothing has changed). One History
     row: undo puts back what the span held."""
     track, bar = the_track(cmd.args), whole(cmd.args, "bar")
     given = cmd.args.get("line")

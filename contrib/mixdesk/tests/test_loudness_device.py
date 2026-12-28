@@ -11,7 +11,7 @@ from test_listen_device import graph
 import loudness
 import meter
 from zpkt.audio.meters.loudness import k_filter
-from zpkt.live.loudness import LOUD_PORT, SLOT
+from zpkt.ableton_live.loudness import LOUD_PORT, SLOT
 
 pytestmark = pytest.mark.skipif(not meter.TEMPLATE.exists(), reason="Live's Max Audio Effect template is not here")
 

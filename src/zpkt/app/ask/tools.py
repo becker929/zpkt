@@ -30,7 +30,7 @@ removing the ability (`ability.remove`, which an agent cannot ask for). `abiliti
 page to read: what the agent may do on its own now.
 
 An agent cannot name any other command: `mix.set`, `transport`, `live.run` and the rest are not here and are
-refused. Nothing in this package imports zpkt.live.
+refused. Nothing in this package imports zpkt.ableton_live.
 """
 
 from __future__ import annotations

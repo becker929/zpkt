@@ -1,4 +1,4 @@
-"""Property tests of zpkt.live.steps: the step grid's arithmetic (a pattern to notes and back), then taps, painting
+"""Property tests of zpkt.ableton_live.steps: the step grid's arithmetic (a pattern to notes and back), then taps, painting
 and erasing on FakeLive against what a hand would keep."""
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from zpkt.live import steps
-from zpkt.live.testing import FakeLive, fake_set
+from zpkt.ableton_live import steps
+from zpkt.ableton_live.testing import FakeLive, fake_set
 
 BEATS_PER_BAR = st.sampled_from([4.0, 3.0, 2.0, 3.5, 5.0])  # 4/4, 3/4 and 6/8, 2/4, 7/8, 5/4
 

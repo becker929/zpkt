@@ -11,8 +11,8 @@ make setup    # each core part's environment, and the Live Remote Script
 make test     # hands, ears, mlab
 ```
 
-The core (`zpkt.live`, `zpkt.audio`) is one uv project with one lockfile at the repo root:
-`uv run --all-extras pytest tests/live` runs one half. contrib parts with their own pyproject run from their folder.
+The core (`zpkt.ableton_live`, `zpkt.audio`) is one uv project with one lockfile at the repo root:
+`uv run --all-extras pytest tests/ableton_live` runs one half. contrib parts with their own pyproject run from their folder.
 
 ## What a change needs
 
@@ -20,14 +20,14 @@ The core (`zpkt.live`, `zpkt.audio`) is one uv project with one lockfile at the 
   needs audio files or models. `hands` tests use a fake Remote Script and fake GUI; `ears`
   tests synthesise their audio.
 - **Contracts stay current.** The schemas in `lib/contracts/` are generated from each part's
-  models (`hands/tools/gen_schemas.py`, `ears/scripts/gen_schema.py`). A test fails if a
+  models (`ableton_live/tools/gen_schemas.py`, `audio/scripts/gen_schema.py`). A test fails if a
   committed schema is stale.
 - **No personal paths.** What differs per Mac goes in `~/.config/zpkt/rig.toml`
-  (`src/zpkt/live/config.py`), not in code.
+  (`src/zpkt/ableton_live/config.py`), not in code.
 - **No audio, models, databases or `.als` files** in git, apart from the tiny synthetic fixtures
   already there.
 - **A measure is calibrated before it is used.** New meters in `mlab` come with a known-answer
-  check (`mlab calibrate`).
+  check (`zpkt audio calibrate`).
 
 ## Anything that touches Live
 

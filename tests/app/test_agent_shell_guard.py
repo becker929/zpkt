@@ -1,4 +1,4 @@
-"""In an agent's shell (ZPKT_AGENT=1) no `zpkt live` command changes Live, by any route: through the app, with
+"""In an agent's shell (ZPKT_AGENT=1) no `zpkt ableton_live` command changes Live, by any route: through the app, with
 --direct, with ZPKT_LIVE_VIA=direct. The refusal names the app's change_live tool. Commands that only read still
 run. A guard against accidents: an agent with a shell can unset a variable, so it is no security boundary."""
 
@@ -7,10 +7,10 @@ from __future__ import annotations
 import pytest
 from typer.testing import CliRunner
 
-from zpkt.live import cli_options, rig, session, ui
-from zpkt.live.agent import AGENT_NOT_FROM_SHELL
-from zpkt.live.cli import app as cli
-from zpkt.live.transport import LiveClient
+from zpkt.ableton_live import cli_options, rig, session, ui
+from zpkt.ableton_live.agent import AGENT_NOT_FROM_SHELL
+from zpkt.ableton_live.cli import app as cli
+from zpkt.ableton_live.transport import LiveClient
 
 runner = CliRunner()
 
@@ -23,7 +23,7 @@ def shell(rig, monkeypatch):
     monkeypatch.setenv("ZPKT_APP_URL", "http://127.0.0.1:9")  # no app: only a direct route could change Live
     monkeypatch.setenv("ZPKT_AGENT", "1")
     monkeypatch.delenv("ZPKT_LIVE_VIA", raising=False)
-    from zpkt.live import config
+    from zpkt.ableton_live import config
 
     config.rig.cache_clear()
     return rig

@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from zpkt.app.bus import Command
-from zpkt.live import steps
+from zpkt.ableton_live import steps
 
 KICK, SNARE, HAT = 36, 38, 42
 KIT = "909 Core Kit"

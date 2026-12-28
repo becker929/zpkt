@@ -29,7 +29,7 @@ def test_the_web_adapter_starts_serves_and_stops(tmp_path):
     from tests.app.conftest import FakeMeter, make_settings
     from zpkt.app.connections import LiveConnections
     from zpkt.app.desk import Desk
-    from zpkt.live.testing import FakeLive, hw002_like
+    from zpkt.ableton_live.testing import FakeLive, hw002_like
 
     desk = Desk(make_settings(tmp_path), connections=LiveConnections(FakeLive(hw002_like()), FakeMeter()))
     context = AppContext(desk.bus, desk, desk.settings)

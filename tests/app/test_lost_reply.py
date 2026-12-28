@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from zpkt.app.connections import LiveBusy, LiveConnections
-from zpkt.live.transport import LOST, LiveError, McpResult, Transport
+from zpkt.ableton_live.transport import LOST, LiveError, McpResult, Transport
 
 
 class Scripted(Transport):

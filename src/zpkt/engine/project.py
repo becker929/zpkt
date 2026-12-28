@@ -32,7 +32,7 @@ The spec's steps are played as the app plays them into Live, with no Live:
   (raw is Live's linear gain, shown is dB; the engine takes dB), Pan, Sends 0 and 1 (Live's returns A and B, as
   `space` and `echo`), Operator's Globals/FilterFreq (Hz), Serum 2's "Filter 1 Freq" (0..1, as Hz on Serum's curve: a
   GUESS, see SERUM_CUTOFF), and an engine effect's number (`effect` and `param`, in the effect's own units). Each is
-  written over its bars as zpkt.live.als.automate.write writes it: the value before the range (the track's own
+  written over its bars as zpkt.ableton_live.als.automate.write writes it: the value before the range (the track's own
   `volume_db`, `pan`, send or the effect's number, when the spec sets it) is held up to the range's start, the
   points ramp (or step), and the value from before comes back at the range's end. Anything else is skipped and
   listed.
@@ -54,7 +54,7 @@ from typing import Any, NamedTuple
 
 from zpkt.app import songbuild
 from zpkt.engine.kits import Kit, Sample
-from zpkt.live import steps
+from zpkt.ableton_live import steps
 
 BEATS_PER_BAR = 4  # the engine's bar, and the songs the builder makes (4/4)
 RETURNS = ("space", "echo")
@@ -242,7 +242,7 @@ def write(
     events: list[Event], default: float, start: float, end: float, points: Sequence[Event], shape: str
 ) -> list[Event]:
     """The line with `points` (beats from the song's start) written between `start` and `end`, as
-    zpkt.live.als.automate.write writes an envelope: pinned at both edges, the points in between."""
+    zpkt.ableton_live.als.automate.write writes an envelope: pinned at both edges, the points in between."""
     v_in, v_out = value_at(events, default, start), value_at(events, default, end)
     inner: list[Event] = []
     if shape == "steps":

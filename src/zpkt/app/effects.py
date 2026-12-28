@@ -301,7 +301,7 @@ OWN_SONG_MAY: frozenset[str] = frozenset(
 # names (`expect_set`, or `name` for opening a set), which must start with LAB_PREFIX; the wrong-set guard then asks
 # Live, inside the lock, that this is the set it has open. Every one is still logged with who "agent", and the gate
 # still refuses while Anthony is working on music. Opening a lab set throws away the lab set it leaves, and saves
-# any other set it leaves, as `zpkt live open` does, so nothing of his is lost. tests/app/test_effects.py writes the set out again.
+# any other set it leaves, as `zpkt ableton_live open` does, so nothing of his is lost. tests/app/test_effects.py writes the set out again.
 LAB_PREFIX = "lab_"
 LAB_MAY: frozenset[str] = frozenset(
     {

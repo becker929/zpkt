@@ -5,7 +5,7 @@ from __future__ import annotations
 from tests.app.conftest import wait_for
 from tests.app.test_web import first_control
 from zpkt.app.bus import Command
-from zpkt.live import state as S
+from zpkt.ableton_live import state as S
 
 
 def test_a_move_is_refused_when_live_has_another_set_open_and_nothing_is_sent(rig):

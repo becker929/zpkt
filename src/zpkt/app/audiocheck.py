@@ -10,7 +10,7 @@ collage lane in Live. So a failure names its stretch:
     browser-tone    the page's player (WebKit, through Playwright) hands the audio output the tone as sent
     live-ready      Live answers through the app, the listen device is on Main, a collage lane is free
     live-meter      with the tone on that lane, Live plays, and the lane's meter and Main's show it (numbers)
-    live-screen     Live's window shows it: Main's meter is lit with the tone and dark without (zpkt.live.screenmeter)
+    live-screen     Live's window shows it: Main's meter is lit with the tone and dark without (zpkt.ableton_live.screenmeter)
     stream-live     the app's stream carries Live's tone: 400 Hz, clean, no holes (its level is Main's chain's)
     browser-live    the page's player hands the audio output the same, at the stream's level
     silence         with Live stopped again, the stream is silent
@@ -44,14 +44,14 @@ from zpkt.app import client as client_mod
 from zpkt.app.client import AppClient
 from zpkt.app.listen import FRAME
 from zpkt.app.listen.probe import TONE_DBFS, measure, tone, tone_faults, write_wav
-from zpkt.live.transport import McpResult, Transport
+from zpkt.ableton_live.transport import McpResult, Transport
 
 WEB = "http://127.0.0.1:8985"
 TONE_NAME = "zpkt probe tone"
 TONE_SECONDS = (
     30.0  # the loop's wrap jumps the tone's phase (an impure tone to a check), so the Live stages fit in one pass
 )
-TRACK_WITHIN_DB = 1.5  # Live's meter is only that good near its top (zpkt.live.probe.METER_DB)
+TRACK_WITHIN_DB = 1.5  # Live's meter is only that good near its top (zpkt.ableton_live.probe.METER_DB)
 SILENT_DB = -70.0
 SETTLE_MS = 1500  # after a stream starts, the page's player drops a little sound once to get to its usual delay
 STAGES = (
@@ -81,7 +81,7 @@ class Stage:
 
 
 class LiveVia(Transport):
-    """Code in Live through the running app (`live.run`), as the transport zpkt.live's functions take."""
+    """Code in Live through the running app (`live.run`), as the transport zpkt.ableton_live's functions take."""
 
     def __init__(self, client: AppClient) -> None:
         self.client = client
@@ -217,7 +217,7 @@ def check(
             done(s.fail(f"the page did not play the tone: {str(exc)[:300]}"))
 
     # ---- Live
-    from zpkt.live import collage, probe, screenmeter
+    from zpkt.ableton_live import collage, probe, screenmeter
 
     via = LiveVia(client or AppClient())
     lane: dict[str, Any] | None = None

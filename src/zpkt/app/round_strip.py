@@ -1,6 +1,6 @@
 """A round in one pass: its versions side by side in the Arrangement, exported once and cut apart.
 
-Every export costs Live about 13 s before it writes any audio (zpkt.live.render), and about 0.1 s per second of audio.
+Every export costs Live about 13 s before it writes any audio (zpkt.ableton_live.render), and about 0.1 s per second of audio.
 Nine versions taken one at a time (`round.take`) are nine exports; laid one after another past the song's last clip
 (the strip) they are one.
 
@@ -213,7 +213,7 @@ def levels(desk: Desk, cmd: Command) -> Reply:
 
 def take_all(desk: Desk, cmd: Command) -> Reply:
     from zpkt.app import collage_commands, songs
-    from zpkt.live import config
+    from zpkt.ableton_live import config
 
     s = desk.settings.set_name
     n = rounds.number_of(cmd.args)

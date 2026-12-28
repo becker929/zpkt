@@ -9,7 +9,7 @@ Defaults: Main, 32-bit float, 44.1 kHz. --start/--length are song beats (2 bars 
 16 bars plus a 1-beat tail = 65). --mode takes a track name for a stem: Live then writes
 "<name> <track>.wav".
 
-The patch (two lines of hands/src/hands/live/export_audio.applescript, applied at run time so hands'
+The patch (two lines of ableton_live/src/ableton_live/live/export_audio.applescript, applied at run time so hands'
 fixes carry over): the dialog opens through File > Export Audio/Video... and the file name is set
 through accessibility, not cliclick. A system prompt holding the key focus swallowed Cmd+Shift+R
 in run 1. The export still types (Go-to-folder, Return, Escape), so it refuses while a system prompt
@@ -32,8 +32,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from zpkt.live import audio, render, ui
-from zpkt.live.transport import LiveClient
+from zpkt.ableton_live import audio, render, ui
+from zpkt.ableton_live.transport import LiveClient
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))

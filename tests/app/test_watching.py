@@ -9,8 +9,8 @@ import pytest
 from tests.app.conftest import FakeMeter, wait_for
 from zpkt.app.connections import LiveConnections
 from zpkt.app.watching import PageWatcher
-from zpkt.live.testing import FakeLive, hw002_like
-from zpkt.live.transport import LiveClient
+from zpkt.ableton_live.testing import FakeLive, hw002_like
+from zpkt.ableton_live.transport import LiveClient
 
 KICK, HATS = "Kick bus/volume", "Hats bus/volume"
 

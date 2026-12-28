@@ -38,9 +38,9 @@ from zpkt.app.bus import BadRequest, Command, Reply
 from zpkt.app.commands import POST_PATHS
 from zpkt.app.desk import HOSTS_ENV, Desk, Settings, hosts_from_env, meter_message, mixdesk_dir, start_threads
 from zpkt.app.mounts import Request
-from zpkt.live import desk_pager
-from zpkt.live.changes import Who
-from zpkt.live.transport import LiveError
+from zpkt.ableton_live import desk_pager
+from zpkt.ableton_live.changes import Who
+from zpkt.ableton_live.transport import LiveError
 
 __all__ = [
     "GET_ROUTES",
@@ -188,7 +188,7 @@ def get_commands(desk: Desk, query: dict[str, str]) -> Response:
 
 
 def get_changes(desk: Desk, query: dict[str, str]) -> Response:
-    """The set's change stream (zpkt.live.changes): ?since=N for what came after, ?who=agent for one mover."""
+    """The set's change stream (zpkt.ableton_live.changes): ?since=N for what came after, ?who=agent for one mover."""
     stream = desk.history.changes
     if stream is None:
         return json_response({"changes": [], "last": 0})

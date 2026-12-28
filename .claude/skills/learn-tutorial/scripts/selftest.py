@@ -13,7 +13,7 @@ Checks:
 - pitch: 55 Hz and 82.4 Hz notes within 10 cents, with both naming conventions.
 - positions: beats to bar.beat.sixteenth.
 - anchor: a loop's start and its later passes found to the millisecond.
-- info: how far ears/mlab's onset_envelope frame index runs ahead (never read its frames as times).
+- info: how far audio/mlab's onset_envelope frame index runs ahead (never read its frames as times).
 """
 
 from __future__ import annotations

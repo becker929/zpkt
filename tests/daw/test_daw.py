@@ -901,7 +901,7 @@ def test_a_render_without_a_trip_brings_the_song_back_after_one_that_stayed(
     """`--stay` leaves the patch set in front. The next render without it opens the song again, also when it takes
     everything from the cache and never goes to Live (it did not, once, and the patch set stayed in front)."""
     from zpkt.daw import livepatch
-    from zpkt.live import app_transport, session
+    from zpkt.ableton_live import app_transport, session
 
     note = tmp_path / "stayed.json"
     live = {"front": "lab_dawpatch_abc123_a"}

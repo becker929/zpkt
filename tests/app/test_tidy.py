@@ -1,4 +1,4 @@
-"""Tidying a MIDI clip (Anthony, 7 December 2026: "Build some clean up tools"): what zpkt.live.tidy finds and does,
+"""Tidying a MIDI clip (Anthony, 7 December 2026: "Build some clean up tools"): what zpkt.ableton_live.tidy finds and does,
 and midi.look / midi.tidy on FakeLive, where an agent may tidy and undo takes it back."""
 
 from __future__ import annotations
@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from zpkt.app.bus import Command
-from zpkt.live import steps, tidy
+from zpkt.ableton_live import steps, tidy
 
 # MonoSaw 5's line in HW003 (7 December 2026), as Live had it: on the 16th grid, rough ends, and the phrases of
 # bars 9, 11 and 12-13 a 16th late, an 8th late and a 16th early against the figure (beat 1, beat 2½)

@@ -11,8 +11,8 @@ import pytest
 import soundfile as sf
 
 from zpkt.app.bus import Command
-from zpkt.live import config
-from zpkt.live.testing.sets import add_collage
+from zpkt.ableton_live import config
+from zpkt.ableton_live.testing.sets import add_collage
 
 LANES = ("Synths 1", "Synths 2", "Voices 1")
 
@@ -423,7 +423,7 @@ def test_an_agent_may_not_edit_the_collage(coll):
 
 @pytest.fixture()
 def no_waiting(monkeypatch):
-    from zpkt.live import chain
+    from zpkt.ableton_live import chain
 
     monkeypatch.setattr(chain.time, "sleep", lambda s: None)
 

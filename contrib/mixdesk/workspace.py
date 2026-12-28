@@ -19,9 +19,9 @@ import time
 from pathlib import Path
 
 import finishing as F
-from zpkt.live import hold, ui
-from zpkt.live.inlive.tracks import track_expr
-from zpkt.live.ops import LiveOps
+from zpkt.ableton_live import hold, ui
+from zpkt.ableton_live.inlive.tracks import track_expr
+from zpkt.ableton_live.ops import LiveOps
 
 SETS = F.SETS_DIR
 SRC, SET = F.MIX_SET, F.SET

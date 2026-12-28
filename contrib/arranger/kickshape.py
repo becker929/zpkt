@@ -1,7 +1,7 @@
 """The kick-shape measures kickfuzz.py's `measure` compares against: third-octave energy, and the bars of a reference
 where its kick plays nearly alone.
 
-From the industrial short's listen.py (15 Oct 2026), which kickfuzz loaded by path until hands/scripts was archived
+From the industrial short's listen.py (15 Oct 2026), which kickfuzz loaded by path until ableton_live/scripts was archived
 (24 Nov 2026). The numbers are the same; kickiso.py's isolation by the beat is the finer method the pages now use.
 """
 

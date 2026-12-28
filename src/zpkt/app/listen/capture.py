@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Protocol
 
-from zpkt.live import config
+from zpkt.ableton_live import config
 
 SOURCE = Path(__file__).resolve().parent / "capture.swift"
 EXIT_PERMISSION = 77

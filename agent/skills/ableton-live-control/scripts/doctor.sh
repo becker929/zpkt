@@ -27,7 +27,7 @@ fi
 
 # 2) MCP reachable (Path B, TCP 16619) -- primary control path
 if nc -z 127.0.0.1 16619 2>/dev/null; then
-  if [ "$(uv run --quiet --project "$HANDS" hands live exec --timeout 5 --json 'result = 1 + 1' 2>/dev/null)" = "2" ]; then
+  if [ "$(uv run --quiet --project "$HANDS" zpkt ableton_live exec --timeout 5 --json 'result = 1 + 1' 2>/dev/null)" = "2" ]; then
     echo "${OK}Path B MCP reachable (TCP 16619); LOM round-trip OK"; pass_mcp=1
   else
     echo "${WARN}Path B port open but bridge not answering (surface wedged?)"

@@ -66,6 +66,6 @@ def test_gap_is_a_minus_b_and_none_when_a_side_lacks_loudness():
 
 
 def test_the_bands_are_the_meters_bands():
-    from zpkt.live import meter
+    from zpkt.ableton_live import meter
 
     assert band_centers() == pytest.approx(meter.centers())

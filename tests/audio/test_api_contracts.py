@@ -1,8 +1,8 @@
 """The parts of mlab that other code calls, called the way that code calls them.
 
-- hands (hands/src/hands/library/inventory.py, measure_mlab) runs a one-line program against mlab's Python API in
+- hands (ableton_live/src/ableton_live/library/inventory.py, measure_mlab) runs a one-line program against mlab's Python API in
   a subprocess: io.load, then loudness.analyze, reading .integrated, .true_peak and .duration.
-- The mix-climb spike (spikes/hw002_mixclimb/features.py), which hands/scripts/probe_pack/climb_live.py runs, calls
+- The mix-climb spike (spikes/hw002_mixclimb/features.py), which ableton_live/scripts/probe_pack/climb_live.py runs, calls
   loudness.integrated, spectrum.stereo_by_band, sections._rel_third_octave, dynamics.micro and transient_contrast.
 - The mix desk (contrib/mixdesk/match.py) writes eqfit moves files and reads eqfit's plan back.
 """
@@ -23,7 +23,7 @@ from zpkt.audio.meters import loudness as L
 from zpkt.audio.meters import sections as SEC
 from zpkt.audio.meters import spectrum as S
 
-# Copied from hands/src/hands/library/inventory.py (measure_mlab). If this has to change, hands has to change too.
+# Copied from zpkt.ableton_live/src/ableton_live/library/inventory.py (measure_mlab). If this has to change, hands has to change too.
 HANDS_CODE = (
     "import json,sys;from zpkt.audio.meters import io,loudness as L;a=io.load(sys.argv[1]);r=L.analyze(a.x,a.sr);"
     "print(json.dumps({'lufs':r.integrated,'true_peak':r.true_peak,'seconds':a.duration}))"

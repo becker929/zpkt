@@ -1,7 +1,7 @@
 """Hypothesis runner: YAML claim -> variants -> measurements -> verdict.
 
 See hypotheses/TEMPLATE.yaml for the schema. Input paths are relative to the
-lab data directory: $MLAB_DATA, or the lab root (ears/mlab). Results go to
+lab data directory: $MLAB_DATA, or the lab root (audio/mlab). Results go to
 hypotheses/results in the lab root.
 Variants come from files (Ableton renders) or from Python ops (dsp.py).
 """
@@ -36,7 +36,7 @@ def _p(path: str) -> str:
 
 
 def _platform(x: FloatArray, sr: int, op: Json) -> FloatArray:
-    # same model as `mlab deliver` (turn-down only, or turn-up capped at -1 dBTP)
+    # same model as `zpkt audio deliver` (turn-down only, or turn-up capped at -1 dBTP)
     row = delivery.normalization(L.integrated(x, sr), L.true_peak(x, sr))[op.get("name", "youtube")]
     return x * lin(row["gain_db"] or 0.0)
 

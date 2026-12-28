@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # "." is the core (zpkt.live and zpkt.audio, one uv project). Contract tests fail if output drifts from
+        # "." is the core (zpkt.ableton_live and zpkt.audio, one uv project). Contract tests fail if output drifts from
         # lib/contracts/. The booth left for becker929/music-bot (24 Nov 2026).
         part: ["."]
         # Four runners side by side, each a quarter of the tests (tests/conftest.py `--shard`).

@@ -73,8 +73,8 @@ cd "$REPO"
 export PATH=$HOME/.local/bin:$PATH
 uv run python - <<'EOF' || fail "Live is up but not usable (see above)"
 import sys
-from hands.live import session
-from hands.live.transport import LiveClient, LiveError
+from zpkt.ableton_live import session
+from zpkt.ableton_live.transport import LiveClient, LiveError
 live = LiveClient()
 try:
     print("    set:", live.run('result = {"tempo": song.tempo, "tracks": len(song.tracks)}'))

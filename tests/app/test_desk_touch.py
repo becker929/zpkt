@@ -14,7 +14,7 @@ import pytest
 
 from tests.app.conftest import osc_spec, wait_for
 from zpkt.app.bus import Command
-from zpkt.live import meter
+from zpkt.ableton_live import meter
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 

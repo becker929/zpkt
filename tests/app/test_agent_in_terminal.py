@@ -6,8 +6,8 @@ import pytest
 from typer.testing import CliRunner
 
 from zpkt.app.client import AppClient, caller
-from zpkt.live.app_transport import AppTransport
-from zpkt.live.cli import app as cli
+from zpkt.ableton_live.app_transport import AppTransport
+from zpkt.ableton_live.cli import app as cli
 
 
 @pytest.fixture()
@@ -62,9 +62,9 @@ def test_naming_an_option_gives_the_agent_nothing(app_env, rig, monkeypatch):
 
 
 def test_a_command_of_the_zpkt_cli_that_changes_live_stops_in_an_agents_shell(app_env, rig, monkeypatch):
-    """`zpkt live state put` changes Live: in an agent's shell (ZPKT_AGENT) it stops before it asks the app, and
+    """`zpkt ableton_live state put` changes Live: in an agent's shell (ZPKT_AGENT) it stops before it asks the app, and
     says how an agent changes Live (the app's change_live tool). tests/app/test_agent_shell_guard.py has the rest."""
-    from zpkt.live import ui
+    from zpkt.ableton_live import ui
 
     monkeypatch.setattr(ui, "front_title", lambda: "HW002_121_pp_finish")
     monkeypatch.setattr(ui, "dialogs", lambda: 0)

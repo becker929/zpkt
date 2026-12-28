@@ -92,8 +92,8 @@ def no_app_running_here(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def no_foreign_prompts(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An empty screen for zpkt.live.sysprompts in every test: session.check and rig.check list foreign prompts
+    """An empty screen for zpkt.ableton_live.sysprompts in every test: session.check and rig.check list foreign prompts
     through System Events, which no test may run. Tests of the detector replace `_read` again."""
-    from zpkt.live import sysprompts
+    from zpkt.ableton_live import sysprompts
 
     monkeypatch.setattr(sysprompts, "_read", lambda: "front=Live")

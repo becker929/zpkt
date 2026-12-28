@@ -12,7 +12,7 @@ heard at once.
 
 It runs inside `harness serve`, behind the harness password, at `/studio/lab/` (the home page at `/studio/` links it).
 Nothing it does reaches Live: it is a sketch of the set on the phone, made to find what to try in Live next. "Copy
-changes" in its menu gives every moved knob in Live's terms, ready to become a plan (`hands plan`).
+changes" in its menu gives every moved knob in Live's terms, ready to become a plan (`zpkt ableton_live plan`).
 
 ## What it plays, and how a control sounds
 

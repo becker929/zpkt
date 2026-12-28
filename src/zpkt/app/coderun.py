@@ -11,7 +11,7 @@
 
 What is sent is `abilities.program`: the arguments and the used abilities' code as one JSON literal, `use` and
 `args` defined, then the code. It is one call to Live, under the bus's lock, as `live.run` is (zpkt.app.jobs).
-`Prepared.reads` says the code and everything it uses only read (zpkt.live.agent.only_reads, the test `live.read`
+`Prepared.reads` says the code and everything it uses only read (zpkt.ableton_live.agent.only_reads, the test `live.read`
 uses): such a run leaves no History row.
 """
 
@@ -24,8 +24,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from zpkt.app import abilities
-from zpkt.live import monitor_tracks
-from zpkt.live.agent import only_reads
+from zpkt.ableton_live import monitor_tracks
+from zpkt.ableton_live.agent import only_reads
 
 LIVE_PYTHON = (3, 11)  # Live's own Python: code is parsed as that version reads it, as far as `ast` can tell
 RESULT_MAX = 1000  # characters of a result kept in a reply

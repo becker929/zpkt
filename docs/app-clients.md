@@ -57,7 +57,7 @@ status, reply = app.render_loop("loop.wav", start=0, length=32)
 
 Every job takes `expect_set` in its args: the set it is for. If Live has another open, the app answers 409 and sends
 nothing. A job that changes Live and names no set is held to the set the app last saw open: the desk's set when the
-app starts, then the set the app opened (`open_set`), or one a caller named and Live had. `zpkt live open` and
+app starts, then the set the app opened (`open_set`), or one a caller named and Live had. `zpkt ableton_live open` and
 `session.open_set` through `via_app` tell the app too. A read that names no set looks at whatever is open. A reply is `(status, JSON)`. A refusal is a status, never an exception; only an unreachable app raises
 `AppDown`. The shapes are in `lib/contracts/app-api.schema.json`.
 
@@ -79,7 +79,7 @@ app starts, then the set the app opened (`open_set`), or one a caller named and 
   the second move it may send on its own); you take that back by removing the ability in Ask. For an alternative
   to hear, it makes a page with compare states and you press the pad.
 - A coding agent in a terminal runs with `ZPKT_AGENT=1` (Ask sets it for the engines it starts). The `zpkt` command
-  is then `agent`, not `cli`, and a `zpkt live` command that changes Live stops before it starts, with or without
+  is then `agent`, not `cli`, and a `zpkt ableton_live` command that changes Live stops before it starts, with or without
   `--direct`, and names the app's `change_live` and `propose_live` tools. Code that only reads still runs, and so does
   `zpkt page make`. It is a guard against accidents, not a wall: the variable can be unset.
 - The API listens on `127.0.0.1:8984` (`ZPKT_API_PORT`; the client finds it with `ZPKT_APP_URL`). It turns away any
@@ -90,10 +90,10 @@ app starts, then the set the app opened (`open_set`), or one a caller named and 
 
 ## The `zpkt` command
 
-`zpkt live ...` commands that change Live go through the app. With the app down they stop and say so. `--direct`
+`zpkt ableton_live ...` commands that change Live go through the app. With the app down they stop and say so. `--direct`
 talks to Live itself for repair and warns that the change is not recorded. Commands that only look (`ping`,
 `check`, `describe`, `selection`, `state take`, `state diff`, `device list`, `page lint`, `panel params`, and
 `exec` of code that only reads) may run direct. Names, flags, output and exit codes are the same.
 
 `ZPKT_LIVE_VIA=direct` makes every command direct without the warning: the old way, for a program that has not
-moved yet (Zpkt web's `hands panel` calls, until the app runs beside it).
+moved yet (Zpkt web's `zpkt ableton_live panel` calls, until the app runs beside it).

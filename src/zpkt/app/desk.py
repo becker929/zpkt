@@ -2,7 +2,7 @@
 
 `Desk` is the app's service for the mix desk. It owns the one mutable state (behind one lock), the page's event
 queues, the history, the monitor and the bus. It reaches Live only through the app's connections, handed to every
-zpkt.live call. deskstate.py holds the pure rules that change the state and protocol.py the messages.
+zpkt.ableton_live call. deskstate.py holds the pure rules that change the state and protocol.py the messages.
 
 Nothing here makes or plays sound: the page shows and arms controls; the mix itself is Live's.
 """
@@ -54,13 +54,13 @@ from zpkt.app.connections import BUSY_WAIT_S, LiveConnections, bind_udp, open_co
 from zpkt.app.monitor import Monitor
 from zpkt.app.mounts import Mounts
 from zpkt.audio.levels import rms_to_db
-from zpkt.live import changes, config, desk_pager, loudness, meter, monitor_tracks, openset
-from zpkt.live import collage as live_collage
-from zpkt.live import state as live_state
-from zpkt.live import steps as live_steps
-from zpkt.live import writes as live_writes
-from zpkt.live.describe import Description
-from zpkt.live.transport import LiveError
+from zpkt.ableton_live import changes, config, desk_pager, loudness, meter, monitor_tracks, openset
+from zpkt.ableton_live import collage as live_collage
+from zpkt.ableton_live import state as live_state
+from zpkt.ableton_live import steps as live_steps
+from zpkt.ableton_live import writes as live_writes
+from zpkt.ableton_live.describe import Description
+from zpkt.ableton_live.transport import LiveError
 
 START_CHECKPOINT_H = 12  # a start makes a "start-..." checkpoint unless the desk made one this recently
 SUPERVISE_S = 5.0
@@ -143,11 +143,11 @@ class Settings:
     history_dir: Path
     checkpoints_dir: Path  # hands states, <sets_dir>/state/<set>
     surfaces_dir: Path  # made surfaces, <sets_dir>/surfaces/<set>
-    pages_dir: Path | None = None  # Pages (zpkt.live.page), <sets_dir>/pages/<set>; None is that default
+    pages_dir: Path | None = None  # Pages (zpkt.ableton_live.page), <sets_dir>/pages/<set>; None is that default
     align_beat: float = field(default_factory=default_align_beat)  # where the references start (the drop)
     desk_file: Path = field(default_factory=lambda: mixdesk_dir() / "desk.json")  # the set's own pages
     pager_file: Path = field(default_factory=lambda: mixdesk_dir() / "pager.py")
-    changes_file: Path | None = None  # the set's change stream (zpkt.live.changes); None writes none
+    changes_file: Path | None = None  # the set's change stream (zpkt.ableton_live.changes); None writes none
     references: tuple[str, ...] = field(default_factory=reference_ids)
     reference_grids: dict[str, tuple[float, float]] = field(default_factory=reference_grids)  # tempo and bars of each
     ask_dir: Path = field(default_factory=default_ask_dir)  # Ask's sessions and files (ZPKT_ASK_DIR)
@@ -232,7 +232,7 @@ def meter_message(levels: list[float], hz: list[float]) -> dict[str, Any] | None
 
 def _live_dialogs() -> int:
     """How many dialogs Live has open, for the bus's gate (raises when its windows cannot be read)."""
-    from zpkt.live import ui
+    from zpkt.ableton_live import ui
 
     return ui.dialogs()
 
@@ -448,7 +448,7 @@ class Desk:
 
     def pages_dir(self) -> Path:
         """Where the set's saved Pages are, and beside them the pages' order and archive (organize.py)."""
-        from zpkt.live import page as live_page
+        from zpkt.ableton_live import page as live_page
 
         return self.settings.pages_dir or live_page.folder(self.settings.set_name)
 
@@ -478,7 +478,7 @@ class Desk:
         text = self.call("m.DESK.arrangement()")
         state = self.snapshot()
         per_bar = deskstate.song_facts(state)["beats_per_bar"]
-        # which tracks take MIDI, and which of those play a Drum Rack: one more short read (zpkt.live.steps)
+        # which tracks take MIDI, and which of those play a Drum Rack: one more short read (zpkt.ableton_live.steps)
         midi = {t["index"]: t["drum_rack"] for t in live_steps.midi_tracks(self.conn)} if text else {}
         lanes = set(live_collage.lane_indexes(self.conn)) if text else set()  # the tracks the lane editor can edit
         view = deskstate.arrangement_view(
@@ -642,7 +642,7 @@ class Desk:
                 log.warning(f"app: a datagram from the pager failed ({type(exc).__name__}: {exc}); dropped")
 
     def serve_meter(self) -> None:
-        """The live meter on Main (zpkt.live.meter), read from the app's socket: bands as dB to the page."""
+        """The live meter on Main (zpkt.ableton_live.meter), read from the app's socket: bands as dB to the page."""
         hz = [round(f, 2) for f in meter.centers()]
         while True:
             try:
@@ -861,7 +861,7 @@ class Desk:
 
     def write_anywhere(self, pairs: list[list[Any]]) -> list[str]:
         """`write`, and a key the pager does not know (it knows the controls on the desk's pages) is then written
-        by its name in the set (zpkt.live.writes.set_keys): a batch and its undo reach values no page holds.
+        by its name in the set (zpkt.ableton_live.writes.set_keys): a batch and its undo reach values no page holds.
         Returns the keys the set does not have."""
         missing = self.write(pairs)
         if missing:

@@ -7,7 +7,7 @@ import pytest
 
 from zpkt.app import change
 from zpkt.app.bus import Command
-from zpkt.live import chain
+from zpkt.ableton_live import chain
 
 KICK = "Kick bus"
 VOL = "Kick bus/volume"

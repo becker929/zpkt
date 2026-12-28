@@ -27,11 +27,11 @@ A track at "III. arrange" may already have mix work done.
 - **Grid.** Mostly 4- and 8-bar sections on a power-of-two grid. Never open on a single bar.
 - **Loudness.** -14 to -11 LUFS integrated; YouTube turns louder masters down to about -14.
   True peak at most -1.5 dBTP, since AAC adds about 0.5 dB
-  (`ears/mlab/guides/youtube-short-delivery.md`).
+  (`audio/mlab/guides/youtube-short-delivery.md`).
 
 ## What a tool can read
 
-`hands library inventory` scores each step from the project folder. Every percent comes with
+`zpkt ableton_live library inventory` scores each step from the project folder. Every percent comes with
 evidence lines that say where its points came from. The rules are points with caps:
 
 | Step | Evidence in the project | Points | Cap |
@@ -65,7 +65,7 @@ Collage and drums can reach 100 % from the file. Their evidence is the material 
   The name decides the kind: final, release, youtube or a video is a release candidate;
   master, limited or LUFS is a master; mix, premaster, bounce, stem, full or demo is a mix render.
 - **Loudness** is measured only with `--measure`, only on master and release candidates, at most
-  three per track, with `ears/mlab`'s calibrated meter.
+  three per track, with `audio/mlab`'s calibrated meter.
 - **Copies.** A set that plays samples from another project's folder gets a note: it is likely a copy.
 
 ## Records
@@ -105,14 +105,14 @@ An unknown status is an error too.
 ## Running it
 
 ```bash
-uv run hands library inventory                       # the rig's library_dir; a table
-uv run hands library inventory --markdown            # a table and each track's evidence
-uv run hands library inventory --json                # lib/contracts/inventory.schema.json
-uv run hands library inventory --root DIR --root DIR2 --exports DIR3 --measure
+uv run zpkt ableton_live library inventory                       # the rig's library_dir; a table
+uv run zpkt ableton_live library inventory --markdown            # a table and each track's evidence
+uv run zpkt ableton_live library inventory --json                # lib/contracts/inventory.schema.json
+uv run zpkt ableton_live library inventory --root DIR --root DIR2 --exports DIR3 --measure
 ```
 
 The library root comes from the rig settings: `library_dir` in `~/.config/zpkt/rig.toml`, or
-`ZPKT_LIBRARY_DIR` (see `src/zpkt/live/README.md`). The scan is read-only.
+`ZPKT_LIBRARY_DIR` (see `src/zpkt/ableton_live/README.md`). The scan is read-only.
 It lists folders and reads `.als` files.
 With `--measure` it decodes at most three files per track.
 Reports are dated in `contrib/docs/journal/inventory/`.

@@ -6,7 +6,7 @@ work with any agent that can read a file and run a shell command.
 
 | Skill | Use it for |
 |---|---|
-| [`ableton-live-control`](skills/ableton-live-control/SKILL.md) | The entry point. Two ways to reach Live (the LOM bridge behind `hands live exec`, and AbletonOSC), health checks, export, dialogs, and how to diagnose a silent render. |
+| [`ableton-live-control`](skills/ableton-live-control/SKILL.md) | The entry point. Two ways to reach Live (the LOM bridge behind `zpkt ableton_live exec`, and AbletonOSC), health checks, export, dialogs, and how to diagnose a silent render. |
 | [`ableton-guide`](skills/ableton-guide/SKILL.md) | The rules that keep Live alive: what crashes it from LOM code, patterns that are not obvious, recipes for tracks, clips, devices and arrangement edits. Read it before sending code. |
 | [`midi-parameter-mapping`](skills/midi-parameter-mapping/SKILL.md) | Map a MIDI CC from a controller or a virtual port to any Live or plugin parameter. |
 
@@ -32,18 +32,18 @@ clone.
 
 ## The loop the skills assume
 
-1. **Check** before acting: `hands live ping`, then `hands live check` (no dialog open, the
+1. **Check** before acting: `zpkt ableton_live ping`, then `zpkt ableton_live check` (no dialog open, the
    expected set in front, the LOM answering).
-2. **Act** in short steps: one `hands live exec` per change, never a long chain. Live runs the
+2. **Act** in short steps: one `zpkt ableton_live exec` per change, never a long chain. Live runs the
    code on its main thread; a slow call freezes it.
-3. **Render**: `hands live export`.
+3. **Render**: `zpkt ableton_live export`.
 4. **Measure** the file with [`ears`](../ears/). A render that "succeeded" can still be silent.
 5. **Report** the measurement, not the intent.
 
 ## Rules for agents in this repo
 
 [`CLAUDE.md`](../CLAUDE.md) holds the repo's standing rules. The other skill in `.claude/skills/`
-(`learn-tutorial`) is my own and assumes my setup. The skills that taught `hands plan` (`render-plan`, `plan-cache`,
+(`learn-tutorial`) is my own and assumes my setup. The skills that taught `zpkt ableton_live plan` (`render-plan`, `plan-cache`,
 `ab-1bar`) were archived with it on 24 November 2026.
 
 ## Prefer MCP?
@@ -51,4 +51,4 @@ clone.
 The Remote Script that `hands` talks to is from
 [opendining/ableton-mcp-server](https://github.com/opendining/ableton-mcp-server), which also
 ships an MCP server for the same bridge. It speaks the same protocol to the same port, so an
-agent can use it instead of `hands live exec`. The bridge serves one client at a time.
+agent can use it instead of `zpkt ableton_live exec`. The bridge serves one client at a time.

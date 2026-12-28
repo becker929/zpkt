@@ -3,7 +3,7 @@
 I want one interface for my techno toolkit, and one door to Live. This is the door.
 
 Only `zpkt.app` talks to Live. Everyone else is a client of it: the phone, the desktop, the MiniLab, an agent, the
-`zpkt` command, the booth. The app opens the connections once and hands them to `zpkt.live` and `zpkt.audio`, which
+`zpkt` command, the booth. The app opens the connections once and hands them to `zpkt.ableton_live` and `zpkt.audio`, which
 are libraries and never open one.
 
 ## What is in it
@@ -41,15 +41,15 @@ the bus         bus.py       who, the checks, one dispatch table, a log
 services        desk.py      state, history, checkpoints, the pager in Live
                 monitor.py   Now, Pin, Reference, level match, transport
    |
-libraries       zpkt.live    state, describe, monitor_tracks, meter, desk_pager, pages
+libraries       zpkt.ableton_live    state, describe, monitor_tracks, meter, desk_pager, pages
                 zpkt.audio   levels (dB), measure
    ^
 connections     connections.py   the one LiveClient and the meter's socket, one lock
 ```
 
 A call goes down: an adapter makes a `Command(kind, who, args)`, the bus checks it and runs its handler, the handler
-asks a service, and the service calls a `zpkt.live` function with the app's connection as an argument. Nothing in
-`zpkt.live` or `zpkt.audio` reaches out on its own. `tests/app/test_boundaries.py` proves it from the source.
+asks a service, and the service calls a `zpkt.ableton_live` function with the app's connection as an argument. Nothing in
+`zpkt.ableton_live` or `zpkt.audio` reaches out on its own. `tests/app/test_boundaries.py` proves it from the source.
 
 ## The bus
 
@@ -87,7 +87,7 @@ a command without a line there cannot be registered. The checks, in order:
   is busy. It is never dropped silently.
 
 Every applied move is a history entry with its `who` (and its group) and, once it settles, one `Change` per control
-in the set's change stream (`zpkt.live.changes`, `GET /api/changes?since=N&who=agent`). Moves with one group are one
+in the set's change stream (`zpkt.ableton_live.changes`, `GET /api/changes?since=N&who=agent`). Moves with one group are one
 entry. So are changes to one control by one person (`you` or `minilab`), one after the other with nothing else in
 between: a drag, then nudges, then more nudges are one row in History and one undo, back to where the control was
 before the first. The step ends when another control is touched, a checkpoint is saved, something is undone, or 30
@@ -139,8 +139,8 @@ of it there as one more `Change`.
 - **Anyone may send it.** The person's page and the cli can; the row then says `you` or `cli`. The page has no
   control for it.
 
-The Live calls are in `zpkt.live.chain` (the load is the one `zpkt.live.mix` has used since October 2026) and
-`zpkt.live.writes.set_keys`. Tests: `tests/app/test_live_change.py`.
+The Live calls are in `zpkt.ableton_live.chain` (the load is the one `zpkt.ableton_live.mix` has used since October 2026) and
+`zpkt.ableton_live.writes.set_keys`. Tests: `tests/app/test_live_change.py`.
 
 ### A batch that waits for your tap: `live.propose`
 
@@ -206,7 +206,7 @@ step or one of three more:
   "removed", "made", "ran": [{"step", "ok", "result"}]}`; 502 with `failed` and `not_done` when a step failed;
   400 with `problems` when the set changed while the card waited (nothing changed).
 
-The Live calls are `zpkt.live.chain.delete`, `zpkt.live.newtrack` and `zpkt.live.describe.shown_for`. Tests:
+The Live calls are `zpkt.ableton_live.chain.delete`, `zpkt.ableton_live.newtrack` and `zpkt.ableton_live.describe.shown_for`. Tests:
 `tests/app/test_live_propose.py` (the check, the run, History, undo), `tests/app/test_propose_tool.py` (the wait)
 and `tests/app/test_propose_page.py` (the card and the row).
 
@@ -251,7 +251,7 @@ with clean parameters ... allow the agent to chain tools together so we build ab
   ran), 404 when it is gone ("propose its code again").
 - **History.** A run is one row (a `change` entry whose `why` is the call, `set_tempo(bpm=133)`) with a
   checkpoint before it, and its code is in the row's `stays`: undo does not take it back. An ability whose code,
-  and all it uses, only reads (`zpkt.live.agent.only_reads`, the test `live.read` uses) leaves no row and no
+  and all it uses, only reads (`zpkt.ableton_live.agent.only_reads`, the test `live.read` uses) leaves no row and no
   checkpoint.
 - **As a step.** `{"use": "<name>", "args": {...}}` is a step of `live.change` and of `live.propose`. It is checked
   with the batch (the ability is there, the arguments fit, the rails) and runs in its place among the other
@@ -429,7 +429,7 @@ stamps it by the token the call carries, never by what the request says: each ca
 makes pages (`zpkt page make`), may send `live.change`, and its other changes to Live are refused. Which set a job is for, and the wrong-set check, are in `bus.py`
 (`SetGuard.check_job`); whether a command is a read, a make or a move is in `effects.py`. The jobs are in `jobs.py`; the client in
 `client.py` (standard library only, no Live code); the transport that lets a `LiveClient` caller switch in one line in
-`zpkt.live.app_transport`. The web page is `you` and cannot run them. The shapes are `lib/contracts/app-api.schema.json`.
+`zpkt.ableton_live.app_transport`. The web page is `you` and cannot run them. The shapes are `lib/contracts/app-api.schema.json`.
 
 ## The render queue
 
@@ -440,7 +440,7 @@ compare states on a Page (Pages, Compare). The `options.*` commands, `/api/optio
 
 What is left is the queue itself, `renderqueue.py`: one request file per batch in a folder. It came from
 `contrib/arranger/`, whose `renderqueue` is an alias for it, and mix 2's worker (`mixset.py worker`) is its only
-user now. Mix 2, the spectral fixes, the kick options and `zpkt live panel grid` render in their own tools, into
+user now. Mix 2, the spectral fixes, the kick options and `zpkt ableton_live panel grid` render in their own tools, into
 their own folders, and are heard on their own pages. Folders an older app wrote (`<data>/options`, `options.json`
 in the Ask folder) are left where they are; nothing reads them.
 
@@ -469,7 +469,7 @@ SysEx back: the display, the pad LEDs and the knob rings.
   tick. `zpkt app midi latency` runs the adapter with a probe and prints the knob-to-Live timings. Run it only on the
   rig; it is the gate before the pager retires.
 - **Live's changes** still reach the app through the pager's reports. The Remote Script also has a generic watch now
-  (`zpkt.live.watch`, `zpkt.app.watching`): the app registers a page's keys and Live pushes each change on the same
+  (`zpkt.ableton_live.watch`, `zpkt.app.watching`): the app registers a page's keys and Live pushes each change on the same
   socket. It is built and tested on FakeLive and not turned on in `zpkt app` yet.
 
 ### Steps on the MiniLab
@@ -526,7 +526,7 @@ term: in the code, the commands (`page.make`, `page.organize`), the files, the a
 docs. "MiniLab page" is the controller's own paging and keeps its name where it must be said.
 
 A Page is what an agent writes for "I want to change this": groups of controls with a role and a weight, and no pixels
-(`zpkt.live.page`). One renderer draws it, and the same spec gives the MiniLab its assignment.
+(`zpkt.ableton_live.page`). One renderer draws it, and the same spec gives the MiniLab its assignment.
 
 **Every page of controls is one panel, and the panel is a map of the MiniLab 3** (Anthony's rule, 25 November 2026:
 controller pages look like the controller). One renderer draws them all: a saved Page, the mix desk's own MiniLab
@@ -656,7 +656,7 @@ pages (`contrib/mixdesk/desk.json`) and a made surface.
   `GET /api/pages` lists the saved pages and `GET /api/organize` lists every page unit (active and archived).
 - "Make a surface" on the old desk calls `page.make`: it now asks Claude for a Page. An answer in the old slot form
   is still accepted.
-- `/app/` draws a saved Page from `page.layout` (the rules are `zpkt.live.page_layout`). Its `panels` list has one
+- `/app/` draws a saved Page from `page.layout` (the rules are `zpkt.ableton_live.page_layout`). Its `panels` list has one
   panel per MiniLab page, each with all 20 slots in the hardware's order; a slot names its control (`ref`), group
   and tint, or only its hardware name. The desk's own pages have no layout: the shell builds the same slots from
   `/api/desk` and the values the pager reports.
@@ -689,7 +689,7 @@ Listen is on. This is how alternatives are tried; there is no other feature for 
   `you`: one History row ("Kick, as it is → hotter, 2 controls") and one undo. The page lights the pad and moves
   the knobs for those targets on the press, before Live answers, by the same path as a dragged knob.
 - **The lit pad is derived, never stored.** A pad is lit exactly when every one of its targets holds its value: a
-  switch or a list exactly, a continuous value within a thousandth of its range (`zpkt.live.page.lit`; the page
+  switch or a list exactly, a continuous value within a thousandth of its range (`zpkt.ableton_live.page.lit`; the page
   and the pager hold the same rule). Turn one of those knobs and no pad is lit; turn it back and it is lit again.
 - **The MiniLab.** While such a page is armed, its state pads (both banks) do not arm pages: the pager reports the
   press (`{"t": "pad"}`), the app does the same `page.compare` as `minilab`, and the pager lights the pad of the
@@ -702,7 +702,7 @@ Listen is on. This is how alternatives are tried; there is no other feature for 
   no History row is written: `page.compare` is a move, so an agent cannot press. `desk.state` says, for each such
   page on the desk, its states and which is on.
 
-`tests/live/test_page.py` holds the model and the linter, `tests/app/test_compare.py` the press, the undo, the
+`tests/ableton_live/test_page.py` holds the model and the linter, `tests/app/test_compare.py` the press, the undo, the
 derived state, the agent's make and update and the fake MiniLab's pad, and `tests/app/test_compare_page.py` the
 page in WebKit.
 
@@ -777,7 +777,7 @@ references, each with On C (what C plays) and remove, and the reference library 
   clips are never read. The lanes have no buttons; what changes the song is Steps and Paint (the next part).
   `arrangement.read` is the one read
   (`Desk.arrangement`: one short call into the pager, `m.DESK.arrangement()`, and one for the MIDI tracks,
-  `zpkt.live.steps.midi_tracks`): `{set, bars, beats_per_bar, tracks:
+  `zpkt.ableton_live.steps.midi_tracks`): `{set, bars, beats_per_bar, tracks:
   [{id, name, color, muted, midi, drum_rack, regions: [{id, start, end, name, color, muted}]}], locators: [{beat,
   name}]}`, starts and ends in beats. It is kept until the pager says a clip, a track or a locator changed (`{"t":
   "arr"}`, from listeners on every track's arrangement clips, on the list of tracks and on the locators; the app
@@ -793,7 +793,7 @@ references, each with On C (what C plays) and remove, and the reference library 
 
 Anthony, 26 November 2026: "a feature ... which allows me to program midi using a step sequencer that works with my
 midi controller and then allows me to paint that loop in the arrangement." It lives in the Song tab, drums first.
-A pattern is an Arrangement MIDI clip of 1, 2 or 4 bars on a MIDI track (`zpkt.live.steps`; never a Session clip).
+A pattern is an Arrangement MIDI clip of 1, 2 or 4 bars on a MIDI track (`zpkt.ableton_live.steps`; never a Session clip).
 The page makes no sound: a tap writes a note into Live's clip, and Live plays it.
 
 - **Getting in.** A MIDI track has a lane also when it is empty. Choosing it adds two keys to the strip under the
@@ -866,7 +866,7 @@ Clips in the way, a step with no note and a paint with no clip to paint from ans
   other values). The MiniLab's mapping starts from this: "Steps on the MiniLab", under The MiniLab above.
 - **Undo.** Every changing command is one History row, an entry of kind `steps` (`history.py`): the track, what
   was done (`edit`, `length`, `paint`, `erase`, `track`), how often, and per span of the Arrangement what it held
-  before (no clip, or the clip's name and notes). Undo puts each span back (`zpkt.live.steps.restore`, last one
+  before (no clip, or the clip's name and notes). Undo puts each span back (`zpkt.ableton_live.steps.restore`, last one
   first) and keeps what it found there, so redo is the same act in the other order; "Go back" carries the spans
   too. Edits of one pattern by one hand within five seconds of each other are one row (`history.STEPS_RUN_S`). A
   span that cannot be put back (clips are in the way now) is left alone and named in the reply's `notes`. A new
@@ -875,12 +875,12 @@ Clips in the way, a step with no note and a paint with no clip to paint from ans
   (`Desk.steps_swing`), so a read puts the late steps where they are; after a restart a pattern swung by more
   than a quarter step reads with those notes off the grid (`off_grid`) until Swing is set again.
 - **Not seen on the real Live yet**: which browser entries are kits, loading one, and where a new track lands
-  (GUESS in `zpkt.live.steps` and `zpkt.live.inlive.steps`).
+  (GUESS in `zpkt.ableton_live.steps` and `zpkt.ableton_live.inlive.steps`).
 
 The page's code and styles are `static/shell/steps.js` and `steps.css` (`window.zpktSteps`: `open`, `close`,
 `render`, `click`, `message`, `live`, and for the Song `songKeys`, `newKey`, `painting`, `lane`, `songSel`).
 Tests: `tests/app/test_steps_bus.py` (every command, the rails, History and undo, the focus) and
-`tests/app/test_steps_page.py` (WebKit); the Live side in `tests/live/test_steps.py`.
+`tests/app/test_steps_page.py` (WebKit); the Live side in `tests/ableton_live/test_steps.py`.
 
 ## Collage: sounds on lanes by role
 
@@ -891,8 +891,8 @@ density meter.
 
 - **The lanes** are the audio tracks inside a group track whose name starts with "Collage" (any case). A lane's
   role is its name without a trailing number: "Synths 1" and "Synths 2" are two sub-lanes of Synths. No track
-  outside such a group, and no monitor track, is ever read or written (`zpkt.live.collage`, and the half that runs
-  in Live, `zpkt.live.inlive.collage`).
+  outside such a group, and no monitor track, is ever read or written (`zpkt.ableton_live.collage`, and the half that runs
+  in Live, `zpkt.ableton_live.inlive.collage`).
 - **The tray** is a file per song: `<sets_dir>/collage/<song>/tray.json`, `{"sounds": [{"id", "name", "role",
   "file", "seconds"}]}`. Other keys are let be. A file named without a folder is in the tray's folder. No file: an
   empty tray.
@@ -960,7 +960,7 @@ Effects. Nothing scrolls at 375 x 812 and 1200 x 800; on a phone on its side the
 
 **How a slice reaches Live: prepared files.** A clip in Live always plays a whole file, unwarped. An edited clip
 plays a file the app cut for it: `source[in:out]`, reversed when asked, with a raised-cosine fade in and fade out,
-at the source's sample rate and sample format (`zpkt.live.collage.prepare`). It is kept at
+at the source's sample rate and sample format (`zpkt.ableton_live.collage.prepare`). It is kept at
 `<sets_dir>/collage/<song>/clips/<sha1>.wav`, where the SHA-1 is of the source's path and modification time, in,
 out, the fades and reversed; a sidecar `<sha1>.json` holds those values. So the same cut is made once, a clip's
 file says how it was cut, and undo works as before, since the files stay on disk. An edit that is the whole source
@@ -998,7 +998,7 @@ shaping, and said: "This is hard to do while keeping collage simple." He accepte
   says which.
 - **A row per move:** its name, its character keys, a slider and the value. A row that is off is quiet. Three rows
   show at a time on a phone (four on a wide page), and two keys page them.
-- **`collage.fx`** adds the device when the lane lacks it (through `zpkt.live.chain`, as `live.change` does), in
+- **`collage.fx`** adds the device when the lane lacks it (through `zpkt.ableton_live.chain`, as `live.change` does), in
   the table's order with Reverb and Delay last, then writes the values and the switch in one write. It is one
   History row of kind `change` ("Reverb 40% on Fills 2"), so undo takes back the values and the device it added.
   Changes of one move on one lane by one hand within five seconds are one row. Values are written by track name,
@@ -1079,7 +1079,7 @@ The page has no key for it yet.
 
 - **Undo.** Every change is one History row, an entry of kind `collage` (`history.py`): what was done, its words
   ("Moved Synths clip to bar 9.2"), and `lanes: {from, to}`, a snapshot of each lane it touched before and after.
-  Undo makes the lanes hold `from` again, redo `to` (`zpkt.live.collage.restore`); "Go back" carries the lanes too.
+  Undo makes the lanes hold `from` again, redo `to` (`zpkt.ableton_live.collage.restore`); "Go back" carries the lanes too.
   A restore keeps the clips that are already in place, duplicates a clip back from where it went when it can, and
   makes the rest from their files, whole. Moves of one clip by one hand within five seconds are one row, and so
   are edits of one clip ("Trimmed Fills clip", "Faded in Fills clip 0.25 s", "Fills clip to -3 dB", "Reversed Fills
@@ -1089,7 +1089,7 @@ The page has no key for it yet.
   Live cuts a clip that a new or duplicated clip lies over. `duplicate_clip_to_arrangement` copies a clip onto
   another audio track too. An unwarped clip's `loop_start` and `loop_end` are seconds into the file; its
   `start_marker` is ignored when set. Warping is never switched on.
-- **Still GUESS on real Live** (marked in `zpkt.live.inlive.collage`): that `duplicate_clip_to_arrangement` returns
+- **Still GUESS on real Live** (marked in `zpkt.ableton_live.inlive.collage`): that `duplicate_clip_to_arrangement` returns
   the copy; which clip is left of the old one after a move that overlaps itself; that a clip made by
   `create_audio_clip` takes `name`, `color`, `muted` and `gain` at once; and every name in the moves table. A clip
   someone trimmed by hand in Live comes back whole from an undo that has to make it from its file; when it would
@@ -1098,7 +1098,7 @@ The page has no key for it yet.
 The page's code and styles are `static/shell/collage.js` and `collage.css` (`window.zpktCollage`: `key`, `open`,
 `close`, `render`, `click`, `changed`, `live`). Tests: `tests/app/test_collage_bus.py` (every command, the rails,
 History and undo, prepared files, the moves) and `tests/app/test_collage_page.py` (WebKit: the lanes, the sheet's
-grips, keys and effects); the Live side and the prepared files in `tests/live/test_collage.py`.
+grips, keys and effects); the Live side and the prepared files in `tests/ableton_live/test_collage.py`.
 
 ## The studio
 
@@ -1197,11 +1197,11 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   | What is kept | the newest bounces up to 2 GB (`KEEP_BYTES`); older ones go, each with its `.json` |
 
 - **Live only through the app.** Ask's agents have a shell, and `ZPKT_AGENT=1` is set in it. With that set, every
-  `zpkt live` (or `hands`) command that changes Live stops before it does anything and names `change_live` and
+  `zpkt ableton_live` (or `hands`) command that changes Live stops before it does anything and names `change_live` and
   `propose_live`:
   `exec` of code that is not certainly a read, `state put`, `device load`, `panel`, `open`, `save`, `export`,
   `modals --reap`, `rig reset`, `rig output NAME`, with or without `--direct` or `ZPKT_LIVE_VIA=direct`
-  (`zpkt.live.cli_options.agent_stop`; `tests/app/test_agent_shell_guard.py`). Reads still run. This is a guard
+  (`zpkt.ableton_live.cli_options.agent_stop`; `tests/app/test_agent_shell_guard.py`). Reads still run. This is a guard
   against accidents, not a security boundary: an agent with a shell can unset the variable, write its own socket
   client, or drive Live's window.
 - **Links, not widgets.** An agent does not draw controls in the chat. It calls `make_page` and puts the reply's
@@ -1235,7 +1235,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
 - **Also ported.** The work view, the failure budget (it stops a run that keeps failing), project notes read to the
   agent and written after a turn (given a model to write with), attachments, and files an agent points at.
 - **Not ported, or removed.** Controls drawn in the chat, their MIDI arming, saved card values and the preset
-  library are gone (page code and routes): controls live on the Desk. Also not here: `zpkt live panel` renders, the
+  library are gone (page code and routes): controls live on the Desk. Also not here: `zpkt ableton_live panel` renders, the
   fast path, purpose lines, "Improve this app", Reset Live, the password gate.
 
 `tests/app/test_ask_*.py` run it with a scripted provider and stand-ins for `claude` and `gemini --acp`. No model,
@@ -1300,7 +1300,7 @@ adapter, mounted at `/app/listen`, and it starts with `zpkt app`. Starting it on
   then the screen capture), `device` or `screen`. Either runs only while somebody listens and stops five seconds
   after the last listener leaves.
 - **First: the Live device.** A Max for Live device, "zpkt listen", sits last on Main and sends Live's own samples to
-  the app (`listen/device.py` reads it through `zpkt.live.listen`). Put it there once with
+  the app (`listen/device.py` reads it through `zpkt.ableton_live.listen`). Put it there once with
   `.venv/bin/python contrib/mixdesk/listen.py install`. It passes the audio through untouched and sends only while
   asked. It sends at Live's sample rate (44.1 kHz on the rig). It needs no macOS permission. The app listens on
   localhost TCP 8988 for the device and sends it `/listen 1` and `/listen 0` on UDP 8989; the sockets are opened in
@@ -1355,8 +1355,8 @@ in it asks a model.
 | `stream-tone` | A plain client reads the app's tone stream back as sent |
 | `browser-tone` | The page's player (WebKit through Playwright) hands the audio output the tone as sent |
 | `live-ready` | Live answers through the app, the listen device is on Main, a collage lane is free |
-| `live-meter` | With the tone on the lane, Live plays, and the lane's meter and Main's show it, as numbers (`zpkt.live.probe`) |
-| `live-screen` | Live's window shows it: Main's meter is lit with the tone, dark without (`zpkt.live.screenmeter`) |
+| `live-meter` | With the tone on the lane, Live plays, and the lane's meter and Main's show it, as numbers (`zpkt.ableton_live.probe`) |
+| `live-screen` | Live's window shows it: Main's meter is lit with the tone, dark without (`zpkt.ableton_live.screenmeter`) |
 | `stream-live` | The stream carries Live's tone: 400 Hz, clean, no holes (its level is whatever Main's chain makes it) |
 | `browser-live` | The page's player hands the audio output the same, at the stream's level |
 | `silence` | With Live stopped again, the stream is silent |
@@ -1406,7 +1406,7 @@ asks only the page and Live's clips; `--json` gives the stages as data. It exits
 
 `tests/app/test_listen.py` runs the adapter with a made-up capture, and the device's capture against a stand-in device
 on free ports; `test_listen_page.py` taps the button in WebKit, at 48 kHz and at 44.1 kHz. The reader of the device is tested
-in `tests/live/test_listen.py`.
+in `tests/ableton_live/test_listen.py`.
 
 ## Files that stay where they were
 
@@ -1427,7 +1427,7 @@ server's own checks (the Host name, writes from its own pages only) come before 
    and the settings).
 3. End the module with `ADAPTER = AdapterSpec("midi", MidiAdapter)`.
 4. Turn what it hears into `Command(kind, "minilab", args)` and call `context.bus.submit(...)`. That is all it may do
-   to Live: an adapter imports nothing from `zpkt.live` (a test checks it).
+   to Live: an adapter imports nothing from `zpkt.ableton_live` (a test checks it).
 5. Start it with `zpkt app --adapters web,midi`.
 
 `adapters.discover()` finds every module that defines `ADAPTER`, so the core is not edited.
@@ -1448,5 +1448,5 @@ their clips, is one export for all of them (`zpkt.app.round_strip`): `round.spre
 past the last clip, `round.levels {n, what?}` measures every copy, `round.take_all {n}` renders and cuts. `round.ready` notifies the phone. The page plays
 the versions together on the audio clock, so a key switches at the same point; what each is stays hidden until the
 pick. `round.verdict {n, pick, why}` (a key, or `=` for no difference); `round.restore {n, key}` puts a version's set
-back in Live. Files: `<step folder>/rounds/<NNN>/`. Tools the edits use are wired into `zpkt.live` or `zpkt.audio`
+back in Live. Files: `<step folder>/rounds/<NNN>/`. Tools the edits use are wired into `zpkt.ableton_live` or `zpkt.audio`
 first, so every version can be made again.

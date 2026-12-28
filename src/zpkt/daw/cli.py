@@ -31,7 +31,7 @@ from typing import Any
 
 from zpkt.daw import edits, importer, logbook, places, plan, runs, tidy, trust
 from zpkt.daw.model import VERSION, Project, sha
-from zpkt.live import config
+from zpkt.ableton_live import config
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -50,7 +50,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         c.add_argument("--json", action="store_true", dest="as_json", help="print the answer as JSON")
 
     c = sub.add_parser("import", help="make a project from a Live set")
-    c.add_argument("set", help="a set's name (found as zpkt live finds it) or a path to an .als")
+    c.add_argument("set", help="a set's name (found as zpkt ableton_live finds it) or a path to an .als")
     c.add_argument("--to", help="the project's folder (default: daw/<set name> beside the set)")
     c.add_argument("--name", help="the project's name (default: the set's)")
     sub.add_parser("list", help="the projects on this rig")

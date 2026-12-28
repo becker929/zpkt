@@ -19,7 +19,7 @@ from zpkt.app.minilab.core import pagercore
 from zpkt.app.minilab.mapper import ControlView, MapState, PageView, Show, StepsView, Submit, View
 from zpkt.app.minilab.profile import Event, Hit, load_profile
 from zpkt.app.minilab.view import steps_view
-from zpkt.live import steps
+from zpkt.ableton_live import steps
 
 PROFILE = load_profile()
 KICK, RIM, SNARE, HAT, OPEN = 36, 37, 38, 42, 46

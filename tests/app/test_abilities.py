@@ -13,7 +13,7 @@ from tests.app.test_live_change import KICK, VOL
 from tests.app.test_live_propose import whole
 from zpkt.app import abilities, coderun
 from zpkt.app.bus import Command
-from zpkt.live import chain, newtrack
+from zpkt.ableton_live import chain, newtrack
 
 CONTRACT = Path(__file__).resolve().parents[2] / "lib" / "contracts" / "ability.schema.json"
 BPM = {"bpm": {"type": "number", "description": "the tempo, in BPM"}}

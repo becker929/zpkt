@@ -18,7 +18,7 @@ if ! nc -z "$HOST" "$PORT" 2>/dev/null; then
   exit 1
 fi
 
-OUT="$(uv run --quiet --project "$HANDS" hands live exec --host "$HOST" --port "$PORT" --timeout 5 --json "result = 1 + 1" 2>/dev/null || true)"
+OUT="$(uv run --quiet --project "$HANDS" zpkt ableton_live exec --host "$HOST" --port "$PORT" --timeout 5 --json "result = 1 + 1" 2>/dev/null || true)"
 if [ "$OUT" = "2" ]; then
   echo "AbletonLiveMCP is up (TCP ${HOST}:${PORT}); LOM round-trip OK."
   exit 0

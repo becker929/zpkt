@@ -11,7 +11,7 @@ import jsonschema
 import pytest
 
 from zpkt.app.ask.tools import BY_NAME, TOOLS
-from zpkt.live import page as pages
+from zpkt.ableton_live import page as pages
 
 SCHEMAS = __import__("pathlib").Path(__file__).resolve().parents[2] / "lib" / "contracts"
 PAGE = {

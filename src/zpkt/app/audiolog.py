@@ -5,7 +5,7 @@ Anthony, 7 December 2026: "we should start recording metrics and statistics to d
 measurements we make start getting added to this observability. The goal is that the agent knows all about the
 audio without having to bounce, stream, or otherwise recreate." So the rule: **every measurement the app makes of
 the sound goes into this log**, from any source (a bounce, measure_audio, a meter in Live), with what was measured,
-when, which bars, and the fingerprint of what made the sound (zpkt.live.soundstate). A new kind of measurement adds
+when, which bars, and the fingerprint of what made the sound (zpkt.ableton_live.soundstate). A new kind of measurement adds
 its writer here in the same change.
 
 Two tables in one SQLite file (the rig's data folder, `audio-log.sqlite`):

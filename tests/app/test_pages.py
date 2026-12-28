@@ -7,7 +7,7 @@ import queue
 
 from zpkt.app import pages
 from zpkt.app.bus import Command
-from zpkt.live import page as P
+from zpkt.ableton_live import page as P
 
 SPEC = {
     "title": "Kick sub and knock",

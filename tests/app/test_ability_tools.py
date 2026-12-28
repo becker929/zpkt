@@ -18,7 +18,7 @@ from tests.app.test_propose_tool import events, proposing, tap
 from zpkt.app.ask import mcp, tools
 from zpkt.app.ask.gemini import is_app_tool
 from zpkt.app.ask.testing import Call, Hold
-from zpkt.live import chain, newtrack
+from zpkt.ableton_live import chain, newtrack
 
 
 @pytest.fixture(autouse=True)

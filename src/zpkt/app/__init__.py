@@ -2,7 +2,7 @@
 
 Adapters (the web page, later the MiniLab, the API and agents) turn what they hear into Commands. The command bus
 stamps who and runs the checks. The desk and the monitor are the services behind it. They reach Live through
-zpkt.live and zpkt.audio, which are given the app's connections (zpkt.app.connections) and never open their own.
+zpkt.ableton_live and zpkt.audio, which are given the app's connections (zpkt.app.connections) and never open their own.
 README.md has the picture and how to add an adapter.
 
 `zpkt app` runs it (`main`); `run` is the same for code and tests.

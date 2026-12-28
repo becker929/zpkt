@@ -7,7 +7,7 @@
 | [app-clients.md](app-clients.md) | How the `zpkt` command, the booth and the demos reach Live through the app. |
 | [`../src/zpkt/app/README.md`](../src/zpkt/app/README.md) | The app: the bus, the web, the API, Pages and compare states, the Song, Ask, the MiniLab. |
 | [agent-quickstart.md](agent-quickstart.md) | One page for a terminal agent, instead of the long docs. |
-| [`../src/zpkt/live/README.md`](../src/zpkt/live/README.md) | Driving Live: modules, CLI, rig settings. |
+| [`../src/zpkt/ableton_live/README.md`](../src/zpkt/ableton_live/README.md) | Driving Live: modules, CLI, rig settings. |
 | [`../src/zpkt/audio/README.md`](../src/zpkt/audio/README.md) | Measuring renders; your reference corpus; `mlab`. |
 | [`../agent/README.md`](../agent/README.md) | Skills for an agent that drives Live. |
 

@@ -321,7 +321,7 @@ def check(
 ) -> list[Stage]:
     """Run the moves in order; `say` hears each stage as it ends. After the first failure the rest are skipped and
     Live is cleaned up. Without `audio`, only the page and Live's clips are asked (no transport is expected to run)."""
-    from zpkt.live import probe
+    from zpkt.ableton_live import probe
 
     client = client or AppClient()
     out: dict[str, Stage] = {n: Stage(n) for n in STAGES}

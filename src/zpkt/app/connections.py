@@ -1,7 +1,7 @@
 """The app's connections to Live: the one LiveClient and the meter's UDP socket, behind one lock.
 
-Only the app talks to Live. It opens these once, at start, and hands `LiveConnections` into every zpkt.live call (it
-is an McpTransport, so `state.take(connections)` works). zpkt.live and zpkt.audio never open a connection.
+Only the app talks to Live. It opens these once, at start, and hands `LiveConnections` into every zpkt.ableton_live call (it
+is an McpTransport, so `state.take(connections)` works). zpkt.ableton_live and zpkt.audio never open a connection.
 
 The lock makes every call to Live take its turn. A call whose reply was lost (or that Live gave up on at 12 s) may
 still be running in Live, so the next call first waits, under the lock, until Live answers a probe again; until then
@@ -21,8 +21,8 @@ import time
 from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
-from zpkt.live.meter import DatagramSource, read_levels
-from zpkt.live.transport import LOST, LiveClient, LiveError, McpResult, McpTransport
+from zpkt.ableton_live.meter import DatagramSource, read_levels
+from zpkt.ableton_live.transport import LOST, LiveClient, LiveError, McpResult, McpTransport
 
 CALL_TIMEOUT_S = 10.0  # each call to Live; the Remote Script gives up at 12
 BUSY_WAIT_S = 5.0  # how long a command waits for Live before it says Live is busy
@@ -102,13 +102,13 @@ class LiveConnections:
             if self.clock() >= end:
                 raise LiveBusy(
                     f"Live has not answered since a call lost its reply at {time.strftime('%H:%M:%S', time.localtime(when))} "
-                    f"({why[:120]}); its state is unknown, so nothing was sent. Check Live (`zpkt live check`, "
-                    "`zpkt live rig check`) or ask a person at the rig."
+                    f"({why[:120]}); its state is unknown, so nothing was sent. Check Live (`zpkt ableton_live check`, "
+                    "`zpkt ableton_live rig check`) or ask a person at the rig."
                 )
             self.sleep(0.5)
 
     def send(self, message: dict[str, Any]) -> dict[str, Any]:
-        """One raw message that is not code ({"watch": ...}), under the lock (zpkt.live.watch.Sender)."""
+        """One raw message that is not code ({"watch": ...}), under the lock (zpkt.ableton_live.watch.Sender)."""
         send = getattr(self.live, "send", None)
         if send is None:
             raise RuntimeError("this connection to Live cannot carry a raw message")
@@ -134,7 +134,7 @@ class LiveConnections:
             raise RuntimeError("this app has no meter socket")
         return read_levels(self.meter)
 
-    # ---- pushes: what Live's Remote Script sends unasked (zpkt.live.watch) ---------------------------------------------
+    # ---- pushes: what Live's Remote Script sends unasked (zpkt.ableton_live.watch) ---------------------------------------------
     @property
     def connections(self) -> int:
         """How many connections the Live client has made: a new one means the Remote Script forgot the watches."""
@@ -171,7 +171,7 @@ def bind_udp(port: int) -> socket.socket:
 
 
 def open_listen_sockets(port: int) -> tuple[socket.socket, socket.socket]:
-    """The two sockets of zpkt.live.listen's ListenSource, which closes them when it stops: a TCP socket listening on
+    """The two sockets of zpkt.ableton_live.listen's ListenSource, which closes them when it stops: a TCP socket listening on
     localhost `port` (the "zpkt listen" device connects to it and sends Live's sound) and a UDP socket to send the
     device its "/listen" messages from. Raises OSError when the port is taken (another reader is listening)."""
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

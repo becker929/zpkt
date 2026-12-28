@@ -2,7 +2,7 @@
 I can see that the timing is strange by inspecting the notation, talk to agent to update it").
 
     midi.look {track, bar?, ops?}        the clip on `track` that plays at `bar` (or the track's only clip): its
-                                         notes as lines, the figure they repeat, and what is messy (zpkt.live.tidy).
+                                         notes as lines, the figure they repeat, and what is messy (zpkt.ableton_live.tidy).
                                          With `ops`, also what the moves would make of it and what is left: a
                                          preview, nothing changes (a read)
     midi.tidy {track, bar?, ops, why?}   run the moves on that clip's notes: one History row, which undo takes
@@ -11,7 +11,7 @@ I can see that the timing is strange by inspecting the notation, talk to agent t
 `midi.tidy` is the fourth move an agent may make with no word of yours (zpkt.app.effects, AGENT_MAY), on the rule
 of 26 November 2026, "act, then undo": it changes the notes of one clip and nothing else, and undo puts them back.
 The clip must start and end on whole bars and play its notes once through (not a short loop drawn out), because
-undo writes the notes back over exactly that span (zpkt.live.steps.restore, the step sequencer's own undo). The
+undo writes the notes back over exactly that span (zpkt.ableton_live.steps.restore, the step sequencer's own undo). The
 row is of kind "steps" with what "tidy".
 """
 
@@ -22,9 +22,9 @@ from typing import TYPE_CHECKING, Any
 
 from zpkt.app import effects, steps_commands
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
-from zpkt.live import steps as live_steps
-from zpkt.live import tidy
-from zpkt.live.inlive import with_source
+from zpkt.ableton_live import steps as live_steps
+from zpkt.ableton_live import tidy
+from zpkt.ableton_live.inlive import with_source
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk

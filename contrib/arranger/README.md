@@ -35,7 +35,7 @@ above 6 and 10 kHz for each four bars, and its peak.
 
 The same pages and routes are also served by the app at `/app/song` (`zpkt app`, `src/zpkt/app/song.py`): this server
 and :8975 stay as they are, and `tests/app/test_song.py` checks that the two answer alike. The mix set's build steps
-now live in `zpkt.live.recipe_build`; `mixset.py` calls them.
+now live in `zpkt.ableton_live.recipe_build`; `mixset.py` calls them.
 
 ### Where the data is, and what a save keeps
 

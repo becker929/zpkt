@@ -1,4 +1,4 @@
-"""The audio log (zpkt.app.audiolog) and the fingerprints it keeps measurements by (zpkt.live.soundstate): what is
+"""The audio log (zpkt.app.audiolog) and the fingerprints it keeps measurements by (zpkt.ableton_live.soundstate): what is
 measured once is known, bar by bar, while the track is unchanged, and out of date once it changes. On FakeLive, with
 the Export dialog stood in (tests/app/test_bounce.py)."""
 
@@ -10,7 +10,7 @@ import pytest
 from tests.app.test_bounce import SR, ask, exports, tone  # noqa: F401  (exports is a fixture)
 from zpkt.app import audiolog
 from zpkt.audio.meters import loudness
-from zpkt.live import soundstate
+from zpkt.ableton_live import soundstate
 
 
 def a_synth(rig):
@@ -128,7 +128,7 @@ def test_every_measurement_goes_into_the_log(rig, exports):  # noqa: F811
 
 
 def with_meter(rig, track, slot):
-    from zpkt.live.testing import lom
+    from zpkt.ableton_live.testing import lom
 
     track._add_device(
         lom.Device(
@@ -141,7 +141,7 @@ def with_meter(rig, track, slot):
 
 def play(rec, slot, bars, rms=0.1, per_bar=4.0, bar_s=1.5):
     """A meter's readings, ten a second, over whole bars (bars count from 1)."""
-    from zpkt.live.loudness import Reading
+    from zpkt.ableton_live.loudness import Reading
 
     steps = round(bar_s / 0.1)
     for bar in bars:
@@ -152,7 +152,7 @@ def play(rec, slot, bars, rms=0.1, per_bar=4.0, bar_s=1.5):
 
 def test_the_meters_write_each_tracks_bars_while_its_sound_holds(rig):
     from zpkt.app.loudrec import LoudRecorder
-    from zpkt.live import loudness
+    from zpkt.ableton_live import loudness
 
     track, _ = a_synth(rig)
     with_meter(rig, track, 7)
@@ -188,7 +188,7 @@ def test_the_meters_write_each_tracks_bars_while_its_sound_holds(rig):
 
 
 def test_a_meters_message_reads_back():
-    from zpkt.live.loudness import Reading, message, parse
+    from zpkt.ableton_live.loudness import Reading, message, parse
 
     r = Reading(12, 33.5, True, 0.25, 0.125, 0.5)
     assert parse(message(r)) == r and parse(message(r)).power == pytest.approx(0.25**2 + 0.125**2)

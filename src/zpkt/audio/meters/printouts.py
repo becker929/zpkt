@@ -1,4 +1,4 @@
-"""What `mlab target`, `mlab eqfit` and `mlab refs --peaks` print: pure functions from results to lines of text.
+"""What `zpkt audio target`, `zpkt audio eqfit` and `zpkt audio refs --peaks` print: pure functions from results to lines of text.
 
 The CLI (cli.py) loads files, runs the instruments, prints these lines and writes the files; nothing here reads or
 writes anything, so each report can be checked from a result alone.
@@ -66,7 +66,7 @@ def target_report(
     drop_s: float,
     bar_s: float,
 ) -> list[str]:
-    """`mlab target`: the references used, the section contrast, then per window its scalars, regions, side minus
+    """`zpkt audio target`: the references used, the section contrast, then per window its scalars, regions, side minus
     mid and 1/3-octave differences, each against the references' mean and range."""
     out = [_header(f"{file_name} ({sr / 1000:g} kHz)", len(refs), set_name, drop_s, bar_s)]
     for ref in refs:
@@ -113,7 +113,7 @@ def eqfit_report(
     bar_s: float,
     res: Mapping[str, Any],
 ) -> list[str]:
-    """`mlab eqfit`: the fit's objective and warnings, the fitted values, the plan, the regions before and after per
+    """`zpkt audio eqfit`: the fit's objective and warnings, the fitted values, the plan, the regions before and after per
     window, the model check and the measured check."""
     ob = res["objective"]
     out = [
@@ -219,7 +219,7 @@ Peaks = tuple[Mapping[str, Any], Mapping[str, Any] | None]  # sections.analyze()
 
 
 def peaks_report(target_name: str, target: Peaks, refs: Mapping[str, Peaks]) -> tuple[dict[str, Any], list[str]]:
-    """`mlab refs --peaks`: each track's structure, then (when the target and some references have a peak window)
+    """`zpkt audio refs --peaks`: each track's structure, then (when the target and some references have a peak window)
     the peak windows' level-independent measures and the target's 1/3-octave difference from each reference.
     Returns the JSON result and the printed lines."""
     rows = {target_name: target, **refs}

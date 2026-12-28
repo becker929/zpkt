@@ -9,7 +9,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from zpkt.app import deskstate
-from zpkt.live import units
+from zpkt.ableton_live import units
 
 unit_fraction = st.floats(min_value=0.0, max_value=1.0, allow_nan=False)
 

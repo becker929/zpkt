@@ -17,7 +17,7 @@ from tests.app.test_live_propose import CODE, HATS, MIXED, whole
 from zpkt.app import web
 from zpkt.app.ask import mcp, tools
 from zpkt.app.ask.testing import Call, Hold
-from zpkt.live import chain, newtrack
+from zpkt.ableton_live import chain, newtrack
 
 SMALL = {"why": "less sat", "steps": [{"set": VOL, "to": 0.5}, {"remove": "desk Sat", "track": HATS}]}
 

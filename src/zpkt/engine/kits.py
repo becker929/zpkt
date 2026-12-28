@@ -1,8 +1,8 @@
 """Live's Drum Rack presets read for the engine: each pad's pitch and the one sample it plays.
 
 A kit is a Drum Rack preset (an .adg file: gzipped XML) in Live's Core Library, found by the name Live's browser gives
-it (zpkt.live.steps.kits): "909 Core Kit" is `Racks/Drum Racks/Drum Machines/909 Core Kit.adg` under the library.
-The library is the Core Library inside the rig's Live app (zpkt.live.config: live_app), or folders the caller names.
+it (zpkt.ableton_live.steps.kits): "909 Core Kit" is `Racks/Drum Racks/Drum Machines/909 Core Kit.adg` under the library.
+The library is the Core Library inside the rig's Live app (zpkt.ableton_live.config: live_app), or folders the caller names.
 
     kit = kits.resolve("909 Core Kit")          # Kit: its pads by pitch, what was left out
     kit.pads[36].sample.source                  # .../Samples/Multisamples/Drum Machines/909/Kick 909 Tune11.wav
@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
-from zpkt.live import config
+from zpkt.ableton_live import config
 
 KITS_FOLDER = Path("Racks") / "Drum Racks"
 VELOCITY = 100  # the note velocity a pad's sample is chosen for

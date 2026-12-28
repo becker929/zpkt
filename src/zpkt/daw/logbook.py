@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.daw.model import Project
-from zpkt.live import config
+from zpkt.ableton_live import config
 
 SOURCE = "daw"
 BEATS_PER_BAR = 4.0

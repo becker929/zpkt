@@ -1,7 +1,7 @@
 """`harness lab-params`: HW002's 100 most salient parameters, for the lab's surfaces (static/lab/data/params.json).
 
 The list is chosen here, by hand, from what the HW002 experiments touched and what the workflow's steps are about
-(contrib/docs/workflow.md: collage, arrange, kick, mix; contrib/docs/journal/hw002/*; hands/docs/probe-packing-findings.md). Each value in
+(contrib/docs/workflow.md: collage, arrange, kick, mix; contrib/docs/journal/hw002/*; ableton_live/docs/probe-packing-findings.md). Each value in
 the set is read from the Live set itself, so the lab's "set" mark is what Live has. Ranges and findings come from
 the experiments (batches 4-8, the b6 climbs).
 

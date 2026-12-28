@@ -54,15 +54,15 @@ re-reads it when it restarts the pager).
 ## Matching the references (22 Nov 2026)
 
 Anthony: "We have done spectral analysis of the reference. Match that your best." The match is EQ on the buses, fitted
-with ears' calibrated `mlab target` and `mlab eqfit` (ears/mlab) and checked in Live:
+with ears' calibrated `zpkt audio target` and `zpkt audio eqfit` (audio/mlab) and checked in Live:
 
 1. `match.py render base` and `match.py stems` render the set and each bus solo (bars 1-40, ~16 s each in Live).
-   The six solos sum to the mix within -117 dB, so EQ on a bus can be predicted exactly from its solo. `mlab eq-diff`
+   The six solos sum to the mix within -117 dB, so EQ on a bus can be predicted exactly from its solo. `zpkt audio eq-diff`
    on probe renders showed EQ Eight's bells and shelves within 0.25 dB of the RBJ curves the fit uses.
-2. `mlab eqfit` fitted the controls in `fit.json` to the four HW002 references (build and drop windows). Four
+2. `zpkt audio eqfit` fitted the controls in `fit.json` to the four HW002 references (build and drop windows). Four
    planning approaches were tried; the plan kept fixes each gap only on the bus that makes it, with no fader moves
    and the kick's sub boost capped at +6 dB as an A/B step.
-3. `match.py apply` set it in Live; `mlab target` measured the render. Rms distance to the references' mean: drop
+3. `match.py apply` set it in Live; `zpkt audio target` measured the render. Rms distance to the references' mean: drop
    2.58 -> 1.73 dB, build 4.73 -> 2.17 dB; outside their range: drop 0.83 -> 0.14, build 2.40 -> 0.29. Build-to-drop
    contrast 3.3 -> 4.2 LU (references 0.2-15.4); kick punch in the drop 7.0 -> 7.4 dB; true peak -4.2 -> -6.7 dBTP.
    Loudness and peak-to-loudness stay far from the references: those are the mastering step's.
@@ -88,7 +88,7 @@ the finishing set its render nulls against the match render (-122 dB). The arran
    `localhost` and `*.ts.net` names only; another proxy's name goes in `ZPKT_APP_HOSTS`.
 
 The server loads `pager.py` into Live's Python through hands' Remote Script. The pager grabs the MiniLab's controls
-from Live's factory MiniLab_3 script (as `src/zpkt/live/remote_scripts/ZpktMiniLabTempo` does, at a higher priority, so the
+from Live's factory MiniLab_3 script (as `src/zpkt/ableton_live/remote_scripts/ZpktMiniLabTempo` does, at a higher priority, so the
 tempo fader is the desk's fader 4 while the desk runs) and drives Live directly. Every change goes out as a UDP
 datagram to the server, which streams it to the page. If a set load rebuilds the factory script, the server notices
 within 5 s and starts the pager again.
@@ -121,7 +121,7 @@ The bar under the page tabs keeps the mix's history (`history.py`):
   datagram says otherwise. The history is kept in `~/_agent_scratch/mixdesk/history/<set>.json` and outlives a
   server restart.
 - **Checkpoint** saves the whole mix (every fader, send, mute and device value of the set, about 3 s) as
-  `<sets_dir>/state/<set>/<name>.json`, a hands state: `hands live state diff NAME` and `put NAME` work on it too, and
+  `<sets_dir>/state/<set>/<name>.json`, a hands state: `zpkt ableton_live state diff NAME` and `put NAME` work on it too, and
   every state there (B, `working-0854`, ...) is a checkpoint here. The server makes `start-<date>-<time>` when it starts,
   unless the desk made one in the last 12 hours.
 - **Normal / Highlight / Only changed**: compare **from** a checkpoint **to** now or another checkpoint. Highlight lights
@@ -160,14 +160,14 @@ untouched, like the meter). While asked, it sends what reaches it to this Mac as
 Live in the browser. It makes and changes no sound: the stream is Live's own output.
 
 - **How.** `jit.catch~` collects the stereo signal and `jit.net.send` sends it over TCP to 127.0.0.1:8988, one
-  matrix of float32 per audio buffer of Live's. `zpkt.live.listen` reads it (`ListenSource`: `start()`, `read()`,
+  matrix of float32 per audio buffer of Live's. `zpkt.ableton_live.listen` reads it (`ListenSource`: `start()`, `read()`,
   `status()`, `stop()`) and gives interleaved signed 16-bit little-endian stereo at Live's sample rate, which the
   device says on the same connection.
 - **Only while asked.** The device hears OSC on UDP 8989: `/listen 1` starts it, `/listen 0` stops it, and it stops
   by itself three seconds after the last `/listen 1`. The reader says `/listen 1` once a second. Stopped, the device
   sends nothing.
 - **It needs Live's audio engine.** Max's clock in Live runs off the audio engine. With no audio device chosen in
-  Live (`zpkt live rig output` shows "No Device") the device hears nothing and sends nothing.
+  Live (`zpkt ableton_live rig output` shows "No Device") the device hears nothing and sends nothing.
 - `listen.py check` records five seconds to a WAV in a temp folder and prints the peak, the RMS and the packet
   timing. `listen.py make --debug` writes a build that also reports what its objects say on UDP 8991 and takes
   `/click` (one full-scale sample into the stream, never into Live's output), which is how the delay was measured.

@@ -100,7 +100,7 @@ if [ -d "$REPO/.venv" ]; then
 else
   warn "no .venv: run 'cd $REPO && uv sync --all-extras'"
 fi
-for old in hands/.venv ears/.venv ears/mlab/.venv; do
+for old in hands/.venv ears/.venv audio/mlab/.venv; do
   if [ -d "$REPO/$old" ]; then info "$old exists in this checkout but is no longer used (the root .venv is)"; fi
 done
 link=$(readlink "$HOME/.local/bin/hands" 2>/dev/null || true)

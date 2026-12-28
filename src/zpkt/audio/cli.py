@@ -2,7 +2,7 @@
 
 Its own commands make an AudioProfile (`analyze`, `compare`) and place a render in your corpus (`corpus`). Every
 calibrated meter's command (`measure`, `target`, `eqfit`, ...) is here too, handed as it is to the meters' CLI
-(ears/meters/cli.py), which `mlab` runs on its own with the same subcommands and flags.
+(audio/meters/cli.py), which `mlab` runs on its own with the same subcommands and flags.
 """
 
 from __future__ import annotations

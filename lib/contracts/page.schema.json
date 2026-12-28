@@ -405,5 +405,5 @@
   ],
   "title": "Page",
   "type": "object",
-  "description": "A page of controls for the one interface (<sets_dir>/pages/<set>/<id>.json): what an agent writes for 'I want to change this'. Version 2 of the mix desk's made surface. Generated from src/zpkt/live/page.py \u2014 do not edit by hand."
+  "description": "A page of controls for the one interface (<sets_dir>/pages/<set>/<id>.json): what an agent writes for 'I want to change this'. Version 2 of the mix desk's made surface. Generated from src/zpkt/ableton_live/page.py \u2014 do not edit by hand."
 }

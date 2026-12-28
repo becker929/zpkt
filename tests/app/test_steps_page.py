@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from tests.app.conftest import wait_for
-from zpkt.live import steps
+from zpkt.ableton_live import steps
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 
@@ -521,7 +521,7 @@ def test_history_has_a_row_for_each_change_and_undo_puts_the_notes_back(browser,
 
 def big_kit(rig, name="Big", sounds=16):
     """A MIDI track with a Drum Rack of `sounds` filled pads, put into the fake set directly."""
-    from zpkt.live.testing import sets
+    from zpkt.ableton_live.testing import sets
 
     rig.conn.run(f"t = song.create_midi_track(0)\nt.name = {name!r}\nresult = 1")
     pads = [{"name": f"Sound {n + 1}", "note": 36 + n} for n in range(sounds)]

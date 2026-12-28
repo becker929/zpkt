@@ -19,7 +19,7 @@ from types import TracebackType
 from typing import Any
 
 from zpkt.daw.model import Project
-from zpkt.live import config
+from zpkt.ableton_live import config
 
 
 def home() -> Path:

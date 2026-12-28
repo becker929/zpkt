@@ -9,11 +9,11 @@ script that makes that dependable. On a laptop with Live already open you do not
   means no audio device, which makes every render silent. Live's output
   is whatever is available (an external interface if connected, else the
   built-in output); renders work on either.
-- `me.anthonybecker.zpkt-watch.plist` — the rig's watchdog (`zpkt live rig watch`, zpkt.live.rigwatch) as a
+- `me.anthonybecker.zpkt-watch.plist` — the rig's watchdog (`zpkt ableton_live rig watch`, zpkt.ableton_live.rigwatch) as a
   LaunchAgent template: one look every 120 s (StartInterval; KeepAlive false, and launchd never starts a run
   while the last one is still going). It reports and pages through ntfy; it never restarts Live or presses
   anything. Status: `~/Library/Logs/zpkt/watch.json` (latest) and `watch.jsonl` (one line per run), with the
-  agent's stdout and stderr beside them. Runbook: "When the watchdog pages you" in `src/zpkt/live/README.md`.
+  agent's stdout and stderr beside them. Runbook: "When the watchdog pages you" in `src/zpkt/ableton_live/README.md`.
 
   Install it once, on the rig, from the zpkt checkout (the topic goes in the Keychain, never in a file):
 

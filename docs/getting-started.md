@@ -7,13 +7,13 @@ From a fresh clone to a measured render. About ten minutes if Live is already in
 - A Mac. zpkt drives Live's windows with AppleScript, so it is macOS only.
 - Ableton Live 12 (any edition; I use Suite 12.4).
 - [uv](https://docs.astral.sh/uv/). It installs Python and each part's packages on first run.
-- For `zpkt live export` only: [cliclick](https://github.com/BlueM/cliclick) (`brew install cliclick`).
+- For `zpkt ableton_live export` only: [cliclick](https://github.com/BlueM/cliclick) (`brew install cliclick`).
 
 ## 1. Clone and install the Remote Script
 
 ```bash
 git clone https://github.com/becker929/zpkt && cd zpkt
-src/zpkt/live/remote_scripts/install.sh
+src/zpkt/ableton_live/remote_scripts/install.sh
 ```
 
 This copies two Control Surface scripts into `~/Music/Ableton/User Library/Remote Scripts/`:
@@ -35,10 +35,10 @@ Do not put it on a row that already has a controller.
 
 ## 3. Check the connection
 
-From the repo root (`uv sync --all-extras` once; `hands` is the old name of `zpkt live`, `ears` and `mlab` of `zpkt audio`):
+From the repo root (`uv sync --all-extras` once; `hands` is the old name of `zpkt ableton_live`, `ears` and `mlab` of `zpkt audio`):
 
 ```bash
-uv run zpkt live ping
+uv run zpkt ableton_live ping
 ```
 
 `pong in 237 ms` means the bridge is up. The first run takes longer while uv builds the
@@ -47,7 +47,7 @@ environment.
 | You see | Cause | Fix |
 |---|---|---|
 | `Cannot reach Ableton: Connection refused` | Live is not running, or the Control Surface is not selected. | Step 2. |
-| The ping hangs, then times out | Live is showing a dialog, or is still loading a set. | `uv run zpkt live modals` lists dialogs. |
+| The ping hangs, then times out | Live is showing a dialog, or is still loading a set. | `uv run zpkt ableton_live modals` lists dialogs. |
 
 ## Start the app for changes
 
@@ -63,13 +63,13 @@ uv run zpkt app
 
 ## 4. Read and change the set
 
-`zpkt live exec` runs Python against the Live Object Model. `song` is the open set, and
+`zpkt ableton_live exec` runs Python against the Live Object Model. `song` is the open set, and
 whatever you assign to `result` comes back.
 
 ```bash
-uv run zpkt live exec "result = song.tempo"
-uv run zpkt live exec "result = [t.name for t in song.tracks]"
-uv run zpkt live exec "song.tempo = 140"
+uv run zpkt ableton_live exec "result = song.tempo"
+uv run zpkt ableton_live exec "result = [t.name for t in song.tracks]"
+uv run zpkt ableton_live exec "song.tempo = 140"
 ```
 
 Live is easy to crash from this side. Before you write anything longer than a line, read the
@@ -80,7 +80,7 @@ your project.
 ## 5. Export audio
 
 ```bash
-uv run zpkt live export take.wav --start 8 --length 32
+uv run zpkt ableton_live export take.wav --start 8 --length 32
 ```
 
 This selects 32 beats from beat 8 and drives Live's Export dialog. A bare file name lands in
@@ -124,7 +124,7 @@ For an embedding distance and the nearest reference tracks, fetch the embedding 
 (22 MB), then rebuild the corpus:
 
 ```bash
-ears/scripts/fetch_model.sh
+audio/scripts/fetch_model.sh
 ```
 
 ## 8. Let an agent drive
@@ -138,9 +138,9 @@ tracks are muted?"* See [`agent/README.md`](../agent/README.md).
 
 What differs per Mac is read from `~/.config/zpkt/rig.toml` or the environment; nothing personal
 is in the repo. The defaults put everything under `~/Music/zpkt/`. The keys are listed in
-[`src/zpkt/live/README.md`](../src/zpkt/live/README.md#rig-settings).
+[`src/zpkt/ableton_live/README.md`](../src/zpkt/ableton_live/README.md#rig-settings).
 
-`zpkt live` commands that change a set on their own (probe kits, plans, time edits) first check that
+`zpkt ableton_live` commands that change a set on their own (probe kits, plans, time edits) first check that
 the front set is "one of ours": its name starts with one of `set_prefixes` (default `zpkt_`). It
 is how the tools avoid acting on a set someone else has open. Name your working copies to match,
 or set your own prefixes.
@@ -148,12 +148,12 @@ or set your own prefixes.
 Two things about the sets folder, both from Live:
 
 - **It must be a Live Project.** Live refuses to save a set outside one and shows a Save As
-  prompt, which stops `zpkt live`. Save a set there once with File → Save Live Set As (Live makes
+  prompt, which stops `zpkt ableton_live`. Save a set there once with File → Save Live Set As (Live makes
   the `Ableton Project Info` folder), then copy sets into it freely.
 - **Sets must be saved by your version of Live.** A set from an older version also gets a Save
-  As prompt on its first save. Open it and save it under a new name before pointing `zpkt live` at it.
+  As prompt on its first save. Open it and save it under a new name before pointing `zpkt ableton_live` at it.
 
-Live draws those prompts itself, so `zpkt live modals` can only say that one is open (`OPEN`),
+Live draws those prompts itself, so `zpkt ableton_live modals` can only say that one is open (`OPEN`),
 not which. Look at Live when you see it.
 
 ## A headless Mac

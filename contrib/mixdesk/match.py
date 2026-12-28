@@ -26,11 +26,11 @@ from pathlib import Path
 from typing import Any
 
 import finishing as F
-from zpkt.live import hold, ui
-from zpkt.live import state as S
-from zpkt.live.inlive import with_source
-from zpkt.live.inlive.tracks import track_expr
-from zpkt.live.ops import LiveOps
+from zpkt.ableton_live import hold, ui
+from zpkt.ableton_live import state as S
+from zpkt.ableton_live.inlive import with_source
+from zpkt.ableton_live.inlive.tracks import track_expr
+from zpkt.ableton_live.ops import LiveOps
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -138,7 +138,7 @@ def snapshot_from_state(state: S.State, set_name: str, at: str) -> dict[str, Any
 
 def snapshot(live: LiveOps, name: str, set_name: str = SET, folder: Path = SNAPS) -> Path:
     """Every track's mixer (volume, pan, sends, mute, solo) and every device's parameters, as Live shows them,
-    read with zpkt.live.state (a few tracks to a call)."""
+    read with zpkt.ableton_live.state (a few tracks to a call)."""
     folder.mkdir(parents=True, exist_ok=True)
     snap = snapshot_from_state(S.take(live.client), set_name, time.strftime("%Y-%m-%d %H:%M:%S"))
     path = folder / f"{name}.json"
@@ -225,7 +225,7 @@ def plan_from_fit(fit_out: dict) -> dict:
             moves.append({"track": stem, "param": "volume", "value": f"{got['gain_db']:.1f} dB"})
             kept.append(f"{stem} fader {got['gain_db']:+.1f} dB")
     moves += spec.get("main", [])
-    return {"note": "the reference match, from mlab eqfit (fit.json)", "kept": kept, "moves": moves}
+    return {"note": "the reference match, from zpkt.audio.meters eqfit (fit.json)", "kept": kept, "moves": moves}
 
 
 def main() -> None:

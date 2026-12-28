@@ -14,7 +14,7 @@ import soundfile as sf
 from zpkt.daw import logbook, plan, returns
 from zpkt.daw.model import MAIN_ID, Project
 from zpkt.daw.render import Render
-from zpkt.live import als
+from zpkt.ableton_live import als
 
 RATE = 44100
 TEMPO = 120.0  # a beat is 22050 frames

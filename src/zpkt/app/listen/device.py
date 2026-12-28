@@ -1,11 +1,11 @@
-"""The first-choice capture: the "zpkt listen" Max for Live device on Main, read by zpkt.live.listen.
+"""The first-choice capture: the "zpkt listen" Max for Live device on Main, read by zpkt.ableton_live.listen.
 
 The device sends Live's own samples at Live's sample rate (44.1 kHz on a set at 44.1 kHz), about 12 ms after Live
 played them, and needs no macOS permission. It has to be on Main (contrib/mixdesk/listen.py install puts it there),
 and Live has to be running its audio: with no audio output device selected Live's clock stands still and the device
 sends nothing.
 
-The sockets are the app's (zpkt.app.connections.open_listen_sockets); zpkt.live.listen is handed them. Starting a
+The sockets are the app's (zpkt.app.connections.open_listen_sockets); zpkt.ableton_live.listen is handed them. Starting a
 capture binds the port, asks the device to send and waits a moment for it to connect and say its rate. When nothing
 comes, the ports are freed and the capture is Unavailable, so a chain can go on to the screen capture.
 """
@@ -19,7 +19,7 @@ from collections.abc import Callable
 
 from zpkt.app.connections import open_listen_sockets
 from zpkt.app.listen.capture import Unavailable
-from zpkt.live.listen import CONTROL_PORT, DEFAULT_RATE, LISTEN_PORT, ListenSource
+from zpkt.ableton_live.listen import CONTROL_PORT, DEFAULT_RATE, LISTEN_PORT, ListenSource
 
 NAME = "live device"
 CONNECT_WAIT_S = 1.5  # how long the device is given to connect: it hears "/listen 1" about once a second

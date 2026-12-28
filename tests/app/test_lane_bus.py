@@ -11,8 +11,8 @@ import pytest
 import soundfile as sf
 
 from zpkt.app.bus import Command
-from zpkt.live import config
-from zpkt.live.testing.sets import add_collage
+from zpkt.ableton_live import config
+from zpkt.ableton_live.testing.sets import add_collage
 
 
 def ask(rig, kind, args=None, who="you"):
@@ -135,7 +135,7 @@ def test_an_agent_splits_a_lane_into_words_by_its_name_and_undo_puts_it_back(one
 
 def test_a_lane_live_left_half_written_gets_a_history_row_that_undo_puts_back(one, monkeypatch):
     """8 Dec 2026: Live refused a lane edit partway and cut a word's start, with no History row to undo it."""
-    from zpkt.live import collage as live_collage
+    from zpkt.ableton_live import collage as live_collage
 
     got = read(one)
     (pad,) = got["regions"]
