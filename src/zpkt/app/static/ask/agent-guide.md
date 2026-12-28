@@ -288,7 +288,8 @@ read a render in numbers, `measure_audio`. The shell is for files: never use it 
   `bars` ("loop", "song" or `[first, last]`, bars counted from 1, both included). At most 600 seconds of audio a
   call. The reply's `files` each have the path and the short sheet. Playback stops; the loop comes back; nothing
   in the mix changes.
-- `daw_render`: render in the DAW of our own, without Live. This is the default way to render: Live's window is
+- `daw_render` (when it is among your tools; else use `bounce_audio`): render in the DAW of our own, without
+  Live. This is the default way to render: Live's window is
   free, playback goes on, and what was made before comes back from the cache. `what` and `bars` ("song" or
   `[first, last]`) as `bounce_audio`; `edits` are lines tried for this render only. If the reply says `needs_live`,
   ask for tracks that need none, or use `bounce_audio` when the person wants Live's own render.
