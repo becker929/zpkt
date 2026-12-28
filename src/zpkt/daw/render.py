@@ -31,7 +31,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from zpkt.daw import drumrack, host, importer, native, places, plan
-from zpkt.daw.model import Project, fingerprint
+from zpkt.daw.model import Project, ProjectError, fingerprint
 
 RATE = 44100
 MIXER_FLAGS = ("mixer automation", "track delay", "frozen")  # what makes a track one stem of Live's, fader and all
@@ -659,6 +659,11 @@ class Render:
         keys = [{"track": key["track"], "fp": self._key(key)} for key in stage["keys"]]
         source = stage["source"] or from_notes
         if source:
+            if track.get("clips_edited"):  # Live would play the set's own clips, not the project's
+                raise ProjectError(
+                    f"{track['name']}: its clips were edited in the project, and they are played by Live "
+                    "(an instrument of Live's, or a clip only Live can play): the engine cannot have them heard yet"
+                )
             identity["source"] = same(track)
         identity["keys"] = [k["fp"] for k in keys]
         deps = ([signal] if signal else []) + [k["fp"] for k in keys if k["fp"]] + ([after] if after else [])

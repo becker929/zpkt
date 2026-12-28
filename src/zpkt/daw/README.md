@@ -169,6 +169,15 @@ The project is ours to change (`edits.py`): a fader, a balance, a send, a track'
 line each (`Fills 4.volume=-6dB`, `Kick bus/desk Sat.on=false`). `zpkt daw set` keeps an edit in the project
 (importing the set again makes the kept edits again; `--clear` drops them).
 
+The arrangement is edited the same way (`edits.arrange`), with beats counted from the song's start: `Hats: cut 16
+32`, `Hats: move 16 32 to 48`, `Hats: copy 16 32 to 48`, `Hats: audio 32 /path/hit.wav gain=-3dB`, `Bass: notes 32
+36 36@0+0.5 43@1+0.25v90`; `Hats: clips` lists what a track holds. A clip that a cut goes through is shortened or
+split (`edits.part`: an audio clip starts further into its file or its loop, a MIDI clip keeps the notes it played
+there) and gets Live's default edge. The engine plays the edited clips itself; a track whose clips Live has to play
+(an instrument of Live's, a clip only Live can stretch) stops the render with that said, since Live would play the
+set's own clips. Not there yet: making a new track, envelopes drawn from the command line, edits written back
+into a Live set.
+
 A render can make several states of the project at once: each `--variant "edit; edit"` is one, `--vary
 "a.volume=-6dB,-3dB,0dB"` is one per value, `"as is"` is the project unchanged. The variants share their jobs: what
 they have in common is made once, and all that Live has to do for all of them goes into one patch set, one trip.
