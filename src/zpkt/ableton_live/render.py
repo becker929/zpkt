@@ -125,8 +125,12 @@ def export(
         numerator, denominator = client.run("result = [song.signature_numerator, song.signature_denominator]")
         expect = dialog_range(start_beat, length_beats, int(numerator), int(denominator)) or ""
     error = ""
+    from zpkt.ableton_live import rig  # here, not at the top: rig imports this module's neighbours
+
+    attempt, waited, mark = -1, 0, rig.log_size()
     try:
-        for attempt in range(tries):
+        while attempt + 1 < tries:
+            attempt += 1
             t0 = time.time()
             quick = pace == "quick" and attempt == 0
             trusted = bool(expect) and attempt == 0  # the file's own selection, checked in the dialog
@@ -159,11 +163,25 @@ def export(
                     verify(written, length_beats, tempo, silent_ok=silent_ok or mode in MULTI_MODES)
                 return written
             ui.close_dialogs()
-            if ui.dialogs():
+            left = ui.dialogs()
+            if left and waited < DECODING_WAITS and any(DECODING in line for line in rig.log_since(mark)):
+                # A set that was only just opened: Live refuses to export while it still decodes its samples, in a
+                # message box of its own that only a key answers. Answer it, give Live time and ask again; the
+                # wait is not one of the tries.
+                rig.press("return")
+                waited, attempt, mark = waited + 1, attempt - 1, rig.log_size()
+                bench.timing("export_waited_for_samples", time.time() - t0)
+                time.sleep(DECODING_WAIT_S)
+                continue
+            if left:
                 stop(f"export: failed and a dialog stayed open: {error}")
         stop(f"export: nothing written after {tries} tries: {error}")
     finally:
         ui.park_cursor()
+
+
+DECODING = "Some samples are not ready yet"  # what Live's log says when it refuses an export for this
+DECODING_WAITS, DECODING_WAIT_S = 30, 10.0  # up to five minutes for a long set's samples
 
 
 def dialog_range(start_beat: float, length_beats: float, numerator: int = 4, denominator: int = 4) -> str | None:
