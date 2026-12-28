@@ -251,6 +251,10 @@ class House:
             said = f"{fx.name}: {found['apart_db']} dB from a render in one piece, most at {found['worst_s']:.0f} s"
             if "rounding_db" in found:
                 said += f"; it answers a change of the last bit with {found['rounding_db']} dB"
+            if "repeat_db" in found:
+                said += f"; a second render of its own is {found['repeat_db']} dB from the first"
+            if "copy_db" in found:
+                said += f", and a copy's in one piece {found['copy_db']} dB, most at {found['copy_s']:.0f} s"
             return found["apart_db"], said
 
         with self._lock, ThreadPoolExecutor(self.cores) as pool:
@@ -289,7 +293,7 @@ class House:
         def play(job: OursJob, chain: list[host.Hosted]) -> int:
             lent = list(_lent(chain))
             try:
-                if enough.is_set() or all(fx.fx.holds for fx in lent):
+                if enough.is_set() or any(fx.fx.holds for fx in lent):  # a drum pad without notes holds nothing
                     return 0
                 self._warming += lent
                 with tempfile.TemporaryDirectory(prefix="zpkt-warm-") as folder:
