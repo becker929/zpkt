@@ -17,7 +17,11 @@ place. So that place is made first, from a bar before it (`stretch`), and only i
 - **In pieces.** The stretch is made in rounds, each a bit longer than the last, and a plug-in goes on in each where it
   stopped. While the last plug-in makes one piece, the first makes the next. So the first piece is there soon.
 
-It is for listening: nothing of it goes into the cache, and the song is rendered afterwards as if it had never been.
+**The song** is there at the same time where it goes on as before after the edit (`First.joined`): a cut, a note, a knob
+in one bar. The stretch is made a little longer, until it has been the same as the song of before for `HOLD_S`, in what
+goes out and in every plug-in. Then the song is that of before with the stretch in it. Its plug-ins hear the edit once
+nobody waits (`render.Render.catch_up`), and the song is proved as every quick one is (`keep.Prover`). Where it does
+not go on as before, nothing of the stretch goes into the cache, and the song is rendered as if it had never been.
 """
 
 from __future__ import annotations
@@ -26,11 +30,11 @@ import copy
 import shutil
 import subprocess
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
-from itertools import pairwise
+from itertools import chain, pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -49,6 +53,8 @@ PIECE_S = 0.5  # of the first round, after the edit begins; each next one is twi
 BAR = 4.0  # beats
 MOST_BARS = 4  # of an edit are listened to, and one after it
 AHEAD = 512  # frames: more than any device of Live's looks ahead (its Compressor: 10 ms)
+HOLD_S = 2.0  # the stretch is the song of before again once it has been that for so long: longer than an echo takes
+MORE_S = 16.0  # and it goes on for so long at most to come to that
 SAME = 1e-6  # beats, or anything else that is a number
 
 
@@ -203,9 +209,10 @@ class First:
 
     def __init__(
         self, render: Render, house: House, goals: Sequence[str], beats: tuple[float, float, float],
-        everywhere: bool = False,
+        everywhere: bool = False, was: Sequence[np.ndarray] = (), over: float = 0.0,
     ) -> None:  # fmt: skip
-        """`beats`: a `stretch`. `everywhere`: the edit is heard before it too (`Place`)."""
+        """`beats`: a `stretch`. `everywhere`: the edit is heard before it too (`Place`). `was`: each goal's sound in the
+        song before the edit, to come to `joined`; `over` is the beat at which the edit ends."""
         self.render, self.house, self.goals, self.everywhere = render, house, list(goals), everywhere
         begin, edit, end = beats
         rate, spb = render.rate, 60.0 / render.tempo
@@ -217,6 +224,8 @@ class First:
         self.beat = render.start + self.begin / rate / spb
         if first >= self.end:
             raise NotHere("the song ends before that place")
+        self.was, self.over = list(was), max(self.end, round((over - render.start) * spb * rate))
+        self.joined: list[np.ndarray] = []  # each goal's sound in the whole song, once `pieces` has ended (or none)
         self.jobs = self._needed()
         self._cached: dict[str, np.ndarray] = {}
         self._opened: list[host.Hosted] = []
@@ -252,9 +261,9 @@ class First:
 
         blobs = self.render.project.dir / "blobs"
         opened = {}
-        for chain in [job for job in self.jobs if job["kind"] == "ours" and not arithmetic(job)]:
-            opened[chain["fp"]] = self.house.open_chain(chain["devices"], blobs, self.render.rate)
-            self._opened += opened[chain["fp"]]
+        for heavy in [job for job in self.jobs if job["kind"] == "ours" and not arithmetic(job)]:
+            opened[heavy["fp"]] = self.house.open_chain(heavy["devices"], blobs, self.render.rate)
+            self._opened += opened[heavy["fp"]]
         for job in self.jobs:
             late = max((self._late.get(dep, 0) for dep in job["deps"]), default=0)
             if job["kind"] == "ours" and job["fp"] in opened:
@@ -297,6 +306,10 @@ class First:
             out.append({"devices": devices, "rack": rack})
             latest = max(latest, after)
         return out, latest
+
+    @property
+    def _opened_as(self) -> Iterator[host.Hosted]:
+        return chain.from_iterable(self._chains.values())
 
     def _slice(self, fp: str) -> np.ndarray:
         """The stretch of a sound that is in the cache."""
@@ -341,30 +354,63 @@ class First:
             while ends[-1] < self.end:
                 step *= 2
                 ends.append(min(ends[-1] + step, self.end))
-            self._until = min(self.end + late, self.render.frames)
+            last = min(self.over + int(HOLD_S * rate), self.end + int(MORE_S * rate)) if self.was else 0
+            more = list(range(max(last, self.end + rate), self.end + int(MORE_S * rate), rate)) if self.was else []
+            more = [end for end in more if end + late <= self.render.frames]
+            self._until = min((more or ends)[-1] + late, self.render.frames)
             with ThreadPoolExecutor(64, thread_name_prefix="daw-first") as pool:
-                rounds, sound = list[dict[str, Future[np.ndarray]]](), dict[str, Future[np.ndarray]]()
-                for end in ends:
-                    frames = min(end + late, self._until) - self.begin
-                    before, sound = sound, {}
+                rounds = list[dict[str, Future[np.ndarray]]]()
+
+                def begin(end: int) -> dict[str, Future[np.ndarray]]:
+                    """Have every job go on until this frame."""
+                    frames, before = min(end + late, self._until) - self.begin, rounds[-1] if rounds else {}
+                    sound = dict[str, Future[np.ndarray]]()
                     for job in self.jobs:  # what it waits for has been handed to the pool before it
                         work = partial(self._work, job, dict(sound), before.get(job["fp"]), frames)
                         sound[job["fp"]] = pool.submit(work)
                     rounds.append(sound)
+                    return sound
+
+                def made(sound: dict[str, Future[np.ndarray]]) -> list[np.ndarray]:
+                    return [sound[fp].result() if fp in sound else self._slice(fp) for fp in self.goals]
+
                 at = self.first
-                for end, sound in zip(ends, rounds, strict=True):
-                    made = [sound[fp].result() if fp in sound else self._slice(fp) for fp in self.goals]
-                    yield [piece[:, at - self.begin : end - self.begin] for piece in made]
+                for end, sound in zip(ends, [begin(end) for end in ends], strict=True):
+                    yield [piece[:, at - self.begin : end - self.begin] for piece in made(sound)]
                     at = end
+                for end in more:
+                    if self._join([piece[:, self.first - self.begin : end - self.begin] for piece in made(begin(end))]):
+                        break
         finally:
-            for chain in self._chains.values():
-                _hush(chain)
+            for listening in _listening(self._opened_as):
+                listening.close()
             for fx in self._opened:
                 fx.close()
+
+    def _join(self, made: Sequence[np.ndarray]) -> bool:
+        """Is this stretch of each goal the song of before again at its end? Then `joined` is the song."""
+        first, rate = self.first, self.render.rate
+        edit = min(self.edit, first + int(HOLD_S * rate))
+        for was, now in zip(self.was, made, strict=True):
+            then, long = was[:, first : first + now.shape[1]], int(HOLD_S * rate)
+            if edit - first > host.BLOCK and not kept.alike_for(then[:, : edit - first], now[:, : edit - first], rate):
+                self.was = []  # it did not even begin as the song did: a device had not run in
+                return True
+            if not kept.alike_for(then[:, -long:], now[:, -long:], rate):
+                return False
+        if not all(fx.goes_on(HOLD_S) for fx in _listening(self._opened_as)):
+            return False
+        for was, now in zip(self.was, made, strict=True):
+            song = np.array(was)
+            song[:, first : first + now.shape[1]] = now
+            self.joined.append(song)
+        return True
 
 
 _last: dict[str, Project] = {}  # each project's state as it was rendered last in this process, by its folder
 _spot: dict[str, float] = {}  # and the beat that was listened to
+joined: set[str] = set()  # the fingerprints of songs that were joined to the one of before
+off: set[str] = set()  # the projects in which one of them turned out to be another (keep.Prover)
 
 
 @dataclass
@@ -382,12 +428,14 @@ class Heard:
 def hear(
     render: Render, house: House, names: Sequence[str], say: Callable[[str], None], *, at: float | None = None,
     play: bool = False, saved: Project | None = None, before: Project | None = None, apart: bool = False,
+    tell: Callable[[Heard], object] = lambda _heard: None,
 ) -> list[Heard]:  # fmt: skip
     """Before `render` makes the song: a file with the edited place for each of these tracks, in the beats that were
     asked for. None where nobody knows of an edit there, or where it cannot be made; that is said. `at` is another
     beat to listen to. The edit is what is new since `before`; without that, since the last time here, and the first
     time since `saved`, the project without its edits.
-    `apart`: each edit has a file of its own, for who shows more than the last one."""
+    `apart`: each edit has a file of its own, for who shows more than the last one. `tell` gets each file as soon as it
+    is there. After that the song may still be made from it (`First.joined`): `render` then has it."""
     began, project = time.perf_counter(), render.project
     folder = str(project.dir)
     before, _last[folder] = before or _last.get(folder, saved), project
@@ -403,26 +451,45 @@ def hear(
     begin, at, end = stretch(where or Place(at, at, everywhere=True), at)
     begin, end = max(begin, render.asked_start), min(end, render.asked_end)
     try:
+        was, over = [], end
+        if before is not None and where is not None and not where.everywhere and folder not in off:
+            was, over = _before(render, before, list(goals)), where.end
         made = First(
-            render, house, list(goals.values()), (begin, at, end), everywhere=where is None or where.everywhere
-        )
+            render, house, list(goals.values()), (begin, at, end), where is None or where.everywhere, was, over
+        )  # fmt: skip
         if not made.jobs and not play:
             return []  # the song itself is there as soon
-        pieces, soon = [], 0.0
+        pieces, soon, out = list[list[np.ndarray]](), 0.0, list[Heard]()
         for piece in made.pieces():
-            soon = soon or time.perf_counter() - began
+            took = time.perf_counter() - began
+            soon = soon or took
             pieces.append(piece)
+            if sum(p[0].shape[1] for p in pieces) < made.end - made.first:
+                continue
+            for k, (name, fp) in enumerate(goals.items()):
+                sound = np.concatenate([p[k] for p in pieces], axis=1)
+                file = render.write_first(name, sound, fp if apart else "")
+                out.append(Heard(name, file, begin, end, took, soon))
+                tell(out[-1])
+                if play and not k:
+                    _play(file)
+        for fp, song in zip(goals.values(), made.joined, strict=False):
+            render.join(fp, song)
+            joined.add(fp)
     except Exception as exc:  # whatever it is, the song is still to be made
         why = exc if isinstance(exc, NotHere | host.HostError) else f"{type(exc).__name__}: {exc}"
         say(f"the edited place does not come before the song: {why}")
         return []
-    took, out = time.perf_counter() - began, []
-    for k, (name, fp) in enumerate(goals.items()):
-        file = render.write_first(name, np.concatenate([piece[k] for piece in pieces], axis=1), fp if apart else "")
-        out.append(Heard(name, file, begin, end, took, soon))
-        if play and not k:
-            _play(file)
+    if made.joined:
+        say(f"the song goes on as before after that: it is there too, {time.perf_counter() - began:.2f} s in")
     return out
+
+
+def _before(render: Render, project: Project, names: Sequence[str]) -> list[np.ndarray]:
+    """The sound of these tracks before the edit, where the cache has all of them."""
+    state = render.fork(project)
+    fps = [state.post(project.track(name)) for name in names]
+    return [render.load(fp) for fp in fps if fp] if all(fp and render.have(fp) for fp in fps) else []
 
 
 def _play(file: Path) -> None:
@@ -431,9 +498,9 @@ def _play(file: Path) -> None:
         subprocess.Popen([player, str(file)])
 
 
-def _hush(chain: Sequence[host.Hosted]) -> None:
+def _listening(chain: Iterable[host.Hosted]) -> Iterator[kept.Listening]:
     for fx in chain:
         if isinstance(fx, kept.Listening):
-            fx.close()
+            yield fx
         elif isinstance(fx, host.HostedParallel | host.HostedRack):
-            _hush(fx.inner())
+            yield from _listening(fx.inner())

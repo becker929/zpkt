@@ -60,9 +60,13 @@ class Keeper:
         self._process = subprocess.Popen([*ZPKT, "keep"], stdout=subprocess.PIPE, text=True)
         self._said: queue.Queue[str] = queue.Queue()
         threading.Thread(target=self._listen, daemon=True).start()
-        self.wait("keeping plug-ins open")
-        if keep._last().exists():  # it opens the plug-ins of the last render first
-            self.wait("warm:", "the quick render could not")
+        try:
+            self.wait("keeping plug-ins open")
+            if keep._last().exists():  # it opens the plug-ins of the last render first
+                self.wait("warm:", "the quick render could not")
+        except BaseException:
+            self.close()
+            raise
 
     def _listen(self) -> None:
         for line in self._process.stdout or []:
@@ -71,8 +75,12 @@ class Keeper:
 
     def wait(self, *starts: str) -> None:
         """Until it prints a line that starts with one of these."""
-        while not self._said.get(timeout=180).startswith(starts):
-            pass
+        line = "nothing"
+        while not line.startswith(starts):
+            try:
+                line = self._said.get(timeout=180)
+            except queue.Empty:
+                sys.exit(f"zpkt daw keep did not say {' or '.join(starts)}. The last it said: {line}")
 
     def close(self) -> None:
         self._process.send_signal(signal.SIGTERM)
@@ -104,7 +112,7 @@ def main() -> None:
         ran.wait()
         seconds = time.perf_counter() - began
         print(f"== {what}: {seconds:.2f} s\n" + "\n".join(line[:900] for line in said.splitlines()), flush=True)
-        if ran.returncode or " 0 plug-in chains ours" in said:
+        if ran.returncode or (" 0 plug-in chains ours" in said and "goes on as before" not in said):
             sys.exit(f"{what}: it failed or no plug-in ran, so there is nothing to time")
         file, there = str(re.findall(r": (/.*\.wav)", said)[-1]), ""
         if keeper and not fresh:

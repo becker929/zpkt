@@ -411,6 +411,7 @@ class Render:
         self.kept = quick
         self.quick = quick or ranges
         self._near: set[str] = set()  # made in this run and not exact
+        self.joined: set[str] = set()  # whole songs that are the one of before with an edit's stretch in it (`join`)
         self.proven: list[dict[str, Any]] = []  # chains made anew that a quick render had made: how far off it was
         self.crew: Any = None
         self.halted = False
@@ -1019,6 +1020,23 @@ class Render:
         if sum(self._memory[f].nbytes for f in self._held if f in self._memory) > HELD_BYTES:
             self.release()
 
+    def join(self, fp: str, audio: np.ndarray) -> None:
+        """The audio of `fp` as a first listen gave it (zpkt.daw.first): close, and none of what it is made of is there."""
+        self._near.add(fp)
+        self.joined.add(fp)
+        self.keep(fp, audio)
+
+    def catch_up(self) -> None:
+        """Run the plug-in chains that a joined song went past. So the plug-ins that are kept open hold it, and what
+        they make can be proved, chain by chain."""
+        wanted = [self.jobs[fp] for fp in self.needed(sorted(self.joined))]
+        chains = [job["fp"] for job in wanted if job["kind"] == "ours" and not arithmetic(job)]
+        self.settle()
+        for fp in self.joined & {*chains}:  # a track without a fader: its last chain makes this one itself
+            self._near_path(fp).unlink(missing_ok=True)
+        if self.joined:
+            self.run([], extra=[fp for fp in chains if not self.have(fp)])
+
     def _save(self, fp: str, audio: np.ndarray) -> None:
         # A name of this writer's own: two renders of one project (two runs, or one after another that was cut
         # short) can be writing the same sound at once, and each has to move its own file into place.
@@ -1215,14 +1233,15 @@ class Render:
             "output": str(self._to(job["fp"])),
         }
 
-    def _prove(self, job: OursJob, was: np.ndarray) -> None:
-        """The chain has been made anew: how far off is the sound that plug-ins kept open had made (`was`)?"""
-        now = host.read_audio(self.path(job["fp"]), self.frames)
+    def _prove(self, job: Job, was: np.ndarray) -> None:
+        """This has been made anew: how far off is what a quick render had made (`was`)? A chain has `devices` in its
+        row, the song itself has none."""
+        now = self.load(job["fp"])
         self._near_path(job["fp"]).unlink(missing_ok=True)
         if was.shape != now.shape:
             return
         found = kept.compared(now, np.asarray(was), self.rate)
-        self.proven.append({"track": job["track_name"], "devices": job["devices"], **found})
+        self.proven.append({"track": job["track_name"], "fp": job["fp"], "devices": job.get("devices") or [], **found})
 
     def _wave(self, todo: Sequence[str]) -> list[LiveJob]:
         """Every Live stage that one trip to Live can do: those whose input is a file we have, and those whose
@@ -1287,6 +1306,8 @@ class Render:
                     stack.extend(self.jobs[fp]["deps"])
             return [fp for fp in order if fp in must]
 
+        nears = {} if self.quick else {fp: self._near_path(fp) for fp in goals if self.jobs[fp]["kind"] != "ours"}
+        joins = {fp: np.load(near, mmap_mode="r") for fp, near in nears.items() if near.exists()}
         todo = missing()
         counts = {
             "jobs": len(order),
@@ -1397,6 +1418,8 @@ class Render:
                 t0 = time.time()
                 self.live.close()
                 spent["back"] = time.time() - t0
+        for fp, was in joins.items():
+            self._prove(self.jobs[fp], was)
         t0 = time.time()
         files = {name: self.write(name, made) for name, made in wanted.items()}
         self.settle()

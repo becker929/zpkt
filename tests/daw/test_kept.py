@@ -124,7 +124,9 @@ def test_what_it_holds_is_checked_against_a_render_in_one_piece(built: Path, tmp
     held[:, 12 * RATE : 13 * RATE] += np.float32(0.01)
     found = fx.check()
     assert found["worst_s"] in (12.0, 12.5) and found["apart_db"] > -60
-    assert found["repeat_db"] < -100 and found["copy_db"] < -100  # neither the plug-in nor its copies: what is held
+    assert (
+        found["at_fault"] and found["repeat_db"] < -100 and found["copy_db"] < -100
+    )  # neither the plug-in nor its copies: what is held
     del held
 
 
@@ -280,3 +282,43 @@ def test_a_piece_of_the_output_is_silenced_as_the_whole_is() -> None:
         out = host.live_silence(before)[:, delay : delay + frames].copy()
         kept._pass_on(made, out, first, last, delay)
         assert np.array_equal(out, host.live_silence(made)[:, delay : delay + frames])
+
+
+def test_a_plug_in_that_makes_much_of_the_last_bit_is_not_at_fault(
+    built: Path, tmp_path: Path, keep: Keep, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seat = kept.Seat(toy.device(built, tmp_path, feedback=0.3, delay=2000), tmp_path, RATE, 1, None)
+    try:
+        sound = song()
+        seat.shape({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0})
+        assert seat.song is not None
+        seat.song.input[:] = sound
+        seat.run({"events": [], "moves": [], "lag": 0, "changed": (0, sound.shape[1])})
+        seat.song.old[:, RATE : 2 * RATE] += np.float32(1e-3)
+        with monkeypatch.context() as patch:
+            patch.setattr(seat, "_of_nothing", lambda *_a: -20.0)
+            found = seat.check(rounding=False)
+        assert found["apart_db"] > -90 and not found["at_fault"] and seat.song is not None and seat.proofs >= 0
+        assert seat.check(rounding=False)["at_fault"] and seat.song is None and seat.proofs == -1
+    finally:
+        seat.close()
+
+
+def test_the_last_bits_of_a_first_listen_are_no_edit(built: Path, tmp_path: Path) -> None:
+    seat = kept.Seat(toy.device(built, tmp_path, feedback=0.3, delay=2000), tmp_path, RATE, 1, None)
+    try:
+        sound, begin, until = song(), 4 * RATE // 512 * 512, 9 * RATE // 512 * 512
+        asked = {"events": [], "moves": [], "lag": 0}
+        seat.shape({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0})
+        assert seat.song is not None
+        seat.song.input[:] = sound
+        seat.run({**asked, "changed": (0, sound.shape[1])})
+        tried = sound + np.float32(3e-8)
+        tried[:, 5 * RATE : 6 * RATE] = 0
+        got = seat.listen({**asked, "begin": begin, "heed": begin, "until": until, "piece": tried[:, begin:until]})
+        assert got is not None
+        late = 8 * RATE - begin  # long after the edit it plays exactly what it played before
+        assert np.array_equal(seat.song.trial[:, 7 * RATE : until], seat.song.input[:, 7 * RATE : until])
+        assert (kept.apart_db(seat.song.old[:, 8 * RATE : until], got[:, late:]) or -400) < -120
+    finally:
+        seat.close()
