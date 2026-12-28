@@ -94,9 +94,11 @@ def main() -> None:
     p.add_argument("--late", required=True)
     p.add_argument("--kept", action="store_true")
     p.add_argument("--knob", help="a plug-in's parameter to turn as well: <track>/<device>.param<N> (host.PARAMS)")
+    p.add_argument("--with", dest="first", default="", help="edits that every render has, split by ;")
     p.add_argument("flags", nargs="*")
     args = p.parse_args()
-    track, made, took = args.track, list[str](), list[tuple[str, float | None, str, float, str]]()
+    track, made = args.track, [line.strip() for line in args.first.split(";") if line.strip()]
+    base, took = len(made), list[tuple[str, float | None, str, float, str]]()
 
     def hear(what: str, *lines: str, fresh: bool = False) -> str:
         made.extend(lines)
@@ -111,7 +113,8 @@ def main() -> None:
             said += line
         ran.wait()
         seconds = time.perf_counter() - began
-        print(f"== {what}: {seconds:.2f} s\n" + "\n".join(line[:900] for line in said.splitlines()), flush=True)
+        shown = "\n".join(line.replace("; ".join(made[:base]) or "\0", "...")[:900] for line in said.splitlines())
+        print(f"== {what}: {seconds:.2f} s\n{shown}", flush=True)
         if ran.returncode or (" 0 plug-in chains ours" in said and "goes on as before" not in said):
             sys.exit(f"{what}: it failed or no plug-in ran, so there is nothing to time")
         file, there, song = str(re.findall(r": (/.*\.wav)", said)[-1]), "", ""
