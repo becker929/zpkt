@@ -81,7 +81,31 @@ def state() -> dict[str, Any]:
     )
     from zpkt.daw import queue
 
-    return {"projects": projects, "trust": plugins, "fast": held, "queue": queue.status()}
+    return {
+        "projects": projects,
+        "trust": plugins,
+        "fast": held,
+        "queue": queue.status(),
+        "substitutes": _substitutes(),
+    }
+
+
+def _substitutes() -> list[dict[str, Any]]:
+    """The substitute plug-ins being fitted to Live's devices, a folder a family: done once it has a result.json."""
+    from zpkt.daw import runs
+
+    families = []
+    for folder in sorted((runs.home() / "substitutes").glob("*/")):
+        try:
+            found = json.loads((folder / "result.json").read_text())
+        except (OSError, ValueError):
+            found = None
+        rows = (
+            found if isinstance(found, list) else next((v for v in (found or {}).values() if isinstance(v, list)), [])
+        )
+        fitted = [f"{r.get('track')} #{r.get('index')}" for r in rows if isinstance(r, dict) and "track" in r]
+        families.append({"family": folder.name, "done": found is not None, "fitted": fitted})
+    return families
 
 
 def finite(value: Any) -> Any:

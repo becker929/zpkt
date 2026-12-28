@@ -164,6 +164,13 @@ function queueCard(q) {
     <details data-id="queue|done" ${open.has("queue|done") ? "open" : ""}><summary>latest answers</summary>
     ${q.done.map(j => row(j, j.error ? "failed" : "done", j.error ? "failed" : "ours")).join("")}</details></div>`;
 }
+// Substitute plug-ins being fitted to Live's devices (one folder a family under data/daw/substitutes).
+function subsCard(list) {
+  if (!list || !list.length) return "";
+  const done = list.filter(f => f.done).length;
+  return `<div class="card"><b>Substitutes for Live's devices</b> <span class="dim">${done} of ${list.length} families fitted; the picks are Anthony's by ear</span>
+    ${list.map(f => `<div class="row"><span class="tag ${f.done ? "ours" : "running"}">${f.done ? "fitted" : "fitting"}</span><span class="grow">${esc(f.family)}</span><span class="dim">${esc(f.fitted.join(", "))}</span></div>`).join("")}</div>`;
+}
 async function tick() {
   const at = document.getElementById("at");
   let reply;
@@ -179,7 +186,7 @@ async function tick() {
     s.projects.sort((x, y) => busy(x) - busy(y) || last(y) - last(x));
     const songs = s.projects.filter(p => !p.name.startsWith("lab_")), labs = s.projects.filter(p => p.name.startsWith("lab_"));
     const fold = (id, title, body) => body ? `<details class="fold" data-id="${id}" ${open.has(id) ? "open" : ""}><summary>${title}</summary>${body}</details>` : "";
-    document.getElementById("out").innerHTML = overview(s) + queueCard(s.queue) + (songs.map(project).join("") + fold("fold|labs", `${labs.length} test sets`, labs.map(project).join("")) + fold("fold|legend", "what the words mean", LEGEND) || '<div class="card dim">no projects yet</div>')
+    document.getElementById("out").innerHTML = overview(s) + subsCard(s.substitutes) + queueCard(s.queue) + (songs.map(project).join("") + fold("fold|labs", `${labs.length} test sets`, labs.map(project).join("")) + fold("fold|legend", "what the words mean", LEGEND) || '<div class="card dim">no projects yet</div>')
       + (trust ? `<h2>plug-ins and Live's devices of our own</h2><div class="card">${trust}</div>` : "")
       + (s.fast ? `<div class="card dim">caches on the fast disk: ${s.fast.used_gb} of ${s.fast.budget_gb} GB · ${esc(s.fast.dir)}</div>` : "");
     at.textContent = new Date().toLocaleTimeString();
