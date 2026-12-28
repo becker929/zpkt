@@ -111,6 +111,21 @@ was fitted to what Live's device does at its settings in the song (through the q
 fits say how close each is. What Live still has to print once is whatever has no substitute (a Drum Rack's samples,
 an instrument of Live's); after that an edit renders with Live closed.
 
+## A song checked by ear: HW002's Short with its original instruments
+
+`contrib/arranger/origshort.py` writes the Short's arrangement into the short template (HW002's instruments and
+chains), as a set both Live and the engine read. Rendered by Live and by the engine with stand-ins for every device
+of Live's on the mix (the two perc Drum Racks and the audio clips were Live's print), Anthony heard the two blind on
+the rounds page (27 December 2026): "They sound similar enough that I'm not worried about moving forward with zpkt's
+headless daw."
+
+## Automation (started)
+
+The importer keeps each device's envelopes (`automation`). An envelope that never moves is set on the device. For
+the engine's own devices whose switches are automated, `native.steps` gives the settings at each jump and
+`native.run_steps` plays them, but a device with steps stays Live's (`plan.hosted`) until the cut at a switch is
+checked against Live. Glides, plug-in parameters, automation inside racks and the mixer's are not followed.
+
 ## Rounds of our own renders
 
 `zpkt daw round new | take | ready | read` puts versions this engine rendered on the app's `/rounds/` page (hidden

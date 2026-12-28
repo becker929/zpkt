@@ -35,7 +35,10 @@ def hosted(device: dict[str, Any]) -> bool:
         return all(hosted(inner) for inner in drumrack.devices(device["rack"]))  # a Drum Rack: ours when its pads are
     if device.get("parallel") is not None:  # chains side by side (zpkt.daw.substitute): ours when every device is
         return all(hosted(inner) for chain in device["parallel"] for inner in chain)
-    moving = device["automated"] and not device.get("steps")  # automation the engine follows: switches (native.steps)
+    # A device whose switches are automated has its `steps` (native.steps) and the engine can follow them
+    # (native.run_steps), but how Live cuts over at a switch has not been checked against Live yet: until it is,
+    # such a device stays Live's.
+    moving = device["automated"]
     if moving or not (device["kind"] in PLUGIN_KINDS or device.get("native") is not None):
         return False
     if device.get("substitute"):
