@@ -590,7 +590,7 @@
       "type": "object"
     },
     "SurfaceMessage": {
-      "description": "How the \"Make a surface\" job is going.",
+      "description": "How the \"Make a page\" job is going.",
       "properties": {
         "t": {
           "const": "surface",

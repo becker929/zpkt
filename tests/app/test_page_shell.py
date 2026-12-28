@@ -111,8 +111,8 @@ def on_page(pg, n):
 
 def step(pg, way: str) -> int:
     """Press the pager's Previous or Next: one step is one MiniLab page. The page it went to. From 1100 px the pager
-    is not shown (the side column lists the surfaces), so there the page is asked for as the button would."""
-    button = pg.locator(f'#deskdots .dots button[aria-label^="{way} surface"]')
+    is not shown (the side column lists the pages), so there the page is asked for as the button would."""
+    button = pg.locator(f'#deskdots .dots button[aria-label^="{way} page"]')
     to = int(button.get_attribute("data-page"))
     if button.is_visible():
         button.click()
@@ -243,7 +243,7 @@ def test_a_page_of_two_minilab_pages_is_two_steps_of_the_pager_and_a_phone_swipe
     first, total = pg.evaluate("[window.zpkt.S.state.page, window.zpkt.S.desk.pages.length]")
     assert pg.locator("#mlpages, #mlchip, #readout, #pre").count() == 0  # the head is the title and nothing else
     assert pg.locator("#deskhead .ph2 > *").count() == 1
-    nxt = pg.locator('#deskdots .dots button[aria-label^="Next surface"]')
+    nxt = pg.locator('#deskdots .dots button[aria-label^="Next page"]')
     two = int(nxt.get_attribute("data-page"))
     assert two == first + 1 and pg.locator("#pgcount").inner_text() == f"{first + 1} / {total}"
     drag(pg, '#panel .mc[data-slot="k1"] .w', -140, 4)  # swipe left on a live knob: the next MiniLab page, no move

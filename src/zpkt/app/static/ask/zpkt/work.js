@@ -38,7 +38,7 @@ export function toolLine(name, params = {}) {
     default: {
       // The app's own tools, in the person's words rather than by their ids (propose_option: only in older chats).
       const app = String(name || '').match(/(?:^|[^a-z])(make_page|read_state|read_measurement|bounce_audio|audio_known|measure_audio|midi_notes|tidy_midi|change_live|propose_live|propose_option)(?![a-z_])/i)?.[1].toLowerCase();
-      if (app === 'make_page') { const t = p.spec?.title || p.page?.title || p.title; return `${p.spec?.id ? 'changed' : 'made'} a surface${typeof t === 'string' && t ? ': ' + first(t, 50) : ''}`; }
+      if (app === 'make_page') { const t = p.spec?.title || p.page?.title || p.title; return `${p.spec?.id ? 'changed' : 'made'} a page${typeof t === 'string' && t ? ': ' + first(t, 50) : ''}`; }
       if (app === 'read_state') return 'looked at the desk';
       if (app === 'read_measurement') return 'read the last measurement';
       if (app === 'bounce_audio') { const w = [p.what ?? 'the mix'].flat().filter((x) => typeof x === 'string').map((x) => (/^(mix|main|master)$/i.test(x) ? 'the mix' : x)).join(', '); return `bounced ${first(w, 44)}${Array.isArray(p.bars) ? `, bars ${p.bars[0]} to ${p.bars[1]}` : typeof p.bars === 'string' ? `, the ${p.bars}` : ''}`; }

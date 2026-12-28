@@ -192,7 +192,7 @@ def test_make_a_surface_runs_the_job_with_a_stand_in_for_claude(rig, monkeypatch
     finally:
         rig.desk.clients.remove(q)
     assert rig.get("/api/desk")[1]["pages"][-1]["name"] == "Kick test"
-    assert rig.post("/api/surface/make", {"text": "  "}) == (400, {"error": "say what the surface is for"})
+    assert rig.post("/api/surface/make", {"text": "  "}) == (400, {"error": "say what the page is for"})
 
 
 # ---- the event stream ----------------------------------------------------------------------------------------------

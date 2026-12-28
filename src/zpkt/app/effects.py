@@ -88,7 +88,7 @@ These lines are decisions worth their reason:
 - `project.open` and `project.advance` change which set Live has, as the `song.*` commands do: moves for the person
   at the page and the command line only, let through the wrong-set check because they are how to get to a set.
 - `key.set` is a move (the song's root and scale in Live 12, and its scale mode); `key.get` is a read.
-  `surface.mixer` is a make, like `page.make`: it writes a surface with every track's volume and Main's, for a
+  `page.mixer` is a make, like `page.make`: it writes a page with every track's volume and Main's, for a
   song of its own, which has none of desk.json's pages (the persona walkthrough, 27 November 2026: "No mixer in
   the app, only Ask").
 - The `reference.*` commands that change a song's references (`reference.add`, `reference.use`,
@@ -142,7 +142,7 @@ EFFECTS: dict[str, Effect] = {
     "tempo.scale": "move",
     "key.get": "read",
     "key.set": "move",
-    "surface.mixer": "make",
+    "page.mixer": "make",
     "transport": "move",
     "monitor.choose": "move",
     "monitor.hear": "move",

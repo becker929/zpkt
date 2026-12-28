@@ -4,6 +4,7 @@
 |---|---|
 | [getting-started.md](getting-started.md) | A fresh clone to a measured render. |
 | [walkthrough.md](walkthrough.md) | Checking by hand, on my Mac, what the November 2026 upgrade could not test offline (`scripts/walkthrough_preflight.sh` first). |
+| [words.md](words.md) | The words zpkt uses, what each means, and the old word where one is still in a file. |
 | [app-clients.md](app-clients.md) | How the `zpkt` command, the booth and the demos reach Live through the app. |
 | [`../src/zpkt/app/README.md`](../src/zpkt/app/README.md) | The app: the bus, the web, the API, Pages and compare states, the Song, Ask, the MiniLab. |
 | [agent-quickstart.md](agent-quickstart.md) | One page for a terminal agent, instead of the long docs. |

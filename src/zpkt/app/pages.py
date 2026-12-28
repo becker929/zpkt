@@ -1,6 +1,6 @@
 """Pages in the app: check a spec, make a page (lint, save, put it on the desk and the MiniLab), draw one.
 
-An agent's spec, or what Claude answers to "Make a surface", comes in as a Page spec v2 (zpkt.ableton_live.page). The linter is
+An agent's spec, or what Claude answers to "Make a page", comes in as a Page spec v2 (zpkt.ableton_live.page). The linter is
 the gate: a rejected spec answers with its reasons and nothing is saved. A good one is saved as a Page under
 <sets_dir>/pages/<set>/<id>.json and as one made surface per MiniLab page, which is how the pager in Live and the old
 desk take it. The shell draws the Page from `layout` (zpkt.ableton_live.page_layout). All of it runs as commands on the bus.

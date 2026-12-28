@@ -265,7 +265,7 @@ class Desk:
         self.audio_log = audiolog.AudioLog(config.rig().data_dir / audiolog.FILE)
         self.loudness: loudrec.LoudRecorder | None = None  # the loudness meters, recorded into it (start_threads)
         self.history.quiet.add(METER_KEY)
-        self.making = threading.Lock()  # one "Make a surface" job at a time
+        self.making = threading.Lock()  # one "Make a page" job at a time
         self.metering = threading.Lock()  # one "turn the spectrum on" job at a time
         self._arrangement: dict[str, Any] | None = None  # the song in Live as last read; None: read it again
         self.steps_kits: list[str] | None = None  # the drum kits Live's browser offers, once asked (steps.kits)
@@ -815,14 +815,14 @@ class Desk:
         return surfaces.parse_inventory(self.call("m.DESK.inventory()") or "")
 
     def make_surface(self, text: str, ask: Callable[[str], str] | None = None) -> None:
-        """The Make a surface job (its own thread): what the set holds -> Claude -> checked -> saved -> on the
+        """The Make a page job (its own thread): what the set holds -> Claude -> checked -> saved -> on the
         MiniLab. `ask` stands in for Claude in tests."""
 
         def say(status: str, msg: str) -> None:
             self.push({"t": "surface", "status": status, "msg": msg})
 
         if not self.making.acquire(blocking=False):
-            return say("error", "A surface is already being made.")
+            return say("error", "A page is already being made.")
         try:
             say("working", "Reading the set…")
             inv = self.inventory()

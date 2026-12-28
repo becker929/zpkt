@@ -317,6 +317,13 @@ class Gate:
             self._clear_at = None
 
 
+# A command's name before 28 December 2026 -> its name now (docs/words.md). A script, or a page that was open when the
+# app was updated, may still ask by the old one: it is the same command, with the same checks.
+RENAMED = {
+    "surface.mixer": "page.mixer",
+}
+
+
 class Bus:
     """The dispatch table and the checks. One per app."""
 
@@ -354,6 +361,8 @@ class Bus:
 
     def submit(self, cmd: Command) -> Reply:
         """Check the command, run its handler, log it. Never raises for a refused or failed command: it answers."""
+        if cmd.kind in RENAMED:
+            cmd = dataclasses.replace(cmd, kind=RENAMED[cmd.kind])
         reply = self._run(cmd)
         entry = {"at": self.clock(), "kind": cmd.kind, "who": cmd.who, "status": reply[0], "group": cmd.group}
         with self._mutex:

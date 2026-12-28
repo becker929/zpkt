@@ -100,7 +100,7 @@ h1 { font-size: 15px; margin: 0; font-weight: 700; letter-spacing: .01em; white-
 .hl .rv.can { display: block; }
 .macro .tag::after { content: " MACRO"; color: var(--accent); }
 
-/* make a surface */
+/* make a page */
 .make { grid-template-rows: auto auto auto minmax(0, 1fr); }
 .make textarea { width: 100%; height: clamp(70px, 16vh, 150px); resize: none; background: var(--tile); border: 1.5px solid var(--line); border-radius: 10px; padding: 10px; font-size: 14px; line-height: 1.35; }
 .make .list { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px; }
@@ -277,7 +277,7 @@ const KNOB_SLOTS = ["k1","k2","k3","k4","k5","k6","k7","k8"], FADER_SLOTS = ["f1
 const ALL_SLOTS = [...KNOB_SLOTS, ...FADER_SLOTS, ...PAD_SLOTS];
 let desk = null, state = { page: 0, values: {}, hw: {}, picked: {}, attached: false, live: "" };
 const el = {};                 // "page:slot" -> its tile; "card:i" -> the page's card
-const ui = { make: false };    // the Make a surface page is this page's own (it is not a MiniLab page)
+const ui = { make: false };    // Make a page is this screen's own (it is not a MiniLab page)
 const H = { view: "normal", a: "", b: "now", cmp: null, changed: {}, perPage: {}, hist: null, histPage: 0 };
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }).then((r) => r.json()).catch(() => ({}));
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -346,9 +346,9 @@ function build() {
   // the page that makes pages
   const mk = document.createElement("section");
   mk.className = "card make";
-  mk.innerHTML = `<div class="chead"><span class="pad">new</span><span class="name">Make a surface</span><span class="what">Say what you want under your hands. Claude builds the page and its macros from this set, and it is saved with the project.</span></div>
+  mk.innerHTML = `<div class="chead"><span class="pad">new</span><span class="name">Make a page</span><span class="what">Say what you want under your hands. Claude builds the page and its macros from this set, and it is saved with the project.</span></div>
     <textarea id="mkText" placeholder="For example: one page for the drop's low end. Kick sub and body on knobs, a macro that darkens all the hats at once, the kick and break bus faders, and mutes for hats and perc on the pads."></textarea>
-    <div class="row"><button class="btn go" id="mkGo">Make surface</button><span id="mkStatus"></span></div>
+    <div class="row"><button class="btn go" id="mkGo">Make page</button><span id="mkStatus"></span></div>
     <div class="list" id="mkList"></div>`;
   cards.appendChild(mk); el["card:make"] = mk;
   $("mkGo").onclick = makeSurface;
@@ -414,7 +414,7 @@ function paintFaders() {
 }
 
 // ---- pages: one at a time. Prev/Next and the picker arm the page on the MiniLab too; with "Only changes" they skip
-// pages where nothing differs. The last page, Make a surface, is the screen's alone.
+// pages where nothing differs. The last page, Make a page, is the screen's alone.
 const arm = (page) => { ui.make = false; paintPage(); return post("/api/page", { page }); };
 function pageStep(dir) {
   const n = desk.pages.length, here = ui.make ? n : state.page;
@@ -428,7 +428,7 @@ function paintPage() {
   if (!desk) return;
   const n = desk.pages.length, sel = $("pagesel");
   const want = desk.pages.map((pg, i) => `<option value="${i}">${padLabel(i)} · ${esc(pg.name)}${H.view !== "normal" && H.perPage[i] ? `  (${H.perPage[i]} changed)` : ""}</option>`).join("")
-    + `<option value="make">＋ Make a surface</option>`;
+    + `<option value="make">＋ Make a page</option>`;
   if (sel.dataset.html !== want) { sel.innerHTML = want; sel.dataset.html = want; }
   sel.value = ui.make ? "make" : String(state.page);
   $("pageof").textContent = ui.make ? "new" : `${state.page + 1} / ${n}`;
@@ -533,17 +533,17 @@ function paintHist(m) {
   $("histNewer").disabled = H.histPage === 0; $("histOlder").disabled = H.histPage >= pages - 1;
 }
 
-// ---- make a surface
+// ---- make a page
 function paintMakeList() {
   const box = $("mkList"); if (!box || !desk) return;
   const made = desk.pages.map((pg, i) => [pg, i]).filter(([pg]) => pg.surface);
-  box.innerHTML = made.length ? "" : `<span class="muted">No surfaces made yet. They are kept in the project's surfaces folder.</span>`;
+  box.innerHTML = made.length ? "" : `<span class="muted">No pages made yet. They are kept in the project's surfaces folder.</span>`;
   made.slice(-6).forEach(([pg, i]) => {
     const d = document.createElement("div"); d.className = "item";
     d.innerHTML = `<b>${esc(pg.name)}</b><span title="${esc(pg.prompt || "")}">${esc(pg.prompt || pg.what || "")}</span>`;
     const open = document.createElement("button"); open.className = "btn"; open.textContent = "Open"; open.onclick = () => arm(i);
     const del = document.createElement("button"); del.className = "btn"; del.textContent = "Remove";
-    del.onclick = async () => { if (confirm(`Remove the surface "${pg.name}"? Its file is moved to the surfaces folder's "removed" folder.`)) await post("/api/surface/remove", { file: pg.surface }); };
+    del.onclick = async () => { if (confirm(`Remove the page "${pg.name}"? Its file is moved to the surfaces folder's "removed" folder.`)) await post("/api/surface/remove", { file: pg.surface }); };
     d.append(open, del); box.appendChild(d);
   });
 }
