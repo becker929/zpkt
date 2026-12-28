@@ -38,6 +38,7 @@ def create_instance(c_instance: Any) -> AbletonLiveMCP:
 
 READ_SIZE = 65536
 SEND_TIMEOUT = 5.0
+MALFORMED = {"status": "error", "error": "Malformed JSON"}  # the reply to a line that is not a JSON object
 
 
 # ---- Control Surface ----
@@ -93,7 +94,8 @@ class AbletonLiveMCP(ControlSurface):
             self._log(f"serve error: {exc}")
 
     def _serve(self) -> None:
-        """Accept a waiting client if none is open, read what it sent, answer each whole line."""
+        """Accept a waiting client if none is open, read what it sent, answer each whole line. A client that sends a
+        line that is not a message is told so and let go."""
         if self._active_conn is None and self._tcp is not None:
             try:
                 conn, addr = self._tcp.accept()
@@ -129,6 +131,9 @@ class AbletonLiveMCP(ControlSurface):
             finally:
                 self._in_tick = False
             self._send(conn, json.dumps(resp, default=str).encode("utf-8") + b"\n")
+            if resp is MALFORMED:  # not a client of ours: nothing more is read from it
+                self._drop()
+                return
 
     def _send(self, conn: socket.socket, data: bytes) -> None:
         """One whole line to the client; a client that stops reading is dropped."""
@@ -166,7 +171,9 @@ class AbletonLiveMCP(ControlSurface):
         try:
             msg = json.loads(raw)
         except (ValueError, UnicodeDecodeError):
-            return {"status": "error", "error": "Malformed JSON"}
+            return MALFORMED
+        if not isinstance(msg, dict):
+            return MALFORMED
 
         if msg.get("ping"):
             return {"status": "ok", "pong": True}

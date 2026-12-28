@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import socket
@@ -218,6 +219,16 @@ def test_served_it_speaks_the_scripts_protocol(live):
     with socket.create_connection(("127.0.0.1", port), timeout=2.0) as raw:
         raw.sendall(b"not json\n")
         assert json.loads(raw.makefile().readline()) == {"status": "error", "error": "Malformed JSON"}
+
+
+@pytest.mark.parametrize("first", [b"not a message", b"[1, 2]", b'"text"'])
+def test_a_client_is_let_go_at_its_first_line_that_is_not_a_message(live, first):
+    port = live.serve()
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+        raw.sendall(first + b'\n{"ping": true}\n')
+        with contextlib.suppress(ConnectionResetError):  # it may close before the reply is read
+            assert b"pong" not in raw.makefile("rb").read()
+    assert LiveClient("127.0.0.1", port).ping() >= 0  # the next client is served
 
 
 def test_serving_refuses_lives_own_port_and_close_drops_a_kept_client(live):
