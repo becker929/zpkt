@@ -437,12 +437,12 @@ def plugins(
     """Check every hosted plug-in on the named tracks: the plug-in in our host against the same plug-in in Live,
     both fed the signal that really reaches it, and Live against itself (`takes` separate loads of Live's).
     Results go to the ledger under "plugin|<track>|<index>|<range>"."""
-    was = plan._trusted
+    was = plan._trusted, plan._refused
     plan.use_trust(None)  # a check runs every plug-in in our host, trusted or not: that is how one earns trust
     try:
         return _plugins(project, names, start, end, live=live, rate=rate, log=log, takes=takes)
     finally:
-        plan.use_trust(was)
+        plan.use_trust(*was)
 
 
 def measured(ref: np.ndarray, ours: np.ndarray, rate: int) -> dict[str, Any]:

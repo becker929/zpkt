@@ -1,6 +1,6 @@
 """Other plug-ins in the place of Live's devices, so a song renders with no trip to Live.
 
-A project folder may hold `substitutes.json`: for a device of Live's that the renderer cannot run, the plug-ins that
+A render uses them by default (`--no-substitutes` leaves them out). A project folder may hold `substitutes.json`: for a device of Live's that the renderer cannot run, the plug-ins that
 stand in for it (they also load in Live, so the same choice can be made there by hand), or nothing at all for a
 device that does nothing in the song:
 
@@ -18,7 +18,8 @@ the processor's and the controller's). Two more things can stand in `with`:
 
 Roar on HW003's kick needed the second: one band of it passes the highs on clean while the others distort, and no
 row of plug-ins one after another does that. `applied(project)` answers a copy of the project with those devices in place;
-it is never saved, and a device whose tag is no longer what the table says is left alone and named. The sound
+it is never saved, a device that is switched off stays off, and one whose tag is no longer what the table says is left
+alone and named. The sound
 changes: a substitute is fitted to Live's device, it is not that device (see the reports beside the fits).
 """
 
@@ -27,6 +28,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -139,7 +141,24 @@ def applied(project: Project, log: Any = print) -> Project:
             log(f"substitute left out: {row['track']} has no {row['tag']} at {row['index']} any more")
             continue
         original: Device = track["devices"][at]
-        track["devices"][at : at + 1] = [
-            _device(variant, original, row, n, one) for n, one in enumerate(row["with"])
-        ] or [{**original, "on": False}]
+        if not original["on"]:  # switched off, in the set or by an edit: so is what stands in for it
+            continue
+        try:
+            stands = [_device(variant, original, row, n, one) for n, one in enumerate(row["with"])]
+        except OSError as exc:
+            log(f"substitute left out: {row['track']} has one for its {row['tag']}, but {exc.filename} is not there")
+            continue
+        track["devices"][at : at + 1] = stands or [{**original, "on": False}]
     return variant
+
+
+def edited(project: Project, lines: Sequence[str], log: Any = print) -> Project:
+    """The project with these edits made and then its substitutes put in, so a line can name a device of Live's that
+    has one. A line that names a stand-in itself is made on the project with the substitutes."""
+    from zpkt.daw import edits
+
+    try:
+        variant = edits.apply(project, lines)
+    except (ProjectError, KeyError):
+        return edits.apply(applied(project, log), lines)
+    return applied(variant, log)

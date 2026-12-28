@@ -65,7 +65,7 @@ def test_an_agent_renders_in_the_engine_and_the_measurement_is_in_the_audio_log(
     assert Project.load(song.dir).data.get("edits", []) == []
     # a track only Live can play is named, and nothing is sent to Live
     code, no = call(asked, "daw_render", {"project": "song", "what": "mix"})
-    assert code == 409 and "mi" in no["needs_live"] and "nothing was sent to Live" in no["error"]
+    assert code == 409 and "mi" in no["missing"] and "bounce_audio" not in no["error"]
     code, no = call(asked, "daw_render", {"project": "song", "what": "nope"})
     assert code == 422
     code, no = call(asked, "daw_render", {"what": "au"})  # the desk's set has no project

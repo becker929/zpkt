@@ -21,14 +21,15 @@ PREFIX = "/daw"
 
 
 def state() -> dict[str, Any]:
-    from zpkt.daw import places, plan, returns, runs, tidy, trust, validate
+    from zpkt.daw import places, plan, returns, runs, substitute, tidy, trust, validate
 
     projects: list[dict[str, Any]] = []
-    plan.use_trust(trust.trusted())
     for name, folder in sorted(runs.projects().items()):
         try:
             project = runs.find(name)
-            cover = plan.coverage(project)
+            dressed = substitute.applied(project, lambda _line: None)  # as a render sees it
+            plan.alone(dressed)
+            cover = plan.coverage(dressed)
             book = validate.ledger(project)
         except Exception as exc:  # one unreadable project must not hide the others
             projects.append({"name": name, "folder": str(folder), "error": f"{type(exc).__name__}: {exc}"})

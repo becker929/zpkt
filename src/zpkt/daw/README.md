@@ -1,26 +1,33 @@
 # zpkt.daw: a DAW of our own, without a window
 
-zpkt.daw owns the project, the plug-ins and the render. It asks Live only for what only Live can do (Live's own
-devices and instruments, warped clips), by handing it a small set made for that one job. Each thing Live still does
-is a thing to take over later, and nothing is taken over until our sound has been checked against Live's.
+zpkt.daw owns the project, the plug-ins and the render. It works with Ableton Live closed, and never opens it by
+itself. In the place of a device that only Live has, it uses the project's stand-in. Where a song has none, the render
+stops and names the track and the device. With `--ableton-live` on the line Live makes such a stage: it gets a small set
+made for that one job.
 
 ```bash
 zpkt daw import song_HW003_drums          # a project from a Live set (name or path)
-zpkt daw plan song_HW003_drums            # what is ours, what still goes to Live, of the tracks that are heard
-zpkt daw plan song_HW003_drums --substitutes  # the same with the stand-ins for Live's devices
+zpkt daw plan song_HW003_drums            # what is ours and what is missing, of the tracks that are heard
+zpkt daw plan song_HW003_drums --no-substitutes  # the same without the stand-ins for Live's devices
 zpkt daw render song_HW003_drums --end 32 # Main, beats 0 to 32, 32-bit float WAV
 zpkt daw render song_HW003_drums --variant "as is" --vary "Fills 4.volume=-6dB,-12dB"   # three states, one run
 zpkt daw set song_HW003_drums "Fills 4.volume=-6dB"  # edit the project itself (Live's set is not touched)
 zpkt daw export-set song_HW003_drums ~/out/edit.als  # the edited project as a new Live set, read back and compared
-zpkt daw check song_HW003_drums --song               # Main and every stem against Live's own export of the set
-zpkt daw check song_HW003_drums --warm               # each stage of Live's again, hearing files, as after an edit
-zpkt daw check song_HW003_drums --plugins --end 32   # each plug-in and each device of ours against Live
 zpkt daw trust                            # which plug-ins and which of Live's devices the renderer does itself
 zpkt daw status                           # running, done, failed; also the page at /daw/ of the app
 zpkt daw clean                            # delete what runs left behind (old trip folders, references, cache)
 zpkt daw speed                            # how many times faster than real time each hosted plug-in renders here
 zpkt daw keep                             # in a terminal of its own: plug-ins stay open, renders go through it
-zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, a track a case
+```
+
+These work in Live, so they need `--ableton-live` on the line, and the zpkt app running:
+
+```bash
+zpkt daw check song_HW003_drums --ableton-live --song    # Main and every stem against Live's own export of the set
+zpkt daw check song_HW003_drums --ableton-live --warm    # each stage of Live's again, hearing files, as after an edit
+zpkt daw check song_HW003_drums --ableton-live --plugins --end 32   # each plug-in and each device of ours against Live
+zpkt daw lab song_HW003_drums cases.json --ableton-live  # ask Live how its own devices sound, a track a case
+zpkt daw render song_HW003_drums --ableton-live          # with Live's own devices, made in Live where the cache has none
 ```
 
 ## How a render works
@@ -75,16 +82,20 @@ project's cache on the fast disk, `places.elsewhere`). When the cache runs over 
 the longest goes first, Live's or ours (`tidy._trim`). And a note beside the cache says which Live and which
 version of each plug-in filled it: when one of them is another now, the cache is emptied (`places.current`).
 
-## Live is not asked by default
+## Live is never opened by itself
 
-Since 27 December 2026 (Anthony: "we don't go to Live by default. We build inside our own daw by default going
-forward") `zpkt daw render` stays out of Live. It builds from what the renderer does itself and from what Live has
-made before (the cache); when a stage that is only Live's is not there, it stops and names the tracks and their
-devices. `--ableton-live` lets that render make the trip. A check (`zpkt daw check`, `lab`) is about Live and always goes.
-A song is printed from Live once (`zpkt daw render SONG --ableton-live`, the whole song), and from then on an edit only
-needs Live where it changes what goes into one of Live's own devices. The way out of that is a substitute: a
-plug-in the renderer hosts in place of the device of Live's, which Live can load too, so the set still opens and
-sounds the same when a person works in Live.
+No `zpkt daw` command reaches Live unless `--ableton-live` is on its line. `tests/daw/test_wall.py` runs every command
+and fails when one tries. A render without it works like this:
+
+- **Stand-ins are used.** The project's `substitutes.json` names them (its own section). `--no-substitutes` leaves them out.
+- **Every plug-in is hosted.** A plug-in that no check has compared with Live yet is hosted too, and the render says so.
+  One that a person set aside (`zpkt daw trust NAME --ableton-live`) is not.
+- **The cache may hold sound that Live made earlier.** It is used, and the render names the tracks and devices
+  (`made_by_live_earlier` in the JSON).
+- **What is still missing stops the render.** It names each track with its devices, before anything is rendered.
+
+With `--ableton-live` Live's own devices are used in place of the stand-ins, and Live makes what the cache does not
+hold. Add `--substitutes` to keep the stand-ins and send only the rest.
 
 ## One line for Live (`queue.py`)
 
@@ -111,11 +122,10 @@ before.
 
 Some of Live's devices will not be rebuilt exactly, and a song that has them could never render without Live. So a
 project folder may hold `substitutes.json`: per device of Live's, the other plug-ins that stand in for it (plug-ins
-that also load in Live), or nothing for a device that does nothing in the song. `zpkt daw render PROJECT
---substitutes` renders with them in place, and never hands such a stage to Live. The sound changes: each substitute
-was fitted to what Live's device does at its settings in the song (through the queue above), and the reports of the
-fits say how close each is. What Live still has to print once is whatever has no substitute (a Drum Rack's samples,
-an instrument of Live's); after that an edit renders with Live closed.
+that also load in Live), or nothing for a device that does nothing in the song. A render uses them by default. The sound
+changes: each substitute was fitted to what Live's device does at its settings in the song (through the queue above),
+and the reports of the fits say how close each is. A device that is switched off, in the set or by an edit, gets none. An
+edit may name either one: Live's device, or the stand-in.
 
 ## A song checked by ear: HW002's Short with its original instruments
 
@@ -391,7 +401,7 @@ is -75.9 dB from Live's.
 The app's agent renders and edits here by default (Anthony, 27 December 2026: "we don't go to Live by default"). It
 has two tools, both commands on the app's bus and both makes, so it needs no tap: `daw_render` (`daw.render`)
 renders the mix or up to four tracks of a project over a range of bars with the renderer and never sends a stage to
-Live (a stage only Live can make that is not in the cache comes back as `needs_live`, status 409), with `edits`
+Live (what the song lacks comes back as `missing`, status 409), with `edits`
 tried for that render only; `daw_edit` (`daw.edit`) keeps edit lines in the project, the whole batch or none. Each
 file a render makes is measured into the audio log (`logbook.rendered`), so `audio_known` answers for it. The
 project is the one named, or the one that came from the set the desk is on. `bounce_audio` and `change_live` stay
@@ -518,7 +528,7 @@ whole-song check went from 34 s (3.2 to build, 6.9 to open, 24.0 to export) to 2
 are now ours end to end, so their stems need no Live at all, fresh: a riser 0.6 s, the transitions bus 4.5 s, the
 hats bus 7.1 s, where each was a trip of about 30 s.
 
-### Plug-in chains: where their time goes (HW003 drums with `--substitutes`, no Live at all)
+### Plug-in chains: where their time goes (HW003 drums with its substitutes, no Live at all)
 
 With its substitutes the whole song (132 s of audio) is 28 jobs, 5 of them plug-in chains with 12 plug-ins
 between them, and none goes to Live. Measured on this Mac (12 cores), an empty cache each time, 3 runs each
@@ -1101,6 +1111,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |
+| `lacks` | what a song still lacks for a render without Live, and which of its sound Live made earlier |
 | `workers` | a render's worker processes: each opens its chain's plug-ins before the chain's input is there |
 | `ranges` | after an edit, a plug-in chain runs only the changed stretch, with a run-in and a tail, proved against its old sound |
 | `keep`, `kept` | the process that keeps plug-ins open between renders; one plug-in that renders only what changed |
