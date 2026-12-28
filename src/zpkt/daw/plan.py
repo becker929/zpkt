@@ -19,6 +19,8 @@ from zpkt.daw import drumrack, trust
 from zpkt.daw.jobs import Owner, Stage
 from zpkt.daw.model import PLUGIN_KINDS, Device, Project, Track
 
+MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
+
 _trusted: set[str] | None = None  # None: every hosted plug-in is ours; a set: only these ("Name (kind)")
 
 
@@ -87,8 +89,53 @@ def stages(track: Track) -> list[Stage]:
     return out
 
 
+def heard(project: Project) -> set[int]:
+    """The tracks that a render of the Main needs, by id: they sound, and what they make gets there, over groups, buses
+    and returns, or a sidechain listens to it. A track that is switched off, or whose fader is all the way down, is left
+    out, as `render.Render` leaves it out."""
+    plays: dict[int, list[Track]] = {}  # each track that makes a sound, and what of it others make
+
+    def sounds(track: Track) -> bool:
+        """Does anything come out of the track's chain?"""
+        if track["id"] not in plays:
+            plays[track["id"]] = []  # a routing loop ends here
+            into = [t for t in project.feeders(track) if opened(t, whole(t)) and sounds(t)]
+            if track["kind"] == "return":
+                index = project.returns.index(track)
+                into += [t for t in project.tracks if sends(t, index) and opened(t, track.get("pre")) and sounds(t)]
+            plays[track["id"]] = into
+            if not into and not track["clips"]:
+                silent.add(track["id"])
+        return track["id"] not in silent
+
+    silent, needed = set[int](), set[int]()
+    found = [t for t in project.tracks if t["kind"] == "main" and sounds(t)]
+    while found:
+        track = found.pop()
+        if track["id"] in needed:
+            continue
+        needed.add(track["id"])
+        keys = {d["key"]["track"] for d in track["devices"] if d["on"] and d.get("key")}
+        found += plays[track["id"]] + [t for t in project.tracks if t["id"] in keys and sounds(t)]
+    return needed
+
+
+def opened(track: Track, pre: object = False) -> bool:
+    """Does the track let its sound out (`pre`: whatever its fader says)?"""
+    return track["on"] and bool(pre or track["volume"] > MIN_GAIN or "volume" in track.get("moves", {}))
+
+
+def sends(track: Track, index: int) -> bool:
+    """Does the track send anything to this return?"""
+    if track["kind"] in ("return", "main") or index >= len(track["sends"]):
+        return False
+    return track["sends"][index] > MIN_GAIN or str(index) in track.get("send_moves", {})
+
+
 def coverage(project: Project) -> dict[str, Any]:
-    """What the renderer does itself in this project and what it still asks of Live."""
+    """What the renderer does itself in this project and what it still asks of Live. The totals count the tracks that
+    are `heard`: a render of the song asks for no other."""
+    needed = heard(project)
     rows = []
     for track in project.tracks:
         st = stages(track)
@@ -98,6 +145,7 @@ def coverage(project: Project) -> dict[str, Any]:
                 "id": track["id"],
                 "name": track["name"],
                 "kind": track["kind"],
+                "heard": track["id"] in needed,
                 "source": source(track),
                 "clips": len(track["clips"]),
                 "devices": len(active),
@@ -115,7 +163,7 @@ def coverage(project: Project) -> dict[str, Any]:
         )
     live_tags: dict[str, int] = {}
     plugins: dict[str, int] = {}
-    for track in project.tracks:
+    for track in [t for t in project.tracks if t["id"] in needed]:
         for d in track["devices"]:
             if not d["on"]:
                 continue
@@ -124,18 +172,18 @@ def coverage(project: Project) -> dict[str, Any]:
             elif d["kind"] in PLUGIN_KINDS or d["kind"] == "live":
                 key = trust.key(d)
                 plugins[key] = plugins.get(key, 0) + 1
-    sounding = [r for r in rows if r["clips"] or r["devices"] or r["kind"] in ("main", "group", "return")]
+    sounding = [r for r in rows if r["heard"]]
     return {
         "tracks": rows,
         "totals": {
             "tracks": len(rows),
             "all_ours": sum(r["live_stages"] == 0 and not r["whole"] for r in sounding),
             "sounding": len(sounding),
-            "devices": sum(r["devices"] for r in rows),
-            "devices_ours": sum(r["ours"] for r in rows),
-            "live_stages": sum(r["live_stages"] for r in rows),
-            "keyed": sum(r["keyed"] for r in rows),
-            "whole": sum(bool(r["whole"]) for r in rows),
+            "devices": sum(r["devices"] for r in sounding),
+            "devices_ours": sum(r["ours"] for r in sounding),
+            "live_stages": sum(r["live_stages"] for r in sounding),
+            "keyed": sum(r["keyed"] for r in sounding),
+            "whole": sum(bool(r["whole"]) for r in sounding),
         },
         "live_devices": dict(sorted(live_tags.items(), key=lambda kv: -kv[1])),
         "plugins": dict(sorted(plugins.items(), key=lambda kv: -kv[1])),
