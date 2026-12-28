@@ -73,28 +73,41 @@ the command and a row.
 
 ## When the watchdog pages you
 
-`zpkt ableton_live rig watch` (zpkt.ableton_live.rigwatch, a LaunchAgent every 120 s: `lib/rig/README.md`) looks at the rig and
-pages through ntfy when it finds a problem it has not paged in the last hour. It repairs one fault by itself: Live
-with no audio output device ("Audio is disabled"), by choosing the last device that worked in Live's Settings, as a
-soft `rig reset` does, unless a prompt is up or another job holds Live (`--no-repair` turns it off); a repair that
-works is not paged. Otherwise no restart, no kill, no key (except `--answer-safe-dialogs`, off by default). Pages
-are titled "Rig watchdog (zpkt, not Mossy)": they share the phone topic with Mossy's sessions. `~/Library/Logs/zpkt/watch.json` holds the latest look and
-`watch.jsonl` the history. While `~/.config/zpkt/working-on-music` exists it skips every look.
+The alert on the phone says what happened and what to do, so nobody has to look here. This section is for changing the
+alerts, and for an agent that works on the rig.
 
-Every problem has two escape routes that always work: **an agent with computer use** (screenshot the rig's display,
-read what is there, act on what it read), and **a person at the rig** (the Mac mini, or Screen Sharing over the
-tailnet). Answer the problem by its kind (the `kind` in watch.json):
+`zpkt ableton_live rig watch` (`rigwatch.py`) looks at Live every two minutes (`lib/rig/README.md` installs it). It sends an
+alert when it finds a new problem, and again each hour while the problem lasts. Every title starts with "zpkt:",
+because Mossy's sessions share the phone topic. The words are in `alerts.py`.
 
-| Kind | What it means | What to do |
-|---|---|---|
-| `prompt` | A macOS prompt (UserNotificationCenter, CoreServicesUIAgent, SecurityAgent, universalAccessAuthWarn, CoreLocationAgent) or another app's alert is in front of Live. It takes the keys meant for Live, and some freeze Live. `session.check` stops every step until it is gone. | It is Anthony's to answer: a permission is his decision. Read it (screenshot) and answer it at the rig, or by computer use when Anthony says which answer. Never send Return or Escape blind. |
-| `rig`: Live is not running / does not answer zpkt.ableton_live | Live crashed, quit, or its Remote Script is silent (a hang, or a modal such as a Save panel wedging its main thread). | `zpkt ableton_live rig check`; if nothing holds Live, `zpkt ableton_live rig reset` (it saves first). A Live that is drawn but frozen: screenshot, then a person decides about Force Quit. |
-| `rig`: Live shows N dialog(s) | One of Live's own message boxes (named in its Log.txt) or a dialog is open. | `zpkt ableton_live rig reset --level soft` answers the plain ones; read any other in a screenshot first (`learn-tutorial` recovery.md, unnamed-dialog). |
-| `rig`: no audio output device / playhead does not move / macOS cannot play | Live is silent: renders would be silent too. | `zpkt ableton_live rig output NAME`, or `zpkt ableton_live rig reset`. A TV that is off as the default output is harmless when Live plays through the speakers. |
-| `rig`: busy / leftover Render tracks / an interrupted command | A command holds Live, or a killed one left changes. | Wait for the holder; otherwise `zpkt ableton_live rig reset --level soft` puts the notes back. |
-| `supervisor` | Hammerspoon did not answer `hs -c` (unresponsive, `ipc port is no longer valid`) or an osascript no-op did not return in 10 s (System Events stuck). GUI steps will hang or fail. | A person at the rig: reload or restart Hammerspoon; for osascript, look for orphaned `osascript` processes (`pgrep -fl osascript`) and a stuck System Events. The watchdog never kills either. |
-| `audio-log` | Live's Log.txt shows `Audio queue timeout` (its audio engine stalled) or audio-disabled lines since the last look. | `zpkt ableton_live rig check` (it plays a second); `zpkt ableton_live rig reset` when the playhead does not move. |
-| `watch` | One of the watchdog's own looks failed (an exception). | Run `zpkt ableton_live rig watch` by hand and read the error. |
+It fixes one problem itself, and then sends nothing: Live with no sound output gets back the last one that worked. It
+does not do that while a question is on the Mac's screen or a job holds Live (`--no-repair` turns it off). It never
+restarts or closes anything, and presses no key unless started with `--answer-safe-dialogs`.
+
+To stop the alerts while you make music, run `touch ~/.config/zpkt/working-on-music`. Delete that file to start them again.
+
+`~/Library/Logs/zpkt/watch.json` holds the latest look, and `watch.jsonl` the ones before. There a problem has a `kind`
+and its technical text.
+
+The commands below are short for the full path that the alert gives, which works in any folder.
+
+| The alert says | Why | What to do | `kind` |
+|---|---|---|---|
+| Your Mac is asking you a question | macOS or another app shows a prompt in front of Live. It takes the keys meant for Live. | Answer it on the Mac's screen. The answer is Anthony's: an agent answers only when he says which, and never sends Return or Escape blind. | `prompt` |
+| Hammerspoon isn't answering | zpkt uses Hammerspoon to click in Live's menus. | `killall Hammerspoon; sleep 2; open -a Hammerspoon` | `supervisor` |
+| Menu clicks are stuck on your Mac | A simple AppleScript did not finish in 10 seconds. | `killall osascript 'System Events'`. If it comes back, restart the Mac. | `supervisor` |
+| Live is closed | Live quit or crashed. | Ignore it if you closed Live. If not, `zpkt ableton_live rig reset` opens it again. | `rig` |
+| Live is waiting for your answer | Live has a dialog open. An export has one open too, and that is normal. | Answer it on the Mac's screen. `zpkt ableton_live rig reset --level soft` presses the safe answer on a plain one. Read any other first (`learn-tutorial` recovery.md, unnamed-dialog). | `rig` |
+| Live asked a question, and zpkt closed it | `--answer-safe-dialogs` is on, and the dialog was a plain one. | Nothing. | `rig` |
+| Live has no sound | Live has no audio output device, so every export is silent. | In Live, open Settings > Audio and pick a device under Audio Output Device. `zpkt ableton_live rig output NAME` does the same. | `rig`, `audio-log` |
+| Live isn't responding | Live hangs, is loading a set, or is exporting. | Wait if it is loading or exporting. If not, `zpkt ableton_live rig reset`. It tries to save the set, then restarts Live. | `rig` |
+| The Mac couldn't play a test sound | The Mac's sound goes to a TV that is off, or macOS audio is stuck. | `zpkt ableton_live rig check` plays a second in Live. If it says "ready", all is well. If not, `zpkt ableton_live rig reset --level restart`. | `rig` |
+| Live's sound stalled | Live's log shows `Audio queue timeout`. | The same two commands. Listen to anything exported just before. | `audio-log` |
+| Live lost its sound, but it's back | Live's log shows that it had no output device for a moment. | Nothing. Listen to anything exported just before. | `audio-log` |
+| A zpkt job stopped halfway | A job was cut off before it could put Live back. | `zpkt ableton_live rig reset`, before you change the mix. It deletes tracks named Render and puts the settings back. | `rig` |
+| Recording is on in Live | A record or overdub button is on. | Ignore it if you or zpkt is recording. If not, `zpkt ableton_live rig reset` turns it off. | `rig` |
+| Nothing to do, zpkt is using Live | A zpkt job is running. | Nothing. | `rig` |
+| A check on Live didn't finish | One of the watchdog's own looks failed. | Ignore it once. If it comes back, run `zpkt ableton_live rig watch` and read the error. | `watch`, `rig` |
 
 ## Modules
 
@@ -121,7 +134,7 @@ tailnet). Answer the problem by its kind (the `kind` in watch.json):
 | `record.py` | `record_arrangement` (writes `<take>.timing.json`), `record_via_resampling`: real-time takes |
 | `panel.py` (+ `riff`, `panel_render`, `panel_blocks`, `mix`, `versions`, `song`) | `zpkt ableton_live panel` and `zpkt ableton_live song`: instrument and mix panels, grids of versions, songs over sections; `panel_blocks` prints what Zpkt web reads |
 | `rig.py`, `hold.py` | `zpkt ableton_live rig check/reset`; the one lock on Live and the notes that put an interrupted command's changes back |
-| `sysprompts.py`, `rigwatch.py` | `scan() -> (front app, [Prompt])`, `open_prompts()`; `run_once(answer_safe=False)` behind `zpkt ableton_live rig watch` (the watchdog) |
+| `sysprompts.py`, `rigwatch.py`, `alerts.py` | `scan() -> (front app, [Prompt])`, `open_prompts()`; `run_once(answer_safe=False)` behind `zpkt ableton_live rig watch` (the watchdog); `message(problems, look) -> (title, body)`, its words on the phone |
 | `audio.py` | `check_audio(path, *, seconds)`, `slice_render`, `trim_take`, `best_lag`, `low_band`, `timeline_check` |
 | `als/` | the .als offline: `file.py` (load/save, `resolve`, `current_value`, `set_manual`, `set_steps`, `add_device_from_donor`, `xml_hash`), `check.py` (`check -> Report`, `list_params`), `mix.py` (`mix_state`, `mix_lines`), `automate.py` (`write` ramps and steps over a bar range, `read`, `restore`: zpkt#226); all as `zpkt.ableton_live.als.<name>` |
 | `probe_kit.py` | probe kits (`zpkt ableton_live kit`): `Kit`, `template`, `write_batch`, `render`, `merge_patterns`, `constant`, `scale`/`unscale`. Many variants of a section in one load and one export: the fast batch-render method |
