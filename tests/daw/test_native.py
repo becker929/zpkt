@@ -282,21 +282,13 @@ def test_a_keyed_compressor_listens_to_the_other_track_and_to_nothing_without_on
 def test_a_device_whose_switches_are_automated_is_followed_jump_by_jump() -> None:
     dev = ET.fromstring(f"<StereoGain><Mute>{manual(False)}</Mute><Gain>{manual(0.5)}</Gain></StereoGain>")
     mute = {"path": "Mute", "events": [[-63072000.0, False], [2.0, True], [3.0, True], [4.0, False]], "step": True}
-    steps = native.steps(dev, [mute])
-    assert steps is not None and [s[0] for s in steps] == [
-        -63072000.0,
-        2.0,
-        4.0,
-    ]  # the point that changes nothing is gone
-    assert [s[1]["mute"] for s in steps] == [False, True, False]
-    still = {"path": "Gain", "events": [[-63072000.0, 0.25], [8.0, 0.25]], "step": True}
-    (only,) = native.steps(dev, [still]) or []
-    assert only[1]["gain"] == 0.25  # an envelope that never moves: the device, set to the envelope's value
-    assert native.steps(dev, [{**still, "step": False}]) is None  # a glide is not followed
-    assert native.steps(dev, [{**mute, "path": None}]) is None  # nor a parameter that cannot be told from another
+    assert native.follows(dev, [mute])
+    assert not native.follows(dev, [{**mute, "path": None}])  # a parameter that cannot be told from another
+    drive = {"path": "Drive", "events": [[-63072000.0, 0.0], [2.0, 1.0]], "step": False}
+    assert not native.follows(dev, [drive])  # a gliding number whose scale the engine does not know
     audio = np.ones((2, RATE * 3), dtype=np.float32)  # at 120 BPM a beat is half a second
-    device = {"native": steps[0][1], "steps": steps}
-    out = native.run_device(device, audio, RATE, 120.0, 0.0)
+    device = {"name": "u", "native": native.read(dev), "moves": [mute]}
+    out = native.run_device(device, audio, RATE, 120.0, 0.0, None, ET.tostring(dev))
     assert np.all(out[:, :RATE] == 0.5) and np.all(out[:, RATE : 2 * RATE] == 0.0) and np.all(out[:, 2 * RATE :] == 0.5)
-    late = native.run_device(device, audio, RATE, 120.0, 3.0)  # a render that starts at beat 3: muted, then on at 4
+    late = native.run_device(device, audio, RATE, 120.0, 3.0, None, ET.tostring(dev))  # from beat 3: muted, on at 4
     assert np.all(late[:, : RATE // 2] == 0.0) and np.all(late[:, RATE // 2 :] == 0.5)

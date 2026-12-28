@@ -126,6 +126,36 @@ def _automated(track: ET.Element) -> dict[str, list[list[Any]]]:
     return found
 
 
+def _settle(track: ET.Element) -> None:
+    """An envelope that never moves changes nothing but what the setting is: the setting takes the envelope's value
+    (Live plays that, whatever the setting itself says) and the envelope is gone. A plug-in's parameter keeps its
+    envelope unless the two agree: its sound is in its saved state, which the engine cannot set from a number."""
+    holders = {}
+    for holder in track.iter():
+        target = holder.find("AutomationTarget")
+        if target is not None:
+            holders[target.attrib.get("Id")] = holder
+    envelopes = track.find("AutomationEnvelopes/Envelopes")
+    for env in list(envelopes) if envelopes is not None else []:
+        events = env.find("Automation/Events")
+        values = {e.attrib.get("Value", "0") for e in events} if events is not None else set()
+        setting = holders.get(_v(env, "EnvelopeTarget/PointeeId"))
+        manual = setting.find("Manual") if setting is not None else None
+        if len(values) != 1 or setting is None or manual is None:
+            continue
+        (value,) = values
+        if setting.tag == "ParameterValue" and manual.attrib.get("Value") != value:
+            try:
+                same = abs(float(manual.attrib.get("Value", "nan")) - float(value)) < 1e-9
+            except ValueError:
+                same = False
+            if not same:
+                continue
+        manual.set("Value", value)
+        assert envelopes is not None
+        envelopes.remove(env)
+
+
 def _moves(dev: ET.Element, automated: dict[str, list[list[Any]]]) -> list[dict[str, Any]]:
     """The device's own envelopes: where the parameter is in the device's XML (None when the place is not one of a
     kind, as inside a rack's chains), its points, and whether it only ever jumps (a switch or a choice, or a
@@ -173,6 +203,25 @@ def stable(xml: bytes) -> str:
 def role_of(project: Project, device: dict[str, Any]) -> str:
     """`role` of a project's device (projects imported before the role was kept read it from the device's XML)."""
     return device.get("role") or role(ET.fromstring(project.blob(device["xml"])))
+
+
+def _followed(out: dict[str, Any], dev: ET.Element, moves: list[dict[str, Any]], ours: bool) -> None:
+    """What a device's envelopes do, for the engine: `switch` (the device's own switch as the song goes), `moves`
+    (its other settings) and `followed` when the engine plays all of it (native.run_device, host.run_chain): a
+    plug-in with nothing but its switch drawn, a device of Live's in our version with what `native.follows` takes."""
+    # What the automation does is part of what the device is: a redrawn envelope is another sound.
+    out["automation"] = moves
+    out["print"] = sha((out["print"] + json.dumps(moves, sort_keys=True)).encode())
+    switch = [m for m in moves if m["path"] == "On"]
+    rest = [m for m in moves if m["path"] != "On"]
+    if switch:
+        out["on"] = True  # at some point of the song
+    if (not rest and (ours or out["kind"] != "live")) or (rest and ours and native.follows(dev, rest)):
+        out["followed"] = True
+        if switch:
+            out["switch"] = switch[0]["events"]
+        if rest:
+            out["moves"] = rest
 
 
 def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, list[list[Any]]]) -> dict[str, Any]:
@@ -229,24 +278,37 @@ def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, 
             out["kind"] = "pass"
     if out["kind"] in ("vst2", "vst3", "au") and not out.get("path"):
         out["kind"], out["missing"] = "live", True  # not installed where we look: Live still knows where it is
+    elif out["kind"] in ("vst2", "vst3", "au") and out["automated"]:
+        moves = _moves(dev, automated)
+        if moves:
+            _followed(out, dev, moves, False)
     elif out["kind"] == "live":
+        moves = _moves(dev, automated) if out["automated"] else []
         settings = native.read(dev)  # a device of Live's the engine has its own version of, as it is set here
         if settings is not None:
             out["native"] = settings
-        moves = _moves(dev, automated) if out["automated"] else []
         if moves:
-            # What the automation does is part of what the device is: a redrawn envelope is another sound.
-            out["automation"] = moves
-            out["print"] = sha((out["print"] + json.dumps(moves, sort_keys=True)).encode())
-            steps = native.steps(dev, moves) if dev.tag != "DrumGroupDevice" else None
-            if steps is not None and len(steps) == 1:
-                out["native"], out["automated"] = steps[0][1], False  # an envelope that never changes anything
-            elif steps is not None:
-                out["native"], out["steps"] = steps[0][1], steps  # switched as the song goes: [[beat, settings]]
+            _followed(out, dev, moves, settings is not None and dev.tag != "DrumGroupDevice")
+        else:
+            out["automated"] = False
         if dev.tag == "DrumGroupDevice":  # its pads' devices are devices of the project too (index: 1, 2... a pad)
-            rack = drumrack.read(dev, lambda inner, i: _device(project, inner, i, automated))
+            inner: list[tuple[ET.Element, dict[str, Any]]] = []
+
+            def describe(elem: ET.Element, i: int) -> dict[str, Any]:
+                inner.append((elem, _device(project, elem, i, automated)))
+                return inner[-1][1]
+
+            rack = drumrack.read(dev, describe, automated)
             if rack is not None:
                 out["rack"] = rack
+                # Envelopes inside the rack: ours when each is a pad's switch (drumrack plays it) or sits in a
+                # pad's device that the engine follows.
+                ours = set(drumrack.switches(dev))
+                for elem, described in inner:
+                    if not described["automated"] or described.get("followed"):
+                        ours |= _targets(elem)
+                if out["automated"] and (_targets(dev) & automated.keys()) <= ours:
+                    out["followed"] = True
     if out["kind"] == "live":
         for side in dev.iter("SideChain"):
             target = _v(side, "RoutedInput/Routable/Target")
@@ -395,6 +457,7 @@ def mixer_as_saved(project: Project, track: dict[str, Any]) -> dict[str, Any]:
 def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
     chain = elem.find("DeviceChain")
     mixer = chain.find("Mixer") if chain is not None else None
+    _settle(elem)
     automated = _automated(elem)
     flags = []
     devices = [
@@ -415,8 +478,19 @@ def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
         if one.get("free") and one["warped"] and abs(one["bpm"] - project.tempo) > 1e-6 * project.tempo:
             one["plain"] = one["free"] = False  # stretched: Live's own warping, which the engine does not copy
             one["stretchable"] = True
+    moves: dict[str, list[list[Any]]] = {}
     if mixer is not None and _targets(mixer) & automated.keys():
-        flags.append("mixer automation")
+        # The fader, the balance and the track's switch are the engine's (native.mixer_gains); an envelope on
+        # anything else in the mixer (a send, the main's tempo) leaves the track to Live.
+        ids = {}
+        for name, path in (("volume", "Volume"), ("pan", "Pan"), ("on", "Speaker")):
+            target = mixer.find(f"{path}/AutomationTarget")
+            if target is not None and target.attrib["Id"] in automated:
+                ids[target.attrib["Id"]] = name
+        if kind == "main" or (_targets(mixer) & automated.keys()) - ids.keys():
+            flags.append("mixer automation")
+        else:
+            moves = {name: [p[:2] for p in automated[ident]] for ident, name in ids.items()}
     if _f(elem, "TrackDelay/Value") != 0:
         flags.append("track delay")
     if re.match(r"AudioIn/Track\.", _v(chain, "AudioInputRouting/Target")) and clips == [] and kind == "audio":
@@ -433,7 +507,8 @@ def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
         "out": "none" if kind == "main" else _out(elem),
         "volume": _f(mixer, "Volume/Manual", 1.0),
         "pan": _f(mixer, "Pan/Manual", 0.0),
-        "on": _v(mixer, "Speaker/Manual", "true") == "true",
+        "on": _v(mixer, "Speaker/Manual", "true") == "true" or "on" in moves,
+        **({"moves": moves} if moves else {}),
         "sends": [0.0 if (g := _f(s, "Send/Manual")) < SILENT else g for s in (mixer.findall("Sends/TrackSendHolder"))]
         if mixer is not None
         else [],
@@ -472,8 +547,15 @@ def from_als(als: str | Path, folder: str | Path, name: str | None = None) -> Pr
         flags = [f for f in main_track["flags"] if f != "mixer automation"]
         if tempo_id in moved:
             flags.append("tempo automation")
-        if mixer_ids & moved.keys():
+        named = {}
+        for name, path in (("volume", "Volume"), ("pan", "Pan")):
+            target = mixer.find(f"{path}/AutomationTarget") if mixer is not None else None
+            if target is not None and target.attrib["Id"] in moved:
+                named[target.attrib["Id"]] = name
+        if (mixer_ids & moved.keys()) - named.keys():
             flags.append("mixer automation")
+        elif named:  # the main's own fader and balance: the engine's (native.mixer_gains)
+            main_track["moves"] = {name: [p[:2] for p in moved[ident]] for ident, name in named.items()}
         main_track["flags"] = flags
         tracks.append(main_track)
     project.data["tracks"] = tracks
