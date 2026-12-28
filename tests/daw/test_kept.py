@@ -297,9 +297,9 @@ def test_a_plug_in_that_makes_much_of_the_last_bit_is_not_at_fault(
         seat.song.old[:, RATE : 2 * RATE] += np.float32(1e-3)
         with monkeypatch.context() as patch:
             patch.setattr(seat, "_of_nothing", lambda *_a: -20.0)
-            found = seat.check(rounding=False)
+            found = seat.check(who=False)
         assert found["apart_db"] > -90 and not found["at_fault"] and seat.song is not None and seat.proofs >= 0
-        assert seat.check(rounding=False)["at_fault"] and seat.song is None and seat.proofs == -1
+        assert seat.check(who=False)["at_fault"] and seat.song is None and seat.proofs == -1
     finally:
         seat.close()
 
@@ -315,7 +315,9 @@ def test_the_last_bits_of_a_first_listen_are_no_edit(built: Path, tmp_path: Path
         seat.run({**asked, "changed": (0, sound.shape[1])})
         tried = sound + np.float32(3e-8)
         tried[:, 5 * RATE : 6 * RATE] = 0
-        got = seat.listen({**asked, "begin": begin, "heed": begin, "until": until, "piece": tried[:, begin:until]})
+        got = seat.listen(
+            {**asked, "begin": begin, "heed": begin, "until": until, "piece": tried[:, begin:until], "settle": True}
+        )
         assert got is not None
         late = 8 * RATE - begin  # long after the edit it plays exactly what it played before
         assert np.array_equal(seat.song.trial[:, 7 * RATE : until], seat.song.input[:, 7 * RATE : until])

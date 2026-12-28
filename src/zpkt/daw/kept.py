@@ -561,13 +561,13 @@ class Seat:
         if self.book is not None:
             note(self.book, self.name, copies=self.proven)
 
-    def check(self, rounding: bool = True) -> dict[str, Any]:
+    def check(self, who: bool = True) -> dict[str, Any]:
         """The song once more, by the plug-in itself and in one piece: how far what is held of it lies from that. A
         plug-in that turns out to be wrong is never cut or joined again: it plays from an edit to the song's end. Only
         this plug-in's own part is in it, since both heard the same input. `rounding_db` is how far two whole renders of
         it are apart when their inputs differ in the last bit or two (`HEARD_AS_ONE`): some plug-ins answer that with a
         million times as much (Dist COLDFIRE in HW003: -50 dB), and then nothing before them can be exact enough. What
-        is no further off than that is not `at_fault`."""
+        is no further off than that is not `at_fault`. `who`: with what is off by itself (`_who_differs`)."""
         self.hush()
         song = self.song
         if song is None or not song.done:
@@ -578,9 +578,9 @@ class Seat:
         if apart is None:
             return {}
         found = compared(own, song.old, song.rate)
-        if song.fed and (rounding or apart >= SAME_DB):
+        if song.fed:
             found["rounding_db"] = self._of_nothing(song, own)
-        if apart >= JOIN_DB and rounding:
+        if apart >= JOIN_DB and who:
             found |= self._who_differs(song, own)
         found["at_fault"] = apart >= SAME_DB and apart > found.get("rounding_db", -400.0)
         if found["at_fault"]:  # a join held where it was made, and what the plug-in kept to itself came out later
@@ -629,7 +629,9 @@ class Seat:
         (zpkt.daw.first). `piece` is what goes into the plug-in from where the last call ended (at first: `begin`) to
         `until`. A copy of the plug-in plays it, from the last mark before the first change. None of what is held of
         the song is touched. Before frame `heed` a change of the input is none: a device before this one was still
-        running in. Answers None where the plug-in cannot be copied."""
+        running in. To `settle`, what is the same as before but for its last bits counts as the same: some plug-ins make
+        a lot of those (`check`), and would never sound as before again. Answers None where the plug-in cannot be
+        copied."""
         song = self.song
         assert song is not None
         until = int(asked["until"])
@@ -646,9 +648,7 @@ class Seat:
         at, new["at"] = new["at"], until
         if song.fed:
             song.trial[:, at:until] = song.input[:, at:until]
-            # What is the same but for its last bits stays the same: a plug-in can make a lot of those (`check`), and
-            # would never sound as before again.
-            _put(song.trial[:, at:until], asked["piece"], known=song.done)
+            _put(song.trial[:, at:until], asked["piece"], known=bool(asked["settle"]) and song.done)
         if new["from"] is None:
             first = self._first_change(song, new, at, until)
             if first is None:
@@ -1147,11 +1147,11 @@ class KeptPlugin(host.Hosted):
         with self._lock:
             self._ask("hush", None)
 
-    def check(self, rounding: bool = True) -> dict[str, Any]:
+    def check(self, who: bool = True) -> dict[str, Any]:
         """How far what it holds of its song is from a render in one piece (`Seat.check`)."""
         with self._lock:
             self.wait()
-            return dict(self._ask("check", rounding))
+            return dict(self._ask("check", who))
 
     def stop(self) -> None:
         """End its process, whatever it is doing: who waits for it gets a `host.HostError`."""
@@ -1180,6 +1180,7 @@ class Listening(host.Hosted):
         frames: int, start_beat: float, late: int,
     ) -> None:  # fmt: skip
         fx.wait()
+        self.settles = False  # what comes now is no more for listening, but to come back to the song of before
         self.fx, self.moves, self.lag, self.notes, self.late = fx, moves, lag, notes, late
         self.name, self.rate, self.delay, self.is_instrument = fx.name, fx.rate, fx.delay, fx.is_instrument
         self.begin, self.heed, self.frames, self.start_beat = begin, heed, frames, start_beat
@@ -1192,7 +1193,7 @@ class Listening(host.Hosted):
     ) -> np.ndarray:
         shift, total = self.begin + self.pad, self.frames + self.delay + self.pad
         until = min((shift + frames - self.late) // BLOCK * BLOCK, total)
-        asked: dict[str, Any] = {"until": until}
+        asked: dict[str, Any] = {"until": until, "settle": self.settles}
         if self.at < 0:
             shape = {"total": total, "tempo": tempo, "start": self.start_beat, "fed": audio is not None}
             self.fx.shape({**shape, "pad": self.pad})

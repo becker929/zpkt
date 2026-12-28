@@ -5,7 +5,7 @@
 
 TRACK is a track with clips early in the song's routing, `--late` one near its end. What follows `--` goes to `zpkt daw
 render` as it is. `--kept` runs `zpkt daw keep` meanwhile. `--knob "kick/SSL Native FlexVerb.param0"` turns that one
-too. The edits are variants, so the project stays as it is; its `renders` folder gets seven files, or nine. Run it
+too. The edits are variants, so the project stays as it is; its `renders` folder gets eight files, or ten. Run it
 from the checkout to be timed (the script itself can lie in another one).
 
 With `--kept` each edit is given the time to be proved (zpkt.daw.keep) before the next one. The keeper says how far off
@@ -96,7 +96,7 @@ def main() -> None:
     p.add_argument("--knob", help="a plug-in's parameter to turn as well: <track>/<device>.param<N> (host.PARAMS)")
     p.add_argument("flags", nargs="*")
     args = p.parse_args()
-    track, made, took = args.track, list[str](), list[tuple[str, float | None, str, float]]()
+    track, made, took = args.track, list[str](), list[tuple[str, float | None, str, float, str]]()
 
     def hear(what: str, *lines: str, fresh: bool = False) -> str:
         made.extend(lines)
@@ -114,16 +114,17 @@ def main() -> None:
         print(f"== {what}: {seconds:.2f} s\n" + "\n".join(line[:900] for line in said.splitlines()), flush=True)
         if ran.returncode or (" 0 plug-in chains ours" in said and "goes on as before" not in said):
             sys.exit(f"{what}: it failed or no plug-in ran, so there is nothing to time")
-        file, there = str(re.findall(r": (/.*\.wav)", said)[-1]), ""
+        file, there, song = str(re.findall(r": (/.*\.wav)", said)[-1]), "", ""
         if keeper and not fresh:
             shutil.copy(file, quick)
             keeper.wait("warm:", "the quick render could not")
+            song = apart(sf.read(file)[0], sf.read(quick)[0]) + (", joined" if "goes on as before" in said else "")
         place = re.search(r"first, beats ([\d.]+) to .*?: (/.*?\.wav)", said)
         if place:
             heard, rate = sf.read(place[2])
             at, whole = round(float(place[1]) * 60 / project.tempo * rate), sf.read(file)[0]
             there = f"{apart(whole[at : at + len(heard) - rate // 50], heard[: len(heard) - rate // 50])}"
-        took.append((what, sooner, there, seconds))
+        took.append((what, sooner, there, seconds, song))
         return file
 
     project = runs.find(args.song)
@@ -142,7 +143,10 @@ def main() -> None:
         ):  # fmt: skip
             at = next(h for h in hits(args.song, track, made)[2:] if h >= begin) - 0.05
             hear(what, f"{track}: cut {at:.3f} {at + beats:.3f}")
-        hear("fader, early in the routing", f"{track}.volume=-{random.uniform(1, 3):.3f}dB")
+        level = random.uniform(1, 3)
+        hear("fader, early in the routing", f"{track}.volume=-{level:.3f}dB")
+        dip = f"{middle}:-{level:.3f}dB {middle}:-9dB {middle + 4}:-9dB {middle + 4}:-{level:.3f}dB"
+        hear("fader, one bar in the middle", f"{track}.volume@ 0:-{level:.3f}dB {dip}")
         if args.knob:
             low, high = random.uniform(0.3, 0.4), random.uniform(0.5, 0.6)
             hear("knob, all song", f"{args.knob}@ 0:{low:.4f}")
@@ -159,11 +163,10 @@ def main() -> None:
         if keeper:
             keeper.close()
 
-    print("\n the song   the place")
-    for what, sooner, there, seconds in took:
-        print(
-            f"{seconds:7.2f} s " + (f"{sooner:9.2f} s" if sooner else " " * 11) + f"  {what}" + (there and f", {there}")
-        )
+    print("\n the song   the place   how far each was from the song once it was proved")
+    for what, sooner, there, seconds, song in took:
+        ahead = f"{sooner:9.2f} s" if sooner else " " * 11
+        print(f"{seconds:7.2f} s {ahead}   {what}: " + "; ".join(x for x in (there and f"place {there}", song) if x))
     right = sf.read(whole)[0]
     print(f"the last edit's file and a render from nothing are {apart(right, sf.read(last)[0])} apart")
     if args.kept:
