@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import native
+from zpkt.daw import drumrack, native
 from zpkt.daw.model import MAIN_ID, Project, sha
 
 TRACK_KINDS = {"AudioTrack": "audio", "MidiTrack": "midi", "GroupTrack": "group", "ReturnTrack": "return"}
@@ -198,6 +198,10 @@ def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) 
         settings = native.read(dev)  # a device of Live's the engine has its own version of, as it is set here
         if settings is not None:
             out["native"] = settings
+        if dev.tag == "DrumGroupDevice":  # its pads' devices are devices of the project too (index: 1, 2... a pad)
+            rack = drumrack.read(dev, lambda inner, i: _device(project, inner, i, automated))
+            if rack is not None:
+                out["rack"] = rack
     if out["kind"] == "live":
         for side in dev.iter("SideChain"):
             target = _v(side, "RoutedInput/Routable/Target")

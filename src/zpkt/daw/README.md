@@ -89,6 +89,18 @@ track a case, so a trip of about 20 s answers many askers. A job is a lab's case
 the song's own devices as it is set there (`{"track": "Kick bus", "index": 2}`) and can play its own sound file
 instead of the probe (`"inputs": {"case": "in.wav"}`). The progress page shows who waits.
 
+## Drum Racks
+
+A Drum Rack whose pads play one-shot samples is the engine's own (`drumrack.py`): each pad's Simpler, its devices
+in our hosts, its fader, and racks inside pads. `zpkt daw plan` shows such a track as ours from its notes on; no
+Live is needed to change a note, a velocity, a pad's device or the pattern. What Simpler does to a sample was
+measured against Live (level by velocity, the five-tap tone, the start on the whole sample, the fade out, the
+reading between samples when transposed); the module's first page has the numbers. HW003's kick track (two layers,
+one in a rack inside a pad, with COLDFIRE, a transient shaper and a reverb) comes out at the same level as Live's
+print with a difference 49 dB below it. A rack with anything else (Classic or Slice mode, a filter, an LFO, warped
+or layered samples, choke groups, returns, another instrument, a pad device only Live has) stays Live's, as
+before.
+
 ## Substitutes (`substitute.py`)
 
 Some of Live's devices will not be rebuilt exactly, and a song that has them could never render without Live. So a
