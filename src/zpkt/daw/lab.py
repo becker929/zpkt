@@ -55,6 +55,12 @@ NEUTRAL: dict[str, dict[str, Any]] = {
         "PreDrive": 0.0, "PreDcFilter": False, "Type": 0, "ColorOn": False, "BaseDrive": 0.0, "ColorFrequency": 1000.0,
         "ColorWidth": 0.3, "ColorDepth": 0.0, "PostClip": 0, "PostDrive": 0.0, "DryWet": 1.0, "Oversampling": False,
     },
+    "Compressor2": {
+        "Threshold": 0.2511887252, "Ratio": 4.0, "Attack": 1.0, "Release": 30.0, "Knee": 6.0, "Model": 1, "LookAhead": 0,
+        "LogEnvelope": True, "GainCompensation": False, "Gain": 0.0, "DryWet": 1.0, "SideChainEq_On": False,
+        "SideChainEq_Mode": 5, "SideChainEq_Freq": 80.0, "SideChainEq_Q": 0.7071067691, "AutoReleaseControlOnOff": False,
+        "SideChain/OnOff": False, "SideListen": False,
+    },
 }  # fmt: skip
 
 
@@ -131,7 +137,9 @@ def build(render: Render, cases: dict[str, list[dict[str, Any]]], work: Path) ->
         for spec in chain:
             if spec["device"] not in templates:
                 raise PatchError(f"the project's set has no {spec['device']} to copy: use a project whose set has one")
-            devices.append(device(templates[spec["device"]], spec.get("set", {})))
+            made_device = device(templates[spec["device"]], spec.get("set", {}))
+            made_device.set("Id", str(len(devices)))  # two copies of one device in a chain: Live refuses equal ids
+            devices.append(made_device)
         made._place(track)
     return made
 
