@@ -30,11 +30,12 @@ import tempfile
 import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
 from zpkt.daw import host, runs, trust
+from zpkt.daw.model import Device
 
 TEMPO = 160.0
 MUSIC_S = 16.0
@@ -166,7 +167,7 @@ def _times(seconds: float, work: Callable[[], object]) -> float:
     return round(seconds / max(time.perf_counter() - began, 1e-9), 1)
 
 
-def one(device: dict[str, Any], blobs: Path, rate: int, profile: bool = True) -> dict[str, Any]:
+def one(device: Device, blobs: Path, rate: int, profile: bool = True) -> dict[str, Any]:
     """Time one plug-in in this process."""
     notes = line()
     music, quiet = probe(rate), np.zeros((2, int(QUIET_S * rate)), dtype=np.float32)
@@ -202,9 +203,15 @@ def one(device: dict[str, Any], blobs: Path, rate: int, profile: bool = True) ->
     return answer
 
 
-def unique(devices: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The plug-ins the engine's own hosts can open, each once (with the state it is first met with)."""
-    found: dict[str, dict[str, Any]] = {}
+def as_it_opens(path: Path) -> Device:
+    """A bundle as a device, with no state of a project."""
+    kind = "vst3" if path.suffix == ".vst3" else "vst2"
+    return cast(Device, {"kind": kind, "name": path.stem, "path": str(path)})
+
+
+def unique(devices: Iterable[Device]) -> list[Device]:
+    """The plug-ins our own hosts can open, each once (with the state it is first met with)."""
+    found: dict[str, Device] = {}
     for device in devices:
         if device.get("kind") in KINDS and device.get("path") and device.get("on", True):
             found.setdefault(trust.key(device), device)
@@ -228,7 +235,7 @@ def _apart(task: dict[str, Any]) -> dict[str, Any]:
 
 
 def measure(
-    jobs: Sequence[tuple[dict[str, Any], Path]],
+    jobs: Sequence[tuple[Device, Path]],
     *,
     rate: int = 44100,
     profile: bool = True,

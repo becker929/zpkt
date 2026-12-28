@@ -7,9 +7,11 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import cast
 
 import pytest
+
+from zpkt.daw.model import Device
 
 SOURCE = Path(__file__).with_name("toy_vst2.c")
 
@@ -25,11 +27,12 @@ def build(folder: Path) -> Path:
     return made
 
 
-def device(toy: Path, blobs: Path, *, feedback: float = 0.0, motion: float = 0.0, delay: int = 1) -> dict[str, Any]:
+def device(toy: Path, blobs: Path, *, feedback: float = 0.0, motion: float = 0.0, delay: int = 1) -> Device:
     """The toy with these settings, saved as a set saves a VST2 without chunks."""
     state = b"toy".ljust(28, b"\0") + struct.pack("<3f", feedback, motion, (delay - 1) / 99999)
     blobs.mkdir(parents=True, exist_ok=True)
     name = f"toy-{feedback:g}-{motion:g}-{delay}"
     (blobs / name).write_bytes(state)
-    return {"kind": "vst2", "name": "toy", "path": str(toy), "state": name, "index": 0, "tag": "toy", "xml": name,
+    made = {"kind": "vst2", "name": "toy", "path": str(toy), "state": name, "index": 0, "tag": "toy", "xml": name,
             "on": True}  # fmt: skip
+    return cast(Device, made)

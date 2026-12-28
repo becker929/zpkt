@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import struct
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pytest
 
 from tests.daw import toy
 from zpkt.daw import host, speed
+from zpkt.daw.model import Device
 
 REPORT = """Analysis of sampling python3.12 (pid 1) every 1 millisecond
 Call graph:
@@ -47,7 +49,7 @@ def test_a_vst2_is_hosted_on_linux(built: Path, tmp_path: Path) -> None:
 
 
 def test_a_plug_in_is_timed_in_a_process_of_its_own(built: Path, tmp_path: Path) -> None:
-    gone = {"kind": "vst2", "name": "gone", "path": str(tmp_path / "gone.vst")}
+    gone = speed.as_it_opens(tmp_path / "gone.vst")
     said: list[str] = []
     jobs = [(toy.device(built, tmp_path), tmp_path), (gone, tmp_path)]
     good, bad = speed.measure(jobs, profile=False, log=said.append)
@@ -61,9 +63,13 @@ def test_a_plug_in_is_timed_in_a_process_of_its_own(built: Path, tmp_path: Path)
 
 
 def test_each_plug_in_is_timed_once() -> None:
-    a = {"kind": "vst2", "name": "A", "path": "/a.vst", "state": "1"}
-    rows = speed.unique([a, {**a, "state": "2"}, {"kind": "live", "name": "Eq8"}, {**a, "name": "B", "on": False}])
-    assert rows == [a]
+    a = speed.as_it_opens(Path("/a.vst"))
+    others: list[dict[str, Any]] = [
+        {**a, "state": "2"},
+        {"kind": "live", "name": "Eq8"},
+        {**a, "name": "B", "on": False},
+    ]
+    assert speed.unique([a, *(cast(Device, other) for other in others)]) == [a]
 
 
 def test_a_profile_names_where_the_rendering_thread_was() -> None:

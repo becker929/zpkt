@@ -515,10 +515,7 @@ def _lab(args: argparse.Namespace) -> int:
 def _speed(args: argparse.Namespace) -> int:
     from zpkt.daw import speed
 
-    jobs = [
-        ({"kind": "vst3" if path.suffix == ".vst3" else "vst2", "name": path.stem, "path": str(path)}, path.parent)
-        for path in (Path(p).expanduser() for p in args.plugin)
-    ]
+    jobs = [(speed.as_it_opens(path), path.parent) for path in (Path(p).expanduser() for p in args.plugin)]
     if not jobs:
         found = [runs.find(name) for name in ([args.project] if args.project else sorted(runs.projects()))]
         seen: set[str] = set()
