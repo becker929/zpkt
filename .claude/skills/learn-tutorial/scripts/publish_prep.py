@@ -1,7 +1,7 @@
 """Prepare a /skrng batch from practice renders: MP3s with one common gain, spoken announcements,
 and entries.json with the manifest entries, the batch and an upload map. Publishing is separate.
 
-    run publish_prep.py prep practice/publish.json --out practice/publish        # always
+    run publish_prep.py prep practice/publish.json --out practice/publish --tools SITE/skrng/_src   # always
     run publish_prep.py upload practice/publish/entries.json                      # prints the commands
     run publish_prep.py upload practice/publish/entries.json --yes                # only when permitted
     run publish_prep.py apply practice/publish/entries.json --site ~/_agent_scratch/site
@@ -20,8 +20,9 @@ would push peaks more than --max-limit dB (default 3) into the limiter, it says 
 compressor on Live's master and re-render, or lower the target. Never 7 dB of offline limiting
 (run 1 did, and the limiter moved the kick's attack by 15 ms). MP3: 44.1 kHz, CBR 192 kbps,
 5 ms fade-in, 0.5 s fade-out; decoded true peak <= --tp-max (default -1.0 dBTP). Announcements
-use contrib/skrng/batch_intro.py's voice and loudness ("Track N." per track, the intro once).
-upload: the R2 puts for the upload map (bucket as contrib/skrng). Public: only with Anthony's go-ahead.
+use the voice and loudness of batch_intro.py ("Track N." per track, the intro once). It lives in the
+site repo's skrng/_src: name that folder with --tools or SKRNG_TOOLS.
+upload: the R2 puts for the upload map (the site's bucket). Public: only with Anthony's go-ahead.
 apply: prepends the entries to skrng/manifest.json and adds the batch to skrng/batches.json in a
 site checkout; commit and PR there as usual.
 """
@@ -31,6 +32,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -70,6 +72,9 @@ def decode_meter(mp3: Path) -> dict:
 
 
 def prep(a) -> None:
+    tools = Path(a.tools).expanduser().resolve() if a.tools else None
+    if tools is None or not (tools / "batch_intro.py").is_file():
+        raise SystemExit("prep needs batch_intro.py: pass --tools SITE/skrng/_src, a folder in the site repo's checkout")
     spec_path = Path(a.spec).expanduser()
     spec = json.loads(spec_path.read_text())
     out = Path(a.out).expanduser()
@@ -105,7 +110,7 @@ def prep(a) -> None:
         print(f"WARNING: {over:.1f} dB of limiting (> {a.max_limit}). Prefer glue on Live's master and a re-render, "
               "or a lower --target; see reference/publishing.md")
 
-    sys.path.insert(0, str(ROOT / "contrib" / "skrng"))
+    sys.path.insert(0, str(tools))
     from batch_intro import spoken_id, tts
 
     n = spec["batch"]
@@ -184,6 +189,7 @@ def main() -> None:
     p.add_argument("--ceiling", type=float, default=-1.5, help="limiter ceiling, dBFS")
     p.add_argument("--tp-max", type=float, default=-1.0, help="decoded MP3 true peak, dBTP")
     p.add_argument("--max-limit", type=float, default=3.0, help="warn above this much limiting, dB")
+    p.add_argument("--tools", default=os.environ.get("SKRNG_TOOLS"), help="the site repo's skrng/_src (batch_intro.py)")
     p.add_argument("--no-tts", action="store_true")
     p = sub.add_parser("upload")
     p.add_argument("entries")

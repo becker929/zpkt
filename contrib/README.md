@@ -9,11 +9,13 @@ site, my accounts and my rig. They are here to read and borrow from, not to inst
 | [`mixdesk/`](mixdesk/) | The HW002 finishing desk: the Live set's mix on one screen and on the MiniLab 3, A/B/C monitoring, history, recipes. | my HW002 set, MiniLab 3 |
 | [`arranger/`](arranger/) | The HW002 arranger: loops bounced from Live arranged on a phone page, with transitions, mix and kick pages. Writes the arrangement file the mix desk adds to. | my HW002 set |
 | [`humming/`](humming/) | A humming transcriber: a hummed idea to notes, tempo and key. Research; no CLI. | — |
+| [`studio/`](studio/) | My music studio's home page: every page and project behind one address, served by the app (`zpkt.app.adapters.studio`). | my projects in my home folder |
+| [`walkthrough/`](walkthrough/) | A cold agent plays a producer who makes a track through the app and keeps a journal. | my Mac, Live |
+| [`monkey/`](monkey/) | A monkey test of the app on a lab copy of a project, run only while I'm away. | my Mac, Live |
+| [`aligneval/`](aligneval/) | Scores ways of finding where known words start in speech and singing. Research. | — |
 
-Two parts left on 24 November 2026 for private repos of their own, with their history. They use zpkt as a
-dependency for making music:
-
-- `becker929/zpkt-demo`: the tools that made the 33-second zpkt demo video from a screen recording of Live.
+One part left on 24 November 2026 for a private repo of its own, with its history. `becker929/zpkt-demo` holds the
+tools that made the 33-second zpkt demo video from a screen recording of Live. It uses zpkt as a dependency.
 
 My workflow, the design notes for these parts and a dated journal are in [`docs/`](docs/). The security model they share
 (loopback only, a secret on everything) is in [`SECURITY.md`](../SECURITY.md).

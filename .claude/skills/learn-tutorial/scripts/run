@@ -4,14 +4,16 @@
 #   $S/run onsets.py WAV --bpm 123 ...          # a script in this folder
 #   $S/run W/tools/verify_x.py ARGS             # any other file (a path with a /): the zpkt project
 #   $S/run --in zpkt W/practice/tools/x.py     # any file, in a chosen project: mlab | zpkt | voice
-#   $S/run --zpkt ableton_live modals                  # the zpkt.ableton_live CLI
+#   $S/run --cli modals                         # the zpkt.ableton_live CLI
 #   $S/run --which transcribe.py                # print the project only
 #
-# transcribe.py      -> contrib/voice  (parakeet-mlx; HF_HUB_OFFLINE=1, the model is cached)
+# transcribe.py      -> the voice project (parakeet-mlx; HF_HUB_OFFLINE=1, the model is cached). It was contrib/voice
+#                       until 24 November 2026; ZPKT_VOICE names a folder that still has it with its .venv, such
+#                       as contrib/voice in a checkout of the tag pre-upgrade-2026-11-24
 # everything else    -> the zpkt project at the repo root (zpkt.ableton_live for Live's GUI and LOM; zpkt.audio's
 #                       calibrated meters, numpy, scipy, soundfile; `--in mlab` and `--in zpkt` name it too)
 #
-# --no-sync is deliberate: a plain `uv run` would sync contrib/voice without its `engines` extra and
+# --no-sync is deliberate: a plain `uv run` would sync the voice project without its `engines` extra and
 # remove parakeet-mlx, and in a fresh worktree it would build new venvs on a nearly full disk.
 # Venvs: ZPKT_ROOT if set, else this checkout, else (a worktree without venvs) the main checkout
 # that the worktree belongs to.
@@ -26,6 +28,7 @@ pick_root() {
   dirname "$common"
 }
 root="$(pick_root)"
+voice="${ZPKT_VOICE:-$root/contrib/voice}"
 which=0 project="" live_cli=0
 case "${1:-}" in
   --which) which=1; shift ;;
@@ -33,7 +36,7 @@ case "${1:-}" in
   --in)
     case "${2:-}" in
       mlab|zpkt) project="$root" ;;
-      voice) project="$root/contrib/voice"; export HF_HUB_OFFLINE=1 ;;
+      voice) project="$voice"; export HF_HUB_OFFLINE=1 ;;
       *) echo "--in takes mlab, zpkt or voice" >&2; exit 2 ;;
     esac
     shift 2 ;;
@@ -47,11 +50,15 @@ shift
 if [[ "$script" == */* ]]; then file="$script"; else file="$here/$script"; fi
 if [[ -z "$project" ]]; then
   case "$script" in
-    transcribe.py) project="$root/contrib/voice"; export HF_HUB_OFFLINE=1 ;;
+    transcribe.py) project="$voice"; export HF_HUB_OFFLINE=1 ;;
     *) project="$root" ;;
   esac
 fi
 if [[ $which == 1 ]]; then echo "$project"; exit 0; fi
 [[ -f "$file" ]] || { echo "no script $file" >&2; exit 2; }
+if [[ "$project" == "$voice" && ! -d "$voice/.venv" ]]; then
+  echo "no voice project in $voice (it left zpkt on 24 November 2026): set ZPKT_VOICE to a folder that has it" >&2
+  exit 2
+fi
 [[ -d "$project/.venv" ]] || { echo "no venv in $project: set ZPKT_ROOT to a checkout that has its venvs (never uv sync into a worktree on this disk)" >&2; exit 2; }
 exec nice -n 10 uv run -q --project "$project" --no-sync python -I "$file" "$@"

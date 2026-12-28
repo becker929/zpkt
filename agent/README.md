@@ -42,7 +42,7 @@ clone.
 
 ## Rules for agents in this repo
 
-[`CLAUDE.md`](../CLAUDE.md) holds the repo's standing rules. The other skill in `.claude/skills/`
+[`AGENTS.md`](../AGENTS.md) holds the repo's standing rules. The other skill in `.claude/skills/`
 (`learn-tutorial`) is my own and assumes my setup. The skills that taught `zpkt ableton_live plan` (`render-plan`, `plan-cache`,
 `ab-1bar`) were archived with it on 24 November 2026.
 
