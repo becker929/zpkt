@@ -274,7 +274,7 @@ class House:
             with contextlib.suppress(host.HostError):
                 fx.hush()  # answered once it is open again: the next render shall not wait for that
             if found.get("rounding_db", -400.0) >= kept.SAME_DB:
-                touchy.append(f"{fx.name} ({found['rounding_db']} dB)")
+                touchy.append(f"{fx.name} ({found['rounding_db']} dB, most at {found['rounding_s']:.0f} s)")
             if found.get("at_fault"):
                 faults.append(f"{fx.name} ({found['apart_db']} dB, most at {found['worst_s']:.0f} s)")
         return faults, touchy
@@ -313,6 +313,48 @@ class House:
         made.settle({fp for job, _chain in chains for fp in job["deps"]})
         with ThreadPoolExecutor(3, thread_name_prefix="daw-warm") as pool:
             return sum(pool.map(lambda both: play(*both), chains))
+
+    def hear_again(self, made: render.Render, off: set[str], enough: threading.Event) -> int:
+        """Have the plug-ins hear this song once more, each in one piece: all that hold a sound made of stretches, those
+        of the chains that were `off`, and all that come after them. A stretch is as good as exact where it is joined,
+        but a distortion further on can lift what is left of a difference by 50 dB (HW003), and every edit that goes on
+        from there would have it too. Answers how many chains did."""
+        with self._lock:
+            held = {place: list[kept.KeptPlugin]() for _what, place, _at in self._free.values()}
+            for fx, (_what, place, _at) in self._free.items():
+                held[place] += [fx] if fx.holds else []
+        again, chains = set[str](), []
+        for job in made.jobs.values():  # what goes into a job is made before it
+            fed = any(fp in again for fp in job["deps"])
+            if job["kind"] == "ours" and not render.arithmetic(job) and all(made.have(fp) for fp in job["deps"]):
+                there = held.get(_place(job["devices"]), [])
+                if there and (fed or job["fp"] in off or not all(fx.exact for fx in there)):
+                    chains.append(job)
+                    fed = True
+            if fed:
+                again.add(job["fp"])
+
+        def play(job: OursJob) -> int:
+            if enough.is_set():
+                return 0
+            chain = self.open_chain(job["devices"], made.project.dir / "blobs", made.rate)
+            lent = [fx.fx for fx in _lent(chain)]
+            try:
+                for fx in lent:
+                    fx.afresh = enough
+                with tempfile.TemporaryDirectory(prefix="zpkt-again-") as folder:
+                    host.run_chain({**made.asks(job), "before": None, "output": f"{folder}/heard.npy"}, chain)
+                return 1
+            except host.HostError:
+                return 0  # somebody waits for another render: what they hold is as it was
+            finally:
+                for fx in lent:
+                    fx.afresh = None
+                for one in chain:
+                    one.close()
+
+        with ThreadPoolExecutor(3, thread_name_prefix="daw-again") as pool:
+            return sum(pool.map(play, chains))
 
     def cool(self) -> None:
         """Somebody waits for a render: the plug-ins that are still playing for `warm` end."""
@@ -437,9 +479,11 @@ class Prover:
             say(told(exact.proven))
             if _house is not None:
                 count = _house.warm(exact, enough)
+                once_more = _house.hear_again(exact, {row["fp"] for row in wrong}, enough)
                 if not enough.is_set():
                     last()
-                    say(f"warm: every plug-in has heard the song ({count} chains just now)")
+                    told_so = f"{count} chains just now, {once_more} once more in one piece"
+                    say(f"warm: every plug-in has heard the song ({told_so})")
 
         self._start(work)
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -296,7 +297,7 @@ def test_a_plug_in_that_makes_much_of_the_last_bit_is_not_at_fault(
         seat.run({"events": [], "moves": [], "lag": 0, "changed": (0, sound.shape[1])})
         seat.song.old[:, RATE : 2 * RATE] += np.float32(1e-3)
         with monkeypatch.context() as patch:
-            patch.setattr(seat, "_of_nothing", lambda *_a: -20.0)
+            patch.setattr(seat, "_of_nothing", lambda *_a: {"rounding_db": -20.0, "rounding_s": 1.0})
             found = seat.check(who=False)
         assert found["apart_db"] > -90 and not found["at_fault"] and seat.song is not None and seat.proofs >= 0
         assert seat.check(who=False)["at_fault"] and seat.song is None and seat.proofs == -1
@@ -368,3 +369,31 @@ def test_what_was_listened_to_is_not_played_again(built: Path, tmp_path: Path) -
         assert seat.tried is None
     finally:
         seat.close()
+
+
+def test_a_song_that_was_made_of_stretches_is_heard_in_one_piece_when_nobody_waits(
+    built: Path, tmp_path: Path, keep: Keep
+) -> None:
+    device = toy.device(built, tmp_path, feedback=0.6, delay=3000)
+    fx, sound = keep(device), song()
+    play(fx, sound)
+    changed = sound.copy()
+    changed[:, 3 * RATE :] *= np.float32(0.5)
+    with host.open_device(device, tmp_path, RATE) as fresh:
+        whole = play(fresh, changed)
+    quick = play(fx, changed)
+    assert fx.last["stretches"] > 1 and not np.array_equal(quick, whole)
+    fx.afresh = threading.Event()
+    fx.afresh.set()
+    with pytest.raises(host.HostError):
+        play(fx, changed)  # somebody waits: what is held stays
+    fx.afresh = None
+    assert np.array_equal(play(fx, changed), quick) and fx.last["how"] == "nothing changed"
+    fx.afresh = threading.Event()
+    assert np.array_equal(play(fx, changed), whole)
+    fx.afresh = None
+    assert np.array_equal(play(fx, changed), whole) and fx.last["how"] == "nothing changed"
+    changed[:, 9 * RATE : 10 * RATE] = 0  # and the marks that it left are exact
+    with host.open_device(device, tmp_path, RATE) as fresh:
+        assert np.array_equal(play(fresh, changed)[:, : 10 * RATE], play(fx, changed)[:, : 10 * RATE])
+    assert fx.last["how"] == "from marks"
