@@ -55,6 +55,24 @@ The commands and files are in the docstring of `src/zpkt/app/rounds.py`. This is
     when the finished sound is not.
 12. **Build from a script kept with the project**, one per round, reusing the last ones. The next round starts from it.
 
+## Versions made by the DAW of our own (no Live)
+
+When the versions are edits or substitutes rendered by `zpkt daw` (seconds each, no export), the round is the same
+round on the same page; only the taking differs. Never put such versions on another page: the rounds page hides what
+each is, loops the bars and keeps the pick (Anthony, 27 December 2026: "you should have used the ABC rounds testing
+interface with looped playback and all").
+
+```bash
+zpkt daw round new SET spec.json            # {"question", "bars": [first, last], "versions": {"A": {"reveal"}}}
+zpkt daw render PROJECT --substitutes --start B0 --end B1     # each version, cut to the round's bars
+zpkt daw round take SET N KEY mix.wav --note how.json         # how.json: the edits or substitutes, to make it again
+zpkt daw round ready SET N --url LINK
+zpkt daw round read SET N --wait            # the pick, when it comes
+```
+
+`SET` is the set the app is on (its page shows that set's rounds). Live's own print of the same bars can be one of
+the versions when the question is "does ours sound like Live's".
+
 ## Checking and sending
 
 13. Take every version, then run the check. It fails on a missing or silent render and on two versions that sound the same:
