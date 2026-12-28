@@ -122,19 +122,44 @@ def _templates(made: Builder) -> dict[str, ET.Element]:
     return found
 
 
-def build(render: Render, cases: dict[str, list[dict[str, Any]]], work: Path) -> Builder:
-    """The lab set: a track a case, playing the probe through the case's devices."""
+def _own(made: Builder, project: Project, spec: dict[str, Any]) -> ET.Element:
+    """The device a case names by where it is in the song ({"track": name, "index": n}), as it is set there, switched
+    on, with the case's settings on top. This is how a lab hears one device of a song by itself."""
+    original = made.originals.get(project.track(spec["track"])["id"])
+    found = original.findall("DeviceChain/DeviceChain/Devices/*") if original is not None else []
+    if not 0 <= int(spec["index"]) < len(found):
+        raise PatchError(f"{spec['track']} has no device {spec['index']} in the set")
+    dev = copy.deepcopy(found[int(spec["index"])])
+    for path, value in {"On": True, **spec.get("set", {})}.items():
+        _put(dev, path, value)
+    return dev
+
+
+def build(
+    render: Render, cases: dict[str, list[dict[str, Any]]], work: Path, inputs: dict[str, np.ndarray] | None = None
+) -> Builder:
+    """The lab set: a track a case, playing the probe (or the case's own input) through the case's devices."""
     made = Builder(render, work)
     templates = _templates(made)
     render.keep(PROBE, probe(render.frames))
-    signal = PROBE
     for name, chain in cases.items():
         if not name.isidentifier():
             raise PatchError(f"a case's name becomes a track's and a file's: {name!r} has to be letters and digits")
+        signal = PROBE
+        if inputs and name in inputs:
+            signal = f"{PROBE}-{name}"
+            heard = np.zeros((2, render.frames), dtype=np.float32)
+            given = np.asarray(inputs[name], dtype=np.float32)[:, : render.frames]
+            heard[:, : given.shape[1]] = given
+            render.keep(signal, heard)
         track = made._new_shell(name, signal)
         devices = track.find("DeviceChain/DeviceChain/Devices")
         assert devices is not None
         for spec in chain:
+            if "track" in spec:
+                devices.append(_own(made, render.project, spec))
+                devices[-1].set("Id", str(len(devices) - 1))
+                continue
             if spec["device"] not in templates:
                 raise PatchError(f"the project's set has no {spec['device']} to copy: use a project whose set has one")
             made_device = device(templates[spec["device"]], spec.get("set", {}))
@@ -144,17 +169,27 @@ def build(render: Render, cases: dict[str, list[dict[str, Any]]], work: Path) ->
     return made
 
 
-def run(project: Project, cases: dict[str, list[dict[str, Any]]], out: Path, rate: int = 44100) -> dict[str, Path]:
-    """Have Live play every case and answer its files. The set that was in front is in front again afterwards."""
+def run(
+    project: Project,
+    cases: dict[str, list[dict[str, Any]]],
+    out: Path,
+    rate: int = 44100,
+    inputs: dict[str, np.ndarray] | None = None,
+) -> dict[str, Path]:
+    """Have Live play every case and answer its files. The set that was in front is in front again afterwards.
+    `inputs` gives a case its own sound to play instead of the probe (2 x frames at `rate`); the set is as long as
+    the longest of them."""
     from zpkt.ableton_live import config, session
     from zpkt.ableton_live import render as live_render
     from zpkt.ableton_live.app_transport import via_app
 
     out.mkdir(parents=True, exist_ok=True)
     length = beats(project.tempo, rate)
+    longest = max((audio.shape[1] for audio in (inputs or {}).values()), default=0)
+    length = max(length, float(math.ceil((longest + rate // 2) / rate * project.tempo / 60.0)))
     render = Render(project, 0.0, length, rate=rate, salt=f"lab-{time.time()}", tail=0.0)  # a probe, not a song
     try:
-        made = build(render, cases, out)
+        made = build(render, cases, out, inputs)
         source = Path(project.data["source"]["als"])
         front, _guessed = session.front_set()
         name = next(n for n in patch_names(source.parent) if n != front)
@@ -179,7 +214,7 @@ def run(project: Project, cases: dict[str, list[dict[str, Any]]], out: Path, rat
             session.open_set(client, back, save_current=False, timeout_s=300.0)
     finally:
         render.settle()
-        for left in render.cache.glob(f"{PROBE}.*"):
+        for left in render.cache.glob(f"{PROBE}*"):
             left.unlink(missing_ok=True)
     files = {name: out / f"x {name}.wav" for name in cases}
     missing = [name for name, file in files.items() if not file.is_file()]

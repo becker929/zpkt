@@ -155,6 +155,15 @@ function overview(s) {
       ${native.map(k => `<div class="row"><span class="tag ours">ours</span><span class="grow">${esc(NAMES[k] || k)}</span></div>`).join("")}
     </details></div>`;
 }
+// The one line for Live (zpkt.daw.queue): who waits, and the latest answers.
+function queueCard(q) {
+  if (!q || !(q.waiting.length || q.done.length)) return "";
+  const row = (j, tag, cls) => `<div class="row"><span class="tag ${cls}">${tag}</span><span class="grow">${esc(j.who || j.id)}</span><span class="dim">${j.cases} cases</span></div>`;
+  return `<div class="card"><b>Ableton Live's queue</b> <span class="dim">${q.waiting.length} waiting</span>
+    ${q.waiting.map(j => row(j, "waits", "running")).join("")}
+    <details data-id="queue|done" ${open.has("queue|done") ? "open" : ""}><summary>latest answers</summary>
+    ${q.done.map(j => row(j, j.error ? "failed" : "done", j.error ? "failed" : "ours")).join("")}</details></div>`;
+}
 async function tick() {
   const at = document.getElementById("at");
   let reply;
@@ -170,7 +179,7 @@ async function tick() {
     s.projects.sort((x, y) => busy(x) - busy(y) || last(y) - last(x));
     const songs = s.projects.filter(p => !p.name.startsWith("lab_")), labs = s.projects.filter(p => p.name.startsWith("lab_"));
     const fold = (id, title, body) => body ? `<details class="fold" data-id="${id}" ${open.has(id) ? "open" : ""}><summary>${title}</summary>${body}</details>` : "";
-    document.getElementById("out").innerHTML = overview(s) + (songs.map(project).join("") + fold("fold|labs", `${labs.length} test sets`, labs.map(project).join("")) + fold("fold|legend", "what the words mean", LEGEND) || '<div class="card dim">no projects yet</div>')
+    document.getElementById("out").innerHTML = overview(s) + queueCard(s.queue) + (songs.map(project).join("") + fold("fold|labs", `${labs.length} test sets`, labs.map(project).join("")) + fold("fold|legend", "what the words mean", LEGEND) || '<div class="card dim">no projects yet</div>')
       + (trust ? `<h2>plug-ins and Live's devices of our own</h2><div class="card">${trust}</div>` : "")
       + (s.fast ? `<div class="card dim">caches on the fast disk: ${s.fast.used_gb} of ${s.fast.budget_gb} GB · ${esc(s.fast.dir)}</div>` : "");
     at.textContent = new Date().toLocaleTimeString();

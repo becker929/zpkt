@@ -766,6 +766,34 @@ def test_a_copy_of_a_set_finds_what_the_original_made_and_a_new_version_empties_
     assert any(places.cache(project).iterdir())  # the original's cache is its own
 
 
+def test_jobs_for_live_wait_in_one_line_and_go_in_one_trip(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zpkt.daw import lab, queue
+
+    monkeypatch.setattr(runs, "home", lambda: tmp_path / "home")
+    monkeypatch.setattr(runs, "find", lambda _name: project)
+    trips = []
+
+    def fake(_project: Project, cases: dict, out: Path, rate: int = 44100, inputs: dict | None = None) -> dict:
+        if any("bad" in name for name in cases):
+            raise RuntimeError("Live refused the set")
+        trips.append(sorted(cases))
+        return {name: out / f"x {name}.wav" for name in cases}
+
+    monkeypatch.setattr(lab, "run", fake)
+    a = queue.add(project, {"one": [], "two": []}, who="agent a")
+    b = queue.add(project, {"one": []}, who="agent b")
+    assert queue.result(a) is None and [j["who"] for j in queue.status()["waiting"]] == ["agent a", "agent b"]
+    assert queue.step(lambda _line: None) == 2 and trips == [["q0_one", "q0_two", "q1_one"]]  # both jobs, one trip
+    assert set(queue.wait(a, 1)["files"]) == {"one", "two"} and queue.wait(b, 1)["files"]["one"].endswith("q1_one.wav")
+    c, d = queue.add(project, {"bad": []}), queue.add(project, {"fine": []})
+    queue.step(lambda _line: None)  # the set fails: each job alone, and only the bad one hears why
+    assert "Live refused" in queue.wait(c, 1)["error"] and "files" in queue.wait(d, 1) and not queue.waiting()
+    with pytest.raises(ValueError, match="letters and digits"):
+        queue.add(project, {"not a name": []})
+
+
 def test_a_result_with_nan_is_refused(project: Project) -> None:
     render = Render(project, 0.0, 2.0, rate=RATE)
     render.run(["Main"])

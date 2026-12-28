@@ -109,6 +109,13 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     way.add_argument("--ours", action="store_true", help="host it, whatever the checks say")
     way.add_argument("--ableton-live", action="store_true", help="always send it to Live")
     way.add_argument("--auto", action="store_true", help="go by the checks again")
+    c = sub.add_parser("queue", help="the one line for Live: add a lab job, wait for it, or be the worker")
+    c.add_argument("verb", choices=["add", "wait", "work", "ls"])
+    c.add_argument("target", nargs="?", help="add: the project; wait: the job's id")
+    c.add_argument("cases", nargs="?", help='add: a JSON file {"cases": {name: [devices]}, "inputs": {name: "in.wav"}}')
+    c.add_argument("--rate", type=int, default=44100)
+    c.add_argument("--who", default="", help="who asks, for the progress page")
+    c.add_argument("--wait", action="store_true", help="add: wait for the answer and print it")
     c = sub.add_parser("lab", help="ask Live how its devices sound: a track a case, against the engine's own version")
     c.add_argument("project", help="a project whose set has the devices to copy")
     c.add_argument("cases", help='a JSON file: {"name": [{"device": "Eq8", "set": {"XML path": value}}, ...]}')
@@ -392,6 +399,23 @@ def _lab(args: argparse.Namespace) -> int:
     return 0
 
 
+def _queue(args: argparse.Namespace) -> int:
+    from zpkt.daw import queue
+
+    if args.verb == "work":
+        queue.work(lambda line: print(f"{time.strftime('%H:%M:%S')} {line}", flush=True))
+    elif args.verb == "ls":
+        print(json.dumps(queue.status(), indent=1))
+    elif args.verb == "wait":
+        print(json.dumps(queue.wait(args.target), indent=1))
+    else:
+        asked = json.loads(Path(args.cases).expanduser().read_text())
+        inputs = {name: Path(path).expanduser() for name, path in asked.get("inputs", {}).items()}
+        job = queue.add(runs.find(args.target), asked["cases"], args.rate, inputs, args.who)
+        print(json.dumps(queue.wait(job), indent=1) if args.wait else job)
+    return 0
+
+
 def _clean(args: argparse.Namespace) -> int:
     names = [args.project] if args.project else sorted(runs.projects())
     for name in names:
@@ -447,6 +471,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "clean": lambda: _clean(args),
             "fast": lambda: _fast(args),
             "lab": lambda: _lab(args),
+            "queue": lambda: _queue(args),
         }
         code = commands[args.command]()
     except KeyError as exc:
