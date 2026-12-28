@@ -220,7 +220,12 @@ class Hosted:
 
     def did(self) -> dict[str, Any]:
         """More about the last `run`, for the render's record."""
-        return {}
+        inside = [{"name": fx.name, **did} for fx in self.inner() if (did := fx.did())]
+        return {"inside": inside} if inside else {}
+
+    def inner(self) -> list[Hosted]:
+        """The devices inside this one (a rack's, a row of chains')."""
+        return []
 
     def plugins(self) -> list[Hosted]:
         """The plug-ins this holds that are loaded and not yet run warm (`settle`)."""
@@ -474,6 +479,11 @@ class HostedRack(Hosted):
 
         return [plug for fx in drumrack.hosted(self.opened) for plug in fx.plugins()]
 
+    def inner(self) -> list[Hosted]:
+        from zpkt.daw import drumrack
+
+        return list(drumrack.hosted(self.opened))
+
     def close(self) -> None:
         from zpkt.daw import drumrack
 
@@ -513,6 +523,9 @@ class HostedParallel(Hosted):
 
     def plugins(self) -> list[Hosted]:
         return [plug for chain in self.opened for fx in chain for plug in fx.plugins()]
+
+    def inner(self) -> list[Hosted]:
+        return [fx for chain in self.opened for fx in chain]
 
     def close(self) -> None:
         for chain in self.opened:

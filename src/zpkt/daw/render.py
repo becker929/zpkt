@@ -21,7 +21,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from itertools import pairwise
 from pathlib import Path
@@ -105,6 +105,25 @@ def arithmetic(job: OursJob) -> bool:
     opened for it and it is worked out here, not in a worker of its own."""
     devices = job["devices"]
     return bool(devices) and all(arithmetic_device(d) for d in devices)
+
+
+def kept_open(ran: Sequence[dict[str, Any]], rate: int) -> str:
+    """What plug-ins that were kept open (zpkt.daw.kept) had to render of the song, for the log."""
+
+    def each(rows: Sequence[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+        for row in rows:
+            yield row
+            yield from each(row.get("inside") or [])
+
+    parts = [
+        f"{row['name']} {(did['to'] - did['from']) / rate:.0f} s of song in {did['seconds']:.2f} s"
+        + (f", {did['stretches']} stretches" if did["stretches"] > 1 else "")
+        + (f" ({did['forks']})" if did.get("forks") else "")
+        + (f", joined at {did['seam_db']:.0f} dB" if did.get("seam_db", -400) > -400 else "")
+        for row in each(ran)
+        if (did := row.get("kept"))
+    ]
+    return f"; kept open, rendered: {'; '.join(parts)}" if parts else ""
 
 
 def same(thing: Track | Device) -> str:
@@ -1204,7 +1223,7 @@ class Render:
         if chains:
             # Every plug-in chain this run will make gets its process now, inputs before what hears them, and
             # opens its plug-ins while the chains before it run (zpkt.daw.workers).
-            crew = workers.Crew(self.workers)
+            crew = workers.crew(self.workers)
             for chain in chains:
                 crew.expect(chain["fp"], chain["devices"], self.project.dir / "blobs", self.rate)
         try:
@@ -1232,7 +1251,7 @@ class Render:
                     futures: dict[Future[dict[str, Any]], str] = {}
                     if heavy:
                         self.settle(d for job in heavy.values() for d in job["deps"])  # a host reads files
-                        crew = crew or workers.Crew(self.workers)
+                        crew = crew or workers.crew(self.workers)
                         futures = {crew.run(fp, self._ours(job)): fp for fp, job in heavy.items()}
                     for fp in light:
                         job, t1 = self.jobs[fp], time.time()
@@ -1261,7 +1280,7 @@ class Render:
                         self.log(
                             f"ours  {made['track_name']}: {len(made['devices'])} devices, {answer['seconds']} s "
                             f"(its plug-ins were opened in {answer.get('opening', 0.0)} s beforehand; the slowest, "
-                            f"{slow['name']}, ran {slow.get('seconds', 0.0)} s{why})"
+                            f"{slow['name']}, ran {slow.get('seconds', 0.0)} s{why}){kept_open(answer['devices'], self.rate)}"
                         )
                     spent["ours"] += time.time() - t0
                 else:
