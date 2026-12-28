@@ -114,6 +114,19 @@ def test_a_change_of_the_last_bit_is_none(built: Path, tmp_path: Path, keep: Kee
     assert fx.last["how"] == "nothing changed"
 
 
+def test_what_it_holds_is_checked_against_a_render_in_one_piece(built: Path, tmp_path: Path, keep: Keep) -> None:
+    fx, sound = keep(toy.device(built, tmp_path, feedback=0.3, delay=2000)), song()
+    assert fx.check() == {}  # nothing is held yet
+    play(fx, sound)
+    found = fx.check()
+    assert found["apart_db"] < -100 and -150 < found["rounding_db"] < -90
+    held = kept._stereo_in(fx._blocks[1], fx._blocks[1].size // 8)
+    held[:, 12 * RATE : 13 * RATE] += np.float32(0.01)
+    found = fx.check()
+    assert found["worst_s"] in (12.0, 12.5) and found["apart_db"] > -60
+    del held
+
+
 def test_what_sounds_as_before_keeps_its_samples() -> None:
     old = song()[:, :4096]
     new = np.stack([old, old]) + np.float32(1e-9)

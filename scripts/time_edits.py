@@ -7,6 +7,9 @@ TRACK is a track with clips early in the song's routing, `--late` one near its e
 render` as it is. `--kept` runs `zpkt daw keep` meanwhile. The edits are variants, so the project stays as it is; its
 `renders` folder gets seven files. Run it from the checkout to be timed (the script itself can lie in another one).
 
+With `--kept` each edit is given the time to be proved (zpkt.daw.keep) before the next one. The keeper says how far off
+the quick render was, and which plug-in was at fault.
+
 The first edit moves the track's clip by a hair and copies it to the middle of the song. So no edit after it can be
 in the cache. The cuts are made where notes play. At the end the song is rendered once from nothing and compared.
 """
@@ -14,11 +17,15 @@ in the cache. The cuts are made where notes play. At the end the song is rendere
 from __future__ import annotations
 
 import argparse
+import queue
 import random
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 
 import numpy as np
@@ -37,6 +44,30 @@ def hits(song: str, track: str, made: list[str]) -> list[float]:
     for c in clips:
         beats |= set(np.arange(c["start"], c["end"]).tolist()) if c["kind"] == "audio" else set()
     return sorted(beats)
+
+
+class Keeper:
+    """`zpkt daw keep` while this script runs. What it prints is printed here."""
+
+    def __init__(self) -> None:
+        self._process = subprocess.Popen([*ZPKT, "keep"], stdout=subprocess.PIPE, text=True)
+        self._said: queue.Queue[str] = queue.Queue()
+        threading.Thread(target=self._listen, daemon=True).start()
+        self.wait("keeping plug-ins open")
+
+    def _listen(self) -> None:
+        for line in self._process.stdout or []:
+            print(line, end="", flush=True)
+            self._said.put(line)
+
+    def wait(self, *starts: str) -> None:
+        """Until it prints a line that starts with one of these."""
+        while not self._said.get(timeout=180).startswith(starts):
+            pass
+
+    def close(self) -> None:
+        self._process.send_signal(signal.SIGTERM)
+        self._process.wait()
 
 
 def main() -> None:
@@ -63,14 +94,18 @@ def main() -> None:
         if ran.returncode or " 0 plug-in chains ours" in said:
             sys.exit(f"{what}: it failed or no plug-in ran, so there is nothing to time")
         took.append((what, seconds))
-        return re.findall(r": (/.*\.wav)", said)[-1]
+        file = str(re.findall(r": (/.*\.wav)", said)[-1])
+        if keeper and not fresh:
+            shutil.copy(file, quick)
+            keeper.wait("proved", "corrected", "the quick render could not")
+        return file
 
     project = runs.find(args.song)
     clip = min(project.track(track)["clips"], key=lambda c: c["start"])
     start, end, middle = clip["start"], clip["end"], round(project.end_beat() / 8) * 4
-    keeper = subprocess.Popen([*ZPKT, "keep"]) if args.kept else None
+    keeper = Keeper() if args.kept else None
+    quick = f"{tempfile.mkdtemp()}/quick.wav"  # the last quick render as it was answered: proving it replaces it
     try:
-        time.sleep(5 if keeper else 0)
         hair = random.randint(1, 4000) / 65536
         hear(
             "first edit", f"{track}: move {start:g} {end:g} to {start + hair:.6f}",
@@ -83,14 +118,22 @@ def main() -> None:
             hear(what, f"{track}: cut {at:.3f} {at + beats:.3f}")
         hear("fader, early in the routing", f"{track}.volume=-{random.uniform(1, 3):.3f}dB")
         last = hear("fader, late in the routing", f"{args.late}.volume=-{random.uniform(1, 3):.3f}dB")
+        if keeper:  # which plug-in's joins are the least exact
+            print("== what each plug-in holds, against itself in one piece", flush=True)
+            subprocess.run([*ZPKT, "keep", "--check"], check=True)
         whole = hear("the last one from nothing", fresh=True)
     finally:
         if keeper:
-            keeper.send_signal(signal.SIGTERM)
-            keeper.wait()
-    one, other = sf.read(whole)[0], sf.read(last)[0]
-    apart = 10 * np.log10(np.mean((one - other) ** 2) / np.mean(one**2) + 1e-30)
-    print("\n".join(["", *(f"{seconds:6.2f} s  {what}" for what, seconds in took), f"apart {apart:.1f} dB"]))
+            keeper.close()
+
+    def apart(file: str) -> str:
+        one, other = sf.read(whole)[0], sf.read(file)[0]
+        return f"{10 * np.log10(np.mean((one - other) ** 2) / np.mean(one**2) + 1e-30):.1f} dB"
+
+    print("\n".join(["", *(f"{seconds:6.2f} s  {what}" for what, seconds in took)]))
+    print(f"the last edit's file and a render from nothing are {apart(last)} apart")
+    if args.kept:
+        print(f"before it was proved: {apart(quick)}")
 
 
 if __name__ == "__main__":

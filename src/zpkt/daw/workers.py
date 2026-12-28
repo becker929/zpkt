@@ -25,12 +25,12 @@ from typing import Any
 
 from zpkt.daw.model import Device
 
-hired: Callable[[int], Any] | None = None  # who renders the chains instead of a Crew of new processes (zpkt.daw.keep)
+hired: Callable[[int], Any] | None = None  # who renders the chains of a quick render in this process (zpkt.daw.keep)
 
 
-def crew(size: int) -> Any:
-    """Who renders a render's chains: `size` processes at most, or whoever is `hired` for all renders."""
-    return hired(size) if hired is not None else Crew(size)
+def crew(size: int, quick: bool = False) -> Any:
+    """Who renders a render's chains: `size` new processes at most, or for a quick one whoever is `hired` for them."""
+    return hired(size) if quick and hired is not None else Crew(size)
 
 
 def _serve(pipe: Connection, devices: Sequence[Device], blobs: str, rate: int) -> None:
@@ -129,6 +129,14 @@ class Crew:
 
         threading.Thread(target=wait, name="daw-crew", daemon=True).start()
         return future
+
+    def stop(self) -> None:
+        """End every process at once, whatever it is doing: their `run`s fail."""
+        with self._lock:
+            self._waiting.clear()
+            alive = list(self._alive.values())
+        for process, _pipe in alive:
+            process.kill()
 
     def close(self) -> None:
         """Send home whoever still waits."""

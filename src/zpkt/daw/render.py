@@ -29,7 +29,7 @@ from typing import Any, Protocol, cast
 
 import numpy as np
 
-from zpkt.daw import drumrack, host, importer, native, places, plan, workers
+from zpkt.daw import drumrack, host, importer, kept, native, places, plan, workers
 from zpkt.daw.jobs import Heard, Job, LiveJob, OursJob, Owner, Stage
 from zpkt.daw.model import AudioClip, Clip, Device, Key, Project, ProjectError, Track, fingerprint
 
@@ -377,6 +377,7 @@ class Render:
         tail: float = TAIL_BEATS,
         whole: bool = False,
         ranges: bool = False,
+        quick: bool = False,
     ) -> None:
         self.project = project
         self.asked_start = float(start)  # where what goes out starts
@@ -399,6 +400,16 @@ class Render:
         # A plug-in chain that ran before runs only the stretch that changed (zpkt.daw.ranges). `zpkt daw render`
         # asks for it; a check against Live and a lab run every chain whole, so a verdict is about the renderer alone.
         self.ranges = ranges
+        # Two ways to render join an edit to the sound of before: the stretch above, and plug-ins that are kept open
+        # (zpkt.daw.kept; `quick` asks for them where a process has them). A join is checked only where it is made.
+        # So what they make, and what is made of it, is kept under a name of its own (`_near`), and only renders
+        # like these take it. Every other one makes it anew: nothing that is finished hangs on a join.
+        self.kept = quick
+        self.quick = quick or ranges
+        self._near: set[str] = set()  # made in this run and not exact
+        self.proven: list[dict[str, Any]] = []  # chains made anew that a quick render had made: how far off it was
+        self.crew: Any = None
+        self.halted = False
         self.merge = merge  # give Live a trusted plug-in too when it stands between two of Live's stages
         self._from_live: dict[str, bool] = {}
         self._playing: dict[str, list[tuple[int, int]]] = {}
@@ -430,7 +441,31 @@ class Render:
         theirs = ours.with_suffix(".wav")
         if not ours.exists() and not theirs.exists() and not (self.cache / f"{fp}.link").exists():
             self._borrow(fp)
+            near = self._near_path(fp)
+            if self.quick and near.exists() and not ours.exists() and not theirs.exists():
+                return near
         return theirs if theirs.exists() and not ours.exists() else ours
+
+    def _near_path(self, fp: str) -> Path:
+        """Where the audio of `fp` is when it is only close to what a render of whole chains gives."""
+        return self.cache / f"{fp}.near.npy"
+
+    def near(self, fp: str) -> bool:
+        """Is the audio of `fp` that this render has or makes only close?"""
+        note = None if fp in self._near else self._link(fp)
+        return (
+            fp in self._near or self.path(fp) == self._near_path(fp) or (note is not None and self.near(note["after"]))
+        )
+
+    def _to(self, fp: str) -> Path:
+        """Where this render writes the audio of `fp`."""
+        return self._near_path(fp) if fp in self._near else self.cache / f"{fp}.npy"
+
+    def halt(self) -> None:
+        """End `run` from another thread: it raises."""
+        self.halted = True
+        if self.crew is not None:
+            self.crew.stop()
 
     def _borrow(self, fp: str) -> None:
         """Take the audio of `fp` from another project's cache when one has it (a copy of the same set, a variant
@@ -617,7 +652,9 @@ class Render:
             raise RuntimeError(f"{name} has NaN or infinite samples: a stage upstream blew up; render it --fresh")
         safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
         file = out_dir / f"{safe}_{self.asked_start:g}-{self.asked_end:g}_{(fp or 'silent')[:8]}.wav"
-        sf.write(file, audio.T, self.rate, subtype="FLOAT")
+        tmp = file.with_suffix(f".{os.getpid()}.tmp.wav")  # who plays the file of before goes on playing it
+        sf.write(tmp, audio.T, self.rate, subtype="FLOAT")
+        tmp.replace(file)
         return file
 
     def pre(self, track: Track) -> str | None:
@@ -946,6 +983,8 @@ class Render:
     def keep(self, fp: str, audio: np.ndarray) -> None:
         audio = np.ascontiguousarray(audio, dtype=np.float32)
         audio.setflags(write=False)
+        if fp in self.jobs and any(self.near(dep) for dep in self.jobs[fp]["deps"]):
+            self._near.add(fp)
         self._memory[fp] = audio
         self._held.append(fp)
         if sum(self._memory[f].nbytes for f in self._held if f in self._memory) > HELD_BYTES:
@@ -956,7 +995,9 @@ class Render:
         # short) can be writing the same sound at once, and each has to move its own file into place.
         tmp = self.cache / f"{fp}.{os.getpid()}-{threading.get_ident()}.tmp.npy"
         np.save(tmp, audio)
-        tmp.replace(self.cache / f"{fp}.npy")
+        tmp.replace(self._to(fp))
+        if fp not in self._near:
+            self._near_path(fp).unlink(missing_ok=True)
         self._memory.pop(fp, None)  # from here on it is read from the file
 
     def _light(self, job: Job) -> None:
@@ -1139,8 +1180,17 @@ class Render:
             "notes": job["notes"],
             "devices": job["devices"],
             "blobs": str(self.project.dir / "blobs"),
-            "output": str(self.path(job["fp"])),
+            "output": str(self._to(job["fp"])),
         }
+
+    def _prove(self, job: OursJob, was: np.ndarray) -> None:
+        """The chain has been made anew: how far off is the sound that plug-ins kept open had made (`was`)?"""
+        now = host.read_audio(self.path(job["fp"]), self.frames)
+        self._near_path(job["fp"]).unlink(missing_ok=True)
+        if was.shape != now.shape:
+            return
+        found = kept.compared(now, np.asarray(was), self.rate)
+        self.proven.append({"track": job["track_name"], "devices": job["devices"], **found})
 
     def _wave(self, todo: Sequence[str]) -> list[LiveJob]:
         """Every Live stage that one trip to Live can do: those whose input is a file we have, and those whose
@@ -1223,11 +1273,13 @@ class Render:
         if chains:
             # Every plug-in chain this run will make gets its process now, inputs before what hears them, and
             # opens its plug-ins while the chains before it run (zpkt.daw.workers).
-            crew = workers.crew(self.workers)
+            crew = self.crew = workers.crew(self.workers, self.kept)
             for chain in chains:
                 crew.expect(chain["fp"], chain["devices"], self.project.dir / "blobs", self.rate)
         try:
             while todo:
+                if self.halted:
+                    raise RuntimeError("the render was told to stop")
                 ready = [fp for fp in todo if all(self.have(d) for d in self.jobs[fp]["deps"])]
                 if not ready:
                     raise RuntimeError("the render cannot go on: jobs wait on inputs that never arrive")
@@ -1251,7 +1303,11 @@ class Render:
                     futures: dict[Future[dict[str, Any]], str] = {}
                     if heavy:
                         self.settle(d for job in heavy.values() for d in job["deps"])  # a host reads files
-                        crew = crew or workers.crew(self.workers)
+                        crew = self.crew = crew or workers.crew(self.workers, self.kept)
+                        if self.quick:  # until it is known how each was made
+                            self._near |= set(heavy)
+                        nears = {fp: self._near_path(fp) for fp in heavy}
+                        before = {fp: np.load(near, mmap_mode="r") for fp, near in nears.items() if near.exists()}
                         futures = {crew.run(fp, self._ours(job)): fp for fp, job in heavy.items()}
                     for fp in light:
                         job, t1 = self.jobs[fp], time.time()
@@ -1265,7 +1321,14 @@ class Render:
                         answer = done.result()
                         counts["ours"] += 1
                         record.append({"track": made["track_name"], **answer, "output": made["fp"]})
-                        self._ran(made, answer)
+                        joined = bool(answer.get("range") or kept_open(answer["devices"], self.rate))
+                        if self.quick and not joined and not any(self.near(dep) for dep in made["deps"]):
+                            self._near_path(made["fp"]).replace(self.cache / f"{made['fp']}.npy")
+                            self._near.discard(made["fp"])
+                        if not kept_open(answer["devices"], self.rate):
+                            self._ran(made, answer)
+                        if not self.quick and made["fp"] in before:
+                            self._prove(made, before[made["fp"]])
                         if answer.get("range"):
                             counts["ranged"] += 1
                             self.log(f"ours  {made['track_name']}: {answer['seconds']} s, {_ranged(answer, self.rate)}")
@@ -1313,4 +1376,5 @@ class Render:
             "record": record,
             "spent": {k: round(v, 1) for k, v in spent.items()},
             "seconds": round(time.time() - began, 2),
+            "exact": not any(self.near(fp) for fp in goals),
         }

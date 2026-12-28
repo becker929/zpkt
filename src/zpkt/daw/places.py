@@ -18,6 +18,7 @@ named): `tidy.trim_fast` deletes the files not used for the longest time, whiche
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -29,6 +30,8 @@ from zpkt.daw import runs
 from zpkt.daw.model import Project, sha
 
 FAST_GB = 10.0
+KEPT = "sound of plug-ins kept open is apart"  # in a cache's note: it holds none of it under a plain name
+KEPT_SINCE = 1798484400.0  # 28 December 2026, 19:00 UTC: before then no render used plug-ins that were kept open
 
 
 def _file() -> Path:
@@ -108,6 +111,8 @@ def move_in(project: Project, log: Callable[[str], None] | None = None) -> int:
     except OSError:  # the other render was first (or took the files away): its cache is the one
         shutil.rmtree(tmp, ignore_errors=True)
         return 0
+    with contextlib.suppress(OSError):
+        shutil.copy2(old.with_name("versions.json"), here.with_name("versions.json"))  # what made it goes with it
     for f in files:
         f.unlink(missing_ok=True)
     return moved
@@ -131,7 +136,8 @@ def elsewhere(project: Project) -> dict[str, Path]:
             if made_by is None or any(made_by.get(name, version) != version for name, version in now.items()):
                 continue
             for file in folder.iterdir():
-                if file.suffix in (".npy", ".wav", ".link") and ".tmp" not in file.name:
+                ours = file.suffix == ".npy" and KEPT in made_by  # else some of it may be from before `_sweep`
+                if (ours or file.suffix in (".wav", ".link")) and not {".tmp", ".near"} & set(file.suffixes):
                     found.setdefault(file.name, file)
     return found
 
@@ -167,6 +173,18 @@ def versions(project: Project) -> dict[str, str]:
     return found
 
 
+def _sweep(folder: Path) -> int:
+    """Take out what may have been made by plug-ins kept open while such sound was still kept like any other."""
+    found = 0
+    for file in folder.glob("*.npy") if folder.is_dir() else []:
+        with contextlib.suppress(OSError):
+            made = file.stat()
+            if getattr(made, "st_birthtime", made.st_mtime) >= KEPT_SINCE:
+                file.unlink()
+                found += 1
+    return found
+
+
 def current(project: Project, log: Callable[[str], None] | None = None) -> bool:
     """Empty the project's cache when Live or one of its plug-ins is another version than the one that filled it
     (a note beside the cache says which did). Answers whether the cache was kept."""
@@ -180,6 +198,11 @@ def current(project: Project, log: Callable[[str], None] | None = None) -> bool:
         if log:
             names = ", ".join(Path(name).stem for name in changed)
             log(f"cache emptied: {names} changed version since it was filled")
+    if KEPT not in (was or {}):
+        found = _sweep(cache(project))
+        if found and log:
+            log(f"{found} sounds taken out of the cache: plug-ins kept open may have made them (they are made anew)")
+        now = {**now, KEPT: "1"}
     if was != {**(was or {}), **now}:
         note.parent.mkdir(parents=True, exist_ok=True)
         note.write_text(json.dumps({**(was or {}), **now}, indent=1, sort_keys=True))

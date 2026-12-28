@@ -1192,7 +1192,8 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   Gemini's result for such a turn says `stopped`, not `success`.
 - **The DAW of our own first** (Anthony, 27 December 2026: "we don't go to Live by default. We build inside our own
   daw by default going forward"; `daw_commands.py`). `daw_render` (`daw.render`) renders a project's mix or tracks
-  in `zpkt.daw` and `daw_edit` (`daw.edit`) keeps edit lines in the project. Neither uses Live, both are makes, and
+  in `zpkt.daw` and `daw_edit` (`daw.edit`) keeps edit lines in the project. A render is quick, and the exact sound
+  takes its place in the same file soon after; `exact: true` waits for that. Neither uses Live, both are makes, and
   every file a render makes is measured into the audio log. `src/zpkt/daw/README.md` ("From the app") has the
   details and what is still Live's.
 - **Bounce and measure: how an agent hears** (Anthony, 26 November 2026: "The agent thinks it can't run a render.

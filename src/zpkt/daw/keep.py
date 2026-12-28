@@ -2,6 +2,7 @@
 
     zpkt daw keep                              # in a terminal of its own; ctrl-C ends it
     zpkt daw render song_HW003_drums ...       # as always: it is rendered there, and its lines are printed here
+    zpkt daw keep --check                      # is what each plug-in holds of its song right?
 
 Without it, each `zpkt daw render` starts Python, opens every plug-in it needs, warms them and renders whole songs
 through them. With it, all of that is there already: each plug-in is kept open and renders only what an edit changed
@@ -11,6 +12,11 @@ through them. With it, all of that is there already: each plug-in is kept open a
 one asking (after a pull: start it again), when the render may go to Live, or when it is asked to (`--on-its-own`).
 
 A process that stays anyway, such as the app, keeps its plug-ins itself (`at_home`).
+
+What a plug-in kept open makes is joined to the sound of before, and each join is only checked where it is made. So
+every render of this kind is quick (`render.Render(quick=True)`) and proved afterwards (`Prover`): the same song is
+rendered whole while nobody waits, and its files take the place of the quick ones. Where the two are apart, the
+plug-in at fault is found and never joined again.
 """
 
 from __future__ import annotations
@@ -32,7 +38,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import drumrack, host, kept, runs, workers
+from zpkt.daw import drumrack, host, kept, render, runs, workers
 from zpkt.daw.model import Device
 
 SEATS = 40  # so many plug-ins are kept open at most; the one not used for the longest is closed first
@@ -42,6 +48,9 @@ _later: list[Callable[[], object]] | None = None  # in `serve`: what nobody has 
 IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so long
 
 _HOME = threading.Lock()
+_house: House | None = None  # the one of this process
+_say: Callable[[str], None] | None = None
+PAUSE_S = 1.0  # so long after a render nothing else has been asked for: then it is proved
 
 
 def code() -> str:
@@ -54,6 +63,12 @@ def _address() -> str:
     """The socket's path: short (a Mac allows 104 letters), the user's own, one for each data folder."""
     name = hashlib.sha256(str(runs.home().resolve()).encode()).hexdigest()[:12]
     return str(Path(tempfile.gettempdir()) / f"zpkt-{os.getuid()}-{name}.sock")
+
+
+def say(line: str) -> None:
+    """A line about what is done while nobody waits: in the terminal of `zpkt daw keep`, and nowhere in the app."""
+    if _say is not None:
+        _say(line)
 
 
 def later(work: Callable[[], object]) -> None:
@@ -84,6 +99,11 @@ def keepable(devices: Sequence[Device]) -> bool:
         if device.get("switch") and device.get("native") is None:  # it is given pieces of the song, one after another
             return False
     return True
+
+
+def _place(devices: Sequence[Device]) -> str:
+    """A chain, as one name: its plug-ins with their settings, in order."""
+    return json.dumps([kept.known_as(d) if d["kind"] in KINDS else d["name"] for d in devices])
 
 
 class Lent(host.Hosted):
@@ -122,7 +142,7 @@ class House:
     def open_chain(self, devices: Sequence[Device], blobs: Path, rate: int) -> list[host.Hosted]:
         """A chain's devices as host.open_chain gives them, its plug-ins kept ones."""
         with self._lock:
-            self.place = json.dumps([kept.known_as(d) if d["kind"] in KINDS else d["name"] for d in devices])
+            self.place = _place(devices)
             host.lender = self.lend
             try:
                 return host.open_chain(devices, blobs, rate)
@@ -170,6 +190,36 @@ class House:
             for fx in old:
                 del self._free[fx]
                 fx.close()
+
+    def check(self) -> list[str]:
+        """What each open plug-in holds of its song against a render of it in one piece, a line each, the furthest
+        first (`zpkt daw keep --check`)."""
+
+        def one(fx: kept.KeptPlugin) -> tuple[float, str]:
+            found = fx.check()
+            if not found:
+                return -400.0, f"{fx.name}: nothing to compare"
+            said = f"{fx.name}: {found['apart_db']} dB from a render in one piece, most at {found['worst_s']:.0f} s"
+            if "rounding_db" in found:
+                said += f"; it answers a change of the last bit with {found['rounding_db']} dB"
+            return found["apart_db"], said
+
+        with self._lock, ThreadPoolExecutor(self.cores) as pool:
+            return [said for _apart, said in sorted(pool.map(one, list(self._free)), reverse=True)]
+
+    def doubt(self, chains: Sequence[Sequence[Device]], enough: threading.Event) -> list[str]:
+        """These chains turned out to be off. Answers which of their plug-ins are at fault; each has noted that."""
+        places = {_place(chain) for chain in chains}
+        with self._lock:
+            asked = [fx for fx, (_what, place, _at) in self._free.items() if place in places]
+        faults = []
+        for fx in asked:
+            if enough.is_set():
+                break
+            found = fx.check(rounding=False)
+            if found and found["apart_db"] >= kept.SAME_DB:
+                faults.append(f"{fx.name} ({found['apart_db']} dB, most at {found['worst_s']:.0f} s)")
+        return faults
 
     def close(self) -> None:
         with self._lock:
@@ -227,12 +277,87 @@ class Crew:
             self._others.close()
 
 
+# ---- what was quick is proved ----------------------------------------------------------------------------------------
+
+
+class Prover:
+    """Renders again, whole and by new plug-ins, what a quick render has just answered: one song at a time, and only
+    while no other render is asked for."""
+
+    def __init__(self) -> None:
+        self._thread: threading.Thread | None = None
+        self._enough = threading.Event()
+        self._render: render.Render | None = None
+
+    def make_way(self) -> None:
+        """A render is asked for: stop proving the one before. What it made stays marked as only close."""
+        self._enough.set()
+        if self._render is not None:
+            self._render.halt()
+        if self._thread is not None:
+            self._thread.join()
+        self._thread = self._render = None
+
+    def prove(
+        self, make: Callable[[], render.Render], run: Callable[[render.Render], object], say: Callable[[str], None]
+    ) -> None:
+        """Once it has been quiet for `PAUSE_S`: `run` the render that `make` answers, and `say` how far off the quick
+        one was."""
+        self.make_way()
+        enough = self._enough = threading.Event()
+
+        def work() -> None:
+            if enough.wait(PAUSE_S):
+                return
+            exact = self._render = make()
+            if enough.is_set():
+                return
+            try:
+                run(exact)
+            except Exception as exc:
+                if not enough.is_set():
+                    say(f"the quick render could not be proved: {type(exc).__name__}: {exc}")
+                return
+            off = [row["devices"] for row in exact.proven if (row["apart_db"] or -400) >= kept.SAME_DB]
+            if off and _house is not None:
+                for fault in _house.doubt(off, enough):
+                    say(f"at fault: {fault}. From now on it plays from an edit to the song's end")
+            say(told(exact.proven))
+
+        self._thread = threading.Thread(target=work, name="daw-prover", daemon=True)
+        self._thread.start()
+
+    def wait(self) -> None:
+        if self._thread is not None:
+            self._thread.join()
+
+
+def told(proven: Sequence[dict[str, Any]]) -> str:
+    """What a proof found, as a line."""
+    off = [row for row in proven if (row["apart_db"] or -400) >= kept.SAME_DB]
+    if not off:
+        return f"proved: {len(proven)} chains rendered whole, and the quick render was the same sound"
+    each = (
+        f"{row['track']} by {row['apart_db']} dB (most at {row['worst_s']:.0f} s: {row['worst_db']} dB)" for row in off
+    )
+    return f"corrected: the quick render was off in {'; '.join(each)}. Its files hold the exact sound now"
+
+
+prover = Prover()
+
+
+def check() -> list[str]:
+    """What the plug-ins kept open in this process hold, against renders in one piece (`House.check`)."""
+    return _house.check() if _house else []
+
+
 def at_home(idle_s: float = IDLE_S) -> None:
     """From now on this process keeps the plug-ins of its renders open. Asked again, it changes nothing."""
+    global _house
     with _HOME:
         if workers.hired is not None:
             return
-        house = House(max(1, (os.cpu_count() or 4) - 2), book=runs.home() / "plugins.json")
+        house = _house = House(max(1, (os.cpu_count() or 4) - 2), book=runs.home() / "plugins.json")
         workers.hired = lambda size: Crew(house, size)
     atexit.register(house.close)
 
@@ -264,13 +389,13 @@ class _Wire(io.TextIOBase):
 
 def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str], None]) -> None:
     """Take renders until ctrl-C: `command` is run with each one's arguments, one at a time."""
-    global _later
+    global _later, _house, _say
     address = _address()
     if _call({"code": "?"}, address) is not None:
         raise RuntimeError("zpkt daw keep is running already")
     with contextlib.suppress(FileNotFoundError):
         os.unlink(address)
-    house = House(cores, book=runs.home() / "plugins.json")
+    house = _house = House(cores, book=runs.home() / "plugins.json")
     door = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     was = os.umask(0o177)  # the user's alone
     try:
@@ -280,7 +405,7 @@ def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str],
     door.listen(8)
     mine, home = code(), os.getcwd()
     workers.hired = lambda size: Crew(house, size)
-    _later = []
+    _later, _say = [], say
     after = ThreadPoolExecutor(1, thread_name_prefix="daw-later")
     say(f"keeping plug-ins open for zpkt daw render, {cores} cores; ctrl-C ends it")
     try:
@@ -308,8 +433,9 @@ def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str],
     except KeyboardInterrupt:
         say("closing the plug-ins")
     finally:
+        prover.make_way()
         workers.hired = None
-        _later = None
+        _later = _house = None
         after.shutdown()
         door.close()
         with contextlib.suppress(OSError):

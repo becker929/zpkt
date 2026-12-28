@@ -6,6 +6,7 @@ import multiprocessing as mp
 import os
 import signal
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from multiprocessing.process import BaseProcess
@@ -14,10 +15,11 @@ from typing import Any, cast
 
 import numpy as np
 import pytest
+import soundfile as sf
 
 from tests.daw import toy
-from zpkt.daw import host, keep, render, workers
-from zpkt.daw.model import Device
+from zpkt.daw import edits, host, keep, kept, places, plan, render, workers
+from zpkt.daw.model import MAIN_ID, Device, Project
 
 RATE = 44100
 
@@ -119,9 +121,10 @@ def test_what_cannot_be_kept_is_rendered_as_without_it(built: Path, tmp_path: Pa
 
 
 def _command(argv: list[str]) -> None:
-    print("rendering", *argv, os.path.basename(os.getcwd()), type(workers.crew(1)).__module__)
+    print("rendering", *argv, os.path.basename(os.getcwd()), type(workers.crew(1, quick=True)).__module__)
     print("a warning", file=sys.stderr)
-    keep.later(lambda: Path("later").write_text("done"))
+    done = Path("later").resolve()  # the process may be in another folder by then
+    keep.later(lambda: done.write_text("done"))
     Path("in-the-render").write_text(str(Path("later").exists()))
     if argv == ["bad"]:
         raise SystemExit("no such project")
@@ -170,18 +173,96 @@ def test_a_render_is_run_by_the_process_that_keeps_the_plug_ins(
     assert keep.ask(["a"]) is None and capsys.readouterr().err == ""
 
 
+@pytest.fixture
+def song(built: Path, tmp_path: Path) -> Project:
+    """24 s of noise through the toy that keeps something to itself."""
+    project = Project.new(tmp_path / "song", "song", 120.0)
+    file = tmp_path / "noise.wav"
+    noise = np.random.default_rng(1).standard_normal((24 * RATE, 2)) * 0.1
+    sf.write(file, noise, RATE, subtype="FLOAT")
+    clip = {"kind": "audio", "file": str(file), "from_s": 0.0, "to_s": 24.0, "gain": 1.0, "pitch": 0, "fade_in": 0,
+            "fade_out": 0, "plain": True, "warped": False, "loop": False, "start": 0.0, "end": 48.0}  # fmt: skip
+    device = toy.device(built, project.dir / "blobs", feedback=0.2, delay=900, secret=True)
+    like = {"group": -1, "volume": 1.0, "pan": 0.0, "on": True, "sends": [], "flags": []}
+    project.data["tracks"] = [
+        {**like, "id": 1, "name": "noise", "kind": "audio", "out": "main", "clips": [clip], "xml": "1",
+         "devices": [{**device, "automated": False, "print": "toy"}]},
+        {**like, "id": MAIN_ID, "name": "Main", "kind": "main", "out": "none", "clips": [], "xml": "2", "devices": []},
+    ]  # fmt: skip
+    return project
+
+
+def test_a_quick_render_is_proved_and_corrected(song: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    house = keep.House(2, book=tmp_path / "plugins.json")
+    monkeypatch.setattr(workers, "hired", lambda size: keep.Crew(house, size))
+    monkeypatch.setattr(keep, "_house", house)
+    monkeypatch.setattr(keep, "PAUSE_S", 0.0)
+    plan.use_trust(None)
+    said, prover = list[str](), keep.Prover()
+
+    def made(quick: bool, *lines: str) -> tuple[render.Render, dict[str, Any], np.ndarray]:
+        one = render.Render(edits.apply(song, lines), rate=RATE, whole=True, quick=quick)
+        done = one.run()
+        return one, done, sf.read(done["files"]["Main"])[0].T
+
+    def exact(*lines: str) -> render.Render:
+        return render.Render(edits.apply(song, lines), rate=RATE, whole=True)
+
+    try:
+        cut = "noise: cut 4 5"
+        one, done, near = made(True, cut)  # in two stretches, which are the same sound where they join
+        kept_as = one.path(done["fingerprints"]["Main"])
+        assert kept_as.name.endswith(".near.npy")
+        assert not exact(cut).have(done["fingerprints"]["Main"])  # no other render takes it
+        prover.prove(lambda: exact(cut), lambda one: one.run(), said.append)
+        prover.wait()
+        assert "corrected: the quick render was off in noise" in said[1] and "at fault: toy" in said[0]
+        assert not kept_as.exists() and exact(cut).have(done["fingerprints"]["Main"])
+        right = sf.read(done["files"]["Main"])[0].T  # the same file, with the right sound now
+        far = kept.apart_db(right, near)
+        assert far is not None and far > -60
+
+        lines = (cut, "noise: cut 10 11")  # the plug-in at fault is not trusted again: this one is right at once
+        _one, _done, now = made(True, *lines)
+        with monkeypatch.context() as patch:
+            patch.setattr(places, "cache", lambda _project: tmp_path / "another")
+            _one, _done, right = made(False, *lines)
+        assert (kept.apart_db(right, now) or 0) < -100
+    finally:
+        prover.make_way()
+        house.close()
+
+
+def test_a_proof_makes_way_for_the_next_render(song: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(keep, "PAUSE_S", 0.0)
+    plan.use_trust(None)
+    said, prover, began = list[str](), keep.Prover(), threading.Event()
+
+    def run(one: render.Render) -> None:
+        began.set()
+        while not one.halted:
+            time.sleep(0.01)
+        one.run()
+
+    prover.prove(lambda: render.Render(song, rate=RATE, whole=True), run, said.append)
+    assert began.wait(10)
+    prover.make_way()
+    assert said == []
+
+
 def test_a_process_that_stays_keeps_the_plug_ins_until_they_rest(
     built: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(workers, "hired", None)
     keep.at_home(idle_s=0.3)
-    crew = workers.crew(2)
+    assert not isinstance(workers.crew(2), keep.Crew)  # only a quick render's chains are made by plug-ins kept open
+    crew = workers.crew(2, quick=True)
     assert isinstance(crew, keep.Crew)
     device = toy.device(built, tmp_path)
     crew.run("a", job(tmp_path, "a", device, np.ones((2, RATE), dtype=np.float32))).result()
     crew.close()
     keep.at_home()  # as the next render asks
-    again = workers.crew(2)
+    again = workers.crew(2, quick=True)
     assert isinstance(again, keep.Crew) and again.house is crew.house
     again.close()
     until = time.monotonic() + 10

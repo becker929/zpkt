@@ -100,7 +100,10 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
         with runs.Run(project, "render", asked) as run:
             run.echo = False
             keep.at_home()  # the app stays, and so do the plug-ins: an edit renders only what it changed
-            render = Render(variant, start, end, log=run.log, whole=True, merge=not args.get("substitutes"))
+            quick = not args.get("exact")
+            keep.prover.make_way()
+            merge = not args.get("substitutes")
+            render = Render(variant, start, end, log=run.log, whole=True, merge=merge, quick=quick)
             try:
                 done = render.run(names)
             except NeedsLive as exc:
@@ -126,6 +129,17 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
             run.result(files={f["what"]: f for f in files}, counts=counts, seconds=done["seconds"])
             tidy.trim_cache(project)
             tidy.trim_fast()
+
+            def prove(exact: Render) -> None:
+                """The same, whole: its files take the place of the quick ones, and are measured again."""
+                again = exact.run(names)
+                for name, path in again["files"].items():
+                    fp = again["fingerprints"][name]
+                    logbook.rendered(project, name, path, fp, exact.asked_start, exact.asked_end)
+                run.result(proven=[{k: v for k, v in row.items() if k != "devices"} for row in exact.proven])
+
+            if quick and counts["ours"]:
+                keep.prover.prove(lambda: Render(variant, start, end, whole=True, merge=merge), prove, run.log)
     return 200, {
         "ok": True,
         "project": project.data["name"],
@@ -134,6 +148,7 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
         "seconds": done["seconds"],
         "jobs": counts["jobs"],
         "from_cache": counts["cached"],
+        "exact": not quick,  # a quick one is rendered again whole within the minute, into the same files
         **({"edits": lines, "kept": False} if lines else {}),
     }
 

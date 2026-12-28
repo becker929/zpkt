@@ -4,6 +4,8 @@
    a song differ by it, as those of a chorus or a reverb with a motion do. 3 makes it stop dead in a copy of the process
    it was opened in, as a plug-in would that cannot be copied. At a
    quarter it is only half as loud there. With 4 it falls asleep in a pause, and the sine starts anew when it wakes.
+   With 5 it counts the silent samples it ever heard and keeps that to itself, but for one second in every ten, in
+   which its gain hangs on it: two takes with another past sound the same for a while, and then they do not.
    Built with -DINSTRUMENT it is one, of four voices that take the notes in turn: the motion then is how much each
    voice's tone hangs on how many notes that voice has played before. */
 #include <math.h>
@@ -32,8 +34,8 @@ struct AEffect {
 };
 #define SIZE 100000
 typedef struct {
-  float values[5], line[2][SIZE];
-  long at, ran, still;
+  float values[6], line[2][SIZE];
+  long at, ran, still, silent;
   int home, next, pitch[4], played[4];
   double phase[4];
 } Toy;
@@ -72,7 +74,7 @@ static float voices(Toy *toy) {
 static intptr_t dispatch(AEffect *fx, int32_t op, int32_t i, intptr_t v, void *p, float f) {
   Toy *toy = fx->object;
   (void)i, (void)p, (void)f;
-  if (op == 12 && v) memset(toy->line, 0, sizeof toy->line), toy->at = toy->ran = 0;
+  if (op == 12 && v) memset(toy->line, 0, sizeof toy->line), toy->at = toy->ran = toy->silent = 0;
   if (op == 25) play(toy, p);
   if (op == 1) free(toy), free(fx);
   return 0;
@@ -92,7 +94,9 @@ static void run(AEffect *fx, float **in, float **out, int32_t n) {
   for (int32_t k = 0; k < n; k++, toy->at = (toy->at + 1) % SIZE, toy->ran++) {
     toy->still = in[0][k] == 0 ? toy->still + 1 : 0;
     if (toy->values[4] > 0.5f && toy->still > 10000) toy->ran = 0;
+    toy->silent += in[0][k] == 0;
     float gain = 1.0f + toy->values[1] * sinf((float)(toy->ran % 1000000) * 1e-4f);
+    if (toy->values[5] > 0.5f && toy->ran % 441000 > 396900) gain += 1e-6f * (float)(toy->silent % 100000);
     for (int ch = 0; ch < 2; ch++) {
       float wet = toy->line[ch][(toy->at + SIZE - back) % SIZE] * toy->values[0];
       toy->line[ch][toy->at] = in[ch][k] + wet;
@@ -104,7 +108,7 @@ __attribute__((visibility("default"))) AEffect *VSTPluginMain(Host host) {
   AEffect *fx = calloc(1, sizeof *fx);
   (void)host;
   fx->magic = 0x56737450, fx->dispatcher = dispatch, fx->set = set, fx->get = get, fx->replacing = run;
-  fx->params = 5, fx->inputs = fx->outputs = 2, fx->flags = 1 << 4, fx->id = 0x7a746f79, fx->version = 1;
+  fx->params = 6, fx->inputs = fx->outputs = 2, fx->flags = 1 << 4, fx->id = 0x7a746f79, fx->version = 1;
   Toy *toy = fx->object = calloc(1, sizeof(Toy));
   toy->home = getpid();
 #ifdef INSTRUMENT

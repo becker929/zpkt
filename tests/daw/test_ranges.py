@@ -206,6 +206,8 @@ def test_a_render_after_an_edit_runs_the_chain_over_the_edit_only(
     again = Render(cut, whole=True, ranges=True, log=lines.append)
     made = again.run(["Main"])
     assert made["counts"]["ranged"] == 1 and any("run again" in line for line in lines)
+    joined = made["fingerprints"]["Main"]  # kept apart: no render takes it that did not ask for a stretch
+    assert not made["exact"] and done["exact"] and not Render(cut, whole=True).have(joined)
     whole = Render(cut, whole=True, salt="whole", log=lines.append)  # nothing from the cache, every chain whole
     full = whole.run(["Main"])
     assert full["counts"]["ranged"] == 0
