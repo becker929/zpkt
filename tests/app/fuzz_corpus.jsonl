@@ -12,8 +12,8 @@
 {"kind": "live.propose.check", "who": "agent", "args": {"why": "an ability", "steps": [{"code": "result = song.tempo", "does": "Reads the tempo, now."}, {"code": "result = song.tempo", "does": "Reads the tempo, now."}]}}
 {"kind": "ability.list", "who": "you", "args": {}}
 {"kind": "live.read", "who": "agent", "args": {"code": "result = song.tempo"}}
-{"kind": "state.take", "who": "cli", "args": {}}
-{"kind": "state.take", "who": "cli", "args": {"only": ["kick"]}}
+{"kind": "checkpoint.take", "who": "cli", "args": {}}
+{"kind": "checkpoint.take", "who": "cli", "args": {"only": ["kick"]}}
 {"kind": "live.change", "who": "agent", "args": {"why": "faster", "steps": [{"set": "Kick bus/volume", "to": 0.5}, {"use": "set_tempo", "args": {"bpm": 150}}, {"use": "read_tempo"}, {"device": "desk Glue", "track": "Kick bus", "on": false}]}}
 {"kind": "page.draft", "who": "agent", "args": {"page": {"title": "Kick: level", "groups": [{"name": "Level", "controls": [{"target": "Kick bus/volume"}]}]}}}
 {"kind": "x.do", "who": "you", "args": {}}
@@ -42,7 +42,7 @@
 {"kind": "live.run", "who": "demo", "args": {"code": "result = 2 + 2"}}
 {"kind": "live.set_tempo", "who": "demo", "args": {"bpm": 111.0}}
 {"kind": "live.transport", "who": "demo", "args": {"action": "play"}}
-{"kind": "state.take", "who": "demo", "args": {}}
+{"kind": "checkpoint.take", "who": "demo", "args": {}}
 {"kind": "describe", "who": "demo", "args": {"keys": ["Kick bus/volume"]}}
 {"kind": "live.render_loop", "who": "booth", "args": {"out": "loop.wav", "start": 0, "length": 32}}
 {"kind": "meter.install", "who": "you", "args": {}}

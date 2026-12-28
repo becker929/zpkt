@@ -145,7 +145,7 @@ def check_agent(cmd: Command, spec: Spec, owns: Callable[[Command], bool] | None
             f"devices, use the app's change_live tool (the command live.change). To remove a device, make a track, "
             f"or change routing or clips with code, use the app's propose_live tool: the user sees the steps in "
             f"the chat and taps Do it, and only then does the app run them (live.propose). To let the user hear "
-            f"an alternative, make a page with the change as a compare state (page.draft) and give them its link. "
+            f"an alternative, make a page with the change as a compare option (page.draft) and give them its link. "
             f"On a lab set (a name starting with 'lab_') the lab's jobs may run with 'expect_set' naming that set."
         )
 
@@ -323,6 +323,8 @@ RENAMED = {
     "surface.mixer": "page.mixer",
     "panel.apply": "sound_test.apply",
     "page.apply": "sound_test.apply",
+    "state.take": "checkpoint.take",
+    "state.put": "checkpoint.put",
 }
 
 

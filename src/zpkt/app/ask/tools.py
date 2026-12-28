@@ -91,7 +91,7 @@ TOOLS: tuple[Tool, ...] = (
         "and ranges and saved only when it has no error. `spec` has a title and groups of controls; each control has "
         "a `target` (a state key such as 'Kick bus/volume') and may say its `role`, `weight` (1 to 3), `label` and "
         "`range`. It cannot say widget, colour, size or MIDI slot. To let the person try an alternative, add "
-        "`compare`: {name, states: [{name}, {name, writes: [{target, to}]}]} with 2 to 8 states, one pad each; `to` "
+        "`compare`: {name, states: [{name}, {name, writes: [{target, to}]}]} with 2 to 8 options, one pad each; `to` "
         "is the raw number read_state gives (r); a state with no writes is the mix as it is now. To change a page "
         "you made, send the whole spec again with its `id` (from the earlier reply): the page is replaced where it "
         "is. Nothing in Live moves: the person's press on a pad switches the mix. The reply has `markdown`, a link "

@@ -40,7 +40,7 @@ def live_invocation(
 ) -> tuple[list[str], str]:
     """The arguments the Live commands get for `zpkt ableton_live ARGS`, and the program name to show in usage. A
     command of the `ableton_live` group gets `ableton_live` put before it and the name `zpkt`, so its usage reads
-    `zpkt ableton_live state`, not `zpkt ableton_live ableton_live state`; any other command is shown as
+    `zpkt ableton_live checkpoint`, not `zpkt ableton_live ableton_live checkpoint`; any other command is shown as
     `zpkt ableton_live ...`."""
     full = live_args(args, commands, live_commands)
     return (full, "zpkt") if full != args else (full, "zpkt ableton_live")

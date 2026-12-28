@@ -1,4 +1,4 @@
-"""`zpkt ableton_live state ...`: the mix state of the open set as data (zpkt.ableton_live.state): take it, compare it, put it back."""
+"""`zpkt ableton_live checkpoint ...`: checkpoints, the whole mix of the open set, saved (zpkt.ableton_live.state): take one, compare it, put it back."""
 
 from __future__ import annotations
 
@@ -10,18 +10,19 @@ import typer
 from zpkt.ableton_live.cli_options import DIRECT, HOST, PORT, connect, front_set
 from zpkt.ableton_live.transport import LiveClient
 
-state_app = typer.Typer(
-    help="The mix state of the open set as data: take it, compare it, put it back.", no_args_is_help=True
+checkpoint_app = typer.Typer(
+    help="Checkpoints: the whole mix of the open set, saved. Take one, compare it, put it back.", no_args_is_help=True
 )
 
 
 def register(app: typer.Typer) -> None:
-    app.add_typer(state_app, name="state")
+    app.add_typer(checkpoint_app, name="checkpoint")
+    app.add_typer(checkpoint_app, name="state", hidden=True)  # its name before 28 December 2026 (docs/words.md)
 
 
-@state_app.command("take")
-def state_take(
-    name: str = typer.Argument(..., help="State name (or a .json path)."),
+@checkpoint_app.command("take")
+def checkpoint_take(
+    name: str = typer.Argument(..., help="The checkpoint's name (or a .json path)."),
     only: list[str] = typer.Option(None, "--only", help="Only these tracks (repeatable)."),
     as_json: bool = typer.Option(False, "--json", help="Print the result as JSON."),
     host: str = HOST,
@@ -42,9 +43,9 @@ def state_take(
     print(f"{p}  ({tracks} tracks, {values} values, {seconds:.1f} s)")
 
 
-@state_app.command("diff")
-def state_diff(
-    a: str = typer.Argument(..., help='A state name, a state .json, or a recipe .json with a "desk".'),
+@checkpoint_app.command("diff")
+def checkpoint_diff(
+    a: str = typer.Argument(..., help="A checkpoint's name or .json, or a recipe .json with a 'desk'."),
     b: str = typer.Argument(None, help="Another one; default: Live now."),
     ignore: list[str] = typer.Option(None, "--ignore", help="Skip keys starting with this (e.g. 'mon '), repeatable."),
     full: bool = typer.Option(False, "--full", help="Every row, not the collapsed summary."),
@@ -73,30 +74,30 @@ def state_diff(
         raise typer.Exit(1)
 
 
-@state_app.command("put")
-def state_put(
-    name: str = typer.Argument(..., help='A state name or .json (a recipe with a "desk" works too).'),
+@checkpoint_app.command("put")
+def checkpoint_put(
+    name: str = typer.Argument(..., help="A checkpoint's name or .json (a recipe with a 'desk' works too)."),
     only: list[str] = typer.Option(None, "--only", help="Only these tracks (repeatable)."),
     direct: bool = DIRECT,
     host: str = HOST,
     port: int | None = PORT,
 ) -> None:
-    """Write a state's raw values into Live, read them back; exit 1 with what still differs."""
+    """Write a checkpoint's raw values into Live, read them back; exit 1 with what still differs."""
     from zpkt.ableton_live import hold
     from zpkt.ableton_live import state as S
 
     set_name = front_set()
     st = S.load(S.path_for(set_name, name))
-    with hold.using_live(f"zpkt ableton_live state put {name}"):
+    with hold.using_live(f"zpkt ableton_live checkpoint put {name}"):
         rows = S.put(connect(LiveClient, host, port, direct=direct, keep=True), st, only)
     print("put, Live matches" if not rows else f"{len(rows)} differ after put:\n{S.summarize(rows)}")
     if rows:
         raise typer.Exit(1)
 
 
-@state_app.command("ls")
-def state_ls(as_json: bool = typer.Option(False, "--json", help="Print the list as JSON.")) -> None:
-    """The states kept for the front set, newest first."""
+@checkpoint_app.command("ls")
+def checkpoint_ls(as_json: bool = typer.Option(False, "--json", help="Print the list as JSON.")) -> None:
+    """The checkpoints kept for the front set, newest first."""
     from zpkt.ableton_live import state as S
 
     d = S.folder(front_set())

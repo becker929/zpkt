@@ -17,7 +17,7 @@
 //   sending  its value is the page's own, on its way to Live (a small mark by the number until Live confirms it)
 //   fixed    Live settled somewhere else than the page showed: the number flashes once
 // update(el, model) brings a drawn slot up to its model in place; shape(model) is what decides its markup.
-//   cmp    on a pad: the place of the compare state it switches to (the page reads it back from data-cmp). Such a
+//   cmp    on a pad: the place of the compare option it switches to (the page reads it back from data-cmp). Such a
 //          pad is one of a set: it carries a small lamp, lit with the pad when its state is on (n 1), and the pads
 //          of the set stand on one rail. spoken: what a screen reader calls it ("Kick: hotter").
 (function () {

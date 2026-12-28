@@ -51,7 +51,7 @@ def test_an_agent_may_read_and_make_but_not_move_without_your_word():
     for effect in ("read", "make"):
         assert bus_with(effect).submit(Command("x.do", "agent"))[0] == 200
     code, reply = bus_with("move").submit(Command("x.do", "agent"))
-    assert code == 403 and "compare state" in reply["error"] and "Option" not in reply["error"]
+    assert code == 403 and "compare option" in reply["error"] and "Option" not in reply["error"]
 
 
 def test_only_the_users_word_lets_an_agent_move():

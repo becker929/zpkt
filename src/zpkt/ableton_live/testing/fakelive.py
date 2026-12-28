@@ -7,7 +7,7 @@ server in another process can be pointed at it (`--port`, or ZPKT_LIVE_PORT for 
 
     with FakeLive(hw002_like()) as live:
         state.take(live)                  # in process
-        port = live.serve()               # over TCP: zpkt ableton_live state take NAME --port PORT
+        port = live.serve()               # over TCP: zpkt ableton_live checkpoint take NAME --port PORT
         assert len(live.calls) == 6
 
 Every call is kept (`calls`: code, seconds, status, readbacks). `fail_on`, `time_out_on` and `lose_reply_on` make

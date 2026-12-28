@@ -24,7 +24,7 @@ These lines are decisions worth their reason:
 - `page.draft` is a make, also when it writes over a page the agent made before that is on the desk: the page is
   redrawn where it is and the desk stays on the page it was on. No value of the mix moves.
 - `meter.install` is a move: it loads a device on Main. It is one history entry, and undo takes the device off.
-- `page.compare` is a move: it writes a compare state's values into the mix. It is the press of a pad, on the screen
+- `page.compare` is a move: it writes a compare option's values into the mix. It is the press of a pad, on the screen
   or on the MiniLab. An agent makes the states; it never switches them.
 - `live.change` is a move, and the one move an agent may ask for with no word of yours (AGENT_MAY). Anthony,
   26 November 2026: the agent may set values and add, bypass, enable and reorder devices on existing tracks itself:
@@ -260,8 +260,8 @@ EFFECTS: dict[str, Effect] = {
     "live.save_set": "move",
     "live.set_tempo": "move",
     "live.transport": "move",
-    "state.take": "read",
-    "state.put": "move",
+    "checkpoint.take": "read",
+    "checkpoint.put": "move",
     "sound_test.apply": "move",
     "describe": "read",
     # the agents' commands (zpkt.app.agent_commands)
@@ -303,7 +303,7 @@ OWN_SONG_MAY: frozenset[str] = frozenset(
 # The lab (Anthony, 30 November 2026, asked "May lab agents make tracks and run code on lab_ sets without your tap?":
 # "Yes on permissions."). On a set whose name starts with LAB_PREFIX, and only there, an agent may run these jobs on
 # its own: code in Live (`live.run`, which also makes tracks and clips), opening a lab set, tempo, transport, a
-# render through the Export dialog, and putting a mix state back. The bus holds each one to the set the call
+# render through the Export dialog, and putting a checkpoint back. The bus holds each one to the set the call
 # names (`expect_set`, or `name` for opening a set), which must start with LAB_PREFIX; the wrong-set guard then asks
 # Live, inside the lock, that this is the set it has open. Every one is still logged with who "agent", and the gate
 # still refuses while Anthony is working on music. Opening a lab set throws away the lab set it leaves, and saves
@@ -317,7 +317,7 @@ LAB_MAY: frozenset[str] = frozenset(
         "live.transport",
         "live.render_loop",
         "live.save_set",
-        "state.put",
+        "checkpoint.put",
     }
 )
 # live.save_set joined on 1 December 2026, when Anthony said to rebuild the tutorials' sounds with the HW002 plugins

@@ -7,7 +7,7 @@ desk take it. The shell draws the Page from `layout` (zpkt.ableton_live.page_lay
 
 A spec that names the id of a saved page replaces that page: the file is written over, and where the page is on the
 desk its surfaces are written over in place, so the page keeps its place and the desk stays on the page it was on.
-A page's compare states are made whole here (`whole`): the values its controls had when it was first made are kept
+A page's compare options are made whole here (`whole`): the values its controls had when it was first made are kept
 across every later version of it, so there is always a way back.
 """
 
@@ -60,7 +60,7 @@ def saved_page(desk: Desk, page_id: str | None) -> page.Page | None:
 
 
 def whole(desk: Desk, parsed: page.Page, found: dict[str, Description]) -> page.Page:
-    """The page with its compare states made whole (zpkt.ableton_live.page.fill). The baseline is the app's to keep, never
+    """The page with its compare options made whole (zpkt.ableton_live.page.fill). The baseline is the app's to keep, never
     the spec's: the values kept when the page with this id was first made, and for a target new to it, what Live
     has now."""
     if parsed.compare is not None:
@@ -71,7 +71,7 @@ def whole(desk: Desk, parsed: page.Page, found: dict[str, Description]) -> page.
 
 
 def checked(desk: Desk, spec: Any, who: str = "you") -> tuple[page.Page, dict[str, Description], list[page.Problem]]:
-    """Parse a spec, make its compare states whole, and lint it against what Live holds. ValueError is a spec that
+    """Parse a spec, make its compare options whole, and lint it against what Live holds. ValueError is a spec that
     is not a Page at all."""
     if not isinstance(spec, dict):
         raise ValueError("the spec must be a JSON object")
@@ -325,11 +325,11 @@ def layout_of(desk: Desk, cmd: Command) -> Reply:
     return 200, {"ok": True, "layout": page_layout.layout(parsed, found, missing).model_dump()}
 
 
-# ---- compare states --------------------------------------------------------------------------------------------------
+# ---- compare options --------------------------------------------------------------------------------------------------
 
 
 def state_asked(desk: Desk, cmd: Command) -> tuple[page.Page, int]:
-    """The saved page and the compare state a press means: {"id", "state"} from the screen (the state's place or its
+    """The saved page and the compare option a press means: {"id", "state"} from the screen (the state's place or its
     name), or {"page", "slot"} from the MiniLab (the desk page's number and the pad). BadRequest when there is none."""
     args = cmd.args
     index: Any = args.get("state")
@@ -342,10 +342,10 @@ def state_asked(desk: Desk, cmd: Command) -> tuple[page.Page, int]:
         page_id = str(cfg[at].get("page_id") or "")
         index = ((cfg[at].get("compare") or {}).get("pads") or {}).get(str(args.get("slot", "")))
         if index is None:
-            raise BadRequest(f"pad {args.get('slot')!r} of that page holds no compare state")
+            raise BadRequest(f"pad {args.get('slot')!r} of that page holds no compare option")
     parsed = saved_page(desk, page_id)
     if parsed is None or parsed.compare is None:
-        raise BadRequest("that page has no compare states" if parsed else NO_LAYOUT)
+        raise BadRequest("that page has no compare options" if parsed else NO_LAYOUT)
     states = parsed.compare.states
     if isinstance(index, str):
         index = next((i for i, s in enumerate(states) if s.name == index), None)
@@ -355,7 +355,7 @@ def state_asked(desk: Desk, cmd: Command) -> tuple[page.Page, int]:
 
 
 def compare_view(desk: Desk) -> list[dict[str, Any]]:
-    """The compare states of the pages on the desk, and which is on now (None: no state holds). For whoever reads
+    """The compare options of the pages on the desk, and which is on now (None: no state holds). For whoever reads
     the desk: an agent's read of the state, the MiniLab adapter's lights."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()

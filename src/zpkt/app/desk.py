@@ -580,7 +580,7 @@ class Desk:
             return
         if msg["t"] == "v":
             self.monitor.before_move(msg)
-        if msg["t"] == "pad":  # a pad of the MiniLab that holds a compare state: the app writes it, as the minilab
+        if msg["t"] == "pad":  # a pad of the MiniLab that holds a compare option: the app writes it, as the minilab
             press = Command("page.compare", "minilab", {"page": msg["page"], "slot": msg["slot"]})
             threading.Thread(target=self.bus.submit, args=(press,), daemon=True, name="minilab-pad").start()
         with self.lock:

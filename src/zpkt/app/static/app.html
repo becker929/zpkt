@@ -878,7 +878,7 @@ function slotsOfLayout(L, at, hw) {
   const many = panel.groups.length > 1;
   const on = litState(L), cmp = L.compare;
   return panel.slots.filter(s => (s.ref && by[s.ref]) || (cmp && s.state != null && cmp.states[s.state])).map(s => {
-    if (!s.ref) {  // a compare state on its pad: lit while every one of its values holds
+    if (!s.ref) {  // a compare option on its pad: lit while every one of its values holds
       const st = cmp.states[s.state];
       return {slot: s.slot, hw, state: st.writes.length ? "live" : "missing", label: st.name, n: on === s.state ? 1 : 0, key: "",
               cmp: s.state, group: many ? cmp.name : "", spoken: `${cmp.name}: ${st.name}`};
@@ -912,7 +912,7 @@ function captions(slots) {
   }
   return pre.replace(/: $/, "");
 }
-// ---- compare states: pads that switch the mix between named settings of the same controls --------------------------
+// ---- compare options: pads that switch the mix between named settings of the same controls --------------------------
 // Which pad is lit is never kept: a state is on exactly when every one of its values holds, read from what Live
 // reports and, for a value this page has just set, from the page's own number (OWN). So a press lights its pad at
 // once, and a knob turned afterwards puts every pad out.
@@ -984,7 +984,7 @@ function drawDesk() {
   const by = far ? "" : next ? (NL ? " · made by " + esc(NL.made_by) : "") : drawn && L ? " · made by " + esc(L.made_by) : "";
   setHtml($("#deskhead"), `<div class="ph2"><b id="pagename">${esc(title)}</b>${far ? "" : ``}
     ${next || far ? '<span class="pill spin" id="pgwait">Loading</span>' : ""}</div>`);
-  // A page with compare states, when it comes into view: its pads are in sight (where the map shows one face at a
+  // A page with compare options, when it comes into view: its pads are in sight (where the map shows one face at a
   // time, that is the face with pads 5 to 8).
   const hasCmp = drawn && L && L.compare ? entry.page_id : null;
   if (hasCmp && S.cmpAt !== hasCmp) S.face = "f";

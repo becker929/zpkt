@@ -135,11 +135,13 @@ class AppClient:
     def transport(self, action: str, **args: Any) -> Reply:
         return self.submit("live.transport", {"action": action, **args})
 
-    def state_take(self, only: list[str] | None = None) -> Reply:
-        return self.submit("state.take", {"only": only} if only else {})
+    def checkpoint_take(self, only: list[str] | None = None) -> Reply:
+        return self.submit("checkpoint.take", {"only": only} if only else {})
 
-    def state_put(self, state: dict[str, Any], only: list[str] | None = None) -> Reply:
-        return self.submit("state.put", {"state": state, **({"only": only} if only else {})})
+    def checkpoint_put(self, state: dict[str, Any], only: list[str] | None = None) -> Reply:
+        return self.submit("checkpoint.put", {"state": state, **({"only": only} if only else {})})
+
+    state_take, state_put = checkpoint_take, checkpoint_put  # their older names
 
     def sound_test_apply(self, name: str, **args: Any) -> Reply:
         return self.submit("sound_test.apply", {"name": name, **args})

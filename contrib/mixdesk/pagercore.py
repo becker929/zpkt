@@ -1,5 +1,5 @@
 """The pager's own decisions, apart from Live: which control of Live's factory MiniLab script does what (a table),
-loops and seeks, and a control's report. The rules that the app needs too (pages, pickup, compare states, the steps
+loops and seeks, and a control's report. The rules that the app needs too (pages, pickup, compare options, the steps
 layer) are in zpkt.ableton_live.inlive.minilab, which pager.py loads beside this file.
 
 pager.py runs inside Live and loads this file by path; it imports nothing, so tests import it as it is
@@ -24,7 +24,7 @@ FADER_ELEMENTS = ("volume_fader", "send_a_fader", "send_b_fader", "pan_fader")
 # One row per control the desk holds: (the factory script's element, the index in it or None for the element itself,
 # its role, and what the role acts on). Roles: "knob" and "fader" drive the armed page's control on that slot (a
 # fader picks up first), "toggle_pad" flips it, "page_pad" arms the page on that pad number (1-8), or, when the armed
-# page has a compare state on that pad (minilab.compare_state), asks the app to switch to it; "page_encoder" steps through
+# page has a compare option on that pad (minilab.compare_state), asks the app to switch to it; "page_encoder" steps through
 # the pages. pager.py grabs the controls in this order. Another controller, or a layer, is another table.
 HARDWARE = (
     tuple(("encoders_raw", k, "knob", f"k{k + 1}") for k in range(8))

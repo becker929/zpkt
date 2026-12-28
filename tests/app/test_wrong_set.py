@@ -31,7 +31,7 @@ MOVES = {
     "live.transport": {"action": "play"},
     "live.render_loop": {"out": "x.wav"},
     "live.save_set": {},  # names no set: refused by the guard before its own lab-only check
-    "state.put": {"state": {}},
+    "checkpoint.put": {"state": {}},
     "sound_test.apply": {"name": "ghost"},
 }
 

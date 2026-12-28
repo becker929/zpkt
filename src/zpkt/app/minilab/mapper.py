@@ -38,7 +38,7 @@ class ControlView:
 class PageView:
     name: str
     pad: int | None = None  # the bank-A pad (1-8) that arms it; None: the pager's default (its place)
-    compare: Mapping[str, int] = field(default_factory=dict)  # pad slot (b1-b8) -> the compare state it switches to
+    compare: Mapping[str, int] = field(default_factory=dict)  # pad slot (b1-b8) -> the compare option it switches to
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,7 @@ class View:
     match: bool = True
     hearing: str = "now"  # now, pin or ref
     driving: bool = True  # the desk's pager is reporting: the tempo layer steps aside (auto)
-    lit: str | None = None  # the pad slot of the armed page's compare state that is on now (derived), or None
+    lit: str | None = None  # the pad slot of the armed page's compare option that is on now (derived), or None
     steps: StepsView | None = None  # the steps layer, while the sequencer has a pattern in hand (else None)
 
     def cfg(self) -> dict[str, Any]:
@@ -230,7 +230,7 @@ def _toggle_pad(state: MapState, hit: Hit, view: View, slot: str) -> Result:
 
 
 def _page_pad(state: MapState, hit: Hit, view: View, pad: int) -> Result:
-    """A pad arms a page; on a page with compare states, a pad that holds one switches the mix to it instead."""
+    """A pad arms a page; on a page with compare options, a pad that holds one switches the mix to it instead."""
     if _pressed(hit) and rules.compare_state(view.cfg(), view.page, pad) is not None:
         return state, [Submit("page.compare", {"page": view.page, "slot": f"b{pad}"})]
     page = rules.page_for_pad(view.cfg(), pad, view.page) if _pressed(hit) else None

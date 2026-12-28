@@ -32,10 +32,10 @@ the command and a row.
 | Is sound getting from Live to the page? Which stretch breaks? | `zpkt app check-audio` (a 400 Hz test tone through every stage; `src/zpkt/app/README.md`, "Checking the sound's way") |
 | Read Live's meters as numbers (Main and tracks), keep and restore the transport | `zpkt.ableton_live.probe`: `meters`, `listen`, `hold`, `put_back`, `loop_play`; `db` turns a meter's 0..1 into dBFS by a measured table |
 | See whether Live's window shows sound, without a model | `zpkt.ableton_live.screenmeter`: `snapshot` twice (with sound, without), then `lit` |
-| Keep the whole mix (every fader, send, mute, device value) | `zpkt ableton_live state take NAME` (about 3 s) |
-| What changed since then? / Does Live match a recipe? | `zpkt ableton_live state diff NAME [OTHER]` (a recipe .json with a `"desk"` works) |
-| Put a kept mix (or a recipe's desk) back | `zpkt ableton_live state put NAME [--only TRACK]` |
-| Which mixes are kept for this set? | `zpkt ableton_live state ls` |
+| Keep the whole mix (every fader, send, mute, device value) | `zpkt ableton_live checkpoint take NAME` (about 3 s) |
+| What changed since then? / Does Live match a recipe? | `zpkt ableton_live checkpoint diff NAME [OTHER]` (a recipe .json with a `"desk"` works) |
+| Put a kept mix (or a recipe's desk) back | `zpkt ableton_live checkpoint put NAME [--only TRACK]` |
+| Which mixes are kept for this set? | `zpkt ableton_live checkpoint ls` |
 | What is this value: its range, unit, steps, default? | `zpkt ableton_live describe "TRACK/DEVICE/PARAM" ...` (state keys; one call for up to 32) |
 | What is selected in Live? | `zpkt ableton_live selection` (track, device and parameter as a state key) |
 | Will this page of controls work, and how does it land on the MiniLab? | `zpkt ableton_live page lint PAGE.json` (`zpkt.ableton_live.page`; contract `lib/contracts/page.schema.json`) |
@@ -211,7 +211,7 @@ zpkt ableton_live ping                                  # is the Remote Script l
 zpkt ableton_live exec --json "result = len(song.tracks)"   # LOM code (also --file, --stdin)
 zpkt ableton_live check [--expect SET] [--any-set]      # the session guard
 zpkt ableton_live save [--as NAME] [--state NAME]       # File > Save, wait for the file; a named copy; the mix state
-zpkt ableton_live state take|diff|put|ls NAME           # the mix state as data (README "Common asks")
+zpkt ableton_live checkpoint take|diff|put|ls NAME           # checkpoints: the whole mix, saved (README "Common asks")
 zpkt ableton_live describe KEY... | selection | page lint PAGE.json   # what the one interface's pages are built from
 zpkt ableton_live reset|clip create|device load/set/list   # build a set from the shell; `zpkt ableton_live surface apply` guesses units
 zpkt ableton_live export take.wav [--start 8 --length 32] [--mode Main] [--bits 24]

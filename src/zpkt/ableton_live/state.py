@@ -1,18 +1,18 @@
-"""The mix state of the open set as data: take it, compare it, put it back. The one model of "the whole mix at a
+"""Checkpoints: the whole mix of the open set, saved. Take one, compare it, put it back. The one model of "the whole mix at a
 moment" in zpkt: the mix desk's checkpoints are these files, and its history uses these keys.
 
-    zpkt ableton_live state take NAME            # every mixer and device value -> sets_dir/state/<set>/NAME.json
-    zpkt ableton_live state diff NAME [OTHER]    # NAME against Live now (or against OTHER); only what differs
-    zpkt ableton_live state put NAME [--only T]  # NAME's raw values back into Live, read back, exit 1 on a mismatch
-    zpkt ableton_live state ls                   # the states kept for the front set
+    zpkt ableton_live checkpoint take NAME            # every mixer and device value -> sets_dir/state/<set>/NAME.json
+    zpkt ableton_live checkpoint diff NAME [OTHER]    # NAME against Live now (or against OTHER); only what differs
+    zpkt ableton_live checkpoint put NAME [--only T]  # NAME's raw values back into Live, read back, exit 1 on a mismatch
+    zpkt ableton_live checkpoint ls                   # the checkpoints kept for the front set
 
 A state (State) holds, for every track, return and Main: volume, pan, sends (by return name), mute and solo, and every
 device's parameters (in chain order). Each value is a ShownRaw pair, as Live shows it and its raw value; `put` writes
 the raw value, which round-trips exactly on the same Live version. Reading is one LOM call per 8 tracks (about 3 s for
 a 33-track set); writing is one device and at most 16 parameters per call (zpkt.ableton_live.writes).
 
-NAME may also be a path to a state file, or to a mix desk recipe: JSON whose "desk" key (or top level) is the desk
-contract (zpkt.ableton_live.desk), read as a partial state.
+NAME may also be a path to a checkpoint's file, or to a mix desk recipe: JSON whose "desk" key (or top level) is the desk
+contract (zpkt.ableton_live.desk), read as a part of one.
 """
 
 from __future__ import annotations
@@ -362,12 +362,12 @@ def load_dict(data: dict[str, Any]) -> State:
     desk = data.get("desk", data)
     if "mixer" in desk:
         return from_desk(desk)
-    raise ValueError("neither a state nor a desk recipe")
+    raise ValueError("neither a checkpoint nor a desk recipe")
 
 
 def load(path: Path) -> State:
     if not path.exists():
-        raise FileNotFoundError(f"no state {path}")
+        raise FileNotFoundError(f"no checkpoint {path}")
     try:
         return load_dict(json.loads(path.read_text()))
     except ValueError as exc:

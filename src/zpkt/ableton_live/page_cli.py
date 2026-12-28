@@ -96,7 +96,7 @@ def page_lint(
         )
     except LiveError as exc:
         fail(str(exc))
-    P.fill(page, found)  # compare states take what they leave out from the mix as it is now
+    P.fill(page, found)  # compare options take what they leave out from the mix as it is now
     problems = P.lint(page, found, missing)
     hardware = P.assign(page, found)
     names = P.labels(page, found)

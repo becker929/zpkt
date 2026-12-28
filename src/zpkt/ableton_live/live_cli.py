@@ -253,12 +253,15 @@ def reopen(
 @app.command()
 def save(
     as_: str = typer.Option(None, "--as", help="Also keep a copy as sets_dir/<AS>.als (refuses to replace one)."),
-    state: str = typer.Option(None, "--state", help="Also take the mix state as NAME (see `zpkt ableton_live state`)."),
+    checkpoint: str = typer.Option(
+        None, "--checkpoint", help="Also take a checkpoint called NAME (see `zpkt ableton_live checkpoint`)."
+    ),
+    state: str = typer.Option(None, "--state", hidden=True, help="The older name of --checkpoint."),
     host: str = HOST,
     port: int | None = PORT,
     direct: bool = DIRECT,
 ) -> None:
-    """File > Save Live Set on the front set and wait for its file; optionally keep a named copy and its state."""
+    """File > Save Live Set on the front set and wait for its file; optionally keep a named copy and a checkpoint."""
     from zpkt.ableton_live import session
     from zpkt.ableton_live import state as S
 
@@ -270,13 +273,14 @@ def save(
     print(f"{'saved' if wrote else 'nothing to save in'} {config.rig().set_path(name)}")
     if as_:
         print(f"copy {session.copy_set(name, as_)}")
-    if state:
+    checkpoint = checkpoint or state
+    if checkpoint:
         p = S.save(
             S.take(connect(LiveClient, host, port, changes=False, direct=direct, keep=True)),
-            S.path_for(name, state),
+            S.path_for(name, checkpoint),
             name,
         )
-        print(f"state {p}")
+        print(f"checkpoint {p}")
 
 
 from zpkt.ableton_live import edit_cli, page_cli, state_cli  # noqa: E402

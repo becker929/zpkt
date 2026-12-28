@@ -37,7 +37,7 @@
     },
     "LayoutCompare": {
       "additionalProperties": false,
-      "description": "The page's compare states as the shell draws and derives them.",
+      "description": "The page's compare options as the shell draws and derives them.",
       "properties": {
         "name": {
           "description": "What is compared: the spec's name, else the page's title.",
@@ -422,7 +422,7 @@
             }
           ],
           "default": null,
-          "description": "The compare state this pad switches to (its place in `compare.states`).",
+          "description": "The compare option this pad switches to (its place in `compare.states`).",
           "title": "State"
         }
       },
@@ -561,7 +561,7 @@
         }
       ],
       "default": null,
-      "description": "The states on the pads; None when the page has none."
+      "description": "The options on the pads; None when the page has none."
     },
     "minilab": {
       "items": {

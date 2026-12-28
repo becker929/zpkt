@@ -23,7 +23,7 @@ def usage_of(args: list[str]) -> str:
     return result.output
 
 
-@pytest.mark.parametrize("word", ["state", "describe"])
+@pytest.mark.parametrize("word", ["checkpoint", "describe"])
 def test_live_help_says_zpkt_live_once(word):
     out = usage_of([word])
     assert "Usage: zpkt ableton_live " + word in out
@@ -33,11 +33,11 @@ def test_hands_own_commands_keep_their_path():
     assert "Usage: zpkt ableton_live als" in usage_of(["als"])
 
 
-def test_state_and_als_reads_take_json():
+def test_checkpoint_and_als_reads_take_json():
     for words in (
-        ["state", "ls"],
-        ["state", "diff"],
-        ["state", "take"],
+        ["checkpoint", "ls"],
+        ["checkpoint", "diff"],
+        ["checkpoint", "take"],
         ["als", "check"],
         ["als", "params"],
         ["als", "mix"],

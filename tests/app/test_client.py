@@ -40,12 +40,12 @@ def test_each_named_job_has_a_method(app_env, api):
     assert c.run("result = 2 + 2")[1]["reply"]["result"] == 4
     assert c.set_tempo(111.0)[0] == 200
     assert c.transport("play")[0] == 200
-    assert c.state_take()[0] == 200
+    assert c.checkpoint_take()[0] == 200
     assert c.describe(["Kick bus/volume"])[1]["ok"]
     assert c.render_loop("x.mp3")[0] == 409  # a refusal is a status, not an exception
     assert c.sound_test_apply("ghost")[0] == 409 == c.page_apply("ghost")[0]
-    _, state = c.state_take()
-    assert c.state_put(state["state"])[0] == 200
+    _, state = c.checkpoint_take()
+    assert c.checkpoint_put(state["state"])[0] == 200
 
 
 def test_a_wrong_token_is_a_message_that_says_what_to_do(api):
