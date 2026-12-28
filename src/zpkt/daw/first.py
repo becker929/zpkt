@@ -181,6 +181,11 @@ def place(before: Project, after: Project) -> Place | None:
         if midi[0] != midi[1]:
             spans += _notes(midi[0], midi[1])
         one, other = _envelopes(old), _envelopes(track)
+        for what in ("volume", "pan", "on"):  # a fader that gets an envelope stood still until now
+            name = f"mixer {what}"
+            if name in {*one} ^ {*other}:
+                one.setdefault(name, [[0.0, old[what]]])
+                other.setdefault(name, [[0.0, track[what]]])
         if {*one} != {*other} or _rest(old) != _rest(track):
             everywhere.append(track)
             begins += [beat for what in {*other} - {*one} if (beat := _leaves(other[what])) is not None]
@@ -378,6 +383,8 @@ class First:
                 for end, sound in zip(ends, [begin(end) for end in ends], strict=True):
                     yield [piece[:, at - self.begin : end - self.begin] for piece in made(sound)]
                     at = end
+                for listening in _listening(self._opened_as):
+                    listening.settles = True
                 for end in more:
                     if self._join([piece[:, self.first - self.begin : end - self.begin] for piece in made(begin(end))]):
                         break

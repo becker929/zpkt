@@ -141,7 +141,14 @@ def test_a_mark_is_left_where_the_edit_began(song: Project, house: keep.House, m
             with monkeypatch.context() as patch:
                 patch.setattr(seat, "_start", lambda *a, start=start, told=told: (told.append(a[2]), start(*a)))
                 got = seat.listen(
-                    {**asked, "begin": begin, "heed": begin, "until": until, "piece": tried[:, begin:until]}
+                    {
+                        **asked,
+                        "begin": begin,
+                        "heed": begin,
+                        "until": until,
+                        "piece": tried[:, begin:until],
+                        "settle": False,
+                    }
                 )
             seat.hush()
             assert got is not None and told[0]["from_mark"]
@@ -164,7 +171,9 @@ def test_a_mark_is_left_where_the_edit_began(song: Project, house: keep.House, m
         (["noise: cut 20 21"], ["noise: cut 20 21", "noise: copy 0 1 to 40"], (40, 41, False)),
         (["noise.volume=-3dB"], ["noise.volume=-3dB"], None),
         ([], ["keys.volume=-3dB"], (0, 80, True)),
-        ([], ["noise.volume@ 0:0dB 24:0dB 24:-6dB"], (24, 80, True)),
+        ([], ["noise.volume@ 0:0dB 24:0dB 24:-6dB"], (24, 80, False)),
+        ([], ["noise.volume@ 0:0dB 24:0dB 24:-6dB 28:-6dB 28:0dB"], (24, 28, False)),  # it stood at 0 dB before
+        ([], ["noise.volume@ 0:-1dB"], (0, 80, False)),
         (["noise.volume@ 0:0dB 24:0dB 24:-6dB"], ["noise.volume@ 0:0dB 24:0dB 24:-6dB 40:-6dB 48:0dB"], (40, 80, False)),
     ],
 )  # fmt: skip
