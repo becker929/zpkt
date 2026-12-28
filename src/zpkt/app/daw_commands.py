@@ -1,0 +1,168 @@
+"""The DAW of our own (zpkt.daw) as commands on the bus: `daw.render` and `daw.edit`.
+
+Anthony, 27 December 2026: "we don't go to Live by default. We build inside our own daw by default going forward."
+These two are how an agent does that from the app: it renders a project's tracks in the engine, and it edits the
+project a line at a time (zpkt.daw.edits). Neither touches Live: a render here never sends a stage to Live (a stage
+only Live can make, and that is not in the cache, is named in the reply instead), and an edit changes the project's
+own file, never the Live set it came from. Both are makes (zpkt.app.effects).
+
+Every file a render makes is measured and written to the audio log (zpkt.daw.logbook), under the set the project
+came from and the fingerprint of the job that made it, so `audio.known` answers for it afterwards.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+from zpkt.app import effects
+from zpkt.app.bus import BadRequest, Bus, Command, Reply
+from zpkt.daw import cli as daw_cli
+from zpkt.daw import edits, logbook, plan, runs, substitute, tidy, trust
+from zpkt.daw.model import Project, ProjectError
+from zpkt.daw.render import NeedsLive, Render
+
+if TYPE_CHECKING:
+    from zpkt.app.desk import Desk
+
+MOST_TRACKS = 4  # files a call, as a bounce
+BEATS_PER_BAR = logbook.BEATS_PER_BAR
+ONE = threading.Lock()  # one engine job of the app's at a time: a render uses every core, an edit saves the project
+
+
+def the_project(desk: Desk, args: Mapping[str, Any]) -> Project:
+    """The project asked for by name or folder; with none named, the one that came from the set the desk is on."""
+    key = args.get("project")
+    known = runs.projects()
+    if key is None:
+        on = str(desk.settings.set_name or "")
+        mine = [name for name, folder in known.items() if on and _from_set(folder / "project.json", on)]
+        if len(mine) != 1:
+            raise BadRequest(
+                f"name the 'project': {len(mine)} projects came from the set {on!r}; "
+                f"the projects are {', '.join(sorted(known)) or '(none: zpkt daw import SET)'}"
+            )
+        key = mine[0]
+    try:
+        return daw_cli._current(str(key))
+    except KeyError as exc:
+        raise BadRequest(str(exc.args[0])) from None
+
+
+def _from_set(file: Any, set_name: str) -> bool:
+    try:
+        return logbook.set_name(Project.load(file.parent)) == set_name
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def the_span(args: Mapping[str, Any], project: Project) -> tuple[float, float | None]:
+    """`bars`: [first, last], whole bars from 1 with both included, as a bounce's; none is the whole song."""
+    bars = args.get("bars")
+    if bars is None or bars == "song":
+        return 0.0, None
+    ok = isinstance(bars, list) and len(bars) == 2 and all(isinstance(b, int) and not isinstance(b, bool) for b in bars)
+    if not ok or bars[0] < 1 or bars[1] < bars[0]:
+        raise BadRequest("'bars' is \"song\" or [first, last]: whole bars counted from 1, both included")
+    return (bars[0] - 1) * BEATS_PER_BAR, min(bars[1] * BEATS_PER_BAR, max(project.end_beat(), BEATS_PER_BAR))
+
+
+def the_lines(args: Mapping[str, Any], key: str) -> list[str]:
+    lines = args.get(key) or []
+    if isinstance(lines, str):
+        lines = [lines]
+    if not isinstance(lines, list) or not all(isinstance(line, str) and line.strip() for line in lines):
+        raise BadRequest(f'\'{key}\' is a list of edit lines, such as "Hats.volume=-6dB" or "Hats: move 16 32 to 48"')
+    return [line.strip() for line in lines]
+
+
+def daw_render(desk: Desk, cmd: Command) -> Reply:
+    args = cmd.args
+    what = args.get("what", "Main")
+    names = ["Main" if n == "mix" else n for n in ([what] if isinstance(what, str) else list(what or []))]
+    if not names or len(names) > MOST_TRACKS or not all(isinstance(n, str) for n in names):
+        raise BadRequest(f"'what' is \"mix\", a track's name, or a list of up to {MOST_TRACKS} names")
+    lines = the_lines(args, "edits")
+    with ONE:
+        project = the_project(desk, args)
+        if args.get("substitutes"):
+            project = substitute.applied(project)
+        try:
+            variant = edits.apply(project, lines) if lines else project
+            for name in names:
+                variant.track(name)
+        except (ProjectError, KeyError, ValueError) as exc:
+            return 422, {"ok": False, "error": str(exc.args[0] if exc.args else exc)}
+        start, end = the_span(args, project)
+        plan.use_trust(trust.trusted())
+        asked = {"tracks": names, "start": start, "end": end, "live": False, "by": "app", "edits": lines}
+        with runs.Run(project, "render", asked) as run:
+            run.echo = False
+            render = Render(variant, start, end, log=run.log, whole=True, merge=not args.get("substitutes"))
+            try:
+                done = render.run(names)
+            except NeedsLive as exc:
+                needs = sorted({str(job["track_name"]) for job in exc.jobs})
+                run.result(needs_live=needs)
+                return 409, {
+                    "ok": False,
+                    "project": project.data["name"],
+                    "needs_live": needs,
+                    "error": f"{len(exc.jobs)} stage(s) are only Live's and not in the cache ({', '.join(needs[:8])}): "
+                    "nothing was sent to Live. Ask for tracks that need none, pass `substitutes: true` when the "
+                    "project has stand-ins, or use bounce_audio when the person wants Live's own render.",
+                }
+            except ProjectError as exc:
+                return 422, {"ok": False, "project": project.data["name"], "error": str(exc)}
+            files = []
+            for name, path in done["files"].items():
+                sheet = logbook.rendered(
+                    project, name, path, done["fingerprints"][name], render.asked_start, render.asked_end
+                )
+                files.append({"what": name, "file": str(path), "bars": logbook.bars(start, render.asked_end), **sheet})
+            counts = done["counts"]
+            run.result(files={f["what"]: f for f in files}, counts=counts, seconds=done["seconds"])
+            tidy.trim_cache(project)
+            tidy.trim_fast()
+    return 200, {
+        "ok": True,
+        "project": project.data["name"],
+        "by": "the engine (zpkt.daw); Live was not used",
+        "files": files,
+        "seconds": done["seconds"],
+        "jobs": counts["jobs"],
+        "from_cache": counts["cached"],
+        **({"edits": lines, "kept": False} if lines else {}),
+    }
+
+
+def daw_edit(desk: Desk, cmd: Command) -> Reply:
+    lines = the_lines(cmd.args, "lines")
+    if not lines:
+        raise BadRequest("'lines' needs at least one edit line")
+    with ONE:
+        project = the_project(desk, cmd.args)
+        try:
+            edits.apply(project, lines)  # the whole batch is tried on a copy first: a bad line keeps nothing
+            edits.keep(project, lines)
+        except (ProjectError, KeyError, ValueError) as exc:
+            return 422, {"ok": False, "error": str(exc.args[0] if exc.args else exc), "kept": 0}
+    return 200, {
+        "ok": True,
+        "project": project.data["name"],
+        "kept": len(lines),
+        "edits": list(project.data.get("edits", [])),
+        "note": "kept in the project; the Live set is as it was (`zpkt daw export-set` writes a set with the edits)",
+    }
+
+
+def register(bus: Bus, desk: Desk) -> None:
+    """Put the engine's commands on the bus. Neither touches Live."""
+    for kind, handler in (("daw.render", daw_render), ("daw.edit", daw_edit)):
+
+        def run(cmd: Command, handler: Any = handler) -> Reply:
+            reply: Reply = handler(desk, cmd)
+            return reply
+
+        effects.register(bus, kind, run, touches_live=False)

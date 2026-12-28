@@ -280,6 +280,23 @@ Five variants of the whole HW003 drums song took 105 s (61 jobs, 19 Live stages,
 exports of 28 s and somebody to make each edit. Checked against Live: with Collage switched off in both, our Main
 is -75.9 dB from Live's.
 
+### From the app (`zpkt.app.daw_commands`)
+
+The app's agent renders and edits here by default (Anthony, 27 December 2026: "we don't go to Live by default"). It
+has two tools, both commands on the app's bus and both makes, so it needs no tap: `daw_render` (`daw.render`)
+renders the mix or up to four tracks of a project over a range of bars in the engine and never sends a stage to
+Live (a stage only Live can make that is not in the cache comes back as `needs_live`, status 409), with `edits`
+tried for that render only; `daw_edit` (`daw.edit`) keeps edit lines in the project, the whole batch or none. Each
+file a render makes is measured into the audio log (`logbook.rendered`), so `audio_known` answers for it. The
+project is the one named, or the one that came from the set the desk is on. `bounce_audio` and `change_live` stay
+for when the person asks for Live.
+
+Still to do there: the app's own renders that are not the agent's (the round strip, the timeline's bounces, the
+audio checks and the song build all bounce in Live through `bounce_commands`) have no engine path yet; `daw_render`
+has no "loop" or "clips" range and no way to let Live make the stages only it can (`zpkt daw render
+--ableton-live` does); an edit cannot be taken back one at a time from the app (`zpkt daw set PROJECT --clear`
+drops them all); and the agent cannot import a set or write one back (`zpkt daw import`, `zpkt daw export-set`).
+
 ## How fast, how close (HW003 drums, the whole song: 132 s of audio, 13 Live stages)
 
 | | Time | Against Live's own export of Main |

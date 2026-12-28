@@ -44,6 +44,8 @@ READS = {
     "steps.tracks",
 }
 MAKES = {
+    "daw.render",
+    "daw.edit",
     "ability.remove",
     "history.checkpoint",
     "monitor.pin",

@@ -114,7 +114,7 @@ def test_an_ability_is_a_tool_with_its_documentation_and_schema(asked):
     listed = {t.name: t for t in asked.ask.gate.tools()}
     assert list(listed) == [
         "make_page", "read_state", "read_measurement", "bounce_audio", "audio_known", "measure_audio", "midi_notes", "tidy_midi", "split_words",
-        "projects", "open_project", "change_live", "propose_live", "timeline", "ability_double_tempo", "ability_read_tempo", "ability_set_tempo",
+        "projects", "open_project", "change_live", "propose_live", "timeline", "daw_render", "daw_edit", "ability_double_tempo", "ability_read_tempo", "ability_set_tempo",
     ]  # fmt: skip
     tool = listed["ability_set_tempo"]
     assert tool.kind == "ability.run" and tool.description.splitlines() == [

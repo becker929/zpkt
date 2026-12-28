@@ -36,6 +36,7 @@ from zpkt.app import (
     change,
     clipview,
     collage_commands,
+    daw_commands,
     deskstate,
     history,
     jobs,
@@ -316,6 +317,7 @@ class Desk:
         moves_commands.register(bus, self)
         projects.register(bus, self)
         bounce_commands.register(bus, self)
+        daw_commands.register(bus, self)
         line_commands.register(bus, self)
         clipview.register(bus, self)
         tidy_commands.register(bus, self)

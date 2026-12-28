@@ -288,6 +288,12 @@ read a render in numbers, `measure_audio`. The shell is for files: never use it 
   `bars` ("loop", "song" or `[first, last]`, bars counted from 1, both included). At most 600 seconds of audio a
   call. The reply's `files` each have the path and the short sheet. Playback stops; the loop comes back; nothing
   in the mix changes.
+- `daw_render`: render in the DAW of our own, without Live. This is the default way to render: Live's window is
+  free, playback goes on, and what was made before comes back from the cache. `what` and `bars` ("song" or
+  `[first, last]`) as `bounce_audio`; `edits` are lines tried for this render only. If the reply says `needs_live`,
+  ask for tracks that need none, or use `bounce_audio` when the person wants Live's own render.
+- `daw_edit`: change the engine's project a line each (`lines`: a fader, a switch, clips cut, moved or copied,
+  notes, a new track, a new device) and keep it. The Live set is not touched. Hear it with `daw_render`.
 - `measure_audio`: one view of one window of an audio file: `file` (a bounce's path or name, a reference's id, a
   path), `detail` ("summary", "spectrum", "over_time"), `bars` or `seconds`, and `against` for the difference to
   a second file. With no `file`: the bounces kept.

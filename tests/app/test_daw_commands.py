@@ -1,0 +1,69 @@
+"""The DAW of our own as two agent tools: a render in the engine and an edit of a project, neither through Live."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from tests.app.test_ask_tools import call
+from tests.daw.test_liveset import a_set
+from zpkt.audio import audiolog
+from zpkt.daw import importer, plan, runs
+from zpkt.daw.model import Project
+
+
+@pytest.fixture()
+def song(asked, tmp_path: Path) -> Project:
+    source, _wav = a_set(tmp_path)
+    project = importer.from_als(source, tmp_path / "proj")
+    runs.register(project)
+    yield project
+    plan.use_trust(None)
+
+
+def level(file: str) -> float:
+    return float(np.abs(sf.read(file)[0]).max())
+
+
+def test_an_agent_renders_in_the_engine_and_the_measurement_is_in_the_audio_log(asked, song: Project) -> None:
+    said_before = len(asked.rig.live.calls)
+    code, reply = call(asked, "daw_render", {"project": "song", "what": "au", "bars": [1, 1]})
+    assert code == 200 and reply["ok"] and "Live was not used" in reply["by"]
+    (made,) = reply["files"]
+    assert made["what"] == "au" and made["bars"] == [1.0, 1.0] and Path(made["file"]).is_file()
+    assert "lufs" in made and "peak_db" in made  # the short sheet, as a bounce's
+    log = audiolog.AudioLog(runs.config.rig().data_dir / audiolog.FILE)
+    assert [what for what, *_rest in log.whats("song")] == ["au"]  # the measurement is in the audio log
+    # edits given to a render are tried and not kept
+    loud = level(made["file"])
+    code, quiet = call(
+        asked, "daw_render", {"project": "song", "what": "au", "bars": [1, 1], "edits": ["au.volume=-6dB"]}
+    )
+    assert code == 200 and quiet["kept"] is False
+    assert level(quiet["files"][0]["file"]) == pytest.approx(loud * 10 ** (-6 / 20), rel=1e-3)
+    assert Project.load(song.dir).data.get("edits", []) == []
+    # a track only Live can play is named, and nothing is sent to Live
+    code, no = call(asked, "daw_render", {"project": "song", "what": "mix"})
+    assert code == 409 and "mi" in no["needs_live"] and "nothing was sent to Live" in no["error"]
+    code, no = call(asked, "daw_render", {"project": "song", "what": "nope"})
+    assert code == 422
+    code, no = call(asked, "daw_render", {"what": "au"})  # the desk's set has no project
+    assert code == 400 and "name the 'project'" in no["error"]
+    assert len(asked.rig.live.calls) == said_before  # nothing was said to Live in all of this
+
+
+def test_an_agent_edits_the_project_and_the_set_stays_as_it_was(asked, song: Project) -> None:
+    source = Path(song.data["source"]["als"])
+    before = source.read_bytes()
+    code, reply = call(asked, "daw_edit", {"project": "song", "lines": ["au.volume=-6dB", "au: cut 1 2"]})
+    assert code == 200 and reply["kept"] == 2 and reply["edits"] == ["au.volume=-6dB", "au: cut 1 2"]
+    kept = Project.load(song.dir)
+    assert kept.track("au")["volume"] == pytest.approx(10 ** (-6 / 20)) and len(kept.track("au")["clips"]) == 2
+    code, reply = call(asked, "daw_edit", {"project": "song", "lines": ["au.pan=0.5", "nope.volume=-6dB"]})
+    assert code == 422 and reply["kept"] == 0  # a wrong line keeps nothing of its batch
+    assert Project.load(song.dir).data["edits"] == ["au.volume=-6dB", "au: cut 1 2"]
+    assert source.read_bytes() == before
+    assert call(asked, "daw_edit", {"project": "song", "lines": []})[0] == 400
