@@ -292,7 +292,7 @@ read a render in numbers, `measure_audio`. The shell is for files: never use it 
   free, playback goes on, and what was made before comes back from the cache. `what` and `bars` ("song" or
   `[first, last]`) as `bounce_audio`; `edits` are lines tried for this render only. If the reply says `needs_live`,
   ask for tracks that need none, or use `bounce_audio` when the person wants Live's own render. After an edit the
-  person sees a player with the edited bars while the render still runs, so do not post those bars again.
+  person gets a player with the edited bars at once, so do not post those bars again.
 - `daw_edit`: change a `zpkt daw` project a line each (`lines`: a fader, a switch, clips cut, moved or copied,
   notes, a new track, a new device) and keep it. The Live set is not touched. Hear it with `daw_render`.
 - `measure_audio`: one view of one window of an audio file: `file` (a bounce's path or name, a reference's id, a

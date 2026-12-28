@@ -13,9 +13,10 @@ came from and the fingerprint of the job that made it, so `audio.known` answers 
 from __future__ import annotations
 
 import contextlib
+import logging
 import math
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from zpkt.app import effects
@@ -29,8 +30,10 @@ from zpkt.daw.render import NeedsLive, Render
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk
 
+log = logging.getLogger(__name__)
 MOST_TRACKS = 4  # files a call, as a bounce
 BEATS_PER_BAR = logbook.BEATS_PER_BAR
+stood_in: dict[str, bool] = {}  # by its folder, whether the last render of a project had stand-ins for Live's devices
 ONE = threading.Lock()  # one `zpkt daw` job of the app's at a time: a render uses every core, an edit saves the project
 
 
@@ -80,6 +83,26 @@ def the_lines(args: Mapping[str, Any], key: str) -> list[str]:
     return [line.strip() for line in lines]
 
 
+def play_edited(
+    cmd: Command,
+    render: Render,
+    name: str,
+    say: Callable[[str], None],
+    *,
+    saved: Project | None = None,
+    before: Project | None = None,
+) -> None:
+    """Give the chat a player with the edited bars of this track (`first.hear`), while the song is still to be made."""
+    house = keep.house()
+    if house is None or cmd.tell is None:
+        return
+    for heard in first.hear(render, house, [name], say, saved=saved, before=before, apart=True):
+        bars = f"bars {int(heard.begin // BEATS_PER_BAR) + 1} to {math.ceil(heard.end / BEATS_PER_BAR)}"
+        of = "" if heard.name == "Main" else f"{heard.name}, "
+        with contextlib.suppress(OSError, Refused):  # a chat that is gone does not stop the render
+            cmd.tell({"type": "heard", "file": str(heard.file), "name": f"The edited place: {of}{bars}"})
+
+
 def daw_render(desk: Desk, cmd: Command) -> Reply:
     args = cmd.args
     what = args.get("what", "Main")
@@ -107,14 +130,9 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
             keep.prover.make_way()
             merge = not args.get("substitutes")
             render = Render(variant, start, end, log=run.log, whole=True, merge=merge, quick=quick)
-            house = keep.house()
-            if quick and house is not None and cmd.tell is not None:  # the chat plays the edited bars meanwhile
-                for sooner in first.hear(render, house, names[:1], run.log, saved=project, apart=True):
-                    last = math.ceil(sooner.end / BEATS_PER_BAR)
-                    bars = f"bars {int(sooner.begin // BEATS_PER_BAR) + 1} to {last}"
-                    of = "" if sooner.name == "Main" else f"{sooner.name}, "
-                    with contextlib.suppress(OSError, Refused):  # a chat that is gone does not stop the render
-                        cmd.tell({"type": "heard", "file": str(sooner.file), "name": f"The edited place: {of}{bars}"})
+            stood_in[str(project.dir)] = bool(args.get("substitutes"))
+            if quick:
+                play_edited(cmd, render, names[0], run.log, saved=project)
             try:
                 done = render.run(names)
             except NeedsLive as exc:
@@ -172,9 +190,20 @@ def daw_edit(desk: Desk, cmd: Command) -> Reply:
         project = the_project(desk, cmd.args)
         try:
             edits.apply(project, lines)  # the whole batch is tried on a copy first: a bad line keeps nothing
+            before = edits.apply(project, [])
             edits.keep(project, lines)
         except (ProjectError, KeyError, ValueError) as exc:
             return 422, {"ok": False, "error": str(exc.args[0] if exc.args else exc), "kept": 0}
+        stands_in = stood_in.get(str(project.dir))
+        if stands_in is not None:  # it was rendered since the app started, so its plug-ins are open: heard at once
+            try:
+                keep.prover.make_way()
+                plan.use_trust(trust.trusted())
+                was, now = (substitute.applied(p) if stands_in else p for p in (before, project))
+                render = Render(now, whole=True, merge=not stands_in, quick=True)
+                play_edited(cmd, render, "Main", log.info, before=was)
+            except Exception:  # the edit is kept all the same
+                log.warning("app: the edited place could not be played", exc_info=True)
     return 200, {
         "ok": True,
         "project": project.data["name"],
