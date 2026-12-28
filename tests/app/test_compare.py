@@ -222,7 +222,7 @@ def test_the_same_pad_on_the_minilab_switches_the_state_as_the_minilab(rig):
     assert wait_for(lambda: any(e.get("compare") for e in rig.desk.history.entries))
     entry = next(e for e in rig.desk.history.entries if e.get("compare"))
     assert entry["who"] == "minilab" and entry["compare"]["to"] == "hotter" and entry["compare"]["from"] == "as it is"
-    assert raw(rig, VOL) == pytest.approx(0.8)
+    assert wait_for(lambda: abs(raw(rig, VOL) - 0.8) < 1e-6)  # History has the switch just before Live does
     assert rig.state()["page"] == page  # the pad switched the state: it did not arm another page
     settled(rig, VOL, 0.8)
     assert on(rig, page_id) == "hotter"
