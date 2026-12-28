@@ -8,6 +8,6 @@ feedback (display, LEDs, knob rings) it gets back.
     ports.py     the MIDI port: mido and rtmidi, and a fake for tests
     latency.py   the knob-to-Live timings the later rig gate reads
 
-The rules that the pager in Live follows too (pages, pickup, compare options, the steps layer) are in
+The rules that the MiniLab link in Live follows too (pages, pickup, compare options, the steps layer) are in
 zpkt.ableton_live.inlive.minilab. The adapter that runs all this is zpkt.app.adapters.midi. It is off unless you ask for it (`zpkt app --adapters web,midi`).
 """

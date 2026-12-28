@@ -69,7 +69,7 @@
 {"kind": "render.measure", "who": "agent", "args": {"file": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw8/test_measure_gives_one_view_of0/renders/bounce/20261128-105202-mix-bars-1-8.wav", "detail": "over_time"}}
 {"kind": "page.make", "who": "you", "args": {"spec": {"title": "Kick: hotter?", "groups": [{"name": "Kick", "controls": [{"target": "Kick bus/volume", "label": "Level"}, {"target": "Kick bus/desk EQ/1 Gain A", "label": "Sub"}]}], "compare": {"name": "Kick", "states": [{"name": "as it is"}, {"name": "hotter", "writes": [{"target": "Kick bus/volume", "to": 0.8}, {"target": "Kick bus/desk EQ/1 Gain A", "to": 0.7}]}, {"name": "drier", "writes": [{"target": "Kick bus/desk Glue/Dry/Wet", "to": 0.2}]}]}}}}
 {"kind": "transport", "who": "you", "args": {"action": "seek", "beat": 152.0}}
-{"kind": "pager.restart", "who": "you", "args": {}}
+{"kind": "minilab_link.restart", "who": "you", "args": {}}
 {"kind": "page.arm", "who": "you", "args": {"page": 0}}
 {"kind": "page.compare", "who": "minilab", "args": {"page": 12, "slot": "b7"}}
 {"kind": "render.measure", "who": "agent", "args": {"file": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw8/test_measure_against_a_second_0/renders/bounce/20261128-105204-kick-bus-bars-1-8.wav", "against": "/private/var/folders/5c/b9ldz6tn50b467dhz8hf36hh0000gn/T/pytest-of-anthonybecker/pytest-3556/popen-gw8/test_measure_against_a_second_0/renders/bounce/20261128-105204-mix-bars-1-8.wav", "bars": [1, 4]}}

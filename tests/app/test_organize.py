@@ -137,7 +137,7 @@ def test_archive_all_empties_the_desk_and_the_pager_and_restore_all_brings_them_
     code, reply = rig.command("page.organize", {"action": "archive_all"})
     assert code == 200 and all(u["archived"] for u in reply["units"]) and [u["id"] for u in reply["units"]] == before
     assert rig.get("/api/desk")[1]["pages"] == [] and rig.state()["values"] == {}
-    assert rig.desk.call("len(m.DESK.cfg['pages'])") == 0  # the pager in Live holds no page: no pad arms one
+    assert rig.desk.call("len(m.DESK.cfg['pages'])") == 0  # the MiniLab link in Live holds no page: no pad arms one
     assert rig.command("transport", {"action": "play"})[0] == 200  # the app goes on working with an empty desk
     assert rig.command("arrangement.read")[0] == 200 and rig.desk.history.entries == []
     code, reply = rig.command("page.organize", {"action": "restore_all"})

@@ -65,7 +65,7 @@ from zpkt.audio.levels import rms_to_db
 
 START_CHECKPOINT_H = 12  # a start makes a "start-..." checkpoint unless the desk made one this recently
 SUPERVISE_S = 5.0
-STALE_RETRY_S = 30.0  # after a pager reload that did not help, wait this long before trying again
+STALE_RETRY_S = 30.0  # after a MiniLab link reload that did not help, wait this long before trying again
 NO_MINILAB = "no MiniLab 3 in Live"
 METER_KEY = "Main/zpkt desk meter"  # the history's key for the spectrum's device being on Main (no parameter of Live's)
 DEFAULT_BPM = 120.0  # a set whose sources.json names no "bpm" (or ZPKT_DESK_BPM) is taken to play at this tempo
@@ -138,7 +138,7 @@ class Settings:
     set_name: str
     viz_dir: Path  # analysis.json and the WAVs analyze.py wrote
     http_port: int
-    udp_port: int  # the pager's datagrams
+    udp_port: int  # the MiniLab link's datagrams
     meter_port: int  # the Max for Live meter's OSC
     live_port: int | None  # the Remote Script's port; None is the rig's
     history_dir: Path
@@ -280,7 +280,7 @@ class Desk:
         self.collage_seen: tuple[float, Any] | None = None  # (when, the lanes as last read): collage_commands.seen
         self._meter_tool: Any = None
         self._ensured = self._started = False  # the supervisor's: monitor tracks made, start checkpoint taken
-        self._stale_reload_at = 0.0  # when the supervisor last reloaded a pager Live raised from
+        self._stale_reload_at = 0.0  # when the supervisor last reloaded a MiniLab link Live raised from
         # when a person last used a page through the tailnet (the phone): a monkey test yields to it (contrib/monkey)
         self.person_at = 0.0
         self.monkey = monkey.Monkey()  # what a monkey test is doing, for the pages' strip (zpkt.app.monkey)
@@ -395,7 +395,7 @@ class Desk:
 
     # ---- Live ------------------------------------------------------------------------------------------------------
     def call(self, expr: str) -> Any:
-        """An expression on the pager's desk in Live (None when no pager runs)."""
+        """An expression on the MiniLab link's desk in Live (None when no MiniLab link runs)."""
         return desk_pager.call(self.conn, expr)
 
     def raw_pages(self) -> list[dict[str, Any]]:
@@ -420,7 +420,7 @@ class Desk:
 
     def use_song(self, name: str) -> None:
         """Move the desk onto another set Live has just opened or saved (zpkt.app.songs): that set's History,
-        checkpoints, surfaces and Pages, the wrong-set guard held to it, the pager and the page loaded again."""
+        checkpoints, surfaces and Pages, the wrong-set guard held to it, the MiniLab link and the page loaded again."""
         settings = self.settings.for_song(name)
         stream = changes.Stream(settings.changes_file) if settings.changes_file else None
         hist = history.History(
@@ -455,7 +455,7 @@ class Desk:
         return self.settings.pages_dir or live_page.folder(self.settings.set_name)
 
     def cfg(self) -> dict[str, Any]:
-        """The desk's pages as the page, the pager in Live and the MiniLab use them: the raw pages in the person's
+        """The desk's pages as the page, the MiniLab link in Live and the MiniLab use them: the raw pages in the person's
         order, without the archived ones (organize.arrange)."""
         d = json.loads(self.settings.desk_file.read_text())
         d["pages"] = organize.arrange(self.raw_pages(), organize.read(self.pages_dir()))
@@ -466,13 +466,13 @@ class Desk:
 
     def start_pager(self) -> dict[str, Any]:
         snap: dict[str, Any] = desk_pager.start(self.conn, self.settings.pager_file, self.cfg(), self.settings.udp_port)
-        self.steps_hand.restarted()  # a pager loaded afresh shows no steps: it is told the focus again
+        self.steps_hand.restarted()  # a MiniLab link loaded afresh shows no steps: it is told the focus again
         return snap
 
     def arrangement(self, fresh: bool = False) -> dict[str, Any]:
         """The song as it lies in Live's Arrangement: tracks (each with whether it takes MIDI and plays a Drum
-        Rack), their clips as regions, the locators (deskstate.arrangement_view). One short read through the pager
-        and one of the MIDI tracks, kept until Live says it changed, the pager loads again, or `fresh` asks."""
+        Rack), their clips as regions, the locators (deskstate.arrangement_view). One short read through the MiniLab link
+        and one of the MIDI tracks, kept until Live says it changed, the MiniLab link loads again, or `fresh` asks."""
         with self.lock:
             kept = None if fresh else self._arrangement
         if kept is not None:
@@ -496,7 +496,7 @@ class Desk:
             self._arrangement = None
 
     def restart_pager(self) -> None:
-        self.descriptions.clear()  # the pager loads again: the set may hold other devices now
+        self.descriptions.clear()  # the MiniLab link loads again: the set may hold other devices now
         with self.lock:
             self._arrangement = None
         snap = self.start_pager()
@@ -537,7 +537,7 @@ class Desk:
         self.push_app(self.monitor.message())
 
     def set_state(self, snap: dict[str, Any] | None, status: str) -> None:
-        """A pager snapshot (or None) and Live's status: learn its keys, fold it in, send the page all of it."""
+        """A MiniLab link snapshot (or None) and Live's status: learn its keys, fold it in, send the page all of it."""
         if snap and snap.get("values"):
             self.learn(snap["values"])
         if snap:
@@ -573,7 +573,7 @@ class Desk:
         return max(0.0, min(1.0, (float(raw) - d["min"]) / (d["max"] - d["min"])))
 
     def ingest(self, msg: protocol.PagerMessage) -> None:
-        """One message from the pager (or the app itself): into the state, out to the page, and into the history if
+        """One message from the MiniLab link (or the app itself): into the state, out to the page, and into the history if
         it moved a value."""
         if msg["t"] in steps_minilab.KINDS:  # the MiniLab's pads as steps: commands, sent from the hand's own thread
             self.steps_hand.heard(msg)
@@ -608,11 +608,11 @@ class Desk:
                 self.push_app(self.monitor.message())
 
     def receive(self, data: bytes) -> None:
-        """One datagram from the pager. A datagram that is not one of the pager's messages is dropped and said so."""
+        """One datagram from the MiniLab link. A datagram that is not one of the MiniLab link's messages is dropped and said so."""
         try:
             msg = protocol.parse_datagram(data)
         except protocol.BadMessage as exc:
-            log.warning(f"app: dropped a datagram from the pager: {exc}")
+            log.warning(f"app: dropped a datagram from the MiniLab link: {exc}")
             return
         self.ingest(msg)
 
@@ -628,20 +628,20 @@ class Desk:
 
     # ---- the threads -----------------------------------------------------------------------------------------------
     def serve_udp(self, sock: socket.socket) -> None:
-        """The pager's datagrams. One bad message, or one that fails inside (a full disk), never ends the thread."""
+        """The MiniLab link's datagrams. One bad message, or one that fails inside (a full disk), never ends the thread."""
         while True:
             try:
                 data, _ = sock.recvfrom(65536)
             except OSError:
                 if sock.fileno() == -1:  # closed: the app is stopping
                     return
-                log.warning("app: reading the pager's socket failed; trying again")
+                log.warning("app: reading the MiniLab link's socket failed; trying again")
                 time.sleep(0.1)
                 continue
             try:
                 self.receive(data)
             except Exception as exc:
-                log.warning(f"app: a datagram from the pager failed ({type(exc).__name__}: {exc}); dropped")
+                log.warning(f"app: a datagram from the MiniLab link failed ({type(exc).__name__}: {exc}); dropped")
 
     def serve_meter(self) -> None:
         """The live meter on Main (zpkt.ableton_live.meter), read from the app's socket: bands as dB to the page."""
@@ -660,7 +660,7 @@ class Desk:
                 self.monitor.heard(msg)
 
     def supervise(self) -> None:
-        """Keep the pager in Live and holding the MiniLab; write the settled changes to the stream."""
+        """Keep the MiniLab link in Live and holding the MiniLab; write the settled changes to the stream."""
         while True:
             self.supervise_once()
             with contextlib.suppress(OSError):
@@ -668,7 +668,7 @@ class Desk:
             time.sleep(SUPERVISE_S)
 
     def supervise_once(self, now: Callable[[], float] = time.time) -> None:
-        """One supervisor step. When Live answers but raises from the pager, the pager is stale: it outlives the set,
+        """One supervisor step. When Live answers but raises from the MiniLab link, the MiniLab link is stale: it outlives the set,
         and after another set is opened under it its parameters belong to a set that is gone ("Python argument types
         in None.None(DeviceParameter) did not match C++ signature", 25 Nov 2026). Then it is loaded again, at most
         once every STALE_RETRY_S. When Live cannot be reached at all, the state says so and nothing is reloaded."""
@@ -676,18 +676,20 @@ class Desk:
             if getattr(self, "real_live", False):  # a desk built without __init__ (a test) has no Live to follow
                 self.follow_live_set()
             self._ensured = self._ensured or self._ensure_monitor_tracks()
-            if not self._started and self.history.cur:  # the pager reports keys (one from before history has none)
+            if (
+                not self._started and self.history.cur
+            ):  # the MiniLab link reports keys (one from before history has none)
                 self.start_checkpoint()
                 self._started = True
             self.check_pager()
-            self.steps_hand.heal()  # the MiniLab's steps: nothing, unless the pager could not be told
+            self.steps_hand.heal()  # the MiniLab's steps: nothing, unless the MiniLab link could not be told
         except LiveError as exc:
             if exc.result is None or now() - self._stale_reload_at < STALE_RETRY_S:
                 self.set_state(None, f"Live does not answer ({str(exc)[:80]})")
                 return
             self._stale_reload_at = now()
-            self._ensured = False  # another set came in under the pager: its monitor tracks are checked again
-            log.warning(f"app: Live raised from the pager ({str(exc)[:80]}); loading the pager again")
+            self._ensured = False  # another set came in under the MiniLab link: its monitor tracks are checked again
+            log.warning(f"app: Live raised from the MiniLab link ({str(exc)[:80]}); loading the MiniLab link again")
             try:
                 self.restart_pager()
             except (LiveError, OSError) as again:
@@ -723,7 +725,7 @@ class Desk:
         return True
 
     def check_pager(self) -> None:
-        """One supervisor step: start the pager if it is gone, reattach it if it lost the MiniLab."""
+        """One supervisor step: start the MiniLab link if it is gone, reattach it if it lost the MiniLab."""
         status = self.snapshot()["live"]
         ok = self.call("m.DESK.attached()")
         if ok is None:
@@ -760,12 +762,12 @@ class Desk:
 
     # ---- surfaces --------------------------------------------------------------------------------------------------
     def adopt_surface(self, path: Path, surface: dict[str, Any]) -> int:
-        """A surface just saved: reload the pager with it, arm its page, tell the page. Returns the page's index.
-        What the pager could not use of its macros is added to the surface's notes."""
+        """A surface just saved: reload the MiniLab link with it, arm its page, tell the page. Returns the page's index.
+        What the MiniLab link could not use of its macros is added to the surface's notes."""
         return self.adopt_surfaces([(path, surface)])[0]
 
     def adopt_surfaces(self, made: list[tuple[Path, dict[str, Any]]], arm: bool = True) -> list[int]:
-        """Several surfaces just saved (a Page with more than one MiniLab page): one pager reload, the first armed.
+        """Several surfaces just saved (a Page with more than one MiniLab page): one MiniLab link reload, the first armed.
         With `arm` false the desk stays on the page it was on (a page written over in place, by an agent: what the
         MiniLab's controls work does not change under the hand unless it is that page). Returns their pages'
         indexes."""
@@ -791,7 +793,7 @@ class Desk:
         return organize.unit_id(pages[idx]) if 0 <= idx < len(pages) else None
 
     def apply_organize(self, before_unit: str | None = None) -> int:
-        """Reload the pager after _organize.json changed, staying on `before_unit` if it is still on the desk."""
+        """Reload the MiniLab link after _organize.json changed, staying on `before_unit` if it is still on the desk."""
         self.restart_pager()
         pages = self.cfg()["pages"]
         shown = next((i for i, pg in enumerate(pages) if before_unit and organize.unit_id(pg) == before_unit), None)
@@ -803,7 +805,7 @@ class Desk:
 
     def armed_page_name(self) -> str | None:
         """What names the armed page across a reload: its surface file, or its name for one of desk.json's. The
-        surfaces on disk may have changed already, so the pager's own list is asked."""
+        surfaces on disk may have changed already, so the MiniLab link's own list is asked."""
         with contextlib.suppress(LiveError, OSError, TypeError, ValueError):
             named = self.call(
                 "(m.DESK.cfg['pages'][m.DESK.page].get('surface') or m.DESK.cfg['pages'][m.DESK.page]['name'])"
@@ -853,7 +855,7 @@ class Desk:
 
     # ---- history ---------------------------------------------------------------------------------------------------
     def write(self, pairs: list[list[Any]]) -> list[str]:
-        """[[key, raw], ...] into Live through the pager (one call); returns the keys it could not find. The
+        """[[key, raw], ...] into Live through the MiniLab link (one call); returns the keys it could not find. The
         spectrum's device is the one "control" that is no parameter: its value is whether it is on Main."""
         for _key, raw, *_ in (p for p in pairs if p[0] == METER_KEY):
             self.meter_set(bool(raw))
@@ -862,7 +864,7 @@ class Desk:
         return missing
 
     def write_anywhere(self, pairs: list[list[Any]]) -> list[str]:
-        """`write`, and a key the pager does not know (it knows the controls on the desk's pages) is then written
+        """`write`, and a key the MiniLab link does not know (it knows the controls on the desk's pages) is then written
         by its name in the set (zpkt.ableton_live.writes.set_keys): a batch and its undo reach values no page holds.
         Returns the keys the set does not have."""
         missing = self.write(pairs)
@@ -948,7 +950,7 @@ class Desk:
 
 
 def start_threads(desk: Desk, supervise: bool = True) -> None:
-    """The desk's threads: the pager's datagrams, the meter and (unless told not to) the supervisor."""
+    """The desk's threads: the MiniLab link's datagrams, the meter and (unless told not to) the supervisor."""
     sock = bind_udp(desk.settings.udp_port)
     threading.Thread(target=desk.serve_udp, args=(sock,), daemon=True, name="pager-udp").start()
     if desk.conn.meter is not None:

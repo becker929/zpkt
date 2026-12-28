@@ -105,7 +105,7 @@ MOVES = {
     "page.open",
     "page.organize",
     "page.set",
-    "pager.restart",
+    "minilab_link.restart",
     "render.bounce",
     "sound_test.apply",
     "checkpoint.put",
@@ -204,9 +204,9 @@ def test_every_command_on_the_running_app_has_the_class_the_table_gives(asked):
 
 
 def test_reloading_the_pager_and_arming_a_page_are_moves(rig):
-    """They change what Live's pager and the MiniLab's controls do, so an agent needs your word and the wrong-set
+    """They change what the MiniLab link and the MiniLab's controls do, so an agent needs your word and the wrong-set
     guard holds them."""
-    for kind, args in (("pager.restart", {}), ("page.arm", {"page": 0})):
+    for kind, args in (("minilab_link.restart", {}), ("page.arm", {"page": 0})):
         code, body = rig.desk.bus.submit(Command(kind, "agent", args))
         assert code == 403 and "cannot change Live" in body["error"], kind
         assert rig.desk.bus.submit(Command(kind, "you", args))[0] == 200, kind

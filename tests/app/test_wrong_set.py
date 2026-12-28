@@ -71,7 +71,9 @@ def test_every_move_on_the_bus_passes_the_wrong_set_check_but_opening_a_set(aske
     }
 
 
-@pytest.mark.parametrize("kind", ["mix.set", "page.arm", "pager.restart", "tempo.set", "transport", "history.undo"])
+@pytest.mark.parametrize(
+    "kind", ["mix.set", "page.arm", "minilab_link.restart", "tempo.set", "transport", "history.undo"]
+)
 def test_the_desks_moves_are_for_the_pages_set(rig, kind):
     live_has(rig, "someone_elses_set")
     code, body = rig.desk.bus.submit(Command(kind, "you", {}))

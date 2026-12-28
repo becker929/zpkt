@@ -1,6 +1,6 @@
-"""Loading the mix desk's pager into Live and calling it: the code strings the app sends.
+"""Loading the MiniLab link into Live and calling it: the code strings the app sends.
 
-The pager (contrib/mixdesk/pager.py) runs inside Live's Python and drives the MiniLab. Live loads it by file path, under
+The MiniLab link (contrib/mixdesk/pager.py) runs inside Live's Python and drives the MiniLab. Live loads it by file path, under
 the name MODULE, and a reload hands the old desk's monitor and page to the new one. The app owns the connection and
 passes it in; this module only builds the code and runs it.
 """
@@ -13,11 +13,11 @@ from typing import Any
 
 from zpkt.ableton_live.transport import McpTransport
 
-MODULE = "zpkt_mixdesk_pager"  # the pager's name in Live's sys.modules
+MODULE = "zpkt_mixdesk_pager"  # the MiniLab link's name in Live's sys.modules
 
 
 def start_code(pager_file: Path, config: dict[str, Any], udp_port: int) -> str:
-    """The code that (re)loads the pager and starts it, handing the old desk's monitor and page over."""
+    """The code that (re)loads the MiniLab link and starts it, handing the old desk's monitor and page over."""
     return (
         "import importlib.util, sys, json\n"
         f"spec = importlib.util.spec_from_file_location({MODULE!r}, {str(pager_file)!r})\n"
@@ -35,15 +35,15 @@ def start_code(pager_file: Path, config: dict[str, Any], udp_port: int) -> str:
 
 
 def call_code(expr: str) -> str:
-    """An expression on the running pager's desk; None when no pager runs."""
+    """An expression on the running MiniLab link's desk; None when no MiniLab link runs."""
     return f"import sys\nm = sys.modules.get({MODULE!r})\nresult = {expr} if m is not None and m.DESK is not None else None"
 
 
 def start(live: McpTransport, pager_file: Path, config: dict[str, Any], udp_port: int) -> Any:
-    """Start the pager in Live; its snapshot."""
+    """Start the MiniLab link in Live; its snapshot."""
     return live.run(start_code(pager_file, config, udp_port))
 
 
 def call(live: McpTransport, expr: str) -> Any:
-    """Run `expr` on the pager's desk (for example "m.DESK.arm(2)"); None when no pager runs."""
+    """Run `expr` on the MiniLab link's desk (for example "m.DESK.arm(2)"); None when no MiniLab link runs."""
     return live.run(call_code(expr))

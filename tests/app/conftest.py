@@ -225,7 +225,7 @@ class Rig:
         return self.post("/api/command", {"kind": kind, "args": args or {}, **extra})
 
     def send(self, data: bytes | dict) -> None:
-        """One datagram to the app's UDP port, as the pager sends them."""
+        """One datagram to the app's UDP port, as the MiniLab link sends them."""
         out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         out.sendto(
             data if isinstance(data, bytes) else json.dumps(data).encode(), ("127.0.0.1", self.desk.settings.udp_port)

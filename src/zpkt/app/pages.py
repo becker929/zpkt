@@ -2,7 +2,7 @@
 
 An agent's spec, or what Claude answers to "Make a page", comes in as a Page spec v2 (zpkt.ableton_live.page). The linter is
 the gate: a rejected spec answers with its reasons and nothing is saved. A good one is saved as a Page under
-<sets_dir>/pages/<set>/<id>.json and as one made surface per MiniLab page, which is how the pager in Live and the old
+<sets_dir>/pages/<set>/<id>.json and as one made surface per MiniLab page, which is how the MiniLab link in Live and the old
 desk take it. The shell draws the Page from `layout` (zpkt.ableton_live.page_layout). All of it runs as commands on the bus.
 
 A spec that names the id of a saved page replaces that page: the file is written over, and where the page is on the
@@ -141,7 +141,7 @@ def make(desk: Desk, cmd: Command) -> Reply:
 def apply(
     desk: Desk, parsed: page.Page, found: dict[str, Description], prompt: str = "", arm: bool = True
 ) -> list[int]:
-    """Put a saved Page on the desk: one made surface per MiniLab page, the pager reloaded once, the first armed
+    """Put a saved Page on the desk: one made surface per MiniLab page, the MiniLab link reloaded once, the first armed
     (`arm` false: the desk stays on the page it was on). A page that is on the desk already is written over where it
     is: its surfaces keep their files and their place. Returns the desk pages' numbers."""
     folder = desk.settings.surfaces_dir
@@ -264,7 +264,7 @@ def _delete_unit(desk: Desk, raw: list[dict[str, Any]], org: organize.Organized,
 
 
 def organize_units(desk: Desk, cmd: Command) -> Reply:
-    """Rename, reorder, archive, restore or delete pages on the desk (`_organize.json`), then reload the pager while
+    """Rename, reorder, archive, restore or delete pages on the desk (`_organize.json`), then reload the MiniLab link while
     staying on the same page where possible. No mix value in Live moves, but what the MiniLab's pads arm does, so
     it is the person's act (a move: zpkt.app.effects). `archive_all` empties the desk and `restore_all` brings every
     archived page back. `delete` takes only an archived page, never one of the desk's own (desk.json's): its files
@@ -380,7 +380,7 @@ def compare_view(desk: Desk) -> list[dict[str, Any]]:
 
 
 def compare_values(desk: Desk, compare: page.Compare) -> dict[str, Any]:
-    """Each compare target's raw value as the desk last saw it (None for one the pager has not reported)."""
+    """Each compare target's raw value as the desk last saw it (None for one the MiniLab link has not reported)."""
     out: dict[str, Any] = {}
     for t in compare.targets():
         value = desk.history.value(t)
@@ -392,7 +392,7 @@ def compare_values(desk: Desk, compare: page.Compare) -> dict[str, Any]:
 
 
 def state_key(track: str, device: str, param: str) -> str:
-    """The key of an inventory line (the pager lists track, device, param)."""
+    """The key of an inventory line (the MiniLab link lists track, device, param)."""
     ret = keys.send_return(param)
     if ret is not None:
         return keys.send_key(track, ret)

@@ -22,7 +22,7 @@ from zpkt.ableton_live import config
 from zpkt.ableton_live import state as S
 
 # Who moved it: Anthony (on a page or in Live), the MiniLab, an agent, the booth, the demo tools, the
-# `zpkt` command line, or the app itself ("sys": a monitor switch, which is not a mix change). The pager
+# `zpkt` command line, or the app itself ("sys": a monitor switch, which is not a mix change). The MiniLab link
 # reports you, minilab, agent and sys (zpkt.app.protocol); the app's command bus stamps all seven.
 Who = Literal["you", "minilab", "agent", "booth", "demo", "cli", "sys"]
 WHO: tuple[str, ...] = get_args(Who)

@@ -1,4 +1,4 @@
-"""The pager's own decisions, apart from Live: which control of Live's factory MiniLab script does what (a table),
+"""The MiniLab link's own decisions, apart from Live: which control of Live's factory MiniLab script does what (a table),
 loops and seeks, and a control's report. The rules that the app needs too (pages, pickup, compare options, the steps
 layer) are in zpkt.ableton_live.inlive.minilab, which pager.py loads beside this file.
 
@@ -100,7 +100,7 @@ def ran_past_end(playing, looping, beat, end=END_BEAT):
 
 
 def carried_slot(carry):
-    """The monitor slot a reloaded pager keeps (a v1 pager's "B" was the live mix, now "W")."""
+    """The monitor slot a reloaded MiniLab link keeps (a v1 MiniLab link's "B" was the live mix, now "W")."""
     slot = carry.get("slot", "W")
     return "W" if slot == "B" and carry.get("v") != SLOTS_V else slot
 

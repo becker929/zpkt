@@ -1,8 +1,8 @@
 """A fake MiniLab 3 control surface, shaped as Live's factory script shows it to contrib/mixdesk/pager.py.
 
-The pager finds the surface by its class name, grabs each control's StackingResource above the factory script's
+The MiniLab link finds the surface by its class name, grabs each control's StackingResource above the factory script's
 layers, and listens to MIDI values. A test plays a control with `receive(value)` (a knob turned, a pad hit) and
-runs what the pager deferred with FakeLive.tick().
+runs what the MiniLab link deferred with FakeLive.tick().
 
     minilab = MiniLab_3()
     live = FakeLive(hw002_like(), surfaces=[minilab])

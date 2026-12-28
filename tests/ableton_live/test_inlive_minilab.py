@@ -1,4 +1,4 @@
-"""zpkt.ableton_live.inlive.minilab: the MiniLab's rules that the app and the pager in Live share."""
+"""zpkt.ableton_live.inlive.minilab: the MiniLab's rules that the app and the MiniLab link in Live share."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The mix desk's pager, running inside Live (loaded by server.py through zpkt.ableton_live's Remote Script, never imported here).
+"""The MiniLab link, running inside Live (loaded by server.py through zpkt.ableton_live's Remote Script, never imported here).
 
 It rides on Live's factory MiniLab_3 control surface the way zpkt.ableton_live's remote_scripts/ZpktMiniLabTempo does: every
 MiniLab control is a StackingResource, and grabbing it above the factory script's own layers makes the script let
@@ -315,7 +315,7 @@ def _realign(enc, value):
     MiniLab_3 script does this with one SysEx message under the knob's `_sysex_header`; its own `realign_value()`
     takes no value (it sends what the script last mapped), so that message is sent here with our value. Then the
     value goes out as the knob's own MIDI message too, which is all an element without that header gets (and all
-    this pager sent before 26 Nov 2026). GUESS: not yet seen on the hardware."""
+    this MiniLab link sent before 26 Nov 2026). GUESS: not yet seen on the hardware."""
     value = max(0, min(127, int(value)))
     header = getattr(enc, "_sysex_header", None)
     if header:

@@ -1,6 +1,6 @@
 """contrib/mixdesk/pager.py loaded into FakeLive the way contrib/mixdesk/server.py's start_pager loads it into Live.
 
-The pager runs inside Live: listeners on the set, a MiniLab it grabs, UDP datagrams to the desk's server. Here the
+The MiniLab link runs inside Live: listeners on the set, a MiniLab it grabs, UDP datagrams to the desk's server. Here the
 datagrams go to a socket the test owns (never the running desk's 8986), and the MiniLab is zpkt.ableton_live.testing's fake.
 """
 
@@ -48,7 +48,7 @@ def call(live: FakeLive, expr: str):
 
 
 class Desk:
-    """A started pager: the fake Live, its MiniLab, and the datagrams it sent."""
+    """A started MiniLab link: the fake Live, its MiniLab, and the datagrams it sent."""
 
     def __init__(self, live: FakeLive, minilab: MiniLab_3 | None, udp: socket.socket, snapshot: dict) -> None:
         self.live, self.minilab, self.udp, self.snapshot = live, minilab, udp, snapshot
@@ -146,10 +146,10 @@ def test_playing_past_the_end_stops_on_the_next_tick(desk):
     call(desk.live, "m.DESK.transport('seek', 150.0)")
     call(desk.live, "m.DESK.transport('play')")
     assert desk.live.song.is_playing
-    time.sleep(0.08)  # the pager sends the position at most every 70 ms
+    time.sleep(0.08)  # the MiniLab link sends the position at most every 70 ms
     desk.live.play_for(12.0)  # the listener's stop_playing is refused inside a notification, as in Live
     assert desk.live.song.is_playing
-    desk.live.tick()  # so the pager deferred it to the next tick
+    desk.live.tick()  # so the MiniLab link deferred it to the next tick
     assert not desk.live.song.is_playing
     assert any(m["t"] == "pos" and m["b"] >= 160.0 for m in desk.sent())
 

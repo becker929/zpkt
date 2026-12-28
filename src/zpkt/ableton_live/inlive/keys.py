@@ -1,4 +1,4 @@
-"""State keys: one value of the mix, by name, as zpkt.ableton_live.state, the mix desk's pager and its history spell it.
+"""State keys: one value of the mix, by name, as zpkt.ableton_live.state, the MiniLab link and its history spell it.
 
     "Kick bus/volume"   "Kick bus/pan"   "Kick bus/mute"   "Kick bus/solo"   "Kick bus/send Space"
     "Kick bus/desk EQ/1 Gain A"   "Kick bus/EQ Eight#2/1 Gain A"   "Main/desk Glue/Threshold"

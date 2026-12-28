@@ -1,4 +1,4 @@
-"""The whole pager loaded into FakeLive by the server (server.pager_start_code), played on the fake MiniLab, with
+"""The whole MiniLab link loaded into FakeLive by the server (server.pager_start_code), played on the fake MiniLab, with
 what it reports arriving in the server's state (conftest.py's rig)."""
 
 from __future__ import annotations
@@ -68,11 +68,11 @@ def test_the_pager_holds_every_control_its_hardware_table_names(rig):
 
 
 def test_a_change_inside_a_clip_tells_the_app_to_read_the_arrangement_again(rig):
-    """Anthony, 7 December 2026: "The midi notes displayed are not up to date with the edits just made". The pager
+    """Anthony, 7 December 2026: "The midi notes displayed are not up to date with the edits just made". The MiniLab link
     listened only for clips coming and going; notes moved inside a clip left the timeline on the old notes."""
     from zpkt.ableton_live.testing.lom import MAIN_THREAD
 
-    def read_again() -> bool:  # the pager says so on a later tick of Live
+    def read_again() -> bool:  # the MiniLab link says so on a later tick of Live
         with MAIN_THREAD:
             rig.minilab.tick()
         return rig.desk._arrangement is None

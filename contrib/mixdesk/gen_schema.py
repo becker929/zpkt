@@ -23,7 +23,7 @@ SURFACE_OUT = CONTRACTS / "mixdesk-surface.schema.json"
 SCHEMAS: dict[Path, tuple[Any, str]] = {
     OUT: (
         P.PageEvent,
-        "The mix desk's messages: what the pager (inside Live) sends the server as UDP datagrams, and "
+        "The mix desk's messages: what the MiniLab link (inside Live) sends the server as UDP datagrams, and "
         "what the server streams to the page as server-sent events. Generated from contrib/mixdesk/protocol.py by "
         "contrib/mixdesk/gen_schema.py; do not edit by hand.",
     ),

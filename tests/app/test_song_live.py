@@ -1,5 +1,5 @@
 """The Song is the song in Live: one lane per track of the open set, its Arrangement clips as regions, the locators.
-Read through the pager (arrangement.read), kept until Live says a clip or a locator changed. On FakeLive."""
+Read through the MiniLab link (arrangement.read), kept until Live says a clip or a locator changed. On FakeLive."""
 
 from __future__ import annotations
 
@@ -41,7 +41,9 @@ def test_it_is_kept_until_live_says_a_clip_changed_and_then_read_again(rig):
     assert len(rig.live.calls) == calls  # kept: Live was not asked again
     q = rig.desk.subscribe(app=True)
     add_clip(rig, -1, 8.0, 8.0, "new idea")
-    assert wait_for(lambda: any(m["t"] == "arr" for m in list(q.queue)))  # the pager says so; the page reads again
+    assert wait_for(
+        lambda: any(m["t"] == "arr" for m in list(q.queue))
+    )  # the MiniLab link says so; the page reads again
     got = rig.command("arrangement.read")[1]
     last = got["tracks"][-1]
     assert [(r["start"], r["end"], r["name"]) for r in last["regions"]] == [(8.0, 16.0, "new idea")]

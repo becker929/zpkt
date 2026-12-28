@@ -3,7 +3,7 @@
 `step(state, hit, view, tempo)` takes the small state the map keeps (Shift, focus, latch, pickup), the control that
 moved (profile.Hit) and what the desk shows now (a View), and returns the new state and a list of actions: Submit (a
 Command for the bus) or Show (two lines for the display). It does no I/O. What each control does in each layer is
-table.py's; pickup, pages and the steps layer are zpkt.ableton_live.inlive.minilab's, the same rules the pager runs in Live.
+table.py's; pickup, pages and the steps layer are zpkt.ableton_live.inlive.minilab's, the same rules the MiniLab link runs in Live.
 
 The shell (zpkt.app.adapters.midi) feeds it and sends the actions. A Submit with `coalesce` set is a stream (a knob, a
 seek, the tempo): the shell keeps the latest per control for each tick and sends one batch (`merge`).
@@ -37,7 +37,7 @@ class ControlView:
 @dataclass(frozen=True)
 class PageView:
     name: str
-    pad: int | None = None  # the bank-A pad (1-8) that arms it; None: the pager's default (its place)
+    pad: int | None = None  # the bank-A pad (1-8) that arms it; None: the MiniLab link's default (its place)
     compare: Mapping[str, int] = field(default_factory=dict)  # pad slot (b1-b8) -> the compare option it switches to
 
 
@@ -68,7 +68,7 @@ class View:
     loop: str = "off"
     match: bool = True
     hearing: str = "now"  # now, pin or ref
-    driving: bool = True  # the desk's pager is reporting: the tempo layer steps aside (auto)
+    driving: bool = True  # the desk's MiniLab link is reporting: the tempo layer steps aside (auto)
     lit: str | None = None  # the pad slot of the armed page's compare option that is on now (derived), or None
     steps: StepsView | None = None  # the steps layer, while the sequencer has a pattern in hand (else None)
 

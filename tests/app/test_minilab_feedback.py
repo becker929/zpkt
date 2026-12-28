@@ -63,7 +63,9 @@ def test_the_view_is_made_from_the_desks_state_and_leaves_out_controls_that_do_n
     assert view.hearing == "pin" and view.driving and list(view.controls) == ["k1"]
     assert view.pages == (PageView("A", 3), PageView("B", None))
     assert view.cfg() == {"pages": [{"name": "A", "pad": 3}, {"name": "B"}]}
-    assert not view_from({**state, "values": {}}, (), {}).driving  # the pager reports nothing: the desk is not driving
+    assert not view_from(
+        {**state, "values": {}}, (), {}
+    ).driving  # the MiniLab link reports nothing: the desk is not driving
 
 
 COMPARE = {

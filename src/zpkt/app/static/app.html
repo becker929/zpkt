@@ -859,7 +859,7 @@ function reported(key, n) {
   o.heard = n;
   if (o.sent && !(drag && drag.key === key) && n != null && Math.abs(n - o.n) <= NEAR) confirmOwn(key, n);
 }
-// The desk's own page (contrib/mixdesk/desk.json, or a made page's own file with no Page): its slots as the pager reports them.
+// The desk's own page (contrib/mixdesk/desk.json, or a made page's own file with no Page): its slots as the MiniLab link reports them.
 function slotsOfDesk(pg, hw) {
   const cs = pg.controls || {}, values = S.state.values || {};
   return MC.SLOTS.filter(s => cs[s]).map(slot => {
@@ -1912,7 +1912,7 @@ function openingCheck() {
 }
 
 // ---- waiting for Live: the loading line, and a page change that is not confirmed yet ------------------------------
-// Changing the page takes about a second: the command waits its turn for Live, the pager in Live swaps what the
+// Changing the page takes about a second: the command waits its turn for Live, the MiniLab link in Live swaps what the
 // MiniLab's controls are mapped to, and only then does the "page" event come back. Until it does, show it.
 const WAIT = {page: 5000};  // ms before a page change is called failed
 function busySync() {

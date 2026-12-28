@@ -4,7 +4,7 @@ The class decides the bus's checks (zpkt.app.bus):
 
 - read: it looks. Nothing changes in Live or on disk.
 - make: it makes or changes pages, files or checkpoints. Live's set stays as it is. An agent may.
-- move: it changes Live (the mix, the tempo, the transport, what is heard, the pager and what the MiniLab's controls
+- move: it changes Live (the mix, the tempo, the transport, what is heard, the MiniLab link and what the MiniLab's controls
   do) or runs code or a build there. An agent needs your word, and the wrong-set guard holds it. The moves an
   agent may ask for on its own are in AGENT_MAY, below: `live.change`, `ability.run`, whose word you gave before,
   `render.bounce`, which changes nothing of the mix, `midi.tidy`, one clip's notes, undone as one, `lane.words`,
@@ -15,7 +15,7 @@ this table cannot start. tests/app/test_effects.py writes the whole list out aga
 
 These lines are decisions worth their reason:
 
-- `pager.restart` and `page.arm` are moves. They reload code into Live and change which page the MiniLab's controls
+- `minilab_link.restart` and `page.arm` are moves. They reload code into Live and change which page the MiniLab's controls
   work, under your hands.
 - `page.open` is a move for the same reason: it puts a saved page on the desk and the MiniLab and arms it. An agent
   drafts a page and gives you its link; opening it is yours.
@@ -148,7 +148,7 @@ EFFECTS: dict[str, Effect] = {
     "monitor.hear": "move",
     "monitor.pin": "make",
     "monkey.say": "make",  # a monkey test says how it is going (zpkt.app.monkey): the pages show it
-    "pager.restart": "move",
+    "minilab_link.restart": "move",
     "page.lint": "read",
     "page.make": "make",
     "page.layout": "read",

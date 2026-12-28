@@ -6,7 +6,7 @@ All three are treated alike for order and archive.
 
 The file is `_organize.json` next to the set's saved Pages: {"order": [unit ids], "archived": [unit ids], "names":
 {unit id: name}}. `arrange` turns the desk's raw page list (desk.json's pages, then the made surfaces, oldest first)
-into the list the desk, the pager in Live and the page all use: archived units left out, the rest in the stored
+into the list the desk, the MiniLab link in Live and the page all use: archived units left out, the rest in the stored
 order (a unit the order does not name keeps its place after the named ones), renamed.
 
 Pads. While no order is stored, each page keeps the pad desk.json gives it (two pages on one pad are a layer). Once

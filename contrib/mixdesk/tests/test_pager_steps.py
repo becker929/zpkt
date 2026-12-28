@@ -1,8 +1,8 @@
-"""The pager's steps layer on the fake MiniLab: while the app says the step sequencer has a pattern in hand, the
+"""The MiniLab link's steps layer on the fake MiniLab: while the app says the step sequencer has a pattern in hand, the
 pads are its steps (bank A 1-8, bank B 9-16), knobs 1-3 its values and the big encoder its sounds; when it says
 otherwise, every control is the armed page's again.
 
-The pager is loaded into FakeLive alone, the way the app loads it, and its datagrams go to a socket the test owns
+The MiniLab link is loaded into FakeLive alone, the way the app loads it, and its datagrams go to a socket the test owns
 (never the running desk's 8986). What the fake controller takes back is shaped as Live's own MiniLab_3 script has
 it; what the hardware does with it is not tested here.
 """
@@ -39,7 +39,7 @@ COMPARE = {
 
 
 def layer(lit=(), velocity=100, length=1.0, swing=0.0, total=16, track="Drums"):
-    """What the app tells the pager (minilab.steps_layer of a focus): `lit` are the step pads that are on."""
+    """What the app tells the MiniLab link (minilab.steps_layer of a focus): `lit` are the step pads that are on."""
     return {
         "lit": [k in lit for k in range(16)],
         "velocity": velocity,
@@ -51,7 +51,7 @@ def layer(lit=(), velocity=100, length=1.0, swing=0.0, total=16, track="Drums"):
 
 
 class Pager:
-    """A started pager: the fake Live, its MiniLab, and the datagrams it sent."""
+    """A started MiniLab link: the fake Live, its MiniLab, and the datagrams it sent."""
 
     def __init__(self, live: FakeLive, minilab: MiniLab_3, udp: socket.socket) -> None:
         self.live, self.minilab, self.udp = live, minilab, udp

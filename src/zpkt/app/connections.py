@@ -164,7 +164,7 @@ class LiveConnections:
 
 
 def bind_udp(port: int) -> socket.socket:
-    """A UDP socket on localhost: the app's side of the meter and of the pager's datagrams."""
+    """A UDP socket on localhost: the app's side of the meter and of the MiniLab link's datagrams."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind(("127.0.0.1", port))
     return s

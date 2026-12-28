@@ -190,9 +190,9 @@ def test_the_state_says_which_set_its_tempo_signature_and_length(rig):
     song = rig.state()["song"]
     assert song["name"] and song["tempo"] == 160.0 and song["sig"] == [4, 4] and song["beats_per_bar"] == 4.0
     assert song["bars"] is None or song["bars"] >= 1
-    rig.send({"t": "pos", "b": 8.0, "p": True, "bpm": 127.5})  # the pager sends the tempo with the playhead
+    rig.send({"t": "pos", "b": 8.0, "p": True, "bpm": 127.5})  # the MiniLab link sends the tempo with the playhead
     assert wait_for(lambda: rig.state()["song"]["tempo"] == 127.5)
-    rig.send({"t": "pos", "b": 9.0, "p": True})  # an older pager says none: the tempo stays
+    rig.send({"t": "pos", "b": 9.0, "p": True})  # an older MiniLab link says none: the tempo stays
     wait_for(lambda: rig.state()["pos"] == 9.0)
     assert rig.state()["song"]["tempo"] == 127.5
 

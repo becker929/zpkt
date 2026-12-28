@@ -1,6 +1,6 @@
 """What the desk knows about Live, and the pure rules that change it: the server's functional core.
 
-`reduce` folds one pager message into the state, `with_snapshot` folds in a whole snapshot (a pager start or a
+`reduce` folds one MiniLab link message into the state, `with_snapshot` folds in a whole snapshot (a MiniLab link start or a
 reattach), and the other functions decide what the page and Live are sent: a control's history label, the loudness
 match of A, B and the reference, and where a seek may land. Plain data in, new data out; server.py owns the one
 mutable copy, its lock and the I/O.
@@ -33,7 +33,7 @@ class Touch(TypedDict):
 
 
 class ControlValue(TypedDict, total=False):
-    """One control as the pager reports it: n (0..1), s (what Live shows), r (raw), key (its state key), q, err."""
+    """One control as the MiniLab link reports it: n (0..1), s (what Live shows), r (raw), key (its state key), q, err."""
 
     n: float | None
     s: str
@@ -59,15 +59,15 @@ class DeskState(TypedDict):
     pos: float
     playing: bool
     loop: str
-    set: str  # the open set's name as the pager reads it ("" before it has, or from an older pager)
-    tempo: float | None  # Live's tempo in BPM; None until the pager says
+    set: str  # the open set's name as the MiniLab link reads it ("" before it has, or from an older MiniLab link)
+    tempo: float | None  # Live's tempo in BPM; None until the MiniLab link says
     sig: list[int] | None  # the time signature, [4, 4]
     length: float | None  # the arrangement's length in beats (its last event)
-    loop_span: list[float] | None  # the loop brace, [start, length] in beats; None until the pager says
+    loop_span: list[float] | None  # the loop brace, [start, length] in beats; None until the MiniLab link says
     loops: dict[str, list[float]]  # the spans the transport can loop, by name: [start, length] in beats
     solo: list[str]  # the tracks that are soloed, by their names in state keys
     mute: list[str]  # ... and muted (the monitor's own tracks are never listed)
-    meter: bool | None  # whether the spectrum's device is on Main; None until the pager says
+    meter: bool | None  # whether the spectrum's device is on Main; None until the MiniLab link says
 
 
 def initial() -> DeskState:
@@ -96,7 +96,7 @@ def initial() -> DeskState:
     }
 
 
-# ---- one pager message ---------------------------------------------------------------------------------------------
+# ---- one MiniLab link message ---------------------------------------------------------------------------------------------
 
 
 def _value(state: DeskState, m: Any, now: float) -> DeskState:
@@ -108,7 +108,7 @@ def _value(state: DeskState, m: Any, now: float) -> DeskState:
 
 def _position(state: DeskState, m: Any, now: float) -> DeskState:
     new: DeskState = {**state, "pos": float(m["b"]), "playing": bool(m["p"])}
-    if m.get("bpm"):  # the pager sends the tempo along with the playhead: no call of its own
+    if m.get("bpm"):  # the MiniLab link sends the tempo along with the playhead: no call of its own
         new["tempo"] = float(m["bpm"])
     return new
 
@@ -159,11 +159,11 @@ _REDUCERS: dict[str, Callable[[DeskState, Any, float], DeskState]] = {
     "step_knob": lambda state, m, now: state,
     "step_sound": lambda state, m, now: state,
 }
-assert set(_REDUCERS) == set(P.PAGER_KINDS), "every pager message kind has a reducer"
+assert set(_REDUCERS) == set(P.PAGER_KINDS), "every MiniLab link message kind has a reducer"
 
 
 def reduce(state: DeskState, message: P.PagerMessage, now: float) -> DeskState:
-    """The state after one pager message (`now` stamps a touch). The input state is not changed."""
+    """The state after one MiniLab link message (`now` stamps a touch). The input state is not changed."""
     return _REDUCERS[message["t"]](state, message, now)
 
 
@@ -189,7 +189,7 @@ SNAPSHOT_KEYS = (
 
 
 def loop_from_snapshot(reported: Any, current: str) -> str:
-    """The loop mode from a snapshot: a name, or (an older pager) a bool: off, or "on" unless a mode is known."""
+    """The loop mode from a snapshot: a name, or (an older MiniLab link) a bool: off, or "on" unless a mode is known."""
     if isinstance(reported, str):
         return reported
     if not reported:
@@ -198,7 +198,7 @@ def loop_from_snapshot(reported: Any, current: str) -> str:
 
 
 def with_snapshot(state: DeskState, snapshot: Mapping[str, Any] | None, status: str) -> DeskState:
-    """The state after the pager's snapshot (None: nothing new from Live) with Live's status line."""
+    """The state after the MiniLab link's snapshot (None: nothing new from Live) with Live's status line."""
     new: DeskState = {**state, "live": status}
     if snapshot:
         new.update({k: snapshot[k] for k in SNAPSHOT_KEYS if k in snapshot})  # type: ignore[typeddict-item]
@@ -234,7 +234,7 @@ def arrangement_view(
     midi: Mapping[int, bool] | None = None,
     lanes: Collection[int] = (),
 ) -> dict[str, Any]:
-    """The song in Live as the page draws it, from the pager's read: one lane per track, its arrangement clips as
+    """The song in Live as the page draws it, from the MiniLab link's read: one lane per track, its arrangement clips as
     regions in beats, the locators, and how many bars it all spans. A region has an id that holds while it stays
     where it is ("t3@16": track 3, starting at beat 16), so it can be edited by id later. `midi` is {a MIDI
     track's index: whether it plays a Drum Rack}: each track says "midi" and "drum_rack" from it. `lanes` are the
@@ -352,7 +352,7 @@ def matched_gain_db(sources: Mapping[str, Any], slot: str, ref: str, match: bool
 
 def matched_gains(sources: Mapping[str, Any]) -> dict[str, dict[str, float]]:
     """For each reference: the gain in dB that matches A, B and C (that reference) when the match is on. The page
-    shows and draws these; the pager plays them (matched_gain_db)."""
+    shows and draws these; the MiniLab link plays them (matched_gain_db)."""
     refs = [i for i in sources if i not in ("A", "B")]
     return {
         ref: {slot: round(matched_gain_db(sources, slot, ref, True), 3) for slot in ("A", "B", "C")} for ref in refs

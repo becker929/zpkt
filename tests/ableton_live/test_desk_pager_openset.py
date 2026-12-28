@@ -1,4 +1,4 @@
-"""zpkt.ableton_live.desk_pager and openset: the code the app sends to start the pager and to ask which set is open."""
+"""zpkt.ableton_live.desk_pager and openset: the code the app sends to start the MiniLab link and to ask which set is open."""
 
 from __future__ import annotations
 

@@ -13,7 +13,7 @@ revert to a checkpoint is one entry too, so it can be undone, and so is going ba
 A checkpoint is the whole mix (zpkt.ableton_live.state: every fader, send, mute and device value of the set), saved as
 <sets_dir>/state/<set>/<name>.json, so `zpkt ableton_live checkpoint put NAME` and `diff NAME` work on it as well. Every file
 file there is a checkpoint here, including ones made outside the desk (B, the recipe; working-0854). Keys are the
-state's keys ("Hats bus/desk EQ/1 Gain A", "Kick bus/volume"), which is what the pager reports for each control.
+state's keys ("Hats bus/desk EQ/1 Gain A", "Kick bus/volume"), which is what the MiniLab link reports for each control.
 
 Each entry says who made it ("who": you, minilab, agent or sys; protocol.Who). A move by "sys" (the desk itself, a
 monitor switch) is not a mix change and makes no entry, as before. An entry without "who" (every one written before
@@ -292,7 +292,7 @@ class History:
 
     # ---- the label table the desk shares ------------------------------------------------------------------------
     def add_labels(self, labels: dict[str, str]) -> None:
-        """Names for keys the history has not named yet (the desk learns them from the pager's snapshot)."""
+        """Names for keys the history has not named yet (the desk learns them from the MiniLab link's snapshot)."""
         with self.lock:
             for key, label in labels.items():
                 self.labels.setdefault(key, label)
@@ -923,7 +923,7 @@ class History:
         else the mix as the desk first saw it."""
         if self.base is None:
             if not self.first:
-                return {}  # nothing seen yet: asked again once the pager has reported
+                return {}  # nothing seen yet: asked again once the MiniLab link has reported
             last = next(
                 (
                     e.get("name") or e.get("to")

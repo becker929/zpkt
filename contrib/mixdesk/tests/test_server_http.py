@@ -1,4 +1,4 @@
-"""Every route of the mix desk's server, through real HTTP, against FakeLive with the pager loaded (conftest.py)."""
+"""Every route of the mix desk's server, through real HTTP, against FakeLive with the MiniLab link loaded (conftest.py)."""
 
 from __future__ import annotations
 
@@ -211,7 +211,7 @@ def test_events_start_with_the_full_state_then_stream_moves(rig):
             line = r.readline().decode()
             if line.startswith("data: "):
                 m = json.loads(line[6:])
-                validator.validate(m)  # every message the pager and the server send fits the contract
+                validator.validate(m)  # every message the MiniLab link and the server send fits the contract
                 if m["t"] == "v" and m["key"] == "Kick bus/volume":
                     break
         else:

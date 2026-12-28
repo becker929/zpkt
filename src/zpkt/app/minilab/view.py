@@ -24,7 +24,7 @@ def pages_from_cfg(pages: Sequence[Mapping[str, Any]]) -> tuple[PageView, ...]:
 
 def lit_pad(compare: Mapping[str, Any] | None, values: Mapping[str, Mapping[str, Any]]) -> str | None:
     """The pad slot of the compare option that is on now, from a desk page's "compare" (its states' writes and the
-    targets' ranges) and the desk's values: the pager's own rule (rules.lit_state), so the light and Live agree.
+    targets' ranges) and the desk's values: the MiniLab link's own rule (rules.lit_state), so the light and Live agree.
     None when no state holds."""
     if not compare:
         return None
@@ -44,7 +44,7 @@ def lit_pad(compare: Mapping[str, Any] | None, values: Mapping[str, Mapping[str,
 def controls_of(
     values: Mapping[str, Mapping[str, Any]], page: int, labels: Mapping[str, str]
 ) -> dict[str, ControlView]:
-    """The armed page's working controls by slot. A control with no state key, or one the pager could not find (it
+    """The armed page's working controls by slot. A control with no state key, or one the MiniLab link could not find (it
     reports an error), is left out: there is nothing to move."""
     out: dict[str, ControlView] = {}
     prefix = f"{page}:"
@@ -64,7 +64,7 @@ def controls_of(
 
 def steps_view(focus: Mapping[str, Any] | None, sounds: Sequence[Mapping[str, Any]] | None = None) -> StepsView | None:
     """The steps layer for the app's focus (Desk.steps_now) and the kit's sounds (steps.sounds; None: not read):
-    None when the layer is off (no focus, or clips in its way), by the pager's own rule."""
+    None when the layer is off (no focus, or clips in its way), by the MiniLab link's own rule."""
     if focus is None or rules.steps_layer(focus) is None:
         return None
     kit = None if sounds is None else tuple(sorted((int(s["pitch"]), str(s["name"])) for s in sounds))

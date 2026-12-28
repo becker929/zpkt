@@ -1,5 +1,5 @@
-"""Steps through the MIDI adapter (off by default; the pager in Live is the rig's path): the same layer as the
-pager's, from the full map. While the step sequencer has a pattern in hand, pads are its steps, knobs 1-3 its
+"""Steps through the MIDI adapter (off by default; the MiniLab link in Live is the rig's path): the same layer as the
+MiniLab link's, from the full map. While the step sequencer has a pattern in hand, pads are its steps, knobs 1-3 its
 values, the data knob and the keys choose the sound, and the pad LEDs show the steps.
 
 The map and the feedback are pure; the adapter runs on the app's rig with a fake port. No MIDI port is opened.

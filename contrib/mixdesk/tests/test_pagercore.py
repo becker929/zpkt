@@ -1,4 +1,4 @@
-"""pagercore.py: the pager's own decisions, without Live (pager.py loads the same file inside Live)."""
+"""pagercore.py: the MiniLab link's own decisions, without Live (pager.py loads the same file inside Live)."""
 
 from __future__ import annotations
 

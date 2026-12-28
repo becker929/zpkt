@@ -157,11 +157,11 @@ class Param(TypedDict):
     q: bool  # a switch or list
 
 
-Inventory = dict[tuple[str, str, str], Param]  # (track, device, param) -> what the pager shows of it
+Inventory = dict[tuple[str, str, str], Param]  # (track, device, param) -> what the MiniLab link shows of it
 
 
 def parse_inventory(text: str) -> Inventory:
-    """{(track, device, param): {"now", "min", "max", "q"}} from the pager's tab-separated lines."""
+    """{(track, device, param): {"now", "min", "max", "q"}} from the MiniLab link's tab-separated lines."""
     inv: Inventory = {}
     for line in text.splitlines():
         f = line.split("\t")
