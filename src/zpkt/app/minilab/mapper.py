@@ -2,8 +2,8 @@
 
 `step(state, hit, view, tempo)` takes the small state the map keeps (Shift, focus, latch, pickup), the control that
 moved (profile.Hit) and what the desk shows now (a View), and returns the new state and a list of actions: Submit (a
-Command for the bus) or Show (two lines for the display). It does no I/O. The decisions (pickup, pages, the table of
-what each control does in each layer) are contrib/mixdesk/pagercore.py's, the same file the pager runs in Live.
+Command for the bus) or Show (two lines for the display). It does no I/O. What each control does in each layer is
+table.py's; pickup, pages and the steps layer are zpkt.ableton_live.inlive.minilab's, the same rules the pager runs in Live.
 
 The shell (zpkt.app.adapters.midi) feeds it and sends the actions. A Submit with `coalesce` set is a stream (a knob, a
 seek, the tempo): the shell keeps the latest per control for each tick and sends one batch (`merge`).
@@ -15,7 +15,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from zpkt.app.minilab.core import pagercore
+from zpkt.ableton_live.inlive import minilab as rules
+from zpkt.app.minilab import table
 from zpkt.app.minilab.profile import Hit
 
 ECHO_NEAR = 0.005  # a value we sent is "echoed" once Live reports it within this much (0..1)
@@ -72,7 +73,7 @@ class View:
     steps: StepsView | None = None  # the steps layer, while the sequencer has a pattern in hand (else None)
 
     def cfg(self) -> dict[str, Any]:
-        """The shape pagercore's page functions read."""
+        """The shape the rules' page functions read."""
         return {
             "pages": [
                 {
@@ -205,7 +206,7 @@ def _knob_fine(state: MapState, hit: Hit, view: View, slot: str) -> Result:
     knobs = {**state.last_knob, slot: hit.value}
     if slot not in view.controls or last is None:  # the first report of a knob moves nothing
         return replace(state, last_knob=knobs), []
-    n = pagercore().fine_value(_place(state, view, slot), last, hit.value)
+    n = table.fine_value(_place(state, view, slot), last, hit.value)
     return replace(state, last_knob=knobs, sent={**state.sent, slot: n}), [_set(view.page, slot, n)]
 
 
@@ -215,7 +216,7 @@ def _fader(state: MapState, hit: Hit, view: View, slot: str) -> Result:
     state = replace(state, last_fader={**state.last_fader, slot: n})
     if slot not in view.controls:
         return state, []
-    if slot not in state.picked and pagercore().picks_up(n, last, view.controls[slot].n):
+    if slot not in state.picked and rules.picks_up(n, last, view.controls[slot].n):
         state = replace(state, picked=state.picked | {slot})
     if slot not in state.picked:
         return state, []
@@ -230,33 +231,32 @@ def _toggle_pad(state: MapState, hit: Hit, view: View, slot: str) -> Result:
 
 def _page_pad(state: MapState, hit: Hit, view: View, pad: int) -> Result:
     """A pad arms a page; on a page with compare states, a pad that holds one switches the mix to it instead."""
-    if _pressed(hit) and pagercore().compare_state(view.cfg(), view.page, pad) is not None:
+    if _pressed(hit) and rules.compare_state(view.cfg(), view.page, pad) is not None:
         return state, [Submit("page.compare", {"page": view.page, "slot": f"b{pad}"})]
-    page = pagercore().page_for_pad(view.cfg(), pad, view.page) if _pressed(hit) else None
+    page = rules.page_for_pad(view.cfg(), pad, view.page) if _pressed(hit) else None
     return (state, []) if page is None else (state, [_arm(page), _show_page(view, page)])
 
 
 def _page_step(state: MapState, hit: Hit, view: View, step: int) -> Result:
-    page = pagercore().step_page(view.page, step, len(view.pages)) if _pressed(hit) and view.pages else None
+    page = rules.step_page(view.page, step, len(view.pages)) if _pressed(hit) and view.pages else None
     return (state, []) if page is None else (state, [_arm(page), _show_page(view, page)])
 
 
 def _window_step(state: MapState, hit: Hit, view: View, step: int) -> Result:
     if not _pressed(hit):
         return state, []
-    mode = pagercore().loop_window(view.loop, step)
+    mode = table.loop_window(view.loop, step)
     return state, [Submit("transport", {"action": "loop", "loop": mode}), Show("Loop", mode)]
 
 
 def _focus_step(state: MapState, hit: Hit, view: View, _arg: Any) -> Result:
-    steps = pagercore().relative_step(hit.value)
+    steps = rules.relative_step(hit.value)
     if state.focus_latched or not steps or not view.controls:
         return state, []
-    core = pagercore()
-    order = core.focus_order(list(view.controls))
+    order = table.focus_order(list(view.controls))
     focus = state.focus
     for _ in range(abs(steps)):
-        focus = core.step_focus(order, focus, 1 if steps > 0 else -1)
+        focus = table.step_focus(order, focus, 1 if steps > 0 else -1)
     return replace(state, focus=focus), [] if focus is None else [_show_control(view, focus)]
 
 
@@ -283,20 +283,19 @@ def _focus_select(state: MapState, hit: Hit, view: View, count: int) -> Result:
     """A key: a place in 25 steps for the focused control."""
     if not _pressed(hit) or state.focus is None or state.focus not in view.controls:
         return state, []
-    n = pagercore().key_position(hit.number, count=count)
+    n = table.key_position(hit.number, count=count)
     return replace(state, sent={**state.sent, state.focus: n}), [_set(view.page, state.focus, n)]
 
 
 def _group_next(state: MapState, hit: Hit, view: View, _arg: Any) -> Result:
     if not _pressed(hit) or state.focus_latched:
         return state, []
-    core = pagercore()
-    focus = core.next_group_focus(core.focus_order(list(view.controls)), state.focus)
+    focus = table.next_group_focus(table.focus_order(list(view.controls)), state.focus)
     return replace(state, focus=focus), [] if focus is None else [_show_control(view, focus)]
 
 
 def _scrub(state: MapState, hit: Hit, view: View, beats: float) -> Result:
-    steps = pagercore().relative_step(hit.value)
+    steps = rules.relative_step(hit.value)
     if not steps:
         return state, []
     target = max(0.0, (state.scrub_to if state.scrub_to is not None else view.pos) + steps * beats)
@@ -311,8 +310,7 @@ def _hear(state: MapState, what: str) -> Result:
 
 def _hear_hold(state: MapState, hit: Hit, view: View, pair: tuple[str, str]) -> Result:
     """Pitch bend: hold Pin (up) or Ref (down); let go and Now comes back, unless Hold has latched the compare."""
-    core = pagercore()
-    zone = core.bend_hold(core.bend_amount(hit.value), state.zone, pair[0], pair[1])
+    zone = table.bend_hold(table.bend_amount(hit.value), state.zone, pair[0], pair[1])
     if zone == state.zone:
         return state, []
     state = replace(state, zone=zone)
@@ -339,7 +337,7 @@ def _latch_focus(state: MapState, hit: Hit, view: View, _arg: Any) -> Result:
     return state, [Show("Focus", "latched" if state.focus_latched else "free")]
 
 
-# ---- the steps layer: the pads as the step sequencer's steps (pagercore.steps_layer) -----------------------------------
+# ---- the steps layer: the pads as the step sequencer's steps (rules.steps_layer) -----------------------------------
 
 STEP_KEYS = ("track", "bar", "bars", "steps_per_bar", "pitch", "velocity", "length", "swing")  # of the focus
 
@@ -349,7 +347,7 @@ def _step_pad(state: MapState, hit: Hit, view: View, pad: int) -> Result:
     if not _pressed(hit) or view.steps is None:
         return state, []
     focus = view.steps.focus
-    step = pagercore().pad_step(focus, pad)
+    step = rules.pad_step(focus, pad)
     if step is None:
         return state, []
     return state, [Submit("steps.toggle", {**{k: focus[k] for k in STEP_KEYS}, "step": step})]
@@ -359,7 +357,7 @@ def _step_knob(state: MapState, hit: Hit, view: View, what: str) -> Result:
     """Knob 1, 2 or 3: the velocity, length or swing a new step gets. A stream: the latest of each per tick."""
     if view.steps is None:
         return state, []
-    value = pagercore().step_knob_value(what, hit.value, len(view.steps.focus["steps"]))
+    value = rules.step_knob_value(what, hit.value, len(view.steps.focus["steps"]))
     if value is None or state.step_knobs.get(what, view.steps.focus[what]) == value:
         return state, []
     state = replace(state, step_knobs={**state.step_knobs, what: value})
@@ -378,24 +376,24 @@ def _choose_sound(state: MapState, view: StepsView, pitch: int | None, stream: b
 
 def _sound_step(state: MapState, hit: Hit, view: View, _arg: Any) -> Result:
     """The data knob walks the kit's sounds, from the one we last asked for."""
-    turn = pagercore().sound_turn(hit.value)
+    turn = rules.sound_turn(hit.value)
     pitches = view.steps.pitches() if view.steps is not None else None
     if not turn or view.steps is None or pitches is None:
         return state, []
     here = state.sound[0] if state.sound is not None else int(view.steps.focus["pitch"])
-    return _choose_sound(state, view.steps, pagercore().step_sound(pitches, here, turn), stream=True)
+    return _choose_sound(state, view.steps, rules.step_sound(pitches, here, turn), stream=True)
 
 
 def _sound_key(state: MapState, hit: Hit, view: View, _arg: Any) -> Result:
     """A key that is one of the kit's sounds chooses it (any key, on a track with no kit)."""
     pitches = view.steps.pitches() if view.steps is not None else None
-    if not _pressed(hit) or view.steps is None or pitches is None or not pagercore().is_sound(pitches, hit.number):
+    if not _pressed(hit) or view.steps is None or pitches is None or not rules.is_sound(pitches, hit.number):
         return state, []
     return _choose_sound(state, view.steps, hit.number, stream=False)
 
 
 def _tempo_fader(state: MapState, hit: Hit, view: View, _arg: Any) -> Result:
-    bpm = pagercore().tempo_from_fader(hit.value)
+    bpm = table.tempo_from_fader(hit.value)
     return state, [Submit("tempo.set", {"bpm": bpm}, "tempo"), Show("Tempo", f"{bpm} BPM")]
 
 
@@ -404,10 +402,10 @@ def _tempo_scale(state: MapState, hit: Hit, view: View, factor: float) -> Result
 
 
 def _action(state: MapState, hit: Hit, view: View, name: str) -> Result:
-    """A named action (pagercore.ACTIONS) on a press."""
+    """A named action (table.ACTIONS) on a press."""
     if not _pressed(hit):
         return state, []
-    if pagercore().ACTIONS.get(name) == "later":
+    if table.ACTIONS.get(name) == "later":
         return state, [Show("Not built", name)]
     return _ACTIONS[name](state, view)
 
@@ -417,7 +415,7 @@ def _toggle_play(state: MapState, view: View) -> Result:
 
 
 def _cycle_loop(state: MapState, view: View) -> Result:
-    mode = pagercore().loop_window(view.loop, 1)
+    mode = table.loop_window(view.loop, 1)
     return state, [Submit("transport", {"action": "loop", "loop": mode}), Show("Loop", mode)]
 
 
@@ -474,7 +472,7 @@ def step(state: MapState, hit: Hit, view: View, tempo: bool = False) -> Result:
     state = sync(state, view)
     if hit.name == "shift":
         return replace(state, shift=_pressed(hit)), []
-    row = pagercore().row_for(hit.name, state.shift or hit.shifted, tempo, steps=view.steps is not None)
+    row = table.row_for(hit.name, state.shift or hit.shifted, tempo, steps=view.steps is not None)
     if row is None:
         return state, []
     return ROLES[row[2]](state, hit, view, row[3])

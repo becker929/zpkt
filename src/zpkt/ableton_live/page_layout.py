@@ -362,7 +362,7 @@ def to_surfaces(page: P.Page, described: dict[str, Description]) -> list[dict[st
 
 
 def surface_compare(page: P.Page, hardware: list[P.HardwarePage]) -> dict[str, Any] | None:
-    """The page's compare states as the pager in Live takes them (contrib/mixdesk/pagercore.py compare_state): which
+    """The page's compare states as the pager in Live takes them (inlive.minilab.compare_state): which
     pad holds which state, each state's writes as [key, raw], and where each target is in the set. The ranges are for
     whoever works out the lit pad outside Live (the app's MIDI adapter); the pager reads them from Live."""
     if page.compare is None or not hardware:

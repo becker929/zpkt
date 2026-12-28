@@ -3,9 +3,11 @@ feedback (display, LEDs, knob rings) it gets back.
 
     profile.py   every control and its MIDI message, read from lib/contracts/minilab3-profile.json
     sysex.py     the display, LED and knob-ring messages (pure)
-    mapper.py    a control's move -> what to ask of the app (pure; the decisions are pagercore's)
+    table.py     what every control does in each layer (pure): the full map, as data
+    mapper.py    a control's move -> what to ask of the app (pure)
     ports.py     the MIDI port: mido and rtmidi, and a fake for tests
     latency.py   the knob-to-Live timings the later rig gate reads
 
-The adapter that runs it is zpkt.app.adapters.midi. It is off unless you ask for it (`zpkt app --adapters web,midi`).
+The rules that the pager in Live follows too (pages, pickup, compare states, the steps layer) are in
+zpkt.ableton_live.inlive.minilab. The adapter that runs all this is zpkt.app.adapters.midi. It is off unless you ask for it (`zpkt app --adapters web,midi`).
 """

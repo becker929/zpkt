@@ -253,19 +253,18 @@ def test_the_pads_light_follows_the_values_and_other_pads_still_arm_pages(rig):
 
 
 def test_the_pager_and_the_page_model_hold_a_state_by_the_same_rule():
-    from zpkt.app.minilab.core import pagercore
+    from zpkt.ableton_live.inlive import minilab
 
-    core = pagercore()
-    for value, want, lo, hi, quantized in [
-        (0.8, 0.8, 0.0, 1.0, False),
-        (0.8009, 0.8, 0.0, 1.0, False),
-        (0.802, 0.8, 0.0, 1.0, False),
-        (-11.9, -12.0, -36.0, 36.0, False),
-        (-11.99, -12.0, -36.0, 36.0, False),
-        (1.0, 1, 0.0, 3.0, True),
-        (2.0, 1, 0.0, 3.0, True),
-        (True, 1.0, 0.0, 1.0, True),
-        (None, 1.0, 0.0, 1.0, True),
+    assert P.holds is minilab.holds and P.COMPARE_STEP is minilab.COMPARE_STEP
+    for value, want, lo, hi, quantized, held in [
+        (0.8, 0.8, 0.0, 1.0, False, True),
+        (0.8009, 0.8, 0.0, 1.0, False, True),
+        (0.802, 0.8, 0.0, 1.0, False, False),
+        (-11.9, -12.0, -36.0, 36.0, False, False),
+        (-11.99, -12.0, -36.0, 36.0, False, True),
+        (1.0, 1, 0.0, 3.0, True, True),
+        (2.0, 1, 0.0, 3.0, True, False),
+        (True, 1.0, 0.0, 1.0, True, True),
+        (None, 1.0, 0.0, 1.0, True, False),
     ]:
-        assert core.holds(value, want, lo, hi, quantized) == P.holds(value, want, lo, hi, quantized)
-    assert core.COMPARE_STEP == P.COMPARE_STEP
+        assert P.holds(value, want, lo, hi, quantized) is held, value

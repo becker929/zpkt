@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-MODULES = ("tracks", "shown", "keys", "find", "steps", "collage")
+MODULES = ("tracks", "shown", "keys", "find", "steps", "collage", "minilab")
 
 
 def path(module: str) -> Path:

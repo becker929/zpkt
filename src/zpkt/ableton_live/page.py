@@ -44,6 +44,7 @@ from zpkt.ableton_live.changes import Who
 from zpkt.ableton_live.describe import Description
 from zpkt.ableton_live.inlive import shown
 from zpkt.ableton_live.inlive.keys import StateKey
+from zpkt.ableton_live.inlive.minilab import COMPARE_STEP, holds
 
 SCHEMA = 2  # version 1 is the mix desk's made surface (contrib/mixdesk/surfaces.py)
 MAX_CONTROLS = 24
@@ -53,7 +54,6 @@ SEGMENTS = 5  # a choice of up to this many is a row of keys; more is a list
 KNOBS, FADERS, PADS = 8, 4, 8  # the MiniLab 3
 MIN_STATES, MAX_STATES = 2, PADS  # compare states: one pad each
 MAX_COMPARE_TARGETS = 24  # the values one compare may write
-COMPARE_STEP = 0.001  # a continuous value holds a state's value within this much of its range; a switch exactly
 
 Role = Literal["level", "tone", "amount", "time", "switch", "choice"]
 Widget = Literal["key", "segmented", "list", "fader", "knob", "macro"]
@@ -373,15 +373,6 @@ def tolerance(d: Description) -> float:
     """How far a value may sit from a state's and still hold it: half a step of a switch or list, else COMPARE_STEP
     of the range."""
     return 0.5 if d["kind"] != "continuous" else (d["max"] - d["min"]) * COMPARE_STEP
-
-
-def holds(value: Any, want: Any, lo: float, hi: float, quantized: bool) -> bool:
-    """Does a control at `value` hold a state's `want`? contrib/mixdesk/pagercore.py has the same rule for the pager
-    in Live (tests/ableton_live/test_page.py holds the two together)."""
-    if value is None or want is None:
-        return False
-    gap = abs(float(value) - float(want))
-    return gap < 0.5 if quantized else gap <= (hi - lo) * COMPARE_STEP
 
 
 def fill(page: Page, described: dict[str, Description]) -> Page:

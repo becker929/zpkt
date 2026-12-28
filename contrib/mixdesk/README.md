@@ -5,9 +5,10 @@
 > to `src/zpkt/app/` (the old module names here are aliases). `pager.py`, `desk.json`, `sources.json` and the page stay
 > here. See `src/zpkt/app/README.md`.
 >
-> `pagercore.py` is shared: the pager loads it in Live, and the app's MIDI adapter (`zpkt app --adapters web,midi`, off by
-> default) loads the same file by path for the MiniLab's full map. Keep it free of imports and of syntax newer than
-> Live's Python 3.11. The pager and ZpktMiniLabTempo stay the default until my gate.
+> The rules that the app and the pager share are in `src/zpkt/ableton_live/inlive/minilab.py`: pages, fader pickup, compare
+> states and the steps layer. The pager loads that file in Live, and the app's MIDI adapter (`zpkt app --adapters web,midi`,
+> off by default) imports it. `pagercore.py` keeps what only the pager needs. Keep both free of syntax newer than Live's
+> Python 3.11. The pager and ZpktMiniLabTempo stay the default until my gate.
 
 
 One screen for finishing HW002's mix in Live with an Arturia MiniLab 3. It shows every control that matters for the
@@ -206,8 +207,8 @@ harness's Keychain item). When it is not, the page says so.
   `full`, `hist`, `meter`, `surface`, `desk` from the server). The short field names are the wire protocol. A datagram
   that is not one of them is logged and dropped. `gen_schema.py` writes `lib/contracts/mixdesk-message.schema.json`
   and `mixdesk-surface.schema.json` from the types.
-- `pager.py` is the Live shell (listeners, grabs, LOM writes); `pagercore.py` holds its decisions and imports nothing.
-  The pager loads it, and zpkt.ableton_live's `inlive` helpers (tracks, keys, shown values), by path: Live's Python cannot import
+- `pager.py` is the Live shell (listeners, grabs, LOM writes); `pagercore.py` holds its own decisions and imports nothing.
+  The pager loads it, and zpkt.ableton_live's `inlive` helpers (the shared rules, tracks, keys, shown values), by path: Live's Python cannot import
   zpkt.ableton_live. Both run on Live's Python 3.11.
 - `recipe.py` and `match.py snapshot` read the set with `zpkt.ableton_live.state`; `recipe.py apply` is `state.put` of the
   desk. `finishing.py` holds the finishing sets' folder and names; each command line points zpkt.ableton_live's rig there when it

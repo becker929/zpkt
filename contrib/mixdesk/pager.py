@@ -24,8 +24,9 @@ and when the layer ends the pads' lights and knobs 1-3 are the page's again.
 Every change (a value moved in Live by anything, a control touched, a page armed) goes out as one small JSON UDP
 datagram to the server (protocol.py has their shapes), which shows it on the surface.
 
-This file is the Live shell: listeners, grabs and LOM writes. Its decisions are in pagercore.py, and tracks, keys and
-shown values are zpkt.ableton_live's inlive helpers; all three are loaded by path, since Live's Python cannot import zpkt.ableton_live.
+This file is the Live shell: listeners, grabs and LOM writes. Its own decisions are in pagercore.py. The rules it shares
+with the app (minilab), and tracks, keys and shown values, are zpkt.ableton_live's inlive helpers. All are loaded by
+path, since Live's Python cannot import zpkt.ableton_live.
 Live's Python is 3.11; keep this file free of newer syntax.
 """
 
@@ -50,6 +51,7 @@ def _load(name, path):
 
 
 core = _load("zpkt_mixdesk_pagercore", os.path.join(_HERE, "pagercore.py"))
+minilab = _load("zpkt_inlive_minilab", os.path.join(_INLIVE, "minilab.py"))  # the rules the app uses too
 tracks = _load("zpkt_inlive_tracks", os.path.join(_INLIVE, "tracks.py"))
 shown = _load("zpkt_inlive_shown", os.path.join(_INLIVE, "shown.py"))
 keys = _load("zpkt_inlive_keys", os.path.join(_INLIVE, "keys.py"))
@@ -305,7 +307,7 @@ def _light(control, on, force=False):
         with contextlib.suppress(Exception):
             control.clear_send_cache()
     with contextlib.suppress(Exception):
-        control.send_value(*(core.PAD_LIT if on else core.PAD_DARK))
+        control.send_value(*(minilab.PAD_LIT if on else core.PAD_DARK))
 
 
 def _realign(enc, value):
@@ -344,7 +346,7 @@ class Desk:
         self.monitor_slot, self.monitor_ref = "W", "C1"
         self.sys_until, self.by_key = 0.0, {}
         self.lit = {}  # pad slot -> lit, as last sent to the controller
-        self.steps = None  # the steps layer: what the app said the sequencer has in hand (core.steps_layer), or None
+        self.steps = None  # the steps layer: what the app said the sequencer has in hand (minilab.steps_layer), or None
         self.step_lit = {}  # step pad (0-15) -> lit, as last sent
         self.step_knobs = {}  # velocity, length, swing -> the value its knob stands at
         self.step_touched = {}  # ... -> when a hand last turned that knob
@@ -724,7 +726,7 @@ class Desk:
                 return (t.raw(), 0.0, 1.0, True)
             return (t.param.value, t.param.min, t.param.max, t.param.is_quantized)
 
-        return core.lit_state(cmp.get("states") or [], read)
+        return minilab.lit_state(cmp.get("states") or [], read)
 
     def light_pads(self, force=False):
         """Light the pad of the state that is on, on both banks; the other state pads go dark. Sent only on a
@@ -789,7 +791,7 @@ class Desk:
 
     def _knob(self, slot):
         def on(value):
-            what = core.STEP_KNOBS.get(slot) if self.steps is not None else None
+            what = minilab.STEP_KNOBS.get(slot) if self.steps is not None else None
             if what is not None:
                 self._step_knob(what, value)
                 return
@@ -811,7 +813,7 @@ class Desk:
             if t is None or t.error:
                 self.emit({"t": "hw", "page": self.page, "slot": slot, "hw": n, "picked": False})
                 return
-            if not self.picked.get(slot) and core.picks_up(n, last, t.norm()):
+            if not self.picked.get(slot) and minilab.picks_up(n, last, t.norm()):
                 self.picked[slot] = True
             if self.picked.get(slot):
                 self._apply(t, n)
@@ -830,10 +832,10 @@ class Desk:
             if self.steps is not None and step is not None:
                 self._step_pad(step, control, value)
                 return
-            if value and core.compare_state(self.cfg, self.page, pad) is not None:
+            if value and minilab.compare_state(self.cfg, self.page, pad) is not None:
                 self.emit({"t": "pad", "page": self.page, "slot": f"b{pad}"})
                 return
-            page = core.page_for_pad(self.cfg, pad, self.page) if value else None
+            page = minilab.page_for_pad(self.cfg, pad, self.page) if value else None
             if page is not None:
                 self.arm(page)
 
@@ -848,11 +850,11 @@ class Desk:
 
     def _page_encoder(self, value):
         if self.steps is not None:  # the steps layer: the data knob walks the kit's sounds, the app knows them
-            turn = core.sound_turn(value)
+            turn = minilab.sound_turn(value)
             if turn:
                 self.emit({"t": "step_sound", "turn": turn})
             return
-        page = core.page_for_encoder(value, self.page, len(self.cfg["pages"]))
+        page = minilab.page_for_encoder(value, self.page, len(self.cfg["pages"]))
         if page is not None:
             self.arm(page)
 
@@ -865,7 +867,7 @@ class Desk:
 
     # ---- the steps layer: the pads as the step sequencer's 16 steps ------------------------------------------------
     def steps_layer(self, state, force=False):
-        """The app's word on what the step sequencer has in hand: pagercore.steps_layer of its focus ({"lit": the
+        """The app's word on what the step sequencer has in hand: minilab.steps_layer of its focus ({"lit": the
         16 pads, "velocity", "length", "swing", "total", "track"}), or None for nothing. With one, the pads are
         its steps and knobs 1-3 its values; with None every control is the armed page's again. The app calls this
         only when something shown here changed; `force` says every light and knob again (after Live refused a
@@ -907,14 +909,14 @@ class Desk:
             return
         now = time.time()
         for enc, _role, slot in _hardware(self.cs, core.hardware_rows("knob")):
-            what = core.STEP_KNOBS.get(slot)
+            what = minilab.STEP_KNOBS.get(slot)
             if what is None:
                 continue
             value = self.steps[what]
             held = now - self.step_touched.get(what, 0.0) < core.STEP_KNOB_HOLD_S
             if force or (value != self.step_knobs.get(what) and not held):
                 self.step_knobs[what] = value
-                _realign(enc, core.step_knob_place(what, value, self.steps["total"]))
+                _realign(enc, minilab.step_knob_place(what, value, self.steps["total"]))
 
     def _step_pad(self, pad, control, value):
         """A pad in the steps layer. A press tells the app, which flips the step in Live; the light flips under the
@@ -932,7 +934,7 @@ class Desk:
     def _step_knob(self, what, value):
         """Knob 1, 2 or 3 in the steps layer: the velocity, length or swing a new step gets. The app is told when
         the value changes; it sets the focus, and the page follows."""
-        v = core.step_knob_value(what, value, self.steps["total"])
+        v = minilab.step_knob_value(what, value, self.steps["total"])
         self.step_touched[what] = time.time()
         if v != self.step_knobs.get(what):
             self.step_knobs[what] = v
@@ -980,7 +982,7 @@ class Desk:
         for control, _pad in self._step_pads():
             _light(control, False, force=True)
         self.lit = {}
-        self._realign_knobs(self.page, core.STEP_KNOBS)
+        self._realign_knobs(self.page, minilab.STEP_KNOBS)
         self.light_pads(force=True)
 
     def _realign_knobs(self, page, only=None):
@@ -989,10 +991,10 @@ class Desk:
         for enc, _role, slot in _hardware(self.cs, core.hardware_rows("knob")):
             if only is not None and slot not in only:
                 continue
-            what = core.STEP_KNOBS.get(slot) if self.steps is not None else None
+            what = minilab.STEP_KNOBS.get(slot) if self.steps is not None else None
             if what is not None:
                 self.step_knobs[what] = self.steps[what]
-                v = core.step_knob_place(what, self.steps[what], self.steps["total"])
+                v = minilab.step_knob_place(what, self.steps[what], self.steps["total"])
             else:
                 t = self.targets.get((page, slot))
                 v = round(127 * t.norm()) if t is not None and not t.error else 0

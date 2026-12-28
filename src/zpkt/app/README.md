@@ -473,8 +473,9 @@ It reads raw MIDI through mido (`uv sync --extra midi`), asks `zpkt.app.minilab.
 the answer to the bus as `who = "minilab"`, so history, undo and the change stream cover it like the web. It sends
 SysEx back: the display, the pad LEDs and the knob rings.
 
-- **The map** is data in `contrib/mixdesk/pagercore.py` (`MINILAB_MAP`), the same file the pager loads in Live, so
-  pickup, realign and the pages are one copy of the rules. The old `HARDWARE` table is as it was. The map is DESIGN 3b:
+- **The map** is data in `minilab/table.py` (`MINILAB_MAP`). Pickup, the pages, compare states and the steps layer are
+  in `zpkt.ableton_live.inlive.minilab`, the same file the pager loads in Live, so there is one copy of the rules. The
+  pager's own `HARDWARE` table is still in `contrib/mixdesk/pagercore.py`. The map is DESIGN 3b:
   Shift layer, octave buttons for pages (Shift: loop window), the data knob (turn for focus, push to reset, Shift to
   scrub the bar), Hold for latch, the mod strip and the keys for the focused control, pitch bend as hold-to-hear (up for
   Pin, down for Ref), and the transport buttons (Live no longer reads them). ZpktMiniLabTempo's job is the "tempo"
@@ -508,7 +509,7 @@ itself the rule stays "pages, never pad banks": the two banks differ only in thi
 | A key | plays its sound as always, and chooses it | `steps.focus {pitch}` |
 | Knobs 4-8, the faders | the armed page's, as always | |
 
-The decisions are in `contrib/mixdesk/pagercore.py` (`steps_layer`, `pad_step`, `length_ladder`, `step_knob_value`,
+The decisions are in `zpkt.ableton_live.inlive.minilab` (`steps_layer`, `pad_step`, `length_ladder`, `step_knob_value`,
 `step_sound`), shared by both ways the controller reaches the app:
 
 - **The pager in Live** (the rig's way). `zpkt.app.steps_minilab` is the app's side. When the focus changes, its
