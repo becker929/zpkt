@@ -598,6 +598,8 @@ class Render:
     def playing(self, fp: str) -> list[tuple[int, int]]:
         """Where the song has a clip playing into the audio of `fp`, as (first frame, frame after the last) counted
         from the start of the range: the clips of every track the job hears, its own track's included."""
+        if fp not in self.jobs:
+            return []  # audio that no job made (a lab's probe): no clip of the song explains it
         if fp not in self._playing:
             job = self.jobs[fp]
             spans: list[tuple[int, int]] = []
