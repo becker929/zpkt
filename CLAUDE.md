@@ -21,7 +21,7 @@ shells where `uv` is not on `PATH`, use `~/.local/bin/uv` or `.venv/bin/python` 
 - **Every measurement of the sound goes into the audio log** (Anthony, 7 December 2026: "any measurements we make
   start getting added to this observability. The goal is that the agent knows all about the audio without having
   to bounce, stream, or otherwise recreate"). Code that measures audio (a bounce, a meter, a check, an analysis
-  the app runs) writes what it found to `zpkt.app.audiolog`, with the fingerprint from `zpkt.ableton_live.soundstate`, in
+  the app runs) writes what it found to `zpkt.audio.audiolog`, with the fingerprint from `zpkt.ableton_live.soundstate`, in
   the same change; agents ask `audio_known` before they bounce.
 - **Nothing personal in the core.** Paths that differ per Mac are rig settings (`src/zpkt/ableton_live/config.py`), never
   literals in `src/`, `agent/` or `lib/`.

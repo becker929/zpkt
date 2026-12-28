@@ -14,7 +14,7 @@ path writes (id, song, steps, files with each file's sheet, ok), and says `rende
 command, what was mapped, skipped and ignored, and how many notes were dropped.
 
 Each file gets a .json beside it, as a bounce's has (what, bars, tempo), and its sheet and bar-by-bar loudness go
-into the audio log (zpkt.app.audiolog) under the set name `engine:<song>` and the source `engine`, with a
+into the audio log (zpkt.audio.audiolog) under the set name `engine:<song>` and the source `engine`, with a
 fingerprint of the project and its samples: never mixed with Live's bounces of the same song.
 """
 
@@ -32,10 +32,10 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from zpkt.app import songbuild
 from zpkt.engine import kits as kit_files
 from zpkt.engine import project as projects
 from zpkt.engine.kits import Kit, KitError, Sample
+from zpkt.engine.spec import BuildFailed, Log, SpecError, check, song_name
 
 RATE = 48000
 PROJECT = "project.txt"
@@ -167,17 +167,17 @@ def render(
 ) -> dict[str, Any]:
     """Render the spec with the engine at `engine_cmd` into `out`; the build log's data (also out/build.json).
     `resolve` finds a kit by name (default: zpkt.engine.kits.resolve over `libraries`, the Core Library when None);
-    `audio_log` is the audio log's file (None: nothing is logged). Raises songbuild.SpecError for a spec that
-    cannot be built and songbuild.BuildFailed at the first step that fails, which build.json names."""
-    problems = songbuild.check(spec, engine=True)
+    `audio_log` is the audio log's file (None: nothing is logged). Raises SpecError for a spec that
+    cannot be built and BuildFailed at the first step that fails, which build.json names."""
+    problems = check(spec, engine=True)
     if problems:
-        raise songbuild.SpecError("; ".join(problems))
+        raise SpecError("; ".join(problems))
     if not engine_cmd:
-        raise songbuild.BuildFailed("no engine: give the engine's command")
+        raise BuildFailed("no engine: give the engine's command")
     began = time.monotonic()
     out.mkdir(parents=True, exist_ok=True)
-    log = songbuild.Log(out / "build.json", spec)
-    song = songbuild.song_name(spec)
+    log = Log(out / "build.json", spec)
+    song = song_name(spec)
     log.note(song=song, rendered_by="engine", engine=list(engine_cmd))
     find = resolve or (lambda name: kit_files.resolve(name, libraries))
 
@@ -192,7 +192,7 @@ def render(
             error = str(exc) if plain else f"{type(exc).__name__}: {exc}"
             log.step(kind, args, FAILED, {"error": error}, time.monotonic() - t0)
             log.note(ok=False, failed_at=kind, error=error[:600])
-            raise songbuild.BuildFailed(f"{kind} failed: {error[:300]}") from exc
+            raise BuildFailed(f"{kind} failed: {error[:300]}") from exc
         log.step(kind, args, OK, shown(got) if shown else got, time.monotonic() - t0)
         return got
 
@@ -266,7 +266,7 @@ def render(
     log.step("engine.measure", {"files": len(files)}, REFUSED if refused else OK, reply, time.monotonic() - t0)
     if refused is not None:
         log.note(ok=False, failed_at="engine.measure", error=refused[:600], files=files)
-        raise songbuild.BuildFailed(f"engine.measure refused: {refused[:300]}")
+        raise BuildFailed(f"engine.measure refused: {refused[:300]}")
     log.note(
         ok=True,
         files=files,
@@ -336,8 +336,7 @@ def measure(
 
 def _logged(file: Path, set_name: str, path: Path, meta: dict[str, Any], sheet: dict[str, Any]) -> None:
     """The file's sheet and its loudness bar by bar into the audio log, as a bounce's are."""
-    from zpkt.app import audiolog
-    from zpkt.audio import brief
+    from zpkt.audio import audiolog, brief
 
     log = audiolog.AudioLog(file)
     what, state, bars = str(meta["what"]), str(meta["state"]), meta["bars"]

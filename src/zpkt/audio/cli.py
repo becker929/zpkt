@@ -294,7 +294,7 @@ for _name, _help in meters_cli.commands().items():
 
 
 def main() -> None:
-    from zpkt.cli import use_plain_help
+    from zpkt.terminal import use_plain_help
 
     use_plain_help()
     app()

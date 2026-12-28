@@ -11,7 +11,7 @@ K-weighting biquads (coefficients for Live's sample rate, from zpkt.audio.meters
 (average~); ten times a second it sends one OSC message to 127.0.0.1:LOUD_PORT, "/loud" with its slot (an int
 parameter the installer sets: which track it is on), the song time in beats, whether Live plays, the two
 K-weighted RMS values and the peak since the last message. The app (zpkt.app.loudrec) turns them into the bar by
-bar loudness of zpkt.app.audiolog. Measuring only: no sound is made or changed (contrib/docs/sound.md).
+bar loudness of zpkt.audio.audiolog. Measuring only: no sound is made or changed (contrib/docs/sound.md).
 
 It is written from Live's own "Max Audio Effect" template (the .amxd header and its plugin~ -> plugout~ pair), as
 meter.py is, with the meter's objects added. Install it on a set the way meter.py does: through Live's browser.

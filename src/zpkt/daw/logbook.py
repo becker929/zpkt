@@ -1,4 +1,4 @@
-"""What zpkt.daw measures goes into the audio log (zpkt.app.audiolog), as every measurement of the sound does.
+"""What zpkt.daw measures goes into the audio log (zpkt.audio.audiolog), as every measurement of the sound does.
 
 A render's files get the short sheet and the bar-by-bar loudness, under the set the project came from, the source
 "daw" and the render's own fingerprint as the state. A check's numbers (our sound against Live's) go in as a
@@ -18,7 +18,7 @@ BEATS_PER_BAR = 4.0
 
 
 def _log(file: Path | None) -> Any:
-    from zpkt.app import audiolog
+    from zpkt.audio import audiolog
 
     return audiolog.AudioLog(file or config.rig().data_dir / audiolog.FILE)
 
@@ -38,8 +38,7 @@ def rendered(
 ) -> dict[str, Any]:
     """Measure one rendered file, write it to the audio log and answer its sheet ({} when it cannot be measured)."""
     try:
-        from zpkt.app import audiolog
-        from zpkt.audio import brief
+        from zpkt.audio import audiolog, brief
     except ImportError:
         return {}
     try:

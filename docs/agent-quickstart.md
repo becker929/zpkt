@@ -44,7 +44,7 @@ An agent that cannot reach the app (a sandboxed one) still makes music through Z
 tracks with a kit or an instrument such as Serum 2 with a preset, step patterns and lines, bar-ranged automation,
 what to bounce), and the builder makes it on the Mac as the agent: `zpkt build run SPEC.json --out DIR`. The
 song is the agent's own (`song_mossy_<id>`), every step passes the app's checks, and DIR gets the bounced WAVs and
-`build.json`, every step and its answer. The spec's shape is in the docstring of `src/zpkt/app/songbuild.py`;
+`build.json`, every step and its answer. The spec's shape is in the docstring of `src/zpkt/engine/spec.py`;
 `zpkt build check SPEC.json` checks one.
 
 `zpkt build run SPEC.json --out DIR --engine CMD` renders the same spec with MotL's `song` (CMD: the compiled
@@ -59,7 +59,7 @@ audio tracks of clips (`"clips": [{"file", "bar", "beat", "gain_db"}]`, the coll
 (`"group": ["Kick", "Rumble"]`), each track's `"effects"` (eq, compress with a sidechain `"key"`, saturate, delay,
 reverb, limit), `"volume_db"`, `"pan"` and `"sends"` (`space`, `echo`), a kit's `"pads"` (tune, volume, pan), the
 main's chain (`"main": {"effects": [...]}`), automation of an effect's number (`"effect": 1, "param": "hz"`), 64
-tracks, 512 bars, and stems of groups and returns. The songbuild docstring has every field and its range.
+tracks, 512 bars, and stems of groups and returns. The same docstring has every field and its range.
 
 ## Where the long docs are
 

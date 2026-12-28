@@ -1,4 +1,4 @@
-"""An agent's song spec (zpkt.app.songbuild) as a project for MotL's `song` (its brief: targets/song/README.md in the
+"""An agent's song spec (zpkt.engine.spec) as a project for MotL's `song` (its brief: targets/song/README.md in the
 MotL repo; a strict superset of `engine`'s, whose projects it renders to the same bytes): lines of tempo, bars,
 tracks, routes, samples, chokes, pads, clips, effects, levels, notes, automation and the bounce.
 
@@ -53,8 +53,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from zpkt.ableton_live import steps
-from zpkt.app import songbuild
 from zpkt.engine.kits import Kit, Sample
+from zpkt.engine.spec import EFFECTS, PAD
 
 BEATS_PER_BAR = 4  # the engine's bar, and the songs the builder makes (4/4)
 RETURNS = ("space", "echo")
@@ -319,7 +319,7 @@ def number(x: float) -> str:
 
 def effect_numbers(e: Mapping[str, Any]) -> list[float]:
     """An effect's numbers in the order of its line, its defaults filled in."""
-    return [float(e.get(f, d if d is not None else 0.0)) for f, _, _, d in songbuild.EFFECTS[str(e["kind"])]]
+    return [float(e.get(f, d if d is not None else 0.0)) for f, _, _, d in EFFECTS[str(e["kind"])]]
 
 
 def effect_line(owner: str, e: Mapping[str, Any], names: Mapping[str, str]) -> str:
@@ -346,9 +346,9 @@ def _pad_lines(
             continue
         mine = wanted.get(pitch, {})
         for what, own, (lo, hi) in (
-            ("tune", pad.tune, songbuild.PAD["tune"]),
-            ("volume", pad.volume_db, songbuild.PAD["volume_db"]),
-            ("pan", pad.pan, songbuild.PAD["pan"]),
+            ("tune", pad.tune, PAD["tune"]),
+            ("volume", pad.volume_db, PAD["volume_db"]),
+            ("pan", pad.pan, PAD["pan"]),
         ):
             value = own + float(mine.get("volume_db" if what == "volume" else what, 0.0))
             clamped = min(hi, max(lo, value))
@@ -360,7 +360,7 @@ def _pad_lines(
 
 
 def project(spec: Mapping[str, Any], kits: Mapping[str, Kit]) -> Project:
-    """The engine's project for a spec that songbuild.check(spec, engine=True) passes; `kits` has each of its kit
+    """The engine's project for a spec that spec.check(spec, engine=True) passes; `kits` has each of its kit
     names, resolved (zpkt.engine.kits.resolve). ProjectError for a step the app would refuse, or a clip's file that
     is not there."""
     tracks: list[Mapping[str, Any]] = list(spec["tracks"])
@@ -518,13 +518,13 @@ def _automation(
     defaults: dict[tuple[str, str], float] = {}
     for i, a in enumerate(spec.get("automation") or [], 1):
         track = str(a["track"])
-        is_main = track not in tracks  # songbuild.check lets only "Main", the main, through
+        is_main = track not in tracks  # spec.check lets only "Main", the main, through
         owner = MAIN if is_main else names[track]
         if "effect" in a:
             chain = main_chain if is_main else list(tracks[track].get("effects") or [])
             index = int(a["effect"])
             effect = chain[index - 1]
-            fields = songbuild.EFFECTS[str(effect["kind"])]
+            fields = EFFECTS[str(effect["kind"])]
             n = [f for f, _, _, _ in fields].index(str(a["param"]))
             where = f"automation {i} ({track}, effect {index} {effect['kind']} {a['param']!r}, bars {a['bars']})"
             what, how = f"effect {index} {n + 1}", f"{effect['kind']}'s {a['param']}"

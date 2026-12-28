@@ -1,4 +1,4 @@
-"""The audio log (zpkt.app.audiolog) and the fingerprints it keeps measurements by (zpkt.ableton_live.soundstate): what is
+"""The audio log (zpkt.audio.audiolog) and the fingerprints it keeps measurements by (zpkt.ableton_live.soundstate): what is
 measured once is known, bar by bar, while the track is unchanged, and out of date once it changes. On FakeLive, with
 the Export dialog stood in (tests/app/test_bounce.py)."""
 
@@ -9,7 +9,7 @@ import pytest
 
 from tests.app.test_bounce import SR, ask, exports, tone  # noqa: F401  (exports is a fixture)
 from zpkt.ableton_live import soundstate
-from zpkt.app import audiolog
+from zpkt.audio import audiolog
 from zpkt.audio.meters import loudness
 
 

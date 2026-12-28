@@ -154,7 +154,7 @@ def main(args: list[str] | None = None, prog_name: str | None = None) -> None:
     import os
     import sys
 
-    from zpkt.cli import use_plain_help
+    from zpkt.terminal import use_plain_help
 
     use_plain_help()
     try:

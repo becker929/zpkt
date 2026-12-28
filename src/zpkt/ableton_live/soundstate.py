@@ -6,7 +6,7 @@ parameter, racks' chains, and the Arrangement clips (where they sit, their loop 
 an audio clip's file, gain, pitch and warp markers). A group's fingerprint holds its tracks', a return's holds every
 track that sends to it, and the mix's holds everything but the monitor's tracks (a bounce always hears Now).
 
-zpkt.app.audiolog keeps each measurement with the fingerprint of what was measured, so a reading is current while
+zpkt.audio.audiolog keeps each measurement with the fingerprint of what was measured, so a reading is current while
 the fingerprint is the same and out of date once it differs.
 
 The app's own devices ("zpkt ..." : the loudness meters, Listen, the desk meter) pass the sound through untouched

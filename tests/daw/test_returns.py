@@ -169,7 +169,7 @@ class Door:
 def test_live_is_asked_once_how_late_a_return_is(
     project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from zpkt.app import audiolog
+    from zpkt.audio import audiolog
 
     book = audiolog.AudioLog(tmp_path / "audio.db")
     monkeypatch.setattr(logbook, "_log", lambda _file=None: book)
