@@ -78,7 +78,7 @@ def is_browser_skip(reason: str) -> bool:
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Generator[None, Any, None]:
     outcome = yield
     report = outcome.get_result()
-    if not report.skipped:
+    if not report.skipped or hasattr(report, "wasxfail"):  # an expected failure is reported as a skip
         return
     longrepr = report.longrepr
     reason = longrepr[2] if isinstance(longrepr, tuple) else str(longrepr)

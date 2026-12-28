@@ -316,7 +316,7 @@ def test_a_checkpoint_is_named_saved_at_once_and_can_be_gone_back_to(browser, ri
     pg.click("#hver")  # no name typed: the date and time, shown as one
     stamp = r"^\d{1,2} [A-Z][a-z]{2}, \d\d:\d\d$"  # the rows are paged: the newest is the first of the first part
     pg.wait_for_function(f"/{stamp}/.test(document.querySelector('#hrows .he.cp:not(.saving) .ht')?.innerText || '')")
-    label = pg.locator("#hrows .he.cp .ht").first.inner_text()
+    label = pg.locator("#hrows .he.cp:not(.saving) .ht").first.inner_text()
     assert re.fullmatch(r"\d{1,2} [A-Z][a-z]{2}, \d\d:\d\d", label), label  # "25 Nov, 17:15"
     assert pg.errors == []  # type: ignore[attr-defined]
 
