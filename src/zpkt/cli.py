@@ -9,6 +9,7 @@ Each half is imported only when asked for, so `zpkt ableton_live` runs where onl
 
 from __future__ import annotations
 
+import argparse
 import sys
 from collections.abc import Collection
 
@@ -45,6 +46,13 @@ def live_invocation(
     return (full, "zpkt") if full != args else (full, "zpkt ableton_live")
 
 
+def _listening_round(args: argparse.Namespace) -> int:
+    """`zpkt daw round`. The app is imported only for this one: every other `zpkt daw` command runs without it."""
+    from zpkt.app import rounds_cli
+
+    return rounds_cli.run(args)
+
+
 def main() -> None:
     args = sys.argv[1:]
     part = args[0] if args else ""
@@ -66,7 +74,7 @@ def main() -> None:
     if part == "daw":
         from zpkt.daw.cli import main as daw_main
 
-        daw_main()
+        daw_main(listening_round=_listening_round)
         return
     if part == "page":
         from zpkt.app.page_cli import main as page_main

@@ -19,6 +19,8 @@ The core (`zpkt.ableton_live`, `zpkt.audio`) is one uv project with one lockfile
 - **Tests that run offline.** Nothing in the suites talks to Live, reads a real project or
   needs audio files or models. `zpkt ableton_live` tests use a fake Remote Script and fake GUI; `zpkt audio`
   tests synthesise their audio.
+- **Imports go down.** Each package has a place in the layers ("How it fits" in `src/zpkt/app/README.md`), and
+  `tests/app/test_boundaries.py` checks it. Shared code goes below the packages that share it.
 - **Contracts stay current.** The schemas in `lib/contracts/` are generated from each part's
   models (`ableton_live/tools/gen_schemas.py`, `audio/scripts/gen_schema.py`). A test fails if a
   committed schema is stale.
