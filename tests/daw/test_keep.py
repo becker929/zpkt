@@ -18,7 +18,7 @@ import pytest
 import soundfile as sf
 
 from tests.daw import toy
-from zpkt.daw import edits, host, keep, kept, places, plan, render, workers
+from zpkt.daw import edits, host, keep, kept, memory, places, plan, render, workers
 from zpkt.daw.model import MAIN_ID, Device, Project
 
 RATE = 44100
@@ -403,3 +403,40 @@ def test_a_process_that_stays_keeps_the_plug_ins_until_they_rest(
     while crew.house._free and time.monotonic() < until:
         time.sleep(0.05)
     assert not crew.house._free
+
+
+VM_STAT = """Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                4000.
+Pages active:                            300000.
+Pages inactive:                          290000.
+Pages speculative:                         1000.
+Pages throttled:                              0.
+Pages wired down:                        150000.
+Pages purgeable:                          10000.
+"Translation faults":                 900000000.
+File-backed pages:                       200000.
+Anonymous pages:                         390000.
+Pages stored in compressor:              500000.
+Pages occupied by compressor:            110000.
+"""
+
+
+def test_what_macos_has_in_use_is_what_no_file_holds() -> None:
+    assert memory.in_use(VM_STAT) == 16384 * (390000 - 10000 + 150000 + 110000)
+
+
+def test_marks_go_by_the_memory_that_is_there(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    devices = [{"kind": "vst2", "name": name, "path": "/p", "state": name} for name in ("slow", "fast")]
+    jobs: Any = {"one": {"kind": "ours", "devices": devices}}
+    book = tmp_path / "plugins.json"
+    for device, pace in zip(devices, (25.0, 400.0), strict=True):
+        kept.note(book, kept.known_as(device), pace=pace)  # type: ignore[arg-type]
+    house = keep.House(2, book=book)
+    frames, need = 60 * 48000, 2 * (keep.SEAT_B + 16 * 60 * 48000)
+    monkeypatch.setattr(memory, "total", lambda: 0)
+    monkeypatch.setattr(memory, "unused", lambda _fresh=0.0: need + 2 * 100 * keep.MARK_B)
+    house.plan(jobs, frames)
+    assert list(house._most.values()) == [80, 20]
+    monkeypatch.setattr(memory, "unused", lambda _fresh=0.0: need)
+    house.plan(jobs, frames)
+    assert list(house._most.values()) == [keep.LEAST, keep.LEAST]

@@ -37,18 +37,23 @@ import tempfile
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import drumrack, host, kept, render, runs, workers
+from zpkt.daw import drumrack, host, kept, memory, render, runs, workers
 from zpkt.daw.jobs import Job, OursJob
 from zpkt.daw.model import Device, Move
 
 SEATS = 64  # so many plug-ins are kept open at most; the one not used for the longest is closed first
-SHARE = 0.25  # nor do the songs they hold take more of the machine's memory than this
-MARKS = 1000  # nor do they leave more marks in it than this, all together: each is a process
+MARKS = 1000  # nor do they leave more marks in a song than this, all together: each is a process
+SPARE = 1 / 16  # so much of the machine's memory is left unused
+SEAT_B = 60 << 20  # a plug-in that is open, before it holds anything of a song
+MARK_B = 8 << 20  # a mark: what the plug-in changes of its memory until the next one, 2 to 25 MB
+LEAST = 3  # marks that each plug-in may leave all the same
+PACE = 130.0  # times real time: a plug-in that nobody has timed yet
 KINDS = ("vst2", "vst3")
 _later: list[Callable[[], object]] | None = None  # in `serve`: what nobody has to wait for
 IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so long
@@ -149,10 +154,6 @@ def _plugins(devices: Sequence[Device]) -> Iterator[Device]:
             yield device
 
 
-def _count(devices: Sequence[Device]) -> int:
-    return sum(1 for _ in _plugins(devices))
-
-
 def _lent(chain: Sequence[host.Hosted]) -> Iterator[Lent]:
     """The kept plug-ins of a chain that is open."""
     for fx in chain:
@@ -172,6 +173,8 @@ class House:
         self._asked: dict[str, set[str]] = {}  # each plug-in, and the settings it has been asked for with
         self._spares: dict[str, kept.KeptPlugin] = {}  # one with no settings yet, for a plug-in that gets new ones
         self._like: dict[str, tuple[Device, int]] = {}
+        self._most: dict[str, int] = {}  # how many marks each plug-in of the song may leave (`plan`)
+        self.left_out = 0  # plug-ins that `warm` has not opened, for want of memory
         self.place = ""  # the chain that is being opened, by its devices
         self._warming: list[Lent] = []
 
@@ -202,7 +205,7 @@ class House:
             else:
                 del self._free[fx]
             self._out[fx] = (settings, self.place)
-            fx.most = self.marks()
+            fx.most = self._most.get(kept.known_as(device)) or self.marks()
             return Lent(self, fx, device.get("moves") or ())
 
     def exacting(self, jobs: Mapping[str, Job]) -> set[str]:
@@ -219,7 +222,52 @@ class House:
 
     def marks(self) -> int:
         """How many marks each plug-in may leave: a user may have only so many processes, and others need some too."""
-        return max(4, min(MARKS, os.sysconf("SC_CHILD_MAX") // 3) // (len(self._free) + len(self._out)))
+        return max(LEAST, min(MARKS, os.sysconf("SC_CHILD_MAX") // 3) // (len(self._free) + len(self._out)))
+
+    def _settings(self) -> list[str]:
+        return [*(what for what, _place, _at in self._free.values()), *(what for what, _place in self._out.values())]
+
+    def _to_open(self, devices: Iterable[Device]) -> list[str]:
+        """Those of these plug-ins that are not open."""
+        there = Counter(what.rsplit(" ", 1)[0] for what in self._settings())
+        names = [kept.known_as(device) for device in devices]
+        return list((Counter(names) - there).elements())
+
+    def _paces(self, names: Sequence[str]) -> list[float]:
+        """How many times faster than the song each of these plays, as far as anybody has timed it."""
+        known = kept.noted(self.book)
+        kinds: dict[str, float] = {
+            name.rsplit(" ", 1)[0]: what["pace"] for name, what in known.items() if what.get("pace")
+        }
+        return [known.get(name, {}).get("pace") or kinds.get(name.rsplit(" ", 1)[0]) or PACE for name in names]
+
+    def plan(self, jobs: Mapping[str, Job], frames: int) -> None:
+        """How many marks may each plug-in of this render leave? Half of the memory that nobody uses, less what they
+        need anyway, is for marks: while a song is played again its old marks are still there. A slow plug-in gets more
+        of them: with n marks an edit waits for 1/n of what it takes to play the song, and the least all together comes
+        of n that goes by the root of that."""
+        chains = {job.get("slot", fp): job["devices"] for fp, job in jobs.items() if job["kind"] == "ours"}
+        devices = [device for chain in chains.values() if keepable(chain) for device in _plugins(chain)]
+        with self._lock:
+            new = self._to_open(devices)
+        if not new:
+            return
+        room = memory.unused() - SPARE * memory.total() - len(new) * (SEAT_B + 16 * frames)
+        marks = min(MARKS, os.sysconf("SC_CHILD_MAX") // 3, max(0, int(room / 2 / MARK_B)))
+        slow = [pace**-0.5 for pace in self._paces(new)]
+        self._most |= {name: max(LEAST, int(marks * by / sum(slow))) for name, by in zip(new, slow, strict=True)}
+
+    def ease(self) -> int:
+        """Is memory short although nothing is played? Then every second mark goes. Answers how many are left."""
+        left = 0
+        for _ in range(3):
+            with self._lock:
+                resting = [] if self._out else [fx for fx in self._free if fx.holds]
+            if not resting or memory.unused(0.0) > SPARE * memory.total() / 2:
+                break
+            with contextlib.suppress(host.HostError):
+                left = sum(fx.thin(LEAST) for fx in resting)
+        return left
 
     def _stock(self) -> None:
         """Have a spare of each plug-in that has been asked for with more than one setting: a knob turned in Live is
@@ -229,14 +277,13 @@ class House:
                 self._spares[plug] = kept.KeptPlugin(self._like[plug][0], None, self._like[plug][1], self.cores)
 
     def _make_room(self) -> None:
-        room = SHARE * os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-        while self._free and (
-            len(self._free) + len(self._out) + len(self._spares) >= self.seats
-            or sum(fx.holds for fx in [*self._free, *self._out]) > room
-        ):
+        """For one more: close those that nothing has asked for the longest."""
+        short = memory.unused() < SPARE * memory.total()
+        while self._free and (short or len(self._free) + len(self._out) + len(self._spares) >= self.seats):
             oldest = min(self._free, key=lambda fx: self._free[fx][2])
             del self._free[oldest]
             oldest.close()
+            short = False  # one for one: what it held is not back at once
 
     def back(self, fx: kept.KeptPlugin) -> None:
         with self._lock:
@@ -306,15 +353,28 @@ class House:
 
     def warm(self, made: render.Render, enough: threading.Event) -> int:
         """Have the plug-ins of every chain of this song open, and holding the song: then the first edit of a track is
-        as quick as the next one. The song's sound is in the cache. Answers how many chains it played."""
+        as quick as the next one. The song's sound is in the cache. Those that take longest come first, since memory may
+        not be enough for all. Answers how many chains it played."""
         slots = {job.get("slot", fp): job for fp, job in made.jobs.items() if job["kind"] == "ours"}
         jobs = [job for job in slots.values() if not render.arithmetic(job) and keepable(job["devices"])]
-        chains = []
-        for job in jobs:
+        self.plan(made.jobs, made.frames)
+        took = {
+            job["fp"]: sum(1 / pace for pace in self._paces([kept.known_as(d) for d in _plugins(job["devices"])]))
+            for job in jobs
+        }
+        chains, self.left_out = [], 0
+        left = memory.unused() - SPARE * memory.total()
+        for job in sorted(jobs, key=lambda job: -took[job["fp"]]):
             with self._lock:
                 room = self.seats - len(self._free) - len(self._out) - len(self._spares)
-            if enough.is_set() or _count(job["devices"]) > room or not all(made.have(fp) for fp in job["deps"]):
+                new = len(self._to_open(_plugins(job["devices"])))
+            if enough.is_set() or not all(made.have(fp) for fp in job["deps"]):
                 continue
+            takes = new * (SEAT_B + 16 * made.frames)
+            if new and (new > room or takes > left):
+                self.left_out += new
+                continue
+            left -= takes
             with contextlib.suppress(host.HostError):
                 chains.append((job, self.open_chain(job["devices"], made.project.dir / "blobs", made.rate)))
 
@@ -409,8 +469,9 @@ class Crew:
         self._others = self._others or workers.Crew(self.size)
         return self._others
 
-    def know(self, jobs: Mapping[str, Job]) -> None:
+    def know(self, jobs: Mapping[str, Job], frames: int) -> None:
         self._exacting = self.house.exacting(jobs)
+        self.house.plan(jobs, frames)
 
     def expect(self, name: str, devices: Sequence[Device], blobs: str | Path, rate: int) -> None:
         if not keepable(devices):
@@ -514,7 +575,10 @@ class Prover:
                 if not enough.is_set():
                     last()
                     told_so = f"{count} chains just now, {once_more} once more in one piece"
-                    say(f"warm: every plug-in has heard the song ({told_so})")
+                    closed = _house.left_out
+                    who = f"all plug-ins but {closed}, for want of memory, have" if closed else "every plug-in has"
+                    say(f"warm: {who} heard the song ({told_so})")
+                _house.ease()
 
         self._start(work)
 
@@ -636,6 +700,7 @@ def serve(
             try:
                 line, _who = door.accept()
             except TimeoutError:
+                house.ease()
                 if idle_s is not None and time.monotonic() - since > idle_s:
                     break
                 continue

@@ -1246,7 +1246,7 @@ class Render:
 
     def _hire(self) -> workers.Crew:
         crew: workers.Crew = workers.crew(self.workers, self.kept)
-        crew.know(self.jobs)
+        crew.know(self.jobs, self.frames)
         return crew
 
     def _wave(self, todo: Sequence[str]) -> list[LiveJob]:

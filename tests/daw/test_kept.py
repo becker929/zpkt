@@ -274,15 +274,15 @@ def test_other_settings_say_how_fast_it_is_and_nothing_of_its_sound(tmp_path: Pa
 
 def test_a_piece_of_the_output_is_silenced_as_the_whole_is() -> None:
     draw = np.random.default_rng(3)
-    size, delay, frames = host.SILENCE_BLOCK, 700, 40 * host.SILENCE_BLOCK
+    size, delay = host.SILENCE_BLOCK, 700
     loud = np.repeat(draw.random(43) < 0.4, size)
     before, after = (np.where(loud, 0.5, 1e-6) * draw.standard_normal((2, 43 * size)) for _ in range(2))
     for first, last in ((0, 5000), (9000, 9001), (12345, 16000), (20000, 43 * size)):
         made = before.copy()
         made[:, first:last] = after[:, first:last]
-        out = host.live_silence(before)[:, delay : delay + frames].copy()
-        kept._pass_on(made, out, first, last, delay)
-        assert np.array_equal(out, host.live_silence(made)[:, delay : delay + frames])
+        quiet = np.zeros(43, dtype=bool)
+        assert np.array_equal(kept._pass_on(before, quiet, 0, 43 * size, delay), host.live_silence(before)[:, delay:])
+        assert np.array_equal(kept._pass_on(made, quiet, first, last, delay), host.live_silence(made)[:, delay:])
 
 
 def test_a_plug_in_that_makes_much_of_the_last_bit_is_not_at_fault(
@@ -417,3 +417,36 @@ def test_a_plug_in_that_has_come_to_rest_is_not_played_on(built: Path, tmp_path:
     assert kept.gone_quiet(quiet, quiet, RATE) and not kept.gone_quiet(quiet, quiet + np.float32(1e-3), RATE)
     assert kept.gone_quiet(quiet, quiet + np.float32(1e-7), RATE)
     assert not kept.gone_quiet(quiet, quiet + np.float32(1e-7), RATE, exacting=True)
+
+
+def test_what_is_played_into_goes_and_half_the_marks_may(built: Path, tmp_path: Path) -> None:
+    device = toy.device(built, tmp_path, feedback=0.3, delay=2000)
+    seat = kept.Seat(device, tmp_path, RATE, 1, None)
+    try:
+        sound, asked = song(), {"events": [], "moves": [], "lag": 0}
+        total = sound.shape[1]
+        seat.shape(({"total": total, "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0}, 64))
+        assert seat.song is not None
+        seat.song.input[:] = sound
+        seat.run({**asked, "changed": (0, total)})
+        assert seat.song.slate is not None
+        seat.tidy()
+        assert seat.song.slate is None and seat.song.new.size == 0
+        count = len(seat.marks)
+        assert count > 3 and seat.thin(1) == count - count // 2 and seat.thin(100) == count - count // 2
+        other = np.array(sound)
+        other[:, 20 * RATE : 21 * RATE] = 0
+        seat.song.input[:] = other
+        did = seat.run({**asked, "changed": (20 * RATE, 21 * RATE)})
+        assert did["how"] == "from marks" and did["from"] > 0
+        right = kept.Seat(device, tmp_path, RATE, 1, None)
+        try:
+            right.shape(({"total": total, "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0}, 64))
+            assert right.song is not None
+            right.song.input[:] = other
+            right.run({**asked, "changed": (0, total)})
+            assert np.abs(right.song.old - seat.song.old).max() < 1e-6
+        finally:
+            right.close()
+    finally:
+        seat.close()
