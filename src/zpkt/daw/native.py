@@ -43,6 +43,8 @@ the input itself up to 0.3), but every Saturator in our songs is oversampled, an
 
 from __future__ import annotations
 
+import copy
+import json
 import math
 import xml.etree.ElementTree as ET
 from typing import Any
@@ -194,6 +196,71 @@ def _read_compressor(dev: ET.Element) -> dict[str, Any] | None:
 
 
 READERS = {"Eq8": _read_eq8, "StereoGain": _read_utility, "Saturator": _read_saturator, "Compressor2": _read_compressor}
+
+
+def steps(dev: ET.Element, moves: list[dict[str, Any]]) -> list[list[Any]] | None:
+    """The device's settings as its automation switches them: [[beat, settings], ...], the first from before the
+    song; one entry when nothing ever changes. None when an envelope glides (only jumps are followed) or when the
+    device is set to something unmeasured at any point."""
+    if any(m["path"] is None or not m["step"] for m in moves):
+        return None
+    out: list[list[Any]] = []
+    for beat in sorted({e[0] for m in moves for e in m["events"]}):
+        at = copy.deepcopy(dev)
+        for m in moves:
+            value = [e[1] for e in m["events"] if e[0] <= beat][-1:]  # of points at one time the last one counts
+            manual = at.find(f"{m['path']}/Manual")
+            if manual is None:
+                return None
+            if value:
+                manual.set("Value", str(value[0]).lower() if isinstance(value[0], bool) else repr(value[0]))
+        settings = read(at)
+        if settings is None:
+            return None
+        if not out or out[-1][1] != settings:
+            out.append([beat, settings])
+    return out
+
+
+def run_steps(
+    switched: list[list[Any]],
+    audio: np.ndarray,
+    rate: float,
+    tempo: float,
+    start_beat: float,
+    key: np.ndarray | None = None,
+) -> np.ndarray:
+    """A device whose settings jump as the song goes (`steps`): each of its settings plays the whole sound, and the
+    result is each one's stretch of it, cut at the first whole sample at or after the beat of the jump."""
+    made: dict[str, np.ndarray] = {}
+    frames = audio.shape[1]
+    cuts = [0] + [
+        min(frames, max(0, math.ceil((beat - start_beat) * 60.0 / tempo * rate - 1e-6))) for beat, _ in switched[1:]
+    ]
+    out = np.zeros((2, frames), dtype=np.float32)
+    for i, (_beat, settings) in enumerate(switched):
+        start, stop = cuts[i], cuts[i + 1] if i + 1 < len(cuts) else frames
+        if stop <= start:
+            continue
+        name = json.dumps(settings, sort_keys=True)
+        if name not in made:
+            made[name] = run(settings, audio, rate, key)
+        out[:, start:stop] = made[name][:, start:stop]
+    return out
+
+
+def run_device(
+    device: dict[str, Any],
+    audio: np.ndarray,
+    rate: float,
+    tempo: float,
+    start_beat: float,
+    key: np.ndarray | None = None,
+) -> np.ndarray:
+    """A project's device in the engine's own version: as it is set, or as its automation switches it."""
+    if device.get("steps"):
+        return run_steps(device["steps"], audio, rate, tempo, start_beat, key)
+    return run(device["native"], audio, rate, key)
 
 
 def read(dev: ET.Element) -> dict[str, Any] | None:
