@@ -575,7 +575,9 @@ range. A set with no audio track (instruments only) cannot be asked: the copy's 
 sounds; the render then says that the return plays at once.
 
 Automation of a fader, a track delay and a frozen track are Live's: such a track goes to Live as one stem with its
-own mixer (`Render._whole`). Automation of a device keeps the device with Live. Not done: a track that takes its
+own mixer (`Render._whole`). An edit of its fader or balance is made on that stem afterwards, as the difference to
+what the set has (`Render._refaded`); an edit of an automated one is not heard, and the render says so. Automation
+of a device keeps the device with Live. Not done: a track that takes its
 input from another track's output (flagged at import), tempo automation, sends with automation, a return that
 sends to another return. At 48 kHz the device lab (165 cases: EQ Eight
 worst -105.6 dB, Utility worst -95.5 dB, both in the DC and 30 Hz corners) and the fade lab (36 cases, exact) are

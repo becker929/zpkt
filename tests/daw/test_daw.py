@@ -13,7 +13,7 @@ import soundfile as sf
 
 from zpkt.app.adapters import daw as daw_adapter
 from zpkt.app.mounts import Request
-from zpkt.daw import cli, plan, runs, trust, validate
+from zpkt.daw import cli, edits, plan, runs, trust, validate
 from zpkt.daw.model import MAIN_ID, Project, fingerprint
 from zpkt.daw.render import NeedsLive, Render, clip_frame, edge_fade, expand_notes, pan_gains
 
@@ -1070,3 +1070,58 @@ def test_a_substitute_can_be_chains_side_by_side_of_live_s_own_devices(project: 
     with host.open_device(made, project.dir / "blobs", 44100) as fx:
         out = fx.run(audio, frames=64, tempo=120.0, start_beat=0.0)
     assert np.allclose(out, audio * 1.5, atol=1e-7)  # a quarter twice over, the sound as it came, and a quarter
+
+
+def _mixer_xml(volume: float, pan: float, moved: str = "") -> bytes:
+    """A track's XML with its fader and balance, and an envelope on the part called `moved`."""
+    envelope = (
+        "<AutomationEnvelope Id='0'><EnvelopeTarget><PointeeId Value='{}' /></EnvelopeTarget><Automation><Events>"
+        "<FloatEvent Id='0' Time='0' Value='1' /><FloatEvent Id='1' Time='4' Value='0.5' /></Events></Automation>"
+        "</AutomationEnvelope>"
+    ).format({"Volume": 11, "Pan": 12}.get(moved, 0))
+    return (
+        f"<AudioTrack><DeviceChain><Mixer><Volume><Manual Value='{volume}' /><AutomationTarget Id='11' /></Volume>"
+        f"<Pan><Manual Value='{pan}' /><AutomationTarget Id='12' /></Pan></Mixer></DeviceChain>"
+        f"<AutomationEnvelopes><Envelopes>{envelope if moved else ''}</Envelopes></AutomationEnvelopes></AudioTrack>"
+    ).encode()
+
+
+class StemDoor:
+    """Live rendering a whole track: a constant that already has the set's fader in it."""
+
+    def close(self) -> None:
+        pass
+
+    def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
+        for job in jobs:
+            render.keep(job["fp"], np.full((2, render.frames), 0.5, dtype=np.float32))
+
+
+def _stem(project: Project, lines: list[str]) -> tuple[list[float], list[str]]:
+    """Left and right of track a with these edits, and what the render said."""
+    said: list[str] = []
+    render = Render(edits.apply(project, lines), 0.0, 2.0, rate=RATE, live=StemDoor(), log=said.append)
+    fp = render.post(render.project.track("a"))
+    render.run(["a"])
+    return [round(float(x), 5) for x in render.heard(fp)[:, 0]], said
+
+
+def test_a_fader_edit_is_heard_on_a_track_that_live_renders_whole(project: Project) -> None:
+    a = project.track("a")
+    a.update(flags=["track delay"], volume=0.5, pan=0.0, xml=project.put(_mixer_xml(0.5, 0.0)))
+    assert _stem(project, [])[0] == [0.5, 0.5]
+    assert _stem(project, ["a.volume=0.25"])[0] == [0.25, 0.25]  # half of what the set has
+    left, right = pan_gains(0.5)
+    assert _stem(project, ["a.pan=0.5"])[0] == [round(0.5 * left, 5), round(0.5 * right, 5)]
+    assert _stem(project, ["a.volume=-inf"])[0] == [0.0, 0.0]
+
+
+def test_a_fader_edit_that_cannot_be_heard_is_said(project: Project) -> None:
+    a = project.track("a")
+    a.update(flags=["mixer automation"], volume=0.5, xml=project.put(_mixer_xml(0.5, 0.0, "Volume")))
+    heard, said = _stem(project, ["a.volume=0.25"])
+    assert heard == [0.5, 0.5] and "a: its volume is automated in the set, so the edit of it is not heard" in said
+    heard, said = _stem(project, ["a.pan=1"])  # the balance is not automated: its edit is made
+    assert heard[0] == 0.0 and heard[1] > 0.7 and not [s for s in said if "not heard" in s]
+    a.update(flags=["frozen"], volume=0.0, xml=project.put(_mixer_xml(0.0, 0.0)))
+    assert [s for s in _stem(project, ["a.volume=0.5"])[1] if "raise it in Live" in s]
