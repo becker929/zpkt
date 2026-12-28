@@ -88,7 +88,7 @@ def run(audio: Audio, lres: L.LoudnessResult | None = None, checks: Json | None 
             "above 0 dBTP the premaster already has inter-sample overs",
         )
     )
-    n = clip_runs(x, C["clip_run"])
+    n = clip_runs(x, int(C["clip_run"]))
     rows.append(_row("clipped_runs", "FAIL" if n else "PASS", n, f"runs of >= {C['clip_run']} full-scale samples"))
     # already mastered?
     rows.append(

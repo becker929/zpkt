@@ -121,7 +121,7 @@ def _automated(track: ET.Element) -> dict[str, list[list[Any]]]:
     found: dict[str, list[list[Any]]] = {}
     for env in track.findall("AutomationEnvelopes/Envelopes/AutomationEnvelope"):
         events = env.find("Automation/Events")
-        points = []
+        points: list[list[Any]] = []
         for e in events if events is not None else []:
             raw = e.attrib.get("Value", "0")
             value: Any = raw == "true" if raw in ("true", "false") else float(raw)
