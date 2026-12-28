@@ -72,7 +72,7 @@ def layout(
 
 
 def _clear_code(name: str) -> str:
-    return f"for _t in song.tracks:\n    for _c in [c for c in _t.arrangement_clips if c.name == {CLIP + name!r}]:\n        _t.delete_clip(_c)\nresult = 'ok'"
+    return f"for _t in [t for t in song.tracks if not t.is_foldable]:\n    for _c in [c for c in _t.arrangement_clips if c.name == {CLIP + name!r}]:\n        _t.delete_clip(_c)\nresult = 'ok'"
 
 
 def _clear(client: McpTransport, name: str) -> None:

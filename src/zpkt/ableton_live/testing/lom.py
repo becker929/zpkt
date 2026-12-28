@@ -963,9 +963,14 @@ class Track(LiveObject):
         self._may("mute")
         self._mixer.activator().value = 0.0 if _flag(self, value) else 1.0
 
+    @property
+    def arrangement_clips(self) -> tuple[Clip, ...]:
+        if self._kind not in ("midi", "audio"):
+            raise RuntimeError("Main, Group and Return Tracks have no arrangement clips")  # Live's own words
+        return tuple(sorted(self._clips, key=lambda c: c.start_time))
+
     mixer_device = property(lambda self: self._mixer)
     devices = property(lambda self: tuple(self._devices))
-    arrangement_clips = property(lambda self: tuple(sorted(self._clips, key=lambda c: c.start_time)))
     clip_slots = property(lambda self: tuple(self._slots))
     view = property(lambda self: self._view)
     can_be_armed = property(lambda self: self._kind in ("midi", "audio"))

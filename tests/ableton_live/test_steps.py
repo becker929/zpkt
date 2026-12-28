@@ -254,7 +254,7 @@ def tidy(live) -> None:
     """What every step of this module must leave true: no two clips of a track overlap, and no call read back what
     it had just written (ableton-guide rule 1)."""
     for t in live.song.tracks:
-        clips = t.arrangement_clips
+        clips = () if t.is_foldable else t.arrangement_clips
         assert all(a.end_time <= b.start_time + 1e-9 for a, b in itertools.pairwise(clips)), t.name
     assert [c.readbacks for c in live.calls if c.readbacks] == []
     assert [c.error for c in live.calls if c.status != "ok"] == []
