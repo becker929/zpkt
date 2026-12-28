@@ -12,6 +12,9 @@ With `--kept` each edit is given the time to be proved (zpkt.daw.keep) before th
 the quick render was, and which plug-in was at fault. Two times are taken of each edit: until the edited place can be
 heard (zpkt.daw.first), with how far that sound is from the song's own there, and until the song is done.
 
+Other work on the computer slows an edit down. So a yardstick is taken before each step (scripts/yardstick.py), and the
+table has what the song would have taken on a free computer: a rough span.
+
 The first edit moves the track's clip by a hair and copies it to the middle of the song. So no edit after it can be
 in the cache. The cuts are made where notes play. At the end the song is rendered once from nothing and compared.
 """
@@ -32,6 +35,7 @@ import time
 
 import numpy as np
 import soundfile as sf
+from yardstick import Taken, Yard
 
 from zpkt.daw import edits, keep, render, runs
 
@@ -101,6 +105,8 @@ def main() -> None:
     def hear(what: str, *lines: str, fresh: bool = False) -> str:
         made.extend(lines)
         more = ["--fresh"] if fresh else []
+        sticks.append(yard.take())
+        print(sticks[-1].told(), flush=True)
         began = time.perf_counter()
         asked = [*ZPKT, "render", args.song, *args.flags, *more, "--variant", "; ".join(made)]
         ran = subprocess.Popen(asked, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -130,6 +136,7 @@ def main() -> None:
     project = runs.find(args.song)
     clip = min(project.track(track)["clips"], key=lambda c: c["start"])
     start, end, middle = clip["start"], clip["end"], round(project.end_beat() / 8) * 4
+    yard, sticks = Yard(runs.home() / "yardstick.json"), list[Taken]()
     keeper = Keeper() if args.kept else None
     quick = f"{tempfile.mkdtemp()}/quick.wav"  # the last quick render as it was answered: proving it replaces it
     try:
@@ -159,14 +166,21 @@ def main() -> None:
             print("== what each plug-in holds, against itself in one piece", flush=True)
             subprocess.run([*ZPKT, "keep", "--check"], check=True)
         whole = hear("the last one from nothing", fresh=True)
+        sticks.append(yard.take())
     finally:
+        yard.close()
         if keeper:
             keeper.close()
 
-    print("\n the song   the place   how far each was from the song once it was proved")
-    for what, sooner, there, seconds, song in took:
+    print(
+        "\n the song   the place   both on a free computer, about   how far each was from the song once it was proved"
+    )
+    for k, (what, sooner, there, seconds, song) in enumerate(took):
         ahead = f"{sooner:9.2f} s" if sooner else " " * 11
-        print(f"{seconds:7.2f} s {ahead}   {what}: " + "; ".join(x for x in (there and f"place {there}", song) if x))
+        spans = [yard.free(s, sticks[k : k + 2]) for s in (seconds, sooner) if s]
+        free = "; ".join(f"{low:.1f} to {high:.1f}" for low, high in spans)
+        far = "; ".join(x for x in (there and f"place {there}", song) if x)
+        print(f"{seconds:7.2f} s {ahead}   {free:>26} s   {what}: {far}")
     right = sf.read(whole)[0]
     print(f"the last edit's file and a render from nothing are {apart(right, sf.read(last)[0])} apart")
     if args.kept:
