@@ -12,6 +12,10 @@ Each alert says three things and names no file, runbook or code name:
 One cause often shows up as several problems. Live waiting at "Audio is disabled" has a dialog open, no output device
 and a silent Remote Script. Those get the same alert, so the phone says it once. Different alerts are numbered, in the
 order to fix them: a question on the Mac's screen stops everything else, and a reset needs the Mac's menu control.
+
+Some problems are normal for a moment, and `worth_a_push` keeps those off the phone (Anthony, 27 December 2026: "Cut
+them"). A running zpkt job is never sent. A dialog in Live, or a Live that does not respond, is sent only when two
+looks in a row find it, because an export or a set that loads looks the same.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from __future__ import annotations
 import re
 import shlex
 import sys
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -44,6 +49,7 @@ class Alert:
     title: str
     body: str
     resets: bool = False  # its command is `rig reset`, which stops the job that is using Live
+    waits: bool = False  # sent only when the look before found it too
 
 
 @dataclass
@@ -139,6 +145,7 @@ def _waiting(look: Look) -> Alert:
         "Live has a message or window open. zpkt can't use Live until it's closed.\n"
         + (f'The last message Live showed was: "{last[:160]}"\n' if last else "")
         + "If zpkt is exporting right now, ignore this.\n\nIf not, answer it in Live on the Mac's screen.",
+        waits=True,
     )
 
 
@@ -173,6 +180,7 @@ def _frozen() -> Alert:
         "zpkt can't play, change or export anything. If Live is opening a set or exporting, ignore this.\n\n"
         "If not, this tries to save your set, then restarts Live. " + _paste(command("reset")),
         resets=True,
+        waits=True,
     )
 
 
@@ -223,14 +231,6 @@ def _recording() -> Alert:
     )
 
 
-def _busy() -> Alert:
-    return Alert(
-        NOTHING_TO_DO,
-        "zpkt: nothing to do, zpkt is using Live",
-        "A zpkt job is running in Live. This is normal. Ignore this alert.",
-    )
-
-
 def _unsure() -> Alert:
     return Alert(
         8,
@@ -243,7 +243,7 @@ def _unsure() -> Alert:
 # ---------------------------------------------------------------- from a problem to its alert
 
 
-def _rig(text: str, look: Look) -> Alert:
+def _rig(text: str, look: Look) -> Alert | None:
     """One of rig.check's problems (rig._check). Problems with one cause get that cause's alert."""
     h = look.health
     if text == "Live is not running" or (not h.live_running and text.startswith("macOS cannot play a sound")):
@@ -253,17 +253,17 @@ def _rig(text: str, look: Look) -> Alert:
     if text.startswith("Live shows "):
         return _waiting(look)
     if text.startswith("Live is busy with"):
-        return _busy()
+        return None
     if text.startswith("Live does not answer"):
         return _waiting(look) if h.dialogs else _frozen()  # an open dialog is why it does not answer
     if text.startswith("macOS cannot play a sound"):
         return _mac_sound()
     if text == "Live is recording":
         if look.busy:
-            return _busy()
+            return None  # the job records
         return _leftovers() if h.render_tracks or h.undone else _recording()
     if "leftover Render track" in text:
-        return _busy() if look.busy else _leftovers()
+        return None if look.busy else _leftovers()
     if text.startswith("an interrupted command left"):
         return _leftovers()
     return _unsure()
@@ -280,7 +280,8 @@ def _audio_log(look: Look, text: str) -> Alert:
     return _stalled()
 
 
-def alert_for(problem: Found, look: Look) -> Alert:
+def alert_for(problem: Found, look: Look) -> Alert | None:
+    """The problem's alert, or None for what a running zpkt job makes normal."""
     if problem.kind == "prompt":
         return _prompt(problem.text, look)
     if problem.kind == "supervisor":
@@ -292,9 +293,21 @@ def alert_for(problem: Found, look: Look) -> Alert:
     return _unsure()
 
 
-def message(problems: list[Any], look: Look) -> tuple[str, str]:
-    """(title, body) of the one push for these problems: each cause once, the one to fix first on top."""
-    alerts = sorted(dict.fromkeys(alert_for(p, look) for p in problems), key=lambda a: a.order)
+def waiting(problems: Iterable[Found], look: Look) -> set[str]:
+    """The titles of the alerts that need a second look; the next look gets them as `before`."""
+    return {a.title for p in problems if (a := alert_for(p, look)) and a.waits}
+
+
+def worth_a_push(problem: Found, look: Look, before: Collection[str]) -> bool:
+    """Not what a running job makes normal, nor what only this look has found (`before`: the last look's `waiting`)."""
+    a = alert_for(problem, look)
+    return a is not None and (not a.waits or a.title in before)
+
+
+def message(problems: Iterable[Found], look: Look) -> tuple[str, str]:
+    """(title, body) of the one push for these problems (each `worth_a_push`): each cause once, the one to fix first on
+    top."""
+    alerts = sorted({a for p in problems if (a := alert_for(p, look))}, key=lambda a: (a.order, a.title))
     alerts = [a for a in alerts if a.order != NOTHING_TO_DO] or alerts[:1]
     first = alerts[0]
     before = ""

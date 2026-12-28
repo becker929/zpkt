@@ -80,6 +80,10 @@ alerts, and for an agent that works on the rig.
 alert when it finds a new problem, and again each hour while the problem lasts. Every title starts with "zpkt:",
 because Mossy's sessions share the phone topic. The words are in `alerts.py`.
 
+Two problems wait for a second look in a row, so a real one arrives about two minutes later: "Live is waiting for your
+answer" and "Live isn't responding". An export or a loading set looks the same for a moment. A running zpkt job is
+normal, so it sends nothing. `watch.json` lists what was found and not sent under `quiet`.
+
 It fixes one problem itself, and then sends nothing: Live with no sound output gets back the last one that worked. It
 does not do that while a question is on the Mac's screen or a job holds Live (`--no-repair` turns it off). It never
 restarts or closes anything, and presses no key unless started with `--answer-safe-dialogs`.
@@ -106,7 +110,6 @@ The commands below are short for the full path that the alert gives, which works
 | Live lost its sound, but it's back | Live's log shows that it had no output device for a moment. | Nothing. Listen to anything exported just before. | `audio-log` |
 | A zpkt job stopped halfway | A job was cut off before it could put Live back. | `zpkt ableton_live rig reset`, before you change the mix. It deletes tracks named Render and puts the settings back. | `rig` |
 | Recording is on in Live | A record or overdub button is on. | Ignore it if you or zpkt is recording. If not, `zpkt ableton_live rig reset` turns it off. | `rig` |
-| Nothing to do, zpkt is using Live | A zpkt job is running. | Nothing. | `rig` |
 | A check on Live didn't finish | One of the watchdog's own looks failed. | Ignore it once. If it comes back, run `zpkt ableton_live rig watch` and read the error. | `watch`, `rig` |
 
 ## Modules
