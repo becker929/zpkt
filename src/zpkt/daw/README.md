@@ -655,6 +655,9 @@ A render goes on without it in four cases. No keeper runs, or it runs older code
 render may go to Live (`--ableton-live`), or was asked to stay here (`--on-its-own`, `--fresh`). A chain with an
 Audio Unit, or with an envelope on a plug-in's parameter, is rendered by a process of its own as before.
 
+The app does this for its own renders (`daw_render`), without `zpkt daw keep`. It closes a plug-in that nothing has
+asked for in 20 minutes.
+
 How one plug-in works:
 
 - **It is never run itself.** A copy of its whole process is (`fork`), made in milliseconds. So each render starts

@@ -9,10 +9,13 @@ through them. With it, all of that is there already: each plug-in is kept open a
 
 `zpkt daw render` looks for it by itself and renders on its own when there is none, when it runs other code than the
 one asking (after a pull: start it again), when the render may go to Live, or when it is asked to (`--on-its-own`).
+
+A process that stays anyway, such as the app, keeps its plug-ins itself (`at_home`).
 """
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import hashlib
 import io
@@ -36,6 +39,9 @@ SEATS = 40  # so many plug-ins are kept open at most; the one not used for the l
 SHARE = 0.25  # nor do the songs they hold take more of the machine's memory than this
 KINDS = ("vst2", "vst3")
 _later: list[Callable[[], object]] | None = None  # in `serve`: what nobody has to wait for
+IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so long
+
+_HOME = threading.Lock()
 
 
 def code() -> str:
@@ -157,6 +163,14 @@ class House:
             else:
                 self._free[fx] = (*held, time.monotonic())
 
+    def rest(self, idle_s: float) -> None:
+        """Close the plug-ins that nothing has asked for in so many seconds."""
+        with self._lock:
+            old = [fx for fx, (_what, _place, at) in self._free.items() if time.monotonic() - at > idle_s]
+            for fx in old:
+                del self._free[fx]
+                fx.close()
+
     def close(self) -> None:
         with self._lock:
             for fx in [*self._free, *self._out]:
@@ -211,6 +225,23 @@ class Crew:
         self._opened.clear()
         if self._others is not None:
             self._others.close()
+
+
+def at_home(idle_s: float = IDLE_S) -> None:
+    """From now on this process keeps the plug-ins of its renders open. Asked again, it changes nothing."""
+    with _HOME:
+        if workers.hired is not None:
+            return
+        house = House(max(1, (os.cpu_count() or 4) - 2), book=runs.home() / "plugins.json")
+        workers.hired = lambda size: Crew(house, size)
+    atexit.register(house.close)
+
+    def look() -> None:
+        while True:
+            time.sleep(min(60.0, idle_s))
+            house.rest(idle_s)
+
+    threading.Thread(target=look, name="daw-keep-idle", daemon=True).start()
 
 
 # ---- the door --------------------------------------------------------------------------------------------------------
