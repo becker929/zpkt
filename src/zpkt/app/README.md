@@ -1187,6 +1187,11 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   `zpkt audio` and a Python with `zpkt.audio` are found; the guide tells it to use those, not a script of its own.
   On the page, a turn the person stopped keeps its tool calls open (it has no answer to read instead), and
   Gemini's result for such a turn says `stopped`, not `success`.
+- **The DAW of our own first** (Anthony, 27 December 2026: "we don't go to Live by default. We build inside our own
+  daw by default going forward"; `daw_commands.py`). `daw_render` (`daw.render`) renders a project's mix or tracks
+  in `zpkt.daw` and `daw_edit` (`daw.edit`) keeps edit lines in the project. Neither uses Live, both are makes, and
+  every file a render makes is measured into the audio log. `src/zpkt/daw/README.md` ("From the app") has the
+  details and what is still Live's.
 - **Bounce and measure: how an agent hears** (Anthony, 26 November 2026: "The agent thinks it can't run a render.
   It should know how to bounce tracks and projects. And efficiently access the results without pulling them fully
   into context."; `bounce_commands.py`). `bounce_audio` (the command `render.bounce`) renders the mix, or up to

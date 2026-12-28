@@ -531,6 +531,65 @@ TOOLS: tuple[Tool, ...] = (
             "required": ["actions"],
         },
     ),
+    Tool(
+        "daw_render",
+        "daw.render",
+        "Render audio in the DAW of our own (zpkt.daw), without Live: the default way to render. Live's window is "
+        'not used, playback goes on, and what was made before comes from the cache at once. `what`: "mix" (Main, '
+        "the default), a track's, group's or return's name, or a list of up to 4 (one file each). `bars`: \"song\" "
+        "(the default) or [first, last], whole bars from 1, both included. `project`: the engine project's name; "
+        "leave it out for the project of the set the desk is on. `edits`: edit lines tried for this render only and "
+        "not kept (the same lines as daw_edit), so before and after is two calls. `substitutes: true` renders with "
+        "the project's stand-ins for Live's devices. The reply has `files`, each with `what`, `file`, `bars` and "
+        "the short sheet as bounce_audio's; each goes into the audio log for audio_known. If a stage is only "
+        "Live's and not in the cache the reply is 409 with `needs_live` (the tracks): nothing is sent to Live. "
+        "Then ask for tracks that need none, or use bounce_audio when the person wants Live's own render.",
+        {
+            "type": "object",
+            "properties": {
+                "what": {
+                    "description": '"mix", a track, group or return name, or a list of up to 4.',
+                    "oneOf": [
+                        {"type": "string"},
+                        {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4},
+                    ],
+                },
+                "bars": {
+                    "description": '"song" (the default) or [first, last], whole bars from 1, both included.',
+                    "oneOf": [
+                        {"type": "string", "enum": ["song"]},
+                        {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2},
+                    ],
+                },
+                "project": {"type": "string", "description": "The engine project; omit for the open set's."},
+                "edits": {"type": "array", "items": {"type": "string"}, "description": "Edit lines, not kept."},
+                "substitutes": {"type": "boolean"},
+            },
+        },
+        takes_s=BOUNCE_TAKES_S,
+    ),
+    Tool(
+        "daw_edit",
+        "daw.edit",
+        "Edit a project of the DAW of our own (zpkt.daw), a line each, and keep the edits in the project: the "
+        "default way to change a song. The Live set is not touched and Live is not used. `lines`: "
+        '"Hats.volume=-6dB", "Hats.pan=-0.2", "Hats.send1=-12dB", "Hats.on=off", "Hats/Eq8.on=off" (a device by '
+        'name or place), "Hats: cut 16 32", "Hats: move 16 32 to 48", "Hats: copy 0 16 to 64", '
+        '"Hats: audio 8 /path/file.wav length=8 gain=-3dB", "Bass: notes 32 36 36@0+0.5 43@2+1v90" (times in '
+        'beats; a bar is 4), "+track Lead midi after=Bass out=Drums bus", "Lead/+device from=Bass/2", '
+        '"Hats/+device utility gain=-6dB", "Hats/+device eq hp=120 bell=1000,-3,2". The whole batch is checked '
+        "first: a line that is wrong keeps nothing and the reply (422) says why. To try something without keeping "
+        "it, pass the lines to daw_render as `edits` instead. `project` as in daw_render. The reply lists every "
+        "edit the project now holds. Hear the result with daw_render.",
+        {
+            "type": "object",
+            "properties": {
+                "lines": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                "project": {"type": "string", "description": "The engine project; omit for the open set's."},
+            },
+            "required": ["lines"],
+        },
+    ),
 )
 BY_NAME = {t.name: t for t in TOOLS}
 
@@ -653,7 +712,7 @@ class ToolGate:
         return (list(reply.get("abilities") or []), int(reply.get("max") or 0)) if code == 200 else ([], 0)
 
     def tools(self) -> list[Tool]:
-        """The tools an agent has now: the eight built in, then one for each ability."""
+        """The tools an agent has now: those built in (TOOLS), then one for each ability."""
         return [*TOOLS, *(ability_tool(a) for a in self.abilities()[0])]
 
     def call(self, session_id: str, token: str, tool: str, args: dict[str, Any]) -> Reply:

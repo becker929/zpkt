@@ -25,10 +25,10 @@ def call(asked, tool, args=None, session="s1"):
     return gate.call(session, gate.token(session), tool, args or {})
 
 
-def test_there_are_exactly_fourteen_tools_and_each_is_a_registered_command(asked):
+def test_there_are_exactly_sixteen_tools_and_each_is_a_registered_command(asked):
     assert [t.name for t in TOOLS] == [
         "make_page", "read_state", "read_measurement", "bounce_audio", "audio_known", "measure_audio", "midi_notes", "tidy_midi", "split_words",
-        "projects", "open_project", "change_live", "propose_live", "timeline",
+        "projects", "open_project", "change_live", "propose_live", "timeline", "daw_render", "daw_edit",
     ]  # fmt: skip
     assert {t.name: t.kind for t in TOOLS}["open_project"] == "project.open"
     assert {t.name: t.kind for t in TOOLS}["audio_known"] == "audio.known"
