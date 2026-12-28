@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import pytest
-
+from tests.app.test_layout import open_app
 from zpkt.ableton_live import config
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
 
-from tests.app.test_layout import browser, open_app  # noqa: E402, F401  (the fixture)
-
-
-def test_a_project_is_one_row_of_seven_steps_and_nothing_scrolls(browser, rig):  # noqa: F811
+def test_a_project_is_one_row_of_seven_steps_and_nothing_scrolls(browser, rig):
     name = rig.desk.settings.set_name
     for ident, text in (
         ("HW9", f'title = "Nine"\n[steps.collage]\nset = "{name}"\n'),

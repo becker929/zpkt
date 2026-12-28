@@ -73,20 +73,6 @@ def test_the_view_names_colours_and_counts_bars_from_the_last_clip():
     }
 
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
-
-
 def test_the_song_tab_shows_lives_tracks_and_regions_under_the_ruler(browser, rig):
     from zpkt.ableton_live.testing.lom import CuePoint
 

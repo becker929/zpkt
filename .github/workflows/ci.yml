@@ -41,7 +41,8 @@ jobs:
           core=$(printf '%s\n' "$files" | grep -vE '^(docs/|contrib/docs/|contrib/harness/|prototypes/)|\.md$' | grep -q . && echo true || echo false)
           echo "core=$core" >> "$GITHUB_OUTPUT"
           echo "harness=$(has '^(contrib/harness/|\.github/)')" >> "$GITHUB_OUTPUT"
-          echo "app_browser=$(has '^(src/zpkt/app/|tests/app/|tests/conftest\.py|pyproject\.toml|\.github/)')" >> "$GITHUB_OUTPUT"
+          # The pages run on the whole package, and the app loads the pager from contrib/mixdesk.
+          echo "app_browser=$(has '^(src/|contrib/mixdesk/|tests/app/|tests/conftest\.py|pyproject\.toml|uv\.lock|\.github/)')" >> "$GITHUB_OUTPUT"
           echo "audio_browser=$(has '^(prototypes/audio-browser/|\.github/)')" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$files" | sed 's/^/  /'; cat "$GITHUB_OUTPUT"
 
@@ -71,19 +72,20 @@ jobs:
           T="tests/app/test_midi_adapter.py tests/app/test_ask_service.py tests/app/test_ask_http.py"
           S="--shard ${{ matrix.shard }}/4"
           ok() { "$@" || [ $? -eq 5 ]; }  # 5: every test of that command is in another shard
-          ok uv run --all-extras pytest -q -p no:cacheprovider -n auto --durations=10 $S $(printf -- '--ignore=%s ' $T)
+          ok uv run --all-extras pytest -q -p no:cacheprovider -n auto --durations=10 -m "not browser" $S $(printf -- '--ignore=%s ' $T)
           ok uv run --all-extras pytest -q -p no:cacheprovider $S $T
 
   app-browser:
-    # The Playwright (WebKit) tests of the app's pages. Own job, parallel to the others; a missing browser fails.
-    name: app-browser ${{ matrix.shard }}/2
+    # Every test that needs a browser (Playwright's WebKit), found by its marker (tests/conftest.py): a new one is run
+    # without being named here. Own job, parallel to the others; a missing browser fails.
+    name: app-browser ${{ matrix.shard }}/4
     needs: changes
     if: needs.changes.outputs.app_browser == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     env:
       ZPKT_REQUIRE_BROWSER: "1"
     steps:
@@ -95,12 +97,8 @@ jobs:
         run: uv run --all-extras playwright install --with-deps webkit
       - name: Browser tests
         run: >
-          uv run --all-extras pytest -q -p no:cacheprovider -n auto --reruns 2 --shard ${{ matrix.shard }}/2
-          tests/app/test_flows.py tests/app/test_compare_page.py tests/app/test_desk_touch.py
-          tests/app/test_desk_second_walk.py tests/app/test_zero_scroll.py tests/app/test_transport_page.py tests/app/test_organize_page.py
-          tests/app/test_layout.py tests/app/test_shell_fits.py tests/app/test_page_shell.py
-          tests/app/test_shell_nav.py tests/app/test_listen_page.py
-          tests/app/test_ask_flow.py tests/app/test_ask_tab.py tests/app/test_song_live.py tests/app/test_flow_lock_banner.py
+          uv run --all-extras pytest -q -p no:cacheprovider -n auto --reruns 2 --durations=15 -m browser
+          --shard ${{ matrix.shard }}/4 tests
 
   lint-and-types:
     runs-on: ubuntu-latest
@@ -147,3 +145,27 @@ jobs:
       - name: Test (without the 3 GB segment extra)
         working-directory: prototypes/audio-browser
         run: uv run pytest -q -p no:cacheprovider --ignore tests/test_segment.py
+
+  all-green:
+    # The one check a branch rule needs to ask for. It always runs, and passes when every job above passed or had
+    # nothing to do for the files of this change (the `changes` job says which).
+    needs: [changes, test, app-browser, lint-and-types, contrib, audio-browser]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e '
+            .changes.outputs as $asked
+            | {
+                "changes": true, "lint-and-types": true,
+                "test": ($asked.core == "true"),
+                "app-browser": ($asked.app_browser == "true"),
+                "contrib": ($asked.core == "true" or $asked.harness == "true"),
+                "audio-browser": ($asked.audio_browser == "true")
+              } as $due
+            | all(to_entries[]; .value.result == "success"
+                                or (.value.result == "skipped" and $due[.key] == false))
+          ' <<< "$NEEDS" > /dev/null || { echo "Not everything that had to pass did."; exit 1; }

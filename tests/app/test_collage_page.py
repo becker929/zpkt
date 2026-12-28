@@ -17,8 +17,6 @@ from tests.app.conftest import wait_for
 from zpkt.ableton_live import config
 from zpkt.ableton_live.testing.sets import add_collage, others_play_instruments
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 PHONE = {"width": 375, "height": 812}
 LANDSCAPE = {"width": 812, "height": 375}
 DESKTOP = {"width": 1200, "height": 800}
@@ -30,17 +28,6 @@ def wav(path, seconds):
     t = np.arange(int(seconds * sr)) / sr
     sf.write(str(path), (0.4 * np.sin(2 * np.pi * 110 * t) * np.linspace(1, 0, len(t))).astype("float32"), sr)
     return path
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 @pytest.fixture()

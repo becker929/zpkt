@@ -11,8 +11,6 @@ import pytest
 from tests.app.conftest import wait_for
 from zpkt.app.bus import Command
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 EQ = "Kick bus/desk EQ/"
 
 
@@ -61,17 +59,6 @@ def big_spec() -> dict:
             },
         ],
     }
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def open_page(browser, rig, width, spec, page_index=None):

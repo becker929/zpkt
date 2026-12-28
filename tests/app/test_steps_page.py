@@ -8,8 +8,6 @@ import pytest
 from tests.app.conftest import wait_for
 from zpkt.ableton_live import steps
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 PHONE = {"width": 375, "height": 812}
 DESKTOP = {"width": 1200, "height": 800}
 KICK, SNARE = 36, 38
@@ -18,17 +16,6 @@ KICK, SNARE = 36, 38
 @pytest.fixture(autouse=True)
 def no_waiting(monkeypatch):
     monkeypatch.setattr(steps.time, "sleep", lambda s: None)
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def song(browser, rig, viewport=PHONE):

@@ -10,8 +10,6 @@ import pytest
 
 from tests.app.test_page_shell import big_spec, open_page
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 SIZES = [(360, 640), (375, 667), (375, 812), (390, 844), (768, 1024), (1200, 800)]
 
 # Every element under `root` that can scroll (overflow auto or scroll) and has more than its box holds.
@@ -36,17 +34,6 @@ DESK = """() => {
     spill: shown.filter(e => e.scrollHeight > e.clientHeight + 1 || e.getBoundingClientRect().bottom > pr.bottom + 1 || e.getBoundingClientRect().top < pr.top - 1).length,
     buttons: [...document.querySelectorAll('#deskdots button')].map(b => b.getBoundingClientRect()).filter(r => r.width && (r.width < pager || r.height < pager)).length};
 }"""
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def on_screen(got: dict, name: str) -> None:

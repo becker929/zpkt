@@ -16,23 +16,10 @@ from tests.app.conftest import osc_spec, wait_for
 from zpkt.ableton_live import meter
 from zpkt.app.bus import Command
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 VOL, RATIO, GAIN = "Kick bus/volume", "Kick bus/desk Glue/Ratio", "Kick bus/desk EQ/1 Gain A"
 SPEC = {"title": "Lead", "groups": [{"name": "g", "controls": [
     {"target": VOL, "label": "Level"}, {"target": GAIN, "label": "Tone"}, {"target": RATIO, "label": "Grit"},
     {"target": "Kick bus/mute", "label": "Space"}]}]}  # fmt: skip
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def open_lead(browser, rig, width=1200, height=800):

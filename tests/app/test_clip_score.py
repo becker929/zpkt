@@ -31,22 +31,13 @@ def test_a_drum_racks_clip_names_its_pads():
     assert "can_have_drum_pads" in clipview.READ and '_d["pads"]' in clipview.READ
 
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
-
 @pytest.fixture(scope="module")
-def page():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        pg = b.new_page()
-        pg.set_content("<div id=x></div>")
-        pg.add_script_tag(path=str(SHELL / "abcjs-basic-min.js"))
-        pg.add_script_tag(path=str(SHELL / "score.js"))
-        yield pg
-        b.close()
+def page(webkit):
+    pg = webkit.new_page()
+    pg.set_content("<div id=x></div>")
+    pg.add_script_tag(path=str(SHELL / "abcjs-basic-min.js"))
+    pg.add_script_tag(path=str(SHELL / "score.js"))
+    yield pg
 
 
 def abc(page, notes, **opts) -> tuple[str, list[str]]:

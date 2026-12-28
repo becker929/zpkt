@@ -14,8 +14,6 @@ import pytest
 from tests.app.test_listen import listening  # noqa: F401  (the fixture)
 from zpkt.app.ask.testing import Hold
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 PAGE = {
     "title": "Kick: level",
     "groups": [{"name": "Level", "controls": [{"target": "Kick bus/volume", "role": "level"}]}],
@@ -25,17 +23,6 @@ FITS = "document.documentElement.scrollWidth <= innerWidth && document.body.scro
 
 def text(t: str) -> dict:
     return {"type": "message", "role": "assistant", "content": t, "delta": True}
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def open_app(browser, asked, path: str = "/app/", width: int = 375, height: int = 812):

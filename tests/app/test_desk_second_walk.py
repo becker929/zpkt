@@ -18,20 +18,7 @@ from tests.app.test_desk_touch import GAIN, RATIO, VOL, centre, ctl, drag, open_
 from zpkt.ableton_live import meter
 from zpkt.app.bus import Command
 
-playwright_sync = pytest.importorskip("playwright.sync_api")
-
 FREQ = "Kick bus/desk EQ/1 Frequency A"
-
-
-@pytest.fixture()
-def browser():
-    with playwright_sync.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except Exception as exc:
-            pytest.skip(f"WebKit is not available: {str(exc)[:80]}")
-        yield b
-        b.close()
 
 
 def flag(rig, track: str, name: str, on: bool) -> None:
