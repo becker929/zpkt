@@ -151,6 +151,8 @@ lab tracks with an envelope each, `lab.automate`; the gains Live gave are in `te
 | another switch or choice (Utility, EQ Eight, Compressor) | at once, on that sample; an EQ band switched on starts from nothing | -131 dB and exact |
 | a number of Utility (gain, width, balance) or EQ Eight (gain, frequency, Q, output) | a straight line between the points on the control's own scale (dB, square root, logarithm), smoothed over 4 ms; EQ Eight runs 5 ms late and gets new filters every 32 samples | -66 to -84 dB over the whole glide, at worst -49 dB in the 50 ms around a point |
 | the track's fader, balance and switch (the main's fader too) | the fader in dB down to -18 dB and by Live's own curve below (`native.FADER_DB`), the switch as a fade of 75 samples | -66 to -87 dB, the switch -155 dB |
+| a send to a return | the fader's smoothing on the send's own curve: the fader's, 6 dB down (all the way up is 0 dB), ending at -70 dB (`native.send_way`) | -66 dB whole, -49 dB in the 50 ms of a 37 ms glide; with the fader moving too -74 and -59 dB |
+| the Compressor's threshold, ratio and output gain | by a rule of its own (`native.eased`, below): the threshold on the fader's curve, the ratio as 1 - 1/ratio, the gain in dB | -70 to -87 dB whole, -56 to -82 dB in the worst 50 ms |
 | a Drum Rack pad's switch | as a track's (not measured on a pad) | - |
 | a parameter of a hosted plug-in (VST2, VST3) | the plug-in is told a value once in a block of 512 samples, counted from the render's start: the envelope's last value inside the block. A glide is a staircase with a step every 200 samples from its first point | see below |
 
@@ -199,10 +201,49 @@ Decapitator's Drive. Not followed, and why:
   kHs Transient Shaper is -66 dB during a glide (exact before and after) and Decapitator played the envelope's
   last value from the start in Live's own export.
 
+Sends and the Compressor (28 December 2026, three labs of 29 cases at 44.1 and 48 kHz; Live's gains are in
+`tests/daw/data/live_glides.npz`).
+
+A send is not the fader's law moved over: it has the fader's smoothing (two averages of 86 and 92 samples) and
+the fader's curve, but 6 dB lower, so that the top of its way is 0 dB and each 2.5 % of the way is 1 dB down to
+-24 dB. Its last stretch runs out at -70 dB, which the set holds for "off" and Live plays as nothing. The importer
+keeps the envelope as `send_moves` on the track (the return's number -> the points) and the render multiplies what
+the track sends by it (a `send` job, `native.send_gains`). Left to Live: a send to a return that is set to "Pre"
+and a return's own send (neither measured); below -65 dB the curve is read off one glide only.
+
+The Compressor does not smooth its numbers as Utility does. It hears of every point of an envelope 176 samples
+(4 ms: 192 at 48 kHz) before the first whole sample at or after it, and takes 352 samples over it:
+
+- a jump is an S of two parabolas from the old value to the new one, its middle on the point;
+- a glide begins as a parabola, which meets the line as drawn 176 samples after the point; from there the number
+  is on the line (Live steps along it every 4 to 19 samples, the engine does not);
+- at the next point the number is set to that point's value at once, 176 samples early, and the next stretch
+  begins from there the same way.
+
+With lookahead the output gain is read as far ahead as the Compressor looks (the sound is held back, the envelope
+is not); the threshold and the ratio are not shifted.
+
+| the Compressor's envelope | the engine against Live, whole | worst 50 ms |
+|---|---|---|
+| output gain: glide, jump, a 37 ms glide (on a constant signal; on noise bursts) | -70, -71 dB | -56, -66 dB |
+| threshold: the same (with makeup; on noise bursts; in peak mode) | -71 dB (-78, -73, -75 dB) | -57 dB (-61, -63, -65 dB) |
+| ratio: the same (on noise bursts) | -73 dB (-87 dB) | -59 dB (-82 dB) |
+| threshold and ratio together, on noise bursts | -76 dB | -63 dB |
+| with lookahead of 1 ms: output gain; threshold (10 ms: the same) | -69, -73 dB | -56, -63 dB |
+| at 48 kHz: output gain, threshold, ratio, both together | -72, -72, -77, -77 dB | -59 dB |
+| a glide into a glide, a glide into a jump (output gain, constant signal) | -67 dB | -67 dB |
+
+Followed (`native.EASED`, `native.eases`): those three numbers. Not followed, and why:
+
+- A glide that begins at a jump (a sawtooth): Live plays that glide about 90 samples late, by a rule not found
+  (-44 dB while it lasts). Points less than 10 ms apart: -26 dB in those 50 ms.
+- Dry/Wet (it has other times: 235 samples before a point, steps of 8), the knee, attack and release: seen in the
+  lab, no rule made. The threshold or the ratio with lookahead and makeup both on: not measured.
+
 An envelope that never moves only sets the value (`importer._settle`). What the engine plays is `followed` on the
-device, with `switch` and `moves`; `moves` on a track is its mixer. Still Live's: a plug-in's parameters where
-the list above says so, a gliding number of any other device (the Compressor's included), sends, the tempo,
-a pad's volume, and envelopes inside clips. A plug-in that follows the song's clock (LFOTool) and is switched off
+device, with `switch` and `moves`; `moves` on a track is its mixer, `send_moves` its sends. Still Live's: a
+plug-in's parameters and the Compressor's numbers where the lists above say so, a gliding number of any other
+device, a send to a "Pre" return, the tempo, a pad's volume, and envelopes inside clips. A plug-in that follows the song's clock (LFOTool) and is switched off
 for a while is given the song without that stretch, so its clock is that much behind afterwards.
 
 ## Rounds of our own renders
@@ -681,7 +722,8 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
   songs hold a Saturator, a Glue Compressor or a Limiter, so every render that changes anything still makes one
   trip. Those three are the ones to take over next.
 - Warped clips, clips with pitch, clips whose fades are not measured (above), Live's instruments, frozen tracks.
-- Tracks with automation the engine does not follow (a send, a plug-in's parameter): the plan names them (`whole`).
+- Tracks with automation the engine does not follow (see Automation: the lists of what is not followed): the plan
+  names them (`whole`).
 - No plug-in of the two HW songs is left to Live since 27 December 2026 (`zpkt daw trust`; the full checks of
   HW003 over bars 1 to 8 and 1 to 16 and of HW002 over bars 9 to 24: 167 exact, 2 inaudible, 24 same sound, none
   failing). Exact: COLDFIRE, LFOTool, kHs Transient Shaper, SSL FlexVerb (since the lead-in). Inaudible:
@@ -775,8 +817,7 @@ Automation of a fader, a track delay and a frozen track are Live's: such a track
 own mixer (`Render._whole`). An edit of its fader or balance is made on that stem afterwards, as the difference to
 what the set has (`Render._refaded`); an edit of an automated one is not heard, and the render says so. Automation
 of a device keeps the device with Live. Not done: a track that takes its
-input from another track's output (flagged at import), tempo automation, sends with automation, a return that
-sends to another return. At 48 kHz the device lab (165 cases: EQ Eight
+input from another track's output (flagged at import), tempo automation, a return that sends to another return. At 48 kHz the device lab (165 cases: EQ Eight
 worst -105.6 dB, Utility worst -95.5 dB, both in the DC and 30 Hz corners) and the fade lab (36 cases, exact) are
 measured; a whole song is not, and other rates are not measured at all.
 

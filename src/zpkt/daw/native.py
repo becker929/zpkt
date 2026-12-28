@@ -301,6 +301,33 @@ def fader_gain(way: Any) -> np.ndarray:
     return np.where(way >= 0.4, 10.0 ** ((40.0 * way - 34.0) / 20.0), low)
 
 
+SEND_TOP = 10.0 ** (6.0 / 20.0)  # a send is the fader's curve 6 dB down: all the way up is 0 dB
+SEND_LOW_DB = [-70.0, -69.105, -67.603, FADER_DB[2] - 6.0]  # its last stretch, from Live's export: it ends at -70 dB
+SEND_LOW_WAY = [0.0, FADER_STEP, 2 * FADER_STEP, 3 * FADER_STEP]
+
+
+def send_way(gain: Any) -> np.ndarray:
+    """Where a send's knob stands (0 to 1) for a gain."""
+    gain = np.asarray(gain, dtype=np.float64)
+    level = 20.0 * np.log10(np.maximum(gain, 1e-9))
+    return np.where(level < SEND_LOW_DB[-1], np.interp(level, SEND_LOW_DB, SEND_LOW_WAY), fader_way(gain * SEND_TOP))
+
+
+def send_gain(way: Any) -> np.ndarray:
+    """The gain of a send at `way`: nothing at the bottom, which the set holds as -70 dB."""
+    way = np.asarray(way, dtype=np.float64)
+    low = 10.0 ** (np.interp(way, SEND_LOW_WAY, SEND_LOW_DB) / 20.0)
+    return np.where(way <= 0.0, 0.0, np.where(way < SEND_LOW_WAY[-1], low, fader_gain(way) / SEND_TOP))
+
+
+def _to_slope(ratio: Any) -> np.ndarray:
+    return 1.0 - 1.0 / np.asarray(ratio, dtype=np.float64)
+
+
+def _from_slope(slope: Any) -> np.ndarray:
+    return 1.0 / (1.0 - np.asarray(slope, dtype=np.float64))
+
+
 def _to_db(value: Any) -> np.ndarray:
     return 20.0 * np.log10(np.maximum(np.asarray(value, dtype=np.float64), 10.0 ** (SILENT_DB / 20.0)))
 
@@ -332,6 +359,16 @@ def scale(tag: str, path: str | None) -> tuple[str | None, Any, Any, float] | No
         if device == tag and path is not None and re.fullmatch(pattern, path):
             return name, to, back, late
     return None
+
+
+# The Compressor's numbers glide by another rule (`eased`): where in its XML -> (its name in the settings, to the
+# control's scale, back). The threshold is on the fader's curve, the ratio on 1 - 1/ratio, the output gain in dB.
+EASED: dict[str, tuple[str, Any, Any]] = {
+    "Threshold": ("threshold", fader_way, fader_gain),
+    "Ratio": ("ratio", _to_slope, _from_slope),
+    "Gain": ("gain", _same, _same),
+}
+EASE_S = 176 / 44100  # half the time the Compressor takes over a point of an envelope
 
 
 def frame_of(beat: float, rate: float, tempo: float, start_beat: float) -> int:
@@ -372,6 +409,60 @@ def glide(
     window = np.convolve(np.ones(first) / first, np.ones(second) / second)
     smooth = np.convolve(np.interp(at, beats, values), window, "full")
     return np.asarray(back(smooth[pad + lead : pad + lead + frames]), dtype=np.float64)
+
+
+def eased(
+    events: list[list[Any]],
+    frames: int,
+    rate: float,
+    tempo: float,
+    start_beat: float,
+    to: Any = _same,
+    back: Any = _same,
+) -> np.ndarray:
+    """A number of the Compressor's as its envelope moves it, sample by sample. Live hears of every point 176
+    samples before the first whole sample at or after it, and takes 352 samples over it:
+      a jump is an S (two parabolas) from the old value to the new one;
+      a glide begins as a parabola that meets the line, as drawn, at the end of those 352 samples;
+      at a glide's end the number is set to the point's value at once, 176 samples before the point.
+    All of it on the control's scale (`to`, `back`). `eases` says which envelopes are made of these three only."""
+    half = max(1, round(EASE_S * rate))
+    times = [(float(e[0]) - start_beat) * 60.0 / tempo * rate for e in events]
+    values = [float(v) for v in to(np.array([float(e[1]) for e in events]))]
+    out = np.full(frames, values[0])
+    for i, (time, value) in enumerate(zip(times, values, strict=True)):
+        heard = math.ceil(time - 1e-6) - half
+        first = max(heard, 0)
+        if first >= frames:
+            break
+        since = np.arange(first, frames, dtype=np.float64) - heard
+        if i and events[i][0] == events[i - 1][0]:  # a jump
+            x = np.clip(since / (2 * half), 0.0, 1.0)
+            out[first:] = values[i - 1] + (value - values[i - 1]) * np.where(
+                x < 0.5, 2.0 * x * x, 1.0 - 2.0 * np.square(1.0 - x)
+            )
+        else:
+            out[first:] = value
+        if i + 1 < len(events) and events[i + 1][0] != events[i][0] and values[i + 1] != value:
+            slope = (values[i + 1] - value) / (times[i + 1] - time)
+            out[first:] += np.where(since < 2 * half, slope * since * since / (4 * half), slope * (since - half))
+    return np.asarray(back(out), dtype=np.float64)
+
+
+def eases(events: list[list[Any]], tempo: float) -> bool:
+    """Is the envelope one `eased` was measured on? Not when two of its points are less than 10 ms apart (a jump's
+    two aside), nor when a glide begins at a jump: Live plays that glide some 90 samples late, by a rule not found."""
+    gap = 0.010 * tempo / 60.0
+    beats, values = [float(e[0]) for e in events], [float(e[1]) for e in events]
+    for i in range(1, len(events)):
+        apart = beats[i] - beats[i - 1]
+        if 0.0 < apart < gap and (values[i] != values[i - 1] or i + 1 < len(events)):
+            return False
+        if apart == 0.0 and i >= 2 and beats[i - 2] == beats[i]:
+            return False  # three points on one beat
+        if apart == 0.0 and values[i] != values[i - 1] and i + 1 < len(events) and values[i + 1] != values[i]:
+            return False
+    return True
 
 
 def gate(
@@ -435,15 +526,25 @@ def mixer_gains(
     return np.stack([gain * math.sqrt(2.0) * np.cos(angle), gain * math.sqrt(2.0) * np.sin(angle)])
 
 
-def follows(dev: ET.Element, moves: list[dict[str, Any]]) -> bool:
+def send_gains(events: list[list[Any]], frames: int, rate: float, tempo: float, start_beat: float) -> np.ndarray:
+    """A send as its envelope moves it: its gain, sample by sample. The fader's smoothing, on the send's own curve."""
+    return glide(events, frames, rate, tempo, start_beat, send_way, send_gain)
+
+
+def follows(dev: ET.Element, moves: list[dict[str, Any]], tempo: float = 120.0) -> bool:
     """Can the engine play this device of Live's with these envelopes on its settings (its own switch aside)? Every
     switch and choice, as long as each state it is put in is one the engine has; a number only where its scale is
-    known (`SCALES`)."""
+    known (`SCALES`, and `EASED` for the Compressor, where the envelope is one `eases` knows)."""
     if dev.tag not in READERS or any(m["path"] is None for m in moves):
         return False
-    if any(not m["step"] and scale(dev.tag, m["path"]) is None for m in moves):
-        return False
-    if dev.tag == "Compressor2" and any(not m["step"] for m in moves):
+    glides = [m for m in moves if not m["step"]]
+    if dev.tag == "Compressor2":
+        if any(m["path"] not in EASED or not eases(m["events"], tempo) for m in glides):
+            return False
+        level = [m for m in glides if m["path"] != "Gain"]  # with lookahead and makeup, what moves the level
+        if level and int(_value(dev, "LookAhead", "0")) != 0 and _on(dev, "GainCompensation"):
+            return False  # is not measured
+    elif any(scale(dev.tag, m["path"]) is None for m in glides):
         return False
     at = copy.deepcopy(dev)
     for beat in sorted({e[0] for m in moves for e in m["events"]}):
@@ -488,9 +589,12 @@ def run_moving(
     where = np.arange(audio.shape[1]) if at is None else at
     dev = copy.deepcopy(dev)
     jumps = [(m["path"], held(m["events"], total, rate, tempo, start_beat)) for m in moves if m["step"]]
-    curves = {}
+    curves: dict[str, tuple[str | None, np.ndarray]] = {}
     for m in moves:
-        if not m["step"]:
+        if not m["step"] and dev.tag == "Compressor2":
+            known, to, back = EASED[m["path"]]
+            curves[m["path"]] = (known, eased(m["events"], total, rate, tempo, start_beat, to, back)[where])
+        elif not m["step"]:
             name, to, back, late = scale(dev.tag, m["path"])  # type: ignore[misc]
             curves[m["path"]] = (name, glide(m["events"], total, rate, tempo, start_beat, to, back, late)[where])
     cuts = sorted({0, *(int(np.searchsorted(where, frame)) for _path, flips in jumps for frame, _value in flips)})
@@ -498,7 +602,7 @@ def run_moving(
     if dev.tag == "Eq8":
         return _moving_eq8(dev, jumps, curves, cuts, where, audio, rate)
     # Utility and the Compressor: each state of the switches plays the whole sound (their filters and envelopes run
-    # on whatever the switches say) and is heard for its stretch; a Utility's gliding numbers go in sample by sample.
+    # on whatever the switches say) and is heard for its stretch; their gliding numbers go in sample by sample.
     out = np.zeros((2, audio.shape[1]), dtype=np.float32)
     made: dict[str, np.ndarray] = {}
     for start, stop in pairwise(cuts):
@@ -509,7 +613,7 @@ def run_moving(
         name = json.dumps(settings, sort_keys=True)
         if name not in made:
             for _path, (setting, curve) in curves.items():
-                assert setting is not None  # a Utility's number: `SCALES` names it
+                assert setting is not None  # a Utility's or a Compressor's number: `SCALES` and `EASED` name it
                 settings[setting] = curve
             made[name] = run(settings, audio, rate, key)
         out[:, start:stop] = made[name][:, start:stop]
@@ -787,8 +891,9 @@ def run_compressor(
     else:
         mean = _loop("mean_square")(np.square(key).mean(axis=0), math.exp(-1.0 / (RMS_S * rate)))
         level = 10.0 * np.log10(np.maximum(mean, 1e-24))
-    threshold = 20.0 * math.log10(max(settings["threshold"], 1e-12))
-    over, slope, knee = level - threshold, 1.0 - 1.0 / settings["ratio"], settings["knee"]
+    # The threshold, the ratio and the output gain may each be one number or one for every sample (an envelope).
+    threshold = 20.0 * np.log10(np.maximum(settings["threshold"], 1e-12))
+    over, slope, knee = level - threshold, 1.0 - 1.0 / np.asarray(settings["ratio"]), settings["knee"]
     if knee > 0.0:
         bend = slope * np.square(over + knee) / (4.0 * knee)
         target = np.where(over <= -knee, 0.0, np.where(over >= knee, slope * over, bend))
@@ -798,9 +903,12 @@ def run_compressor(
     release = math.exp(-1.0 / (settings["release"] * 1e-3 * rate))
     reduction = _loop("ballistics")(np.ascontiguousarray(target), attack, release)
     ahead = round(LOOK_MS[settings["look"]] * rate / 1000.0)
-    if ahead:
+    gain = settings["gain"]
+    if ahead:  # the sound is held back that long: what is done to it, a gliding output gain too, is read ahead
         reduction = np.concatenate([reduction[ahead:], np.full(ahead, reduction[-1])])
-    up = settings["gain"] + (-threshold * slope * MAKEUP if settings["makeup"] else 0.0)
+        if np.ndim(gain):
+            gain = np.concatenate([gain[ahead:], np.full(ahead, gain[-1])])
+    up = gain + (-threshold * slope * MAKEUP if settings["makeup"] else 0.0)
     wet = audio * np.power(10.0, (up - reduction) / 20.0)
     return wet if settings["wet"] >= 1.0 else audio * (1.0 - settings["wet"]) + wet * settings["wet"]
 
