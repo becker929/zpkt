@@ -119,6 +119,25 @@ of Live's on the mix (the two perc Drum Racks and the audio clips were Live's pr
 the rounds page (27 December 2026): "They sound similar enough that I'm not worried about moving forward with zpkt's
 headless daw."
 
+## Audio clips the engine plays (`render.free_clip`)
+
+Until 27 December 2026 only a "plain" clip was ours (unwarped, at its own pitch, with Live's fades), and every other
+audio clip was printed by Live. Now the engine also plays, checked against Live's prints of eight tracks of
+`lab_hw002_orig_short` (difference below Live's own, level within 0.01 dB):
+
+| clip | how | against Live |
+|---|---|---|
+| unwarped, at another pitch | runs through the file 2^(semitones/12) times as fast | -60 dB at 10 semitones down; at 8 up from a 48 kHz file -8.5 dB, all of it a shift of 1.5 samples above 5 kHz (Live's own filter), same level |
+| fades switched off (`Fade` false) | starts at once; fades for 1 ms after its end, unless another clip starts there | -45 to -60 dB |
+| warped, Beats or Re-Pitch, markers on one line at the song's tempo, looped or not | nothing is stretched: the file, from where the markers put it | -65 to -78 dB (one clip with much above 12 kHz: -24 dB, all of it up there) |
+
+A warped clip that is really stretched, or warped and moved in pitch, is still Live's own (`stretchable` in the
+project). With `--substitutes` it gets a stand-in: Beats mode is cut where its sounds start and each piece plays as
+it is on the song's grid (`render._sliced`; a crash at 122 in a song at 160: same decay and level as Live's), every
+other mode goes through Rubber Band (`render._stretched`; a beatbox clip in Tones mode, 2.1 times slower and 18
+semitones down: bands within 2 dB below 10 kHz). Not played yet: markers that are not on one line, clip envelopes,
+bent fades.
+
 ## Automation (started)
 
 The importer keeps each device's envelopes (`automation`). An envelope that never moves is set on the device. For

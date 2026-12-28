@@ -23,6 +23,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from itertools import pairwise
 from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, Protocol
@@ -141,6 +142,131 @@ def read_clip(clip: dict[str, Any], rate: int) -> np.ndarray:
     if data.shape[0] == 1:
         data = np.repeat(data, 2, axis=0)
     return np.asarray(data[:2] * clip["gain"], dtype=np.float32)
+
+
+HARD_TAIL_S = 0.001  # a clip with its fades switched off is faded out over this long after its end
+
+
+def _file_span(file: str, at_s: float, frames: int, rate: int, speed: float = 1.0) -> np.ndarray:
+    """`frames` frames at `rate` of what the file holds from `at_s` (which may fall between two samples), run
+    through `speed` times as fast; silence where the file has ended."""
+    import soundfile as sf
+    import soxr
+
+    info = sf.info(file)
+    pad = 64  # samples either side, so the resampler and the shift have settled where the span begins
+    exact = at_s * info.samplerate
+    first = int(np.floor(exact + 1e-9))
+    begin = max(0, first - pad)
+    stop = min(info.frames, first + int(np.ceil(frames / rate * info.samplerate * speed)) + pad)
+    out = np.zeros((2, frames), dtype=np.float32)
+    if stop <= begin:
+        return out
+    data, _ = sf.read(file, start=begin, stop=stop, dtype="float32", always_2d=True)
+    ratio = rate / (info.samplerate * speed)
+    if abs(ratio - 1.0) > 1e-12:
+        data = soxr.resample(data, info.samplerate * speed, rate, quality="VHQ")
+    wide = data.T.astype(np.float64)
+    skip = (first - begin + exact - first) * ratio
+    whole = int(np.floor(skip + 1e-9))
+    part = skip - whole
+    if part > 1e-6:  # the span begins between two samples: moved by that much, as a phase
+        turn = np.exp(2j * np.pi * np.fft.rfftfreq(wide.shape[1]) * part)
+        wide = np.fft.irfft(np.fft.rfft(wide, axis=1) * turn, wide.shape[1], axis=1)
+    wide = wide[:, whole : whole + frames]
+    if wide.shape[0] == 1:
+        wide = np.repeat(wide, 2, axis=0)
+    out[:, : wide.shape[1]] = wide[:2]
+    return out
+
+
+def onsets(audio: np.ndarray, rate: int) -> list[int]:
+    """The frames where a new sound starts in `audio` (always frame 0): where the level jumps by 9 dB over the
+    20 ms before it, no closer than 50 ms to the one before."""
+    hop = max(1, rate // 200)
+    count = audio.shape[1] // hop
+    if count < 6:
+        return [0]
+    level = np.log(np.sqrt(np.mean(audio[:, : count * hop].reshape(2, count, hop) ** 2, axis=(0, 2))) + 1e-6)
+    out = [0]
+    for i in range(4, count):
+        rise = level[i] - level[i - 4 : i].mean()
+        if rise > 1.0 and level[i] > -8.0 and (i * hop - out[-1]) > 0.05 * rate:
+            part = np.abs(audio[:, i * hop : (i + 1) * hop]).max(axis=0)
+            out.append(i * hop + int(np.argmax(part > 0.01 * part.max())))  # where in those 5 ms it begins
+    return out
+
+
+def _sliced(clip: dict[str, Any], at_s: float, frames: int, rate: int, faster: float) -> np.ndarray:
+    """`frames` frames of a clip in Beats mode at another tempo, from `at_s` in its file, the way Beats mode works:
+    nothing is stretched. The file is cut where its sounds start, and each piece plays as it is from the moment its
+    start falls on at the song's tempo, until the next one (cut short when the song is faster, silence after it
+    when slower). A stand-in: Live cuts at its own transients and can loop a piece to fill the gap."""
+    need = int(np.ceil(frames * faster)) + rate // 10
+    span = _file_span(clip["file"], at_s, need, rate)
+    cuts = [*onsets(span, rate), need]
+    out = np.zeros((2, frames), dtype=np.float32)
+    fade = fade_curve(int(0.002 * rate))
+    for begin, end in pairwise(cuts):
+        at = round(begin / faster)
+        room = min(round(end / faster), frames) - at
+        if room <= 0:
+            continue
+        piece = np.array(span[:, begin : begin + min(room, end - begin)])
+        n = min(len(fade), piece.shape[1])
+        if end != need and n:  # cut where the next piece starts
+            piece[:, piece.shape[1] - n :] *= (1.0 - fade)[len(fade) - n :]
+        out[:, at : at + piece.shape[1]] = piece
+    return out
+
+
+def _stretched(clip: dict[str, Any], at_s: float, frames: int, rate: int, faster: float) -> np.ndarray:
+    """`frames` frames of a stretched clip from `at_s` in its file: `faster` times as fast at the clip's pitch,
+    by Rubber Band. This is a stand-in for Live's warping (`substitute.applied` asks for it), not a copy of it."""
+    import pedalboard
+
+    lead = min(at_s, 0.05)  # a little of what comes before, so the stretcher has settled where the span begins
+    need = int(np.ceil((frames / rate + 0.05) * faster * rate)) + int(lead * rate)
+    span = _file_span(clip["file"], at_s - lead, need, rate)
+    made = pedalboard.time_stretch(
+        span, float(rate), stretch_factor=faster, pitch_shift_in_semitones=clip["pitch"], preserve_formants=False
+    )
+    made = made[:, round(lead / faster * rate) :][:, :frames]
+    out = np.zeros((2, frames), dtype=np.float32)
+    out[:, : made.shape[1]] = made
+    return out
+
+
+def free_clip(clip: dict[str, Any], rate: int, tempo: float, frames: int) -> np.ndarray:
+    """`frames` frames of a clip the engine plays without being exact to the sample (`importer`: "free"), from the
+    first whole sample at or after its start, with the clip's gain: a clip at another pitch, or a warped one,
+    looped or not (stretched only where a stand-in for Live's warping was asked for: "stretch"). The frames past
+    the clip's end are what the file holds next."""
+    start = clip["start"] * 60.0 / tempo * rate
+    late = (clip_frame(clip["start"], tempo, rate) - start) / rate  # seconds of the clip gone at the first sample
+    if not clip["warped"]:
+        speed = 2.0 ** (clip["pitch"] / 12.0)
+        return _file_span(clip["file"], clip["from_s"] + late * speed, frames, rate, speed) * np.float32(clip["gain"])
+    beat = 60.0 / tempo
+    faster = tempo / clip["bpm"]  # seconds of the file in a second of the song: 1 unless the clip is stretched
+    out = np.zeros((2, frames), dtype=np.float32)
+    at = clip["from_s"] + (clip["rel"] if clip["loop"] else 0.0)  # in the clip's own beats
+    gone = 0.0  # seconds of the clip before this pass of its loop; frame f sounds at `late` + f / rate
+    frame = 0
+    while frame < frames:
+        left = (clip["to_s"] - at) * beat if clip["loop"] else float("inf")  # seconds this pass lasts
+        until = frames if not clip["loop"] else min(frames, int(np.ceil((gone + left - late) * rate - 1e-6)))
+        until = max(until, frame + 1)
+        into = late + frame / rate - gone  # the pass has run this long at its first whole sample
+        begin = clip["at_s"] + at * 60.0 / clip["bpm"] + into * faster
+        if clip.get("stretch"):
+            stand_in = _sliced if clip["mode"] == 0 and clip["pitch"] == 0 else _stretched
+            out[:, frame:until] = stand_in(clip, begin, until - frame, rate, faster)
+        else:
+            out[:, frame:until] = _file_span(clip["file"], begin, until - frame, rate)
+        gone += left
+        frame, at = until, clip["from_s"]
+    return out * np.float32(clip["gain"])
 
 
 def read_runup(clip: dict[str, Any], rate: int, frames: int) -> np.ndarray:
@@ -362,8 +488,9 @@ class Render:
             # the earlier one fades to nothing at the seam and the later one starts from nothing there.
             ends = {round(c["end"], 6) for c in track["clips"] if c.get("edge_out", True)}
             lead = EDGE_FADE_S * self.tempo / 60.0  # a clip that touches the one before is heard 4 ms early
+            starts = {round(c["start"], 6) for c in track["clips"]}
             clips = [  # butt: it starts where another ends; Live crossfades the two before the seam
-                {**c, "butt": butt}
+                {**c, "butt": butt, "met": round(c["end"], 6) in starts}
                 for c in track["clips"]
                 for butt in [c.get("edge_in", True) and round(c["start"], 6) in ends]
                 if c["end"] > self.start and c["start"] - (lead if butt else 0.0) < self.end
@@ -784,11 +911,23 @@ class Render:
         if job["kind"] == "clips":
             fade = edge_fade(self.rate)
             for clip in job["clips"]:
-                data = read_clip(clip, self.rate)
                 at = clip_frame(clip["start"], self.tempo, self.rate) - clip_frame(self.start, self.tempo, self.rate)
-                if clip.get("butt") and clip.get("edge_in", True) and data.shape[1]:
-                    self._run_up(out, clip, data[:, :1].copy(), at)
                 room = clip_frame(clip["end"], self.tempo, self.rate) - clip_frame(clip["start"], self.tempo, self.rate)
+                if clip.get("free") and not clip.get("fades", True):
+                    # Fades switched off: it starts at once, and what the file holds next fades out after its end
+                    # (unless another clip starts there: then it stops at once too).
+                    tail = fade_curve(0 if clip.get("met") else int(HARD_TAIL_S * self.rate))
+                    data = free_clip(clip, self.rate, self.tempo, room + len(tail))
+                    data[:, room:] *= (1.0 - tail)[: data.shape[1] - room]
+                    if at < 0:
+                        data, at = data[:, -at:], 0
+                    data = data[:, : max(0, self.frames - at)]
+                    out[:, at : at + data.shape[1]] += data
+                    continue
+                free = bool(clip.get("free"))
+                data = free_clip(clip, self.rate, self.tempo, room) if free else read_clip(clip, self.rate)
+                if clip.get("butt") and clip.get("edge_in", True) and data.shape[1] and not free:
+                    self._run_up(out, clip, data[:, :1].copy(), at)
                 data = np.array(data[:, :room])
                 n = min(len(fade), data.shape[1] // 2)
                 if not clip.get("edge_in", True):
