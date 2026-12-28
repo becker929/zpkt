@@ -352,7 +352,7 @@ def parse_body(raw: bytes) -> dict[str, Any]:
     """A POST body: a JSON object, or nothing (an empty object)."""
     try:
         body = json.loads(raw or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: thousands of lists inside lists
         raise BadRequest("the body is not JSON") from None
     if not isinstance(body, dict):
         raise BadRequest("the body must be a JSON object")

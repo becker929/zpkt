@@ -309,6 +309,6 @@ def parse_datagram(data: bytes) -> PagerMessage:
     """One UDP datagram from the pager -> its message; BadMessage for anything else."""
     try:
         obj = json.loads(data)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise BadMessage(f"not JSON ({exc})") from None
     return parse_message(obj)

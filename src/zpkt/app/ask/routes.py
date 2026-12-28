@@ -93,7 +93,7 @@ class AskRoutes:
         raw = h.rfile.read(n) if n else b""
         try:
             body = json.loads(raw or b"{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             raise Refused("Bad JSON") from None
         if not isinstance(body, dict):
             raise Refused("Expected a JSON object")

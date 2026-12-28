@@ -171,7 +171,7 @@ class ApiHandler(BaseHTTPRequestHandler):
                 return self._json({"error": f"the body is over {MAX_BODY // 2**20} MB"}, 413)
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise BadRequest("the body is not JSON") from None
             code, reply = self.server.bus.submit(parse_request(body, kind, who or None))
         except BadRequest as exc:
