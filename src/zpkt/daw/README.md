@@ -619,6 +619,43 @@ What is exact and what is not:
 - **Light jobs** (clips, sums, faders, Live's devices in our version) are still made over the whole song; they
   are about a second of the 6.4 s; 2 s more is the first chain opening its plug-ins.
 
+### Plug-ins kept open between renders: measured, not built
+
+Every `zpkt daw render` is a new process that loads the plug-ins again. What keeping them open would save was
+measured by doing it by hand in one process (the five chains opened once, 4.0 s in a row, then four edits, each
+chain reset between renders as `ranges.reset` does):
+
+| Edit (cache warm, chains known) | `zpkt daw render` (3 runs; the command as a whole) | Plug-ins already open (1 run each) |
+|---|---|---|
+| `kick: cut 4 32` | 6.0 to 6.4 s (6.9 to 7.5 s) | 4.3 s |
+| `kick: cut 20 24` | 5.8 to 6.9 s (6.8 to 8.0 s) | 3.2 s |
+| `kick: cut 4.5 32` | | 2.3 s |
+| `kick: cut 20 25` | | 3.2 s |
+
+The two edits rendered both ways are the same samples. So a standing engine is worth 2 to 3 s of an edit's 6 s
+(4 s of the command: a second of it is Python starting). What is left is the rack's piece itself, 1.7 to 2.9 s.
+
+Why it is not built here: the saving is only real if the process stays, and the process that stays is the app,
+which is another lane's. The design, small:
+
+- **One engine per project, owned by the app's command bus.** It holds a `workers.Crew` that is not closed at the
+  end of a render: a worker stays with its chain open, and takes the next job for the same chain (`_serve` loops
+  instead of answering once). `Render.run` gets the crew handed in instead of making one.
+- **A chain is known by its devices** (the fingerprint of their prints and states, as the slot is minus the
+  track). A device whose settings changed is a new chain: its worker is sent home and a new one opened.
+- **Between jobs a worker resets its plug-ins** (`ranges.reset`), and takes fresh ones after a failed piece, as
+  `host.run_chain` does now.
+- **Workers go home** after ten minutes without a job, and when the project is closed. Twelve plug-ins held open
+  are 5 processes and about 1.5 GB here.
+- **The CLI** talks to the app's engine when the app runs (`zpkt app`'s port), and renders by itself when not.
+- **The risk** is a plug-in that leaks or drifts over hours. The check is cheap: the first render of a day is
+  nulled against a render from fresh workers.
+
+Two more things measured as worth having and not built: sound handed from plug-in to plug-in a block at a time,
+so that the kick group's second COLDFIRE starts before the first is done (about 2 s of a cold render; our own
+devices work on whole arrays, which is in the way), and a piece per pad inside a Drum Rack, so that only
+FlexVerb's pad pays for FlexVerb (the rack is 1.7 to 2.9 s of every edit above).
+
 ## Plug-in hosting
 
 | Kind | Host | Notes |
