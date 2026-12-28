@@ -455,3 +455,149 @@ def test_a_send_with_an_envelope_reaches_its_return_as_drawn(tmp_path: Path) -> 
     assert abs(heard[RATE // 4] - 0.5) < 1e-6  # all the way up: 0 dB
     assert abs(20 * np.log10(heard[RATE] / 0.5) + 10.0) < 0.01  # half-way down to -20 dB: a send moves in dB
     assert abs(heard[RATE * 3 // 2 + 2000] - 0.05) < 1e-5
+
+
+def settable(tag: str, values: dict[str, Any]) -> bytes:
+    """A device of Live's as a set has it: every setting with its automation target, a number with its modulation
+    target too."""
+    inner = "".join(
+        f'<{k}>{manual(v)}<AutomationTarget Id="{i}" />'
+        + ("" if isinstance(v, bool | int) else f'<ModulationTarget Id="{100 + i}" />')
+        + f"</{k}>"
+        for i, (k, v) in enumerate(values.items())
+    )
+    return f"<{tag}>{inner}</{tag}>".encode()
+
+
+def drawing_project(tmp_path: Path) -> Project:
+    import soundfile as sf
+
+    file = tmp_path / "level.wav"
+    sf.write(file, np.full(2 * RATE, 0.5, dtype=np.float32), RATE, subtype="FLOAT")
+    clip = {
+        "kind": "audio", "file": str(file), "start": 0.0, "end": 4.0, "from_s": 0.0, "to_s": 2.0, "gain": 1.0,
+        "pitch": 0, "plain": True, "fade_in": 0.0, "fade_out": 0.0, "edge_in": True, "edge_out": True,
+    }  # fmt: skip
+    project = Project.new(tmp_path / "proj", "lab", 120.0)
+    utility_xml = settable("StereoGain", {"On": True, "Gain": 1.0, "StereoWidth": 1.0, "Mute": False})
+    squeeze = {
+        "On": True, "Threshold": 0.5, "Ratio": 4.0, "Attack": 1.0, "Release": 30.0, "Knee": 6.0, "Model": 1,
+        "LogEnvelope": True, "Gain": 0.0, "GainCompensation": False, "DryWet": 1.0, "LookAhead": 0,
+    }  # fmt: skip
+    compressor_xml = settable("Compressor2", squeeze)
+    devices = []
+    for index, (name, xml) in enumerate((("Utility", utility_xml), ("Comp 1.5", compressor_xml))):
+        dev = ET.fromstring(xml)
+        devices.append(
+            {
+                "index": index,
+                "kind": "live",
+                "tag": dev.tag,
+                "name": name,
+                "on": True,
+                "automated": False,
+                "xml": project.put(xml),
+                "print": f"p{index}",
+                "native": native.read(dev),
+                "role": "audio",
+            }
+        )
+    devices.append(
+        {
+            "index": 2,
+            "kind": "vst2",
+            "tag": "PluginDevice",
+            "name": "ValhallaSupermassive",
+            "on": True,
+            "automated": False,
+            "xml": project.put(b"<PluginDevice />"),
+            "print": "p2",
+            "role": "audio",
+        }
+    )
+    common = {"group": -1, "out": "main", "volume": 1.0, "pan": 0.0, "on": True, "xml": "x", "flags": []}
+    project.data["tracks"] = [
+        {**common, "id": 1, "name": "t", "kind": "audio", "sends": [0.0], "clips": [clip], "devices": devices},
+        {**common, "id": 2, "name": "A", "kind": "return", "sends": [], "clips": [], "devices": [], "pre": False},
+    ]
+    return project
+
+
+def test_an_envelope_is_drawn_with_a_line_as_the_importer_would_read_it(tmp_path: Path) -> None:
+    from zpkt.daw import edits
+    from zpkt.daw.model import ProjectError
+
+    project = drawing_project(tmp_path)
+    project.save()
+    lines = [
+        "t.volume@ 4:0dB 8:-12dB",
+        "t.send1@ 0:-inf 8:0dB",
+        "t.on@ 0:on 6:off",
+        "t/Utility.Gain@ 0:0dB 8:-6dB",
+        "t/Comp 1.5.Threshold@ 8:-12dB 16:-30dB",
+        "t/1.Gain@ 0:0dB 4:6dB 4:0dB",
+        "t/ValhallaSupermassive.param0@ 0:0 16:1",
+    ]
+    assert [label for label, _lines in edits.variants([], ["; ".join(lines)])] == ["; ".join(lines)]
+    edits.keep(project, lines)
+    again = Project.load(project.dir)
+    track = again.track("t")
+    assert track["moves"]["volume"] == [[BEFORE, 1.0], [4.0, 1.0], [8.0, pytest.approx(0.251189, abs=1e-6)]]
+    assert track["moves"]["on"] == [[BEFORE, True], [0.0, True], [6.0, False]] and track["on"] is True
+    assert track["send_moves"] == {"0": [[BEFORE, 0.0], [0.0, 0.0], [8.0, 1.0]]}
+    assert track["drawn"] == ["volume", "send1", "on"] and again.data["edits"] == lines
+    utility, comp, plug = track["devices"]
+    assert utility["followed"] and utility["automated"] and utility["print"] != "p0"
+    assert utility["moves"] == [
+        {"path": "Gain", "events": [[BEFORE, 1.0], [0.0, 1.0], [8.0, pytest.approx(0.501187, abs=1e-6)]], "step": False}
+    ]
+    assert comp["followed"] and [m["path"] for m in comp["moves"]] == ["Threshold", "Gain"]
+    assert comp["moves"][1]["events"][-2:] == [[4.0, 6.0], [4.0, 0.0]]  # the set keeps this one in dB
+    assert plug["followed"] and plug["moves"][0]["param"] == 0 and plug["moves"][0]["range"] == [0.0, 1.0]
+    assert plan.hosted({**utility, "substitute": True}) and plan.hosted({**comp, "substitute": True})
+    with pytest.raises(ProjectError):  # a plug-in's switch and its parameters together: not as Live plays them
+        edits.change(again, "t/ValhallaSupermassive.on@ 0:off 8:on")
+    edits.keep(again, ["t.volume@", "t/Utility.Gain@", "t/2.param0@", "t/2.on@ 0:off 8:on"])  # no points: gone
+    assert "volume" not in again.track("t")["moves"] and again.track("t")["drawn"] == ["send1", "on"]
+    assert not again.track("t")["devices"][0]["automated"] and "moves" not in again.track("t")["devices"][0]
+    plug = again.track("t")["devices"][2]
+    assert plug["followed"] and plug["switch"] == [[BEFORE, False], [0.0, False], [8.0, True]] and "moves" not in plug
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "t/Comp 1.5.Attack@ 0:1 4:10",  # a number the engine has no rule for
+        "t/Comp 1.5.Gain@ 0:0 4:0 4:6 8:0",  # a glide that begins at a jump: not as Live plays it
+        "t/ValhallaSupermassive.param40@ 0:0 4:1",  # not a parameter that was measured
+        "t/Utility.Colour@ 0:0 4:1",  # no such setting
+        "t.volume@ 0:+12dB",  # above the fader's top
+        "t.volume@ 8:0dB 4:-6dB",  # back in time
+        "t.send2@ 0:0dB",  # no such return
+        "A.send1@ 0:0dB",  # a return's own send
+        "nobody.volume@ 0:0dB",
+    ],
+)
+def test_an_envelope_the_engine_cannot_play_is_refused(tmp_path: Path, line: str) -> None:
+    from zpkt.daw import edits
+    from zpkt.daw.model import ProjectError
+
+    with pytest.raises(ProjectError):
+        edits.change(drawing_project(tmp_path), line)
+
+
+def test_a_drawn_envelope_is_heard(tmp_path: Path) -> None:
+    from zpkt.daw import edits
+
+    project = drawing_project(tmp_path)
+    project.track("t")["devices"] = []
+    variant = edits.apply(project, ["t.volume@ 1:0dB 3:-14dB", "t.send1@ 1:0dB 3:-20dB"])
+    assert "moves" not in project.track("t")  # the project itself is as it was
+    render = Render(variant, 0.0, 4.0, rate=RATE)
+    fader, send = render.post(variant.track("t")), render.post(variant.track("A"))
+    assert fader is not None and send is not None
+    assert render.jobs[fader]["kind"] == "fader" and render.jobs[send]["kind"] == "send"
+    for fp in (render.jobs[fader]["deps"][0], fader, send):
+        render._light(render.jobs[fp])
+    assert abs(20 * np.log10(render.load(fader)[0][RATE] / 0.5) + 7.0) < 0.02  # half-way down
+    assert abs(20 * np.log10(render.load(send)[0][RATE] / 0.5) + 17.0) < 0.02  # after the fader: both

@@ -179,6 +179,10 @@ class Writer(livepatch.Builder):
         if "on" not in moved and (_value(mixer, "Speaker/Manual", "true") == "true") != bool(track["on"]):
             _set(mixer, "Speaker/Manual", "true" if track["on"] else "false")
             self._count("track switches")
+        for owner in (track, *track["devices"]):  # envelopes drawn in the project (edits.draw) are not written yet
+            for what in owner.get("drawn", ()):
+                where = track["name"] if owner is track else f"{track['name']}/{owner['name']}"
+                self.left.append(f"{where}: the envelope drawn on its {what} is the project's only; Live has the set's")
         holders = mixer.findall("Sends/TrackSendHolder")
         for holder, gain in zip(holders, track["sends"], strict=False):
             was = importer._f(holder, "Send/Manual")
