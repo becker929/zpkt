@@ -193,7 +193,6 @@ def test_the_spectrum_is_off_the_page_and_its_command_still_puts_the_device_on_m
     """The spectrum and its "Turn on" are off the page (26 November 2026); meter.install stays a command."""
     tool = fake_meter_tool(rig, monkeypatch)
     pg = open_lead(browser, rig)
-    assert not pg.locator("#specbox").is_visible() and not pg.locator("#meteron").is_visible()
     assert "Spectrum" not in pg.locator("#htop").inner_text()
     before = len(rig.desk.history.entries)
     assert rig.command("meter.install")[0] == 200
@@ -201,7 +200,7 @@ def test_the_spectrum_is_off_the_page_and_its_command_still_puts_the_device_on_m
     wait_for(lambda: len(rig.desk.history.entries) == before + 1)
     rig.meter.send(osc_spec([0.1] * len(meter.centers())))  # the device is there: it sends, and nothing is drawn
     pg.wait_for_function("!!window.zpkt.S.meter")
-    assert not pg.locator("#spec").is_visible()
+    assert "Spectrum" not in pg.locator("#htop").inner_text()
     entry = rig.desk.history.entries[-1]
     assert entry["who"] == "you" and entry["moves"][0]["label"] == "Spectrum"
     assert rig.get("/api/hear")[1]["changed"] == 0  # a device for measuring is no change to the mix
@@ -210,13 +209,11 @@ def test_the_spectrum_is_off_the_page_and_its_command_still_puts_the_device_on_m
     assert pg.errors == []  # type: ignore[attr-defined]
 
 
-def test_a_spectrum_that_will_not_turn_on_tells_the_page_and_nothing_shows(browser, rig, monkeypatch):
+def test_a_spectrum_that_will_not_turn_on_says_why(browser, rig, monkeypatch):
     fake_meter_tool(rig, monkeypatch, fail="Live's browser does not show the meter yet")
     pg = open_lead(browser, rig)
     rig.command("meter.install")
-    pg.wait_for_function("window.zpkt.S.mjob?.status === 'error'")  # the page is told how it went
-    assert "browser" in pg.evaluate("window.zpkt.S.mjob.msg")
-    assert not pg.locator("#meterfail").is_visible() and not pg.locator("#meteron").is_visible()
+    pg.wait_for_function("document.querySelector('#toast').textContent.includes('does not show the meter yet')")
     assert pg.errors == []  # type: ignore[attr-defined]
 
 

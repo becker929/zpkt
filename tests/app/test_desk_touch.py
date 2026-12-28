@@ -331,8 +331,9 @@ def test_the_top_is_the_set_and_the_level_and_the_song_tab_has_the_tempo(browser
     song = rig.state()["song"]
     assert pg.locator("#setname").inner_text() == song["name"]
     assert pg.locator("#setname").is_visible() and pg.locator("#lvl").is_visible()
-    gone = ("#barno", "#loopbox", "#livebox", "#chgpill", "#chgn", "#chgbase", "#strip", "#specbox", "#songfacts")
+    gone = ("#barno", "#loopbox", "#livebox", "#chgpill", "#chgn", "#chgbase")
     assert [s for s in gone if pg.locator(s).is_visible()] == []
+    assert pg.locator("#strip, #specbox, #songfacts").count() == 0
     assert pg.locator("#htop").inner_text().split() == [song["name"], "Level", "Listen", "off"]
     rig.send({"t": "pos", "b": 20.0, "p": False, "bpm": 127.5})
     pg.wait_for_function("window.zpkt.S.state.pos === 20 && window.zpkt.S.state.song.tempo === 127.5")
@@ -351,12 +352,11 @@ def test_the_top_is_the_set_and_the_level_and_the_song_tab_has_the_tempo(browser
 
 def test_the_spectrum_is_off_the_page_and_the_level_reads_listens_peak(browser, rig):
     pg = open_lead(browser, rig)
-    assert not pg.locator("#specbox").is_visible() and not pg.locator("#meteron").is_visible()  # nothing to press
     level = pg.locator("#lvl")
     assert level.get_attribute("data-state") == "off" and pg.locator("#lvl .ln").inner_text() == "Listen off"
     rig.meter.send(osc_spec([0.1] * len(meter.centers())))  # a meter that sends draws nothing on the page either
     pg.wait_for_function("!!window.zpkt.S.meter")
-    assert not pg.locator("#spec").is_visible()
+    assert "Spectrum" not in pg.locator("#htop").inner_text()
     tell = "window.dispatchEvent(new CustomEvent('zpkt-listen', {detail: %s}))"  # what listen.js sends
     pg.evaluate(tell % json.dumps({"state": "on", "peak": 0.5}))
     assert level.get_attribute("data-state") == "on" and pg.locator("#lvl .ln").inner_text() == "-6.0 dB"

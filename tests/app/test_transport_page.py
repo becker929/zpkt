@@ -21,8 +21,8 @@ def test_play_pause_stop_and_the_three_loops(browser, rig, width, height):
     keys = pg.locator("#loops button")
     assert keys.all_inner_texts() == ["All", "Start", "Peak"]
     assert [k.get_attribute("aria-pressed") for k in keys.all()] == ["false"] * 3  # nothing loops
-    # the strip, the bar number and the loop's bars are not on the page: the lit key says what loops
-    assert not pg.locator("#strip").is_visible() and not pg.locator("#barno").is_visible()
+    # the bar number and the loop's bars are not on the page: the lit key says what loops
+    assert not pg.locator("#barno").is_visible()
     loop_is = lambda bars: pg.wait_for_function(f"JSON.stringify(window.zpkt.loopBars()) === '{bars}'")  # noqa: E731
     assert pg.locator("#kplay").get_attribute("aria-label") == "Play"
     pg.click("#kplay")
