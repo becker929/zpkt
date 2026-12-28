@@ -9,7 +9,15 @@ device that does nothing in the song:
      {"track": "Main", "index": 1, "tag": "GlueCompressor", "with": []}]
 
 `state` is a file: the plug-in's processor state, or the state a pedalboard plug-in gives (`raw_state`, which wraps
-the processor's and the controller's). `applied(project)` answers a copy of the project with those devices in place;
+the processor's and the controller's). Two more things can stand in `with`:
+
+    {"name": "EQ Eight", "native": {"device": "Eq8", ...}}     a device of Live's in the engine's own version, by its
+                                                                settings (what `zpkt.daw.native.read` gives)
+    {"name": "Rack", "parallel": [[...], [...]]}               chains side by side, each fed the same sound, summed:
+                                                                in Live an Audio Effect Rack with these chains
+
+Roar on HW003's kick needed the second: one band of it passes the highs on clean while the others distort, and no
+row of plug-ins one after another does that. `applied(project)` answers a copy of the project with those devices in place;
 it is never saved, and a device whose tag is no longer what the table says is left alone and named. The sound
 changes: a substitute is fitted to Live's device, it is not that device (see the reports beside the fits).
 """
@@ -65,21 +73,41 @@ def table(project: Project) -> list[dict[str, Any]]:
 def _device(
     project: Project, original: dict[str, Any], row: dict[str, Any], n: int, one: dict[str, Any]
 ) -> dict[str, Any]:
-    state, controller = states(Path(one["state"]).expanduser().read_bytes())
-    return {
-        "kind": "vst3",
-        "tag": "PluginDevice",
+    base = {
         "name": one["name"],
         "on": True,
         "index": 1000 + 10 * int(row["index"]) + n,  # a number no device of the set has
         "xml": original["xml"],
-        "print": sha(one["path"].encode() + state + controller),
         "automated": False,
         "role": "audio",
+        "substitute": f"{row['tag']} {row['index']}",
+    }
+    if "parallel" in one:
+        chains = [
+            [_device(project, original, row, 100 * (n + 1) + 10 * b + k, inner) for k, inner in enumerate(chain)]
+            for b, chain in enumerate(one["parallel"])
+        ]
+        marks = json.dumps([[d["print"] for d in chain] for chain in chains])
+        return {
+            **base,
+            "kind": "parallel",
+            "tag": "AudioEffectGroupDevice",
+            "parallel": chains,
+            "print": sha(marks.encode()),
+        }
+    if "native" in one:
+        settings = one["native"]
+        mark = sha(json.dumps(settings, sort_keys=True).encode())
+        return {**base, "kind": "live", "tag": settings["device"], "native": settings, "print": mark}
+    state, controller = states(Path(one["state"]).expanduser().read_bytes())
+    return {
+        **base,
+        "kind": "vst3",
+        "tag": "PluginDevice",
+        "print": sha(one["path"].encode() + state + controller),
         "path": one["path"],
         "state": project.put(state),
         "controller": project.put(controller),
-        "substitute": f"{row['tag']} {row['index']}",
     }
 
 

@@ -301,8 +301,36 @@ class HostedRack(Hosted):
         return _stereo(made, frames)
 
 
+class HostedParallel(Hosted):
+    """Chains side by side (a substitute's `parallel`): each is fed the same sound and their outputs are summed, as
+    an Audio Effect Rack of Live's does it. Every plug-in's delay is taken out by its own host, so the chains
+    arrive together."""
+
+    transport = True
+
+    def __init__(self, device: dict[str, Any], blobs: Path, rate: int) -> None:
+        self.rate, self.blobs = rate, blobs
+        self.name = device["name"]
+        self.chains = device["parallel"]
+
+    def run(
+        self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
+    ) -> np.ndarray:
+        fed = _stereo(audio if audio is not None else np.zeros((2, frames)), frames)
+        out = np.zeros((2, frames), dtype=np.float32)
+        for chain in self.chains:
+            sound = fed
+            for inner in chain:
+                with open_device(inner, self.blobs, self.rate) as fx:
+                    sound = fx.run(sound, frames=frames, tempo=tempo, start_beat=start_beat)
+            out += _stereo(sound, frames)
+        return out
+
+
 def open_device(device: dict[str, Any], blobs: Path, rate: int) -> Hosted:
     """Open a project's plug-in device with the state the project holds for it."""
+    if device.get("parallel") is not None:
+        return HostedParallel(device, blobs, rate)
     if device.get("rack") is not None and device["kind"] == "live":
         return HostedRack(device, blobs, rate)
     if device.get("native") is not None and device["kind"] == "live":
