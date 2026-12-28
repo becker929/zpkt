@@ -37,7 +37,7 @@ uv run zpkt audio measure FILE                     # a file that render named
 ```
 
 A render without the stand-ins it needs stops, and names the tracks and devices. The second render is quicker: only
-what an edit changed is made again. `uv run zpkt daw keep`, in a second terminal, makes it quicker still. Try
+what an edit changed is made again. The plug-ins stay open for that until 20 minutes after the last render. Try
 `zpkt app --without-live` for the web page with Ask and the render progress.
 
 ## In Ableton Live
