@@ -87,6 +87,8 @@ from typing import TYPE_CHECKING, Any
 from zpkt.ableton_live import changes as live_changes
 from zpkt.ableton_live import config
 from zpkt.ableton_live import state as live_state
+from zpkt.ableton_live.inlive import keys
+from zpkt.ableton_live.inlive.keys import StateKey
 from zpkt.app import protocol
 
 if TYPE_CHECKING:
@@ -311,7 +313,7 @@ class History:
         with self.lock:
             for flag, on in (("solo", set(solo)), ("mute", set(mute))):
                 for name in tracks:
-                    key = f"{name}/{flag}"
+                    key = keys.mixer_key(name, flag)
                     self.cur[key] = ["on" if name in on else "off", name in on]
                     self.first.setdefault(key, list(self.cur[key]))
                     self.labels.setdefault(key, f"{name} {flag}")
@@ -603,16 +605,14 @@ class History:
             entry["devices"] = taken_out(entry["devices"], track, int(step["at"]))
             kept = []
             for m in entry["moves"]:
-                rest = m["key"].removeprefix(track + "/") if m["key"].startswith(track + "/") else ""
-                head, _, param = rest.partition("/")
-                base, hash_, count = head.rpartition("#")
-                label, n = (base, int(count)) if hash_ and count.isdigit() else (head, 1)
-                if not param or label != name or n < nth:
+                at = StateKey.parse(m["key"])
+                label, n = keys.split_label(at.device or "")
+                if at.track != track or label != name or n < nth:
                     kept.append(m)
                 elif n > nth:  # a later device of that name is one earlier now
-                    kept.append({**m, "key": f"{track}/{name if n == 2 else f'{name}#{n - 1}'}/{param}"})
+                    kept.append({**m, "key": str(at._replace(device=keys.device_label(name, n - 1)))})
             entry["moves"] = kept
-            gone = f"{track}/{name if nth == 1 else f'{name}#{nth}'}/"
+            gone = f"{track}/{keys.device_label(name, nth)}/"
             for values in (self.cur, self.first, self.base or {}):
                 for key in [k for k in values if k.startswith(gone)]:
                     del values[key]

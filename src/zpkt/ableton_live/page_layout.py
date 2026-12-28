@@ -168,10 +168,6 @@ def stripe(c: P.Control, d: Description | None) -> tuple[float, float] | None:
     return (lo, hi)
 
 
-def _device_of(key: str) -> str:
-    return key.rsplit("/", 1)[0]
-
-
 def pairs(group: P.Group, described: dict[str, Description]) -> dict[str, str]:
     """{ref: pair name} for the EQ bands of a group: one continuous tone and one continuous level on one device."""
     by_device: dict[str, dict[str, list[str]]] = {}
@@ -181,10 +177,13 @@ def pairs(group: P.Group, described: dict[str, Description]) -> dict[str, str]:
             continue
         role = P.role_of(c, d)
         if role in ("tone", "level"):
-            by_device.setdefault(_device_of(c.target), {"tone": [], "level": []})[role].append(c.ref)
+            key = keys.StateKey.parse(c.target)
+            if key.device is not None:
+                on = f"{key.track}/{key.device}"
+                by_device.setdefault(on, {"tone": [], "level": []})[role].append(c.ref)
     out: dict[str, str] = {}
     for device, roles in by_device.items():
-        if len(roles["tone"]) == 1 and len(roles["level"]) == 1 and device.count("/") >= 1:
+        if len(roles["tone"]) == 1 and len(roles["level"]) == 1:
             for ref in (*roles["tone"], *roles["level"]):
                 out[ref] = f"{group.name}:{device}"
     return out
@@ -319,12 +318,10 @@ def layout(
 def key_parts(key: str) -> dict[str, str]:
     """A state key as a desk control's track, device and param: "Kick bus/desk EQ/1 Gain A" has all three,
     "Kick bus/volume" and "Kick bus/send Space" (param "send:Space") have no device."""
-    track, _, rest = key.partition("/")
-    device, sep, param = rest.partition("/")
-    if not sep or rest in keys.MIXER or rest.startswith(keys.SEND_IN_KEY):
-        ret = keys.send_return(rest)
-        return {"track": track, "param": keys.send_param(ret) if ret is not None else rest}
-    return {"track": track, "device": device, "param": param}
+    at = keys.StateKey.parse(key)
+    if at.device is None:
+        return {"track": at.track, "param": at.param if at.send is None else keys.send_param(at.send)}
+    return {"track": at.track, "device": at.device, "param": at.param}
 
 
 def _end(x: str | float) -> str:

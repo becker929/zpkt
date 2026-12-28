@@ -15,6 +15,7 @@ import json
 from typing import Any, Literal, TypedDict
 
 from zpkt.ableton_live import inlive
+from zpkt.ableton_live.inlive.keys import StateKey
 from zpkt.ableton_live.state import ShownRaw
 from zpkt.ableton_live.transport import McpTransport
 
@@ -92,9 +93,9 @@ class Missing(LookupError):
 
 
 def _typed(d: dict[str, Any]) -> Description:
-    rest = d["key"].partition("/")[2]
-    if "/" not in rest:
-        d["name"] = rest  # the mixer's values by their name in the key, not Live's "Track Volume" or "A-Send"
+    key = StateKey.parse(d["key"])
+    if key.device is None:
+        d["name"] = key.param  # the mixer's values by their name in the key, not Live's "Track Volume" or "A-Send"
     d["now"] = ShownRaw(d["now"])
     d["stops"] = [ShownRaw(s) for s in d["stops"]]
     return d  # type: ignore[return-value]  # the shape inlive.shown.describe makes

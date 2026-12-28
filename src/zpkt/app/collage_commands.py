@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from zpkt.ableton_live import chain
 from zpkt.ableton_live import collage as live_collage
+from zpkt.ableton_live.inlive.keys import device_key
 from zpkt.ableton_live.transport import LiveError
 from zpkt.app import change, collage_moves, deskstate, effects, projects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
@@ -950,7 +951,7 @@ def fx(desk: Desk, cmd: Command) -> Reply:
                 raise chain.ChainError(f"Live did not put {move['device']} on {lane}")
         params = device["params"]
         pairs: list[list[Any]] = [
-            [f"{lane}/{move['device']}/{name}", raw, name]
+            [device_key(lane, move["device"], name), raw, name]
             for name, raw in collage_moves.plan(move, amount, char, params)
             if not same(params[name]["value"], raw)
         ]

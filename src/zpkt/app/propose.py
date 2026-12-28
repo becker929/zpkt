@@ -58,7 +58,7 @@ import ast
 import json
 from typing import TYPE_CHECKING, Any
 
-from zpkt.ableton_live import chain, describe, newtrack, page_layout
+from zpkt.ableton_live import chain, describe, newtrack
 from zpkt.ableton_live.describe import Description
 from zpkt.ableton_live.inlive import keys as live_keys
 from zpkt.ableton_live.transport import LiveError
@@ -266,7 +266,8 @@ def line(s: Step, shown: str | None = None) -> str:
         return warpstep.card_line(s)
     if s.op == "use":
         return f"Run {abilities.call_words(s.name, s.args)}"
-    param = page_layout.key_parts(s.key)["param"]
+    at = live_keys.StateKey.parse(s.key)
+    param = at.param
     if s.device and param == "Device On":
         return f"Turn {'on' if s.to else 'off'} {s.device} on {s.track}"
     if not s.device and param in ("mute", "solo"):
@@ -274,8 +275,7 @@ def line(s: Step, shown: str | None = None) -> str:
     value = shown or f"{s.to:g}"
     if s.device:
         return f"Set {s.device} {param} on {s.track} to {value}"
-    ret = live_keys.send_return(param)
-    return f"Set {s.track} {'send ' + ret if ret is not None else param} to {value}"
+    return f"Set {s.track} {param} to {value}"
 
 
 def card(desk: Desk, steps: list[Step], found: dict[str, Description]) -> list[dict[str, Any]]:

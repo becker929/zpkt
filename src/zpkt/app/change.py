@@ -50,7 +50,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from zpkt.ableton_live import chain, describe, monitor_tracks, page_layout
+from zpkt.ableton_live import chain, describe, monitor_tracks
 from zpkt.ableton_live.describe import Description
 from zpkt.ableton_live.inlive import keys as live_keys
 from zpkt.ableton_live.inlive import tracks as live_tracks
@@ -139,11 +139,11 @@ def read_step(n: int, step: Any) -> Step | str:
             to = float(to)
         if not isinstance(to, int | float) or not math.isfinite(float(to)):
             return f'set "{name}" needs "to": the raw number, as read_state gives it (r)'
-        on = name.partition("/")[0]
-        if "/" not in name or not on:
-            return f'"{name}" is not a state key: it is TRACK/VALUE, such as "Kick bus/volume"'
-        device = page_layout.key_parts(name).get("device", "")
-        return Step(n, "set", on, f'set "{name}"', key=name, to=float(to), device=device)
+        try:
+            named = live_keys.StateKey.parse(name)
+        except ValueError as exc:
+            return str(exc)
+        return Step(n, "set", named.track, f'set "{name}"', key=name, to=float(to), device=named.device or "")
     track = _text(step, "track")
     if track is None:
         return f'{kind} "{name}" needs "track": the track\'s name'
@@ -202,8 +202,7 @@ def read(args: Any, reader: Callable[[int, Any], Step | str] = read_step) -> tup
 
 def base_name(label: str) -> str:
     """A device label without its count: "Saturator#2" is a "Saturator"."""
-    name, hash_, nth = label.rpartition("#")
-    return name if hash_ and nth.isdigit() else label
+    return live_keys.split_label(label)[0]
 
 
 def railed(step: Step, main_free: bool = False) -> str | None:
@@ -243,12 +242,9 @@ def resolve(names: list[str], label: str) -> int | None:
     found = [k for k, n in enumerate(names) if n == label]
     if found:
         return found[0]
-    name, hash_, nth = label.rpartition("#")
-    if hash_ and nth.isdigit() and int(nth) >= 1:
-        found = [k for k, n in enumerate(names) if n == name]
-        if len(found) >= int(nth):
-            return found[int(nth) - 1]
-    return None
+    name, nth = live_keys.split_label(label)
+    found = [k for k, n in enumerate(names) if n == name]
+    return found[nth - 1] if len(found) >= nth else None
 
 
 def label_at(names: list[str], index: int) -> str:
@@ -314,7 +310,7 @@ def check(desk: Desk, steps: list[Step]) -> tuple[list[str], dict[str, Descripti
                 made.add(s.track)
             continue
         if s.op == "set" and not s.device:
-            to = live_keys.send_return(page_layout.key_parts(s.key)["param"])  # a send: the return it goes to
+            to = live_keys.StateKey.parse(s.key).send  # the return a send goes to
             if s.track in made or to in made:
                 s.later = True  # on, or to, a track this batch makes: Live cannot say its range yet
             else:
