@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import edits, importer, logbook, places, plan, runs, tidy, trust
+from zpkt.daw import edits, importer, logbook, places, plan, runs, tidy, trust, workers
 from zpkt.daw.model import VERSION, Project, sha
 
 
@@ -109,6 +109,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     c.add_argument("--workers", type=int, help="plug-in chains rendered at once (default: the cores, less two)")
     c.add_argument("--on-its-own", action="store_true", help="render here even while `zpkt daw keep` runs")
+    c.add_argument(
+        "--exact",
+        action="store_true",
+        help="whole chains by new plug-ins, and nothing that was joined to the sound of before",
+    )
     span(c)
     c = project_command("set", "edit the project: a fader, a balance, a send, a switch, the clips (see edits.py)")
     c.add_argument(
@@ -172,6 +177,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--json", action="store_true", dest="as_json")
     c = sub.add_parser("keep", help="stay between renders with the plug-ins open, so an edit costs what it changes")
     c.add_argument("--cores", type=int, help="how many one plug-in may use at once (default: the cores, less two)")
+    c.add_argument(
+        "--check",
+        action="store_true",
+        help="have the one that runs compare what each plug-in holds with a whole render",
+    )
     c = sub.add_parser("speed", help="how many times faster than real time each hosted plug-in renders here")
     c.add_argument("project", nargs="?", help="only this project's plug-ins (default: those of every project)")
     c.add_argument("--plugin", action="append", default=[], metavar="PATH", help="time this .vst or .vst3, as it opens")
@@ -310,19 +320,29 @@ def _render(args: argparse.Namespace) -> int:
         asked["variants"] = [label for label, _lines in wanted]
     with runs.Run(project, "render", asked) as run:
         run.echo = not args.as_json
+        quick = workers.hired is not None  # this is `zpkt daw keep`
+        whole = args.whole_chains or args.exact or args.ableton_live  # what goes to Live is exact too
+        if quick:
+            keep.prover.make_way()
         render = Render(
             project, args.start, args.end, rate=args.rate, workers=args.workers, live=_door(args), log=run.log,
-            salt=str(time.time()) if args.fresh else "", whole=not args.cold, merge=not args.substitutes, ranges=not args.whole_chains,
+            salt=str(time.time()) if args.fresh else "", whole=not args.cold, merge=not args.substitutes, ranges=not whole,
+            quick=quick,
         )  # fmt: skip
-        stage = "pre" if args.pre else "post"
-        forks = [(label, render.fork(edits.apply(project, lines))) for label, lines in wanted]
-        made = {  # variant, track: the fingerprint of its audio
-            (label, name): (fork.pre(fork.project.track(name)) if args.pre else fork.post(fork.project.track(name)))
-            for label, fork in forks
-            for name in targets
-        }
+
+        def go(render: Render) -> tuple[dict[str, Any], dict[tuple[str, str], str | None]]:
+            """Everything that was asked for, with this render, and the fingerprint of each variant's tracks."""
+            forks = [(label, render.fork(edits.apply(project, lines))) for label, lines in wanted]
+            made = {
+                (label, name): (fork.pre(fork.project.track(name)) if args.pre else fork.post(fork.project.track(name)))
+                for label, fork in forks
+                for name in targets
+            }
+            extra = [fp for fp in made.values() if fp]
+            return render.run([] if forks else targets, stage="pre" if args.pre else "post", extra=extra), made
+
         try:
-            done = render.run([] if forks else targets, stage=stage, extra=[fp for fp in made.values() if fp])
+            done, made = go(render)
         except NeedsLive as exc:
             run.log(
                 f"{len(exc.jobs)} stages are only Live's and not in the cache (--ableton-live sends them, with the app up):"
@@ -355,6 +375,24 @@ def _render(args: argparse.Namespace) -> int:
             measure()
         else:
             keep.later(measure)  # a second or two that nobody waits for while `zpkt daw keep` runs
+        if quick:
+
+            def exact() -> Render:
+                return Render(
+                    project, args.start, args.end, rate=args.rate, workers=args.workers, whole=not args.cold,
+                    merge=not args.substitutes,
+                )  # fmt: skip
+
+            def prove(render: Render) -> None:
+                _done, made = go(render)
+                for (_label, name), fp in made.items():
+                    render.write(name, fp)
+                run.result(proven=[{k: v for k, v in row.items() if k != "devices"} for row in render.proven])
+                measure()
+
+            keep.prover.prove(exact, prove, keep.say)
+        if not done["exact"] and not quick:
+            run.log("quick: an edit was joined to the sound of before; --exact renders the same whole")
         c, s = done["counts"], done["spent"]
         run.log(
             f"{done['seconds']} s: {c['jobs']} jobs, {c['cached']} from the cache, {c['ours']} plug-in chains ours, "
@@ -531,6 +569,12 @@ def _lab(args: argparse.Namespace) -> int:
 def _keep(args: argparse.Namespace) -> int:
     from zpkt.daw import keep
 
+    if args.check:
+        code = keep.ask(["keep", "--check"])
+        if code is None:  # this is that process, or there is none
+            print("\n".join(keep.check()) or "no plug-in is open: start `zpkt daw keep` and render something with it")
+        return code or 0
+
     def ended(*_: object) -> None:
         raise KeyboardInterrupt  # told to end some other way than ctrl-C: the plug-ins are closed all the same
 
@@ -541,7 +585,7 @@ def _keep(args: argparse.Namespace) -> int:
 
 def _rendered(args: argparse.Namespace, argv: Sequence[str]) -> int:
     """A render, by the process that keeps the plug-ins open when there is one (zpkt.daw.keep)."""
-    if not (args.ableton_live or args.on_its_own or args.fresh):
+    if not (args.ableton_live or args.on_its_own or args.exact or args.whole_chains or args.fresh):
         from zpkt.daw import keep
 
         code = keep.ask(argv)

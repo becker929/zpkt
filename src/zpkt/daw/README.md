@@ -551,7 +551,9 @@ The sound is the same to the last bit: all 28 files of the cache, before and aft
 
 After an edit `zpkt daw render` runs a plug-in chain again only over the stretch that changed, and sets that piece
 into the sound the chain made before (Anthony, 28 December 2026: "start the render slightly early so that it's
-warm"). `--whole-chains` runs every chain over the whole song as before; a check against Live and a lab always do.
+warm"). `--exact` (or `--whole-chains`) runs every chain over the whole song as before; a check against Live, a lab
+and a trip to Live always do. What was joined like this is in the cache under a name of its own, and an exact render
+never takes it (see "Plug-ins kept open between edits").
 
 How a piece is made:
 
@@ -617,7 +619,7 @@ What is exact and what is not:
   chain: the rack's reverb tail hovers around Live's silence line (`host.live_silence`), a difference of -135 dB
   moves a block across it, and the kick group's distortion and compression lift that by 30 dB. That is the
   -71.4 dB sample of `kick: cut 8 12` and the -65.1 dB one of `kick: cut 12 16` (-89.5 and -91.0 dB over the
-  song; two of the seven edits measured). A render for keeps: `--whole-chains`, or `--fresh`.
+  song; two of the seven edits measured). A render for keeps: `--exact`.
 - **Not proved**: that a chain which passed on its loudest second forgets everywhere within its run-in (a
   compressor with a release of many seconds behind a much louder passage). A join in a pause proves nothing
   about what the plug-ins still hold, so where sound comes back within 4 s the tail goes on into it; after a
@@ -686,6 +688,27 @@ How one plug-in works:
 - **An instrument is not cut.** Which voice plays a note can hang on every note before it. After an edit it plays
   from the mark to the end of the song. Each time it looks whether it could have stopped sooner. After three times
   yes and never no, it does. What was learned is in `<data_dir>/daw/plugins.json`.
+
+**A quick render is proved afterwards.** A join is only looked at where it is made. A plug-in can keep something to
+itself there that comes out later in the song. A difference far below hearing can also grow: at Live's silence line
+it turns a block on or off, and a distortion behind that starts from another state. On HW003 a quick render was 65 dB
+off a whole one, with every join below -130 dB (28 December 2026). So three things hold:
+
+- **It is kept apart.** What a quick render makes is in the cache as `<fingerprint>.near.npy`, and so is all that is
+  made of it. Only quick renders take it: those of the keeper and the app, and a plain `zpkt daw render`, which joins
+  stretches too (`ranges.py`) and says so. `--exact`, `--fresh`, a trip to Live and every check make it anew.
+- **It is rendered again whole.** That starts a second after the answer, by new plug-ins, and makes way for the next
+  render. The exact sound takes the place of the quick one, in the cache and in the file. The keeper says
+  `proved` or `corrected`, and the run's record holds the numbers (`proven`).
+- **The plug-in at fault is found.** Each one of a chain that was off plays its song in one piece. One that differs is
+  never cut or joined again: it plays from an edit to the song's end. `plugins.json` keeps that (`"proofs": -1`).
+
+In the app `daw_render` is quick too, and `exact: true` waits for the whole render.
+
+**Is it exact?** `zpkt daw keep --check`, while the keeper runs, has every open plug-in play its song once more in one
+piece. A line says how far what it holds is from that. It also says how much the plug-in makes of a change of its
+input's last bit. Some compressors turn that into -80 dB. Then the finished song differs by as much, with no join at
+fault.
 
 A plug-in that cannot be copied is rendered in one piece, and stays open all the same. Turning a plug-in's own knob
 makes it another plug-in here: it is opened, and plays the whole song once.

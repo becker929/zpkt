@@ -109,6 +109,20 @@ def apart_db(one: np.ndarray, other: np.ndarray) -> float | None:
     return 20 * float(np.log10(max(left, 1e-15) / level))
 
 
+def compared(right: np.ndarray, other: np.ndarray, rate: int) -> dict[str, Any]:
+    """How far `other` is from `right` as a whole (`apart_db`), and where it is furthest: `worst_s` seconds in, half a
+    second that is `worst_db` off."""
+    size = int(SEAM_S * rate)
+    left = np.square(right - other, dtype=np.float64).sum(axis=0)
+    at = int(np.argmax(np.add.reduceat(left, np.arange(0, len(left), size)))) * size
+    whole, there = apart_db(right, other), apart_db(right[:, at : at + size], other[:, at : at + size])
+    return {
+        "apart_db": None if whole is None else round(whole, 1),
+        "worst_s": round(at / rate, 1),
+        "worst_db": None if there is None else round(there, 1),
+    }
+
+
 def sounding(events: Sequence[host.Event], frame: int) -> dict[int, bytes]:
     """The notes that are on when `frame` starts, each with the message that began it."""
     on: dict[int, bytes] = {}
@@ -420,6 +434,36 @@ class Seat:
             note(self.book, self.name, copies=self.proven)
         return self.proven
 
+    def check(self, rounding: bool = True) -> dict[str, Any]:
+        """The song once more, by the plug-in itself and in one piece: how far what is held of it lies from that. A
+        plug-in that turns out to be wrong is never cut or joined again: it plays from an edit to the song's end. Only
+        this plug-in's own part is in it, since both heard the same input. `rounding_db` is how far two whole renders of
+        it are apart when their inputs differ in the last bit or two (`HEARD_AS_ONE`): some plug-ins answer that with a
+        thousand times as much, and then nothing before them can be exact enough."""
+        song = self.song
+        if song is None or not song.done:
+            return {}
+        own = np.zeros((2, song.total), dtype=np.float32)
+        self._play(song, own, song.total, song.events)
+        apart = apart_db(own, song.old)
+        if apart is None:
+            return {}
+        found = compared(own, song.old, song.rate)
+        if apart >= SAME_DB:  # a join held where it was made, and what the plug-in kept to itself came out later
+            self.proofs = -1
+            self._write_book()
+            self._forget()
+        elif song.fed and rounding:
+            fed, other = song.input, np.zeros((2, song.total), dtype=np.float32)
+            bits = np.random.default_rng(1).uniform(-HEARD_AS_ONE, HEARD_AS_ONE, fed.shape)
+            try:
+                song.input = np.asarray(np.where(fed == 0, 0, fed + bits), dtype=np.float32)
+                self._play(song, other, song.total, song.events)
+            finally:
+                song.input = fed
+            found["rounding_db"] = round(apart_db(own, other) or 0.0, 1)
+        return found
+
     # ---- with forks --------------------------------------------------------------------------------------------------
 
     def _start(self, song: Song, k: int, task: dict[str, Any], events: list[host.Event], until: int) -> None:
@@ -692,7 +736,9 @@ def _serve(pipe: Connection, device: Device, blobs: str, rate: int, cores: int, 
         pipe.send(("open", {"delay": seat.fx.delay, "instrument": seat.fx.is_instrument, "name": seat.fx.name}))
         while True:
             word, what = pipe.recv()
-            pipe.send(("done", seat.shape(what) if word == "shape" else seat.run(what)))
+            pipe.send(
+                ("done", seat.shape(what) if word == "shape" else seat.run(what) if word == "run" else seat.check(what))
+            )
             seat.renew()  # who asked has gone on by now
     except (EOFError, OSError, KeyboardInterrupt):
         pass
@@ -792,6 +838,12 @@ class KeptPlugin(host.Hosted):
 
     def did(self) -> dict[str, Any]:
         return {"kept": self.last}
+
+    def check(self, rounding: bool = True) -> dict[str, Any]:
+        """How far what it holds of its song is from a render in one piece (`Seat.check`)."""
+        with self._lock:
+            self.wait()
+            return dict(self._ask("check", rounding))
 
     def close(self) -> None:
         self._let_go()

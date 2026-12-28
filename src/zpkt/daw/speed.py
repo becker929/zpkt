@@ -17,6 +17,7 @@ that crashes ends only its own line. It is opened the way a render opens it (zpk
   (zpkt.daw.kept): the first time, after a change of the whole input (`all`) and after one of two seconds (`edit`).
   `edit2` is the edit earlier in the song. `apart_db` is how far each is from a render in one piece (below -90: the same), `how` what was done, and `forks`
   why it could not be copied, if it could not.
+- `forgets`: an instrument, after one note was changed: how many seconds until it sounds as before (`forgets`).
 - `hot`: on a Mac, where the time goes inside it: the functions and libraries at the top of the stack (`sample`).
 
 The answers are the rig's (`<data_dir>/daw/speed.json`), the latest for each plug-in under its name in the trust list.
@@ -47,6 +48,7 @@ MUSIC_S = 16.0
 QUIET_S = 60.0  # a long reverb needs most of a minute to fall that far
 SONG_S = 60.0
 SAME_DB = -90.0  # zpkt.daw.validate.EXACT_DB
+SURE_S = 4.0  # two takes that are the same for less than this at the end may be so by luck
 PROFILE_S = 3
 TIMEOUT_S = 300.0
 HOT, SAID = 8, 3  # so many functions of a profile are kept, and so many printed
@@ -218,6 +220,8 @@ def one(device: Device, blobs: Path, rate: int, book: Path, profile: bool = True
         answer["edits"] = edits(device, blobs, rate, answer["instrument"], book)
     except (host.HostError, OSError) as exc:
         answer["edits"] = {"error": str(exc)}
+    if answer["instrument"]:
+        answer["forgets"] = forgets(device, blobs, rate)
     if device["kind"] == "vst2":
         with host.open_device(device, blobs, rate) as fx:
             assert isinstance(fx, host.HostedVst2)
@@ -243,6 +247,48 @@ def shifted_db(one: np.ndarray, other: np.ndarray, rate: int) -> tuple[int, floa
     shift -= size if shift > size // 2 else 0
     first, second = (one[:, : -shift or None], other[:, shift:]) if shift >= 0 else (one[:, -shift:], other[:, :shift])
     return shift, apart_db(first, second)
+
+
+def one_note(notes: Sequence[Sequence[float]], beat: float) -> dict[str, list[list[float]]]:
+    """The notes with the first one from `beat` on changed, in each way a note can be."""
+    k = next(k for k, note in enumerate(notes) if note[1] >= beat)
+    pitch, start, length, vel = notes[k]
+    ways: dict[str, list[list[float]]] = {
+        "softer": [[pitch, start, length, vel * 0.6]],
+        "higher": [[pitch + 1, start, length, vel]],
+        "shorter": [[pitch, start, length / 2, vel]],
+        "later": [[pitch, start + 0.05, length, vel]],
+        "gone": [],
+        "one more": [[pitch, start, length, vel], [pitch + 12, start + 0.05, length, vel]],
+    }
+    return {way: [list(n) for n in (*notes[:k], *new, *notes[k + 1 :])] for way, new in ways.items()}
+
+
+def after(one: np.ndarray, other: np.ndarray, rate: int) -> float | None:
+    """From how many seconds on two takes are the same to the end, and that for a while (None: never again, 0: all
+    along)."""
+    size = rate // 2
+    count = one.shape[1] // size
+    pieces = [(take[:, : count * size].reshape(2, count, size)) for take in (one, one - other)]
+    level, left = (np.sqrt(np.mean(np.square(p, dtype=np.float64), axis=(0, 2))) for p in pieces)
+    apart = np.flatnonzero(left > np.maximum(level, 1e-5) * 10 ** (SAME_DB / 20))
+    if not len(apart):
+        return 0.0
+    till = float((apart[-1] + 1) * size / rate)
+    return None if one.shape[1] / rate - till < SURE_S else till
+
+
+def forgets(device: Device, blobs: Path, rate: int) -> dict[str, float | None]:
+    """Whether an instrument sounds as before some time after one note was changed: how many seconds after it, for
+    each way to change a note, or None where the song is another one from there to its end. Whole renders, so this is
+    the plug-in's own doing. Where it is None no render of an edit can stop before the song's end."""
+    frames, notes, at = int(SONG_S * rate), line(SONG_S), SONG_S / 3
+    takes = {}
+    for way, played in {"": notes, **one_note(notes, at * TEMPO / 60.0)}.items():
+        with host.open_device(device, blobs, rate) as fx:
+            takes[way] = fx.run(None, frames=frames, tempo=TEMPO, start_beat=0.0, notes=played)
+    same = {way: after(takes[""], take, rate) for way, take in takes.items() if way}
+    return {way: None if till is None else round(max(0.0, till - at), 1) for way, till in same.items()}
 
 
 def edits(device: Device, blobs: Path, rate: int, instrument: bool, book: Path) -> dict[str, Any]:
@@ -385,6 +431,9 @@ def said_of(row: dict[str, Any]) -> str:
             f"{done['all']:.2f} s when all of it changed, {done['edit']:.2f} s when 2 s did "
             f"({max(done['apart_db'].values()):.0f} dB apart)"
         )
+    if row.get("forgets"):
+        each = (f"{way} {'never' if s is None else f'{s:g} s'}" for way, s in row["forgets"].items())
+        lines.append(f"sounds as before after one note was changed: {', '.join(each)}")
     if done.get("error") or done.get("forks"):
         lines.append(f"kept open: {done.get('error') or done['forks']}")
     lines += [f"{h['share']:4.0%} in {h['function'][:60]} ({h['in']})" for h in (row.get("hot") or [])[:SAID]]

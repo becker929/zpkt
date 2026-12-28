@@ -118,3 +118,14 @@ def test_a_delay_that_was_not_taken_out_is_named() -> None:
     assert speed.shifted_db(noise[:, 100:], noise[:, 63:-37], 1000)[0] == 37
     shift, apart = speed.shifted_db(noise[:, :-37], noise[:, 37:], 1000)
     assert shift == -37 and apart < -200
+
+
+def test_an_instrument_says_after_which_change_of_a_note_it_sounds_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(speed, "SONG_S", 12.0)
+    instrument = toy.build(tmp_path, instrument=True)
+    remembers = speed.forgets(toy.device(instrument, tmp_path, motion=0.2), tmp_path, 44100)
+    assert remembers["gone"] is None and remembers["one more"] is None  # another voice takes each note from there on
+    assert remembers["softer"] == 0.0  # it does not listen to how hard a note is played
+    assert 0 < (remembers["higher"] or 0) < 3 and 0 < (remembers["shorter"] or 0) < 3
