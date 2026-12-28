@@ -558,6 +558,7 @@ class Vst3:
         playing: bool = True,
         changes: Sequence[tuple[int, int, float]] = (),
         first: int = 0,
+        first_frame: int = 0,
     ) -> np.ndarray:
         """Run `audio` (channels, frames) through the plug-in, or `frames` of silence into an instrument.
 
@@ -598,8 +599,8 @@ class Vst3:
                 main_in[:, :] = 0.0
                 for ch in range(min(main_in.shape[0], 2)):
                     main_in[ch, :n] = audio[min(ch, audio.shape[0] - 1), start : start + n]
-            ctx.projectTimeSamples = start
-            ctx.continousTimeSamples = start
+            ctx.projectTimeSamples = first_frame + start
+            ctx.continousTimeSamples = first_frame + start
             ctx.projectTimeMusic = start_beat + start * per_frame
             ctx.barPositionMusic = 4.0 * (ctx.projectTimeMusic // 4.0)
             self.events.events = []

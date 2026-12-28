@@ -536,6 +536,89 @@ The sound is the same to the last bit: all 28 files of the cache, before and aft
   2 s (the kick group's two COLDFIREs), and nothing where a device of Live's in our version stands between two
   plug-ins: those work on the whole sound at once.
 
+### Only the changed bars (`ranges.py`)
+
+After an edit `zpkt daw render` runs a plug-in chain again only over the stretch that changed, and sets that piece
+into the sound the chain made before (Anthony, 28 December 2026: "start the render slightly early so that it's
+warm"). `--whole-chains` runs every chain over the whole song as before; a check against Live and a lab always do.
+
+How a piece is made:
+
+- **What changed is measured, not worked out.** The chain's input now and its input last time are both in the
+  cache; the stretch where they differ sample by sample is the change (for an instrument: the notes only one of
+  the two has). A chain remembers its last four runs (`<cache>/<slot>.slot`) and starts from the nearest.
+- **The run-in.** The piece starts before the change, on the real sound of those earlier bars, with the plug-ins
+  told the beat and the sample they are at. Its output up to the change is thrown away.
+- **The tail.** It runs on after the change until the new sound is the old sound again.
+- **The join is on exact samples**, no crossfade: the piece replaces the old sound from 0.1 s before the change
+  to its own end. A crossfade has nothing to do where the two already agree to -100 dB.
+- **A piece has to prove itself.** In the last 0.1 s of the run-in the chain hears what it heard last time, so
+  it must make the old sound again; in the last 0.1 s of the tail too. Both to -100 dB of full scale (Live's own
+  line for silence), or the piece is not used: the run-in gets longer (the run-in that held when the chain was
+  asked, four times that, the last pause before the change, the song's start), the tail doubles, and a piece that
+  would be more than 0.4 of the song gives way to the whole run.
+- **A chain is asked once whether it can start mid-song** (`ranges.steady`), on its own old sound: the second
+  around its loudest moment is run again from 2 s before (then 8 s) and compared. If that fails, a stretch that
+  follows a pause is run again from inside the pause. The answer is kept with the chain. A chain that fails both
+  is only ever run from the song's start: that is the whole run stopped early, right for any plug-in, and worth
+  it when the edit is in the first 0.4 of the song.
+
+How much run-in, measured (an edit in the middle of the kick pattern, `kick: cut 20 24`; each chain alone against
+its own whole run, over the changed stretch and four bars after it; dB below the whole run's level there):
+
+| Run-in | 0 | 0.2 s | 0.4 s | 0.8 s | 1.6 s (a bar) | 3.1 s | 6.3 s |
+|---|---|---|---|---|---|---|---|
+| Premaster (EQ Eight, kHs Clipper, kHs Limiter) | -52 | -163 | -192 | -192 | -192 | -192 | -192 |
+| Kick bus (EQ Eight, kHs 3-Band EQ, Clipper, Transient Shaper) | -32 | -39 | -51 | -84 | -217 | -207 | -201 |
+| kick group (Dist COLDFIRE twice, four EQ Eights, two Compressors) | -48 | -50 | -59 | -73 | -91 | -85 | -106 |
+| kick (a Drum Rack: COLDFIRE, Transient Shaper, SSL FlexVerb) | -21 | -32 | -25 | -21 | -21 | -21 | -28 |
+
+One device at a time, started in the middle of sound with 2 s of run-in: Dist COLDFIRE, the five kHs plug-ins and
+our Compressor and Utility make the same samples; an EQ Eight is -87 to -270 dB of full scale (-150 dB or better
+with 6 s: a low filter rings on). So there is no one run-in for all: 2 s serves clippers, limiters and most EQs,
+a chain of distortion and compression wants 6 s and more, and the default is 2 s, then 8 s, each tried against
+the chain's own sound. **FlexVerb never agrees**, whatever the run-in, also when the piece starts in silence
+(-20 to -23 dB): its motion began when it was reset, and a piece resets it somewhere else in the song. Where the
+change follows silence (the same kicks copied to beat 160), the other three chains need no run-in at all (the
+same samples, or -173 dB).
+
+What it buys (the whole song, 5 chains behind the edit, cache warm, 3 runs each):
+
+| Edit | Whole chains | Only the changed stretch | Against a render from nothing |
+|---|---|---|---|
+| `kick: cut 4 32` | 13.7 to 14.1 s | **6.4 to 6.5 s** | -170.5 dB; no sample further off than -143 dB of full scale |
+| `kick: cut 20 24` | 13.8 to 14.4 s | **6.1 s** | -115.7 dB; -97.8 dB |
+| `kick: cut 8 12` | | 7.6 s (one run) | -89.5 dB; -71.4 dB |
+| `kick: cut 12 16` | | (a first edit) | -91.0 dB; -65.1 dB |
+| `kick: copy 0 16 to 160` | 13.7 to 14.5 s | 13.2 to 14.1 s | -175.9 dB; -147.4 dB |
+| the same, then `kick: cut 164 168` | | 11.6 s | -184.6 dB; -150.5 dB |
+| `Kick bus.volume=-3dB` | | 1.7 s | the same samples |
+
+The first edit after a cold render is slower by 4 s (10.5 to 10.8 s; 17.5 to 18.3 s for the copy), because each
+chain is asked then whether it can start mid-song, and gets fresh plug-ins afterwards.
+
+What is exact and what is not:
+
+- **Exact**: a piece that starts at the song's start is the whole run up to its end. A chain that passed the
+  question and whose joins hold on the same samples (Kick bus and Premaster here, most times) is the whole run.
+- **To -100 dB at the joins, not further.** A tail is cut off where it is within -100 dB of the old sound, and what
+  is left of the difference stays out. Mostly that is all (-113 to -185 dB over the song). It can grow behind the
+  chain: the rack's reverb tail hovers around Live's silence line (`host.live_silence`), a difference of -135 dB
+  moves a block across it, and the kick group's distortion and compression lift that by 30 dB. That is the
+  -71.4 dB sample of `kick: cut 8 12` and the -65.1 dB one of `kick: cut 12 16` (-89.5 and -91.0 dB over the
+  song; two of the seven edits measured). A render for keeps: `--whole-chains`, or `--fresh`.
+- **Not proved**: that a chain which passed on its loudest second forgets everywhere within its run-in (a
+  compressor with a release of many seconds behind a much louder passage). A join in a pause proves nothing
+  about what the plug-ins still hold, so where sound comes back within 4 s the tail goes on into it; after a
+  longer pause the join is taken as it is.
+- **Not gained**: a chain that cannot start mid-song with an edit past the first 0.4 of the song (the copy to
+  beat 160: the rack with FlexVerb and the kick group run whole, 11 of the 13.7 s).
+- **Plug-ins that follow the song clock** get the beat and the sample position of the piece's first frame (and
+  of its nine blocks of silence before). A plug-in that answers late (look-ahead) is run that much past the
+  piece's end on the song itself: with silence there, the last samples of a piece through COLDFIRE were -34 dB off.
+- **Light jobs** (clips, sums, faders, Live's devices in our version) are still made over the whole song; they
+  are about a second of the 6.4 s; 2 s more is the first chain opening its plug-ins.
+
 ## Plug-in hosting
 
 | Kind | Host | Notes |
@@ -889,6 +972,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |
 | `workers` | a render's worker processes: each opens its chain's plug-ins before the chain's input is there |
+| `ranges` | after an edit, a plug-in chain runs only the changed stretch, with a run-in and a tail, proved against its old sound |
 | `native` | Live's EQ Eight and Utility, and a Saturator that is all dry, as measured |
 | `lab` | asking Live how a device sounds: a set with a track a case, and the engine's version against it |
 | `returns` | how late Live plays a return that plays into a track: asking Live, keeping the answer |

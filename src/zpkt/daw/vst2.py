@@ -343,6 +343,7 @@ class Vst2:
         playing: bool = True,
         changes: Sequence[tuple[int, int, float]] = (),
         first: int = 0,
+        first_frame: int = 0,
     ) -> np.ndarray:
         """Run `audio` (channels, frames) through the plug-in, or `frames` of silence into an instrument.
 
@@ -352,6 +353,8 @@ class Vst2:
         (a VST2 parameter has no place inside a block). `first` makes the first block that short, so the blocks
         after it begin where another host's would. `sidechain` feeds inputs 3 and 4 of
         a plug-in that has them. The answer has the plug-in's own number of outputs.
+        `first_frame` is the song's sample position of the first frame (a piece of a song that does not start
+        at the song's start).
         """
         if audio is None:
             if frames is None:
@@ -376,7 +379,7 @@ class Vst2:
             if sidechain is not None and self.inputs >= 4:
                 for ch in range(2):
                     self._in[2 + ch, :n] = sidechain[min(ch, sidechain.shape[0] - 1), start : start + n]
-            t.samplePos = float(start)
+            t.samplePos = float(first_frame + start)
             t.ppqPos = start_beat + start * per_frame
             t.barStartPos = 4.0 * (t.ppqPos // 4.0)
             block_events = []
