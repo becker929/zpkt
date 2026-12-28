@@ -74,4 +74,4 @@ tracks, 512 bars, and stems of groups and returns. The songbuild docstring has e
 
 ## A render without opening the set in Live
 
-`zpkt daw import SET`, then `zpkt daw render SET --track NAME --start 0 --end 32`: the DAW of our own renders what it can itself, in parallel and from its cache, and sends only Live's own devices out to Live. `zpkt daw plan SET` says which; `src/zpkt/daw/README.md` has the rest.
+`zpkt daw import SET`, then `zpkt daw render SET --track NAME --start 0 --end 32`: the DAW of our own renders what it can itself, in parallel and from its cache. It does not go to Live by default: a stage that is only Live's and not yet cached stops the render, which names it; `--live` lets it make the trip. `zpkt daw plan SET` says which; `src/zpkt/daw/README.md` has the rest.

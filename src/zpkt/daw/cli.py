@@ -14,7 +14,8 @@
     zpkt daw lab PROJECT CASES     ask Live how its own devices sound, a track a case (how a device is taken over)
 
 A render or check that needs Live goes through the running zpkt app (`zpkt app`), which is the only door to Live.
-`--no-live` renders only when nothing needs Live, and says what would.
+A render does not go to Live unless it is told to (`--live`): it builds from what the engine does itself and what
+Live has made before, and when a stage of Live's is not in the cache it stops and names the tracks and devices.
 """
 
 from __future__ import annotations
@@ -59,7 +60,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c = project_command("render", "render tracks of the project to 32-bit float WAV files")
     c.add_argument("--track", action="append", help="a track to render (repeat; default Main)")
     c.add_argument("--pre", action="store_true", help="before the track's fader instead of after it")
-    c.add_argument("--no-live", action="store_true", help="never ask Live; fail, saying what needs it")
+    c.add_argument("--live", action="store_true", help="let Live make the stages that are only Live's and not cached")
+    c.add_argument("--no-live", action="store_true", help="the default since 27 Dec 2026; kept so old commands run")
     c.add_argument(
         "--stay",
         action="store_true",
@@ -207,8 +209,8 @@ def _plan(args: argparse.Namespace) -> int:
 
 
 def _door(args: argparse.Namespace) -> Any:
-    if getattr(args, "no_live", False):
-        return None
+    if not getattr(args, "live", True) or getattr(args, "no_live", False):
+        return None  # a render stays out of Live unless told to go; a check is about Live and always goes
     from zpkt.daw import livepatch
 
     return livepatch.Door(restore=not getattr(args, "stay", False))
@@ -220,7 +222,13 @@ def _render(args: argparse.Namespace) -> int:
     project = _current(args.project)
     plan.use_trust(None if args.all_ours else trust.trusted())
     targets = args.track or ["Main"]
-    asked = {"tracks": targets, "start": args.start, "end": args.end, "rate": args.rate, "live": not args.no_live}
+    asked = {
+        "tracks": targets,
+        "start": args.start,
+        "end": args.end,
+        "rate": args.rate,
+        "live": args.live and not args.no_live,
+    }
     wanted = edits.variants(args.vary, args.variant)
     if wanted:
         asked["variants"] = [label for label, _lines in wanted]
@@ -240,7 +248,13 @@ def _render(args: argparse.Namespace) -> int:
         try:
             done = render.run([] if forks else targets, stage=stage, extra=[fp for fp in made.values() if fp])
         except NeedsLive as exc:
-            run.log(f"{len(exc.jobs)} stages need Live; run without --no-live, with the zpkt app running")
+            run.log(
+                f"{len(exc.jobs)} stages are only Live's and not in the cache (--live sends them, with the app up):"
+            )
+            for job in exc.jobs:
+                on_track = {d["index"]: d["tag"] for d in project.track(job["track_name"])["devices"]}
+                tags = [on_track[i] for i in job.get("devices") or [] if i in on_track]
+                run.log(f"  {job['track_name']}: {', '.join(tags) or 'the track itself'}")
             raise
         files = {}
         for name, path in done["files"].items():
