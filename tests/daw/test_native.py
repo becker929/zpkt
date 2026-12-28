@@ -213,3 +213,36 @@ def test_a_native_device_in_front_of_a_stage_of_live_s_goes_to_live_with_it(proj
         assert checking.jobs[checking.jobs[checking.pre(track)]["input"]]["kind"] == "ours"
     finally:
         plan.use_trust(None)
+
+
+def test_the_engine_s_compressor_answers_the_probe_as_live_s_did() -> None:
+    """21 lab cases of Live's Compressor (peak and RMS, knee, ratio, slow and fast times, lookahead, makeup, gain,
+    dry/wet, the sidechain's high-pass, two in a row, the settings of the HW songs): three stretches of Live's
+    answer to the lab's probe (in the noise, around the step's start, at the ramp's end), sample by sample."""
+    held = np.load(DATA.with_name("live_compressor.npz"))
+    cases, live = json.loads(str(held["cases"])), held["live"]
+    assert len(cases) == len(live) > 20
+    probe = lab.probe(lab.RAMP_AT + lab.RAMP_FRAMES + RATE // 2)
+    for case, theirs in zip(cases, live, strict=True):
+        audio = probe
+        for settings in case["chain"]:
+            audio = native.run(settings, audio, RATE)
+        ours = np.concatenate([audio[:, a : a + n] for a, n in held["windows"]], axis=1)
+        miss = float(np.abs(ours - theirs).max())
+        assert miss < 2e-6, f"{case['name']}: {miss:g} from Live"
+
+
+def test_a_compressor_is_left_to_live_when_set_to_something_unmeasured() -> None:
+    def compressor(**more: object) -> ET.Element:
+        values = {"Threshold": 0.25, "Ratio": 4, "Model": 1, "LogEnvelope": True, "LookAhead": 0, **more}
+        inner = "".join(f"<{k}>{manual(v)}</{k}>" for k, v in values.items())
+        return ET.fromstring(
+            f"<Compressor2>{inner}<SideChain><OnOff>{manual(more.get('keyed', False))}</OnOff></SideChain></Compressor2>"
+        )
+
+    read = native.read(compressor())
+    assert read is not None and read["threshold"] == 0.25 and not read["peak"] and read["key_cut"] is None
+    assert native.read(compressor(Model=0, SideChainEq_On=True, SideChainEq_Mode=5)) is not None
+    for left in ({"Model": 2}, {"LogEnvelope": False}, {"AutoReleaseControlOnOff": True}, {"keyed": True}):
+        assert native.read(compressor(**left)) is None  # expand, the linear envelope, auto release, another track's key
+    assert native.read(compressor(SideChainEq_On=True, SideChainEq_Mode=3)) is None  # only the high-pass is measured

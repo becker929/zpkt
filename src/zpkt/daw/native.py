@@ -154,7 +154,37 @@ def _read_saturator(dev: ET.Element) -> dict[str, Any] | None:
     return {"device": "Saturator", "wet": wet}
 
 
-READERS = {"Eq8": _read_eq8, "StereoGain": _read_utility, "Saturator": _read_saturator}
+def _read_compressor(dev: ET.Element) -> dict[str, Any] | None:
+    """A Compressor in peak or RMS mode that listens to its own input. The rest is Live's: expand mode, the linear
+    envelope, auto release, a sidechain from another track, and any sidechain filter but the high-pass."""
+    model = int(_value(dev, "Model", "1"))
+    if model not in (0, 1) or not _on(dev, "LogEnvelope") or _on(dev, "AutoReleaseControlOnOff"):
+        return None
+    if _on(dev, "SideChain/OnOff") or _on(dev, "SideListen") or _on(dev, "Live8LegacyMode"):
+        return None
+    look = int(_value(dev, "LookAhead", "0"))
+    filtered = _on(dev, "SideChainEq_On")
+    if look not in (0, 1, 2) or (filtered and int(_value(dev, "SideChainEq_Mode", "5")) != 5):
+        return None
+    return {
+        "device": "Compressor2",
+        "threshold": _number(dev, "Threshold", 1.0),
+        "ratio": _number(dev, "Ratio", 4.0),
+        "attack": _number(dev, "Attack", 1.0),
+        "release": _number(dev, "Release", 30.0),
+        "knee": _number(dev, "Knee", 6.0),
+        "peak": model == 0,
+        "look": look,
+        "gain": _number(dev, "Gain", 0.0),
+        "makeup": _on(dev, "GainCompensation"),
+        "wet": _number(dev, "DryWet", 1.0),
+        "key_cut": [_number(dev, "SideChainEq_Freq", 80.0), _number(dev, "SideChainEq_Q", ROOT_HALF)]
+        if filtered
+        else None,
+    }
+
+
+READERS = {"Eq8": _read_eq8, "StereoGain": _read_utility, "Saturator": _read_saturator, "Compressor2": _read_compressor}
 
 
 def read(dev: ET.Element) -> dict[str, Any] | None:
@@ -285,7 +315,83 @@ def run_saturator(settings: dict[str, Any], audio: np.ndarray, rate: float) -> n
     return audio
 
 
-RUNNERS = {"Eq8": run_eq8, "StereoGain": run_utility, "Saturator": run_saturator}
+# ---- Compressor -------------------------------------------------------------------------------------------------------
+
+RMS_S = 0.024  # the RMS mode's window: one pole with this time, its state kept in single precision
+MAKEUP = 0.7  # makeup is this share of what a signal at 0 dB would lose
+LOOK_MS = (0.0, 1.0, 10.0)
+
+
+def _jit(loop: Any) -> Any:
+    """Compiled when numba is there (the same arithmetic, a few hundred times faster), plain Python when not."""
+    try:
+        from numba import njit
+    except ImportError:
+        return loop
+    return njit(cache=True)(loop)
+
+
+def _mean_square(square: np.ndarray, keep: float) -> np.ndarray:
+    out = np.empty(len(square))
+    state = np.float32(0.0)
+    for i in range(len(square)):
+        state = np.float32(keep * state + (1.0 - keep) * square[i])
+        out[i] = state
+    return out
+
+
+def _ballistics(target: np.ndarray, attack: float, release: float) -> np.ndarray:
+    out = np.empty(len(target))
+    state = 0.0
+    for i in range(len(target)):
+        keep = attack if target[i] > state else release
+        state = keep * state + (1.0 - keep) * target[i]
+        out[i] = state
+    return out
+
+
+_LOOPS: dict[str, Any] = {}
+
+
+def _loop(name: str) -> Any:
+    if name not in _LOOPS:
+        _LOOPS[name] = _jit({"mean_square": _mean_square, "ballistics": _ballistics}[name])
+    return _LOOPS[name]
+
+
+def run_compressor(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+    """Live 12's Compressor, feed-forward, working on the gain in dB:
+    the level is the mean of the two sides (of their absolute values in peak mode, of their squares through a 24 ms
+    pole in RMS mode); the curve gives the reduction in dB, with a quadratic knee `knee` dB either side of the
+    threshold; attack and release are one pole each on that reduction; lookahead reads the level that much ahead."""
+    key = audio
+    if settings["key_cut"]:
+        freq, q = settings["key_cut"]
+        key = np.asarray(_signal().sosfilt(np.array([cookbook(LOW_CUT_12, freq, 0.0, q, rate)]), audio, axis=-1))
+    if settings["peak"]:
+        level = 20.0 * np.log10(np.maximum(np.abs(key).mean(axis=0), 1e-12))
+    else:
+        mean = _loop("mean_square")(np.square(key).mean(axis=0), math.exp(-1.0 / (RMS_S * rate)))
+        level = 10.0 * np.log10(np.maximum(mean, 1e-24))
+    threshold = 20.0 * math.log10(max(settings["threshold"], 1e-12))
+    over, slope, knee = level - threshold, 1.0 - 1.0 / settings["ratio"], settings["knee"]
+    if knee > 0.0:
+        bend = slope * np.square(over + knee) / (4.0 * knee)
+        target = np.where(over <= -knee, 0.0, np.where(over >= knee, slope * over, bend))
+    else:
+        target = slope * np.maximum(over, 0.0)
+    attack = math.exp(-1.0 / (settings["attack"] * 1e-3 * rate))
+    release = math.exp(-1.0 / (settings["release"] * 1e-3 * rate))
+    reduction = _loop("ballistics")(np.ascontiguousarray(target), attack, release)
+    ahead = round(LOOK_MS[settings["look"]] * rate / 1000.0)
+    if ahead:
+        reduction = np.concatenate([reduction[ahead:], np.full(ahead, reduction[-1])])
+    up = settings["gain"] + (-threshold * slope * MAKEUP if settings["makeup"] else 0.0)
+    wet = audio * np.power(10.0, (up - reduction) / 20.0)
+    return wet if settings["wet"] >= 1.0 else audio * (1.0 - settings["wet"]) + wet * settings["wet"]
+
+
+RUNNERS = {"Eq8": run_eq8, "StereoGain": run_utility, "Saturator": run_saturator, "Compressor2": run_compressor}
 
 
 def run(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:

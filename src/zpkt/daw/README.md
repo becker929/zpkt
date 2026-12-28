@@ -315,6 +315,21 @@ signal (L-R)/2 (mono: none; with the mid/side balance on, mid is min(1, 2 - b) a
 which high-passes the side with a third-order Butterworth filter; balance, by the mixer's sine law; gain; mute.
 (On a step or a ramp the DC filter is within -90 dB of Live, not -110: Live's own rounding shows there.)
 
+Compressor, in peak and RMS mode, listening to its own input (two labs of 24 settings on steady levels, jumps,
+tones and noise to find the rules, then 22 cases on the lab's probe at 44.1 and 48 kHz: -115 dB or closer on every
+one; Live's answers are kept as a test, `live_compressor.npz`):
+
+- It works on the gain in dB, feed-forward. The level is the mean of the two sides: of their absolute values in
+  peak mode, of their squares in RMS mode, there through one pole of 24 ms whose state is single precision.
+- The curve gives the reduction: (1 - 1/ratio) times the dB over the threshold, with a quadratic knee that
+  reaches `knee` dB to either side of the threshold.
+- Attack and release are one pole each on that reduction (exp(-1/(time * rate))), attack while it grows.
+- Lookahead (1 ms, 10 ms) reads the level that many samples ahead; the sound is not moved.
+- Makeup adds 0.7 * (1 - 1/ratio) * the threshold's dB under 0. Output gain is in dB; dry/wet mixes linearly.
+- The sidechain's filter in its high-pass mode is the cookbook's 12 dB cut on what the level is read from.
+- Left to Live, not measured: expand mode, the linear envelope, auto release, the filter's other modes, and a
+  sidechain from another track (with the sidechain on and nothing routed to it, Live passes the sound through).
+
 Saturator, only where it does nothing: with dry/wet at the bottom (0, or the 9e-13 a dragged knob stores) Live
 passes the input on bit for bit, oversampling on or off. Three buses of each HW song hold one set so. The lab
 also showed that the curves have no memory with oversampling off (soft sine is sin(pi/2 x), analog clip is the
