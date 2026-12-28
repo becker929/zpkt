@@ -393,6 +393,8 @@ def _changed(did: Mapping[str, Any], index: int) -> Changed | Blocked:
             return {"error": str(did["error"]), "blocked": list(did["blocked"])}
         if did.get("why") == "stale":
             raise Stale(str(did["error"]))
+        if "before" in did:  # Live refused partway and the lane is not as it was
+            raise HalfDone(str(did["error"]), list(did["before"]), list(did["after"]))
         raise ValueError(str(did["error"]))
     return {"clip": _clip(index, did["clip"]), "before": list(did["before"]), "after": list(did["after"])}
 
@@ -476,7 +478,7 @@ def put_lane(live: McpTransport, track: int, pieces: Sequence[Mapping[str, Any]]
     )  # a MIDI lane's pieces (zpkt.ableton_live.lane.midi_plan)
     sent = [{k: p[k] for k in (midi if p.get("midi") else keys)} for p in pieces]
     did = _run(live, "lane_put(song, **_a)", index=_index(track), pieces=sent)
-    if "error" in did and "before" in did:  # Live refused partway and the lane is not as it was
+    if "error" in did and "before" in did:  # as in _changed
         raise HalfDone(str(did["error"]), list(did["before"]), list(did["after"]))
     if "error" in did:
         raise ValueError(str(did["error"]))

@@ -317,6 +317,25 @@ def test_a_longer_clip_that_would_lie_over_its_neighbour_is_refused(coll):
     assert _lane(coll, syn1).arrangement_clips[0].name in ("Renamed", "Hit")
 
 
+def test_a_split_live_left_half_done_gets_a_history_row_that_undo_puts_back(coll, monkeypatch):
+    from zpkt.ableton_live import collage as live_collage
+
+    syn1 = coll.lanes[0]
+    ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
+    before = clips(coll, syn1)
+    real = live_collage.split
+
+    def half(*args):
+        did = real(*args)  # the lane did change in Live ...
+        raise live_collage.HalfDone("Live refused a clip.", did["before"], did["after"])  # ... and Live said no
+
+    monkeypatch.setattr(live_collage, "split", half)
+    code, got = ask(coll, "collage.split", {"track": syn1, "start": 8.0, "at": 8.0 + beats(coll, 0.5)})
+    assert code == 500 and got["half"] and "Undo puts Synths back" in got["error"], got
+    assert clips(coll, syn1) != before
+    assert ask(coll, "history.undo")[0] == 200 and clips(coll, syn1) == before
+
+
 def test_split_cuts_a_clip_in_two_with_no_fade_at_the_cut(coll):
     syn1 = coll.lanes[0]
     ask(coll, "collage.add", {"track": syn1, "sound": "pad", "at": 8.0})
