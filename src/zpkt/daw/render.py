@@ -41,7 +41,6 @@ MIXER_FLAGS = (
     "clip envelopes",
 )  # what makes a track one stem of Live's, fader and all
 LIGHT = ("clips", "mix", "fader", "refader", "late", "send")  # jobs that are arithmetic on files we have
-MIN_GAIN = 0.000317  # the bottom of a fader or a send in Live (-70 dB, shown as -inf): measured, it is silence
 POST_MIXER_TAPS = ("TrackOut", "PostMixerOut")  # a key taken after the keying track's fader
 ENGINE = 10  # raise it when the renderer's own sound changes: every cached file made before is then left behind
 # Every job renders this many beats past the range asked for, and what goes out is cut to the range. A device of
@@ -599,12 +598,10 @@ class Render:
         if track["kind"] == "return":
             index = self.project.returns.index(track)
             for sender in self.project.tracks:
-                if sender["kind"] in ("return", "main") or index >= len(sender["sends"]):
+                if not plan.sends(sender, index):
                     continue
                 gain = sender["sends"][index]
                 drawn = sender.get("send_moves", {}).get(str(index))  # an envelope on the send (native.send_gains)
-                if gain <= MIN_GAIN and not drawn:
-                    continue
                 # Set to "Pre", a return takes the sender before its fader and balance. A track that is switched
                 # off sends nothing either way. Measured on Live's stems of five senders: exact to -140 dB.
                 fp = (self.pre(sender) if sender["on"] else None) if track.get("pre") else self.post(sender)
@@ -848,8 +845,7 @@ class Render:
         if track["on"] and any(f.startswith(MIXER_FLAGS) for f in track["flags"]):
             self._post[track["id"]] = self._refaded(track, self._whole(track))
             return self._post[track["id"]]
-        heard = track["on"] and (track["volume"] > MIN_GAIN or "volume" in track.get("moves", {}))
-        signal = self.faded(track, self.pre(track) if heard else None)
+        signal = self.faded(track, self.pre(track) if plan.opened(track) else None)
         self._post[track["id"]] = signal
         return signal
 
@@ -874,17 +870,17 @@ class Render:
                 now[name] = was[name]
         if now == {name: was[name] for name in now}:
             return whole
-        if now["volume"] <= MIN_GAIN:
+        if now["volume"] <= plan.MIN_GAIN:
             return None
         then = [was["volume"] * side for side in pan_gains(was["pan"])]
         want = [now["volume"] * side for side in pan_gains(now["pan"])]
-        if any(new > MIN_GAIN and old <= MIN_GAIN for new, old in zip(want, then, strict=True)):
+        if any(new > plan.MIN_GAIN and old <= plan.MIN_GAIN for new, old in zip(want, then, strict=True)):
             self.log(
                 f"{track['name']}: Live renders this track behind its fader, and the set has a side of it silent: "
                 "raise it in Live, the edit here is not heard"
             )
             return whole
-        left, right = (new / old if old > MIN_GAIN else 0.0 for new, old in zip(want, then, strict=True))
+        left, right = (new / old if old > plan.MIN_GAIN else 0.0 for new, old in zip(want, then, strict=True))
         return self._job("refader", [whole], track, left=left, right=right)
 
     def again(self, fp: str, take: int = 2) -> str:

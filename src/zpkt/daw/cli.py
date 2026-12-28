@@ -67,6 +67,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c = project_command("plan", "what the renderer does itself in this project and what it still asks of Live")
     c.add_argument("--json", action="store_true", dest="as_json")
     c.add_argument("--all", action="store_true", help="host every plug-in, checked or not")
+    c.add_argument(
+        "--substitutes", action="store_true", help="with the stand-ins for Live's devices (zpkt.daw.substitute)"
+    )
     c = project_command("render", "render tracks of the project to 32-bit float WAV files")
     c.add_argument("--track", action="append", help="a track to render (repeat; default Main)")
     c.add_argument("--pre", action="store_true", help="before the track's fader instead of after it")
@@ -277,6 +280,10 @@ def _list() -> int:
 
 def _plan(args: argparse.Namespace) -> int:
     project = _current(args.project)
+    if args.substitutes:
+        from zpkt.daw import substitute
+
+        project = substitute.applied(project)
     plan.use_trust(None if args.all else trust.trusted())
     cover = plan.coverage(project)
     if args.as_json:
@@ -284,14 +291,22 @@ def _plan(args: argparse.Namespace) -> int:
         return 0
     t = cover["totals"]
     print(
-        f"{t['devices_ours']} of {t['devices']} devices are ours; {t['live_stages']} stages go to Live; "
-        f"{t['all_ours']} of {t['sounding']} sounding tracks need no Live at all"
+        f"heard: {t['sounding']} of {t['tracks']} tracks. {t['devices_ours']} of their {t['devices']} devices are ours; "
+        f"{t['live_stages']} stages go to Live; {t['all_ours']} of the tracks need no Live at all"
     )
     for row in cover["tracks"]:
-        if row["path"] or row["whole"]:
+        if row["heard"] and (row["path"] or row["whole"]):
             whole = f"   (whole track to Live: {', '.join(row['whole'])})" if row["whole"] else ""
             print(f"  {row['name'][:28]:28} {row['path']}{whole}")
-    print("Live's devices still needed: " + ", ".join(f"{k} x{v}" for k, v in cover["live_devices"].items()))
+    needed = ", ".join(f"{k} x{v}" for k, v in cover["live_devices"].items())
+    print(f"Live's devices still needed: {needed or 'none'}")
+    unheard = [row for row in cover["tracks"] if not row["heard"] and (row["path"] or row["whole"])]
+    if unheard:
+        names = ", ".join(row["name"] for row in unheard)
+        stages = sum(row["live_stages"] for row in unheard)
+        print(
+            f"not heard in the song, and not counted: {len(unheard)} tracks ({stages} stages would go to Live): {names}"
+        )
     return 0
 
 

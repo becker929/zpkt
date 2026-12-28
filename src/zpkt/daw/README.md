@@ -6,7 +6,8 @@ is a thing to take over later, and nothing is taken over until our sound has bee
 
 ```bash
 zpkt daw import song_HW003_drums          # a project from a Live set (name or path)
-zpkt daw plan song_HW003_drums            # what is ours, what still goes to Live
+zpkt daw plan song_HW003_drums            # what is ours, what still goes to Live, of the tracks that are heard
+zpkt daw plan song_HW003_drums --substitutes  # the same with the stand-ins for Live's devices
 zpkt daw render song_HW003_drums --end 32 # Main, beats 0 to 32, 32-bit float WAV
 zpkt daw render song_HW003_drums --variant "as is" --vary "Fills 4.volume=-6dB,-12dB"   # three states, one run
 zpkt daw set song_HW003_drums "Fills 4.volume=-6dB"  # edit the project itself (Live's set is not touched)
