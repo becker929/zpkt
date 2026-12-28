@@ -26,6 +26,7 @@ from __future__ import annotations
 import atexit
 import contextlib
 import fcntl
+import gc
 import hashlib
 import io
 import json
@@ -525,8 +526,8 @@ class Prover:
     def make_way(self) -> None:
         """A render is asked for: stop proving the one before. What it made stays marked as only close."""
         self._enough.set()
-        if self._render is not None:
-            self._render.halt()
+        if (current := self._render) is not None:  # it may end just now
+            current.halt()
         if _house is not None:
             _house.cool()
         if self._thread is not None:
@@ -578,6 +579,9 @@ class Prover:
                     closed = _house.left_out
                     who = f"all plug-ins but {closed}, for want of memory, have" if closed else "every plug-in has"
                     say(f"warm: {who} heard the song ({told_so})")
+                self._render = None
+                del exact
+                gc.collect()  # a render refers to itself, and holds sound until somebody looks for such circles
                 _house.ease()
 
         self._start(work)
