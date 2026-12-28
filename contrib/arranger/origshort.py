@@ -1,7 +1,7 @@
 """The Short's arrangement with HW002's original instruments: the canonical arrangement (8d2a2) written into a copy of
 the short template (the set HW003 was started from: HW002's instruments and chains, no clips), as a Live set.
 
-    python3 contrib/arranger/origshort.py FULL.als TEMPLATE.als OUT.als
+    python3 contrib/arranger/origshort.py FULL.als TEMPLATE.als OUT.als [SHORT.als]
 
 The arrangement page places loops, and each loop is some bars of the full song on one stem (loops.json: `src`). Here
 the same bars are taken from the full set's own clips instead of from a bounce: a region of a loop becomes the
@@ -9,8 +9,9 @@ source track's clips in those bars, copied to where the region plays and repeate
 that is one pad of a Drum Rack takes only that pad's notes. The notes of a MIDI track are written as one clip, since
 two regions on one rack (two pads) play at the same time.
 
-Not carried over (the template has no place for them yet): the transitions, and the mix page's gain and pan per
-lane.
+With the released Short's set as SHORT.als, its transitions come along as they are there: printed files on two
+tracks into the Transitions bus (`transitions`). The mix page's gain and pan per lane are in the template already (on
+the tracks, and on the pads' chains in the racks).
 """
 
 from __future__ import annotations
@@ -207,7 +208,59 @@ def midi_clip(like: ET.Element, notes: list[tuple[float, int, dict[str, str]]]) 
     return new
 
 
-def build(full: Path, template: Path, out: Path, recipe: Path, loops: Path) -> dict[str, int]:
+def _pointees(e: ET.Element) -> list[ET.Element]:
+    """The elements whose Id is one of the set's own numbers (no two alike in a set)."""
+    return [
+        x
+        for x in e.iter()
+        if "Id" in x.attrib
+        and (
+            x.tag in ("AutomationTarget", "ModulationTarget", "Pointee")
+            or x.tag.endswith("ModulationTarget")
+            or x.tag.startswith("ControllerTargets.")
+        )
+    ]
+
+
+def copy_track(target: ET.Element, track: ET.Element, before: str, routes: dict[str, str]) -> None:
+    """A track of another set, put into this one before the track named `before`: its numbers made new, and the
+    track it plays into named by this set's number for it."""
+    new = copy.deepcopy(track)
+    tracks = target.find("LiveSet/Tracks")
+    following = target.find("LiveSet/NextPointeeId")
+    assert tracks is not None and following is not None
+    start = max([int(following.attrib["Value"])] + [int(e.attrib["Id"]) + 1 for e in _pointees(target)])
+    remap = {}
+    for k, e in enumerate(_pointees(new)):
+        remap[e.attrib["Id"]] = str(start + k)
+        e.set("Id", remap[e.attrib["Id"]])
+    for ref in new.iter("PointeeId"):
+        ref.set("Value", remap[ref.attrib["Value"]])
+    following.set("Value", str(start + len(remap)))
+    for e in new.iter("Target"):
+        for old, mine in routes.items():
+            if f"Track.{old}/" in e.attrib.get("Value", ""):
+                e.set("Value", e.attrib["Value"].replace(f"Track.{old}/", f"Track.{mine}/"))
+    new.set("Id", str(max(int(t.attrib["Id"]) for t in tracks) + 1))
+    names = [_v(t, "Name/EffectiveName") for t in tracks]
+    tracks.insert(names.index(before), new)
+
+
+def transitions(target: ET.Element, short: Path) -> list[str]:
+    """The transitions the released Short plays: its risers and hat fills, which are printed files there (made in
+    a set of their own), each on a track into the Transitions bus. Its reverses and downlifters are faded out on
+    the desk, so they are left out."""
+    source = ET.fromstring(gzip.decompress(short.read_bytes()))
+    theirs, mine = _tracks(source), _tracks(target)
+    routes = {theirs["Transitions bus"].attrib["Id"]: mine["Transitions bus"].attrib["Id"]}
+    for name in ("fx-riser", "fx-fill"):
+        copy_track(target, theirs[name], "mon A", routes)
+    return ["fx-riser", "fx-fill"]
+
+
+def build(
+    full: Path, template: Path, out: Path, recipe: Path, loops: Path, short: Path | None = None
+) -> dict[str, int]:
     source = ET.fromstring(gzip.decompress(full.read_bytes()))
     target = ET.fromstring(gzip.decompress(template.read_bytes()))
     tempo = float(_v(source, "LiveSet/MainTrack/DeviceChain/Mixer/Tempo/Manual", str(hw002.TEMPO_BPM)))
@@ -241,6 +294,9 @@ def build(full: Path, template: Path, out: Path, recipe: Path, loops: Path) -> d
         for i, clip in enumerate(new):
             clip.set("Id", str(i))
             events.append(clip)
+    if short is not None:
+        for name in transitions(target, short):
+            placed[name] = len(_events(_tracks(target)[name]))
     out.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(out, "wb") as f:
         f.write(b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(target, encoding="utf-8"))
@@ -248,7 +304,7 @@ def build(full: Path, template: Path, out: Path, recipe: Path, loops: Path) -> d
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
     data = hw002.DATA
     done = build(
@@ -257,6 +313,7 @@ if __name__ == "__main__":
         Path(sys.argv[3]),
         data / "arrangements" / f"{hw002.CANONICAL}.json",
         data / "loops.json",
+        Path(sys.argv[4]) if len(sys.argv) == 5 else None,
     )
     for track, n in done.items():
         print(f"{track}: {n}")
