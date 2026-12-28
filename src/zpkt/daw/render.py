@@ -661,11 +661,12 @@ class Render:
         tmp.replace(file)
         return file
 
-    def write_first(self, name: str, audio: np.ndarray) -> Path:
-        """A few bars that are there before the song (zpkt.daw.first), as a file that the next such takes over."""
+    def write_first(self, name: str, audio: np.ndarray, mark: str = "") -> Path:
+        """A few bars that are there before the song (zpkt.daw.first), as a file. The next such takes its place, unless
+        each has a `mark` of its own."""
         import soundfile as sf
 
-        file = self.project.dir / "renders" / f"{_safe(name)}_first.wav"
+        file = self.project.dir / "renders" / f"{_safe(name)}_first{mark and f'_{mark[:8]}'}.wav"
         file.parent.mkdir(exist_ok=True)
         tmp = file.with_suffix(f".{os.getpid()}.tmp.wav")
         out = min(audio.shape[1], int(0.02 * self.rate))  # it ends in the middle of the song

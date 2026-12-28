@@ -12,14 +12,17 @@ came from and the fingerprint of the job that made it, so `audio.known` answers 
 
 from __future__ import annotations
 
+import contextlib
+import math
 import threading
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from zpkt.app import effects
+from zpkt.app.ask.store import Refused
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
 from zpkt.daw import cli as daw_cli
-from zpkt.daw import edits, keep, logbook, plan, runs, substitute, tidy, trust
+from zpkt.daw import edits, first, keep, logbook, plan, runs, substitute, tidy, trust
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.render import NeedsLive, Render
 
@@ -104,6 +107,14 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
             keep.prover.make_way()
             merge = not args.get("substitutes")
             render = Render(variant, start, end, log=run.log, whole=True, merge=merge, quick=quick)
+            house = keep.house()
+            if quick and house is not None and cmd.tell is not None:  # the chat plays the edited bars meanwhile
+                for sooner in first.hear(render, house, names[:1], run.log, saved=project, apart=True):
+                    last = math.ceil(sooner.end / BEATS_PER_BAR)
+                    bars = f"bars {int(sooner.begin // BEATS_PER_BAR) + 1} to {last}"
+                    of = "" if sooner.name == "Main" else f"{sooner.name}, "
+                    with contextlib.suppress(OSError, Refused):  # a chat that is gone does not stop the render
+                        cmd.tell({"type": "heard", "file": str(sooner.file), "name": f"The edited place: {of}{bars}"})
             try:
                 done = render.run(names)
             except NeedsLive as exc:

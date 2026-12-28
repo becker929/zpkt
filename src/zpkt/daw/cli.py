@@ -350,7 +350,11 @@ def _render(args: argparse.Namespace) -> int:
         house = keep.house()
         if quick and house is not None and len(wanted) <= 1 and not args.pre and not args.as_json:
             state = render.fork(edits.apply(project, wanted[0][1]) if wanted else project)
-            first.hear(state, house, targets, args.hear, run.log, play=args.play, saved=project)
+            for f in first.hear(state, house, targets, run.log, at=args.hear, play=args.play, saved=project):
+                run.log(
+                    f"first, beats {f.begin:g} to {f.end:g} of {f.name}: {f.file} "
+                    f"(in {f.seconds:.2f} s, its first piece in {f.soon:.2f} s)"
+                )
         try:
             done, made = go(render)
         except NeedsLive as exc:

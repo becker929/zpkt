@@ -80,6 +80,7 @@ class Command:
     args: Mapping[str, Any] = field(default_factory=dict)
     approval: str | None = None  # "user": you said so
     group: str | None = None  # changes made together; an agent's changes always have one
+    tell: Callable[[dict[str, Any]], object] | None = None  # an event for who asked, while the command still runs
 
 
 @dataclass(frozen=True)

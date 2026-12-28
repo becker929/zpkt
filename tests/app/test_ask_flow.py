@@ -357,6 +357,19 @@ def test_an_old_control_panel_is_a_stub_and_its_rendered_files_still_play(asked,
     assert pg.errors == [], pg.errors
 
 
+def test_the_edited_place_can_be_played_while_the_song_is_still_rendered(asked, page):
+    asked.providers["claude"].script = [Call("daw_render", {"project": "song"}), Wait()]
+    send(page, "take the last hat out")
+    page.wait_for_selector(".wk-trace, .wk-step")
+    sid = asked.ask.main()["id"]
+    name = "The edited place: bars 8 to 10"
+    asked.ask.store.emit(sid, {"type": "heard", "file": "renders/Main_first_1.wav", "name": name})
+    player = page.locator("figure.aud")
+    player.wait_for()
+    assert name in player.inner_text() and player.locator("audio").get_attribute("preload") == "auto"
+    assert f"/sessions/{sid}/file?path=renders" in player.locator("audio").get_attribute("src")
+
+
 def test_a_tool_call_still_draws_in_the_work_view(asked, page):
     asked.providers["claude"].script = [text("First answer."), Call("read_state")]
     send(page, "hello there")

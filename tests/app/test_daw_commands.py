@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -34,8 +35,12 @@ def level(file: str) -> float:
     return float(np.abs(sf.read(file)[0]).max())
 
 
-def test_an_agent_renders_in_the_engine_and_the_measurement_is_in_the_audio_log(asked, song: Project) -> None:
+def test_an_agent_renders_in_the_engine_and_the_measurement_is_in_the_audio_log(
+    asked, song: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
     said_before = len(asked.rig.live.calls)
+    told = list[dict[str, Any]]()
+    monkeypatch.setattr(asked.ask.gate, "tell", lambda _session, event: told.append(event))
     code, reply = call(asked, "daw_render", {"project": "song", "what": "au", "bars": [1, 1]})
     assert code == 200 and reply["ok"] and "Live was not used" in reply["by"]
     (made,) = reply["files"]
@@ -50,6 +55,12 @@ def test_an_agent_renders_in_the_engine_and_the_measurement_is_in_the_audio_log(
     )
     assert code == 200 and quiet["kept"] is False
     assert level(quiet["files"][0]["file"]) == pytest.approx(loud * 10 ** (-6 / 20), rel=1e-3)
+    # the chat got a player with the edited bars before the render was done: a file of its own, and the edited sound
+    (heard,) = told
+    assert heard["type"] == "heard" and heard["name"] == "The edited place: au, bars 1 to 1"
+    assert "_first_" in heard["file"] and level(heard["file"]) == pytest.approx(
+        level(quiet["files"][0]["file"]), rel=0.05
+    )
     assert Project.load(song.dir).data.get("edits", []) == []
     # a track only Live can play is named, and nothing is sent to Live
     code, no = call(asked, "daw_render", {"project": "song", "what": "mix"})

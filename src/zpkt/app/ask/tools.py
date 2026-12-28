@@ -42,6 +42,7 @@ import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from zpkt.app.abilities import TOOL_PREFIX as ABILITY_PREFIX  # an ability's tool is named ability_<name>
@@ -727,7 +728,8 @@ class ToolGate:
             return 404, {"error": f"no tool {tool!r}; the tools are {', '.join(t.name for t in self.tools())}"}
         if spec.check:
             return self._proposed(session_id, spec, args)
-        return self.bus.submit(Command(spec.kind, "agent", args, group=group))
+        tell = partial(self.tell, session_id)
+        return self.bus.submit(Command(spec.kind, "agent", args, group=group, tell=tell))
 
     def _proposed(self, session_id: str, spec: Tool, args: dict[str, Any]) -> Reply:
         """A tool that waits for the person: check, show the card, wait for the tap, then run with their word."""

@@ -327,10 +327,10 @@ function inline(s) {
        .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/app\/)[^\s)]+)\)/g, (_, t, u) => (u.startsWith('/') ? `<a href="${u}">${t}</a>` : `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`));
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + codes[i] + '</code>');
 }
-const audioFig = (src, name) => {
+const audioFig = (src, name, preload = 'none') => {
   // the player, and a Download key under it: the person may be away from the Mac (the persona walkthrough, 27 Nov 2026)
   const url = window.Zpkt ? Zpkt.mediaUrl(src) : src, file = src.split('/').pop();
-  return `<figure class="aud"><audio controls preload="none" src="${esc(url)}"></audio><figcaption><span>${esc(name || file.replace(/\.(wav|aiff?|mp3|m4a|flac|ogg)$/i, ''))}</span><a class="dl" href="${esc(url)}" download="${esc(file)}" aria-label="Download ${esc(file)}">Download</a></figcaption></figure>`;
+  return `<figure class="aud"><audio controls preload="${preload}" src="${esc(url)}"></audio><figcaption><span>${esc(name || file.replace(/\.(wav|aiff?|mp3|m4a|flac|ogg)$/i, ''))}</span><a class="dl" href="${esc(url)}" download="${esc(file)}" aria-label="Download ${esc(file)}">Download</a></figcaption></figure>`;
 };
 /** Where an old transcript had a control panel drawn in the chat: a stub, and plain players for its rendered files. */
 function oldPanel(raw, name) {
@@ -852,6 +852,7 @@ function apply(e) {
     case 'permission': endText(); addPermission(e); break;
     case 'permission_answer': answerPermission(e); break;
     case 'proposal': proposalResult(e); break;
+    case 'heard': endText(); add(audioFig(e.file, e.name, V.replaying ? 'none' : 'auto')); break;   // the edited bars, while the song is still rendered
     default: Work.apply({ type: 'log', text: JSON.stringify(e) }, { replaying: V.replaying });   // an event the page does not know: kept with the CLI log
   }
   if (!V.replaying) { renderHead(); scroll(e.type === 'prompt'); }

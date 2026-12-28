@@ -192,28 +192,34 @@ def test_a_hit_that_rings_when_the_stretch_begins_is_heard(tmp_path: Path) -> No
     assert np.array_equal(song[:, RATE // 4 : RATE // 4 + 3 * RATE], later)
 
 
-def test_a_file_with_the_place_is_said_before_the_song(
+def test_the_place_is_a_file_before_the_song_is_made(
     song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     said, played = list[str](), list[Path]()
     monkeypatch.setattr(first, "_play", played.append)
     monkeypatch.setattr(first, "_last", {})
-    first.hear(quick(song), house, ["Main"], None, said.append)
-    first.hear(quick(song), house, ["Main"], None, said.append, saved=song)
-    assert said == []  # nobody knows of an edit
+    assert first.hear(quick(song), house, ["Main"], said.append) == []  # nobody knows of an edit
+    assert first.hear(quick(song), house, ["Main"], said.append, saved=song) == []
     quick(song).run()
     after = edits.apply(song, ["noise: cut 33 34"])
-    first.hear(quick(after), house, ["Main"], None, said.append, play=True)
-    file = song.dir / "renders" / "Main_first.wav"
-    assert len(said) == 1 and said[0].startswith(f"first, beats 28 to 38 of Main: {file} (in ") and played == [file]
-    sound, _rate = sf.read(file)
+    (made,) = first.hear(quick(after), house, ["Main"], said.append, play=True)
+    assert (made.name, made.begin, made.end) == ("Main", 28, 38) and played == [made.file]
+    assert made.file == song.dir / "renders" / "Main_first.wav" and 0 < made.soon <= made.seconds
+    sound, _rate = sf.read(made.file)
     assert (kept.apart_db(whole(after)[:, 14 * RATE : 18 * RATE], sound.T[:, : 4 * RATE]) or 0) < -100
-    first.hear(quick(edits.apply(after, ["keys.volume=-3dB"])), house, ["Main"], None, said.append)
-    assert "beats 28 to 45 of Main" in said[1]  # an edit that is heard everywhere is listened to where the last one was
+    quieter = edits.apply(after, ["keys.volume=-3dB"])  # heard everywhere: listened to where the last edit was
+    (again,) = first.hear(quick(quieter), house, ["Main"], said.append, apart=True)
+    assert (again.begin, again.end) == (28, 45) and again.file != made.file
+    asked = render.Render(edits.apply(after, ["keys.volume=-4dB"]), 40, 44, rate=RATE, whole=True, quick=True)
+    (part,) = first.hear(asked, house, ["Main"], said.append)  # only bars that were asked for
+    assert (part.begin, part.end) == (40, 44)
+    outside = render.Render(
+        edits.apply(after, ["keys.volume=-4dB", "noise: cut 60 61"]), 40, 44, whole=True, quick=True
+    )
+    assert first.hear(outside, house, ["Main"], said.append) == [] and said == []
     monkeypatch.setattr(keep, "keepable", lambda _devices: False)
-    first.hear(quick(edits.apply(after, ["keys.volume=-4dB"])), house, ["Main"], None, said.append)
-    assert "does not come before the song: Main has a plug-in that cannot be kept open" in said[2]
-    monkeypatch.undo()
+    assert first.hear(quick(edits.apply(after, ["keys.volume=-5dB"])), house, ["Main"], said.append) == []
+    assert "does not come before the song: Main has a plug-in that cannot be kept open" in said[0]
 
 
 def test_a_plug_in_that_ends_does_not_stop_the_song(
@@ -222,7 +228,7 @@ def test_a_plug_in_that_ends_does_not_stop_the_song(
     said = list[str]()
     quick(song).run()
     monkeypatch.setattr(kept.KeptPlugin, "listen", lambda self, _asked: self.stop() or self._ask("listen", {}))
-    first.hear(quick(edits.apply(song, ["noise: cut 33 34"])), house, ["Main"], 33.0, said.append)
+    first.hear(quick(edits.apply(song, ["noise: cut 33 34"])), house, ["Main"], said.append, at=33.0)
     assert "does not come before the song" in said[0] and not house._out
     monkeypatch.undo()
     assert np.abs(whole(edits.apply(song, ["noise: cut 33 34"]))).max() > 0.05
