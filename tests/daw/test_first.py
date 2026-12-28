@@ -255,11 +255,21 @@ def test_the_song_goes_on_as_before_after_a_cut(
     assert "proved: 3 chains" in lines[0] and not first.off
     assert (kept.apart_db(exact.load(done["fingerprints"]["Main"]), got) or 0) < -100
 
-    # What does not go on as before is rendered: here a plug-in stays another for good.
+    # What does not go on as before is played to the song's end: here a plug-in stays another for good.
     monkeypatch.setattr(kept.Listening, "goes_on", lambda _self, _long: False)
-    other = quick(edits.apply(after, ["noise: cut 40 41"]))
+    third = edits.apply(after, ["noise: cut 40 41"])
+    other = quick(third)
     first.hear(other, house, ["Main"], said.append)
-    assert not other.joined and other.run()["counts"]["ours"] == 2
+    goal = other.post(other.project.track("Main"))
+    assert other.joined == {goal} and goal is not None
+    got = np.array(other.load(goal))
+    ran = list[dict[str, Any]]()
+    seat_run = kept.KeptPlugin.run
+    with monkeypatch.context() as patch:
+        patch.setattr(kept.KeptPlugin, "run", lambda fx, *a, **k: (seat_run(fx, *a, **k), ran.append(fx.last))[0])
+        other.catch_up()
+    assert {one["how"] for one in ran} == {"listened to"}  # what was played is not played again
+    assert (kept.apart_db(whole(third), got) or 0) < -100
 
 
 def test_a_song_that_was_joined_wrongly_is_the_last_one(

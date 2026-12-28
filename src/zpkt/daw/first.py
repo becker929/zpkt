@@ -30,11 +30,12 @@ import copy
 import shutil
 import subprocess
 import time
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
-from itertools import chain, pairwise
+from itertools import chain, islice, pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -54,7 +55,8 @@ BAR = 4.0  # beats
 MOST_BARS = 4  # of an edit are listened to, and one after it
 AHEAD = 512  # frames: more than any device of Live's looks ahead (its Compressor: 10 ms)
 HOLD_S = 2.0  # the stretch is the song of before again once it has been that for so long: longer than an echo takes
-MORE_S = 16.0  # and it goes on for so long at most to come to that
+ROUNDS = 3  # so many are under way at once while it goes on, a plug-in in one and the next plug-in in the one before
+LONGEST_S = 16.0  # of a round
 SAME = 1e-6  # beats, or anything else that is a number
 
 
@@ -319,7 +321,7 @@ class First:
     def _slice(self, fp: str) -> np.ndarray:
         """The stretch of a sound that is in the cache."""
         if fp not in self._cached:
-            self._cached[fp] = np.asarray(self.render.piece(fp, self.begin, self._until), dtype=np.float32)
+            self._cached[fp] = self.render.piece(fp, self.begin, self._until)
         return self._cached[fp]
 
     def _work(
@@ -359,59 +361,87 @@ class First:
             while ends[-1] < self.end:
                 step *= 2
                 ends.append(min(ends[-1] + step, self.end))
-            last = min(self.over + int(HOLD_S * rate), self.end + int(MORE_S * rate)) if self.was else 0
-            more = list(range(max(last, self.end + rate), self.end + int(MORE_S * rate), rate)) if self.was else []
-            more = [end for end in more if end + late <= self.render.frames]
-            self._until = min((more or ends)[-1] + late, self.render.frames)
+            self._until = min(ends[-1] + late, self.render.frames)
             with ThreadPoolExecutor(64, thread_name_prefix="daw-first") as pool:
-                rounds = list[dict[str, Future[np.ndarray]]]()
+                going = dict[str, Future[np.ndarray]]()
 
                 def begin(end: int) -> dict[str, Future[np.ndarray]]:
                     """Have every job go on until this frame."""
-                    frames, before = min(end + late, self._until) - self.begin, rounds[-1] if rounds else {}
-                    sound = dict[str, Future[np.ndarray]]()
+                    nonlocal going
+                    frames, before, going = min(end + late, self._until) - self.begin, going, {}
                     for job in self.jobs:  # what it waits for has been handed to the pool before it
-                        work = partial(self._work, job, dict(sound), before.get(job["fp"]), frames)
-                        sound[job["fp"]] = pool.submit(work)
-                    rounds.append(sound)
-                    return sound
-
-                def made(sound: dict[str, Future[np.ndarray]]) -> list[np.ndarray]:
-                    return [sound[fp].result() if fp in sound else self._slice(fp) for fp in self.goals]
+                        work = partial(self._work, job, dict(going), before.get(job["fp"]), frames)
+                        going[job["fp"]] = pool.submit(work)
+                    return going
 
                 at = self.first
                 for end, sound in zip(ends, [begin(end) for end in ends], strict=True):
-                    yield [piece[:, at - self.begin : end - self.begin] for piece in made(sound)]
+                    yield [piece[:, at - self.begin : end - self.begin] for piece in self._made(sound)]
                     at = end
-                for listening in _listening(self._opened_as):
-                    listening.settles = True
-                for end in more:
-                    if self._join([piece[:, self.first - self.begin : end - self.begin] for piece in made(begin(end))]):
-                        break
+                if self.was and all(listening.right() for listening in _listening(self._opened_as)):
+                    self._go_on(begin, late)
+                    pool.shutdown(wait=False, cancel_futures=True)
         finally:
             for listening in _listening(self._opened_as):
                 listening.close()
             for fx in self._opened:
                 fx.close()
 
-    def _join(self, made: Sequence[np.ndarray]) -> bool:
-        """Is this stretch of each goal the song of before again at its end? Then `joined` is the song."""
-        first, rate = self.first, self.render.rate
-        edit = min(self.edit, first + int(HOLD_S * rate))
+    def _made(self, sound: dict[str, Future[np.ndarray]]) -> list[np.ndarray]:
+        return [sound[fp].result() if fp in sound else self._slice(fp) for fp in self.goals]
+
+    def _go_on(self, begin: Callable[[int], dict[str, Future[np.ndarray]]], late: int) -> None:
+        """From the end of the stretch on, until each goal is the song of before again, or else to the song's end. Both
+        give the whole song (`joined`)."""
+        rate, song, waiting = self.render.rate, self.render.frames, deque[tuple[int, dict[str, Future[np.ndarray]]]]()
+        self._until = song
+        self._cached.clear()
+        for listening in _listening(self._opened_as):
+            listening.settles = True
+        ends, first = self._later(late), True
+        while True:
+            for end in islice(ends, ROUNDS - len(waiting)):
+                waiting.append((end, begin(end)))
+            end, sound = waiting.popleft()
+            made = [piece[:, self.first - self.begin : end - self.begin] for piece in self._made(sound)]
+            if first and not self._began_alike(made):
+                return
+            first = False
+            if end == song or (end >= self.over + int(HOLD_S * rate) and self._goes_on(made)):
+                for was, now in zip(self.was, made, strict=True):
+                    whole = np.array(was)
+                    whole[:, self.first : self.first + now.shape[1]] = now
+                    self.joined.append(whole)
+                return
+
+    def _later(self, late: int) -> Iterator[int]:
+        """Where the rounds after the stretch end: close together at first, since most edits are over soon."""
+        at, step, rate = self.end, self.render.rate, self.render.rate
+        while at + step + late + rate < self.render.frames:
+            at += step
+            yield at
+            if at - self.end >= 8 * rate:
+                step = min(2 * step, int(LONGEST_S * rate))
+        yield self.render.frames
+
+    def _began_alike(self, made: Sequence[np.ndarray]) -> bool:
+        """Is the stretch the song of before until shortly before the edit? If not, some device had not run in. (A device
+        that looks ahead, and a plug-in with a delay, answer an edit before it comes.)"""
+        rate = self.render.rate
+        long = min(self.edit - self.first - rate // 4, int(HOLD_S * rate))
+        return long <= host.BLOCK or all(
+            kept.alike_for(was[:, self.first : self.first + long], now[:, :long], rate)
+            for was, now in zip(self.was, made, strict=True)
+        )
+
+    def _goes_on(self, made: Sequence[np.ndarray]) -> bool:
+        """Is this stretch of each goal the song of before again at its end, and every plug-in back where it was?"""
+        long = int(HOLD_S * self.render.rate)
         for was, now in zip(self.was, made, strict=True):
-            then, long = was[:, first : first + now.shape[1]], int(HOLD_S * rate)
-            if edit - first > host.BLOCK and not kept.alike_for(then[:, : edit - first], now[:, : edit - first], rate):
-                self.was = []  # it did not even begin as the song did: a device had not run in
-                return True
-            if not kept.alike_for(then[:, -long:], now[:, -long:], rate):
+            end = self.first + now.shape[1]
+            if not kept.alike_for(was[:, end - long : end], now[:, -long:], self.render.rate):
                 return False
-        if not all(fx.goes_on(HOLD_S) for fx in _listening(self._opened_as)):
-            return False
-        for was, now in zip(self.was, made, strict=True):
-            song = np.array(was)
-            song[:, first : first + now.shape[1]] = now
-            self.joined.append(song)
-        return True
+        return all(fx.goes_on(HOLD_S) for fx in _listening(self._opened_as))
 
 
 _last: dict[str, Project] = {}  # each project's state as it was rendered last in this process, by its folder

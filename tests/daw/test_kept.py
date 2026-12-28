@@ -324,3 +324,47 @@ def test_the_last_bits_of_a_first_listen_are_no_edit(built: Path, tmp_path: Path
         assert (kept.apart_db(seat.song.old[:, 8 * RATE : until], got[:, late:]) or -400) < -120
     finally:
         seat.close()
+
+
+def test_what_was_listened_to_is_not_played_again(built: Path, tmp_path: Path) -> None:
+    device = toy.device(built, tmp_path, feedback=0.3, delay=2000)
+    seat = kept.Seat(device, tmp_path, RATE, 1, None)
+    try:
+        sound, asked = song(), {"events": [], "moves": [], "lag": 0}
+        total = sound.shape[1]
+        seat.shape({"total": total, "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0})
+        assert seat.song is not None
+        seat.song.input[:] = sound
+        seat.run({**asked, "changed": (0, total)})
+        seat.renew()
+
+        def tried(first: int, last: int, until: int) -> np.ndarray:
+            """The song without these seconds, listened to as far as `until`."""
+            other = np.array(sound)
+            other[:, first * RATE : last * RATE] = 0
+            begin, end = (first - 1) * RATE // 512 * 512, until if until == total else until // 512 * 512
+            piece = {"begin": begin, "heed": begin, "until": end, "piece": other[:, begin:end], "settle": True}
+            assert seat.listen({**asked, **piece}) is not None and seat.is_right()
+            return other
+
+        def rendered(other: np.ndarray, *seconds: int) -> dict[str, Any]:
+            assert seat.song is not None
+            seat.song.input[:] = other
+            answer = seat.run({**asked, "changed": (seconds[0] * RATE // 512 * 512, seconds[1] * RATE)})
+            seat.renew()  # as its process does after each answer
+            with host.open_device(device, tmp_path, RATE) as fresh:
+                right = fresh.run(other, frames=total - seat.fx.delay, tempo=120.0, start_beat=0.0)
+            assert (kept.apart_db(right, seat.song.old[:, seat.fx.delay :]) or 0) < -90
+            return answer
+
+        assert rendered(tried(20, 21, total), 20, 21)["how"] == "listened to"  # to the song's end
+        marks = [at for at, (_line, exact) in seat.marks.items() if exact and at > 22 * RATE]
+        assert marks  # and it has left marks to go on from
+        sound = np.array(seat.song.input)
+        assert rendered(tried(30, 31, 36 * RATE), 30, 31)["how"] == "listened to"  # until it was the same again
+        sound = np.array(seat.song.input)
+        tried(10, 11, 16 * RATE)
+        assert rendered(sound * np.float32(0.5), 0, 40)["how"] != "listened to"  # something else was asked for
+        assert seat.tried is None
+    finally:
+        seat.close()

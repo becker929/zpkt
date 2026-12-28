@@ -996,7 +996,8 @@ class Render:
         return host.read_audio(self.path(fp), self.frames)
 
     def piece(self, fp: str, begin: int, end: int) -> np.ndarray:
-        """Frames `begin` to `end` of the audio of `fp`, which is made: read without the rest where that can be."""
+        """Frames `begin` to `end` of the audio of `fp`, which is made: read without the rest where that can be, and only
+        once they are looked at. Not to be changed in place."""
         held, file = self._memory.get(fp), self.path(fp)
         if held is None and not file.exists() and (note := self._link(fp)) is not None:
             gains = np.array([[note["left"]], [note["right"]]], dtype=np.float32)
@@ -1004,7 +1005,7 @@ class Render:
         if held is None and file.suffix == ".npy":
             held = np.load(file, mmap_mode="r")
         if held is not None:
-            return np.array(held[:, begin:end])
+            return np.asarray(held[:, begin:end], dtype=np.float32)
         import soundfile as sf
 
         data, _rate = sf.read(file, start=begin, stop=end, dtype="float32", always_2d=True)

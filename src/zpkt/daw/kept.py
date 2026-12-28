@@ -674,6 +674,11 @@ class Seat:
             out[:, : new["from"] - at] = song.old[:, at : new["from"]]
         return out
 
+    def is_right(self, _asked: None = None) -> bool:
+        """Is what is listened to what a render makes, and not only close (a plug-in that had to run in)?"""
+        new, song = self.trying, self.song
+        return song is not None and song.done and new is not None and (new["from"] is None or bool(new["right"]))
+
     @staticmethod
     def _first_change(song: Song, new: dict[str, Any], at: int, until: int) -> int | None:
         """The first frame in these at which a first listen can be another sound than what is held of the song: the
@@ -744,7 +749,12 @@ class Seat:
             return None
         self.tried = new  # until it is known to be of use: its marks are let go of otherwise
         first, last = int(new["from"]), int(new["at"])
-        if not new["right"] or first > low or last < high or (new["events"], new["changes"]) != (song.events, song.changes):
+        if (
+            not new["right"]
+            or first > low
+            or last < high
+            or (new["events"], new["changes"]) != (song.events, song.changes)
+        ):
             return None
         if song.fed and np.abs(song.trial[:, first:last] - song.input[:, first:last]).max(initial=0) > HEARD_AS_ONE:
             return None
@@ -752,7 +762,9 @@ class Seat:
             if self.fx.is_instrument and self.proofs < PROOFS:
                 return None
             long = int((SURE_S if self.fx.is_instrument else JOIN_S) * self.rate)
-            if last - long < high or not alike_for(song.old[:, last - long : last], song.new[0][:, last - long : last], self.rate):
+            if last - long < high or not alike_for(
+                song.old[:, last - long : last], song.new[0][:, last - long : last], self.rate
+            ):
                 return None
         self.tried = None
         self._settle(song, [(0, 0, first, last)], first, last)
@@ -1055,6 +1067,7 @@ def _serve(pipe: Connection, device: Device, rate: int, cores: int) -> None:
             word, what = pipe.recv()
             asks: dict[str, Callable[[Any], Any]] = {
                 "shape": seat.shape, "run": seat.run, "check": seat.check, "listen": seat.listen, "hush": seat.hush,
+                "right": seat.is_right,
             }  # fmt: skip
             pipe.send(("done", asks[word](what)))
             seat.renew()  # who asked has gone on by now
@@ -1227,10 +1240,15 @@ class Listening(host.Hosted):
         self.pad = lag % BLOCK if moves else 0
         self.at = -1  # in the frames of the seat's arrays
         self._made = np.zeros((2, 0), dtype=np.float32)
+        self._turn = threading.Lock()  # `goes_on` is asked while a later round is under way
 
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[host.Note] = ()
     ) -> np.ndarray:
+        with self._turn:
+            return self._run(audio, frames, tempo)
+
+    def _run(self, audio: np.ndarray | None, frames: int, tempo: float) -> np.ndarray:
         shift, total = self.begin + self.pad, self.frames + self.delay + self.pad
         whole = self.begin + frames >= self.frames  # the song's end: nobody holds anything back any more
         until = total if whole else min((shift + frames - self.late) // BLOCK * BLOCK, total)
@@ -1256,12 +1274,17 @@ class Listening(host.Hosted):
         out[:, : heard.shape[1]] = heard
         return out
 
+    def right(self) -> bool:
+        with self.fx._lock:
+            return self.at < 0 or bool(self.fx._ask("right", None))
+
     def goes_on(self, long_s: float) -> bool:
         """Is the plug-in back at what it holds of the song: the same all the time, or again for `long_s`? An instrument
         takes longer to show it, and is only believed once it has kept to that (`Seat._look_back`)."""
-        old = _stereo_in(self.fx._blocks[1], self.frames + self.delay + self.pad)
         shift = self.begin + self.pad
-        old, made = old[:, shift : self.at], self._made[:, : self.at - shift]
+        with self._turn:
+            old = _stereo_in(self.fx._blocks[1], self.frames + self.delay + self.pad)[:, shift : self.at]
+            made = self._made[:, : self.at - shift]
         if old.shape == made.shape and np.array_equal(old, made):
             return True
         if self.is_instrument and not self.fx.sure:
