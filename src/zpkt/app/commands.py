@@ -564,11 +564,11 @@ def meter_install(desk: Desk, cmd: Command) -> Reply:
     return 200, {"ok": True, "running": True}
 
 
-# ---- compare states ------------------------------------------------------------------------------------------------
+# ---- compare options ------------------------------------------------------------------------------------------------
 
 
 def page_compare(desk: Desk, cmd: Command) -> Reply:
-    """Switch the mix to one of a page's compare states: {"id", "state"} from the screen, {"page", "slot"} from a
+    """Switch the mix to one of a page's compare options: {"id", "state"} from the screen, {"page", "slot"} from a
     pad of the MiniLab. Every value of the state is written in one call, as one history entry named for the switch
     ("Kick: as it is -> hotter"), so one undo takes it back. A move: your press, never an agent's."""
     parsed, index = pages.state_asked(desk, cmd)

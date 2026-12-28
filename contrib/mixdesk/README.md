@@ -44,7 +44,7 @@ re-reads it when it restarts the pager).
   blue line where the fader is until then.
 - **Pads** arm pages in either of the MiniLab's pad banks: bank B does exactly what bank A does, with and without
   Shift (Anthony, 25 Nov 2026: "we should never use those. We use pages instead"). The page's switches (device on,
-  filter on, mute, solo) are flipped on the screen. One exception: on a Page with compare states (the app's README,
+  filter on, mute, solo) are flipped on the screen. One exception: on a Page with compare options (the app's README,
   Pages, Compare) the pads that hold a state switch the mix to it, in both banks, and the pad of the state that is
   on is lit. The other pads of that page still arm pages. The light is untested on the real MiniLab 3.
 - **Steps.** While the app's step sequencer has a pattern in hand, the pads are its steps instead: bank A is steps
@@ -122,15 +122,15 @@ The bar under the page tabs keeps the mix's history (`history.py`):
   datagram says otherwise. The history is kept in `~/_agent_scratch/mixdesk/history/<set>.json` and outlives a
   server restart.
 - **Checkpoint** saves the whole mix (every fader, send, mute and device value of the set, about 3 s) as
-  `<sets_dir>/state/<set>/<name>.json`, a zpkt ableton_live state: `zpkt ableton_live state diff NAME` and `put NAME` work on it too, and
-  every state there (B, `working-0854`, ...) is a checkpoint here. The server makes `start-<date>-<time>` when it starts,
+  `<sets_dir>/state/<set>/<name>.json`, the same file as `zpkt ableton_live checkpoint` makes: `zpkt ableton_live checkpoint diff NAME` and `put NAME` work on it too, and
+  every one there (B, `working-0854`, ...) is a checkpoint here. The server makes `start-<date>-<time>` when it starts,
   unless the desk made one in the last 12 hours.
 - **Normal / Highlight / Only changed**: compare **from** a checkpoint **to** now or another checkpoint. Highlight lights
   the controls that differ (with what they were) and dims the rest; Only changed hides the rest and the pages with
   nothing changed. The page tabs count the changed controls.
 - **revert** on a highlighted control, or **Revert these** for all of them, puts them back to the "from" checkpoint as
   one undoable step. **Whole mix** puts back everything the checkpoint holds, controls outside the desk too (`zpkt
-  ableton_live state put`); a `before-revert-...` checkpoint of the mix as it was is saved first, because only the desk's
+  ableton_live checkpoint put`); a `before-revert-...` checkpoint of the mix as it was is saved first, because only the desk's
   controls can be undone.
 
 ## The page, and the live spectrum

@@ -74,7 +74,7 @@ def test_a_desk_that_breaks_the_contract_says_where():
     bad = {**DESK, "mixer": {"Kick bus": {"volume": ["0.0 dB"], "pan": ["C", 0.0]}}}
     with pytest.raises(ValueError, match=r"not a mix desk recipe: mixer/Kick bus/volume"):
         S.load_dict({"desk": bad})
-    with pytest.raises(ValueError, match="neither a state nor a desk recipe"):
+    with pytest.raises(ValueError, match="neither a checkpoint nor a desk recipe"):
         S.load_dict({"regions": []})
 
 

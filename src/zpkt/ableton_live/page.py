@@ -12,7 +12,7 @@ desktop and on the MiniLab. An agent writes it ("I want to change the kick's sub
 not say widget, size, colour, position or MIDI slot: `widget` and `assign` decide those by rule, so every page looks
 and maps the same way. `lint` is the gate: a page with an "error" is not shown, and the agent is told why.
 
-A page may also carry compare states: 2 to 8 named settings of the same controls, one pad each, to switch between
+A page may also carry compare options: 2 to 8 named settings of the same controls, one pad each, to switch between
 while Live plays.
 
     "compare": {"name": "Kick", "states": [
@@ -52,7 +52,7 @@ MAX_IN_GROUP = 6
 MAX_LABEL = 10  # characters that fit under a knob on a phone
 SEGMENTS = 5  # a choice of up to this many is a row of keys; more is a list
 KNOBS, FADERS, PADS = 8, 4, 8  # the MiniLab 3
-MIN_STATES, MAX_STATES = 2, PADS  # compare states: one pad each
+MIN_STATES, MAX_STATES = 2, PADS  # compare options: one pad each
 MAX_COMPARE_TARGETS = 24  # the values one compare may write
 
 Role = Literal["level", "tone", "amount", "time", "switch", "choice"]
@@ -144,13 +144,13 @@ class Page(_Open):
     made_by: Who = "you"
     at: str | None = Field(default=None, description="When it was made, YYYY-MM-DD HH:MM:SS.")
     prompt: str | None = Field(default=None, description="What was asked for.")
-    compare: Compare | None = Field(default=None, description="States to switch between, one pad each.")
+    compare: Compare | None = Field(default=None, description="The options to switch between, one pad each.")
 
     def controls(self) -> list[Control]:
         return [c for g in self.groups for c in g.controls]
 
     def targets(self) -> list[str]:
-        """Every state key the page moves, once each: its controls' in page order, then its compare states'."""
+        """Every state key the page moves, once each: its controls' in page order, then its compare options'."""
         mine = [t for c in self.controls() for t in c.targets()]
         return list(dict.fromkeys(mine + (self.compare.targets() if self.compare else [])))
 
@@ -169,14 +169,14 @@ class Slot(TypedDict):
 
 class StatePad(TypedDict):
     slot: str  # b1-b8
-    state: int  # the compare state's place in the page's list, from 0
+    state: int  # the compare option's place in the page's list, from 0
     name: str
 
 
 class HardwarePage(TypedDict):
     groups: list[str]
     slots: list[Slot]
-    compare: list[StatePad]  # the pads that switch compare states: the same on every MiniLab page of the Page
+    compare: list[StatePad]  # the pads that switch compare options: the same on every MiniLab page of the Page
 
 
 def parse(data: Any) -> Page:
@@ -366,7 +366,7 @@ def lint(page: Page, described: dict[str, Description], missing: dict[str, str] 
     return sorted(out, key=lambda p: p["level"] != "error")
 
 
-# ---- compare states ------------------------------------------------------------------------------------------------
+# ---- compare options ------------------------------------------------------------------------------------------------
 
 
 def tolerance(d: Description) -> float:
@@ -376,7 +376,7 @@ def tolerance(d: Description) -> float:
 
 
 def fill(page: Page, described: dict[str, Description]) -> Page:
-    """The page with its compare states made whole: the baseline holds every target's value (the one already kept,
+    """The page with its compare options made whole: the baseline holds every target's value (the one already kept,
     else what Live has now), and every state writes every target, the missing ones from the baseline. So a state
     with no writes is the mix as it was when the page was made. A target Live does not describe is left as it is
     (lint says so). The page itself is changed and returned."""
@@ -416,7 +416,7 @@ def lit(compare: Compare, values: Mapping[str, Any]) -> int | None:
 
 
 def _lint_compare(page: Page, described: dict[str, Description], missing: dict[str, str]) -> list[Problem]:
-    """What is wrong with the page's compare states. It reads them as `fill` leaves them: a state may leave a target
+    """What is wrong with the page's compare options. It reads them as `fill` leaves them: a state may leave a target
     out only when the baseline has it."""
     cmp = page.compare
     if cmp is None:
@@ -428,14 +428,14 @@ def _lint_compare(page: Page, described: dict[str, Description], missing: dict[s
 
     n = len(cmp.states)
     if not MIN_STATES <= n <= MAX_STATES:
-        say("compare", f"{n} states; a compare has {MIN_STATES} to {MAX_STATES}, one pad each")
+        say("compare", f"{n} options; a compare has {MIN_STATES} to {MAX_STATES}, one pad each")
     if cmp.name is not None and len(cmp.name) > 24:
         say("compare", "the compare's name is over 24 characters")
     targets = cmp.targets()
     if not targets:
-        say("compare", "no state writes anything: give at least one state its writes ({target, to})")
+        say("compare", "no option writes anything: give at least one option its writes ({target, to})")
     if len(targets) > MAX_COMPARE_TARGETS:
-        say("compare", f"the states write {len(targets)} values; a compare writes at most {MAX_COMPARE_TARGETS}")
+        say("compare", f"the options write {len(targets)} values; a compare writes at most {MAX_COMPARE_TARGETS}")
     for t in targets:
         if t in missing:
             say(f"compare:{t}", f"not in the open set: {missing[t]}")
@@ -446,11 +446,11 @@ def _lint_compare(page: Page, described: dict[str, Description], missing: dict[s
     for state in cmp.states:
         where = f"compare:{state.name}"
         if not state.name.strip():
-            say("compare", "a state has no name")
+            say("compare", "an option has no name")
         if len(state.name) > MAX_LABEL:
             say(where, f"the name {state.name!r} is over {MAX_LABEL} characters: it is written on a pad")
         if state.name.lower() in names:
-            say(where, "two states have this name")
+            say(where, "two options have this name")
         names.add(state.name.lower())
         seen: set[str] = set()
         for w in state.writes:
@@ -473,7 +473,7 @@ def _lint_compare(page: Page, described: dict[str, Description], missing: dict[s
             values = {t: given.get(t, float(cmp.baseline.get(t, 0.0))) for t in targets}
             key = tuple(round(values[t] / (tolerance(described[t]) or 1.0)) for t in targets)
             if key in whole:
-                say(where, f"it is the same as {whole[key]!r}: two states must differ in at least one value")
+                say(where, f"it is the same as {whole[key]!r}: two options must differ in at least one value")
             whole.setdefault(key, state.name)
     return out
 
@@ -489,7 +489,7 @@ def assign(page: Page, described: dict[str, Description], notes: list[Problem] |
     """The page on the MiniLab 3: which knob, fader and pad moves what. Groups stay whole and in order; a hardware
     page takes as many as fit (8 knobs, 4 faders, 8 pads) and the next groups go to the next hardware page. Faders
     take the levels, heaviest first; a fifth level becomes a knob, and that is noted. Knobs take the rest in page
-    order. Pads take the switches from the left. The compare states take the last pads, one each, the same pads on
+    order. Pads take the switches from the left. The compare options take the last pads, one each, the same pads on
     every MiniLab page of the Page; the switches of a MiniLab page get the pads before them."""
     states = page.compare.states[:PADS] if page.compare else []
     free = PADS - len(states)  # pads left for switches

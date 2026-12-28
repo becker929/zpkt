@@ -11,7 +11,7 @@ revert to a checkpoint is one entry too, so it can be undone, and so is going ba
 `base_name`, `changed`). Right after a save or a go back it is zero.
 
 A checkpoint is the whole mix (zpkt.ableton_live.state: every fader, send, mute and device value of the set), saved as
-<sets_dir>/state/<set>/<name>.json, so `zpkt ableton_live state put NAME` and `diff NAME` work on it as well. Every state
+<sets_dir>/state/<set>/<name>.json, so `zpkt ableton_live checkpoint put NAME` and `diff NAME` work on it as well. Every file
 file there is a checkpoint here, including ones made outside the desk (B, the recipe; working-0854). Keys are the
 state's keys ("Hats bus/desk EQ/1 Gain A", "Kick bus/volume"), which is what the pager reports for each control.
 
@@ -474,7 +474,7 @@ class History:
     ) -> dict[str, Any] | None:
         """Moves the desk is writing for `who`: [[key, raw] or [key, raw, shown], ...] from what Live has now. One
         entry. Moves with the same `group` and `who` as the last entry join it, so an ask undoes as one. Returns the
-        entry, or None when nothing moves. `compare` names a switch of compare states ({"name", "from", "to"}): the
+        entry, or None when nothing moves. `compare` names a switch of compare options ({"name", "from", "to"}): the
         entry keeps it, and it is always an entry of its own."""
         if who not in live_changes.WHO:
             raise ValueError(f"who is one of {', '.join(live_changes.WHO)}, not {who!r}")

@@ -251,22 +251,22 @@ def test_transport_plays_stops_seeks_and_loops(api, rig):
     assert api.post("/live/transport", {"args": {"action": "seek"}})[0] == 400
 
 
-def test_state_take_then_put_puts_the_mix_back(api):
-    code, body = api.post("/state/take", {"args": {}})
+def test_checkpoint_take_then_put_puts_the_mix_back(api):
+    code, body = api.post("/checkpoint/take", {"args": {}})
     assert code == 200 and body["state"]["tracks"]
     before = body["state"]
-    code, put = api.post("/state/put", {"who": "cli", "args": {"state": before}})
+    code, put = api.post("/checkpoint/put", {"who": "cli", "args": {"state": before}})
     assert code == 200 and isinstance(put["left"], list)
-    assert api.post("/state/put", {"args": {"state": "nope"}})[0] == 400
-    assert api.post("/state/put", {"args": {"state": {"x": 1}}})[0] == 400
+    assert api.post("/checkpoint/put", {"args": {"state": "nope"}})[0] == 400
+    assert api.post("/checkpoint/put", {"args": {"state": {"x": 1}}})[0] == 400
 
 
-def test_state_take_only_some_tracks(api):
-    _, all_of_it = api.post("/state/take", {"args": {}})
+def test_checkpoint_take_only_some_tracks(api):
+    _, all_of_it = api.post("/checkpoint/take", {"args": {}})
     first = next(iter(all_of_it["state"]["tracks"]))
-    code, some = api.post("/state/take", {"args": {"only": [first]}})
+    code, some = api.post("/checkpoint/take", {"args": {"only": [first]}})
     assert code == 200 and list(some["state"]["tracks"]) == [first]
-    assert api.post("/state/take", {"args": {"only": "x"}})[0] == 400
+    assert api.post("/checkpoint/take", {"args": {"only": "x"}})[0] == 400
 
 
 def test_describe_says_what_is_there_and_what_is_missing(api):

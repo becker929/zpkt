@@ -89,7 +89,7 @@ class HardwareMessage(TypedDict):
 
 
 class PadMessage(TypedDict):
-    """A pad pressed on the MiniLab that holds a compare state of the armed page: the app writes the state."""
+    """A pad pressed on the MiniLab that holds a compare option of the armed page: the app writes the state."""
 
     t: Literal["pad"]
     page: int

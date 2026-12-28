@@ -31,7 +31,7 @@ def test_changed_counts_from_where_the_desk_first_saw_the_mix_until_a_pin_is_set
     assert rig.desk.monitor.changed() == []
     assert (
         rig.tmp / "state" / "pin.json"
-    ).exists()  # the pin is a checkpoint, so `zpkt ableton_live state` can read it
+    ).exists()  # the pin is a checkpoint, so `zpkt ableton_live checkpoint` can read it
     assert rig.get("/api/hear")[1]["pin"] == "pin"
 
 

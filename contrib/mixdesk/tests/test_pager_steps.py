@@ -165,7 +165,7 @@ def test_a_press_flips_the_light_under_the_finger_and_the_apps_word_sets_it_righ
 def test_when_the_layer_ends_the_lights_are_what_the_armed_page_wants(pager):
     page = pager.call("len(m.DESK.cfg['pages'])") - 1
     pager.call(f"m.DESK.arm({page})")
-    assert pager.lit() == [6, 14]  # the compare state that holds, "as it is", on pad 7 of both banks
+    assert pager.lit() == [6, 14]  # the compare option that holds, "as it is", on pad 7 of both banks
     pager.steps(layer(lit=(0, 9)))
     assert pager.lit() == [0, 9]
     pager.live.run("find_track('Kick bus').mixer_device.volume.value = 0.95")  # the other state holds now

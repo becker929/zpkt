@@ -65,7 +65,7 @@ def test_a_command_still_answers_to_its_old_name() -> None:
 
 
 # The commands of `zpkt ableton_live` that have a new name: the new one -> the old one, which still works.
-COMMANDS = {("sound-test",): ("panel",)}
+COMMANDS = {("sound-test",): ("panel",), ("ableton_live", "checkpoint"): ("ableton_live", "state")}
 
 
 def help_of(*words: str) -> str:
@@ -89,6 +89,6 @@ def helps(command: typer.core.TyperCommand | typer.core.TyperGroup, name: str) -
 
 
 def test_no_help_text_says_an_old_word() -> None:
-    old = re.compile(r"\bpanels?\b(?! (NAME|nd-))", re.IGNORECASE)
+    old = re.compile(r"\bpanels?\b(?! (NAME|nd-))|\b(mix|a|the|compare) states?\b", re.IGNORECASE)
     said = {name: old.findall(text) for name, text in helps(typer.main.get_command(live_app), "zpkt")}
     assert len(said) > 60 and {name for name, found in said.items() if found} == set()

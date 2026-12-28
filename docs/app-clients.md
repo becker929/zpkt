@@ -51,7 +51,7 @@ status, reply = app.render_loop("loop.wav", start=0, length=32)
 | render loop | `render_loop(out, start, length)` | `/live/render-loop` | Live's Export, loop brace or a range |
 | set tempo | `set_tempo(bpm)` | `/live/tempo` | `song.tempo` |
 | transport | `transport("play"/"stop"/"seek"/"loop")` | `/live/transport` | play, stop, seek, loop |
-| state take / put | `state_take()`, `state_put(state)` | `/state/take`, `/state/put` | the mix as data, and back |
+| checkpoint take / put | `checkpoint_take()`, `checkpoint_put(state)` | `/checkpoint/take`, `/checkpoint/put` | the mix as data, and back |
 | sound test apply | `sound_test_apply(name, state=, spec=)` | `/sound-test/apply` | a sound test's values, next render |
 | describe | `describe(keys)` | `/describe` | kind, range and unit of each control |
 
@@ -77,7 +77,7 @@ app starts, then the set the app opened (`open_set`), or one a caller named and 
   card in the chat, and the app sends `live.propose` with your word only after "Do it". "Always" on such a card
   also keeps its code as an ability, which the agent may run again with new arguments and no card (`ability.run`,
   the second move it may send on its own); you take that back by removing the ability in Ask. For an alternative
-  to hear, it makes a page with compare states and you press the pad.
+  to hear, it makes a page with compare options and you press the pad.
 - A coding agent in a terminal runs with `ZPKT_AGENT=1` (Ask sets it for the engines it starts). The `zpkt` command
   is then `agent`, not `cli`, and a `zpkt ableton_live` command that changes Live stops before it starts, with or without
   `--direct`, and names the app's `change_live` and `propose_live` tools. Code that only reads still runs, and so does
@@ -92,7 +92,7 @@ app starts, then the set the app opened (`open_set`), or one a caller named and 
 
 `zpkt ableton_live ...` commands that change Live go through the app. With the app down they stop and say so. `--direct`
 talks to Live itself for repair and warns that the change is not recorded. Commands that only look (`ping`,
-`check`, `describe`, `selection`, `state take`, `state diff`, `device list`, `page lint`, `sound-test params`, and
+`check`, `describe`, `selection`, `checkpoint take`, `checkpoint diff`, `device list`, `page lint`, `sound-test params`, and
 `exec` of code that only reads) may run direct. Names, flags, output and exit codes are the same.
 
 `ZPKT_LIVE_VIA=direct` makes every command direct without the warning: the old way, for a program that has not

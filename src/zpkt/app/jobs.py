@@ -195,18 +195,18 @@ def _ran(conn: LiveConnections, code: str) -> Reply:
     return 200, {"ok": True, "result": res.result}
 
 
-def state_take(conn: LiveConnections, cmd: Command) -> Reply:
+def checkpoint_take(conn: LiveConnections, cmd: Command) -> Reply:
     return 200, {"ok": True, "state": S.take(conn, names(cmd.args, "only"))}
 
 
-def state_put(conn: LiveConnections, cmd: Command) -> Reply:
+def checkpoint_put(conn: LiveConnections, cmd: Command) -> Reply:
     state = cmd.args.get("state")
     if not isinstance(state, dict):
-        raise BadRequest("the body needs 'state', a state object (zpkt ableton_live state take)")
+        raise BadRequest("the body needs 'state', a checkpoint (zpkt ableton_live checkpoint take)")
     try:
         loaded = S.load_dict(dict(state))
     except (ValueError, KeyError, TypeError) as exc:
-        raise BadRequest(f"'state' is not a state: {exc}") from None
+        raise BadRequest(f"'state' is not a checkpoint: {exc}") from None
     rows = S.put(conn, loaded, names(cmd.args, "only"))
     return 200, {"ok": True, "left": [list(r) for r in rows]}
 
@@ -257,8 +257,8 @@ JOBS: dict[str, Job] = {
     "live.save_set": save_set,
     "live.set_tempo": set_tempo,
     "live.transport": transport,
-    "state.take": state_take,
-    "state.put": state_put,
+    "checkpoint.take": checkpoint_take,
+    "checkpoint.put": checkpoint_put,
     "sound_test.apply": sound_test_apply,
     "describe": describe_keys,
 }

@@ -242,7 +242,7 @@ def test_describe_selection_and_page_lint_commands(live, tmp_path):
     assert run.invoke(app, ["page", "lint", str(tmp_path / "none.json"), "--port", port]).exit_code == 2
 
 
-# ---- compare states --------------------------------------------------------------------------------------------------
+# ---- compare options --------------------------------------------------------------------------------------------------
 
 VOL, GAIN, MUTE, TYPE = (
     "Kick bus/volume",
@@ -274,7 +274,7 @@ def test_a_state_with_no_writes_takes_the_values_the_controls_had(live):
     assert cmp.baseline == {VOL: found[VOL]["now"].raw}
     assert [(w.target, w.to) for w in cmp.states[0].writes] == [(VOL, found[VOL]["now"].raw)]  # the way back
     assert cmp.ranges[VOL] == (found[VOL]["min"], found[VOL]["max"], False)
-    assert page.targets() == [VOL, GAIN]  # the page's controls, then what only the states write
+    assert page.targets() == [VOL, GAIN]  # the page's controls, then what only the options write
 
 
 def test_a_gap_between_states_is_filled_from_the_baseline(live):
@@ -327,10 +327,10 @@ def test_a_gap_that_cannot_be_filled_is_an_error(live):
 @pytest.mark.parametrize(
     ("states", "says"),
     [
-        ([{"name": "only", "writes": [{"target": VOL, "to": 0.8}]}], "1 states; a compare has 2 to 8"),
-        ([{"name": f"s{i}", "writes": [{"target": VOL, "to": i / 10}]} for i in range(9)], "9 states"),
-        ([{"name": "a"}, {"name": "b"}], "no state writes anything"),
-        ([{"name": "a"}, {"name": "A", "writes": [{"target": VOL, "to": 0.8}]}], "two states have this name"),
+        ([{"name": "only", "writes": [{"target": VOL, "to": 0.8}]}], "1 options; a compare has 2 to 8"),
+        ([{"name": f"s{i}", "writes": [{"target": VOL, "to": i / 10}]} for i in range(9)], "9 options"),
+        ([{"name": "a"}, {"name": "b"}], "no option writes anything"),
+        ([{"name": "a"}, {"name": "A", "writes": [{"target": VOL, "to": 0.8}]}], "two options have this name"),
         ([{"name": "a"}, {"name": "much too long", "writes": [{"target": VOL, "to": 0.8}]}], "over 10 characters"),
         ([{"name": "a"}, {"name": "b", "writes": [{"target": VOL, "to": 1.5}]}], "outside its raw range"),
         ([{"name": "a"}, {"name": "b", "writes": [{"target": TYPE, "to": 1.5}]}], "a whole number"),

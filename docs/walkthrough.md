@@ -218,26 +218,26 @@ pre-roll before beat 0, so `afinfo` says about 7 s; `walk-rec.wav.timing.json` b
 
 ## Part 4. The whole mix as data: take, diff, put
 
-**28. [auto] Take.** `uv run zpkt ableton_live state take walk-before`
+**28. [auto] Take.** `uv run zpkt ableton_live checkpoint take walk-before`
 You should see: `…/sets/state/HW002_121_pp_walk/walk-before.json  (N tracks, M values, about 3 s)`.
 
 **29. [auto] Change one value.** `uv run zpkt ableton_live exec "song.return_tracks[0].mixer_device.volume.value = 0.5"`
 You should see: `None`. The first return's fader moves in Live.
 
-**30. [auto] Diff.** `uv run zpkt ableton_live state diff walk-before`
+**30. [auto] Diff.** `uv run zpkt ableton_live checkpoint diff walk-before`
 You should see: `M values in A, 1 differ` and one row for that return's volume, exit 1.
 
-**31. [auto] Put.** `uv run zpkt ableton_live state put walk-before`
+**31. [auto] Put.** `uv run zpkt ableton_live checkpoint put walk-before`
 You should see: `put, Live matches`. The fader is back.
 
-**32. [auto] Diff again.** `uv run zpkt ableton_live state diff walk-before`
+**32. [auto] Diff again.** `uv run zpkt ableton_live checkpoint diff walk-before`
 You should see: `M values in A, 0 differ`, exit 0.
 
-**33. [auto] List.** `uv run zpkt ableton_live state ls`
+**33. [auto] List.** `uv run zpkt ableton_live checkpoint ls`
 You should see: `walk-before` first.
 
 **34. [auto] Two files, no Live.**
-`uv run zpkt ableton_live state diff ~/Music/zpkt/sets/state/HW002_121_pp_walk/walk-before.json ~/_agent_scratch/arranger/arrangements/short-8d2a2.json`
+`uv run zpkt ableton_live checkpoint diff ~/Music/zpkt/sets/state/HW002_121_pp_walk/walk-before.json ~/_agent_scratch/arranger/arrangements/short-8d2a2.json`
 You should see: `N values in A, K differ` and rows: what moved since the recipe's desk was written.
 
 **35. [auto] Two saved sets, no Live.**

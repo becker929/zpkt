@@ -29,7 +29,7 @@ If `ZPKT_AGENT=1` is set, you are an agent: you may read and make pages (`zpkt p
 commands that change Live refuse you. To change values or devices, send the app one batch (`live.change`, the
 `change_live` tool in Ask: `src/zpkt/app/README.md`, "A batch of changes"). To remove a device, make a track or run
 code in Live, propose the batch (`propose_live` in Ask): your user taps "Do it" in the chat and the app runs it.
-To suggest an alternative to hear, make a page with compare states (Pages, Compare): your user presses the pad.
+To suggest an alternative to hear, make a page with compare options (Pages, Compare): your user presses the pad.
 
 ## Never
 
@@ -67,7 +67,7 @@ tracks, 512 bars, and stems of groups and returns. The same docstring has every 
 |---|---|
 | Install and a first export | [getting-started.md](getting-started.md) |
 | Rules for editing this repo | [`../CLAUDE.md`](../CLAUDE.md) |
-| The app: bus, web, API, Pages and compare states | [`../src/zpkt/app/README.md`](../src/zpkt/app/README.md) |
+| The app: bus, web, API, Pages and compare options | [`../src/zpkt/app/README.md`](../src/zpkt/app/README.md) |
 | Driving Live: modules, commands, settings | [`../src/zpkt/ableton_live/README.md`](../src/zpkt/ableton_live/README.md) |
 | What crashes Live from LOM code | [`../agent/skills/ableton-guide/SKILL.md`](../agent/skills/ableton-guide/SKILL.md) |
 | Measuring renders | [`../src/zpkt/audio/README.md`](../src/zpkt/audio/README.md) |

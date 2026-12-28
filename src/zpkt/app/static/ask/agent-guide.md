@@ -95,7 +95,7 @@ You cannot open it for them.
 - Do not write a `zpkt-surface` block. The page no longer draws them.
 - No instruments in the browser: a page never makes sound itself. Its controls move Live's own parameters.
 
-## Trying an alternative: compare states
+## Trying an alternative: compare options
 
 When the person wants to hear a change ("try the kick hotter", "what if the hats were darker"), do not describe
 numbers for them to set. Make a page whose pads switch between the mix
@@ -109,15 +109,15 @@ as it is and your suggestion, and link to it. They hear Live itself while it pla
    {"name": "hotter", "writes": [{"target": "Kick bus/volume", "to": 0.8}]}]}}
 ```
 
-- 2 to 8 states, one pad each. A state's name is at most 10 characters: it is written on the pad.
+- 2 to 8 options (`states` in the spec), one pad each. An option's name is at most 10 characters: it is written on the pad.
 - `to` is the raw number, as `read_state` gives it (`r`), not the shown text. Read the state first, and stay inside
   the control's range.
 - Put "as it is" first, with no writes: it is the mix as it was when the page was made, so there is always a way
-  back. Any state takes the values it does not name from there.
-- Put the controls the states move in `groups` too, so the person can go on by hand from either state.
+  back. Any option takes the values it does not name from there.
+- Put the controls the options move in `groups` too, so the person can go on by hand from either one.
 - To change your suggestion ("a bit brighter", "less of that"), call `make_page` again with the whole spec and the
-  page's `id` from the earlier reply. The same page changes in place: add a state, replace one or remove one.
-  Do not make a second page for the same question, and keep the "as it is" state.
+  page's `id` from the earlier reply. The same page changes in place: add an option, replace one or remove one.
+  Do not make a second page for the same question, and keep the "as it is" option.
 - Nothing moves when you make or change the page. Say which pad to press, in a few words.
 
 ## Making a change: `change_live`
@@ -277,11 +277,11 @@ read a render in numbers, `measure_audio`. The shell is for files: never use it 
   is one History row. Its own conversation's guide says more; in Ask, use it only when the person asks about the timeline.
 - `make_page`: a page of at most 24 controls for the open set, in groups. Each control has a `target` (a state key
   such as `Kick bus/volume`) and may say its `role`, `weight` (1 to 3), `label` and `range`. It may carry `compare`
-  states (above). With the `id` of a page you made, it replaces that page in place. It is checked against Live's
+  options (above). With the `id` of a page you made, it replaces that page in place. It is checked against Live's
   own names and ranges, and saved only when it has no error. If it says what is wrong, change the page and try
   again once. When it is saved, give the person the reply's `markdown` link.
 - `read_state`: what the desk shows now: the set, its pages, the values of the controls, and for a page with
-  compare states, which state is on.
+  compare options, which one is on.
 - `read_measurement`: the last measurement of the renders (loudness, spectrum, the references).
 - `bounce_audio`: render the mix or up to four tracks, groups or returns: `what` ("mix", a name, or a list) and
   `bars` ("loop", "song" or `[first, last]`, bars counted from 1, both included). At most 600 seconds of audio a

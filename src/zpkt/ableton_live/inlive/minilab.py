@@ -1,4 +1,4 @@
-"""The MiniLab's rules that the app and the pager share: pages and pads, fader pickup, compare states, and the steps
+"""The MiniLab's rules that the app and the pager share: pages and pads, fader pickup, compare options, and the steps
 layer (the pads as the step sequencer's 16 steps).
 
 The app uses them for the MiniLab over MIDI (zpkt.app.minilab), and the pager uses them for the MiniLab inside Live
@@ -57,13 +57,13 @@ def picks_up(n: float, last: float | None, value: float, tolerance: float = PICK
     return abs(n - value) <= tolerance or (last is not None and (last - value) * (n - value) <= 0)
 
 
-# ---- compare states: a page's pads that switch between named settings of the same controls -------------------------
+# ---- compare options: a page's pads that switch between named settings of the same controls -------------------------
 
 COMPARE_STEP = 0.001  # a continuous value holds a state's value within this much of its range; a switch exactly
 
 
 def compare_state(cfg: Cfg, page: int, pad: int) -> int | None:
-    """The compare state (its place in the page's list) on pad `pad` (1-8) of page `page`, or None: that pad then
+    """The compare option (its place in the page's list) on pad `pad` (1-8) of page `page`, or None: that pad then
     arms a page as always. A page's "compare" is {"name", "pads": {"b7": 0, "b8": 1}, "states": [{"name", "writes":
     [[key, raw], ...]}], "targets": {key: its track, device and param}} (zpkt.ableton_live.page_layout.to_surfaces)."""
     if not 0 <= page < len(cfg["pages"]):

@@ -396,7 +396,7 @@
         }
       ],
       "default": null,
-      "description": "States to switch between, one pad each."
+      "description": "The options to switch between, one pad each."
     }
   },
   "required": [

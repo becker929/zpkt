@@ -7,7 +7,7 @@ go of it while we hold it. Bank-A pads (and the big encoder) arm one of desk.jso
 the parameter when a page is armed; faders pick up (they act once they pass the value Live has), so arming a page
 never makes a value jump.
 
-A page may carry compare states ("compare": named settings of the same controls, one pad each). While it is armed,
+A page may carry compare options ("compare": named settings of the same controls, one pad each). While it is armed,
 those pads do not arm pages: a press is reported to the app ({"t": "pad"}), which writes the state as one move, and
 the pad of the state that is on is lit. Which one is on is read from the values, never kept.
 
@@ -683,7 +683,7 @@ class Desk:
                     fn = self._watcher(i, slot)
                     t.listen(fn)
                     self.listeners.append((t, fn))
-            # what the page's compare states write and no control of the page shows: watched and settable all the same
+            # what the page's compare options write and no control of the page shows: watched and settable all the same
             shown_here = set(t.key for (pg, _s), t in self.targets.items() if pg == i and t.key)
             for j, (key, spec) in enumerate(sorted(((page.get("compare") or {}).get("targets") or {}).items())):
                 if key in shown_here:
@@ -710,9 +710,9 @@ class Desk:
 
         return changed
 
-    # ---- compare states --------------------------------------------------------------------------------------------
+    # ---- compare options --------------------------------------------------------------------------------------------
     def compare_lit(self, page=None):
-        """The place of the compare state that is on, on `page` (the armed one): every one of its values holds."""
+        """The place of the compare option that is on, on `page` (the armed one): every one of its values holds."""
         page = self.page if page is None else page
         cmp = self.cfg["pages"][page].get("compare") if 0 <= page < len(self.cfg["pages"]) else None
         if not cmp:
@@ -825,7 +825,7 @@ class Desk:
 
     def _page_pad(self, pad, step=None, control=None):
         """Pad A`pad` arms the first page on that pad; pressed again, the next page on the same pad (a layer). On a
-        page with compare states, a pad that holds one tells the app instead: the app writes the state. In the
+        page with compare options, a pad that holds one tells the app instead: the app writes the state. In the
         steps layer it is step pad `step` (0-15) and does neither."""
 
         def on(value):

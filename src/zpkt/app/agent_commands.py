@@ -6,7 +6,7 @@ They are ordinary commands on the bus, so a person or the API may use them too. 
 `zpkt.app.ask.tools`, and the bus tags its calls `agent`. None of these three moves Live. `page.draft` reads Live to
 check the page against the open set; that goes through the app's connection and its lock like any other command.
 
-When the person wants to try an alternative, the agent drafts a page with compare states (zpkt.ableton_live.page) and gives
+When the person wants to try an alternative, the agent drafts a page with compare options (zpkt.ableton_live.page) and gives
 its link. To change it ("a bit brighter") it drafts again with the same `id`: the page is written over in place.
 The person's press on a pad is what moves the mix.
 """

@@ -113,7 +113,7 @@ def render(live: LiveOps, name: str, solo_names: list[str] | None = None) -> Pat
 
 
 def snapshot_from_state(state: S.State, set_name: str, at: str) -> dict[str, Any]:
-    """A zpkt ableton_live state in the snapshot file's shape: per track (full Live names) its mixer as shown text with the raw
+    """A zpkt ableton_live checkpoint in the snapshot file's shape: per track (full Live names) its mixer as shown text with the raw
     values beside ("volumeRaw", "sendsRaw" by return order), and its devices' parameters as [name, shown, raw]."""
     tracks: dict[str, Any] = {}
     for name, body in state["tracks"].items():

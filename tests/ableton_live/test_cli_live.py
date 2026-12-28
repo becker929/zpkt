@@ -108,7 +108,7 @@ def test_live_save_keeps_a_copy_and_the_state(live, port, front, rig, monkeypatc
     (rig.sets_dir / "test_set.als").write_bytes(b"als")
     saved = []
     monkeypatch.setattr(session, "save", lambda name: saved.append(name) or True)
-    res = invoke("ableton_live", "save", "--as", "test_copy", "--state", "kept", *port)
+    res = invoke("ableton_live", "save", "--as", "test_copy", "--checkpoint", "kept", *port)
     assert res.exit_code == 0, res.output
     assert saved == ["test_set"]
     assert f"saved {rig.sets_dir / 'test_set.als'}" in res.stdout
@@ -141,7 +141,7 @@ def test_live_save_falls_back_to_the_set_hands_last_saw(rig, monkeypatch):
 
 
 def test_live_state_ls_lists_newest_first(front, rig):
-    res = invoke("ableton_live", "state", "ls")
+    res = invoke("ableton_live", "checkpoint", "ls")
     assert res.stdout.strip() == f"none in {rig.sets_dir / 'state' / 'test_set'}"
     folder = rig.sets_dir / "state" / "test_set"
     folder.mkdir(parents=True)
@@ -150,7 +150,7 @@ def test_live_state_ls_lists_newest_first(front, rig):
     for k, name in enumerate(("old", "new")):
         (folder / f"{name}.json").write_text("{}")
         os.utime(folder / f"{name}.json", (1_700_000_000 + k * 60, 1_700_000_000 + k * 60))
-    lines = invoke("ableton_live", "state", "ls").stdout.splitlines()
+    lines = invoke("ableton_live", "checkpoint", "ls").stdout.splitlines()
     assert [line.split()[0] for line in lines] == ["new", "old"]
     assert re.fullmatch(r"new\s+\d{4}-\d\d-\d\d \d\d:\d\d", lines[0])
 
@@ -165,10 +165,10 @@ def test_live_state_diff_of_two_files_needs_no_live(tmp_path):
     a, b = tmp_path / "a.json", tmp_path / "b.json"
     a.write_text(json.dumps(state(["0.0 dB", 0.85])))
     b.write_text(json.dumps(state(["-6.0 dB", 0.7])))
-    res = invoke("ableton_live", "state", "diff", str(a), str(b))
+    res = invoke("ableton_live", "checkpoint", "diff", str(a), str(b))
     assert res.exit_code == 1
     assert res.stdout == "2 values in A, 1 differ\nkick/volume: 0.0 dB -> -6.0 dB\n"
-    assert invoke("ableton_live", "state", "diff", str(a), str(a)).stdout == "2 values in A, 0 differ\nsame\n"
+    assert invoke("ableton_live", "checkpoint", "diff", str(a), str(a)).stdout == "2 values in A, 0 differ\nsame\n"
 
 
 # --------------------------------------------------------------------------- zpkt ableton_live audition

@@ -1,4 +1,4 @@
-"""Compare states on the Desk in /app/ (WebKit, on FakeLive): a press lights its pad and moves the knobs before Live
+"""Compare options on the Desk in /app/ (WebKit, on FakeLive): a press lights its pad and moves the knobs before Live
 has answered, writes once, and one undo takes it back; a knob turned afterwards puts every pad out; the MiniLab's pad
 shows on the screen; an agent's update changes the panel in place; and there are three tabs and no Options at 375 and
 1200 px. Skipped when playwright or its WebKit is missing."""

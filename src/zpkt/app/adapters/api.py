@@ -14,7 +14,7 @@ listens on 127.0.0.1 and turns away a request whose Host is not local. Only /hea
                                    sound-test/apply, describe
 
 An agent cannot claim your word: approval "user" from who "agent" is refused here, so no call of an agent moves
-Live. It makes pages (page.draft), with compare states for a change it suggests; the press is yours.
+Live. It makes pages (page.draft), with compare options for a change it suggests; the press is yours.
 The shapes are in lib/contracts/app-api.schema.json.
 """
 
@@ -44,8 +44,10 @@ ROUTES: dict[str, str] = {
     "/live/save-set": "live.save_set",
     "/live/tempo": "live.set_tempo",
     "/live/transport": "live.transport",
-    "/state/take": "state.take",
-    "/state/put": "state.put",
+    "/checkpoint/take": "checkpoint.take",
+    "/checkpoint/put": "checkpoint.put",
+    "/state/take": "checkpoint.take",  # the two older paths
+    "/state/put": "checkpoint.put",
     "/sound-test/apply": "sound_test.apply",
     "/panel/apply": "sound_test.apply",  # the two older paths
     "/page/apply": "sound_test.apply",
@@ -79,7 +81,7 @@ def parse_request(body: Any, kind: str | None = None, who: str | None = None) ->
             raise BadRequest(f"{name!r} must be text")
     if stamp == "agent" and approval == APPROVED_BY_USER:
         raise BadRequest(
-            "an agent cannot say the user approved. Make a page with the change as a compare state (page.draft): "
+            "an agent cannot say the user approved. Make a page with the change as a compare option (page.draft): "
             "the user's press on its pad makes the change"
         )
     return Command(kind, stamp, args, approval, group or None)

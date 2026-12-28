@@ -161,7 +161,7 @@ def test_a_macro_becomes_a_desk_macro(live):
     assert parts[0] == {"track": "Kick bus", "device": "desk EQ", "param": "1 Gain A", "from": "0 dB", "to": "-6"}
 
 
-# ---- compare states --------------------------------------------------------------------------------------------------
+# ---- compare options --------------------------------------------------------------------------------------------------
 
 VOL, WET = "Kick bus/volume", "Kick bus/desk Glue/Dry/Wet"
 COMPARE = {

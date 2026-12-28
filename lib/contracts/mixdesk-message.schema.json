@@ -296,7 +296,7 @@
       "type": "object"
     },
     "PadMessage": {
-      "description": "A pad pressed on the MiniLab that holds a compare state of the armed page: the app writes the state.",
+      "description": "A pad pressed on the MiniLab that holds a compare option of the armed page: the app writes the state.",
       "properties": {
         "t": {
           "const": "pad",

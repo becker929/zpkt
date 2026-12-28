@@ -1,4 +1,4 @@
-"""Compare states on a Page, in the app (on FakeLive): a press writes a state's values as one move and one History
+"""Compare options on a Page, in the app (on FakeLive): a press writes a state's values as one move and one History
 row, one undo takes it back, the lit state is derived from the values, an agent makes and updates the page but
 never switches it, and the same pad on the (fake) MiniLab does what the pad on the screen does."""
 

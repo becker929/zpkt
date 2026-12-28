@@ -37,7 +37,7 @@ def rings(profile: Profile, view: View) -> Out:
 
 def leds(profile: Profile, view: View) -> Out:
     """Bank A shows which pages exist and which is armed; bank B shows the page's switches, lit when on. A pad that
-    holds a compare state of the armed page shows that instead, on both banks: lit when its state is on. In the
+    holds a compare option of the armed page shows that instead, on both banks: lit when its state is on. In the
     steps layer the 16 pads are the steps of the bar in view, lit when on, and show nothing else."""
     cfg = view.cfg()
     out: Out = {}

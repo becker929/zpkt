@@ -8,7 +8,7 @@ targets go in, a plain model comes out, and the browser only draws it. The rules
 - A slot with a control names it by `ref`, with its group and the group's tint. A slot with none is still there, with
   only its hardware name ("Knob 6"), and is drawn greyed.
 - A target the open set lacks keeps its slot and is drawn greyed, with the reason.
-- A page's compare states sit on its last pads, one each, on every panel: a pad slot then names its state (`state`)
+- A page's compare options sit on its last pads, one each, on every panel: a pad slot then names its state (`state`)
   instead of a control. `compare` has what the shell needs to light the right pad and move the knobs at once: each
   state's writes as raw values and as places, and how near a value must be to hold.
 - The groups keep their facts (widget, role, weight, size, pair) for whoever reads the model. The shell's place for
@@ -86,7 +86,7 @@ class PanelSlot(BaseModel):
     group: str | None = Field(description="That control's group.")
     tint: int | None = Field(description="That group's tint, 0 or 1.")
     state: int | None = Field(
-        default=None, description="The compare state this pad switches to (its place in `compare.states`)."
+        default=None, description="The compare option this pad switches to (its place in `compare.states`)."
     )
 
 
@@ -117,7 +117,7 @@ class LayoutState(BaseModel):
 
 
 class LayoutCompare(BaseModel):
-    """The page's compare states as the shell draws and derives them."""
+    """The page's compare options as the shell draws and derives them."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -136,7 +136,7 @@ class Layout(BaseModel):
     groups: list[LayoutGroup]
     panels: list[Panel] = Field(description="One per MiniLab page: what the shell draws.")
     compare: LayoutCompare | None = Field(
-        default=None, description="The states on the pads; None when the page has none."
+        default=None, description="The options on the pads; None when the page has none."
     )
     minilab: list[P.HardwarePage]
     problems: list[P.Problem]
@@ -240,7 +240,7 @@ def place(d: Description, raw: float | bool) -> float:
 
 
 def compare_of(page: P.Page, described: dict[str, Description], hardware: list[P.HardwarePage]) -> LayoutCompare | None:
-    """The page's compare states for the shell. A write whose target Live does not describe is left out: its state
+    """The page's compare options for the shell. A write whose target Live does not describe is left out: its state
     then can never be on, and its pad is drawn greyed."""
     if page.compare is None or not hardware:
         return None
@@ -362,7 +362,7 @@ def to_surfaces(page: P.Page, described: dict[str, Description]) -> list[dict[st
 
 
 def surface_compare(page: P.Page, hardware: list[P.HardwarePage]) -> dict[str, Any] | None:
-    """The page's compare states as the pager in Live takes them (inlive.minilab.compare_state): which
+    """The page's compare options as the pager in Live takes them (inlive.minilab.compare_state): which
     pad holds which state, each state's writes as [key, raw], and where each target is in the set. The ranges are for
     whoever works out the lit pad outside Live (the app's MIDI adapter); the pager reads them from Live."""
     if page.compare is None or not hardware:

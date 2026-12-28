@@ -71,12 +71,12 @@ def test_a_command_of_the_zpkt_cli_that_changes_live_stops_in_an_agents_shell(ap
     monkeypatch.setenv("ZPKT_SET_PREFIXES", "HW002")
     runner = CliRunner()
     # a read: direct
-    taken = runner.invoke(cli, ["ableton_live", "state", "take", "mine", "--port", str(rig.live.serve())])
+    taken = runner.invoke(cli, ["ableton_live", "checkpoint", "take", "mine", "--port", str(rig.live.serve())])
     assert taken.exit_code == 0, taken.output
     monkeypatch.setenv("ZPKT_AGENT", "1")
     rig.track("Kick bus").mixer_device.volume.value = 0.2  # so the put has something to change
     for route in ([], ["--direct"]):
-        put = runner.invoke(cli, ["ableton_live", "state", "put", "mine", *route])
+        put = runner.invoke(cli, ["ableton_live", "checkpoint", "put", "mine", *route])
         assert put.exit_code == 1 and "change_live" in put.output
     assert not [e for e in rig.desk.bus.log if e["kind"] == "live.run"]
     assert rig.track("Kick bus").mixer_device.volume.value == 0.2

@@ -11,7 +11,7 @@ from zpkt.app.minilab.mapper import ControlView, PageView, StepsView, View
 
 def pages_from_cfg(pages: Sequence[Mapping[str, Any]]) -> tuple[PageView, ...]:
     """desk.json's pages (and made surfaces) as the map sees them: a name, the pad that arms it, and the pads that
-    hold its compare states."""
+    hold its compare options."""
     return tuple(
         PageView(
             str(p["name"]),
@@ -23,7 +23,7 @@ def pages_from_cfg(pages: Sequence[Mapping[str, Any]]) -> tuple[PageView, ...]:
 
 
 def lit_pad(compare: Mapping[str, Any] | None, values: Mapping[str, Mapping[str, Any]]) -> str | None:
-    """The pad slot of the compare state that is on now, from a desk page's "compare" (its states' writes and the
+    """The pad slot of the compare option that is on now, from a desk page's "compare" (its states' writes and the
     targets' ranges) and the desk's values: the pager's own rule (rules.lit_state), so the light and Live agree.
     None when no state holds."""
     if not compare:

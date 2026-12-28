@@ -34,7 +34,7 @@ READS = {
     "reference.list",
     "key.get",
     "state.read",
-    "state.take",
+    "checkpoint.take",
     "steps.kits",
     "steps.read",
     "collage.read",
@@ -108,7 +108,7 @@ MOVES = {
     "pager.restart",
     "render.bounce",
     "sound_test.apply",
-    "state.put",
+    "checkpoint.put",
     "steps.erase",
     "steps.focus",
     "steps.loop",
@@ -172,7 +172,7 @@ LAB_MAY = {
     "live.transport",
     "live.render_loop",
     "live.save_set",
-    "state.put",
+    "checkpoint.put",
 }
 
 

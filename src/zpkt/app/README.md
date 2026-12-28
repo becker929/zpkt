@@ -78,7 +78,7 @@ a command without a line there cannot be registered. The checks, in order:
 - **who** must be one of the seven.
 - **The agent rule.** An agent may read and make pages. A `move` from an agent needs `approval: "user"` (you said
   so), and the API never takes that word from an agent, so no call of an agent's moves Live. For a change it
-  suggests, it makes a page with compare states (Pages, below); the press is yours. A move that does carry your
+  suggests, it makes a page with compare options (Pages, below); the press is yours. A move that does carry your
   word always has a group, and the first change of a group saves a checkpoint first, so one undo takes the group
   back.
 - **The one move an agent makes itself: `live.change`** (Anthony, 26 November 2026: values and devices, "act, then
@@ -92,7 +92,7 @@ a command without a line there cannot be registered. The checks, in order:
   word (`approval`), still as `agent`. It is in the next section too ("A batch that waits for your tap").
 - **The lab** (Anthony, 30 November 2026: "Yes on permissions"). On a set whose name starts with `lab_`, and only
   there, an agent may run the lab's jobs on its own (`effects.LAB_MAY`: `live.run`, `live.open_set`,
-  `live.set_tempo`, `live.transport`, `live.render_loop`, `live.save_set`, `state.put`). `live.save_set` (1 December
+  `live.set_tempo`, `live.transport`, `live.render_loop`, `live.save_set`, `checkpoint.put`). `live.save_set` (1 December
   2026) saves a lab set only, so the lab can edit the file offline (a Serum 2 preset, a plugin's knobs) and open it again. The call names the set (`expect_set`, or
   `name` to open one), and inside the lock the bus asks Live that this exact set is open: an untitled set or any
   other is refused. Opening a lab set throws away the lab set it leaves and saves any other. Logged as `agent`;
@@ -454,7 +454,7 @@ makes pages (`zpkt page make`), may send `live.change`, and its other changes to
 
 There is no Options tab and no list of rendered Versions any more (Anthony: "we don't want grid search"). Live's
 output streams to the browser (Listen), so two settings are compared by switching Live itself while it plays:
-compare states on a Page (Pages, Compare). The `options.*` commands, `/api/options` and the agent's
+compare options on a Page (Pages, Compare). The `options.*` commands, `/api/options` and the agent's
 `propose_option` are gone, and with them `approval: "option:<id>"` and `ZPKT_OPTION`.
 
 What is left is the queue itself, `renderqueue.py`: one request file per batch in a folder. It came from
@@ -473,7 +473,7 @@ It reads raw MIDI through mido (`uv sync --extra midi`), asks `zpkt.app.minilab.
 the answer to the bus as `who = "minilab"`, so history, undo and the change stream cover it like the web. It sends
 SysEx back: the display, the pad LEDs and the knob rings.
 
-- **The map** is data in `minilab/table.py` (`MINILAB_MAP`). Pickup, the pages, compare states and the steps layer are
+- **The map** is data in `minilab/table.py` (`MINILAB_MAP`). Pickup, the pages, compare options and the steps layer are
   in `zpkt.ableton_live.inlive.minilab`, the same file the pager loads in Live, so there is one copy of the rules. The
   pager's own `HARDWARE` table is still in `contrib/mixdesk/pagercore.py`. The map is DESIGN 3b:
   Shift layer, octave buttons for pages (Shift: loop window), the data knob (turn for focus, push to reset, Shift to
@@ -601,7 +601,7 @@ pages (`contrib/mixdesk/desk.json`) and a page made from a sentence.
   fit (a phone), the rows and blocks with nothing mapped are left out (`.lean`), so a page's knobs, pads and
   faders share one screen whenever they can. Only if that does not fit either it shows one face at a time: the
   knobs over pads 1 to 4, or the faders over pads 5 to 8, with a
-  two-key switch in the paging row. A page with compare states opens on the face with its pads.
+  two-key switch in the paging row. A page with compare options opens on the face with its pads.
 - **Lists that can grow are paged, never scrolled.** History shows as many rows as its box holds, newest first,
   with "newer" and "older" under it ("1–8 / 43"); a new change brings the newest rows back. The list of Pages in
   the side column shows the part with the page in view and has its own before and after. More than two soloed or
@@ -684,7 +684,7 @@ pages (`contrib/mixdesk/desk.json`) and a page made from a sentence.
 
 ### Compare
 
-A Page can carry compare states: 2 to 8 named settings of the same controls, to switch between while Live plays and
+A Page can carry compare options: 2 to 8 named settings of the same controls, to switch between while Live plays and
 Listen is on. This is how alternatives are tried; there is no other feature for it.
 
 ```json
@@ -697,31 +697,31 @@ Listen is on. This is how alternatives are tried; there is no other feature for 
 ```
 
 - **A write** is `{target, to}`: a state key and the raw value, as `desk.state` gives it (`r`). A target need not be
-  a control of the page. A state that names no writes, or leaves a target out, takes the value that target had
+  a control of the page. An option that names no writes, or leaves a target out, takes the value that target had
   when the page was first made. The app keeps those values in the saved page (`compare.baseline`, with each
   target's range in `compare.ranges`), across every later version of the page, so there is always a way back.
-- **The linter** checks the targets and the raw ranges against the open set like any control: 2 to 8 states, names
+- **The linter** checks the targets and the raw ranges against the open set like any control: 2 to 8 options (`states` in the spec), names
   of at most 10 characters and no two alike, at most 24 values, a switch or a list on a whole number, no two
-  states with the same values. A state that leaves a target out is an error only when no value of it was kept.
-- **One pad per state**, in the pads row of the map: the last pads, in order (three states are pads 6, 7 and 8), on
+  options with the same values. An option that leaves a target out is an error only when no value of it was kept.
+- **One pad per option**, in the pads row of the map: the last pads, in order (three options are pads 6, 7 and 8), on
   every MiniLab page of the Page. The page's switches take the pads before them. The pads of the set stand on one
   rail and each has a small lamp. On a phone the pads are scrolled into sight when the page opens.
-- **A press** (`page.compare {id, state}`) writes every value of the state in one call to Live, as one move by
+- **A press** (`page.compare {id, state}`) writes every value of the option in one call to Live, as one move by
   `you`: one History row ("Kick, as it is → hotter, 2 controls") and one undo. The page lights the pad and moves
   the knobs for those targets on the press, before Live answers, by the same path as a dragged knob.
 - **The lit pad is derived, never stored.** A pad is lit exactly when every one of its targets holds its value: a
   switch or a list exactly, a continuous value within a thousandth of its range (`zpkt.ableton_live.page.lit`; the page
   and the pager hold the same rule). Turn one of those knobs and no pad is lit; turn it back and it is lit again.
-- **The MiniLab.** While such a page is armed, its state pads (both banks) do not arm pages: the pager reports the
+- **The MiniLab.** While such a page is armed, its option pads (both banks) do not arm pages: the pager reports the
   press (`{"t": "pad"}`), the app does the same `page.compare` as `minilab`, and the pager lights the pad of the
-  state that is on from Live's own values. The other pads arm their pages as always, and so does the big encoder.
+  option that is on from Live's own values. The other pads arm their pages as always, and so does the big encoder.
   With the MIDI adapter the map sends `page.compare` itself and the LEDs are SysEx. Tested on the fake controller
   only: whether the pad's light shows on the real MiniLab 3 is not known.
 - **An agent** makes such a page with `make_page`, and changes one it made by sending the whole spec again with its
   `id`: the saved page is written over, and where it is on the desk it is redrawn in place (the MiniLab pages keep their
   files and their place, the pager loads once, the desk stays on the page it was on). No value of the mix moves and
   no History row is written: `page.compare` is a move, so an agent cannot press. `desk.state` says, for each such
-  page on the desk, its states and which is on.
+  page on the desk, its options and which is on.
 
 `tests/ableton_live/test_page.py` holds the model and the linter, `tests/app/test_compare.py` the press, the undo, the
 derived state, the agent's make and update and the fake MiniLab's pad, and `tests/app/test_compare_page.py` the
@@ -1171,7 +1171,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   measurement, bounce audio and measure it (`bounce_audio` and `measure_audio`, next), change Live (`change_live`, the command `live.change`: a batch of value and device steps in one
   call, above), and propose a change that waits for my tap (`propose_live`, the commands `live.propose.check` and
   `live.propose`: a batch that may remove a device, make a track or run code, above). It cannot organize pages: order and archive are the person's. When I want to try an alternative it makes
-  a page with compare states, or changes the one it made (Pages, Compare), and links to it.
+  a page with compare options, or changes the one it made (Pages, Compare), and links to it.
   They are app commands behind a small MCP server (`python -m zpkt.app.ask.mcp`) that calls
   `POST /app/ask/api/tool` with the session's token. The bus tags them `agent` and groups them by session. Only
   `change_live` moves Live on the agent's own word, `propose_live` moves it after my tap, an ability
@@ -1225,7 +1225,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
 - **Live only through the app.** Ask's agents have a shell, and `ZPKT_AGENT=1` is set in it. With that set, every
   `zpkt ableton_live` command that changes Live stops before it does anything and names `change_live` and
   `propose_live`:
-  `exec` of code that is not certainly a read, `state put`, `device load`, `sound-test`, `open`, `save`, `export`,
+  `exec` of code that is not certainly a read, `checkpoint put`, `device load`, `sound-test`, `open`, `save`, `export`,
   `modals --reap`, `rig reset`, `rig output NAME`, with or without `--direct` or `ZPKT_LIVE_VIA=direct`
   (`zpkt.ableton_live.cli_options.agent_stop`; `tests/app/test_agent_shell_guard.py`). Reads still run. This is a guard
   against accidents, not a security boundary: an agent with a shell can unset the variable, write its own socket
@@ -1255,7 +1255,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
 - **What the page draws.** A `compacted` event is a quiet divider, "Earlier conversation summarised", that opens to
   the summary. A link to `/app/#page=<id>` is a card: the saved Page's title (`GET /api/pages`; the link's words
   until it answers, or when there is no such page), a small still map of the MiniLab (the slots the
-  page uses are lit, the pads of its compare states too, the rest grey; it asks `page.layout`), and "Open on the Desk". With no such page it is the
+  page uses are lit, the pads of its compare options too, the rest grey; it asks `page.layout`), and "Open on the Desk". With no such page it is the
   title alone. An `audio` block is a player. An old `zpkt-surface` block or `surface` event is a stub that says to
   ask for a page; the rendered files of its A/B are plain players.
 - **Also ported.** The work view, the failure budget (it stops a run that keeps failing), project notes read to the
