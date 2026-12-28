@@ -35,8 +35,7 @@ def track(ident, name, *, tag="AudioTrack", group=-1, out="AudioOut/Main", clips
 
 def a_set(*tracks):
     return ET.fromstring(
-        f"<Ableton><LiveSet><Tracks>{''.join(tracks)}{track(90, 'A', tag='ReturnTrack')}</Tracks>"
-        '<Scenes><Scene Id="0" /></Scenes></LiveSet></Ableton>'
+        f"<Ableton><LiveSet><Tracks>{''.join(tracks)}{track(90, 'A', tag='ReturnTrack')}</Tracks></LiveSet></Ableton>"
     )
 
 
@@ -62,6 +61,10 @@ def test_sets_that_live_saved_and_sound_ones_have_none():
         ([GROUPED[0], GROUPED[2], GROUPED[1]], "in: is in group 1, and does not stand among that group's tracks"),
         ([track(1, "t"), track(1, "u")], "2 tracks have the number 1"),
         ([track(1, "t", sends=2)], "t: has 2 sends, and the set has 1 returns"),
+        (
+            [track(1, "t"), track(2, "u").replace("</ClipSlotList>", '<ClipSlot Id="1" /></ClipSlotList>')],
+            "u: has 2 clip slots (MainSequencer), and the set's tracks have 1",
+        ),
         ([track(1, "t", out="AudioOut/Track.7/TrackIn")], "t: AudioOut/Track.7/TrackIn names a track the set has not"),
         (
             [track(1, "t", out="AudioOut/Track.1/DeviceIn.0.R0,ChainIn", devices='<Limiter Id="0" />')],
@@ -120,4 +123,5 @@ def test_the_top_of_the_newest_crash_report(tmp_path, monkeypatch):
     assert shown[0] == "Live-2.ips: Live 12, 2026-12-28 11:30:00"
     assert "EXC_BAD_ACCESS SIGSEGV" in shown and "thread 1 Main" in shown
     assert shown[-2:] == ["  Live  load()", "  Some Plugin  0xff"]
-    assert CliRunner().invoke(app, ["als", "crash", "--all"]).stdout.split() == ["Live-2.ips", "Live-1.ips"]
+    every = CliRunner().invoke(app, ["als", "crash", "--all"]).stdout.splitlines()
+    assert every == [f"Live-{n}.ips: 12, Live load() < Some Plugin 0xff" for n in (2, 1)]  # the same place both times

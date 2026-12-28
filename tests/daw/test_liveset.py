@@ -455,3 +455,20 @@ def test_a_note_ends_where_the_next_one_of_its_pitch_starts(tmp_path: Path) -> N
     back = importer.from_als(made["set"], tmp_path / "back")
     assert [n[:3] for n in back.track("mi")["clips"][1]["notes"]] == [[60, 0, 1], [64, 0, 2], [60, 1, 1]]  # type: ignore[typeddict-item]
     assert liveset.verify(project, made["set"], left=made["left"])["differences"] == []
+
+
+def test_a_new_track_has_as_many_clip_slots_as_the_sets_tracks_whatever_its_scenes(tmp_path: Path) -> None:
+    """HW003 as Live saved it has eight scenes and nine clip slots on every track. For a few hours on 28 December 2026
+    a new track was cut down to eight."""
+    source, _wav = a_set(tmp_path)
+
+    def eight(root: ET.Element) -> None:
+        live = root.find("LiveSet")
+        assert live is not None
+        live.append(ET.fromstring("<Scenes>" + "".join(f'<Scene Id="{i}" />' for i in range(8)) + "</Scenes>"))
+
+    changed(source, eight)
+    project = importer.from_als(source, tmp_path / "proj")
+    edits.keep(project, ["+track Lead2 midi", "Lead2: notes 0 2 48@0+1", "+track New audio"])
+    root = written(project, tmp_path / "out.als")
+    assert {len(row) for row in root.iter("ClipSlotList")} == {9}

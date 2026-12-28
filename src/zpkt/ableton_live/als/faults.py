@@ -68,12 +68,24 @@ def new_faults(before: list[str], after: list[str]) -> list[str]:
     return list((collections.Counter(after) - collections.Counter(before)).elements())
 
 
+def slots(live: ET.Element) -> int | None:
+    """How many clip slots a track of this set has: as many as most of its tracks have, which is not always the number
+    of scenes (HW003, saved by Live 12.4.16, has eight scenes, and nine slots on every track). None: no telling."""
+    rows = [
+        len(row)
+        for track in _kids(live, "Tracks")
+        for part in SEQUENCERS
+        if (row := track.find(f"DeviceChain/{part}/ClipSlotList")) is not None and len(row)
+    ]
+    return collections.Counter(rows).most_common(1)[0][0] if rows else None
+
+
 def _tracks(live: ET.Element, tracks: list[ET.Element]) -> list[str]:
     out = []
     ids = collections.Counter(t.get("Id") for t in tracks)
     out += [f"{n} tracks have the number {ident}" for ident, n in ids.items() if n > 1]
     returns = sum(t.tag == "ReturnTrack" for t in tracks)
-    scenes = None if live.find("Scenes") is None else len(_kids(live, "Scenes"))
+    usual = slots(live)
     open_groups: list[str] = []  # the groups a track here can be in: the last one opened and those around it
     for t in tracks:
         name, group = track_name(t), _v(t, "TrackGroupId", "-1")
@@ -88,10 +100,10 @@ def _tracks(live: ET.Element, tracks: list[ET.Element]) -> list[str]:
         sends = t.find("DeviceChain/Mixer/Sends")
         if sends is not None and len(sends) != returns:
             out.append(f"{name}: has {len(sends)} sends, and the set has {returns} returns")
-        for part in SEQUENCERS if scenes is not None else ():
-            slots = t.find(f"DeviceChain/{part}/ClipSlotList")
-            if slots is not None and len(slots) != scenes:
-                out.append(f"{name}: has {len(slots)} clip slots ({part}), and the set has {scenes} scenes")
+        for part in SEQUENCERS:
+            row = t.find(f"DeviceChain/{part}/ClipSlotList")
+            if row is not None and len(row) not in (0, usual):
+                out.append(f"{name}: has {len(row)} clip slots ({part}), and the set's tracks have {usual}")
     return out
 
 
