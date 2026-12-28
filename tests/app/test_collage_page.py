@@ -144,7 +144,7 @@ def test_a_tray_sound_is_placed_by_two_taps_and_a_clip_in_the_way_is_refused(bro
     beat_px = lane["width"] / 64
     pg.mouse.click(lane["x"] + beat_px * 4.1, lane["y"] + lane["height"] / 2)  # beat snap: beat 4
     assert wait_for(lambda: clips(coll, fills[0]) == [4.0])
-    assert coll.desk.history.view()["entries"][-1]["words"] == "Placed Metal hit on Fills at bar 2.1"
+    assert wait_for(lambda: coll.desk.history.view()["entries"][-1]["words"] == "Placed Metal hit on Fills at bar 2.1")
     # a beat earlier: the hit is longer than a beat, so the clip is in the way: refused (409), nothing cut, and the
     # other Fills lanes are offered
     pg.mouse.click(lane["x"] + beat_px * 3.1, lane["y"] + lane["height"] / 2)
