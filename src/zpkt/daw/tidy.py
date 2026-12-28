@@ -1,7 +1,7 @@
 """Keeping a project's folder from growing without end.
 
     tidy.tidy(project)            # what runs left behind: old patch folders, old references, the oldest of the cache
-    tidy.trim_cache(project)      # only the cache, down to its budget; the CLI does this after every render
+    tidy.trim(project)            # only the caches, down to their budgets; done after every render
 
 A song-length array is 46 MB and a cold render makes thirty of them, so a night of renders is tens of GB. What goes:
 
@@ -16,6 +16,7 @@ A song-length array is 46 MB and a cold render makes thirty of them, so a night 
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,13 @@ CACHE_GB = 12.0
 
 def size(folder: Path) -> int:
     return sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()) if folder.is_dir() else 0
+
+
+def trim(project: Project) -> None:
+    """Bring the project's cache and the fast folder under their budgets. That takes a while where a cache is large or
+    its disk is slow: while plug-ins are kept open it waits until nobody does (`keep.Prover`)."""
+    trim_cache(project)
+    trim_fast()
 
 
 def trim_cache(project: Project, budget_gb: float = CACHE_GB) -> int:
@@ -50,10 +58,8 @@ def _trim(caches: list[Path], budget_gb: float) -> int:
     # The file not used for the longest goes first, whoever made it (a file's time is set anew each time it is
     # read). Live's files used to outrank ours; then a cache full of Live's old variants deleted everything the
     # renderer made the moment it was written, and every render of ours began from nothing.
-    files = sorted(
-        ((f.stat().st_mtime, f.stat().st_size, f) for c in caches if c.is_dir() for f in c.iterdir() if f.is_file()),
-        key=lambda x: x[0],
-    )
+    seen = [(f.stat(), Path(f)) for c in caches if c.is_dir() for f in os.scandir(c) if f.is_file()]
+    files = sorted((what.st_mtime, what.st_size, f) for what, f in seen)
     total, freed = sum(n for _t, n, _f in files), 0
     for _t, n, f in files:
         if total - freed <= budget_gb * 1e9:

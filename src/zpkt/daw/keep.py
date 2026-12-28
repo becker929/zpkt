@@ -397,10 +397,11 @@ class Prover:
         self._thread = self._render = None
 
     def prove(
-        self, make: Callable[[], render.Render], run: Callable[[render.Render], object], say: Callable[[str], None]
-    ) -> None:
+        self, make: Callable[[], render.Render], run: Callable[[render.Render], object], say: Callable[[str], None],
+        last: Callable[[], object] = lambda: None,
+    ) -> None:  # fmt: skip
         """Once it has been quiet for `PAUSE_S`: `run` the render that `make` answers, and `say` how far off the quick
-        one was."""
+        one was. `last` is done when all of that is, if nothing else was asked for meanwhile."""
         self.make_way()
         enough = self._enough = threading.Event()
 
@@ -423,6 +424,7 @@ class Prover:
             if _house is not None:
                 count = _house.warm(exact, enough)
                 if not enough.is_set():
+                    last()
                     say(f"warm: every plug-in has heard the song ({count} chains just now)")
 
         self._thread = threading.Thread(target=work, name="daw-prover", daemon=True)

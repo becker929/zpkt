@@ -404,7 +404,7 @@ def _render(args: argparse.Namespace) -> int:
                 run.result(proven=[{k: v for k, v in row.items() if k != "devices"} for row in render.proven])
                 measure()
 
-            keep.prover.prove(exact, prove, keep.say)
+            keep.prover.prove(exact, prove, keep.say, lambda: tidy.trim(project))
         if not done["exact"] and not quick:
             run.log("quick: an edit was joined to the sound of before; --exact renders the same whole")
         c, s = done["counts"], done["spent"]
@@ -419,8 +419,8 @@ def _render(args: argparse.Namespace) -> int:
             )
         if args.fresh:
             render.discard()  # a fresh run's audio will never be asked for again
-        tidy.trim_cache(project)
-        tidy.trim_fast()
+        if not quick:
+            tidy.trim(project)
     if args.as_json:
         print(json.dumps(answer, indent=1))
     return 0
