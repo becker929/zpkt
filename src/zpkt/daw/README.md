@@ -668,8 +668,8 @@ songs are still rendered on the Mac.
 ## Plug-ins kept open between edits (`keep.py`, `kept.py`)
 
 `zpkt daw keep` is a process that stays: the keeper. `zpkt daw render` starts it by itself, hands its work to it and
-prints what it says. Every plug-in stays open there, up to 64 of them. A plug-in then renders only the part of the song
-that an edit changed. The jobs, the cache and the files are the same as without it. The keeper ends after 20 minutes
+prints what it says. Every plug-in stays open there, up to 64 of them and as far as memory goes. A plug-in then renders
+only the part of the song that an edit changed. The jobs, the cache and the files are the same as without it. The keeper ends after 20 minutes
 without a render, or with `zpkt daw keep --stop`. It writes what it does to `keep.log` in zpkt's data folder. After a
 pull the next render starts a new one. `zpkt daw keep` in a terminal does the same in sight, until ctrl-C.
 
@@ -687,6 +687,9 @@ How one plug-in works:
   from the plug-in as it was opened, and nothing is opened twice.
 - **It leaves marks.** Every 8 seconds of song a copy stops and waits. It holds the plug-in as it stands there, with
   its tails and envelopes. Slow plug-ins get twice as many marks, fast ones half as many.
+- **Marks go by the memory that is there.** Each is a process of 2 to 25 MB. Half of what nobody uses is for them,
+  and a sixteenth of the machine's memory is left alone. Where memory is short, every second mark goes.
+- **It holds the song twice.** Once as it goes in, once as it comes out. Room to play into is there only meanwhile.
 - **An edit starts at the last mark before it.** It ends where the new sound has been the old one again for a second.
 - **A change of everything is cut into one stretch a core.** The first render and a fader before the plug-in are
   such changes. Each stretch plays on into the next one until both are the same for a second.

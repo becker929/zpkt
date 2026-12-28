@@ -15,7 +15,7 @@ heard (zpkt.daw.first), with how far that sound is from the song's own there, an
 Other work on the computer slows an edit down. So a yardstick is taken before each step (scripts/yardstick.py), and the
 table has what the song would have taken on a free computer: a rough span.
 
-The first edit moves the track's clip by a hair and copies it to the middle of the song. So no edit after it can be
+With `--kept` the song is rendered as it is first, so that its plug-ins are open. The first edit moves the track's clip by a hair and copies it to the middle of the song. So no edit after it can be
 in the cache. The cuts are made where notes play. At the end the song is rendered once from nothing and compared.
 """
 
@@ -38,6 +38,11 @@ import soundfile as sf
 from yardstick import Taken, Yard
 
 from zpkt.daw import edits, keep, render, runs
+
+try:
+    from zpkt.daw import memory
+except ImportError:  # a checkout from before it was looked at
+    memory = None  # type: ignore[assignment]
 
 ZPKT = [".venv/bin/zpkt", "daw"]
 
@@ -91,7 +96,8 @@ class Keeper:
         ran = subprocess.run(["ps", "-A", "-o", "pgid=,rss="], capture_output=True, text=True, check=False)
         rows = [[int(word) for word in line.split()] for line in ran.stdout.splitlines()]
         sizes = [size for group, size in rows if group == self._process.pid]
-        return f"the keeper has {len(sizes)} processes, {sum(sizes) / 2**20:.1f} GB at most"
+        free = f"; {memory.unused() / 2**30:.1f} GB of the computer's are unused" if memory else ""
+        return f"the keeper has {len(sizes)} processes, {sum(sizes) / 2**20:.1f} GB at most{free}"
 
     def close(self) -> None:
         self._process.send_signal(signal.SIGTERM)
@@ -150,6 +156,11 @@ def main() -> None:
     keeper = Keeper() if args.kept else None
     quick = f"{tempfile.mkdtemp()}/quick.wav"  # the last quick render as it was answered: proving it replaces it
     try:
+        if keeper:  # as somebody has it who has rendered the song before
+            as_is = ["--variant", "; ".join(made)] if made else []
+            subprocess.run([*ZPKT, "render", args.song, *args.flags, *as_is], check=True, stdout=subprocess.DEVNULL)
+            keeper.wait("warm:", "the quick render could not")
+            print(keeper.uses(), flush=True)
         hair = random.randint(1, 4000) / 65536
         hear(
             "first edit", f"{track}: move {start:g} {end:g} to {start + hair:.6f}",
