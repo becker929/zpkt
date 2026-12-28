@@ -3,6 +3,9 @@
 My own setup around the core. These parts run on my Mac every day, but they are tied to my
 site, my accounts and my rig. They are here to read and borrow from, not to install as they are.
 
+My own guidance for agents is [`guidance.md`](guidance.md): on my Mac they work only in `zpkt daw`. It is no rule of
+zpkt's. `make local-guidance FROM=contrib/guidance.md` turns it on for one checkout.
+
 | Folder | What it is | Tied to |
 |---|---|---|
 | [`harness/`](harness/) | The Mac end of my phone: Gemini CLI sessions, the HW002 lab, the artist agent's API, behind a password on my tailnet. | anthonybecker.me, Keychain secrets, Hammerspoon |

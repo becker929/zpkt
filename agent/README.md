@@ -1,5 +1,8 @@
 # agent
 
+These skills are for work in Ableton Live. For work in `zpkt daw`, an agent needs no skill:
+[`docs/agent-quickstart.md`](../docs/agent-quickstart.md) and `zpkt daw --help` are enough.
+
 What an agent needs to drive Ableton Live through [`zpkt ableton_live`](../src/zpkt/ableton_live/) without wrecking the set.
 These are plain Markdown skills with a few helper scripts. They were written for Claude Code and
 work with any agent that can read a file and run a shell command.
@@ -42,7 +45,11 @@ clone.
 
 ## Rules for agents in this repo
 
-[`AGENTS.md`](../AGENTS.md) holds the repo's standing rules. The other skill in `.claude/skills/`
+[`AGENTS.md`](../AGENTS.md) holds the repo's standing rules. Guidance of your own goes in a file that git ignores, and
+Claude Code and Gemini CLI both load it. Write it anywhere in the repo, then run
+`make local-guidance FROM=path/to/file.md`. [`contrib/guidance.md`](../contrib/guidance.md) is mine.
+
+ The other skill in `.claude/skills/`
 (`learn-tutorial`) is my own and assumes my setup. The skills that taught `zpkt ableton_live plan` (`render-plan`, `plan-cache`,
 `ab-1bar`) were archived with it on 24 November 2026.
 

@@ -1,18 +1,18 @@
 # Contributing
 
 zpkt is the system I make my own tracks with, so it moves in whatever direction a track needs.
-Bug reports and small fixes to `zpkt ableton_live`, `zpkt audio` and `agent` are welcome. For anything larger,
+Bug reports and small fixes to `zpkt daw`, `zpkt ableton_live`, `zpkt audio` and `agent` are welcome. For anything larger,
 open an issue first.
 
 ## Setup
 
 ```bash
 make setup    # each core part's environment, and the Live Remote Script
-make test     # zpkt.ableton_live, zpkt.audio, zpkt.app
+make test     # zpkt.daw, zpkt.ableton_live, zpkt.audio, zpkt.app
 ```
 
-The core (`zpkt.ableton_live`, `zpkt.audio`) is one uv project with one lockfile at the repo root:
-`uv run --all-extras pytest tests/ableton_live` runs one half. contrib parts with their own pyproject run from their folder.
+The core (`src/zpkt/`) is one uv project with one lockfile at the repo root:
+`uv run --all-extras pytest tests/ableton_live` runs one part. contrib parts with their own pyproject run from their folder.
 
 ## What a change needs
 
@@ -33,7 +33,8 @@ The core (`zpkt.ableton_live`, `zpkt.audio`) is one uv project with one lockfile
 
 ## Anything that touches Live
 
-Try it on a copy of a set. Keep each LOM call short, and read
+`zpkt daw` must not: no command of it opens Live by itself (`tests/daw/test_wall.py`). For the parts that do, try it on
+a copy of a set. Keep each LOM call short, and read
 `agent/skills/ableton-guide/SKILL.md` first: most ways of crashing Live are already listed there.
 
 Security reports: see [SECURITY.md](SECURITY.md).

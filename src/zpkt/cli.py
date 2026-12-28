@@ -1,5 +1,5 @@
-"""The `zpkt` command: `zpkt ableton_live ...` drives Ableton Live, `zpkt audio ...` measures renders, `zpkt app`
-starts the app.
+"""The `zpkt` command: `zpkt daw ...` is the DAW without a window, `zpkt ableton_live ...` drives Ableton Live,
+`zpkt audio ...` measures renders, `zpkt app` starts the app.
 
 `zpkt ableton_live ping` is short for `zpkt ableton_live ableton_live ping`: the commands that talk to the open set
 are a group of their own, named `ableton_live` too, and nobody should have to say it twice.
@@ -17,14 +17,17 @@ from zpkt.terminal import plain_help, use_plain_help
 
 USAGE = """usage: zpkt COMMAND [ARGS]...
 
-  ableton_live  drive Ableton Live
-  audio   measure renders: profiles, the corpus and the calibrated meters
-  app     the one interface: the mix desk and the /app/ shell, the only door to Live
-  page    make or check a page of controls (an agent hands the running app a spec)
-  build   build a song from a spec, as an agent, through the running app, and bounce it
-  daw     a DAW of our own, without a window: projects, plug-ins, parallel renders, Live only where needed
+Two ways to work on a song:
+  daw           a DAW of its own, without a window: projects, plug-ins, parallel renders, with Live closed
+  ableton_live  drive Ableton Live, in the set that is open
 
-`zpkt ableton_live --help` and `zpkt audio --help` list each one's commands."""
+For both:
+  audio         measure renders: profiles, the corpus and the calibrated meters
+  app           the one interface: the mix desk and the /app/ shell, the only door to Live
+  page          make or check a page of controls (an agent hands the running app a spec)
+  build         build a song from a spec, as an agent, through the running app, and bounce it
+
+`zpkt daw --help`, `zpkt ableton_live --help` and `zpkt audio --help` list each one's commands."""
 
 
 def live_args(args: list[str], commands: Collection[str], live_commands: Collection[str]) -> list[str]:
