@@ -8,13 +8,20 @@ position of every block. Audio Units run in pedalboard, which tells a plug-in no
 tempo-synced AU setting runs at the plug-in's own default tempo there (`transport` says which a device got). Every `run`
 answers audio as long as it was given, with the plug-in's own reported delay taken out, as Live's delay
 compensation does. `run_chain` is what a worker process runs: a stage's devices in order, from a file to a file.
+
+Opening is its own step (`open_chain`), so it can be done before the sound to run on is there: a plug-in costs
+half a second and more to open and nothing of that depends on its input. A chain's plug-ins are all loaded first,
+the main run loop turns once for all of them, and then each is run warm. Chains side by side (a rack's pads, a
+substitute's `parallel`) run in a thread each: a plug-in's own work holds no lock of Python's.
 """
 
 from __future__ import annotations
 
 import os
 import struct
+import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -123,6 +130,13 @@ class Hosted:
     def close(self) -> None:
         pass
 
+    def plugins(self) -> list[Hosted]:
+        """The plug-ins this holds that are loaded and not yet run warm (`settle`)."""
+        return []
+
+    def ready(self) -> None:
+        """What a plug-in still does after the main run loop has turned, before it can be run."""
+
     def __enter__(self) -> Hosted:
         return self
 
@@ -154,9 +168,15 @@ class HostedVst2(Hosted):
                 raise HostError(f"{self.name}: its saved parameters are not laid out as expected")
             for i, value in enumerate(struct.unpack(f"<{self.fx.params}f", state[at : at + 4 * self.fx.params])):
                 self.fx.set(i, value)
-        self.fx.idle(SETTLE_S)
-        self.delay = self.fx.latency_at(int(device.get("pdc_rate") or LIVE_DEVICE_RATE))
-        self.fx.process(frames=int(WARM_S * rate), playing=False)
+        self.pdc_rate = int(device.get("pdc_rate") or LIVE_DEVICE_RATE)
+        self.delay = 0
+
+    def plugins(self) -> list[Hosted]:
+        return [self]
+
+    def ready(self) -> None:
+        self.delay = self.fx.latency_at(self.pdc_rate)
+        self.fx.process(frames=int(WARM_S * self.rate), playing=False)
         self.fx.reset()
 
     def run(
@@ -191,8 +211,12 @@ class HostedVst3(Hosted):
         self.is_instrument = self.fx.is_instrument
         if state:
             self.fx.set_state(state)
-        self.fx.idle(SETTLE_S)
-        self.fx.process(frames=int(WARM_S * rate), playing=False)
+
+    def plugins(self) -> list[Hosted]:
+        return [self]
+
+    def ready(self) -> None:
+        self.fx.process(frames=int(WARM_S * self.rate), playing=False)
         self.fx.reset()
 
     def run(
@@ -287,9 +311,23 @@ class HostedRack(Hosted):
     is_instrument = True
 
     def __init__(self, device: dict[str, Any], blobs: Path, rate: int) -> None:
+        from zpkt.daw import drumrack
+
         self.rate, self.blobs = rate, blobs
         self.name = device["name"]
         self.settings = device["rack"]
+        self.opened = drumrack.open_pads(self.settings, blobs, rate)
+
+    def plugins(self) -> list[Hosted]:
+        from zpkt.daw import drumrack
+
+        return [plug for fx in drumrack.hosted(self.opened) for plug in fx.plugins()]
+
+    def close(self) -> None:
+        from zpkt.daw import drumrack
+
+        for fx in drumrack.hosted(self.opened):
+            fx.close()
 
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
@@ -297,7 +335,14 @@ class HostedRack(Hosted):
         from zpkt.daw import drumrack
 
         made = drumrack.render(
-            self.settings, notes, frames=frames, tempo=tempo, start_beat=start_beat, rate=self.rate, blobs=self.blobs
+            self.settings,
+            notes,
+            frames=frames,
+            tempo=tempo,
+            start_beat=start_beat,
+            rate=self.rate,
+            blobs=self.blobs,
+            opened=self.opened,
         )
         return _stereo(made, frames)
 
@@ -305,7 +350,7 @@ class HostedRack(Hosted):
 class HostedParallel(Hosted):
     """Chains side by side (a substitute's `parallel`): each is fed the same sound and their outputs are summed, as
     an Audio Effect Rack of Live's does it. Every plug-in's delay is taken out by its own host, so the chains
-    arrive together."""
+    arrive together. The chains run at once, a thread each."""
 
     transport = True
 
@@ -313,23 +358,75 @@ class HostedParallel(Hosted):
         self.rate, self.blobs = rate, blobs
         self.name = device["name"]
         self.chains = device["parallel"]
+        self.opened = [[load_device(inner, blobs, rate) for inner in chain] for chain in self.chains]
+
+    def plugins(self) -> list[Hosted]:
+        return [plug for chain in self.opened for fx in chain for plug in fx.plugins()]
+
+    def close(self) -> None:
+        for chain in self.opened:
+            for fx in chain:
+                fx.close()
 
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
     ) -> np.ndarray:
         fed = _stereo(audio if audio is not None else np.zeros((2, frames)), frames)
-        out = np.zeros((2, frames), dtype=np.float32)
-        for chain in self.chains:
+
+        def one(chain: list[Hosted]) -> np.ndarray:
             sound = fed
-            for inner in chain:
-                with open_device(inner, self.blobs, self.rate) as fx:
-                    sound = fx.run(sound, frames=frames, tempo=tempo, start_beat=start_beat)
-            out += _stereo(sound, frames)
+            for fx in chain:
+                sound = fx.run(sound, frames=frames, tempo=tempo, start_beat=start_beat)
+            return _stereo(sound, frames)
+
+        out = np.zeros((2, frames), dtype=np.float32)
+        for sound in together(one, self.opened):  # summed in the chains' own order, whichever was done first
+            out += sound
         return out
 
 
+def together(work: Any, items: Sequence[Any]) -> list[Any]:
+    """`work` of each item, all at once in a thread each, answered in the items' order."""
+    if len(items) < 2:
+        return [work(item) for item in items]
+    with ThreadPoolExecutor(len(items), thread_name_prefix="daw-chain") as pool:
+        return list(pool.map(work, items))
+
+
+def settle(opened: Sequence[Hosted]) -> None:
+    """Loaded devices made ready to run: the main run loop turns once for all their plug-ins (each takes its
+    state in there), then each is run warm. On the process's main thread."""
+    plugs = [plug for fx in opened for plug in fx.plugins()]
+    if plugs:
+        plugs[0].fx.idle(SETTLE_S)  # type: ignore[attr-defined]
+    for plug in plugs:
+        plug.ready()
+
+
 def open_device(device: dict[str, Any], blobs: Path, rate: int) -> Hosted:
-    """Open a project's plug-in device with the state the project holds for it."""
+    """Open a project's plug-in device with the state the project holds for it, ready to run."""
+    fx = load_device(device, blobs, rate)
+    settle([fx])
+    return fx
+
+
+def open_chain(devices: Sequence[dict[str, Any]], blobs: Path, rate: int) -> list[Hosted]:
+    """A stage's devices, all open and ready to run. Half a second of run loop serves them all: opened one after
+    the other, each waited that long by itself."""
+    opened: list[Hosted] = []
+    try:
+        for device in devices:
+            opened.append(load_device(device, blobs, rate))
+        settle(opened)
+    except BaseException:
+        for fx in opened:
+            fx.close()
+        raise
+    return opened
+
+
+def load_device(device: dict[str, Any], blobs: Path, rate: int) -> Hosted:
+    """A project's device loaded with its state, its plug-ins not yet ready to run (`settle`)."""
     if device.get("parallel") is not None:
         return HostedParallel(device, blobs, rate)
     if device.get("rack") is not None and device["kind"] == "live":
@@ -387,19 +484,23 @@ def play(
     return fx.run(audio, frames=frames, tempo=tempo, start_beat=start_beat, notes=notes)
 
 
-def run_chain(job: dict[str, Any]) -> dict[str, Any]:
+def run_chain(job: dict[str, Any], opened: Sequence[Hosted] | None = None) -> dict[str, Any]:
     """A stage, in a worker process: `devices` in order over the audio in `input` (a .npy, or None for an
     instrument fed `notes`), written to `output`. `keys` names the file a keyed device listens to, by its place in
-    `devices`. Answers what ran, for the render's record."""
-    import time
-
+    `devices`. `opened` is the devices open already (`open_chain`); without it they are opened and closed here.
+    Answers what ran and how long opening and each device took, for the render's record."""
     began = time.time()
     rate, frames = int(job["rate"]), int(job["frames"])
-    audio = read_audio(job["input"], frames) if job.get("input") else None
-    notes = job.get("notes") or ()
-    ran = []
-    for i, device in enumerate(job["devices"]):
-        with open_device(device, Path(job["blobs"]), rate) as fx:
+    own = opened is None
+    if opened is None:
+        opened = open_chain(job["devices"], Path(job["blobs"]), rate)
+    opening = time.time() - began
+    try:
+        audio = read_audio(job["input"], frames) if job.get("input") else None
+        notes = job.get("notes") or ()
+        ran = []
+        for i, (device, fx) in enumerate(zip(job["devices"], opened, strict=True)):
+            t0 = time.time()
             key = (job.get("keys") or {}).get(str(i))
             if key and isinstance(fx, HostedNative):
                 fx.key = read_audio(key, frames)
@@ -416,9 +517,20 @@ def run_chain(job: dict[str, Any]) -> dict[str, Any]:
             kind = (
                 "native" if isinstance(fx, HostedNative) else "rack" if isinstance(fx, HostedRack) else device["kind"]
             )
-            ran.append({"name": fx.name, "kind": kind, "transport": fx.transport})
+            ran.append(
+                {"name": fx.name, "kind": kind, "transport": fx.transport, "seconds": round(time.time() - t0, 3)}
+            )
+    finally:
+        if own:
+            for fx in opened:
+                fx.close()
     out = Path(job["output"])
     tmp = out.with_suffix(f".{os.getpid()}.tmp.npy")  # this worker's own: another run may be making the same sound
     np.save(tmp, _stereo(audio if audio is not None else np.zeros((2, frames)), frames))
     tmp.replace(out)
-    return {"output": str(out), "devices": ran, "seconds": round(time.time() - began, 3)}
+    return {
+        "output": str(out),
+        "devices": ran,
+        "opening": round(opening, 3),
+        "seconds": round(time.time() - began, 3),
+    }

@@ -35,7 +35,8 @@ zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, 
    The cache keeps 12 GB a project, giving up what was not used for the longest time (after every render; a
    `--fresh` run takes its own audio out again), a trip's folder is deleted when its audio has moved into the
    cache, and `zpkt daw clean` also drops old references. A night of cold renders had left 60 GB behind.
-   Jobs of ours run in parallel, one process per plug-in chain.
+   Jobs of ours run in parallel, one process per plug-in chain; each process opens its plug-ins when the render
+   starts, before its input is there (`workers.py`).
 4. **Live's stages** (`livepatch.py`) go out in as few trips as possible, because a trip costs about 20 s whatever
    it holds. One trip takes every Live stage whose input we have, and every stage whose input Live can make on the
    way: the stages are wired to each other inside one patch set (`lab_dawpatch_a.als` beside the source set). A
@@ -311,6 +312,36 @@ What drawn fades bought (HW002, nine tracks with them): Live is asked for 9 stag
 whole-song check went from 34 s (3.2 to build, 6.9 to open, 24.0 to export) to 29 s (2.6, 7.5, 18.6). Three buses
 are now ours end to end, so their stems need no Live at all, fresh: a riser 0.6 s, the transitions bus 4.5 s, the
 hats bus 7.1 s, where each was a trip of about 30 s.
+
+### Plug-in chains: where their time goes (HW003 drums with `--substitutes`, no Live at all)
+
+With its substitutes the whole song (132 s of audio) is 28 jobs, 5 of them plug-in chains with 12 plug-ins
+between them, and none goes to Live. Measured on this Mac (12 cores), an empty cache each time, 3 runs each
+(28 December 2026):
+
+| | Whole song, cold | |
+|---|---|---|
+| Before | 21.0 to 21.7 s | kick 9.9 s, kick group 6.7 s, Kick bus 1.9 s, Premaster 1.3 s, HW003 kick 0.6 s; all else 0.6 s |
+| A chain's plug-ins loaded together, a rack's pads and side-by-side chains in a thread each | 17.1 s | |
+| And every chain's plug-ins opened when the render starts | **13.8 to 14.0 s** | kick 5.5 s, kick group 5.4 s, the other three 0.6 s together |
+
+The sound is the same to the last bit: all 28 files of the cache, before and after.
+
+- **The chains were already a process each, and it did not help here.** The five chains hang on each other in one
+  line (kick, kick group, HW003 kick, Kick bus, Premaster), so no two were ever ready at the same time. A song with
+  plug-ins on tracks that do not feed each other does run them side by side, as many as there are cores less two.
+- **A third of the time was opening plug-ins**, not running them: 0.55 to 0.8 s each, 12 of them, most of it half
+  a second of main run loop that a plug-in is given to take its state in (`host.SETTLE_S`). Now a chain's plug-ins
+  are all loaded first and the run loop turns once for all of them (`host.open_chain`), and each chain's process
+  starts when the render does and has its plug-ins open by the time the chain before it is done
+  (`workers.Crew`). A render's log says for each chain how long opening took and which device ran longest.
+- **A rack's pads and a substitute's side-by-side chains run at once**, a thread each (a plug-in's work holds no
+  lock of Python's). The kick rack's two pads: 9.9 s to 7.9 s before the opening was moved out.
+- **What is left is plug-ins running**, one after the other on the same sound: FlexVerb 4.2 s for the song (31
+  times as fast as it plays), Dist COLDFIRE 1.0 to 3.1 s each of four. Not built: handing the sound from one
+  plug-in to the next a piece at a time, so that the plug-ins of a chain run at once. Here it would save about
+  2 s (the kick group's two COLDFIREs), and nothing where a device of Live's in our version stands between two
+  plug-ins: those work on the whole sound at once.
 
 ## Plug-in hosting
 
@@ -663,6 +694,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `edits` | edits to a project and the variants of a render |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `host`, `vst2`, `vst3` | plug-in hosting |
+| `workers` | a render's worker processes: each opens its chain's plug-ins before the chain's input is there |
 | `native` | Live's EQ Eight and Utility, and a Saturator that is all dry, as measured |
 | `lab` | asking Live how a device sounds: a set with a track a case, and the engine's version against it |
 | `returns` | how late Live plays a return that plays into a track: asking Live, keeping the answer |
