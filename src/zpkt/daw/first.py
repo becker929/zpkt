@@ -1,0 +1,420 @@
+"""The edited place first: what an edit sounds like there, before the song is rendered.
+
+    zpkt daw keep                                          # the plug-ins stay open: this needs them
+    zpkt daw render SONG --variant "kick: cut 64 65"       # says "first: ..." with a file of the bars around beat 64
+    zpkt daw render SONG --variant "..." --play            # and plays it (on a Mac)
+    zpkt daw render SONG --variant "..." --hear 128        # another place than the one that was edited
+
+A render answers when the whole song is made, and what an edit changes can go on to the song's end: a fader changes
+all of it, and Serum 2 plays every note after a new one a little differently. Who made the edit wants to hear one
+place. So that place is made first, from a bar before it (`stretch`), and only it:
+
+- **Where** it is comes from the project as it was rendered last and as it is now (`place`).
+- **Sums, faders, clips and devices of Live's** are worked out over the stretch alone, as a render does it
+  (`render.Render.worked_out`), from `LEAD_S` before it, so a filter has run in where listening starts.
+- **Each plug-in** goes on from the last mark before the edit (`kept.Seat.listen`): it stands there as it does when the
+  song plays through. Only a plug-in with no mark near starts `kept.RUN_IN_S` before it instead.
+- **In pieces.** The stretch is made in rounds, each a bit longer than the last, and a plug-in goes on in each where it
+  stopped. While the last plug-in makes one piece, the first makes the next. So the first piece is there soon.
+
+It is for listening: nothing of it goes into the cache, and the song is rendered afterwards as if it had never been.
+"""
+
+from __future__ import annotations
+
+import copy
+import shutil
+import subprocess
+import time
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
+from functools import partial
+from itertools import pairwise
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+from zpkt.daw import edits, host, kept
+from zpkt.daw.jobs import Job, OursJob
+from zpkt.daw.model import Clip, Project, Track
+
+if TYPE_CHECKING:
+    from zpkt.daw.keep import House
+    from zpkt.daw.render import Render
+
+LEAD_S = 2.0
+PIECE_S = 0.5  # of the first round, after the edit begins; each next one is twice as long
+BAR = 4.0  # beats
+MOST_BARS = 4  # of an edit are listened to, and one after it
+AHEAD = 512  # frames: more than any device of Live's looks ahead (its Compressor: 10 ms)
+SAME = 1e-6  # beats, or anything else that is a number
+
+
+class NotHere(RuntimeError):
+    """This place cannot be made ahead of the song. Says why."""
+
+
+# ---- where ------------------------------------------------------------------------------------------------------------
+
+
+@dataclass
+class Place:
+    """The beats that an edit changed. `everywhere`: it is heard in the whole song (a fader, a new device), and `begin`
+    is where what was drawn leaves its first value, or only where the track that has it first plays."""
+
+    begin: float
+    end: float
+    everywhere: bool = False
+
+
+def _alike(one: Any, other: Any) -> bool:
+    if isinstance(one, float | int) and isinstance(other, float | int):
+        return abs(one - other) < SAME
+    return bool(one == other)
+
+
+def _sounds_as(one: Clip | None, other: Clip | None) -> bool:
+    """Do two pieces of clips that lie on the same beats play the same?"""
+    if one is None or other is None:
+        return one is other
+    names = ({*one} | {*other}) - {"edge_in", "edge_out", "fade_in", "fade_out", "id", "name", "color"}
+    return all(_alike(one.get(name), other.get(name)) for name in names)
+
+
+def _clips(before: Sequence[Clip], after: Sequence[Clip], tempo: float) -> list[tuple[float, float]]:
+    """The beats on which two states of a track's audio clips do not play the same."""
+    before, after = [c for c in before if c not in after], [c for c in after if c not in before]
+    edges = sorted({edge for c in (*before, *after) for edge in (c["start"], c["end"])})
+    out = []
+    for a, b in pairwise(edges):
+        if b - a > SAME:
+            one, other = (
+                next((edits.part(c, a, b, tempo) for c in clips if c["start"] < b - SAME and c["end"] > a + SAME), None)
+                for clips in (before, after)
+            )
+            if not _sounds_as(one, other):
+                out.append((a, b))
+    return out
+
+
+def _notes(before: Sequence[Clip], after: Sequence[Clip]) -> list[tuple[float, float]]:
+    """The beats of the notes that only one of two states of a track plays."""
+    from zpkt.daw.render import expand_notes
+
+    def played(clips: Sequence[Clip]) -> set[tuple[float, ...]]:
+        end = max((c["end"] for c in clips), default=0.0)
+        return {tuple(round(value, 6) for value in note) for note in expand_notes(clips, 0.0, end)}
+
+    return [(note[1], note[1] + note[2]) for note in played(before) ^ played(after)]
+
+
+def _value(events: Sequence[Sequence[Any]], beat: float, after: bool) -> Any:
+    """What an envelope holds right after a beat, or right before it."""
+    past = [e for e in events if e[0] <= beat + SAME] if after else [e for e in events if e[0] < beat - SAME]
+    rest = events[len(past) :]
+    if not past or not rest:
+        return (past[-1] if past else rest[0])[1]
+    (t0, v0), (t1, v1) = past[-1], rest[0]
+    if isinstance(v0, bool) or not isinstance(v0, float | int) or t1 <= t0:
+        return v0
+    return v0 + (v1 - v0) * (beat - t0) / (t1 - t0)
+
+
+def _drawn(before: Sequence[Sequence[Any]], after: Sequence[Sequence[Any]], end: float) -> list[tuple[float, float]]:
+    """The beats on which two envelopes of one thing are apart."""
+    beats = sorted({0.0, end, *(float(e[0]) for e in (*before, *after) if 0 < e[0] < end)})
+    return [
+        (a, b)
+        for a, b in pairwise(beats)
+        if not _alike(_value(before, a, True), _value(after, a, True))
+        or not _alike(_value(before, b, False), _value(after, b, False))
+    ]
+
+
+def _envelopes(track: Track) -> dict[str, list[list[Any]]]:
+    """Every envelope of a track, by what it moves."""
+    out = {f"mixer {what}": events for what, events in (track.get("moves") or {}).items()}
+    out |= {f"send {what}": events for what, events in (track.get("send_moves") or {}).items()}
+    for k, device in enumerate(track["devices"]):
+        for move in device.get("moves") or []:
+            out[f"{k} {move.get('param')} {move['path']}"] = move["events"]
+        if device.get("switch"):
+            out[f"{k} switch"] = device["switch"]
+    return {what: events for what, events in out.items() if events}
+
+
+def _leaves(events: Sequence[Sequence[Any]]) -> float | None:
+    """The beat at which an envelope first leaves the value it starts with."""
+    held = [e for e in events if _alike(e[1], events[0][1])]
+    return None if len(held) == len(events) else next(float(e[0]) for e in events if not _alike(e[1], events[0][1]))
+
+
+def _rest(track: Track) -> dict[str, Any]:
+    """What else a track sounds by."""
+    held = {k: v for k, v in track.items() if k in ("group", "out", "volume", "pan", "on", "sends", "pre")}
+    drop = ("moves", "switch", "xml", "print", "drawn", "automated", "automation", "followed")
+    return {**held, "devices": [{k: v for k, v in d.items() if k not in drop} for d in track["devices"]]}
+
+
+def place(before: Project, after: Project) -> Place | None:
+    """Where the second state of a project sounds different from the first (None: nowhere)."""
+    end = max(before.end_beat(), after.end_beat())
+    was = {track["id"]: track for track in before.tracks}
+    spans, everywhere, begins = list[tuple[float, float]](), list[Track](), list[float]()
+    for track in after.tracks:
+        old = was.get(track["id"])
+        if old is None:
+            everywhere.append(track)
+            continue
+        audio, midi = (
+            [[c for c in t["clips"] if c["kind"] == kind] for t in (old, track)] for kind in ("audio", "midi")
+        )
+        spans += _clips(audio[0], audio[1], after.tempo)
+        if midi[0] != midi[1]:
+            spans += _notes(midi[0], midi[1])
+        one, other = _envelopes(old), _envelopes(track)
+        if {*one} != {*other} or _rest(old) != _rest(track):
+            everywhere.append(track)
+            begins += [beat for what in {*other} - {*one} if (beat := _leaves(other[what])) is not None]
+        for what in {*one} & {*other}:
+            spans += _drawn(one[what], other[what], end) if one[what] != other[what] else []
+    if everywhere:
+        begins += [a for a, _b in spans]
+        starts = [c["start"] for track in everywhere for c in track["clips"]]
+        return Place(min(begins or starts, default=0.0), end, everywhere=True)
+    return Place(min(a for a, _b in spans), max(b for _a, b in spans)) if spans else None
+
+
+def stretch(where: Place, hear: float | None = None) -> tuple[float, float, float]:
+    """What of the song to listen to: from which beat, where in it the edit begins, and until which beat. It starts one
+    to two bars before the edit, on a bar."""
+    begin = where.begin if hear is None else hear
+    long = min(max(where.end - begin, 0.0) if not where.everywhere else 2 * BAR, MOST_BARS * BAR)
+    return max(0.0, (begin // BAR - 1) * BAR), begin, begin + long + BAR
+
+
+# ---- the sound --------------------------------------------------------------------------------------------------------
+
+
+class First:
+    """Some beats of the song as a render would make it, ahead of the render."""
+
+    def __init__(
+        self, render: Render, house: House, goals: Sequence[str], beats: tuple[float, float, float],
+        everywhere: bool = False,
+    ) -> None:  # fmt: skip
+        """`beats`: a `stretch`. `everywhere`: the edit is heard before it too (`Place`)."""
+        self.render, self.house, self.goals, self.everywhere = render, house, list(goals), everywhere
+        begin, edit, end = beats
+        rate, spb = render.rate, 60.0 / render.tempo
+        first = max(0, round((begin - render.start) * spb * rate))
+        self.edit = max(first, round((edit - render.start) * spb * rate))
+        self.end = min(round((end - render.start) * spb * rate), render.frames)
+        self.first = first
+        self.begin = max(0, first - int(LEAD_S * rate)) // host.BLOCK * host.BLOCK  # where making it begins
+        self.beat = render.start + self.begin / rate / spb
+        if first >= self.end:
+            raise NotHere("the song ends before that place")
+        self.jobs = self._needed()
+        self._cached: dict[str, np.ndarray] = {}
+        self._opened: list[host.Hosted] = []
+        self._chains: dict[str, list[host.Hosted]] = {}
+        self._late: dict[str, int] = {}  # so many frames at the end of a job's sound are not made yet
+
+    def _needed(self) -> list[Job]:
+        """What has to be worked out, inputs before what hears them."""
+        from zpkt.daw.keep import keepable
+        from zpkt.daw.render import arithmetic
+
+        out, seen = list[Job](), set[str]()
+
+        def walk(fp: str) -> None:
+            if fp in seen or self.render.have(fp):
+                return
+            seen.add(fp)
+            job = self.render.jobs[fp]
+            for dep in job["deps"]:
+                walk(dep)
+            if job["kind"] == "live":
+                raise NotHere(f"{job['track_name']} has a stage that only Live can make")
+            if job["kind"] == "ours" and not arithmetic(job) and not keepable(job["devices"]):
+                raise NotHere(f"{job['track_name']} has a plug-in that cannot be kept open")
+            out.append(job)
+
+        for fp in self.goals:
+            walk(fp)
+        return out
+
+    def _open(self) -> None:
+        from zpkt.daw.render import arithmetic
+
+        blobs = self.render.project.dir / "blobs"
+        opened = {}
+        for chain in [job for job in self.jobs if job["kind"] == "ours" and not arithmetic(job)]:
+            opened[chain["fp"]] = self.house.open_chain(chain["devices"], blobs, self.render.rate)
+            self._opened += opened[chain["fp"]]
+        for job in self.jobs:
+            late = max((self._late.get(dep, 0) for dep in job["deps"]), default=0)
+            if job["kind"] == "ours" and job["fp"] in opened:
+                self._chains[job["fp"]], late = self._ahead(opened[job["fp"]], late, job)
+            self._late[job["fp"]] = late + AHEAD * (job["kind"] == "ours")
+
+    def _ahead(
+        self, chain: Sequence[host.Hosted], late: int, job: OursJob, inside: bool = False
+    ) -> tuple[list[host.Hosted], int]:
+        """A chain that is open, each plug-in in it as a `kept.Listening`, and how late its sound is."""
+        from zpkt.daw.keep import Lent
+
+        out, lag = list[host.Hosted](), 0
+        for fx in chain:
+            if isinstance(fx, Lent):
+                notes = job["notes"] if not out and not inside else ()
+                heed = self.begin if self.everywhere else self.first
+                fx = kept.Listening(
+                    fx.fx, fx.moves, 0 if inside else lag, notes, begin=self.begin, heed=heed,
+                    frames=self.render.frames, start_beat=self.render.start, late=late,
+                )  # fmt: skip
+                lag, late = lag + fx.delay, late + fx.delay + host.BLOCK
+            elif isinstance(fx, host.HostedParallel):
+                fx = copy.copy(fx)
+                made = [self._ahead(row, late, job, inside=True) for row in fx.opened]
+                fx.opened, late = [row for row, _late in made], max(late for _row, late in made)
+            elif isinstance(fx, host.HostedRack):
+                fx = copy.copy(fx)
+                fx.opened, late = self._pads(fx.opened, late, job)
+            else:
+                late += AHEAD
+            out.append(fx)
+        return out, late
+
+    def _pads(self, opened: list[dict[str, Any]], late: int, job: OursJob) -> tuple[list[dict[str, Any]], int]:
+        out, latest = [], late
+        for pad in opened:
+            rack, after = self._pads(pad["rack"], late, job) if pad["rack"] else (None, late)
+            devices, after = self._ahead(pad["devices"], after, job, inside=True)
+            out.append({"devices": devices, "rack": rack})
+            latest = max(latest, after)
+        return out, latest
+
+    def _slice(self, fp: str) -> np.ndarray:
+        """The stretch of a sound that is in the cache."""
+        if fp not in self._cached:
+            self._cached[fp] = np.asarray(self.render.piece(fp, self.begin, self._until), dtype=np.float32)
+        return self._cached[fp]
+
+    def _work(
+        self, job: Job, sound: dict[str, Future[np.ndarray]], before: Future[np.ndarray] | None, frames: int
+    ) -> np.ndarray:
+        """One job's sound, `frames` long from where making it begins."""
+
+        def load(fp: str) -> np.ndarray:
+            return sound[fp].result()[:, :frames] if fp in sound else self._slice(fp)[:, :frames]
+
+        if before is not None:
+            before.result()
+        if job["fp"] not in self._chains:
+            return self.render.worked_out(job, load, self.beat, frames)
+        assert job["kind"] == "ours"
+        audio = load(job["input"]) if job["input"] else None
+        gone = self.beat - self.render.start
+        notes = [[pitch, at - gone, long, velocity] for pitch, at, long, velocity in job["notes"]]
+        for k, (device, fx) in enumerate(zip(job["devices"], self._chains[job["fp"]], strict=True)):
+            key = job["keys"].get(str(k))
+            if key and isinstance(fx, host.HostedNative):
+                fx.key = load(key)
+            audio = host.play(
+                fx, device, audio, frames=frames, rate=self.render.rate, tempo=self.render.tempo, start_beat=self.beat,
+                notes=notes if not k else (),
+            )  # fmt: skip
+        assert audio is not None
+        return audio
+
+    def pieces(self) -> Iterator[list[np.ndarray]]:
+        """The stretch in pieces, one after another, each a list with a sound for every goal."""
+        rate = self.render.rate
+        try:
+            self._open()
+            late = max((self._late.get(fp, 0) for fp in self.goals), default=0)
+            ends, step = [min(self.edit + int(PIECE_S * rate), self.end)], int(PIECE_S * rate)
+            while ends[-1] < self.end:
+                step *= 2
+                ends.append(min(ends[-1] + step, self.end))
+            self._until = min(self.end + late, self.render.frames)
+            with ThreadPoolExecutor(64, thread_name_prefix="daw-first") as pool:
+                rounds, sound = list[dict[str, Future[np.ndarray]]](), dict[str, Future[np.ndarray]]()
+                for end in ends:
+                    frames = min(end + late, self._until) - self.begin
+                    before, sound = sound, {}
+                    for job in self.jobs:  # what it waits for has been handed to the pool before it
+                        work = partial(self._work, job, dict(sound), before.get(job["fp"]), frames)
+                        sound[job["fp"]] = pool.submit(work)
+                    rounds.append(sound)
+                at = self.first
+                for end, sound in zip(ends, rounds, strict=True):
+                    made = [sound[fp].result() if fp in sound else self._slice(fp) for fp in self.goals]
+                    yield [piece[:, at - self.begin : end - self.begin] for piece in made]
+                    at = end
+        finally:
+            for chain in self._chains.values():
+                _hush(chain)
+            for fx in self._opened:
+                fx.close()
+
+
+_last: dict[str, Project] = {}  # each project's state as it was rendered last in this process, by its folder
+_spot: dict[str, float] = {}  # and the beat that was listened to
+
+
+def hear(
+    render: Render, house: House, names: Sequence[str], at: float | None, say: Callable[[str], None],
+    play: bool = False, saved: Project | None = None,
+) -> None:  # fmt: skip
+    """Before `render` makes the song: a file with the edited place for each of these tracks, said and perhaps played.
+    `saved` is the project without its edits, for the first render that this process makes of it."""
+    began, project = time.perf_counter(), render.project
+    folder = str(project.dir)
+    before, _last[folder] = _last.get(folder, saved), project
+    where = place(before, project) if before is not None else None
+    if at is None and where is not None:
+        at = _spot.get(folder, where.begin) if where.everywhere else where.begin
+    if at is None:
+        return
+    _spot[folder] = at
+    goals = {name: fp for name in names if (fp := render.post(project.track(name)))}
+    beats = stretch(where or Place(at, at, everywhere=True), at)
+    try:
+        made = First(render, house, list(goals.values()), beats, everywhere=where is None or where.everywhere)
+        if not made.jobs and not play:
+            return  # the song itself is there as soon
+        pieces, soon = [], 0.0
+        for piece in made.pieces():
+            soon = soon or time.perf_counter() - began
+            pieces.append(piece)
+    except Exception as exc:  # whatever it is, the song is still to be made
+        why = exc if isinstance(exc, NotHere | host.HostError) else f"{type(exc).__name__}: {exc}"
+        say(f"the edited place does not come before the song: {why}")
+        return
+    took = time.perf_counter() - began
+    for k, name in enumerate(goals):
+        file = render.write_first(name, np.concatenate([piece[k] for piece in pieces], axis=1))
+        say(
+            f"first, beats {beats[0]:g} to {beats[2]:g} of {name}: {file} (in {took:.2f} s, its first piece in {soon:.2f} s)"
+        )
+        if play and not k:
+            _play(file)
+
+
+def _play(file: Path) -> None:
+    player = shutil.which("afplay")
+    if player:
+        subprocess.Popen([player, str(file)])
+
+
+def _hush(chain: Sequence[host.Hosted]) -> None:
+    for fx in chain:
+        if isinstance(fx, kept.Listening):
+            fx.close()
+        elif isinstance(fx, host.HostedParallel | host.HostedRack):
+            _hush(fx.inner())

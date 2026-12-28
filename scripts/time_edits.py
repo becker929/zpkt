@@ -9,7 +9,8 @@ too. The edits are variants, so the project stays as it is; its `renders` folder
 from the checkout to be timed (the script itself can lie in another one).
 
 With `--kept` each edit is given the time to be proved (zpkt.daw.keep) before the next one. The keeper says how far off
-the quick render was, and which plug-in was at fault.
+the quick render was, and which plug-in was at fault. Two times are taken of each edit: until the edited place can be
+heard (zpkt.daw.first), with how far that sound is from the song's own there, and until the song is done.
 
 The first edit moves the track's clip by a hair and copies it to the middle of the song. So no edit after it can be
 in the cache. The cuts are made where notes play. At the end the song is rendered once from nothing and compared.
@@ -32,7 +33,7 @@ import time
 import numpy as np
 import soundfile as sf
 
-from zpkt.daw import edits, render, runs
+from zpkt.daw import edits, keep, render, runs
 
 ZPKT = [".venv/bin/zpkt", "daw"]
 
@@ -47,6 +48,11 @@ def hits(song: str, track: str, made: list[str]) -> list[float]:
     return sorted(beats)
 
 
+def apart(right: np.ndarray, other: np.ndarray) -> str:
+    """How far a sound is from what it should be, against its level."""
+    return f"{10 * np.log10(np.mean((right - other) ** 2) / max(float(np.mean(right**2)), 1e-20) + 1e-30):.1f} dB"
+
+
 class Keeper:
     """`zpkt daw keep` while this script runs. What it prints is printed here."""
 
@@ -55,6 +61,8 @@ class Keeper:
         self._said: queue.Queue[str] = queue.Queue()
         threading.Thread(target=self._listen, daemon=True).start()
         self.wait("keeping plug-ins open")
+        if keep._last().exists():  # it opens the plug-ins of the last render first
+            self.wait("warm", "the quick render could not")
 
     def _listen(self) -> None:
         for line in self._process.stdout or []:
@@ -80,26 +88,34 @@ def main() -> None:
     p.add_argument("--knob", help="a plug-in's parameter to turn as well: <track>/<device>.param<N> (host.PARAMS)")
     p.add_argument("flags", nargs="*")
     args = p.parse_args()
-    track, made, took = args.track, list[str](), list[tuple[str, float]]()
+    track, made, took = args.track, list[str](), list[tuple[str, float | None, str, float]]()
 
     def hear(what: str, *lines: str, fresh: bool = False) -> str:
         made.extend(lines)
         more = ["--fresh"] if fresh else []
         began = time.perf_counter()
-        ran = subprocess.run(
-            [*ZPKT, "render", args.song, *args.flags, *more, "--variant", "; ".join(made)],
-            capture_output=True,
-            text=True,
-        )
-        seconds, said = time.perf_counter() - began, ran.stdout + ran.stderr
+        asked = [*ZPKT, "render", args.song, *args.flags, *more, "--variant", "; ".join(made)]
+        ran = subprocess.Popen(asked, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        said, sooner = "", None
+        for line in ran.stdout or []:
+            if " first, beats" in line or line.startswith("first, beats"):
+                sooner = sooner or time.perf_counter() - began
+            said += line
+        ran.wait()
+        seconds = time.perf_counter() - began
         print(f"== {what}: {seconds:.2f} s\n" + "\n".join(line[:900] for line in said.splitlines()), flush=True)
         if ran.returncode or " 0 plug-in chains ours" in said:
             sys.exit(f"{what}: it failed or no plug-in ran, so there is nothing to time")
-        took.append((what, seconds))
-        file = str(re.findall(r": (/.*\.wav)", said)[-1])
+        file, there = str(re.findall(r": (/.*\.wav)", said)[-1]), ""
         if keeper and not fresh:
             shutil.copy(file, quick)
-            keeper.wait("proved", "corrected", "the quick render could not")
+            keeper.wait("warm", "the quick render could not")
+        place = re.search(r"first, beats ([\d.]+) to .*?: (/.*?\.wav)", said)
+        if place:
+            heard, rate = sf.read(place[2])
+            at, whole = round(float(place[1]) * 60 / project.tempo * rate), sf.read(file)[0]
+            there = f"{apart(whole[at : at + len(heard) - rate // 50], heard[: len(heard) - rate // 50])}"
+        took.append((what, sooner, there, seconds))
         return file
 
     project = runs.find(args.song)
@@ -135,14 +151,15 @@ def main() -> None:
         if keeper:
             keeper.close()
 
-    def apart(file: str) -> str:
-        one, other = sf.read(whole)[0], sf.read(file)[0]
-        return f"{10 * np.log10(np.mean((one - other) ** 2) / np.mean(one**2) + 1e-30):.1f} dB"
-
-    print("\n".join(["", *(f"{seconds:6.2f} s  {what}" for what, seconds in took)]))
-    print(f"the last edit's file and a render from nothing are {apart(last)} apart")
+    print("\n the song   the place")
+    for what, sooner, there, seconds in took:
+        print(
+            f"{seconds:7.2f} s " + (f"{sooner:9.2f} s" if sooner else " " * 11) + f"  {what}" + (there and f", {there}")
+        )
+    right = sf.read(whole)[0]
+    print(f"the last edit's file and a render from nothing are {apart(right, sf.read(last)[0])} apart")
     if args.kept:
-        print(f"before it was proved: {apart(quick)}")
+        print(f"before it was proved: {apart(right, sf.read(quick)[0])}")
 
 
 if __name__ == "__main__":

@@ -33,12 +33,13 @@ import tempfile
 import threading
 import time
 import traceback
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from zpkt.daw import drumrack, host, kept, render, runs, workers
+from zpkt.daw.jobs import OursJob
 from zpkt.daw.model import Device, Move
 
 SEATS = 40  # so many plug-ins are kept open at most; the one not used for the longest is closed first
@@ -133,6 +134,25 @@ class Lent(host.Hosted):
         self.house.back(self.fx)
 
 
+def _count(devices: Sequence[Device]) -> int:
+    """How many plug-ins a chain has."""
+    count = 0
+    for device in devices:
+        inside = [d for chain in device.get("parallel") or [] for d in chain]
+        rack = device.get("rack")
+        inside += list(drumrack.devices(rack)) if rack else []
+        count += _count(inside) + (device["kind"] in KINDS)
+    return count
+
+
+def _lent(chain: Sequence[host.Hosted]) -> Iterator[Lent]:
+    """The kept plug-ins of a chain that is open."""
+    for fx in chain:
+        if isinstance(fx, Lent):
+            yield fx
+        yield from _lent(fx.inner())
+
+
 class House:
     """The plug-ins that are open, and who has them."""
 
@@ -145,6 +165,7 @@ class House:
         self._spares: dict[str, kept.KeptPlugin] = {}  # one with no settings yet, for a plug-in that gets new ones
         self._like: dict[str, tuple[Device, int]] = {}
         self.place = ""  # the chain that is being opened, by its devices
+        self._warming: list[Lent] = []
 
     def open_chain(self, devices: Sequence[Device], blobs: Path, rate: int) -> list[host.Hosted]:
         """A chain's devices as host.open_chain gives them, its plug-ins kept ones."""
@@ -245,9 +266,51 @@ class House:
             if enough.is_set():
                 break
             found = fx.check(rounding=False)
+            with contextlib.suppress(host.HostError):
+                fx.hush()  # answered once it is open again: the next render shall not wait for that
             if found and found["apart_db"] >= kept.SAME_DB:
                 faults.append(f"{fx.name} ({found['apart_db']} dB, most at {found['worst_s']:.0f} s)")
         return faults
+
+    def warm(self, made: render.Render, enough: threading.Event) -> int:
+        """Have the plug-ins of every chain of this song open, and holding the song: then the first edit of a track is
+        as quick as the next one. The song's sound is in the cache. Answers how many chains it played."""
+        slots = {job.get("slot", fp): job for fp, job in made.jobs.items() if job["kind"] == "ours"}
+        jobs = [job for job in slots.values() if not render.arithmetic(job) and keepable(job["devices"])]
+        chains = []
+        for job in jobs:
+            with self._lock:
+                room = self.seats - len(self._free) - len(self._out) - len(self._spares)
+            if enough.is_set() or _count(job["devices"]) > room or not all(made.have(fp) for fp in job["deps"]):
+                continue
+            with contextlib.suppress(host.HostError):
+                chains.append((job, self.open_chain(job["devices"], made.project.dir / "blobs", made.rate)))
+
+        def play(job: OursJob, chain: list[host.Hosted]) -> int:
+            lent = list(_lent(chain))
+            try:
+                if enough.is_set() or all(fx.fx.holds for fx in lent):
+                    return 0
+                self._warming += lent
+                with tempfile.TemporaryDirectory(prefix="zpkt-warm-") as folder:
+                    asked = made.asks(job)
+                    host.run_chain({**asked, "before": None, "output": f"{folder}/heard.npy"}, chain)
+                return 1
+            except host.HostError:
+                return 0  # stopped, or it cannot be kept: whoever needs it says so
+            finally:
+                self._warming = [fx for fx in self._warming if fx not in lent]
+                for fx in chain:
+                    fx.close()
+
+        made.settle({fp for job, _chain in chains for fp in job["deps"]})
+        with ThreadPoolExecutor(3, thread_name_prefix="daw-warm") as pool:
+            return sum(pool.map(lambda both: play(*both), chains))
+
+    def cool(self) -> None:
+        """Somebody waits for a render: the plug-ins that are still playing for `warm` end."""
+        for fx in list(self._warming):
+            fx.fx.stop()
 
     def close(self) -> None:
         with self._lock:
@@ -323,6 +386,8 @@ class Prover:
         self._enough.set()
         if self._render is not None:
             self._render.halt()
+        if _house is not None:
+            _house.cool()
         if self._thread is not None:
             self._thread.join()
         self._thread = self._render = None
@@ -351,6 +416,10 @@ class Prover:
                     say(f"the quick render could not be proved: {type(exc).__name__}: {exc}")
                 return
             say(told(exact.proven))
+            if _house is not None:
+                count = _house.warm(exact, enough)
+                if not enough.is_set():
+                    say(f"warm: every plug-in has heard the song ({count} chains just now)")
 
         self._thread = threading.Thread(target=work, name="daw-prover", daemon=True)
         self._thread.start()
@@ -379,20 +448,25 @@ def check() -> list[str]:
     return _house.check() if _house else []
 
 
+def house() -> House | None:
+    """The plug-ins that this process keeps open."""
+    return _house
+
+
 def at_home(idle_s: float = IDLE_S) -> None:
     """From now on this process keeps the plug-ins of its renders open. Asked again, it changes nothing."""
     global _house
     with _HOME:
         if workers.hired is not None:
             return
-        house = _house = House(max(1, (os.cpu_count() or 4) - 2), book=runs.home() / "plugins.json")
-        workers.hired = lambda size: Crew(house, size)
-    atexit.register(house.close)
+        found = _house = House(max(1, (os.cpu_count() or 4) - 2), book=runs.home() / "plugins.json")
+        workers.hired = lambda size: Crew(found, size)
+    atexit.register(found.close)
 
     def look() -> None:
         while True:
             time.sleep(min(60.0, idle_s))
-            house.rest(idle_s)
+            found.rest(idle_s)
 
     threading.Thread(target=look, name="daw-keep-idle", daemon=True).start()
 
@@ -437,6 +511,8 @@ def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str],
     after = ThreadPoolExecutor(1, thread_name_prefix="daw-later")
     say(f"keeping plug-ins open for zpkt daw render, {cores} cores; ctrl-C ends it")
     try:
+        _again(command)
+        os.chdir(home)
         while True:
             line, _who = door.accept()
             with line, line.makefile() as said:
@@ -450,6 +526,8 @@ def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str],
                     out, err = _Wire(line, "out"), _Wire(line, "err")
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                         answer = _run(command, asked["argv"])
+                    if not answer and asked["argv"][:1] == ["render"]:
+                        _last().write_text(json.dumps({"cwd": asked["cwd"], "argv": asked["argv"]}))
                     line.sendall((json.dumps({"exit": answer}) + "\n").encode())
                     while _later:  # only now: the render has written all of its own
                         after.submit(_later.pop(0))
@@ -469,6 +547,25 @@ def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str],
         with contextlib.suppress(OSError):
             os.unlink(address)
         house.close()
+
+
+def _last() -> Path:
+    """Where the last render that was asked for is written down."""
+    return runs.home() / "kept-last.json"
+
+
+def _again(command: Callable[[list[str]], None]) -> None:
+    """Render again what was rendered last, for nobody. It comes from the cache, and proving it opens every plug-in of
+    the song and lets it hear the song (`House.warm`): so the day's first edit is as quick as the next one."""
+    try:
+        asked = json.loads(_last().read_text())
+        argv = [word for word in asked["argv"] if word != "--play"]
+        os.chdir(asked["cwd"])
+    except (OSError, ValueError, KeyError):
+        return
+    say(f"warming up with the last render: {' '.join(argv)}")
+    with open(os.devnull, "w") as nowhere, contextlib.redirect_stdout(nowhere), contextlib.redirect_stderr(nowhere):
+        _run(command, argv)
 
 
 def _run(command: Callable[[list[str]], None], argv: list[str]) -> int:
