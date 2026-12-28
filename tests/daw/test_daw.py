@@ -774,6 +774,11 @@ def test_a_copy_of_a_set_finds_what_the_original_made_and_a_new_version_empties_
     assert not places.current(copy, said.append) and not any(places.cache(copy).iterdir())
     assert said == ["cache emptied: Live changed version since it was filled"] and places.current(copy)
     assert any(places.cache(project).iterdir())  # the original's cache is its own
+    # ... and what the old Live made there is not borrowed back: it is made again
+    fresh = Render(copy, 0.0, 2.0, rate=RATE).run(["Main"])
+    assert fresh["counts"]["cached"] == 0
+    (places.cache(project).parent / "versions.json").unlink()  # nobody knows what filled it
+    assert places.elsewhere(copy) == {}
 
 
 def test_jobs_for_live_wait_in_one_line_and_go_in_one_trip(
