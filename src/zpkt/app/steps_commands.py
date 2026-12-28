@@ -208,7 +208,6 @@ def kits(desk: Desk, cmd: Command) -> Reply:
 
 # ---- the focus: what the sequencer is editing now -------------------------------------------------------------------
 
-FOCUS_KEYS = ("track", "bar", "bars", "steps_per_bar", "view", "pitch", "name", "velocity", "length", "swing")
 PATTERN_KEYS = ("track", "bar", "bars", "steps_per_bar", "pitch", "swing")  # another value of one: other steps
 
 

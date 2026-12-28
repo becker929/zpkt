@@ -125,7 +125,6 @@ tailnet). Answer the problem by its kind (the `kind` in watch.json):
 | `audio.py` | `check_audio(path, *, seconds)`, `slice_render`, `trim_take`, `best_lag`, `low_band`, `timeline_check` |
 | `als/` | the .als offline: `file.py` (load/save, `resolve`, `current_value`, `set_manual`, `set_steps`, `add_device_from_donor`, `xml_hash`), `check.py` (`check -> Report`, `list_params`), `mix.py` (`mix_state`, `mix_lines`), `automate.py` (`write` ramps and steps over a bar range, `read`, `restore`: zpkt#226); all as `zpkt.ableton_live.als.<name>` |
 | `probe_kit.py` | probe kits (`zpkt ableton_live kit`): `Kit`, `template`, `write_batch`, `render`, `merge_patterns`, `constant`, `scale`/`unscale`. Many variants of a section in one load and one export: the fast batch-render method |
-| `arrange/` | `fx` (clip edits), `autostate` (automation state, `restore` after Delete Time), `hats` |
 | `library/` | the WIP library, read-only: `inventory(...)` scores each track's seven steps (`contrib/docs/workflow.md`) |
 | `bench.py`, `config.py` | `timing(step, seconds, **fields)` to `<data_dir>/bench.jsonl`; `rig()`, the settings below |
 | `models.py`, `codegen.py`, `builder.py`, `runner.py` | the first design: `ProjectConfig` → LOM steps → `StepRunner` (`zpkt build / execute`). Its one user, a prototype, was removed on 24 Nov 2026; I keep it for now to see whether it folds into something. `models.py` is the source of two `lib/contracts` schemas (`ableton_live/tools/gen_schemas.py`) |

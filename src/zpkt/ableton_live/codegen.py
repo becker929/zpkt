@@ -82,18 +82,6 @@ def gen_load_device(track_idx: int, device: DeviceSpec) -> Step:
     return Step(label=f"Load {device.name} on track {track_idx}", code=code)
 
 
-def gen_load_devices(track_idx: int, devices: list[DeviceSpec]) -> Step:
-    lines = [f"t = song.tracks[{track_idx}]"]
-    for d in devices:
-        lines.append(f"load_to(t, {_browser_attr(d.source)}, {d.name!r})")
-        lines.append("time.sleep(0.3)")
-    lines.append("result = [d.name for d in t.devices]")
-    return Step(
-        label=f"Load [{', '.join(d.name for d in devices)}] on track {track_idx}",
-        code="\n".join(lines),
-    )
-
-
 def gen_set_params(track_idx: int, device_idx: int, params: dict[str, float], label: str) -> Step:
     lines = [
         f"t = song.tracks[{track_idx}]",
@@ -147,19 +135,6 @@ def gen_midi_clip(track_idx: int, slot: int, pattern: MidiPattern) -> Step:
         lines.append("clip.looping = True")
     lines.append('result = "Created " + str(len(notes)) + " notes"')
     return Step(label=f"Create MIDI clip '{pattern.name}'", code="\n".join(lines))
-
-
-def gen_select_drum_pad(track_idx: int, device_idx: int, note: int) -> Step:
-    code = (
-        f"t = song.tracks[{track_idx}]\n"
-        f"dr = t.devices[{device_idx}]\n"
-        f"song.view.selected_track = t\n"
-        "time.sleep(0.1)\n"
-        f"pad = dr.drum_pads[{note}]\n"
-        "dr.view.selected_drum_pad = pad\n"
-        f'result = "Selected pad note={note} name=" + pad.name'
-    )
-    return Step(label=f"Select drum pad note={note} on track {track_idx}", code=code)
 
 
 def gen_load_sample_to_pad(

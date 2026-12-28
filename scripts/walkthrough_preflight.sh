@@ -85,7 +85,7 @@ if [ -d "$REPO/.venv" ]; then
     if [ -x "$REPO/.venv/bin/$cmd" ]; then ok ".venv/bin/$cmd"; else warn ".venv/bin/$cmd missing: run uv sync --all-extras"; fi
   done
   site=$(ls -d "$REPO"/.venv/lib/python3*/site-packages 2>/dev/null | head -n 1)
-  for pkg in librosa:audio pyloudnorm:audio cbor2:serum pedalboard:serum google/generativeai:gemini pytest:dev; do
+  for pkg in librosa:audio pyloudnorm:audio cbor2:serum pedalboard:serum pytest:dev; do
     dir=${pkg%%:*}
     extra=${pkg##*:}
     if [ -n "$site" ] && [ -d "$site/$dir" ]; then ok "$dir ($extra)"; else warn "$dir missing (the $extra extra): run uv sync --all-extras"; fi

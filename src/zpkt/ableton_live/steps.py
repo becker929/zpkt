@@ -65,7 +65,7 @@ PER_CALL = 16  # copies one call to Live makes: each call stays short (ableton-g
 # Seconds Live waits between two copies in a call. The ableton guide asks for a pause between
 # duplicate_clip_to_arrangement calls (0.1 s in its example) and for at most half a second of sleep in a call
 # (rule 7); sixteen copies cannot have both, so the pause is the longest that keeps a full call under the half
-# second. GUESS: it is long enough (zpkt.ableton_live.arrange.fx copies back to back with none).
+# second. GUESS: it is long enough (HW002's batch 4 edits copied back to back with none).
 COPY_PAUSE_S = 0.03
 MAX_PAINTED = 256  # clips `painted` reports at most
 MAX_KITS = 60  # kits `kits` gives at most

@@ -288,7 +288,7 @@ def clip_stamp(song, track, source: int, bars: int, to, pause: float):
     """Copy the clip that covers exactly `bars` bars from bar `source` onto each bar in `to` (the first bar of a
     copy). A target that one MIDI clip covers exactly is replaced: its notes are kept in the answer, it is deleted,
     then the copy is made. A target another clip reaches into is skipped. `pause` seconds pass between copies.
-    The clips are read again before each copy, as zpkt.ableton_live.arrange.fx does on the real Live. GUESS: the copy of
+    The clips are read again before each copy, as HW002's batch 4 edits did on the real Live. GUESS: the copy of
     an Arrangement clip is as long as its source and starts at the time given."""
     if not track.has_midi_input:
         raise ValueError(f"{track.name!r} is not a MIDI track")
