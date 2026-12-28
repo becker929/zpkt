@@ -17,6 +17,7 @@ import ctypes
 import platform
 import sys
 import time
+from bisect import bisect_left
 from collections.abc import Sequence
 from ctypes import (
     CFUNCTYPE,
@@ -585,13 +586,15 @@ class Vst3:
         changes: Sequence[tuple[int, int, float]] = (),
         first: int = 0,
         first_frame: int = 0,
+        span: tuple[int, int] | None = None,
+        out: np.ndarray | None = None,
     ) -> np.ndarray:
         """Run `audio` (channels, frames) through the plug-in, or `frames` of silence into an instrument.
 
         `notes` is (frame from the start, pitch, velocity 0 to 127, on or off), in order. `start_beat` is the song
         position of the first frame in quarter notes. `changes` is (frame from the start, the parameter's id, its
         new value from 0 to 1), in order: the plug-in is told each in the block that holds its frame. `first` makes
-        the first block that short (see zpkt.daw.vst2). The answer is the first output bus, stereo.
+        the first block that short, and `span` runs only those frames into `out` (see zpkt.daw.vst2). The answer is the first output bus, stereo.
         """
         if audio is None:
             if frames is None:
@@ -599,13 +602,14 @@ class Vst3:
             audio = np.zeros((2, frames), dtype=np.float32)
         audio = np.atleast_2d(np.asarray(audio, dtype=np.float32))
         total = audio.shape[1]
-        out = np.zeros((2, total), dtype=np.float32)
+        begin, end = span or (0, total)
+        out = np.zeros((2, total), dtype=np.float32) if out is None else out
         ctx = self.context
         ctx.tempo = float(tempo)
         ctx.state = TEMPO_VALID | MUSIC_VALID | BAR_VALID | SIG_VALID | CONT_VALID | (PLAYING if playing else 0)
         per_frame = tempo / 60.0 / self.rate
         queue = sorted(notes, key=lambda n: (n[0], n[3]))
-        at = 0
+        at = bisect_left(queue, begin, key=lambda n: n[0])
         moved = sorted(changes, key=lambda c: c[0])
         move_at = 0
         data = ProcessData(
@@ -620,7 +624,8 @@ class Vst3:
         )
         main_in = self._in[0] if self.in_buses else None
         main_out = self._out[0]
-        for start, n in blocks(total, self.block, first):
+        for ahead, n in blocks(end - begin, self.block, first):
+            start = begin + ahead
             if main_in is not None:
                 main_in[:, :] = 0.0
                 for ch in range(min(main_in.shape[0], 2)):

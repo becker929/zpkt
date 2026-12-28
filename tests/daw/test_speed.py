@@ -111,3 +111,10 @@ def test_what_a_mac_plug_in_is_built_for(tmp_path: Path, head: bytes, kinds: lis
     binary.parent.mkdir(parents=True)
     binary.write_bytes(head)
     assert speed.architectures(tmp_path / "x.vst") == kinds
+
+
+def test_a_delay_that_was_not_taken_out_is_named() -> None:
+    noise = np.random.default_rng(1).standard_normal((2, 20000)).astype(np.float32)
+    assert speed.shifted_db(noise[:, 100:], noise[:, 63:-37], 1000)[0] == 37
+    shift, apart = speed.shifted_db(noise[:, :-37], noise[:, 37:], 1000)
+    assert shift == -37 and apart < -200

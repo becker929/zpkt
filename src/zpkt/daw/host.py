@@ -21,7 +21,7 @@ import math
 import os
 import struct
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -51,6 +51,7 @@ PARAM_AHEAD = 1536  # the value an envelope starts with reaches the plug-in this
 NAME_BYTES = 28  # a program's name in the parameter-style state a set keeps for a VST2 without chunks
 _B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
 
+Event = tuple[int, bytes]  # a MIDI message and its frame, counted from the stage's first
 Note = Sequence[float]  # pitch, start beat, length in beats, velocity; beats count from the stage's first frame
 
 
@@ -217,9 +218,20 @@ class Hosted:
     def close(self) -> None:
         pass
 
+    def did(self) -> dict[str, Any]:
+        """More about the last `run`, for the render's record."""
+        return {}
+
     def plugins(self) -> list[Hosted]:
         """The plug-ins this holds that are loaded and not yet run warm (`settle`)."""
         return []
+
+    def span(
+        self, fed: np.ndarray | None, out: np.ndarray, begin: int, end: int, events: Sequence[Event], tempo: float,
+        start_beat: float,
+    ) -> None:  # fmt: skip
+        """A plug-in over frames `begin` to `end` of `fed`, raw, into the same frames of `out` (zpkt.daw.kept)."""
+        raise NotImplementedError
 
     def ready(self) -> None:
         """What a plug-in still does after the main run loop has turned, before it can be run."""
@@ -296,6 +308,14 @@ class HostedVst2(Hosted):
             out = live_silence(out)
         return _stereo(out[:, delay:], frames)
 
+    def span(
+        self, fed: np.ndarray | None, out: np.ndarray, begin: int, end: int, events: Sequence[Event], tempo: float,
+        start_beat: float,
+    ) -> None:  # fmt: skip
+        self.fx.process(
+            fed, frames=out.shape[1], midi=events, tempo=tempo, start_beat=start_beat, span=(begin, end), out=out
+        )
+
     def close(self) -> None:
         self.fx.close()
 
@@ -355,6 +375,15 @@ class HostedVst3(Hosted):
         if fed is not None:
             out = live_silence(out)
         return _stereo(out[:, delay:], frames)
+
+    def span(
+        self, fed: np.ndarray | None, out: np.ndarray, begin: int, end: int, events: Sequence[Event], tempo: float,
+        start_beat: float,
+    ) -> None:  # fmt: skip
+        notes = [(frame, data[1], float(data[2]), data[0] == 0x90) for frame, data in events]
+        self.fx.process(
+            fed, frames=out.shape[1], notes=notes, tempo=tempo, start_beat=start_beat, span=(begin, end), out=out
+        )
 
     def close(self) -> None:
         self.fx.close()
@@ -547,6 +576,9 @@ def open_chain(devices: Sequence[Device], blobs: Path, rate: int) -> list[Hosted
     return opened
 
 
+lender: Callable[[Device, Path, int], Hosted] | None = None  # who has the plug-ins open already (zpkt.daw.keep)
+
+
 def load_device(device: Device, blobs: Path, rate: int) -> Hosted:
     """A project's device loaded with its state, its plug-ins not yet ready to run (`settle`)."""
     if device.get("parallel") is not None:
@@ -558,6 +590,8 @@ def load_device(device: Device, blobs: Path, rate: int) -> Hosted:
     state = (blobs / device["state"]).read_bytes() if device.get("state") else b""
     if not Path(device.get("path", "")).exists():
         raise HostError(f"{device['name']}: no plug-in at {device.get('path') or '(no path)'}")
+    if lender is not None and device["kind"] in ("vst2", "vst3"):
+        return lender(device, blobs, rate)
     if device["kind"] == "vst2":
         return HostedVst2(device, state, rate)
     if device["kind"] == "vst3":
@@ -661,9 +695,8 @@ def run_chain(job: dict[str, Any], opened: list[Hosted] | None = None) -> dict[s
             kind = (
                 "native" if isinstance(fx, HostedNative) else "rack" if isinstance(fx, HostedRack) else device["kind"]
             )
-            ran.append(
-                {"name": fx.name, "kind": kind, "transport": fx.transport, "seconds": round(time.time() - t0, 3)}
-            )
+            took = round(time.time() - t0, 3)
+            ran.append({"name": fx.name, "kind": kind, "transport": fx.transport, "seconds": took, **fx.did()})
     finally:
         if own:
             for fx in opened:

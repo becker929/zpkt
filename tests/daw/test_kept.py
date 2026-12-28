@@ -1,0 +1,221 @@
+"""zpkt.daw.kept: a plug-in kept open renders only what an edit changed, and it is the same sound."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+import numpy as np
+import pytest
+
+from tests.daw import toy
+from zpkt.daw import host, kept
+from zpkt.daw.model import Device
+
+RATE, TEMPO, SONG_S = 44100, 120.0, 40
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return toy.build(tmp_path_factory.mktemp("kept"))
+
+
+@pytest.fixture(scope="module")
+def instrument(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return toy.build(tmp_path_factory.mktemp("kept-notes"), instrument=True)
+
+
+Keep = Callable[[Device], kept.KeptPlugin]
+
+
+@pytest.fixture
+def keep(tmp_path: Path) -> Iterator[Keep]:
+    """Opens plug-ins that are kept until the test ends."""
+    opened: list[kept.KeptPlugin] = []
+
+    def open_one(device: Device) -> kept.KeptPlugin:
+        opened.append(kept.KeptPlugin(device, tmp_path, RATE, cores=3, book=tmp_path / "plugins.json"))
+        return opened[-1]
+
+    yield open_one
+    for fx in opened:
+        fx.close()
+
+
+def song() -> np.ndarray:
+    noise = np.random.default_rng(1).standard_normal((2, SONG_S * RATE)).astype(np.float32)
+    return noise * np.float32(0.1)
+
+
+def line() -> list[host.Note]:
+    """Eighth notes, a silence between them."""
+    return [[48 + 5 * k % 24, k / 2, 0.4, 100] for k in range(SONG_S * 4)]
+
+
+def play(fx: host.Hosted, sound: np.ndarray | None, notes: list[host.Note] | None = None) -> np.ndarray:
+    return fx.run(sound, frames=SONG_S * RATE, tempo=TEMPO, start_beat=0.0, notes=notes or ())
+
+
+def apart(fx: kept.KeptPlugin, device: Device, folder: Path, *what: Any) -> float:
+    """The kept plug-in's render against that of one opened for it, in dB."""
+    with host.open_device(device, folder, RATE) as fresh:
+        found = kept.apart_db(play(fresh, *what), play(fx, *what))
+    assert found is not None
+    return found
+
+
+def test_only_what_changed_is_rendered(built: Path, tmp_path: Path, keep: Keep) -> None:
+    device = toy.device(built, tmp_path, feedback=0.5, delay=3000)
+    fx, sound = keep(device), song()
+    assert apart(fx, device, tmp_path, sound) < -90
+    assert fx.last["stretches"] == 3
+    edited = sound.copy()
+    edited[:, 20 * RATE : 21 * RATE] *= 0.5
+    assert apart(fx, device, tmp_path, edited) < -90
+    assert fx.last["how"] == "from marks"
+    assert 15 * RATE <= fx.last["from"] <= 20 * RATE and fx.last["to"] <= 25 * RATE
+    assert apart(fx, device, tmp_path, edited) < -90
+    assert fx.last["how"] == "nothing changed"
+    assert apart(fx, device, tmp_path, edited * np.float32(0.5)) < -90
+    assert fx.last["stretches"] == 3
+
+
+def test_a_motion_that_runs_from_the_start_is_right_everywhere(built: Path, tmp_path: Path, keep: Keep) -> None:
+    device = toy.device(built, tmp_path, feedback=0.3, motion=0.5, delay=2000)
+    fx, sound = keep(device), song()
+    assert apart(fx, device, tmp_path, sound) < -90
+    assert (fx.last["cut"], fx.last["stretches"]) == (2, 1)  # tried, and it was not the same sound
+    assert not kept.noted(tmp_path / "plugins.json")[kept.known_as(device)]["jumps"]
+    assert apart(fx, device, tmp_path, sound * np.float32(0.5)) < -90
+    assert fx.last["stretches"] == 3  # from marks, where its motion stands right
+
+
+def test_a_plug_in_that_forgets_only_in_a_pause_is_started_in_one(built: Path, tmp_path: Path, keep: Keep) -> None:
+    device = toy.device(built, tmp_path, feedback=0.3, motion=0.5, delay=2000, sleeps=True)
+    fx, sound = keep(device), song()
+    for second in range(4, SONG_S, 6):
+        sound[:, second * RATE : (second + 1) * RATE] = 0
+    assert apart(fx, device, tmp_path, sound) < -90
+    assert fx.last["stretches"] == 3
+    edited = sound.copy()
+    edited[:, 17 * RATE : 18 * RATE] = 0
+    assert apart(fx, device, tmp_path, edited) < -90
+    assert fx.last["to"] < 27 * RATE  # the next pause ends at 23 s
+
+
+def test_a_change_of_the_last_bit_is_none(built: Path, tmp_path: Path, keep: Keep) -> None:
+    fx, sound = keep(toy.device(built, tmp_path, feedback=0.3, delay=2000)), song()
+    first = play(fx, sound)
+    assert np.array_equal(play(fx, sound + np.float32(5e-8)), first)
+    assert fx.last["how"] == "nothing changed"
+
+
+def test_what_sounds_as_before_keeps_its_samples() -> None:
+    old = song()[:, :4096]
+    new = np.stack([old, old]) + np.float32(1e-9)
+    new[1, :, 2100:2200] += np.float32(0.1)
+    held = SimpleNamespace(old=old, new=new, seam=512)
+    begin, end = kept.Seat._news(cast(Any, held), [(0, 0, 0, 1500), (1, 1, 1500, 4096)], 0, 4096)
+    assert (begin, end) == (2048, 2560)
+
+
+def test_a_plug_in_that_cannot_be_copied_renders_in_one_piece(built: Path, tmp_path: Path, keep: Keep) -> None:
+    device = toy.device(built, tmp_path, feedback=0.3, delay=2000, alone=1.0)
+    fx, sound = keep(device), song()
+    assert apart(fx, device, tmp_path, sound) < -90
+    assert fx.last["how"] == "in one piece" and "ended" in fx.last["forks"]
+    assert apart(fx, device, tmp_path, sound * np.float32(0.5)) < -90
+    assert fx.last["how"] == "in one piece" and "forks" not in fx.last
+
+
+def test_a_copy_that_sounds_different_is_found_out_at_the_first_render(built: Path, tmp_path: Path, keep: Keep) -> None:
+    device = toy.device(built, tmp_path, feedback=0.3, delay=2000, alone=0.25)
+    fx, sound = keep(device), song()
+    assert apart(fx, device, tmp_path, sound) < -90
+    assert fx.last["how"] == "in one piece" and "different" in fx.last["forks"]
+    assert kept.noted(tmp_path / "plugins.json")[kept.known_as(device)]["copies"] is False
+    assert apart(fx, device, tmp_path, sound * np.float32(0.5)) < -90
+    assert "forks" not in fx.last  # no copy is tried again
+
+
+def test_an_instrument_plays_on_until_it_has_shown_that_it_may_stop(
+    instrument: Path, tmp_path: Path, keep: Keep
+) -> None:
+    device = toy.device(instrument, tmp_path)
+    fx, notes = keep(device), line()
+    assert apart(fx, device, tmp_path, None, notes) < -90
+    assert fx.last["stretches"] == 1
+    ends = []
+    for k in range(kept.PROOFS + 1):
+        notes = [n for n in notes if n[1] != 20 + k]  # one note fewer each time, at 10 s
+        assert apart(fx, device, tmp_path, None, notes) < -90
+        assert fx.last["from"] == 8 * RATE // kept.BLOCK * kept.BLOCK
+        ends.append(fx.last["to"])
+    assert ends[: kept.PROOFS] == [SONG_S * RATE] * kept.PROOFS
+    assert ends[-1] < 25 * RATE
+
+
+def test_an_instrument_whose_voices_remember_always_plays_to_the_end(
+    instrument: Path, tmp_path: Path, keep: Keep
+) -> None:
+    device = toy.device(instrument, tmp_path, motion=0.2)
+    fx, notes = keep(device), line()
+    assert apart(fx, device, tmp_path, None, notes) < -90
+    for k in range(kept.PROOFS + 1):
+        notes = [n for n in notes if n[1] != 20 + k]
+        assert apart(fx, device, tmp_path, None, notes) < -90
+        assert fx.last["to"] == SONG_S * RATE
+
+
+def test_a_note_across_the_place_where_it_starts_is_begun_or_ended() -> None:
+    on, off = bytes([0x90, 60, 100]), bytes([0x80, 60, 64])
+    other = bytes([0x90, 64, 90])
+    assert kept.joined([(10, on), (90, off)], [], 50) == [(50, on), (90, off)]
+    assert kept.joined([(10, other), (90, other)], [(10, on), (90, off)], 50) == [(50, off), (50, other), (90, other)]
+    assert kept.changed([(10, on), (90, off)], [(10, on), (80, off)]) == (80, 90)
+
+
+def test_nothing_is_left_when_it_is_closed(built: Path, tmp_path: Path) -> None:
+    mine = shutil.copy(built, tmp_path / "mine.so")
+    fx = kept.KeptPlugin(toy.device(Path(mine), tmp_path), tmp_path, RATE, cores=2)
+    play(fx, song())
+    names = list(fx._names)
+    fx.close()
+    assert not [p for p in Path("/proc").glob("[0-9]*/maps") if str(mine) in _read(p)]
+    assert not [name for name in names if (Path("/dev/shm") / name.lstrip("/")).exists()]
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text()
+    except OSError:  # that process has ended
+        return ""
+
+
+def test_what_was_learned_outlives_a_torn_file(tmp_path: Path) -> None:
+    book = tmp_path / "plugins.json"
+    book.write_text("{")
+    assert kept.noted(book) == {}
+    kept.note(book, "one", jumps=False)
+    kept.note(book, "one", meets=1.5)
+    assert json.loads(book.read_text()) == {"one": {"jumps": False, "meets": 1.5, "rules": kept.RULES}}
+    assert kept.noted(book)["one"]["meets"] == 1.5
+    book.write_text(json.dumps({"one": {"jumps": False, "rules": kept.RULES - 1}}))
+    assert kept.noted(book) == {}  # learned by other rules
+
+
+def test_a_piece_of_the_output_is_silenced_as_the_whole_is() -> None:
+    draw = np.random.default_rng(3)
+    size, delay, frames = host.SILENCE_BLOCK, 700, 40 * host.SILENCE_BLOCK
+    loud = np.repeat(draw.random(43) < 0.4, size)
+    before, after = (np.where(loud, 0.5, 1e-6) * draw.standard_normal((2, 43 * size)) for _ in range(2))
+    for first, last in ((0, 5000), (9000, 9001), (12345, 16000), (20000, 43 * size)):
+        made = before.copy()
+        made[:, first:last] = after[:, first:last]
+        out = host.live_silence(before)[:, delay : delay + frames].copy()
+        kept._pass_on(made, out, first, last, delay)
+        assert np.array_equal(out, host.live_silence(made)[:, delay : delay + frames])

@@ -13,6 +13,10 @@ that crashes ends only its own line. It is opened the way a render opens it (zpk
 - `quiet_plain_x`: `quiet_x` without the host's cure for that (zpkt.daw.fpu), as it was before 28 December 2026.
 - `live_mode_x`: a VST2 told that it plays live and not offline. Much higher than `music_x` means it switches to
   a costlier quality when it renders offline.
+- `edits`: a song of `SONG_S` in seconds, in one piece (`whole`), and by a plug-in that is kept open between renders
+  (zpkt.daw.kept): the first time, after a change of the whole input (`all`) and after one of two seconds (`edit`).
+  `edit2` is the edit earlier in the song. `apart_db` is how far each is from a render in one piece (below -90: the same), `how` what was done, and `forks`
+  why it could not be copied, if it could not.
 - `hot`: on a Mac, where the time goes inside it: the functions and libraries at the top of the stack (`sample`).
 
 The answers are the rig's (`<data_dir>/daw/speed.json`), the latest for each plug-in under its name in the trust list.
@@ -41,6 +45,8 @@ from zpkt.daw.model import Device
 TEMPO = 160.0
 MUSIC_S = 16.0
 QUIET_S = 60.0  # a long reverb needs most of a minute to fall that far
+SONG_S = 60.0
+SAME_DB = -90.0  # zpkt.daw.validate.EXACT_DB
 PROFILE_S = 3
 TIMEOUT_S = 300.0
 HOT, SAID = 8, 3  # so many functions of a profile are kept, and so many printed
@@ -175,7 +181,7 @@ def _times(seconds: float, work: Callable[[], object]) -> float:
     return round(seconds / max(time.perf_counter() - began, 1e-9), 1)
 
 
-def one(device: Device, blobs: Path, rate: int, profile: bool = True) -> dict[str, Any]:
+def one(device: Device, blobs: Path, rate: int, book: Path, profile: bool = True) -> dict[str, Any]:
     """Time one plug-in in this process."""
     notes = line()
     music, quiet = probe(rate), np.zeros((2, int(QUIET_S * rate)), dtype=np.float32)
@@ -208,12 +214,103 @@ def one(device: Device, blobs: Path, rate: int, profile: bool = True) -> dict[st
         play(fx)
         answer["quiet_plain_x"] = _times(QUIET_S, lambda: rest(fx))
         fpu.wanted = True
+    try:
+        answer["edits"] = edits(device, blobs, rate, answer["instrument"], book)
+    except (host.HostError, OSError) as exc:
+        answer["edits"] = {"error": str(exc)}
     if device["kind"] == "vst2":
         with host.open_device(device, blobs, rate) as fx:
             assert isinstance(fx, host.HostedVst2)
             fx.fx.offline = False
             answer["live_mode_x"] = _times(MUSIC_S, lambda: play(fx))
     return answer
+
+
+def apart_db(one: np.ndarray, other: np.ndarray) -> float:
+    """The level of the difference of two takes against the first."""
+    level = float(np.sqrt(np.mean(np.square(one, dtype=np.float64))))
+    left = float(np.sqrt(np.mean(np.square(one - other, dtype=np.float64))))
+    return round(20 * float(np.log10(max(left, 1e-15) / max(level, 1e-15))), 1)
+
+
+def shifted_db(one: np.ndarray, other: np.ndarray, rate: int) -> tuple[int, float]:
+    """The shift, in samples, at which two takes are most alike, and how far apart they are then: a delay that one
+    of them took out and the other did not."""
+    a, b = one[0, : 8 * rate].astype(np.float64), other[0, : 8 * rate].astype(np.float64)
+    size = 2 * len(a)
+    alike = np.fft.irfft(np.fft.rfft(a, size).conj() * np.fft.rfft(b, size), size)
+    shift = int(np.argmax(alike))
+    shift -= size if shift > size // 2 else 0
+    first, second = (one[:, : -shift or None], other[:, shift:]) if shift >= 0 else (one[:, -shift:], other[:, :shift])
+    return shift, apart_db(first, second)
+
+
+def edits(device: Device, blobs: Path, rate: int, instrument: bool, book: Path) -> dict[str, Any]:
+    """The plug-in kept open (zpkt.daw.kept) against one opened for each render, over a song and edits of it. Two of
+    those are compared as well (`repeat_db`): a plug-in that never sounds the same twice cannot be judged by them. One
+    that can, and does not sound the same kept open, is noted: from then on it is never cut or joined, and it is
+    timed once more like that."""
+    from zpkt.daw import kept
+
+    frames, at = int(SONG_S * rate), int(0.6 * SONG_S)
+    song, notes = probe(rate, SONG_S), line(SONG_S)
+    softer, fewer = song * np.float32(0.5), [[pitch, start, length, vel * 0.6] for pitch, start, length, vel in notes]
+    takes = {"first": (song, notes), "all": (softer, fewer)}
+    for name, second in (("edit", at), ("edit2", at // 3)):  # the second on top of the first
+        touched, beat = takes[list(takes)[-1]][0].copy(), second * TEMPO / 60.0
+        touched[:, second * rate : (second + 2) * rate] *= 0.5
+        takes[name] = (touched, [n for n in takes[list(takes)[-1]][1] if not beat <= n[1] < beat + 2 * TEMPO / 60.0])
+
+    def play(fx: host.Hosted, name: str) -> np.ndarray:
+        sound, played = takes[name]
+        return fx.run(
+            None if instrument else sound, frames=frames, tempo=TEMPO, start_beat=0.0,
+            notes=played if instrument else (),
+        )  # fmt: skip
+
+    right, whole = {}, 0.0
+    for name in ["again", *takes]:
+        with host.open_device(device, blobs, rate) as fresh:
+            began = time.perf_counter()
+            delays = [fresh.delay]
+            right[name] = play(fresh, name.replace("again", "first"))
+            if isinstance(fresh, host.HostedVst3):
+                delays.append(fresh.fx.latency)
+            whole = time.perf_counter() - began
+    repeats = apart_db(right["first"], right["again"])
+
+    def tried() -> dict[str, Any]:
+        found: dict[str, Any] = {
+            "whole": round(whole, 3),
+            "repeat_db": repeats,
+            "delays": delays,
+            "apart_db": {},
+            "how": {},
+        }
+        fx = kept.KeptPlugin(device, blobs, rate, max(1, (os.cpu_count() or 2) - 2), book)
+        try:
+            for name in takes:
+                made = play(fx, name)
+                found["apart_db"][name] = apart_db(right[name], made)
+                if name == "first" and found["apart_db"][name] >= SAME_DB:
+                    found["shift"], found["shifted_db"] = shifted_db(right[name], made, rate)
+                    found["delays"] = [*delays, fx.delay]
+                last = fx.last
+                found[name] = last["seconds"]
+                found["how"][name] = f"{last['how']}, {(last['to'] - last['from']) / rate:.0f} s, {last['stretches']}"
+                found["how"][name] += f", met {last['met_s']} s, {last.get('kept_to_it')}" if "met_s" in last else ""
+                if last.get("forks"):
+                    found["forks"] = last["forks"]
+        finally:
+            fx.close()
+        return found
+
+    found = tried()
+    worst = max(found["apart_db"].values())
+    if repeats < SAME_DB <= worst:
+        kept.note(book, kept.known_as(device), proofs=-1)
+        found = {**tried(), "joined_db": worst}
+    return found
 
 
 def as_it_opens(path: Path) -> Device:
@@ -257,7 +354,7 @@ def measure(
     """Time each (device, folder of its blobs), one after another."""
     rows = []
     for device, blobs in jobs:
-        said = _apart({"device": device, "blobs": str(blobs), "rate": rate, "profile": profile})
+        said = _apart({"device": device, "blobs": str(blobs), "rate": rate, "profile": profile, "book": str(book())})
         row = {
             "name": trust.key(device),
             "built_for": architectures(Path(device["path"])),
@@ -268,21 +365,35 @@ def measure(
         rows.append(row)
         if log:
             log(said_of(row))
-            for hot in row.get("hot", [])[:SAID]:
-                log(f"    {hot['share']:4.0%} in {hot['function'][:60]} ({hot['in']})")
     return rows
 
 
 def said_of(row: dict[str, Any]) -> str:
-    """A row as one line for a person."""
+    """A row as lines for a person: how fast it renders, how long an edit takes, and the rest."""
     if row.get("error"):
-        return f"{row['name'][:34]:34} {row['error']}"
-    live = f", {row['live_mode_x']:.0f}x in live mode" if "live_mode_x" in row else ""
-    return (
-        f"{row['name'][:34]:34} {row['music_x']:6.0f}x real time, {row['quiet_x']:6.0f}x on silence "
-        f"(was {row['quiet_plain_x']:.0f}x){live}; "
-        f"opens in {row['open_s']:.2f} s, warms in {row['warm_s']:.2f} s"
-    )
+        return f"{row['name']}: {row['error']}"
+    live = f"; told it plays live {row['live_mode_x']:.0f}x" if "live_mode_x" in row else ""
+    lines = [
+        f"{row['name']}: {row['music_x']:.0f}x real time, on silence {row['quiet_x']:.0f}x "
+        f"(was {row['quiet_plain_x']:.0f}x)",
+        f"opens in {row['open_s']:.2f} s, warms in {row['warm_s']:.2f} s{live}",
+    ]
+    done = row.get("edits", {})
+    if "edit" in done:
+        lines.append(
+            f"{SONG_S:.0f} s of song: {done['whole']:.2f} s in one piece; kept open {done['first']:.2f} s, "
+            f"{done['all']:.2f} s when all of it changed, {done['edit']:.2f} s when 2 s did "
+            f"({max(done['apart_db'].values()):.0f} dB apart)"
+        )
+    if done.get("error") or done.get("forks"):
+        lines.append(f"kept open: {done.get('error') or done['forks']}")
+    lines += [f"{h['share']:4.0%} in {h['function'][:60]} ({h['in']})" for h in (row.get("hot") or [])[:SAID]]
+    return "\n    ".join(lines)
+
+
+def book() -> Path:
+    """Where zpkt.daw.kept notes what it learned of each plug-in."""
+    return runs.home() / "plugins.json"
 
 
 def file() -> Path:
@@ -311,6 +422,6 @@ def keep(rows: Sequence[dict[str, Any]]) -> Path:
 
 if __name__ == "__main__":
     asked = json.loads(sys.stdin.read())
-    answer = one(asked["device"], Path(asked["blobs"]), int(asked["rate"]), bool(asked["profile"]))
+    answer = one(asked["device"], Path(asked["blobs"]), int(asked["rate"]), Path(asked["book"]), bool(asked["profile"]))
     print("\n" + json.dumps({"speed": answer}), flush=True)
     os._exit(0)  # some plug-ins crash while a process that held them is taken down; the answer is out

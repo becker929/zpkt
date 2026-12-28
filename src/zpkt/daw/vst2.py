@@ -15,6 +15,7 @@ import ctypes
 import ctypes.util
 import sys
 import time
+from bisect import bisect_left
 from collections.abc import Sequence
 from ctypes import CFUNCTYPE, POINTER, Structure, c_char, c_char_p, c_double, c_float, c_int32, c_ssize_t, c_void_p
 from itertools import pairwise
@@ -366,6 +367,8 @@ class Vst2:
         changes: Sequence[tuple[int, int, float]] = (),
         first: int = 0,
         first_frame: int = 0,
+        span: tuple[int, int] | None = None,
+        out: np.ndarray | None = None,
     ) -> np.ndarray:
         """Run `audio` (channels, frames) through the plug-in, or `frames` of silence into an instrument.
 
@@ -377,6 +380,9 @@ class Vst2:
         a plug-in that has them. The answer has the plug-in's own number of outputs.
         `first_frame` is the song's sample position of the first frame (a piece of a song that does not start
         at the song's start).
+        `span` runs only those frames, into
+        the same frames of `out` (stereo): spans that follow each other, each a whole number of blocks but the last,
+        are one run, in which every block is told the same as in a run of the whole.
         """
         if audio is None:
             if frames is None:
@@ -384,17 +390,19 @@ class Vst2:
             audio = np.zeros((1, frames), dtype=np.float32)
         audio = np.atleast_2d(np.asarray(audio, dtype=np.float32))
         total = audio.shape[1]
-        out = np.zeros((self.outputs, total), dtype=np.float32)
+        begin, end = span or (0, total)
+        out = np.zeros((self.outputs, total), dtype=np.float32) if out is None else out
         t = self.time
         t.tempo = float(tempo)
         t.flags = TIME_PPQ | TIME_TEMPO | TIME_BARS | TIME_SIG | (TIME_PLAYING if playing else 0)
         per_frame = tempo / 60.0 / self.rate
         queue = sorted(midi, key=lambda m: m[0])
-        at = 0
+        at = bisect_left(queue, begin, key=lambda m: m[0])
         moved = sorted(changes, key=lambda c: c[0])
         move_at = 0
         fx = self.fx.contents
-        for start, n in blocks(total, self.block, first):
+        for ahead, n in blocks(end - begin, self.block, first):
+            start = begin + ahead
             self._in[:, :] = 0.0
             for ch in range(min(self.inputs, 2)):
                 self._in[ch, :n] = audio[min(ch, audio.shape[0] - 1), start : start + n]
@@ -414,7 +422,8 @@ class Vst2:
                 fx.setParameter(self.fx, int(moved[move_at][1]), float(moved[move_at][2]))
                 move_at += 1
             fx.processReplacing(self.fx, self._in_ptrs, self._out_ptrs, n)
-            out[:, start : start + n] = self._out[: self.outputs, :n]
+            for ch in range(out.shape[0]):
+                out[ch, start : start + n] = self._out[min(ch, self.outputs - 1), :n]
         return out
 
     def close(self) -> None:
