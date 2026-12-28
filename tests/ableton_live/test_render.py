@@ -12,7 +12,7 @@ import pytest
 import soundfile as sf
 from typer.testing import CliRunner
 
-from zpkt.ableton_live import render, session, sweep, timeops, ui
+from zpkt.ableton_live import render, rig, session, sweep, timeops, ui
 from zpkt.ableton_live.cli import app
 from zpkt.ableton_live.session import Guard
 from zpkt.ableton_live.transport import McpResult, MockTransport
@@ -31,6 +31,11 @@ class FakeExportDialog:
         monkeypatch.setattr(timeops, "select", lambda client, start, length: self.selected.append((start, length)))
         monkeypatch.setattr(render.time, "sleep", lambda s: None)
         monkeypatch.setattr(session.time, "sleep", lambda s: None)
+        self.log: list[str] = []  # what Live's log says since the export began (never this Mac's own log)
+        self.keys: list[str] = []
+        monkeypatch.setattr(rig, "log_size", lambda: 0)
+        monkeypatch.setattr(rig, "log_since", lambda offset=None: self.log)
+        monkeypatch.setattr(rig, "press", self.keys.append)
 
     def osa_file(self, path, *args, timeout):
         self.calls.append((path, args))
@@ -55,6 +60,14 @@ def test_export_selects_the_range_runs_the_script_and_parks(monkeypatch, tmp_pat
     assert fake.selected == [(0.0, 40.0)]
     assert fake.calls == [(render.SCRIPT, (str(out), "WAV", "32", "44100", "0", "Main", "-1"))]
     assert fake.parked == 1 and render.SCRIPT.exists()
+
+
+def test_an_export_refused_while_samples_decode_is_answered_and_asked_again(monkeypatch, tmp_path):
+    fake = FakeExportDialog(monkeypatch, [(False, True), (False, True), (True, False)], dialogs=[1, 1, 0])
+    fake.log.append("info: Exception: Some samples are not ready yet, as they are still decoding. Operation cancelled.")
+    out = tmp_path / "all.wav"
+    assert render.export(MockTransport(), out, tries=1) == [out]  # the waits are not tries
+    assert fake.keys == ["return", "return"] and len(fake.calls) == 3
 
 
 def test_without_a_range_live_keeps_its_own(monkeypatch, tmp_path):

@@ -777,7 +777,8 @@ class Render:
                 out = self.load(job["input"])
             for i, device in enumerate(job["devices"]):
                 key = job["keys"].get(str(i))
-                out = native.run(device["native"], out, self.rate, self.load(key) if key else None)
+                heard = self.load(key) if key else None
+                out = native.run_device(device, out, self.rate, self.tempo, self.start, heard)
             self.keep(job["fp"], out)
             return
         if job["kind"] == "clips":

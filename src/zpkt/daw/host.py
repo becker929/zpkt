@@ -266,7 +266,7 @@ class HostedNative(Hosted):
     def __init__(self, device: dict[str, Any], rate: int) -> None:
         self.rate = rate
         self.name = device["name"]
-        self.settings = device["native"]
+        self.device = device
         self.key: np.ndarray | None = None  # what a keyed Compressor listens to: set before `run`
 
     def run(
@@ -276,7 +276,7 @@ class HostedNative(Hosted):
 
         fed = _stereo(audio if audio is not None else np.zeros((2, frames)), frames)
         key = _stereo(self.key, frames) if self.key is not None else None
-        return _stereo(native.run(self.settings, fed, self.rate, key), frames)
+        return _stereo(native.run_device(self.device, fed, self.rate, tempo, start_beat, key), frames)
 
 
 class HostedRack(Hosted):

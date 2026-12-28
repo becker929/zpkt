@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import gzip
+import json
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -107,15 +108,48 @@ def role(dev: ET.Element) -> str:
     return "audio"
 
 
-def _automated(track: ET.Element) -> set[str]:
-    """The ids of the track's automation targets that have a real envelope (more than a starting value)."""
-    ids = set()
+def _automated(track: ET.Element) -> dict[str, list[list[Any]]]:
+    """The track's automation targets that have a real envelope (more than a starting value), by id: the envelope's
+    points as [beat, value, kind of event]. A switch's value is a bool; the point before the song says what the
+    value is until the first point in it."""
+    found: dict[str, list[list[Any]]] = {}
     for env in track.findall("AutomationEnvelopes/Envelopes/AutomationEnvelope"):
         events = env.find("Automation/Events")
-        times = [float(e.attrib.get("Time", "0")) for e in events] if events is not None else []
-        if len(times) > 1 or any(t > BEFORE_TIME for t in times):
-            ids.add(_v(env, "EnvelopeTarget/PointeeId"))
-    return ids
+        points = []
+        for e in events if events is not None else []:
+            raw = e.attrib.get("Value", "0")
+            value: Any = raw == "true" if raw in ("true", "false") else float(raw)
+            points.append([float(e.attrib.get("Time", "0")), value, e.tag])
+        if len(points) > 1 or any(p[0] > BEFORE_TIME for p in points):
+            found[_v(env, "EnvelopeTarget/PointeeId")] = points
+    return found
+
+
+def _moves(dev: ET.Element, automated: dict[str, list[list[Any]]]) -> list[dict[str, Any]]:
+    """The device's own envelopes: where the parameter is in the device's XML (None when the place is not one of a
+    kind, as inside a rack's chains), its points, and whether it only ever jumps (a switch or a choice, or a
+    number that never changes), which is what the engine can follow in its own devices."""
+    parents = {child: parent for parent in dev.iter() for child in parent}
+    out = []
+    for elem in dev.iter():
+        target = elem.find("AutomationTarget")
+        points = automated.get(target.attrib["Id"]) if target is not None else None
+        if points is None:
+            continue
+        tags, at = [], elem
+        while at is not dev:
+            tags.append(at.tag)
+            at = parents[at]
+        path = "/".join(reversed(tags))
+        jumps = all(p[2] != "FloatEvent" for p in points) or len({p[1] for p in points}) == 1
+        out.append(
+            {
+                "path": path if path and dev.findall(path) == [elem] else None,
+                "events": [p[:2] for p in points],
+                "step": jumps,
+            }
+        )
+    return out
 
 
 def _targets(elem: ET.Element) -> set[str]:
@@ -140,7 +174,7 @@ def role_of(project: Project, device: dict[str, Any]) -> str:
     return device.get("role") or role(ET.fromstring(project.blob(device["xml"])))
 
 
-def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) -> dict[str, Any]:
+def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, list[list[Any]]]) -> dict[str, Any]:
     xml = ET.tostring(dev)
     out: dict[str, Any] = {
         "kind": "live",
@@ -150,7 +184,7 @@ def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) 
         "index": index,
         "xml": project.put(xml),
         "print": stable(xml),
-        "automated": bool(_targets(dev) & automated),
+        "automated": bool(_targets(dev) & automated.keys()),
         "role": role(dev),
     }
     vst2, vst3, au = dev.find("PluginDesc/VstPluginInfo"), dev.find("PluginDesc/Vst3PluginInfo"), None
@@ -198,6 +232,16 @@ def _device(project: Project, dev: ET.Element, index: int, automated: set[str]) 
         settings = native.read(dev)  # a device of Live's the engine has its own version of, as it is set here
         if settings is not None:
             out["native"] = settings
+        moves = _moves(dev, automated) if out["automated"] else []
+        if moves:
+            # What the automation does is part of what the device is: a redrawn envelope is another sound.
+            out["automation"] = moves
+            out["print"] = sha((out["print"] + json.dumps(moves, sort_keys=True)).encode())
+            steps = native.steps(dev, moves) if dev.tag != "DrumGroupDevice" else None
+            if steps is not None and len(steps) == 1:
+                out["native"], out["automated"] = steps[0][1], False  # an envelope that never changes anything
+            elif steps is not None:
+                out["native"], out["steps"] = steps[0][1], steps  # switched as the song goes: [[beat, settings]]
         if dev.tag == "DrumGroupDevice":  # its pads' devices are devices of the project too (index: 1, 2... a pad)
             rack = drumrack.read(dev, lambda inner, i: _device(project, inner, i, automated))
             if rack is not None:
@@ -310,7 +354,7 @@ def mixer_as_saved(project: Project, track: dict[str, Any]) -> dict[str, Any]:
     return {
         "volume": _f(mixer, "Volume/Manual", 1.0),
         "pan": _f(mixer, "Pan/Manual", 0.0),
-        "automated": [name for name, part in parts.items() if part is not None and _targets(part) & moved],
+        "automated": [name for name, part in parts.items() if part is not None and _targets(part) & moved.keys()],
     }
 
 
@@ -334,7 +378,7 @@ def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
         fades = sum(SHORTEST_FADE_S if one[edge] else one[fade] for edge, fade in FADE_SIDES)
         if (one["end"] - one["start"]) * 60.0 / project.tempo < max(fades, 2 * SHORTEST_FADE_S):
             one["plain"] = False
-    if mixer is not None and _targets(mixer) & automated:
+    if mixer is not None and _targets(mixer) & automated.keys():
         flags.append("mixer automation")
     if _f(elem, "TrackDelay/Value") != 0:
         flags.append("track delay")
@@ -391,7 +435,7 @@ def from_als(als: str | Path, folder: str | Path, name: str | None = None) -> Pr
         flags = [f for f in main_track["flags"] if f != "mixer automation"]
         if tempo_id in moved:
             flags.append("tempo automation")
-        if mixer_ids & moved:
+        if mixer_ids & moved.keys():
             flags.append("mixer automation")
         main_track["flags"] = flags
         tracks.append(main_track)
