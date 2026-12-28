@@ -168,3 +168,23 @@ def test_a_render_is_run_by_the_process_that_keeps_the_plug_ins(
     assert keeper.exitcode == 0
     assert not Path(keep._address()).exists()
     assert keep.ask(["a"]) is None and capsys.readouterr().err == ""
+
+
+def test_a_process_that_stays_keeps_the_plug_ins_until_they_rest(
+    built: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workers, "hired", None)
+    keep.at_home(idle_s=0.3)
+    crew = workers.crew(2)
+    assert isinstance(crew, keep.Crew)
+    device = toy.device(built, tmp_path)
+    crew.run("a", job(tmp_path, "a", device, np.ones((2, RATE), dtype=np.float32))).result()
+    crew.close()
+    keep.at_home()  # as the next render asks
+    again = workers.crew(2)
+    assert isinstance(again, keep.Crew) and again.house is crew.house
+    again.close()
+    until = time.monotonic() + 10
+    while crew.house._free and time.monotonic() < until:
+        time.sleep(0.05)
+    assert not crew.house._free

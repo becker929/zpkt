@@ -11,7 +11,7 @@ import soundfile as sf
 from tests.app.test_ask_tools import call
 from tests.daw.test_liveset import a_set
 from zpkt.audio import audiolog
-from zpkt.daw import importer, plan, runs
+from zpkt.daw import importer, plan, runs, workers
 from zpkt.daw.model import Project
 
 
@@ -22,6 +22,12 @@ def song(asked, tmp_path: Path) -> Project:
     runs.register(project)
     yield project
     plan.use_trust(None)
+
+
+@pytest.fixture(autouse=True)
+def nobody_hired(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app keeps its plug-ins open from its first render on: not for the tests after these."""
+    monkeypatch.setattr(workers, "hired", None)
 
 
 def level(file: str) -> float:

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
 from zpkt.daw import cli as daw_cli
-from zpkt.daw import edits, logbook, plan, runs, substitute, tidy, trust
+from zpkt.daw import edits, keep, logbook, plan, runs, substitute, tidy, trust
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.render import NeedsLive, Render
 
@@ -99,6 +99,7 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
         asked = {"tracks": names, "start": start, "end": end, "live": False, "by": "app", "edits": lines}
         with runs.Run(project, "render", asked) as run:
             run.echo = False
+            keep.at_home()  # the app stays, and so do the plug-ins: an edit renders only what it changed
             render = Render(variant, start, end, log=run.log, whole=True, merge=not args.get("substitutes"))
             try:
                 done = render.run(names)
