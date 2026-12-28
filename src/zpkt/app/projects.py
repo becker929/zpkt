@@ -47,7 +47,7 @@ from zpkt.app.bus import BadRequest, Command, Reply
 
 if TYPE_CHECKING:
     from zpkt.app.bus import Bus
-    from zpkt.app.desk import Desk
+    from zpkt.app.songs import OpenSong
 
 FILE = "project.toml"
 STEPS: tuple[str, ...] = tuple(workflow.BY_KEY)
@@ -137,8 +137,8 @@ def listing(front: str) -> dict[str, Any]:
     return {"current": current, "set": front, "projects": rows}
 
 
-def project_list(desk: Desk, cmd: Command) -> Reply:
-    return 200, {"ok": True, **listing(desk.settings.set_name)}
+def project_list(song: OpenSong, cmd: Command) -> Reply:
+    return 200, {"ok": True, **listing(song.set_name)}
 
 
 def write(project: dict[str, Any]) -> None:
@@ -158,7 +158,7 @@ def step_title(project: dict[str, Any], step: str) -> str:
     return f"{project['title']} {workflow.BY_KEY[step].numeral} {workflow.BY_KEY[step].name}"
 
 
-def project_open(desk: Desk, cmd: Command) -> Reply:
+def project_open(song: OpenSong, cmd: Command) -> Reply:
     """Open the set of a project's step: {"id", "step"}; no step: the one it is at. The step becomes the one in front."""
     from zpkt.app import songs
 
@@ -182,19 +182,19 @@ def project_open(desk: Desk, cmd: Command) -> Reply:
         data["songs"].append({"name": name, "title": step_title(project, str(step)), "desk": False})
         songs.write_index(data)
     more = {"unsaved": "discard"} if cmd.args.get("unsaved") == "discard" else {}
-    code, body = songs.song_open(desk, Command("song.open", cmd.who, {"name": name, **more}))
+    code, body = songs.song_open(song, Command("song.open", cmd.who, {"name": name, **more}))
     if code == 200 and project["step"] != step:
         project["step"] = step
         write(project)
-    return code, ({**body, **listing(desk.settings.set_name)} if code == 200 else body)
+    return code, ({**body, **listing(song.set_name)} if code == 200 else body)
 
 
-def project_advance(desk: Desk, cmd: Command) -> Reply:
+def project_advance(song: OpenSong, cmd: Command) -> Reply:
     """Start the next step of the project Live's set belongs to, from the set as it stands."""
     from zpkt.app import songs
 
     rig = config.rig()
-    was = desk.settings.set_name
+    was = song.set_name
     found = of_set(was)
     if found is None:
         raise BadRequest(f"{was} belongs to no project")
@@ -218,17 +218,17 @@ def project_advance(desk: Desk, cmd: Command) -> Reply:
     try:
         session.save(front)
         shutil.copy2(src, dst)
-        seconds = session.open_set(desk.conn, name, save_current=False)
+        seconds = session.open_set(song.conn, name, save_current=False)
     except (session.Guard, OSError) as exc:
         dst.unlink(missing_ok=True)
         return 409, {"error": str(exc)}
     project["steps"][nxt], project["step"] = name, nxt
     write(project)
-    songs.remember(name, step_title(project, nxt), desk=songs.is_desk_song(was, desk.home_set))
+    songs.remember(name, step_title(project, nxt), desk=songs.is_desk_song(was, song.home_set))
     from zpkt.app import line_commands
 
     line_commands.copy(was, name)  # the next step starts with this one's timeline
-    desk.use_song(name)
+    song.use_song(name)
     return 200, {"ok": True, "name": name, "step": nxt, "seconds": round(seconds, 2), **listing(name)}
 
 
@@ -243,12 +243,12 @@ def finished(set_name: str) -> bool:
     return found is not None and found[0]["state"] != "open"
 
 
-def register(bus: Bus, desk: Desk) -> None:
+def register(bus: Bus, song: OpenSong) -> None:
     session.keep_as_is = finished
     for kind, handler in COMMANDS.items():
 
         def run(cmd: Command, handler: Any = handler) -> Reply:
-            reply: Reply = handler(desk, cmd)
+            reply: Reply = handler(song, cmd)
             return reply
 
         if kind in CHANGE_THE_SET:  # as the songs' commands: they are how Live gets to a set

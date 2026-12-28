@@ -307,7 +307,7 @@ class Desk:
             version_before=self.version_before,
             gate=Gate(dialogs=_live_dialogs if self.real_live else None),
             log_file=self.settings.bus_log_file,
-            owns=lambda cmd: songs.owns(self, cmd),
+            owns=lambda cmd: songs.owns(self.set_name, cmd),
         )
         register_all(bus, self)
         change.register(bus, self)
@@ -405,6 +405,11 @@ class Desk:
         made: list[dict[str, Any]] = surfaces.pages(self.settings.set_name, self.settings.surfaces_dir)
         own = d["pages"] if self.desk_song else []  # desk.json's pages name HW002's tracks: only for its sets
         return [*own, *made]
+
+    @property
+    def set_name(self) -> str:
+        """The set the desk is on (`use_song` moves it to another)."""
+        return self.settings.set_name
 
     @property
     def home_set(self) -> str:

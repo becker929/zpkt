@@ -135,12 +135,12 @@ class FakeDesk:
     conn = None
 
     def __init__(self, name):
-        self.settings = type("S", (), {"set_name": name})()
+        self.set_name = name
 
     def use_song(self, name):
-        self.settings.set_name = name
+        self.set_name = name
 
-    def push_app(self, message):
+    def push_app(self, msg):
         pass
 
 
@@ -175,7 +175,7 @@ def test_the_next_step_starts_from_the_set_as_it_stands(stage):
     assert code == 200 and body["name"] == "song_HW9_drums" and body["step"] == "drums", body
     assert (folder / "song_HW9_drums.als").read_bytes() == b"the collage"  # a copy, made after the save
     assert live["saved"] == ["song_nine"] and live["opened"] == ["song_HW9_drums"]
-    assert desk.settings.set_name == "song_HW9_drums" and body["current"] == "HW9"
+    assert desk.set_name == "song_HW9_drums" and body["current"] == "HW9"
     now = projects.read(folder)
     assert now["step"] == "drums" and now["steps"] == {"collage": "song_nine", "drums": "song_HW9_drums"}
     steps = body["projects"][0]["steps"]
@@ -188,7 +188,7 @@ def test_a_step_that_has_a_set_is_opened_and_not_started_again(stage):
     folder, live, desk = stage
     projects.project_advance(desk, Command("project.advance", "you", {}))
     code, body = projects.project_open(desk, Command("project.open", "you", {"id": "HW9", "step": "collage"}))
-    assert code == 200 and live["front"] == "song_nine" and desk.settings.set_name == "song_nine", body
+    assert code == 200 and live["front"] == "song_nine" and desk.set_name == "song_nine", body
     assert projects.read(folder)["step"] == "collage"
     with pytest.raises(Exception, match="has a set for drums already"):
         projects.project_advance(desk, Command("project.advance", "you", {}))
@@ -237,7 +237,7 @@ def test_an_open_over_unsaved_changes_names_the_set_and_can_drop_them(stage, mon
     code, body = projects.project_open(
         desk, Command("project.open", "you", {"id": "HW9", "step": "collage", "unsaved": "discard"})
     )
-    assert code == 200 and asked == [True, False] and desk.settings.set_name == "song_nine", body
+    assert code == 200 and asked == [True, False] and desk.set_name == "song_nine", body
 
 
 def test_a_released_projects_sets_are_finished(monkeypatch):
