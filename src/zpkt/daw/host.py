@@ -267,6 +267,7 @@ class HostedNative(Hosted):
         self.rate = rate
         self.name = device["name"]
         self.settings = device["native"]
+        self.key: np.ndarray | None = None  # what a keyed Compressor listens to: set before `run`
 
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
@@ -274,7 +275,8 @@ class HostedNative(Hosted):
         from zpkt.daw import native
 
         fed = _stereo(audio if audio is not None else np.zeros((2, frames)), frames)
-        return _stereo(native.run(self.settings, fed, self.rate), frames)
+        key = _stereo(self.key, frames) if self.key is not None else None
+        return _stereo(native.run(self.settings, fed, self.rate, key), frames)
 
 
 class HostedRack(Hosted):
@@ -334,7 +336,8 @@ def read_audio(file: str | Path, frames: int) -> np.ndarray:
 
 def run_chain(job: dict[str, Any]) -> dict[str, Any]:
     """A stage, in a worker process: `devices` in order over the audio in `input` (a .npy, or None for an
-    instrument fed `notes`), written to `output`. Answers what ran, for the render's record."""
+    instrument fed `notes`), written to `output`. `keys` names the file a keyed device listens to, by its place in
+    `devices`. Answers what ran, for the render's record."""
     import time
 
     began = time.time()
@@ -344,6 +347,9 @@ def run_chain(job: dict[str, Any]) -> dict[str, Any]:
     ran = []
     for i, device in enumerate(job["devices"]):
         with open_device(device, Path(job["blobs"]), rate) as fx:
+            key = (job.get("keys") or {}).get(str(i))
+            if key and isinstance(fx, HostedNative):
+                fx.key = read_audio(key, frames)
             audio = fx.run(
                 audio, frames=frames, tempo=job["tempo"], start_beat=job["start_beat"], notes=notes if i == 0 else ()
             )

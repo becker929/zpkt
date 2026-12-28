@@ -155,18 +155,24 @@ def _read_saturator(dev: ET.Element) -> dict[str, Any] | None:
 
 
 def _read_compressor(dev: ET.Element) -> dict[str, Any] | None:
-    """A Compressor in peak or RMS mode that listens to its own input. The rest is Live's: expand mode, the linear
-    envelope, auto release, a sidechain from another track, and any sidechain filter but the high-pass."""
+    """A Compressor in peak or RMS mode, listening to its own input or to another track ("keyed": the render hands
+    that track's sound in). The rest is Live's: expand mode, the linear envelope, auto release, a sidechain mixed
+    with the input or with a gain of its own, and any sidechain filter but the high-pass."""
     model = int(_value(dev, "Model", "1"))
     if model not in (0, 1) or not _on(dev, "LogEnvelope") or _on(dev, "AutoReleaseControlOnOff"):
         return None
-    if _on(dev, "SideChain/OnOff") or _on(dev, "SideListen") or _on(dev, "Live8LegacyMode"):
+    keyed = _on(dev, "SideChain/OnOff")
+    if _on(dev, "SideListen") or _on(dev, "Live8LegacyMode"):
         return None
+    routed = _value(dev, "SideChain/RoutedInput/Routable/Target", "AudioIn/None") != "AudioIn/None"
+    plain = _number(dev, "SideChain/DryWet", 1.0) == 1.0 and _number(dev, "SideChain/RoutedInput/Volume", 1.0) == 1.0
+    if keyed and routed and not plain:  # with nothing routed in, Live passes the sound through whatever these say
+        return None  # the key mixed with the input, or with a gain of its own: not measured
     look = int(_value(dev, "LookAhead", "0"))
     filtered = _on(dev, "SideChainEq_On")
     if look not in (0, 1, 2) or (filtered and int(_value(dev, "SideChainEq_Mode", "5")) != 5):
         return None
-    return {
+    out: dict[str, Any] = {
         "device": "Compressor2",
         "threshold": _number(dev, "Threshold", 1.0),
         "ratio": _number(dev, "Ratio", 4.0),
@@ -182,6 +188,9 @@ def _read_compressor(dev: ET.Element) -> dict[str, Any] | None:
         if filtered
         else None,
     }
+    if keyed:  # only then, so a Compressor that listens to itself keeps the settings (and the cache) it had
+        out["keyed"] = True
+    return out
 
 
 READERS = {"Eq8": _read_eq8, "StereoGain": _read_utility, "Saturator": _read_saturator, "Compressor2": _read_compressor}
@@ -359,12 +368,19 @@ def _loop(name: str) -> Any:
     return _LOOPS[name]
 
 
-def run_compressor(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+def run_compressor(
+    settings: dict[str, Any], audio: np.ndarray, rate: float, key: np.ndarray | None = None
+) -> np.ndarray:
     """Live 12's Compressor, feed-forward, working on the gain in dB:
     the level is the mean of the two sides (of their absolute values in peak mode, of their squares through a 24 ms
     pole in RMS mode); the curve gives the reduction in dB, with a quadratic knee `knee` dB either side of the
-    threshold; attack and release are one pole each on that reduction; lookahead reads the level that much ahead."""
-    key = audio
+    threshold; attack and release are one pole each on that reduction; lookahead reads the level that much ahead.
+    A keyed one reads the level from `key` (the other track's sound) and from nothing when no key is given, as Live
+    does with its sidechain on and nothing routed to it."""
+    if settings.get("keyed"):
+        key = np.zeros_like(audio) if key is None else np.asarray(key, dtype=np.float64)[:, : audio.shape[1]]
+    else:
+        key = audio
     if settings["key_cut"]:
         freq, q = settings["key_cut"]
         key = np.asarray(_signal().sosfilt(np.array([cookbook(LOW_CUT_12, freq, 0.0, q, rate)]), audio, axis=-1))
@@ -394,8 +410,11 @@ def run_compressor(settings: dict[str, Any], audio: np.ndarray, rate: float) -> 
 RUNNERS = {"Eq8": run_eq8, "StereoGain": run_utility, "Saturator": run_saturator, "Compressor2": run_compressor}
 
 
-def run(settings: dict[str, Any], audio: np.ndarray, rate: float) -> np.ndarray:
+def run(settings: dict[str, Any], audio: np.ndarray, rate: float, key: np.ndarray | None = None) -> np.ndarray:
     """The device's sound: `audio` (2 x frames) through it, at the rate of the render. Double precision inside, as
-    Live does it; float32 out."""
-    out = RUNNERS[settings["device"]](settings, np.asarray(audio, dtype=np.float64), float(rate))
+    Live does it; float32 out. `key` is what a keyed Compressor listens to (the same shape)."""
+    if settings["device"] == "Compressor2":
+        out = run_compressor(settings, np.asarray(audio, dtype=np.float64), float(rate), key)
+    else:
+        out = RUNNERS[settings["device"]](settings, np.asarray(audio, dtype=np.float64), float(rate))
     return np.ascontiguousarray(out, dtype=np.float32)
