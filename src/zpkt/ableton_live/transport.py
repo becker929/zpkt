@@ -36,6 +36,10 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 16619  # the Remote Script's own port; clients default to the rig's live_port, which is this unless set
 UNREACHABLE = "Cannot reach Ableton"  # nothing was sent: StepRunner may try again
 LOST = "Lost the reply from Ableton"  # sent, no reply: it may have run, so never resend it
+APP_DOWN = (
+    "Cannot reach the zpkt app"  # the same, for a call that goes through the app (zpkt.ableton_live.app_transport)
+)
+APP_SAID = "the zpkt app said"  # the app answered instead of Live (busy, another set open, no word for it): nothing ran
 
 
 @dataclass
