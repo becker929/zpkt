@@ -10,6 +10,7 @@ import signal
 import pytest
 
 from zpkt.ableton_live import config, hold, mix, panel, rig
+from zpkt.ableton_live.app_transport import AppTransport
 from zpkt.ableton_live.transport import LiveError, McpResult, Transport
 
 
@@ -69,6 +70,36 @@ def test_undo_keeps_its_note_when_live_cannot_be_reached_and_says_so():
     with pytest.raises(LiveError), hold.undo(live, "the tempo", "song.tempo = 120"):
         live.down = True
     assert len(hold.pending()) == 1
+
+
+class App:
+    """The app's client: down, or with an answer of its own (Live never saw the code)."""
+
+    who = "cli"
+
+    def __init__(self, answer=None):
+        self.answer = answer
+
+    def submit(self, _kind, _args, group=None):
+        if self.answer is None:
+            raise OSError("connection refused")
+        return self.answer
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [None, (503, {"error": "Live is busy with a render. Try again in a moment."}), (409, {"error": "another set"})],
+    ids=["the app is down", "the app is busy", "the app refuses"],
+)
+def test_a_note_waits_while_the_app_does_not_pass_it_to_live(answer):
+    through = AppTransport(client=App(answer))
+    with pytest.raises(LiveError), hold.undo(through, "the tempo", "song.tempo = 120"):
+        pass
+    hold.settle(through, hold.pending()[0]["id"])
+    assert hold.replay(through) == [] and [e["what"] for e in hold.pending()] == ["the tempo"]
+    live = Live()  # back again: the next command puts it back
+    assert hold.replay(live) == ["put back the tempo, left by an interrupted command"]
+    assert live.ran == ["song.tempo = 120"] and hold.pending() == []
 
 
 def test_a_second_command_is_told_who_has_live():

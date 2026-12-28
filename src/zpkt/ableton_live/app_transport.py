@@ -16,9 +16,7 @@ from collections.abc import Callable
 from typing import Any, Literal, Protocol
 
 from zpkt.ableton_live.agent import only_reads
-from zpkt.ableton_live.transport import McpResult, McpTransport, Transport
-
-APP_DOWN = "Cannot reach the zpkt app"  # unlike "Cannot reach Ableton", it names the app
+from zpkt.ableton_live.transport import APP_DOWN, APP_SAID, McpResult, McpTransport, Transport
 
 
 class AppClientLike(Protocol):
@@ -79,7 +77,7 @@ class AppTransport(Transport):
                 elapsed=r.get("elapsed"),
                 traceback=r.get("traceback"),
             )
-        return McpResult(status="error", error=f"the zpkt app said {status}: {reply.get('error', reply)}")
+        return McpResult(status="error", error=f"{APP_SAID} {status}: {reply.get('error', reply)}")
 
     def close(self) -> None:
         """Nothing is held open."""
