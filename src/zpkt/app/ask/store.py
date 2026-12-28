@@ -253,7 +253,7 @@ class SessionStore:
         return s.get("workspace") == workspace or (not s.get("workspace") and s.get("cwd") == cwd)
 
     def engine_state(self, s: Record) -> dict[str, Any]:
-        """Which engines have a conversation going here (older sessions only knew Gemini)."""
+        """Which assistants have a conversation going here (older sessions only knew Gemini)."""
         engines: dict[str, Any] = s.setdefault("engines", {"gemini": {"started": bool(s.get("started"))}})
         return engines
 

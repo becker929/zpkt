@@ -1,7 +1,7 @@
 """The DAW of our own (zpkt.daw) as commands on the bus: `daw.render` and `daw.edit`.
 
 Anthony, 27 December 2026: "we don't go to Live by default. We build inside our own daw by default going forward."
-These two are how an agent does that from the app: it renders a project's tracks in the engine, and it edits the
+These two are how an agent does that from the app: it renders a project's tracks with the renderer, and it edits the
 project a line at a time (zpkt.daw.edits). Neither touches Live: a render here never sends a stage to Live (a stage
 only Live can make, and that is not in the cache, is named in the reply instead), and an edit changes the project's
 own file, never the Live set it came from. Both are makes (zpkt.app.effects).
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 MOST_TRACKS = 4  # files a call, as a bounce
 BEATS_PER_BAR = logbook.BEATS_PER_BAR
-ONE = threading.Lock()  # one engine job of the app's at a time: a render uses every core, an edit saves the project
+ONE = threading.Lock()  # one `zpkt daw` job of the app's at a time: a render uses every core, an edit saves the project
 
 
 def the_project(desk: Desk, args: Mapping[str, Any]) -> Project:
@@ -128,7 +128,7 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
     return 200, {
         "ok": True,
         "project": project.data["name"],
-        "by": "the engine (zpkt.daw); Live was not used",
+        "by": "the renderer (zpkt.daw); Live was not used",
         "files": files,
         "seconds": done["seconds"],
         "jobs": counts["jobs"],
@@ -158,7 +158,7 @@ def daw_edit(desk: Desk, cmd: Command) -> Reply:
 
 
 def register(bus: Bus, desk: Desk) -> None:
-    """Put the engine's commands on the bus. Neither touches Live."""
+    """Put the `zpkt daw` commands on the bus. Neither touches Live."""
     for kind, handler in (("daw.render", daw_render), ("daw.edit", daw_edit)):
 
         def run(cmd: Command, handler: Any = handler) -> Reply:

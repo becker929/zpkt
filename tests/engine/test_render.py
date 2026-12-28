@@ -74,7 +74,7 @@ def test_a_render_writes_the_project_samples_files_and_a_build_json_of_the_app_s
         assert set(f) >= SHEET and f["bars"] == [1, 2] and (out / f["copied"]).is_file()
         assert f["seconds"] == pytest.approx(2 * 4 * 60 / 150, abs=0.01)
         assert json.loads((out / f["copied"]).with_suffix(".json").read_text())["rendered_by"] == "engine"
-    # what the engine rendered, and what it could not do
+    # what MotL rendered, and what it could not do
     assert saved["rendered_by"] == "engine" and saved["engine"][-1].endswith("fake_engine.py")
     assert saved["tracks"] == {"Drums": "drums", "Bass": "bass"} and saved["dropped_notes"] == 0
     assert any("preset 'BA - Fat'" in s for s in saved["skipped"]) and any("Osc A Level" in s for s in saved["skipped"])
@@ -83,7 +83,7 @@ def test_a_render_writes_the_project_samples_files_and_a_build_json_of_the_app_s
     # the samples were 48 kHz WAVs already: copied, not converted
     assert json.loads(saved["steps"][2]["reply"]) == {"kept": 0, "copied": 2, "converted": 0}
     assert len(list((out / "samples").glob("*.wav"))) == 2
-    # the engine was asked for the mix and both stems by their engine names
+    # MotL was asked for the mix and both stems by their MotL names
     cmd = saved["command"]
     assert cmd[-6:-4] == [str(out / "project.txt"), str(out / saved["files"][0]["copied"])]
     assert cmd[-4] == "bass" and cmd[-2] == "drums"
@@ -136,7 +136,7 @@ def test_a_kit_that_is_not_there_stops_the_build_before_anything_is_written(tmp_
 def test_a_bad_spec_is_a_spec_error_and_no_engine_is_a_build_failure(tmp_path: Path, lib: Path) -> None:
     with pytest.raises(songbuild.SpecError, match="'tempo'"):
         render.render(spec(tempo=1), tmp_path, ["engine"], libraries=[lib])
-    with pytest.raises(songbuild.BuildFailed, match="no engine"):
+    with pytest.raises(songbuild.BuildFailed, match="no MotL"):
         render.render(spec(), tmp_path, [], libraries=[lib])
 
 
@@ -179,7 +179,7 @@ def test_the_cli_renders_with_engine_and_touches_no_app(
     from zpkt.app import songbuild_cli
 
     def no_app(*_: Any) -> None:
-        raise AssertionError("the engine path asked the app")
+        raise AssertionError("the MotL path asked the app")
 
     monkeypatch.setattr(songbuild, "run", no_app)
     spec_file = tmp_path / "spec.json"
@@ -188,7 +188,7 @@ def test_the_cli_renders_with_engine_and_touches_no_app(
     engine = " ".join(fakes.engine(tmp_path))
     got = CliRunner().invoke(
         songbuild_cli.app,
-        ["run", str(spec_file), "--out", str(out), "--engine", engine, "--library", str(lib),
+        ["run", str(spec_file), "--out", str(out), "--motl", engine, "--library", str(lib),
          "--audio-log", str(tmp_path / "log.sqlite")],
     )  # fmt: skip
     assert got.exit_code == 0, got.output

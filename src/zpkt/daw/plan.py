@@ -1,12 +1,12 @@
-"""Who renders what: each track's signal path cut into stages the engine runs itself and stages patched out to Live.
+"""Who renders what: each track's signal path cut into stages the renderer runs itself and stages patched out to Live.
 
     stages = plan.stages(track)      # [{"by": "ours" | "live", "devices": [...], "source": bool, "keys": [...]}, ...]
     report = plan.coverage(project)  # per track and in total: how much is ours, how many Live stages, what blocks
 
 A stage is a run of neighbouring devices with one owner. Hosted plug-ins (VST2, VST3, AU) and the devices of Live's
-that the engine has its own version of (zpkt.daw.native: EQ Eight, Utility; zpkt.daw.drumrack: a Drum Rack of\none-shot samples) are ours when the rig trusts them
+that the renderer has its own version of (zpkt.daw.native: EQ Eight, Utility; zpkt.daw.drumrack: a Drum Rack of\none-shot samples) are ours when the rig trusts them
 (`use_trust`, zpkt.daw.trust), and so are meters; Live's other devices, racks and Max devices are Live's, as are warped or repitched clips and Live's instruments (the
-stage then starts at the track's own clips: `source`). A device that is switched off is left out. A track the engine
+stage then starts at the track's own clips: `source`). A device that is switched off is left out. A track the renderer
 cannot take apart yet (`whole`: automation it does not play, a delay, an input tapped from another track) is asked
 of Live as one stem.
 """
@@ -23,20 +23,20 @@ _trusted: set[str] | None = None  # None: every hosted plug-in is ours; a set: o
 
 
 def use_trust(names: set[str] | None) -> None:
-    """Choose which plug-ins the plan gives to the engine: a set of trusted names (zpkt.daw.trust.trusted()), or
+    """Choose which plug-ins the plan gives to the renderer: a set of trusted names (zpkt.daw.trust.trusted()), or
     None for every plug-in it can host, checked or not."""
     global _trusted
     _trusted = names
 
 
 def hosted(device: Device) -> bool:
-    """Is this device rendered by the engine: a plug-in in its own hosts, or a device of Live's in its own version
+    """Is this device rendered by our renderer: a plug-in in its own hosts, or a device of Live's in its own version
     (zpkt.daw.native, with the settings the importer could read)?"""
     if device.get("rack") is not None and (not device["automated"] or device.get("followed")):
         return all(hosted(inner) for inner in drumrack.devices(device["rack"]))  # a Drum Rack: ours when its pads are
     if device.get("parallel") is not None:  # chains side by side (zpkt.daw.substitute): ours when every device is
         return all(hosted(inner) for chain in device["parallel"] for inner in chain)
-    # A device with envelopes is ours when the engine plays all of them (`followed`, importer._followed): its own
+    # A device with envelopes is ours when the renderer plays all of them (`followed`, importer._followed): its own
     # switch, and for a device of Live's in our version its other switches and the numbers whose scale is known.
     moving = device["automated"] and not device.get("followed")
     if moving or not (device["kind"] in PLUGIN_KINDS or device.get("native") is not None):
@@ -88,7 +88,7 @@ def stages(track: Track) -> list[Stage]:
 
 
 def coverage(project: Project) -> dict[str, Any]:
-    """What the engine does itself in this project and what it still asks of Live."""
+    """What the renderer does itself in this project and what it still asks of Live."""
     rows = []
     for track in project.tracks:
         st = stages(track)

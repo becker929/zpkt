@@ -1,4 +1,4 @@
-"""What an engine is to the service: something that runs one turn and reports events.
+"""What an assistant is to the service: something that runs one turn and reports events.
 
 `Turn` is everything a run needs; `emit` takes one page event; `cancel` is set when the person presses Stop or the
 failure budget stops the run, and the provider must end the turn soon after. The Ask service (service.py) owns the
@@ -32,7 +32,7 @@ class Turn:
     extra_dirs: list[Path] = field(default_factory=list)
     tools: ToolServer | None = None
     engine_session: str = ""  # Claude's own session id when it is not the session's (after a compaction)
-    mark_started: Callable[[str], None] = lambda engine_id: None  # the engine now has a conversation; its own id
+    mark_started: Callable[[str], None] = lambda engine_id: None  # the assistant now has a conversation; its own id
     ask_permission: AskPermission = lambda tool, options: None
 
 
@@ -51,5 +51,5 @@ class Provider(Protocol):
         ...
 
     def available(self) -> dict[str, Any]:
-        """What the page shows about this engine (name, whether it can run)."""
+        """What the page shows about this assistant (name, whether it can run)."""
         ...

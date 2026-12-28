@@ -537,7 +537,7 @@ TOOLS: tuple[Tool, ...] = (
         "Render audio in the DAW of our own (zpkt.daw), without Live: the default way to render. Live's window is "
         'not used, playback goes on, and what was made before comes from the cache at once. `what`: "mix" (Main, '
         "the default), a track's, group's or return's name, or a list of up to 4 (one file each). `bars`: \"song\" "
-        "(the default) or [first, last], whole bars from 1, both included. `project`: the engine project's name; "
+        "(the default) or [first, last], whole bars from 1, both included. `project`: the `zpkt daw` project's name; "
         "leave it out for the project of the set the desk is on. `edits`: edit lines tried for this render only and "
         "not kept (the same lines as daw_edit), so before and after is two calls. `substitutes: true` renders with "
         "the project's stand-ins for Live's devices. The reply has `files`, each with `what`, `file`, `bars` and "
@@ -561,7 +561,7 @@ TOOLS: tuple[Tool, ...] = (
                         {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 2, "maxItems": 2},
                     ],
                 },
-                "project": {"type": "string", "description": "The engine project; omit for the open set's."},
+                "project": {"type": "string", "description": "The `zpkt daw` project; omit for the open set's."},
                 "edits": {"type": "array", "items": {"type": "string"}, "description": "Edit lines, not kept."},
                 "substitutes": {"type": "boolean"},
             },
@@ -585,7 +585,7 @@ TOOLS: tuple[Tool, ...] = (
             "type": "object",
             "properties": {
                 "lines": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-                "project": {"type": "string", "description": "The engine project; omit for the open set's."},
+                "project": {"type": "string", "description": "The `zpkt daw` project; omit for the open set's."},
             },
             "required": ["lines"],
         },

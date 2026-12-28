@@ -1,4 +1,4 @@
-"""Live's own devices in the engine's version (zpkt.daw.native), held to what Live itself did in the lab."""
+"""Live's own devices in the renderer's version (zpkt.daw.native), held to what Live itself did in the lab."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def eq8(precision: int = 0, **band: object) -> ET.Element:
 def test_the_engine_s_devices_answer_an_impulse_as_live_s_did() -> None:
     """161 lab cases of EQ Eight, Utility and the all-dry Saturator (every band mode, shelf and steep-cut Qs,
     adaptive Q, scale, the three channel modes, width, balance, bass mono, the DC filter, chains): Live's impulse
-    responses, and the engine's, sample by sample."""
+    responses, and the renderer's, sample by sample."""
     held = np.load(DATA)
     cases, live = json.loads(str(held["cases"])), held["responses"]
     assert len(cases) == len(live) > 150
@@ -285,7 +285,7 @@ def test_a_device_whose_switches_are_automated_is_followed_jump_by_jump() -> Non
     assert native.follows(dev, [mute])
     assert not native.follows(dev, [{**mute, "path": None}])  # a parameter that cannot be told from another
     drive = {"path": "Drive", "events": [[-63072000.0, 0.0], [2.0, 1.0]], "step": False}
-    assert not native.follows(dev, [drive])  # a gliding number whose scale the engine does not know
+    assert not native.follows(dev, [drive])  # a gliding number whose scale the renderer does not know
     audio = np.ones((2, RATE * 3), dtype=np.float32)  # at 120 BPM a beat is half a second
     device = {"name": "u", "native": native.read(dev), "moves": [mute]}
     out = native.run_device(device, audio, RATE, 120.0, 0.0, None, ET.tostring(dev))

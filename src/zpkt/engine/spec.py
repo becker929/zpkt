@@ -1,7 +1,7 @@
 """The song spec: what an agent writes to ask for a song, and the check that says every problem with it.
 
 Two things make a song from it: zpkt.app.songbuild builds it in Live through the app, and zpkt.engine.render renders
-it with MotL's engine and no Live. Both check it here first, name the song here, and keep their steps in the same
+it with MotL and no Live. Both check it here first, name the song here, and keep their steps in the same
 build.json (`Log`). Nothing here asks Live or the app.
 
 The spec (JSON):
@@ -29,9 +29,9 @@ A track has a "kit" (steps.kits) or an "instrument" (one of Live's, or Serum 2).
 steps.write and stamped onto the bars in "repeat" with steps.paint; "lines" with steps.line. "preset", "mod" and
 "param" need "instrument": "Serum 2". The bounce is always the mix, plus up to four stems.
 
-**Engine-only fields.** The engine also takes what the Live path cannot build from a spec; `zpkt build run` without
-`--engine` refuses a spec that uses any of them, in one sentence that names them (`zpkt build check --engine` checks
-for the engine). The engine path takes up to 64 tracks (groups included), 512 bars and any number of stems: tracks,
+**MotL-only fields.** MotL also takes what the Live path cannot build from a spec; `zpkt build run` without
+`--motl` refuses a spec that uses any of them, in one sentence that names them (`zpkt build check --motl` checks
+for MotL). The MotL path takes up to 64 tracks (groups included), 512 bars and any number of stems: tracks,
 groups, "space" or "echo" (the returns, Live's A and B).
 
     {"name": "Synths", "clips": [{"file": "cuts/saw.wav", "bar": 1, "beat": 2, "gain_db": -6}]}
@@ -43,7 +43,7 @@ groups, "space" or "echo" (the returns, Live's A and B).
     "volume_db": -3, "pan": -0.2, "sends": {"space": 0.15, "echo": 0.05}
         any track's fader (-70 to 6 dB; -70 is silence), balance (-1 to 1) and sends to the returns (0 to 1).
     "effects": [{"kind": "eq", "type": "peak", "hz": 300, "gain_db": -6, "q": 1.2}, ...]
-        any track's chain, in order, up to 8 effects, each the engine's own with its numbers:
+        any track's chain, in order, up to 8 effects, each MotL's own with its numbers:
         eq: "type" (peak, low_shelf, high_shelf, low_pass, high_pass), "hz" 20..20000, "gain_db" -24..24 (0), "q"
             0.1..10 (0.707);
         compress: "threshold_db" -60..0, "ratio" 1..20, "attack_ms" 0.1..500 (10), "release_ms" 1..5000 (100),
@@ -76,14 +76,14 @@ MAX_BARS = 128
 MAX_STEMS = 4
 SERUM = "serum 2"
 
-# ---- engine-only fields: zpkt.engine renders them, the Live path refuses them ----------------------------------------
+# ---- MotL-only fields: zpkt.engine renders them, the Live path refuses them ----------------------------------------
 ENGINE_TRACKS = 64  # MotL's song: tracks, groups included
 ENGINE_BARS = 512
 RETURNS = ("space", "echo")  # Live's returns A and B
 MAIN = "Main"  # automation's "track" for the main's effects (unless a track has that name)
 MAX_EFFECTS = 8  # a chain's, the main's included
 EQ_TYPES = ("peak", "low_shelf", "high_shelf", "low_pass", "high_pass")
-# Each effect's numbers in the order of the engine's line: (field, lowest, highest, default; None: the spec gives it).
+# Each effect's numbers in the order of MotL's line: (field, lowest, highest, default; None: the spec gives it).
 EFFECTS: dict[str, tuple[tuple[str, float, float, float | None], ...]] = {
     "eq": (("hz", 20, 20000, None), ("gain_db", -24, 24, 0.0), ("q", 0.1, 10, 0.707)),
     "compress": (
@@ -98,7 +98,7 @@ EFFECTS: dict[str, tuple[tuple[str, float, float, float | None], ...]] = {
 PAD = {"tune": (-48.0, 48.0), "volume_db": (-70.0, 6.0), "pan": (-1.0, 1.0)}  # semitones, dB, balance
 VOLUME_DB, PAN, SEND, CLIP_GAIN_DB = (-70.0, 6.0), (-1.0, 1.0), (0.0, 1.0), (-70.0, 24.0)
 CLIP_FIELDS = ("file", "bar", "beat", "gain_db")
-TRACK_FIELDS = ("clips", "group", "effects", "volume_db", "pan", "sends", "pads")  # a track's engine-only fields
+TRACK_FIELDS = ("clips", "group", "effects", "volume_db", "pan", "sends", "pads")  # a track's MotL-only fields
 
 
 class SpecError(ValueError):
@@ -113,7 +113,7 @@ class BuildFailed(RuntimeError):
 def check(spec: Any, engine: bool = False) -> list[str]:
     """Every problem with the spec, in words; [] when it can be built. Checks the shape only: Live and the app check
     the rest when the steps run (a kit that is not there, a pattern of the wrong size). `engine`: for zpkt.engine,
-    which also takes the engine-only fields (audio tracks, groups, effects, levels, pads, the main, effect
+    which also takes the MotL-only fields (audio tracks, groups, effects, levels, pads, the main, effect
     automation, any number of stems), 64 tracks and 512 bars; without it a spec that uses one is refused, in one
     sentence that names them."""
     p: list[str] = []
@@ -127,14 +127,12 @@ def check(spec: Any, engine: bool = False) -> list[str]:
         p.append("'tempo' is a number of BPM from 40 to 300")
     bars = spec.get("bars")
     if not isinstance(bars, int) or isinstance(bars, bool) or not 1 <= bars <= max_bars:
-        p.append(
-            f"'bars' is a whole number from 1 to {max_bars}" + ("" if engine else f" ({ENGINE_BARS} with --engine)")
-        )
+        p.append(f"'bars' is a whole number from 1 to {max_bars}" + ("" if engine else f" ({ENGINE_BARS} with --motl)"))
         bars = max_bars
     tracks = spec.get("tracks")
     if not isinstance(tracks, list) or not 1 <= len(tracks) <= max_tracks:
         p.append(
-            f"'tracks' is a list of 1 to {max_tracks} tracks" + ("" if engine else f" ({ENGINE_TRACKS} with --engine)")
+            f"'tracks' is a list of 1 to {max_tracks} tracks" + ("" if engine else f" ({ENGINE_TRACKS} with --motl)")
         )
         tracks = []
     names: set[str] = set()
@@ -156,7 +154,7 @@ def check(spec: Any, engine: bool = False) -> list[str]:
             given += ["clips" in t, "group" in t]
             if sum(given) != 1:
                 p.append(f"{where}: give 'kit', 'instrument', 'clips' (an audio track) or 'group', one of them")
-        elif "clips" not in t and "group" not in t and given[0] == given[1]:  # those two: refused below, engine-only
+        elif "clips" not in t and "group" not in t and given[0] == given[1]:  # those two: refused below, MotL-only
             p.append(f"{where}: give 'kit' or 'instrument', one of them")
         serum = isinstance(inst, str) and inst.strip().lower() == SERUM
         if any(k in t for k in ("preset", "mod", "param")) and not serum:
@@ -209,7 +207,7 @@ def check(spec: Any, engine: bool = False) -> list[str]:
         p.append("'bounce' is an object")
     else:
         stems = bounce.get("stems", [])
-        # the returns and more than four stems are engine-only: the Live path says so below, in its own sentence
+        # the returns and more than four stems are MotL-only: the Live path says so below, in its own sentence
         if not isinstance(stems, list) or not all(isinstance(s, str) and (s in names or s in RETURNS) for s in stems):
             p.append(
                 "'bounce'.'stems' is a list of the spec's track names (groups too), 'space' or 'echo'"
@@ -224,15 +222,15 @@ def check(spec: Any, engine: bool = False) -> list[str]:
         if used:
             them = ", ".join(used[:-1]) + (" and " if len(used) > 1 else "") + used[-1]
             p.append(
-                f"{them} {'is' if len(used) == 1 else 'are'} engine-only: Live cannot build "
-                f"{'it' if len(used) == 1 else 'them'} from a spec, so render with --engine (zpkt.engine) or take "
+                f"{them} {'is' if len(used) == 1 else 'are'} MotL-only: Live cannot build "
+                f"{'it' if len(used) == 1 else 'them'} from a spec, so render with --motl (zpkt.engine) or take "
                 f"{'it' if len(used) == 1 else 'them'} out"
             )
     return p
 
 
 def engine_only(spec: Any) -> list[str]:
-    """The engine-only fields the spec uses, each in words with where it is ("'clips' (tracks 'Synths', 'Voices')"),
+    """The MotL-only fields the spec uses, each in words with where it is ("'clips' (tracks 'Synths', 'Voices')"),
     in the order of TRACK_FIELDS, then the main, automation and the bounce."""
     if not isinstance(spec, dict):
         return []
@@ -295,7 +293,7 @@ def _check_effect(e: Any, where: str, names: set[str], own: str | None) -> list[
 
 
 def _check_engine(spec: dict[str, Any], tracks: list[dict[str, Any]], names: set[str], bars: int) -> list[str]:
-    """The engine-only fields: clips, groups, effects and keys, levels and sends, pads, the main, effect automation;
+    """The MotL-only fields: clips, groups, effects and keys, levels and sends, pads, the main, effect automation;
     and that no group or sidechain needs itself."""
     p: list[str] = []
     needs: dict[str, list[str]] = {}

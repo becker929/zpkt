@@ -1,11 +1,11 @@
-"""Asking Live how one of its devices sounds, so the engine can learn to do the same (zpkt.daw.native).
+"""Asking Live how one of its devices sounds, so the renderer can learn to do the same (zpkt.daw.native).
 
     cases = {"bell": [{"device": "Eq8", "set": {"Bands.0/ParameterA/IsOn": True, "Bands.0/ParameterA/Gain": 6.0}}]}
     files = lab.run(project, cases, out)           # one track a case, exported by Live: {"bell": Path(...)}
     {"device": "StereoGain", "auto": {"Gain": [[0, 1.0], [4, 0.25]]}}   # a setting with an envelope: [beat, value]
     {"mixer": {"Volume": [[0, 1.0], [4, 0.1]]}}                         # the track's own fader, drawn
     {"track": "Kick", "index": 2, "state": "5643...", "auto": {"ParameterList/PluginFloatParameter[@Id='0']/ParameterValue": [...]}}
-    table = lab.report(cases, files, project)      # per case: what Live did, and how close the engine's version is
+    table = lab.report(cases, files, project)      # per case: what Live did, and how close the renderer's version is
 
 A case is a chain of devices, each a copy of one in the project's own set (so it is the set's version of Live) put
 in a known state (`NEUTRAL`) and then given the case's settings: a path inside the device's XML and a value. Every
@@ -294,7 +294,7 @@ def read(file: Path, frames: int) -> np.ndarray:
 def engine(
     chain: list[dict[str, Any]], templates: dict[str, ET.Element], x: np.ndarray, rate: int
 ) -> np.ndarray | None:
-    """The same case by the engine's own devices (None: one of them is not taken over with these settings)."""
+    """The same case by the renderer's own devices (None: one of them is not taken over with these settings)."""
     audio = x
     for spec in chain:
         settings = native.read(device(templates[spec["device"]], spec.get("set", {})))
@@ -311,7 +311,7 @@ def _db(x: np.ndarray) -> float:
 def report(
     cases: dict[str, list[dict[str, Any]]], files: dict[str, Path], project: Project, rate: int = 44100
 ) -> list[dict[str, Any]]:
-    """Per case: how far the engine's version is from Live's file, in dB under Live's own level (None: not taken)."""
+    """Per case: how far the renderer's version is from Live's file, in dB under Live's own level (None: not taken)."""
     render = Render(project, 0.0, beats(project.tempo, rate), rate=rate, tail=0.0)
     templates = _templates(Builder(render, files[next(iter(files))].parent))
     x = probe(render.frames)
@@ -323,7 +323,7 @@ def report(
         if ours is None:
             residual = None
         elif level < -300.0:
-            residual = -400.0 if _db(ours) < -300.0 else 0.0  # Live gave silence: so must the engine
+            residual = -400.0 if _db(ours) < -300.0 else 0.0  # Live gave silence: so must the renderer
         else:
             residual = round(_db(live - ours) - level, 1)
         rows.append({"case": name, "devices": [spec["device"] for spec in chain], "residual_db": residual})

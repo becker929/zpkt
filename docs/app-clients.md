@@ -78,7 +78,7 @@ app starts, then the set the app opened (`open_set`), or one a caller named and 
   also keeps its code as an ability, which the agent may run again with new arguments and no card (`ability.run`,
   the second move it may send on its own); you take that back by removing the ability in Ask. For an alternative
   to hear, it makes a page with compare options and you press the pad.
-- A coding agent in a terminal runs with `ZPKT_AGENT=1` (Ask sets it for the engines it starts). The `zpkt` command
+- A coding agent in a terminal runs with `ZPKT_AGENT=1` (Ask sets it for the assistants it starts). The `zpkt` command
   is then `agent`, not `cli`, and a `zpkt ableton_live` command that changes Live stops before it starts, with or without
   `--direct`, and names the app's `change_live` and `propose_live` tools. Code that only reads still runs, and so does
   `zpkt page make`. It is a guard against accidents, not a wall: the variable can be unset.

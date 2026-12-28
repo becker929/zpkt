@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -11,8 +12,9 @@ import typer
 from typer.testing import CliRunner
 
 from zpkt.ableton_live.cli import app as live_app
-from zpkt.app import effects
+from zpkt.app import effects, songbuild_cli
 from zpkt.app.bus import RENAMED, Bus, Command, Spec
+from zpkt.daw import cli as daw_cli
 
 ROOT = Path(__file__).parent.parent
 STATIC = ROOT / "src" / "zpkt" / "app" / "static"
@@ -92,3 +94,24 @@ def test_no_help_text_says_an_old_word() -> None:
     old = re.compile(r"\bpanels?\b(?! (NAME|nd-))|\b(mix|a|the|compare) states?\b", re.IGNORECASE)
     said = {name: old.findall(text) for name, text in helps(typer.main.get_command(live_app), "zpkt")}
     assert len(said) > 60 and {name for name, found in said.items() if found} == set()
+
+
+def test_the_daws_help_says_renderer(capsys: pytest.CaptureFixture[str]) -> None:
+    said = str(daw_cli.__doc__)
+    for words in ([], ["plan"], ["render"], ["trust"], ["check"], ["lab"], ["round"], ["set"], ["list"]):
+        with pytest.raises(SystemExit):
+            daw_cli.parse_args([*words, "--help"])
+        said += capsys.readouterr().out
+    assert "renderer" in said and "engine" not in said.lower()
+
+
+def test_a_song_spec_goes_to_motl_and_the_old_option_still_works(tmp_path: Path) -> None:
+    text = dict(helps(typer.main.get_command(songbuild_cli.app), "zpkt build"))
+    said = " ".join(text.values()).replace("zpkt.engine", "").replace("`engine` takes", "")  # MotL's own program
+    assert "--motl" in said and "engine" not in said.replace("--engine", "").lower()
+    assert "--engine" not in CliRunner().invoke(songbuild_cli.app, ["run", "--help"], env={"COLUMNS": "200"}).output
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps({"id": "words", "bars": 200}))
+    now, before = (CliRunner().invoke(songbuild_cli.app, ["check", way, str(spec)]) for way in ("--motl", "--engine"))
+    assert now.output == before.output and "'bars'" not in now.output
+    assert "'bars'" in CliRunner().invoke(songbuild_cli.app, ["check", str(spec)]).output

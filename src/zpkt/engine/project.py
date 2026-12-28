@@ -15,28 +15,28 @@ The spec's steps are played as the app plays them into Live, with no Live:
   those commands: a write or a line replaces a clip that covers exactly its span and is refused when another clip
   reaches into it; a paint skips a target another clip reaches into, and the source's own bar. Beats are rounded to
   thousandths, half up; a note that starts at or past the song's end is dropped and counted.
-- **Tracks.** A track's name becomes the engine's: lower case, anything not a-z, 0-9, `_` or `-` turned into `_`, at
+- **Tracks.** A track's name becomes MotL's: lower case, anything not a-z, 0-9, `_` or `-` turned into `_`, at
   most 40 bytes, never `space` or `echo` (the returns) or `main` (the main), unique (`_2`, `_3` after a name already
   taken). A `kit` track plays its kit's samples (zpkt.engine.kits) with the kit's chokes and each pad's tuning, volume
   and pan (`pad` lines: the preset's, plus the spec's `pads`); every `instrument` (Operator, Serum 2, any) is the
-  engine's synth: two detuned saws through a low-pass. A track with `clips` is an audio track: each clip plays its
+  MotL's synth: two detuned saws through a low-pass. A track with `clips` is an audio track: each clip plays its
   file whole from its bar and beat, at its gain, as an unwarped clip in Live's Arrangement does (the file converted
   to a 48 kHz WAV, as a kit's samples are). A track with `group` is a group: the tracks it holds are routed to it and
   not to the main.
 - **The mix.** A track's `effects` are its chain, in order (eq, compress with an optional sidechain `key`, saturate,
-  delay, reverb, limit: the engine's own effects, with their numbers); `volume_db`, `pan` and `sends` are its fader,
+  delay, reverb, limit: MotL's own effects, with their numbers); `volume_db`, `pan` and `sends` are its fader,
   balance and sends to `space` and `echo`. The spec's `main` has the main's chain.
 - **The bounce** is the spec's `bounce.bars`, the stems its `bounce.stems`: tracks, groups, `space` or `echo`.
-- **Automation.** The engine automates a track's volume, pan, its sends to `space` and `echo`, a synth's cutoff, and
+- **Automation.** MotL automates a track's volume, pan, its sends to `space` and `echo`, a synth's cutoff, and
   any number of any effect of a track's or the main's chain. Mapped, and listed in the report: the Mixer's Volume
-  (raw is Live's linear gain, shown is dB; the engine takes dB), Pan, Sends 0 and 1 (Live's returns A and B, as
+  (raw is Live's linear gain, shown is dB; MotL takes dB), Pan, Sends 0 and 1 (Live's returns A and B, as
   `space` and `echo`), Operator's Globals/FilterFreq (Hz), Serum 2's "Filter 1 Freq" (0..1, as Hz on Serum's curve: a
-  GUESS, see SERUM_CUTOFF), and an engine effect's number (`effect` and `param`, in the effect's own units). Each is
+  GUESS, see SERUM_CUTOFF), and a MotL effect's number (`effect` and `param`, in the effect's own units). Each is
   written over its bars as zpkt.ableton_live.als.automate.write writes it: the value before the range (the track's own
   `volume_db`, `pan`, send or the effect's number, when the spec sets it) is held up to the range's start, the
   points ramp (or step), and the value from before comes back at the range's end. Anything else is skipped and
   listed.
-- **Skipped, and listed:** Serum 2's preset, mods and params (the synth has no presets), automation the engine has
+- **Skipped, and listed:** Serum 2's preset, mods and params (the synth has no presets), automation MotL has
   no setting for, and values outside a setting's range (clamped, and said).
 """
 
@@ -56,7 +56,7 @@ from zpkt.ableton_live import steps
 from zpkt.engine.kits import Kit, Sample
 from zpkt.engine.spec import EFFECTS, PAD
 
-BEATS_PER_BAR = 4  # the engine's bar, and the songs the builder makes (4/4)
+BEATS_PER_BAR = 4  # MotL's bar, and the songs the builder makes (4/4)
 RETURNS = ("space", "echo")
 MAIN = "main"  # the main's name in the project's lines
 MAX_NAME = 40
@@ -65,7 +65,7 @@ MAX_POINTS = 65536
 MAX_CLIPS = 65536
 SAMPLES = "samples"  # the folder beside the project that holds the converted samples
 LIMITS = {"volume": (-70.0, 6.0), "pan": (-1.0, 1.0), "space": (0.0, 1.0), "echo": (0.0, 1.0), "cutoff": (20.0, 6000.0)}
-DEFAULTS = {"volume": 0.0, "pan": 0.0, "space": 0.0, "echo": 0.0, "cutoff": 6000.0}  # the engine's, with no line
+DEFAULTS = {"volume": 0.0, "pan": 0.0, "space": 0.0, "echo": 0.0, "cutoff": 6000.0}  # MotL's, with no line
 SERUM = "serum 2"
 # GUESS: Serum's filter cutoff is a 0..1 knob that runs exponentially from MIDI note 0 (8.18 Hz) to 22.05 kHz, so
 # its middle reads about 425 Hz, as Serum shows a new filter's cutoff. Not measured against Serum 2.
@@ -73,7 +73,7 @@ SERUM_CUTOFF = (8.176, 22050.0)
 SERUM_CUTOFF_PARAM = "Filter 1 Freq"
 OPERATOR_CUTOFF_PARAM = "Globals/FilterFreq"
 SEND = re.compile(r"Sends/TrackSendHolder(?:\.(\d+))?/Send")
-SYNTH = "the engine's synth: two detuned saws through a low-pass"
+SYNTH = "MotL's synth: two detuned saws through a low-pass"
 
 
 class ProjectError(ValueError):
@@ -89,7 +89,7 @@ class Project(NamedTuple):
     report: dict[str, Any]
 
 
-# ---- numbers as the engine reads them --------------------------------------------------------------------------------
+# ---- numbers as MotL reads them --------------------------------------------------------------------------------
 
 
 def thousandths(x: float) -> int:
@@ -98,7 +98,7 @@ def thousandths(x: float) -> int:
 
 
 def decimal(th: int) -> str:
-    """Thousandths as the engine's number: "-6.02", "0.5", "12"."""
+    """Thousandths as MotL's number: "-6.02", "0.5", "12"."""
     sign = "-" if th < 0 else ""
     whole, frac = divmod(abs(th), 1000)
     return f"{sign}{whole}" + (f".{frac:03d}".rstrip("0") if frac else "")
@@ -115,7 +115,7 @@ def tempo_text(bpm: float) -> str:
 
 
 def engine_names(names: Sequence[str]) -> dict[str, str]:
-    """Each spec track's engine name, in order: lower case, [a-z0-9_-] (anything else is _), at most 40 bytes, unique,
+    """Each spec track's MotL name, in order: lower case, [a-z0-9_-] (anything else is _), at most 40 bytes, unique,
     never a return's name or the main's."""
     out: dict[str, str] = {}
     taken: set[str] = set()
@@ -220,11 +220,11 @@ def lane_of(track: Mapping[str, Any]) -> tuple[Lane, list[str]]:
 
 # ---- automation ------------------------------------------------------------------------------------------------------
 
-Event = tuple[float, float]  # beat from the song's start, value in the engine's units
+Event = tuple[float, float]  # beat from the song's start, value in MotL's units
 
 
 def value_at(events: Sequence[Event], default: float, beat: float) -> float:
-    """The value at `beat` as the engine plays a line: the first point's value before it, the last's after, straight
+    """The value at `beat` as MotL plays a line: the first point's value before it, the last's after, straight
     between neighbours, and of two points on one beat the later from that beat on."""
     if not events:
         return default
@@ -264,7 +264,7 @@ def _device_name(device: Any) -> str:
 
 
 def setting(a: Mapping[str, Any], kind: str) -> tuple[str, str] | str:
-    """(the engine's setting, how the value is mapped, in words) for an automation of the spec, or why it is
+    """(MotL's setting, how the value is mapped, in words) for an automation of the spec, or why it is
     skipped."""
     device, param, units = _device_name(a.get("device")), str(a.get("param")), a.get("units", "raw")
     if device == "Mixer":
@@ -276,18 +276,18 @@ def setting(a: Mapping[str, Any], kind: str) -> tuple[str, str] | str:
         if m and int(m.group(1) or 0) < len(RETURNS):
             n = int(m.group(1) or 0)
             return RETURNS[n], f"Live's send {'AB'[n]} ({'linear gain' if units == 'raw' else 'dB'}) as a level"
-        return f"the mixer's {param!r} has no setting in the engine"
+        return f"the mixer's {param!r} has no setting in MotL"
     if kind == "synth" and device.lower() == SERUM and param == SERUM_CUTOFF_PARAM and units == "raw":
         return "cutoff", "Serum 2's cutoff knob as Hz (Serum's curve guessed: 8.18 Hz to 22.05 kHz, exponential)"
     if kind == "synth" and device.lower() == "operator" and param == OPERATOR_CUTOFF_PARAM:
         return "cutoff", "Operator's filter frequency, Hz"
-    return f"{device} {param!r} has no setting in the engine (it automates volume, pan, space, echo and cutoff)"
+    return f"{device} {param!r} has no setting in MotL (it automates volume, pan, space, echo and cutoff)"
 
 
 def mapped_value(what: str, a: Mapping[str, Any], value: float) -> float:
-    """A spec value in the engine's units, before clamping."""
+    """A spec value in MotL's units, before clamping."""
     raw = a.get("units", "raw") == "raw"
-    if what == "volume":  # at or under -70 dB the engine's fader is silent, as Live's is at its bottom
+    if what == "volume":  # at or under -70 dB MotL's fader is silent, as Live's is at its bottom
         db = value if not raw else (20.0 * math.log10(value) if value > 0 else -math.inf)
         return max(db, LIMITS["volume"][0])
     if what in RETURNS:
@@ -302,7 +302,7 @@ def mapped_value(what: str, a: Mapping[str, Any], value: float) -> float:
 
 
 def kind_of(track: Mapping[str, Any]) -> str:
-    """The engine's kind for a spec track: kit, group, audio (a track with clips) or synth (any instrument)."""
+    """MotL's kind for a spec track: kit, group, audio (a track with clips) or synth (any instrument)."""
     if track.get("kit"):
         return "kit"
     if "group" in track:
@@ -313,7 +313,7 @@ def kind_of(track: Mapping[str, Any]) -> str:
 
 
 def number(x: float) -> str:
-    """A number as the engine reads it: thousandths, rounded half up."""
+    """A number as MotL reads it: thousandths, rounded half up."""
     return decimal(thousandths(x))
 
 
@@ -335,7 +335,7 @@ def _pad_lines(
     name: str, engine: str, kit: Kit, played: Sequence[int], asked: Mapping[str, Any], report: dict[str, Any]
 ) -> list[str]:
     """Each played pad's tune, volume and pan: the kit's preset's (kits.Pad), plus the spec's own `pads`, clamped to
-    the engine's ranges; only what is not 0 is written (a pad at 0 plays as the engine's)."""
+    MotL's ranges; only what is not 0 is written (a pad at 0 plays as MotL's)."""
     out: list[str] = []
     wanted = {int(k): v for k, v in asked.items()}
     for pitch in sorted(set(wanted) - set(played)):
@@ -353,14 +353,14 @@ def _pad_lines(
             value = own + float(mine.get("volume_db" if what == "volume" else what, 0.0))
             clamped = min(hi, max(lo, value))
             if clamped != value and not (what == "volume" and value < lo):  # under -70 dB is silence, as -70 is
-                report["said"].append(f"{name}: pad {pitch}'s {what} {value:g} is past the engine's, so {clamped:g}")
+                report["said"].append(f"{name}: pad {pitch}'s {what} {value:g} is past MotL's, so {clamped:g}")
             if thousandths(clamped):
                 out.append(f"pad {engine} {pitch} {what} {number(clamped)}")
     return out
 
 
 def project(spec: Mapping[str, Any], kits: Mapping[str, Kit]) -> Project:
-    """The engine's project for a spec that spec.check(spec, engine=True) passes; `kits` has each of its kit
+    """MotL's project for a spec that spec.check(spec, engine=True) passes; `kits` has each of its kit
     names, resolved (zpkt.engine.kits.resolve). ProjectError for a step the app would refuse, or a clip's file that
     is not there."""
     tracks: list[Mapping[str, Any]] = list(spec["tracks"])
@@ -379,7 +379,7 @@ def project(spec: Mapping[str, Any], kits: Mapping[str, Kit]) -> Project:
     }
     tempo = tempo_text(float(spec["tempo"]))
     if float(tempo) != float(spec["tempo"]):
-        report["said"].append(f"tempo {spec['tempo']} is {tempo}: the engine takes two decimals")
+        report["said"].append(f"tempo {spec['tempo']} is {tempo}: MotL takes two decimals")
     title = " ".join(str(spec.get("title") or spec["id"]).split())  # one line, whatever the title holds
     bounce = spec.get("bounce") or {}
     first, last = bounce.get("bars", [1, bars])
@@ -440,7 +440,7 @@ def project(spec: Mapping[str, Any], kits: Mapping[str, Kit]) -> Project:
         elif kind == "synth":
             report["mapped"].append(f"{name}: {t['instrument']} as {SYNTH}")
             if t.get("preset"):
-                report["skipped"].append(f"{name}: the Serum 2 preset {t['preset']!r} (the engine's synth has none)")
+                report["skipped"].append(f"{name}: the Serum 2 preset {t['preset']!r} (MotL's synth has none)")
             for k in ("mod", "param"):
                 for x in t.get(k) or []:
                     report["skipped"].append(f"{name}: the Serum 2 {k} {x!r}")
@@ -461,9 +461,9 @@ def project(spec: Mapping[str, Any], kits: Mapping[str, Kit]) -> Project:
     if main_chain:
         report["mapped"].append(f"the main: effects {_chain_words(main_chain)}")
     if report["notes"] > MAX_NOTES:
-        raise ProjectError(f"{report['notes']} notes: the engine takes at most {MAX_NOTES}")
+        raise ProjectError(f"{report['notes']} notes: MotL takes at most {MAX_NOTES}")
     if report["clips"] > MAX_CLIPS:
-        raise ProjectError(f"{report['clips']} clips: the engine takes at most {MAX_CLIPS}")
+        raise ProjectError(f"{report['clips']} clips: MotL takes at most {MAX_CLIPS}")
     if report["dropped_notes"]:
         report["said"].append(f"{report['dropped_notes']} notes start at or past the song's end (bar {bars}): dropped")
     auto_lines = _automation(spec, names, kinds, report)
@@ -569,5 +569,5 @@ def _automation(
             out.append(f"automate {owner} {what} {decimal(thousandths(t))} {decimal(thousandths(v))}")
             count += 1
     if count > MAX_POINTS:
-        raise ProjectError(f"{count} automation points: the engine takes at most {MAX_POINTS}")
+        raise ProjectError(f"{count} automation points: MotL takes at most {MAX_POINTS}")
     return out

@@ -13,7 +13,7 @@ window of the file in seconds:
 The band levels are parts of the RMS: their powers add up to it.
 
 `short_sheet` is what a bounce answers with for each file: `brief` of the whole file and the `crush` check
-(zpkt.audio.checks). The app's `render.bounce` (Live) and zpkt.engine's render (MotL's engine) both use it, so their
+(zpkt.audio.checks). The app's `render.bounce` (Live) and zpkt.engine's render (MotL) both use it, so their
 sheets are the same numbers made the same way.
 """
 

@@ -152,7 +152,7 @@ document.addEventListener("click", e => {
   const get = f => fetch(`${NAME}/${f}`).then(r => r.ok ? r.json() : null).catch(() => null);
   const [data, sp] = await Promise.all([get("data.json"), get("speed.json")]);
   if (!data) { document.getElementById("out").innerHTML = '<div class="card dim">no comparison has been made yet</div>'; return; }
-  document.getElementById("made").textContent = `${data.about || "Live's own print against our engine with the substitutes"}, made ${data.made}`;
+  document.getElementById("made").textContent = `${data.about || "Live's own print against our renderer with the substitutes"}, made ${data.made}`;
   if (data.title) document.querySelector("h1").textContent = data.title;
   document.getElementById("out").innerHTML = (data.title ? "" : "<h2>Sound</h2>") + data.rows.map(row).join("") + speed(sp);
 })();

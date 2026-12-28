@@ -1,11 +1,11 @@
-"""Live's Drum Rack, played by the engine: pads of one-shot samples, each through its own chain of devices.
+"""Live's Drum Rack, played by the renderer: pads of one-shot samples, each through its own chain of devices.
 
     settings = drumrack.read(dev, describe)     # at import: what the rack holds, or None when it stays Live's
     audio = drumrack.render(settings, notes, frames=..., tempo=..., start_beat=..., rate=..., blobs=...)
 
 A pad hears one note (or every note, when it holds a rack of its own), plays it on its instrument and sends the
 sound through its devices and its fader; the rack is the sum of its pads. The instrument is Simpler playing one
-sample from start to end ("1-Shot", trigger), which is what a drum pad is; the devices are the engine's own
+sample from start to end ("1-Shot", trigger), which is what a drum pad is; the devices are the renderer's own
 (`zpkt.daw.host`: plug-ins and zpkt.daw.native), so a pad with a device only Live has keeps the rack with Live
 (`zpkt.daw.plan.hosted`).
 
@@ -118,7 +118,7 @@ def read(
     describe: Callable[[ET.Element, int], Device],
     automated: dict[str, list[list[Any]]] | None = None,
 ) -> Rack | None:
-    """What a Drum Rack holds, for `render`; None when it has something the engine does not play. `describe` makes
+    """What a Drum Rack holds, for `render`; None when it has something the renderer does not play. `describe` makes
     a pad's device into a device of the project (the importer's own way, so its plug-in states are kept).
     `automated` is the track's envelopes by target: a pad's switch that has one is kept as the pad's `switch`."""
     if dev.tag != "DrumGroupDevice" or dev.find("ReturnBranches/*") is not None:

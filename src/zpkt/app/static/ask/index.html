@@ -212,7 +212,7 @@ a.pcard:active{transform:translateY(1px)}
   <div id="bar"><button id="below" hidden>New below <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M10 4v11.5M5 11l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg></button><div class="wrap">
     <div id="dock"></div>
     <div id="tools">
-      <select id="engine" aria-label="Agent"><option value="claude">Claude Code</option><option value="gemini">Gemini CLI</option></select>
+      <select id="engine" aria-label="Assistant"><option value="claude">Claude Code</option><option value="gemini">Gemini CLI</option></select>
       <span class="sp"></span><span id="ztools"></span>
     </div>
     <div id="chips" hidden></div>
@@ -656,7 +656,7 @@ function addStats(e) {
   if (e.status && e.status !== 'success') V.failed = true;   // said once, in words, when the run ends
   if (parts.length) add(`<div class="stats">${parts.join('')}</div>`);
 }
-/** A turn that failed: one plain sentence with what to do. What the engine itself said is behind "Details". */
+/** A turn that failed: one plain sentence with what to do. What the assistant itself said is behind "Details". */
 function addFailure(sentence, detail = '') {
   if (V.told) return;   // one sentence a turn
   V.told = true;
@@ -845,9 +845,9 @@ function apply(e) {
     case 'run_end':
       endText(); V.running = false;
       if (V.compactEl) { V.compactEl.remove(); V.compactEl = null; }   // stopped while it was summarising
-      if (e.error) addFailure(`${ENGINE_NAME[e.engine] || 'The agent'} could not start. Pick the other agent and send again.`, String(e.error));
+      if (e.error) addFailure(`${ENGINE_NAME[e.engine] || 'The assistant'} could not start. Pick the other assistant and send again.`, String(e.error));
       else if (e.signal) add('<div class="note">Stopped.</div>');
-      else if (e.code || V.failed) addFailure(`${ENGINE_NAME[e.engine] || 'The agent'} stopped before it finished. Send your message again.`, [e.code ? `exit code ${e.code}` : '', ...Work.lastLog()].filter(Boolean).join('\n'));
+      else if (e.code || V.failed) addFailure(`${ENGINE_NAME[e.engine] || 'The assistant'} stopped before it finished. Send your message again.`, [e.code ? `exit code ${e.code}` : '', ...Work.lastLog()].filter(Boolean).join('\n'));
       break;
     case 'permission': endText(); addPermission(e); break;
     case 'permission_answer': answerPermission(e); break;
@@ -873,7 +873,7 @@ async function send() {
   const text = $('#in').value.trim();
   if (!text || !V || V.readonly) return;
   if ($('#send').disabled) {   // Enter while busy: say why nothing happened
-    if (V.running) toast(`${ENGINE_NAME[V.engine] || 'The agent'} is still working. Send when it is done, or press Stop.`);
+    if (V.running) toast(`${ENGINE_NAME[V.engine] || 'The assistant'} is still working. Send when it is done, or press Stop.`);
     return;
   }
   if (!window.Zpkt || !window.Work) { toast('Ask did not load all its parts. Reload the page.', 8000); return; }

@@ -1,4 +1,4 @@
-"""Gemini as an engine, over ACP: permission prompts the page answers, and the dollars each turn costs.
+"""Gemini as an assistant, over ACP: permission prompts the page answers, and the dollars each turn costs.
 
 One `gemini --acp` process serves every session (started on first use, restarted when it dies). Gemini keeps its own
 record of each session; the app keeps its ACP session id in the session's `engines.gemini.acp`, so a session resumes
@@ -84,9 +84,9 @@ def processes() -> list[Process]:
 
 
 def to_cut(table: list[Process], engine: int, age_s: float, keep: tuple[str, ...] = KEEP_RUNNING) -> list[int]:
-    """The processes a shell command started: every process under the engine's that began after the command did
+    """The processes a shell command started: every process under the assistant's that began after the command did
     (it has run for less than `age_s`, the command's age), with all below it. What was there before the command
-    stays: the app's tool server, and whatever else the engine keeps running."""
+    stays: the app's tool server, and whatever else the assistant keeps running."""
     below: dict[int, list[Process]] = {}
     for row in table:
         below.setdefault(row[1], []).append(row)

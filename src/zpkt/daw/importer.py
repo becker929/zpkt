@@ -3,7 +3,7 @@
     project = importer.from_als("song_HW003_drums.als", "projects/HW003/daw/drums")
 
 Nothing here opens Live. Each track's and device's XML is kept as a blob, so the parts only Live can render are sent
-back to it exactly as they were saved. What the engine cannot yet carry over is written on the track as a flag
+back to it exactly as they were saved. What the renderer cannot yet carry over is written on the track as a flag
 (`flags`), never dropped silently: automation, a track delay, a tap from another track's output, a tempo change.
 """
 
@@ -143,7 +143,7 @@ def clip_moves(clip: ET.Element) -> bool:
 def _settle(track: ET.Element) -> None:
     """An envelope that never moves changes nothing but what the setting is: the setting takes the envelope's value
     (Live plays that, whatever the setting itself says) and the envelope is gone. A plug-in's parameter keeps its
-    envelope unless the two agree: its sound is in its saved state, which the engine cannot set from a number."""
+    envelope unless the two agree: its sound is in its saved state, which the renderer cannot set from a number."""
     holders = {}
     for holder in track.iter():
         target = holder.find("AutomationTarget")
@@ -173,7 +173,7 @@ def _settle(track: ET.Element) -> None:
 def _moves(dev: ET.Element, automated: dict[str, list[list[Any]]]) -> list[Move]:
     """The device's own envelopes: where the parameter is in the device's XML (None when the place is not one of a
     kind, as inside a rack's chains), its points, and whether it only ever jumps (a switch or a choice, or a
-    number that never changes), which is what the engine can follow in its own devices."""
+    number that never changes), which is what the renderer can follow in its own devices."""
     parents = {child: parent for parent in dev.iter() for child in parent}
     out: list[Move] = []
     for elem in dev.iter():
@@ -226,7 +226,7 @@ def role_of(project: Project, device: Device) -> str:
 
 def _followed(out: Device, dev: ET.Element, moves: list[Move], ours: bool, tempo: float = 120.0) -> None:
     """What a device's envelopes do, for the engine: `switch` (the device's own switch as the song goes), `moves`
-    (its other settings) and `followed` when the engine plays all of it (native.run_device, host.run_chain): a
+    (its other settings) and `followed` when the renderer plays all of it (native.run_device, host.run_chain): a
     plug-in with nothing but its switch drawn, or with envelopes on parameters that `host.follows` takes and no
     switch; a device of Live's in our version with what `native.follows` takes."""
     # What the automation does is part of what the device is: a redrawn envelope is another sound.
@@ -313,7 +313,7 @@ def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, 
             _followed(out, dev, moves, False, project.tempo)
     elif out["kind"] == "live":
         moves = _moves(dev, automated) if out["automated"] else []
-        settings = native.read(dev)  # a device of Live's the engine has its own version of, as it is set here
+        settings = native.read(dev)  # a device of Live's the renderer has its own version of, as it is set here
         if settings is not None:
             out["native"] = settings
         if moves:
@@ -331,7 +331,7 @@ def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, 
             if rack is not None:
                 out["rack"] = rack
                 # Envelopes inside the rack: ours when each is a pad's switch (drumrack plays it) or sits in a
-                # pad's device that the engine follows.
+                # pad's device that the renderer follows.
                 ours = set(drumrack.switches(dev))
                 for elem, described in inner:
                     if not described["automated"] or described.get("followed"):
@@ -350,7 +350,7 @@ def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, 
 def whole_samples(seconds: float) -> bool:
     """Is a drawn fade of this length a whole number of samples long at a rate we render at? Then Live's own
     rounding decides whether it is one sample shorter (0.1 s is 4409 samples at 44.1 kHz, 0.02 s is 882), and
-    the engine cannot say which: such a clip stays Live's."""
+    the renderer cannot say which: such a clip stays Live's."""
     return any(abs(seconds * rate - round(seconds * rate)) < 1e-3 for rate in FADE_RATES)
 
 
@@ -375,7 +375,7 @@ def _audio_clip(clip: ET.Element) -> AudioClip:
     mode = int(_v(clip, "WarpMode", "0"))
     whole = (envelopes is None or len(envelopes) == 0) and bool(Path(file).suffix)  # no envelope moves it
     exact = not warped and fades and pitch == 0 and edges and whole
-    # What else the engine plays (render.free_clip), close to Live but not to the sample: a clip at another pitch
+    # What else the renderer plays (render.free_clip), close to Live but not to the sample: a clip at another pitch
     # (Live runs through the file that much faster), a clip with its fades switched off (it starts at once and
     # fades for a millisecond after its end), and a warped clip in Beats or Re-Pitch mode whose markers lie on one
     # line (`bpm`: the importer keeps it only when that is the song's tempo, so nothing is stretched), looped or not.
@@ -488,7 +488,7 @@ def _track(project: Project, elem: ET.Element, kind: TrackKind, pre: Sequence[bo
         enveloped |= not clips[-1]["off"] and clip_moves(c)
     if enveloped:
         # An envelope inside a clip (pitch bend, a MIDI controller, a device's setting or the mixer, moved while
-        # the clip plays): the engine plays none of them, so the track is Live's, as one stem.
+        # the clip plays): the renderer plays none of them, so the track is Live's, as one stem.
         flags.append("clip envelopes")
     clips = [c for c in clips if not c.pop("off")]
     for one in clips:  # shorter than its two fades: Live shortens the fades by rules that are not measured
@@ -500,12 +500,12 @@ def _track(project: Project, elem: ET.Element, kind: TrackKind, pre: Sequence[bo
             one["plain"] = False
         bpm = one["bpm"]
         if one.get("free") and one["warped"] and bpm and abs(bpm - project.tempo) > 1e-6 * project.tempo:
-            one["plain"] = one["free"] = False  # stretched: Live's own warping, which the engine does not copy
+            one["plain"] = one["free"] = False  # stretched: Live's own warping, which the renderer does not copy
             one["stretchable"] = True
     moves: dict[str, list[list[Any]]] = {}
     send_moves: dict[str, list[list[Any]]] = {}
     if mixer is not None and _targets(mixer) & automated.keys():
-        # The fader, the balance and the track's switch are the engine's (native.mixer_gains), and so is a send to
+        # The fader, the balance and the track's switch are the renderer's (native.mixer_gains), and so is a send to
         # a return that is not set to "Pre" (native.send_gains); an envelope on anything else in the mixer (the
         # main's tempo, a return's own send) leaves the track to Live.
         ids = {}
@@ -596,7 +596,7 @@ def from_als(als: str | Path, folder: str | Path, name: str | None = None) -> Pr
                 named[target.attrib["Id"]] = name
         if (mixer_ids & moved.keys()) - named.keys():
             flags.append("mixer automation")
-        elif named:  # the main's own fader and balance: the engine's (native.mixer_gains)
+        elif named:  # the main's own fader and balance: the renderer's (native.mixer_gains)
             main_track["moves"] = {name: [p[:2] for p in moved[ident]] for ident, name in named.items()}
         main_track["flags"] = flags
         tracks.append(main_track)

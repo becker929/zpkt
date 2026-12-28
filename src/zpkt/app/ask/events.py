@@ -4,7 +4,7 @@ An event is a JSON object with a `type`: prompt, message, tool_use, tool_result,
 compact, compacted, notes, summary, surface, permission, permission_answer, proposal (what came of a batch that
 waited for a tap: tools.py). The store (store.py) numbers them with `seq`.
 Claude Code's stream-json is translated into this shape (`ClaudeStream`); Gemini's ACP updates are translated in
-gemini.py. Both engines hand each other the conversation so far (`handoff_context`).
+gemini.py. Both assistants hand each other the conversation so far (`handoff_context`).
 """
 
 from __future__ import annotations
@@ -178,7 +178,7 @@ def dialogue(events: Iterable[Event], max_chars: int = 24000, detail: bool = Fal
 
 
 def handoff_context(events: Iterable[Event], max_chars: int = 24000, since: bool = False) -> str:
-    """The conversation so far as text, for an engine that joins a session the other engine started."""
+    """The conversation so far as text, for an assistant that joins a session the other assistant started."""
     text = dialogue(events, max_chars)
     if not text:
         return ""

@@ -34,7 +34,7 @@ from zpkt.daw.model import Device, Move
 BLOCK = 512
 LIVE_DEVICE_RATE = 48000  # Live compensates a plug-in's delay as reported at its audio device's rate, not the export's
 SETTLE_S = 0.5  # main run loop time a plug-in gets to take its state in
-# Silence a plug-in is run on, transport stopped, before the render: in Live the engine is always running, so a
+# Silence a plug-in is run on, transport stopped, before the render: in Live the audio engine is always running, so a
 # plug-in's smoothed settings have arrived by the time an export starts (measured on Dist COLDFIRE). How long is
 # not a thing to get right: a plug-in with a motion that runs from when it was loaded (Supermassive) stands
 # somewhere else in it at each load of Live's. One fresh take of the VST2 was closest to ours with 2.06 to 2.09 s;
@@ -120,7 +120,7 @@ def lead_in(tempo: float, start_beat: float, rate: int) -> tuple[int, float]:
     return LEAD_FRAMES, start_beat - LEAD_FRAMES * tempo / 60.0 / rate
 
 
-# The plug-ins whose parameter envelopes the engine plays, each with the parameters (a VST2's numbers, a VST3's
+# The plug-ins whose parameter envelopes the renderer plays, each with the parameters (a VST2's numbers, a VST3's
 # ids) that were found to take a new value at once, on the thread that makes the sound; one of them at least was
 # then compared with Live's export (README, "Automation"). Left out: a parameter that only arrives when the
 # plug-in's main run loop turns (FlexVerb's Dry:Wet and Output Gain: two exports of Live's differ there too, by
@@ -136,7 +136,7 @@ PARAMS: dict[str, tuple[int, ...]] = {
 
 
 def follows(device: Device, moves: Sequence[Move]) -> bool:
-    """Does the engine play these envelopes on a hosted plug-in's parameters as Live does (`param_steps`)? Each
+    """Does the renderer play these envelopes on a hosted plug-in's parameters as Live does (`param_steps`)? Each
     has to be a parameter of a plug-in in `PARAMS`; a VST2's values are 0 to 1, a VST3's are put on the plug-in's
     scale by its controller."""
     known = PARAMS.get(f"{device.get('name')} ({device.get('kind')})", ())
@@ -405,7 +405,7 @@ class HostedPedalboard(Hosted):
 
 
 class HostedNative(Hosted):
-    """A device of Live's in the engine's own version (zpkt.daw.native): arithmetic, no plug-in to open."""
+    """A device of Live's in the renderer's own version (zpkt.daw.native): arithmetic, no plug-in to open."""
 
     transport = True  # it needs none
 
@@ -427,7 +427,7 @@ class HostedNative(Hosted):
 
 
 class HostedRack(Hosted):
-    """A Drum Rack in the engine's own version (zpkt.daw.drumrack): samples, and each pad's devices in these hosts."""
+    """A Drum Rack in the renderer's own version (zpkt.daw.drumrack): samples, and each pad's devices in these hosts."""
 
     transport = True
     is_instrument = True
@@ -565,7 +565,7 @@ def load_device(device: Device, blobs: Path, rate: int) -> Hosted:
     if device["kind"] == "au":
         controller = (blobs / device["controller"]).read_bytes() if device.get("controller") else b""
         return HostedPedalboard(device, state, controller, rate)
-    raise HostError(f"{device['name']} is a {device['kind']} device: the engine does not host it")
+    raise HostError(f"{device['name']} is a {device['kind']} device: the renderer does not host it")
 
 
 def read_audio(file: str | Path, frames: int) -> np.ndarray:

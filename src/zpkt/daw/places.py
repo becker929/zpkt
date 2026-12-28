@@ -8,7 +8,7 @@ itself, its blobs, the renders somebody asked for, Live's reference exports and 
 Why (measured 27 December 2026 on a rig whose projects are on a USB disk that reads and writes 80 MB a second,
 where the internal disk does 400 and more): a trip to Live for one stage of a 72 s song took 14.3 s with everything
 on the USB disk and 8.5 s with the cache and the trip's files on the internal disk. Live reads the stages' inputs
-from the cache and writes a file a track (25 MB each), the engine reads the inputs of its own sums (2.5 s for eight
+from the cache and writes a file a track (25 MB each), the renderer reads the inputs of its own sums (2.5 s for eight
 of them) and moves Live's files into the cache, which is a rename only when both are on one disk.
 
 The setting is the rig's, not a project's: `<data_dir>/daw/settings.json`, `{"fast_dir": ..., "fast_gb": ...}`.

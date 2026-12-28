@@ -45,7 +45,7 @@ class Permit:
 
 @dataclass(frozen=True)
 class Started:
-    """The engine now has a conversation of its own (a real one says so once it answers), under this id."""
+    """The assistant now has a conversation of its own (a real one says so once it answers), under this id."""
 
     engine_id: str = ""
 

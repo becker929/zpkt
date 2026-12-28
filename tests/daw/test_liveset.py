@@ -151,7 +151,7 @@ def test_the_projects_edits_are_in_the_written_set_and_the_engine_renders_both_t
     assert keys.find("DeviceChain/AudioOutputRouting/Target").get("Value") == "AudioOut/Track.3/TrackIn"  # type: ignore[union-attr]
     times = [c.get("Time") for c in root.iter("AudioClip")]
     assert times == ["0", "2", "6", "2"] and len({c.get("Id") for c in list(root.iter("AudioClip"))[:3]}) == 3
-    # read back without Live: the same project, and the engine makes the same samples from either. The MIDI tracks
+    # read back without Live: the same project, and the renderer makes the same samples from either. The MIDI tracks
     # have no instrument, so Main would need Live: then every track that needs none is compared.
     back = liveset.verify(project, out, null=True)
     assert back["differences"] == [] and back["null"]["compared"] == "tracks"

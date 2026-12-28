@@ -58,7 +58,7 @@ These lines are decisions worth their reason:
   History row. It can render nothing but the mix and the set's own tracks (never a monitor track), at most four
   files and ten minutes of audio a call. `render.measure` only reads audio files and answers in a few numbers.
 - `daw.render` and `daw.edit` are makes. Anthony, 27 December 2026: "we don't go to Live by default. We build
-  inside our own daw by default going forward." A render in the engine (zpkt.daw) writes new files in the project's
+  inside our own daw by default going forward." A render with the renderer (zpkt.daw) writes new files in the project's
   own folders and never sends a stage to Live; an edit changes the project's own file and never the Live set it
   came from, and `zpkt daw set PROJECT --clear` drops every edit. So an agent may, with no word of yours.
 - `midi.tidy` is a move, and the fourth move an agent may ask for with no word of yours (AGENT_MAY). Anthony,
@@ -229,7 +229,7 @@ EFFECTS: dict[str, Effect] = {
     "render.bounce": "move",
     "render.measure": "read",
     "audio.known": "read",
-    # the DAW of our own: a render in the engine and an edit of a project; Live is not used (zpkt.app.daw_commands)
+    # the DAW of our own: a render with the renderer and an edit of a project; Live is not used (zpkt.app.daw_commands)
     "daw.render": "make",
     "daw.edit": "make",
     # tidying a MIDI clip's notes (zpkt.app.tidy_commands)

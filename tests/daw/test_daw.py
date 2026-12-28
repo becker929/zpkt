@@ -1199,7 +1199,7 @@ def test_a_track_and_a_device_are_added_a_line_each_and_the_engine_plays_them(pr
     lead, in2, hats = project.track("Lead"), project.track("In2"), project.track("Hats 2")
     assert (lead["group"], lead["out"], in2["group"], in2["out"], hats["out"]) == (5, "track:7", 5, "group", "main")
     assert len({t["id"] for t in project.data["tracks"]}) == 10 and hats["sends"] == [0.0] and hats["added"]
-    # a new track plays: a file on it, a Utility and an EQ Eight of the engine's own behind it
+    # a new track plays: a file on it, a Utility and an EQ Eight of the renderer's own behind it
     ones = project.track("a")["clips"][0]["file"]
     edits.keep(
         project, [f"Hats 2: audio 1 {ones} length=1", "Hats 2/+device utility gain=-6dB", "a.on=off", "b.on=off"]

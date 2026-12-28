@@ -1,4 +1,4 @@
-"""zpkt.daw: the audio clips the engine plays without being exact to the sample (pitched, fades off, warped)."""
+"""zpkt.daw: the audio clips the renderer plays without being exact to the sample (pitched, fades off, warped)."""
 
 from __future__ import annotations
 

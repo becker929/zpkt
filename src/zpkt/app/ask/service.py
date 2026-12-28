@@ -1,9 +1,9 @@
-"""The Ask service: sessions, engines, the failure budget, notes and the permission desk, tied together.
+"""The Ask service: sessions, assistants, the failure budget, notes and the permission desk, tied together.
 
-`send` starts one turn of one engine in a session and returns at once; the run goes on in its own thread and every
-event is stored and streamed (so it survives the page closing). A session may change engine between turns: the
-other engine gets the turns it missed. Each workspace has one main conversation (`main`) that goes on for good: when
-it is past an engine's budget the run first compacts it (compaction.py), then starts the engine on the summary and the
+`send` starts one turn of one assistant in a session and returns at once; the run goes on in its own thread and every
+event is stored and streamed (so it survives the page closing). A session may change assistant between turns: the
+other assistant gets the turns it missed. Each workspace has one main conversation (`main`) that goes on for good: when
+it is past an assistant's budget the run first compacts it (compaction.py), then starts the assistant on the summary and the
 last turns. The service holds no Live connection. Agents get the app's tools through the
 MCP server (mcp.py); `tools.ToolGate` runs their calls on the bus as `agent`. A tool that waits for the person's tap
 (`propose_live`) asks through `ask_person`: the permission desk shows its card and the run's own stop ends the wait.
@@ -60,7 +60,7 @@ class Ask:
         song: Callable[[], str] | None = None,
     ) -> None:
         self.dir = Path(data_dir)
-        self.budgets = compaction.budgets(os.environ, budgets)  # tokens per engine before a compaction
+        self.budgets = compaction.budgets(os.environ, budgets)  # tokens per assistant before a compaction
         self.compact_timeout = COMPACT_TIMEOUT_S
         self.store = SessionStore(self.dir)
         self.providers, self.gate, self.guide = providers, gate, guide
@@ -174,7 +174,7 @@ class Ask:
         if mode == "plan":  # an older page's default: it could not make a page, so it is the new default now
             mode = DEFAULT_MODE
         if engine not in ENGINES or engine not in self.providers:
-            raise Refused("Invalid engine")
+            raise Refused("Invalid assistant")
         if model and not MODEL_NAME.match(model):
             raise Refused("Invalid model")
         with self.lock:
@@ -221,7 +221,7 @@ class Ask:
         run.thread.start()
 
     def _compact(self, s: dict[str, Any], engine: str, model: str, plan: compaction.Plan, run: Run) -> bool:
-        """Have the engine write the summary of the older turns, then start every engine afresh. The transcript
+        """Have the assistant write the summary of the older turns, then start every assistant afresh. The transcript
         gains a `compacted` event. A summary that fails is recorded and the turn goes on with the last turns only.
         False when the person stopped it."""
         sid = s["id"]
@@ -263,13 +263,13 @@ class Ask:
             error = (
                 outcome.error
                 or next(iter(errors), "")
-                or ("the summary took too long" if stop.is_set() else "the engine wrote no summary")
+                or ("the summary took too long" if stop.is_set() else "the assistant wrote no summary")
             )
             summary = plan.earlier
         self.store.emit(sid, compaction.compacted(plan, engine, summary, error))
         s["engines"] = {e: {"started": False} for e in ENGINES}
         s["started"] = False
-        s.pop("notesSeen", None)  # the engines forget the notes too
+        s.pop("notesSeen", None)  # the assistants forget the notes too
         self.store.save()
         return True
 
@@ -300,7 +300,7 @@ class Ask:
         events = self.store.replay(s["id"])
         compacted = compaction.base(events) is not None
         if resume:
-            # Back to an engine after the other one had turns: it gets those turns (it remembers its own).
+            # Back to an assistant after the other one had turns: it gets those turns (it remembers its own).
             last = max(
                 (i for i, e in enumerate(events) if e.get("type") == "prompt" and e.get("engine") == engine), default=-1
             )
@@ -323,7 +323,7 @@ class Ask:
                     engines[engine] = {**engines.get(engine, {}), "sid": str(uuid.uuid4())}
                     self.store.save()
             elif any(engines.get(o, {}).get("started") for o in ENGINES if o != engine):
-                text = handoff_context(events) + text  # joining a conversation the other engine started
+                text = handoff_context(events) + text  # joining a conversation the other assistant started
             if engine == "gemini" and guide:
                 text = f"{guide}\n\n---\n\n{text}"  # Gemini has no system-prompt flag: it gets the guide once
         return Turn(
@@ -364,7 +364,7 @@ class Ask:
                     s["started"] = True
                 self.store.save()
 
-        outcome = Outcome(None, None, "the engine did not run")
+        outcome = Outcome(None, None, "the assistant did not run")
         try:
             turn = make()
             if turn is None:

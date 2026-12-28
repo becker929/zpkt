@@ -1,4 +1,4 @@
-"""Auto compaction: past the budget the engine writes a summary, starts afresh on it and the last turns, and the
+"""Auto compaction: past the budget the assistant writes a summary, starts afresh on it and the last turns, and the
 transcript keeps everything and gains a marker. A summary that fails loses nothing."""
 
 from __future__ import annotations

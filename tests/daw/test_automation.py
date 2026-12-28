@@ -567,7 +567,7 @@ def test_an_envelope_is_drawn_with_a_line_as_the_importer_would_read_it(tmp_path
 @pytest.mark.parametrize(
     "line",
     [
-        "t/Comp 1.5.Attack@ 0:1 4:10",  # a number the engine has no rule for
+        "t/Comp 1.5.Attack@ 0:1 4:10",  # a number the renderer has no rule for
         "t/Comp 1.5.Gain@ 0:0 4:0 4:6 8:0",  # a glide that begins at a jump: not as Live plays it
         "t/ValhallaSupermassive.param40@ 0:0 4:1",  # not a parameter that was measured
         "t/Utility.Colour@ 0:0 4:1",  # no such setting

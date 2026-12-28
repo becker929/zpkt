@@ -1,5 +1,5 @@
 """Only the changed stretch of a chain is run again (zpkt.daw.ranges), without a plug-in: the chains are Live's
-devices in the engine's own version and made-up devices that behave as the measured plug-ins do."""
+devices in the renderer's own version and made-up devices that behave as the measured plug-ins do."""
 
 from __future__ import annotations
 

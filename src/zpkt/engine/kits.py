@@ -1,4 +1,4 @@
-"""Live's Drum Rack presets read for the engine: each pad's pitch and the one sample it plays.
+"""Live's Drum Rack presets read for MotL: each pad's pitch and the one sample it plays.
 
 A kit is a Drum Rack preset (an .adg file: gzipped XML) in Live's Core Library, found by the name Live's browser gives
 it (zpkt.ableton_live.steps.kits): "909 Core Kit" is `Racks/Drum Racks/Drum Machines/909 Core Kit.adg` under the library.
@@ -109,7 +109,7 @@ ALWAYS_IGNORED = (
     "each pad's own processing but its tuning, volume and pan: its sampler's envelopes, filter, LFOs and velocity "
     "response, and its chain's sends"
 )
-SILENT_DB = -70.0  # the engine's silence: a pad or a fader at or under it plays nothing
+SILENT_DB = -70.0  # MotL's silence: a pad or a fader at or under it plays nothing
 
 
 class KitError(LookupError):
@@ -166,7 +166,7 @@ class Kit:
 
     def chokes(self, pitches: Iterable[int]) -> list[list[int]]:
         """The choke groups among `pitches`: each a sorted list of two or more pitches whose pads share a group.
-        A group of one is left out (nothing to cut off); at most 8 pitches a group, as the engine takes."""
+        A group of one is left out (nothing to cut off); at most 8 pitches a group, as MotL takes."""
         groups: dict[int, list[int]] = {}
         for p in sorted(set(pitches)):
             pad = self.pads.get(p)
@@ -260,7 +260,7 @@ def _float(e: ET.Element | None, path: str, default: float) -> float:
 
 
 def _db(gain: float) -> float:
-    """A linear gain (Live's mixer Volume, a zone's Volume) in dB; the engine's silence for 0."""
+    """A linear gain (Live's mixer Volume, a zone's Volume) in dB; MotL's silence for 0."""
     return 20.0 * math.log10(gain) if gain > 0 else SILENT_DB
 
 

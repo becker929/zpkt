@@ -60,7 +60,7 @@ def test_refused_turns_say_why_and_leave_no_empty_session(tmp_path):
     ask = make(tmp_path, claude=ScriptedProvider("claude", []))
     for kw, why in (
         ({"prompt": " "}, "Empty prompt"),
-        ({"engine": "nope"}, "Invalid engine"),
+        ({"engine": "nope"}, "Invalid assistant"),
         ({"mode": "x"}, "Invalid mode"),
         ({"model": "a b"}, "Invalid model"),
     ):

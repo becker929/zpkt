@@ -1137,9 +1137,9 @@ Ask is the chat with Claude and Gemini, ported from Zpkt web (Node, :8789, which
 `agents` adapter, so it starts with `zpkt app` (it is in the default `--adapters web,api,agents,listen,studio,daw`). It is
 the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
 
-- **Engines.** Claude Code runs as one `claude -p` process per turn. Gemini runs over ACP: one `gemini --acp`
+- **Assistants.** Claude Code runs as one `claude -p` process per turn. Gemini runs over ACP: one `gemini --acp`
   process and an estimated dollar cost for each turn.
-  A session can change engine between turns: the other engine gets the turns it missed. Keys come only from the
+  A session can change assistant between turns: the other assistant gets the turns it missed. Keys come only from the
   harness's secret lookup; nothing in Ask reads a key or a key file.
 - **One long conversation.** Each workspace has one main conversation that goes on for good.
   `GET /app/ask/api/main?workspace=<id>` returns it and makes it on first use: empty, titled "Ask". Older sessions
@@ -1158,10 +1158,10 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   edit or a command), and under "Developer", "Edit files" and "No checks". The table is in `ask/engines.py`.
 - **Paging.** `GET /app/ask/api/sessions/<id>/events?turns=20` gives the last 20 turns, `first`, `next` and `more`.
   Add `&before=<first>` for the turns before. Follow new events with the stream from `next`.
-- **Compaction.** Before a turn, the app estimates the conversation in tokens (characters / 4). Past the engine's
+- **Compaction.** Before a turn, the app estimates the conversation in tokens (characters / 4). Past the assistant's
   budget (Claude 100,000, Gemini 200,000; `ZPKT_ASK_COMPACT_TOKENS=120000` or `claude=120000,gemini=300000`, 0 is
-  never) it compacts. The engine writes a summary of the older turns: what you want, decisions, pages made, open
-  questions, the project. The last 3 turns stay word for word. Every engine then starts afresh on the summary and
+  never) it compacts. The assistant writes a summary of the older turns: what you want, decisions, pages made, open
+  questions, the project. The last 3 turns stay word for word. Every assistant then starts afresh on the summary and
   those turns (Claude with a new session id, Gemini with a new ACP session). The transcript gains a `compacting`
   event and then a `compacted` event with `summary`, `keep_from`, `turns`, `tokens` and `pages`. The file on disk is
   never cut. If the summary fails or takes over 3 minutes, the event says `failed` and the turn goes on with the
@@ -1179,7 +1179,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   any other command. A `propose_live` call may take 4 minutes (the wait for the tap), so the MCP server gives that
   tool 5 (`mcp.timeout_for`), and `bounce_audio` the same for its exports; Gemini CLI gives an MCP call 10.
 - **An agent's shell is bounded** (Anthony, 27 November 2026, after a search of the whole home folder ran for
-  minutes: "Why aren't its executions bound in time?"). A shell command ends after 60 seconds for both engines
+  minutes: "Why aren't its executions bound in time?"). A shell command ends after 60 seconds for both assistants
   (`engines.SHELL_LIMIT_S`). Claude Code gets it as its own limit (`BASH_DEFAULT_TIMEOUT_MS`,
   `BASH_MAX_TIMEOUT_MS`). Gemini CLI only limits how long a command is quiet, so the app sets that to the same
   number in a settings file of its own (`gemini-settings.json` beside the usage file, named to Gemini by
@@ -1251,7 +1251,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   seconds so far. A finished turn's steps fold under one row, "Details": the counts of steps and tool calls and any
   error the agent recovered from are inside it. Under the answer are the seconds (a clock) and the cost (a price
   tag and the amount, titled "Cost"). A turn that failed
-  says so once, in one sentence with what to do; the engine's own words are behind "Details".
+  says so once, in one sentence with what to do; the assistant's own words are behind "Details".
 - **What the page draws.** A `compacted` event is a quiet divider, "Earlier conversation summarised", that opens to
   the summary. A link to `/app/#page=<id>` is a card: the saved Page's title (`GET /api/pages`; the link's words
   until it answers, or when there is no such page), a small still map of the MiniLab (the slots the

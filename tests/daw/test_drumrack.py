@@ -1,4 +1,4 @@
-"""The engine's own Drum Rack (zpkt.daw.drumrack): what it reads from a set and what its sample player does."""
+"""The renderer's own Drum Rack (zpkt.daw.drumrack): what it reads from a set and what its sample player does."""
 
 from __future__ import annotations
 

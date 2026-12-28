@@ -1,4 +1,4 @@
-"""The DAW of our own as two agent tools: a render in the engine and an edit of a project, neither through Live."""
+"""The DAW of our own as two agent tools: a render with the renderer and an edit of a project, neither through Live."""
 
 from __future__ import annotations
 

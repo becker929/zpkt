@@ -14,7 +14,7 @@ zpkt daw export-set song_HW003_drums ~/out/edit.als  # the edited project as a n
 zpkt daw check song_HW003_drums --song               # Main and every stem against Live's own export of the set
 zpkt daw check song_HW003_drums --warm               # each stage of Live's again, hearing files, as after an edit
 zpkt daw check song_HW003_drums --plugins --end 32   # each plug-in and each device of ours against Live
-zpkt daw trust                            # which plug-ins and which of Live's devices the engine does itself
+zpkt daw trust                            # which plug-ins and which of Live's devices the renderer does itself
 zpkt daw status                           # running, done, failed; also the page at /daw/ of the app
 zpkt daw clean                            # delete what runs left behind (old trip folders, references, cache)
 zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, a track a case
@@ -26,12 +26,12 @@ zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, 
    routing) and `blobs/` (each plug-in's saved state and each Live device's XML, named by hash). The importer reads
    an `.als` without Live. The Live set stays the place where music is written; import again after a change.
 2. **The plan** (`plan.py`) cuts each track's chain into stages. A stage is `ours` (plug-ins we host and trust,
-   and the devices of Live's that the engine has its own version of: EQ Eight, Utility, a Saturator that is all dry) or
+   and the devices of Live's that the renderer has its own version of: EQ Eight, Utility, a Saturator that is all dry) or
    `live` (everything
    else). A plain unwarped clip is played by us; a warped clip, an instrument of Live's or a
    MIDI track whose instrument we do not trust is a source stage for Live.
 3. **The render** (`render.py`) turns stages into jobs. A job's fingerprint is computed from its description (the
-   engine version, the range, the clips, the devices' blobs and the fingerprints of its inputs), before any audio
+   renderer version, the range, the clips, the devices' blobs and the fingerprints of its inputs), before any audio
    exists. A job whose file is in `cache/` is not run again: after an edit only what depends on it is rendered.
    The cache keeps 12 GB a project, giving up what was not used for the longest time (after every render; a
    `--fresh` run takes its own audio out again), a trip's folder is deleted when its audio has moved into the
@@ -74,12 +74,12 @@ version of each plug-in filled it: when one of them is another now, the cache is
 ## Live is not asked by default
 
 Since 27 December 2026 (Anthony: "we don't go to Live by default. We build inside our own daw by default going
-forward") `zpkt daw render` stays out of Live. It builds from what the engine does itself and from what Live has
+forward") `zpkt daw render` stays out of Live. It builds from what the renderer does itself and from what Live has
 made before (the cache); when a stage that is only Live's is not there, it stops and names the tracks and their
 devices. `--ableton-live` lets that render make the trip. A check (`zpkt daw check`, `lab`) is about Live and always goes.
 A song is printed from Live once (`zpkt daw render SONG --ableton-live`, the whole song), and from then on an edit only
 needs Live where it changes what goes into one of Live's own devices. The way out of that is a substitute: a
-plug-in the engine hosts in place of the device of Live's, which Live can load too, so the set still opens and
+plug-in the renderer hosts in place of the device of Live's, which Live can load too, so the set still opens and
 sounds the same when a person works in Live.
 
 ## One line for Live (`queue.py`)
@@ -93,7 +93,7 @@ instead of the probe (`"inputs": {"case": "in.wav"}`). The progress page shows w
 
 ## Drum Racks
 
-A Drum Rack whose pads play one-shot samples is the engine's own (`drumrack.py`): each pad's Simpler, its devices
+A Drum Rack whose pads play one-shot samples is the renderer's own (`drumrack.py`): each pad's Simpler, its devices
 in our hosts, its fader, and racks inside pads. `zpkt daw plan` shows such a track as ours from its notes on; no
 Live is needed to change a note, a velocity, a pad's device or the pattern. What Simpler does to a sample was
 measured against Live (level by velocity, the five-tap tone, the start on the whole sample, the fade out, the
@@ -116,15 +116,15 @@ an instrument of Live's); after that an edit renders with Live closed.
 ## A song checked by ear: HW002's Short with its original instruments
 
 `contrib/arranger/origshort.py` writes the Short's arrangement into the short template (HW002's instruments and
-chains), as a set both Live and the engine read. Rendered by Live and by the engine with stand-ins for every device
+chains), as a set both Live and the renderer read. Rendered by Live and by the renderer with stand-ins for every device
 of Live's on the mix (the two perc Drum Racks and the audio clips were Live's print), Anthony heard the two blind on
 the rounds page (27 December 2026): "They sound similar enough that I'm not worried about moving forward with zpkt's
 headless daw."
 
-## Audio clips the engine plays (`render.free_clip`)
+## Audio clips the renderer plays (`render.free_clip`)
 
 Until 27 December 2026 only a "plain" clip was ours (unwarped, at its own pitch, with Live's fades), and every other
-audio clip was printed by Live. Now the engine also plays, checked against Live's prints of eight tracks of
+audio clip was printed by Live. Now the renderer also plays, checked against Live's prints of eight tracks of
 `lab_hw002_orig_short` (difference below Live's own, level within 0.01 dB):
 
 | clip | how | against Live |
@@ -142,10 +142,10 @@ bent fades.
 
 ## Automation
 
-The engine plays the set's envelopes itself, by rules measured on Live (27 December 2026, Live 12.4, 44.1 kHz: 19
+The renderer plays the set's envelopes itself, by rules measured on Live (27 December 2026, Live 12.4, 44.1 kHz: 19
 lab tracks with an envelope each, `lab.automate`; the gains Live gave are in `tests/daw/data/live_automation.npz`):
 
-| what has the envelope | how Live plays it | the engine against Live |
+| what has the envelope | how Live plays it | the renderer against Live |
 |---|---|---|
 | a device's own switch (any device: ours, a plug-in) | device and dry sound cross over in 44 samples (a raised cosine) from the first whole sample at or after the beat; switched off, the device stops and keeps its state, and goes on from there (a Compressor starts anew) | Utility -158 dB, EQ Eight -131 dB, Compressor -130 dB |
 | another switch or choice (Utility, EQ Eight, Compressor) | at once, on that sample; an EQ band switched on starts from nothing | -131 dB and exact |
@@ -174,7 +174,7 @@ with it (`host.param_steps`), read off ValhallaSupermassive, whose dry level fol
   scale (kHs Transient Shaper: -1 to 1, Speed 0.2 to 5 as a logarithm), which only its controller can turn into 0
   to 1 (`Vst3.normalized`: the one thing the controller half is made for).
 
-| plug-in, parameter, envelope | the engine against Live, whole | worst 50 ms |
+| plug-in, parameter, envelope | the renderer against Live, whole | worst 50 ms |
 |---|---|---|
 | ValhallaSupermassive VST2, Mix: glides, jumps, a 19 ms glide | -148, -183, -180 dB | -131 dB |
 | ValhallaSupermassive VST3, Mix: the same | -148, -290, -290 dB | -131 dB |
@@ -216,14 +216,14 @@ The Compressor does not smooth its numbers as Utility does. It hears of every po
 
 - a jump is an S of two parabolas from the old value to the new one, its middle on the point;
 - a glide begins as a parabola, which meets the line as drawn 176 samples after the point; from there the number
-  is on the line (Live steps along it every 4 to 19 samples, the engine does not);
+  is on the line (Live steps along it every 4 to 19 samples, the renderer does not);
 - at the next point the number is set to that point's value at once, 176 samples early, and the next stretch
   begins from there the same way.
 
 With lookahead the output gain is read as far ahead as the Compressor looks (the sound is held back, the envelope
 is not); the threshold and the ratio are not shifted.
 
-| the Compressor's envelope | the engine against Live, whole | worst 50 ms |
+| the Compressor's envelope | the renderer against Live, whole | worst 50 ms |
 |---|---|---|
 | output gain: glide, jump, a 37 ms glide (on a constant signal; on noise bursts) | -70, -71 dB | -56, -66 dB |
 | threshold: the same (with makeup; on noise bursts; in peak mode) | -71 dB (-78, -73, -75 dB) | -57 dB (-61, -63, -65 dB) |
@@ -242,7 +242,7 @@ Followed (`native.EASED`, `native.eases`): those three numbers. Not followed, an
 
 ### Tempo and envelopes inside clips: what it would take
 
-Neither is played by the engine. Looked into on 28 December 2026, in the sets of the twelve projects there are:
+Neither is played by the renderer. Looked into on 28 December 2026, in the sets of the twelve projects there are:
 
 **Tempo.** No set of ours has a tempo envelope. The importer flags one on the main (`tempo automation`), which
 leaves the song to Live. To play it:
@@ -277,10 +277,10 @@ six tracks). Three kinds:
 - An audio clip's own gain or pitch: with warping, and Live's.
 
 Until then a track with such a clip in the arrangement is Live's, as one stem (`clip envelopes`,
-`importer.clip_moves`). Before 28 December 2026 the importer did not look, and the engine played those clips
+`importer.clip_moves`). Before 28 December 2026 the importer did not look, and the renderer played those clips
 without their envelopes.
 
-An envelope that never moves only sets the value (`importer._settle`). What the engine plays is `followed` on the
+An envelope that never moves only sets the value (`importer._settle`). What the renderer plays is `followed` on the
 device, with `switch` and `moves`; `moves` on a track is its mixer, `send_moves` its sends. Still Live's: a
 plug-in's parameters and the Compressor's numbers where the lists above say so, a gliding number of any other
 device, a send to a "Pre" return, the tempo, a pad's volume, and envelopes inside clips (the section above). A plug-in that follows the song's clock (LFOTool) and is switched off
@@ -288,7 +288,7 @@ for a while is given the song without that stretch, so its clock is that much be
 
 ## Rounds of our own renders
 
-`zpkt daw round new | take | ready | read` puts versions this engine rendered on the app's `/rounds/` page (hidden
+`zpkt daw round new | take | ready | read` puts versions that `zpkt daw` rendered on the app's `/rounds/` page (hidden
 labels, looped bars, a pick and a why): the same files the app's round commands write (`zpkt.app.rounds_cli` runs
 it; the app sits above this package, so `zpkt.cli` hands it in). How to run one: `agent/skills/listening-rounds/SKILL.md`.
 
@@ -302,7 +302,7 @@ The arrangement is edited the same way (`edits.arrange`), with beats counted fro
 32`, `Hats: move 16 32 to 48`, `Hats: copy 16 32 to 48`, `Hats: audio 32 /path/hit.wav gain=-3dB`, `Bass: notes 32
 36 36@0+0.5 43@1+0.25v90`; `Hats: clips` lists what a track holds. A clip that a cut goes through is shortened or
 split (`edits.part`: an audio clip starts further into its file or its loop, a MIDI clip keeps the notes it played
-there) and gets Live's default edge. The engine plays the edited clips itself; a track whose clips Live has to play
+there) and gets Live's default edge. The renderer plays the edited clips itself; a track whose clips Live has to play
 (an instrument of Live's, a clip only Live can stretch) stops the render with that said, since Live would play the
 set's own clips.
 
@@ -312,8 +312,8 @@ and `Hats.volume@` with no points takes the envelope away. A device's setting is
 `Kick bus/EQ Eight.Bands.3/ParameterA/Gain@ 0:0 16:6`, `Kick bus/Compressor.Threshold@ 8:-12dB 16:-30dB`,
 `Verb/Supermassive.on@ 0:off 32:on`, and a hosted plug-in's parameter by its number, from 0 to 1:
 `Verb/Supermassive.param0@ 0:0 16:1`. The line writes what the importer would have read from a set (`moves` and
-`send_moves` on the track; on the device its `automation`, judged again by `importer._followed`), so the engine
-plays it by the rules of the Automation section. Live does not know of an envelope drawn here, so one the engine
+`send_moves` on the track; on the device its `automation`, judged again by `importer._followed`), so the renderer
+plays it by the rules of the Automation section. Live does not know of an envelope drawn here, so one the renderer
 has no rule for is refused, with that said: a number of a device other than Utility, EQ Eight and the Compressor's
 three, a plug-in's parameter that is not in `host.PARAMS`, a switch of a device only Live runs, a send to a "Pre"
 return, anything on a track that Live plays as one stem. Not there yet: writing a drawn envelope back into a Live
@@ -323,10 +323,10 @@ A new track and a new device are a line each as well (`parts.py`): `+track Hats2
 after=Bass out=Drums bus` (as in Live, a track put behind a group's member joins the group; `out=` names the track
 it plays into, a group or any other), `Lead/+device from=Bass/2` (a copy of another track's device, by its place or
 its name), `Lead/+device utility gain=-6dB width=0.5`, `Lead/+device eq hp=80 bell=1000,-3,2 hs=8000,2`; `at=0`
-puts a device at a place in the chain instead of its end. Only what the engine can run itself is added: a hosted
+puts a device at a place in the chain instead of its end. Only what the renderer can run itself is added: a hosted
 plug-in, an EQ Eight, a Utility, a Drum Rack of ours. Each new device has the XML Live loads it from, as an imported
 one has: a copy keeps its own, and a Utility or an EQ Eight is the set's own first one (or Live 12's, which comes
-with the package) with the settings written in and read back by the importer, so the engine and Live are given the
+with the package) with the settings written in and read back by the importer, so the renderer and Live are given the
 same device. A new track has no track of Live's behind it, so its clips cannot be played by Live: an instrument of
 Live's on it is refused. On the HW003 drums song a new audio track (a file, a Utility, an EQ Eight, a copy of the
 hats bus's transient shaper) and a new MIDI track (a copy of Serum 2 and its reverb, four notes) rendered in 3.7 s,
@@ -346,15 +346,15 @@ and routed as the project says. With `--substitutes` each device of Live's that 
 way to its stand-ins: a VST3 plug-in as a plug-in device of Live's with its class and its fitted state, an EQ Eight
 or a Utility with the fitted settings, and a device that does nothing in the song is switched off. Left as Live's,
 and said by the command: chains side by side (the Roar on HW003's kick group), a Compressor or Saturator of the
-engine's as a stand-in, and stretched clips (the engine's stretcher is no clip of Live's).
+renderer's as a stand-in, and stretched clips (the renderer's stretcher is no clip of Live's).
 
 It is checked without Live, every time: the written set is imported into a folder of its own and held against
 the project, track by track (order, group, routing, mixer), clip by clip (every setting the importer reads) and
 device by device (what it is, its switch, its settings, its saved state). `--null` also renders both in the
-engine, each from its own data into its own cache, and compares the audio: Main when the engine can make it
+renderer, each from its own data into its own cache, and compares the audio: Main when the renderer can make it
 without Live, else every track it can. On a copy of the HW003 drums project with 27 edits (clips cut, moved and
 copied on five tracks, notes written, a fader, a balance, a send, switches, three new tracks, six new devices):
-59 tracks, 142 clips and 218 devices read back as the project, and all 10 tracks the engine makes without Live
+59 tracks, 142 clips and 218 devices read back as the project, and all 10 tracks the renderer makes without Live
 came out as the same samples. With `--substitutes` (13 stand-in plug-ins written, 2 devices switched off, the Roar
 left), 222 devices read back as the project with its substitutes, and Main over the whole song, 28 jobs made from
 the written set alone, is the same samples as the project rendered with `--substitutes`.
@@ -378,7 +378,7 @@ is -75.9 dB from Live's.
 
 The app's agent renders and edits here by default (Anthony, 27 December 2026: "we don't go to Live by default"). It
 has two tools, both commands on the app's bus and both makes, so it needs no tap: `daw_render` (`daw.render`)
-renders the mix or up to four tracks of a project over a range of bars in the engine and never sends a stage to
+renders the mix or up to four tracks of a project over a range of bars with the renderer and never sends a stage to
 Live (a stage only Live can make that is not in the cache comes back as `needs_live`, status 409), with `edits`
 tried for that render only; `daw_edit` (`daw.edit`) keeps edit lines in the project, the whole batch or none. Each
 file a render makes is measured into the audio log (`logbook.rendered`), so `audio_known` answers for it. The
@@ -386,7 +386,7 @@ project is the one named, or the one that came from the set the desk is on. `bou
 for when the person asks for Live.
 
 Still to do there: the app's own renders that are not the agent's (the round strip, the timeline's bounces, the
-audio checks and the song build all bounce in Live through `bounce_commands`) have no engine path yet; `daw_render`
+audio checks and the song build all bounce in Live through `bounce_commands`) have no path through the renderer yet; `daw_render`
 has no "loop" or "clips" range and no way to let Live make the stages only it can (`zpkt daw render
 --ableton-live` does); an edit cannot be taken back one at a time from the app (`zpkt daw set PROJECT --clear`
 drops them all); and the agent cannot import a set or write one back (`zpkt daw import`, `zpkt daw export-set`).
@@ -417,7 +417,7 @@ and 13 to 15 s to open the song again. `--stay` leaves that last part out: the p
 brings the song back, also when it takes everything from the cache and makes no trip of its own (the rig keeps a
 note of the song, `stayed.json` beside the trust file). Stages in a row on one track that all go to Live are one stage, one track.
 
-What the engine does itself costs a tenth of a second for this song. It used to cost ten: the project folders are
+What the renderer does itself costs a tenth of a second for this song. It used to cost ten: the project folders are
 on an external disk that takes half a second to write a song-length array (46 MB) that a millisecond of arithmetic
 made. So audio made in a run is read from memory and written to the cache in the background, once Live is busy
 with the patch set; the sound before a fader, known from the sound after it, is kept as a note (`<print>.link`,
@@ -425,7 +425,7 @@ a division) instead of a file; a sum that Live did inside a patch set is not mad
 longer reads every file through to check it (1 to 2 s a trip, 8 s for 15 files the disk has to fetch): `adopt`
 checks each file's length from its header, and the file a render gives out is checked for NaN and infinity.
 
-To get under Live's own time the trip itself has to go, and that means stages the engine does itself: this song
+To get under Live's own time the trip itself has to go, and that means stages the renderer does itself: this song
 has no hosted plug-in at all (its stages are Live's own devices), so the next step for speed is the same as
 for independence, native versions of Live's devices, checked the way plug-ins are. The gain is after an
 edit, and with variants: only the stages behind an edit are rendered, and many states share one trip.
@@ -478,7 +478,7 @@ writing on the external disk.
 
 What a fast disk bought (`places.py`, 27 December 2026). Most of that rest was the disk. This rig's projects are
 on a USB disk that reads and writes 80 MB a second; its internal disk does 400 and more. In a trip Live reads
-every stage's input from the cache and writes a file a track (25 MB each for HW002, 46 MB for HW003), the engine
+every stage's input from the cache and writes a file a track (25 MB each for HW002, 46 MB for HW003), the renderer
 reads the inputs of its own sums (2.5 s for eight of them, cold every time: files of that size do not stay in
 memory between two runs) and Live loads the set faster when its files are quick to open. So a rig can name a
 folder on a fast disk, `zpkt daw fast DIR [--gb N]`: each project's cache and the files of its trips then live
@@ -632,13 +632,13 @@ chain reset between renders as `ranges.reset` does):
 | `kick: cut 4.5 32` | | 2.3 s |
 | `kick: cut 20 25` | | 3.2 s |
 
-The two edits rendered both ways are the same samples. So a standing engine is worth 2 to 3 s of an edit's 6 s
+The two edits rendered both ways are the same samples. So a standing renderer is worth 2 to 3 s of an edit's 6 s
 (4 s of the command: a second of it is Python starting). What is left is the rack's piece itself, 1.7 to 2.9 s.
 
 Why it is not built here: the saving is only real if the process stays, and the process that stays is the app,
 which is another lane's. The design, small:
 
-- **One engine per project, owned by the app's command bus.** It holds a `workers.Crew` that is not closed at the
+- **One renderer per project, owned by the app's command bus.** It holds a `workers.Crew` that is not closed at the
   end of a render: a worker stays with its chain open, and takes the next job for the same chain (`_serve` loops
   instead of answering once). `Render.run` gets the crew handed in instead of making one.
 - **A chain is known by its devices** (the fingerprint of their prints and states, as the slot is minus the
@@ -647,7 +647,7 @@ which is another lane's. The design, small:
   `host.run_chain` does now.
 - **Workers go home** after ten minutes without a job, and when the project is closed. Twelve plug-ins held open
   are 5 processes and about 1.5 GB here.
-- **The CLI** talks to the app's engine when the app runs (`zpkt app`'s port), and renders by itself when not.
+- **The CLI** talks to the app's renderer when the app runs (`zpkt app`'s port), and renders by itself when not.
 - **The risk** is a plug-in that leaks or drifts over hours. The check is cheap: the first render of a day is
   nulled against a render from fresh workers.
 
@@ -754,7 +754,7 @@ each a copy of a device from the project's own set with chosen settings, all pla
 noise, a step, a ramp); Live exports them in one trip of about 30 s. The impulses give a linear device's filters
 exactly, the noise says whether the whole signal agrees, and the ramp draws a curve. EQ Eight, Utility and the
 Saturator's dry case took three labs, 165 cases (`tests/daw/data/lab_devices.json`); Live's answers to the 161
-that are taken over are kept as a test (`live_devices.npz`), and the engine is within -110 dB of every one.
+that are taken over are kept as a test (`live_devices.npz`), and the renderer is within -110 dB of every one.
 
 EQ Eight, as Live 12 does it:
 
@@ -804,7 +804,7 @@ gain are one multiplication in single precision, and come out bit for bit as Liv
 (Live's coefficients differ from the cookbook's in the eighth digit, and about half the samples differ in their
 last bit). Utility's balance is within -110 dB: Live's is up to 3 millionths under the sine law.
 
-Left to Live: EQ Eight with oversampling on (measured, and not exact) and Utility's legacy mode (not measured). A device with automation is the engine's when it follows all of it (see Automation). The importer reads a device's settings into the
+Left to Live: EQ Eight with oversampling on (measured, and not exact) and Utility's legacy mode (not measured). A device with automation is the renderer's when it follows all of it (see Automation). The importer reads a device's settings into the
 project (`native`) only when every one of them is a measured one; otherwise the device is a device of Live's as
 before. A native device earns trust like a plug-in, by a check against Live on the rig, under what it is
 ("Eq8 (native)") whatever its track calls it.
@@ -826,8 +826,8 @@ the copies are `lab_hw002_sends*.als`, each checked with `zpkt daw check --song`
   the track's other inputs, by all the delay Live counts between that track's input and the main: **68 samples**
   into the Premaster (its Limiter's look-ahead of 1.5 ms counts 65 samples, 3 ms 129, 6 ms 257; its oversampled
   Saturator 3), **582 samples** into any of the buses (514 more for the slowest bus). A device that is switched off
-  counts as before. Without the delay the engine's Premaster was -11 dB from Live's with sends up; with it, exact.
-- **The engine asks Live for that number, once a set.** It does not know what delay Live counts for each of its
+  counts as before. Without the delay the renderer's Premaster was -11 dB from Live's with sends up; with it, exact.
+- **The renderer asks Live for that number, once a set.** It does not know what delay Live counts for each of its
   devices. `returns.measure` writes a copy of the set with every device switched off (each track is then a plain
   sum and the delays are still the set's), sends one track to each such return, has Live export the copy's tracks
   over 32 beats and reads the delay off the stems (the return's stem slid along what is left of the track it plays
@@ -836,7 +836,7 @@ the copies are `lab_hw002_sends*.als`, each checked with `zpkt daw check --song`
   tracks and devices are the ones measured, and shown on the progress page.
 - **In a patch set Live makes the delay itself**: a small track with Live's own track delay (in samples) between
   the return's sound and the stage that hears it, so the stage still gets its input from inside the set and one
-  trip is enough. Where the return's sound is a file already, the engine moves it (a `late` job).
+  trip is enough. Where the return's sound is a file already, the renderer moves it (a `late` job).
 
 | Lab copy of HW002 | What is in it | Against Live |
 |---|---|---|
@@ -854,7 +854,7 @@ already, as when a person exports an open set again. Where nothing reaches it in
 range checked, it hears another signal of the song instead (and an instrument before it is left out: Live quits
 on a set with an instrument behind audio). `validate.tracks` compares a whole track.
 `validate.song` is the check of the whole: Live exports Main and every track from the set itself, and each is
-compared with what the engine made for it. A stem that differs names the track to look at. A render or a check
+compared with what the renderer made for it. A stem that differs names the track to look at. A render or a check
 imports the set again first when its file has changed since the import.
 `validate.warm` (`check --warm`) is the check of what an edit leaves: Live makes every one of its stages once
 more, in one trip, each hearing all of its inputs from the cache's files, and each is held against Live's own
@@ -895,7 +895,7 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
   songs hold a Saturator, a Glue Compressor or a Limiter, so every render that changes anything still makes one
   trip. Those three are the ones to take over next.
 - Warped clips, clips with pitch, clips whose fades are not measured (above), Live's instruments, frozen tracks.
-- Tracks with automation the engine does not follow (see Automation: the lists of what is not followed): the plan
+- Tracks with automation the renderer does not follow (see Automation: the lists of what is not followed): the plan
   names them (`whole`).
 - No plug-in of the two HW songs is left to Live since 27 December 2026 (`zpkt daw trust`; the full checks of
   HW003 over bars 1 to 8 and 1 to 16 and of HW002 over bars 9 to 24: 167 exact, 2 inaudible, 24 same sound, none
@@ -917,7 +917,7 @@ Every render's files and every check's numbers go into the audio log (`logbook.p
 | HW002 pp v1203 (35 tracks, 72 s) | loops laid end to end (239 seams), clips with drawn fades, 9 Live stages (18 before the fades were ours), groups, two returns | **exact** (-132 dB), and all 25 stems exact |
 | Mossy r1 s01 a (4 tracks, 124 s) | MIDI only, a 909 drum rack, two Serum 2, automated faders | as close as Live is to itself (Live's two takes of the drums differ by -14.4 dB, ours from Live's by -14.2 dB; Main by -15.7 dB) |
 
-The numbers are with EQ Eight, Utility and the all-dry Saturator in the engine's own version (27 December 2026).
+The numbers are with EQ Eight, Utility and the all-dry Saturator in the renderer's own version (27 December 2026).
 With the kick's EQ ours in front of Live's compressor, HW002's Main was -91.9 dB, not -134 dB: our EQ is within
 -136 dB of Live's, and the bus compressor, the multiband dynamics and the limiter behind it make -89 dB of that.
 A native device right before a stage of Live's on its own track therefore goes to Live with that stage.
@@ -976,7 +976,7 @@ the Reverb's own clock. In its own set Live holds a return's input back in front
 whole delay for that return less one block of 512 samples: 582 samples in all in the HW002 copy, so 70; 579 with
 the buses' Saturators not oversampled, so 67. With the return's input held back by that many samples in front of
 the Reverb and its output taken that much earlier, the patch set's Reverb is Live's to -134 dB in both sets (one
-sample off either way: -52 dB; held back by the 68 the return is late: -48 dB). Not built: the engine would have
+sample off either way: -52 dB; held back by the 68 the return is late: -48 dB). Not built: the renderer would have
 to ask Live for the whole delay as it asks for the return's lateness (the same copy, with the return played into
 a track that nothing else plays into), and a patch set would need the return's stage shifted both ways. Live's
 Echo on the other return is exact as it is.
@@ -1011,7 +1011,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `workers` | a render's worker processes: each opens its chain's plug-ins before the chain's input is there |
 | `ranges` | after an edit, a plug-in chain runs only the changed stretch, with a run-in and a tail, proved against its old sound |
 | `native` | Live's EQ Eight and Utility, and a Saturator that is all dry, as measured |
-| `lab` | asking Live how a device sounds: a set with a track a case, and the engine's version against it |
+| `lab` | asking Live how a device sounds: a set with a track a case, and the renderer's version against it |
 | `returns` | how late Live plays a return that plays into a track: asking Live, keeping the answer |
 | `livepatch` | patch sets and the door to Live |
 | `validate`, `trust` | our sound against Live's; which plug-ins and devices are ours |

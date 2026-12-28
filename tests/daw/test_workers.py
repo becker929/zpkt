@@ -1,5 +1,5 @@
 """The worker processes of a render (zpkt.daw.workers) and the host's opening ahead, without a plug-in: the devices
-are Live's in the engine's own version."""
+are Live's in the renderer's own version."""
 
 from __future__ import annotations
 

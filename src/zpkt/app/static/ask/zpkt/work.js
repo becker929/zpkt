@@ -82,7 +82,7 @@ export function traceLine({ steps, tools, problems, agents = 0 }) {
   return parts.join(' · ');
 }
 
-/** Todo items from either engine's todo tool: [{ text, status: 'pending' | 'current' | 'done' }]. */
+/** Todo items from either assistant's todo tool: [{ text, status: 'pending' | 'current' | 'done' }]. */
 export function todosFrom(params = {}) {
   const list = Array.isArray(params.todos) ? params.todos : Array.isArray(params.items) ? params.items : [];
   return list.slice(0, 50).map((t) => {
@@ -219,7 +219,7 @@ export function createWork() {
       case 'result':
       case 'run_end': {
         const turn = W.turn;
-        // An engine that ends a stopped turn with its own result first (an older Gemini turn): it was stopped all the same.
+        // An assistant that ends a stopped turn with its own result first (an older Gemini turn): it was stopped all the same.
         if (turn && !turn.running && e.type === 'run_end' && e.signal && turn.status === 'success') { turn.status = 'stopped'; return { kind: 'turn-stopped', turn }; }
         if (!turn || !turn.running) return null;
         closeStep(turn);
