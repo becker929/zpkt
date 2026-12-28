@@ -188,6 +188,16 @@ def test_looped_midi_notes_are_played_out() -> None:
     assert [(n[0], n[1]) for n in played] == [(36, 0.0), (38, 1.0), (36, 2.0), (38, 3.0)]
 
 
+def test_a_note_past_the_loops_end_is_never_heard_and_one_before_it_only_on_the_way_in() -> None:
+    notes = [[36, 0.0, 0.25, 100], [38, 1.0, 0.25, 90], [40, 2.0, 0.25, 80], [41, 2.5, 0.25, 80]]
+    c = {"kind": "midi", "start": 4.0, "end": 8.0, "loop_start": 1.0, "loop_end": 2.0, "start_rel": -1.0,
+         "loop_on": True, "notes": notes}  # fmt: skip
+    # the way in from clip beat 0, then the loop from 1 to 2 three times: the notes on 2 and 2.5 are behind its end
+    assert [(n[0], n[1]) for n in expand_notes([c], 4.0, 8.0)] == [(36, 0.0), (38, 1.0), (38, 2.0), (38, 3.0)]
+    once = {**c, "loop_on": False, "loop_start": 0.0, "start_rel": 0.0}
+    assert [n[0] for n in expand_notes([once], 4.0, 8.0)] == [36, 38, 40, 41]  # not looped: all of it
+
+
 def test_the_null_test_finds_the_same_a_shift_and_a_difference() -> None:
     rng = np.random.default_rng(1)
     ref = rng.standard_normal((2, 20000)).astype(np.float32) * 0.1

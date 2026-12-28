@@ -176,8 +176,10 @@ def expand_notes(clips: Sequence[dict[str, Any]], start: float, end: float) -> l
         rounds = int(np.ceil((length + clip["start_rel"]) / loop)) + 1 if clip["loop_on"] and loop > 0 else 1
         for k in range(rounds):
             for pitch, at, dur, vel in clip["notes"]:
-                if clip["loop_on"] and not (clip["loop_start"] <= at < clip["loop_end"]) and k > 0:
-                    continue
+                if clip["loop_on"] and at < clip["loop_start"] and k > 0:
+                    continue  # a note before the loop is heard only on the way in, in the first round
+                if clip["loop_on"] and at >= clip["loop_end"] and (k > 0 or offset < clip["loop_end"]):
+                    continue  # the clip turns back at the loop's end and never gets to it
                 song = clip["start"] + (at - offset) + k * loop
                 stop = min(song + dur, clip["end"])
                 if song < clip["start"] or song >= clip["end"] or song >= end or song < start:
