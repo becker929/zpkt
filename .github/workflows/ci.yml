@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # auto-merge.yml starts it on main after a merge of its own.
+  workflow_dispatch:
 
 # Least privilege: CI only reads the repo.
 permissions:

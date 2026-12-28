@@ -1,0 +1,90 @@
+# Turns on auto merge for a new pull request, so it goes into main by itself once `all-green` passes.
+# To keep one waiting, open it as a draft. Marking it ready turns auto merge on.
+name: auto-merge
+on:
+  # Not pull_request_target: for a pull request from a fork, GitHub makes this token read-only.
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+    branches: [main]
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+# Each job asks for what it needs. No job checks out or runs code from a pull request.
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  turn-on:
+    # Only Anthony's and Dependabot's, from a branch of this repo. GitHub has no auto merge for stacked ones.
+    if: >-
+      github.event_name == 'pull_request'
+      && (github.event.pull_request.user.login == 'becker929'
+          || github.event.pull_request.user.login == 'dependabot[bot]')
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.base.ref == 'main'
+      && !github.event.pull_request.draft
+      && !github.event.pull_request.stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      merged: ${{ steps.on.outputs.merged }}
+    steps:
+      - id: "on"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # A change to the checks could make them pass for the wrong reason, so a person merges it.
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          if grep -q '^\.github/' <<< "$files"; then
+            echo "::notice::This changes .github/, so auto merge stays off."; exit 0
+          fi
+          gh pr merge "$PR" --auto --squash --match-head-commit "$HEAD"
+          # When the checks had already passed, that merged it at once.
+          state=$(gh pr view "$PR" --json state --jq .state)
+          if [ "$state" = MERGED ]; then echo "merged=true" >> "$GITHUB_OUTPUT"; fi
+
+  check-main:
+    # A merge made with this workflow's token does not start `ci` on main. Starting it by hand is allowed.
+    needs: turn-on
+    if: >-
+      always()
+      && (needs.turn-on.outputs.merged == 'true'
+          || (github.event_name == 'workflow_run'
+              && github.event.workflow_run.event == 'pull_request'
+              && github.event.workflow_run.conclusion == 'success'
+              && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
+        run: |
+          # The merge follows the checks by a few seconds.
+          for _ in {1..12}; do
+            state=$(gh api "repos/$GH_REPO/commits/$HEAD/pulls" | jq -r --arg head "$HEAD" '
+              [.[] | select(.base.ref == "main" and .head.sha == $head)][0]
+              | if .merged_at then .merge_commit_sha elif .auto_merge then "waiting" else "none" end')
+            [ "$state" = waiting ] || break
+            sleep 10
+          done
+          case "$state" in none|waiting) echo "Nothing was merged."; exit 0 ;; esac
+          # A merge made by a person starts `ci` itself. Give it time to show.
+          sleep 20
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$state" --jq .total_count)
+          if [ "$runs" = 0 ]; then gh workflow run ci.yml --ref main; else echo "main is being checked already."; fi

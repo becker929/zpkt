@@ -23,6 +23,8 @@ shells where `uv` is not on `PATH`, use `~/.local/bin/uv` or `.venv/bin/python` 
   to bounce, stream, or otherwise recreate"). Code that measures audio (a bounce, a meter, a check, an analysis
   the app runs) writes what it found to `zpkt.audio.audiolog`, with the fingerprint from `zpkt.ableton_live.soundstate`, in
   the same change; agents ask `audio_known` before they bounce.
+- **A pull request merges itself once its checks pass** (`.github/workflows/auto-merge.yml`). Open it as a draft when it
+  has to wait, for example for a try on the Mac.
 - **Nothing personal in the core.** Paths that differ per Mac are rig settings (`src/zpkt/ableton_live/config.py`), never
   literals in `src/`, `agent/` or `lib/`.
 
