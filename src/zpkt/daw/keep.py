@@ -266,6 +266,8 @@ class House:
             if enough.is_set():
                 break
             found = fx.check(rounding=False)
+            with contextlib.suppress(host.HostError):
+                fx.hush()  # answered once it is open again: the next render shall not wait for that
             if found and found["apart_db"] >= kept.SAME_DB:
                 faults.append(f"{fx.name} ({found['apart_db']} dB, most at {found['worst_s']:.0f} s)")
         return faults
@@ -414,8 +416,10 @@ class Prover:
                     say(f"the quick render could not be proved: {type(exc).__name__}: {exc}")
                 return
             say(told(exact.proven))
-            if _house is not None and (count := _house.warm(exact, enough)):
-                say(f"warm: {count} more chains hold the song now")
+            if _house is not None:
+                count = _house.warm(exact, enough)
+                if not enough.is_set():
+                    say(f"warm: every plug-in has heard the song ({count} chains just now)")
 
         self._thread = threading.Thread(target=work, name="daw-prover", daemon=True)
         self._thread.start()

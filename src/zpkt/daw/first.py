@@ -368,12 +368,14 @@ _spot: dict[str, float] = {}  # and the beat that was listened to
 
 
 def hear(
-    render: Render, house: House, names: Sequence[str], at: float | None, say: Callable[[str], None], play: bool = False
-) -> None:
-    """Before `render` makes the song: a file with the edited place for each of these tracks, said and perhaps played."""
+    render: Render, house: House, names: Sequence[str], at: float | None, say: Callable[[str], None],
+    play: bool = False, saved: Project | None = None,
+) -> None:  # fmt: skip
+    """Before `render` makes the song: a file with the edited place for each of these tracks, said and perhaps played.
+    `saved` is the project without its edits, for the first render that this process makes of it."""
     began, project = time.perf_counter(), render.project
     folder = str(project.dir)
-    before, _last[folder] = _last.get(folder), project
+    before, _last[folder] = _last.get(folder, saved), project
     where = place(before, project) if before is not None else None
     if at is None and where is not None:
         at = _spot.get(folder, where.begin) if where.everywhere else where.begin

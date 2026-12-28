@@ -199,6 +199,7 @@ def test_a_file_with_the_place_is_said_before_the_song(
     monkeypatch.setattr(first, "_play", played.append)
     monkeypatch.setattr(first, "_last", {})
     first.hear(quick(song), house, ["Main"], None, said.append)
+    first.hear(quick(song), house, ["Main"], None, said.append, saved=song)
     assert said == []  # nobody knows of an edit
     quick(song).run()
     after = edits.apply(song, ["noise: cut 33 34"])
