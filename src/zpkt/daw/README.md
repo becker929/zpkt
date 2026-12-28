@@ -266,6 +266,19 @@ there) and gets Live's default edge. The engine plays the edited clips itself; a
 (an instrument of Live's, a clip only Live can stretch) stops the render with that said, since Live would play the
 set's own clips.
 
+An envelope is a line too (`edits.draw`): the target, `@`, and its points as beat:value. `Hats.volume@ 16:-6dB
+32:0dB` glides the fader from beat 16 to 32 (`pan`, `on`, `send1` the same way), two points on one beat are a jump,
+and `Hats.volume@` with no points takes the envelope away. A device's setting is named by its place in Live's XML:
+`Kick bus/EQ Eight.Bands.3/ParameterA/Gain@ 0:0 16:6`, `Kick bus/Compressor.Threshold@ 8:-12dB 16:-30dB`,
+`Verb/Supermassive.on@ 0:off 32:on`, and a hosted plug-in's parameter by its number, from 0 to 1:
+`Verb/Supermassive.param0@ 0:0 16:1`. The line writes what the importer would have read from a set (`moves` and
+`send_moves` on the track; on the device its `automation`, judged again by `importer._followed`), so the engine
+plays it by the rules of the Automation section. Live does not know of an envelope drawn here, so one the engine
+has no rule for is refused, with that said: a number of a device other than Utility, EQ Eight and the Compressor's
+three, a plug-in's parameter that is not in `host.PARAMS`, a switch of a device only Live runs, a send to a "Pre"
+return, anything on a track that Live plays as one stem. Not there yet: writing a drawn envelope back into a Live
+set (`liveset` lists each as left), and drawing over a part of an envelope (a line replaces the whole of it).
+
 A new track and a new device are a line each as well (`parts.py`): `+track Hats2 audio`, `+track Lead midi
 after=Bass out=Drums bus` (as in Live, a track put behind a group's member joins the group; `out=` names the track
 it plays into, a group or any other), `Lead/+device from=Bass/2` (a copy of another track's device, by its place or

@@ -15,6 +15,18 @@ The arrangement is edited the same way, a line each, with the beats counted from
     Bass: notes 32 36 36@0+0.5 43@1+0.25v90   a MIDI clip over beats 32 to 36: pitch@beat+length, v for velocity
     Hats: clips                           (with `zpkt daw set`: nothing changes, the track's clips are listed)
 
+An envelope is drawn with `@` and its points, beat:value each; between two points the value glides, two points on
+one beat are a jump, and no points at all take the envelope away. The engine plays it by Live's rules (README,
+Automation); what it has no rule for is refused, because Live would not know of the envelope:
+
+    Hats.volume@ 16:-6dB 32:0dB           the fader (pan, on and send<N> the same way)
+    Hats.on@ 0:on 16:off 24:on            the track's switch
+    Kick bus/EQ Eight.Bands.3/ParameterA/Gain@ 0:0 16:6    a device's setting, by its place in Live's XML; the
+                                          device by its name, its place (Kick bus/0) or what Live calls its kind
+    Kick bus/Compressor.Threshold@ 8:-12dB 16:-30dB        (Utility, EQ Eight, Compressor: what `native` follows)
+    Verb/Supermassive.on@ 0:off 32:on     a device's own switch
+    Verb/Supermassive.param0@ 0:0 16:1    a hosted plug-in's parameter by its number, 0 to 1 (`host.PARAMS`)
+
 A new track and a new device are a line each too (`parts.py`):
 
     +track Hats2 audio                         an audio track; midi for notes; after=<track> out=<track>|main
@@ -32,7 +44,8 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Sequence
+import xml.etree.ElementTree as ET
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from zpkt.daw import parts
@@ -208,6 +221,157 @@ def arrange(project: Project, track: dict[str, Any], line: str, verb: str, rest:
     track["clips_edited"] = True  # no longer the set's own clips: Live cannot play them from the set as it is
 
 
+# ---- envelopes ---------------------------------------------------------------------------------------------------------
+
+DRAW = re.compile(r"^(?P<target>[^:=@]+)@(?P<points>(?:\s+\S+:\S+)*)\s*$")
+IN_DB = (("Eq8", r"Bands\.\d/Parameter[AB]/Gain|GlobalGain"), ("Compressor2", r"Gain"))  # kept in dB in the set
+AS_GAIN = (("StereoGain", r"Gain"), ("Compressor2", r"Threshold"))  # kept as a plain gain: "-6dB" is turned into one
+TOP = {"volume": 2.0, "send": 1.0}  # a fader goes up to +6 dB, a send to 0 dB
+SHOWN = {"Eq8": "EQ Eight", "StereoGain": "Utility", "Compressor2": "Compressor"}  # as Live shows an unnamed one
+BEFORE = -63072000.0  # where Live puts the point that says what the value is before the first one
+
+
+def _points(line: str, text: str, read: Callable[[str], Any]) -> list[list[Any]]:
+    """The points of a drawn envelope as the importer keeps one: [beat, value] each, in order, and before them the
+    point Live puts before the song, which says what the value is until the first point."""
+    points: list[list[Any]] = []
+    for word in text.split():
+        beat, _colon, value = word.partition(":")
+        try:
+            points.append([float(beat), read(value)])
+        except ValueError:
+            raise ProjectError(f"{line!r}: {word!r} is not a point: write <beat>:<value>") from None
+        if len(points) > 1 and points[-1][0] < points[-2][0]:
+            raise ProjectError(f"{line!r}: the points must go on in time ({word!r} is before the one before it)")
+    return [[BEFORE, points[0][1]], *points] if points else []
+
+
+def _within(line: str, low: float, high: float, read: Callable[[str], float]) -> Callable[[str], float]:
+    def checked(text: str) -> float:
+        value = read(text)
+        if not low <= value <= high:
+            raise ProjectError(f"{line!r}: {text!r} is outside what the control can do ({low:g} to {high:g})")
+        return value
+
+    return checked
+
+
+def _draw_mixer(project: Project, track: dict[str, Any], line: str, field: str, text: str) -> None:
+    """An envelope on the track's fader, balance, switch or a send: `moves` and `send_moves`, as the importer
+    writes them (native.mixer_gains, native.send_gains)."""
+    from zpkt.daw.render import MIXER_FLAGS
+
+    stem = [f for f in track["flags"] if f.startswith(MIXER_FLAGS)]
+    if stem:
+        raise ProjectError(f"{line!r}: {track['name']} is played by Live as one stem ({stem[0]}), mixer and all")
+    send = field.startswith("send") and field[4:].isdigit()
+    if field == "volume":
+        events = _points(line, text, _within(line, 0.0, TOP["volume"], _gain))
+    elif field == "pan":
+        events = _points(line, text, _within(line, -1.0, 1.0, float))
+    elif field == "on" and track["kind"] != "main":
+        events = _points(line, text, _switch)
+    elif send and 1 <= int(field[4:]) <= len(track["sends"]) and track["kind"] not in ("main", "return"):
+        index = int(field[4:]) - 1
+        if index < len(project.returns) and project.returns[index].get("pre"):
+            raise ProjectError(f"{line!r}: {project.returns[index]['name']} is set to Pre: such a send is Live's")
+        events = _points(line, text, _within(line, 0.0, TOP["send"], _gain))
+    else:
+        raise ProjectError(f"{line!r}: an envelope can be drawn on a track's volume, pan, on or send<N>")
+    held, name = (track.setdefault("send_moves", {}), str(index)) if send else (track.setdefault("moves", {}), field)
+    held.pop(name, None)
+    if events:
+        held[name] = events
+        if field == "on":
+            track["on"] = True  # at some point of the song, as the importer says it
+    for key in ("moves", "send_moves"):
+        if not track.get(key):
+            track.pop(key, None)
+    _note(track, field, bool(events))
+
+
+def _note(owner: dict[str, Any], what: str, there: bool) -> None:
+    """What was drawn here is the project's only: the write-back says so (`liveset`)."""
+    drawn = [w for w in owner.get("drawn", []) if w != what] + ([what] if there else [])
+    owner.pop("drawn", None)
+    if drawn:
+        owner["drawn"] = drawn
+
+
+def _draw_device(project: Project, device: dict[str, Any], line: str, field: str, text: str) -> None:
+    """An envelope on a device's switch or on one of its settings: the device's `automation`, read again by the
+    importer's own rule for what the engine follows. An envelope the engine cannot play is refused."""
+    from zpkt.daw import importer, plan
+
+    def target(move: dict[str, Any]) -> str | None:
+        return f"param{move['param']}" if "param" in move else move["path"]
+
+    dev = ET.fromstring(project.blob(device["xml"]))
+    new: dict[str, Any]
+    if field == "on":
+        new = {"path": "On", "events": _points(line, text, _switch), "step": True}
+    elif re.fullmatch(r"param\d+", field) and device["kind"] in ("vst2", "vst3"):
+        events = _points(line, text, _within(line, 0.0, 1.0, float))
+        new = {"path": None, "events": events, "step": False, "param": int(field[5:]), "range": [0.0, 1.0]}
+    else:
+        found = dev.findall(field) if re.fullmatch(r"[\w./]+", field) else []
+        manual = found[0].find("Manual") if len(found) == 1 else None
+        if manual is None or found[0].find("AutomationTarget") is None:
+            raise ProjectError(f"{line!r}: {device['name']} has no setting {field!r} an envelope can be drawn on")
+        switch = manual.attrib.get("Value") in ("true", "false")
+        glides = found[0].find("ModulationTarget") is not None  # a number; a switch or a choice only jumps
+
+        def read(value: str) -> Any:
+            return _switch(value) if switch else _number(line, dev.tag, field, value)
+
+        new = {"path": field, "events": _points(line, text, read), "step": not glides}
+    moves = [m for m in device.get("automation", []) if target(m) != target(new)] + ([new] if new["events"] else [])
+    for key in ("followed", "switch", "moves", "automation"):
+        device.pop(key, None)
+    device["automated"] = bool(moves)
+    ours = device["kind"] == "live" and device.get("native") is not None and device["tag"] != "DrumGroupDevice"
+    importer._followed(device, dev, moves, ours, project.tempo)
+    if not moves:
+        device.pop("automation", None)
+    if (moves and not device.get("followed")) or not plan.hosted({**device, "substitute": True}):
+        why = "the engine has no rule for it (README, Automation)" if moves else "Live would still play the set's"
+        raise ProjectError(f"{line!r}: {why}, and Live does not know of an envelope drawn here")
+    _note(device, field, bool(new["events"]))
+
+
+def _number(line: str, tag: str, path: str, text: str) -> float:
+    """A device's number as the set keeps it. "-6dB" is fine where the set keeps dB, or a gain."""
+    word = text.strip().lower()
+    if not word.endswith("db"):
+        return float(word)
+    if any(tag == t and re.fullmatch(pattern, path) for t, pattern in IN_DB):
+        return float(word[:-2])
+    if any(tag == t and re.fullmatch(pattern, path) for t, pattern in AS_GAIN):
+        return _gain(word)
+    raise ProjectError(f"{line!r}: {path} is not kept in dB: write the number as the set has it")
+
+
+def draw(project: Project, line: str, target: str, text: str) -> None:
+    """One envelope: `<track>.<field>@ points` or `<track>/<device>.<setting>@ points`."""
+    name, slash, rest = target.strip().partition("/")
+    if not slash:
+        name, _dot, field = name.rpartition(".")
+    track = next((t for t in project.data["tracks"] if t["name"] == name.strip()), None)
+    if track is None:
+        raise ProjectError(f"{line!r}: no track {name.strip()!r}")
+    if not slash:
+        _draw_mixer(project, track, line, field.strip(), text)
+        return
+    for at in (i for i, c in enumerate(rest) if c == "."):  # a device's name may hold a dot, and so may a setting
+        key = rest[:at].strip()
+        found = [d for d in track["devices"] if key in (d["name"], str(d["index"]), SHOWN.get(d["tag"]))]
+        if len(found) == 1:
+            _draw_device(project, found[0], line, rest[at + 1 :].strip(), text)
+            return
+    names = ", ".join(f"{d['index']} {d['name']}" for d in track["devices"])
+    raise ProjectError(f"{line!r}: write <track>/<device>.<setting>@ points; {track['name']} has: {names}")
+
+
 def change(project: Project, line: str) -> None:
     """Make one edit in the project's data."""
     line = line.strip()
@@ -223,6 +387,10 @@ def change(project: Project, line: str) -> None:
         if found is None:
             raise ProjectError(f"{line!r}: no track {hit['track']!r}")
         arrange(project, found, line, hit["verb"], hit["rest"])
+        return
+    hit = DRAW.match(line)
+    if hit:
+        draw(project, line, hit["target"], hit["points"])
         return
     edit = parse(line)
     track = next((t for t in project.data["tracks"] if t["name"] == edit["track"]), None)
@@ -277,6 +445,6 @@ def variants(vary: Sequence[str], variant: Sequence[str]) -> list[tuple[str, lis
             out.append((line, [line]))
     for _label, lines in out:
         for line in lines:
-            if not (ARRANGE.match(line) or parts.is_part(line)):
+            if not (ARRANGE.match(line) or parts.is_part(line) or DRAW.match(line)):
                 parse(line)
     return out
