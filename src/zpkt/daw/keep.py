@@ -1,15 +1,17 @@
 """`zpkt daw keep`: a process that stays between renders, with the plug-ins open.
 
-    zpkt daw keep                              # in a terminal of its own; ctrl-C ends it
-    zpkt daw render song_HW003_drums ...       # as always: it is rendered there, and its lines are printed here
+    zpkt daw render song_HW003_drums ...       # starts it, unseen; the render runs there, its lines are printed here
     zpkt daw keep --check                      # is what each plug-in holds of its song right?
+    zpkt daw keep --stop                       # end it now: it ends by itself after 20 minutes without a render
+    zpkt daw keep                              # in a terminal instead, to see what it does; ctrl-C ends it
 
 Without it, each `zpkt daw render` starts Python, opens every plug-in it needs, warms them and renders whole songs
 through them. With it, all of that is there already: each plug-in is kept open and renders only what an edit changed
 (zpkt.daw.kept). Everything else is the same: the same jobs, the same cache, the same files.
 
-`zpkt daw render` looks for it by itself and renders on its own when there is none, when it runs other code than the
-one asking (after a pull: start it again), when the render may go to Live, or when it is asked to (`--on-its-own`).
+`zpkt daw render` looks for it by itself and starts one where there is none (`start`), or in the place of one that runs
+other code (after a pull). It renders on its own when it is asked to (`--on-its-own`, or `ZPKT_DAW_KEEP=off` for every
+render), when the render may go to Live, and when somebody has one of other code open in a terminal.
 
 A process that stays anyway, such as the app, keeps its plug-ins itself (`at_home`).
 
@@ -23,11 +25,13 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import fcntl
 import hashlib
 import io
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -598,8 +602,11 @@ class _Wire(io.TextIOBase):
         return len(text)
 
 
-def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str], None]) -> None:
-    """Take renders until ctrl-C: `command` is run with each one's arguments, one at a time."""
+def serve(
+    command: Callable[[list[str]], None], cores: int, say: Callable[[str], None], idle_s: float | None = None
+) -> None:
+    """Take renders until ctrl-C: `command` is run with each one's arguments, one at a time. With `idle_s` it was
+    started for a render that waits already (`start`), and ends once nobody has asked for one for so long."""
     global _later, _house, _say
     address = _address()
     if _call({"code": "?"}, address) is not None:
@@ -620,15 +627,30 @@ def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str],
     after = ThreadPoolExecutor(1, thread_name_prefix="daw-later")
     say(f"keeping plug-ins open for zpkt daw render, {cores} cores; ctrl-C ends it")
     try:
-        _again(command)
-        os.chdir(home)
+        if idle_s is None:
+            _again(command)
+            os.chdir(home)
+        door.settimeout(min(5.0, idle_s or 5.0))
+        since = time.monotonic()
         while True:
-            line, _who = door.accept()
+            try:
+                line, _who = door.accept()
+            except TimeoutError:
+                if idle_s is not None and time.monotonic() - since > idle_s:
+                    break
+                continue
             with line, line.makefile() as said:
                 try:
+                    line.settimeout(None)
                     asked = json.loads(said.readline() or "{}")
+                    if asked.get("end") and (asked["end"] == "now" or idle_s is not None):
+                        line.sendall((json.dumps({"exit": 0}) + "\n").encode())
+                        break
                     if asked.get("code") != mine:
                         line.sendall((json.dumps({"other": mine}) + "\n").encode())
+                        continue
+                    if asked.get("is"):
+                        line.sendall((json.dumps({"exit": 0}) + "\n").encode())
                         continue
                     began = time.perf_counter()
                     os.chdir(asked["cwd"])
@@ -644,6 +666,7 @@ def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str],
                 except OSError:
                     continue  # who asked has gone
                 finally:
+                    since = time.monotonic()
                     os.chdir(home)
     except KeyboardInterrupt:
         say("closing the plug-ins")
@@ -729,3 +752,40 @@ def ask(argv: Sequence[str]) -> int | None:
         return int(word["exit"])
     print("zpkt daw keep ended in the middle of the render", file=sys.stderr)
     return 1
+
+
+def end() -> bool:
+    """End the one that runs, also where somebody has it in a terminal. Answers whether there was one."""
+    return _call({"end": "now"}, _address()) is not None
+
+
+def start() -> None:
+    """Have a process that keeps the plug-ins, unless one runs this code already or `ZPKT_DAW_KEEP` is off. One that was
+    started here and runs other code ends. It is nobody's child, and it says what it does in `keep.log`."""
+    if workers.hired is not None or os.environ.get("ZPKT_DAW_KEEP", "").lower() in ("off", "0", "no", "false"):
+        return
+    home = runs.home()
+    home.mkdir(parents=True, exist_ok=True)
+    with open(home / "keep.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # of two renders at once, one starts it
+        found = _call({"code": code(), "argv": ["?"], "is": True}, _address())
+        if found is not None and "other" not in found:
+            return
+        if found is not None:
+            if "exit" not in (_call({"end": "for a newer one"}, _address()) or {}):
+                return  # in somebody's terminal, or older than this: `ask` says so
+            until = time.monotonic() + 10
+            while Path(_address()).exists() and time.monotonic() < until:
+                time.sleep(0.05)
+        with open(home / "keep.log", "w") as log:
+            made = subprocess.Popen(
+                [sys.executable, "-m", "zpkt.cli", "daw", "keep", "--idle", str(IDLE_S / 60)], cwd=home,
+                stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+            )  # fmt: skip
+        until = time.monotonic() + 20
+        while made.poll() is None and time.monotonic() < until:
+            if _call({"code": code(), "argv": ["?"], "is": True}, _address()) is not None:
+                minutes = f"{IDLE_S / 60:.0f} minutes"
+                print(f"the plug-ins stay open now, until nothing was rendered for {minutes}", file=sys.stderr)
+                return
+            time.sleep(0.05)

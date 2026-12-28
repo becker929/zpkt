@@ -216,6 +216,34 @@ def test_a_render_is_run_by_the_process_that_keeps_the_plug_ins(
     assert keep.ask(["a"]) is None and capsys.readouterr().err == ""
 
 
+def test_a_render_starts_the_process_that_keeps_the_plug_ins(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    keep.start()
+    assert not Path(keep._address()).exists()  # it is switched off for tests
+    monkeypatch.setenv("ZPKT_DAW_KEEP", "on")
+    keep.start()
+    try:
+        assert "stay open" in capsys.readouterr().err
+        keep.start()
+        assert capsys.readouterr().err == "" and keep.ask(["render", "nothing-of-this-name"]) == 1
+        monkeypatch.setattr(keep, "code", lambda: "newer")  # it makes way, and the one that is started is as old
+        keep.start()
+        assert "no project" in capsys.readouterr().err
+    finally:
+        assert keep.end()
+    until = time.monotonic() + 10
+    while Path(keep._address()).exists() and time.monotonic() < until:
+        time.sleep(0.02)
+    assert not keep.end()
+
+
+def test_a_process_that_was_started_for_a_render_ends_by_itself() -> None:
+    began = time.monotonic()
+    keep.serve(lambda _argv: None, 1, lambda _line: None, idle_s=0.3)
+    assert time.monotonic() - began < 5 and not Path(keep._address()).exists()
+
+
 @pytest.fixture
 def song(built: Path, tmp_path: Path) -> Project:
     """24 s of noise through the toy that keeps something to itself."""
