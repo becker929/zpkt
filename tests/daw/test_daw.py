@@ -1041,3 +1041,32 @@ def test_substitutes_stand_in_for_live_s_devices(project: Project, tmp_path: Pat
         "live",
         "live",
     ]  # the project itself is as it was
+
+
+def test_a_substitute_can_be_chains_side_by_side_of_live_s_own_devices(project: Project) -> None:
+    import xml.etree.ElementTree as ET
+
+    from zpkt.daw import host, native, plan, substitute
+
+    track = project.data["tracks"][0]
+    track["devices"] = [
+        {"kind": "live", "tag": "Roar", "name": "Roar", "on": True, "index": 1, "xml": "x", "automated": False}
+    ]
+    utility = native.read(ET.fromstring("<StereoGain />"))
+    assert utility is not None
+    half, quarter = {**utility, "gain": 0.5}, {**utility, "gain": 0.25}
+    chains = [
+        [{"name": "Utility", "native": half}, {"name": "Utility", "native": half}],
+        [],
+        [{"name": "Utility", "native": quarter}],
+    ]
+    row = {"track": track["name"], "index": 1, "tag": "Roar", "with": [{"name": "Rack", "parallel": chains}]}
+    (project.dir / substitute.FILE).write_text(json.dumps([row]))
+    (made,) = substitute.applied(project).data["tracks"][0]["devices"]
+    assert made["kind"] == "parallel" and plan.hosted(made)
+    inner = [d for chain in made["parallel"] for d in chain]
+    assert len({d["index"] for d in inner} | {made["index"]}) == 4 and len({d["print"] for d in inner}) == 2
+    audio = np.linspace(-0.5, 0.5, 64, dtype=np.float32) * np.ones((2, 1), dtype=np.float32)
+    with host.open_device(made, project.dir / "blobs", 44100) as fx:
+        out = fx.run(audio, frames=64, tempo=120.0, start_beat=0.0)
+    assert np.allclose(out, audio * 1.5, atol=1e-7)  # a quarter twice over, the sound as it came, and a quarter

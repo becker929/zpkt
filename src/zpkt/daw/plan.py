@@ -33,6 +33,8 @@ def hosted(device: dict[str, Any]) -> bool:
     (zpkt.daw.native, with the settings the importer could read)?"""
     if device.get("rack") is not None and not device["automated"]:
         return all(hosted(inner) for inner in drumrack.devices(device["rack"]))  # a Drum Rack: ours when its pads are
+    if device.get("parallel") is not None:  # chains side by side (zpkt.daw.substitute): ours when every device is
+        return all(hosted(inner) for chain in device["parallel"] for inner in chain)
     if device["automated"] or not (device["kind"] in PLUGIN_KINDS or device.get("native") is not None):
         return False
     if device.get("substitute"):
