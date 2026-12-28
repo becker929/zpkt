@@ -63,6 +63,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument(
         "--ableton-live", action="store_true", help="let Live make the stages that are only Live's and not cached"
     )
+    c.add_argument(
+        "--substitutes",
+        action="store_true",
+        help="use the project's substitutes.json: other plug-ins in the place of Live's devices (the sound changes)",
+    )
     c.add_argument("--no-live", action="store_true", help="the default since 27 Dec 2026; kept so old commands run")
     c.add_argument(
         "--stay",
@@ -229,6 +234,10 @@ def _render(args: argparse.Namespace) -> int:
     from zpkt.daw.render import NeedsLive, Render
 
     project = _current(args.project)
+    if args.substitutes:
+        from zpkt.daw import substitute
+
+        project = substitute.applied(project)
     plan.use_trust(None if args.all_ours else trust.trusted())
     targets = args.track or ["Main"]
     asked = {
@@ -245,7 +254,7 @@ def _render(args: argparse.Namespace) -> int:
         run.echo = not args.as_json
         render = Render(
             project, args.start, args.end, rate=args.rate, workers=args.workers, live=_door(args), log=run.log,
-            salt=str(time.time()) if args.fresh else "", whole=not args.cold,
+            salt=str(time.time()) if args.fresh else "", whole=not args.cold, merge=not args.substitutes,
         )  # fmt: skip
         stage = "pre" if args.pre else "post"
         forks = [(label, render.fork(edits.apply(project, lines))) for label, lines in wanted]

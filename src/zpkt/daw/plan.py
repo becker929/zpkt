@@ -33,6 +33,8 @@ def hosted(device: dict[str, Any]) -> bool:
     (zpkt.daw.native, with the settings the importer could read)?"""
     if device["automated"] or not (device["kind"] in PLUGIN_KINDS or device.get("native") is not None):
         return False
+    if device.get("substitute"):
+        return True  # put there to be ours (zpkt.daw.substitute): Live has no such device to be asked for
     return _trusted is None or trust.key(device) in _trusted
 
 

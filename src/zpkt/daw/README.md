@@ -89,6 +89,16 @@ track a case, so a trip of about 20 s answers many askers. A job is a lab's case
 the song's own devices as it is set there (`{"track": "Kick bus", "index": 2}`) and can play its own sound file
 instead of the probe (`"inputs": {"case": "in.wav"}`). The progress page shows who waits.
 
+## Substitutes (`substitute.py`)
+
+Some of Live's devices will not be rebuilt exactly, and a song that has them could never render without Live. So a
+project folder may hold `substitutes.json`: per device of Live's, the other plug-ins that stand in for it (plug-ins
+that also load in Live), or nothing for a device that does nothing in the song. `zpkt daw render PROJECT
+--substitutes` renders with them in place, and never hands such a stage to Live. The sound changes: each substitute
+was fitted to what Live's device does at its settings in the song (through the queue above), and the reports of the
+fits say how close each is. What Live still has to print once is whatever has no substitute (a Drum Rack's samples,
+an instrument of Live's); after that an edit renders with Live closed.
+
 ## Edits and variants
 
 The project is ours to change (`edits.py`): a fader, a balance, a send, a track's switch, a device's switch, one

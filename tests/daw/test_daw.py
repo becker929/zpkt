@@ -1001,3 +1001,43 @@ def test_a_rig_can_keep_caches_and_trip_files_on_a_fast_disk(
 
     places.set_fast(None)
     assert places.fast() is None and places.cache(project) == project.dir / "cache"
+
+
+def test_substitutes_stand_in_for_live_s_devices(project: Project, tmp_path: Path) -> None:
+    import struct
+
+    from zpkt.daw import host, plan, substitute
+
+    blob = bytes(range(256)) * 3 + b"\x01"
+    assert substitute._unjuce(host._juce_b64(blob)) == blob
+    xml = f"<VST3PluginState><IComponent>{host._juce_b64(b'proc')}</IComponent></VST3PluginState>".encode()
+    assert substitute.states(b"VC2!" + struct.pack("<I", len(xml)) + xml) == (b"proc", b"")
+    assert substitute.states(b"plain") == (b"plain", b"")
+
+    track = project.data["tracks"][0]
+    live = {"kind": "live", "tag": "Limiter", "name": "Limiter", "on": True, "index": 7, "xml": "x", "automated": False}
+    glue = {**live, "tag": "GlueCompressor", "index": 8}
+    track["devices"] = [live, glue]
+    assert substitute.applied(project) is project  # no table, nothing changes
+    state = tmp_path / "s.state"
+    state.write_bytes(b"plain")
+    rows = [
+        {
+            "track": track["name"],
+            "index": 7,
+            "tag": "Limiter",
+            "with": [{"name": "A", "path": "/a.vst3", "state": str(state)}] * 2,
+        },
+        {"track": track["name"], "index": 8, "tag": "GlueCompressor", "with": []},
+        {"track": track["name"], "index": 8, "tag": "Roar", "with": []},
+    ]
+    (project.dir / substitute.FILE).write_text(json.dumps(rows))
+    said: list[str] = []
+    made = substitute.applied(project, said.append).data["tracks"][0]["devices"]
+    assert [d["kind"] for d in made] == ["vst3", "vst3", "live"] and made[2]["on"] is False
+    assert len({d["index"] for d in made}) == 3 and all(plan.hosted(d) for d in made[:2])
+    assert project.blob(made[0]["state"]) == b"plain" and len(said) == 1 and "Roar" in said[0]
+    assert [d["kind"] for d in project.data["tracks"][0]["devices"]] == [
+        "live",
+        "live",
+    ]  # the project itself is as it was
