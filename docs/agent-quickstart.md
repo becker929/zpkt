@@ -4,16 +4,34 @@ Read this first. It is one page. The long docs are at the end.
 
 ## What zpkt is
 
-zpkt is a Python package for making techno in Ableton Live 12 on a Mac. An agent changes the set, renders it and
-measures the render. A person decides by ear. There are three parts:
+zpkt is a Python package for making techno on a Mac. An agent changes the song, renders it and measures the render.
+A person decides by ear. There are two ways to work, and neither is the default:
 
-- `zpkt.app` is the one door to Live. It queues, locks and records every change.
-- `zpkt.ableton_live` drives Live: run code against the open set, set knobs, export audio.
-- `zpkt.audio` measures a render: loudness, true peak, dynamics, spectra.
+- **`zpkt daw`** is a DAW of its own, without a window. It works on a project made from a Live set. Live stays closed.
+- **`zpkt ableton_live`** drives Ableton Live 12, in the set that is open there.
 
-## Five commands
+Use the one that the person asks for. If they have not said, look for `AGENTS.local.md` in the repo root, then ask.
+Stay in that one: do not move a job from one to the other on your own.
 
-Run them from the repo root with `uv run`.
+Two parts serve both. `zpkt.audio` measures a render: loudness, true peak, dynamics, spectra. `zpkt.app` is the
+interface, and the one door to Live: it queues, locks and records every change.
+
+Run every command from the repo root with `uv run`.
+
+## Working in `zpkt daw`
+
+1. `zpkt daw import SET` makes a project from a Live set (a name or a path). `zpkt daw list` names the projects.
+2. `zpkt daw plan PROJECT` says what it can render, and names each device that needs a stand-in.
+3. `zpkt daw set PROJECT "Kick.volume=-3dB"` edits the project. The Live set is not touched.
+4. `zpkt daw render PROJECT --track Kick --start 0 --end 32` renders those beats. Without `--track` it renders Main.
+   `--vary "Kick.volume=-6dB,-3dB"` makes a version per value in one run.
+5. `zpkt daw export-set PROJECT FILE.als` writes the edited project as a new Live set.
+
+A device that only Live has, with no stand-in, stops the render. The answer names the track and the device. Tell the
+person, or add a stand-in to the project's `substitutes.json`. The answer also says when it used sound that Live made
+earlier (`made_by_live_earlier`). `src/zpkt/daw/README.md` has the rest.
+
+## Working in Ableton Live
 
 1. `zpkt app` starts the app. Leave it running in its own terminal. Changes to Live need it.
 2. `zpkt ableton_live check` says which set is in front and whether a dialog is open. Run it before you act.
@@ -33,8 +51,8 @@ To suggest an alternative to hear, make a page with compare options (Pages, Comp
 
 ## Never
 
-1. Never open your own connection to Live. Go through `zpkt app`. `--direct` skips it and is not recorded.
-2. Never work on an original project. Work on a copy. The set must be one of ours (its name starts with
+1. In Live: never open your own connection to Live. Go through `zpkt app`. `--direct` skips it and is not recorded.
+2. In Live: never work on an original project. Work on a copy. The set must be one of ours (its name starts with
    `zpkt_` by default).
 3. Never believe a render worked until you have measured its peak. A silent bounce looks fine in every log.
 
@@ -68,10 +86,7 @@ tracks, 512 bars, and stems of groups and returns. The same docstring has every 
 | Install and a first export | [getting-started.md](getting-started.md) |
 | Rules for editing this repo | [`../AGENTS.md`](../AGENTS.md) |
 | The app: bus, web, API, Pages and compare options | [`../src/zpkt/app/README.md`](../src/zpkt/app/README.md) |
+| `zpkt daw`: projects, stand-ins, renders, edits | [`../src/zpkt/daw/README.md`](../src/zpkt/daw/README.md) |
 | Driving Live: modules, commands, settings | [`../src/zpkt/ableton_live/README.md`](../src/zpkt/ableton_live/README.md) |
 | What crashes Live from LOM code | [`../agent/skills/ableton-guide/SKILL.md`](../agent/skills/ableton-guide/SKILL.md) |
 | Measuring renders | [`../src/zpkt/audio/README.md`](../src/zpkt/audio/README.md) |
-
-## A render without opening the set in Live
-
-`zpkt daw import SET`, then `zpkt daw render SET --track NAME --start 0 --end 32`: the DAW of our own renders what it can itself, in parallel and from its cache. It does not go to Live by default: a stage that is only Live's and not yet cached stops the render, which names it; `--ableton-live` lets it make the trip. `zpkt daw plan SET` says which; `src/zpkt/daw/README.md` has the rest.

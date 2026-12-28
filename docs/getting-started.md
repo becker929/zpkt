@@ -1,18 +1,52 @@
 # Getting started
 
-From a fresh clone to a measured render. About ten minutes if Live is already installed.
+From a fresh clone to a measured render. There are two ways to work: in [`zpkt daw`](#in-zpkt-daw), with Live
+closed, or [in Ableton Live](#in-ableton-live). Neither needs the other.
 
 ## What you need
 
-- A Mac. zpkt drives Live's windows with AppleScript, so it is macOS only.
-- Ableton Live 12 (any edition; I use Suite 12.4).
+- A Mac.
 - [uv](https://docs.astral.sh/uv/). It installs Python and each part's packages on first run.
+- For Ableton Live: Live 12 (any edition; I use Suite 12.4).
 - For `zpkt ableton_live export` only: [cliclick](https://github.com/BlueM/cliclick) (`brew install cliclick`).
-
-## 1. Clone and install the Remote Script
 
 ```bash
 git clone https://github.com/becker929/zpkt && cd zpkt
+uv sync --all-extras
+```
+
+## In zpkt daw
+
+You need a Live set as a file. It is only read. The plug-ins it uses have to be installed on this Mac.
+
+```bash
+uv run zpkt daw import ~/Music/my_song/my_song.als
+uv run zpkt daw plan my_song
+```
+
+`import` makes a project in a folder `daw/` beside the set. `plan` says what `zpkt daw` can render, and names each
+device that it can't. It has its own version of EQ Eight, Utility and simple Drum Racks. Any other device of Live's
+needs a stand-in: a plug-in that sounds close enough, named in the project's `substitutes.json`
+([how](../src/zpkt/daw/README.md#substitutes-substitutepy)).
+
+```bash
+uv run zpkt daw render my_song --end 32            # Main, beats 0 to 32
+uv run zpkt daw render my_song --track Kick        # one track, the whole song
+uv run zpkt daw set my_song "Kick.volume=-3dB"     # an edit
+uv run zpkt audio measure FILE                     # a file that render named
+```
+
+A render without the stand-ins it needs stops, and names the tracks and devices. The second render is quicker: only
+what an edit changed is made again. `uv run zpkt daw keep`, in a second terminal, makes it quicker still. Try
+`zpkt app --without-live` for the web page with Ask and the render progress.
+
+## In Ableton Live
+
+About ten minutes if Live is already installed.
+
+### 1. Install the Remote Script
+
+```bash
 src/zpkt/ableton_live/remote_scripts/install.sh
 ```
 
@@ -23,7 +57,7 @@ This copies two Control Surface scripts into `~/Music/Ableton/User Library/Remot
   [opendining/ableton-mcp-server](https://github.com/opendining/ableton-mcp-server) (MIT).
 - **ZpktMiniLabTempo** puts tempo on a fader of an Arturia MiniLab 3. Ignore it if you do not have one.
 
-## 2. Turn the bridge on in Live
+### 2. Turn the bridge on in Live
 
 Live only finds new Remote Scripts at launch, so quit and reopen it. Then:
 
@@ -33,9 +67,9 @@ Live only finds new Remote Scripts at launch, so quit and reopen it. Then:
 
 Do not put it on a row that already has a controller.
 
-## 3. Check the connection
+### 3. Check the connection
 
-From the repo root (`uv sync --all-extras` once):
+From the repo root:
 
 ```bash
 uv run zpkt ableton_live ping
@@ -49,7 +83,7 @@ environment.
 | `Cannot reach Ableton: Connection refused` | Live is not running, or the Control Surface is not selected. | Step 2. |
 | The ping hangs, then times out | Live is showing a dialog, or is still loading a set. | `uv run zpkt ableton_live modals` lists dialogs. |
 
-## Start the app for changes
+### Start the app for changes
 
 `zpkt app` is the one door to Live. A command that changes Live (`exec` with a write, `export`) goes through it and
 refuses when it is not running. Reads and `ping` do not need it. Leave this running in a second terminal:
@@ -61,7 +95,7 @@ uv run zpkt app
 `--direct` on a command skips the app (it is not recorded). See
 [`src/zpkt/app/README.md`](../src/zpkt/app/README.md).
 
-## 4. Read and change the set
+### 4. Read and change the set
 
 `zpkt ableton_live exec` runs Python against the Live Object Model. `song` is the open set, and
 whatever you assign to `result` comes back.
@@ -77,7 +111,7 @@ rules in [`agent/skills/ableton-guide/SKILL.md`](../agent/skills/ableton-guide/S
 short version: keep each call short, never touch the GUI from LOM code, and work on a copy of
 your project.
 
-## 5. Export audio
+### 5. Export audio
 
 ```bash
 uv run zpkt ableton_live export take.wav --start 8 --length 32
@@ -90,7 +124,7 @@ Export clicks through Live's windows, so macOS asks once for two permissions for
 runs the command (Terminal, iTerm, or your editor): **Accessibility** and **Automation** (System
 Settings → Privacy & Security). The pointer moves during the export and is parked afterwards.
 
-## 6. Measure the render
+### 6. Measure the render
 
 ```bash
 uv run zpkt audio analyze ~/Music/zpkt/renders/take.wav
@@ -107,7 +141,7 @@ uv run zpkt audio measure ~/Music/zpkt/renders/take.wav    # the full measuremen
 uv run zpkt audio deliver ~/Music/zpkt/renders/take.wav    # what a platform's normalisation and codec do to it
 ```
 
-## 7. Compare against your own references
+### 7. Compare against your own references
 
 Put tracks you want yours to sit among in a folder. Build the corpus once, then place any
 render in it:
@@ -127,14 +161,14 @@ For an embedding distance and the nearest reference tracks, fetch the embedding 
 audio/scripts/fetch_model.sh
 ```
 
-## 8. Let an agent drive
+### 8. Let an agent drive
 
 Open the repo in [Claude Code](https://claude.com/claude-code). The skills in
 [`agent/skills/`](../agent/) are linked into `.claude/skills/`, so the agent already knows how
 to reach Live, what crashes it and how to export. Try: *"What tempo is the open set, and which
 tracks are muted?"* See [`agent/README.md`](../agent/README.md).
 
-## Settings
+### Settings
 
 What differs per Mac is read from `~/.config/zpkt/rig.toml` or the environment; nothing personal
 is in the repo. The defaults put everything under `~/Music/zpkt/`. The keys are listed in
@@ -156,7 +190,7 @@ Two things about the sets folder, both from Live:
 Live draws those prompts itself, so `zpkt ableton_live modals` can only say that one is open (`OPEN`),
 not which. Look at Live when you see it.
 
-## A headless Mac
+### A headless Mac
 
 [`lib/rig/start_headless.sh`](../lib/rig/) brings Live up on a Mac with no screen: a virtual
 display (BetterDisplay), no sleep (Caffeine), the window placed, the bridge answering and the

@@ -1,31 +1,59 @@
 # zpkt
 
-Tools for making techno in Ableton Live 12 with an agent at the controls. I built zpkt to
-finish my own tracks: an agent changes the set, renders it, measures the render and shows me
-the result, and I decide by ear.
+Tools for making techno with an agent at the controls. I built zpkt to finish my own tracks:
+an agent changes the song, renders it, measures the render and shows me the result, and I
+decide by ear.
 
-The core is one Python package, `zpkt`, in two halves you can use on their own (`zpkt.ableton_live`, `zpkt.audio`), with `zpkt.app` above them as the one door to Live:
+There are two ways to work, side by side. Pick the one that fits, or use both:
+
+| | [`zpkt daw`](src/zpkt/daw/) | [`zpkt ableton_live`](src/zpkt/ableton_live/) |
+|---|---|---|
+| **What it is** | A DAW of its own, without a window. It reads a Live set, hosts your plug-ins and renders. | A driver for Ableton Live 12. It works in the set you have open. |
+| **Pick it to** | Try many versions fast: it renders in parallel, and after an edit only what changed. | Use everything Live has, and see and touch the song in Live's window. |
+| **Live** | Not needed. It never opens Live by itself. | Has to be running. |
+| **To know** | It has its own version of some of Live's devices. Another one needs a stand-in in the project; without one, the render stops and names it. | One thing at a time, and an export takes as long as Live takes. |
+| **First run** | [A song in `zpkt daw`](#a-song-in-zpkt-daw) | [A song in Ableton Live](#a-song-in-ableton-live) |
+
+Both are in one Python package, `zpkt`. These are its parts:
 
 | Part | What it does | Start here |
 |---|---|---|
+| [`zpkt.daw`](src/zpkt/daw/) | The DAW without a window: projects from Live sets, plug-in hosting, edits, parallel renders from a cache, export back to a Live set. | `zpkt daw import SET` |
 | [`zpkt.ableton_live`](src/zpkt/ableton_live/) | Drives Live from Python or the shell: run code against the open set, set knobs, edit time, export audio, edit `.als` files offline. | `zpkt ableton_live ping` |
 | [`zpkt.audio`](src/zpkt/audio/) | Measures a render with calibrated meters (loudness, true peak, dynamics, spectra, a mix against references), and places it among your own reference tracks with a profile and an embedding. Its mastering lab is [`audio/mlab/`](audio/mlab/). | `zpkt audio measure take.wav` |
-| [`zpkt.app`](src/zpkt/app/) | The one interface and the one door to Live. It grew from the mix desk's server: the Hear bar, the Desk and Pages (with compare options), the Song, Ask (Claude and Gemini), the MiniLab, and an API for the `zpkt` command, the booth and the demos. Everything else is its client. | `zpkt app` |
+| [`zpkt.app`](src/zpkt/app/) | The one interface, and the one door to Live. It grew from the mix desk's server: the Hear bar, the Desk and Pages (with compare options), the Song, Ask (Claude and Gemini), the MiniLab, and an API for the `zpkt` command, the booth and the demos. Everything else is its client. `--without-live` runs it for `zpkt daw` alone. | `zpkt app` |
 | [`agent/`](agent/) | Skills and rules that let Claude Code (or another agent) drive Live through `zpkt ableton_live` without crashing it. | open the repo in Claude Code |
 
-macOS only. You need Ableton Live 12 and [uv](https://docs.astral.sh/uv/). The repo is one uv
-project, so nothing is installed globally. Each half has an extra: `zpkt[ableton_live]` is light,
-`zpkt[audio]` brings librosa, scipy and onnxruntime. Another repo can depend on it by git URL:
-`zpkt[ableton_live] @ git+https://github.com/becker929/zpkt`.
+macOS only. You need [uv](https://docs.astral.sh/uv/), and Ableton Live 12 for the parts that drive it. The repo is
+one uv project, so nothing is installed globally. Another repo can depend on it by git URL:
+`zpkt[ableton_live] @ git+https://github.com/becker929/zpkt`. The extra `ableton_live` is light, and `audio` brings
+librosa, scipy and onnxruntime.
 
-The package's two halves are `zpkt.ableton_live` and `zpkt.audio`; the commands are `zpkt ableton_live ...` and
-`zpkt audio ...`. [`src/zpkt/ableton_live/README.md`](src/zpkt/ableton_live/README.md) lists the modules.
-
-## Ten-minute first run
+## First run
 
 ```bash
 git clone https://github.com/becker929/zpkt && cd zpkt
 uv sync --all-extras
+```
+
+### A song in `zpkt daw`
+
+Take any Live set. Live can stay closed, and the set is only read.
+
+```bash
+uv run zpkt daw import ~/Music/my_song/my_song.als    # a project, in a folder daw/ beside the set
+uv run zpkt daw plan my_song                          # what it can render, and what still needs a stand-in
+uv run zpkt daw render my_song --end 32               # Main, beats 0 to 32, as a WAV file
+uv run zpkt daw set my_song "Kick.volume=-3dB"        # an edit; render again to hear it
+uv run zpkt daw export-set my_song ~/my_song_2.als    # back to a new Live set
+```
+
+`render` prints where its files are, and `uv run zpkt audio measure FILE` measures one.
+[`src/zpkt/daw/README.md`](src/zpkt/daw/README.md) has the rest.
+
+### A song in Ableton Live
+
+```bash
 src/zpkt/ableton_live/remote_scripts/install.sh
 ```
 
@@ -47,9 +75,9 @@ step, the permissions macOS asks for, and what to do when a step fails.
 
 ## How the parts fit
 
-`zpkt.ableton_live` acts and `zpkt.audio` measures. Neither imports the other; they exchange files and
+`zpkt.daw` and `zpkt.ableton_live` make the sound, and `zpkt.audio` measures it. The parts exchange files and
 JSON, and the JSON is pinned by schemas in [`lib/contracts/`](lib/contracts/). An agent sits on
-top and calls both through their CLIs.
+top and calls them through their CLIs.
 
 `zpkt.app` sits above both and owns the connection to Live. Adapters (the web, the MiniLab, the agents, the API) turn
 what they hear into commands; one bus stamps who sent each, runs the checks (who, the agent rule, the wrong-set
@@ -59,7 +87,7 @@ and refuse when it is not running; `--direct` or `ZPKT_LIVE_VIA=direct` is the o
 
 Two rules keep the loop honest:
 
-- **Trust the rendered file, not a report.** After every change that matters, export and measure.
+- **Trust the rendered file, not a report.** After every change that matters, render and measure.
 - **Anything measurable is a measurement.** Loudness, peak and distance from references are
   `zpkt audio`'s job. What is left for a person is taste: choosing between versions that already pass.
 
