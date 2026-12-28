@@ -8,7 +8,7 @@ open an issue first.
 
 ```bash
 make setup    # each core part's environment, and the Live Remote Script
-make test     # zpkt.ableton_live, zpkt.audio, mlab
+make test     # zpkt.ableton_live, zpkt.audio, zpkt.app
 ```
 
 The core (`zpkt.ableton_live`, `zpkt.audio`) is one uv project with one lockfile at the repo root:
@@ -28,7 +28,7 @@ The core (`zpkt.ableton_live`, `zpkt.audio`) is one uv project with one lockfile
   (`src/zpkt/ableton_live/config.py`), not in code.
 - **No audio, models, databases or `.als` files** in git, apart from the tiny synthetic fixtures
   already there.
-- **A measure is calibrated before it is used.** New meters in `mlab` come with a known-answer
+- **A measure is calibrated before it is used.** New meters (`src/zpkt/audio/meters/`) come with a known-answer
   check (`zpkt audio calibrate`).
 
 ## Anything that touches Live

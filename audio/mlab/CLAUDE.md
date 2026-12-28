@@ -35,10 +35,8 @@ zpkt audio hyp run hypotheses/H###.yaml
 python3 -m pytest calibration -q          # same checks as `calibrate`, as tests
 ```
 
-Install once: `uv sync --extra audio` at the repo root. The meters are `zpkt.audio.meters` (once `zpkt.audio.meters`, before
-that the mlab project).
-Run the commands above from this folder inside that environment: `uv run zpkt audio ...`, `uv run zpkt audio ...`
-or `uv run zpkt audio ...` (uv finds the project at the repo root). The code is in `src/zpkt/audio/meters/`.
+Install once: `uv sync --extra audio` at the repo root. The meters are `zpkt.audio.meters` (once the mlab project).
+Run the commands above from this folder inside that environment: `uv run zpkt audio ...` (uv finds the project at the repo root). The code is in `src/zpkt/audio/meters/`.
 ffmpeg is needed for mp3/m4a input, codec simulation and the cross-check.
 
 ## Rules

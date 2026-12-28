@@ -66,7 +66,7 @@ tracks, 512 bars, and stems of groups and returns. The same docstring has every 
 | Need | Read |
 |---|---|
 | Install and a first export | [getting-started.md](getting-started.md) |
-| Rules for editing this repo | [`../CLAUDE.md`](../CLAUDE.md) |
+| Rules for editing this repo | [`../AGENTS.md`](../AGENTS.md) |
 | The app: bus, web, API, Pages and compare options | [`../src/zpkt/app/README.md`](../src/zpkt/app/README.md) |
 | Driving Live: modules, commands, settings | [`../src/zpkt/ableton_live/README.md`](../src/zpkt/ableton_live/README.md) |
 | What crashes Live from LOM code | [`../agent/skills/ableton-guide/SKILL.md`](../agent/skills/ableton-guide/SKILL.md) |
