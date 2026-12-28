@@ -90,6 +90,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     c.add_argument("--fresh", action="store_true", help="render everything again, taking nothing from the cache")
     c.add_argument(
+        "--whole-chains",
+        action="store_true",
+        help="run a plug-in chain over the whole song also where only a stretch of its input changed "
+        "(by default only that stretch is run again and set into the sound the chain made before)",
+    )
+    c.add_argument(
         "--variant", action="append", default=[], metavar="EDITS",
         help='render the project with these edits made ("a.volume=-6dB; b.on=false", or "as is"); repeatable: '
         "all variants are made in one run and share one trip to Live",
@@ -291,7 +297,7 @@ def _render(args: argparse.Namespace) -> int:
         run.echo = not args.as_json
         render = Render(
             project, args.start, args.end, rate=args.rate, workers=args.workers, live=_door(args), log=run.log,
-            salt=str(time.time()) if args.fresh else "", whole=not args.cold, merge=not args.substitutes,
+            salt=str(time.time()) if args.fresh else "", whole=not args.cold, merge=not args.substitutes, ranges=not args.whole_chains,
         )  # fmt: skip
         stage = "pre" if args.pre else "post"
         forks = [(label, render.fork(edits.apply(project, lines))) for label, lines in wanted]

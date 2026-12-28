@@ -52,6 +52,23 @@ TAIL_BEATS = 1.0
 WHOLE_MAX_S = 900.0  # a set longer than this is no song (a collage of raw takes): its ranges are rendered alone
 
 
+def _ranged(answer: dict[str, Any], rate: int) -> str:
+    """What a run of only the changed stretch did, as a line for the log."""
+    r = answer["range"]
+    if not r["last"]:
+        return "the same sound as before"
+
+    def db(gap: float) -> str:
+        return "the same samples" if gap <= 0 else f"{20 * np.log10(gap):.0f} dB"
+
+    head = f"{r['run_in']} s of run-in, meets the old sound before the change to {db(r['head'])}"
+    return (
+        f"only {r['first'] / rate:.1f} to {r['last'] / rate:.1f} s of the song run again "
+        f"({head if r['first'] else 'from the start as a whole run would'}; {r['tail']} s of tail, meets the old "
+        f"sound after the change to {db(r['end'])})"
+    )
+
+
 class NeedsLive(RuntimeError):
     """The render reached stages only Live can do and has no door to Live."""
 
@@ -71,6 +88,7 @@ class LiveDoor(Protocol):
         ...
 
 
+SLOT_RUNS = 4  # how many earlier runs of a plug-in chain are remembered as starting points for a changed stretch
 HELD_BYTES = 1 << 30  # audio made but not yet written to the cache: more than this is written at once
 EDGE_FADE_S = 0.004  # Live's default fade at a clip's edge
 EDGE_STEP = 32  # Live works the fade out every 32 samples and draws straight lines between
@@ -336,6 +354,7 @@ class Render:
         salt: str = "",
         tail: float = TAIL_BEATS,
         whole: bool = False,
+        ranges: bool = False,
     ) -> None:
         self.project = project
         self.asked_start = float(start)  # where what goes out starts
@@ -355,6 +374,9 @@ class Render:
         self.offset = clip_frame(self.asked_start, self.tempo, rate) - clip_frame(self.start, self.tempo, rate)
         self.workers = workers or max(2, (os.cpu_count() or 4) - 2)
         self.live = live
+        # A plug-in chain that ran before runs only the stretch that changed (zpkt.daw.ranges). `zpkt daw render`
+        # asks for it; a check against Live and a lab run every chain whole, so a verdict is about the engine alone.
+        self.ranges = ranges
         self.merge = merge  # give Live a trusted plug-in too when it stands between two of Live's stages
         self._from_live: dict[str, bool] = {}
         self._playing: dict[str, list[tuple[int, int]]] = {}
@@ -661,9 +683,14 @@ class Render:
                     "key"  # until 28 December 2026 the filter took the input: that audio is left behind
                 )
             deps = ([signal] if signal else []) + [fp for fp in heard.values() if fp]
+            # The chain itself, whatever it is fed: its earlier runs are what a run of only the changed stretch
+            # starts from (zpkt.daw.ranges).
+            same_chain = {k: v for k, v in identity.items() if k not in ("notes", "keys")}
+            slot = fingerprint("slot", self._base, [track["id"], sorted(heard)], same_chain)
             return self._job(
-                "ours", deps, track, devices=devices, notes=notes, input=signal, keys=heard, identity=identity
-            )
+                "ours", deps, track, devices=devices, notes=notes, input=signal, keys=heard, slot=slot,
+                identity=identity,
+            )  # fmt: skip
         keys = [{"track": key["track"], "fp": self._key(key)} for key in stage["keys"]]
         source = stage["source"] or from_notes
         if source:
@@ -1034,8 +1061,54 @@ class Render:
         if high > low:
             out[:, low:high] += sound[:, low - begin : high - begin]
 
+    def _slot(self, job: dict[str, Any]) -> dict[str, Any]:
+        """What is known of the job's chain from its earlier runs: {"runs": [{"fp", "input", "keys", "notes"}],
+        the newest first, "steady": whether it can start mid-song (ranges.steady), if that was asked}."""
+        try:
+            held = json.loads((self.cache / f"{job['slot']}.slot").read_text())
+        except (OSError, ValueError, KeyError):
+            return {"runs": []}
+        return held if isinstance(held, dict) and isinstance(held.get("runs"), list) else {"runs": []}
+
+    def _ran(self, job: dict[str, Any], answer: dict[str, Any]) -> None:
+        """Write down that the job's chain made this sound from this input."""
+        if "slot" not in job:
+            return
+        held = self._slot(job)
+        run = {"fp": job["fp"], "input": job["input"], "keys": job["keys"], "notes": job["notes"]}
+        held["runs"] = [run, *(r for r in held["runs"] if r["fp"] != job["fp"])][:SLOT_RUNS]
+        if answer.get("steady") is not None:
+            held["steady"] = answer["steady"]
+        note = self.cache / f"{job['slot']}.slot"
+        tmp = note.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(held))
+        tmp.replace(note)
+
+    def _before(self, job: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        """The chain's earlier runs whose sound and inputs are all still there, as files, and what is known of
+        whether it can start mid-song."""
+        held = self._slot(job)
+        out = []
+        for run in held["runs"]:
+            needs = [fp for fp in (run["fp"], run["input"], *run["keys"].values()) if fp]
+            if run["fp"] == job["fp"] or not all(self.have(fp) for fp in needs):
+                continue
+            self.settle(needs)
+            out.append(
+                {
+                    "output": str(self.path(run["fp"])),
+                    "input": str(self.path(run["input"])) if run["input"] else None,
+                    "keys": {i: str(self.path(fp)) for i, fp in run["keys"].items() if fp},
+                    "notes": run["notes"],
+                }
+            )
+        return out, held.get("steady")
+
     def _ours(self, job: dict[str, Any]) -> dict[str, Any]:
+        before, steady = self._before(job) if self.ranges and "slot" in job else ([], None)
         return {
+            "before": before,
+            "steady": steady,
             "rate": self.rate,
             "frames": self.frames,
             "tempo": self.tempo,
@@ -1112,7 +1185,15 @@ class Render:
             return [fp for fp in order if fp in must]
 
         todo = missing()
-        counts = {"jobs": len(order), "cached": len(order) - len(todo), "ours": 0, "live": 0, "light": 0, "waves": 0}
+        counts = {
+            "jobs": len(order),
+            "cached": len(order) - len(todo),
+            "ours": 0,
+            "live": 0,
+            "light": 0,
+            "waves": 0,
+            "ranged": 0,
+        }
         record: list[dict[str, Any]] = []
         spent = {"ours": 0.0, "live": 0.0, "back": 0.0, "files": 0.0}  # seconds: where the run's time went
         self.log(f"{len(order)} jobs, {counts['cached']} already in the cache")
@@ -1130,6 +1211,17 @@ class Render:
                 if not ready:
                     raise RuntimeError("the render cannot go on: jobs wait on inputs that never arrive")
                 heavy = [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and not arithmetic(self.jobs[fp])]
+                if self.ranges:
+                    # Of several states of one chain that has not run before (variants from an empty cache) the
+                    # first goes alone: the others then run only the stretch where they differ from it.
+                    first: dict[str, str] = {}
+                    for fp in heavy:
+                        first.setdefault(self.jobs[fp].get("slot", fp), fp)
+                    heavy = [
+                        fp
+                        for fp in heavy
+                        if first[self.jobs[fp].get("slot", fp)] == fp or self._slot(self.jobs[fp]).get("runs")
+                    ]
                 light = [fp for fp in ready if self.jobs[fp]["kind"] in LIGHT]
                 light += [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and arithmetic(self.jobs[fp])]
                 t0 = time.time()
@@ -1151,11 +1243,22 @@ class Render:
                         answer = done.result()
                         counts["ours"] += 1
                         record.append({"track": job["track_name"], **answer, "output": job["fp"]})
+                        self._ran(job, answer)
+                        if answer.get("range"):
+                            counts["ranged"] += 1
+                            self.log(f"ours  {job['track_name']}: {answer['seconds']} s, {_ranged(answer, self.rate)}")
+                            continue
                         slow = max(answer["devices"], key=lambda d: float(d.get("seconds", 0.0)))
+                        why = ""
+                        if "steady" in answer:
+                            from zpkt.daw import ranges
+
+                            start = ranges.start_of(answer["steady"])
+                            why = f"; asked where it can start mid-song: {'in ' + start if start else 'nowhere yet'}"
                         self.log(
                             f"ours  {job['track_name']}: {len(job['devices'])} devices, {answer['seconds']} s "
                             f"(its plug-ins were opened in {answer.get('opening', 0.0)} s beforehand; the slowest, "
-                            f"{slow['name']}, ran {slow.get('seconds', 0.0)} s)"
+                            f"{slow['name']}, ran {slow.get('seconds', 0.0)} s{why})"
                         )
                     spent["ours"] += time.time() - t0
                 else:

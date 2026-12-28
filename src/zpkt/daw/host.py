@@ -206,6 +206,7 @@ class Hosted:
     delay = 0  # what the device holds the sound back by, in samples (taken out of what `run` answers)
     lag = 0  # how late the sound reaches it: the delay of the plug-ins before it in its chain (`param_steps`)
     moves: Sequence[dict[str, Any]] = ()  # a plug-in's parameter envelopes: {"param", "events"} (`param_changes`)
+    song_frame = 0  # the song's sample position of the first frame of the next `run` (zpkt.daw.ranges sets it)
 
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
@@ -221,6 +222,10 @@ class Hosted:
 
     def ready(self) -> None:
         """What a plug-in still does after the main run loop has turned, before it can be run."""
+
+    def latency(self) -> int:
+        """How many frames late its plug-ins answer, all in all (taken out of what `run` gives)."""
+        return sum(int(plug.delay) for plug in self.plugins())
 
     def __enter__(self) -> Hosted:
         return self
@@ -284,6 +289,7 @@ class HostedVst2(Hosted):
             start_beat=start_beat,
             changes=[c for c in changes if c[0] > 0],
             first=-self.lag % PARAM_BLOCK if changes else 0,
+            first_frame=self.song_frame,
         )
         if fed is not None:
             out = live_silence(out)
@@ -343,6 +349,7 @@ class HostedVst3(Hosted):
             start_beat=start_beat,
             changes=[c for c in changes if c[0] > 0],
             first=-self.lag % PARAM_BLOCK if changes else 0,
+            first_frame=self.song_frame,
         )
         if fed is not None:
             out = live_silence(out)
@@ -598,17 +605,37 @@ def play(
     return fx.run(audio, frames=frames, tempo=tempo, start_beat=start_beat, notes=notes)
 
 
-def run_chain(job: dict[str, Any], opened: Sequence[Hosted] | None = None) -> dict[str, Any]:
+def run_chain(job: dict[str, Any], opened: list[Hosted] | None = None) -> dict[str, Any]:
     """A stage, in a worker process: `devices` in order over the audio in `input` (a .npy, or None for an
     instrument fed `notes`), written to `output`. `keys` names the file a keyed device listens to, by its place in
     `devices`. `opened` is the devices open already (`open_chain`); without it they are opened and closed here.
-    Answers what ran and how long opening and each device took, for the render's record."""
+    A job that names what the chain made `before` runs only the stretch that changed, when that holds
+    (zpkt.daw.ranges). Answers what ran and how long opening and each device took, for the render's record."""
     began = time.time()
     rate, frames = int(job["rate"]), int(job["frames"])
     own = opened is None
     if opened is None:
         opened = open_chain(job["devices"], Path(job["blobs"]), rate)
     opening = time.time() - began
+    found: dict[str, Any] = {}
+    if job.get("before"):
+        from zpkt.daw import ranges
+
+        held = opened
+
+        def fresh() -> None:
+            for fx in held:
+                fx.close()
+            held[:] = open_chain(job["devices"], Path(job["blobs"]), rate)
+
+        made, found = ranges.again(job, opened, fresh)
+        if made is not None:
+            if own:
+                for fx in opened:
+                    fx.close()
+            return _answer(job, made, [], opening, began, found)
+        if found.pop("used", False):  # the plug-ins have run: the whole song gets new ones
+            fresh()
     try:
         audio = read_audio(job["input"], frames) if job.get("input") else None
         notes = job.get("notes") or ()
@@ -640,6 +667,18 @@ def run_chain(job: dict[str, Any], opened: Sequence[Hosted] | None = None) -> di
         if own:
             for fx in opened:
                 fx.close()
+    return _answer(job, audio, ran, opening, began, found)
+
+
+def _answer(
+    job: dict[str, Any],
+    audio: np.ndarray | None,
+    ran: list[dict[str, Any]],
+    opening: float,
+    began: float,
+    found: dict[str, Any],
+) -> dict[str, Any]:
+    frames = int(job["frames"])
     out = Path(job["output"])
     tmp = out.with_suffix(f".{os.getpid()}.tmp.npy")  # this worker's own: another run may be making the same sound
     np.save(tmp, _stereo(audio if audio is not None else np.zeros((2, frames)), frames))
@@ -649,4 +688,5 @@ def run_chain(job: dict[str, Any], opened: Sequence[Hosted] | None = None) -> di
         "devices": ran,
         "opening": round(opening, 3),
         "seconds": round(time.time() - began, 3),
+        **found,
     }
