@@ -176,8 +176,12 @@ def test_cli_exec_prepends_helpers(remote):
     out = CliRunner().invoke(app, ["ableton_live", "exec", "--json", "1 + 2", "--port", str(live.port)])
     assert out.exit_code == 0 and out.stdout.strip() == "3"
     code = seen[0]
-    assert "def select_track(t):" in code and code.rstrip().endswith("result = (1 + 2)")
+    assert "def param(dev, name):" in code and code.rstrip().endswith("result = (1 + 2)")
+    assert "def select_track(t):" not in code, "code that only reads gets no helper that changes Live"
     compile(code, "<prelude>", "exec")
+    change = "select_track(song.tracks[0])\nresult = 3"
+    assert CliRunner().invoke(app, ["ableton_live", "exec", change, "--port", str(live.port)]).exit_code == 0
+    assert any("def select_track(t):" in c for c in seen[1:])
 
 
 def test_cli_exec_and_ping(remote):

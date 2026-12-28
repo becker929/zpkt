@@ -101,8 +101,11 @@ def test_state_put_through_the_app(via, rig, tmp_path, monkeypatch):
     monkeypatch.setenv("ZPKT_SET_PREFIXES", "HW002")
     taken = invoke("ableton_live", "state", "take", "mine", "--port", str(rig.live.serve()))  # a read: direct
     assert taken.exit_code == 0, taken.output
+    fader = rig.live.song.tracks[0].mixer_device.volume
+    was, fader.value = fader.value, 0.1
     put = invoke("ableton_live", "state", "put", "mine")
     assert put.exit_code == 0, put.output
+    assert fader.value == was
     assert any(e["kind"] == "live.run" and e["who"] == "cli" for e in rig.desk.bus.log)
 
 
