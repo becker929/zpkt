@@ -365,7 +365,7 @@ def _cleanup_arrangement_clips(transport: McpTransport, num_tracks: int, armed: 
     and re-arm the source tracks that were disarmed for the bounce."""
     for i in range(num_tracks):
         transport.run(
-            f"[song.tracks[{i}].delete_clip(c) for c in list(song.tracks[{i}].arrangement_clips)]",
+            f"_t = song.tracks[{i}]\nfor _c in [] if _t.is_foldable else list(_t.arrangement_clips):\n    _t.delete_clip(_c)",
         )
     for i in armed:
         transport.run(f"song.tracks[{i}].arm = 1")

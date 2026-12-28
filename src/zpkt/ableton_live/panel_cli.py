@@ -362,7 +362,7 @@ def sweep_command(
     try:  # the open set: its project, and the audio it plays (which a set not saved yet would not show on disk)
         live = connect(LiveClient, host, port, changes=False, direct=direct, timeout=4.0, retries=0, keep=True)
         path, clips = live.run(
-            "result = [str(getattr(song, 'file_path', '') or ''), sorted({str(c.file_path) for t in song.tracks "
+            "result = [str(getattr(song, 'file_path', '') or ''), sorted({str(c.file_path) for t in song.tracks if not t.is_foldable "
             "for c in list(t.arrangement_clips) + [s.clip for s in t.clip_slots if s.has_clip] if c.is_audio_clip})]"
         )
         in_use = set(clips)

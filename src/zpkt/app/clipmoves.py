@@ -129,7 +129,7 @@ READ = """_g = {group!r}
 _lanes = [t for t in tracks if not t.is_foldable and t.is_grouped and t.group_track.name == _g]
 result = {{"found": any(t.is_foldable and t.name == _g for t in tracks),
   "bar": song.signature_numerator * 4.0 / song.signature_denominator,
-  "end": max([c.end_time for t in tracks for c in t.arrangement_clips] or [0.0]),
+  "end": max([c.end_time for t in tracks if not t.is_foldable for c in t.arrangement_clips] or [0.0]),
   "lanes": [[t.name, [[c.start_time, c.end_time] for c in t.arrangement_clips]] for t in _lanes]}}"""
 
 MOVE = """_g = {group!r}

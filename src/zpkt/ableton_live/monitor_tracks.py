@@ -126,7 +126,7 @@ def status(live: McpTransport) -> list[Any]:
     return list(
         live.run(
             "result = [[t.name, t.mute, t.solo, [(c.file_path.split('/')[-1], c.start_time, c.end_time, c.warping) "
-            f"for c in t.arrangement_clips]] for t in song.tracks if t.name.startswith({PREFIX!r})]"
+            f"for c in t.arrangement_clips]] for t in song.tracks if not t.is_foldable and t.name.startswith({PREFIX!r})]"
         )
     )
 

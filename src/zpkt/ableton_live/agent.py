@@ -216,7 +216,7 @@ def audition(
 _t = next(x for x in song.tracks if x.name == {track!r})
 if song.is_playing and not {force!r}:
     raise RuntimeError("Live is playing (maybe the user): not auditioning; pass --force")
-_end = max([c.end_time for x in song.tracks for c in x.arrangement_clips] + [0.0])
+_end = max([c.end_time for x in song.tracks if not x.is_foldable for c in x.arrangement_clips] + [0.0])
 _start = (int(_end / 4) + 4) * 4.0
 _c = _t.create_midi_clip(_start, {beats!r})
 _c.name = "agent audition"
