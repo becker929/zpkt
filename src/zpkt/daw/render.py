@@ -603,7 +603,7 @@ class Render:
             return self._post[track["id"]]
         self._post[track["id"]] = None
         if track["on"] and any(f.startswith(MIXER_FLAGS) for f in track["flags"]):
-            self._post[track["id"]] = self._whole(track)
+            self._post[track["id"]] = self._refaded(track, self._whole(track))
             return self._post[track["id"]]
         signal = self.faded(track, self.pre(track) if track["on"] and track["volume"] > MIN_GAIN else None)
         self._post[track["id"]] = signal
@@ -614,6 +614,32 @@ class Render:
         if signal and (track["volume"] != 1.0 or track["pan"] != 0.0):
             signal = self._job("fader", [signal], track, volume=track["volume"], pan=track["pan"])
         return signal
+
+    def _refaded(self, track: dict[str, Any], whole: str | None) -> str | None:
+        """`whole`, a stem of Live's with the fader and balance the set has, as it sounds with the project's: an edit
+        of either is made on the stem, as the difference to what Live played. What cannot be made so is said."""
+        if whole is None:
+            return None
+        was = importer.mixer_as_saved(self.project, track)
+        now = {name: track[name] for name in ("volume", "pan")}
+        for name in was["automated"]:
+            if now[name] != was[name]:
+                self.log(f"{track['name']}: its {name} is automated in the set, so the edit of it is not heard")
+                now[name] = was[name]
+        if now == {name: was[name] for name in now}:
+            return whole
+        if now["volume"] <= MIN_GAIN:
+            return None
+        then = [was["volume"] * side for side in pan_gains(was["pan"])]
+        want = [now["volume"] * side for side in pan_gains(now["pan"])]
+        if any(new > MIN_GAIN and old <= MIN_GAIN for new, old in zip(want, then, strict=True)):
+            self.log(
+                f"{track['name']}: Live renders this track behind its fader, and the set has a side of it silent: "
+                "raise it in Live, the edit here is not heard"
+            )
+            return whole
+        left, right = (new / old if old > MIN_GAIN else 0.0 for new, old in zip(want, then, strict=True))
+        return self._job("refader", [whole], track, left=left, right=right)
 
     def again(self, fp: str, take: int = 2) -> str:
         """The same stage of Live's as another job with the same inputs. Every one of them is in the cache by
@@ -813,6 +839,8 @@ class Render:
             out = self.load(job["deps"][0]) * np.float32(job["volume"])
             out[0] *= np.float32(left)
             out[1] *= np.float32(right)
+        elif job["kind"] == "refader":
+            out = self.load(job["deps"][0]) * np.array([[job["left"]], [job["right"]]], dtype=np.float32)
         self.keep(job["fp"], out)
 
     def _run_up(self, out: np.ndarray, clip: dict[str, Any], first: np.ndarray, at: int) -> None:
@@ -930,7 +958,7 @@ class Render:
                 if not ready:
                     raise RuntimeError("the render cannot go on: jobs wait on inputs that never arrive")
                 heavy = [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and not arithmetic(self.jobs[fp])]
-                light = [fp for fp in ready if self.jobs[fp]["kind"] in ("clips", "mix", "fader", "late")]
+                light = [fp for fp in ready if self.jobs[fp]["kind"] in ("clips", "mix", "fader", "refader", "late")]
                 light += [fp for fp in ready if self.jobs[fp]["kind"] == "ours" and arithmetic(self.jobs[fp])]
                 t0 = time.time()
                 if heavy or light:
