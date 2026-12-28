@@ -66,3 +66,15 @@ def test_an_origin_alone_is_not_you_once_pages_carry_a_secret(rig: Any, tmp_path
         assert "SameSite=Strict" in r.headers["Set-Cookie"] and "HttpOnly" in r.headers["Set-Cookie"]
     assert _post(rig.url, {"Origin": rig.url, "Cookie": cookie}) == 404  # through to the bus: no such command
     assert _post(rig.url, {"Origin": rig.url, "Cookie": "zpkt_page=wrong"}) == 401
+
+
+def test_a_token_says_who_asked_on_the_web_server_too(rig: Any, tmp_path: Path, monkeypatch: Any) -> None:
+    from zpkt.app import token
+
+    monkeypatch.setenv("ZPKT_CONFIG_DIR", str(tmp_path / "config"))
+    seen: list[str] = []
+    rig.desk.bus.register("nope", Spec(handler=lambda cmd: (seen.append(cmd.who), OK)[1], effect="read"))
+    for who in ("agent", "cli"):
+        assert _post(rig.url, {"Authorization": f"Bearer {token.ensure_token(None, who)}"}) == 200
+    assert _post(rig.url, {"Origin": rig.url}) == 200
+    assert seen == ["agent", "cli", "you"]

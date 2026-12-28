@@ -278,3 +278,28 @@ def test_a_real_claude_process_reaches_the_tools_through_the_mcp_server_and_the_
         in "".join(e.get("content", "") for e in events if e["type"] == "message")
     )
     assert [r["who"] for r in asked.rig.desk.bus.log if r["kind"] == "desk.state"] == ["agent"]
+
+
+def test_the_api_answers_its_own_page_or_your_token_only(asked, tmp_path, monkeypatch):
+    import dataclasses
+
+    from zpkt.app import token
+
+    monkeypatch.setenv("ZPKT_CONFIG_DIR", str(tmp_path / "config"))
+    desk = asked.rig.desk
+    desk.settings = dataclasses.replace(desk.settings, page_secret_file=tmp_path / "page-secret")
+    s = asked.ask.main()
+    new = json.dumps({"workspace": "work", "prompt": "hello", "engine": "claude"}).encode()
+    cookie = raw(asked, "GET", "/app/ask/")[2]["Set-Cookie"].split(";")[0]
+    yours = {"Authorization": f"Bearer {token.ensure_token(None, 'cli')}"}
+    agents = {"Authorization": f"Bearer {token.ensure_token(None, 'agent')}"}
+    for headers in ({}, {"Origin": asked.rig.url}, {"Cookie": "zpkt_page=wrong"}, agents):
+        assert raw(asked, "POST", f"{API}/sessions", headers, new)[0] == 401
+        assert raw(asked, "GET", f"{API}/sessions", headers)[0] == 401
+        assert raw(asked, "GET", f"{API}/sessions/{s['id']}/events", headers)[0] == 401
+    assert raw(asked, "GET", f"{API}/sessions", {"Cookie": cookie})[0] == 200
+    assert raw(asked, "GET", f"{API}/sessions", yours)[0] == 200
+    # an agent the app started: its tools, with its session's own token
+    assert raw(asked, "GET", f"{API}/tools")[0] == 200
+    call = json.dumps({"session": s["id"], "token": "wrong", "tool": "read_state", "args": {}}).encode()
+    assert raw(asked, "POST", f"{API}/tool", {}, call)[0] == 403

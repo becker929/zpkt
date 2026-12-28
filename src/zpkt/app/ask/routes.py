@@ -35,6 +35,7 @@ MAX_BODY = 12 * 1024 * 1024
 PAGE_TURNS, MAX_TURNS = 20, 200  # a page of a transcript, in turns
 SID = r"([0-9a-f-]{36})"
 ASSET = re.compile(r"^/app/ask/zpkt/([a-z][\w-]{0,40}\.(?:js|css))$")
+AGENTS_OWN = ("/tool", "/tools")  # what a session's agent calls: `tool` checks the session's own token
 TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 
 
@@ -71,6 +72,8 @@ class AskRoutes:
             if site and site not in ("same-origin", "none"):  # a request another site makes on the viewer's behalf
                 return h._json({"error": "Cross-site request refused"}, 403)
             api = path[len(PREFIX) + len("/api") :]
+            if api not in AGENTS_OWN and not h.yours():  # it runs agents for you, so it is held as your writes are
+                return h._json({"error": "Open Ask from this app, or reload the page"}, 401)
             self._api(h, method, api, query)
         except Refused as exc:
             h._json({"error": str(exc)}, exc.code)
