@@ -14,6 +14,9 @@ import argparse
 import sys
 import time
 from collections.abc import Sequence
+from dataclasses import replace
+
+LIVES = ("listen", "midi")  # the adapters that are about Live: its sound, and the MiniLab that turns its controls
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -25,6 +28,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--adapters",
         default="web,api,agents,listen,studio,daw",
         help="adapters to start, comma separated (default: web,api,agents,listen,studio,daw; midi is off unless named)",
+    )
+    p.add_argument(
+        "--without-live",
+        action="store_true",
+        help="run with Ableton Live closed: nothing asks for it, and the assistant works with `zpkt daw` "
+        "(app_live = false in rig.toml does the same)",
     )
     p.add_argument("--no-supervise", action="store_true", help="do not start or watch the MiniLab link in Live")
     return p.parse_args(list(argv))
@@ -57,12 +66,16 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     settings = Settings.from_env()
     if args.port is not None:
-        from dataclasses import replace
-
         settings = replace(settings, http_port=args.port, udp_port=args.port + 1)
+    if args.without_live:
+        settings = replace(settings, live=False)
+    names = [n for n in args.adapters.split(",") if n]
+    if not settings.live:
+        print("zpkt app: running without Live", flush=True)
+        names = [n for n in names if n not in LIVES]
     desk = Desk(settings)
     try:
-        adapters = create([n for n in args.adapters.split(",") if n], AppContext(desk.bus, desk, settings))
+        adapters = create(names, AppContext(desk.bus, desk, settings))
     except AdapterError as exc:
         sys.exit(f"zpkt app: {exc}")
     for adapter in adapters:

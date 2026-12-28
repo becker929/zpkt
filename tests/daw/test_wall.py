@@ -1,8 +1,7 @@
 """The wall: no `zpkt daw` command reaches Ableton Live unless `--ableton-live` is on its line.
 
-Every way out of the process is watched while the real commands run on a small song: a network connection (Live's
-Remote Script and the app both listen on one), and the programs that open Live or press its buttons. A new command
-has to be added to COMMANDS, or the first test fails.
+Every way to Live is watched (tests/live_watch.py) while the real commands run on a small song. A new command has to be
+added to COMMANDS, or the first test fails.
 """
 
 from __future__ import annotations
@@ -10,19 +9,16 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-import socket
-import subprocess
 from pathlib import Path
-from typing import Any
 
 import pytest
 
+from tests import live_watch
 from tests.daw.test_liveset import a_set
 from zpkt.ableton_live import als, config
 from zpkt.daw import cli, plan, runs, substitute
 
 SRC = Path(cli.__file__).parent
-LIVES_PROGRAMS = {"open", "osascript", "hs"}
 
 # Each command as a person or an agent types it, and what it ends with: 0, or words of what it says.
 COMMANDS: dict[str, list[tuple[list[str], int | str]]] = {
@@ -57,26 +53,7 @@ COMMANDS: dict[str, list[tuple[list[str], int | str]]] = {
 
 @pytest.fixture
 def reached(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Every try to leave the process on a way that leads to Live. Each is refused, and written down."""
-    out: list[str] = []
-    connect, start = socket.socket.connect, subprocess.Popen.__init__
-
-    def connects(self: socket.socket, address: Any) -> None:
-        if self.family == getattr(socket, "AF_UNIX", None):  # `zpkt daw keep`, a file of the user's own
-            return connect(self, address)
-        out.append(f"a connection to {address}")
-        raise ConnectionRefusedError("the wall")
-
-    def starts(self: Any, args: Any, *more: Any, **named: Any) -> None:
-        program = Path(str(args if isinstance(args, str) else args[0]).split()[0]).name
-        if program in LIVES_PROGRAMS:
-            out.append(f"the program {program}")
-            raise FileNotFoundError(program)
-        start(self, args, *more, **named)
-
-    monkeypatch.setattr(socket.socket, "connect", connects)
-    monkeypatch.setattr(subprocess.Popen, "__init__", starts)
-    return out
+    return live_watch.watch(monkeypatch)
 
 
 @pytest.fixture

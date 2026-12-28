@@ -594,6 +594,8 @@ TOOLS: tuple[Tool, ...] = (
     ),
 )
 BY_NAME = {t.name: t for t in TOOLS}
+# The tools of an app that runs without Live: they read files, or work with the DAW of our own.
+WITHOUT_LIVE = ("daw_render", "daw_edit", "measure_audio", "read_measurement", "projects")
 
 
 # ---- abilities as tools ------------------------------------------------------------------------------------------
@@ -714,18 +716,23 @@ class ToolGate:
         return (list(reply.get("abilities") or []), int(reply.get("max") or 0)) if code == 200 else ([], 0)
 
     def tools(self) -> list[Tool]:
-        """The tools an agent has now: those built in (TOOLS), then one for each ability."""
+        """The tools an agent has now: those built in (TOOLS), then one for each ability. Without Live, only the
+        built-in ones that need none (WITHOUT_LIVE)."""
+        if self.bus.without_live:
+            return [BY_NAME[name] for name in WITHOUT_LIVE]
         return [*TOOLS, *(ability_tool(a) for a in self.abilities()[0])]
 
     def call(self, session_id: str, token: str, tool: str, args: dict[str, Any]) -> Reply:
         if not hmac.compare_digest(self.token(session_id), str(token)):
             return 403, {"error": "that token is not for this session"}
         group = f"ask-{session_id}"
-        if ABILITY_TOOL.fullmatch(str(tool)):  # no card, no wait: the person's "Always" is the standing yes
+        if (
+            ABILITY_TOOL.fullmatch(str(tool)) and not self.bus.without_live
+        ):  # no card, no wait: the person's "Always" is the standing yes
             name = tool[len(ABILITY_PREFIX) :]
             return self.bus.submit(Command("ability.run", "agent", {"name": name, "args": args}, group=group))
         spec = BY_NAME.get(tool)
-        if spec is None:
+        if spec is None or (self.bus.without_live and tool not in WITHOUT_LIVE):
             return 404, {"error": f"no tool {tool!r}; the tools are {', '.join(t.name for t in self.tools())}"}
         if spec.check:
             return self._proposed(session_id, spec, args)

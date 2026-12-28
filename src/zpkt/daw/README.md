@@ -404,11 +404,10 @@ renders the mix or up to four tracks of a project over a range of bars with the 
 Live (what the song lacks comes back as `missing`, status 409), with `edits`
 tried for that render only; `daw_edit` (`daw.edit`) keeps edit lines in the project, the whole batch or none. Each
 file a render makes is measured into the audio log (`logbook.rendered`), so `audio_known` answers for it. The
-project is the one named, or the one that came from the set the desk is on. `bounce_audio` and `change_live` stay
-for when the person asks for Live.
+project is the one named, or the one that came from the set the desk is on. In an app that runs without Live
+(`zpkt app --without-live`) these are the agent's only tools for sound.
 
-Still to do there: the app's own renders that are not the agent's (the round strip, the timeline's bounces, the
-audio checks and the song build all bounce in Live through `bounce_commands`) have no path through the renderer yet; `daw_render`
+Still to do there: the song build (`zpkt build run`) has no path through this renderer; `daw_render`
 has no "loop" or "clips" range and no way to let Live make the stages only it can (`zpkt daw render
 --ableton-live` does); an edit cannot be taken back one at a time from the app (`zpkt daw set PROJECT --clear`
 drops them all); and the agent cannot import a set or write one back (`zpkt daw import`, `zpkt daw export-set`).
