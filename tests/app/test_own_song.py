@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 from zpkt.app import effects, songs
 from zpkt.app.bus import OK, Bus, Command
 
 
 def _bus(on: str) -> Bus:
-    desk = SimpleNamespace(settings=SimpleNamespace(set_name=on))
-    bus = Bus(owns=lambda cmd: songs.owns(desk, cmd))  # type: ignore[arg-type]
+    bus = Bus(owns=lambda cmd: songs.owns(on, cmd))
     for kind in ("song.new", "song.open", "steps.line", "tempo.set", "live.run"):
         effects.register(bus, kind, lambda cmd: OK)
     return bus

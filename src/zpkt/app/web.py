@@ -213,7 +213,7 @@ def get_organize(desk: Desk, query: dict[str, str]) -> Response:
 def get_songs(desk: Desk, query: dict[str, str]) -> Response:
     from zpkt.app import songs
 
-    return json_response(songs.listing(desk))
+    return json_response(songs.listing(desk.set_name))
 
 
 def get_projects(desk: Desk, query: dict[str, str]) -> Response:
