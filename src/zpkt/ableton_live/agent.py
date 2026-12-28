@@ -20,13 +20,16 @@ from typing import Any
 
 from zpkt.ableton_live.transport import McpTransport
 
-PRELUDE = """
+READ_PRELUDE = """
 def param(dev, name):
     for _p in dev.parameters:
         if _p.name == name:
             return _p
     raise KeyError("%s has no %r; it has %s" % (dev.name, name, [p.name for p in dev.parameters]))
-
+"""
+PRELUDE = (
+    READ_PRELUDE
+    + """
 def set_norm(p, frac):
     p.value = p.min + max(0.0, min(1.0, float(frac))) * (p.max - p.min)
 
@@ -40,16 +43,18 @@ def select_track(t):
         if x.can_be_armed and x.arm != (x in _armed):
             x.arm = x in _armed
 """
+)
 
 
 _IMPORT_SONG = re.compile(r"^\s*(import\s+song\b.*|from\s+song\s+import\b.*)$")
 _PRINT_SHIM = """_printed = []
 def print(*_a, sep=" ", end="\\n", **_k):
     _printed.append(sep.join(str(_x) for _x in _a))
+result = None
 """
 _PRINT_TAIL = """
 
-if _printed and globals().get("result") is None:
+if _printed and result is None:
     result = "\\n".join(_printed)
 """
 
@@ -57,7 +62,8 @@ if _printed and globals().get("result") is None:
 _WRITES = re.compile(
     r"^(insert_|delete_|create_|duplicate_|set_|start_|stop_|continue_|fire|jump|tap_|undo|redo|"
     r"load|move|add_|remove_|record|capture|quantize|clear|store|crop|paste|duplicate|append|"
-    r"re_enable|trigger|scrub|play|select)"
+    r"re_enable|trigger|scrub|play|select|apply_|replace_|press_|nudge_|force_|swap_|save|copy_pad|ungroove|"
+    r"begin_|end_(undo|gesture)|warp_(as|double|half)|(show|hide|focus|scroll|zoom)_view|toggle_browse|reverse$)"
 )
 AGENT_ENV = "ZPKT_AGENT"  # set in an agent's shell (the app's Ask sets it for the agents it starts)
 # What every command that would change Live says to an agent's shell (zpkt.ableton_live.cli_options.agent_stop). It is a
@@ -73,25 +79,63 @@ AGENT_NOT_FROM_SHELL = (
 )
 
 
+_FRESH = (ast.List, ast.ListComp, ast.Dict, ast.DictComp, ast.Set, ast.SetComp)
+
+
+def _own_containers(tree: ast.AST) -> set[str]:
+    """The names that only ever hold a list, dict or set this code made itself (filling one changes nothing in Live),
+    and `json`, which is in the scope. A name that is also bound any other way (a loop, an argument, another value) is
+    not one."""
+    made = {"json"}
+    fresh: set[int] = set()  # the name nodes that such an assignment binds
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)) or not isinstance(node.value, _FRESH):
+            continue
+        for t in node.targets if isinstance(node, ast.Assign) else [node.target]:
+            if isinstance(t, ast.Name):
+                made.add(t.id)
+                fresh.add(id(t))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load) and id(node) not in fresh:
+            made.discard(node.id)
+        if isinstance(node, ast.arg):
+            made.discard(node.arg)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            made.discard(node.name)
+        if isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+            made.discard(node.name)
+        if isinstance(node, ast.MatchMapping) and node.rest:
+            made.discard(node.rest)
+        if isinstance(node, ast.alias) and (node.asname or node.name) != node.name:
+            made.discard(node.asname or node.name)
+    return made
+
+
+def _held_by(node: ast.Attribute | ast.Subscript, names: set[str]) -> bool:
+    return isinstance(node.value, ast.Name) and node.value.id in names
+
+
 def writes(source: str) -> bool:
-    """Does this Live code change anything? An assignment to an attribute or item, a `del`, or a call of a method
-    whose name changes Live (insert_device, delete_track, start_playing, ...). Code that does not parse is let
+    """Does this Live code change anything? Anything put into an attribute or an item (by `=`, a loop, a `with`, a
+    comprehension), a `del`, or a call of a method whose name changes Live (insert_device, delete_track,
+    start_playing, ...). Filling a list or a dict the code made itself is no change. Code that does not parse is let
     through: Live reports the syntax error."""
     try:
         tree = ast.parse(source)
     except SyntaxError:
         return False
+    own = _own_containers(tree)
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            for t in targets:
-                for sub in ast.walk(t):
-                    if isinstance(sub, (ast.Attribute, ast.Subscript)) and isinstance(sub.ctx, ast.Store):
-                        return True
+        if isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load):
+            return True
+        if isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load) and not _held_by(node, own):
+            return True
         if isinstance(node, ast.Delete):
             return True
         if isinstance(node, ast.Call):
             f = node.func
+            if isinstance(f, ast.Attribute) and _held_by(f, own):
+                continue
             name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
             if _WRITES.match(name) and name not in ("select_track",):
                 return True
@@ -121,8 +165,11 @@ def only_reads(source: str) -> bool:
         return False
     if writes(source):
         return False
+    own = _own_containers(tree)
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and (node.attr.startswith("__") or _is_write_method(node.attr)):
+        if isinstance(node, ast.Attribute) and node.attr.startswith("__"):
+            return False
+        if isinstance(node, ast.Attribute) and _is_write_method(node.attr) and not _held_by(node, own):
             return False
         if isinstance(node, ast.Name) and (node.id in _OPAQUE_CALLS or node.id.startswith("__")):
             return False
@@ -145,14 +192,20 @@ def friendly(source: str) -> tuple[str, list[str]]:
     return source, notes
 
 
-def with_prelude(code: str) -> str:
-    """Prepend PRELUDE; an expression becomes `result = (...)` so its value still comes back."""
+def with_prelude(code: str, helpers: str = PRELUDE) -> str:
+    """Prepend the helpers; an expression becomes `result = (...)` so its value still comes back."""
     try:
         ast.parse(code.strip(), mode="eval")
         code = f"result = ({code.strip()})"
     except SyntaxError:
         pass
-    return PRELUDE + "\n" + code
+    return helpers + "\n" + code
+
+
+def for_exec(source: str) -> str:
+    """The code `zpkt ableton_live exec` sends. Code that only reads gets only the helper that reads: the others change
+    Live, and the app judges what it is sent whole, so an agent's read was refused for helpers it never called."""
+    return with_prelude(source, READ_PRELUDE if only_reads(source) and "select_track" not in source else PRELUDE)
 
 
 def audition(

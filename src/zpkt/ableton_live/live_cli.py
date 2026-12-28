@@ -110,12 +110,12 @@ def exec_(
     if os.environ.get(AGENT_ENV) and not only_reads(source):
         agent_stop()  # the stricter test: code that might write by a route `writes` cannot follow is refused too
     if not raw:
-        from zpkt.ableton_live.agent import with_prelude
+        from zpkt.ableton_live.agent import for_exec
 
         source, notes = friendly(source)
         for note in notes:
             print(f"note: {note}", file=sys.stderr)
-        source = with_prelude(source)
+        source = for_exec(source)
     res = connect(LiveClient, host, port, changes=changes, direct=direct, timeout=timeout, retries=retries).execute(
         source
     )
