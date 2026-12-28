@@ -104,6 +104,8 @@ jobs:
         with:
           path: /tmp/webkit-debs
           key: webkit-debs-${{ hashFiles('uv.lock') }}
+          # After a package update: start from the last ones, and download only what is new.
+          restore-keys: webkit-debs-
       - name: Install WebKit
         # It takes half a minute. On some runners the package server is so slow that 140 MB take over five minutes, so
         # apt keeps its downloads in the folder above and checks each against its signed list. A try stops after 100 s,
