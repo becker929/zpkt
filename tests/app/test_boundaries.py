@@ -14,14 +14,14 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "zpkt"
-LIBRARIES = ("live", "audio")
+LIBRARIES = ("ableton_live", "audio")
 
 # Files in the libraries that may open a connection, with the reason.
 ALLOWED = {
-    "live/transport.py": "it is the LiveClient: the one place a connection to Live is made",
+    "ableton_live/transport.py": "it is the LiveClient: the one place a connection to Live is made",
     "audio/cli.py": "the `zpkt audio` command line",
-    "live/rig.py": "setup and doctor stay direct: the rig check and reset build a client when none is given",
-    "live/rigwatch.py": "the watchdog's phone page (one ntfy POST); it runs with no app, and never connects to Live",
+    "ableton_live/rig.py": "setup and doctor stay direct: the rig check and reset build a client when none is given",
+    "ableton_live/rigwatch.py": "the watchdog's phone page (one ntfy POST); it runs with no app and never reaches Live",
 }
 # Known debt, listed so it cannot grow: file -> how many places still build a LiveClient. None now: the reload loop's
 # probe in session.py uses the connection it is handed.
@@ -57,8 +57,20 @@ def violations(path: Path) -> list[str]:
     return found
 
 
+def files_of(lib: str) -> list[Path]:
+    """A library's modules. A folder that is missing or empty fails here: a check that reads no files proves nothing."""
+    found = sorted((SRC / lib).rglob("*.py"))
+    assert found, f"no Python files in src/zpkt/{lib}: was the folder renamed? Update LIBRARIES and ALLOWED"
+    return found
+
+
 def library_files() -> list[Path]:
-    return sorted(p for lib in LIBRARIES for p in (SRC / lib).rglob("*.py"))
+    return [p for lib in LIBRARIES for p in files_of(lib)]
+
+
+def test_a_library_folder_that_is_not_there_fails_the_check():
+    with pytest.raises(AssertionError, match="was the folder renamed"):
+        files_of("no_such_library")
 
 
 def test_no_library_module_constructs_a_liveclient_or_opens_a_socket():
@@ -155,9 +167,7 @@ def imports_of(modules: set[str], prefix: str) -> list[str]:
 def test_libraries_never_import_the_app(lib):
     """The libraries sit under the app: even a lazy import of zpkt.app would make a cycle."""
     bad = [
-        f"{p.relative_to(SRC)} imports {m}"
-        for p in (SRC / lib).rglob("*.py")
-        for m in imports_of(imported_modules(p), "zpkt.app")
+        f"{p.relative_to(SRC)} imports {m}" for p in files_of(lib) for m in imports_of(imported_modules(p), "zpkt.app")
     ]
     assert bad == []
 

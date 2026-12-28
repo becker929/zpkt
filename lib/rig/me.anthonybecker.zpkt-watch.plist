@@ -5,7 +5,7 @@
 <plist version="1.0"><dict>
   <key>Label</key><string>me.anthonybecker.zpkt-watch</string>
   <key>ProgramArguments</key><array>
-    <string>__ZPKT__/.venv/bin/zpkt</string><string>live</string><string>rig</string><string>watch</string>
+    <string>__ZPKT__/.venv/bin/zpkt</string><string>ableton_live</string><string>rig</string><string>watch</string>
   </array>
   <key>WorkingDirectory</key><string>__ZPKT__</string>
   <key>EnvironmentVariables</key><dict>

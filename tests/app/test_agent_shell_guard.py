@@ -30,19 +30,19 @@ def shell(rig, monkeypatch):
 
 
 WRITES = [
-    ["live", "exec", "song.tempo = 91.0"],
-    ["live", "exec", "song.tempo = 91.0", "--direct"],
-    ["live", "exec", "setattr(song, 'tempo', 91.0)", "--direct"],  # a write `writes` alone would not see
-    ["live", "exec", "getattr(song, 'stop_playing')()", "--direct"],
-    ["live", "exec", "exec('song.tempo = 91.0')", "--direct"],
-    ["live", "device", "load", "Kick bus", "Saturator", "--direct"],
-    ["live", "device", "set", "Kick bus", "--device", "desk EQ", "--param", "1 Gain A=3", "--direct"],
-    ["live", "reset", "--force", "--direct"],
-    ["live", "open", "other", "--direct"],
-    ["live", "reopen", "--direct"],
-    ["live", "save"],
-    ["live", "modals", "--reap"],
-    ["live", "export", "x.wav", "--direct"],
+    ["ableton_live", "exec", "song.tempo = 91.0"],
+    ["ableton_live", "exec", "song.tempo = 91.0", "--direct"],
+    ["ableton_live", "exec", "setattr(song, 'tempo', 91.0)", "--direct"],  # a write `writes` alone would not see
+    ["ableton_live", "exec", "getattr(song, 'stop_playing')()", "--direct"],
+    ["ableton_live", "exec", "exec('song.tempo = 91.0')", "--direct"],
+    ["ableton_live", "device", "load", "Kick bus", "Saturator", "--direct"],
+    ["ableton_live", "device", "set", "Kick bus", "--device", "desk EQ", "--param", "1 Gain A=3", "--direct"],
+    ["ableton_live", "reset", "--force", "--direct"],
+    ["ableton_live", "open", "other", "--direct"],
+    ["ableton_live", "reopen", "--direct"],
+    ["ableton_live", "save"],
+    ["ableton_live", "modals", "--reap"],
+    ["ableton_live", "export", "x.wav", "--direct"],
     ["panel", "make", "--spec", '{"name": "m", "bars": [1, 1], "faders": ["Kick bus"]}', "--direct"],
     ["panel", "drop", "m", "--direct"],
     ["rig", "reset"],
@@ -76,18 +76,18 @@ def test_a_command_that_changes_live_is_refused_in_an_agents_shell(shell, monkey
 def test_reads_still_work_in_an_agents_shell(shell, monkeypatch):
     monkeypatch.setattr(ui, "front_title", lambda: "HW002_121_pp_finish")
     monkeypatch.setattr(ui, "dialogs", lambda: 0)
-    read = runner.invoke(cli, ["live", "exec", "result = song.tempo"])
+    read = runner.invoke(cli, ["ableton_live", "exec", "result = song.tempo"])
     assert read.exit_code == 0 and read.output.strip() == str(shell.live.song.tempo)
-    described = runner.invoke(cli, ["live", "describe", "Kick bus/volume"])
+    described = runner.invoke(cli, ["ableton_live", "describe", "Kick bus/volume"])
     assert described.exit_code == 0 and "Kick bus/volume" in described.output
-    listed = runner.invoke(cli, ["live", "device", "list", "Kick bus"])
+    listed = runner.invoke(cli, ["ableton_live", "device", "list", "Kick bus"])
     assert listed.exit_code == 0 and "Device On" in listed.output
-    assert runner.invoke(cli, ["live", "modals"]).exit_code in (0, 1)  # looking at the dialogs is a read
+    assert runner.invoke(cli, ["ableton_live", "modals"]).exit_code in (0, 1)  # looking at the dialogs is a read
 
 
 def test_a_person_is_not_held_by_the_guard(shell, monkeypatch):
     monkeypatch.delenv("ZPKT_AGENT")
-    done = runner.invoke(cli, ["live", "exec", "song.tempo = 91.0", "--direct"])
+    done = runner.invoke(cli, ["ableton_live", "exec", "song.tempo = 91.0", "--direct"])
     assert done.exit_code == 0 and shell.live.song.tempo == 91.0
 
 
