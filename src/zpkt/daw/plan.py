@@ -4,7 +4,7 @@
     report = plan.coverage(project)  # per track and in total: how much is ours, how many Live stages, what blocks
 
 A stage is a run of neighbouring devices with one owner. Hosted plug-ins (VST2, VST3, AU) and the devices of Live's
-that the engine has its own version of (zpkt.daw.native: EQ Eight, Utility) are ours when the rig trusts them
+that the engine has its own version of (zpkt.daw.native: EQ Eight, Utility; zpkt.daw.drumrack: a Drum Rack of\none-shot samples) are ours when the rig trusts them
 (`use_trust`, zpkt.daw.trust), and so are meters; Live's other devices, racks and Max devices are Live's, as are warped or repitched clips and Live's instruments (the
 stage then starts at the track's own clips: `source`). A device that is switched off is left out. A track the engine
 cannot take apart yet (`whole`: automation it does not play, a delay, an input tapped from another track) is asked
@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from zpkt.daw import trust
+from zpkt.daw import drumrack, trust
 from zpkt.daw.model import PLUGIN_KINDS, Project
 
 _trusted: set[str] | None = None  # None: every hosted plug-in is ours; a set: only these ("Name (kind)")
@@ -31,6 +31,8 @@ def use_trust(names: set[str] | None) -> None:
 def hosted(device: dict[str, Any]) -> bool:
     """Is this device rendered by the engine: a plug-in in its own hosts, or a device of Live's in its own version
     (zpkt.daw.native, with the settings the importer could read)?"""
+    if device.get("rack") is not None and not device["automated"]:
+        return all(hosted(inner) for inner in drumrack.devices(device["rack"]))  # a Drum Rack: ours when its pads are
     if device["automated"] or not (device["kind"] in PLUGIN_KINDS or device.get("native") is not None):
         return False
     if device.get("substitute"):

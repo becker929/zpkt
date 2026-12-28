@@ -29,7 +29,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from zpkt.daw import host, importer, native, places, plan
+from zpkt.daw import drumrack, host, importer, native, places, plan
 from zpkt.daw.model import Project, fingerprint
 
 RATE = 44100
@@ -510,6 +510,8 @@ class Render:
             identity["notes"] = notes
             if any(d["kind"] != "live" for d in devices):
                 identity["host"] = host.VERSION  # only what the plug-in host made is left behind when it changes
+            if any(d.get("rack") is not None for d in devices):
+                identity["rack"] = [drumrack.VERSION, host.VERSION]  # its pads' plug-ins are in the host too
             return self._job("ours", [signal] if signal else [], track, devices=devices, notes=notes, identity=identity)
         keys = []
         for key in stage["keys"]:

@@ -277,8 +277,32 @@ class HostedNative(Hosted):
         return _stereo(native.run(self.settings, fed, self.rate), frames)
 
 
+class HostedRack(Hosted):
+    """A Drum Rack in the engine's own version (zpkt.daw.drumrack): samples, and each pad's devices in these hosts."""
+
+    transport = True
+    is_instrument = True
+
+    def __init__(self, device: dict[str, Any], blobs: Path, rate: int) -> None:
+        self.rate, self.blobs = rate, blobs
+        self.name = device["name"]
+        self.settings = device["rack"]
+
+    def run(
+        self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
+    ) -> np.ndarray:
+        from zpkt.daw import drumrack
+
+        made = drumrack.render(
+            self.settings, notes, frames=frames, tempo=tempo, start_beat=start_beat, rate=self.rate, blobs=self.blobs
+        )
+        return _stereo(made, frames)
+
+
 def open_device(device: dict[str, Any], blobs: Path, rate: int) -> Hosted:
     """Open a project's plug-in device with the state the project holds for it."""
+    if device.get("rack") is not None and device["kind"] == "live":
+        return HostedRack(device, blobs, rate)
     if device.get("native") is not None and device["kind"] == "live":
         return HostedNative(device, rate)
     state = (blobs / device["state"]).read_bytes() if device.get("state") else b""
@@ -323,7 +347,9 @@ def run_chain(job: dict[str, Any]) -> dict[str, Any]:
             audio = fx.run(
                 audio, frames=frames, tempo=job["tempo"], start_beat=job["start_beat"], notes=notes if i == 0 else ()
             )
-            kind = "native" if isinstance(fx, HostedNative) else device["kind"]
+            kind = (
+                "native" if isinstance(fx, HostedNative) else "rack" if isinstance(fx, HostedRack) else device["kind"]
+            )
             ran.append({"name": fx.name, "kind": kind, "transport": fx.transport})
     out = Path(job["output"])
     tmp = out.with_suffix(f".{os.getpid()}.tmp.npy")  # this worker's own: another run may be making the same sound
