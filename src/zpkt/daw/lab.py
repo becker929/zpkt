@@ -4,6 +4,7 @@
     files = lab.run(project, cases, out)           # one track a case, exported by Live: {"bell": Path(...)}
     {"device": "StereoGain", "auto": {"Gain": [[0, 1.0], [4, 0.25]]}}   # a setting with an envelope: [beat, value]
     {"mixer": {"Volume": [[0, 1.0], [4, 0.1]]}}                         # the track's own fader, drawn
+    {"track": "Kick", "index": 2, "state": "5643...", "auto": {"ParameterList/PluginFloatParameter[@Id='0']/ParameterValue": [...]}}
     table = lab.report(cases, files, project)      # per case: what Live did, and how close the engine's version is
 
 A case is a chain of devices, each a copy of one in the project's own set (so it is the set's version of Live) put
@@ -134,7 +135,24 @@ def _own(made: Builder, project: Project, spec: dict[str, Any]) -> ET.Element:
     dev = copy.deepcopy(found[int(spec["index"])])
     for path, value in {"On": True, **spec.get("set", {})}.items():
         _put(dev, path, value)
+    if spec.get("state"):
+        _state(dev, spec["state"])
     return dev
+
+
+STATES = (
+    "PluginDesc/VstPluginInfo/Preset/VstPreset/Buffer",
+    "PluginDesc/Vst3PluginInfo/Preset/Vst3Preset/ProcessorState",
+)
+
+
+def _state(dev: ET.Element, state: str) -> None:
+    """Give a plug-in of the set another saved state (hex, as a host of ours wrote it: `Vst2.chunk`, `Vst3.state`).
+    A plug-in's sound is in its state; the numbers in its parameter list only say where its controls stand."""
+    held = next((found for path in STATES if (found := dev.find(path)) is not None), None)
+    if held is None:
+        raise PatchError(f"a {dev.tag} keeps no plug-in state to replace")
+    held.text = state.upper()
 
 
 AUTO_IDS = 900_000_000  # ids for automated parameters until the builder gives the track its own (`_fresh`)

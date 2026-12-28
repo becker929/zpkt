@@ -17,6 +17,7 @@ substitute's `parallel`) run in a thread each: a plug-in's own work holds no loc
 
 from __future__ import annotations
 
+import math
 import os
 import struct
 import time
@@ -43,6 +44,9 @@ LEAD_FRAMES = 4608  # silence Live runs a plug-in on between its reset and an ex
 VERSION = 3  # raise it when a hosted plug-in's sound changes: what the host rendered before is then left behind
 SILENCE_BLOCK = 512  # Live's silence behind a plug-in is decided a block of this many samples at a time
 SILENCE_PEAK = 1e-5  # -100 dB: a block that stays under it is quiet (`live_silence`)
+PARAM_BLOCK = 512  # Live gives a plug-in a parameter's new value once a block, counted from the render's start
+PARAM_STEP = 200  # a parameter that glides is a staircase: a step this many samples after the point, and so on
+PARAM_AHEAD = 1536  # the value an envelope starts with reaches the plug-in this long before the first sample
 NAME_BYTES = 28  # a program's name in the parameter-style state a set keeps for a VST2 without chunks
 _B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
 
@@ -115,12 +119,93 @@ def lead_in(tempo: float, start_beat: float, rate: int) -> tuple[int, float]:
     return LEAD_FRAMES, start_beat - LEAD_FRAMES * tempo / 60.0 / rate
 
 
+# The plug-ins whose parameter envelopes the engine plays, each with the parameters (a VST2's numbers, a VST3's
+# ids) that were found to take a new value at once, on the thread that makes the sound; one of them at least was
+# then compared with Live's export (README, "Automation"). Left out: a parameter that only arrives when the
+# plug-in's main run loop turns (FlexVerb's Dry:Wet and Output Gain: two exports of Live's differ there too, by
+# -2 dB), one that changed nothing in the test, and Decapitator's other knobs (their first 300 ms are not
+# understood). A plug-in that is not here keeps its parameter envelopes Live's.
+PARAMS: dict[str, tuple[int, ...]] = {
+    "ValhallaSupermassive (vst2)": (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13),
+    "ValhallaSupermassive (vst3)": (48, 49, 51, 52, 54, 55, 56, 57, 1567, 1568, 1569, 1570),
+    "kHs Transient Shaper (vst3)": (0, 1, 2, 3),
+    "SSL Native FlexVerb (vst2)": (0, 1, 4, 5, 7, 8, 9, 10, 12, 13, 14, 15, 26, 29, 33, 37, 42),
+    "Decapitator (vst2)": (2,),
+}
+
+
+def follows(device: dict[str, Any], moves: Sequence[dict[str, Any]]) -> bool:
+    """Does the engine play these envelopes on a hosted plug-in's parameters as Live does (`param_steps`)? Each
+    has to be a parameter of a plug-in in `PARAMS`; a VST2's values are 0 to 1, a VST3's are put on the plug-in's
+    scale by its controller."""
+    known = PARAMS.get(f"{device.get('name')} ({device.get('kind')})", ())
+    plain = device.get("kind") == "vst3"
+    return bool(moves) and all(
+        m.get("param") in known and (plain or list(m.get("range") or [0.0, 1.0]) == [0.0, 1.0]) for m in moves
+    )
+
+
+def param_steps(
+    events: Sequence[Sequence[float]], frames: int, rate: float, tempo: float, start_beat: float, lag: int = 0
+) -> list[tuple[int, float]]:
+    """A plug-in parameter's envelope as Live plays it: (frame, value) wherever the plug-in is told a new value,
+    the first at frame 0 (what the parameter is when the render starts). `events` are the envelope's points,
+    [beat, value from 0 to 1], in order; `lag` is how late the sound reaches the plug-in (the delay of the
+    plug-ins before it in its chain).
+
+    Measured (28 December 2026, Live 12.4, ValhallaSupermassive as a VST2 and as a VST3, whose dry level follows
+    its Mix parameter at once, at 44.1 and 48 kHz): Live tells a plug-in a parameter's value once in a block of 512
+    samples, and the value is the envelope's last one inside that block. The blocks are counted from where the
+    render starts, in the plug-in's own time: behind a plug-in that delays the sound by 62 samples they begin 62
+    samples earlier in the song, and the envelope is played where the sound is. Between two points the envelope is
+    no line but a staircase: its value changes 200 samples after the first point, 400 after and so on, to what the
+    line is there, and at the second point to that point's value; a step, like a note, is on the first whole
+    sample at or after its time. A jump is therefore heard from the start of the block it lies in (up to 511
+    samples early), and a glide in steps of 512 samples. What the envelope holds at the render's start reaches the
+    plug-in three blocks before the first sample, inside the silence Live runs it on (`lead_in`): until then the
+    plug-in has what its saved state says (Decapitator, whose Drive takes 300 ms to arrive, shows it: -55 dB from
+    Live in the first 50 ms with 1536 samples, -24 dB with 1024 and -29 dB with 2048)."""
+    per_beat = 60.0 / tempo * rate
+    times = [(float(beat) - start_beat) * per_beat for beat, _value in events]
+    values = [float(value) for _beat, value in events]
+    out: list[tuple[int, float]] = []
+    at = 0  # how many points lie before the end of the block
+    for start in range(-(lag % PARAM_BLOCK), max(frames, 1), PARAM_BLOCK):
+        last = start + PARAM_BLOCK - 1 + 1e-6  # the block's last sample: a step at or before it is in the block
+        while at < len(times) and times[at] <= last:
+            at += 1
+        if at == 0 or at == len(times):
+            value = values[max(at - 1, 0)] if values else 0.0
+        else:
+            t0, t1, v0, v1 = times[at - 1], times[at], values[at - 1], values[at]
+            steps = math.floor((last - t0) / PARAM_STEP)
+            value = v0 + (v1 - v0) * steps * PARAM_STEP / (t1 - t0) if t1 > t0 and v1 != v0 else v0
+        if not out or out[-1][1] != value:
+            out.append((max(start, 0), value))
+    return out
+
+
+def param_changes(
+    moves: Sequence[dict[str, Any]], frames: int, rate: float, tempo: float, start_beat: float, lag: int = 0
+) -> list[tuple[int, int, float]]:
+    """Every parameter envelope of a plug-in (`moves`: {"param": its number or id, "events": points}) as what the
+    host tells the plug-in: (frame, parameter, value), in order (`param_steps`)."""
+    out = []
+    for move in moves:
+        for frame, value in param_steps(move["events"], frames, rate, tempo, start_beat, lag):
+            out.append((frame, int(move["param"]), value))
+    return sorted(out, key=lambda change: change[0])
+
+
 class Hosted:
     """A device open in a host. `transport` is true when the plug-in is told the tempo and position."""
 
     name = ""
     transport = False
     is_instrument = False
+    delay = 0  # what the device holds the sound back by, in samples (taken out of what `run` answers)
+    lag = 0  # how late the sound reaches it: the delay of the plug-ins before it in its chain (`param_steps`)
+    moves: Sequence[dict[str, Any]] = ()  # a plug-in's parameter envelopes: {"param", "events"} (`param_changes`)
 
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
@@ -170,6 +255,7 @@ class HostedVst2(Hosted):
                 self.fx.set(i, value)
         self.pdc_rate = int(device.get("pdc_rate") or LIVE_DEVICE_RATE)
         self.delay = 0
+        self.moves = [m for m in device.get("moves") or [] if 0 <= int(m.get("param", -1)) < self.fx.params]
 
     def plugins(self) -> list[Hosted]:
         return [self]
@@ -185,11 +271,19 @@ class HostedVst2(Hosted):
         delay = self.delay
         total = frames + delay
         fed = _stereo(audio, total) if audio is not None else None
+        changes = param_changes(self.moves, total, self.rate, tempo, start_beat, self.lag)
         lead, lead_beat = lead_in(tempo, start_beat, self.rate)
         if lead:
-            self.fx.process(frames=lead, tempo=tempo, start_beat=lead_beat)
+            first = [(lead - PARAM_AHEAD, param, value) for frame, param, value in changes if frame == 0]
+            self.fx.process(frames=lead, tempo=tempo, start_beat=lead_beat, changes=first)
         out = self.fx.process(
-            fed, frames=total, midi=_events(notes, tempo, self.rate), tempo=tempo, start_beat=start_beat
+            fed,
+            frames=total,
+            midi=_events(notes, tempo, self.rate),
+            tempo=tempo,
+            start_beat=start_beat,
+            changes=[c for c in changes if c[0] > 0],
+            first=-self.lag % PARAM_BLOCK if changes else 0,
         )
         if fed is not None:
             out = live_silence(out)
@@ -211,11 +305,21 @@ class HostedVst3(Hosted):
         self.is_instrument = self.fx.is_instrument
         if state:
             self.fx.set_state(state)
+        moves = [m for m in device.get("moves") or [] if int(m.get("param", -1)) >= 0]
+        for i, move in enumerate(moves):
+            # An envelope's values are on the plug-in's own scale (-1 to 1, 0.2 to 5: only the plug-in can say what
+            # that is from 0 to 1), and Live draws its line between two points from 0 to 1, not on that scale
+            # (kHs Transient Shaper's Speed, a logarithm: exact so, -25 dB from Live the other way).
+            if list(move.get("range") or [0.0, 1.0]) != [0.0, 1.0]:
+                points = [[beat, self.fx.normalized(int(move["param"]), value)] for beat, value in move["events"]]
+                moves[i] = {**move, "events": points}
+        self.moves = moves
 
     def plugins(self) -> list[Hosted]:
         return [self]
 
     def ready(self) -> None:
+        self.delay = self.fx.latency
         self.fx.process(frames=int(WARM_S * self.rate), playing=False)
         self.fx.reset()
 
@@ -226,10 +330,20 @@ class HostedVst3(Hosted):
         total = frames + delay
         fed = _stereo(audio, total) if audio is not None else None
         events = [(frame, data[1], float(data[2]), data[0] == 0x90) for frame, data in _events(notes, tempo, self.rate)]
+        changes = param_changes(self.moves, total, self.rate, tempo, start_beat, self.lag)
         lead, lead_beat = lead_in(tempo, start_beat, self.rate)
         if lead:
-            self.fx.process(frames=lead, tempo=tempo, start_beat=lead_beat)
-        out = self.fx.process(fed, frames=total, notes=events, tempo=tempo, start_beat=start_beat)
+            first = [(lead - PARAM_AHEAD, param, value) for frame, param, value in changes if frame == 0]
+            self.fx.process(frames=lead, tempo=tempo, start_beat=lead_beat, changes=first)
+        out = self.fx.process(
+            fed,
+            frames=total,
+            notes=events,
+            tempo=tempo,
+            start_beat=start_beat,
+            changes=[c for c in changes if c[0] > 0],
+            first=-self.lag % PARAM_BLOCK if changes else 0,
+        )
         if fed is not None:
             out = live_silence(out)
         return _stereo(out[:, delay:], frames)
@@ -499,8 +613,10 @@ def run_chain(job: dict[str, Any], opened: Sequence[Hosted] | None = None) -> di
         audio = read_audio(job["input"], frames) if job.get("input") else None
         notes = job.get("notes") or ()
         ran = []
+        lag = 0  # the delay of the plug-ins so far: Live counts a plug-in's blocks from when the sound reaches it
         for i, (device, fx) in enumerate(zip(job["devices"], opened, strict=True)):
             t0 = time.time()
+            fx.lag, lag = lag, lag + fx.delay
             key = (job.get("keys") or {}).get(str(i))
             if key and isinstance(fx, HostedNative):
                 fx.key = read_audio(key, frames)
