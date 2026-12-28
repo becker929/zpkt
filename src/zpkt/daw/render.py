@@ -22,15 +22,14 @@ import os
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
-from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from itertools import pairwise
-from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, Protocol
 
 import numpy as np
 
-from zpkt.daw import drumrack, host, importer, native, places, plan
+from zpkt.daw import drumrack, host, importer, native, places, plan, workers
 from zpkt.daw.model import Project, ProjectError, fingerprint
 
 RATE = 44100
@@ -1105,7 +1104,14 @@ class Render:
         record: list[dict[str, Any]] = []
         spent = {"ours": 0.0, "live": 0.0, "back": 0.0, "files": 0.0}  # seconds: where the run's time went
         self.log(f"{len(order)} jobs, {counts['cached']} already in the cache")
-        pool: ProcessPoolExecutor | None = None
+        crew: workers.Crew | None = None
+        chains = [fp for fp in todo if self.jobs[fp]["kind"] == "ours" and not arithmetic(self.jobs[fp])]
+        if chains:
+            # Every plug-in chain this run will make gets its process now, inputs before what hears them, and
+            # opens its plug-ins while the chains before it run (zpkt.daw.workers).
+            crew = workers.Crew(self.workers)
+            for fp in chains:
+                crew.expect(fp, self.jobs[fp]["devices"], self.project.dir / "blobs", self.rate)
         try:
             while todo:
                 ready = [fp for fp in todo if all(self.have(d) for d in self.jobs[fp]["deps"])]
@@ -1119,8 +1125,8 @@ class Render:
                     futures: dict[Future[dict[str, Any]], str] = {}
                     if heavy:
                         self.settle(d for fp in heavy for d in self.jobs[fp]["deps"])  # a host reads files
-                        pool = pool or ProcessPoolExecutor(self.workers, mp_context=get_context("spawn"))
-                        futures = {pool.submit(host.run_chain, self._ours(self.jobs[fp])): fp for fp in heavy}
+                        crew = crew or workers.Crew(self.workers)
+                        futures = {crew.run(fp, self._ours(self.jobs[fp])): fp for fp in heavy}
                     for fp in light:
                         job, t1 = self.jobs[fp], time.time()
                         self._light(job)
@@ -1133,7 +1139,12 @@ class Render:
                         answer = done.result()
                         counts["ours"] += 1
                         record.append({"track": job["track_name"], **answer, "output": job["fp"]})
-                        self.log(f"ours  {job['track_name']}: {len(job['devices'])} devices, {answer['seconds']} s")
+                        slow = max(answer["devices"], key=lambda d: float(d.get("seconds", 0.0)))
+                        self.log(
+                            f"ours  {job['track_name']}: {len(job['devices'])} devices, {answer['seconds']} s "
+                            f"(its plug-ins were opened in {answer.get('opening', 0.0)} s beforehand; the slowest, "
+                            f"{slow['name']}, ran {slow.get('seconds', 0.0)} s)"
+                        )
                     spent["ours"] += time.time() - t0
                 else:
                     wave = self._wave(todo)
@@ -1147,8 +1158,8 @@ class Render:
                     spent["live"] += time.time() - t0
                 todo = missing()
         finally:
-            if pool:
-                pool.shutdown()
+            if crew:
+                crew.close()
             self.release()  # while Live opens the song again, the disk is ours
             if self.live is not None:  # also without a wave: an earlier render may have left a patch set in front
                 t0 = time.time()

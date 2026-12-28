@@ -258,6 +258,30 @@ def simpler(
     return out
 
 
+def open_pads(settings: dict[str, Any], blobs: Path, rate: int) -> list[dict[str, Any]]:
+    """Every pad's devices loaded (`host.load_device`; `host.settle` makes them ready), pad by pad as `render`
+    wants them: {"devices": [...], "rack": the same for a rack inside the pad, or None}."""
+    from zpkt.daw import host
+
+    return [
+        {
+            "devices": [host.load_device(device, blobs, rate) for device in pad["devices"]],
+            "rack": open_pads(pad["rack"], blobs, rate) if pad.get("rack") else None,
+        }
+        for pad in settings["pads"]
+    ]
+
+
+def hosted(opened: list[dict[str, Any]]) -> list[Any]:
+    """Every open device of `open_pads`, the racks inside included."""
+    out = []
+    for pad in opened:
+        out += pad["devices"]
+        if pad["rack"]:
+            out += hosted(pad["rack"])
+    return out
+
+
 def render(
     settings: dict[str, Any],
     notes: Sequence[Sequence[float]],
@@ -267,30 +291,49 @@ def render(
     start_beat: float,
     rate: int,
     blobs: Path,
+    opened: list[dict[str, Any]] | None = None,
 ) -> np.ndarray:
-    """The rack's sound for these notes: every pad that hears one, through its devices and fader, summed."""
+    """The rack's sound for these notes: every pad that hears one, through its devices and fader, summed. The pads
+    run at once, a thread each. `opened` is the pads' devices open already (`open_pads`); without it they are
+    opened and closed here."""
     from zpkt.daw import host
 
-    out = np.zeros((2, frames))
-    for pad in settings["pads"]:
+    own = opened is None
+    if opened is None:
+        opened = open_pads(settings, blobs, rate)
+        host.settle(hosted(opened))
+
+    def sound(both: tuple[dict[str, Any], dict[str, Any]]) -> np.ndarray | None:
+        pad, its = both
         if pad["note"] is None:
             mine = list(notes)
         else:
             mine = [(pad["plays"], start, length, vel) for pitch, start, length, vel in notes if pitch == pad["note"]]
         if not mine:
-            continue
+            return None
         if pad.get("rack"):
-            audio = render(pad["rack"], mine, frames=frames, tempo=tempo, start_beat=start_beat, rate=rate, blobs=blobs)
+            audio = render(
+                pad["rack"], mine, frames=frames, tempo=tempo, start_beat=start_beat, rate=rate, blobs=blobs,
+                opened=its["rack"],
+            )  # fmt: skip
         else:
             audio = simpler(pad["simpler"], mine, frames, tempo, rate)
-        for device in pad["devices"]:
-            with host.open_device(device, blobs, rate) as fx:
-                audio = host.play(fx, device, audio, frames=frames, rate=rate, tempo=tempo, start_beat=start_beat)
+        for device, fx in zip(pad["devices"], its["devices"], strict=True):
+            audio = host.play(fx, device, audio, frames=frames, rate=rate, tempo=tempo, start_beat=start_beat)
         if pad.get("switch"):  # the pad's own switch with an envelope: faded as a track's is (native.mixer_gains)
             from zpkt.daw import native
 
             gains = native.mixer_gains({"on": pad["switch"]}, pad["volume"], 0.0, frames, rate, tempo, start_beat)
-            out += np.asarray(audio, dtype=np.float64) * gains
-        else:
-            out += np.asarray(audio, dtype=np.float64) * pad["volume"]
+            return np.asarray(np.asarray(audio, dtype=np.float64) * gains)
+        return np.asarray(np.asarray(audio, dtype=np.float64) * pad["volume"])
+
+    out = np.zeros((2, frames))
+    try:
+        for made in host.together(sound, list(zip(settings["pads"], opened, strict=True))):
+            if made is not None:  # summed in the pads' own order, whichever was done first
+                out += made
+    finally:
+        if own:
+            for fx in hosted(opened):
+                fx.close()
     return out
