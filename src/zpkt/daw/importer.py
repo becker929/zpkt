@@ -14,6 +14,7 @@ import gzip
 import json
 import re
 import xml.etree.ElementTree as ET
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -295,13 +296,46 @@ def _audio_clip(clip: ET.Element) -> dict[str, Any]:
     edges = all(
         length == 0 if default else length > 0 and straight and not whole_samples(length) for default, length in sides
     )
-    out["plain"] = bool(
+    out["fades"] = _v(clip, "Fade", "true") == "true"
+    exact = bool(
         not warped
+        and out["fades"]
         and out["pitch"] == 0
         and edges
         and (envelopes is None or len(envelopes) == 0)
         and Path(str(out["file"])).suffix
     )
+    # What else the engine plays (render.free_clip), close to Live but not to the sample: a clip at another pitch
+    # (Live runs through the file that much faster), a clip with its fades switched off (it starts at once and
+    # fades for a millisecond after its end), and a warped clip in Beats or Re-Pitch mode whose markers lie on one
+    # line (`bpm`: the importer keeps it only when that is the song's tempo, so nothing is stretched), looped or not.
+    marks = [(float(m.attrib["SecTime"]), float(m.attrib["BeatTime"])) for m in clip.findall("WarpMarkers/WarpMarker")]
+    rates = [(b1 - b0) / (s1 - s0) * 60.0 for (s0, b0), (s1, b1) in pairwise(marks) if s1 > s0]
+    steady = bool(rates) and max(rates) - min(rates) < 1e-6 * max(rates)
+    out["loop"] = warped and _v(clip, "Loop/LoopOn") == "true"
+    out["rel"] = _f(clip, "Loop/StartRelative")
+    out["bpm"] = rates[0] if warped and steady else None
+    out["at_s"] = marks[0][0] - marks[0][1] * 60.0 / rates[0] if warped and steady else 0.0  # the file's time at beat 0
+    hard = not out["fades"] and out["fade_in"] == 0 and out["fade_out"] == 0
+    out["free"] = bool(
+        not exact
+        and (edges or hard)
+        and (envelopes is None or len(envelopes) == 0)
+        and Path(str(out["file"])).suffix
+        and (not warped or (steady and out["mode"] in (0, 3) and out["pitch"] == 0))
+    )
+    # A warped clip that is stretched or moved in pitch is Live's own (its warp modes): what `substitute.stretched`
+    # needs to know to play it with a stretcher of ours instead.
+    out["stretchable"] = bool(
+        not out["free"]
+        and not exact
+        and warped
+        and steady
+        and (edges or hard)
+        and (envelopes is None or len(envelopes) == 0)
+        and Path(str(out["file"])).suffix
+    )
+    out["plain"] = exact or out["free"]
     return out
 
 
@@ -378,6 +412,9 @@ def _track(project: Project, elem: ET.Element, kind: str) -> dict[str, Any]:
         fades = sum(SHORTEST_FADE_S if one[edge] else one[fade] for edge, fade in FADE_SIDES)
         if (one["end"] - one["start"]) * 60.0 / project.tempo < max(fades, 2 * SHORTEST_FADE_S):
             one["plain"] = False
+        if one.get("free") and one["warped"] and abs(one["bpm"] - project.tempo) > 1e-6 * project.tempo:
+            one["plain"] = one["free"] = False  # stretched: Live's own warping, which the engine does not copy
+            one["stretchable"] = True
     if mixer is not None and _targets(mixer) & automated.keys():
         flags.append("mixer automation")
     if _f(elem, "TrackDelay/Value") != 0:

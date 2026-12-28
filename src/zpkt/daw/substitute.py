@@ -112,11 +112,17 @@ def _device(
 
 
 def applied(project: Project, log: Any = print) -> Project:
-    """A copy of the project with its table's substitutes in place of Live's devices. It shares the folder."""
+    """A copy of the project with its table's substitutes in place of Live's devices, and with its stretched audio
+    clips played by a stretcher of ours instead of Live's warping. It shares the folder."""
     rows = table(project)
-    if not rows:
+    stretched = [c for t in project.data["tracks"] for c in t["clips"] if c.get("stretchable")]
+    if not rows and not stretched:
         return project
     variant = Project(project.dir, copy.deepcopy(project.data))
+    for track in variant.data["tracks"]:
+        for clip in track["clips"]:
+            if clip.get("stretchable"):  # Live's warping stood in for by a stretcher of ours (render.free_clip)
+                clip.update(plain=True, free=True, stretch=True)
     for row in rows:
         track = next((t for t in variant.data["tracks"] if t["name"] == row["track"]), None)
         at = next((i for i, d in enumerate(track["devices"]) if d["index"] == row["index"]), None) if track else None
