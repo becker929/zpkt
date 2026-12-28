@@ -687,6 +687,7 @@ How one plug-in works:
 - **An edit starts at the last mark before it.** It ends where the new sound has been the old one again for a second.
 - **A change of everything is cut into one stretch a core.** The first render and a fader before the plug-in are
   such changes. Each stretch plays on into the next one until both are the same for a second.
+- **Or both have been silent for four seconds.** A drum pad that is not hit any more never sounds the same again.
 - **The same means below -100 dB**, and it waits up to two seconds more for -130 dB. Where two stretches do not
   meet, the earlier one plays on through the other's place and tries the next.
 - **Stretches start in a pause of the music where there is one.** Some plug-ins, such as Dist COLDFIRE, only forget

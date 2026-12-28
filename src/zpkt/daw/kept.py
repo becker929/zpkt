@@ -86,12 +86,13 @@ SLOW, FAST = 60.0, 400.0  # times real time
 SEAM_S = 0.5  # two takes are compared in pieces of this length
 JOIN_S = 1.0  # so much has to be the same before one takes over from the other
 SURE_S = 8.0  # for an instrument
+QUIET_S = 4.0  # or both have been silent for so long: a drum pad that is not hit any more never sounds the same again
 RUN_IN_S = 4.0  # a first listen without a mark near it: the plug-in as it was opened hears so much of the song first
 HOT = 6  # so many marks are kept where edits began
 FAR_S = 20.0  # a mark further back than this is not near
 JOIN_DB = -100.0  # what counts as the same there: stricter than the whole has to be, since a piece can be lucky
 WELL_DB, MORE_S = -130.0, 2.0  # and while it is not even that, it is given a little longer to get there
-EXACT_JOIN_DB = -200.0  # and before a plug-in that makes much of the last bit (`touchy`)
+EXACT_JOIN_DB = float(os.environ.get("ZPKT_JOIN_DB", -200.0))  # and before one that makes much of it (`touchy`)
 TRIM_DB = -120.0
 HEARD_AS_ONE = 1e-7  # -140 dB of full scale: the last bit or two
 HEAR_S = 4.0  # who hears the song while nobody waits looks up from it this often (`KeptPlugin._hear`)
@@ -145,6 +146,17 @@ def alike_for(one: np.ndarray, other: np.ndarray, rate: int, limit: float = JOIN
     found = [apart_db(one[:, at : at + size], other[:, at : at + size]) for at in range(0, one.shape[1], size)]
     known = [apart for apart in found if apart is not None]
     return bool(known) and max(known) < limit
+
+
+def gone_quiet(one: np.ndarray, other: np.ndarray, rate: int, exacting: bool = False) -> bool:
+    """Have two takes come to rest: both silent for the last `QUIET_S`, and no further apart than that? Nothing sounds
+    that could show it, but what a plug-in still remembers of an edit has died away with its tail."""
+    long, least = int(QUIET_S * rate), 1e-9 if exacting else HEARD
+    if one.shape[1] < long:
+        return False
+    one, other = one[:, -long:], other[:, -long:]
+    loud = max(np.abs(one).max(initial=0), np.abs(other).max(initial=0))
+    return bool(loud <= HEARD and np.abs(one - other).max(initial=0) <= least)
 
 
 def sounding(events: Sequence[host.Event], frame: int) -> dict[int, bytes]:
@@ -789,9 +801,9 @@ class Seat:
             if self.fx.is_instrument and self.proofs < PROOFS:
                 return None
             long = int((SURE_S if self.fx.is_instrument else JOIN_S) * self.rate)
-            if last - long < high or not alike_for(
-                song.old[:, last - long : last], song.new[0][:, last - long : last], self.rate, self.join_db
-            ):
+            old, now = song.old[:, high:last], song.new[0][:, high:last]
+            alike = last - long >= high and alike_for(old[:, -long:], now[:, -long:], self.rate, self.join_db)
+            if not alike and not gone_quiet(old, now, self.rate, self.exacting):
                 return None
         self.tried = None
         self._settle(song, [(0, 0, first, last)], first, last, anew=bool(new["afresh"]))
@@ -986,7 +998,7 @@ class Seat:
     ) -> int | None:
         """Let fork `on` play from `start` until it has been the same as `other` (which fork `by` is writing) for
         `long_s` seconds that sound. Answers where that was, or None: not before `end`."""
-        at, held = start, 0
+        at, held, quiet = start, 0, 0
         mine = song.new[int(song.into[on])]
         while at + song.seam <= end:
             stop = at + song.seam
@@ -998,8 +1010,13 @@ class Seat:
             apart = apart_db(other[:, at:stop], mine[:, at:stop])
             at = stop
             if apart is None:
+                quiet += 1
+                if by is None and quiet * SEAM_S >= QUIET_S and gone_quiet(
+                    other[:, start:at], mine[:, start:at], song.rate, self.exacting
+                ):  # fmt: skip
+                    return at
                 continue
-            held = held + 1 if apart < self.join_db else 0
+            quiet, held = 0, held + 1 if apart < self.join_db else 0
             long = held * SEAM_S
             if long >= long_s and (apart < WELL_DB or long >= long_s + MORE_S or at + song.seam > end):
                 self.worst = max(self.worst, apart)
@@ -1063,8 +1080,11 @@ class Seat:
             for _k, into, a, b in pieces:
                 a, b = max(a, at), min(b, at + song.seam, stop)
                 if a < b:
-                    apart = apart_db(song.old[:, a:b], song.new[into][:, a:b])
-                    if apart is not None and apart >= limit:
+                    old, now = song.old[:, a:b], song.new[into][:, a:b]
+                    apart = apart_db(old, now)
+                    if apart is None:  # as good as silent, but a distortion after it can make much of that
+                        apart = limit if np.abs(old - now).max() > HEARD_AS_ONE else limit - 1
+                    if apart >= limit:
                         return False
             return True
 
@@ -1295,6 +1315,7 @@ class Listening(host.Hosted):
         frames: int, start_beat: float, late: int,
     ) -> None:  # fmt: skip
         fx.wait()
+        self.over = frames  # where in the song the edit has ended, for `goes_on`
         self.settles = False  # what comes now is no more for listening, but to come back to the song of before
         self.fx, self.moves, self.lag, self.notes, self.late = fx, moves, lag, notes, late
         self.name, self.rate, self.delay, self.is_instrument = fx.name, fx.rate, fx.delay, fx.is_instrument
@@ -1352,6 +1373,9 @@ class Listening(host.Hosted):
         if self.is_instrument and not self.fx.sure:
             return False
         long = int((SURE_S if self.is_instrument else long_s) * self.rate)
+        after = max(0, self.over - self.begin)
+        if gone_quiet(old[:, after:], made[:, after:], self.rate, self.fx.exacting):
+            return True
         return made.shape[1] >= long and alike_for(
             old[:, -long:], made[:, -long:], self.rate, EXACT_JOIN_DB if self.fx.exacting else JOIN_DB
         )
