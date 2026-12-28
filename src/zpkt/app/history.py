@@ -1007,6 +1007,7 @@ class History:
                 if k in self.cur and not same(self.cur[k][1], v[1])
             ]
             steps = [s for e in self.entries[at : self.pos] for s in e.get("devices", [])]
+            run = next((e["run"] for e in self.entries[at : self.pos] if (e.get("run") or [""])[0] == "fx"), None)
             spans = self._spans_back(self.entries[at : self.pos])  # step patterns: put back by the caller (`swap`)
             lanes = self._lanes_back(self.entries[at : self.pos])  # the collage: put back by the caller, too
             line = self._line_back(self.entries[at : self.pos])  # the timeline's state: put back by the caller
@@ -1024,6 +1025,8 @@ class History:
             entry: dict[str, Any] = {"k": "revert", "before": what, "moves": moves, "who": who}
             if steps:
                 entry["devices"] = turned(steps)
+            if run:  # a lane's effect is among them: the collage page reads its lanes again
+                entry["run"] = list(run)
             if spans:
                 entry["spans"] = spans
             if lanes:
