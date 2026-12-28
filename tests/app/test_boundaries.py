@@ -1,4 +1,5 @@
-"""The architecture, checked on the source: zpkt.ableton_live and zpkt.audio are libraries that never open a connection.
+"""The architecture, checked on the source: which package may import which (LAYERS), and that nothing below the app
+opens a connection.
 
 Only zpkt.app opens connections, and hands them in. A static AST check, so a module that sneaks one in fails here.
 Allowed: the fakes in testing/, transport.py (it is the LiveClient itself) and the audio command line. The `zpkt ableton_live`
@@ -14,7 +15,22 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "zpkt"
-LIBRARIES = ("ableton_live", "audio")
+# Every part of src/zpkt, top first, and the parts it may import. A new folder or file there needs a line here, so it
+# cannot escape the rule. src/zpkt/app/README.md ("How it fits") has the same picture for a reader.
+LAYERS: dict[str, frozenset[str]] = {
+    "cli": frozenset({"app", "daw", "engine", "ableton_live", "audio", "terminal"}),  # the `zpkt` command
+    "app": frozenset({"daw", "engine", "ableton_live", "audio", "terminal"}),
+    "daw": frozenset({"ableton_live", "audio", "terminal"}),
+    "engine": frozenset({"ableton_live", "audio", "terminal"}),
+    "ableton_live": frozenset({"terminal"}),
+    "audio": frozenset({"terminal"}),
+    "terminal": frozenset(),  # how help text is printed
+}
+# An import that goes up, with the reason. It can only shrink.
+UPWARD = {
+    ("ableton_live/app_transport.py", "app"): "finds the app's client by name, for the `zpkt ableton_live` commands",
+}
+LIBRARIES = ("ableton_live", "audio", "daw", "engine")  # what sits under the app
 
 # Files in the libraries that may open a connection, with the reason.
 ALLOWED = {
@@ -138,38 +154,99 @@ CONTRIB_DIRECT: dict[str, int] = {"contrib/mixdesk/meter.py": 1}
 
 
 def imported_modules(path: Path, top_level_only: bool = False) -> set[str]:
-    """Every module a file imports. With `top_level_only`, only imports that run at import time (not in a def)."""
-    tree = ast.parse(path.read_text())
+    """Every module a file imports, by its full name: `from zpkt.app import bus` is zpkt.app and zpkt.app.bus, `from .
+    import bus` is counted from the file's own package, and so is a name given to import_module. With
+    `top_level_only`, only imports that run at import time (not in a def)."""
+    package = path.relative_to(SRC.parent).parent.parts if path.is_relative_to(SRC) else ()
 
-    def walk(nodes: list[ast.stmt]) -> set[str]:
-        found: set[str] = set()
-        for n in nodes:
-            if isinstance(n, ast.ImportFrom) and n.module and not n.level:
-                found.add(n.module)
-            elif isinstance(n, ast.Import):
-                found |= {a.name for a in n.names}
-            elif top_level_only and isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            else:
-                for child in ast.iter_child_nodes(n):
-                    if isinstance(child, ast.stmt):
-                        found |= walk([child])
+    def of(n: ast.AST) -> set[str]:
+        if isinstance(n, ast.Import):
+            return {a.name for a in n.names}
+        if isinstance(n, ast.ImportFrom):
+            base = package[: len(package) - n.level + 1] if n.level else ()
+            module = ".".join([*base, *([n.module] if n.module else [])])
+            return {module} | {f"{module}.{a.name}" for a in n.names}
+        if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Constant):
+            fn, name = n.func, n.args[0].value
+            called = fn.attr if isinstance(fn, ast.Attribute) else fn.id if isinstance(fn, ast.Name) else ""
+            if called in ("import_module", "__import__") and isinstance(name, str):
+                return {name}
+        return set()
+
+    def walk(node: ast.AST) -> set[str]:
+        found = of(node)
+        for child in ast.iter_child_nodes(node):
+            if not (top_level_only and isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda)):
+                found |= walk(child)
         return found
 
-    return walk(tree.body)
+    return walk(ast.parse(path.read_text()))
 
 
 def imports_of(modules: set[str], prefix: str) -> list[str]:
     return sorted(m for m in modules if m == prefix or m.startswith(prefix + "."))
 
 
-@pytest.mark.parametrize("lib", LIBRARIES)
-def test_libraries_never_import_the_app(lib):
-    """The libraries sit under the app: even a lazy import of zpkt.app would make a cycle."""
+def parts_of(src: Path) -> dict[str, list[Path]]:
+    """Each part of the package (a folder, or a file by its name) and its modules."""
+    parts = {d.name: sorted(d.rglob("*.py")) for d in src.iterdir() if d.is_dir() and any(d.rglob("*.py"))}
+    return parts | {f.stem: [f] for f in src.glob("*.py") if f.stem != "__init__"}
+
+
+def parts_imported(path: Path, own: str) -> set[str]:
+    """The other parts of zpkt a module imports, at the top or inside a function."""
+    names = {m.split(".")[1] for m in imports_of(imported_modules(path), "zpkt") if "." in m}
+    return names - {own}
+
+
+def test_every_part_of_the_package_has_a_place_in_the_layers():
+    assert set(parts_of(SRC)) == set(LAYERS), "say in LAYERS (and the README's picture) what the new part may import"
+
+
+def test_the_layers_have_no_circle():
+    order = list(LAYERS)
+    for part, below in LAYERS.items():
+        assert all(order.index(b) > order.index(part) for b in below), f"{part} may import only what is listed under it"
+
+
+@pytest.mark.parametrize("part", list(LAYERS))
+def test_a_part_imports_only_the_layers_below_it(part):
+    """An import inside a function counts too: it hides the circle, it does not remove it."""
     bad = [
-        f"{p.relative_to(SRC)} imports {m}" for p in files_of(lib) for m in imports_of(imported_modules(p), "zpkt.app")
+        f"{rel} imports zpkt.{other}"
+        for p in parts_of(SRC)[part]
+        for rel in [p.relative_to(SRC).as_posix()]
+        for other in sorted(parts_imported(p, part) - LAYERS[part])
+        if (rel, other) not in UPWARD
     ]
-    assert bad == []
+    assert bad == [], "move what is shared below, or hand it in from above:\n" + "\n".join(bad)
+
+
+def test_the_upward_list_is_removed_when_paid():
+    for rel, other in UPWARD:
+        assert other in parts_imported(SRC / rel, rel.split("/")[0]), f"{rel} no longer imports {other}: drop its line"
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [
+        ("from zpkt.app import bus", {"app"}),
+        ("from zpkt import app", {"app"}),
+        ("import zpkt.app.bus as b", {"app"}),
+        ("from ..app import bus", {"app"}),
+        ("from .. import app", {"app"}),
+        ("def f():\n    from zpkt.app.bus import Bus", {"app"}),
+        ("import importlib\nx = importlib.import_module('zpkt.app.client')", {"app"}),
+        ("from zpkt.daw import runs\nfrom . import plan\nfrom .plan import x\nimport json", set()),
+    ],
+)
+def test_the_layer_check_sees_every_way_to_import(tmp_path, monkeypatch, line, found):
+    src = tmp_path / "zpkt"
+    (src / "daw").mkdir(parents=True)
+    f = src / "daw" / "x.py"
+    f.write_text(line + "\n")
+    monkeypatch.setitem(globals(), "SRC", src)
+    assert parts_imported(f, "daw") == found
 
 
 def test_src_never_imports_contrib_or_harness_at_module_top_level():
@@ -197,8 +274,3 @@ def test_contrib_direct_liveclients_only_shrink():
         assert n <= CONTRIB_DIRECT[rel], f"{rel} builds {n} LiveClients; the list says {CONTRIB_DIRECT[rel]}"
     for rel, n in CONTRIB_DIRECT.items():
         assert found.get(rel, 0) == n, f"{rel} now builds {found.get(rel, 0)}: update CONTRIB_DIRECT (drop it at 0)"
-
-
-@pytest.mark.parametrize("lib", LIBRARIES)
-def test_the_libraries_exist(lib):
-    assert (SRC / lib / "__init__.py").exists()

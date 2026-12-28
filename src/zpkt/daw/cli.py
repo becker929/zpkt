@@ -417,34 +417,6 @@ def _lab(args: argparse.Namespace) -> int:
     return 0
 
 
-def _round(args: argparse.Namespace) -> int:
-    """A round whose versions are files of ours. It writes the same files the app's round commands write, so the
-    app's page shows it, plays it and keeps the pick."""
-    from zpkt.app import rounds
-    from zpkt.app.bus import BadRequest
-
-    try:
-        if args.verb == "new":
-            made = rounds.create(args.set, json.loads(Path(args.rest[0]).expanduser().read_text()))
-        elif args.verb == "take":
-            note = json.loads(Path(args.note).expanduser().read_text()) if args.note else None
-            files = {"mix": Path(args.rest[2]).expanduser()}
-            made = rounds.take_file(args.set, int(args.rest[0]), args.rest[1], files, note)
-        elif args.verb == "ready":
-            rounds.make_ready(args.set, int(args.rest[0]), args.url).join(timeout=10)
-            made = {"n": int(args.rest[0]), "state": "ready"}
-        else:
-            file = rounds.folder(args.set, int(args.rest[0])) / "verdict.json"
-            while args.wait and not file.is_file():
-                time.sleep(2)
-            made = rounds.load(args.set, int(args.rest[0]))
-    except (BadRequest, IndexError, ValueError, OSError) as exc:
-        print(f"zpkt daw round: {exc}", file=sys.stderr)
-        return 1
-    print(json.dumps(made, indent=1))
-    return 0
-
-
 def _queue(args: argparse.Namespace) -> int:
     from zpkt.daw import queue
 
@@ -502,7 +474,16 @@ def _fast(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> None:
+def _no_round(_args: argparse.Namespace) -> int:
+    print("zpkt daw round: the rounds page is the app's, so run this as `zpkt daw round`", file=sys.stderr)
+    return 1
+
+
+def main(
+    argv: Sequence[str] | None = None, *, listening_round: Callable[[argparse.Namespace], int] = _no_round
+) -> None:
+    """`listening_round` runs `zpkt daw round`. The app keeps the rounds and sits above this package, so the `zpkt`
+    command hands it in (zpkt.cli)."""
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
         commands: dict[str, Callable[[], int]] = {
@@ -518,7 +499,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "fast": lambda: _fast(args),
             "lab": lambda: _lab(args),
             "queue": lambda: _queue(args),
-            "round": lambda: _round(args),
+            "round": lambda: listening_round(args),
         }
         code = commands[args.command]()
     except KeyError as exc:

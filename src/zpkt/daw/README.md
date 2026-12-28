@@ -148,8 +148,8 @@ checked against Live. Glides, plug-in parameters, automation inside racks and th
 ## Rounds of our own renders
 
 `zpkt daw round new | take | ready | read` puts versions this engine rendered on the app's `/rounds/` page (hidden
-labels, looped bars, a pick and a why): the same files the app's round commands write (`zpkt.app.rounds.create`,
-`take_file`, `make_ready`). How to run one: `agent/skills/listening-rounds/SKILL.md`.
+labels, looped bars, a pick and a why): the same files the app's round commands write (`zpkt.app.rounds_cli` runs
+it; the app sits above this package, so `zpkt.cli` hands it in). How to run one: `agent/skills/listening-rounds/SKILL.md`.
 
 ## Edits and variants
 

@@ -41,8 +41,11 @@ the bus         bus.py       who, the checks, one dispatch table, a log
 services        desk.py      state, history, checkpoints, the pager in Live
                 monitor.py   Now, Pin, Reference, level match, transport
    |
+renderers       zpkt.daw     a DAW of our own: projects, plug-ins, cached renders
+                zpkt.engine  a song spec, and MotL's program that renders one
+   |
 libraries       zpkt.ableton_live    state, describe, monitor_tracks, meter, desk_pager, pages
-                zpkt.audio   levels (dB), measure
+                zpkt.audio   levels (dB), measure, the audio log
    ^
 connections     connections.py   the one LiveClient and the meter's socket, one lock
 ```
@@ -50,6 +53,21 @@ connections     connections.py   the one LiveClient and the meter's socket, one 
 A call goes down: an adapter makes a `Command(kind, who, args)`, the bus checks it and runs its handler, the handler
 asks a service, and the service calls a `zpkt.ableton_live` function with the app's connection as an argument. Nothing in
 `zpkt.ableton_live` or `zpkt.audio` reaches out on its own. `tests/app/test_boundaries.py` proves it from the source.
+
+**The layers.** Imports go down the picture, never up or sideways:
+
+| Package | May import |
+|---|---|
+| `zpkt.cli`, the `zpkt` command | everything |
+| `zpkt.app` | `daw`, `engine`, `ableton_live`, `audio` |
+| `zpkt.daw`, `zpkt.engine` | `ableton_live`, `audio`; not each other |
+| `zpkt.ableton_live`, `zpkt.audio` | nothing above them; not each other |
+| `zpkt.terminal`, how help text prints | nothing |
+
+What two packages share goes in a layer below both. What a lower layer needs from above is handed to it:
+`zpkt.cli` gives `zpkt daw round` the app's rounds. `LAYERS` in `tests/app/test_boundaries.py` is this table, and a
+new package fails that test until it has a line there. One import still goes up, and `UPWARD` names it: the
+`zpkt ableton_live` commands look for the app's client.
 
 ## The bus
 
