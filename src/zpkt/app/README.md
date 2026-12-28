@@ -339,7 +339,8 @@ port, 8984 (below). `ZPKT_DESK_URL` names the web server (pages, `/app/`), `ZPKT
 - **The spectrum** is off the page (26 November 2026), and so is its "Turn on" key. The command stays:
   `meter.install` puts the "zpkt desk meter" device on Main. It
   runs the desk's own tool (`meter.py` in the mixdesk folder) with the app's connection, as a job of its own,
-  because Live's browser takes seconds to list a new device, and tells the page how it goes (`{"t": "meterjob"}`).
+  because Live's browser takes seconds to list a new device, and tells the page how it goes (`{"t": "meterjob"}`):
+  the page says so if it fails.
   It is one History row ("Spectrum off → on"), and undo takes the device off Main again. It
   never counts as a change.
 - **The count of changes** is off the page too. The app still keeps it: it counts from the last checkpoint saved

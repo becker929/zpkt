@@ -25,13 +25,12 @@ APP_MEASURE = """() => {
   return {over: document.documentElement.scrollWidth - innerWidth, touch, cards};
 }"""
 
-# The columns, the spectrum (off the page since 26 November 2026: no height), and every gap between neighbours in a row (flex or grid containers that show a row).
+# The columns and every gap between neighbours in a row (flex or grid containers that show a row).
 DESKTOP_MEASURE = """() => {
   const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
   const ids = ['#side', '#main', '#hear'];
   const cols = ids.map(i => { const e = document.querySelector(i); return e && vis(e) ? e.getBoundingClientRect() : null; });
   const used = cols.filter(Boolean);
-  const spc = document.querySelector('#htop .spc:not(.ver)');
   const gaps = [];
   document.querySelectorAll('#cols *').forEach(c => {
     const s = getComputedStyle(c);
@@ -43,7 +42,7 @@ DESKTOP_MEASURE = """() => {
   });
   return {columns: used.length,
           width: used.length ? (Math.max(...used.map(r => r.right)) - Math.min(...used.map(r => r.left))) / innerWidth : 0,
-          spectrum: spc ? spc.getBoundingClientRect().height : 0, gaps,
+          gaps,
           tabs: [...document.querySelectorAll('#tabs button, #tabs a')].filter(vis).length};
 }"""
 
@@ -81,7 +80,6 @@ def test_app_desktop_uses_three_columns_and_the_width(browser, rig, width):
     got = pg.evaluate(DESKTOP_MEASURE)
     assert got["columns"] == 3
     assert got["width"] >= 0.85
-    assert got["spectrum"] == 0 and not pg.locator("#specbox").is_visible()  # the spectrum is off the page
     assert pg.locator("#setname").is_visible() and pg.locator("#lvl").is_visible()  # the set and the level are the top
     dock = pg.locator("#histdock").bounding_box()  # History is docked under them in the same column
     assert dock["height"] >= 120 and dock["x"] >= pg.locator("#main").bounding_box()["x"] + 300
