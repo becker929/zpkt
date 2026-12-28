@@ -150,6 +150,12 @@ def wait_for(check: Callable[[], Any], seconds: float = 10.0) -> Any:  # long: t
     return check()
 
 
+def box_of(key: Any) -> dict[str, float]:
+    """Where a page's element is. A page that is still loading may draw the part again between finding the element and
+    measuring it, and Playwright then answers None: ask again."""
+    return wait_for(key.bounding_box)
+
+
 class FakeMeter:
     """The meter's socket: `send` queues a datagram, `recvfrom` hands it over (blocking like a socket)."""
 

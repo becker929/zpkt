@@ -931,7 +931,7 @@ class Desk:
 
     def version_before(self, group: str) -> None:
         """The automatic version saved before an agent's first change of a group: one name per group."""
-        slug = "".join(c if c.isalnum() else "-" for c in group)[:40].strip("-") or "group"
+        slug = "".join(c if c.isascii() and c.isalnum() else "-" for c in group)[:40].strip("-") or "group"
         self.make_checkpoint(f"before-{slug}-{time.strftime('%H%M%S')}", who="sys")
         self.push(self.history.view())
 

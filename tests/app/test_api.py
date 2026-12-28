@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from zpkt.app import jobs, token
+from zpkt.app import jobs, protocol, token, web
 from zpkt.app.adapters import AppContext, discover
 from zpkt.app.adapters.api import ROUTES, ApiAdapter, parse_request
 from zpkt.app.bus import BadRequest, Command
@@ -111,6 +111,27 @@ def test_bad_json_and_unknown_routes(api):
     assert api.post("/nowhere")[0] == 404
     assert api.call("POST", "/elsewhere", {})[0] == 404
     assert api.post("/command", {"kind": "nope"})[0] == 404
+
+
+DEEP = b"[" * 200_000 + b"]" * 200_000
+
+
+def test_lists_inside_lists_without_end_are_a_bad_request_and_not_a_crash(api):
+    conn = http.client.HTTPConnection("127.0.0.1", api.adapter.port, timeout=10)
+    conn.request("POST", "/api/v1/command", body=DEEP, headers={"Authorization": f"Bearer {api.token}"})
+    assert conn.getresponse().status == 400
+    with pytest.raises(BadRequest):
+        web.parse_body(DEEP)
+    with pytest.raises(protocol.BadMessage):
+        protocol.parse_datagram(DEEP)
+
+
+def test_a_group_in_any_letters_gets_its_version(rig):
+    """The version saved before a group's first change is named after the group, and a name holds only A to Z."""
+    for group in ("¹", "canción nueva", "鼓"):
+        rig.desk.version_before(group)
+    names = [e["name"] for e in rig.desk.history.entries if e["k"] == "checkpoint"][-3:]
+    assert names[0].startswith("before-group-") and names[1].startswith("before-canci-n-nueva-")
 
 
 def test_the_adapter_is_found_by_the_registry():

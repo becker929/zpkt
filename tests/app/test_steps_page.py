@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.app.conftest import wait_for
+from tests.app.conftest import box_of, wait_for
 from zpkt.ableton_live import steps
 
 PHONE = {"width": 375, "height": 812}
@@ -52,7 +52,7 @@ def make_drums(pg, rig, kit="909 Core Kit"):
 def test_a_drum_track_from_the_picker_then_taps_on_pads_are_notes_in_live(browser, rig):
     pg = song(browser, rig)
     key = pg.locator('#songnew [data-st="pick"]')
-    assert key.bounding_box()["height"] >= 43.9
+    assert box_of(key)["height"] >= 43.9
     key.click()
     pg.wait_for_selector("#st-kits [data-kit]")
     kits = pg.locator("#st-kits [data-kit]:visible")
@@ -114,7 +114,7 @@ def test_a_drum_track_from_the_picker_then_taps_on_pads_are_notes_in_live(browse
     assert pg.locator("#songnew [data-st]").count() == 0  # the set has a MIDI track now
     assert pg.locator("#songsel .sn").inner_text() == "Drums"
     steps_key = pg.locator('#songsel [data-st="open"]')
-    assert steps_key.bounding_box()["height"] >= 43.9
+    assert box_of(steps_key)["height"] >= 43.9
     steps_key.click()
     pg.wait_for_function("document.querySelectorAll('#st-ov .c.on').length === 2")
     assert no_scroll(pg) and pg.errors == []
