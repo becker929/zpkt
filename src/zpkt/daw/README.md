@@ -10,6 +10,7 @@ zpkt daw plan song_HW003_drums            # what is ours, what still goes to Liv
 zpkt daw render song_HW003_drums --end 32 # Main, beats 0 to 32, 32-bit float WAV
 zpkt daw render song_HW003_drums --variant "as is" --vary "Fills 4.volume=-6dB,-12dB"   # three states, one run
 zpkt daw set song_HW003_drums "Fills 4.volume=-6dB"  # edit the project itself (Live's set is not touched)
+zpkt daw export-set song_HW003_drums ~/out/edit.als  # the edited project as a new Live set, read back and compared
 zpkt daw check song_HW003_drums --song               # Main and every stem against Live's own export of the set
 zpkt daw check song_HW003_drums --warm               # each stage of Live's again, hearing files, as after an edit
 zpkt daw check song_HW003_drums --plugins --end 32   # each plug-in and each device of ours against Live
@@ -190,6 +191,41 @@ same device. A new track has no track of Live's behind it, so its clips cannot b
 Live's on it is refused. On the HW003 drums song a new audio track (a file, a Utility, an EQ Eight, a copy of the
 hats bus's transient shaper) and a new MIDI track (a copy of Serum 2 and its reverb, four notes) rendered in 3.7 s,
 no Live. Not there yet: taking a track or a device out again (`--clear` drops every edit), a new group or return.
+
+### Back into a Live set (`liveset.py`)
+
+`zpkt daw export-set PROJECT OUT.als` writes the project back into a Live set, so that what was built here can be
+taken up in Live by hand (Anthony, 27 December 2026: substitutes "that we can bring back to Live as needed, that way
+I can use them when I put my hands on the DAW, for example when working with a teacher"). The file is always a new
+one: a copy of the set the project came from with the project's edits in it, never the source set and never a file
+that is there already. What goes over: faders, balances, sends and switches that an edit changed; the clips of
+every track whose clips were edited (a clip that is as the set has it stays the set's own element, a changed one is
+written onto a clip of the same file from the same track, so its warp markers go along, and notes are written
+anew); the devices the project added; new tracks, each made from a track of the set's own kind and placed, grouped
+and routed as the project says. With `--substitutes` each device of Live's that `substitutes.json` names gives
+way to its stand-ins: a VST3 plug-in as a plug-in device of Live's with its class and its fitted state, an EQ Eight
+or a Utility with the fitted settings, and a device that does nothing in the song is switched off. Left as Live's,
+and said by the command: chains side by side (the Roar on HW003's kick group), a Compressor or Saturator of the
+engine's as a stand-in, and stretched clips (the engine's stretcher is no clip of Live's).
+
+It is checked without Live, every time: the written set is imported into a folder of its own and held against
+the project, track by track (order, group, routing, mixer), clip by clip (every setting the importer reads) and
+device by device (what it is, its switch, its settings, its saved state). `--null` also renders both in the
+engine, each from its own data into its own cache, and compares the audio: Main when the engine can make it
+without Live, else every track it can. On a copy of the HW003 drums project with 27 edits (clips cut, moved and
+copied on five tracks, notes written, a fader, a balance, a send, switches, three new tracks, six new devices):
+59 tracks, 142 clips and 218 devices read back as the project, and all 10 tracks the engine makes without Live
+came out as the same samples. With `--substitutes` (13 stand-in plug-ins written, 2 devices switched off, the Roar
+left), 222 devices read back as the project with its substitutes, and Main over the whole song, 28 jobs made from
+the written set alone, is the same samples as the project rendered with `--substitutes`.
+
+Not checked: Live itself. The file passes the checks patch sets pass before they are given to Live
+(`zpkt.ableton_live.als.check`) and is built the way they are, but nobody has opened one of these in Live yet. The
+parts Live has never been handed in this form are the least sure: a plug-in device made for a plug-in the set did
+not hold (its parameter list is left empty for Live to fill), a new MIDI track, and notes written anew. Open the
+file in Live once before relying on it. Also not there: a set with no MIDI track cannot get a new one (the
+package's model is an audio track), a track whose fader has an envelope gets the edit as its fader's value (Live
+plays the envelope), and clips that are switched off in the set stay only where no clip of the project lies.
 
 A render can make several states of the project at once: each `--variant "edit; edit"` is one, `--vary
 "a.volume=-6dB,-3dB,0dB"` is one per value, `"as is"` is the project unchanged. The variants share their jobs: what
@@ -693,6 +729,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `places` | where a project's cache and trip files live: its own folder, or the rig's fast disk |
 | `edits` | edits to a project and the variants of a render |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
+| `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |
 | `workers` | a render's worker processes: each opens its chain's plug-ins before the chain's input is there |
 | `native` | Live's EQ Eight and Utility, and a Saturator that is all dry, as measured |
