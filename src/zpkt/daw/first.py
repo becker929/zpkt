@@ -367,27 +367,46 @@ _last: dict[str, Project] = {}  # each project's state as it was rendered last i
 _spot: dict[str, float] = {}  # and the beat that was listened to
 
 
+@dataclass
+class Heard:
+    """The edited place of one track, as a file."""
+
+    name: str
+    file: Path
+    begin: float  # the beats it plays
+    end: float
+    seconds: float  # that making it took
+    soon: float  # and its first piece
+
+
 def hear(
-    render: Render, house: House, names: Sequence[str], at: float | None, say: Callable[[str], None],
-    play: bool = False, saved: Project | None = None,
-) -> None:  # fmt: skip
-    """Before `render` makes the song: a file with the edited place for each of these tracks, said and perhaps played.
-    `saved` is the project without its edits, for the first render that this process makes of it."""
+    render: Render, house: House, names: Sequence[str], say: Callable[[str], None], *, at: float | None = None,
+    play: bool = False, saved: Project | None = None, apart: bool = False,
+) -> list[Heard]:  # fmt: skip
+    """Before `render` makes the song: a file with the edited place for each of these tracks, in the beats that were
+    asked for. None where nobody knows of an edit there, or where it cannot be made; that is said. `at` is another
+    beat to listen to, and `saved` the project without its edits, for the first render that this process makes of it.
+    `apart`: each edit has a file of its own, for who shows more than the last one."""
     began, project = time.perf_counter(), render.project
     folder = str(project.dir)
     before, _last[folder] = _last.get(folder, saved), project
     where = place(before, project) if before is not None else None
     if at is None and where is not None:
         at = _spot.get(folder, where.begin) if where.everywhere else where.begin
-    if at is None:
-        return
+        if where.everywhere and not render.asked_start <= at < render.asked_end:
+            at = render.asked_start
+    if at is None or not render.asked_start <= at < render.asked_end:
+        return []
     _spot[folder] = at
     goals = {name: fp for name in names if (fp := render.post(project.track(name)))}
-    beats = stretch(where or Place(at, at, everywhere=True), at)
+    begin, at, end = stretch(where or Place(at, at, everywhere=True), at)
+    begin, end = max(begin, render.asked_start), min(end, render.asked_end)
     try:
-        made = First(render, house, list(goals.values()), beats, everywhere=where is None or where.everywhere)
+        made = First(
+            render, house, list(goals.values()), (begin, at, end), everywhere=where is None or where.everywhere
+        )
         if not made.jobs and not play:
-            return  # the song itself is there as soon
+            return []  # the song itself is there as soon
         pieces, soon = [], 0.0
         for piece in made.pieces():
             soon = soon or time.perf_counter() - began
@@ -395,15 +414,14 @@ def hear(
     except Exception as exc:  # whatever it is, the song is still to be made
         why = exc if isinstance(exc, NotHere | host.HostError) else f"{type(exc).__name__}: {exc}"
         say(f"the edited place does not come before the song: {why}")
-        return
-    took = time.perf_counter() - began
-    for k, name in enumerate(goals):
-        file = render.write_first(name, np.concatenate([piece[k] for piece in pieces], axis=1))
-        say(
-            f"first, beats {beats[0]:g} to {beats[2]:g} of {name}: {file} (in {took:.2f} s, its first piece in {soon:.2f} s)"
-        )
+        return []
+    took, out = time.perf_counter() - began, []
+    for k, (name, fp) in enumerate(goals.items()):
+        file = render.write_first(name, np.concatenate([piece[k] for piece in pieces], axis=1), fp if apart else "")
+        out.append(Heard(name, file, begin, end, took, soon))
         if play and not k:
             _play(file)
+    return out
 
 
 def _play(file: Path) -> None:
