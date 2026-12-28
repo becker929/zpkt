@@ -60,6 +60,12 @@ zpkt.app.collage_commands writes them into Live (`swap`). Moves of one clip by o
 other are one entry, and so are edits of one clip. An effect on a lane (`collage.fx`) is an entry of kind "change"
 with "run": ["fx", lane, move]; such batches by one hand within STEPS_RUN_S join too (`change_run`). Going back to before such an entry carries the lanes too.
 
+A change to the timeline (zpkt.app.line_commands) is one entry of kind "line": its "words", and "line": {"from", "to"},
+the whole state before and after.
+
+What a row holds besides values and devices ("spans", "lanes", "line") is a `Part`: written once, beside the commands
+that make such rows, and used by undo, redo and going back alike. zpkt.app.undo lists them and says how to add one.
+
 The history is shared by the UDP thread, the web threads and the supervisor, so every method takes its one lock,
 including the label table it shares with the desk.
 """
@@ -73,20 +79,24 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from zpkt.ableton_live import changes as live_changes
 from zpkt.ableton_live import config
 from zpkt.ableton_live import state as live_state
 from zpkt.app import protocol
 
+if TYPE_CHECKING:
+    from zpkt.app.desk import Desk
+
+Entry = dict[str, Any]  # a History row, as its file holds it (the module docstring has the shapes)
 COALESCE_S = 2.0  # an entry not touched for this long is settled: it goes to the change stream
 SAME_CONTROL_S = 30.0  # the same control changed again by the same person within this long: the same step
 JOINERS = ("you", "minilab")  # whose changes to one control join into one step (a hand); an agent's are by group
-COLLAGE_RUNS = ("move", "edit")  # the collage's changes that join into one entry when they follow one clip
-STEPS_RUN_S = 5.0  # edits of one step pattern by the same hand within this long of each other: the same step
+STEPS_RUN_S = 5.0  # changes to one thing (a step pattern, a clip) by the same hand within this long: the same step
 TOGETHER_S = 0.3  # another control moved within this long of the step: the same gesture (a macro's parameters)
 EXPECT_S = 2.0  # a value the desk wrote itself (undo, redo, revert) is not a new move for this long
 KEEP = 500  # entries kept on disk
@@ -157,6 +167,22 @@ def taken_out(steps: list[dict[str, Any]], track: str, index: int) -> list[dict[
                 out.append(moved)
             at = was
     return out[::-1]
+
+
+@dataclass(frozen=True)
+class Part:
+    """One kind of thing a History row can hold besides values and devices, and how it goes back and forward. It is
+    written once, beside the commands that make such rows, and listed in zpkt.app.undo.PARTS. Undo, redo and going
+    back all use it, so no way back can miss a kind."""
+
+    key: str  # the field of a row that holds it ("spans", "lanes", "line")
+    # What takes these rows (oldest first, all in effect) back as one act, as a row of its own holds it; None when
+    # they hold none of it. It must be a copy: the rows it is made from stay as they are.
+    back: Callable[[Sequence[Entry]], Any | None]
+    # Make it so in Live, or in its file: forward (a redo, a going back) or not (an undo). Answers what could not be
+    # done, in words. Called only for a row that holds the field.
+    put: Callable[[Desk, Entry, bool], list[str]]
+    follows: bool = False  # True: it only goes along with other changes, and is no reason for a row by itself
 
 
 class Moved(Exception):
@@ -624,178 +650,37 @@ class History:
             self._save()
             return entry
 
-    # ---- step patterns (zpkt.app.steps_commands) -----------------------------------------------------------------
-    def steps_change(
-        self,
-        who: protocol.Who | str,
-        track: str,
-        what: str,
-        bar: int,
-        bars: int,
-        spans: list[dict[str, Any]],
-        count: int = 1,
-        more: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """A change to step patterns that Live has made: one entry of kind "steps" (the module docstring has its
-        shape). `spans` say what each changed span held before. An "edit" of the pattern the entry on top is
-        about, by the same hand and within STEPS_RUN_S of it, joins that entry: its count grows, and its spans
-        stay, since they hold what was there before the first of the run. `more` is kept in a new entry as it is
-        ("stays" for what undo leaves, "kit", "to")."""
+    # ---- a change that is no control's value (a step pattern, the collage's lanes, the timeline) -------------------
+    def keep(self, who: protocol.Who | str, entry: Entry, grow: Callable[[Entry], bool] | None = None) -> Entry:
+        """A change that is made already and is no control's value, as a row: `entry` has its kind ("k"), what the page
+        says of it, and the field its `Part` takes back and forward. `grow(top)` may take the change into the row on
+        top instead, and says whether it did; it is asked only when that row is by the same hand (JOINERS) and was
+        last changed less than STEPS_RUN_S ago. So a run of taps is one row and one undo."""
         if who not in live_changes.WHO:
             raise ValueError(f"who is one of {', '.join(live_changes.WHO)}, not {who!r}")
         with self.lock:
-            now = self.clock()
             top = self.entries[-1] if self.entries and self.pos == len(self.entries) else None
             if (
-                what == "edit"
+                grow is not None
                 and top is not None
-                and top["k"] == "steps"
-                and top.get("what") == "edit"
                 and who in JOINERS
                 and who_of(top) == who
-                and (top["track"], top["bar"], top["bars"]) == (track, bar, bars)
-                and now - top["at"] < STEPS_RUN_S
+                and self.clock() - top["at"] < STEPS_RUN_S
+                and grow(top)
             ):
-                top["count"] = int(top.get("count", 1)) + count
-                top["at"] = now
+                top["at"] = self.clock()
                 self._save()
                 return top
-            entry: dict[str, Any] = {
-                "k": "steps",
-                "who": who,
-                "track": track,
-                "what": what,
-                "bar": bar,
-                "bars": bars,
-                "count": count,
-                "spans": spans,
-                "moves": [],
-                **(more or {}),
-            }
+            entry = {"moves": [], **entry, "who": who}
             self._push(entry)
             self._streamed.add(entry["id"])  # no control's value in it: nothing for the change stream
             self._save()
             return entry
 
-    # ---- the collage (zpkt.app.collage_commands) -----------------------------------------------------------------
-    def collage_change(
-        self,
-        who: protocol.Who | str,
-        what: str,
-        words: str,
-        before: list[dict[str, Any]],
-        after: list[dict[str, Any]],
-        clip: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """A change to the collage that Live has made: one entry of kind "collage" (the module docstring has its
-        shape). A "move" (or an "edit") of the clip the entry on top moved (edited) last ("clip": {"from", "to"}: [track, start]), by the
-        same hand and within STEPS_RUN_S of it, joins that entry: its count grows, its words say where the clip is
-        now, and its "from" lanes stay, since they hold what was there before the first move of the run."""
-        if who not in live_changes.WHO:
-            raise ValueError(f"who is one of {', '.join(live_changes.WHO)}, not {who!r}")
-        with self.lock:
-            now = self.clock()
-            top = self.entries[-1] if self.entries and self.pos == len(self.entries) else None
-            if (
-                what in COLLAGE_RUNS
-                and clip is not None
-                and top is not None
-                and top["k"] == "collage"
-                and top.get("what") == what
-                and who in JOINERS
-                and who_of(top) == who
-                and top.get("clip") is not None
-                and top["clip"]["to"][0] == clip["from"][0]
-                and abs(float(top["clip"]["to"][1]) - float(clip["from"][1])) < 1e-6
-                and now - top["at"] < STEPS_RUN_S
-            ):
-                names = {lane["name"] for lane in before}
-                lanes = top["lanes"]
-                lanes["from"] = [
-                    *lanes["from"],
-                    *(lane for lane in before if lane["name"] not in {x["name"] for x in lanes["from"]}),
-                ]
-                lanes["to"] = [*after, *(lane for lane in lanes["to"] if lane["name"] not in names)]
-                top.update(count=int(top.get("count", 1)) + 1, at=now, words=words)
-                top["clip"] = {"from": top["clip"]["from"], "to": clip["to"]}
-                self._save()
-                return top
-            entry: dict[str, Any] = {
-                "k": "collage",
-                "who": who,
-                "what": what,
-                "words": words,
-                "count": 1,
-                "lanes": {"from": before, "to": after},
-                "moves": [],
-            }
-            if clip is not None:
-                entry["clip"] = clip
-            self._push(entry)
-            self._streamed.add(entry["id"])  # no control's value in it: nothing for the change stream
-            self._save()
-            return entry
-
-    def record_line(
-        self, who: protocol.Who | str, words: str, before: dict[str, Any], after: dict[str, Any]
-    ) -> dict[str, Any]:
-        """A change to the timeline's marks, notes or lanes (zpkt.app.line_commands): one entry of kind "line" with
-        the whole state before and after ("line": {"from", "to"}). Undo puts "from" back, redo "to"."""
-        if who not in live_changes.WHO:
-            raise ValueError(f"who is one of {', '.join(live_changes.WHO)}, not {who!r}")
-        with self.lock:
-            entry: dict[str, Any] = {
-                "k": "line",
-                "who": who,
-                "words": words,
-                "line": {"from": before, "to": after},
-                "moves": [],
-            }
-            self._push(entry)
-            self._streamed.add(entry["id"])  # no control's value in it: nothing for the change stream
-            self._save()
-            return entry
-
-    @staticmethod
-    def _line_back(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
-        """The timeline as the oldest of `entries` found it ("to") and as the newest left it ("from")."""
-        mine = [e["line"] for e in entries if e.get("line")]
-        return {"from": mine[-1]["to"], "to": mine[0]["from"]} if mine else None
-
-    @staticmethod
-    def _lanes_back(entries: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]] | None:
-        """What takes the collage changes of `entries` (oldest first, all in effect) back as one act: each lane they
-        touched as the oldest of them found it ("to"), and as the newest left it ("from"), for an undo of that."""
-        to: dict[str, dict[str, Any]] = {}
-        now: dict[str, dict[str, Any]] = {}
-        for e in entries:
-            lanes = e.get("lanes") or {}
-            for lane in lanes.get("from") or []:
-                to.setdefault(lane["name"], lane)
-            for lane in lanes.get("to") or []:
-                now[lane["name"]] = lane
-        if not to and not now:
-            return None
-        back: dict[str, list[dict[str, Any]]] = json.loads(
-            json.dumps({"from": list(now.values()), "to": list(to.values())})
-        )
-        return back
-
-    def steps_swapped(self, entry: dict[str, Any]) -> None:
-        """An undo or redo put the entry's spans back and left in each what it found there: keep that."""
+    def swapped(self) -> None:
+        """An undo or redo changed what a row holds (a step pattern's spans keep what they found): write it down."""
         with self.lock:
             self._save()
-
-    @staticmethod
-    def _spans_back(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """What takes the step-pattern changes of `entries` (oldest first, all in effect) back as one act: their
-        spans in the order an undo of each in turn would put them back, each span once, with the state the
-        oldest change of it found. A span keeps the place of its last turn in that order, so a clip that was
-        made longer is taken away before the shorter one is put back."""
-        turn = [s for e in reversed(entries) for s in reversed(e.get("spans") or [])]
-        last = {(s["track"], s["bar"], s["bars"]): i for i, s in enumerate(turn)}
-        back: list[dict[str, Any]] = json.loads(json.dumps([turn[i] for i in sorted(last.values())]))
-        return back
 
     def value(self, key: str) -> list[Any] | None:
         """[shown, raw] of a control as the desk last saw it."""
@@ -985,10 +870,12 @@ class History:
             self.changes.append(self._changes_of(e))
         return self._writes(e["moves"], "to"), e
 
-    def back(self, entry_id: int, who: protocol.Who | str = protocol.DEFAULT_WHO) -> tuple[list[list[Any]], Any]:
+    def back(
+        self, entry_id: int, who: protocol.Who | str, parts: Sequence[Part]
+    ) -> tuple[list[list[Any]], Entry | None]:
         """Every control back to where it was just before the entry `entry_id` (a step still in effect), as one
-        undoable entry: that step and every later one are taken back together. KeyError when there is no such
-        step, or it is undone already."""
+        undoable entry: that step and every later one are taken back together. What those rows hold besides values
+        goes back by its `parts` (zpkt.app.undo.PARTS). KeyError when there is no such step, or it is undone already."""
         with self.lock:
             at = next(
                 (i for i, e in enumerate(self.entries[: self.pos]) if e["id"] == entry_id and e["k"] != "checkpoint"),
@@ -1006,12 +893,10 @@ class History:
                 for k, v in target.items()
                 if k in self.cur and not same(self.cur[k][1], v[1])
             ]
-            steps = [s for e in self.entries[at : self.pos] for s in e.get("devices", [])]
-            run = next((e["run"] for e in self.entries[at : self.pos] if (e.get("run") or [""])[0] == "fx"), None)
-            spans = self._spans_back(self.entries[at : self.pos])  # step patterns: put back by the caller (`swap`)
-            lanes = self._lanes_back(self.entries[at : self.pos])  # the collage: put back by the caller, too
-            line = self._line_back(self.entries[at : self.pos])  # the timeline's state: put back by the caller
-            if not moves and not steps and not spans and not lanes and not line:
+            rows = self.entries[at : self.pos]
+            steps = [s for e in rows for s in e.get("devices", [])]
+            held = {p.key: got for p in parts if (got := p.back(rows)) is not None}
+            if not moves and not steps and not held.keys() - {p.key for p in parts if p.follows}:
                 return [], None
             first = self.entries[at]
             named = (
@@ -1022,17 +907,10 @@ class History:
                 or first.get("words", "")
             )
             what = {"id": entry_id, "label": named, "key": first["moves"][0]["key"] if first["moves"] else ""}
-            entry: dict[str, Any] = {"k": "revert", "before": what, "moves": moves, "who": who}
+            entry: Entry = {"k": "revert", "before": what, "moves": moves, "who": who}
             if steps:
                 entry["devices"] = turned(steps)
-            if run:  # a lane's effect is among them: the collage page reads its lanes again
-                entry["run"] = list(run)
-            if spans:
-                entry["spans"] = spans
-            if lanes:
-                entry["lanes"] = lanes
-            if line:
-                entry["line"] = line
+            entry.update(held)
             return self._go(entry)
 
     # ---- what "changed" counts from --------------------------------------------------------------------------------

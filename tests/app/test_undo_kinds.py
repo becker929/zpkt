@@ -13,6 +13,7 @@ import soundfile as sf
 from tests.app.conftest import wait_for
 from zpkt.ableton_live import chain, steps
 from zpkt.ableton_live.testing.sets import add_collage
+from zpkt.app import history, undo
 from zpkt.app.bus import Command
 
 VOL = "Kick bus/volume"
@@ -156,3 +157,30 @@ def test_undo_and_going_back_both_name_a_device_that_is_not_there(song):
     with song.live.main_thread():
         song.track("Kick bus").delete_device(len(song.track("Kick bus").devices) - 1)
     assert ask(song, "history.back", {"entry": row})["notes"] == ['"Kick bus" has no "Saturator" to take off']
+
+
+def test_a_new_kind_of_change_is_one_part_and_every_way_back_has_it(song, monkeypatch):
+    """What zpkt.app.undo says a new kind needs: a row, a `Part` for the field that holds it, and its place in PARTS."""
+    lamp = {"now": "off"}
+
+    def back(rows):
+        mine = [e["lamp"] for e in rows if e.get("lamp")]
+        return {"from": mine[-1]["to"], "to": mine[0]["from"]} if mine else None
+
+    def put(desk, entry, forward):
+        lamp["now"] = entry["lamp"]["to" if forward else "from"]
+        return ["the lamp is hot"]
+
+    monkeypatch.setattr(undo, "PARTS", (*undo.PARTS, history.Part("lamp", back, put)))
+    ids = []
+    for was, now in (("off", "red"), ("red", "blue")):
+        lamp["now"] = now
+        ids.append(song.desk.history.keep("you", {"k": "lamp", "words": now, "lamp": {"from": was, "to": now}})["id"])
+    assert song.desk.history.view()["undo"]["words"] == "blue"
+    assert ask(song, "history.undo")["notes"] == ["the lamp is hot"] and lamp["now"] == "red"
+    ask(song, "history.redo")
+    assert lamp["now"] == "blue"
+    ask(song, "history.back", {"entry": ids[0]})
+    assert lamp["now"] == "off"
+    ask(song, "history.undo")
+    assert lamp["now"] == "blue"

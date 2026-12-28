@@ -36,13 +36,15 @@ from __future__ import annotations
 
 import contextlib
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from zpkt.ableton_live import steps as live_steps
 from zpkt.ableton_live.transport import LiveError
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
+from zpkt.app.history import Entry, Part
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk
@@ -376,14 +378,38 @@ def row(
     more: dict[str, Any] | None = None,
 ) -> int:
     """Write the History row of a change Live has made. `before` is, in the order they were changed, each span's
-    (bar, bars, what it held: None for a free span). Returns the entry's id."""
+    (bar, bars, what it held: None for a free span). `more` is kept in a new row as it is ("stays" for what undo
+    leaves, "kit", "to"). Returns the entry's id."""
     spans = [{"track": track, "bar": bar, "bars": bars, "state": state} for bar, bars, state in before]
-    entry = desk.history.steps_change(cmd.who, track, what, span[0], span[1], spans, count, more)
+    bar, bars = span
+
+    def grow(top: Entry) -> bool:
+        """An edit of the pattern the row on top is about joins it. The row's spans stay: they hold what was there
+        before the first edit of the run."""
+        if what != "edit" or top["k"] != "steps" or top.get("what") != "edit":
+            return False
+        if (top["track"], top["bar"], top["bars"]) != (track, bar, bars):
+            return False
+        top["count"] = int(top.get("count", 1)) + count
+        return True
+
+    about: Entry = {"k": "steps", "track": track, "what": what, "bar": bar, "bars": bars, "count": count}
+    entry = desk.history.keep(cmd.who, {**about, "spans": spans, **(more or {})}, grow)
     desk.push(desk.history.view())
     return int(entry["id"])
 
 
-def swap(desk: Desk, entry: dict[str, Any], forward: bool) -> list[str]:
+def spans_back(rows: Sequence[Entry]) -> list[dict[str, Any]] | None:
+    """What takes the step-pattern changes of `rows` (oldest first, all in effect) back as one act: their spans in the
+    order an undo of each in turn would put them back, each span once, with the state the oldest change of it found.
+    A span keeps the place of its last turn in that order, so a clip that was made longer is taken away before the
+    shorter one is put back."""
+    turn = [s for e in reversed(rows) for s in reversed(e.get("spans") or [])]
+    last = {(s["track"], s["bar"], s["bars"]): i for i, s in enumerate(turn)}
+    return deepcopy([turn[i] for i in sorted(last.values())]) or None
+
+
+def swap(desk: Desk, entry: Entry, forward: bool) -> list[str]:
     """Undo (`forward` false) or redo a History entry's step patterns: each span gets the state the entry keeps
     for it, and the entry keeps what the span held instead, so the next swap goes the other way. Undo takes the
     spans last one first. A span that cannot be put back (clips are in the way now, the track is gone) is left as
@@ -416,10 +442,13 @@ def swap(desk: Desk, entry: dict[str, Any], forward: bool) -> list[str]:
         was = did["was"]
         span["state"] = None if was is None else held(was["notes"], was["name"])
         touched.setdefault(track, []).extend([bar, bar + bars])
-    desk.history.steps_swapped(entry)
+    desk.history.swapped()
     for track, edges in touched.items():
         edited(desk, (track, min(edges), max(edges) - min(edges)), "undo")
     return notes
+
+
+SPANS = Part("spans", spans_back, swap)
 
 
 # ---- the loop ------------------------------------------------------------------------------------------------------
