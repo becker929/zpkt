@@ -19,7 +19,7 @@ are libraries and never open one.
 | The song in Live: tracks, arrangement clips, locators | `/app/` Song tab | The Song |
 | A new song, save, save as, open another | a tap on the song's name in the Hear bar | Songs |
 | The tempo and the key (Live 12's root and scale) | a tap on the tempo in the Song tab's ruler | Songs |
-| A mixer for a song of its own: every track's volume and Main | Mixer on an empty Desk (`surface.mixer`) | Songs |
+| A mixer for a song of its own: every track's volume and Main | Mixer on an empty Desk (`page.mixer`) | Songs |
 | A drum pattern on 16 pads, painted along its track | `/app/` Song tab: Steps and Paint | Steps |
 | An audio collage: tray sounds placed, moved, sliced, faded and given effects on lanes by role | `/app/` Song tab: Collage | Collage |
 | Chat with Claude and Gemini | `/app/ask/` | Ask |
@@ -540,17 +540,18 @@ the pager with the app behind it, and `tests/app/test_midi_steps.py` the adapter
 
 ## Pages
 
-**The word.** To the person these are **surfaces** ("Surfaces", "surface 3 / 15", "made a surface"): that is the
-only word the pages of the app and the agent's answers use (Anthony, 26 November 2026). "Page" stays the technical
-term: in the code, the commands (`page.make`, `page.organize`), the files, the addresses (`#page=<id>`) and these
-docs. "MiniLab page" is the controller's own paging and keeps its name where it must be said.
+**The word.** A set of up to 24 controls is a **page** everywhere: on the app's screens ("Pages", "page 3 / 15"), in the
+agent's answers ("made a page"), in the commands (`page.make`, `page.organize`), the files, the addresses
+(`#page=<id>`) and these docs (Anthony, 28 December 2026). From 26 November the screens said "surface". That word is
+left only in saved files and the old desk's routes ([docs/words.md](../../../docs/words.md)). "MiniLab page" is the
+controller's own paging and keeps its name where it must be said.
 
 A Page is what an agent writes for "I want to change this": groups of controls with a role and a weight, and no pixels
 (`zpkt.ableton_live.page`). One renderer draws it, and the same spec gives the MiniLab its assignment.
 
 **Every page of controls is one panel, and the panel is a map of the MiniLab 3** (Anthony's rule, 25 November 2026:
 controller pages look like the controller). One renderer draws them all: a saved Page, the mix desk's own MiniLab
-pages (`contrib/mixdesk/desk.json`) and a made surface.
+pages (`contrib/mixdesk/desk.json`) and a page made from a sentence.
 
 - **Monitor is a tab** (26 November 2026; `#monitor`, `renderMonitor`): the live meter's bands drawn as a curve, 20 Hz
   to 20 kHz. While the song plays the page keeps a running mean (in power, about the last 40 meter messages) for
@@ -583,8 +584,8 @@ pages (`contrib/mixdesk/desk.json`) and a made surface.
   the mix now, B the pinned mix, C the reference. History has a B key on each checkpoint (`monitor.pin` with `name`)
   that chooses it as the pinned mix; until one is chosen B is the mix as the desk first saw it.
 - **Labels are for a phone** (26 November 2026). A group's caption is written once over its run of slots, without
-  what every group of the panel starts with ("Before fuzz: "). The page's head is the surface's title and nothing
-  else: no readout of the control in hand, no caption, no "on MiniLab" chip, no count of surfaces ("Loading" shows
+  what every group of the panel starts with ("Before fuzz: "). The page's head is its title and nothing
+  else: no readout of the control in hand, no caption, no "on MiniLab" chip, no count of pages ("Loading" shows
   there while a page is on its way). A switch in the pager (`#viewsw`, kept in `localStorage` as `zpkt.view`) shows the same slots as
   a **list**: a row per mapped knob and fader with its number on the controller, its group and name in full and its
   value, moved sideways; unmapped slots are left out and the pads stay keys. The map is the default. Where the
@@ -597,7 +598,7 @@ pages (`contrib/mixdesk/desk.json`) and a made surface.
   the title, the paging row and the whole map are on screen at every size from 360 x 640 up. The map takes the
   height that is left and its controls give way down to 44 px (`controls.css`); the page measures it (`fitPanel`)
   and, when the comfortable sizes do not fit, puts labels on one line (`.tight`). Where a folded map still does not
-  fit (a phone), the rows and blocks with nothing mapped are left out (`.lean`), so a surface's knobs, pads and
+  fit (a phone), the rows and blocks with nothing mapped are left out (`.lean`), so a page's knobs, pads and
   faders share one screen whenever they can. Only if that does not fit either it shows one face at a time: the
   knobs over pads 1 to 4, or the faders over pads 5 to 8, with a
   two-key switch in the paging row. A page with compare states opens on the face with its pads.
@@ -608,26 +609,26 @@ pages (`contrib/mixdesk/desk.json`) and a made surface.
 - **The Song fits too.** Its lanes take the height that is left and give way down to 14 px each; past that they
   show a part at a time ("1–6 / 15") with the ruler over every part (`fitSong`).
 - **The organizer** (the list key in the paging row and over the side list) is a sheet with two lists, Desk and
-  Archived, paged to its height. A row is a surface: its thumbnail (the MiniLab's map, small, the mapped slots of
+  Archived, paged to its height. A row is a page: its thumbnail (the MiniLab's map, small, the mapped slots of
   its first MiniLab page lit, its pad number on the corner), its name, and on the Desk list earlier and later
   keys. The thumbnail is also the handle: dragged, the row follows, the place it would land is marked, and letting
   go moves it there (`move` with `to`). A tap on the name shows what can be done with that one: Rename (a field in
-  the row), Archive; in the archive Restore and, for a made surface, Delete, which first turns the row into the
+  the row), Archive; in the archive Restore and, for a made page, Delete, which first turns the row into the
   confirm (its map, its name, Delete). Archive all and Restore all are over the lists. Every action is one
   `page.organize` command. `tests/app/test_organize_page.py` checks it in WebKit.
 - **An empty desk** (every page archived) is a state, not a fault: the map is drawn with all 20 slots quiet and
-  the title row holds the one way to a surface, a key that goes to Ask. The transport, History and the Song go on
+  the title row holds the one way to a page, a key that goes to Ask. The transport, History and the Song go on
   working.
 - **A wide window** (Anthony, 27 November 2026: "It's all too spread out and empty in desktop now"). From 1100 px
-  the app is one console in the middle of the window: it stops growing at 1480 px, the surface is drawn larger
+  the app is one console in the middle of the window: it stops growing at 1480 px, the page is drawn larger
   (`controls.css`, from 700 px of height) and stands in the middle of its column. With a mouse (`hover:hover` and
-  `pointer:fine`) the list of surfaces and History are low rows, 30 to 32 px, so more of each is on screen; touch
-  at that width keeps the 44 px keys. A surface chosen in the left bar while Song, Monitor or Ask shows brings up
+  `pointer:fine`) the list of pages and History are low rows, 30 to 32 px, so more of each is on screen; touch
+  at that width keeps the 44 px keys. A page chosen in the left bar while Song, Monitor or Ask shows brings up
   the Desk. In Ask the text box has the whole row with the send key; the agent and the attach keys are a low row
   under it, on a phone too (`ask/zpkt/dense.css`).
 - **The paging row** (under 1100 px; wider, the list of Pages is the side column) is the last row of the Desk:
   the page before, "13 / 15", the page after, and the face switch. One step is one MiniLab page, and the count is
-  of MiniLab pages: a surface that takes two is two steps under one title, and has no buttons of its own.
+  of MiniLab pages: a page that takes two is two steps under one title, and has no buttons of its own.
   `tests/app/test_zero_scroll.py` checks all of it at six sizes.
 - **A mapped slot is a live control.** A pad is a key. A knob or a fader is dragged up and down. The drag is
   relative: the control moves from where it is, never jumps to the pointer, and 200 px take it across its range.
@@ -667,14 +668,14 @@ pages (`contrib/mixdesk/desk.json`) and a made surface.
   checks it. The command goes to `POST /api/agent/command`, so the app stamps it `who=agent`; an agent can make pages
   but cannot move Live without approval.
 - The linter is the gate. A rejected spec answers 422 with the reasons, nothing is saved, and the agent repairs it.
-- A good one is saved as `<sets_dir>/pages/<set>/<id>.json` and as one made surface per MiniLab page, so the pager in
+- A good one is saved as `<sets_dir>/pages/<set>/<id>.json` and as one file in `surfaces/` per MiniLab page, so the pager in
   Live and the old desk take it too. The commands are `page.make`, `page.lint`, `page.layout`, `page.list`,
   `page.organize` (rename, reorder, move, archive, restore, `archive_all`, `restore_all`, or delete an archived
   made page; it writes `_organize.json` and reloads the pager, keeping the armed page where it can; a move, so the
   person's act and never an agent's; an empty desk is allowed; a deleted page's files go to "removed" folders)
   and `page.open` (open a saved page by id);
   `GET /api/pages` lists the saved pages and `GET /api/organize` lists every page unit (active and archived).
-- "Make a surface" on the old desk calls `page.make`: it now asks Claude for a Page. An answer in the old slot form
+- "Make a page" on the old desk calls `page.make`: it now asks Claude for a Page. An answer in the old slot form
   is still accepted.
 - `/app/` draws a saved Page from `page.layout` (the rules are `zpkt.ableton_live.page_layout`). Its `panels` list has one
   panel per MiniLab page, each with all 20 slots in the hardware's order; a slot names its control (`ref`), group
@@ -717,7 +718,7 @@ Listen is on. This is how alternatives are tried; there is no other feature for 
   With the MIDI adapter the map sends `page.compare` itself and the LEDs are SysEx. Tested on the fake controller
   only: whether the pad's light shows on the real MiniLab 3 is not known.
 - **An agent** makes such a page with `make_page`, and changes one it made by sending the whole spec again with its
-  `id`: the saved page is written over, and where it is on the desk it is redrawn in place (the surfaces keep their
+  `id`: the saved page is written over, and where it is on the desk it is redrawn in place (the MiniLab pages keep their
   files and their place, the pager loads once, the desk stays on the page it was on). No value of the mix moves and
   no History row is written: `page.compare` is a move, so an agent cannot press. `desk.state` says, for each such
   page on the desk, its states and which is on.
@@ -765,7 +766,7 @@ the songs the app knows, newest first, each with Open. They are `song.save`, `so
 - Every command saves the song in front first (when it is a file in `sets_dir`), so Live never asks about unsaved
   changes. New is File > New Live Set, then Save As under the new name. Live will not reload the set it has open, so
   Open on the song in front only moves the desk onto it.
-- **The desk follows the song** (`Desk.use_song`): History, checkpoints, surfaces, Pages and the change stream are
+- **The desk follows the song** (`Desk.use_song`): History, checkpoints, Pages and the change stream are
   the new song's, the wrong-set guard is held to it, the pager loads again, and the page is told (`{"t": "song"}`)
   and reloads the desk. A song that is not a desk song gets none of desk.json's pages, and its own references (below).
 - The app starts on `songs.json`'s current song, or on `sources.json`'s set when there is none.
@@ -1153,7 +1154,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   tools (`change_live` too) and reading files only (`--permission-mode dontAsk`, `--allowedTools mcp__zpkt,Read,Glob,Grep`,
   `--disallowedTools Bash,Edit,Write,NotebookEdit,EnterPlanMode,ExitPlanMode`, `--strict-mcp-config`; never plan
   mode: there it described a page instead of making it). `/app/ask/?dev=1` shows a mode menu (remembered on the
-  device; `?dev=0` hides it again): "Full", "Surfaces" (`build`), "Ask first" (Gemini asks on the page before an
+  device; `?dev=0` hides it again): "Full", "Pages" (`build`), "Ask first" (Gemini asks on the page before an
   edit or a command), and under "Developer", "Edit files" and "No checks". The table is in `ask/engines.py`.
 - **Paging.** `GET /app/ask/api/sessions/<id>/events?turns=20` gives the last 20 turns, `first`, `next` and `more`.
   Add `&before=<first>` for the turns before. Follow new events with the stream from `next`.

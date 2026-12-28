@@ -1,6 +1,7 @@
-"""Surfaces made on request: a page of MiniLab controls (and macros) from a sentence, kept with the project.
+"""Pages made on request: MiniLab controls (and macros) from a sentence, kept with the project. A page's file here is
+called a surface, as its folder is (docs/words.md).
 
-The page's "Make a surface" sends what Anthony typed. `make` reads what the set holds (every track's mixer and
+The page's "Make a page" sends what Anthony typed. `make` reads what the set holds (every track's mixer and
 devices, with what each parameter shows now and at its ends), asks Claude for one page as JSON, checks every control
 against the set (what is not there is dropped and said so), and saves it as
 <sets_dir>/surfaces/<set>/<name>.json. Every file there is a page of the desk after desk.json's own.
@@ -372,7 +373,7 @@ def validate(surface: dict[str, Any], inv: Inventory, taken: list[str]) -> dict[
         controls[slot] = base
     if not controls:
         raise SurfaceError("nothing in the answer matched the set: " + " ".join(notes)[:300])
-    name = re.sub(r"[^A-Za-z0-9 ._+&-]", "", str(surface.get("name", "")))[:24].strip() or "Surface"
+    name = re.sub(r"[^A-Za-z0-9 ._+&-]", "", str(surface.get("name", "")))[:24].strip() or "Page"
     base_name, n = name, 2
     while name.lower() in [t.lower() for t in taken]:
         name, n = f"{base_name} {n}", n + 1
@@ -393,11 +394,11 @@ def save(surface: dict[str, Any], set_name: str, prompt: str, directory: Path | 
 def remove(set_name: str, file: str, directory: Path | None = None) -> Path:
     """Move a surface's file to the folder's "removed" folder (nothing is deleted)."""
     if "/" in file or not file.endswith(".json"):
-        raise SurfaceError("bad surface file")
+        raise SurfaceError("bad page file")
     d = directory or folder(set_name)
     src = d / file
     if not src.exists():
-        raise SurfaceError(f"no surface {file}")
+        raise SurfaceError(f"no page {file}")
     gone = d / "removed"
     gone.mkdir(exist_ok=True)
     dst = gone / f"{time.strftime('%Y%m%d-%H%M%S')}-{file}"

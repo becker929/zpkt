@@ -79,7 +79,7 @@
 {"kind": "key.get", "who": "you", "args": {}}
 {"kind": "key.set", "who": "you", "args": {"root": 9, "scale": "Minor"}}
 {"kind": "live.change", "who": "you", "args": {"why": "mine", "steps": [{"set": "Kick bus/volume", "to": 0.45}]}}
-{"kind": "surface.mixer", "who": "you", "args": {}}
+{"kind": "page.mixer", "who": "you", "args": {}}
 {"kind": "state.read", "who": "agent", "args": {}}
 {"kind": "monitor.pin", "who": "you", "args": {}}
 {"kind": "steps.new_track", "who": "you", "args": {"name": "Drums", "kit": "909 Core Kit"}}

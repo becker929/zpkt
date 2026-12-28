@@ -181,7 +181,7 @@ class MeterMessage(TypedDict):
 
 
 class SurfaceMessage(TypedDict):
-    """How the "Make a surface" job is going."""
+    """How the "Make a page" job is going."""
 
     t: Literal["surface"]
     status: Literal["working", "done", "error"]

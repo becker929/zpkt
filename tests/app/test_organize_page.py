@@ -1,4 +1,4 @@
-"""The Surfaces organizer on the Desk in WebKit: every surface a row with its small MiniLab map, reorder by the
+"""The organizer of pages on the Desk in WebKit: every page a row with its small MiniLab map, reorder by the
 earlier and later keys and by dragging the map, rename, archive and restore, archive all, delete from the archive
 with a confirm that shows the surface; paged, never scrolled. Skipped when playwright or its WebKit is missing."""
 

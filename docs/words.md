@@ -1,0 +1,15 @@
+# The words zpkt uses
+
+One word for one thing, on the screens, in the commands and in the docs. Anthony chose these on 28 December 2026.
+`tests/test_words.py` checks that no screen and no help text goes back to an old word.
+
+| Word | What it means | The old word |
+|---|---|---|
+| **page** | A set of up to 24 controls, on the app's Desk and on the MiniLab. | surface |
+
+An old command still works. It is the same command under its old name, and the help no longer lists it.
+
+An old word stays where changing it would break something that is already saved:
+
+- **surface**: the folder `<sets_dir>/surfaces/`, the files in it, and the old desk's routes (`/api/surface/...`).
+  The code that reads those files keeps the word too (`zpkt.app.surfaces`).

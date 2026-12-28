@@ -1,4 +1,4 @@
-"""The song's key (key.get, key.set) and a Mixer surface for a song of its own (surface.mixer), from the persona
+"""The song's key (key.get, key.set) and a Mixer page for a song of its own (page.mixer), from the persona
 walkthrough of 27 November 2026: "no key control on the Song tab" and "No mixer in the app, only Ask"."""
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ def test_the_key_is_read_and_set_in_live(rig):
 
 
 def test_the_mixer_is_every_tracks_volume_and_mains(rig):
-    code, got = rig.command("surface.mixer")
+    code, got = rig.command("page.mixer")
     assert code == 200 and got["ok"] and got["title"] == "Mixer", got
     tracks = [t.name for t in rig.live.song.tracks] + [t.name for t in rig.live.song.return_tracks]
     want = [n for n in tracks if not n.casefold().startswith("mon ")][:23]

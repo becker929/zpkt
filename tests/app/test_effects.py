@@ -53,8 +53,8 @@ MAKES = {
     "page.draft",
     "line.apply",
     "page.make",
+    "page.mixer",
     "surface.make",
-    "surface.mixer",
     "surface.save",
 }
 MOVES = {

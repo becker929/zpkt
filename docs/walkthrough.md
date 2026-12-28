@@ -390,9 +390,9 @@ control, then Revert these.
 You should see: the moved controls lit, with what they were; the page tabs count them. Revert puts each back as one
 undoable step. Whole mix first saves a `before-revert-…` checkpoint, then puts everything back.
 
-**64. [gui] Make a surface.**
-Claude must be signed in on the Mac (`claude`, then `/login`). Go to the last page, ＋ Make a surface. Type
-"kick drive and hats air on two knobs" and press Make surface.
+**64. [gui] Make a page.**
+Claude must be signed in on the Mac (`claude`, then `/login`). Go to the last page, ＋ Make a page. Type
+"kick drive and hats air on two knobs" and press Make page.
 You should see: within a minute a new page, armed on the MiniLab. Its tiles name real controls; anything not in the
 set is listed as dropped. Its file in `~/Music/zpkt/sets/surfaces/HW002_121_pp_finish/` has `"schema": 1`. A macro
 knob moves its parameters together. Press Remove: the file moves to `removed/`.
@@ -640,7 +640,7 @@ The agent fills this first, with a note per failure. Then Anthony does the [you]
 | 57–59 | MiniLab: pages, pickup, knobs, switches | Anthony |
 | 60 | Monitor A / B / W / C (agent switches; Anthony listens) | Agent part pass: each slot solos its own monitor track, C seeks to the drop, W clears all solos, level-match gains are set. Listening: Anthony |
 | 61–63 | History, undo, checkpoints, revert | Pass, with the moves made in Live (the page has no knob input). Desk checkpoints are always filed under HW002_121_pp_finish, even on the copy; moves made by scripts are stamped `you` |
-| 64 | Make a surface | Pass: made in 11 s, schema 1, real controls, armed, removed. Turning its macro knob is Anthony's (MiniLab) |
+| 64 | Make a page | Pass: made in 11 s, schema 1, real controls, armed, removed. Turning its macro knob is Anthony's (MiniLab) |
 | 65, 67 | Live meter | Pass (31 bands while playing). Whether the curve sits on the renders' scale was not checked by eye |
 | 68–70 | Recipe show and apply, analyze | Pass (apply 54 s; analysis.json byte-identical) |
 | 71 | Render each way on the finishing set (optional) | Anthony, if he wants |

@@ -173,21 +173,21 @@ Live in the browser. It makes and changes no sound: the stream is Live's own out
   timing. `listen.py make --debug` writes a build that also reports what its objects say on UDP 8991 and takes
   `/click` (one full-scale sample into the stream, never into Live's output), which is how the delay was measured.
 
-## Make a surface
+## Make a page
 
-The last page on the left, **＋ Make a surface**: say what you want under your hands and press Make surface.
+The last page on the left, **＋ Make a page**: say what you want under your hands and press Make page.
 `surfaces.py` reads what the set holds (every track's mixer and devices, with what each parameter shows now and at
 its ends: the pager's `inventory`), asks Claude for one page as JSON (the Claude Code CLI, headless, no tools), checks
 every control against the set (what is not there is dropped and said so) and saves it as
 `<sets_dir>/surfaces/<set>/<name>.json`, with the request. The pager is reloaded with it and its page armed. Every
 file in that folder is a page of the desk after desk.json's own; **Remove** moves a file to `removed/`. A surface
 file names its version (`"schema": 1`; a file without one is version 1), and keys a later version adds are kept
-when the desk reads or writes it.
+when the desk reads or writes it. The file and its folder keep the old word, surface ([docs/words.md](../../docs/words.md)).
 
 A control can be a **macro**: one knob or fader moving several parameters together, each from its "from" to its "to"
 (written as Live shows them: "200 Hz", "-6 dB") as the control goes from 0 to 1. The history keeps the parameters a
 macro moves, as one step, so undo puts each back exactly. `POST /api/surface/save {"surface": {...}}` saves a
-ready-made surface through the same checks.
+ready-made page through the same checks.
 
 Claude must be signed in on this Mac for the CLI: `claude`, then `/login` (or a token in `HARNESS_OAUTH` / the
 harness's Keychain item). When it is not, the page says so.

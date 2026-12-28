@@ -287,8 +287,8 @@ def key_set(desk: Desk, cmd: Command) -> Reply:
 MIXER_GROUP = 6  # zpkt.ableton_live.page.MAX_IN_GROUP
 
 
-def surface_mixer(desk: Desk, cmd: Command) -> Reply:
-    """A surface with every track's volume and Main's, made from the song as it is: the mixer a song of its own has
+def page_mixer(desk: Desk, cmd: Command) -> Reply:
+    """A page with every track's volume and Main's, made from the song as it is: the mixer a song of its own has
     none of (the desk's own sets have theirs in desk.json). At most 23 tracks, then Main."""
     names = [
         str(n) for n in desk.conn.run("result = [t.name for t in song.tracks] + [t.name for t in song.return_tracks]")
@@ -396,7 +396,7 @@ def pager_restart(desk: Desk, cmd: Command) -> Reply:
 def surface_make(desk: Desk, cmd: Command) -> Reply:
     text = _str(cmd.args, "text", "").strip()
     if not text:
-        return 400, {"error": "say what the surface is for"}
+        return 400, {"error": "say what the page is for"}
     threading.Thread(target=desk.make_surface, args=(text[:2000],), daemon=True).start()
     return OK
 
@@ -605,7 +605,7 @@ COMMANDS: dict[str, tuple[Handler, bool]] = {
     "tempo.scale": (tempo_scale, True),
     "key.get": (key_get, True),
     "key.set": (key_set, True),
-    "surface.mixer": (surface_mixer, True),
+    "page.mixer": (page_mixer, True),
     "transport": (transport, True),
     "monitor.choose": (monitor_choose, True),
     "monitor.hear": (monitor_hear, True),

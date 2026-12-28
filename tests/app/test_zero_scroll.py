@@ -114,7 +114,7 @@ def test_the_paging_row_steps_through_the_pages(browser, rig):
     assert pg.locator("#pagename").inner_text() == "Everything at once"
     prev.click()
     pg.wait_for_function(f"window.zpkt.S.state.page === {pages - 2} && !window.zpkt.S.pend")
-    assert "Previous surface: " in prev.get_attribute("aria-label")
+    assert "Previous page: " in prev.get_attribute("aria-label")
     name = prev.get_attribute("aria-label").split(": ", 1)[1]
     prev.click()  # the surface before
     pg.wait_for_function(f"document.querySelector('#pagename').textContent === {name!r} && !window.zpkt.S.pend")
@@ -231,7 +231,7 @@ def test_a_short_arrangement_shows_every_lane_with_no_paging(browser, rig):
 
 
 @pytest.mark.parametrize(("width", "height"), [(360, 640), (1200, 800)])
-def test_an_empty_desk_is_the_quiet_map_and_one_way_to_a_surface(browser, rig, width, height):
+def test_an_empty_desk_is_the_quiet_map_and_one_way_to_a_page(browser, rig, width, height):
     pg = browser.new_page(viewport={"width": width, "height": height})
     errors: list[str] = []
     pg.on("pageerror", lambda e: errors.append(str(e)))

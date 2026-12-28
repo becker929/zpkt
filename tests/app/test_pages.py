@@ -1,4 +1,4 @@
-"""Making pages through the app: the gate, the bus, the desk and the old "Make a surface" route (FakeLive only)."""
+"""Making pages through the app: the gate, the bus, the desk and the old "Make a page" route (FakeLive only)."""
 
 from __future__ import annotations
 
