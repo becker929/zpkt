@@ -15,6 +15,7 @@ import ctypes
 import ctypes.util
 from collections.abc import Sequence
 from ctypes import CFUNCTYPE, POINTER, Structure, c_char, c_char_p, c_double, c_float, c_int32, c_ssize_t, c_void_p
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -160,6 +161,12 @@ def _entry(bundle: Path) -> int:
         if address:
             return int(address)
     raise Vst2Error(f"{bundle} has no VST2 entry point")
+
+
+def blocks(total: int, block: int, first: int = 0) -> list[tuple[int, int]]:
+    """The blocks a run of `total` frames is cut into, as (start, length): `first` frames, then whole blocks."""
+    edges = [0, *range(first if 0 < first < block else block, total, block), total]
+    return [(a, b - a) for a, b in pairwise(edges) if b > a]
 
 
 class Vst2:
@@ -334,11 +341,16 @@ class Vst2:
         start_beat: float = 0.0,
         sidechain: np.ndarray | None = None,
         playing: bool = True,
+        changes: Sequence[tuple[int, int, float]] = (),
+        first: int = 0,
     ) -> np.ndarray:
         """Run `audio` (channels, frames) through the plug-in, or `frames` of silence into an instrument.
 
         `midi` is (frame from the start, bytes), in order. `start_beat` is the song position of the first frame,
-        in quarter notes: every block is told its own position and the tempo. `sidechain` feeds inputs 3 and 4 of
+        in quarter notes: every block is told its own position and the tempo. `changes` is (frame from the start, the
+        parameter's number, its new value from 0 to 1), in order: each is set before the block that holds its frame
+        (a VST2 parameter has no place inside a block). `first` makes the first block that short, so the blocks
+        after it begin where another host's would. `sidechain` feeds inputs 3 and 4 of
         a plug-in that has them. The answer has the plug-in's own number of outputs.
         """
         if audio is None:
@@ -354,9 +366,10 @@ class Vst2:
         per_frame = tempo / 60.0 / self.rate
         queue = sorted(midi, key=lambda m: m[0])
         at = 0
+        moved = sorted(changes, key=lambda c: c[0])
+        move_at = 0
         fx = self.fx.contents
-        for start in range(0, total, self.block):
-            n = min(self.block, total - start)
+        for start, n in blocks(total, self.block, first):
             self._in[:, :] = 0.0
             for ch in range(min(self.inputs, 2)):
                 self._in[ch, :n] = audio[min(ch, audio.shape[0] - 1), start : start + n]
@@ -372,6 +385,9 @@ class Vst2:
                 at += 1
             if block_events:
                 self._send(block_events)
+            while move_at < len(moved) and moved[move_at][0] < start + n:
+                fx.setParameter(self.fx, int(moved[move_at][1]), float(moved[move_at][2]))
+                move_at += 1
             fx.processReplacing(self.fx, self._in_ptrs, self._out_ptrs, n)
             out[:, start : start + n] = self._out[: self.outputs, :n]
         return out

@@ -18,7 +18,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import drumrack, native
+from zpkt.daw import drumrack, host, native
 from zpkt.daw.model import MAIN_ID, Project, sha
 
 TRACK_KINDS = {"AudioTrack": "audio", "MidiTrack": "midi", "GroupTrack": "group", "ReturnTrack": "return"}
@@ -173,13 +173,18 @@ def _moves(dev: ET.Element, automated: dict[str, list[list[Any]]]) -> list[dict[
             at = parents[at]
         path = "/".join(reversed(tags))
         jumps = all(p[2] != "FloatEvent" for p in points) or len({p[1] for p in points}) == 1
-        out.append(
-            {
-                "path": path if path and dev.findall(path) == [elem] else None,
-                "events": [p[:2] for p in points],
-                "step": jumps,
-            }
-        )
+        move: dict[str, Any] = {
+            "path": path if path and dev.findall(path) == [elem] else None,
+            "events": [p[:2] for p in points],
+            "step": jumps,
+        }
+        holder = parents.get(elem)
+        if elem.tag == "ParameterValue" and holder is not None and holder.tag == "PluginFloatParameter":
+            # A plug-in's parameter: its number (VST2) or id (VST3), and the scale the envelope's values are on
+            # (the plug-in's own: 0 to 1 for most, -1 to 1 or 0.2 to 5 for some VST3 ones).
+            move["param"] = int(_v(holder, "ParameterId", "-1"))
+            move["range"] = [_f(holder, "LastUserRange/First", 0.0), _f(holder, "LastUserRange/Last", 1.0)]
+        out.append(move)
     return out
 
 
@@ -208,7 +213,8 @@ def role_of(project: Project, device: dict[str, Any]) -> str:
 def _followed(out: dict[str, Any], dev: ET.Element, moves: list[dict[str, Any]], ours: bool) -> None:
     """What a device's envelopes do, for the engine: `switch` (the device's own switch as the song goes), `moves`
     (its other settings) and `followed` when the engine plays all of it (native.run_device, host.run_chain): a
-    plug-in with nothing but its switch drawn, a device of Live's in our version with what `native.follows` takes."""
+    plug-in with nothing but its switch drawn, or with envelopes on parameters that `host.follows` takes and no
+    switch; a device of Live's in our version with what `native.follows` takes."""
     # What the automation does is part of what the device is: a redrawn envelope is another sound.
     out["automation"] = moves
     out["print"] = sha((out["print"] + json.dumps(moves, sort_keys=True)).encode())
@@ -216,7 +222,8 @@ def _followed(out: dict[str, Any], dev: ET.Element, moves: list[dict[str, Any]],
     rest = [m for m in moves if m["path"] != "On"]
     if switch:
         out["on"] = True  # at some point of the song
-    if (not rest and (ours or out["kind"] != "live")) or (rest and ours and native.follows(dev, rest)):
+    hosted = out["kind"] in ("vst2", "vst3") and not switch and host.follows(out, rest)  # a plug-in's parameters
+    if (not rest and (ours or out["kind"] != "live")) or (rest and ((ours and native.follows(dev, rest)) or hosted)):
         out["followed"] = True
         if switch:
             out["switch"] = switch[0]["events"]

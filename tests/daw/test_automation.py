@@ -209,3 +209,105 @@ def test_an_envelope_that_never_moves_sets_the_value_and_is_gone() -> None:
     importer._settle(track)
     assert track.find("Gain/Manual").attrib["Value"] == "0.25"  # type: ignore[union-attr]
     assert set(importer._automated(track)) == {"2", "3"}  # the one that moves, and a plug-in's own (its state rules)
+
+
+PARAMS = Path(__file__).parent / "data" / "live_params.npz"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "v2_glide_44100", "v2_jump_44100", "v2_fast_44100", "v3_glide_44100", "lat_glide_44100_late",
+        "v2_glide_48000",
+    ],
+)  # fmt: skip
+def test_a_plug_in_is_told_its_parameter_as_live_tells_it(name: str) -> None:
+    """Six cases Live exported (28 December 2026, Live 12.4): a constant signal through ValhallaSupermassive (VST2
+    and VST3), whose dry level is the cosine of its Mix parameter at once, with an envelope on Mix: glides, jumps, a
+    glide of 19 ms, one behind a plug-in that delays the sound by 62 samples, one at 48 kHz. The fixture holds
+    every sample at which the level changed and the Mix it then stood for."""
+    from zpkt.daw import host
+
+    live = np.load(PARAMS)
+    case = json.loads(str(live["cases"]))[name]
+    events = [[BEFORE, case["points"][0][1]], *case["points"]]
+    steps = host.param_steps(events, 3 * case["rate"], case["rate"], TEMPO, 0.0, case["lag"])
+    assert steps[0][0] == 0 and abs(steps[0][1] - case["first"]) < 1e-6
+    assert [frame for frame, _value in steps[1:]] == list(live[f"{name}_frames"])
+    np.testing.assert_allclose([value for _frame, value in steps[1:]], live[f"{name}_values"], atol=1e-6)
+
+
+def test_a_plug_ins_envelopes_become_what_its_host_is_told() -> None:
+    from zpkt.daw import host, vst2, vst3
+
+    moves = [
+        {"param": 3, "events": [[BEFORE, 0.2], [1.0, 0.2], [1.0, 0.8]]},
+        {"param": 7, "events": [[BEFORE, 0.5], [0.5, 0.5], [2.0, 1.0]]},
+    ]
+    told = host.param_changes(moves, RATE, RATE, 120.0, 0.0)
+    assert told[:2] == [(0, 3, 0.2), (0, 7, 0.5)] and told == sorted(told, key=lambda change: change[0])
+    jump = next(frame for frame, param, value in told if param == 3 and value == 0.8)
+    assert jump == 22050 // 512 * 512  # from the start of the block the jump lies in
+    assert vst2.blocks(1300, 512) == [(0, 512), (512, 512), (1024, 276)]
+    assert vst2.blocks(1300, 512, 450) == [(0, 450), (450, 512), (962, 338)]  # behind 62 samples of delay
+    # What a VST3 processor reads the block's changes from: a queue a parameter, a point a value.
+    changes = vst3.Changes()
+    changes.load({48: [(0, 0.25)], 51: [(0, 0.5), (100, 0.75)]})
+    assert vst3._method(changes.ptr, 3, vst3.c_int32)() == 2
+    queue = vst3._method(changes.ptr, 4, vst3.c_void_p, vst3.c_int32)(1)
+    assert vst3._method(queue, 3, vst3.c_uint32)() == 51 and vst3._method(queue, 4, vst3.c_int32)() == 2
+    offset, value = vst3.c_int32(), vst3.c_double()
+    point = vst3._method(queue, 5, vst3.c_int32, vst3.c_int32, vst3.POINTER(vst3.c_int32), vst3.POINTER(vst3.c_double))
+    assert point(1, offset, value) == vst3.OK and (offset.value, value.value) == (100, 0.75)
+    changes.load({})
+    assert vst3._method(changes.ptr, 3, vst3.c_int32)() == 0
+
+
+def plug_in(name: str, kind: str = "vst2") -> tuple[ET.Element, dict[str, list[list[Any]]]]:
+    """A plug-in device as a set holds it, with envelopes on its switch (target 1), a parameter that is 0 to 1
+    (number 0, target 2), one on a scale of its own (number 3, target 3) and number 43 (target 4)."""
+
+    def parameter(number: int, target: int, low: float, high: float) -> str:
+        return (
+            f'<PluginFloatParameter Id="{number}"><ParameterName Value="p" /><ParameterId Value="{number}" />'
+            f'<ParameterValue>{manual(0.5)}<AutomationTarget Id="{target}" /></ParameterValue>'
+            f'<LastUserRange><First Value="{low}" /><Last Value="{high}" /></LastUserRange></PluginFloatParameter>'
+        )
+
+    info = (
+        f'<VstPluginInfo><PlugName Value="{name}" /><Path Value="/plug.vst" /></VstPluginInfo>'
+        if kind == "vst2"
+        else f'<Vst3PluginInfo><Name Value="{name}" /></Vst3PluginInfo>'
+    )
+    dev = ET.fromstring(
+        f'<PluginDevice><On>{manual(True)}<AutomationTarget Id="1" /></On><PluginDesc>{info}</PluginDesc>'
+        f"<ParameterList>{parameter(0, 2, 0, 1)}{parameter(3, 3, 0.2, 5)}{parameter(43, 4, 0, 1)}</ParameterList>"
+        "</PluginDevice>"
+    )
+    glide = [[BEFORE, 0.5, "FloatEvent"], [1.0, 0.5, "FloatEvent"], [3.0, 0.9, "FloatEvent"]]
+    return dev, {"1": [[BEFORE, True, "BoolEvent"], [2.0, False, "BoolEvent"]], "2": glide, "3": glide, "4": glide}
+
+
+def test_a_plug_ins_parameter_envelopes_are_followed_where_they_were_measured() -> None:
+    from zpkt.daw import host
+
+    dev, drawn = plug_in("ValhallaSupermassive")
+    moves = importer._moves(dev, {"2": drawn["2"]})
+    assert moves[0]["param"] == 0 and moves[0]["range"] == [0.0, 1.0] and moves[0]["path"] is None
+    base = {"kind": "vst2", "name": "ValhallaSupermassive", "print": "p", "automated": True, "on": True}
+    out = dict(base)
+    importer._followed(out, dev, moves, False)
+    assert (
+        out["followed"] and out["moves"] == moves and plan.hosted({**out, "path": "/plug.vst", "tag": "PluginDevice"})
+    )
+    both = dict(base)  # its own switch as well: the plug-in would have to stop and be told its values meanwhile
+    importer._followed(both, dev, importer._moves(dev, {"1": drawn["1"], "2": drawn["2"]}), False)
+    assert "followed" not in both
+    scaled = importer._moves(dev, {"3": drawn["3"]})  # 0.2 to 5: a VST2 has no way to say what that is from 0 to 1
+    assert scaled[0]["range"] == [0.2, 5.0] and not host.follows(base, scaled)
+    assert host.follows({**base, "kind": "vst3", "name": "kHs Transient Shaper"}, scaled)
+    # FlexVerb's Dry:Wet arrives when its main run loop turns: Live's own exports differ there.
+    late = importer._moves(dev, {"4": drawn["4"]})
+    assert not host.follows({**base, "name": "SSL Native FlexVerb"}, late)
+    assert host.follows({**base, "name": "SSL Native FlexVerb"}, moves)
+    assert not host.follows({**base, "name": "A plug-in nobody measured"}, moves)

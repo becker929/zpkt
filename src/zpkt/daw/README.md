@@ -152,10 +152,56 @@ lab tracks with an envelope each, `lab.automate`; the gains Live gave are in `te
 | a number of Utility (gain, width, balance) or EQ Eight (gain, frequency, Q, output) | a straight line between the points on the control's own scale (dB, square root, logarithm), smoothed over 4 ms; EQ Eight runs 5 ms late and gets new filters every 32 samples | -66 to -84 dB over the whole glide, at worst -49 dB in the 50 ms around a point |
 | the track's fader, balance and switch (the main's fader too) | the fader in dB down to -18 dB and by Live's own curve below (`native.FADER_DB`), the switch as a fade of 75 samples | -66 to -87 dB, the switch -155 dB |
 | a Drum Rack pad's switch | as a track's (not measured on a pad) | - |
+| a parameter of a hosted plug-in (VST2, VST3) | the plug-in is told a value once in a block of 512 samples, counted from the render's start: the envelope's last value inside the block. A glide is a staircase with a step every 200 samples from its first point | see below |
+
+A plug-in's parameter (28 December 2026, three labs of 31 cases at 44.1 and 48 kHz; Live's staircases are in
+`tests/daw/data/live_params.npz`). A set keeps the envelope's target in the device's `ParameterList`: a
+`PluginFloatParameter` with the parameter's number (VST2) or id (VST3) as `ParameterId` and the scale of the
+envelope's values as `LastUserRange` (`importer._moves` reads both into the move: `param`, `range`). What Live does
+with it (`host.param_steps`), read off ValhallaSupermassive, whose dry level follows its Mix at once:
+
+- One value a block of 512 samples, at 44.1 and at 48 kHz, the same for a VST2 and a VST3. A jump is heard from
+  the start of the block it lies in, up to 511 samples early.
+- A glide is no line. Its value steps 200 samples after its first point, 400 after and so on (to what the line is
+  there), and each block gets the last step inside it: every 512 samples the value moves by two or three steps.
+- The blocks are counted in the plug-in's own time. Behind a plug-in that delays the sound by 62 samples they
+  begin 62 samples earlier in the song (`Hosted.lag`, summed along the chain by `host.run_chain`).
+- The value the envelope starts with reaches the plug-in three blocks (1536 samples) before the first sample; until
+  then the plug-in has its saved state.
+- The line between two points is drawn from 0 to 1. A VST3 parameter's values are stored on the plug-in's own
+  scale (kHs Transient Shaper: -1 to 1, Speed 0.2 to 5 as a logarithm), which only its controller can turn into 0
+  to 1 (`Vst3.normalized`: the one thing the controller half is made for).
+
+| plug-in, parameter, envelope | the engine against Live, whole | worst 50 ms |
+|---|---|---|
+| ValhallaSupermassive VST2, Mix: glides, jumps, a 19 ms glide | -148, -183, -180 dB | -131 dB |
+| ValhallaSupermassive VST3, Mix: the same | -148, -290, -290 dB | -131 dB |
+| the VST2 behind Decapitator (62 samples late): glide, jumps | -149, -184 dB | -126 dB |
+| the VST2 and the VST3 at 48 kHz: glide, jumps | -147, -183 dB | -127 dB |
+| SSL FlexVerb VST2: Input Gain glide; Reverb Time jump; Size glide (on noise) | -141, -188, -180 dB | -118 dB |
+| kHs Transient Shaper VST3: Attack, Sustain, Speed glides (on noise bursts) | -284, -148, -281 dB | -137 dB |
+| Decapitator VST2, Drive glide (the plug-in alone is -98 dB) | -69 dB | -55 dB |
+
+Followed (`host.PARAMS`, `host.follows`): those four plug-ins' parameters that take a new value at once, and
+Decapitator's Drive. Not followed, and why:
+
+- SSL FlexVerb's Dry:Wet and Output Gain take a new value only when the plug-in's main run loop turns. Live cannot
+  repeat that itself: two tracks of one export are the same, two exports are -2 dB apart.
+- Decapitator's Tone and Output Trim: -54 dB or better from 300 ms on, but the first 300 ms after a starting
+  value that is not the saved one are not understood (-3 dB there).
+- A plug-in's parameters together with its own switch (the plug-in stops while off, and what it is told then is
+  not measured), a VST2 parameter on a scale other than 0 to 1, an Audio Unit, any plug-in not in `host.PARAMS`.
+  To add one: find the parameters that answer at once (set one in the host, run a block, compare; then let the run
+  loop turn and compare again), and null one envelope against a lab case (`{"track": ..., "index": ..., "state":
+  hex, "auto": {"ParameterList/PluginFloatParameter[@Id='0']/ParameterValue": points}}`).
+- Not measured: a render that starts inside a glide (the steps are counted from the glide's first point here), a
+  plug-in on a group whose tracks arrive late (only the delay inside its own chain is counted), and at 48 kHz
+  kHs Transient Shaper is -66 dB during a glide (exact before and after) and Decapitator played the envelope's
+  last value from the start in Live's own export.
 
 An envelope that never moves only sets the value (`importer._settle`). What the engine plays is `followed` on the
-device, with `switch` and `moves`; `moves` on a track is its mixer. Still Live's: a plug-in's parameters (a moving
-one makes the device Live's), a gliding number of any other device (the Compressor's included), sends, the tempo,
+device, with `switch` and `moves`; `moves` on a track is its mixer. Still Live's: a plug-in's parameters where
+the list above says so, a gliding number of any other device (the Compressor's included), sends, the tempo,
 a pad's volume, and envelopes inside clips. A plug-in that follows the song's clock (LFOTool) and is switched off
 for a while is given the song without that stretch, so its clock is that much behind afterwards.
 
@@ -384,7 +430,7 @@ The sound is the same to the last bit: all 28 files of the cache, before and aft
 | Kind | Host | Notes |
 |---|---|---|
 | VST2 | `vst2.py`, our own (ctypes) | state from the set's chunk or parameter list; tempo and position answered |
-| VST3 | `vst3.py`, our own (ctypes) | processor only; state from the set; notes and tempo given per block |
+| VST3 | `vst3.py`, our own (ctypes) | the processor; state from the set; notes, tempo and parameter changes given per block; the controller only to put a value on a parameter's scale |
 | Audio Unit | pedalboard | no transport; none of our sets use one yet |
 
 `host.py` runs a chain the way Live does. What we measured Live doing, and now do too:

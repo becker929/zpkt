@@ -37,7 +37,7 @@ from pathlib import Path
 
 import numpy as np
 
-from zpkt.daw.vst2 import _corefoundation
+from zpkt.daw.vst2 import _corefoundation, blocks
 
 OK, NO_INTERFACE = 0, -1
 AUDIO, EVENT, INPUT, OUTPUT = 0, 1, 0, 1
@@ -59,6 +59,9 @@ IID_PROCESSOR = _iid("42043F99-B7DA-453C-A569-E79D9AAEC33D")
 IID_STREAM = _iid("C3BF6EA2-3099-4752-9B6B-F9901EE33E9B")
 IID_EVENTS = _iid("3A2C4214-3463-49FE-B2C4-F397B9695A44")
 IID_HOST = _iid("58E595CC-DB2D-4969-8B6A-AF8C36A664E5")
+IID_CONTROLLER = _iid("DCD7BBE3-7742-448D-A874-AACC979C759E")
+IID_CHANGES = _iid("A4779663-0BB6-4A56-B443-84A8466FEB9D")
+IID_QUEUE = _iid("01263A18-ED07-4F6F-98C9-D3564686F9BA")
 AUDIO_CLASS = b"Audio Module Class"
 
 
@@ -267,6 +270,55 @@ class Events(HostObject):
         return 1
 
 
+class Queue(HostObject):
+    """One parameter's new values in a block: (frame within the block, value from 0 to 1)."""
+
+    def __init__(self) -> None:
+        self.param = 0
+        self.points: list[tuple[int, float]] = []
+        super().__init__(
+            [IID_QUEUE],
+            [
+                CFUNCTYPE(c_uint32, c_void_p)(lambda _this: self.param),
+                CFUNCTYPE(c_int32, c_void_p)(lambda _this: len(self.points)),
+                CFUNCTYPE(c_int32, c_void_p, c_int32, POINTER(c_int32), POINTER(c_double))(self._point),
+                CFUNCTYPE(c_int32, c_void_p, c_int32, c_double, POINTER(c_int32))(lambda _this, _at, _value, _index: 1),
+            ],
+        )
+
+    def _point(self, _this: int, index: int, offset: object, value: object) -> int:
+        if not 0 <= index < len(self.points):
+            return 1
+        offset[0], value[0] = self.points[index]  # type: ignore[index]
+        return OK
+
+
+class Changes(HostObject):
+    """The parameters that change in one block, a queue each. The queues are kept and filled again block by block."""
+
+    def __init__(self) -> None:
+        self.queues: list[Queue] = []
+        self.used = 0
+        super().__init__(
+            [IID_CHANGES],
+            [
+                CFUNCTYPE(c_int32, c_void_p)(lambda _this: self.used),
+                CFUNCTYPE(c_void_p, c_void_p, c_int32)(self._queue),
+                CFUNCTYPE(c_void_p, c_void_p, POINTER(c_uint32), POINTER(c_int32))(lambda _this, _id, _index: None),
+            ],
+        )
+
+    def _queue(self, _this: int, index: int) -> int | None:
+        return self.queues[index].ptr if 0 <= index < self.used else None
+
+    def load(self, points: dict[int, list[tuple[int, float]]]) -> None:
+        while len(self.queues) < len(points):
+            self.queues.append(Queue())
+        self.used = len(points)
+        for queue, (param, values) in zip(self.queues, points.items(), strict=False):
+            queue.param, queue.points = param, values
+
+
 class Host(HostObject):
     """What the plug-in is told about its host: a name, and that it makes no objects for it."""
 
@@ -350,6 +402,9 @@ class Vst3:
             (c for c in found if name and c[0] == name), found[0]
         )
         self.name, self.cid = pick
+        self._factory = factory
+        self.controller = 0  # the plug-in's other half, made only when a value has to be put on its scale
+        self._own_controller = False
         self.host = Host()
         made = c_void_p()
         create = _method(factory, 6, c_int32, c_char_p, c_char_p, POINTER(c_void_p))
@@ -388,6 +443,7 @@ class Vst3:
             self._activate(EVENT, INPUT, i, 1)
         self._buffers()
         self.events = Events()
+        self.changes = Changes()
         self.context = ProcessContext(sampleRate=float(rate), tempo=120.0, timeSigNumerator=4, timeSigDenominator=4)
         self._on = False
         self.resume()
@@ -439,6 +495,31 @@ class Vst3:
     def latency(self) -> int:
         return int(_method(self.processor, 6, c_uint32)())
 
+    def normalized(self, param: int, plain: float) -> float:
+        """A parameter's value on the plug-in's own scale (what a set keeps: seconds, a ratio, -1 to 1) as the
+        0 to 1 a processor is told. Only the plug-in's controller knows the scale (a logarithm, often), so this
+        makes the controller, once: the component itself where it is both halves, else the class it names."""
+        if not self.controller:
+            asked = c_void_p()
+            query = _method(self.component, 0, c_int32, c_char_p, POINTER(c_void_p))
+            if query(IID_CONTROLLER, ctypes.byref(asked)) == OK and asked.value:
+                self.controller = int(asked.value)
+            else:
+                cid = ctypes.create_string_buffer(16)
+                made = c_void_p()
+                create = _method(self._factory, 6, c_int32, c_char_p, c_char_p, POINTER(c_void_p))
+                if (
+                    _method(self.component, 5, c_int32, c_char_p)(cid) != OK
+                    or create(cid.raw, IID_CONTROLLER, ctypes.byref(made)) != OK
+                    or not made.value
+                ):
+                    raise Vst3Error(f"{self.name}: no controller to put a parameter's value on its scale")
+                self.controller = int(made.value)
+                self._own_controller = True
+                _method(self.controller, 3, c_int32, c_void_p)(self.host.ptr)
+        to_normalized = _method(self.controller, 13, c_double, c_uint32, c_double)
+        return float(to_normalized(param, float(plain)))
+
     def idle(self, seconds: float = 0.5) -> None:
         """Let the plug-in's main-thread work run (see zpkt.daw.vst2.Vst2.idle)."""
         cf = _corefoundation()
@@ -475,11 +556,15 @@ class Vst3:
         tempo: float = 120.0,
         start_beat: float = 0.0,
         playing: bool = True,
+        changes: Sequence[tuple[int, int, float]] = (),
+        first: int = 0,
     ) -> np.ndarray:
         """Run `audio` (channels, frames) through the plug-in, or `frames` of silence into an instrument.
 
         `notes` is (frame from the start, pitch, velocity 0 to 127, on or off), in order. `start_beat` is the song
-        position of the first frame in quarter notes. The answer is the first output bus, stereo.
+        position of the first frame in quarter notes. `changes` is (frame from the start, the parameter's id, its
+        new value from 0 to 1), in order: the plug-in is told each in the block that holds its frame. `first` makes
+        the first block that short (see zpkt.daw.vst2). The answer is the first output bus, stereo.
         """
         if audio is None:
             if frames is None:
@@ -494,6 +579,8 @@ class Vst3:
         per_frame = tempo / 60.0 / self.rate
         queue = sorted(notes, key=lambda n: (n[0], n[3]))
         at = 0
+        moved = sorted(changes, key=lambda c: c[0])
+        move_at = 0
         data = ProcessData(
             processMode=self.mode,
             sampleSize=SAMPLE32,
@@ -506,8 +593,7 @@ class Vst3:
         )
         main_in = self._in[0] if self.in_buses else None
         main_out = self._out[0]
-        for start in range(0, total, self.block):
-            n = min(self.block, total - start)
+        for start, n in blocks(total, self.block, first):
             if main_in is not None:
                 main_in[:, :] = 0.0
                 for ch in range(min(main_in.shape[0], 2)):
@@ -532,6 +618,13 @@ class Vst3:
                     event.body.off = NoteOff(channel=0, pitch=pitch, velocity=velocity / 127.0, noteId=-1, tuning=0.0)
                 self.events.events.append(event)
                 at += 1
+            points: dict[int, list[tuple[int, float]]] = {}
+            while move_at < len(moved) and moved[move_at][0] < start + n:
+                frame, param, value = moved[move_at]
+                points.setdefault(param, []).append((max(0, frame - start), float(value)))
+                move_at += 1
+            self.changes.load(points)
+            data.inputParameterChanges = self.changes.ptr if points else None
             data.numSamples = n
             if self._process(ctypes.byref(data)) != OK:
                 raise Vst3Error(f"{self.name}: process failed at frame {start}")
@@ -542,6 +635,11 @@ class Vst3:
     def close(self) -> None:
         if getattr(self, "component", 0):
             self.suspend()
+            if self.controller:
+                if self._own_controller:
+                    _method(self.controller, 4, c_int32)()  # terminate
+                _method(self.controller, 2, c_uint32)()
+                self.controller = 0
             _method(self.component, 4, c_int32)()  # terminate
             _method(self.processor, 2, c_uint32)()
             _method(self.component, 2, c_uint32)()
