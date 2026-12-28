@@ -14,6 +14,7 @@ The person's press on a pad is what moves the mix.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from zpkt.ableton_live import describe as describe_live
@@ -89,15 +90,15 @@ def state_read(desk: Desk, cmd: Command) -> Reply:
         "values": state["values"],
         "match": state["match"],
         "compare": app_pages.compare_view(desk),
-        "abilities": abilities_brief(desk),
+        "abilities": abilities_brief(desk.abilities),
         "steps": desk.steps_now(),  # what the step sequencer is editing now; None: nothing
     }
 
 
-def abilities_brief(desk: Desk) -> list[dict[str, Any]]:
+def abilities_brief(kept: abilities.Store) -> list[dict[str, Any]]:
     """The abilities an agent may run on its own, in short (zpkt.app.abilities): the tool to call, what it does,
     its parameters, what it uses. Here so an agent can look before it proposes code, whatever its tool list says."""
-    found = desk.abilities.all()
+    found = kept.all()
     links = abilities.graph(found)
     return [
         {
@@ -111,10 +112,9 @@ def abilities_brief(desk: Desk) -> list[dict[str, Any]]:
     ]
 
 
-def measurement_read(desk: Desk, cmd: Command) -> Reply:
+def measurement_read(analysis: Callable[[], dict[str, Any]], cmd: Command) -> Reply:
     """The last measurement of the renders (analysis.json), as the desk has it."""
-    analysis = desk.analysis()
-    return 200, measurement_view(analysis)
+    return 200, measurement_view(analysis())
 
 
 def measurement_view(analysis: dict[str, Any]) -> dict[str, Any]:
@@ -137,7 +137,6 @@ def register(bus: Bus, desk: Desk) -> None:
         "page.draft": (page_make, True),
         "desk.state": (state_read, False),
         "state.read": (state_read, False),  # the older name of desk.state
-        "measurement.read": (measurement_read, False),
     }
     for kind, (handler, touches) in table.items():
 
@@ -146,3 +145,4 @@ def register(bus: Bus, desk: Desk) -> None:
             return reply
 
         effects.register(bus, kind, run, touches_live=touches)
+    effects.register(bus, "measurement.read", lambda cmd: measurement_read(desk.analysis, cmd), touches_live=False)
