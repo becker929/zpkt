@@ -32,7 +32,6 @@ from zpkt.ableton_live.describe import Description
 from zpkt.ableton_live.transport import LiveError
 from zpkt.app import (
     abilities,
-    audiolog,
     bounce_commands,
     change,
     clipview,
@@ -60,6 +59,7 @@ from zpkt.app.bus import Bus, Command, Gate, Reply, SetGuard
 from zpkt.app.connections import BUSY_WAIT_S, LiveConnections, bind_udp, open_connections
 from zpkt.app.monitor import Monitor
 from zpkt.app.mounts import Mounts
+from zpkt.audio import audiolog
 from zpkt.audio.levels import rms_to_db
 
 START_CHECKPOINT_H = 12  # a start makes a "start-..." checkpoint unless the desk made one this recently
@@ -260,7 +260,7 @@ class Desk:
             settings.set_name, self.labels, settings.history_dir, checkpoints=settings.checkpoints_dir, changes=stream
         )
         self.history.place = self.place_of
-        # every measurement of the sound, on disk (zpkt.app.audiolog): what an agent knows without bouncing
+        # every measurement of the sound, on disk (zpkt.audio.audiolog): what an agent knows without bouncing
         self.audio_log = audiolog.AudioLog(config.rig().data_dir / audiolog.FILE)
         self.loudness: loudrec.LoudRecorder | None = None  # the loudness meters, recorded into it (start_threads)
         self.history.quiet.add(METER_KEY)

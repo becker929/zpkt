@@ -49,9 +49,9 @@ from zpkt.ableton_live import audio as live_audio
 from zpkt.ableton_live import bounce as live_bounce
 from zpkt.ableton_live import config, render, session, soundstate, ui
 from zpkt.ableton_live import steps as live_steps
-from zpkt.app import audiolog, effects, loudrec
+from zpkt.app import effects, loudrec
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
-from zpkt.audio import brief, checks, shape
+from zpkt.audio import audiolog, brief, checks, shape
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk

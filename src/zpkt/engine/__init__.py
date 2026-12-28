@@ -4,12 +4,13 @@
 
 The spec is the one zpkt.app.songbuild builds in Live through the app's bus, plus the engine-only fields the Live
 path refuses (audio tracks with clips, groups, effects with sidechain keys, levels and sends, pads, the main's chain,
-automation of an effect's numbers; songbuild's docstring has them); here nothing asks the app or Live. The engine is
+automation of an effect's numbers; zpkt.engine.spec has them); here nothing asks the app or Live. The engine is
 a command that takes `PROJECT MIX [NAME STEM]...` and writes 48 kHz float WAVs (its brief: targets/song/README.md in
 the MotL repo; MotL's `engine`, targets/engine/README.md, still renders a spec with no engine-only field, up to four
 stems): the Python reference now, a compiled MotL program later. Its command is the `--engine` option and nothing
 else: there is no default.
 
+- `spec`: the song spec's fields, limits and check, which the app's builder uses too.
 - `kits`: a kit's pads, read from Live's Drum Rack preset in the Core Library: each pad's pitch, the one sample it
   plays at velocity 100, its choke group, and its tuning, volume and pan as the preset sets them.
 - `project`: the spec as the engine's project: tracks of four kinds (kit, synth, audio, group) and their routes;

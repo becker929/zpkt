@@ -127,7 +127,7 @@ module = [
     "zpkt.ableton_live.state_cli", "zpkt.ableton_live.surface", "zpkt.ableton_live.sweep", "zpkt.ableton_live.timeops", "zpkt.ableton_live.transport",
     "zpkt.ableton_live.ui", "zpkt.ableton_live.units", "zpkt.ableton_live.versions", "zpkt.ableton_live.writes", "zpkt.ableton_live.tempo", "zpkt.ableton_live.watch",
     "zpkt.ableton_live.bench", "zpkt.ableton_live.config", "zpkt.ableton_live.als_cli", "zpkt.ableton_live.kit_cli", "zpkt.ableton_live.project_cli",
-    "zpkt", "zpkt.cli", "zpkt.app", "zpkt.app.*", "zpkt.ableton_live.*",
+    "zpkt", "zpkt.cli", "zpkt.terminal", "zpkt.app", "zpkt.app.*", "zpkt.ableton_live.*",
     "mlab.*", "zpkt.engine", "zpkt.engine.*", "zpkt.daw", "zpkt.daw.*",
 ]
 disallow_untyped_defs = true

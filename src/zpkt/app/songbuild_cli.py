@@ -22,14 +22,14 @@ def check(
     ),
 ) -> None:
     """Check a song spec; prints its problems, or the song it would make."""
-    from zpkt.app import songbuild
+    from zpkt.engine import spec as song_spec
 
     data = json.loads(spec.read_text())
-    problems = songbuild.check(data, engine=engine)
+    problems = song_spec.check(data, engine=engine)
     if problems:
         print("\n".join(f"- {p}" for p in problems))
         raise typer.Exit(1)
-    print(f"ok: {songbuild.song_name(data)}")
+    print(f"ok: {song_spec.song_name(data)}")
 
 
 @app.command("run")
@@ -55,10 +55,11 @@ def run(
     OUT. Stops at the first step that fails; OUT/build.json says which. With --engine, render it with that engine
     instead (zpkt.engine): no Live, no app; OUT gets project.txt, the samples, the files and build.json."""
     from zpkt.app import songbuild
+    from zpkt.engine.spec import BuildFailed, SpecError
 
     try:
         data = _engine(spec, out, engine, library, audio_log) if engine else songbuild.run(spec, out)
-    except (songbuild.SpecError, songbuild.BuildFailed) as exc:
+    except (SpecError, BuildFailed) as exc:
         print(f"build failed: {exc}")
         raise typer.Exit(1) from exc
     said = {"song": data.get("song"), "files": [f.get("copied") for f in data.get("files", [])]}
@@ -71,7 +72,7 @@ def _engine(spec: Path, out: Path, engine: str, library: list[Path], audio_log: 
     import shlex
 
     from zpkt.ableton_live import config
-    from zpkt.app import audiolog
+    from zpkt.audio import audiolog
     from zpkt.engine import render
 
     log = audio_log if audio_log is not None else config.rig().data_dir / audiolog.FILE

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from zpkt.app import songbuild
+from zpkt.app import effects, songbuild, songs
 
 PATTERN = {"bars": 1, "steps_per_bar": 16, "rows": [{"pitch": 36, "name": "Kick", "steps": [100, 0, 0, 0] * 4}]}
 LINE = {"bars": 1, "steps": [41] + [None] * 15}
@@ -38,6 +38,15 @@ def spec(**over: Any) -> dict[str, Any]:
 def test_a_good_spec_has_no_problems_and_names_its_song() -> None:
     assert songbuild.check(spec()) == []
     assert songbuild.song_name(spec()) == "song_mossy_r1_s01"
+
+
+@pytest.mark.parametrize("ident", ["r1-s01", "a", "a--b-", "7", "x" * 32, "a-" * 16])
+def test_the_spec_names_the_song_as_the_app_does(ident: str) -> None:
+    """The engine names a song without the app (zpkt.engine.spec), and the app names the set it makes for the title
+    the builder sends. The two must agree, or the builder edits and bounces a set that is not there."""
+    assert songbuild.check(spec(id=ident)) == []
+    assert songbuild.song_name(spec(id=ident)) == songs.file_name(f"mossy {ident}")
+    assert songbuild.song_name(spec(id=ident)).startswith(effects.OWN_SONG_PREFIX)
 
 
 @pytest.mark.parametrize(

@@ -1,4 +1,4 @@
-"""The song spec's engine-only fields (zpkt.app.songbuild.check): checked for the engine, refused by the Live path in
+"""The song spec's engine-only fields (zpkt.engine.spec.check): checked for the engine, refused by the Live path in
 one sentence that names them."""
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from zpkt.app import songbuild
+from zpkt.engine import spec as song_spec
 
 BEAT = {"bars": 1, "steps_per_bar": 16, "rows": [{"pitch": 36, "steps": [100, 0, 0, 0] * 4}]}
 
@@ -58,12 +59,12 @@ def full() -> dict[str, Any]:
 
 
 def test_every_old_spec_passes_both_paths_and_every_engine_field_passes_the_engine() -> None:
-    assert songbuild.check(plain()) == [] and songbuild.check(plain(), engine=True) == []
-    assert songbuild.check(full(), engine=True) == []
+    assert song_spec.check(plain()) == [] and song_spec.check(plain(), engine=True) == []
+    assert song_spec.check(full(), engine=True) == []
 
 
 def test_the_live_path_refuses_engine_only_fields_in_one_sentence_that_names_them() -> None:
-    problems = songbuild.check(full())
+    problems = song_spec.check(full())
     assert len(problems) == 1
     said = problems[0]
     for named in ("'clips' (track 'Chops')", "'group' (track 'Drums')", "'effects' (tracks 'Drums', 'Kick', 'Bass')",
@@ -74,7 +75,7 @@ def test_the_live_path_refuses_engine_only_fields_in_one_sentence_that_names_the
                          "or take them out")  # fmt: skip
     one = plain()
     one["tracks"][0]["volume_db"] = -3
-    assert songbuild.check(one) == [
+    assert song_spec.check(one) == [
         "'volume_db' (track 'Kick') is engine-only: Live cannot build it from a spec, so render with --engine "
         "(zpkt.engine) or take it out"
     ]
@@ -84,7 +85,7 @@ def test_the_live_build_stops_before_asking_the_app(tmp_path: Path) -> None:
     def submit(kind: str, args: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         raise AssertionError("the Live path asked the app for an engine-only spec")
 
-    with pytest.raises(songbuild.SpecError, match="'main' is engine-only"):
+    with pytest.raises(song_spec.SpecError, match="'main' is engine-only"):
         songbuild.build({**plain(), "main": {"effects": []}}, submit, tmp_path)
 
 
@@ -92,11 +93,11 @@ def test_the_engine_takes_64_tracks_and_512_bars_and_the_live_path_8_and_128() -
     many = plain()
     many["tracks"] = [{"name": f"T{i}", "instrument": "Operator"} for i in range(64)]
     many.update(bars=512, automation=[], bounce={})
-    assert songbuild.check(many, engine=True) == []
-    said = " | ".join(songbuild.check(many))
+    assert song_spec.check(many, engine=True) == []
+    said = " | ".join(song_spec.check(many))
     assert "1 to 8 tracks (64 with --engine)" in said and "1 to 128 (512 with --engine)" in said
     many["tracks"].append({"name": "T64", "instrument": "Operator"})
-    assert any("1 to 64 tracks" in p for p in songbuild.check(many, engine=True))
+    assert any("1 to 64 tracks" in p for p in song_spec.check(many, engine=True))
 
 
 def _with(change: str) -> dict[str, Any]:
@@ -197,15 +198,15 @@ def _with(change: str) -> dict[str, Any]:
     ],
 )
 def test_a_bad_engine_field_says_what_is_wrong(change: str, says: str) -> None:
-    problems = songbuild.check(_with(change), engine=True)
+    problems = song_spec.check(_with(change), engine=True)
     assert any(says in p for p in problems), problems
 
 
 def test_check_leaves_the_spec_as_it_was() -> None:
     s = full()
     before = copy.deepcopy(s)
-    songbuild.check(s, engine=True)
-    songbuild.check(s)
+    song_spec.check(s, engine=True)
+    song_spec.check(s)
     assert s == before
 
 

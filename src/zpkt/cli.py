@@ -9,9 +9,10 @@ Each half is imported only when asked for, so `zpkt ableton_live` runs where onl
 
 from __future__ import annotations
 
-import os
 import sys
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
+
+from zpkt.terminal import plain_help, use_plain_help
 
 USAGE = """usage: zpkt COMMAND [ARGS]...
 
@@ -31,21 +32,6 @@ def live_args(args: list[str], commands: Collection[str], live_commands: Collect
     if args and args[0] in live_commands and args[0] not in commands:
         return ["ableton_live", *args]
     return args
-
-
-def plain_help(stdout_is_tty: bool, env: Mapping[str, str]) -> bool:
-    """True when --help should be plain text: Rich's boxed panels are token padding for a pipe or NO_COLOR."""
-    return not stdout_is_tty or bool(env.get("NO_COLOR"))
-
-
-def use_plain_help() -> None:
-    """Turn Rich help off for this process when output is piped or NO_COLOR is set. Call before the CLI runs."""
-    if not plain_help(sys.stdout.isatty(), os.environ):
-        return
-    os.environ.setdefault("TYPER_USE_RICH", "0")
-    import typer.core
-
-    typer.core.HAS_RICH = False
 
 
 def live_invocation(
@@ -104,6 +90,8 @@ def main() -> None:
         sys.exit(f"zpkt audio needs the audio extra ({exc.name} is missing): install zpkt[audio].")
     audio_main()
 
+
+__all__ = ["live_args", "live_invocation", "main", "plain_help", "use_plain_help"]
 
 if __name__ == "__main__":
     main()
