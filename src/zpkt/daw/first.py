@@ -234,6 +234,7 @@ class First:
         self.was, self.over = list(was), max(self.end, round((over - render.start) * spb * rate))
         self.joined: list[np.ndarray] = []  # each goal's sound in the whole song, once `pieces` has ended (or none)
         self.jobs = self._needed()
+        self._exacting = house.exacting(render.jobs)
         self._cached: dict[str, np.ndarray] = {}
         self._opened: list[host.Hosted] = []
         self._chains: dict[str, list[host.Hosted]] = {}
@@ -288,6 +289,7 @@ class First:
             if isinstance(fx, Lent):
                 notes = job["notes"] if not out and not inside else ()
                 heed = self.begin if self.everywhere else self.first
+                fx.fx.exacting = job["fp"] in self._exacting
                 fx = kept.Listening(
                     fx.fx, fx.moves, 0 if inside else lag, notes, begin=self.begin, heed=heed,
                     frames=self.render.frames, start_beat=self.render.start, late=late,

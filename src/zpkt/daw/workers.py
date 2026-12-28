@@ -16,13 +16,14 @@ import contextlib
 import threading
 import time
 import traceback
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
 from multiprocessing import get_context
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
+from zpkt.daw.jobs import Job
 from zpkt.daw.model import Device
 
 hired: Callable[[int], Any] | None = None  # who renders the chains of a quick render in this process (zpkt.daw.keep)
@@ -77,6 +78,9 @@ class Crew:
         self._waiting: list[tuple[str, Sequence[Device], str, int]] = []  # named, no process yet
         self._alive: dict[str, tuple[Any, Connection]] = {}
         self._lock = threading.Lock()
+
+    def know(self, jobs: Mapping[str, Job]) -> None:
+        """The whole render that the chains are of. New processes play a chain in one piece, and need not know."""
 
     def expect(self, name: str, devices: Sequence[Device], blobs: str | Path, rate: int) -> None:
         """This chain will run: open its devices as soon as a process is free for it."""

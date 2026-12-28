@@ -84,6 +84,7 @@ HOT = 6  # so many marks are kept where edits began
 FAR_S = 20.0  # a mark further back than this is not near
 JOIN_DB = -100.0  # what counts as the same there: stricter than the whole has to be, since a piece can be lucky
 WELL_DB, MORE_S = -130.0, 2.0  # and while it is not even that, it is given a little longer to get there
+EXACT_JOIN_DB = -200.0  # and before a plug-in that makes much of the last bit (`touchy`)
 TRIM_DB = -120.0
 HEARD_AS_ONE = 1e-7  # -140 dB of full scale: the last bit or two
 HEAR_S = 4.0  # who hears the song while nobody waits looks up from it this often (`KeptPlugin._hear`)
@@ -131,12 +132,12 @@ def compared(right: np.ndarray, other: np.ndarray, rate: int) -> dict[str, Any]:
     }
 
 
-def alike_for(one: np.ndarray, other: np.ndarray, rate: int) -> bool:
+def alike_for(one: np.ndarray, other: np.ndarray, rate: int, limit: float = JOIN_DB) -> bool:
     """Are two takes the same here, in each `SEAM_S`? Silence proves nothing: some of it has to sound."""
     size = max(1, int(SEAM_S * rate))
     found = [apart_db(one[:, at : at + size], other[:, at : at + size]) for at in range(0, one.shape[1], size)]
     known = [apart for apart in found if apart is not None]
-    return bool(known) and max(known) < JOIN_DB
+    return bool(known) and max(known) < limit
 
 
 def sounding(events: Sequence[host.Event], frame: int) -> dict[int, bytes]:
@@ -428,6 +429,7 @@ class Seat:
         self.take = 0
         self.worst = 0.0
         self.pids: dict[int, int] = {}
+        self.exacting = False  # is there a plug-in after it that makes much of the last bit? Then nothing is rounded
         self.used = False  # `fx` has played and is not fresh any more
         self.trying: dict[str, Any] | None = None  # the first listen that goes on (`listen`)
         self.tried: dict[str, Any] | None = None  # the last one, until something else is played (`_adopt`)
@@ -441,6 +443,15 @@ class Seat:
         self.proofs = int(known.get("proofs", 0 if self.fx.is_instrument else PROOFS))  # see `_look_back`
         self.pace = float(known.get("pace", 0.0))  # times real time
         self.lost = int(known.get("lost", 0))  # renders in a row in which no stretch from a mark met the one before
+
+    @property
+    def least(self) -> float:
+        """A change of the input that is no larger is none."""
+        return 0.0 if self.exacting else HEARD_AS_ONE
+
+    @property
+    def join_db(self) -> float:
+        return EXACT_JOIN_DB if self.exacting else JOIN_DB
 
     def _open(self, loaded: vst2.Vst2 | vst3.Vst3 | None = None) -> host.Hosted:
         fx = host.load_device(self.device, self.blobs, self.rate, loaded)
@@ -479,7 +490,7 @@ class Seat:
     def run(self, asked: dict[str, Any]) -> dict[str, Any]:
         """Render the song whose input is in the shared array, given where that input changed."""
         self.hush()
-        song = self.song
+        song, self.exacting = self.song, bool(asked.get("exacting"))
         assert song is not None
         events = [(int(frame), bytes(data)) for frame, data in asked["events"]]
         changes = self._changes(song, asked["moves"], asked["lag"])
@@ -588,6 +599,8 @@ class Seat:
         found = compared(own, song.old, song.rate)
         if song.fed:
             found |= self._of_nothing(song, own)
+            if self.book is not None:
+                note(self.book, self.name, rounding=found["rounding_db"])
         if apart >= JOIN_DB and who:
             found |= self._who_differs(song, own)
         found["at_fault"] = apart >= SAME_DB and apart > found.get("rounding_db", -400.0)
@@ -647,6 +660,7 @@ class Seat:
         if "begin" in asked:
             self.hush()
             self._let_go()
+            self.exacting = bool(asked.get("exacting"))
             events = [(int(frame), bytes(data)) for frame, data in asked["events"]]
             changes = self._changes(song, asked["moves"], asked["lag"])
             begin = int(asked["begin"])
@@ -659,7 +673,7 @@ class Seat:
         at, new["at"] = new["at"], until
         if song.fed:
             song.trial[:, at:until] = song.input[:, at:until]
-            _put(song.trial[:, at:until], asked["piece"], known=bool(asked["settle"]) and song.done)
+            _put(song.trial[:, at:until], asked["piece"], known=bool(asked["settle"]) and song.done, least=self.least)
         if new["from"] is None:
             first = at if new["afresh"] else self._first_change(song, new, at, until)
             if first is None:
@@ -684,8 +698,7 @@ class Seat:
         new, song = self.trying, self.song
         return song is not None and song.done and new is not None and (new["from"] is None or bool(new["right"]))
 
-    @staticmethod
-    def _first_change(song: Song, new: dict[str, Any], at: int, until: int) -> int | None:
+    def _first_change(self, song: Song, new: dict[str, Any], at: int, until: int) -> int | None:
         """The first frame in these at which a first listen can be another sound than what is held of the song: the
         start of the plug-in's block, since it is given a block at once."""
         if not song.done:
@@ -693,7 +706,7 @@ class Seat:
 
         def apart(begin: int, end: int) -> list[int]:
             """The first frame of these in which the input is another one."""
-            differs = np.abs(song.trial[:, begin:end] - song.input[:, begin:end]).max(axis=0) > HEARD_AS_ONE
+            differs = np.abs(song.trial[:, begin:end] - song.input[:, begin:end]).max(axis=0) > self.least
             return [begin + int(at) for at in np.flatnonzero(differs)[:1]]
 
         found = []
@@ -761,14 +774,14 @@ class Seat:
             or (new["events"], new["changes"]) != (song.events, song.changes)
         ):
             return None
-        if song.fed and np.abs(song.trial[:, first:last] - song.input[:, first:last]).max(initial=0) > HEARD_AS_ONE:
+        if song.fed and np.abs(song.trial[:, first:last] - song.input[:, first:last]).max(initial=0) > self.least:
             return None
         if last < song.total:  # it has to have come back to the song of before
             if self.fx.is_instrument and self.proofs < PROOFS:
                 return None
             long = int((SURE_S if self.fx.is_instrument else JOIN_S) * self.rate)
             if last - long < high or not alike_for(
-                song.old[:, last - long : last], song.new[0][:, last - long : last], self.rate
+                song.old[:, last - long : last], song.new[0][:, last - long : last], self.rate, self.join_db
             ):
                 return None
         self.tried = None
@@ -977,7 +990,7 @@ class Seat:
             at = stop
             if apart is None:
                 continue
-            held = held + 1 if apart < JOIN_DB else 0
+            held = held + 1 if apart < self.join_db else 0
             long = held * SEAM_S
             if long >= long_s and (apart < WELL_DB or long >= long_s + MORE_S or at + song.seam > end):
                 self.worst = max(self.worst, apart)
@@ -1010,7 +1023,9 @@ class Seat:
     def _settle(self, song: Song, pieces: list[Piece], low: int, stop: int, anew: bool = False) -> None:
         """The new sound becomes the song's, and the marks left on the way take the place of the old ones there. `anew`:
         to its last bit."""
-        begin, end = self._news(song, pieces, low, stop) if song.done and not anew else (low, stop)
+        begin, end = (
+            self._news(song, pieces, low, stop, min(TRIM_DB, self.join_db)) if song.done and not anew else (low, stop)
+        )
         for _k, into, a, b in pieces:
             a, b = max(a, begin), min(b, end)
             if a < b:
@@ -1032,7 +1047,7 @@ class Seat:
                 self.marks[at] = (line, False)  # it has heard the song as it was before
 
     @staticmethod
-    def _news(song: Song, pieces: list[Piece], low: int, stop: int) -> tuple[int, int]:
+    def _news(song: Song, pieces: list[Piece], low: int, stop: int, limit: float = TRIM_DB) -> tuple[int, int]:
         """From where to where the new sound is another than the old: what lies around that keeps its old samples."""
 
         def same(at: int) -> bool:
@@ -1040,7 +1055,7 @@ class Seat:
                 a, b = max(a, at), min(b, at + song.seam, stop)
                 if a < b:
                     apart = apart_db(song.old[:, a:b], song.new[into][:, a:b])
-                    if apart is not None and apart >= TRIM_DB:
+                    if apart is not None and apart >= limit:
                         return False
             return True
 
@@ -1110,6 +1125,7 @@ class KeptPlugin(host.Hosted):
         self.last: dict[str, Any] = {}  # how the last render was made
         self.afresh: threading.Event | None = None  # see `_hear`
         self.exact = False  # is what it holds of the song what one piece makes, and not stretches put together?
+        self.exacting = False  # see `Seat.exacting`
         self.sure = False  # has it been seen to sound as before again for good? (`Seat._look_back`)
         self.holds = 0  # bytes of sound: the song's input, its output, and twice the room to make a new one, its answer
         if blobs is not None:
@@ -1176,9 +1192,13 @@ class KeptPlugin(host.Hosted):
             held, made = (_stereo_in(b, total)[:, pad:] for b in self._blocks)
             fed = host._stereo(audio, total - pad) if audio is not None else None
             events = [[at + pad, list(data)] for at, data in host._events(notes, tempo, self.rate)]
-            asked: dict[str, Any] = {"events": events, "moves": list(self.moves), "lag": self.lag}
+            asked = {"events": events, "moves": list(self.moves), "lag": self.lag, "exacting": self.exacting}
             heard = self.afresh is not None and self._hear(asked, fed, total, pad, self.afresh)
-            span = _put(held, fed, known and not heard) if fed is not None else None
+            span = (
+                _put(held, fed, known and not heard, 0.0 if self.exacting else HEARD_AS_ONE)
+                if fed is not None
+                else None
+            )
             answer = self._ask("run", {**asked, "changed": span and [at + pad for at in span], "afresh": heard})
             self.sure = bool(answer.pop("sure", self.sure))
             whole = answer["from"] == 0 and answer["to"] == total
@@ -1285,7 +1305,7 @@ class Listening(host.Hosted):
         shift, total = self.begin + self.pad, self.frames + self.delay + self.pad
         whole = self.begin + frames >= self.frames  # the song's end: nobody holds anything back any more
         until = total if whole else min((shift + frames - self.late) // BLOCK * BLOCK, total)
-        asked: dict[str, Any] = {"until": until, "settle": self.settles}
+        asked: dict[str, Any] = {"until": until, "settle": self.settles, "exacting": self.fx.exacting}
         if self.at < 0:
             shape = {"total": total, "tempo": tempo, "start": self.start_beat, "fed": audio is not None}
             self.fx.shape({**shape, "pad": self.pad})
@@ -1323,20 +1343,22 @@ class Listening(host.Hosted):
         if self.is_instrument and not self.fx.sure:
             return False
         long = int((SURE_S if self.is_instrument else long_s) * self.rate)
-        return made.shape[1] >= long and alike_for(old[:, -long:], made[:, -long:], self.rate)
+        return made.shape[1] >= long and alike_for(
+            old[:, -long:], made[:, -long:], self.rate, EXACT_JOIN_DB if self.fx.exacting else JOIN_DB
+        )
 
     def close(self) -> None:
         with contextlib.suppress(host.HostError):  # its process has ended, and `run` has said so
             self.fx.hush()
 
 
-def _put(held: np.ndarray, fed: np.ndarray, known: bool) -> tuple[int, int] | None:
+def _put(held: np.ndarray, fed: np.ndarray, known: bool, least: float = HEARD_AS_ONE) -> tuple[int, int] | None:
     """Write `fed` over `held` and answer the first and last frame where they differed (None: nowhere)."""
     if not known:
         held[:] = fed
         return 0, held.shape[1]
     whole = held.shape[1] // BLOCK * BLOCK
-    other = np.abs(held - fed) > HEARD_AS_ONE
+    other = np.abs(held - fed) > least
     apart = np.flatnonzero(np.append(other[:, :whole].reshape(2, -1, BLOCK).any(axis=(0, 2)), other[:, whole:].any()))
     if not len(apart):
         return None
@@ -1364,6 +1386,16 @@ def alike(book: Path | None, name: str) -> dict[str, Any]:
         return {}
     paces = sorted(what["pace"] for what in others)
     return {"meets": max(what["meets"] for what in others), "pace": paces[len(paces) // 2]}
+
+
+def touchy(book: Path | None, name: str) -> bool:
+    """Does this plug-in turn a change in the last bit of its input into one that counts (`Seat.check`)? With settings
+    that nobody has asked about yet: does it with any others?"""
+    known, kind = noted(book), name.rsplit(" ", 1)[0]
+    asked = {other: what["rounding"] for other, what in known.items() if "rounding" in what}
+    if name in asked:
+        return bool(asked[name] >= SAME_DB)
+    return any(found >= SAME_DB for other, found in asked.items() if other.rsplit(" ", 1)[0] == kind)
 
 
 def note(book: Path, name: str, **values: Any) -> None:

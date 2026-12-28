@@ -1244,6 +1244,11 @@ class Render:
         found = kept.compared(now, np.asarray(was), self.rate)
         self.proven.append({"track": job["track_name"], "fp": job["fp"], "devices": job.get("devices") or [], **found})
 
+    def _hire(self) -> workers.Crew:
+        crew: workers.Crew = workers.crew(self.workers, self.kept)
+        crew.know(self.jobs)
+        return crew
+
     def _wave(self, todo: Sequence[str]) -> list[LiveJob]:
         """Every Live stage that one trip to Live can do: those whose input is a file we have, and those whose
         input Live can make on the way (another stage of the trip, through faders and sums). A stage that waits
@@ -1327,7 +1332,7 @@ class Render:
         if chains:
             # Every plug-in chain this run will make gets its process now, inputs before what hears them, and
             # opens its plug-ins while the chains before it run (zpkt.daw.workers).
-            crew = self.crew = workers.crew(self.workers, self.kept)
+            crew = self.crew = self._hire()
             for chain in chains:
                 crew.expect(chain["fp"], chain["devices"], self.project.dir / "blobs", self.rate)
         try:
@@ -1357,7 +1362,7 @@ class Render:
                     futures: dict[Future[dict[str, Any]], str] = {}
                     if heavy:
                         self.settle(d for job in heavy.values() for d in job["deps"])  # a host reads files
-                        crew = self.crew = crew or workers.crew(self.workers, self.kept)
+                        crew = self.crew = crew or self._hire()
                         if self.quick:  # until it is known how each was made
                             self._near |= set(heavy)
                         nears = {fp: self._near_path(fp) for fp in heavy}

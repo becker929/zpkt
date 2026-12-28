@@ -38,11 +38,14 @@ def device(
     alone: float = 0.0,
     sleeps: bool = False,
     secret: bool = False,
+    crumbs: bool = False,
 ) -> Device:
     """The toy with these settings, saved as a set saves a VST2 without chunks."""
-    state = b"toy".ljust(28, b"\0") + struct.pack("<6f", feedback, motion, (delay - 1) / 99999, alone, sleeps, secret)
+    state = b"toy".ljust(28, b"\0") + struct.pack(
+        "<7f", feedback, motion, (delay - 1) / 99999, alone, sleeps, secret, crumbs
+    )
     blobs.mkdir(parents=True, exist_ok=True)
-    name = f"toy-{feedback:g}-{motion:g}-{delay}-{alone:g}-{sleeps:d}{secret:d}"
+    name = f"toy-{feedback:g}-{motion:g}-{delay}-{alone:g}-{sleeps:d}{secret:d}{crumbs:d}"
     (blobs / name).write_bytes(state)
     made = {"kind": "vst2", "name": "toy", "path": str(toy), "state": name, "index": 0, "tag": "toy", "xml": name,
             "on": True}  # fmt: skip

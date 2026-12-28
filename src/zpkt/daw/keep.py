@@ -33,13 +33,13 @@ import tempfile
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from zpkt.daw import drumrack, host, kept, render, runs, workers
-from zpkt.daw.jobs import OursJob
+from zpkt.daw.jobs import Job, OursJob
 from zpkt.daw.model import Device, Move
 
 SEATS = 40  # so many plug-ins are kept open at most; the one not used for the longest is closed first
@@ -134,15 +134,18 @@ class Lent(host.Hosted):
         self.house.back(self.fx)
 
 
-def _count(devices: Sequence[Device]) -> int:
-    """How many plug-ins a chain has."""
-    count = 0
+def _plugins(devices: Sequence[Device]) -> Iterator[Device]:
+    """The plug-ins of a chain, also those inside of racks."""
     for device in devices:
-        inside = [d for chain in device.get("parallel") or [] for d in chain]
+        yield from _plugins([d for chain in device.get("parallel") or [] for d in chain])
         rack = device.get("rack")
-        inside += list(drumrack.devices(rack)) if rack else []
-        count += _count(inside) + (device["kind"] in KINDS)
-    return count
+        yield from _plugins(list(drumrack.devices(rack))) if rack else ()
+        if device["kind"] in KINDS:
+            yield device
+
+
+def _count(devices: Sequence[Device]) -> int:
+    return sum(1 for _ in _plugins(devices))
 
 
 def _lent(chain: Sequence[host.Hosted]) -> Iterator[Lent]:
@@ -195,6 +198,18 @@ class House:
                 del self._free[fx]
             self._out[fx] = (settings, self.place)
             return Lent(self, fx, device.get("moves") or ())
+
+    def exacting(self, jobs: Mapping[str, Job]) -> set[str]:
+        """The jobs of a render that a plug-in comes after which makes much of the last bit, and the chains it is in: a
+        join that is good enough anywhere else is not good enough there."""
+        found = set[str]()
+        for fp, job in reversed(list(jobs.items())):  # what goes into a job comes before it
+            touchy = job["kind"] == "ours" and any(
+                kept.touchy(self.book, kept.known_as(device)) for device in _plugins(job["devices"])
+            )
+            if fp in found or touchy:
+                found |= {fp, *job["deps"]}
+        return found
 
     def _stock(self) -> None:
         """Have a spare of each plug-in that has been asked for with more than one setting: a knob turned in Live is
@@ -378,10 +393,14 @@ class Crew:
         self._opened: dict[str, list[host.Hosted]] = {}
         self._pool = ThreadPoolExecutor(max(1, size), thread_name_prefix="daw-keep")
         self._others: workers.Crew | None = None
+        self._exacting: set[str] = set()
 
     def _other(self) -> workers.Crew:
         self._others = self._others or workers.Crew(self.size)
         return self._others
+
+    def know(self, jobs: Mapping[str, Job]) -> None:
+        self._exacting = self.house.exacting(jobs)
 
     def expect(self, name: str, devices: Sequence[Device], blobs: str | Path, rate: int) -> None:
         if not keepable(devices):
@@ -399,6 +418,8 @@ class Crew:
         opened = self._opened.pop(name, None)
         try:
             opened = opened or self.house.open_chain(job["devices"], Path(job["blobs"]), int(job["rate"]))
+            for one in _lent(opened):
+                one.fx.exacting = name in self._exacting
             # Each plug-in finds what changed in its own input, and has the song's marks to start from: a stretch
             # chosen for the chain as a whole (zpkt.daw.ranges) would only be in the way.
             return host.run_chain({**job, "before": None}, opened)
