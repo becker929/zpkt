@@ -34,6 +34,14 @@
   .ok { background:var(--ok); } .ok2 { background:#3f8f7f; } .same { background:var(--live); } .warn { background:var(--run); } .bad { background:var(--bad); }
   .okt { color:var(--ok); } .ok2t { color:#5fb5a3; } .samet { color:var(--live); } .warnt { color:var(--run); } .badt { color:var(--bad); }
   .words { font-size:13px; } .now { border-color:var(--run); }
+  .over .goal { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+  .over .big { font-size:15px; margin-top:6px; } .over .big b { font-size:26px; }
+  .trips { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--dim); margin:2px 0 10px; } .trips b { color:var(--ink); }
+  .step { display:flex; gap:9px; align-items:center; padding:4px 0; font-size:14px; }
+  .step i { width:12px; height:12px; border-radius:50%; border:2px solid var(--dim); flex:none; }
+  .step.did i { background:var(--ok); border-color:var(--ok); } .step.doing i { border-color:var(--run); background:radial-gradient(var(--run) 40%, transparent 45%); }
+  .step.todo b { color:var(--dim); font-weight:500; } .steps { margin-bottom:8px; }
+  .fold { margin-top:14px; } .fold > summary { font-size:13px; text-transform:uppercase; letter-spacing:.06em; }
   .legend { font-size:12px; color:var(--dim); } .legend b { color:var(--ink); font-size:13px; } .legend div { margin-top:5px; }
   .legend .tag { display:inline-block; min-width:78px; text-align:center; margin-right:6px; }
 </style>
@@ -110,6 +118,43 @@ const LEGEND = `<div class="card legend"><b>Ours against Live's own export, subt
   <div><span class="tag ok2t">inaudible</span> a real difference far below hearing (under −70 dB)</div>
   <div><span class="tag samet">same sound</span> the plug-in moves by itself; ours is as close to Live as Live is to itself</div>
   <div><span class="tag badt">differs</span> could be heard</div></div>`;
+// The whole project on one card: the goal, the steps to it, and what is still Live's. A set named lab_ is an
+// experiment and does not count. NOW names the device being rebuilt (kept by hand with the work).
+const NOW = {tag: "Compressor2", note: "first model within -101 dB of Live on steady levels"};
+const NAMES = {Compressor2: "Compressor", GlueCompressor: "Glue Compressor", AutoFilter2: "Auto Filter", MultibandDynamics: "Multiband Dynamics",
+  DrumGroupDevice: "Drum Rack", InstrumentVector: "Wavetable", AudioEffectGroupDevice: "Audio Effect Rack", ChannelEq: "Channel EQ", Hybrid: "Hybrid Reverb",
+  Saturator: "Saturator (oversampled)", Eq8: "EQ Eight", StereoGain: "Utility"};
+function overview(s) {
+  const songs = s.projects.filter(p => !p.error && !p.name.startsWith("lab_"));
+  if (!songs.length) return "";
+  const sum = f => songs.reduce((n, p) => n + f(p), 0);
+  const ours = sum(p => p.totals.devices_ours), all = sum(p => p.totals.devices);
+  const left = {};
+  for (const p of songs) for (const [k, v] of Object.entries(p.live_devices)) left[k] = (left[k] || 0) + v;
+  const kinds = Object.entries(left).sort((x, y) => y[1] - x[1]);
+  const native = s.trust.filter(t => t.ours && /\(native\)/.test(t.name)).map(t => t.name.replace(" (native)", ""));
+  const plugs = s.trust.filter(t => !/\(native\)/.test(t.name)), plugsOurs = plugs.filter(t => t.ours).length;
+  const checks = sum(p => p.checks.length);
+  const step = (state, title, fact) => `<div class="step ${state}"><i></i><div><b>${title}</b><span class="dim"> ${fact}</span></div></div>`;
+  const total = native.length + kinds.length;
+  return `<div class="card over"><div class="goal">Goal: these songs render without Live, sounding the same</div>
+    <div class="big"><b>${ours} of ${all}</b> devices already run without Live</div>
+    <div class="stack"><i class="ok" style="flex:${ours}"></i><i class="same" style="flex:${Math.max(all - ours, 0.001)}"></i></div>
+    <div class="trips">${songs.map(p => `<span>${esc(p.name)} <b>${p.totals.live_stages}</b> stages still Live&#39;s</span>`).join("")}</div>
+    <div class="steps">
+      ${step("did", "Songs read from Live sets", `${songs.length} songs`)}
+      ${step("did", "Plug-ins run in our own host", `${plugsOurs} of ${plugs.length} trusted`)}
+      ${step("did", "Every result checked against Live", `${checks} checks on record`)}
+      ${step("did", "Live's work cached", "any range of a song, once made")}
+      ${step("doing", "Live's own devices rebuilt", `${native.length} of ${total} kinds`)}
+      ${step("todo", "No trip to Live at all", "when the list below is empty")}
+    </div>
+    <details data-id="over|kinds" ${open.has("over|kinds") ? "open" : ""}><summary>Live's devices still to rebuild: ${kinds.length} kinds</summary>
+      ${kinds.map(([k, v]) => `<div class="row"><span class="tag ${k === NOW.tag ? "running" : "livehost"}">${k === NOW.tag ? "now" : "Live"}</span>
+        <span class="grow">${esc(NAMES[k] || k)}${k === NOW.tag ? ` <span class="dim">${esc(NOW.note)}</span>` : ""}</span><span class="dim">×${v}</span></div>`).join("")}
+      ${native.map(k => `<div class="row"><span class="tag ours">ours</span><span class="grow">${esc(NAMES[k] || k)}</span></div>`).join("")}
+    </details></div>`;
+}
 async function tick() {
   const at = document.getElementById("at");
   let reply;
@@ -123,7 +168,9 @@ async function tick() {
     const busy = p => p.runs && p.runs.some(r => r.state === "running") ? 0 : 1;
     const last = p => Math.max(0, ...(p.runs || []).map(r => r.began));
     s.projects.sort((x, y) => busy(x) - busy(y) || last(y) - last(x));
-    document.getElementById("out").innerHTML = LEGEND + (s.projects.map(project).join("") || '<div class="card dim">no projects yet</div>')
+    const songs = s.projects.filter(p => !p.name.startsWith("lab_")), labs = s.projects.filter(p => p.name.startsWith("lab_"));
+    const fold = (id, title, body) => body ? `<details class="fold" data-id="${id}" ${open.has(id) ? "open" : ""}><summary>${title}</summary>${body}</details>` : "";
+    document.getElementById("out").innerHTML = overview(s) + (songs.map(project).join("") + fold("fold|labs", `${labs.length} test sets`, labs.map(project).join("")) + fold("fold|legend", "what the words mean", LEGEND) || '<div class="card dim">no projects yet</div>')
       + (trust ? `<h2>plug-ins and Live's devices of our own</h2><div class="card">${trust}</div>` : "")
       + (s.fast ? `<div class="card dim">caches on the fast disk: ${s.fast.used_gb} of ${s.fast.budget_gb} GB · ${esc(s.fast.dir)}</div>` : "");
     at.textContent = new Date().toLocaleTimeString();
