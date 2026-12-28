@@ -79,7 +79,9 @@ def state() -> dict[str, Any]:
     held = (
         {"dir": str(fast), "used_gb": round(tidy.size(fast) / 1e9, 1), "budget_gb": places.fast_gb()} if fast else None
     )
-    return {"projects": projects, "trust": plugins, "fast": held}
+    from zpkt.daw import queue
+
+    return {"projects": projects, "trust": plugins, "fast": held, "queue": queue.status()}
 
 
 def finite(value: Any) -> Any:

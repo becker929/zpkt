@@ -80,6 +80,15 @@ needs Live where it changes what goes into one of Live's own devices. The way ou
 plug-in the engine hosts in place of the device of Live's, which Live can load too, so the set still opens and
 sounds the same when a person works in Live.
 
+## One line for Live (`queue.py`)
+
+Live does one thing at a time, and agents that work side by side would trip over each other in it. So whoever wants
+Live to play something for a lab adds a job (`zpkt daw queue add PROJECT JOB.json --who NAME --wait`) and one worker
+(`zpkt daw queue work`) feeds Live: it takes every waiting job of one project and rate and plays them in one set, a
+track a case, so a trip of about 20 s answers many askers. A job is a lab's cases, and a case can now be one of
+the song's own devices as it is set there (`{"track": "Kick bus", "index": 2}`) and can play its own sound file
+instead of the probe (`"inputs": {"case": "in.wav"}`). The progress page shows who waits.
+
 ## Edits and variants
 
 The project is ours to change (`edits.py`): a fader, a balance, a send, a track's switch, a device's switch, one
