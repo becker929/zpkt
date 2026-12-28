@@ -331,6 +331,10 @@ class History:
         mover = who or ("sys" if sys else protocol.DEFAULT_WHO)
         with self.lock:
             shown = str(shown).strip()
+            if self._overtaken(key, raw):  # the control is at the value written after this one, or about to be
+                self._due(key, raw, consume=True)
+                self._show(key, raw, shown)
+                return False
             before = self.cur.get(key)
             self.cur[key] = [shown, raw]
             if before is not None and same(before[1], raw) and self._due(key, raw, consume=True):
@@ -426,6 +430,10 @@ class History:
             if not waiting:
                 self.expect.pop(key, None)
         return hit is not None
+
+    def _overtaken(self, key: str, raw: Any) -> bool:
+        """True for the late echo of a write that the desk has followed with another one, which is still due back."""
+        return self.awaiting(key) and self._due(key, raw) and not same(self.expect[key][-1][0], raw)
 
     def _expect(self, key: str, raw: Any, until: float) -> None:
         self.expect.setdefault(key, []).append((raw, until))
