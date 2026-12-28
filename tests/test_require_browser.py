@@ -58,4 +58,4 @@ def test_a_browser_fixture_marks_its_test_and_an_unmarked_skip_fails(suite, monk
     unmarked.assert_outcomes(failed=1, deselected=2)
     unmarked.stdout.fnmatch_lines(["*does not say so*"])
     monkeypatch.setenv("ZPKT_REQUIRE_BROWSER", "1")
-    suite("-m", "browser").assert_outcomes(failed=1, deselected=2)
+    suite("-m", "browser").assert_outcomes(errors=1, deselected=2)  # an error: it stops in the fixture
