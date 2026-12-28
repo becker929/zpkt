@@ -1,6 +1,6 @@
-"""A panel's riff: notes from names, chords, a sequence or a sound's preset, as (pitch, start, length, velocity).
+"""A sound test's riff: notes from names, chords, a sequence or a sound's preset, as (pitch, start, length, velocity).
 
-Pure functions over a panel spec; zpkt.ableton_live.panel writes the notes into Live. C3 is MIDI note 60, as Live shows it.
+Pure functions over a sound test spec; zpkt.ableton_live.panel writes the notes into Live. C3 is MIDI note 60, as Live shows it.
 """
 
 from __future__ import annotations
@@ -208,7 +208,7 @@ PRESET_CONTROLS = [
 
 
 def expand(spec: dict[str, Any], *, new: bool) -> dict[str, Any]:
-    """A spec with `sound` ("saw") written out as instrument, params and, for a new panel, controls."""
+    """A spec with `sound` ("saw") written out as instrument, params and, for a new sound test, controls."""
     if not spec.get("sound"):
         return spec
     sound = str(spec["sound"]).strip().lower()

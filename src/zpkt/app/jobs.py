@@ -219,8 +219,8 @@ def describe_keys(conn: LiveConnections, cmd: Command) -> Reply:
     return 200, {"ok": not missing, "found": found, "missing": missing}
 
 
-def panel_apply(conn: LiveConnections, cmd: Command) -> Reply:
-    """Set a panel's values and render its next version (`zpkt ableton_live panel apply`)."""
+def sound_test_apply(conn: LiveConnections, cmd: Command) -> Reply:
+    """Set a sound test's values and render its next version (`zpkt ableton_live sound-test apply`)."""
     import json
 
     from zpkt.ableton_live import mix, panel
@@ -259,8 +259,7 @@ JOBS: dict[str, Job] = {
     "live.transport": transport,
     "state.take": state_take,
     "state.put": state_put,
-    "panel.apply": panel_apply,
-    "page.apply": panel_apply,  # the older name of panel.apply
+    "sound_test.apply": sound_test_apply,
     "describe": describe_keys,
 }
 

@@ -1,11 +1,11 @@
-"""Several versions of a panel at once: a grid over its knobs and faders, heard side by side, and the pick.
+"""Several versions of a sound test at once: a grid over its knobs and faders, heard side by side, and the pick.
 
-    zpkt ableton_live panel grid funk-bass --axes '{"cutoff": {"from": "200 Hz", "to": "2 kHz", "steps": 4}, "resonance": {"values": ["10 %", "60 %"]}}'
-    zpkt ableton_live panel pick funk-bass 1 C
+    zpkt ableton_live sound-test grid funk-bass --axes '{"cutoff": {"from": "200 Hz", "to": "2 kHz", "steps": 4}, "resonance": {"values": ["10 %", "60 %"]}}'
+    zpkt ableton_live sound-test pick funk-bass 1 C
 
 Every option is rendered in Live (the same render as `apply`), so what is compared is what Live plays. The
-options go into one deck (A, B, C, ...) that Zpkt web switches between on the bar. The panel's own values do
-not move until an option is picked. Works for instrument panels and mix panels alike.
+options go into one deck (A, B, C, ...) that Zpkt web switches between on the bar. The sound test's own values do
+not move until an option is picked. Works for sound tests of an instrument and of the mix alike.
 """
 
 from __future__ import annotations
@@ -30,9 +30,9 @@ def load(out_dir: Path, name: str) -> dict[str, Any]:
     f = P._file(out_dir, name)
     if not f.exists():
         raise P.PanelError(
-            f"no panel {name!r} in {out_dir} (expected {f.name}); make it with `zpkt ableton_live panel make`"
+            f"no sound test {name!r} in {out_dir} (expected {f.name}); make it with `zpkt ableton_live sound-test make`"
         )
-    return P.read_file(f, f"panel {name!r}")
+    return P.read_file(f, f"sound test {name!r}")
 
 
 def _control(panel: dict[str, Any], key: str) -> dict[str, Any]:
@@ -45,7 +45,9 @@ def _control(panel: dict[str, Any], key: str) -> dict[str, Any]:
     ]
     if len(near) == 1:  # "drive" for "bus-kick Drive", when only one control has it
         return near[0]
-    raise P.PanelError(f"the panel has no control {key!r}; it has: {', '.join(c['id'] for c in panel['controls'])}")
+    raise P.PanelError(
+        f"the sound test has no control {key!r}; it has: {', '.join(c['id'] for c in panel['controls'])}"
+    )
 
 
 def _where(panel: dict[str, Any], c: dict[str, Any]) -> str:
@@ -192,7 +194,7 @@ def _print(panel: dict[str, Any], grid: dict[str, Any], lines: list[str]) -> str
             json.dumps(spec, ensure_ascii=False),
             "```",
             "",
-            f"To keep one: zpkt ableton_live panel pick {panel['name']} {grid['id']} LETTER",
+            f"To keep one: zpkt ableton_live sound-test pick {panel['name']} {grid['id']} LETTER",
         ]
     )
 
@@ -223,7 +225,7 @@ def grid(
     track = panel["track"]
     if panel.get("kind") != "mix" and track not in state["names"]:
         raise P.PanelError(
-            f"the track {track!r} is not in the open set; make the panel again (`zpkt ableton_live panel make --replace`)"
+            f"the track {track!r} is not in the open set; make the sound test again (`zpkt ableton_live sound-test make --replace`)"
         )
     current = dict(panel["values"])
     current.update(M.values_from(panel, state_values))  # what the knobs on the page say now
@@ -243,7 +245,7 @@ def grid(
     rec = recorder or P._recorder()
     options, files, results = [], [], []
     with hold.undo(
-        client, f"the values of panel {name!r} from before its grid", P.set_code(panel, current) + "result = 'ok'"
+        client, f"the values of sound test {name!r} from before its grid", P.set_code(panel, current) + "result = 'ok'"
     ):
         for k, combo in enumerate(combos):
             if progress:
@@ -271,7 +273,7 @@ def grid(
     panel.setdefault("grids", []).append(g)
     panel["values"] = current
     hold.save_json(P._file(out_dir, name), panel)
-    lines = [f"grid {gid} of panel {name}: {len(options)} versions"]
+    lines = [f"grid {gid} of sound test {name}: {len(options)} versions"]
     lines += [
         f"  {o['letter']}  {o['label']}  (peak {o['peak_dbfs']:g} dBFS, RMS {o['rms_dbfs']:g} dBFS)" for o in options
     ]
@@ -287,7 +289,7 @@ def grid(
             later = re.search(r"first plays at bar (\d+)", " ".join(quiet))
             if later:
                 hint = (
-                    f" {quiet[0].split(':')[0]}. Move the panel there, then run this grid again: zpkt ableton_live panel apply {name} --spec "
+                    f" {quiet[0].split(':')[0]}. Move the sound test there, then run this grid again: zpkt ableton_live sound-test apply {name} --spec "
                     f"'{{\"bars\": [{later.group(1)}, {bars[1]}]}}'"
                 )
         raise P.PanelError(
@@ -314,12 +316,12 @@ def same_note(options: list[dict[str, Any]], panel: dict[str, Any]) -> list[str]
 
 
 def pick(client: McpTransport, name: str, out_dir: Path, grid_id: int, letter: str, *, force: bool = False) -> str:
-    """Make one option of a grid the panel's values (in Live too); nothing is rendered again."""
+    """Make one option of a grid the sound test's values (in Live too); nothing is rendered again."""
     panel = load(out_dir, name)
     g = next((x for x in panel.get("grids") or [] if x["id"] == int(grid_id)), None)
     if g is None:
         raise P.PanelError(
-            f"panel {name!r} has no grid {grid_id}; it has: {', '.join(str(x['id']) for x in panel.get('grids') or []) or 'none'}"
+            f"sound test {name!r} has no grid {grid_id}; it has: {', '.join(str(x['id']) for x in panel.get('grids') or []) or 'none'}"
         )
     if g.get("swept"):
         raise P.PanelError(

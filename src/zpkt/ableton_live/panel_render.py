@@ -1,4 +1,4 @@
-"""Rendering a panel: its riff or its bars recorded in real time through a resampling track (record_span), cut to
+"""Rendering a sound test: its riff or its bars recorded in real time through a resampling track (record_span), cut to
 the span (cut_take) and measured (levels). The set is put back after each render, however it ends (zpkt.ableton_live.hold).
 """
 
@@ -204,7 +204,7 @@ def _dbfs(v: float) -> float:
 
 
 def set_code(panel: dict[str, Any], values: dict[str, float]) -> str:
-    """Live code that sets a panel's values: an instrument's parameters by name, a mix panel's by where each one is."""
+    """Live code that sets a sound test's values: an instrument's parameters by name, a mix test's by where each one is."""
     if not values:
         return ""
     if panel.get("kind") == "mix":

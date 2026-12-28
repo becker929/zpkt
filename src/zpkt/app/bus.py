@@ -321,6 +321,8 @@ class Gate:
 # app was updated, may still ask by the old one: it is the same command, with the same checks.
 RENAMED = {
     "surface.mixer": "page.mixer",
+    "panel.apply": "sound_test.apply",
+    "page.apply": "sound_test.apply",
 }
 
 

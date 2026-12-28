@@ -167,7 +167,7 @@ def surface_apply(
     port: int | None = PORT,
 ) -> None:
     """Apply a zpkt-surface state to a device. It guesses each parameter and its units (Hz, ms) from the control
-    ids; `zpkt ableton_live panel apply` sets values by what Live shows instead."""
+    ids; `zpkt ableton_live sound-test apply` sets values by what Live shows instead."""
     from zpkt.ableton_live import surface
 
     state_str = state

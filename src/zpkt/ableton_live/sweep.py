@@ -6,8 +6,8 @@ Three kinds of file are swept, and nothing else is ever touched:
               project's Samples/Recorded). zpkt.ableton_live copies the take out and deletes it, but a render that failed, or
               an older zpkt.ableton_live, leaves it behind. Kept if any Live set in the project uses it, or the open set does.
   scratch     the hidden working copy of a take in the renders folder (.NAME.take.wav).
-  superseded  renders a panel or song has moved on from: every version but its last two (the before/after
-              deck), and every grid but its newest. Grid files of a panel that no longer exists count too.
+  superseded  renders a sound test or song has moved on from: every version but its last two (the before/after
+              deck), and every grid but its newest. Grid files of a sound test that no longer exists count too.
               These go only once they are KEEP_DAYS old, or at once when the disk is nearly full.
 
 The last render of everything, anything zpkt.ableton_live did not name, and anything younger than an hour stay.
@@ -175,7 +175,7 @@ def plan(
     for f in out_dir.glob("*-g*-*.wav") if here else []:
         m = GRID.match(f.name)
         if m and m["panel"] not in panels and f.name not in keep:
-            add(f, "superseded", f"a grid of {m['panel']}, a panel that is gone", old)
+            add(f, "superseded", f"a grid of {m['panel']}, a sound test that is gone", old)
     for f in out_dir.glob(".*.take.wav*") if here else []:
         add(f, "scratch", "the working copy of a take", SETTLE)
 
@@ -198,7 +198,7 @@ def plan(
 
 
 def _mark_swept(out_dir: Path, gone: set[str]) -> None:
-    """A grid whose files went cannot be picked from any more; say so in the panel's file."""
+    """A grid whose files went cannot be picked from any more; say so in the sound test's file."""
     for f in out_dir.glob("*.panel.json"):
         try:
             made = json.loads(f.read_text())

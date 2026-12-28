@@ -1,11 +1,11 @@
-"""Mix panels: faders and device knobs on tracks that are already in the set, heard on bars of the arrangement.
+"""Mix tests, the sound tests of a whole mix: faders and device knobs on tracks that are already in the set, heard on bars of the arrangement.
 
-    zpkt ableton_live panel make --spec '{"name": "buses", "bars": [17, 8], "faders": ["bus-kick", "bus-hats"],
+    zpkt ableton_live sound-test make --spec '{"name": "buses", "bars": [17, 8], "faders": ["bus-kick", "bus-hats"],
         "devices": [{"track": "bus-kick", "device": "Saturator", "params": {"Drive": "6 dB"}, "controls": ["Drive"]}]}'
 
-Where an instrument panel renders its own riff, a mix panel renders what the arrangement plays in those bars, in
+Where the sound test of an instrument renders its own riff, a mix test renders what the arrangement plays in those bars, in
 Live, every time: nothing is mixed in the browser. Its values stay in the set (that is the mix); `drop` takes
-out only the devices the panel added. The rest (apply, grid, pick, the blocks) is shared with zpkt.ableton_live.panel.
+out only the devices the sound test added. The rest (apply, grid, pick, the blocks) is shared with zpkt.ableton_live.panel.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def read_params(client: McpTransport, exprs: list[str]) -> list[dict[str, Any]]:
     return out
 
 
-# A panel being replaced: its devices are renamed and switched off (parked) while the new one is made, deleted
+# A sound test being replaced: its devices are renamed and switched off (parked) while the new one is made, deleted
 # when it has rendered, and put back as they were if it fails. The name keeps whether the device was on.
 _EVERY = "for _t in list(song.tracks) + list(song.return_tracks) + [song.master_track]:\n"
 _PARK = (
@@ -95,7 +95,7 @@ result = 'ok'
 
 
 def _add_device(client: McpTransport, track: str, device: str, name: str) -> None:
-    """Put an audio effect at the end of a track's chain and give it the panel's name for it."""
+    """Put an audio effect at the end of a track's chain and give it the sound test's name for it."""
     try:
         chain.load_effect(client, track, device)  # the load, and the wait until the chain has it
     except chain.ChainError as exc:
@@ -106,7 +106,7 @@ def _add_device(client: McpTransport, track: str, device: str, name: str) -> Non
 def bars_of(spec: dict[str, Any]) -> tuple[int, int]:
     b = spec.get("bars")
     if not (isinstance(b, (list, tuple)) and len(b) == 2 and all(isinstance(x, (int, float)) for x in b)):
-        raise P.PanelError('a mix panel needs "bars": [first bar, how many], for example [17, 8]')
+        raise P.PanelError('a mix test needs "bars": [first bar, how many], for example [17, 8]')
     first, count = int(b[0]), int(b[1])
     if first < 1 or not 1 <= count <= BARS_MAX:
         raise P.PanelError(
@@ -164,7 +164,7 @@ for _n in _names:
 
 
 def quiet_tracks(client: McpTransport, names: list[str], start: float, beats: float) -> list[str]:
-    """Warn about the panel's tracks that play nothing in its bars (no clip on them or on what feeds them):
+    """Warn about the sound test's tracks that play nothing in its bars (no clip on them or on what feeds them):
     their faders change nothing there, and a grid of them sounds the same."""
     names = [n for n in dict.fromkeys(names) if n not in ("Main", "Master")]
     try:
@@ -197,7 +197,7 @@ def render_bars(
     recorder: Callable[..., str | None],
     values: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Set the values, record the panel's bars of the arrangement through Main, cut the take to those bars."""
+    """Set the values, record the sound test's bars of the arrangement through Main, cut the take to those bars."""
     tempo = float(panel["tempo"])
     lead = P.lead_beats(tempo)
     start = float(panel.get("offset", 0.0)) + (panel["bars"][0] - 1) * 4.0
@@ -250,7 +250,7 @@ def make(
     force: bool = False,
     recorder: Callable[..., str | None] | None = None,
 ) -> str:
-    """Make a mix panel over tracks of the open set and render its bars; return the text to print."""
+    """Make a mix test over tracks of the open set and render its bars; return the text to print."""
     from zpkt.ableton_live import shape
 
     spec = shape.clean(spec, shape.MIX, "the spec")
@@ -259,7 +259,7 @@ def make(
     f = P._file(out_dir, name)
     if f.exists() and not replace:
         raise P.PanelError(
-            f"a panel called {name!r} exists: change it with `zpkt ableton_live panel apply {name}`, or pass --replace"
+            f"a sound test called {name!r} exists: change it with `zpkt ableton_live sound-test apply {name}`, or pass --replace"
         )
     state = P._state(client)
     if state["playing"] and not force:
@@ -275,11 +275,11 @@ def make(
     ours = [f"{DEVICE_PREFIX}{name} {str(d.get('device') or '').strip()}" for d in devices]
     if len({(str(d.get("track")), n) for d, n in zip(devices, ours, strict=True)}) < len(devices):
         raise P.PanelError(
-            "a mix panel takes one of each device per track; give each device once and all its params together"
+            "a mix test takes one of each device per track; give each device once and all its params together"
         )
     old_devices = _devices_of_the_panel_replaced(f, name)
     unfinished = hold.note(
-        f"the devices of a mix panel that was not finished ({name})", _DELETE.format(names=ours) + _UNPARK
+        f"the devices of a mix test that was not finished ({name})", _DELETE.format(names=ours) + _UNPARK
     )
     if old_devices:
         client.run(_PARK.format(names=old_devices))
@@ -316,8 +316,8 @@ def make(
         raise
     hold.forget(unfinished)
     if old_devices:
-        # Best effort: the replaced panel's devices are already switched off, so one left behind changes no sound;
-        # the next make or drop of this panel finds and deletes it.
+        # Best effort: the replaced sound test's devices are already switched off, so one left behind changes no sound;
+        # the next make or drop of this sound test finds and deletes it.
         with contextlib.suppress(Exception):
             client.run(_DELETE_PARKED)
     panel["renders"].append(P._shown_path(out))
@@ -342,16 +342,16 @@ def _check_tracks(client: McpTransport, tracks: list[str], anything: bool) -> No
                 f"no track {t!r} in the open set; close names: {', '.join(near) or 'none'}. Tracks: {', '.join(everything[:40])}"
             )
     if not anything:
-        raise P.PanelError('a mix panel needs something to turn: "faders" (track names), "pans" or "devices"')
+        raise P.PanelError('a mix test needs something to turn: "faders" (track names), "pans" or "devices"')
 
 
 def _devices_of_the_panel_replaced(f: Path, name: str) -> list[str]:
-    """The devices the panel being replaced added. They stay, switched off, until the new one has rendered: a spec
+    """The devices the sound test being replaced added. They stay, switched off, until the new one has rendered: a spec
     with a mistake must not cost them."""
     if not f.exists():
         return []
     try:
-        return [str(a["device"]) for a in P.read_file(f, f"panel {name!r}").get("added") or []]
+        return [str(a["device"]) for a in P.read_file(f, f"sound test {name!r}").get("added") or []]
     except (P.PanelError, KeyError, TypeError):
         return []  # a damaged file: nothing in it to find in Live
 
@@ -431,7 +431,7 @@ def apply(
     force: bool = False,
     recorder: Callable[..., str | None] | None = None,
 ) -> str:
-    """Set a mix panel's values from the page's Surface state, render the next version."""
+    """Set a mix test's values from the page's Surface state, render the next version."""
     from zpkt.ableton_live import shape
 
     spec = shape.clean(spec or {}, shape.MIX_CHANGE, "--spec")
@@ -454,7 +454,7 @@ def apply(
     panel["version"] += 1
     out = out_dir / f"{panel['name']}-{panel['version']}.wav"
     failed = hold.note(
-        f"the values of panel {panel['name']!r} from before a render that failed",
+        f"the values of sound test {panel['name']!r} from before a render that failed",
         P.set_code(panel, were) + "result = 'ok'",
     )
     try:
@@ -477,7 +477,7 @@ def values_from(panel: dict[str, Any], state_values: dict[str, Any] | None) -> d
     values: dict[str, float] = {}
     for cid, v in shape.state(state_values)["values"].items():
         c = by_id.get(cid)
-        if c is None or isinstance(v, str):  # a deck's side, or a control this panel does not have
+        if c is None or isinstance(v, str):  # a deck's side, or a control this sound test does not have
             continue
         values[c["param"]] = (
             (c["max"] if v else c["min"]) if isinstance(v, bool) else max(c["min"], min(c["max"], float(v)))
@@ -494,12 +494,12 @@ def _remove(client: McpTransport, added: list[dict[str, Any]]) -> None:
 
 
 def drop(client: McpTransport, panel: dict[str, Any], out_dir: Path) -> str:
-    """Take out the devices a mix panel added; fader and pan positions stay as they are."""
+    """Take out the devices a mix test added; fader and pan positions stay as they are."""
     _remove(client, panel.get("added") or [])
     P._file(out_dir, panel["name"]).unlink(missing_ok=True)
     n = len(panel.get("added") or [])
     return (
-        f"dropped the mix panel {panel['name']!r}"
+        f"dropped the mix test {panel['name']!r}"
         + (f" and the {n} device(s) it added" if n else "")
         + "; fader positions and renders stay"
     )

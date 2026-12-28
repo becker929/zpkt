@@ -1,4 +1,4 @@
-"""zpkt ableton_live panel: a spec becomes a track, a render and a control panel; the set is left as it was."""
+"""zpkt ableton_live sound-test: a spec becomes a track, a render and its knobs; the set is left as it was."""
 
 from __future__ import annotations
 
@@ -322,9 +322,9 @@ def test_cli_reads_the_spec_from_stdin(tmp_path, monkeypatch):
     live = FakeLive()
     monkeypatch.setattr("zpkt.ableton_live.panel_cli.LiveClient", lambda host, port, keep=False: live)
     monkeypatch.setattr(panel, "_recorder", lambda: recorder([]))
-    res = CliRunner().invoke(app, ["panel", "make", "--spec", "-", "--out", str(tmp_path)], input=json.dumps(SPEC))
+    res = CliRunner().invoke(app, ["sound-test", "make", "--spec", "-", "--out", str(tmp_path)], input=json.dumps(SPEC))
     assert res.exit_code == 0 and "```zpkt-surface" in res.stdout
-    res = CliRunner().invoke(app, ["panel", "make", "--spec", "{nope", "--out", str(tmp_path)])
+    res = CliRunner().invoke(app, ["sound-test", "make", "--spec", "{nope", "--out", str(tmp_path)])
     assert res.exit_code == 2
 
 
@@ -634,7 +634,7 @@ def test_a_song_lays_riffs_over_sections_and_a_mix_panel_hears_its_bars(tmp_path
         and "bars 3-4 at 120 BPM" in text
     )
     assert "song tune v2" in song.render(live, "tune", tmp_path, recorder=recorder(seen))
-    with pytest.raises(panel.PanelError, match="not an instrument panel here"):
+    with pytest.raises(panel.PanelError, match="not a sound test of an instrument here"):
         song.make(
             live, {"name": "bad", "sections": [{"bars": 2, "parts": ["nobody"]}]}, tmp_path, recorder=recorder(seen)
         )
@@ -643,7 +643,7 @@ def test_a_song_lays_riffs_over_sections_and_a_mix_panel_hears_its_bars(tmp_path
 
 
 # ---------------------------------------------------------------------------------------------
-# What Zpkt web reads from `zpkt ableton_live panel ...` (~/zpkt-web/lib/panels.mjs, panelOutput)
+# What Zpkt web reads from `zpkt ableton_live sound-test ...` (~/zpkt-web/lib/panels.mjs, panelOutput)
 
 
 def panel_output(stdout: str) -> dict | None:
@@ -671,7 +671,7 @@ def test_every_panel_command_prints_what_zpkt_web_reads(tmp_path, monkeypatch):
     monkeypatch.setattr(panel, "_recorder", lambda: bars_recorder([]))
 
     def run(*argv, **kw):
-        res = CliRunner().invoke(app, ["panel", *argv, "--out", "renders"], **kw)
+        res = CliRunner().invoke(app, ["sound-test", *argv, "--out", "renders"], **kw)
         assert res.exit_code == 0, res.output
         return res.stdout
 
@@ -684,5 +684,5 @@ def test_every_panel_command_prints_what_zpkt_web_reads(tmp_path, monkeypatch):
     grid_id = gridded["facts"].split()[1]
     picked = panel_output(run("pick", "buses", grid_id, "B"))
     assert picked and picked["facts"].startswith("picked ")
-    res = CliRunner().invoke(app, ["panel", "apply", "nothing-here", "--out", "renders"])
+    res = CliRunner().invoke(app, ["sound-test", "apply", "nothing-here", "--out", "renders"])
     assert res.exit_code == 1 and res.stderr.splitlines()[-1].startswith("ERROR:")

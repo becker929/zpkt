@@ -1,4 +1,4 @@
-"""The shape of the JSON handed to `zpkt ableton_live panel` and `zpkt ableton_live song`, checked before Live is touched.
+"""The shape of the JSON handed to `zpkt ableton_live sound-test` and `zpkt ableton_live song`, checked before Live is touched.
 
 An agent writes these specs, and a weak one writes them slightly wrong: a track name where a list of
 names goes, "124" for 124, null for a key it did not mean to give, a key that does not exist ("volume").
@@ -126,7 +126,7 @@ WRONG = [
     (
         {"volume", "volumes", "level", "levels", "gain", "db", "values", "value"},
         "faders",
-        ' A level is set once the panel is made: zpkt ableton_live panel apply NAME --spec \'{"values": {"Kick bus": "-3 dB"}}\'.',
+        ' A level is set once the sound test is made: zpkt ableton_live sound-test apply NAME --spec \'{"values": {"Kick bus": "-3 dB"}}\'.',
     ),
     (
         {"eq", "effects", "effect", "fx", "plugins", "plugin", "saturator", "compressor", "device"},
@@ -134,16 +134,16 @@ WRONG = [
         ' An effect goes in "devices": [{"track": "Kick bus", "device": "EQ Eight", "params": {...}, "controls": [...]}].',
     ),
     ({"tracks", "track", "buses", "bus", "channels"}, "faders", ' The tracks to balance go in "faders" (and "pans").'),
-    ({"tempo", "bpm"}, "faders", " A mix panel plays the set at the set's own tempo."),
+    ({"tempo", "bpm"}, "faders", " A mix test plays the set at the set's own tempo."),
     (
         {"faders", "pans", "devices", "track", "tracks"},
         "values",
-        " To change which tracks or devices a mix panel has, make it again: zpkt ableton_live panel make --replace --spec '{...}'.",
+        " To change which tracks or devices a mix test has, make it again: zpkt ableton_live sound-test make --replace --spec '{...}'.",
     ),
     (
         {"bars", "faders", "devices"},
         "instrument",
-        ' A panel over tracks already in the set (a mix panel) has "bars" and no "instrument" or "sound".',
+        ' A sound test over tracks already in the set (a mix test) has "bars" and no "instrument" or "sound".',
     ),
     (
         {"volume", "level", "gain"},
@@ -154,7 +154,7 @@ WRONG = [
     (
         {"notes", "seq", "chords", "instrument", "sound"},
         "sections",
-        ' A song is made of panels that exist: "sections": [{"name", "bars", "parts": [panel names]}].',
+        ' A song is made of sound tests that exist: "sections": [{"name", "bars", "parts": [sound test names]}].',
     ),
 ]
 
@@ -244,7 +244,7 @@ def clean(value: Any, schema: Any, path: str) -> Any:
         if not isinstance(value, list):
             raise _bad(path, schema, value)
         if len(value) > 512:
-            raise PanelError(f"{path} has {len(value)} items; that is more than a panel can use")
+            raise PanelError(f"{path} has {len(value)} items; that is more than a sound test can use")
         return [clean(v, schema[0], f"{path}[{i}]") for i, v in enumerate(value)]
     if not isinstance(value, dict):
         raise _bad(path, schema, value)

@@ -459,7 +459,7 @@ compare states on a Page (Pages, Compare). The `options.*` commands, `/api/optio
 
 What is left is the queue itself, `renderqueue.py`: one request file per batch in a folder. It came from
 `contrib/arranger/`, whose `renderqueue` is an alias for it, and mix 2's worker (`mixset.py worker`) is its only
-user now. Mix 2, the spectral fixes, the kick options and `zpkt ableton_live panel grid` render in their own tools, into
+user now. Mix 2, the spectral fixes, the kick options and `zpkt ableton_live sound-test grid` render in their own tools, into
 their own folders, and are heard on their own pages. Folders an older app wrote (`<data>/options`, `options.json`
 in the Ask folder) are left where they are; nothing reads them.
 
@@ -1225,7 +1225,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
 - **Live only through the app.** Ask's agents have a shell, and `ZPKT_AGENT=1` is set in it. With that set, every
   `zpkt ableton_live` command that changes Live stops before it does anything and names `change_live` and
   `propose_live`:
-  `exec` of code that is not certainly a read, `state put`, `device load`, `panel`, `open`, `save`, `export`,
+  `exec` of code that is not certainly a read, `state put`, `device load`, `sound-test`, `open`, `save`, `export`,
   `modals --reap`, `rig reset`, `rig output NAME`, with or without `--direct` or `ZPKT_LIVE_VIA=direct`
   (`zpkt.ableton_live.cli_options.agent_stop`; `tests/app/test_agent_shell_guard.py`). Reads still run. This is a guard
   against accidents, not a security boundary: an agent with a shell can unset the variable, write its own socket
@@ -1261,7 +1261,7 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
 - **Also ported.** The work view, the failure budget (it stops a run that keeps failing), project notes read to the
   agent and written after a turn (given a model to write with), attachments, and files an agent points at.
 - **Not ported, or removed.** Controls drawn in the chat, their MIDI arming, saved card values and the preset
-  library are gone (page code and routes): controls live on the Desk. Also not here: `zpkt ableton_live panel` renders, the
+  library are gone (page code and routes): controls live on the Desk. Also not here: `zpkt ableton_live sound-test` renders, the
   fast path, purpose lines, "Improve this app", Reset Live, the password gate.
 
 `tests/app/test_ask_*.py` run it with a scripted provider and stand-ins for `claude` and `gemini --acp`. No model,

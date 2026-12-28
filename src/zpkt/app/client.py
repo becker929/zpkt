@@ -141,8 +141,10 @@ class AppClient:
     def state_put(self, state: dict[str, Any], only: list[str] | None = None) -> Reply:
         return self.submit("state.put", {"state": state, **({"only": only} if only else {})})
 
-    def page_apply(self, name: str, **args: Any) -> Reply:
-        return self.submit("panel.apply", {"name": name, **args})
+    def sound_test_apply(self, name: str, **args: Any) -> Reply:
+        return self.submit("sound_test.apply", {"name": name, **args})
+
+    page_apply = sound_test_apply  # its older name
 
     def describe(self, keys: list[str]) -> Reply:
         return self.submit("describe", {"keys": keys})

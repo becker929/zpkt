@@ -1,7 +1,7 @@
 """`zpkt ableton_live surface apply`: a zpkt-surface state's values onto one device's parameters.
 
 It guesses: a control's parameter from words in its id ("cutoff", "decay") and its units from the same words (Hz, ms),
-then maps them onto Operator-like 0..1 curves. Nothing in Zpkt web calls it; `zpkt ableton_live panel apply` is the measured way
+then maps them onto Operator-like 0..1 curves. Nothing in Zpkt web calls it; `zpkt ableton_live sound-test apply` is the measured way
 (each value set by what Live shows). Kept and tested so the command keeps working.
 """
 

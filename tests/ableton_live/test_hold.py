@@ -44,7 +44,7 @@ def test_what_a_killed_command_left_is_put_back_by_the_next_newest_first():
     hold.note("the faders of a grid", "faders()")  # a process that died after writing these
     hold.note("the Render track", "render_track()")
     live = Live()
-    with hold.using_live("zpkt ableton_live panel make", client=live) as put_back:
+    with hold.using_live("zpkt ableton_live sound-test make", client=live) as put_back:
         assert live.ran == ["render_track()", "faders()"]
         assert put_back == [
             "put back the Render track, left by an interrupted command",
@@ -107,23 +107,23 @@ def test_a_second_command_is_told_who_has_live():
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+") as other:  # another process, as flock sees it: its own open file
         fcntl.flock(other, fcntl.LOCK_EX)
-        other.write(json.dumps({"pid": 1, "what": "zpkt ableton_live panel grid", "at": 0}))
+        other.write(json.dumps({"pid": 1, "what": "zpkt ableton_live sound-test grid", "at": 0}))
         other.flush()
-        assert hold.holder()["what"] == "zpkt ableton_live panel grid"
+        assert hold.holder()["what"] == "zpkt ableton_live sound-test grid"
         with pytest.raises(
             hold.Busy,
-            match="Live is busy with `zpkt ableton_live panel grid`.*one `zpkt ableton_live` command at a time",
+            match="Live is busy with `zpkt ableton_live sound-test grid`.*one `zpkt ableton_live` command at a time",
         ):
-            with hold.using_live("zpkt ableton_live panel make", wait_s=0):
+            with hold.using_live("zpkt ableton_live sound-test make", wait_s=0):
                 pass
-    with hold.using_live("zpkt ableton_live panel make", wait_s=0):  # free again once the other let go
-        assert hold.holder() == {} or hold.holder()["what"] == "zpkt ableton_live panel make"
+    with hold.using_live("zpkt ableton_live sound-test make", wait_s=0):  # free again once the other let go
+        assert hold.holder() == {} or hold.holder()["what"] == "zpkt ableton_live sound-test make"
     assert hold.holder() == {}
 
 
 def test_sigterm_while_holding_live_unwinds_through_finally():
     live = Live()
-    with pytest.raises(SystemExit), hold.using_live("zpkt ableton_live panel make"):
+    with pytest.raises(SystemExit), hold.using_live("zpkt ableton_live sound-test make"):
         with hold.undo(live, "the tempo", "song.tempo = 120"):
             os.kill(os.getpid(), signal.SIGTERM)
             signal.raise_signal(signal.SIGTERM)  # delivered before the next line, whatever the platform
@@ -220,10 +220,10 @@ def test_a_live_that_is_silent_because_a_command_is_rendering_is_busy_not_broken
     live = Live()
     live.down = True
     assert rig.check(live, play=False).needs == "restart"
-    monkeypatch.setattr(hold, "holder", lambda: {"pid": 1, "what": "zpkt ableton_live panel grid"})
+    monkeypatch.setattr(hold, "holder", lambda: {"pid": 1, "what": "zpkt ableton_live sound-test grid"})
     h = rig.check(live, play=False)
     assert h.needs == "wait" and h.problems == [
-        "Live is busy with `zpkt ableton_live panel grid`; check again when it is done"
+        "Live is busy with `zpkt ableton_live sound-test grid`; check again when it is done"
     ]
 
 
