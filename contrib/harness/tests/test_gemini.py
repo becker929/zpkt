@@ -126,7 +126,8 @@ async def test_a_question_waits_for_the_phone(tmp_path, acp_log):
         reply = [m for m in map(json.loads, acp_log.read_text().splitlines()) if "outcome" in (m.get("result") or {})]
         assert reply[0]["result"]["outcome"] == {"outcome": "selected", "optionId": "proceed_once"}
         await asyncio.sleep(0.2)
-        assert notes == [("Gemini asks", "Edit README.md", s["id"])]
+        body = "It wants to do this: Edit README.md\nIt waits until you answer. Tap to allow or refuse."
+        assert notes == [("zpkt: Gemini needs your OK", body, s["id"])]
     finally:
         await c.close()
         await g.close()

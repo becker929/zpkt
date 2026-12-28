@@ -10,7 +10,8 @@ when someone next tried Live. Each run:
 - probes the supervisors: Hammerspoon answers `hs -c` and an osascript no-op returns, each under a hard timeout;
 - reads Live's Log.txt since the last run for "Audio queue timeout" and audio-disabled lines;
 - writes the status (STATUS_DIR/watch.json, and one line per run to watch.jsonl, rolled at 5 MB);
-- pages through ntfy for each problem not already paged in the last hour. The topic is read from the Keychain
+- pages through ntfy for each problem not already paged in the last hour, in the words of zpkt.ableton_live.alerts
+  (what happened, what it breaks, the one thing to do). The topic is read from the Keychain
   (service KEYCHAIN_SERVICE) at send time and is never written, printed or logged.
 
 It reports; it does not repair. It never restarts Live or anything else, kills nothing and presses nothing. The one
@@ -35,7 +36,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from zpkt.ableton_live import rig, sysprompts
+from zpkt.ableton_live import alerts, rig, sysprompts
 
 MUSIC_FLAG = Path("~/.config/zpkt/working-on-music")
 STATUS_DIR = Path("~/Library/Logs/zpkt")
@@ -111,7 +112,7 @@ def audio_log(offset: int | None) -> tuple[list[str], int]:
 @dataclass
 class Problem:
     kind: str  # rig | prompt | supervisor | audio-log | watch
-    text: str
+    text: str  # for watch.json and the key; the phone gets zpkt.ableton_live.alerts' words instead
 
     @property
     def key(self) -> str:
@@ -164,13 +165,11 @@ def send_ntfy(
 Sender = Callable[[str, str, str], None]
 
 
-def page(problems: list[Problem], topic: str | None, send: Sender) -> tuple[bool, str]:
+def page(problems: list[Problem], topic: str | None, send: Sender, look: alerts.Look) -> tuple[bool, str]:
     """(sent, note). The note never holds the topic, even when the sender's error quotes the URL."""
     if not topic:
         return False, f"no ntfy topic in the Keychain (service {KEYCHAIN_SERVICE}); nothing sent"
-    title = f"Rig watchdog (zpkt, not Mossy): {len(problems)} new problem(s)"
-    body = "\n".join(f"- {p.text}" for p in problems)[:3500]
-    body += "\nRunbook: src/zpkt/ableton_live/README.md, 'When the watchdog pages you'."
+    title, body = alerts.message(problems, look)
     try:
         send(topic, title, body)
     except Exception as exc:
@@ -329,7 +328,15 @@ def run_once(
     fresh = new_problems(problems, paged, now)
     sent, note = (False, "nothing new to page")
     if fresh:
-        sent, note = page(fresh, guarded("topic", deps.topic, None), deps.send)
+        look = alerts.Look(
+            health=h,
+            app_prompts=frozenset(p.owner for p in prompts if p.kind == "app"),
+            asking=bool(prompts),
+            busy=bool(guarded("hold", deps.holder, {})),
+            repair=repaired,
+            answered=bool(answered.get("steps")) and not answered.get("needs_you"),
+        )
+        sent, note = page(fresh, guarded("topic", deps.topic, None), deps.send, look)
         if sent:
             paged.update({p.key: now for p in fresh})
     paged = {k: t for k, t in paged.items() if now - t < 24 * 3600}

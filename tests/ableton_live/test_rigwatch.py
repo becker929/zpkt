@@ -188,7 +188,7 @@ def test_a_new_problem_pages_once_an_hour(tmp_path):
     w.prompts = [sysprompts.Prompt("UserNotificationCenter", "Allow?", "system")]
     status = w.run()
     assert len(w.sent) == 2 and status["new"] == ["prompt:foreign prompt: UserNotificationCenter: Allow?"]
-    assert "Live is not running" not in w.sent[1][2]  # only the new one
+    assert "Live is closed" in w.sent[0][1] and "Live is closed" not in w.sent[1][1] + w.sent[1][2]  # only the new one
     w.now += 3600
     w.run()
     assert len(w.sent) == 3  # still there an hour later: paged again
@@ -304,12 +304,12 @@ def test_no_audio_device_is_repaired_and_not_paged(tmp_path):
     assert status["ok"] is True and w.sent == []
 
 
-def test_a_repair_that_fails_is_paged_and_named_not_mossy(tmp_path):
+def test_a_repair_that_fails_is_paged_as_zpkts(tmp_path):
     w = World(tmp_path, health=_silent(), hits=[DISABLED])
     w.repair_works = False
     status = w.run()
     assert status["repair"]["ok"] is False and len(w.sent) == 1
-    assert "not Mossy" in w.sent[0][1] and "no audio output device" in w.sent[0][2]
+    assert w.sent[0][1] == "zpkt: Live has no sound" and "couldn't" in w.sent[0][2]  # Mossy shares the topic
 
 
 def test_no_repair_while_a_prompt_is_up_or_live_is_held_or_asked_not_to(tmp_path):
