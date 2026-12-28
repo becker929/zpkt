@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from zpkt.daw import edits, host, kept
+from zpkt.daw import edits, host, kept, native
 from zpkt.daw.jobs import Job, OursJob
 from zpkt.daw.model import Clip, Project, Track
 
@@ -214,6 +214,43 @@ def stretch(where: Place, hear: float | None = None) -> tuple[float, float, floa
 # ---- the sound --------------------------------------------------------------------------------------------------------
 
 
+class Onward(host.Hosted):
+    """A device of Live's in our version, given the same stretch of a sound again and again, a little longer each time:
+    it works out only what is new. The last `late` frames of what it is given are not the song's yet."""
+
+    transport = True
+
+    def __init__(self, fx: host.HostedNative, late: int) -> None:
+        self.settings, self.rate, self.name, self.late = fx.device["native"], fx.rate, fx.name, max(late, AHEAD)
+        self.key: np.ndarray | None = None
+        self._memory = native.Memory()
+        self._heard = self._at = 0  # so far what it was given is the song's, and so far its sound is
+        self._made = np.zeros((2, 0), dtype=np.float32)
+
+    def run(
+        self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[host.Note] = ()
+    ) -> np.ndarray:
+        fed = host._stereo(audio if audio is not None else np.zeros((2, frames)), frames)
+        key = host._stereo(self.key, frames) if self.key is not None else None
+        if self._made.shape[1] < frames:  # who has the one before keeps it
+            more = np.zeros((2, max(frames, 2 * self._made.shape[1])), dtype=np.float32)
+            more[:, : self._at] = self._made[:, : self._at]
+            self._made = more
+
+        def play(begin: int, end: int, memory: native.Memory, last: bool) -> np.ndarray:
+            heard = key[:, begin:end] if key is not None else None
+            return native.run(self.settings, fed[:, begin:end], self.rate, heard, memory, last)
+
+        sure = max(self._heard, frames - self.late)
+        if sure > self._heard:
+            piece = play(self._heard, sure, self._memory, False)
+            self._made[:, self._at : self._at + piece.shape[1]] = piece
+            self._heard, self._at = sure, self._at + piece.shape[1]
+        if frames > sure:
+            self._made[:, self._at : frames] = play(sure, frames, self._memory.copy(), True)
+        return self._made[:, :frames]
+
+
 class First:
     """Some beats of the song as a render would make it, ahead of the render."""
 
@@ -270,11 +307,9 @@ class First:
         return out
 
     def _open(self) -> None:
-        from zpkt.daw.render import arithmetic
-
         blobs = self.render.project.dir / "blobs"
         opened = {}
-        for heavy in [job for job in self.jobs if job["kind"] == "ours" and not arithmetic(job)]:
+        for heavy in [job for job in self.jobs if job["kind"] == "ours"]:
             opened[heavy["fp"]] = self.house.open_chain(heavy["devices"], blobs, self.render.rate)
             self._opened += opened[heavy["fp"]]
         for job in self.jobs:
@@ -308,6 +343,8 @@ class First:
                 fx = copy.copy(fx)
                 fx.opened, late = self._pads(fx.opened, late, job)
             else:
+                if isinstance(fx, host.HostedNative) and not (fx.device.get("moves") or fx.device.get("switch")):
+                    fx = Onward(fx, late)
                 late += AHEAD
             out.append(fx)
         return out, late
@@ -351,7 +388,7 @@ class First:
         notes = [[pitch, at - gone, long, velocity] for pitch, at, long, velocity in job["notes"]]
         for k, (device, fx) in enumerate(zip(job["devices"], self._chains[job["fp"]], strict=True)):
             key = job["keys"].get(str(k))
-            if key and isinstance(fx, host.HostedNative):
+            if key and isinstance(fx, host.HostedNative | Onward):
                 fx.key = load(key)
             audio = host.play(
                 fx, device, audio, frames=frames, rate=self.render.rate, tempo=self.render.tempo, start_beat=self.beat,
