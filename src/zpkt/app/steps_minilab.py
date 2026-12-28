@@ -3,11 +3,11 @@
 While the step sequencer has a pattern in hand (the focus, zpkt.app.steps_commands.focus) and nothing is in its
 way, the MiniLab's pads are that pattern's steps: bank A is steps 1-8 and bank B steps 9-16 of the bar in view, lit
 when on; knobs 1-3 are the velocity, length and swing of a new step; the data knob walks the kit's sounds; a key
-played chooses its sound. The decisions are contrib/mixdesk/pagercore.py's (the same file the pager runs in Live).
+played chooses its sound. The decisions are zpkt.ableton_live.inlive.minilab's (the same file the pager runs in Live).
 `Hand` carries both directions:
 
     to the pager      `show()`: one short call, `m.DESK.steps_layer(...)`, with what the controller shows
-                      (pagercore.steps_layer: on or off, the 16 lights, the three knob values), and only when
+                      (rules.steps_layer: on or off, the 16 lights, the three knob values), and only when
                       that has changed. The focus's `rev` says cheaply that nothing has.
     from the pager    its datagrams become commands on the bus, as the minilab:
                       {"t": "step", "pad"}                  steps.toggle (the focus, and the step under that pad)
@@ -36,6 +36,7 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from zpkt.ableton_live.inlive import minilab as rules
 from zpkt.app.bus import Command
 from zpkt.app.connections import BUSY_WAIT_S
 from zpkt.app.protocol import STEP_KNOBS, Who
@@ -51,13 +52,6 @@ KNOBS_QUIET_S = 0.3  # a knob value changed from the screen reaches the pager on
 PRESS_KEYS = ("track", "bar", "bars", "steps_per_bar", "pitch", "velocity", "length", "swing")  # of the focus
 
 log = logging.getLogger(__name__)
-
-
-def core() -> Any:
-    """pagercore.py, the rules shared with the pager (loaded on first use: its loader imports the desk)."""
-    from zpkt.app.minilab.core import pagercore
-
-    return pagercore()
 
 
 class Hand:
@@ -108,7 +102,7 @@ class Hand:
                     known, told, told_rev = self._known, self._told, self._told_rev
                 if not force and known and rev == told_rev:
                     return False
-                state = core().steps_layer(focus)
+                state = rules.steps_layer(focus)
                 if not force and known and (state == told or self._own_knobs(state, told)):
                     with self._lock:
                         self._told, self._told_rev = state, rev
@@ -222,7 +216,7 @@ class Hand:
     def _shown(self) -> None:
         """The focus changed: tell the pager now, unless knob values are all that it would hear. Those wait until
         the changes have stopped (each new one waits again)."""
-        state = core().steps_layer(self.desk.steps_now())
+        state = rules.steps_layer(self.desk.steps_now())
         with self._lock:
             known, told = self._known, self._told
             waits = (
@@ -240,7 +234,7 @@ class Hand:
     def _focus(self) -> dict[str, Any] | None:
         """The focus, when the layer is on for it (there is one and no clip is in its way)."""
         focus = self.desk.steps_now()
-        return focus if core().steps_layer(focus) is not None else None
+        return focus if rules.steps_layer(focus) is not None else None
 
     def _submit(self, kind: str, args: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         code, body = self.desk.bus.submit(Command(kind, WHO, args))
@@ -252,7 +246,7 @@ class Hand:
         """A pad: flip its step. A press that flips nothing (no focus, a pad past the pattern, Live refused) has
         the pager say its lights again: the pad's light flipped under the finger."""
         focus = self._focus()
-        step = core().pad_step(focus, pad) if focus is not None and type(pad) is int else None
+        step = rules.pad_step(focus, pad) if focus is not None and type(pad) is int else None
         if focus is not None and step is not None:
             code, _ = self._submit("steps.toggle", {**{k: focus[k] for k in PRESS_KEYS}, "step": step})
             if code == 200:
@@ -269,7 +263,7 @@ class Hand:
         args = dict(values)
         if turn:
             kit = self._kit(focus["track"])
-            pitch = None if kit is None else core().step_sound(kit, focus["pitch"], turn)
+            pitch = None if kit is None else rules.step_sound(kit, focus["pitch"], turn)
             if pitch is not None and pitch != focus["pitch"]:
                 args["pitch"] = pitch
         if args:
@@ -281,7 +275,7 @@ class Hand:
         if focus is None or type(pitch) is not int or pitch == focus["pitch"]:
             return
         kit = self._kit(focus["track"], want=pitch)
-        if kit is not None and core().is_sound(kit, pitch):
+        if kit is not None and rules.is_sound(kit, pitch):
             self._submit("steps.focus", {"pitch": pitch})
 
     def _kit(self, track: str, want: int | None = None) -> tuple[int, ...] | None:

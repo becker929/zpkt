@@ -26,8 +26,7 @@ from typing import Any
 
 from zpkt.app.adapters import AdapterSpec, AppContext
 from zpkt.app.bus import Command
-from zpkt.app.minilab import feedback, mapper, sysex
-from zpkt.app.minilab.core import pagercore
+from zpkt.app.minilab import feedback, mapper, sysex, table
 from zpkt.app.minilab.latency import LatencyProbe
 from zpkt.app.minilab.mapper import MapState, Show, Submit, View
 from zpkt.app.minilab.ports import MidiPort, open_port
@@ -213,7 +212,7 @@ class MidiAdapter:
             hit = self.profile.key(event)  # in the steps layer a key in any octave may be one of the kit's sounds
         if hit is None:
             return
-        tempo_on = pagercore().tempo_layer_on(self.tempo, self._view.driving)
+        tempo_on = table.tempo_layer_on(self.tempo, self._view.driving)
         self._map, actions = mapper.step(self._map, hit, self._view, tempo_on)
         for action in actions:
             if isinstance(action, Show):

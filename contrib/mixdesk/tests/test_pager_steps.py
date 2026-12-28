@@ -18,6 +18,7 @@ import pytest
 import pagercore as C
 from zpkt.ableton_live import desk_pager
 from zpkt.ableton_live import steps as live_steps
+from zpkt.ableton_live.inlive import minilab
 from zpkt.ableton_live.testing import FakeLive, MiniLab_3, hw002_like, lom
 
 MIXDESK = Path(__file__).resolve().parents[1]
@@ -38,7 +39,7 @@ COMPARE = {
 
 
 def layer(lit=(), velocity=100, length=1.0, swing=0.0, total=16, track="Drums"):
-    """What the app tells the pager (pagercore.steps_layer of a focus): `lit` are the step pads that are on."""
+    """What the app tells the pager (minilab.steps_layer of a focus): `lit` are the step pads that are on."""
     return {
         "lit": [k in lit for k in range(16)],
         "velocity": velocity,
@@ -137,7 +138,7 @@ def test_a_pad_press_in_each_bank_is_its_step_bank_a_1_to_8_bank_b_9_to_16(pager
 def test_lit_pads_are_the_steps_that_are_on_and_a_light_is_sent_only_when_it_changes(pager):
     pager.steps(layer(lit=(0, 4, 8, 12, 15)))
     assert pager.lit() == [0, 4, 8, 12, 15]  # both banks: 8, 12 and 15 are pads B1, B5 and B8
-    assert all(pad.colour in (C.PAD_LIT, C.PAD_DARK) for pad in pager.pads())  # a colour, as the script sends one
+    assert all(pad.colour in (minilab.PAD_LIT, C.PAD_DARK) for pad in pager.pads())  # a colour, as the script sends one
     before = pager.messages()
     pager.steps(layer(lit=(0, 4, 8, 12, 15), velocity=64))  # a knob's value moved: no pad changes
     assert pager.messages() == before
@@ -231,8 +232,10 @@ def test_the_knobs_stand_where_the_values_are_when_the_layer_starts_and_where_th
     page_places = [enc.sent[-1] for enc in k[:3]]
     pager.steps(layer(velocity=100, length=2.0, swing=0.3))
     places = [enc.sent[-1] for enc in k[:3]]
-    assert places == [100, C.step_knob_place("length", 2.0, 16), C.step_knob_place("swing", 0.3, 16)]
-    assert [C.step_knob_value(w, p, 16) for w, p in zip(("velocity", "length", "swing"), places, strict=True)] == [
+    assert places == [100, minilab.step_knob_place("length", 2.0, 16), minilab.step_knob_place("swing", 0.3, 16)]
+    assert [
+        minilab.step_knob_value(w, p, 16) for w, p in zip(("velocity", "length", "swing"), places, strict=True)
+    ] == [
         100,
         2.0,
         0.3,

@@ -6,8 +6,8 @@ plain choices, not Arturia's. None of this is checked at the hardware.
 
 from __future__ import annotations
 
+from zpkt.ableton_live.inlive import minilab as rules
 from zpkt.app.minilab import sysex
-from zpkt.app.minilab.core import pagercore
 from zpkt.app.minilab.mapper import View
 from zpkt.app.minilab.profile import Profile
 
@@ -23,15 +23,14 @@ Out = dict[str, list[int]]
 def rings(profile: Profile, view: View) -> Out:
     """Each knob's ring at its control's place (0 for a knob with no control): so the knob and the value agree. In
     the steps layer knobs 1-3 stand where the velocity, length and swing of a new step are."""
-    core = pagercore()
     out: Out = {}
     for k in range(1, 9):
         slot = f"k{k}"
         control = view.controls.get(slot)
         value = round(127 * control.n) if control else 0
-        if view.steps is not None and slot in core.STEP_KNOBS:
-            focus, what = view.steps.focus, core.STEP_KNOBS[slot]
-            value = core.step_knob_place(what, focus[what], len(focus["steps"]))
+        if view.steps is not None and slot in rules.STEP_KNOBS:
+            focus, what = view.steps.focus, rules.STEP_KNOBS[slot]
+            value = rules.step_knob_place(what, focus[what], len(focus["steps"]))
         out[f"ring:{slot}"] = sysex.realign(profile, profile.by_name(slot), value)
     return out
 
@@ -40,17 +39,16 @@ def leds(profile: Profile, view: View) -> Out:
     """Bank A shows which pages exist and which is armed; bank B shows the page's switches, lit when on. A pad that
     holds a compare state of the armed page shows that instead, on both banks: lit when its state is on. In the
     steps layer the 16 pads are the steps of the bar in view, lit when on, and show nothing else."""
-    core = pagercore()
     cfg = view.cfg()
     out: Out = {}
-    if view.steps is not None:
-        lit = core.steps_layer(view.steps.focus)["lit"]
-        for pad, on in enumerate(lit):
-            name = f"{'a' if pad < core.PAGE_PADS else 'b'}{pad % core.PAGE_PADS + 1}"
-            out[f"led:{name}"] = sysex.led(profile, profile.by_name(name), core.PAD_LIT if on else OFF)
+    layer = rules.steps_layer(view.steps.focus) if view.steps is not None else None
+    if layer is not None:
+        for pad, on in enumerate(layer["lit"]):
+            name = f"{'a' if pad < rules.PAGE_PADS else 'b'}{pad % rules.PAGE_PADS + 1}"
+            out[f"led:{name}"] = sysex.led(profile, profile.by_name(name), rules.PAD_LIT if on else OFF)
         return out
-    on_pad = {core.pad_of(cfg, i) for i in range(len(view.pages))}
-    armed = core.pad_of(cfg, view.page) if 0 <= view.page < len(view.pages) else None
+    on_pad = {rules.pad_of(cfg, i) for i in range(len(view.pages))}
+    armed = rules.pad_of(cfg, view.page) if 0 <= view.page < len(view.pages) else None
     for pad in range(1, 9):
         colour = ARMED if pad == armed else AVAILABLE if pad in on_pad else OFF
         out[f"led:a{pad}"] = sysex.led(profile, profile.by_name(f"a{pad}"), colour)

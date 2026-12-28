@@ -14,9 +14,9 @@ import pytest
 from tests.app.conftest import wait_for
 from tests.app.test_midi_adapter import Hands
 from zpkt.ableton_live import steps
+from zpkt.ableton_live.inlive import minilab as rules
 from zpkt.app.bus import Command
 from zpkt.app.minilab import feedback, mapper
-from zpkt.app.minilab.core import pagercore
 from zpkt.app.minilab.mapper import ControlView, MapState, PageView, Show, StepsView, Submit, View
 from zpkt.app.minilab.profile import Event, Hit, load_profile
 from zpkt.app.minilab.view import steps_view
@@ -154,18 +154,17 @@ def test_in_the_layer_a_key_in_any_octave_is_a_key():
 
 
 def test_the_pads_show_the_steps_and_knobs_1_to_3_stand_at_the_values_and_the_display_names_the_sound():
-    core = pagercore()
     leds = feedback.leds(PROFILE, view())
 
     def colour(target):
         return tuple(leds[target][-4:-1])
 
     assert len(leds) == 16
-    assert [name for name in leds if colour(name) == core.PAD_LIT] == ["led:a1", "led:a5"]
+    assert [name for name in leds if colour(name) == rules.PAD_LIT] == ["led:a1", "led:a5"]
     assert all(colour(name) == feedback.OFF for name in leds if name not in ("led:a1", "led:a5"))
     rings = feedback.rings(PROFILE, view({**FOCUS, "velocity": 90, "length": 2.0, "swing": 0.3}))
     places = [rings[f"ring:k{k}"][-2] for k in (1, 2, 3)]
-    assert [core.step_knob_value(w, p, 32) for w, p in zip(("velocity", "length", "swing"), places, strict=True)] == [
+    assert [rules.step_knob_value(w, p, 32) for w, p in zip(("velocity", "length", "swing"), places, strict=True)] == [
         90,
         2.0,
         0.3,
@@ -206,8 +205,7 @@ def leds_now(hands):
 
 def lit_pads(hands):
     """The step pads (0-15) lit as a step that is on."""
-    core = pagercore()
-    return sorted(PAD_IDS.index(k) for k, colour in leds_now(hands).items() if colour == core.PAD_LIT)
+    return sorted(PAD_IDS.index(k) for k, colour in leds_now(hands).items() if colour == rules.PAD_LIT)
 
 
 def focus_of(rig):

@@ -12,7 +12,8 @@ HERE = Path(__file__).resolve().parents[1]
 APP = (
     HERE.parents[1] / "src" / "zpkt" / "app"
 )  # deskstate, protocol and history moved into zpkt.app (the old names stay)
-CORE = {"deskstate.py": APP, "protocol.py": APP, "history.py": APP, "pagercore.py": HERE}
+INLIVE = APP.parent / "ableton_live" / "inlive"
+CORE = {"deskstate.py": APP, "protocol.py": APP, "history.py": APP, "pagercore.py": HERE, "minilab.py": INLIVE}
 
 
 @pytest.mark.parametrize("name", CORE)

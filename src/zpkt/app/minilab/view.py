@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from zpkt.app.minilab.core import pagercore
+from zpkt.ableton_live.inlive import minilab as rules
 from zpkt.app.minilab.mapper import ControlView, PageView, StepsView, View
 
 
@@ -24,7 +24,7 @@ def pages_from_cfg(pages: Sequence[Mapping[str, Any]]) -> tuple[PageView, ...]:
 
 def lit_pad(compare: Mapping[str, Any] | None, values: Mapping[str, Mapping[str, Any]]) -> str | None:
     """The pad slot of the compare state that is on now, from a desk page's "compare" (its states' writes and the
-    targets' ranges) and the desk's values: the pager's own rule (pagercore.lit_state), so the light and Live agree.
+    targets' ranges) and the desk's values: the pager's own rule (rules.lit_state), so the light and Live agree.
     None when no state holds."""
     if not compare:
         return None
@@ -37,7 +37,7 @@ def lit_pad(compare: Mapping[str, Any] | None, values: Mapping[str, Mapping[str,
         lo, hi, quantized = ranges[key]
         return by_key[key], float(lo), float(hi), bool(quantized)
 
-    on = pagercore().lit_state(compare.get("states") or [], read)
+    on = rules.lit_state(compare.get("states") or [], read)
     return next((str(slot) for slot, i in (compare.get("pads") or {}).items() if i == on), None)
 
 
@@ -65,7 +65,7 @@ def controls_of(
 def steps_view(focus: Mapping[str, Any] | None, sounds: Sequence[Mapping[str, Any]] | None = None) -> StepsView | None:
     """The steps layer for the app's focus (Desk.steps_now) and the kit's sounds (steps.sounds; None: not read):
     None when the layer is off (no focus, or clips in its way), by the pager's own rule."""
-    if focus is None or pagercore().steps_layer(focus) is None:
+    if focus is None or rules.steps_layer(focus) is None:
         return None
     kit = None if sounds is None else tuple(sorted((int(s["pitch"]), str(s["name"])) for s in sounds))
     return StepsView(focus, kit)
