@@ -33,12 +33,12 @@ class Lom:
 
 @pytest.fixture
 def world(monkeypatch, tmp_path):
-    """phone(...): the (title, body) that one look at this rig would push."""
+    """phone(...): the (title, body) that this rig pushes in `looks` looks two minutes apart, or None."""
     log = tmp_path / "Log.txt"
 
     def phone(
         *, running=True, audio=True, dialogs=0, device_log=HEALTHY, undone=0, lom=None, prompts=(), probes=(), hits=(),
-        busy=None, repair=False, **options,
+        busy=None, repair=False, looks=2, **options,
     ):  # fmt: skip
         log.write_text(device_log)
         monkeypatch.setattr(rig, "_log", lambda: log)
@@ -48,7 +48,7 @@ def world(monkeypatch, tmp_path):
         monkeypatch.setattr(rig, "set_window", lambda: "song")
         monkeypatch.setattr(hold, "holder", lambda: busy or {})
         monkeypatch.setattr(hold, "pending", lambda: [{}] * undone)
-        sent = []
+        sent, clock = [], iter(range(0, 120 * looks, 120))
         deps = rigwatch.Deps(
             check=lambda: rig.check(lom or Lom(), play=False),
             prompts=lambda: list(prompts),
@@ -59,9 +59,11 @@ def world(monkeypatch, tmp_path):
             answer=lambda report: report.step("answered Live's message with return"),
             holder=lambda: busy or {},
             repair_device=lambda report: repair,
+            clock=lambda: float(next(clock)),
         )
         folder = tmp_path / f"run-{len(list(tmp_path.iterdir()))}"
-        rigwatch.run_once(paths=rigwatch.Paths(flag=tmp_path / "none", status_dir=folder), deps=deps, **options)
+        for _ in range(looks):
+            rigwatch.run_once(paths=rigwatch.Paths(flag=tmp_path / "none", status_dir=folder), deps=deps, **options)
         assert len(sent) <= 1
         return sent[0] if sent else None
 
@@ -102,12 +104,6 @@ CASES = {
         {"lom": Lom(recording=True, renders=1), "undone": 1},
         "a zpkt job stopped halfway",
         "deletes any track named Render",
-    ),
-    "a job that runs": ({"lom": SILENT, "busy": {"what": "render"}}, "nothing to do, zpkt is using Live", "normal"),
-    "a job that records": (
-        {"lom": Lom(recording=True, renders=1), "busy": {"what": "render"}},
-        "nothing to do, zpkt is using Live",
-        "Ignore this alert",
     ),
     "a macOS prompt": ({"prompts": [ASKS]}, "your Mac is asking you a question", "Live wants to make changes"),
     "an app's prompt": ({"prompts": [CALENDAR]}, "Calendar is asking you a question", "current location"),
@@ -159,9 +155,49 @@ def test_several_causes_are_numbered_in_the_order_to_fix_them(world):
     assert body.index("1. Hammerspoon") < body.index("2. Live is closed") and "in order" in body
 
 
-def test_a_harmless_alert_does_not_ride_along_with_a_real_one(world):
+@pytest.mark.parametrize("lom", [SILENT, Lom(recording=True, renders=1)])
+def test_a_running_zpkt_job_sends_nothing(world, lom):
+    assert world(lom=lom, busy={"what": "render"}, looks=3) is None
+
+
+@pytest.mark.parametrize("wrong", [{"dialogs": 1}, {"dialogs": 1, "lom": SILENT}, {"lom": SILENT}])
+def test_what_an_export_also_looks_like_waits_for_a_second_look(world, wrong):
+    assert world(**wrong, looks=1) is None
+    assert world(**wrong, looks=2) is not None
+
+
+def test_only_two_looks_in_a_row_count(tmp_path):
+    """Found, gone, found again: two exports, not one problem. A pause for making music starts the count again too."""
+    sent, now = [], iter(range(0, 9999, 120))
+    frozen = rig.Health(live_running=True, problems=["Live does not answer zpkt.ableton_live"])
+    looks = iter([frozen, rig.Health(live_running=True, lom=True), frozen, frozen, frozen])
+    paths = rigwatch.Paths(flag=tmp_path / "flag", status_dir=tmp_path / "logs")
+    deps = rigwatch.Deps(
+        check=lambda: next(looks),
+        prompts=lambda: [],
+        supervisors=lambda: [],
+        audio_log=lambda offset: ([], 0),
+        topic=lambda: "topic",
+        send=lambda topic, title, body: sent.append(title),
+        holder=lambda: {},
+        clock=lambda: float(next(now)),
+    )
+    first = rigwatch.run_once(paths=paths, deps=deps)
+    assert first["quiet"] == ["rig:Live does not answer zpkt.ableton_live"] and first["ok"] is False
+    rigwatch.run_once(paths=paths, deps=deps)
+    rigwatch.run_once(paths=paths, deps=deps)
+    paths.flag.write_text("")
+    rigwatch.run_once(paths=paths, deps=deps)
+    paths.flag.unlink()
+    rigwatch.run_once(paths=paths, deps=deps)
+    assert sent == []
+    rigwatch.run_once(paths=paths, deps=deps)
+    assert sent == ["zpkt: Live isn't responding"]
+
+
+def test_a_running_job_does_not_ride_along_with_a_real_problem(world):
     title, body = world(lom=SILENT, busy={"what": "render"}, probes=STUCK)
-    assert title == "zpkt: Hammerspoon isn't answering" and "nothing to do" not in body
+    assert title == "zpkt: Hammerspoon isn't answering" and "2." not in body
 
 
 def test_no_alert_sends_him_past_an_open_question_or_a_running_job():

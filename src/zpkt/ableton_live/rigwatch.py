@@ -11,7 +11,8 @@ when someone next tried Live. Each run:
 - reads Live's Log.txt since the last run for "Audio queue timeout" and audio-disabled lines;
 - writes the status (STATUS_DIR/watch.json, and one line per run to watch.jsonl, rolled at 5 MB);
 - pages through ntfy for each problem not already paged in the last hour, in the words of zpkt.ableton_live.alerts
-  (what happened, what it breaks, the one thing to do). The topic is read from the Keychain
+  (what happened, what it breaks, the one thing to do), which also says what is not worth a page or waits for a
+  second look. The topic is read from the Keychain
   (service KEYCHAIN_SERVICE) at send time and is never written, printed or logged.
 
 It reports; it does not repair. It never restarts Live or anything else, kills nothing and presses nothing. The one
@@ -271,7 +272,7 @@ def run_once(
     status: dict[str, Any] = {"at": datetime.fromtimestamp(now).isoformat(timespec="seconds"), "pid": os.getpid()}
     if paths.flag.exists():
         status.update(skipped=f"working on music ({paths.flag} exists): no checks, no pages", ok=None)
-        _write(paths, status, state)
+        _write(paths, status, {**state, "waiting": []})
         return status
 
     problems: list[Problem] = []
@@ -325,17 +326,20 @@ def run_once(
             answered.update(steps=report.steps, needs_you=report.needs_you)
 
     paged: dict[str, float] = {k: float(v) for k, v in (state.get("paged") or {}).items() if isinstance(v, int | float)}
-    fresh = new_problems(problems, paged, now)
+    look = alerts.Look(
+        health=h,
+        app_prompts=frozenset(p.owner for p in prompts if p.kind == "app"),
+        asking=bool(prompts),
+        busy=bool(problems and guarded("hold", deps.holder, {})),
+        repair=repaired,
+        answered=bool(answered.get("steps")) and not answered.get("needs_you"),
+    )
+    before, waiting = state.get("waiting") or [], sorted(alerts.waiting(problems, look))
+    unpaged = new_problems(problems, paged, now)
+    fresh = [p for p in unpaged if alerts.worth_a_push(p, look, before)]
+    quiet = [p.key for p in unpaged if p not in fresh]
     sent, note = (False, "nothing new to page")
     if fresh:
-        look = alerts.Look(
-            health=h,
-            app_prompts=frozenset(p.owner for p in prompts if p.kind == "app"),
-            asking=bool(prompts),
-            busy=bool(guarded("hold", deps.holder, {})),
-            repair=repaired,
-            answered=bool(answered.get("steps")) and not answered.get("needs_you"),
-        )
         sent, note = page(fresh, guarded("topic", deps.topic, None), deps.send, look)
         if sent:
             paged.update({p.key: now for p in fresh})
@@ -346,6 +350,7 @@ def run_once(
         needs=h.needs,
         problems=[p.as_dict() for p in problems],
         new=[p.key for p in fresh],
+        quiet=quiet,  # found, and not worth a page: a running job, or a first look (alerts.worth_a_push)
         paged=sent,
         page_note=note,
         prompts=[p.as_dict() for p in prompts],
@@ -355,5 +360,5 @@ def run_once(
         repair=repaired,
         rig=h.as_dict(),
     )
-    _write(paths, status, {"log_offset": new_offset, "paged": paged})
+    _write(paths, status, {"log_offset": new_offset, "paged": paged, "waiting": waiting})
     return status
