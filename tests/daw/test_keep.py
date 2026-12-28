@@ -75,6 +75,22 @@ def test_a_chain_gets_the_plug_in_back_that_holds_its_song(
     assert np.abs(np.load(tmp_path / "a.npy") - right).max() < 1e-6
 
 
+def test_a_knob_does_not_open_the_plug_in_again(built: Path, tmp_path: Path, house: keep.House) -> None:
+    device = toy.device(built, tmp_path, feedback=0.4, delay=500)
+    sound = np.random.default_rng(1).standard_normal((2, 6 * RATE)).astype(np.float32) * np.float32(0.1)
+    seats = set()
+    for value in (0.1, 0.3):
+        moved = like(device, moves=[{"path": None, "events": [[0.0, value]], "step": False, "param": 0}])
+        crew = keep.Crew(house, 1)
+        crew.run("a", job(tmp_path, "a", moved, sound)).result()
+        crew.close()
+        seats |= set(house._free)
+        with host.open_device(moved, tmp_path, RATE) as fresh:
+            right = fresh.run(sound, frames=sound.shape[1], tempo=120.0, start_beat=0.0)
+        assert np.abs(np.load(tmp_path / "a.npy") - right).max() < 1e-6
+    assert len(seats) == 1
+
+
 def test_the_same_plug_in_at_two_places_is_open_twice(built: Path, tmp_path: Path, house: keep.House) -> None:
     device, other = toy.device(built, tmp_path), toy.device(built, tmp_path, delay=9)
     alone, behind = house.open_chain([device], tmp_path, RATE), house.open_chain([other, device], tmp_path, RATE)
@@ -84,6 +100,33 @@ def test_the_same_plug_in_at_two_places_is_open_twice(built: Path, tmp_path: Pat
         fx.close()
     again = house.open_chain([other, device], tmp_path, RATE)[1]
     assert isinstance(again, keep.Lent) and again.fx is second.fx
+
+
+def test_new_settings_find_the_plug_in_loaded(built: Path, tmp_path: Path) -> None:
+    house = keep.House(cores=2, book=tmp_path / "plugins.json")
+    behind = toy.device(built, tmp_path, delay=9)
+    sound = np.random.default_rng(1).standard_normal((2, 6 * RATE)).astype(np.float32) * np.float32(0.1)
+    try:
+        crew, seats, ran = keep.Crew(house, 2), list[Any](), list[Any]()
+        for feedback in (0.1, 0.2, 0.3):  # a knob turned in Live: the project holds another saved state
+            spares = set(house._spares.values())
+            before, device = set(house._free), toy.device(built, tmp_path, feedback=feedback, delay=500)
+            made = job(tmp_path, "a", device, sound)
+            crew.run("a", {**made, "devices": [device, behind]}).result()
+            seats.append((set(house._free) - before) & spares)
+            ran.append(next(fx for fx in house._free if house._free[fx][0].startswith(keep.kept.known_as(behind))))
+            with host.open_device(device, tmp_path, RATE) as first, host.open_device(behind, tmp_path, RATE) as second:
+                right = first.run(sound, frames=sound.shape[1], tempo=120.0, start_beat=0.0)
+                right = second.run(right, frames=sound.shape[1], tempo=120.0, start_beat=0.0)
+            assert np.abs(np.load(tmp_path / "a.npy") - right).max() < 1e-6
+        assert [len(found) for found in seats] == [0, 1, 1]  # from the second on it is a spare that takes them
+        assert len(set(ran)) == 1  # the one behind it stays the same: its chain has another device, not another place
+        assert len(house._spares) == 1
+        crew.close()
+        house.rest(0.0)
+        assert not house._spares
+    finally:
+        house.close()
 
 
 def test_the_one_not_used_for_the_longest_makes_room(built: Path, tmp_path: Path) -> None:
@@ -104,8 +147,8 @@ def test_what_cannot_be_kept_is_rendered_as_without_it(built: Path, tmp_path: Pa
     moves = [{"path": None, "events": [[0.0, 0.5]], "step": False, "param": 1}]
     assert keep.keepable([device, like(kind="live", name="Utility")])
     assert not keep.keepable([like(kind="au", name="an Audio Unit")])
-    assert not keep.keepable([like(device, moves=moves)])
-    assert not keep.keepable([like(kind="live", name="Rack", parallel=[[like(device, moves=moves)]])])
+    assert keep.keepable([like(device, moves=moves)])
+    assert not keep.keepable([like(kind="live", name="Rack", parallel=[[like(kind="au", name="inside")]])])
     assert not keep.keepable([like(device, switch=[[0.0, True]])])
     assert keep.keepable([like(kind="parallel", name="Rack", parallel=[[device], [device]])])
     pads = {"pads": [{"devices": [like(kind="au", name="in a pad")]}]}

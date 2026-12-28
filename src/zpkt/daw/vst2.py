@@ -399,7 +399,7 @@ class Vst2:
         queue = sorted(midi, key=lambda m: m[0])
         at = bisect_left(queue, begin, key=lambda m: m[0])
         moved = sorted(changes, key=lambda c: c[0])
-        move_at = 0
+        move_at = bisect_left(moved, begin, key=lambda c: c[0])
         fx = self.fx.contents
         for ahead, n in blocks(end - begin, self.block, first):
             start = begin + ahead

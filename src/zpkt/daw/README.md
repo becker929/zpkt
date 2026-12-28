@@ -663,7 +663,7 @@ changed. The jobs, the cache and the files are the same as without it.
 
 A render goes on without it in four cases. No keeper runs, or it runs older code (start it again after a pull). The
 render may go to Live (`--ableton-live`), or was asked to stay here (`--on-its-own`, `--fresh`). A chain with an
-Audio Unit, or with an envelope on a plug-in's parameter, is rendered by a process of its own as before.
+Audio Unit, or with an envelope on a plug-in's own switch, is rendered by a process of its own as before.
 
 The app does this for its own renders (`daw_render`), without `zpkt daw keep`. It closes a plug-in that nothing has
 asked for in 20 minutes.
@@ -705,13 +705,26 @@ off a whole one, with every join below -130 dB (28 December 2026). So three thin
 
 In the app `daw_render` is quick too, and `exact: true` waits for the whole render.
 
+**A plug-in's own knob** can be turned in two ways:
+
+- **With an edit** (`Verb/Supermassive.param0@ 0:0.4`), on the plug-ins in `host.PARAMS`. The open plug-in is told the
+  new value, and only the part of the song where the value changed is rendered. A knob that holds still all song
+  changes all of it, so that is one stretch a core.
+- **In Live.** The set then holds a new saved state, and only a plug-in that is opened with it is sure to sound like
+  it. So it is opened, and plays the whole song once, a stretch a core. One of each such plug-in waits loaded, so half a
+  second of settling is most of what opening costs. A plug-in with a motion that runs from the start (FlexVerb) has
+  no marks yet with that state, so it plays the song in one piece.
+
+**An instrument whose sound hangs on every note before** plays to the song's end after each edit. That is no fault of
+the host: a whole render is another sound from there on too. `zpkt daw speed` says after which change of a note an
+instrument sounds as before (`forgets`).
+
 **Is it exact?** `zpkt daw keep --check`, while the keeper runs, has every open plug-in play its song once more in one
 piece. A line says how far what it holds is from that. It also says how much the plug-in makes of a change of its
 input's last bit. Some compressors turn that into -80 dB. Then the finished song differs by as much, with no join at
 fault.
 
-A plug-in that cannot be copied is rendered in one piece, and stays open all the same. Turning a plug-in's own knob
-makes it another plug-in here: it is opened, and plays the whole song once.
+A plug-in that cannot be copied is rendered in one piece, and stays open all the same.
 
 ## Plug-in hosting
 

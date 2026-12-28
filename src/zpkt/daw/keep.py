@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.daw import drumrack, host, kept, render, runs, workers
-from zpkt.daw.model import Device
+from zpkt.daw.model import Device, Move
 
 SEATS = 40  # so many plug-ins are kept open at most; the one not used for the longest is closed first
 SHARE = 0.25  # nor do the songs they hold take more of the machine's memory than this
@@ -83,9 +83,8 @@ def later(work: Callable[[], object]) -> None:
 
 
 def keepable(devices: Sequence[Device]) -> bool:
-    """Can every plug-in of this chain be kept open? Not an Audio Unit (pedalboard has it), nor one with envelopes on
-    its parameters or its own switch: those chains are rendered by a process of their own, as without `zpkt daw
-    keep`."""
+    """Can every plug-in of this chain be kept open? Not an Audio Unit (pedalboard has it), nor one with an envelope
+    on its own switch: those chains are rendered by a process of their own, as without `zpkt daw keep`."""
     for device in devices:
         inside = [d for chain in device.get("parallel") or [] for d in chain]
         rack = device.get("rack")
@@ -93,8 +92,6 @@ def keepable(devices: Sequence[Device]) -> bool:
         if not keepable(inside):
             return False
         if device["kind"] not in (*KINDS, "live", "parallel"):
-            return False
-        if device["kind"] in KINDS and device.get("moves"):
             return False
         if device.get("switch") and device.get("native") is None:  # it is given pieces of the song, one after another
             return False
@@ -106,13 +103,19 @@ def _place(devices: Sequence[Device]) -> str:
     return json.dumps([kept.known_as(d) if d["kind"] in KINDS else d["name"] for d in devices])
 
 
+def _shared(one: str, other: str) -> int:
+    """How much two places have in common (`House.place`): the devices that stand in the same spot of both chains."""
+    here, there = json.loads(one), json.loads(other)
+    return sum(a == b for a, b in zip(here, there, strict=False)) - abs(len(here) - len(there))
+
+
 class Lent(host.Hosted):
     """A kept plug-in while a chain has it: closing it gives it back."""
 
     transport = True
 
-    def __init__(self, house: House, fx: kept.KeptPlugin) -> None:
-        self.house, self.fx, self.name, self.rate = house, fx, fx.name, fx.rate
+    def __init__(self, house: House, fx: kept.KeptPlugin, moves: Sequence[Move] = ()) -> None:
+        self.house, self.fx, self.name, self.rate, self.moves = house, fx, fx.name, fx.rate, moves
 
     @property
     def delay(self) -> int:  # type: ignore[override]
@@ -120,6 +123,7 @@ class Lent(host.Hosted):
         return self.fx.delay
 
     def run(self, audio: Any, **asked: Any) -> Any:
+        self.fx.moves, self.fx.lag = self.moves, self.lag
         return self.fx.run(audio, **asked)
 
     def did(self) -> dict[str, Any]:
@@ -137,6 +141,9 @@ class House:
         self._lock = threading.RLock()
         self._free: dict[kept.KeptPlugin, tuple[str, str, float]] = {}  # settings, the place it was last in, when
         self._out: dict[kept.KeptPlugin, tuple[str, str]] = {}
+        self._asked: dict[str, set[str]] = {}  # each plug-in, and the settings it has been asked for with
+        self._spares: dict[str, kept.KeptPlugin] = {}  # one with no settings yet, for a plug-in that gets new ones
+        self._like: dict[str, tuple[Device, int]] = {}
         self.place = ""  # the chain that is being opened, by its devices
 
     def open_chain(self, devices: Sequence[Device], blobs: Path, rate: int) -> list[host.Hosted]:
@@ -153,21 +160,33 @@ class House:
         """The plug-in with these settings: the one that was last in this place (it holds that song), or any, or
         a new one."""
         with self._lock:
-            settings = f"{kept.known_as(device)} {rate}"
+            settings, plug = f"{kept.known_as(device)} {rate}", f"{device['path']} {device['name']} {rate}"
+            self._asked.setdefault(plug, set()).add(settings)
+            self._like[plug] = (device, rate)
             found = [fx for fx, (what, _place, _at) in self._free.items() if what == settings]
-            fx = next((f for f in found if self._free[f][1] == self.place), found[0] if found else None)
+            fx = max(found, key=lambda f: _shared(self._free[f][1], self.place), default=None)
+            spare = self._spares.pop(plug, None) if fx is None else None
             if fx is None:
                 self._make_room()
-                fx = kept.KeptPlugin(device, blobs, rate, self.cores, self.book)
+                fx = spare if spare and spare.lives() else kept.KeptPlugin(device, None, rate, self.cores)
+                fx.be(device, blobs, self.book)
             else:
                 del self._free[fx]
             self._out[fx] = (settings, self.place)
-            return Lent(self, fx)
+            return Lent(self, fx, device.get("moves") or ())
+
+    def _stock(self) -> None:
+        """Have a spare of each plug-in that has been asked for with more than one setting: a knob turned in Live is
+        a new one each time. Only while nothing is rendered."""
+        for plug, settings in self._asked.items():
+            if len(settings) > 1 and plug not in self._spares and not self._out:
+                self._spares[plug] = kept.KeptPlugin(self._like[plug][0], None, self._like[plug][1], self.cores)
 
     def _make_room(self) -> None:
         room = SHARE * os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
         while self._free and (
-            len(self._free) + len(self._out) >= self.seats or sum(fx.holds for fx in [*self._free, *self._out]) > room
+            len(self._free) + len(self._out) + len(self._spares) >= self.seats
+            or sum(fx.holds for fx in [*self._free, *self._out]) > room
         ):
             oldest = min(self._free, key=lambda fx: self._free[fx][2])
             del self._free[oldest]
@@ -182,6 +201,7 @@ class House:
                 fx.close()
             else:
                 self._free[fx] = (*held, time.monotonic())
+            self._stock()
 
     def rest(self, idle_s: float) -> None:
         """Close the plug-ins that nothing has asked for in so many seconds."""
@@ -190,6 +210,14 @@ class House:
             for fx in old:
                 del self._free[fx]
                 fx.close()
+            if not self._free and not self._out:
+                self._drop_spares()
+
+    def _drop_spares(self) -> None:
+        for fx in self._spares.values():
+            fx.close()
+        self._spares.clear()
+        self._asked.clear()
 
     def check(self) -> list[str]:
         """What each open plug-in holds of its song against a render of it in one piece, a line each, the furthest
@@ -227,6 +255,7 @@ class House:
                 fx.close()
             self._free.clear()
             self._out.clear()
+            self._drop_spares()
 
 
 class Crew:

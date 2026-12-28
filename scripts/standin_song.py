@@ -60,6 +60,9 @@ def main() -> None:
         track(3, "Kick bus", devices=glue),
         track(MAIN_ID, "Main", "main", out="none", devices=[plugin(0, "limit", LSP / "limiter-stereo.so")]),
     ]
+    for one in project.data["tracks"]:
+        for device in one["devices"]:  # as a set keeps it: an edit of a knob reads it
+            device["xml"] = device["print"] = project.put(f'<PluginDevice Id="{device["name"]}"/>'.encode())
     project.save()
     runs.register(project)
     print(f"made {project.dir}")

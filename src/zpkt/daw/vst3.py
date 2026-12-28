@@ -611,7 +611,7 @@ class Vst3:
         queue = sorted(notes, key=lambda n: (n[0], n[3]))
         at = bisect_left(queue, begin, key=lambda n: n[0])
         moved = sorted(changes, key=lambda c: c[0])
-        move_at = 0
+        move_at = bisect_left(moved, begin, key=lambda c: c[0])
         data = ProcessData(
             processMode=self.mode,
             sampleSize=SAMPLE32,

@@ -4,8 +4,9 @@
     .venv/bin/python scripts/time_edits.py song_HW003_drums kick --late "Kick bus" --kept -- --substitutes
 
 TRACK is a track with clips early in the song's routing, `--late` one near its end. What follows `--` goes to `zpkt daw
-render` as it is. `--kept` runs `zpkt daw keep` meanwhile. The edits are variants, so the project stays as it is; its
-`renders` folder gets seven files. Run it from the checkout to be timed (the script itself can lie in another one).
+render` as it is. `--kept` runs `zpkt daw keep` meanwhile. `--knob "kick/SSL Native FlexVerb.param0"` turns that one
+too. The edits are variants, so the project stays as it is; its `renders` folder gets seven files, or nine. Run it
+from the checkout to be timed (the script itself can lie in another one).
 
 With `--kept` each edit is given the time to be proved (zpkt.daw.keep) before the next one. The keeper says how far off
 the quick render was, and which plug-in was at fault.
@@ -76,6 +77,7 @@ def main() -> None:
     p.add_argument("track")
     p.add_argument("--late", required=True)
     p.add_argument("--kept", action="store_true")
+    p.add_argument("--knob", help="a plug-in's parameter to turn as well: <track>/<device>.param<N> (host.PARAMS)")
     p.add_argument("flags", nargs="*")
     args = p.parse_args()
     track, made, took = args.track, list[str](), list[tuple[str, float]]()
@@ -117,6 +119,13 @@ def main() -> None:
             at = next(h for h in hits(args.song, track, made)[2:] if h >= begin) - 0.05
             hear(what, f"{track}: cut {at:.3f} {at + beats:.3f}")
         hear("fader, early in the routing", f"{track}.volume=-{random.uniform(1, 3):.3f}dB")
+        if args.knob:
+            low, high = random.uniform(0.3, 0.4), random.uniform(0.5, 0.6)
+            hear("knob, all song", f"{args.knob}@ 0:{low:.4f}")
+            points = (
+                f"0:{low:.4f} {middle}:{low:.4f} {middle}:{high:.4f} {middle + 4}:{high:.4f} {middle + 4}:{low:.4f}"
+            )
+            hear("knob, one bar in the middle", f"{args.knob}@ {points}")
         last = hear("fader, late in the routing", f"{args.late}.volume=-{random.uniform(1, 3):.3f}dB")
         if keeper:  # which plug-in's joins are the least exact
             print("== what each plug-in holds, against itself in one piece", flush=True)
