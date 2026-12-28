@@ -104,23 +104,40 @@ def machine() -> dict[str, Any]:
 
 
 def hottest(report: str, most: int = HOT) -> list[dict[str, Any]]:
-    """The last part of a report of the Mac's `sample`: the functions that were on top of the stack, with the
-    library each is in and its share of the samples. Threads that only wait are left out."""
-    _before, _head, tail = report.partition("Sort by top of stack")
-    waits = re.compile(r"^(mach_msg|__psynch_cvwait|__workq_kernreturn|semaphore_wait|kevent|__select|poll$)")
-    found: list[tuple[str, str, int]] = []
-    for row in tail.splitlines()[1:]:
-        hit = re.match(r"^\s+(.+?)\s+\(in ([^)]+)\).*?\s(\d+)\s*$", row)
-        if hit is None:
-            if found:
+    """Where the main thread was, from a report of the Mac's `sample`: the functions it was in itself (not in one
+    they called), with the library each is in and its share of the samples. That is the thread the plug-in renders
+    on. A plug-in's own threads are left out: most of them only wait, and `sample` counts waiting like work."""
+    _before, _head, graph = report.partition("Call graph:")
+    own: dict[tuple[str, str], int] = {}
+    above: list[tuple[int, tuple[str, str] | None]] = []  # the calls that led here: the column of each, and what it is
+    inside = False
+    for row in graph.splitlines()[1:]:
+        hit = re.match(r"^([\s+!:|]*)(\d+)\s+(.+)$", row)
+        if hit is None or row.startswith("Total number"):
+            if above:
                 break
             continue
-        if not waits.match(hit[1]):
-            found.append((hit[1], hit[2], int(hit[3])))
-    total = sum(count for _name, _library, count in found) or 1
-    return [
-        {"function": name, "in": library, "share": round(count / total, 3)} for name, library, count in found[:most]
-    ]
+        column, count, rest = len(hit[1]), int(hit[2]), hit[3]
+        if rest.startswith("Thread_"):
+            if inside:
+                break
+            inside = "main-thread" in rest
+            above = [(column, None)]
+            continue
+        if not inside:
+            continue
+        named = re.match(r"^(.+?)\s+\(in ([^)]+)\)", rest)
+        what = (named[1], named[2]) if named else (rest.split("  ")[0], "")
+        while len(above) > 1 and above[-1][0] >= column:
+            above.pop()
+        caller = above[-1][1]
+        if caller is not None:
+            own[caller] -= count
+        own[what] = own.get(what, 0) + count
+        above.append((column, what))
+    total = sum(own.values()) or 1
+    rows = sorted(own.items(), key=lambda row: -row[1])[:most]
+    return [{"function": what[0], "in": what[1], "share": round(count / total, 3)} for what, count in rows if count]
 
 
 def _profile(work: Callable[[], object]) -> list[dict[str, Any]]:

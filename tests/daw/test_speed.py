@@ -11,19 +11,23 @@ import pytest
 from tests.daw import toy
 from zpkt.daw import host, speed
 
-REPORT = """Call graph:
-    1200 Thread_1   DispatchQueue_1: com.apple.main-thread  (serial)
+REPORT = """Analysis of sampling python3.12 (pid 1) every 1 millisecond
+Call graph:
+    1000 Thread_1   DispatchQueue_1: com.apple.main-thread  (serial)
+    + 1000 start  (in dyld) + 6000  [0x1]
+    +   1000 _PyEval_EvalFrameDefault  (in python3.12) + 100  [0x2]
+    +     900 ???  (in Some Reverb)  load address 0x10a000000 + 0x1f2e4  [0x10a01f2e4]
+    +     ! 300 sinf  (in libsystem_m.dylib) + 12  [0x3]
+    +     ! 100 Voice::render(float*, int)  (in Some Reverb) + 8  [0x4]
+    +     60 _PyEval_EvalFrameDefault  (in python3.12) + 300  [0x5]
+    900 Thread_2: a helper of the plug-in
+      900 thread_start  (in libsystem_pthread.dylib) + 8  [0x6]
+        900 __semwait_signal  (in libsystem_kernel.dylib) + 8  [0x7]
 
 Total number in stack (recursive counted multiple, when >=5):
 
 Sort by top of stack, same collapsed (when >= 5):
-        mach_msg2_trap  (in libsystem_kernel.dylib)        1200
-        ???  (in Some Reverb)  load address 0x10a000000 + 0x1f2e4  [0x10a01f2e4]        600
-        sinf  (in libsystem_m.dylib)        300
-        Voice::render(float*, int)  (in Some Reverb)        100
-
-Binary Images:
-       0x10a000000 -        0x10a0fffff +Some Reverb (1.0) <ABC> /Library/x (in y)        5
+        __semwait_signal  (in libsystem_kernel.dylib)        900
 """
 
 
@@ -62,11 +66,12 @@ def test_each_plug_in_is_timed_once() -> None:
     assert rows == [a]
 
 
-def test_a_profile_names_what_was_on_top_of_the_stack() -> None:
+def test_a_profile_names_where_the_rendering_thread_was() -> None:
     found = speed.hottest(REPORT)
     assert [(f["function"], f["in"], f["share"]) for f in found] == [
-        ("???", "Some Reverb", 0.6),
+        ("???", "Some Reverb", 0.5),
         ("sinf", "libsystem_m.dylib", 0.3),
+        ("_PyEval_EvalFrameDefault", "python3.12", 0.1),
         ("Voice::render(float*, int)", "Some Reverb", 0.1),
     ]
 
