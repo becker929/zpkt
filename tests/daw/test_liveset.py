@@ -440,7 +440,18 @@ def test_a_set_with_a_new_fault_is_not_kept_and_one_the_source_has_is_no_matter(
     changed(source, lambda root: named(root, "au").find("DeviceChain/Mixer/Volume/Manual").set("Value", "3"))
     project = importer.from_als(source, tmp_path / "proj")
     assert als.faults(als.load(liveset.export(project, tmp_path / "as_it_was.als")["set"]).getroot())  # type: ignore[arg-type]
-    edits.keep(project, ["mi: notes 4 8 60@0+2 60@1+1"])  # two notes of one pitch at once
-    with pytest.raises(RuntimeError, match="notes of pitch 60 lie over each other"):
-        liveset.export(project, tmp_path / "notes.als")
-    assert not (tmp_path / "notes.als").exists()
+    edits.keep(project, ["bus.volume=4"])  # louder than a fader of Live's goes
+    with pytest.raises(RuntimeError, match="bus: Volume is 4, and goes from"):
+        liveset.export(project, tmp_path / "loud.als")
+    assert not (tmp_path / "loud.als").exists()
+
+
+def test_a_note_ends_where_the_next_one_of_its_pitch_starts(tmp_path: Path) -> None:
+    source, _wav = a_set(tmp_path)
+    project = importer.from_als(source, tmp_path / "proj")
+    edits.keep(project, ["mi: notes 4 8 60@0+2 64@0+2 60@1+1"])
+    made = liveset.export(project, tmp_path / "notes.als")
+    assert [line for line in made["left"] if "mi: in the clip at beat 4" in line] == made["left"] != []
+    back = importer.from_als(made["set"], tmp_path / "back")
+    assert [n[:3] for n in back.track("mi")["clips"][1]["notes"]] == [[60, 0, 1], [64, 0, 2], [60, 1, 1]]  # type: ignore[typeddict-item]
+    assert liveset.verify(project, made["set"], left=made["left"])["differences"] == []

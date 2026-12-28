@@ -70,6 +70,20 @@ def _same(a: Any, b: Any) -> bool:
     return bool(a == b)
 
 
+def _apart(notes: Sequence[Sequence[float]]) -> list[list[float]]:
+    """The notes with none ringing into the next one of its pitch: a clip of Live's holds no two at once. (A loop
+    played out does, when a note is longer than the loop.)"""
+    out: list[list[float]] = []
+    last: dict[float, list[float]] = {}
+    for note in sorted((list(n) for n in notes), key=lambda n: (n[1], n[0])):
+        before = last.get(note[0])
+        if before is not None and before[1] + before[2] > note[1]:
+            before[2] = note[1] - before[1]
+        last[note[0]] = note
+        out.append(note)
+    return [n for n in out if n[2] > 0]
+
+
 def _nobody(elem: ET.Element) -> None:
     """A copied part has no number of its own for Max and scripts: Live gives one when somebody asks."""
     for e, at in als.lom_ids(elem):
@@ -441,6 +455,13 @@ class Writer(livepatch.Builder):
                 like = old[0][0] if old else self.midi_clip
                 if like is None:
                     raise ProjectError(f"{track['name']}: the set has no MIDI clip to make a new one from")
+                apart = _apart(clip["notes"])
+                if not _same(apart, sorted((list(n) for n in clip["notes"]), key=lambda n: (n[1], n[0]))):
+                    self.left.append(
+                        f"{track['name']}: in the clip at beat {clip['start']:g}, notes that rang into the next one of "
+                        "their pitch end where it starts"
+                    )
+                clip = {**clip, "notes": apart}
                 new = self._midi(clip, like)
             differs = _clip_differs(clip, _clip_read(new))
             if differs:
@@ -683,11 +704,16 @@ DEVICE_KEYS = ("kind", "tag", "name", "on", "role", "native", "state", "controll
 
 
 def _expected(project: Project, substitutes: bool, left: Sequence[str]) -> Project:
-    """The project as the written set should read: with its substitutes in place, where they were written."""
-    if not substitutes:
-        return project
-    rows = substitute.table(project)
+    """The project as the written set should read: the notes it wrote anew, and with `substitutes` those in place,
+    where they were written."""
     kept = Project(project.dir, copy.deepcopy(project.data))
+    for track in kept.data["tracks"]:
+        for clip in track["clips"] if track.get("clips_edited") else ():
+            if clip["kind"] == "midi" and any(line.startswith(f"{track['name']}: in the clip at") for line in left):
+                clip["notes"] = _apart(clip["notes"])
+    if not substitutes:
+        return kept
+    rows = substitute.table(project)
     wanted = [
         row
         for row in rows
