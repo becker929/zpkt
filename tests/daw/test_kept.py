@@ -291,7 +291,7 @@ def test_a_plug_in_that_makes_much_of_the_last_bit_is_not_at_fault(
     seat = kept.Seat(toy.device(built, tmp_path, feedback=0.3, delay=2000), tmp_path, RATE, 1, None)
     try:
         sound = song()
-        seat.shape({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0})
+        seat.shape(({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0}, 64))
         assert seat.song is not None
         seat.song.input[:] = sound
         seat.run({"events": [], "moves": [], "lag": 0, "changed": (0, sound.shape[1])})
@@ -310,7 +310,7 @@ def test_the_last_bits_of_a_first_listen_are_no_edit(built: Path, tmp_path: Path
     try:
         sound, begin, until = song(), 4 * RATE // 512 * 512, 9 * RATE // 512 * 512
         asked = {"events": [], "moves": [], "lag": 0}
-        seat.shape({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0})
+        seat.shape(({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0}, 64))
         assert seat.song is not None
         seat.song.input[:] = sound
         seat.run({**asked, "changed": (0, sound.shape[1])})
@@ -333,7 +333,7 @@ def test_what_was_listened_to_is_not_played_again(built: Path, tmp_path: Path) -
     try:
         sound, asked = song(), {"events": [], "moves": [], "lag": 0}
         total = sound.shape[1]
-        seat.shape({"total": total, "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0})
+        seat.shape(({"total": total, "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0}, 64))
         assert seat.song is not None
         seat.song.input[:] = sound
         seat.run({**asked, "changed": (0, total)})

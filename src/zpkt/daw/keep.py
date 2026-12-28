@@ -42,8 +42,9 @@ from zpkt.daw import drumrack, host, kept, render, runs, workers
 from zpkt.daw.jobs import Job, OursJob
 from zpkt.daw.model import Device, Move
 
-SEATS = 40  # so many plug-ins are kept open at most; the one not used for the longest is closed first
+SEATS = 64  # so many plug-ins are kept open at most; the one not used for the longest is closed first
 SHARE = 0.25  # nor do the songs they hold take more of the machine's memory than this
+MARKS = 1000  # nor do they leave more marks in it than this, all together: each is a process
 KINDS = ("vst2", "vst3")
 _later: list[Callable[[], object]] | None = None  # in `serve`: what nobody has to wait for
 IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so long
@@ -197,6 +198,7 @@ class House:
             else:
                 del self._free[fx]
             self._out[fx] = (settings, self.place)
+            fx.most = self.marks()
             return Lent(self, fx, device.get("moves") or ())
 
     def exacting(self, jobs: Mapping[str, Job]) -> set[str]:
@@ -210,6 +212,10 @@ class House:
             if fp in found or touchy:
                 found |= {fp, *job["deps"]}
         return found
+
+    def marks(self) -> int:
+        """How many marks each plug-in may leave: a user may have only so many processes, and others need some too."""
+        return max(4, min(MARKS, os.sysconf("SC_CHILD_MAX") // 3) // (len(self._free) + len(self._out)))
 
     def _stock(self) -> None:
         """Have a spare of each plug-in that has been asked for with more than one setting: a knob turned in Live is
@@ -669,7 +675,9 @@ def _again(command: Callable[[list[str]], None]) -> None:
         os.chdir(asked["cwd"])
     say(f"warming up with the last render: {' '.join(argv)}")
     with open(os.devnull, "w") as nowhere, contextlib.redirect_stdout(nowhere), contextlib.redirect_stderr(nowhere):
-        _run(command, argv)
+        failed = _run(command, argv)
+    if failed:
+        say("warm: with nothing, since the last render cannot be made again")
 
 
 def _run(command: Callable[[list[str]], None], argv: list[str]) -> int:

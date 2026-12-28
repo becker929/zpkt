@@ -472,13 +472,16 @@ class Seat:
             learned = {"meets": self.meets, "jumps": self.jumps, "lost": self.lost}
             note(self.book, self.name, proofs=self.proofs, pace=self.pace, **learned)
 
-    def shape(self, shape: dict[str, Any]) -> list[str]:
-        """Make room for a song of this shape. Answers the names of the two arrays its client uses."""
+    def shape(self, asked: tuple[dict[str, Any], int]) -> list[str]:
+        """Make room for a song of this shape, with so many marks at most. Answers the names of the two arrays its
+        client uses."""
         self.hush()
+        shape, most = asked
         if self.song is None or self.song.shape != shape:
             self._forget()
             often = 0.5 if 0 < self.pace < SLOW else 2.0 if self.pace > FAST else 1.0
-            self.song = Song(shape, self.rate, self.cores, MARK_S * often)
+            apart = max(MARK_S * often, int(shape["total"]) / self.rate / most)
+            self.song = Song(shape, self.rate, self.cores, apart)
         return [block.name for block in self.song.blocks]
 
     def _forget(self) -> None:
@@ -1133,6 +1136,7 @@ class KeptPlugin(host.Hosted):
         self.afresh: threading.Event | None = None  # see `_hear`
         self.exact = False  # is what it holds of the song what one piece makes, and not stretches put together?
         self.exacting = False  # see `Seat.exacting`
+        self.most = 64  # marks that it may leave in a song: each is a process (`keep.House.marks`)
         self.sure = False  # has it been seen to sound as before again for good? (`Seat._look_back`)
         self.holds = 0  # bytes of sound: the song's input, its output, and twice the room to make a new one, its answer
         if blobs is not None:
@@ -1195,7 +1199,7 @@ class KeptPlugin(host.Hosted):
             total = frames + self.delay + pad
             self.holds = 5 * 2 * total * 4
             shape = {"total": total, "tempo": tempo, "start": start_beat, "fed": audio is not None, "pad": pad}
-            known = self._attach(self._ask("shape", shape))
+            known = self._attach(self._ask("shape", (shape, self.most)))
             held, made = (_stereo_in(b, total)[:, pad:] for b in self._blocks)
             fed = host._stereo(audio, total - pad) if audio is not None else None
             events = [[at + pad, list(data)] for at, data in host._events(notes, tempo, self.rate)]
@@ -1249,7 +1253,7 @@ class KeptPlugin(host.Hosted):
         """Have the seat make room for a song of this shape, if it has not (`Seat.shape`)."""
         with self._lock:
             self.wait()
-            self._attach(self._ask("shape", shape))
+            self._attach(self._ask("shape", (shape, self.most)))
 
     def listen(self, asked: dict[str, Any]) -> np.ndarray | None:
         with self._lock:

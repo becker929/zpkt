@@ -126,7 +126,7 @@ def test_a_mark_is_left_where_the_edit_began(song: Project, house: keep.House, m
     seat = kept.Seat(device, song.dir / "blobs", RATE, 1, None)
     try:
         delay = seat.fx.delay
-        seat.shape({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0})
+        seat.shape(({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0}, 64))
         assert seat.song is not None
         seat.song.input[:] = sound
         asked = {"events": [], "moves": [], "lag": 0}
