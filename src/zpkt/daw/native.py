@@ -383,7 +383,7 @@ def run_compressor(
         key = audio
     if settings["key_cut"]:
         freq, q = settings["key_cut"]
-        key = np.asarray(_signal().sosfilt(np.array([cookbook(LOW_CUT_12, freq, 0.0, q, rate)]), audio, axis=-1))
+        key = np.asarray(_signal().sosfilt(np.array([cookbook(LOW_CUT_12, freq, 0.0, q, rate)]), key, axis=-1))
     if settings["peak"]:
         level = 20.0 * np.log10(np.maximum(np.abs(key).mean(axis=0), 1e-12))
     else:

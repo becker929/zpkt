@@ -519,6 +519,10 @@ class Render:
             }
             if heard:
                 identity["keys"] = heard
+            if any((d.get("native") or {}).get("keyed") and d["native"].get("key_cut") for d in devices):
+                identity["key_cut"] = (
+                    "key"  # until 28 December 2026 the filter took the input: that audio is left behind
+                )
             deps = ([signal] if signal else []) + [fp for fp in heard.values() if fp]
             return self._job(
                 "ours", deps, track, devices=devices, notes=notes, input=signal, keys=heard, identity=identity
