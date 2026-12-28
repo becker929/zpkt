@@ -39,6 +39,8 @@ from typing import Any
 
 import numpy as np
 
+from zpkt.daw.model import Device, Pad, Played, Rack, Simpler
+
 VERSION = 1  # of the sound this makes: a change to it throws away what the cache holds from racks
 
 VELOCITY_DB = 0.4  # per step of velocity, at "Vel > Vol" 100 %
@@ -57,7 +59,7 @@ def _v(elem: ET.Element, path: str, default: str = "") -> str:
     return (manual if manual is not None else found).attrib.get("Value", default)
 
 
-def _simpler(dev: ET.Element) -> dict[str, Any] | None:
+def _simpler(dev: ET.Element) -> Simpler | None:
     parts = dev.findall("Player/MultiSampleMap/SampleParts/MultiSamplePart")
     if len(parts) != 1:
         return None
@@ -113,9 +115,9 @@ def switches(dev: ET.Element) -> dict[str, ET.Element]:
 
 def read(
     dev: ET.Element,
-    describe: Callable[[ET.Element, int], dict[str, Any]],
+    describe: Callable[[ET.Element, int], Device],
     automated: dict[str, list[list[Any]]] | None = None,
-) -> dict[str, Any] | None:
+) -> Rack | None:
     """What a Drum Rack holds, for `render`; None when it has something the engine does not play. `describe` makes
     a pad's device into a device of the project (the importer's own way, so its plug-in states are kept).
     `automated` is the track's envelopes by target: a pad's switch that has one is kept as the pad's `switch`."""
@@ -133,7 +135,20 @@ def read(
         first = chain[0]
         if _v(first, "On", "true") != "true":
             continue
-        pad: dict[str, Any] = {
+        played: Played = {}
+        if first.tag == "OriginalSimpler":
+            sample = _simpler(first)
+            if sample is None:
+                return None
+            played["simpler"] = sample
+        elif first.tag == "DrumGroupDevice":
+            inside = read(first, describe)
+            if inside is None:
+                return None
+            played["rack"] = inside
+        else:
+            return None
+        pad: Pad = {
             "name": _v(branch, "Name/EffectiveName"),
             # Live counts the pads from the top: 128 less the number is the note; 0 is a pad that hears every note
             # and hands it on as it came (a rack inside the pad).
@@ -142,25 +157,16 @@ def read(
             else None,
             "plays": int(_v(branch, "BranchInfo/SendingNote", "60")),
             "volume": float(_v(branch, "MixerDevice/Volume", "1")),
+            **played,
+            "devices": [made for i, d in enumerate(chain[1:], 1) if (made := describe(d, i))["on"]],
         }
         if drawn:
             pad["switch"] = [p[:2] for p in drawn]  # switched off and on as the song goes: [beat, on]
-        if first.tag == "OriginalSimpler":
-            pad["simpler"] = _simpler(first)
-            if pad["simpler"] is None:
-                return None
-        elif first.tag == "DrumGroupDevice":
-            pad["rack"] = read(first, describe)
-            if pad["rack"] is None:
-                return None
-        else:
-            return None
-        pad["devices"] = [made for i, d in enumerate(chain[1:], 1) if (made := describe(d, i))["on"]]
         pads.append(pad)
     return {"pads": pads}
 
 
-def devices(settings: dict[str, Any]) -> list[dict[str, Any]]:
+def devices(settings: Rack) -> list[Device]:
     """Every device the rack's pads have, the racks inside included."""
     out = []
     for pad in settings["pads"]:
@@ -170,7 +176,7 @@ def devices(settings: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def files(settings: dict[str, Any]) -> list[str]:
+def files(settings: Rack) -> list[str]:
     """The sample files the rack plays."""
     out = []
     for pad in settings["pads"]:
@@ -223,9 +229,7 @@ def _sample(file: str) -> tuple[np.ndarray, int]:
     return _samples[file]
 
 
-def simpler(
-    settings: dict[str, Any], notes: Sequence[Sequence[float]], frames: int, tempo: float, rate: int
-) -> np.ndarray:
+def simpler(settings: Simpler, notes: Sequence[Sequence[float]], frames: int, tempo: float, rate: int) -> np.ndarray:
     """The pad's sample at every note: (pitch, beat from the first frame, length, velocity)."""
     whole, its_rate = _sample(settings["file"])
     end = min(settings["end"], whole.shape[1] - 1)
@@ -258,7 +262,7 @@ def simpler(
     return out
 
 
-def open_pads(settings: dict[str, Any], blobs: Path, rate: int) -> list[dict[str, Any]]:
+def open_pads(settings: Rack, blobs: Path, rate: int) -> list[dict[str, Any]]:
     """Every pad's devices loaded (`host.load_device`; `host.settle` makes them ready), pad by pad as `render`
     wants them: {"devices": [...], "rack": the same for a rack inside the pad, or None}."""
     from zpkt.daw import host
@@ -283,7 +287,7 @@ def hosted(opened: list[dict[str, Any]]) -> list[Any]:
 
 
 def render(
-    settings: dict[str, Any],
+    settings: Rack,
     notes: Sequence[Sequence[float]],
     *,
     frames: int,
@@ -303,7 +307,7 @@ def render(
         opened = open_pads(settings, blobs, rate)
         host.settle(hosted(opened))
 
-    def sound(both: tuple[dict[str, Any], dict[str, Any]]) -> np.ndarray | None:
+    def sound(both: tuple[Pad, dict[str, Any]]) -> np.ndarray | None:
         pad, its = both
         if pad["note"] is None:
             mine = list(notes)

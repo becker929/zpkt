@@ -30,7 +30,7 @@ import numpy as np
 
 from zpkt.ableton_live import als
 from zpkt.daw import importer, places
-from zpkt.daw.model import MAIN_ID, sha
+from zpkt.daw.model import MAIN_ID, Device, sha
 from zpkt.daw.render import pan_gains
 
 if TYPE_CHECKING:
@@ -91,7 +91,7 @@ def _clear(elem: ET.Element | None) -> None:
             elem.remove(child)
 
 
-def added_device(project: Any, device: dict[str, Any], chain: Iterable[ET.Element]) -> ET.Element:
+def added_device(project: Any, device: Device, chain: Iterable[ET.Element]) -> ET.Element:
     """A device the project added (zpkt.daw.parts), from its own XML: its place in the list of the chain's devices
     is a number no other device there has, and it is switched as the project says."""
     dev = ET.fromstring(project.blob(device["xml"]))
@@ -555,7 +555,7 @@ class Builder:
         self._rekey(track, job["keys"])
         return name
 
-    def _added(self, device: dict[str, Any], chain: Iterable[ET.Element]) -> ET.Element:
+    def _added(self, device: Device, chain: Iterable[ET.Element]) -> ET.Element:
         """A device the project added, from its own XML, numbered as no other device of the chain is."""
         return added_device(self.render.project, device, chain)
 

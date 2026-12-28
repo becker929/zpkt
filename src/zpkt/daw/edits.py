@@ -46,10 +46,10 @@ import copy
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from zpkt.daw import parts
-from zpkt.daw.model import Project, ProjectError
+from zpkt.daw.model import AudioClip, Clip, Device, MidiClip, Move, Project, ProjectError, Track
 
 AS_IS = "as is"
 
@@ -82,7 +82,7 @@ def parse(line: str) -> dict[str, Any]:
     return {"track": track.strip(), "device": device.strip() or None, "field": field.strip(), "value": value.strip()}
 
 
-def _device(track: dict[str, Any], key: str) -> dict[str, Any]:
+def _device(track: Track, key: str) -> Device:
     found = [d for d in track["devices"] if d["name"] == key or str(d["index"]) == key]
     if len(found) != 1:
         names = ", ".join(f"{d['index']} {d['name']}" for d in track["devices"])
@@ -94,22 +94,24 @@ ARRANGE = re.compile(r"^(?P<track>.+?):\s+(?P<verb>cut|move|copy|audio|notes|cli
 NOTE = re.compile(r"^(\d+)@([\d.]+)\+([\d.]+)(?:v([\d.]+))?$")
 
 
-def part(clip: dict[str, Any], start: float, end: float, tempo: float) -> dict[str, Any]:
+def part(clip: Clip, start: float, end: float, tempo: float) -> Clip:
     """What the clip plays in beats [start, end), as a clip of its own."""
     start, end = max(start, clip["start"]), min(end, clip["end"])
     head, tail = start - clip["start"], clip["end"] - end
-    out = copy.deepcopy(clip)
-    out["start"], out["end"] = start, end
     if clip["kind"] == "midi":  # the notes it plays there, loops played out
         from zpkt.daw.render import expand_notes
 
-        out.update(loop_start=0.0, loop_end=end - start, start_rel=0.0, loop_on=False)
-        out["notes"] = expand_notes([clip], start, end)
-        return out
+        played = copy.deepcopy(clip)
+        played["start"], played["end"] = start, end
+        played.update({"loop_start": 0.0, "loop_end": end - start, "start_rel": 0.0, "loop_on": False})
+        played["notes"] = expand_notes([clip], start, end)
+        return played
+    out = copy.deepcopy(clip)
+    out["start"], out["end"] = start, end
     if head:
-        out.update(edge_in=True, fade_in=0.0)
+        out.update({"edge_in": True, "fade_in": 0.0})
     if tail:
-        out.update(edge_out=True, fade_out=0.0)
+        out.update({"edge_out": True, "fade_out": 0.0})
     if not clip["warped"]:  # the file's seconds, at the clip's speed
         speed = 60.0 / tempo * 2.0 ** (clip["pitch"] / 12.0)
         out["from_s"], out["to_s"] = clip["from_s"] + head * speed, clip["to_s"] - tail * speed
@@ -120,8 +122,8 @@ def part(clip: dict[str, Any], start: float, end: float, tempo: float) -> dict[s
     return out
 
 
-def _clear(track: dict[str, Any], start: float, end: float, tempo: float) -> None:
-    kept = []
+def _clear(track: Track, start: float, end: float, tempo: float) -> None:
+    kept: list[Clip] = []
     for clip in track["clips"]:
         if clip["end"] <= start or clip["start"] >= end:
             kept.append(clip)
@@ -140,7 +142,7 @@ def _numbers(line: str, words: Sequence[str], count: int) -> list[float]:
         raise ProjectError(f"{line!r}: {count} beat(s) are needed") from None
 
 
-def _audio(line: str, words: Sequence[str], tempo: float) -> dict[str, Any]:
+def _audio(line: str, words: Sequence[str], tempo: float) -> AudioClip:
     import soundfile as sf
 
     (at,) = _numbers(line, words, 1)
@@ -163,7 +165,7 @@ def _audio(line: str, words: Sequence[str], tempo: float) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def _notes(line: str, words: Sequence[str]) -> dict[str, Any]:
+def _notes(line: str, words: Sequence[str]) -> MidiClip:
     start, end = _numbers(line, words, 2)
     notes = []
     for word in words[2:]:
@@ -177,7 +179,7 @@ def _notes(line: str, words: Sequence[str]) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def listed(track: dict[str, Any]) -> list[str]:
+def listed(track: Track) -> list[str]:
     """The track's clips, a line each."""
     return [
         f"{c['start']:g}-{c['end']:g} {c['kind']} "
@@ -187,7 +189,7 @@ def listed(track: dict[str, Any]) -> list[str]:
     ]
 
 
-def arrange(project: Project, track: dict[str, Any], line: str, verb: str, rest: str) -> None:
+def arrange(project: Project, track: Track, line: str, verb: str, rest: str) -> None:
     """One edit of a track's clips."""
     words, tempo = rest.split(), project.tempo
     if verb == "clips":
@@ -210,7 +212,7 @@ def arrange(project: Project, track: dict[str, Any], line: str, verb: str, rest:
             clip["start"], clip["end"] = clip["start"] + to - start, clip["end"] + to - start
         track["clips"] += taken
     else:
-        new = _audio(line, words, tempo) if verb == "audio" else _notes(line, words)
+        new: Clip = _audio(line, words, tempo) if verb == "audio" else _notes(line, words)
         if new["kind"] != track["kind"]:
             raise ProjectError(f"{line!r}: {track['name']} is a {track['kind']} track")
         if new["end"] <= new["start"]:
@@ -256,7 +258,7 @@ def _within(line: str, low: float, high: float, read: Callable[[str], float]) ->
     return checked
 
 
-def _draw_mixer(project: Project, track: dict[str, Any], line: str, field: str, text: str) -> None:
+def _draw_mixer(project: Project, track: Track, line: str, field: str, text: str) -> None:
     """An envelope on the track's fader, balance, switch or a send: `moves` and `send_moves`, as the importer
     writes them (native.mixer_gains, native.send_gains)."""
     from zpkt.daw.render import MIXER_FLAGS
@@ -284,13 +286,14 @@ def _draw_mixer(project: Project, track: dict[str, Any], line: str, field: str, 
         held[name] = events
         if field == "on":
             track["on"] = True  # at some point of the song, as the importer says it
-    for key in ("moves", "send_moves"):
+    drawn: tuple[Literal["moves", "send_moves"], ...] = ("moves", "send_moves")
+    for key in drawn:
         if not track.get(key):
             track.pop(key, None)
     _note(track, field, bool(events))
 
 
-def _note(owner: dict[str, Any], what: str, there: bool) -> None:
+def _note(owner: Track | Device, what: str, there: bool) -> None:
     """What was drawn here is the project's only: the write-back says so (`liveset`)."""
     drawn = [w for w in owner.get("drawn", []) if w != what] + ([what] if there else [])
     owner.pop("drawn", None)
@@ -298,16 +301,16 @@ def _note(owner: dict[str, Any], what: str, there: bool) -> None:
         owner["drawn"] = drawn
 
 
-def _draw_device(project: Project, device: dict[str, Any], line: str, field: str, text: str) -> None:
+def _draw_device(project: Project, device: Device, line: str, field: str, text: str) -> None:
     """An envelope on a device's switch or on one of its settings: the device's `automation`, read again by the
     importer's own rule for what the engine follows. An envelope the engine cannot play is refused."""
     from zpkt.daw import importer, plan
 
-    def target(move: dict[str, Any]) -> str | None:
+    def target(move: Move) -> str | None:
         return f"param{move['param']}" if "param" in move else move["path"]
 
     dev = ET.fromstring(project.blob(device["xml"]))
-    new: dict[str, Any]
+    new: Move
     if field == "on":
         new = {"path": "On", "events": _points(line, text, _switch), "step": True}
     elif re.fullmatch(r"param\d+", field) and device["kind"] in ("vst2", "vst3"):
@@ -326,7 +329,9 @@ def _draw_device(project: Project, device: dict[str, Any], line: str, field: str
 
         new = {"path": field, "events": _points(line, text, read), "step": not glides}
     moves = [m for m in device.get("automation", []) if target(m) != target(new)] + ([new] if new["events"] else [])
-    for key in ("followed", "switch", "moves", "automation"):
+    said: tuple[Literal["followed", "switch", "moves", "automation"], ...]
+    said = ("followed", "switch", "moves", "automation")
+    for key in said:
         device.pop(key, None)
     device["automated"] = bool(moves)
     ours = device["kind"] == "live" and device.get("native") is not None and device["tag"] != "DrumGroupDevice"

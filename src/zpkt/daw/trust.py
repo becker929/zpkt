@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
+from zpkt.daw.model import Device
 
 PASSING = ("exact", "inaudible", "same sound")
 ORDER = ("exact", "inaudible", "same sound", "close", "differs")
@@ -27,7 +28,7 @@ def path() -> Path:
     return config.rig().data_dir / "daw" / "trust.json"
 
 
-def key(device: dict[str, Any]) -> str:
+def key(device: Device) -> str:
     """The name a device earns trust under: a plug-in by its name and kind, a device of Live's that the engine has
     its own version of (zpkt.daw.native) by what it is, whatever its track calls it."""
     if device.get("native") is not None and device["kind"] == "live":

@@ -28,9 +28,9 @@ import copy
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
-from zpkt.daw.model import Project, ProjectError, sha
+from zpkt.daw.model import Device, Project, ProjectError, sha
 
 FILE = "substitutes.json"
 _B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
@@ -70,10 +70,20 @@ def table(project: Project) -> list[dict[str, Any]]:
     return rows
 
 
-def _device(
-    project: Project, original: dict[str, Any], row: dict[str, Any], n: int, one: dict[str, Any]
-) -> dict[str, Any]:
-    base = {
+class _Stands(TypedDict):
+    """What every device that stands in for one of Live's has."""
+
+    name: str
+    on: bool
+    index: int
+    xml: str
+    automated: bool
+    role: str
+    substitute: str
+
+
+def _device(project: Project, original: Device, row: dict[str, Any], n: int, one: dict[str, Any]) -> Device:
+    base: _Stands = {
         "name": one["name"],
         "on": True,
         "index": 1000 + 10 * int(row["index"]) + n,  # a number no device of the set has
@@ -129,7 +139,7 @@ def applied(project: Project, log: Any = print) -> Project:
         if track is None or at is None or track["devices"][at]["tag"] != row["tag"]:
             log(f"substitute left out: {row['track']} has no {row['tag']} at {row['index']} any more")
             continue
-        original = track["devices"][at]
+        original: Device = track["devices"][at]
         track["devices"][at : at + 1] = [
             _device(variant, original, row, n, one) for n, one in enumerate(row["with"])
         ] or [{**original, "on": False}]

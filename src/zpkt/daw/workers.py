@@ -23,8 +23,10 @@ from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
+from zpkt.daw.model import Device
 
-def _serve(pipe: Connection, devices: Sequence[dict[str, Any]], blobs: str, rate: int) -> None:
+
+def _serve(pipe: Connection, devices: Sequence[Device], blobs: str, rate: int) -> None:
     """A worker: open the devices, say so, wait for the job (None: not needed after all), run it, answer."""
     from zpkt.daw import host
 
@@ -65,11 +67,11 @@ class Crew:
     def __init__(self, size: int) -> None:
         self.size = max(1, size)
         self._ctx = get_context("spawn")
-        self._waiting: list[tuple[str, Sequence[dict[str, Any]], str, int]] = []  # named, no process yet
+        self._waiting: list[tuple[str, Sequence[Device], str, int]] = []  # named, no process yet
         self._alive: dict[str, tuple[Any, Connection]] = {}
         self._lock = threading.Lock()
 
-    def expect(self, name: str, devices: Sequence[dict[str, Any]], blobs: str | Path, rate: int) -> None:
+    def expect(self, name: str, devices: Sequence[Device], blobs: str | Path, rate: int) -> None:
         """This chain will run: open its devices as soon as a process is free for it."""
         with self._lock:
             if name not in self._alive and all(name != held[0] for held in self._waiting):
@@ -80,7 +82,7 @@ class Crew:
         while self._waiting and len(self._alive) < self.size:
             self._start(*self._waiting.pop(0))
 
-    def _start(self, name: str, devices: Sequence[dict[str, Any]], blobs: str, rate: int) -> None:
+    def _start(self, name: str, devices: Sequence[Device], blobs: str, rate: int) -> None:
         ours, theirs = self._ctx.Pipe()
         process = self._ctx.Process(target=_serve, args=(theirs, devices, blobs, rate), daemon=True)
         process.start()
@@ -132,4 +134,5 @@ class Crew:
             process.join(2)
             if process.is_alive():
                 process.terminate()
+                process.join(2)  # gone when `close` returns, not a moment later
             pipe.close()

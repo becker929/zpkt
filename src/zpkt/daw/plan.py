@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from zpkt.daw import drumrack, trust
-from zpkt.daw.model import PLUGIN_KINDS, Project
+from zpkt.daw.model import PLUGIN_KINDS, Device, Project, Track
 
 _trusted: set[str] | None = None  # None: every hosted plug-in is ours; a set: only these ("Name (kind)")
 
@@ -28,7 +28,7 @@ def use_trust(names: set[str] | None) -> None:
     _trusted = names
 
 
-def hosted(device: dict[str, Any]) -> bool:
+def hosted(device: Device) -> bool:
     """Is this device rendered by the engine: a plug-in in its own hosts, or a device of Live's in its own version
     (zpkt.daw.native, with the settings the importer could read)?"""
     if device.get("rack") is not None and (not device["automated"] or device.get("followed")):
@@ -48,26 +48,27 @@ def hosted(device: dict[str, Any]) -> bool:
 WHOLE_FLAGS = ("mixer automation", "track delay", "takes its input", "frozen", "tempo automation", "clip envelopes")
 
 
-def source(track: dict[str, Any]) -> str:
+def source(track: Track) -> str:
     """Where the track's own sound starts: "none", "clips" (plain audio, ours), "midi" (into a hosted instrument),
     or "live" (clips or an instrument only Live can play)."""
     clips = track["clips"]
     if not clips:
         return "none"
-    if all(c["kind"] == "audio" for c in clips):
-        return "clips" if all(c["plain"] for c in clips) else "live"
+    audio = [c for c in clips if c["kind"] == "audio"]
+    if len(audio) == len(clips):
+        return "clips" if all(c["plain"] for c in audio) else "live"
     first = next((d for d in track["devices"] if d["on"] and d["kind"] != "pass"), None)
     if first and hosted(first) and first.get("native") is None and track["kind"] == "midi":
         return "midi"
     return "live"
 
 
-def whole(track: dict[str, Any]) -> list[str]:
+def whole(track: Track) -> list[str]:
     """Why the track is asked of Live as one stem ([] when it is not)."""
     return [f for f in track["flags"] if f.startswith(WHOLE_FLAGS)]
 
 
-def stages(track: dict[str, Any]) -> list[dict[str, Any]]:
+def stages(track: Track) -> list[dict[str, Any]]:
     """The track's stages in order, before its fader."""
     src = source(track)
     out: list[dict[str, Any]] = []

@@ -20,12 +20,16 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.daw import drumrack, host, native
-from zpkt.daw.model import MAIN_ID, Project, sha
+from zpkt.daw.model import MAIN_ID, AudioClip, Clip, Device, MidiClip, Move, Project, Track, TrackKind, sha
 
-TRACK_KINDS = {"AudioTrack": "audio", "MidiTrack": "midi", "GroupTrack": "group", "ReturnTrack": "return"}
+TRACK_KINDS: dict[str, TrackKind] = {
+    "AudioTrack": "audio",
+    "MidiTrack": "midi",
+    "GroupTrack": "group",
+    "ReturnTrack": "return",
+}
 SHORTEST_FADE_S = 0.004  # Live's default fade at a clip's edge
 FADE_RATES = (44100, 48000)
-FADE_SIDES = (("edge_in", "fade_in"), ("edge_out", "fade_out"))
 FADE_BENDS = ("FadeInCurveSkew", "FadeInCurveSlope", "FadeOutCurveSkew", "FadeOutCurveSlope", "CrossfadeInState")
 PASS_DEVICES = ("zpkt loudness", "zpkt listen", "zpkt desk meter")  # zpkt's own Max meters: sound goes through as is
 VST3_DIRS = ("/Library/Audio/Plug-Ins/VST3", "~/Library/Audio/Plug-Ins/VST3")
@@ -166,12 +170,12 @@ def _settle(track: ET.Element) -> None:
         envelopes.remove(env)
 
 
-def _moves(dev: ET.Element, automated: dict[str, list[list[Any]]]) -> list[dict[str, Any]]:
+def _moves(dev: ET.Element, automated: dict[str, list[list[Any]]]) -> list[Move]:
     """The device's own envelopes: where the parameter is in the device's XML (None when the place is not one of a
     kind, as inside a rack's chains), its points, and whether it only ever jumps (a switch or a choice, or a
     number that never changes), which is what the engine can follow in its own devices."""
     parents = {child: parent for parent in dev.iter() for child in parent}
-    out = []
+    out: list[Move] = []
     for elem in dev.iter():
         target = elem.find("AutomationTarget")
         points = automated.get(target.attrib["Id"]) if target is not None else None
@@ -183,7 +187,7 @@ def _moves(dev: ET.Element, automated: dict[str, list[list[Any]]]) -> list[dict[
             at = parents[at]
         path = "/".join(reversed(tags))
         jumps = all(p[2] != "FloatEvent" for p in points) or len({p[1] for p in points}) == 1
-        move: dict[str, Any] = {
+        move: Move = {
             "path": path if path and dev.findall(path) == [elem] else None,
             "events": [p[:2] for p in points],
             "step": jumps,
@@ -215,14 +219,12 @@ def stable(xml: bytes) -> str:
     return sha(xml)
 
 
-def role_of(project: Project, device: dict[str, Any]) -> str:
+def role_of(project: Project, device: Device) -> str:
     """`role` of a project's device (projects imported before the role was kept read it from the device's XML)."""
     return device.get("role") or role(ET.fromstring(project.blob(device["xml"])))
 
 
-def _followed(
-    out: dict[str, Any], dev: ET.Element, moves: list[dict[str, Any]], ours: bool, tempo: float = 120.0
-) -> None:
+def _followed(out: Device, dev: ET.Element, moves: list[Move], ours: bool, tempo: float = 120.0) -> None:
     """What a device's envelopes do, for the engine: `switch` (the device's own switch as the song goes), `moves`
     (its other settings) and `followed` when the engine plays all of it (native.run_device, host.run_chain): a
     plug-in with nothing but its switch drawn, or with envelopes on parameters that `host.follows` takes and no
@@ -245,9 +247,9 @@ def _followed(
             out["moves"] = rest
 
 
-def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, list[list[Any]]]) -> dict[str, Any]:
+def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, list[list[Any]]]) -> Device:
     xml = ET.tostring(dev)
-    out: dict[str, Any] = {
+    out: Device = {
         "kind": "live",
         "tag": dev.tag,
         "name": _v(dev, "UserName") or dev.tag,
@@ -265,31 +267,37 @@ def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, 
         preset = vst2.find("Preset/VstPreset")
         kind = int(_v(preset, "Type", "0")).to_bytes(4, "big").decode("latin1")
         out.update(
-            kind="vst2",
-            name=_v(vst2, "PlugName"),
-            path=_v(vst2, "Path"),
-            state=project.put(_hex(preset.find("Buffer") if preset is not None else None)),
-            state_kind=kind,
-            program=int(_v(preset, "ProgramNumber", "0")),
+            {
+                "kind": "vst2",
+                "name": _v(vst2, "PlugName"),
+                "path": _v(vst2, "Path"),
+                "state": project.put(_hex(preset.find("Buffer") if preset is not None else None)),
+                "state_kind": kind,
+                "program": int(_v(preset, "ProgramNumber", "0")),
+            }
         )
     elif vst3 is not None:
         preset = vst3.find("Preset/Vst3Preset")
         name = _v(vst3, "Name")
         out.update(
-            kind="vst3",
-            name=name,
-            path=find_bundle(name, VST3_DIRS, ".vst3"),
-            state=project.put(_hex(preset.find("ProcessorState") if preset is not None else None)),
-            controller=project.put(_hex(preset.find("ControllerState") if preset is not None else None)),
+            {
+                "kind": "vst3",
+                "name": name,
+                "path": find_bundle(name, VST3_DIRS, ".vst3"),
+                "state": project.put(_hex(preset.find("ProcessorState") if preset is not None else None)),
+                "controller": project.put(_hex(preset.find("ControllerState") if preset is not None else None)),
+            }
         )
     elif au is not None:
         preset = au.find("Preset/AuPreset")
         name = _v(au, "Name")
         out.update(
-            kind="au",
-            name=name,
-            path=find_bundle(name, AU_DIRS, ".component"),
-            state=project.put(_hex(preset.find("Buffer") if preset is not None else None)),
+            {
+                "kind": "au",
+                "name": name,
+                "path": find_bundle(name, AU_DIRS, ".component"),
+                "state": project.put(_hex(preset.find("Buffer") if preset is not None else None)),
+            }
         )
     elif dev.tag.startswith("MxDevice"):
         patch = Path(_v(dev, "SourceContext/Value/BranchSourceContext/OriginalFileRef/FileRef/Path") or "").stem
@@ -313,9 +321,9 @@ def _device(project: Project, dev: ET.Element, index: int, automated: dict[str, 
         else:
             out["automated"] = False
         if dev.tag == "DrumGroupDevice":  # its pads' devices are devices of the project too (index: 1, 2... a pad)
-            inner: list[tuple[ET.Element, dict[str, Any]]] = []
+            inner: list[tuple[ET.Element, Device]] = []
 
-            def describe(elem: ET.Element, i: int) -> dict[str, Any]:
+            def describe(elem: ET.Element, i: int) -> Device:
                 inner.append((elem, _device(project, elem, i, automated)))
                 return inner[-1][1]
 
@@ -346,48 +354,27 @@ def whole_samples(seconds: float) -> bool:
     return any(abs(seconds * rate - round(seconds * rate)) < 1e-3 for rate in FADE_RATES)
 
 
-def _audio_clip(clip: ET.Element) -> dict[str, Any]:
+def _audio_clip(clip: ET.Element) -> AudioClip:
+    file = _v(clip, "SampleRef/FileRef/Path")
     warped = _v(clip, "IsWarped") == "true"
-    out = {
-        "kind": "audio",
-        "name": _v(clip, "Name"),
-        "start": float(clip.attrib["Time"]),
-        "end": _f(clip, "CurrentEnd"),
-        "file": _v(clip, "SampleRef/FileRef/Path"),
-        "warped": warped,
-        "mode": int(_v(clip, "WarpMode", "0")),
-        "from_s": _f(clip, "Loop/LoopStart"),
-        "to_s": _f(clip, "Loop/LoopEnd"),
-        "gain": _f(clip, "SampleVolume", 1.0),
-        "pitch": _f(clip, "PitchCoarse") + _f(clip, "PitchFine") / 100.0,
-        "fade_in": _f(clip, "Fades/FadeInLength"),
-        "fade_out": _f(clip, "Fades/FadeOutLength"),
-        "edge_in": _v(clip, "Fades/IsDefaultFadeIn", "true") == "true",
-        "edge_out": _v(clip, "Fades/IsDefaultFadeOut", "true") == "true",
-        "off": _v(clip, "Disabled") == "true",
-    }
+    pitch = _f(clip, "PitchCoarse") + _f(clip, "PitchFine") / 100.0
+    fade_in, fade_out = _f(clip, "Fades/FadeInLength"), _f(clip, "Fades/FadeOutLength")
+    edge_in = _v(clip, "Fades/IsDefaultFadeIn", "true") == "true"
+    edge_out = _v(clip, "Fades/IsDefaultFadeOut", "true") == "true"
     envelopes = clip.find("Envelopes/Envelopes")
     # Two kinds of edge are measured: Live's default one (4 ms), and a fade drawn on an unwarped clip with the
     # curve left as it comes (its length is in seconds). With a fade dragged to nothing Live does something else
     # again (a 1 ms fade after the clip's end, a crossfade after a seam instead of before it), and a bent curve
     # is not measured.
     straight = all(_f(clip, f"Fades/{name}") == 0 for name in FADE_BENDS) and _v(clip, "Fade", "true") == "true"
-    sides: tuple[tuple[bool, float], ...] = (
-        (bool(out["edge_in"]), float(out["fade_in"])),  # type: ignore[arg-type]
-        (bool(out["edge_out"]), float(out["fade_out"])),  # type: ignore[arg-type]
-    )
     edges = all(
-        length == 0 if default else length > 0 and straight and not whole_samples(length) for default, length in sides
+        length == 0 if default else length > 0 and straight and not whole_samples(length)
+        for default, length in ((edge_in, fade_in), (edge_out, fade_out))
     )
-    out["fades"] = _v(clip, "Fade", "true") == "true"
-    exact = bool(
-        not warped
-        and out["fades"]
-        and out["pitch"] == 0
-        and edges
-        and (envelopes is None or len(envelopes) == 0)
-        and Path(str(out["file"])).suffix
-    )
+    fades = _v(clip, "Fade", "true") == "true"
+    mode = int(_v(clip, "WarpMode", "0"))
+    whole = (envelopes is None or len(envelopes) == 0) and bool(Path(file).suffix)  # no envelope moves it
+    exact = not warped and fades and pitch == 0 and edges and whole
     # What else the engine plays (render.free_clip), close to Live but not to the sample: a clip at another pitch
     # (Live runs through the file that much faster), a clip with its fades switched off (it starts at once and
     # fades for a millisecond after its end), and a warped clip in Beats or Re-Pitch mode whose markers lie on one
@@ -395,34 +382,40 @@ def _audio_clip(clip: ET.Element) -> dict[str, Any]:
     marks = [(float(m.attrib["SecTime"]), float(m.attrib["BeatTime"])) for m in clip.findall("WarpMarkers/WarpMarker")]
     rates = [(b1 - b0) / (s1 - s0) * 60.0 for (s0, b0), (s1, b1) in pairwise(marks) if s1 > s0]
     steady = bool(rates) and max(rates) - min(rates) < 1e-6 * max(rates)
-    out["loop"] = warped and _v(clip, "Loop/LoopOn") == "true"
-    out["rel"] = _f(clip, "Loop/StartRelative")
-    out["bpm"] = rates[0] if warped and steady else None
-    out["at_s"] = marks[0][0] - marks[0][1] * 60.0 / rates[0] if warped and steady else 0.0  # the file's time at beat 0
-    hard = not out["fades"] and out["fade_in"] == 0 and out["fade_out"] == 0
-    out["free"] = bool(
-        not exact
-        and (edges or hard)
-        and (envelopes is None or len(envelopes) == 0)
-        and Path(str(out["file"])).suffix
-        and (not warped or (steady and out["mode"] in (0, 3) and out["pitch"] == 0))
-    )
-    # A warped clip that is stretched or moved in pitch is Live's own (its warp modes): what `substitute.stretched`
-    # needs to know to play it with a stretcher of ours instead.
-    out["stretchable"] = bool(
-        not out["free"]
-        and not exact
-        and warped
-        and steady
-        and (edges or hard)
-        and (envelopes is None or len(envelopes) == 0)
-        and Path(str(out["file"])).suffix
-    )
-    out["plain"] = exact or out["free"]
-    return out
+    hard = not fades and fade_in == 0 and fade_out == 0
+    known = not exact and (edges or hard) and whole
+    free = known and (not warped or (steady and mode in (0, 3) and pitch == 0))
+    return {
+        "kind": "audio",
+        "name": _v(clip, "Name"),
+        "start": float(clip.attrib["Time"]),
+        "end": _f(clip, "CurrentEnd"),
+        "file": file,
+        "warped": warped,
+        "mode": mode,
+        "from_s": _f(clip, "Loop/LoopStart"),
+        "to_s": _f(clip, "Loop/LoopEnd"),
+        "gain": _f(clip, "SampleVolume", 1.0),
+        "pitch": pitch,
+        "fade_in": fade_in,
+        "fade_out": fade_out,
+        "edge_in": edge_in,
+        "edge_out": edge_out,
+        "off": _v(clip, "Disabled") == "true",
+        "fades": fades,
+        "loop": warped and _v(clip, "Loop/LoopOn") == "true",
+        "rel": _f(clip, "Loop/StartRelative"),
+        "bpm": rates[0] if warped and steady else None,
+        "at_s": marks[0][0] - marks[0][1] * 60.0 / rates[0] if warped and steady else 0.0,
+        "free": free,
+        # A warped clip that is stretched or moved in pitch is Live's own (its warp modes): what `substitute.applied`
+        # needs to know to play it with a stretcher of ours instead.
+        "stretchable": known and not free and warped and steady,
+        "plain": exact or free,
+    }
 
 
-def _midi_clip(clip: ET.Element) -> dict[str, Any]:
+def _midi_clip(clip: ET.Element) -> MidiClip:
     notes = []
     for key in clip.findall("Notes/KeyTracks/KeyTrack"):
         pitch = int(_v(key, "MidiKey", "60"))
@@ -462,7 +455,7 @@ def _bare(track: ET.Element) -> ET.Element:
     return bare
 
 
-def mixer_as_saved(project: Project, track: dict[str, Any]) -> dict[str, Any]:
+def mixer_as_saved(project: Project, track: Track) -> dict[str, Any]:
     """The track's fader and balance as the set has them, before any edit, and which of the two are automated:
     {"volume", "pan", "automated": ["volume"]}."""
     elem = ET.fromstring(project.blob(track["xml"]))
@@ -475,7 +468,7 @@ def mixer_as_saved(project: Project, track: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _track(project: Project, elem: ET.Element, kind: str, pre: Sequence[bool] = ()) -> dict[str, Any]:
+def _track(project: Project, elem: ET.Element, kind: TrackKind, pre: Sequence[bool] = ()) -> Track:
     """`pre`: which returns take what is sent to them before the sender's fader (the set's "Pre" buttons)."""
     chain = elem.find("DeviceChain")
     mixer = chain.find("Mixer") if chain is not None else None
@@ -485,7 +478,7 @@ def _track(project: Project, elem: ET.Element, kind: str, pre: Sequence[bool] = 
     devices = [
         _device(project, d, i, automated) for i, d in enumerate(elem.findall("DeviceChain/DeviceChain/Devices/*"))
     ]
-    clips: list[dict[str, Any]] = []
+    clips: list[Clip] = []
     enveloped = False
     for c in elem.findall("DeviceChain/MainSequencer/Sample/ArrangerAutomation/Events/AudioClip"):
         clips.append(_audio_clip(c))
@@ -501,10 +494,12 @@ def _track(project: Project, elem: ET.Element, kind: str, pre: Sequence[bool] = 
     for one in clips:  # shorter than its two fades: Live shortens the fades by rules that are not measured
         if one["kind"] != "audio":
             continue
-        fades = sum(SHORTEST_FADE_S if one[edge] else one[fade] for edge, fade in FADE_SIDES)
+        sides = ((one["edge_in"], one["fade_in"]), (one["edge_out"], one["fade_out"]))
+        fades = sum(SHORTEST_FADE_S if default else length for default, length in sides)
         if (one["end"] - one["start"]) * 60.0 / project.tempo < max(fades, 2 * SHORTEST_FADE_S):
             one["plain"] = False
-        if one.get("free") and one["warped"] and abs(one["bpm"] - project.tempo) > 1e-6 * project.tempo:
+        bpm = one["bpm"]
+        if one.get("free") and one["warped"] and bpm and abs(bpm - project.tempo) > 1e-6 * project.tempo:
             one["plain"] = one["free"] = False  # stretched: Live's own warping, which the engine does not copy
             one["stretchable"] = True
     moves: dict[str, list[list[Any]]] = {}
@@ -542,7 +537,7 @@ def _track(project: Project, elem: ET.Element, kind: str, pre: Sequence[bool] = 
             flags.append(f"takes its input from {tap}")
     if _v(elem, "Freeze") == "true":
         flags.append("frozen")
-    return {
+    made: Track = {
         "id": int(elem.attrib.get("Id", "-1")),
         "name": _v(elem, "Name/EffectiveName"),
         "kind": kind,
@@ -551,8 +546,6 @@ def _track(project: Project, elem: ET.Element, kind: str, pre: Sequence[bool] = 
         "volume": _f(mixer, "Volume/Manual", 1.0),
         "pan": _f(mixer, "Pan/Manual", 0.0),
         "on": _v(mixer, "Speaker/Manual", "true") == "true" or "on" in moves,
-        **({"moves": moves} if moves else {}),
-        **({"send_moves": send_moves} if send_moves else {}),  # the number of the return -> its send's envelope
         "sends": [0.0 if (g := _f(s, "Send/Manual")) < SILENT else g for s in (mixer.findall("Sends/TrackSendHolder"))]
         if mixer is not None
         else [],
@@ -562,6 +555,11 @@ def _track(project: Project, elem: ET.Element, kind: str, pre: Sequence[bool] = 
         "print": stable(ET.tostring(_bare(elem))),
         "flags": flags,
     }
+    if moves:
+        made["moves"] = moves
+    if send_moves:
+        made["send_moves"] = send_moves
+    return made
 
 
 def from_als(als: str | Path, folder: str | Path, name: str | None = None) -> Project:

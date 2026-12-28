@@ -25,14 +25,14 @@ import copy
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import als
 from zpkt.daw import importer, livepatch, substitute
 from zpkt.daw.livepatch import _clear, _set, _value
-from zpkt.daw.model import MAIN_ID, Project, ProjectError
+from zpkt.daw.model import MAIN_ID, AudioClip, Clip, Device, MidiClip, Project, ProjectError, Track
 
 AUDIO_EVENTS = "DeviceChain/MainSequencer/Sample/ArrangerAutomation/Events"
 MIDI_EVENTS = "DeviceChain/MainSequencer/ClipTimeable/ArrangerAutomation/Events"
@@ -63,15 +63,20 @@ def _same(a: Any, b: Any) -> bool:
     return bool(a == b)
 
 
-def _clip_read(elem: ET.Element) -> dict[str, Any]:
+def _clip_read(elem: ET.Element) -> Clip:
     """The clip as the importer reads it."""
     return importer._audio_clip(elem) if elem.tag == "AudioClip" else importer._midi_clip(elem)
 
 
-def _clip_differs(want: dict[str, Any], got: dict[str, Any]) -> list[str]:
+def _clip_differs(want: Mapping[str, object], got: Mapping[str, object]) -> list[str]:
     """The settings in which a clip of the project and a clip read from a set differ."""
     keys = [k for k in got if k not in ("off", "name", *CLIP_DERIVED)]
     return [k for k in keys if k in want and not _same(want[k], got[k])]
+
+
+def _plays_alike(clip: Mapping[str, object], was: Mapping[str, object]) -> bool:
+    """Whether a clip read from the set plays as this one does (`CLIP_SAME`)."""
+    return all(_same(was[k], clip.get(k, was[k])) for k in CLIP_SAME)
 
 
 class Writer(livepatch.Builder):
@@ -119,7 +124,7 @@ class Writer(livepatch.Builder):
 
     # ---- a track -----------------------------------------------------------------------------------------------------
 
-    def _new_track(self, track: dict[str, Any]) -> ET.Element:
+    def _new_track(self, track: Track) -> ET.Element:
         """A track the project added: an empty one made from a track of the set's own kind."""
         shell = self.shell if track["kind"] == "audio" else self.midi_shell
         if shell is None:
@@ -150,7 +155,7 @@ class Writer(livepatch.Builder):
         self._count("new tracks")
         return new
 
-    def _route(self, elem: ET.Element, track: dict[str, Any]) -> None:
+    def _route(self, elem: ET.Element, track: Track) -> None:
         """Where a new track plays into, and the group it is in."""
         _set(elem, "TrackGroupId", track["group"])
         target, upper, lower = "AudioOut/Main", "Main", ""
@@ -164,22 +169,26 @@ class Writer(livepatch.Builder):
         for name, value in (("Target", target), ("UpperDisplayString", upper), ("LowerDisplayString", lower)):
             _set(elem, f"DeviceChain/AudioOutputRouting/{name}", value)
 
-    def _mixer(self, elem: ET.Element, track: dict[str, Any]) -> None:
+    def _mixer(self, elem: ET.Element, track: Track) -> None:
         """The fader, the balance, the switch and the sends, where the project has another value than the set."""
         mixer = elem.find("DeviceChain/Mixer")
         if mixer is None:
             return
         moved = set(track.get("moves", {}))
-        for name, path, default in (("volume", "Volume/Manual", 1.0), ("pan", "Pan/Manual", 0.0)):
-            if not _same(importer._f(mixer, path, default), track[name]):
-                _set(mixer, path, _num(track[name]))
+        for name, path, default, level in (
+            ("volume", "Volume/Manual", 1.0, track["volume"]),
+            ("pan", "Pan/Manual", 0.0, track["pan"]),
+        ):
+            if not _same(importer._f(mixer, path, default), level):
+                _set(mixer, path, _num(level))
                 self._count("faders and balances")
                 if name in moved:
                     self.left.append(f"{track['name']}: its {name} has an envelope in the set, which Live plays")
         if "on" not in moved and (_value(mixer, "Speaker/Manual", "true") == "true") != bool(track["on"]):
             _set(mixer, "Speaker/Manual", "true" if track["on"] else "false")
             self._count("track switches")
-        for owner in (track, *track["devices"]):  # envelopes drawn in the project (edits.draw) are not written yet
+        owners: list[Track | Device] = [track, *track["devices"]]
+        for owner in owners:  # envelopes drawn in the project (edits.draw) are not written yet
             for what in owner.get("drawn", ()):
                 where = track["name"] if owner is track else f"{track['name']}/{owner['name']}"
                 self.left.append(f"{where}: the envelope drawn on its {what} is the project's only; Live has the set's")
@@ -190,7 +199,7 @@ class Writer(livepatch.Builder):
                 _set(holder, "Send/Manual", livepatch.SEND_OFF if gain <= 0.0 else _num(gain))
                 self._count("sends")
 
-    def _devices(self, elem: ET.Element, track: dict[str, Any]) -> dict[int, ET.Element]:
+    def _devices(self, elem: ET.Element, track: Track) -> dict[int, ET.Element]:
         """The chain in the project's order: the set's own devices switched as the project says, and the devices
         the project added. Answers the set's own devices by their place, for the substitutes."""
         chain = elem.find(DEVICES)
@@ -214,7 +223,7 @@ class Writer(livepatch.Builder):
 
     # ---- clips -------------------------------------------------------------------------------------------------------
 
-    def _audio(self, clip: dict[str, Any], like: ET.Element, same_file: bool) -> ET.Element:
+    def _audio(self, clip: AudioClip, like: ET.Element, same_file: bool) -> ET.Element:
         new = copy.deepcopy(like)
         new.set("Time", _num(clip["start"]))
         coarse = round(clip["pitch"])
@@ -267,7 +276,7 @@ class Writer(livepatch.Builder):
                     ET.SubElement(markers, "WarpMarker", Id=str(i), SecTime=repr(sec), BeatTime=repr(beat))
         return new
 
-    def _midi(self, clip: dict[str, Any], like: ET.Element) -> ET.Element:
+    def _midi(self, clip: MidiClip, like: ET.Element) -> ET.Element:
         new = copy.deepcopy(like)
         new.set("Time", _num(clip["start"]))
         for path, value in (
@@ -308,7 +317,7 @@ class Writer(livepatch.Builder):
         _set(new, "Notes/NoteIdGenerator/NextId", serial)
         return new
 
-    def _clips(self, elem: ET.Element, track: dict[str, Any]) -> None:
+    def _clips(self, elem: ET.Element, track: Track) -> None:
         """The track's clips as the project has them."""
         audio = track["kind"] == "audio"
         events = elem.find(AUDIO_EVENTS if audio else MIDI_EVENTS)
@@ -326,12 +335,12 @@ class Writer(livepatch.Builder):
             if kept is not None:
                 made.append(kept)  # as the set has it: the set's own element
                 continue
-            if audio:
+            if clip["kind"] == "audio":
                 # A clip of the track that plays the same file the same way; else one of the same file; else one
                 # of that file anywhere in the set; else (a file the set does not play yet) any clip.
                 choices = [
-                    [e for e, was in old if all(_same(was[k], clip.get(k, was[k])) for k in CLIP_SAME)],
-                    [e for e, was in old if was["file"] == clip["file"]],
+                    [e for e, was in old if _plays_alike(clip, was)],
+                    [e for e, was in old if was["kind"] == "audio" and was["file"] == clip["file"]],
                     [c for c in self.live.iter("AudioClip") if _value(c, "SampleRef/FileRef/Path") == clip["file"]],
                 ]
                 like = next((found[0] for found in choices if found), None)
@@ -562,7 +571,7 @@ def _expected(project: Project, substitutes: bool, left: Sequence[str]) -> Proje
         at = next((i for i, d in enumerate(track["devices"]) if d["index"] == row["index"]), None) if track else None
         if track is None or at is None:
             continue
-        original = track["devices"][at]
+        original: Device = track["devices"][at]
         track["devices"][at : at + 1] = [
             substitute._device(kept, original, row, n, one) for n, one in enumerate(row["with"])
         ] or [{**original, "on": False}]

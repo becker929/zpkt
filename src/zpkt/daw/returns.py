@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from zpkt.daw import places
-from zpkt.daw.model import Project, sha
+from zpkt.daw.model import Project, Track, sha
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,12 +44,12 @@ class NotMeasured(RuntimeError):
     """Live's stems of the copy did not say how late a return is."""
 
 
-def into_tracks(project: Project) -> list[dict[str, Any]]:
+def into_tracks(project: Project) -> list[Track]:
     """The returns whose output is a track."""
     return [t for t in project.returns if str(t["out"]).startswith("track:")]
 
 
-def target(project: Project, ret: dict[str, Any]) -> dict[str, Any]:
+def target(project: Project, ret: Track) -> Track:
     return project.track(int(str(ret["out"]).split(":")[1]))
 
 
@@ -62,7 +62,7 @@ def key(project: Project) -> str:
     return sha(json.dumps(rows, sort_keys=True, default=str).encode())[:16]
 
 
-def known(project: Project, ret: dict[str, Any], rate: int) -> int | None:
+def known(project: Project, ret: Track, rate: int) -> int | None:
     """How many samples late the return is where it plays, if that was measured for the set as it is."""
     name = key(project)
     for late in (project.data.get("late"), _seen.get((str(project.dir), name))):
@@ -194,7 +194,7 @@ def read(project: Project, work: Path, prefix: str = "p") -> dict[int, int]:
         return np.asarray(audio.T)
 
     found: dict[int, int] = {}
-    by_target: dict[int, list[dict[str, Any]]] = {}
+    by_target: dict[int, list[Track]] = {}
     for ret in into_tracks(project):
         by_target.setdefault(target(project, ret)["id"], []).append(ret)
     for ident, rets in by_target.items():

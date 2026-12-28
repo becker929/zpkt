@@ -29,6 +29,7 @@ from typing import Any
 import numpy as np
 
 from zpkt.daw import vst2
+from zpkt.daw.model import Device, Move
 
 BLOCK = 512
 LIVE_DEVICE_RATE = 48000  # Live compensates a plug-in's delay as reported at its audio device's rate, not the export's
@@ -134,7 +135,7 @@ PARAMS: dict[str, tuple[int, ...]] = {
 }
 
 
-def follows(device: dict[str, Any], moves: Sequence[dict[str, Any]]) -> bool:
+def follows(device: Device, moves: Sequence[Move]) -> bool:
     """Does the engine play these envelopes on a hosted plug-in's parameters as Live does (`param_steps`)? Each
     has to be a parameter of a plug-in in `PARAMS`; a VST2's values are 0 to 1, a VST3's are put on the plug-in's
     scale by its controller."""
@@ -186,7 +187,7 @@ def param_steps(
 
 
 def param_changes(
-    moves: Sequence[dict[str, Any]], frames: int, rate: float, tempo: float, start_beat: float, lag: int = 0
+    moves: Sequence[Move], frames: int, rate: float, tempo: float, start_beat: float, lag: int = 0
 ) -> list[tuple[int, int, float]]:
     """Every parameter envelope of a plug-in (`moves`: {"param": its number or id, "events": points}) as what the
     host tells the plug-in: (frame, parameter, value), in order (`param_steps`)."""
@@ -205,7 +206,7 @@ class Hosted:
     is_instrument = False
     delay = 0  # what the device holds the sound back by, in samples (taken out of what `run` answers)
     lag = 0  # how late the sound reaches it: the delay of the plug-ins before it in its chain (`param_steps`)
-    moves: Sequence[dict[str, Any]] = ()  # a plug-in's parameter envelopes: {"param", "events"} (`param_changes`)
+    moves: Sequence[Move] = ()  # a plug-in's parameter envelopes: {"param", "events"} (`param_changes`)
     song_frame = 0  # the song's sample position of the first frame of the next `run` (zpkt.daw.ranges sets it)
 
     def run(
@@ -237,7 +238,7 @@ class Hosted:
 class HostedVst2(Hosted):
     transport = True
 
-    def __init__(self, device: dict[str, Any], state: bytes, rate: int) -> None:
+    def __init__(self, device: Device, state: bytes, rate: int) -> None:
         self.rate = rate
         self.fx = vst2.Vst2(device["path"], rate=rate, block=BLOCK)
         self.name = device["name"]
@@ -302,7 +303,7 @@ class HostedVst2(Hosted):
 class HostedVst3(Hosted):
     transport = True
 
-    def __init__(self, device: dict[str, Any], state: bytes, rate: int) -> None:
+    def __init__(self, device: Device, state: bytes, rate: int) -> None:
         from zpkt.daw import vst3
 
         self.rate = rate
@@ -311,7 +312,7 @@ class HostedVst3(Hosted):
         self.is_instrument = self.fx.is_instrument
         if state:
             self.fx.set_state(state)
-        moves = [m for m in device.get("moves") or [] if int(m.get("param", -1)) >= 0]
+        moves: list[Move] = [m for m in device.get("moves") or [] if int(m.get("param", -1)) >= 0]
         for i, move in enumerate(moves):
             # An envelope's values are on the plug-in's own scale (-1 to 1, 0.2 to 5: only the plug-in can say what
             # that is from 0 to 1), and Live draws its line between two points from 0 to 1, not on that scale
@@ -360,7 +361,7 @@ class HostedVst3(Hosted):
 
 
 class HostedPedalboard(Hosted):
-    def __init__(self, device: dict[str, Any], state: bytes, controller: bytes, rate: int) -> None:
+    def __init__(self, device: Device, state: bytes, controller: bytes, rate: int) -> None:
         import pedalboard
 
         self.rate = rate
@@ -408,7 +409,7 @@ class HostedNative(Hosted):
 
     transport = True  # it needs none
 
-    def __init__(self, device: dict[str, Any], rate: int, blobs: Path | None = None) -> None:
+    def __init__(self, device: Device, rate: int, blobs: Path | None = None) -> None:
         self.rate = rate
         self.name = device["name"]
         self.device = device
@@ -431,7 +432,7 @@ class HostedRack(Hosted):
     transport = True
     is_instrument = True
 
-    def __init__(self, device: dict[str, Any], blobs: Path, rate: int) -> None:
+    def __init__(self, device: Device, blobs: Path, rate: int) -> None:
         from zpkt.daw import drumrack
 
         self.rate, self.blobs = rate, blobs
@@ -475,7 +476,7 @@ class HostedParallel(Hosted):
 
     transport = True
 
-    def __init__(self, device: dict[str, Any], blobs: Path, rate: int) -> None:
+    def __init__(self, device: Device, blobs: Path, rate: int) -> None:
         self.rate, self.blobs = rate, blobs
         self.name = device["name"]
         self.chains = device["parallel"]
@@ -524,14 +525,14 @@ def settle(opened: Sequence[Hosted]) -> None:
         plug.ready()
 
 
-def open_device(device: dict[str, Any], blobs: Path, rate: int) -> Hosted:
+def open_device(device: Device, blobs: Path, rate: int) -> Hosted:
     """Open a project's plug-in device with the state the project holds for it, ready to run."""
     fx = load_device(device, blobs, rate)
     settle([fx])
     return fx
 
 
-def open_chain(devices: Sequence[dict[str, Any]], blobs: Path, rate: int) -> list[Hosted]:
+def open_chain(devices: Sequence[Device], blobs: Path, rate: int) -> list[Hosted]:
     """A stage's devices, all open and ready to run. Half a second of run loop serves them all: opened one after
     the other, each waited that long by itself."""
     opened: list[Hosted] = []
@@ -546,7 +547,7 @@ def open_chain(devices: Sequence[dict[str, Any]], blobs: Path, rate: int) -> lis
     return opened
 
 
-def load_device(device: dict[str, Any], blobs: Path, rate: int) -> Hosted:
+def load_device(device: Device, blobs: Path, rate: int) -> Hosted:
     """A project's device loaded with its state, its plug-ins not yet ready to run (`settle`)."""
     if device.get("parallel") is not None:
         return HostedParallel(device, blobs, rate)
@@ -583,7 +584,7 @@ def read_audio(file: str | Path, frames: int) -> np.ndarray:
 
 def play(
     fx: Hosted,
-    device: dict[str, Any],
+    device: Device,
     audio: np.ndarray | None,
     *,
     frames: int,
