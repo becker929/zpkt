@@ -371,6 +371,7 @@ that the source has not stops the write, and the file is not kept.
 Not settled: Live itself. On 28 December 2026 Live quit after it had opened an edited set written back this way, and
 the cause is not known yet. `zpkt ableton_live als crash` prints the start of Live's latest crash report, and
 `zpkt ableton_live als check FILE --against SOURCE` says what a written set changed and which faults it brought in.
+`scripts/open_sets.py` opens test copies in Live one after the other and says which of them make it quit.
 The parts Live has never been handed in this form are the least sure: a plug-in device made for a plug-in the set did
 not hold (its parameter list is left empty for Live to fill), a new MIDI track, and notes written anew. Open the
 file in Live once before relying on it. Also not there: a set with no MIDI track cannot get a new one (the

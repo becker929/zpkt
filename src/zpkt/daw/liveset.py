@@ -223,12 +223,12 @@ class Writer(livepatch.Builder):
         return new
 
     def _fit(self, new: ET.Element) -> None:
-        """As many sends as the set has returns, and as many clip slots as it has scenes: a set with no audio track
-        gets its new one from the package's model, which was made for another set."""
+        """As many sends as the set has returns, and as many clip slots as its other tracks have: a set with no audio
+        track gets its new one from the package's model, which was made for another set."""
         wanted = [("DeviceChain/Mixer/Sends", sum(t.tag == "ReturnTrack" for t in self.tracks))]
-        scenes = self.live.find("Scenes")
-        if scenes is not None:
-            wanted += [(f"DeviceChain/{part}/ClipSlotList", len(scenes)) for part in als.SEQUENCERS]
+        usual = als.slots(self.live)
+        if usual is not None:
+            wanted += [(f"DeviceChain/{part}/ClipSlotList", usual) for part in als.SEQUENCERS]
         for path, count in wanted:
             row = new.find(path)
             if row is None or len(row) == 0:

@@ -12,7 +12,7 @@ Everything is offered here as `zpkt.ableton_live.als.<name>`, as when this was o
 """
 
 from zpkt.ableton_live.als.check import Report, _describe, _steps_of, check, envelopes, list_params
-from zpkt.ableton_live.als.faults import ROUTE, SEQUENCERS, faults, lom_ids, new_faults
+from zpkt.ableton_live.als.faults import ROUTE, SEQUENCERS, faults, lom_ids, new_faults, slots
 from zpkt.ableton_live.als.file import (
     DEFAULT_TIME,
     PLUGIN_TAGS,
@@ -55,6 +55,6 @@ __all__ = [
     "_num", "_steps_of", "_value", "add_device_from_donor", "add_points", "all_tracks", "check", "current_value",
     "depth", "devices", "envelopes", "event_kind", "faults", "find_device", "find_track", "is_pointee_tag", "knob_param",
     "list_params", "load", "lom_ids", "mix_lines", "mix_state", "new_faults", "param_element", "param_range", "parent_map",
-    "pointee_elements", "rename_track", "resolve", "save", "set_manual", "set_speaker", "set_steps", "track_name",
+    "pointee_elements", "rename_track", "resolve", "save", "set_manual", "set_speaker", "set_steps", "slots", "track_name",
     "value_at", "xml_hash",
 ]  # fmt: skip

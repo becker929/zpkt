@@ -457,9 +457,9 @@ def test_a_note_ends_where_the_next_one_of_its_pitch_starts(tmp_path: Path) -> N
     assert liveset.verify(project, made["set"], left=made["left"])["differences"] == []
 
 
-def test_a_new_midi_track_has_the_sets_scenes_even_when_the_track_it_is_made_from_has_more(tmp_path: Path) -> None:
-    """HW003, 28 December 2026: the set has eight scenes, and its new MIDI track came out with nine clip slots, as
-    many as the track it was a copy of."""
+def test_a_new_track_has_as_many_clip_slots_as_the_sets_tracks_whatever_its_scenes(tmp_path: Path) -> None:
+    """HW003 as Live saved it has eight scenes and nine clip slots on every track. For a few hours on 28 December 2026
+    a new track was cut down to eight."""
     source, _wav = a_set(tmp_path)
 
     def eight(root: ET.Element) -> None:
@@ -468,11 +468,7 @@ def test_a_new_midi_track_has_the_sets_scenes_even_when_the_track_it_is_made_fro
         live.append(ET.fromstring("<Scenes>" + "".join(f'<Scene Id="{i}" />' for i in range(8)) + "</Scenes>"))
 
     changed(source, eight)
-    root = als.load(str(source)).getroot()
-    assert root is not None and "mi: has 9 clip slots (MainSequencer), and the set has 8 scenes" in als.faults(root)
     project = importer.from_als(source, tmp_path / "proj")
-    edits.keep(project, ["+track Lead2 midi", "Lead2: notes 0 2 48@0+1"])
-    root = als.load(liveset.export(project, tmp_path / "out.als")["set"]).getroot()
-    assert root is not None
-    assert [len(slots) for slots in named(root, "Lead2").iter("ClipSlotList")] == [8, 8]
-    assert [len(slots) for slots in named(root, "mi").iter("ClipSlotList")] == [9, 9]  # the set's own stays as it is
+    edits.keep(project, ["+track Lead2 midi", "Lead2: notes 0 2 48@0+1", "+track New audio"])
+    root = written(project, tmp_path / "out.als")
+    assert {len(row) for row in root.iter("ClipSlotList")} == {9}
