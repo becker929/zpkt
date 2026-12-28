@@ -358,6 +358,13 @@ def row(
     return int(entry["id"])
 
 
+def half_done(desk: Desk, cmd: Command, role: str, half: live_collage.HalfDone) -> Reply:
+    """The answer when Live refused a change partway and the lane is not as it was: a row, so one undo puts it back."""
+    changed(desk)
+    entry = row(desk, cmd, "lane", f"{role} left half changed by Live", half.before, half.after)
+    return 500, {"error": f"{half} Undo puts {role} back.", "entry": entry, "half": True}
+
+
 def changed(desk: Desk) -> None:
     """A clip came, went or moved: what the app read of the song is stale, and the pages read it again."""
     with desk.lock:
@@ -522,7 +529,7 @@ def source_edit(desk: Desk, clip: live_collage.Clip) -> dict[str, Any]:
     return old
 
 
-def with_clip(desk: Desk, track: int, start: float, act: Any) -> Reply:
+def with_clip(desk: Desk, cmd: Command, track: int, start: float, act: Any) -> Reply:
     """Run `act(found, clip)` on the clip at `start` of lane `track`, as the lanes were last read; when the clip is
     not there, or Live says it plays another file by now, the lanes are read once more and it is run again."""
     for fresh in (False, True):
@@ -535,6 +542,8 @@ def with_clip(desk: Desk, track: int, start: float, act: Any) -> Reply:
             return reply
         except live_collage.Stale:
             continue
+        except live_collage.HalfDone as half:
+            return half_done(desk, cmd, live_collage.role_of(lane_name(half.after, track)), half)
         except ValueError as exc:  # zpkt.ableton_live.collage's: numbers that do not fit, a track that is no lane
             raise BadRequest(str(exc)) from None
         except Unreadable as exc:
@@ -605,7 +614,7 @@ def edit(desk: Desk, cmd: Command) -> Reply:
         entry = row(desk, cmd, "edit", words, did["before"], did["after"], place)
         return 200, {"ok": True, "clip": {**now, "edit": {**new}}, "entry": entry}
 
-    return with_clip(desk, track, start, act)
+    return with_clip(desk, cmd, track, start, act)
 
 
 # ---- warp and the metronome -----------------------------------------------------------------------------------------
@@ -739,7 +748,7 @@ def warp(desk: Desk, cmd: Command) -> Reply:
         }
         return 200, {**reply, "auto": auto} if auto else reply
 
-    return with_clip(desk, track, start, act)
+    return with_clip(desk, cmd, track, start, act)
 
 
 def metronome(desk: Desk, cmd: Command) -> Reply:
@@ -779,7 +788,7 @@ def split(desk: Desk, cmd: Command) -> Reply:
         made = [c for c in did["after"][0]["clips"] if start - 1e-6 <= float(c["start"]) <= at + 1e-6]
         return 200, {"ok": True, "clip": did["clip"], "clips": made, "entry": entry}
 
-    return with_clip(desk, track, start, act)
+    return with_clip(desk, cmd, track, start, act)
 
 
 def duplicate(desk: Desk, cmd: Command) -> Reply:

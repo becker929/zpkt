@@ -702,6 +702,8 @@ def clip_swap(song, index: int, start: float, file: str, to: float, length: floa
     except InTheWay as exc:  # Live made it longer than the file said: nothing may be cut, so the old clip is put back
         make_whole(track, info)
         return blocked(str(track.name), exc.found)
+    except Exception as exc:
+        return put_back(song, index, before, exc)
     if gain_db is not None:
         put_gain_db(made, float(gain_db))
     return {"clip": clip_info(made), "before": [before], "after": [lane_snap(index, track)]}
@@ -756,22 +758,27 @@ def lane_put(song, index: int, pieces):
     try:
         _lane_write(track, going, kept, wanted)
     except Exception as exc:  # anything Live refused partway: the lane goes back as it was, never half written
-        try:
-            lanes_restore(song, [before])
-            back = same_lane(lane_snap(index, track), before)
-        except Exception as again:
-            back, exc = False, RuntimeError(f"{exc}; putting it back failed too ({again})")
-        if not back:  # say so, with the lane as it is now, so the app keeps a History row that undo puts back
-            now = lane_snap(index, lane(song, index))
-            return {
-                **refused("half", f"Live refused the lane's clips and the lane could not be put back ({exc})"),
-                "before": [before],
-                "after": [now],
-            }
-        if type(exc) is RuntimeError:  # a new clip came unwarped (a short file)
-            return refused("warp", f"Live did not warp a clip of the lane, so nothing changed ({exc})")
-        return refused("live", f"Live refused the lane's clips, so it is back as it was ({exc})")
+        return put_back(song, index, before, exc)
     return {"before": [before], "after": [lane_snap(index, track)]}
+
+
+def put_back(song, index: int, before, exc: Exception) -> dict[str, Any]:
+    """Live refused a change of lane `index` partway (`exc`): the lane goes back to the snapshot `before`, and the
+    refusal says whether it did."""
+    try:
+        lanes_restore(song, [before])
+        back = same_lane(lane_snap(index, lane(song, index)), before)
+    except Exception as again:
+        back, exc = False, RuntimeError(f"{exc}; putting it back failed too ({again})")
+    if not back:  # say so, with the lane as it is now, so the app keeps a History row that undo puts back
+        return {
+            **refused("half", f"Live refused the lane's clips and the lane could not be put back ({exc})"),
+            "before": [before],
+            "after": [lane_snap(index, lane(song, index))],
+        }
+    if str(exc).startswith("put_warp:"):  # a new clip came unwarped (a short file)
+        return refused("warp", f"Live did not warp a clip of the lane, so nothing changed ({exc})")
+    return refused("live", f"Live refused the lane's clips, so it is back as it was ({exc})")
 
 
 def _midi_put(song, index: int, track, before, pieces):
@@ -936,7 +943,8 @@ def clip_markers(song, index: int, start: float, markers, mode=None, expect: str
 def clip_split(song, index: int, start: float, at: float, left: str, right: str, expect: str = ""):
     """Cut the clip at `start` of lane `index` in two at beat `at`: it goes, a clip of the file `left` comes at
     `start` and one of `right` at `at` (the app cut both files), each with the old one's name, colour, mute and
-    gain. Together they are as long as the clip was, so nothing else is in their way."""
+    gain. Together they are as long as the clip was, so nothing else is in their way. When Live refuses one of them
+    partway, the lane goes back as it was."""
     track, clip, no = found_clip(song, index, start, expect)
     if no:
         return no
@@ -945,8 +953,11 @@ def clip_split(song, index: int, start: float, at: float, left: str, right: str,
         return refused("at", f"beat {at:g} is not inside the clip ({info['start']:g} to {info['end']:g})")
     before = lane_snap(index, track)
     track.delete_clip(clip)
-    one = fresh_clip(track, left, info["start"], info)
-    two = fresh_clip(track, right, at, info)
+    try:
+        one = fresh_clip(track, left, info["start"], info)
+        two = fresh_clip(track, right, at, info)
+    except Exception as exc:
+        return put_back(song, index, before, exc)
     return {
         "clip": clip_info(two),
         "clips": [clip_info(one), clip_info(two)],

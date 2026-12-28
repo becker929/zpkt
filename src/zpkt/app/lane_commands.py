@@ -244,12 +244,7 @@ def _apply(
         except live_collage.HalfDone as exc:  # not a refusal of the caller's: kept apart from asking()'s 400
             half = exc
     if half is not None:
-        # the lane is not as it was: a row, so one undo puts it back
-        collage_commands.changed(desk)
-        entry = collage_commands.row(
-            desk, cmd, "lane", f"{lane['role']} left half changed by Live", half.before, half.after
-        )
-        return 500, {"error": f"{half} Undo puts {lane['role']} back.", "entry": entry, "half": True}
+        return collage_commands.half_done(desk, cmd, lane["role"], half)
     with desk.lock:
         desk.collage_files |= {c["file"] for snap in did["after"] for c in snap["clips"] if c.get("file")}
     collage_commands.changed(desk)
