@@ -57,7 +57,7 @@ from zpkt.app import (
     tidy_commands,
 )
 from zpkt.app.bus import Bus, Command, Gate, Reply, SetGuard
-from zpkt.app.connections import BUSY_WAIT_S, LiveConnections, bind_udp, open_connections
+from zpkt.app.connections import BUSY_WAIT_S, WITHOUT_LIVE, LiveConnections, NoLive, bind_udp, open_connections
 from zpkt.app.monitor import Monitor
 from zpkt.app.mounts import Mounts
 from zpkt.audio import audiolog
@@ -163,6 +163,7 @@ class Settings:
     # the desk's own references (viz_dir, align_beat, references, reference_grids) while on a song of its own
     home_refs: tuple[Path, float, tuple[str, ...], dict[str, tuple[float, float]]] | None = None
     loud_port: int | None = None  # the loudness meters' OSC (zpkt.app.loudrec); None records none
+    live: bool = True  # false: this app never reaches Live (`zpkt app --without-live`, the rig's app_live)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -181,6 +182,7 @@ class Settings:
             meter_port=meter.METER_PORT,
             loud_port=loudness.LOUD_PORT,
             live_port=None,
+            live=config.rig().app_live,
             history_dir=history.history_dir(),
             checkpoints_dir=live_state.folder(sources["set"]),
             surfaces_dir=config.rig().sets_dir / "surfaces" / sources["set"],
@@ -247,8 +249,11 @@ class Desk:
         self.settings = settings
         # the app's own Live, on this Mac, at the rig's port: the gate may look at its windows. A test hands in fake
         # connections, or names the port of a fake Live it serves.
-        self.real_live = connections is None and settings.live_port is None
-        self.conn = connections or open_connections(settings.live_port, settings.meter_port)
+        self.real_live = connections is None and settings.live_port is None and settings.live
+        if not settings.live:
+            self.conn = LiveConnections(NoLive())
+        else:
+            self.conn = connections or open_connections(settings.live_port, settings.meter_port)
         self.lock = threading.Lock()
         self.state: deskstate.DeskState = deskstate.initial()
         self.clients: list[queue.Queue[dict[str, Any]]] = []  # the old page's event queues
@@ -308,6 +313,7 @@ class Desk:
             gate=Gate(dialogs=_live_dialogs if self.real_live else None),
             log_file=self.settings.bus_log_file,
             owns=lambda cmd: songs.owns(self.set_name, cmd),
+            without_live=None if self.settings.live else WITHOUT_LIVE,
         )
         register_all(bus, self)
         change.register(bus, self)
@@ -955,7 +961,11 @@ class Desk:
 
 
 def start_threads(desk: Desk, supervise: bool = True) -> None:
-    """The desk's threads: the MiniLab link's datagrams, the meter and (unless told not to) the supervisor."""
+    """The desk's threads: the MiniLab link's datagrams, the meter and (unless told not to) the supervisor. All of them
+    are about Live, so an app that runs without it has none."""
+    if not desk.settings.live:
+        desk.set_state(None, WITHOUT_LIVE)
+        return
     sock = bind_udp(desk.settings.udp_port)
     threading.Thread(target=desk.serve_udp, args=(sock,), daemon=True, name="pager-udp").start()
     if desk.conn.meter is not None:

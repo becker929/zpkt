@@ -161,9 +161,14 @@ def edit_set_file(name: str, spec: dict[str, Any]) -> list[str]:
 
 def run(spec_path: Path, out: Path) -> dict[str, Any]:
     """Build the spec at `spec_path` through the running app as the agent, into `out`."""
+    from zpkt.ableton_live import config
     from zpkt.app.client import AppClient
 
     spec = json.loads(spec_path.read_text())
+    if not config.rig().app_live:
+        raise BuildFailed(
+            "the app runs without Ableton Live here (app_live in rig.toml): render the spec with --motl CMD"
+        )
     client = AppClient("agent")
     if not client.up():
         raise BuildFailed("the zpkt app is not running")

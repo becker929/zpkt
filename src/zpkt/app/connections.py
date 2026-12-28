@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
 from zpkt.ableton_live.meter import DatagramSource, read_levels
-from zpkt.ableton_live.transport import LOST, LiveClient, LiveError, McpResult, McpTransport
+from zpkt.ableton_live.transport import LOST, LiveClient, LiveError, McpResult, McpTransport, Transport
 
 CALL_TIMEOUT_S = 10.0  # each call to Live; the Remote Script gives up at 12
 BUSY_WAIT_S = 5.0  # how long a command waits for Live before it says Live is busy
@@ -161,6 +161,16 @@ class LiveConnections:
         for c in self._closers:
             with contextlib.suppress(OSError):
                 c.close()
+
+
+WITHOUT_LIVE = "this app runs without Ableton Live"  # `zpkt app --without-live`, or the rig's app_live = false
+
+
+class NoLive(Transport):
+    """The connection of an app that runs without Live: it opens nothing, and every call gets the reason."""
+
+    def execute(self, code: str) -> McpResult:
+        return McpResult(status="error", error=WITHOUT_LIVE)
 
 
 def bind_udp(port: int) -> socket.socket:
