@@ -280,9 +280,10 @@ def _list() -> int:
 
 def _plan(args: argparse.Namespace) -> int:
     project = _current(args.project)
-    if args.substitutes:
-        from zpkt.daw import substitute
+    from zpkt.daw import substitute
 
+    stands_in = (project.dir / substitute.FILE).exists()
+    if args.substitutes:
         project = substitute.applied(project)
     plan.use_trust(None if args.all else trust.trusted())
     cover = plan.coverage(project)
@@ -300,6 +301,9 @@ def _plan(args: argparse.Namespace) -> int:
             print(f"  {row['name'][:28]:28} {row['path']}{whole}")
     needed = ", ".join(f"{k} x{v}" for k, v in cover["live_devices"].items())
     print(f"Live's devices still needed: {needed or 'none'}")
+    if stands_in and not args.substitutes:
+        left = plan.coverage(substitute.applied(project))["totals"]["live_stages"]
+        print(f"with its stand-ins (--substitutes): {left} stages go to Live" + ("" if left else ". It needs no Live"))
     unheard = [row for row in cover["tracks"] if not row["heard"] and (row["path"] or row["whole"])]
     if unheard:
         names = ", ".join(row["name"] for row in unheard)
