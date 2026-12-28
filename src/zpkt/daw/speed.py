@@ -41,7 +41,7 @@ MUSIC_S = 16.0
 QUIET_S = 60.0  # a long reverb needs most of a minute to fall that far
 PROFILE_S = 3
 TIMEOUT_S = 300.0
-HOT = 8  # so many functions of a profile are kept
+HOT, SAID = 8, 3  # so many functions of a profile are kept, and so many printed
 CPUS = {0x01000007: "x86_64", 0x0100000C: "arm64"}
 KINDS = ("vst2", "vst3")
 
@@ -231,6 +231,8 @@ def measure(
         rows.append(row)
         if log:
             log(said_of(row))
+            for hot in row.get("hot", [])[:SAID]:
+                log(f"    {hot['share']:4.0%} in {hot['function'][:60]} ({hot['in']})")
     return rows
 
 
