@@ -78,3 +78,26 @@ def test_audio_file_stays_in_its_round(desk: Any) -> None:
     assert rounds.audio_file("song_test", f"003/{rounds.KEYS[-1]}/mix.wav") == last  # every key a round may have
     for bad in ("003/A/../A/mix.wav", "3/A/mix.wav", "003/J/mix.wav", "003/A/take.json"):
         assert rounds.audio_file("song_test", bad) is None
+
+
+def test_a_round_of_files_rendered_elsewhere_plays_and_is_picked_like_any_other(desk: Any, tmp_path: Path) -> None:
+    import numpy as np
+    import soundfile as sf
+
+    made = rounds.create("song_test", {"question": "Which kick?", "bars": [1, 4], "versions": VERSIONS})
+    for i, key in enumerate("AB"):
+        src = tmp_path / f"{key}.wav"
+        sf.write(src, np.full((4410, 2), 0.1 * (i + 1), dtype=np.float32), 44100, subtype="FLOAT")
+        took = rounds.take_file("song_test", made["n"], key, {"mix": src}, {"substitute": ["D"]})
+        assert took["files"]["mix"]["seconds"] == 0.1
+    with pytest.raises(BadRequest):
+        rounds.take_file("song_test", made["n"], "C", {"mix": src})  # not one of its versions
+    with pytest.raises(BadRequest):
+        rounds.take_file("song_test", made["n"], "A", {})  # the mix is what a version is
+    rounds.make_ready("song_test", made["n"])
+    assert rounds.audio_file("song_test", "000/B/mix.wav") is not None
+    assert rounds.audio_file("song_test", "000/B/mix.flac") is not None
+    assert rounds.read_json(rounds.folder("song_test", 0) / "B" / "take.json")["substitute"] == ["D"]
+    assert run(rounds.verdict, desk, n=0, pick="B")["round"]["versions"]["B"]["reveal"] == "warped to the bar"
+    with pytest.raises(BadRequest):
+        run(rounds.restore, desk, n=0, key="B")  # no set of Live's was saved for it

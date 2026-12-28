@@ -114,6 +114,15 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     way.add_argument("--ours", action="store_true", help="host it, whatever the checks say")
     way.add_argument("--ableton-live", action="store_true", help="always send it to Live")
     way.add_argument("--auto", action="store_true", help="go by the checks again")
+    c = sub.add_parser("round", help="a listening round of versions this engine rendered, on the app's /rounds/ page")
+    c.add_argument("verb", choices=["new", "take", "ready", "read"])
+    c.add_argument("set", help="the set the round is about (the app shows the rounds of the set it is on)")
+    c.add_argument(
+        "rest", nargs="*", help="new: SPEC.json {question, bars, versions}; take: N KEY MIX.wav; ready, read: N"
+    )
+    c.add_argument("--note", help="take: a JSON file saying how the version was made, kept with it")
+    c.add_argument("--url", help="ready: the page's link, for the phone notification")
+    c.add_argument("--wait", action="store_true", help="read: wait for the pick")
     c = sub.add_parser("queue", help="the one line for Live: add a lab job, wait for it, or be the worker")
     c.add_argument("verb", choices=["add", "wait", "work", "ls"])
     c.add_argument("target", nargs="?", help="add: the project; wait: the job's id")
@@ -408,6 +417,34 @@ def _lab(args: argparse.Namespace) -> int:
     return 0
 
 
+def _round(args: argparse.Namespace) -> int:
+    """A round whose versions are files of ours. It writes the same files the app's round commands write, so the
+    app's page shows it, plays it and keeps the pick."""
+    from zpkt.app import rounds
+    from zpkt.app.bus import BadRequest
+
+    try:
+        if args.verb == "new":
+            made = rounds.create(args.set, json.loads(Path(args.rest[0]).expanduser().read_text()))
+        elif args.verb == "take":
+            note = json.loads(Path(args.note).expanduser().read_text()) if args.note else None
+            files = {"mix": Path(args.rest[2]).expanduser()}
+            made = rounds.take_file(args.set, int(args.rest[0]), args.rest[1], files, note)
+        elif args.verb == "ready":
+            rounds.make_ready(args.set, int(args.rest[0]), args.url).join(timeout=10)
+            made = {"n": int(args.rest[0]), "state": "ready"}
+        else:
+            file = rounds.folder(args.set, int(args.rest[0])) / "verdict.json"
+            while args.wait and not file.is_file():
+                time.sleep(2)
+            made = rounds.load(args.set, int(args.rest[0]))
+    except (BadRequest, IndexError, ValueError, OSError) as exc:
+        print(f"zpkt daw round: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(made, indent=1))
+    return 0
+
+
 def _queue(args: argparse.Namespace) -> int:
     from zpkt.daw import queue
 
@@ -481,6 +518,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             "fast": lambda: _fast(args),
             "lab": lambda: _lab(args),
             "queue": lambda: _queue(args),
+            "round": lambda: _round(args),
         }
         code = commands[args.command]()
     except KeyError as exc:

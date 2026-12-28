@@ -111,6 +111,12 @@ was fitted to what Live's device does at its settings in the song (through the q
 fits say how close each is. What Live still has to print once is whatever has no substitute (a Drum Rack's samples,
 an instrument of Live's); after that an edit renders with Live closed.
 
+## Rounds of our own renders
+
+`zpkt daw round new | take | ready | read` puts versions this engine rendered on the app's `/rounds/` page (hidden
+labels, looped bars, a pick and a why): the same files the app's round commands write (`zpkt.app.rounds.create`,
+`take_file`, `make_ready`). How to run one: `agent/skills/listening-rounds/SKILL.md`.
+
 ## Edits and variants
 
 The project is ours to change (`edits.py`): a fader, a balance, a send, a track's switch, a device's switch, one

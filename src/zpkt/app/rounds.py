@@ -32,6 +32,10 @@ Files, beside the step's others (zpkt.app.projects.step_dir):
     round.verdict {n, pick, why?, stats?}
                                     the person's pick: a key or "="
     round.restore {n, key}          the version's set and step files back, and Live opens it again (Live)
+
+A round's versions need not come from Live: `create`, `take_file` and `make_ready` are the same steps for files that
+were rendered elsewhere. `zpkt daw round new | take | ready | read` is that for the DAW of our own (zpkt.daw), whose
+versions are edits and substitutes, not sets; such a version has nothing for `round.restore`.
 """
 
 from __future__ import annotations
@@ -44,6 +48,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -153,7 +158,12 @@ def read(desk: Desk, cmd: Command) -> Reply:
 
 
 def new(desk: Desk, cmd: Command) -> Reply:
-    a = cmd.args
+    return 200, {"ok": True, **create(desk.settings.set_name, cmd.args)}
+
+
+def create(s: str, a: Mapping[str, Any]) -> dict[str, Any]:
+    """A new round of the set `s`, building: {n, folder}. Also for a round whose versions no Live makes (the DAW of
+    our own renders them and hands the files in with `take_file`: `zpkt daw round`)."""
     question = a.get("question")
     if not (isinstance(question, str) and question.strip()):
         raise BadRequest("'question' is what the round asks, in a short sentence")
@@ -178,7 +188,6 @@ def new(desk: Desk, cmd: Command) -> Reply:
     focus = a.get("focus") or []
     if not (isinstance(focus, list) and all(isinstance(t, str) and NAME.match(t) for t in focus)):
         raise BadRequest("'focus' is a list of track names, each rendered alone as well")
-    s = desk.settings.set_name
     ns = numbers(s)
     n = ns[-1] + 1 if ns else 0
     r = {
@@ -193,7 +202,30 @@ def new(desk: Desk, cmd: Command) -> Reply:
         "made": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }
     write_json(folder(s, n) / "round.json", r)
-    return 200, {"ok": True, "n": n, "folder": str(folder(s, n))}
+    return {"n": n, "folder": str(folder(s, n))}
+
+
+def take_file(s: str, n: int, key: str, files: dict[str, Path], note: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Keep a version that was rendered elsewhere (by the DAW of our own): `files` is {"mix": file, track: file} over
+    the round's bars. There is no set of Live's to save for it, so `round.restore` has nothing to put back; `note`
+    says how it was made (the edits, the substitutes), so it can be made again."""
+    r = load(s, n)
+    if key not in r["versions"]:
+        raise BadRequest(f"'key' is one of the round's versions: {', '.join(r['versions'])}")
+    if "verdict" in r:
+        raise BadRequest(f"round {n} is picked already; start a new round")
+    if set(files) != {"mix", *r["focus"]}:
+        raise BadRequest(f"a version is these files: {', '.join(['mix', *r['focus']])}")
+    out = folder(s, n) / key
+    if out.exists():
+        shutil.rmtree(out)
+    kept: dict[str, Any] = {}
+    for what, src in files.items():
+        name = "mix.wav" if what == "mix" else f"{re.sub(r'[^A-Za-z0-9._-]+', '-', what)}.wav"
+        kept[what] = {"file": name, "seconds": phone_copy(src, out / name), "source": str(src)}
+    t = {"key": key, "files": kept, "set": s, "state": [], "by": "file", "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    write_json(out / "take.json", {**t, **(note or {})})
+    return t
 
 
 def phone_copy(src: Path, dst: Path) -> float:
@@ -289,8 +321,14 @@ def take(desk: Desk, cmd: Command) -> Reply:
 
 
 def ready(desk: Desk, cmd: Command) -> Reply:
-    s = desk.settings.set_name
     n = number_of(cmd.args)
+    make_ready(desk.settings.set_name, n, cmd.args.get("url"))
+    return 200, {"ok": True, "n": n}
+
+
+def make_ready(s: str, n: int, url: str | None = None) -> threading.Thread:
+    """The round is ready to hear. Answers the thread that sends the phone notification (a command line waits for
+    it; the app does not)."""
     r = load(s, n)
     missing = [k for k in r["versions"] if not (folder(s, n) / k / "take.json").is_file()]
     if missing:
@@ -299,8 +337,7 @@ def ready(desk: Desk, cmd: Command) -> Reply:
     r["state"] = "ready"
     r["ready"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     write_json(folder(s, n) / "round.json", r)
-    notify(f"Round {n} ready", r["question"], cmd.args.get("url"))
-    return 200, {"ok": True, "n": n}
+    return notify(f"Round {n} ready", r["question"], url)
 
 
 def verdict(desk: Desk, cmd: Command) -> Reply:
@@ -357,7 +394,7 @@ def restore(desk: Desk, cmd: Command) -> Reply:
 # ---- the phone -----------------------------------------------------------------------------------------------------
 
 
-def notify(title: str, body: str, url: str | None = None) -> None:
+def notify(title: str, body: str, url: str | None = None) -> threading.Thread:
     """A phone notification through ntfy, in the background; the topic is read from the Keychain at send time and
     never written or logged (zpkt.ableton_live.rigwatch). Nothing happens without one."""
 
@@ -370,7 +407,9 @@ def notify(title: str, body: str, url: str | None = None) -> None:
         with contextlib.suppress(OSError):
             rigwatch.send_ntfy(topic, title, body, tags="headphones", priority="default", click=url or "")
 
-    threading.Thread(target=send, daemon=True).start()
+    thread = threading.Thread(target=send, daemon=True)
+    thread.start()
+    return thread
 
 
 def audio_file(set_name: str, rest: str) -> Path | None:
