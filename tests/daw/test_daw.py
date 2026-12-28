@@ -739,6 +739,29 @@ def test_what_live_made_is_the_last_to_leave_the_cache(tmp_path: Path) -> None:
     assert tidy._trim([tmp_path], 1500 / 1e9) == 1000 and [f.name for f in tmp_path.iterdir()] == ["new-live.wav"]
 
 
+def test_a_copy_of_a_set_finds_what_the_original_made_and_a_new_version_empties_the_cache(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zpkt.daw import places
+
+    monkeypatch.setattr(runs, "home", lambda: tmp_path / "home")
+    places.set_fast(tmp_path / "fast")
+    versions = {"Live": "12.4 (1)"}
+    monkeypatch.setattr(places, "versions", lambda _project: versions)
+    Render(project, 0.0, 2.0, rate=RATE).run(["Main"])
+    copy = Project.new(tmp_path / "copy", "copy", TEMPO)
+    copy.data["tracks"] = project.data["tracks"]
+    copy.save()
+    again = Render(copy, 0.0, 2.0, rate=RATE).run(["Main"])
+    assert again["counts"]["cached"] == again["counts"]["jobs"] > 0  # all of it from the other project's cache
+    assert places.current(copy) and any(places.cache(copy).iterdir())  # the same Live: the cache stays
+    versions = {"Live": "12.5 (1)"}
+    said: list[str] = []
+    assert not places.current(copy, said.append) and not any(places.cache(copy).iterdir())
+    assert said == ["cache emptied: Live changed version since it was filled"] and places.current(copy)
+    assert any(places.cache(project).iterdir())  # the original's cache is its own
+
+
 def test_a_result_with_nan_is_refused(project: Project) -> None:
     render = Render(project, 0.0, 2.0, rate=RATE)
     render.run(["Main"])
