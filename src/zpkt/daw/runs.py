@@ -26,20 +26,29 @@ def home() -> Path:
     return config.rig().data_dir / "daw"
 
 
-def projects(file: Path | None = None) -> dict[str, Path]:
+def _book(file: Path) -> dict[str, str]:
+    """Every project written down, those whose folder is not there now included (its disk may be unplugged)."""
     try:
-        book = json.loads((file or home() / "projects.json").read_text())
+        book = json.loads(file.read_text())
     except (OSError, ValueError):
         return {}
+    return {str(name): str(folder) for name, folder in book.items()} if isinstance(book, dict) else {}
+
+
+def projects(file: Path | None = None) -> dict[str, Path]:
+    """The projects that can be opened now."""
+    book = _book(file or home() / "projects.json")
     return {name: Path(folder) for name, folder in book.items() if (Path(folder) / "project.json").is_file()}
 
 
 def register(project: Project, file: Path | None = None) -> None:
+    """Write the project down. The others stay, whether or not their folders are there now."""
     file = file or home() / "projects.json"
-    book = {name: str(folder) for name, folder in projects(file).items()}
-    book[project.data["name"]] = str(project.dir)
+    book = {**_book(file), project.data["name"]: str(project.dir)}
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(book, indent=1, sort_keys=True))
+    tmp = file.with_name(f".{file.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(book, indent=1, sort_keys=True))
+    os.replace(tmp, file)
 
 
 def find(key: str, file: Path | None = None) -> Project:

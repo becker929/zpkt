@@ -241,6 +241,20 @@ def test_a_run_is_written_down_and_a_failure_says_why(project: Project, tmp_path
     assert by["check"]["state"] == "failed" and "Live quit" in by["check"]["error"]
 
 
+def test_a_project_on_an_unplugged_disk_is_back_in_the_list_when_the_disk_is(project: Project, tmp_path: Path) -> None:
+    book, disk = tmp_path / "projects.json", tmp_path / "disk"
+    disk.mkdir()
+    (disk / "project.json").write_text("{}")
+    book.write_text(json.dumps({"on the disk": str(disk)}))
+    disk.rename(tmp_path / "unplugged")
+    assert runs.projects(book) == {}
+    runs.register(project, book)  # another project is imported meanwhile
+    assert set(runs.projects(book)) == {"song"}
+    (tmp_path / "unplugged").rename(disk)
+    assert set(runs.projects(book)) == {"song", "on the disk"}
+    assert [f.name for f in tmp_path.glob(".projects*")] == []
+
+
 def test_a_run_whose_process_is_gone_reads_as_stopped(project: Project) -> None:
     run = runs.Run(project, "render")
     run.record["pid"] = 0
