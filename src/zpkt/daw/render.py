@@ -269,7 +269,17 @@ class Render:
 
     def have(self, fp: str) -> bool:
         """Is the audio of `fp` made: in the cache, on its way there, or a known sum away from audio that is?"""
-        return fp in self._memory or self.path(fp).exists() or self._link(fp) is not None
+        if fp in self._memory:
+            return True
+        file = self.path(fp)
+        if file.exists():
+            # Wanted now, even when nothing reads it (what was made from it is in the cache too). The cache gives up
+            # what was not used for the longest, and a print of Live's that an edit will need must not look unused
+            # because every render since found its results ready.
+            with contextlib.suppress(OSError):
+                os.utime(file)
+            return True
+        return self._link(fp) is not None
 
     def link(self, fp: str, after: str, left: float, right: float) -> None:
         """The audio of `fp` is that of `after` with each side divided by a gain: the sound before a fader, known
