@@ -27,6 +27,7 @@ from zpkt.app import effects, steps_commands
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
 
 if TYPE_CHECKING:
+    from zpkt.ableton_live.transport import McpTransport
     from zpkt.app.desk import Desk
 
 EPS = 1e-6
@@ -49,12 +50,12 @@ if _t.has_midi_input:
 result = json.dumps(_out)"""
 
 
-def clip(desk: Desk, track: str, bar: int | None) -> dict[str, Any]:
+def clip(live: McpTransport, track: str, bar: int | None) -> dict[str, Any]:
     """The one clip asked for, with its notes (beats from its start) and the song's bar it starts on. BadRequest
     says what is in the way: no such track, not MIDI, no clip there, more than one."""
     with steps_commands.asking():
         got = json.loads(
-            desk.conn.run(
+            live.run(
                 with_source(READ.replace("ARGS", repr(json.dumps({"track": track, "bar": bar}))), "tracks", "steps")
             )
         )
@@ -104,9 +105,9 @@ def _summary(c: dict[str, Any]) -> dict[str, Any]:
     return {"track": c["track"], "name": c["name"], "bars": [a, z], "beats": round(c["length"], 4)}
 
 
-def look(desk: Desk, cmd: Command) -> Reply:
+def look(live: McpTransport, cmd: Command) -> Reply:
     track, bar = _where(cmd.args)
-    c = clip(desk, track, bar)
+    c = clip(live, track, bar)
     seen = tidy.look(c["notes"], c["length"], c["bpb"], c["bar1"])
     reply: dict[str, Any] = {"ok": True, "clip": _summary(c), **seen}
     if cmd.args.get("ops") is not None:
@@ -119,7 +120,7 @@ def look(desk: Desk, cmd: Command) -> Reply:
 def tidy_clip(desk: Desk, cmd: Command) -> Reply:
     track, bar = _where(cmd.args)
     ops = _ops(cmd.args)
-    c = clip(desk, track, bar)
+    c = clip(desk.conn, track, bar)
     if not c["whole_bars"]:
         return 409, {"error": "the clip does not start and end on whole bars, so undo could not put it back: move it"}
     if not c["straight"]:
@@ -158,5 +159,5 @@ def tidy_clip(desk: Desk, cmd: Command) -> Reply:
 
 
 def register(bus: Bus, desk: Desk) -> None:
-    effects.register(bus, "midi.look", lambda cmd: look(desk, cmd), touches_live=True)
+    effects.register(bus, "midi.look", lambda cmd: look(desk.conn, cmd), touches_live=True)
     effects.register(bus, "midi.tidy", lambda cmd: tidy_clip(desk, cmd), touches_live=True)

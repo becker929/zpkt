@@ -67,6 +67,7 @@ from zpkt.app.bus import Bus, Command, Reply
 from zpkt.app.change import Batch, Step, StepFailed
 
 if TYPE_CHECKING:
+    from zpkt.ableton_live.transport import McpTransport
     from zpkt.app.desk import Desk
 
 KIND = "live.propose"
@@ -226,7 +227,7 @@ def checked(desk: Desk, args: Any) -> tuple[str, list[Step], dict[str, Descripti
             problems += [
                 f"step {s.n} ({s.words}): {wrong}"
                 for s in steps
-                if s.op == "warp" and (wrong := warpstep.check(desk, s))
+                if s.op == "warp" and (wrong := warpstep.check(desk.conn, s))
             ]
     return why, steps, found, problems
 
@@ -278,16 +279,18 @@ def line(s: Step, shown: str | None = None) -> str:
     return f"Set {s.track} {param} to {value}"
 
 
-def card(desk: Desk, steps: list[Step], found: dict[str, Description]) -> list[dict[str, Any]]:
+def card(
+    kept: abilities.Store, live: McpTransport, steps: list[Step], found: dict[str, Description]
+) -> list[dict[str, Any]]:
     """The steps as the chat's card shows them: {"n", "text"}, with "no_undo" for a step undo cannot take back. A
     code step also has "code", "name" (what "Always" would keep it as), "args" (this run's [parameter, value]
     pairs) and "replaces" when an ability has that name already. One short read gives the values as Live would
     show them; without it, the raw numbers."""
-    links = abilities.graph(desk.abilities.all())
+    links = abilities.graph(kept.all())
     sets = [s for s in steps if s.op == "set" and s.key in found]
     shown: dict[int, str | None] = {}
     try:
-        texts = describe.shown_for(desk.conn, [(s.key, s.to) for s in sets])
+        texts = describe.shown_for(live, [(s.key, s.to) for s in sets])
         shown = {s.n: text for s, text in zip(sets, texts, strict=True)}
     except (LiveError, OSError, ValueError):
         pass
@@ -306,10 +309,10 @@ def card(desk: Desk, steps: list[Step], found: dict[str, Description]) -> list[d
     return out
 
 
-def may_keep(desk: Desk, steps: list[Step]) -> bool:
+def may_keep(kept: abilities.Store, steps: list[Step]) -> bool:
     """May "Always" be offered: the batch has code, and there is room for what it would add."""
     names = {s.name for s in steps if s.op == "code"}
-    have = set(desk.abilities.names())
+    have = set(kept.names())
     return bool(names) and len(have | names) <= abilities.MAX
 
 
@@ -360,19 +363,20 @@ def propose_check(desk: Desk, cmd: Command) -> Reply:
     why, steps, found, problems = checked(desk, cmd.args)
     if problems:
         return refused(problems, asked=False)
-    reply = {"ok": True, "why": why, "steps": card(desk, steps, found), "always": may_keep(desk, steps)}
-    if said := hints(desk, steps):
+    reply = {"ok": True, "why": why, "steps": card(desk.abilities, desk.conn, steps, found)}
+    reply["always"] = may_keep(desk.abilities, steps)
+    if said := hints(desk.abilities, desk.conn, steps):
         reply["hints"] = said  # for the agent, after the tap: they are not on the card
     return 200, reply
 
 
-def hints(desk: Desk, steps: list[Step]) -> list[str]:
+def hints(kept: abilities.Store, live: McpTransport, steps: list[Step]) -> list[str]:
     """What would make a code step a better ability, for the agent: an ability that already looks like it, and a
     track or device of the open set spelled out in code that has no text parameter. Nothing is refused for these."""
     coded = [s for s in steps if s.op == "code"]
     if not coded:
         return []
-    have = desk.abilities.all()
+    have = kept.all()
     known = {a["name"] for a in have}
     out: list[str] = []
     names: dict[str, list[str]] | None = None
@@ -389,7 +393,7 @@ def hints(desk: Desk, steps: list[Step]) -> list[str]:
         spelled = coderun.literals(ast.parse(s.code))
         if spelled and names is None:
             try:
-                names = chain.set_names(desk.conn)
+                names = chain.set_names(live)
             except (LiveError, OSError, ValueError):
                 names = {}
         hit = next(((t, k) for t in spelled for k in ("track", "device") if t in (names or {}).get(k, ())), None)
@@ -402,7 +406,7 @@ def hints(desk: Desk, steps: list[Step]) -> list[str]:
     return out
 
 
-def keep(desk: Desk, cmd: Command, steps: list[Step], reply: dict[str, Any]) -> None:
+def keep(kept: abilities.Store, cmd: Command, steps: list[Step], reply: dict[str, Any]) -> None:
     """The person said "Always": keep each code step that ran without an error as an ability, and say in the reply
     which were kept ("abilities") and which were not, and why ("not_saved")."""
     ran = {r["step"]: r["ok"] for r in reply.get("ran", [])}
@@ -415,7 +419,7 @@ def keep(desk: Desk, cmd: Command, steps: list[Step], reply: dict[str, Any]) -> 
             left.append({"name": s.name, "why": "Live reported an error" if s.n in ran else "it did not run"})
             continue
         try:
-            _, replaced = desk.abilities.save(s.name, s.does, s.params, s.code, session)
+            _, replaced = kept.save(s.name, s.does, s.params, s.code, session)
         except abilities.Full as exc:
             left.append({"name": s.name, "why": str(exc)})
             continue
@@ -423,7 +427,7 @@ def keep(desk: Desk, cmd: Command, steps: list[Step], reply: dict[str, Any]) -> 
     reply["abilities"], reply["not_saved"] = saved, left
 
 
-def backup_set(desk: Desk) -> str | None:
+def backup_set(set_name: str) -> str | None:
     """Copy the set's file before a batch that undo cannot take back (a removed device, a new track, code), to
     <sets_dir>/set-backups/<set>.<time>.als: the set as last saved, the one way back from such a step. None when
     there is no file to copy (an untitled set); a failure to copy is said in the log and does not stop the batch,
@@ -434,7 +438,7 @@ def backup_set(desk: Desk) -> str | None:
     from zpkt.ableton_live import config
 
     try:
-        src = config.rig().set_path(desk.settings.set_name)
+        src = config.rig().set_path(set_name)
         if not src.exists():
             return None
         dest = config.rig().sets_dir / "set-backups" / f"{src.stem}.{_time.strftime('%Y%m%d-%H%M%S')}.als"
@@ -454,14 +458,14 @@ def live_propose(desk: Desk, cmd: Command) -> Reply:
     why, steps, found, problems = checked(desk, cmd.args)
     if problems:
         return refused(problems, asked=True)
-    said = hints(desk, steps)
-    backup = backup_set(desk) if desk.real_live and any(s.op in NO_UNDO for s in steps) else None
+    said = hints(desk.abilities, desk.conn, steps)
+    backup = backup_set(desk.set_name) if desk.real_live and any(s.op in NO_UNDO for s in steps) else None
     code, reply = change.run(desk, cmd, why, steps, found, KIND, RUNNERS)
     reply.setdefault("no_undo", [])
     if backup is not None:
         reply["backup"] = backup
     if cmd.args.get("always") is True:
-        keep(desk, cmd, steps, reply)
+        keep(desk.abilities, cmd, steps, reply)
     if said:
         reply["hints"] = said
     return code, reply
@@ -470,10 +474,10 @@ def live_propose(desk: Desk, cmd: Command) -> Reply:
 # ---- abilities: code steps kept for good, run again with new arguments (zpkt.app.abilities) ----------------------
 
 
-def listing(desk: Desk) -> list[dict[str, Any]]:
+def listing(kept: abilities.Store) -> list[dict[str, Any]]:
     """Every ability as the list gives it: the file's fields, what it "uses" and is "used_by", what it uses that
     is "missing" (it is broken until that is proposed again), and whether it only "reads"."""
-    found = desk.abilities.all()
+    found = kept.all()
     links = abilities.graph(found)
     library = {a["name"]: a for a in found}
     out = []
@@ -483,17 +487,17 @@ def listing(desk: Desk) -> list[dict[str, Any]]:
     return out
 
 
-def ability_list(desk: Desk, cmd: Command) -> Reply:
+def ability_list(kept: abilities.Store, cmd: Command) -> Reply:
     """Every ability, with its code: what an agent may run on its own now."""
-    return 200, {"ok": True, "abilities": listing(desk), "max": abilities.MAX}
+    return 200, {"ok": True, "abilities": listing(kept), "max": abilities.MAX}
 
 
-def ability_remove(desk: Desk, cmd: Command) -> Reply:
+def ability_remove(kept: abilities.Store, cmd: Command) -> Reply:
     """Take an ability away, at once: {"name"}. The person's only. The reply names the abilities that used it:
     they are broken until it is proposed again."""
     name = cmd.args.get("name")
-    users = abilities.graph(desk.abilities.all()).get(str(name), {}).get("used_by", [])
-    if not desk.abilities.remove(name):
+    users = abilities.graph(kept.all()).get(str(name), {}).get("used_by", [])
+    if not kept.remove(name):
         return 404, {"ok": False, "error": f"there is no ability {name!r}"}
     return 200, {"ok": True, "removed": name, "broken": users}
 
@@ -540,8 +544,8 @@ def register(bus: Bus, desk: Desk) -> None:
 
     effects.register(bus, CHECK, check, touches_live=True)
     effects.register(bus, KIND, run, touches_live=True, checks_first=True, callers=jobs.API_CALLERS)
-    effects.register(bus, LIST, lambda cmd: ability_list(desk, cmd))
-    effects.register(bus, REMOVE, lambda cmd: ability_remove(desk, cmd), callers=PEOPLE)
+    effects.register(bus, LIST, lambda cmd: ability_list(desk.abilities, cmd))
+    effects.register(bus, REMOVE, lambda cmd: ability_remove(desk.abilities, cmd), callers=PEOPLE)
     effects.register(
         bus, RUN, lambda cmd: ability_run(desk, cmd), touches_live=True, checks_first=True, callers=jobs.API_CALLERS
     )
