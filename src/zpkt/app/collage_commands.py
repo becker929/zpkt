@@ -98,6 +98,9 @@ def beat_arg(args: Any, name: str) -> float:
 # How far past the song's end a clip may start: room to grow the song, never a clip a thousand bars out that nobody
 # hears or sees (the monkey's run of 8 December 2026 put one at bar 1251 of a 194-bar song).
 ROOM_BARS = 16
+# A Moves piece lies far behind the song on purpose (static/shell/moves.js): from bar 101, or from the first of the next
+# hundred past every clip. The page says so ("piece": true), and may then go to the end of that hundred.
+PIECE_BARS = 100
 MIN_BARS = 1
 MAX_BARS = 512
 
@@ -148,8 +151,9 @@ def length(desk: Desk, cmd: Command) -> Reply:
     return 200, {"ok": True, "bars": raw}
 
 
-def within_song(desk: Desk, at: float) -> None:
-    """Refuse (400) a clip start more than ROOM_BARS past the song's end; a song Live gave no length for is not held."""
+def within_song(desk: Desk, at: float, piece: bool = False) -> None:
+    """Refuse (400) a clip start more than ROOM_BARS past the song's end; a song Live gave no length for is not held.
+    A clip of a Moves `piece` may lie in the hundred bars that Moves keeps for one."""
     facts = deskstate.song_facts(desk.snapshot())
     per = float(facts["beats_per_bar"] or 4.0)
     if facts["bars"] is None:
@@ -157,6 +161,8 @@ def within_song(desk: Desk, at: float) -> None:
     target = saved_bars(desk)
     base = max(facts["bars"], target) if target is not None else facts["bars"]
     last = base + ROOM_BARS
+    if piece:
+        last = (int(base) // PIECE_BARS + 2) * PIECE_BARS
     if at >= last * per:
         from zpkt.app import round_strip
 
@@ -397,10 +403,11 @@ def lane_name(snap: list[live_collage.LaneSnap], track: int) -> str:
 
 
 def add(desk: Desk, cmd: Command) -> Reply:
-    """Put a tray sound on a lane: {"track", "sound" (a tray id), "at" (beat)}. The clip is the whole file, unwarped,
-    named after the sound. 409 with "blocked" when it would lie over another clip; nothing has changed."""
+    """Put a tray sound on a lane: {"track", "sound" (a tray id), "at" (beat), "piece"? (true from the Moves page)}. The
+    clip is the whole file, unwarped, named after the sound. 409 with "blocked" when it would lie over another clip;
+    nothing has changed."""
     track, at = lane_arg(cmd.args), beat_arg(cmd.args, "at")
-    within_song(desk, at)
+    within_song(desk, at, cmd.args.get("piece") is True)
     sound_id = cmd.args.get("sound")
     sound = next((s for s in tray_sounds(desk) if s["id"] == str(sound_id)), None)
     if sound is None:
@@ -426,11 +433,11 @@ def add(desk: Desk, cmd: Command) -> Reply:
 
 
 def move(desk: Desk, cmd: Command) -> Reply:
-    """Move a clip: {"track", "start", "to", "to_track"?}. 409 with "blocked" when the new place has another clip;
-    nothing has changed. The answer has the clip where it is now."""
+    """Move a clip: {"track", "start", "to", "to_track"?, "piece"? (as in add)}. 409 with "blocked" when the new place
+    has another clip; nothing has changed. The answer has the clip where it is now."""
     track, start, to = lane_arg(cmd.args), beat_arg(cmd.args, "start"), beat_arg(cmd.args, "to")
     dest = lane_arg(cmd.args, "to_track") if cmd.args.get("to_track") is not None else track
-    within_song(desk, to)
+    within_song(desk, to, cmd.args.get("piece") is True)
     with asking():
         before = live_collage.snapshot(desk.conn, [track, dest])
         did = live_collage.move(desk.conn, track, start, to, dest)
