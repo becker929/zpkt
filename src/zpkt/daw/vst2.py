@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import sys
+import time
 from collections.abc import Sequence
 from ctypes import CFUNCTYPE, POINTER, Structure, c_char, c_char_p, c_double, c_float, c_int32, c_ssize_t, c_void_p
 from itertools import pairwise
@@ -148,8 +150,22 @@ def _corefoundation() -> ctypes.CDLL:
     return _cf
 
 
+def _library(file: Path) -> ctypes.CDLL:
+    """A plug-in's shared library, on a machine without CoreFoundation (Linux: tests and timings run there)."""
+    try:
+        return ctypes.CDLL(str(file))
+    except OSError as exc:
+        raise Vst2Error(f"{file} did not load ({exc})") from exc
+
+
 def _entry(bundle: Path) -> int:
     """The address of the bundle's VST entry point, loaded as a CFBundle so the plug-in finds its own resources."""
+    if sys.platform != "darwin":
+        library = _library(bundle)
+        for symbol in ("VSTPluginMain", "main"):
+            if hasattr(library, symbol):
+                return int(ctypes.cast(getattr(library, symbol), c_void_p).value or 0)
+        raise Vst2Error(f"{bundle} has no VST2 entry point")
     cf = _corefoundation()
     raw = str(bundle).encode()
     url = cf.CFURLCreateFromFileSystemRepresentation(None, raw, len(raw), True)
@@ -275,6 +291,9 @@ class Vst2:
         """Let the plug-in's own main-thread work run. Some plug-ins take a new state in only on the main run loop
         (Decapitator passes audio through untouched until it has), so call this after `set_chunk` or `set` and
         before `process`, on the process's main thread."""
+        if sys.platform != "darwin":
+            time.sleep(seconds)  # no main run loop there
+            return
         cf = _corefoundation()
         cf.CFRunLoopRunInMode.restype = c_int32
         cf.CFRunLoopRunInMode.argtypes = [c_void_p, c_double, ctypes.c_bool]

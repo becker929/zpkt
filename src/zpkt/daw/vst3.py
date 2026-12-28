@@ -14,6 +14,9 @@ One instance is used by one thread, the process's main thread.
 from __future__ import annotations
 
 import ctypes
+import platform
+import sys
+import time
 from collections.abc import Sequence
 from ctypes import (
     CFUNCTYPE,
@@ -37,7 +40,7 @@ from pathlib import Path
 
 import numpy as np
 
-from zpkt.daw.vst2 import _corefoundation, blocks
+from zpkt.daw.vst2 import _corefoundation, _library, blocks
 
 OK, NO_INTERFACE = 0, -1
 AUDIO, EVENT, INPUT, OUTPUT = 0, 1, 0, 1
@@ -342,7 +345,25 @@ class Host(HostObject):
         return NO_INTERFACE
 
 
+def _linux_factory(bundle: Path) -> int:
+    """The factory of a bundle's shared library (Contents/<machine>-linux/<name>.so), on Linux."""
+    library = _library(bundle / "Contents" / f"{platform.machine()}-linux" / f"{bundle.stem}.so")
+    if hasattr(library, "ModuleEntry"):
+        library.ModuleEntry.argtypes, library.ModuleEntry.restype = [c_void_p], ctypes.c_bool
+        if not library.ModuleEntry(library._handle):
+            raise Vst3Error(f"{bundle} refused to start (ModuleEntry)")
+    if not hasattr(library, "GetPluginFactory"):
+        raise Vst3Error(f"{bundle} has no VST3 factory")
+    library.GetPluginFactory.restype = c_void_p
+    factory = library.GetPluginFactory()
+    if not factory:
+        raise Vst3Error(f"{bundle} gave no VST3 factory")
+    return int(factory)
+
+
 def _factory(bundle: Path) -> int:
+    if sys.platform != "darwin":
+        return _linux_factory(bundle)
     cf = _corefoundation()
     raw = str(bundle).encode()
     url = cf.CFURLCreateFromFileSystemRepresentation(None, raw, len(raw), True)
@@ -522,6 +543,9 @@ class Vst3:
 
     def idle(self, seconds: float = 0.5) -> None:
         """Let the plug-in's main-thread work run (see zpkt.daw.vst2.Vst2.idle)."""
+        if sys.platform != "darwin":
+            time.sleep(seconds)
+            return
         cf = _corefoundation()
         cf.CFRunLoopRunInMode.restype = c_int32
         cf.CFRunLoopRunInMode.argtypes = [c_void_p, c_double, ctypes.c_bool]

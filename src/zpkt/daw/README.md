@@ -17,6 +17,7 @@ zpkt daw check song_HW003_drums --plugins --end 32   # each plug-in and each dev
 zpkt daw trust                            # which plug-ins and which of Live's devices the renderer does itself
 zpkt daw status                           # running, done, failed; also the page at /daw/ of the app
 zpkt daw clean                            # delete what runs left behind (old trip folders, references, cache)
+zpkt daw speed                            # how many times faster than real time each hosted plug-in renders here
 zpkt daw lab song_HW003_drums cases.json  # ask Live how its own devices sound, a track a case
 ```
 
@@ -655,6 +656,17 @@ Two more things measured as worth having and not built: sound handed from plug-i
 so that the kick group's second COLDFIRE starts before the first is done (about 2 s of a cold render; our own
 devices work on whole arrays, which is in the way), and a piece per pad inside a Drum Rack, so that only
 FlexVerb's pad pays for FlexVerb (the rack is 1.7 to 2.9 s of every edit above).
+## How fast a plug-in renders (`speed.py`)
+
+`zpkt daw speed` times every hosted plug-in of every project, one at a time, each in its own process. Name a project
+to time only its plug-ins, or a bundle with `--plugin PATH`. A line gives the render speed as a multiple of real
+time: on a beat, and on the silence after it. A much lower number on silence means the plug-in's tail runs into
+numbers so small that the processor slows down. Opening and warming up are timed apart. On a Mac it also asks
+`sample` which functions the time goes to (`hot` in `<data_dir>/daw/speed.json`). A hot function in a system
+library, such as a lock or a sleep, is the host's to fix. One inside the plug-in is not.
+
+The hosts also load plug-ins on Linux (`.so`, and `.vst3` bundles with a Linux build). Tests and timings use that;
+songs are still rendered on the Mac.
 
 ## Plug-in hosting
 

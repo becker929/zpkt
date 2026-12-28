@@ -17,6 +17,7 @@
     zpkt daw trust                 which plug-ins the renderer hosts itself; `trust NAME --ours|--ableton-live|--auto`
     zpkt daw status [PROJECT]      what is running, done and failed, with the latest lines
     zpkt daw clean [PROJECT]       delete what runs left behind (old trip folders, old references, old cache)
+    zpkt daw speed [PROJECT]       how many times faster than real time each hosted plug-in renders here (speed.py)
     zpkt daw lab PROJECT CASES     ask Live how its own devices sound, a track a case (how a device is taken over)
 
 A render or check that needs Live goes through the running zpkt app (`zpkt app`), which is the only door to Live.
@@ -163,6 +164,13 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c = sub.add_parser("lab", help="ask Live how its devices sound: a track a case, against the renderer's own version")
     c.add_argument("project", help="a project whose set has the devices to copy")
     c.add_argument("cases", help='a JSON file: {"name": [{"device": "Eq8", "set": {"XML path": value}}, ...]}')
+    c.add_argument("--rate", type=int, default=44100)
+    c.add_argument("--json", action="store_true", dest="as_json")
+    c = sub.add_parser("speed", help="how many times faster than real time each hosted plug-in renders here")
+    c.add_argument("project", nargs="?", help="only this project's plug-ins (default: those of every project)")
+    c.add_argument("--plugin", action="append", default=[], metavar="PATH", help="time this .vst or .vst3, as it opens")
+    c.add_argument("--only", metavar="TEXT", help="only plug-ins with this in their name")
+    c.add_argument("--no-profile", action="store_true", help="leave out where each plug-in spends its time")
     c.add_argument("--rate", type=int, default=44100)
     c.add_argument("--json", action="store_true", dest="as_json")
     c = sub.add_parser("clean", help="delete what runs left behind: old trip folders, old references, old cache")
@@ -504,6 +512,41 @@ def _lab(args: argparse.Namespace) -> int:
     return 0
 
 
+def _speed(args: argparse.Namespace) -> int:
+    from zpkt.daw import speed
+
+    jobs = [
+        ({"kind": "vst3" if path.suffix == ".vst3" else "vst2", "name": path.stem, "path": str(path)}, path.parent)
+        for path in (Path(p).expanduser() for p in args.plugin)
+    ]
+    if not jobs:
+        found = [runs.find(name) for name in ([args.project] if args.project else sorted(runs.projects()))]
+        seen: set[str] = set()
+        for project in found:
+            for device in speed.unique(d for t in project.tracks for d in t["devices"]):
+                if trust.key(device) not in seen:
+                    seen.add(trust.key(device))
+                    jobs.append((device, project.dir / "blobs"))
+    jobs = [j for j in jobs if (args.only or "").lower() in j[0]["name"].lower()]
+    if not jobs:
+        print("no hosted plug-ins to time: name a project that has some, or --plugin PATH", file=sys.stderr)
+        return 1
+    here = speed.machine()
+
+    def say(line: str) -> None:
+        if not args.as_json:
+            print(line, flush=True)
+
+    under = ", this Python runs under Rosetta" if here["translated"] else ""
+    say(f"{here['chip']}, {here['cores']} cores, {here['process']}{under}")
+    rows = speed.measure(jobs, rate=args.rate, profile=not args.no_profile, log=say)
+    kept = speed.keep(rows)
+    if args.as_json:
+        print(json.dumps({"machine": here, "plugins": rows}, indent=1))
+    say(f"kept in {kept}")
+    return 0 if any("error" not in row for row in rows) else 1
+
+
 def _queue(args: argparse.Namespace) -> int:
     from zpkt.daw import queue
 
@@ -586,6 +629,7 @@ def main(
             "clean": lambda: _clean(args),
             "fast": lambda: _fast(args),
             "lab": lambda: _lab(args),
+            "speed": lambda: _speed(args),
             "queue": lambda: _queue(args),
             "round": lambda: listening_round(args),
         }
