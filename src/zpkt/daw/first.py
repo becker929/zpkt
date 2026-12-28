@@ -459,7 +459,7 @@ class First:
         self._until = song
         self._cached.clear()
         for listening in _listening(self._opened_as):
-            listening.settles = True
+            listening.settles, listening.over = True, self.over
         ends, first = self._later(late), True
         while True:
             for end in islice(ends, ROUNDS - len(waiting)):
@@ -501,7 +501,10 @@ class First:
         long = int(HOLD_S * self.render.rate)
         for was, now in zip(self.was, made, strict=True):
             end = self.first + now.shape[1]
-            if not kept.alike_for(was[:, end - long : end], now[:, -long:], self.render.rate):
+            before = was[:, self.first : end]
+            if not kept.alike_for(before[:, -long:], now[:, -long:], self.render.rate) and not kept.gone_quiet(
+                before, now, self.render.rate
+            ):
                 return False
         return all(fx.goes_on(HOLD_S) for fx in _listening(self._opened_as))
 

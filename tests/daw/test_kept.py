@@ -397,3 +397,23 @@ def test_a_song_that_was_made_of_stretches_is_heard_in_one_piece_when_nobody_wai
     with host.open_device(device, tmp_path, RATE) as fresh:
         assert np.array_equal(play(fresh, changed)[:, : 10 * RATE], play(fx, changed)[:, : 10 * RATE])
     assert fx.last["how"] == "from marks"
+
+
+def test_a_plug_in_that_has_come_to_rest_is_not_played_on(built: Path, tmp_path: Path, keep: Keep) -> None:
+    device = toy.device(built, tmp_path, feedback=0.5, delay=2000)
+    fx, sound = keep(device), song()
+    sound[:, 8 * RATE :] = 0  # a drum pad that is not hit any more
+    play(fx, sound)
+    edited = sound.copy()
+    edited[:, 7 * RATE :] = 0
+    for exacting in (False, True):
+        fx.exacting = exacting
+        made = play(fx, edited)
+        assert fx.last["to"] < 20 * RATE  # not to the song's end: it has been silent, as before
+        with host.open_device(device, tmp_path, RATE) as fresh:
+            assert np.abs(made - play(fresh, edited)).max() < 1e-6
+        edited[:, 6 * RATE :] = 0
+    quiet = np.zeros((2, 10 * RATE), dtype=np.float32)
+    assert kept.gone_quiet(quiet, quiet, RATE) and not kept.gone_quiet(quiet, quiet + np.float32(1e-3), RATE)
+    assert kept.gone_quiet(quiet, quiet + np.float32(1e-7), RATE)
+    assert not kept.gone_quiet(quiet, quiet + np.float32(1e-7), RATE, exacting=True)
