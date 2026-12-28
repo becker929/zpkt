@@ -7,7 +7,7 @@
 # Usage: bash mcp_up.sh
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HANDS="$(cd "$DIR/../../../.." && pwd)"  # the zpkt project (the hands command is in it)
+HANDS="$(cd "$DIR/../../../.." && pwd)"  # the zpkt project (the zpkt command is in it)
 HOST="${MCP_HOST:-127.0.0.1}"
 PORT="${MCP_PORT:-16619}"
 
@@ -18,7 +18,7 @@ if ! nc -z "$HOST" "$PORT" 2>/dev/null; then
   exit 1
 fi
 
-OUT="$(uv run --quiet --project "$HANDS" hands live exec --host "$HOST" --port "$PORT" --timeout 5 --json "result = 1 + 1" 2>/dev/null || true)"
+OUT="$(uv run --quiet --project "$HANDS" zpkt ableton_live exec --host "$HOST" --port "$PORT" --timeout 5 --json "result = 1 + 1" 2>/dev/null || true)"
 if [ "$OUT" = "2" ]; then
   echo "AbletonLiveMCP is up (TCP ${HOST}:${PORT}); LOM round-trip OK."
   exit 0

@@ -2,8 +2,8 @@
 # dismiss_modals.sh - The "modal reaper". Ableton GUI automation hangs when an
 # UNEXPECTED dialog/menu is on screen (launch nags, "save changes?", overwrite
 # prompts, plugin windows, alerts). This enumerates every window + sheet of the
-# Live process (via `hands live modals`, whose AppleScript is
-# src/zpkt/live/reap_modals.applescript) and:
+# Live process (via `zpkt ableton_live modals`, whose AppleScript is
+# src/zpkt/ableton_live/reap_modals.applescript) and:
 #   * CHECK mode (default): reports what modal(s) are present and their buttons,
 #     without touching anything.
 #   * REAP mode (--reap): auto-dismisses ONLY recognized, NON-destructive modals
@@ -27,11 +27,11 @@
 # stalled accessibility tree fails fast. Still: prepend `timeout` at the CLI.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HANDS="$(cd "$DIR/../../../.." && pwd)"  # the zpkt project (the hands command is in it)
+HANDS="$(cd "$DIR/../../../.." && pwd)"  # the zpkt project (the zpkt command is in it)
 MODE="check"
 FLAG=""   # a string, not an array: macOS bash 3.2 calls an empty array unbound under set -u
 [ "${1:-}" = "--reap" ] && MODE="reap" && FLAG="--reap"
-modals() { uv run --quiet --project "$HANDS" hands live modals "$@" 2>/dev/null; }
+modals() { uv run --quiet --project "$HANDS" zpkt ableton_live modals "$@" 2>/dev/null; }
 
 REPORT="$(modals $FLAG)"
 RC=$?

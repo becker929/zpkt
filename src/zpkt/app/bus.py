@@ -4,7 +4,7 @@ Adapters (the web page, the MiniLab, an agent, the API) turn what they hear into
 (you, minilab, agent, booth, demo, cli, sys) and arguments. The bus finds the handler in its dispatch table and runs
 these checks first:
 
-- who: it must be one of zpkt.live.changes.WHO.
+- who: it must be one of zpkt.ableton_live.changes.WHO.
 - the agent rule: an agent may make pages and may read; a change to Live from an agent needs your word
   (`approval`), except by a command the table lets an agent ask for on its own (`Spec.agent_may`: `live.change`
   alone, zpkt.app.effects says why). Your word reaches the bus one way from an agent: its `propose_live` tool
@@ -38,9 +38,9 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from zpkt.ableton_live.changes import WHO, Who
+from zpkt.ableton_live.transport import LiveError
 from zpkt.app.connections import LiveBusy
-from zpkt.live.changes import WHO, Who
-from zpkt.live.transport import LiveError
 
 Reply = tuple[int, dict[str, Any]]
 Effect = Literal[
@@ -216,7 +216,7 @@ class SetGuard:
         elif have != self.believed:
             raise Refused(
                 f"Live has {have} open, but the app last saw {self.believed} open, and this call names no set. "
-                f"If {have} is the set you mean, say so (`zpkt live open {have}`, or 'expect_set' in the call's "
+                f"If {have} is the set you mean, say so (`zpkt ableton_live open {have}`, or 'expect_set' in the call's "
                 f"args); otherwise open {self.believed} first.",
                 409,
             )
@@ -256,7 +256,7 @@ def busy_with(kind: str) -> str:
 
 def answers_prompt(cmd: Command) -> bool:
     """An open "without saving": it exists to answer Live's "Save changes?" prompt (Don't Save), so a dialog open is
-    what it expects, not a reason to refuse it (zpkt.live.session.open_set). A person's song.open or project.open, or
+    what it expects, not a reason to refuse it (zpkt.ableton_live.session.open_set). A person's song.open or project.open, or
     an agent's project.open (Anthony, 8 December 2026: the agent opens projects past the prompt)."""
     if not (isinstance(cmd.args, dict) and cmd.args.get("unsaved") == "discard"):
         return False
@@ -305,8 +305,8 @@ class Gate:
             raise Refused(f"cannot see whether Live has a dialog open ({exc}); nothing was sent", 503) from exc
         if n:
             raise Refused(
-                f"Live has {n} dialog(s) open, so nothing was sent. Answer it (`zpkt live dialogs`, "
-                "`zpkt live rig reset`) or ask a person at the rig.",
+                f"Live has {n} dialog(s) open, so nothing was sent. Answer it (`zpkt ableton_live dialogs`, "
+                "`zpkt ableton_live rig reset`) or ask a person at the rig.",
                 423,
             )
         with self._lock:

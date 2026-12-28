@@ -6,9 +6,9 @@ import json
 
 import pytest
 
+from zpkt.ableton_live import config
 from zpkt.app import moves_commands, projects
 from zpkt.app.bus import Command
-from zpkt.live import config
 
 
 @pytest.fixture
@@ -152,8 +152,8 @@ class FakeDesk:
 @pytest.fixture
 def stage(rig, monkeypatch):
     """HW9 with its collage set open in a Live that saves and opens at once."""
+    from zpkt.ableton_live import session
     from zpkt.app import songs
-    from zpkt.live import session
 
     monkeypatch.setenv("ZPKT_SET_PREFIXES", "song_")
     config.rig.cache_clear()
@@ -223,7 +223,7 @@ def test_live_on_another_set_starts_nothing(stage):
 
 def test_an_open_over_unsaved_changes_names_the_set_and_can_drop_them(stage, monkeypatch):
     """The page shows "Open without saving" for the set the reply names, and sends the open again with it."""
-    from zpkt.live import session
+    from zpkt.ableton_live import session
 
     _, live, desk = stage
     projects.project_advance(desk, Command("project.advance", "you", {}))

@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import pytest
 
+from zpkt.ableton_live import session
+from zpkt.ableton_live.app_transport import AppTransport
 from zpkt.app import effects, jobs
 from zpkt.app.bus import Bus, Command, Refused, SetGuard, Spec
-from zpkt.live import session
-from zpkt.live.app_transport import AppTransport
 
 PAGE_SET = "HW002_121_pp_finish"
 
@@ -135,7 +135,7 @@ def test_asking_the_app_to_open_the_set_live_already_has_tells_it_so(rig, monkey
 
 
 def test_a_set_opened_by_a_client_through_the_transport_is_told_to_the_app(app_env, rig, monkeypatch):
-    """`zpkt live open` and the booth run zpkt.live.session.open_set themselves, with the app's transport. The
+    """`zpkt ableton_live open` and the booth run zpkt.ableton_live.session.open_set themselves, with the app's transport. The
     session tells the transport, and the transport tells the app."""
     transport = AppTransport("booth")
     live_has(rig, "booth_set")

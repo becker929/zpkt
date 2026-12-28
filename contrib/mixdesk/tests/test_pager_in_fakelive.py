@@ -70,7 +70,7 @@ def test_the_pager_holds_every_control_its_hardware_table_names(rig):
 def test_a_change_inside_a_clip_tells_the_app_to_read_the_arrangement_again(rig):
     """Anthony, 7 December 2026: "The midi notes displayed are not up to date with the edits just made". The pager
     listened only for clips coming and going; notes moved inside a clip left the timeline on the old notes."""
-    from zpkt.live.testing.lom import MAIN_THREAD
+    from zpkt.ableton_live.testing.lom import MAIN_THREAD
 
     def read_again() -> bool:  # the pager says so on a later tick of Live
         with MAIN_THREAD:

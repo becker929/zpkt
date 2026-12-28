@@ -2,7 +2,7 @@
 
 It makes the Ask service (zpkt.app.ask), puts the agent commands on the bus (zpkt.app.agent_commands) and gives
 the web server the /app/ask/ routes, as a mount (zpkt.app.mounts). Agents reach the app only through those commands, tagged `agent` by the
-bus. This module changes nothing in Live and imports nothing from zpkt.live.
+bus. This module changes nothing in Live and imports nothing from zpkt.ableton_live.
 
 Data lives in ZPKT_ASK_DIR (or the rig's ask_dir; Settings.ask_dir), in Zpkt web's file forms: point it at a copy of
 Zpkt web's data folder to carry its sessions over. Keys come only from the secret lookup (HARNESS_<NAME>, then the Keychain), or the `secret` given.

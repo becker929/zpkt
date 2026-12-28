@@ -237,7 +237,7 @@ REGION_AUDIO = re.compile(r"[a-z0-9]{2,16}-[1-3]-[1-3]-[1-3]-[0-9a-f]{8}\.(m4a|w
 
 
 async def region_audio(request: web.Request) -> web.StreamResponse:
-    """A region's renders, made in Live by the region's recipe (hands/scripts/<id>/) and kept outside the repo.
+    """A region's renders, made in Live by the region's recipe (ableton_live/scripts/<id>/) and kept outside the repo.
     The page plays them as rendered. Names carry a hash of the content, so they are cached for good."""
     region, name = _region(request), request.match_info["name"]
     if not REGION_AUDIO.fullmatch(name):

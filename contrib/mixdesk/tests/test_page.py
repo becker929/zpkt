@@ -1,7 +1,7 @@
 """The page in a browser against the in-process server (conftest.py's rig): it renders the state Live reports and
 sends what is clicked. Needs Playwright and its Chromium; without them it skips:
 
-    cd hands && uv run --all-extras --with playwright python -m pytest ../contrib/mixdesk/tests/test_page.py
+    cd zpkt.ableton_live && uv run --all-extras --with playwright python -m pytest ../contrib/mixdesk/tests/test_page.py
     (once: uv run --with playwright playwright install chromium)
 """
 

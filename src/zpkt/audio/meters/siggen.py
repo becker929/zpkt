@@ -91,7 +91,7 @@ COMP_PROBE_LAYOUT: Json = {
 def comp_probe(sr: int = 44100, ch: int = 2) -> tuple[FloatArray, Json]:
     """1 kHz tone: silence, a 20 s level ramp (-60..0 dBFS), then three 30 dB up/down steps.
     Render it through a compressor with makeup OFF (or note the makeup), export, then
-    `mlab comp-probe probe.wav render.wav`."""
+    `zpkt audio comp-probe probe.wav render.wav`."""
     lay = COMP_PROBE_LAYOUT
     n = int(lay["total_s"] * sr)
     t = np.arange(n) / sr
@@ -109,7 +109,7 @@ def comp_probe(sr: int = 44100, ch: int = 2) -> tuple[FloatArray, Json]:
 
 
 def eq_probe(sr: int = 44100, dur: float = 20.0, ch: int = 2, seed: int = 1) -> FloatArray:
-    """Pink noise at -20 dBFS RMS: run it through an EQ, export, then `mlab eq-diff`."""
+    """Pink noise at -20 dBFS RMS: run it through an EQ, export, then `zpkt audio eq-diff`."""
     return pink(dur, sr, ch, seed=seed, rms_dbfs=-20)
 
 

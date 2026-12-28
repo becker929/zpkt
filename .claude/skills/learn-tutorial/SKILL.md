@@ -1,6 +1,6 @@
 ---
 name: learn-tutorial
-description: Turn a music-production tutorial video into practised, rendered, filed knowledge. A scrape agent writes a verified recipe; a practice agent builds it in Live through hands (a version faithful to the tutorial, and the method on new material) and renders both; you send Anthony the MP3s, prepare the /skrng batch, file a technique card in contrib/docs/techniques/ and log the run so the next one goes better. Use when Anthony shares a tutorial link (YouTube), or asks to learn, study or practise a production technique from a video.
+description: Turn a music-production tutorial video into practised, rendered, filed knowledge. A scrape agent writes a verified recipe; a practice agent builds it in Live through zpkt.ableton_live (a version faithful to the tutorial, and the method on new material) and renders both; you send Anthony the MP3s, prepare the /skrng batch, file a technique card in contrib/docs/techniques/ and log the run so the next one goes better. Use when Anthony shares a tutorial link (YouTube), or asks to learn, study or practise a production technique from a video.
 ---
 
 # learn-tutorial
@@ -155,7 +155,7 @@ line in `$Z/.claude/skills/learn-tutorial/runs.jsonl` and compares it with the e
 | a stage took over 1.5× its median | find the slow step in PROCESS.md or PRACTICE-REPORT.md; script it, or cut it from the brief |
 | verifier errors rose | turn the error class into a checklist line or a script check (`recipe_check.py`, `measure_render.py`) |
 | the render onset error grew, or the self-test bias moved | fix the detector in `common.py` and add a case to `selftest.py` |
-| an incident kind repeated | the recovery was not enough: add a preflight check, or move the fix into hands (contrib/docs/journal/2026-10-01-todo.md) |
+| an incident kind repeated | the recovery was not enough: add a preflight check, or move the fix into zpkt.ableton_live (contrib/docs/journal/2026-10-01-todo.md) |
 
 Then:
 

@@ -449,7 +449,7 @@ def bounce(names: list[str]) -> None:
 
 
 def cut(wav: Path, flac: Path) -> None:
-    """Bars 5-8 of the stem, as mine.py cut kick-rumble-a: a cut on the bar, 16-bit, no gain (in ears' environment)."""
+    """Bars 5-8 of the stem, as mine.py cut kick-rumble-a: a cut on the bar, 16-bit, no gain (in zpkt.audio's environment)."""
     a, b = SRC_BAR * hw002.BAR_SAMPLES, (SRC_BAR + 4) * hw002.BAR_SAMPLES
     code = (
         f"import soundfile as sf, sys\nx, r = sf.read(sys.argv[1], always_2d=True)\nassert r == {hw002.RATE}, r\n"
@@ -549,7 +549,7 @@ def match(names: list[str]) -> None:
         spectral.state(L, arr, chans, [])
 
 
-# ---- measuring (ears) -----------------------------------------------------------------------------------------------
+# ---- measuring (zpkt.audio) -----------------------------------------------------------------------------------------------
 
 GROUPS = [
     ("sub", 25, 63),

@@ -2,7 +2,7 @@
 
 An adapter is a small object with a name, `start()` and `stop()`. It gets an AppContext: the bus to submit Commands to,
 the desk (the app's services, read only for what to show) and the settings. It never opens a connection to Live and
-never imports zpkt.live to change anything: Live is reached only through the bus.
+never imports zpkt.ableton_live to change anything: Live is reached only through the bus.
 
 To add one, put a module in this package that defines `ADAPTER = AdapterSpec("name", make)`, where `make(context)`
 returns the adapter. `discover()` finds every such module, so the core is not edited. The Web adapter (web.py) is the

@@ -1,6 +1,6 @@
 """The API adapter: other programs ask the app to do things over HTTP and JSON, under /api/v1/.
 
-Callers are the `zpkt` command, music-bot's booth, zpkt-demo and agents. Each call is one Command on the bus, stamped
+Callers are the `zpkt` command, zpkt-demo and agents. Each call is one Command on the bus, stamped
 with who its token says it is (cli, booth, demo or agent): each caller has its own token file in ~/.config/zpkt/
 (zpkt.app.token), sent as `Authorization: Bearer <token>`. A request may say `who`, but only its own name: a token
 cannot ask as someone else, and `you` and `minilab` are never accepted here. Access is for this Mac only: the server

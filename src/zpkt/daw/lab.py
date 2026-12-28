@@ -146,9 +146,9 @@ def build(render: Render, cases: dict[str, list[dict[str, Any]]], work: Path) ->
 
 def run(project: Project, cases: dict[str, list[dict[str, Any]]], out: Path, rate: int = 44100) -> dict[str, Path]:
     """Have Live play every case and answer its files. The set that was in front is in front again afterwards."""
-    from zpkt.live import config, session
-    from zpkt.live import render as live_render
-    from zpkt.live.app_transport import via_app
+    from zpkt.ableton_live import config, session
+    from zpkt.ableton_live import render as live_render
+    from zpkt.ableton_live.app_transport import via_app
 
     out.mkdir(parents=True, exist_ok=True)
     length = beats(project.tempo, rate)

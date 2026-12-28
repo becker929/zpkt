@@ -54,13 +54,13 @@ Nothing is locked, in the spirit of the spine (`contrib/docs/design/studio-agent
   - renders on the Mac only, under `~/_agent_scratch/studio/regions/rummage/audio/` (never in git, never
     `~/Music`), served by the harness at `/studio/regions/rummage/audio/<file>`;
   - the manifest, `prototypes/checklist/static/rummage/audio.json`, is in git (no audio);
-  - the recipe, `hands/scripts/rummage/` (build | render | measure | encode, like `hands/scripts/ui_sounds/`), is in
+  - the recipe, `ableton_live/scripts/rummage/` (build | render | measure | encode, like `ableton_live/scripts/ui_sounds/`), is in
     git.
 - **Sounds:** Live's own instruments, devices and packs only (look for the Lost and Found pack: instruments made from
   found objects). No purchased reference audio and nothing from Anthony's library.
-- **Live discipline** (`hands`):
+- **Live discipline** (`zpkt ableton_live`):
   - one checked step at a time;
-  - `hands live modals` / `hands live check` before each step;
+  - `zpkt ableton_live modals` / `zpkt ableton_live check` before each step;
   - short LOM calls;
   - the Live 11+ note API only (`add_new_notes`, `remove_notes_extended`);
   - render outside `~/Music`;
@@ -79,7 +79,7 @@ Nothing is locked, in the spirit of the spine (`contrib/docs/design/studio-agent
 
 ## Music (as made)
 
-The music agent's account of SH001 as rendered (15 October 2026). The recipe is `hands/scripts/rummage/` (README,
+The music agent's account of SH001 as rendered (15 October 2026). The recipe is `ableton_live/scripts/rummage/` (README,
 `parts.py` for the music, `make.py` for the steps, `liveops.py` for Live).
 
 - **118 BPM, 4/4, 32 bars = 65.085 s, D minor with a dorian colour.** Two bars a chord: Dm9, G9, Bbmaj7, A7sus4 to
@@ -128,14 +128,14 @@ The music agent's account of SH001 as rendered (15 October 2026). The recipe is 
   heard), so they are as they were; the 18 combos with bass 1 or 3 were re-rendered. Probing and
   listening stand-ins: spectrograms, band shares and per-bar chroma against the chords (the beds put 83-93 % of their
   pitched energy on chord tones), since the agent cannot hear the renders.
-- **Gotchas:** two macOS permission prompts sat over Live all night and took every keystroke, so hands' export
+- **Gotchas:** two macOS permission prompts sat over Live all night and took every keystroke, so zpkt.ableton_live's export
   script could not type; `liveops.py` exports and saves through the menu bar and accessibility only (see its
   docstring). Live keeps one note per pitch and start (duplicates are dropped before writing). Selecting Main by LOM
   can silently fail right after a view change, and a device load then lands on another track (the selection is now
   read back). The LOM cannot write automation into arrangement clips, so the beds' swell is in their velocities.
 - **The region's interface sounds** (round 2) are rendered in Live too, from the same found objects, in D where
   pitched: three steps, pickup, place, a machine's open, tick, lever and stamp, the finish and the tear
-  (`hands/scripts/rummage/sounds.py`, set `SH001_ui`; the table is in its README). `rummage/sounds.js` decodes them
+  (`ableton_live/scripts/rummage/sounds.py`, set `SH001_ui`; the table is in its README). `rummage/sounds.js` decodes them
   once and starts them as rendered; `sounds.json` names the files, which the region's audio route serves as
   `ui-<name>-<hash8>.m4a`. They replace the map's check sounds in the region.
 

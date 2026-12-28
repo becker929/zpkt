@@ -1,4 +1,4 @@
-"""Render the practice set's arrangement through hands' offline export, opening the Export dialog by
+"""Render the practice set's arrangement through zpkt.ableton_live's offline export, opening the Export dialog by
 a menu press instead of Cmd+Shift+R, and check the file.
 
     run render.py practice/renders/A_raw.wav --expect tut_<id>_practice --start 8 --length 65 \\
@@ -9,7 +9,7 @@ Defaults: Main, 32-bit float, 44.1 kHz. --start/--length are song beats (2 bars 
 16 bars plus a 1-beat tail = 65). --mode takes a track name for a stem: Live then writes
 "<name> <track>.wav".
 
-The patch (two lines of hands/src/hands/live/export_audio.applescript, applied at run time so hands'
+The patch (two lines of ableton_live/src/ableton_live/live/export_audio.applescript, applied at run time so zpkt.ableton_live's
 fixes carry over): the dialog opens through File > Export Audio/Video... and the file name is set
 through accessibility, not cliclick. A system prompt holding the key focus swallowed Cmd+Shift+R
 in run 1. The export still types (Go-to-folder, Return, Escape), so it refuses while a system prompt
@@ -18,7 +18,7 @@ is open or Live is not the front app: those keys could answer Anthony's prompt
 asked, look in Live's last-used folder (recovery.md#export-folder).
 
 Run it with the Bash tool's run_in_background (or a 600000 ms timeout), never inside another
-timeout: a killed Python leaves osascript running (recovery.md#orphaned-osascript). hands' own
+timeout: a killed Python leaves osascript running (recovery.md#orphaned-osascript). zpkt.ableton_live's own
 900 s timeout is the guard.
 """
 
@@ -32,8 +32,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from zpkt.live import audio, render, ui
-from zpkt.live.transport import LiveClient
+from zpkt.ableton_live import audio, render, ui
+from zpkt.ableton_live.transport import LiveClient
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -51,7 +51,7 @@ def patched_script() -> Path:
     src = Path(render.SCRIPT).read_text()
     for old, new in PATCH:
         if src.count(old) != 1:
-            raise SystemExit(f"hands' export script changed ({old!r} found {src.count(old)} times): review PATCH")
+            raise SystemExit(f"zpkt.ableton_live's export script changed ({old!r} found {src.count(old)} times): review PATCH")
         src = src.replace(old, new)
     out = Path(tempfile.gettempdir()) / "learn_tutorial_export_menu.applescript"
     out.write_text(src)

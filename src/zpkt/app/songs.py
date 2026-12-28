@@ -23,9 +23,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from zpkt.ableton_live import config, export, openset, session, ui
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Command, Reply
-from zpkt.live import config, export, openset, session, ui
 
 if TYPE_CHECKING:
     from zpkt.app.bus import Bus
@@ -323,7 +323,7 @@ def song_open(desk: Desk, cmd: Command) -> Reply:
 
 def song_reload(desk: Desk, cmd: Command) -> Reply:
     """Open the song Live has in front again from its file, after the file was edited offline (a Serum preset written
-    with zpkt.live.serum2, automation with zpkt.live.als.automate). Live's own unsaved changes are not saved: the
+    with zpkt.ableton_live.serum2, automation with zpkt.ableton_live.als.automate). Live's own unsaved changes are not saved: the
     file is newer. Behind the countdown a person at the Mac can cancel (session.reload_set)."""
     front = _front()
     if front != desk.settings.set_name:

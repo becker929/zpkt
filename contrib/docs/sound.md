@@ -86,7 +86,7 @@ What the rule does not cover:
 - **The visual and tactile side stays.** The lab's knobs, faders, pads, 3D pieces, haptics and animations are worth
   keeping. Only their sound goes.
 - **Measuring is not making sound.** Meters, spectra and waveforms drawn from rendered files, or from numbers
-  computed on the Mac (`ears`), are fine.
+  computed on the Mac (`zpkt audio`), are fine.
 
 ## Uses already in the repo
 
@@ -157,7 +157,7 @@ Both are timed to the audio, not to the tap. If the change lands on the next bar
 ### What this means for designing surfaces
 
 - **A surface can only offer what has been rendered.** A continuous knob becomes a set of rendered stops; between
-  them it shows a ghost and, if asked, queues a render. Sweeps and pack renders (`hands`) are how the stops get made.
+  them it shows a ghost and, if asked, queues a render. Sweeps and pack renders (`zpkt ableton_live`) are how the stops get made.
 - **The reference space decides what to render** (`contrib/docs/design/studio-agent.md`): a bounded region around the references'
   measurements, plus about 10 % of renders beyond it on purpose. Renders are spent where Anthony is likely to play.
 - **Speed comes from rendering ahead.** The engine is only as quick as the renders behind it, so the agent renders

@@ -127,7 +127,7 @@ def test_match_and_abx(lab, files, capsys, masked, monkeypatch) -> None:
 
 
 def test_als(lab, capsys, masked) -> None:
-    fixtures = Path(__file__).resolve().parents[2] / "ears" / "mlab" / "calibration" / "fixtures"
+    fixtures = Path(__file__).resolve().parents[2] / "audio" / "mlab" / "calibration" / "fixtures"
     text("cli_als", run(capsys, masked, "als", str(fixtures / "L12-automation.als")))
     check("cli_als_json", json.loads(run(capsys, masked, "als", str(fixtures / "example-140.als"), "--json")))
 
@@ -259,14 +259,19 @@ def test_calibrate_writes_the_report(lab, monkeypatch, capsys) -> None:
 
 
 def test_python_dash_m_and_usage(files) -> None:
-    lab_root = Path(__file__).resolve().parents[2] / "ears" / "mlab"  # where people run `python3 -m mlab`
+    lab_root = Path(__file__).resolve().parents[2] / "audio" / "mlab"  # where people run `zpkt audio`
     res = subprocess.run(
-        [sys.executable, "-m", "mlab", "bitdepth", str(files["mix16"])], capture_output=True, text=True, cwd=lab_root
+        [sys.executable, "-m", "zpkt.audio.meters", "bitdepth", str(files["mix16"])],
+        capture_output=True,
+        text=True,
+        cwd=lab_root,
     )
     assert res.returncode == 0 and json.loads(res.stdout)["effective_bits"] == 16
-    res = subprocess.run([sys.executable, "-m", "mlab"], capture_output=True, text=True, cwd=lab_root)
+    res = subprocess.run([sys.executable, "-m", "zpkt.audio.meters"], capture_output=True, text=True, cwd=lab_root)
     assert res.returncode == 2 and "usage: mlab" in res.stderr
-    res = subprocess.run([sys.executable, "-m", "mlab", "--help"], capture_output=True, text=True, cwd=lab_root)
+    res = subprocess.run(
+        [sys.executable, "-m", "zpkt.audio.meters", "--help"], capture_output=True, text=True, cwd=lab_root
+    )
     commands = "measure premaster deliver bitdepth spectrum eq-diff comp-probe probe match abx abx-score kcal als"
     for name in [*commands.split(), "review", "refs", "target", "eqfit", "hyp", "calibrate"]:
         assert re.search(rf"\b{name}\b", res.stdout), name

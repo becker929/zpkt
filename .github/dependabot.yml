@@ -1,5 +1,5 @@
 # Security and version updates. Grouped weekly, one PR per ecosystem (security fixes included), so PRs stay few.
-# The music bot and booth (becker929/music-bot) and the demo tools (becker929/zpkt-demo) left on 24 November 2026
+# The booth and the demo tools (becker929/zpkt-demo) left on 24 November 2026
 # and have their own.
 version: 2
 updates:

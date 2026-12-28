@@ -1,4 +1,4 @@
-"""Smoke tests for the ears package.
+"""Smoke tests for the zpkt.audio package.
 
 All tests run offline — no audio files or ML models required. Signals are
 synthesized into tmp_path where a real file is needed.

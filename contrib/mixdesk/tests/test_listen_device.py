@@ -9,7 +9,7 @@ import pytest
 
 import listen
 import meter
-from zpkt.live.listen import CONTROL_PORT, INTERVAL_MS, LISTEN_PORT, WATCHDOG_MS
+from zpkt.ableton_live.listen import CONTROL_PORT, INTERVAL_MS, LISTEN_PORT, WATCHDOG_MS
 
 pytestmark = pytest.mark.skipif(not meter.TEMPLATE.exists(), reason="Live's Max Audio Effect template is not here")
 

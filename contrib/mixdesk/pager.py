@@ -1,6 +1,6 @@
-"""The mix desk's pager, running inside Live (loaded by server.py through hands' Remote Script, never imported here).
+"""The mix desk's pager, running inside Live (loaded by server.py through zpkt.ableton_live's Remote Script, never imported here).
 
-It rides on Live's factory MiniLab_3 control surface the way zpkt.live's remote_scripts/ZpktMiniLabTempo does: every
+It rides on Live's factory MiniLab_3 control surface the way zpkt.ableton_live's remote_scripts/ZpktMiniLabTempo does: every
 MiniLab control is a StackingResource, and grabbing it above the factory script's own layers makes the script let
 go of it while we hold it. Bank-A pads (and the big encoder) arm one of desk.json's pages; the 4 faders, 8 knobs and
 8 bank-B pads then drive what that page lists (pagercore.HARDWARE is that map, as a table). Knobs are realigned to
@@ -25,7 +25,7 @@ Every change (a value moved in Live by anything, a control touched, a page armed
 datagram to the server (protocol.py has their shapes), which shows it on the surface.
 
 This file is the Live shell: listeners, grabs and LOM writes. Its decisions are in pagercore.py, and tracks, keys and
-shown values are hands' inlive helpers; all three are loaded by path, since Live's Python cannot import hands.
+shown values are zpkt.ableton_live's inlive helpers; all three are loaded by path, since Live's Python cannot import zpkt.ableton_live.
 Live's Python is 3.11; keep this file free of newer syntax.
 """
 
@@ -39,7 +39,7 @@ import time
 import Live
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_INLIVE = os.path.join(_HERE, os.pardir, os.pardir, "src", "zpkt", "live", "inlive")
+_INLIVE = os.path.join(_HERE, os.pardir, os.pardir, "src", "zpkt", "ableton_live", "inlive")
 
 
 def _load(name, path):

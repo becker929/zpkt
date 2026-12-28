@@ -135,7 +135,7 @@ What this says:
 - **MIDI re-render isn't available for MonoSaw:** its source set, HMSC001, has no MIDI track for it.
 - **Live asks before it warps an unwarped clip.** Switching `warping` on shows "keep the current timing?" and
   waits at Live's screen. Unwarped clips are made anew instead (a new clip comes warped and nothing is asked),
-  which is what the collage code already does (`zpkt.live.inlive.collage.warped`).
+  which is what the collage code already does (`zpkt.ableton_live.inlive.collage.warped`).
 
 **Built:** the `warp` step of `live.propose` (`zpkt.app.warpstep`; the facts, the plan and the judge are in
 `zpkt.audio.takes`).

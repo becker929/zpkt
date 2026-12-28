@@ -11,7 +11,7 @@ Where the files come from: the reference library, `<sets_dir>/../references` (~/
 of audio files; the page can upload one into it (POST /api/references/upload).
 
 In Live each reference is a monitor track ("mon C1", ...) with its clip at bar 1, muted unless heard
-(zpkt.live.monitor_tracks). While one plays, every device on Main is bypassed, so the song's own limiter does not
+(zpkt.ableton_live.monitor_tracks). While one plays, every device on Main is bypassed, so the song's own limiter does not
 colour the reference, and put back when the mix is heard again.
 
 Commands (zpkt.app.effects): `reference.list` is a read; `reference.add`, `reference.use` and `reference.remove`
@@ -33,9 +33,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import soundfile as sf
 
+from zpkt.ableton_live import config, monitor_tracks
 from zpkt.app import deskstate, effects
 from zpkt.app.bus import BadRequest, Command, Reply
-from zpkt.live import config, monitor_tracks
 
 if TYPE_CHECKING:
     from zpkt.app.bus import Bus

@@ -12,11 +12,13 @@ log = logging.getLogger(__name__)
 
 
 def extract(audio_path: str) -> RhythmFeatures:
-    """Extract rhythm features. Needs madmom, which ears does not install (see pyproject.toml)."""
+    """Extract rhythm features. Needs madmom, which zpkt.audio does not install (see pyproject.toml)."""
     try:
         import madmom.features.beats as mb
     except ImportError:
-        raise ImportError("madmom is not installed: run `uv pip install madmom` in ears/ (it needs Cython)") from None
+        raise ImportError(
+            "madmom is not installed: run `uv pip install madmom` at the repo root (it needs Cython)"
+        ) from None
 
     feats = RhythmFeatures()
     try:

@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import pytest
 
+from zpkt.ableton_live import chain
 from zpkt.app import change
 from zpkt.app.bus import Command
-from zpkt.live import chain
 
 KICK = "Kick bus"
 VOL = "Kick bus/volume"

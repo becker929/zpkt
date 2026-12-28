@@ -2,7 +2,7 @@
 Live sets the scripts work in, and where the data lives. One definition each, so the drop is not written in three
 units in five files.
 
-Standard library only: the server, and scripts run under hands' or ears' environment, all import it. The data folder
+Standard library only: the server, and scripts run under zpkt.ableton_live's or zpkt.audio's environment, all import it. The data folder
 is $ARRANGER_DATA (default ~/_agent_scratch/arranger), read once at import; nothing here changes the environment
 until `live_ops` is called, and only for the process that asks for Live.
 """
@@ -46,7 +46,7 @@ REFERENCE_WAVS = Path("~/_agent_scratch/refs/HW002").expanduser()  # the four HW
 DEFAULT_DATA = "~/_agent_scratch/arranger"
 DATA = Path(os.environ.get("ARRANGER_DATA", DEFAULT_DATA)).expanduser()
 # The folder Live's Save panel writes exports into before they move to their target: one the panel already knows,
-# whatever ARRANGER_DATA says (zpkt.live.export.SavePanel).
+# whatever ARRANGER_DATA says (zpkt.ableton_live.export.SavePanel).
 STAGING = Path(DEFAULT_DATA).expanduser() / "raw"
 
 
@@ -91,24 +91,24 @@ def give_back_focus() -> None:
 
 
 def live_ops(work: Path, renders: Path | None = None, staging: Path = STAGING) -> Any:
-    """hands' LiveOps for the HW002 sets: hands' rig settings pointed at the HW002 sets folder and at `work` (hands'
+    """zpkt.ableton_live's LiveOps for the HW002 sets: zpkt.ableton_live's rig settings pointed at the HW002 sets folder and at `work` (zpkt.ableton_live's
     data in work/data, its renders in `renders`, default work/raw), the focus handed back at exit. Call it from a command, never at
-    import: it changes this process's environment, which is how hands reads its rig settings."""
+    import: it changes this process's environment, which is how zpkt.ableton_live reads its rig settings."""
     give_back_focus()
     os.environ["ZPKT_SETS_DIR"] = str(SETS_DIR)
     os.environ["ZPKT_SET_PREFIXES"] = SET_PREFIX
     os.environ["ZPKT_DATA_DIR"] = str(work / "data")
     os.environ["ZPKT_RENDERS_DIR"] = str(renders or work / "raw")
-    from zpkt.live import config
-    from zpkt.live.ops import LiveOps
-    from zpkt.live.transport import LiveClient
+    from zpkt.ableton_live import config
+    from zpkt.ableton_live.ops import LiveOps
+    from zpkt.ableton_live.transport import LiveClient
 
     config.rig.cache_clear()  # settings read before this call would name another rig's sets
     return LiveOps(LiveClient.via_app("cli"), staging=staging)  # through the app: its lock, its log
 
 
 def stop_unless_front(live: Any, where: str, want: str) -> None:
-    """Stop the script unless `want` is the set in front (hands' session guard)."""
+    """Stop the script unless `want` is the set in front (zpkt.ableton_live's session guard)."""
     import sys
 
     if live.guard(where) != want:

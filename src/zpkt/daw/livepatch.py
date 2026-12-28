@@ -27,10 +27,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from zpkt.ableton_live import als
 from zpkt.daw import importer, places
 from zpkt.daw.model import MAIN_ID, sha
 from zpkt.daw.render import pan_gains
-from zpkt.live import als
 
 if TYPE_CHECKING:
     from zpkt.daw.render import Render
@@ -560,7 +560,7 @@ def build(render: Render, jobs: list[dict[str, Any]], path: Path, work: Path) ->
 
 def _stayed() -> Path:
     """The rig's note of the song a render that was told to stay took Live away from."""
-    from zpkt.live import config
+    from zpkt.ableton_live import config
 
     return config.rig().data_dir / "daw" / "stayed.json"
 
@@ -568,7 +568,7 @@ def _stayed() -> Path:
 def left_behind() -> str | None:
     """The song to bring back: a render was told to leave its patch set in front (`--stay`) and a patch set still
     is. None when nothing was left, or when someone has opened another set since (the note is then dropped)."""
-    from zpkt.live import session
+    from zpkt.ableton_live import session
 
     note = _stayed()
     try:
@@ -596,8 +596,8 @@ class Door:
     def close(self) -> None:
         """Open the set that was in front before the first wave again. Once, after the last wave: a song takes far
         longer to open than a patch set, so going back between waves would be most of a render's time."""
-        from zpkt.live import session
-        from zpkt.live.app_transport import via_app
+        from zpkt.ableton_live import session
+        from zpkt.ableton_live.app_transport import via_app
 
         front, self.front = self.front, None
         if not self.restore:
@@ -618,9 +618,9 @@ class Door:
             self.waves.append({"restore_failed": str(exc)})
 
     def run(self, jobs: list[dict[str, Any]], render: Render) -> None:
-        from zpkt.live import config, rig, session
-        from zpkt.live import render as live_render
-        from zpkt.live.app_transport import via_app
+        from zpkt.ableton_live import config, rig, session
+        from zpkt.ableton_live import render as live_render
+        from zpkt.ableton_live.app_transport import via_app
 
         began = time.time()
         home = Path(render.project.data["source"]["als"]).parent
@@ -647,7 +647,7 @@ class Door:
             if not rig.live_running():
                 raise LiveDied(
                     f"Live quit while it opened the patch set ({len(jobs)} stages). The set is kept at {kept}; "
-                    "start Live again with `zpkt live rig reset`."
+                    "start Live again with `zpkt ableton_live rig reset`."
                 ) from exc
             self._recover(client, front)
             raise PatchError(
@@ -710,7 +710,7 @@ class Door:
 
     def spare(self, names: tuple[str, str]) -> str:
         """The one of two set names that Live does not have in front (it will not open that one again)."""
-        from zpkt.live import session
+        from zpkt.ableton_live import session
 
         front, _guessed = session.front_set()
         return next(n for n in names if n != front)
@@ -718,9 +718,9 @@ class Door:
     def export(self, project: Any, name: str, start: float, end: float, rate: int, out: Path) -> None:
         """Open the set `name`, written beside the project's set, and export each of its tracks: `out`'s name
         with the track's after it. The set stays in front; `close` brings the song back."""
-        from zpkt.live import config, session
-        from zpkt.live import render as live_render
-        from zpkt.live.app_transport import via_app
+        from zpkt.ableton_live import config, session
+        from zpkt.ableton_live import render as live_render
+        from zpkt.ableton_live.app_transport import via_app
 
         began = time.time()
         source = Path(project.data["source"]["als"])
@@ -748,7 +748,7 @@ class Door:
     def _recover(self, client: Any, front: str) -> None:
         """Live refused the patch set: it shows a message over an empty set. Close the message (Return) and open
         the set that was in front again, so Live is never left blocked."""
-        from zpkt.live import config, session, ui
+        from zpkt.ableton_live import config, session, ui
 
         try:
             if ui.dialogs():

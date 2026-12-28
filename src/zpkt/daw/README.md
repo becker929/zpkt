@@ -74,8 +74,8 @@ version of each plug-in filled it: when one of them is another now, the cache is
 Since 27 December 2026 (Anthony: "we don't go to Live by default. We build inside our own daw by default going
 forward") `zpkt daw render` stays out of Live. It builds from what the engine does itself and from what Live has
 made before (the cache); when a stage that is only Live's is not there, it stops and names the tracks and their
-devices. `--live` lets that render make the trip. A check (`zpkt daw check`, `lab`) is about Live and always goes.
-A song is printed from Live once (`zpkt daw render SONG --live`, the whole song), and from then on an edit only
+devices. `--ableton-live` lets that render make the trip. A check (`zpkt daw check`, `lab`) is about Live and always goes.
+A song is printed from Live once (`zpkt daw render SONG --ableton-live`, the whole song), and from then on an edit only
 needs Live where it changes what goes into one of Live's own devices. The way out of that is a substitute: a
 plug-in the engine hosts in place of the device of Live's, which Live can load too, so the set still opens and
 sounds the same when a person works in Live.
@@ -142,7 +142,7 @@ export) plus 10 to 13 s to bring the song back. So the song gets faster when the
 What a shorter trip bought (27 December 2026). Two things in a trip were waiting, not work:
 
 - **The export dialog.** The script that drives it waited a fixed time after each step, 7 s an export in all.
-  At the quick pace (`pace="quick"` of `zpkt.live.render.export`) it asks the interface instead: is the dialog
+  At the quick pace (`pace="quick"` of `zpkt.ableton_live.render.export`) it asks the interface instead: is the dialog
   drawn, does the Go-to-folder field have the keys, has the Save panel arrived in the folder (its "Where" shows
   the folder's name), does the name field hold the name. One export of a one-stage patch set: 12.6 s before,
   6.2 to 6.9 s now (of the script's 5.3 s, 1.6 s is Live bringing up the Save panel, 1.3 s the folder sheet

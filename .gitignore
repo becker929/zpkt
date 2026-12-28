@@ -21,8 +21,8 @@ node_modules/
 !*.env.example
 
 # Tiny synthetic Live sets used as parser fixtures are the one .als exception.
-!ears/mlab/calibration/fixtures/*.als
-!hands/tests/fixtures/*.als
+!audio/mlab/calibration/fixtures/*.als
+!ableton_live/tests/fixtures/*.als
 .wrangler/
 
 # Agent worktrees (Claude Code)

@@ -11,7 +11,7 @@ set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # macOS has no `timeout` unless coreutils is installed.
 timeout() { if type -P timeout >/dev/null 2>&1; then command timeout "$@"; else perl -e 'alarm shift; exec @ARGV' "$@"; fi; }
-HANDS="$(cd "$DIR/../../../.." && pwd)"  # the zpkt project (the hands command is in it)
+HANDS="$(cd "$DIR/../../../.." && pwd)"  # the zpkt project (the zpkt command is in it)
 OK="  [ok]  "; NO="  [--]  "; WARN="  [??]  "
 
 pass_osc=0; pass_mcp=0
@@ -27,7 +27,7 @@ fi
 
 # 2) MCP reachable (Path B, TCP 16619) -- primary control path
 if nc -z 127.0.0.1 16619 2>/dev/null; then
-  if [ "$(uv run --quiet --project "$HANDS" hands live exec --timeout 5 --json 'result = 1 + 1' 2>/dev/null)" = "2" ]; then
+  if [ "$(uv run --quiet --project "$HANDS" zpkt ableton_live exec --timeout 5 --json 'result = 1 + 1' 2>/dev/null)" = "2" ]; then
     echo "${OK}Path B MCP reachable (TCP 16619); LOM round-trip OK"; pass_mcp=1
   else
     echo "${WARN}Path B port open but bridge not answering (surface wedged?)"

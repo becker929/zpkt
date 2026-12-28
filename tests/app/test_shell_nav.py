@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from zpkt.live.transport import LiveError
+from zpkt.ableton_live.transport import LiveError
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 

@@ -130,7 +130,7 @@ def plan(project: Project) -> dict[str, Any]:
 def build(project: Project, made: dict[str, Any], path: Path) -> Path:
     """The copy of the project's set that says how late its returns are: every device off, each track named by
     its id, one track sent to each return that plays into a track and nothing else sent there."""
-    from zpkt.live import als
+    from zpkt.ableton_live import als
 
     tree = als.load(project.data["source"]["als"])
     root = tree.getroot()

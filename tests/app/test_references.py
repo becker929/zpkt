@@ -13,11 +13,11 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from zpkt.ableton_live import config, monitor_tracks
 from zpkt.app import references as R
 from zpkt.app import songs
 from zpkt.app.bus import BadRequest
 from zpkt.app.desk import Settings
-from zpkt.live import config, monitor_tracks
 
 SR = 48000
 

@@ -34,10 +34,10 @@ Do the parts in order. The table at the end is for ticking them off.
 2. **Work on a copy.** Step 6 makes `HW002_121_pp_walk`. The e2e test rig (`~/_agent_scratch/zpkt-e2e`, sets
    `zpkt_e2e_*`) is not on this Mac now: its link points at a folder on the offload disk that is not there. If in
    doubt, make a copy.
-3. **One Live step at a time.** After each Live step, run `uv run zpkt live modals`. It should say `CLEAN`. If a
+3. **One Live step at a time.** After each Live step, run `uv run zpkt ableton_live modals`. It should say `CLEAN`. If a
    dialog is open, look at Live and answer it yourself.
-4. **These commands save the set in front:** `zpkt live open` (without `--no-save`), `zpkt live save`,
-   `zpkt live rig reset` (without `--discard`), and the demo's `livectl.py open`. Never run them while
+4. **These commands save the set in front:** `zpkt ableton_live open` (without `--no-save`), `zpkt ableton_live save`,
+   `zpkt ableton_live rig reset` (without `--discard`), and the demo's `livectl.py open`. Never run them while
    HW002_121_pp_finish is in front.
 5. **One mix desk at a time.** Only one desk can hold the MiniLab and UDP ports 8986 and 8987. Stop the running one
    before you start another (step 7). The desk also follows whatever set is in front, so stop it before you open
@@ -117,53 +117,53 @@ Read the preflight's line for port 8985.
 You should see: `pgrep -fl mixdesk/server.py` prints nothing, and the preflight says `tcp 8985 mix desk: free`.
 
 **8. [auto] Open the copy in Live.**
-Only after step 4. `uv run zpkt live open HW002_121_pp_walk --no-save`
+Only after step 4. `uv run zpkt ableton_live open HW002_121_pp_walk --no-save`
 You should see: `opened HW002_121_pp_walk in N s`. If Live asks whether to save, stop: answer it yourself.
 
 **9. [auto] Preflight again.**
 `scripts/walkthrough_preflight.sh`
 You should see: `set in front: HW002_121_pp_walk`, `unsaved changes: no`, `no dialog open in Live`.
 
-## Part 2. zpkt live basics, on the copy
+## Part 2. zpkt ableton_live basics, on the copy
 
 Run each from `~/Desktop/zpkt-upgrade`. Live shows HW002_121_pp_walk throughout.
 
-**10. [auto] Ping.** `uv run zpkt live ping`
+**10. [auto] Ping.** `uv run zpkt ableton_live ping`
 You should see: `pong in N ms`, N well under a second.
 
-**11. [auto] The old name.** `uv run hands live ping`
+**11. [auto] The old name.** `uv run zpkt ableton_live live ping`
 You should see: the same line.
 
-**12. [auto] The guard.** `uv run zpkt live check`
+**12. [auto] The guard.** `uv run zpkt ableton_live check`
 You should see: `HW002_121_pp_walk`, exit 0.
 
-**13. [auto] Dialogs.** `uv run zpkt live modals`
+**13. [auto] Dialogs.** `uv run zpkt ableton_live modals`
 You should see: `CLEAN`.
 
-**14. [auto] Read a value.** `uv run zpkt live exec "result = song.tempo"`
+**14. [auto] Read a value.** `uv run zpkt ableton_live exec "result = song.tempo"`
 You should see: `160.0`.
 
-**15. [auto] Read a list.** `uv run zpkt live exec --json "result = [t.name for t in song.tracks][:6]"`
+**15. [auto] Read a list.** `uv run zpkt ableton_live exec --json "result = [t.name for t in song.tracks][:6]"`
 You should see: a JSON list of the first six track names.
 
-**16. [auto] The agent's read-only rule.** `ZPKT_AGENT=1 uv run zpkt live exec "song.tempo = 120"`
+**16. [auto] The agent's read-only rule.** `ZPKT_AGENT=1 uv run zpkt ableton_live exec "song.tempo = 120"`
 You should see: an `ERROR:` line that says an agent changes Live only through the app (its `change_live` and `propose_live` tools), exit 1. Step 14
 still prints `160.0`.
 
-**17. [auto] `hands` from any folder.** `cd /tmp && ~/Desktop/zpkt-upgrade/hands/bin/hands --help; cd -`
+**17. [auto] `zpkt ableton_live` from any folder.** `cd /tmp && ~/Desktop/zpkt-upgrade/zpkt ableton_live --help; cd -`
 You should see: the usage, listing `live`, `panel`, `song`, `rig`, `kit` and the rest.
 
 **18. [auto] The skill's doctor.** `bash agent/skills/ableton-live-control/scripts/doctor.sh`
 You should see: `[ok] Live process running` and `[ok] Path B MCP reachable (TCP 16619); LOM round-trip OK`, exit 0.
 
-**19. [auto] The rig check, without playing.** `uv run zpkt live rig check --no-play`
+**19. [auto] The rig check, without playing.** `uv run zpkt ableton_live rig check --no-play`
 You should see: `ready: Live answers, plays and has an audio device`, or a short list of problems. Do not run
-`zpkt live rig reset` as a fix while HW002_121_pp_finish is in front.
+`zpkt ableton_live rig reset` as a fix while HW002_121_pp_finish is in front.
 
 **20. [auto] The Remote Scripts Live loads are this checkout's.**
 ```bash
 for s in AbletonLiveMCP ZpktMiniLabTempo; do
-  diff -rq -x __pycache__ -x '*.pyc' "src/zpkt/live/remote_scripts/$s" "$HOME/Music/Ableton/User Library/Remote Scripts/$s"
+  diff -rq -x __pycache__ -x '*.pyc' "src/zpkt/ableton_live/remote_scripts/$s" "$HOME/Music/Ableton/User Library/Remote Scripts/$s"
 done
 ```
 You should see: no output. If files differ, `make remote-script` copies them, and Live must restart to load them.
@@ -171,8 +171,8 @@ Do that only after step 4, and say so before anyone restarts Live.
 
 ## Part 3. Export and Save As
 
-**21. [auto] Export by keystrokes (`zpkt live export`).**
-`uv run zpkt live export walk-keys.wav --start 0 --length 16`
+**21. [auto] Export by keystrokes (`zpkt ableton_live export`).**
+`uv run zpkt ableton_live export walk-keys.wav --start 0 --length 16`
 You should see: Live's Export dialog open and close. It prints `~/Music/zpkt/renders/walk-keys.wav` (in full).
 
 **22. [auto] Check that file.**
@@ -181,13 +181,13 @@ You should see: `estimated duration: 6.000 sec` (16 beats at 160 BPM). The sheet
 that is a real number, not `-inf`.
 
 **23. [auto] Export by the menu, and Save As, through the library.**
-This is what the arranger, the mix desk and the booth now share (`zpkt.live.ops`, `zpkt.live.export`).
+This is what the arranger, the mix desk and the booth now share (`zpkt.ableton_live.ops`, `zpkt.ableton_live.export`).
 ```bash
 uv run python - <<'PY'
 from pathlib import Path
-from zpkt.live.export import SavePanel
-from zpkt.live.ops import LiveOps
-from zpkt.live.transport import LiveClient
+from zpkt.ableton_live.export import SavePanel
+from zpkt.ableton_live.ops import LiveOps
+from zpkt.ableton_live.transport import LiveClient
 
 home = Path.home()
 ops = LiveOps(LiveClient(), staging=home / "_agent_scratch/arranger/raw", save_panel=SavePanel(reach="go_to_folder"))
@@ -200,54 +200,54 @@ You should see: the Export dialog, then the Save panel, driven by menu clicks. I
 If a macOS file-permission prompt appears, it freezes Live until you answer it: that is yours.
 
 **24. [auto] Back to the copy.**
-`uv run zpkt live open HW002_121_pp_walk`
+`uv run zpkt ableton_live open HW002_121_pp_walk`
 You should see: `opened HW002_121_pp_walk in N s` (it saves HW002_121_pp_walk2 first, which is harmless).
 
 **25. [auto] Save with a named copy.**
-`uv run zpkt live save --as HW002_121_pp_walk3`
+`uv run zpkt ableton_live save --as HW002_121_pp_walk3`
 You should see: `saved …/HW002_121_pp_walk.als` or `nothing to save in …`, then `copy …/HW002_121_pp_walk3.als`.
 
 **26. [auto] It refuses to overwrite.**
-`uv run zpkt live save --as HW002_121_pp_walk3`
+`uv run zpkt ableton_live save --as HW002_121_pp_walk3`
 You should see: `…/HW002_121_pp_walk3.als exists; pick another name`, exit 1.
 
 **27. [auto] A real-time take.**
-`uv run zpkt live record --arrangement --beats 8 --output ~/Music/zpkt/renders/walk-rec.wav`
+`uv run zpkt ableton_live record --arrangement --beats 8 --output ~/Music/zpkt/renders/walk-rec.wav`
 You should see: Live plays for about 5 s (out loud: 8 beats and a 4-beat tail). The WAV is kept whole, with the
 pre-roll before beat 0, so `afinfo` says about 7 s; `walk-rec.wav.timing.json` beside it says where beat 0 is.
 
 ## Part 4. The whole mix as data: take, diff, put
 
-**28. [auto] Take.** `uv run zpkt live state take walk-before`
+**28. [auto] Take.** `uv run zpkt ableton_live state take walk-before`
 You should see: `…/sets/state/HW002_121_pp_walk/walk-before.json  (N tracks, M values, about 3 s)`.
 
-**29. [auto] Change one value.** `uv run zpkt live exec "song.return_tracks[0].mixer_device.volume.value = 0.5"`
+**29. [auto] Change one value.** `uv run zpkt ableton_live exec "song.return_tracks[0].mixer_device.volume.value = 0.5"`
 You should see: `None`. The first return's fader moves in Live.
 
-**30. [auto] Diff.** `uv run zpkt live state diff walk-before`
+**30. [auto] Diff.** `uv run zpkt ableton_live state diff walk-before`
 You should see: `M values in A, 1 differ` and one row for that return's volume, exit 1.
 
-**31. [auto] Put.** `uv run zpkt live state put walk-before`
+**31. [auto] Put.** `uv run zpkt ableton_live state put walk-before`
 You should see: `put, Live matches`. The fader is back.
 
-**32. [auto] Diff again.** `uv run zpkt live state diff walk-before`
+**32. [auto] Diff again.** `uv run zpkt ableton_live state diff walk-before`
 You should see: `M values in A, 0 differ`, exit 0.
 
-**33. [auto] List.** `uv run zpkt live state ls`
+**33. [auto] List.** `uv run zpkt ableton_live state ls`
 You should see: `walk-before` first.
 
 **34. [auto] Two files, no Live.**
-`uv run zpkt live state diff ~/Music/zpkt/sets/state/HW002_121_pp_walk/walk-before.json ~/_agent_scratch/arranger/arrangements/short-8d2a2.json`
+`uv run zpkt ableton_live state diff ~/Music/zpkt/sets/state/HW002_121_pp_walk/walk-before.json ~/_agent_scratch/arranger/arrangements/short-8d2a2.json`
 You should see: `N values in A, K differ` and rows: what moved since the recipe's desk was written.
 
 **35. [auto] Two saved sets, no Live.**
-`uv run zpkt live als mix ~/Music/zpkt/sets/HW002_121_pp_walk3.als --against ~/Music/zpkt/sets/HW002_121_pp_walk.als`
+`uv run zpkt ableton_live als mix ~/Music/zpkt/sets/HW002_121_pp_walk3.als --against ~/Music/zpkt/sets/HW002_121_pp_walk.als`
 You should see: `N values in A (HW002_121_pp_walk.als), 0 differ in B (HW002_121_pp_walk3.als)`, exit 0.
 
 ## Part 5. Panels and grids, and Zpkt web
 
 Live must be stopped (not playing). Work in a scratch folder: `mkdir -p ~/_agent_scratch/walk && cd ~/_agent_scratch/walk`.
-`H=~/Desktop/zpkt-upgrade/hands/bin/hands` saves typing.
+`H=~/Desktop/zpkt-upgrade/zpkt ableton_live` saves typing.
 
 **36. [auto] Parameters.** `$H panel params Operator --grep 'wave|filter'`
 You should see: Operator's wave and filter parameters, with ranges and what Live shows.
@@ -277,12 +277,12 @@ You should see: a `grid …` line and one audio deck with versions A, B, C and D
 **40. [auto] Pick one.** `$H panel pick walk-bass 1 C`
 You should see: `picked …`. Live's Filter Freq takes version C's value. Nothing renders again.
 
-**41. [gui] In Zpkt web, with the upgraded `hands`.**
+**41. [gui] In Zpkt web, with the upgraded `zpkt ableton_live`.**
 Zpkt web runs `~/.local/bin/hands`, which points at zpkt-main. To try the upgrade there:
-`ln -sfn ~/Desktop/zpkt-upgrade/hands/bin/hands ~/.local/bin/hands`.
+`ln -sfn ~/Desktop/zpkt-upgrade/zpkt ableton_live ~/.local/bin/hands`.
 In Zpkt web on the phone, ask for a short saw bass with a cutoff knob.
 You should see: a card with knobs and an A/B deck. It plays. Turning a knob and pressing Render gives the next
-version. Afterwards put the link back: `ln -sfn ~/Desktop/zpkt-main/hands/bin/hands ~/.local/bin/hands`.
+version. Afterwards put the link back: `ln -sfn ~/Desktop/zpkt-main/zpkt ableton_live ~/.local/bin/hands`.
 
 **42. [auto] Drop it.** `$H panel drop walk-bass` (and any panel step 41 made)
 You should see: the `panel walk-bass` track is gone. The renders stay in `renders/`.
@@ -294,7 +294,7 @@ You should see: the `panel walk-bass` track is gone. The renders stay in `render
 **43. [auto] Measure.** `uv run zpkt audio measure $F`
 You should see: the full sheet: integrated loudness, true peak, LRA, PLR, spectra. No error.
 
-**44. [auto] The old name gives the same numbers.** `uv run mlab measure $F`
+**44. [auto] The old name gives the same numbers.** `uv run zpkt audio measure $F`
 You should see: the same sheet, number for number.
 
 **45. [auto] Analyze with the embedding.** `uv run zpkt audio analyze $F`
@@ -304,11 +304,11 @@ You should see: the profile with an `Embedding` section, and no `DCLAP model not
 `uv run zpkt audio analyze $F --json | python3 -c "import json,sys; print(len(json.load(sys.stdin)['embedding']))"`
 You should see: `512`.
 
-**47. [auto] Codecs through ffmpeg.** `uv run mlab deliver $F`
+**47. [auto] Codecs through ffmpeg.** `uv run zpkt audio deliver $F`
 You should see: rows for `aac128` and `opus160`.
 
 **48. [auto] An mp3 input.**
-`ffmpeg -loglevel error -y -i $F -b:a 192k ~/_agent_scratch/walk/match.mp3 && uv run mlab measure ~/_agent_scratch/walk/match.mp3`
+`ffmpeg -loglevel error -y -i $F -b:a 192k ~/_agent_scratch/walk/match.mp3 && uv run zpkt audio measure ~/_agent_scratch/walk/match.mp3`
 You should see: a sheet marked `lossy:mp3`.
 
 **49. [auto] Against the references.**
@@ -317,19 +317,19 @@ You should see: build and drop tables against the four references. The drop's rm
 build's about 2.17 dB, as on 22 Nov.
 
 **50. [auto] The full calibration, with ffmpeg.**
-`cd ~/Desktop/zpkt-upgrade/ears/mlab && uv run mlab calibrate; echo "exit $?"; cd -`
-You should see: `exit 0` and every row passing in `ears/mlab/calibration/CALIBRATION.md`, the ffmpeg and pyloudnorm
-cross-checks included. If `git diff` shows only its date changed, `git checkout -- ears/mlab/calibration/CALIBRATION.md`.
+`cd ~/Desktop/zpkt-upgrade/audio/mlab && uv run zpkt audio calibrate; echo "exit $?"; cd -`
+You should see: `exit 0` and every row passing in `audio/mlab/calibration/CALIBRATION.md`, the ffmpeg and pyloudnorm
+cross-checks included. If `git diff` shows only its date changed, `git checkout -- audio/mlab/calibration/CALIBRATION.md`.
 
 **51. [auto] The audio libraries contrib scripts use.**
 `uv run --extra audio python -c "import numpy, scipy, soundfile, pyloudnorm, librosa; print('ok')"`
 You should see: `ok`.
 
-**52. [auto] The library inventory measures masters.** `uv run zpkt live library inventory --measure --json | head -c 800`
+**52. [auto] The library inventory measures masters.** `uv run zpkt ableton_live library inventory --measure --json | head -c 800`
 You should see: JSON in which a track with a master WAV has numbers for `lufs` and `true_peak`, not `null`. It can
 take a few minutes (the library is in iCloud). No track has a master WAV yet, so also measure one file the way the
 inventory does:
-`uv run python -c "from pathlib import Path; from zpkt.live.library.inventory import measure_mlab; print(measure_mlab(Path.home() / '_agent_scratch/mixdesk/renders/match.flac'))"`
+`uv run python -c "from pathlib import Path; from zpkt.ableton_live.library.inventory import measure_mlab; print(measure_mlab(Path.home() / '_agent_scratch/mixdesk/renders/match.flac'))"`
 prints `lufs`, `true_peak` and `seconds` as numbers.
 
 ## Part 7. The mix desk
@@ -407,8 +407,8 @@ You should see: the blue spectrum curve moves with the music and sits on the ren
 You should see: `pgrep -fl mixdesk/server.py` prints nothing.
 
 **67. [auto] The meter's datagrams.**
-`uv run zpkt live exec "song.start_playing()"`, then `.venv/bin/python contrib/mixdesk/meter.py listen`, then
-`uv run zpkt live exec "song.stop_playing()"`
+`uv run zpkt ableton_live exec "song.start_playing()"`, then `.venv/bin/python contrib/mixdesk/meter.py listen`, then
+`uv run zpkt ableton_live exec "song.stop_playing()"`
 You should see: `31 bands [...] ...`.
 
 **68. [auto] The recipe, offline.** `.venv/bin/python contrib/mixdesk/recipe.py show`
@@ -426,11 +426,11 @@ agent to compare the numbers.
 **71. [you] Optional, on the real finishing set: one render each way.**
 Only if you saved HW002_121_pp_finish yourself in step 4. Open it yourself in Live (File > Open Recent). Then:
 ```bash
-cd ~/Desktop/zpkt-main && uv run --project hands python contrib/mixdesk/match.py render main-check
+cd ~/Desktop/zpkt-main && uv run --project zpkt.ableton_live python contrib/mixdesk/match.py render main-check
 cd ~/Desktop/zpkt-upgrade && uv run python contrib/mixdesk/match.py render upgrade-check
 uv run python contrib/mixdesk/match.py snapshot upgrade-check
-uv run mlab measure ~/_agent_scratch/mixdesk/renders/main-check.flac
-uv run mlab measure ~/_agent_scratch/mixdesk/renders/upgrade-check.flac
+uv run zpkt audio measure ~/_agent_scratch/mixdesk/renders/main-check.flac
+uv run zpkt audio measure ~/_agent_scratch/mixdesk/renders/upgrade-check.flac
 ```
 You should see: each render takes about 16 s in Live and changes no mix value. The two sheets agree: integrated
 loudness within 0.1 LU, true peak within 0.1 dB. The snapshot prints its file in `~/_agent_scratch/mixdesk/snapshots/`.
@@ -438,7 +438,7 @@ Then open HW002_121_pp_walk again yourself (File > Open Recent). If Live asks to
 Don't Save: the renders only moved the selection.
 
 **72. [auto] The workspace script's Save As, and its guard.**
-Live shows HW002_121_pp_walk. Open the arranger's mix set: `uv run zpkt live open HW002_121_pp_mix` (it saves the
+Live shows HW002_121_pp_walk. Open the arranger's mix set: `uv run zpkt ableton_live open HW002_121_pp_mix` (it saves the
 copy first, which is harmless). Then `uv run python contrib/mixdesk/workspace.py save`.
 You should see: `snapshot: …/HW002_121_pp_mix_unsaved_<today>.als` (a Save As through the GUI), then
 `STOP: …/HW002_121_pp_finish.als exists`. The finishing set is never overwritten. If a snapshot for today already
@@ -493,7 +493,7 @@ PY
 You should see: the keys include `desk`, `mix`, `mix2`, `regions`, `transitions`; `desk kept: True`; a new `saved` stamp.
 
 **79. [gui] One mix-2 batch.**
-Live shows `HW002_121_pp_mix` (step 72 left `…_unsaved_<today>` in front: `uv run zpkt live open HW002_121_pp_mix` saves
+Live shows `HW002_121_pp_mix` (step 72 left `…_unsaved_<today>` in front: `uv run zpkt ableton_live open HW002_121_pp_mix` saves
 that snapshot and opens the mix set). On `/mix2/`, queue a batch of two points (one channel, Saturator, Drive, 2
 steps, 4 bars).
 You should see: the page shows the batch queued, then rendering, then ready. Its renders play and switch on the bar.
@@ -504,12 +504,12 @@ You should see: first `"worker": "running"` with the batch under `rendering`; at
 
 **81. [auto] The spectral "before" render, into the copy.**
 `cd ~/Desktop/zpkt-upgrade && ARRANGER_DATA=$HOME/_agent_scratch/arranger-walk uv run python contrib/arranger/spectral.py before`
-Then measure both: `uv run mlab measure ~/_agent_scratch/arranger-walk/spectral/before.flac` and the same for
+Then measure both: `uv run zpkt audio measure ~/_agent_scratch/arranger-walk/spectral/before.flac` and the same for
 `~/_agent_scratch/arranger/spectral/before.flac`.
 You should see: the same length, and loudness within 0.1 LU, unless a mix-2 point was kept since the old render.
 
 **82. [auto] One bounce.**
-Open the loops set: `uv run zpkt live open HW002_121_pp_loops --no-save`. Live will ask whether to save the mix set,
+Open the loops set: `uv run zpkt ableton_live open HW002_121_pp_loops --no-save`. Live will ask whether to save the mix set,
 which the worker changed: choose Don't Save yourself. Then:
 ```bash
 mv ~/_agent_scratch/arranger/raw/stems/splash.wav ~/_agent_scratch/arranger/raw/stems/splash.before-walk.wav
@@ -518,7 +518,7 @@ afinfo ~/_agent_scratch/arranger/raw/stems/splash.wav | grep duration
 afinfo ~/_agent_scratch/arranger/raw/stems/splash.before-walk.wav | grep duration
 ```
 You should see: one Main export with the splash soloed, a few minutes. Both files have the same duration, and
-`uv run mlab measure` on each gives the same loudness within 0.1 LU. Keep the new one, or move the old one back.
+`uv run zpkt audio measure` on each gives the same loudness within 0.1 LU. Keep the new one, or move the old one back.
 
 **83. [auto] Stop the arranger.** Ctrl-C in its tab.
 You should see: the preflight says 8976 is free. The data folder can stay or go.
@@ -590,28 +590,7 @@ You should see: the file's path, and the image on the wall.
 
 ## Part 12. The repos that moved out
 
-These run from their own checkouts. Both take zpkt from `~/Desktop/zpkt-upgrade` for now.
-
-### music-bot (`~/Desktop/music-bot`)
-
-**101. [auto] Its tests.** `cd ~/Desktop/music-bot && make test`
-You should see: booth 86 passed, bot 27 of 27.
-
-**102. [auto] The booth without Live.**
-`cd booth && uv run booth check palettes/examples/clockwork.json && uv run booth plan palettes/examples/clockwork.json`
-You should see: `ok` with an estimate, then the tracks, note counts and mixer. While the booth's home is a link to
-the offload disk that is not there, both stop with `FileExistsError`: put `BOOTH_HOME=~/_agent_scratch/walk/booth-home`
-before each.
-
-**103. [gui] One watched booth export.**
-The booth's home, `~/_agent_scratch/booth`, is a link to the offload disk and is not there now. Restore it first.
-Then, with no booth serving (8794 free) and `booth_template` in front of Live:
-`uv run booth status`, `uv run booth close "watched run"` (only if nothing runs or waits),
-`uv run booth run palettes/examples/clockwork.json`, `uv run booth open`.
-You should see: JSON with `"state": "done"`, files including `video.mp4`, and `measure.lufs` near -14. The export
-goes through the moved Save As and export code.
-
-Moving the installed bot to this repo (`sudo bot/setup-mac.sh --update`) is a deploy step, not part of this check.
+These run from their own checkouts. They take zpkt from `~/Desktop/zpkt-upgrade` for now.
 
 ### zpkt-demo (`~/Desktop/zpkt-demo`)
 
@@ -651,12 +630,12 @@ The agent fills this first, with a note per failure. Then Anthony does the [you]
 
 | Step | What | Pass / fail |
 |---|---|---|
-| 1–9 | Setup, copy, preflight | Pass, but **step 8 is a coverage failure (permissions)**. `zpkt live open --no-save` timed out on Live's save dialog, and `rig reset --discard` left Live on "recover your work?". The rig's keys did not reach that dialog, and a direct keystroke was refused. It cleared only once Anthony let the agent use Live's window. Step 4: Anthony chose discard. |
-| 10–20 | zpkt live basics | Pass after ba5d11e (`zpkt live ping` and the other live-group commands did not exist). 20: the installed ZpktMiniLabTempo differs from the repo only in formatting and one comment |
+| 1–9 | Setup, copy, preflight | Pass, but **step 8 is a coverage failure (permissions)**. `zpkt ableton_live open --no-save` timed out on Live's save dialog, and `rig reset --discard` left Live on "recover your work?". The rig's keys did not reach that dialog, and a direct keystroke was refused. It cleared only once Anthony let the agent use Live's window. Step 4: Anthony chose discard. |
+| 10–20 | zpkt ableton_live basics | Pass after ba5d11e (`zpkt ableton_live ping` and the other live-group commands did not exist). 20: the installed ZpktMiniLabTempo differs from the repo only in formatting and one comment |
 | 21–27 | Export, Save As, record | Pass. 27 keeps the take whole (7.5 s with pre-roll and tail): wording fixed |
 | 28–35 | State take, diff, put; als mix | Pass |
 | 36–42 | Panels, grid, pick; Zpkt web | 36–40 and 42 pass. **41 is a coverage failure (requests)**. http://127.0.0.1:8789/ answers 403 (Tailscale login only). On the tailnet URL the in-app browser blocks every API request, so the agent could not ask. Moved to Anthony (phone) |
-| 43–52 | zpkt audio: measure, analyze, deliver, target, calibrate, inventory | Pass. `measure` writes its sheet into ears/mlab/reports in the checkout (removed each time) |
+| 43–52 | zpkt audio: measure, analyze, deliver, target, calibrate, inventory | Pass. `measure` writes its sheet into audio/mlab/reports in the checkout (removed each time) |
 | 53–56 | Desk starts from the upgrade, pager attached, page | Pass. The status reads `MiniLab 3 → Live` with a green dot (wording fixed) |
 | 57–59 | MiniLab: pages, pickup, knobs, switches | Anthony |
 | 60 | Monitor A / B / W / C (agent switches; Anthony listens) | Agent part pass: each slot solos its own monitor track, C seeks to the drop, W clears all solos, level-match gains are set. Listening: Anthony |
@@ -674,6 +653,5 @@ The agent fills this first, with a note per failure. Then Anthony does the [you]
 | 89–92 | Gemini sessions and CLI, artist, lab-params | Pass ($0.05). Gemini runs `git status` without asking (its own rule). ntfy: Anthony to confirm the phone got it |
 | 94–97 | Checklist prototype | Pass (temp data, --no-model). `concepts/` has no index, as before the upgrade |
 | 98–100 | Image wall | Pass (thumb on a copy; one image, batch walk-check) |
-| 101–103 | music-bot: tests, booth check, watched export | 101–102 pass with BOOTH_HOME set (`booth check` crashes on the dangling ~/_agent_scratch/booth link). 103 not run: booth home is on the unplugged offload disk |
 | 104–105 | zpkt-demo: tests, livectl | Pass |
-| 106–108 | Put things back | Pass: history restored, walkthrough checkpoints moved to ~/_agent_scratch/walk, finishing set in front with no unsaved changes, the upgraded desk attached on 8985, hands link on zpkt-main |
+| 106–108 | Put things back | Pass: history restored, walkthrough checkpoints moved to ~/_agent_scratch/walk, finishing set in front with no unsaved changes, the upgraded desk attached on 8985, zpkt.ableton_live link on zpkt-main |

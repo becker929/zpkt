@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- The rig's watchdog: one `zpkt live rig watch` every 120 s (zpkt.live.rigwatch). A template: replace __ZPKT__
+<!-- The rig's watchdog: one `zpkt ableton_live rig watch` every 120 s (zpkt.ableton_live.rigwatch). A template: replace __ZPKT__
      (the zpkt checkout) and __HOME__ (your home folder) before installing; lib/rig/README.md says how. -->
 <plist version="1.0"><dict>
   <key>Label</key><string>me.anthonybecker.zpkt-watch</string>

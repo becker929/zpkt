@@ -8,7 +8,7 @@ path's steps): resolve each kit (zpkt.engine.kits), write OUT/project.txt (zpkt.
 (OUT/samples, 48 kHz WAVs: the kits' samples and the audio tracks' clip files, converted with ffmpeg once and kept
 there: a file already a 48 kHz WAV the engine reads is copied), run the engine once for the mix and every stem (a
 track, a group, `space` or `echo`), and measure each file with the short sheet
-`render.bounce` answers with (zpkt.audio.brief.short_sheet), after the same checks (zpkt.live.audio.check_audio:
+`render.bounce` answers with (zpkt.audio.brief.short_sheet), after the same checks (zpkt.ableton_live.audio.check_audio:
 readable, finite, the length of the bars, not silent unless `silent_ok`). build.json then has the shape the app's
 path writes (id, song, steps, files with each file's sheet, ok), and says `rendered_by: "engine"`, the engine's
 command, what was mapped, skipped and ignored, and how many notes were dropped.
@@ -288,8 +288,8 @@ def measure(
 ) -> tuple[list[dict[str, Any]], str | None]:
     """Each file's entry as render.bounce answers it ({what, file, bars, **sheet}, and `copied`, its name in OUT);
     the first refusal, in words, or None."""
+    from zpkt.ableton_live import audio as live_audio
     from zpkt.audio import brief
-    from zpkt.live import audio as live_audio
 
     tempo = float(projects.tempo_text(float(spec["tempo"])))
     beats = (bars[1] - bars[0] + 1) * projects.BEATS_PER_BAR

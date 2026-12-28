@@ -11,7 +11,7 @@ import pytest
 from conftest import wait_for
 
 import gen_schema
-from zpkt.live.testing.display import fader_db
+from zpkt.ableton_live.testing.display import fader_db
 
 # ---- pages and reads -----------------------------------------------------------------------------------------------
 

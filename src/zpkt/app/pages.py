@@ -1,9 +1,9 @@
 """Pages in the app: check a spec, make a page (lint, save, put it on the desk and the MiniLab), draw one.
 
-An agent's spec, or what Claude answers to "Make a surface", comes in as a Page spec v2 (zpkt.live.page). The linter is
+An agent's spec, or what Claude answers to "Make a surface", comes in as a Page spec v2 (zpkt.ableton_live.page). The linter is
 the gate: a rejected spec answers with its reasons and nothing is saved. A good one is saved as a Page under
 <sets_dir>/pages/<set>/<id>.json and as one made surface per MiniLab page, which is how the pager in Live and the old
-desk take it. The shell draws the Page from `layout` (zpkt.live.page_layout). All of it runs as commands on the bus.
+desk take it. The shell draws the Page from `layout` (zpkt.ableton_live.page_layout). All of it runs as commands on the bus.
 
 A spec that names the id of a saved page replaces that page: the file is written over, and where the page is on the
 desk its surfaces are written over in place, so the page keeps its place and the desk stays on the page it was on.
@@ -18,11 +18,11 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from zpkt.ableton_live import describe, page, page_layout
+from zpkt.ableton_live.describe import Description
+from zpkt.ableton_live.inlive import keys
 from zpkt.app import organize, surfaces
 from zpkt.app.bus import BadRequest, Command, Reply
-from zpkt.live import describe, page, page_layout
-from zpkt.live.describe import Description
-from zpkt.live.inlive import keys
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk
@@ -60,7 +60,7 @@ def saved_page(desk: Desk, page_id: str | None) -> page.Page | None:
 
 
 def whole(desk: Desk, parsed: page.Page, found: dict[str, Description]) -> page.Page:
-    """The page with its compare states made whole (zpkt.live.page.fill). The baseline is the app's to keep, never
+    """The page with its compare states made whole (zpkt.ableton_live.page.fill). The baseline is the app's to keep, never
     the spec's: the values kept when the page with this id was first made, and for a target new to it, what Live
     has now."""
     if parsed.compare is not None:

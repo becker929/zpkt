@@ -70,9 +70,9 @@ def run(
 def _engine(spec: Path, out: Path, engine: str, library: list[Path], audio_log: Path | None) -> dict[str, Any]:
     import shlex
 
+    from zpkt.ableton_live import config
     from zpkt.app import audiolog
     from zpkt.engine import render
-    from zpkt.live import config
 
     log = audio_log if audio_log is not None else config.rig().data_dir / audiolog.FILE
     return render.run_file(spec, out, shlex.split(engine), libraries=library or None, audio_log=log)

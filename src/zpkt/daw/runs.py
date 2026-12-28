@@ -18,8 +18,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any
 
+from zpkt.ableton_live import config
 from zpkt.daw.model import Project
-from zpkt.live import config
 
 
 def home() -> Path:

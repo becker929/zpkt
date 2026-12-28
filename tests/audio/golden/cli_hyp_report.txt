@@ -45,7 +45,7 @@ Run <time> · chapter 20-21 · source: test
 
 ## Listening
 
-Blind ABX kit in `hypotheses/results/H901-mono/abx` (level-matched). Score with `python3 -m mlab abx-score <folder> <answers>`.
+Blind ABX kit in `hypotheses/results/H901-mono/abx` (level-matched). Score with `zpkt audio abx-score <folder> <answers>`.
 
 ## Interpretation
 

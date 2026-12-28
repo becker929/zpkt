@@ -1,7 +1,7 @@
 """The HW002 finishing set's settings for the desk's Live scripts (match.py, workspace.py, recipe.py).
 
 The sets live in their own folder with their own prefix, not the rig's, so each script's command line calls
-`use_rig()` before it talks to Live: that points hands' rig settings there for this process. Importing changes
+`use_rig()` before it talks to Live: that points zpkt.ableton_live's rig settings there for this process. Importing changes
 nothing; tests pass their own LiveOps instead.
 """
 
@@ -10,10 +10,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from zpkt.live import config
-from zpkt.live.export import SavePanel
-from zpkt.live.ops import LiveOps
-from zpkt.live.transport import LiveClient
+from zpkt.ableton_live import config
+from zpkt.ableton_live.export import SavePanel
+from zpkt.ableton_live.ops import LiveOps
+from zpkt.ableton_live.transport import LiveClient
 
 SETS_DIR = Path("~/_agent_scratch/HW002").expanduser()
 SET_PREFIX = "HW002_121_pp_"
@@ -29,7 +29,7 @@ STAGING = Path("~/_agent_scratch/arranger/raw").expanduser()
 
 
 def rig_env() -> dict[str, str]:
-    """The environment hands reads its rig from, for the finishing sets (data and renders only by default)."""
+    """The environment zpkt.ableton_live reads its rig from, for the finishing sets (data and renders only by default)."""
     env = {"ZPKT_SETS_DIR": str(SETS_DIR), "ZPKT_SET_PREFIXES": SET_PREFIX}
     env["ZPKT_DATA_DIR"] = os.environ.get("ZPKT_DATA_DIR", str(OUT / "data"))
     env["ZPKT_RENDERS_DIR"] = os.environ.get("ZPKT_RENDERS_DIR", str(RENDERS))
@@ -37,7 +37,7 @@ def rig_env() -> dict[str, str]:
 
 
 def use_rig() -> None:
-    """Point this process's hands rig at the finishing sets (a command line's first step)."""
+    """Point this process's zpkt ableton_live rig at the finishing sets (a command line's first step)."""
     os.environ.update(rig_env())
     config.rig.cache_clear()
 

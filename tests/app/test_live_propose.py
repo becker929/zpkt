@@ -9,9 +9,9 @@ import random
 import pytest
 
 from tests.app.test_live_change import GAIN, KICK, VOL, names, param, snapshot
+from zpkt.ableton_live import chain, newtrack
 from zpkt.app import history, propose
 from zpkt.app.bus import Command
-from zpkt.live import chain, newtrack
 
 HATS = "Hats bus"
 CODE = "song.tempo = 91.0\nresult = 'tempo set'"

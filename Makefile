@@ -1,4 +1,4 @@
-# zpkt: the core (zpkt.app, zpkt.live, zpkt.audio) is one uv project at the repo root; contrib and prototypes are their own.
+# zpkt: the core (zpkt.app, zpkt.ableton_live, zpkt.audio) is one uv project at the repo root; contrib and prototypes are their own.
 PYTEST   := uv run pytest -q -p no:cacheprovider
 
 .PHONY: setup remote-script format lint types test test-all check quick fuzz fuzz-corpus
@@ -8,7 +8,7 @@ setup: remote-script  ## install the core's environment (every extra) and the Li
 	@echo "Now restart Live and pick AbletonLiveMCP as a Control Surface (docs/getting-started.md)."
 
 remote-script:
-	src/zpkt/live/remote_scripts/install.sh
+	src/zpkt/ableton_live/remote_scripts/install.sh
 
 RUFF     := uvx ruff@0.14.6
 # Tests that time real threads and sockets: run alone after the parallel run (about 5 s), never under its load.

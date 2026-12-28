@@ -20,14 +20,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from zpkt.ableton_live import codegen, config, describe, openset, session
+from zpkt.ableton_live import state as S
+from zpkt.ableton_live.agent import only_reads
+from zpkt.ableton_live.transport import McpResult, McpTransport
 from zpkt.app import effects
 from zpkt.app import token as tokens
 from zpkt.app.bus import OK, BadRequest, Bus, Command, Reply
 from zpkt.app.connections import LiveConnections
-from zpkt.live import codegen, config, describe, openset, session
-from zpkt.live import state as S
-from zpkt.live.agent import only_reads
-from zpkt.live.transport import McpResult, McpTransport
 
 API_CALLERS = tokens.CALLERS  # who may use the jobs: those with a token. The web page ("you") may not
 MIN_BPM, MAX_BPM = 20.0, 999.0  # Live's own range
@@ -122,7 +122,7 @@ def open_set(
 
 def render_loop(conn: LiveConnections, cmd: Command) -> Reply:
     """Render through Live's Export dialog: the loop brace, or `start` and `length` in beats."""
-    from zpkt.live import render, ui
+    from zpkt.ableton_live import render, ui
 
     args = cmd.args
     start = number(args, "start") if args.get("start") is not None else None
@@ -202,7 +202,7 @@ def state_take(conn: LiveConnections, cmd: Command) -> Reply:
 def state_put(conn: LiveConnections, cmd: Command) -> Reply:
     state = cmd.args.get("state")
     if not isinstance(state, dict):
-        raise BadRequest("the body needs 'state', a state object (hands live state take)")
+        raise BadRequest("the body needs 'state', a state object (zpkt ableton_live state take)")
     try:
         loaded = S.load_dict(dict(state))
     except (ValueError, KeyError, TypeError) as exc:
@@ -220,10 +220,10 @@ def describe_keys(conn: LiveConnections, cmd: Command) -> Reply:
 
 
 def panel_apply(conn: LiveConnections, cmd: Command) -> Reply:
-    """Set a panel's values and render its next version (`hands panel apply`)."""
+    """Set a panel's values and render its next version (`zpkt ableton_live panel apply`)."""
     import json
 
-    from zpkt.live import mix, panel
+    from zpkt.ableton_live import mix, panel
 
     args = cmd.args
     out = Path(text(args, "out", "renders"))

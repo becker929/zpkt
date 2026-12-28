@@ -4,8 +4,8 @@ Mossy never touches Live. It writes a spec; this builder, run on the Mac between
 a song of Mossy's own (song_mossy_<id>) by asking the app's bus for each step as the agent, so every step passes the
 app's checks (zpkt.app.bus: the gate, the wrong-set guard, the lock, the lasting log) and the agent may do only what
 zpkt.app.effects.OWN_SONG_MAY lets it do on a song of its own. Two steps are edits of the saved set file, because
-Live's object model cannot make them: a Serum 2 preset (zpkt.live.serum2) and Arrangement automation
-(zpkt.live.als.automate). For those the builder saves the song, backs the file up, edits it, and has the app open it
+Live's object model cannot make them: a Serum 2 preset (zpkt.ableton_live.serum2) and Arrangement automation
+(zpkt.ableton_live.als.automate). For those the builder saves the song, backs the file up, edits it, and has the app open it
 again (song.reload).
 
     zpkt build run SPEC.json --out DIR            build, bounce, and write DIR/build.json with every step
@@ -576,10 +576,10 @@ def build(
 def edit_set_file(name: str, spec: dict[str, Any]) -> list[str]:
     """The offline edits on the saved set: each Serum 2 track's preset (with its mods and params), then each
     automation. The file is backed up first, to <sets_dir>/set-backups. Returns what was done, in words."""
-    from zpkt.live import als, config
-    from zpkt.live.als import automate
-    from zpkt.live.serum2.als import find_serum, set_state
-    from zpkt.live.serum2.cli import _patched, find_preset
+    from zpkt.ableton_live import als, config
+    from zpkt.ableton_live.als import automate
+    from zpkt.ableton_live.serum2.als import find_serum, set_state
+    from zpkt.ableton_live.serum2.cli import _patched, find_preset
 
     path = config.rig().set_path(name)
     backup = config.rig().sets_dir / "set-backups" / f"{name}.{time.strftime('%Y%m%d-%H%M%S')}.als"

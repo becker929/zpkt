@@ -30,7 +30,7 @@ from typing import Any
 
 import hw002
 from renderqueue import RenderQueue
-from zpkt.live import recipe_build as rb
+from zpkt.ableton_live import recipe_build as rb
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = hw002.DATA
@@ -101,7 +101,7 @@ DEVICES: dict[str, dict[str, Any]] = {
 
 
 def lo() -> Any:
-    """hands' LiveOps for the mix set (hands' own data and renders under DATA/mix2)."""
+    """zpkt.ableton_live's LiveOps for the mix set (zpkt.ableton_live's own data and renders under DATA/mix2)."""
     return hw002.live_ops(MIX2)
 
 
@@ -140,12 +140,12 @@ def _stopping(step: Callable[..., Any], *args: Any, **kw: Any) -> Any:
 
 
 def swap_clips(L: Any, track: str, path: str, *, check: bool = False) -> None:
-    """Point every arrangement clip of `track` at another audio file (zpkt.live.recipe_build.swap_clips)."""
+    """Point every arrangement clip of `track` at another audio file (zpkt.ableton_live.recipe_build.swap_clips)."""
     _stopping(rb.swap_clips, L, track, path, check=check)
 
 
 def clip_placements(arr: dict, clips: dict, cands: dict) -> list[tuple[str, str, float, float | None]]:
-    """Every audio clip the mix set holds (zpkt.live.recipe_build.clip_placements), from DATA."""
+    """Every audio clip the mix set holds (zpkt.ableton_live.recipe_build.clip_placements), from DATA."""
     return _stopping(rb.clip_placements, arr, clips, cands, DATA)
 
 
@@ -171,7 +171,7 @@ def add_at_end(L: Any, track: str, device: str, values: dict[str, Any]) -> str:
 
 
 def apply_mix(L: Any, arr: dict, chans: list[dict]) -> None:
-    """Mix 1 and the kept choices on the mix set (zpkt.live.recipe_build.apply_mix)."""
+    """Mix 1 and the kept choices on the mix set (zpkt.ableton_live.recipe_build.apply_mix)."""
     _stopping(rb.apply_mix, L, arr, chans, DATA, DEVICES)
     print("mix applied", flush=True)
 

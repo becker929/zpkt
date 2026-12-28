@@ -1,6 +1,6 @@
 # Practice brief
 
-You practise a verified recipe in Ableton Live 12 Suite through zpkt `hands`. You make two versions:
+You practise a verified recipe in Ableton Live 12 Suite through zpkt `zpkt ableton_live`. You make two versions:
 
 - **Version A** is faithful to the tutorial.
 - **Version B** applies its method to new material, when `recipe.json` says the technique generalises.
@@ -57,8 +57,8 @@ These carry over unchanged. Anthony set them after a chained run left a prompt o
 - **No offline DSP stands in for Live.** Every sound comes from a Live device. Offline code only measures.
 - **Run things through the launcher.**
   - Every script: `$S/run NAME.py`.
-  - The hands CLI: `$S/run --hands live ...`.
-  - Your own helpers: `$S/run W/practice/tools/x.py` (numpy), or `$S/run --in hands W/practice/tools/x.py`.
+  - The zpkt.ableton_live CLI: `$S/run --cli ...`.
+  - Your own helpers: `$S/run W/practice/tools/x.py` (numpy), or `$S/run --in zpkt W/practice/tools/x.py`.
   - Never `uv run --project` without `--no-sync`: it would build venvs on a nearly full disk.
 - **No outer timeouts.** A timeout outside a GUI script leaves osascript running
   (`reference/recovery.md#orphaned-osascript`).
@@ -148,11 +148,11 @@ On any incident, follow `reference/recovery.md` and log it with
     - Do not re-verify.
 11. **Report.** Write `W/practice/PRACTICE-REPORT.md` with these sections:
     1. what was built (tracks, arrangement, renders, files);
-    2. recipe steps (each step's status, time and the hands/LOM calls used);
+    2. recipe steps (each step's status, time and the zpkt.ableton_live/LOM calls used);
     3. measured results for A and B (raw and MP3);
     4. how faithful A is (exact, substituted, restructured, not reproduced);
     5. Version B's choices and why (rules, grid, doubtful hits);
-    6. friction and hands gaps;
+    6. friction and zpkt.ableton_live gaps;
     7. recommendations, including proposed lessons;
     8. the verifier (its passes, confirmed issues and fixes).
 

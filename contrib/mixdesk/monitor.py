@@ -14,8 +14,8 @@ import json
 import sys
 from pathlib import Path
 
-from zpkt.live import monitor_tracks as tracks
-from zpkt.live.transport import LiveClient, McpTransport
+from zpkt.ableton_live import monitor_tracks as tracks
+from zpkt.ableton_live.transport import LiveClient, McpTransport
 
 HERE = Path(__file__).resolve().parent
 CFG = json.loads((HERE / "sources.json").read_text())
@@ -33,7 +33,7 @@ def wanted() -> dict[str, tuple[Path, float]]:
 
 def ensure(live: McpTransport | None = None, log=print, want: dict[str, tuple[Path, float]] | None = None) -> None:
     """Add the monitor tracks that are missing. `want` ({name: (wav, beat)}) defaults to sources.json's; the
-    recipe passes its own, so a rebuilt set gets the tracks the recipe was written with. The work is zpkt.live's."""
+    recipe passes its own, so a rebuilt set gets the tracks the recipe was written with. The work is zpkt.ableton_live's."""
     try:
         tracks.ensure(live or LiveClient.via_app("cli"), want or wanted(), log)
     except FileNotFoundError as exc:

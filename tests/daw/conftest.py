@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from zpkt.live import config
+from zpkt.ableton_live import config
 
 
 @pytest.fixture(autouse=True)

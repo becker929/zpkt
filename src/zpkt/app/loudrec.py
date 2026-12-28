@@ -1,13 +1,13 @@
 """The loudness meters, recorded: while Live plays, every track's loudness goes into the audio log bar by bar, so an
 agent knows how loud anything that has played is without a bounce.
 
-The meters (zpkt.live.loudness; contrib/mixdesk/loudness.py puts one last on every track, return and Main) send a
+The meters (zpkt.ableton_live.loudness; contrib/mixdesk/loudness.py puts one last on every track, return and Main) send a
 reading ten times a second: the slot of the track it is on, the song time, whether Live plays, the K-weighted RMS
 of each channel over 100 ms and the peak. `take` keeps the readings that came while Live played, per track, a bar
 at a time; a bar is whole once a reading of a later bar comes (or of an earlier one: the loop went round), and is
 kept when it has most of its blocks (a bar that playback started or stopped in, or jumped out of, is dropped).
 
-`tick` (every TICK_S while readings come) reads every track's fingerprint (zpkt.live.soundstate: one call, about
+`tick` (every TICK_S while readings come) reads every track's fingerprint (zpkt.ableton_live.soundstate: one call, about
 40 ms in Live) and writes the whole bars to the log under it, when the fingerprint is the one the previous tick
 read: a bar heard across a change belongs to no one sound and is dropped. A meter is before the track's fader, so
 each block is scaled by the fader's gain (a muted track is silence; a track whose fader is automated is not
@@ -24,7 +24,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from zpkt.live import loudness, soundstate
+from zpkt.ableton_live import loudness, soundstate
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk

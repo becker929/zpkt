@@ -28,7 +28,7 @@ The front set has unsaved changes.
   loop-brace changes skip the undo history.
 - **Why it matters.** Opening or creating another set raises "Save changes?". Meanwhile LOM keeps acting
   on the old set.
-- **Run 1.** A `hands plan` render on the HW002 probe set set the loop brace and never saved, so the
+- **Run 1.** A `zpkt ableton_live plan` render on the HW002 probe set set the loop brace and never saved, so the
   practice stopped at preflight.
 - **Fix, if not ours.** Stop and report. The orchestrator decides. Run 1's fix, approved for an agent-owned
   probe set:
@@ -59,7 +59,7 @@ Live's audio engine has stalled.
   3. quit Live;
   4. relaunch it with `open -a "Ableton Live 12 Suite"`. It comes up on Untitled in about 6 s.
 
-  Use `hands.live.session.restart` only when the front set is clean, or is `SET` already saved. It saves
+  Use `zpkt.ableton_live.session.restart` only when the front set is clean, or is `SET` already saved. It saves
   whatever set from `sets_dir` is in front, dirty or not, which would overwrite a set we don't own. If a
   set that is not ours is dirty, stop and ask.
 - **Re-check after the restart.** Run `$S/run preflight.py --stage practice`. Once the run's own set is in
@@ -121,7 +121,7 @@ The export landed somewhere other than the path asked for.
 Live's own alerts have no name or text that accessibility can read.
 
 - **Detect.** `preflight.py` and `live_step.py` report an `AXDialog` whose name is empty.
-  `$S/run --hands live modals` (reap_modals) skips such dialogs.
+  `$S/run --zpkt ableton_live modals` (reap_modals) skips such dialogs.
 - **Fix.**
   1. Take a screenshot of Live's window first, and read the dialog.
   2. Run `$S/run live_step.py dialog`. It lists each button's index, position and size; match them to the
@@ -138,8 +138,8 @@ Live's own alerts have no name or text that accessibility can read.
 A named dialog was left open: the Export dialog or a Save panel.
 
 - **Fix.**
-  1. Run `$S/run --hands live modals` to see it.
-  2. If the dialog is from this run's own interrupted export, `hands.live.ui.close_dialogs()` cancels the
+  1. Run `$S/run --zpkt ableton_live modals` to see it.
+  2. If the dialog is from this run's own interrupted export, `zpkt.ableton_live.ui.close_dialogs()` cancels the
      Save panel and the Export dialog. Otherwise read it from a screenshot first.
 
 ## orphaned-osascript
@@ -151,7 +151,7 @@ An `osascript` from an earlier export is still running and holds the dialog.
   running.
 - **Fix.** If its command line shows it is this run's own export script, kill that pid, then clear the
   dialogs (`dialog`). If it belongs to someone else, leave it and report.
-- **Never.** Wrap an export in an outer timeout. `hands.live.ui.osa_file` has its own 900 s timeout. The
+- **Never.** Wrap an export in an outer timeout. `zpkt.ableton_live.ui.osa_file` has its own 900 s timeout. The
   Bash tool's own timeout counts as an outer one: run `render.py` in the background or with a 600000 ms
   timeout.
 
@@ -173,7 +173,7 @@ Live is not running, or the Remote Script does not answer.
 
 - **Fix (orchestrator).**
   1. Run `lib/rig/start_headless.sh`.
-  2. Check with `$S/run --hands live ping`.
+  2. Check with `$S/run --zpkt ableton_live ping`.
   3. Re-run preflight.
 
 ## restart

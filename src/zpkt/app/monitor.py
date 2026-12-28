@@ -3,11 +3,11 @@
 Now is the mix as Live has it. The Pin is a checkpoint you set aside (a checkpoint, or the mix as the desk first saw it
 until you pin one). Hearing the Pin writes the pinned values into Live; Now comes back when you ask, or when you touch
 a control (the move then counts from where Now was). The Reference is one of the monitor tracks: audio clips that
-Live plays, soloed, with Main's desk devices bypassed (zpkt.live.monitor_tracks). The level match brings A, B and the
+Live plays, soloed, with Main's desk devices bypassed (zpkt.ableton_live.monitor_tracks). The level match brings A, B and the
 reference to one loudness (deskstate.matched_gain_db).
 
-The monitor reaches Live only through zpkt.live functions that take the app's connection. Band levels come from the
-meter (zpkt.live.meter), and dB from zpkt.audio.levels; both arrive here already read. It streams its state to the
+The monitor reaches Live only through zpkt.ableton_live functions that take the app's connection. Band levels come from the
+meter (zpkt.ableton_live.meter), and dB from zpkt.audio.levels; both arrive here already read. It streams its state to the
 clients as {"t": "hear", ...}.
 """
 
@@ -20,10 +20,10 @@ from typing import TYPE_CHECKING, Any
 
 import soundfile as sf
 
+from zpkt.ableton_live import monitor_tracks
 from zpkt.app import deskstate as D
 from zpkt.app import history
 from zpkt.app import protocol as P
-from zpkt.live import monitor_tracks
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk

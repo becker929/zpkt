@@ -8,8 +8,8 @@ import soundfile as sf
 
 from tests.app.conftest import wait_for
 from tests.app.test_web import first_control
+from zpkt.ableton_live import state as S
 from zpkt.app.bus import Command
-from zpkt.live import state as S
 
 
 def live_value(rig, key):
@@ -29,7 +29,9 @@ def test_changed_counts_from_where_the_desk_first_saw_the_mix_until_a_pin_is_set
     assert rig.desk.monitor.changed() == [key]
     assert rig.command("monitor.pin")[0] == 200
     assert rig.desk.monitor.changed() == []
-    assert (rig.tmp / "state" / "pin.json").exists()  # the pin is a checkpoint, so `hands live state` can read it
+    assert (
+        rig.tmp / "state" / "pin.json"
+    ).exists()  # the pin is a checkpoint, so `zpkt ableton_live state` can read it
     assert rig.get("/api/hear")[1]["pin"] == "pin"
 
 

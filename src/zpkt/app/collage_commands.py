@@ -1,6 +1,6 @@
 """Collage: sounds placed on lanes by role, the bed of a Short. The app's commands for the Song tab's Collage mode.
 
-A collage lane is an audio track inside a group track whose name starts with "Collage" (zpkt.live.collage). The
+A collage lane is an audio track inside a group track whose name starts with "Collage" (zpkt.ableton_live.collage). The
 sounds to place are the tray: `<step folder>/tray.json` (zpkt.app.projects.step_dir: the step's folder of the
 set's project, else `<sets_dir>/collage/<song>`), `{"sounds": [{"id", "name", "role", "file",
 "seconds"}]}` (other keys are let be; a file named without a folder is in the tray's folder). The page makes no sound:
@@ -19,7 +19,7 @@ every edit changes Live, Live plays, and Listen streams it.
     collage.fx {track, move, amount, character?}  an effect on the lane: one stock device, one amount (0..100)
 
 An edited clip plays a prepared file: the app cuts `source[in:out]` (seconds), reversed and faded as asked, into
-`<sets_dir>/collage/<song>/clips/<sha1>.wav` with a sidecar that says how (zpkt.live.collage.prepare), and the clip
+`<sets_dir>/collage/<song>/clips/<sha1>.wav` with a sidecar that says how (zpkt.ableton_live.collage.prepare), and the clip
 in Live is replaced by a clip of that whole file. Live has no clip fades the LOM can reach, and trimming a clip in
 Live crashed it, so nothing is ever trimmed there. A clip's gain is Live's own clip gain. An effect is a move
 (zpkt.app.collage_moves): a stock device on the lane's track, written as a batch like `live.change`'s and undone as
@@ -32,7 +32,7 @@ the clip that was there.
 
 Undo: every change is one History row, an entry of kind "collage" (zpkt.app.history) that keeps a snapshot of the
 lanes it touched from before and after (`lanes`: {"from", "to"}). Undo puts "from" back, redo "to"
-(zpkt.live.collage.restore): prepared files stay on disk, so a clip that goes back to one finds it. Moves of one
+(zpkt.ableton_live.collage.restore): prepared files stay on disk, so a clip that goes back to one finds it. Moves of one
 clip by one hand within a few seconds are one row, and so are edits of one clip, and changes of one effect on one
 lane (an entry of kind "change": its values and the device it added, as a batch's).
 """
@@ -48,12 +48,12 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from zpkt.ableton_live import chain
+from zpkt.ableton_live import collage as live_collage
+from zpkt.ableton_live.transport import LiveError
 from zpkt.app import change, collage_moves, deskstate, effects, projects
 from zpkt.app.bus import BadRequest, Bus, Command, Refused, Reply
 from zpkt.app.history import same
-from zpkt.live import chain
-from zpkt.live import collage as live_collage
-from zpkt.live.transport import LiveError
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk
@@ -69,7 +69,7 @@ SEEN_S = 60.0  # how long the lanes as last read may stand in for a read before 
 
 @contextlib.contextmanager
 def asking() -> Iterator[None]:
-    """Around a zpkt.live.collage call: a value it refuses (no such lane or clip) is the caller's 400."""
+    """Around a zpkt.ableton_live.collage call: a value it refuses (no such lane or clip) is the caller's 400."""
     try:
         yield
     except ValueError as exc:
@@ -251,7 +251,7 @@ def look(desk: Desk) -> live_collage.Collage:
 
 def seen(desk: Desk) -> live_collage.Collage:
     """The lanes as last read, when that was not long ago; else a read. An edit that finds its clip playing
-    another file than this says reads again (zpkt.live.collage.Stale)."""
+    another file than this says reads again (zpkt.ableton_live.collage.Stale)."""
     with desk.lock:
         kept = desk.collage_seen
     if kept is not None and time.monotonic() - kept[0] < SEEN_S:
@@ -535,7 +535,7 @@ def with_clip(desk: Desk, track: int, start: float, act: Any) -> Reply:
             return reply
         except live_collage.Stale:
             continue
-        except ValueError as exc:  # zpkt.live.collage's: numbers that do not fit, a track that is no lane
+        except ValueError as exc:  # zpkt.ableton_live.collage's: numbers that do not fit, a track that is no lane
             raise BadRequest(str(exc)) from None
         except Unreadable as exc:
             return UNREADABLE, {"error": str(exc)}

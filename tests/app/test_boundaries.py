@@ -1,7 +1,7 @@
-"""The architecture, checked on the source: zpkt.live and zpkt.audio are libraries that never open a connection.
+"""The architecture, checked on the source: zpkt.ableton_live and zpkt.audio are libraries that never open a connection.
 
 Only zpkt.app opens connections, and hands them in. A static AST check, so a module that sneaks one in fails here.
-Allowed: the fakes in testing/, transport.py (it is the LiveClient itself) and the audio command line. The `zpkt live`
+Allowed: the fakes in testing/, transport.py (it is the LiveClient itself) and the audio command line. The `zpkt ableton_live`
 command modules no longer construct a LiveClient: they ask cli_options.connect, which goes through the app (or, with
 --direct, builds the client its caller passed in).
 """
@@ -75,7 +75,9 @@ def test_known_debt_does_not_grow_and_is_removed_when_paid():
 
 def test_the_check_sees_what_it_looks_for(tmp_path):
     f = tmp_path / "x.py"
-    f.write_text("import socket\nfrom zpkt.live.transport import LiveClient\ns = socket.socket()\nc = LiveClient()\n")
+    f.write_text(
+        "import socket\nfrom zpkt.ableton_live.transport import LiveClient\ns = socket.socket()\nc = LiveClient()\n"
+    )
     got = violations_in(f)
     assert len(got) == 2 and "socket.socket" in got[0] and "LiveClient" in got[1]
 
@@ -114,7 +116,7 @@ def test_adapters_do_not_import_zpkt_live_to_change_it():
     """An adapter reaches Live only through the bus: it imports no module that talks to Live."""
     for p in (SRC / "app" / "adapters").glob("*.py"):
         imported = {n.module for n in ast.walk(ast.parse(p.read_text())) if isinstance(n, ast.ImportFrom) and n.module}
-        assert not [m for m in imported if m.startswith("zpkt.live")], f"{p.name} imports {imported}"
+        assert not [m for m in imported if m.startswith("zpkt.ableton_live")], f"{p.name} imports {imported}"
 
 
 ROOT = SRC.parents[1]

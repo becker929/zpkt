@@ -90,7 +90,7 @@ def after() -> None:
     state(L, arr, chans, [])  # leave the set as the recipe stands
 
 
-# ---- measuring (ears) -----------------------------------------------------------------------------------------------
+# ---- measuring (zpkt.audio) -----------------------------------------------------------------------------------------------
 
 NB = 48  # log bands, 20 Hz to 20 kHz (a third of an octave is about 1/1.44 of these)
 F0, F1 = 20.0, 20000.0

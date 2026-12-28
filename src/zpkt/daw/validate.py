@@ -225,9 +225,9 @@ def song(
     """The whole check: Main as the engine renders it against Live's own export of the set the project came
     from, and (with `stems`) every track after its fader against Live's stem of it. Live exports from the set
     itself, which is opened if it is not in front. Results go to the ledger under "song|<track>|<range>"."""
-    from zpkt.live import render as live_render
-    from zpkt.live import session
-    from zpkt.live.app_transport import via_app
+    from zpkt.ableton_live import render as live_render
+    from zpkt.ableton_live import session
+    from zpkt.ableton_live.app_transport import via_app
 
     say = log or (lambda _line: None)
     if project.data.get("edits"):

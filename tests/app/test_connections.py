@@ -8,9 +8,9 @@ import time
 import pytest
 
 from tests.app.conftest import FakeMeter, free_port, osc_spec
+from zpkt.ableton_live import state as S
+from zpkt.ableton_live.testing import FakeLive, hw002_like
 from zpkt.app.connections import LiveConnections, MeterSocket, open_connections
-from zpkt.live import state as S
-from zpkt.live.testing import FakeLive, hw002_like
 
 
 def test_connections_are_a_transport_so_zpkt_live_takes_them():

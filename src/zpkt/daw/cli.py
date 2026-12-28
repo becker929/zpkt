@@ -8,13 +8,13 @@
     zpkt daw check PROJECT         our sound against Live's: --song (Main and every stem against Live's own export),
                                    --warm (each stage of Live's again from the cache's files, as after an edit),
                                    --plugins (each hosted plug-in) or --track NAME ...
-    zpkt daw trust                 which plug-ins the engine hosts itself; `trust NAME --ours|--live|--auto`
+    zpkt daw trust                 which plug-ins the engine hosts itself; `trust NAME --ours|--ableton-live|--auto`
     zpkt daw status [PROJECT]      what is running, done and failed, with the latest lines
     zpkt daw clean [PROJECT]       delete what runs left behind (old trip folders, old references, old cache)
     zpkt daw lab PROJECT CASES     ask Live how its own devices sound, a track a case (how a device is taken over)
 
 A render or check that needs Live goes through the running zpkt app (`zpkt app`), which is the only door to Live.
-A render does not go to Live unless it is told to (`--live`): it builds from what the engine does itself and what
+A render does not go to Live unless it is told to (`--ableton-live`): it builds from what the engine does itself and what
 Live has made before, and when a stage of Live's is not in the cache it stops and names the tracks and devices.
 """
 
@@ -29,9 +29,9 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from zpkt.ableton_live import config
 from zpkt.daw import edits, importer, logbook, places, plan, runs, tidy, trust
 from zpkt.daw.model import VERSION, Project, sha
-from zpkt.live import config
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -50,7 +50,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         c.add_argument("--json", action="store_true", dest="as_json", help="print the answer as JSON")
 
     c = sub.add_parser("import", help="make a project from a Live set")
-    c.add_argument("set", help="a set's name (found as zpkt live finds it) or a path to an .als")
+    c.add_argument("set", help="a set's name (found as zpkt ableton_live finds it) or a path to an .als")
     c.add_argument("--to", help="the project's folder (default: daw/<set name> beside the set)")
     c.add_argument("--name", help="the project's name (default: the set's)")
     sub.add_parser("list", help="the projects on this rig")
@@ -60,7 +60,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c = project_command("render", "render tracks of the project to 32-bit float WAV files")
     c.add_argument("--track", action="append", help="a track to render (repeat; default Main)")
     c.add_argument("--pre", action="store_true", help="before the track's fader instead of after it")
-    c.add_argument("--live", action="store_true", help="let Live make the stages that are only Live's and not cached")
+    c.add_argument(
+        "--ableton-live", action="store_true", help="let Live make the stages that are only Live's and not cached"
+    )
     c.add_argument("--no-live", action="store_true", help="the default since 27 Dec 2026; kept so old commands run")
     c.add_argument(
         "--stay",
@@ -105,7 +107,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("name", nargs="?", help='a plug-in as the list names it, e.g. "Serum 2 (vst3)"')
     way = c.add_mutually_exclusive_group()
     way.add_argument("--ours", action="store_true", help="host it, whatever the checks say")
-    way.add_argument("--live", action="store_true", help="always send it to Live")
+    way.add_argument("--ableton-live", action="store_true", help="always send it to Live")
     way.add_argument("--auto", action="store_true", help="go by the checks again")
     c = sub.add_parser("lab", help="ask Live how its devices sound: a track a case, against the engine's own version")
     c.add_argument("project", help="a project whose set has the devices to copy")
@@ -209,7 +211,7 @@ def _plan(args: argparse.Namespace) -> int:
 
 
 def _door(args: argparse.Namespace) -> Any:
-    if not getattr(args, "live", True) or getattr(args, "no_live", False):
+    if not getattr(args, "ableton_live", True) or getattr(args, "no_live", False):
         return None  # a render stays out of Live unless told to go; a check is about Live and always goes
     from zpkt.daw import livepatch
 
@@ -227,7 +229,7 @@ def _render(args: argparse.Namespace) -> int:
         "start": args.start,
         "end": args.end,
         "rate": args.rate,
-        "live": args.live and not args.no_live,
+        "live": args.ableton_live and not args.no_live,
     }
     wanted = edits.variants(args.vary, args.variant)
     if wanted:
@@ -249,7 +251,7 @@ def _render(args: argparse.Namespace) -> int:
             done = render.run([] if forks else targets, stage=stage, extra=[fp for fp in made.values() if fp])
         except NeedsLive as exc:
             run.log(
-                f"{len(exc.jobs)} stages are only Live's and not in the cache (--live sends them, with the app up):"
+                f"{len(exc.jobs)} stages are only Live's and not in the cache (--ableton-live sends them, with the app up):"
             )
             for job in exc.jobs:
                 on_track = {d["index"]: d["tag"] for d in project.track(job["track_name"])["devices"]}
@@ -341,7 +343,7 @@ def _check(args: argparse.Namespace) -> int:
 
 
 def _trust(args: argparse.Namespace) -> int:
-    if args.name and (args.ours or args.live or args.auto):
+    if args.name and (args.ours or args.ableton_live or args.auto):
         trust.set_override(args.name, None if args.auto else bool(args.ours))
     for name, row in sorted(trust.load().items()):
         who = "ours" if row.get("ours") else "Live"

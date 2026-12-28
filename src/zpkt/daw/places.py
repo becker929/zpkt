@@ -133,7 +133,7 @@ def versions(project: Project) -> dict[str, str]:
     """What made the cache's audio and could change under it: Live, and each plug-in the project's tracks carry."""
     import plistlib
 
-    from zpkt.live import config
+    from zpkt.ableton_live import config
 
     def version(bundle: Path) -> str:
         plist = bundle / "Contents" / "Info.plist"

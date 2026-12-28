@@ -25,10 +25,10 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+from zpkt.ableton_live import collage as live_collage
 from zpkt.app import change
 from zpkt.app.change import Batch, Step, StepFailed
 from zpkt.audio import takes
-from zpkt.live import collage as live_collage
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk
@@ -148,7 +148,7 @@ def source_span(c: dict[str, Any]) -> tuple[float, float]:
 
 def warped_bpm(c: dict[str, Any]) -> float | None:
     """The tempo a warped clip takes its sound to have: beats over seconds from its first marker to the one at
-    the end of its file (or the next one), as zpkt.live.inlive.collage.clip_bpm reads it. None: unwarped."""
+    the end of its file (or the next one), as zpkt.ableton_live.inlive.collage.clip_bpm reads it. None: unwarped."""
     m = c["markers"]
     if not c["warping"] or len(m) < 2:
         return None
@@ -220,8 +220,8 @@ def check(desk: Desk, s: Step) -> str | None:
 
 
 def _bounce(desk: Desk, track: str, start: float, length: float, label: str) -> Any:
+    from zpkt.ableton_live import bounce as live_bounce
     from zpkt.app import bounce_commands
-    from zpkt.live import bounce as live_bounce
 
     was = str(desk.monitor.message()["hearing"])
     found = live_bounce.facts(desk.conn, stop_playing=True)

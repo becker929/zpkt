@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from zpkt.ableton_live.app_transport import APP_DOWN, AppTransport, configured_via
+from zpkt.ableton_live.transport import LiveClient, LiveError
 from zpkt.app import client as client_module
 from zpkt.app.client import AppClient, AppDown
-from zpkt.live.app_transport import APP_DOWN, AppTransport, configured_via
-from zpkt.live.transport import LiveClient, LiveError
 
 
 @pytest.fixture()
@@ -22,11 +22,11 @@ def app_env(api, monkeypatch):
 
 
 def test_the_client_has_no_live_code():
-    """zpkt.app.client imports the standard library and the token module, and nothing from zpkt.live."""
+    """zpkt.app.client imports the standard library and the token module, and nothing from zpkt.ableton_live."""
     tree = ast.parse(Path(client_module.__file__).read_text())
     modules = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
     modules |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-    assert not [m for m in modules if m.startswith("zpkt.live")], modules
+    assert not [m for m in modules if m.startswith("zpkt.ableton_live")], modules
 
 
 def test_up_and_the_command_list(app_env):

@@ -17,7 +17,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from zpkt.live import config
+from zpkt.ableton_live import config
 
 PASSING = ("exact", "inaudible", "same sound")
 ORDER = ("exact", "inaudible", "same sound", "close", "differs")

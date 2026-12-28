@@ -1,7 +1,7 @@
 """Watching the armed page in Live: the app tells the Remote Script what to watch, and Live's changes come back.
 
 The pager used its own listeners in Live to report a value that moved. The Remote Script now has one generic watch
-(zpkt.live.watch): the app registers the current page's state keys, and each change is pushed back on the app's one
+(zpkt.ableton_live.watch): the app registers the current page's state keys, and each change is pushed back on the app's one
 connection. This service owns that: it registers a page's keys, re-registers when the connection was remade (the watches
 live as long as the connection), and gives each change to a callback as (state key, raw value) from `serve`'s thread.
 
@@ -16,8 +16,8 @@ import threading
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from zpkt.ableton_live import watch
 from zpkt.app.connections import LiveConnections
-from zpkt.live import watch
 
 log = logging.getLogger(__name__)
 

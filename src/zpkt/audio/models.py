@@ -1,4 +1,4 @@
-"""Dataclasses for the ears AudioProfile and all sub-feature types."""
+"""Dataclasses for the zpkt.audio AudioProfile and all sub-feature types."""
 
 from __future__ import annotations
 

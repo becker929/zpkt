@@ -29,7 +29,7 @@
   const pct = v => `${v.toFixed(4)}%`;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const r6 = v => Math.round(v * 1e6) / 1e6;
-  const MIN_S = 0.02;  // the shortest region, seconds (zpkt.live.collage.MIN_SECONDS)
+  const MIN_S = 0.02;  // the shortest region, seconds (zpkt.ableton_live.collage.MIN_SECONDS)
   const DB = [-70, 24];
   const SNAPS = [["auto", "Auto"], ["bar", "1 bar"], ["beat", "1 beat"], ["16th", "1/16"], ["free", "Free"]];
   const GEARS = ["snap", "16th", "fine", "fast"];
@@ -76,7 +76,7 @@
   }
   function gearLabel(g) { return g === "snap" ? snapTitle() : GEAR_LBL[g]; }
 
-  // ---- what a region plays: its fades, its crossfades (as zpkt.live.lane._overlaps), and its gain ---------------
+  // ---- what a region plays: its fades, its crossfades (as zpkt.ableton_live.lane._overlaps), and its gain ---------------
   function overlaps() {
     const rs = [...N.regions].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
     const xf = new Map(rs.map(r => [r.id, {in: null, out: null}]));
@@ -195,7 +195,7 @@
     }
     return `<path class="nt" d="${d}"/>`;
   }
-  function cutNotes(ns, a, b) {  // the notes starting in beats [a, b), from a, cut at b (zpkt.live.lane.notes_between)
+  function cutNotes(ns, a, b) {  // the notes starting in beats [a, b), from a, cut at b (zpkt.ableton_live.lane.notes_between)
     return (ns || []).filter(n => n[1] >= a - 1e-6 && n[1] < b - 1e-6).map(n => [n[0], Math.max(0, n[1] - a), Math.min(n[2], b - n[1]), n[3], n[4]]);
   }
   function line(r, cols, xf) {  // the gain and fades as one line, as the clip plays them

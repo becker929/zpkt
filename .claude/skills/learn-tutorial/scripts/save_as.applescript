@@ -1,5 +1,5 @@
 -- save_as.applescript DIR NAME
--- File > Save Live Set As..., then the native Save panel the way hands' export_audio.applescript
+-- File > Save Live Set As..., then the native Save panel the way zpkt.ableton_live's export_audio.applescript
 -- drives it: Go-to-folder (Cmd+Shift+G), the name set through accessibility (no cliclick, so the
 -- pointer never moves), then AXPress on Save. Never presses Replace: if a sheet appears it reports
 -- SHEET_OPEN and leaves it for a screenshot. Returns PRESSED_SAVE, NO_SAVE_PANEL, NAME_NOT_SET:<v>,

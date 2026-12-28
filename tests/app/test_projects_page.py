@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from zpkt.live import config
+from zpkt.ableton_live import config
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 

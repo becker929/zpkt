@@ -88,7 +88,7 @@ def browser():
 
 
 def test_the_song_tab_shows_lives_tracks_and_regions_under_the_ruler(browser, rig):
-    from zpkt.live.testing.lom import CuePoint
+    from zpkt.ableton_live.testing.lom import CuePoint
 
     song = rig.live.song
     song._cue_points += [CuePoint(0.0, "Build", parent=song), CuePoint(64.0, "Drop", parent=song)]

@@ -15,8 +15,8 @@ import pytest
 
 from tests.app.conftest import osc_spec, wait_for
 from tests.app.test_desk_touch import GAIN, RATIO, VOL, centre, ctl, drag, open_lead, place, settled, shown
+from zpkt.ableton_live import meter
 from zpkt.app.bus import Command
-from zpkt.live import meter
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 
@@ -188,7 +188,7 @@ def test_history_back_is_one_undoable_step_and_refuses_a_step_that_is_gone(rig):
 
 def fake_meter_tool(rig, monkeypatch, fail: str = ""):
     """The desk's real meter tool, with the one step that needs Live's browser stood in for."""
-    from zpkt.live.testing import devices
+    from zpkt.ableton_live.testing import devices
 
     tool = rig.desk.meter_tool()
 

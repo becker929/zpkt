@@ -1,11 +1,11 @@
 """Bounce HW002's loops from Live: one Main export per solo state, to DATA/raw/stems.
 
 Each state solos one or more tracks, so the file is what the set plays when only they sound: through their own
-devices, their group's devices and Main. Run from hands' environment, one state at a time or all:
+devices, their group's devices and Main. Run from zpkt.ableton_live' environment, one state at a time or all:
 
     uv run python contrib/arranger/bounce.py [state ...]
 
-Exports go through zpkt.live.ops (menu clicks and accessibility, no keystrokes: a macOS
+Exports go through zpkt.ableton_live.ops (menu clicks and accessibility, no keystrokes: a macOS
 permission prompt on screen takes every key). Stops at the first surprise.
 """
 

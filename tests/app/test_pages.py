@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import queue
 
+from zpkt.ableton_live import page as P
 from zpkt.app import pages
 from zpkt.app.bus import Command
-from zpkt.live import page as P
 
 SPEC = {
     "title": "Kick sub and knock",

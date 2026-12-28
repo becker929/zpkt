@@ -5,7 +5,7 @@ that corpus, one measure at a time: its value, where the corpus sits (median, 10
 how many corpus standard deviations away it is. With the DCLAP model it also reports the embedding's
 similarity to the corpus centre and the nearest tracks.
 
-The corpus is yours: no audio or measurements ship with ears. Loudness, peak and spectra need no corpus.
+The corpus is yours: no audio or measurements ship with zpkt.audio. Loudness, peak and spectra need no corpus.
 
 Version 2 (zpkt#224) keeps, besides the analyzer's spectral scalars, the calibrated meters' craft measures
 (`craft`: loudness, true peak, PLR, block crest, DC, stereo by band, mid bite, crush) and the rhythm meter's
@@ -254,7 +254,7 @@ def save(corpus: dict[str, Any], path: Path) -> Path:
 def load(path: Path | None = None) -> dict[str, Any]:
     path = Path(path).expanduser() if path else default_path()
     if not path.is_file():
-        raise FileNotFoundError(f"no corpus at {path}: build one with `ears corpus build FOLDER`")
+        raise FileNotFoundError(f"no corpus at {path}: build one with `zpkt audio corpus build FOLDER`")
     corpus = json.loads(path.read_text())
     if corpus.get("version") != VERSION:
         raise ValueError(f"{path}: corpus version {corpus.get('version')!r}, this ears reads {VERSION}; rebuild it")

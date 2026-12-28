@@ -14,8 +14,8 @@ import pytest
 import soundfile as sf
 
 from tests.app.conftest import wait_for
-from zpkt.live import config
-from zpkt.live.testing.sets import add_collage, others_play_instruments
+from zpkt.ableton_live import config
+from zpkt.ableton_live.testing.sets import add_collage, others_play_instruments
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 
@@ -414,7 +414,7 @@ def test_split_copy_and_reverse_are_keys_and_a_second_tap_opens_the_sheet(browse
 
 
 def test_the_effects_part_sets_the_lanes_moves_and_gives_a_clip_a_lane_of_its_own(browser, coll, monkeypatch):
-    from zpkt.live import chain
+    from zpkt.ableton_live import chain
 
     monkeypatch.setattr(chain.time, "sleep", lambda s: None)
     pg = open_sheet(browser, coll)

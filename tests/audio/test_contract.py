@@ -1,4 +1,4 @@
-"""ears' output must match lib/contracts/audio-profile.schema.json."""
+"""zpkt.audio's output must match lib/contracts/audio-profile.schema.json."""
 
 from __future__ import annotations
 
@@ -13,14 +13,14 @@ import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = ROOT / "lib" / "contracts" / "audio-profile.schema.json"
-sys.path.insert(0, str(ROOT / "ears" / "scripts"))
+sys.path.insert(0, str(ROOT / "audio" / "scripts"))
 
 
 def test_committed_schema_is_current() -> None:
     import gen_schema
 
     assert json.loads(SCHEMA.read_text()) == gen_schema.build(), (
-        "stale contract: run `uv run --extra audio python ears/scripts/gen_schema.py`"
+        "stale contract: run `uv run --extra audio python audio/scripts/gen_schema.py`"
     )
 
 

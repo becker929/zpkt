@@ -15,7 +15,7 @@ The spec is JSON; times are beats from the render's first sample (practice bar 1
    "floors": [{"name": "crackle", "band": "8000-"}],
    "delivery": {"lufs": -15.0, "lufs_tol": 1.0, "true_peak_max": -1.0}}
 
-Checks: loudness (BS.1770 integrated, 8x true peak, from ears/mlab), sample peak, clipping, the
+Checks: loudness (BS.1770 integrated, 8x true peak, from zpkt.audio/mlab), sample peak, clipping, the
 longest stretch under -60 dBFS, per-section LUFS, duration; every planned event found within tol_ms
 (the detector's own error on a "reference" list is reported as its bias); extra onsets in each
 event band (an extra whose level matches the same loop position in the explain_from bars belongs

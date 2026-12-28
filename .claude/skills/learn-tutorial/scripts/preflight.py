@@ -101,7 +101,7 @@ def orphans() -> None:
 
 
 def audio_log(minutes: float) -> None:
-    from zpkt.live import config
+    from zpkt.ableton_live import config
 
     log = config.rig().live_log
     if not log or not log.exists():
@@ -124,8 +124,8 @@ def audio_log(minutes: float) -> None:
 
 
 def live(a) -> None:
-    from zpkt.live import session, ui
-    from zpkt.live.transport import LiveClient, LiveError
+    from zpkt.ableton_live import session, ui
+    from zpkt.ableton_live.transport import LiveClient, LiveError
 
     if subprocess.run(["pgrep", "-x", "Live"], capture_output=True).returncode:
         report("STOP", "Live", "not running; start it (lib/rig/start_headless.sh) and rerun", "live-down")

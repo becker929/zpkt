@@ -86,7 +86,7 @@ def test_setting_the_loop_reports_where_it_is(rig):
 
 
 def test_a_step_that_grows_after_it_was_streamed_is_whole_in_the_change_stream(tmp_path):
-    from zpkt.live import changes
+    from zpkt.ableton_live import changes
 
     now = [1000.0]
     stream = changes.Stream(tmp_path / "set.jsonl")
@@ -168,7 +168,7 @@ def test_going_back_tells_the_page_where_the_controls_go_before_live_is_written(
 
 
 def test_turning_the_spectrum_on_is_one_undoable_move_and_an_agent_may_not(rig, monkeypatch):
-    from zpkt.live.testing import devices
+    from zpkt.ableton_live.testing import devices
 
     tool = rig.desk.meter_tool()
     assert tool.NAME == "zpkt desk meter" and not tool.present(rig.conn) and rig.state()["meter"] is False

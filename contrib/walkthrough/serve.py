@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlparse
 def _zpkt_home() -> Path:
     """The folder that holds the rig's sets (zpkt's rig.toml), ~/Music/zpkt when zpkt cannot be imported."""
     try:
-        from zpkt.live import config
+        from zpkt.ableton_live import config
 
         return config.rig().sets_dir.parent
     except Exception:  # run outside zpkt's environment

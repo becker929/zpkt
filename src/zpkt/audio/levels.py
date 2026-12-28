@@ -1,4 +1,4 @@
-"""Band levels as dB: the one conversion from the meter's RMS values (zpkt.live.meter) to what the Hear bar draws."""
+"""Band levels as dB: the one conversion from the meter's RMS values (zpkt.ableton_live.meter) to what the Hear bar draws."""
 
 from __future__ import annotations
 
@@ -18,5 +18,5 @@ def rms_to_db(levels: Sequence[float]) -> list[float]:
 
 
 def band_centers() -> list[float]:
-    """The centre frequency of each band, in Hz. The meter (zpkt.live.meter) uses the same bands."""
+    """The centre frequency of each band, in Hz. The meter (zpkt.ableton_live.meter) uses the same bands."""
     return [BASE_HZ * RATIO**k for k in range(BAND_COUNT)]

@@ -11,9 +11,9 @@ from __future__ import annotations
 import pytest
 
 from tests.app.conftest import wait_for
+from zpkt.ableton_live import steps
 from zpkt.app import steps_minilab
 from zpkt.app.bus import Command
-from zpkt.live import steps
 
 KICK, RIM, SNARE, HAT, OPEN = 36, 37, 38, 42, 46
 SPAN = {"track": "Drums", "bar": 5, "bars": 1}
@@ -298,7 +298,7 @@ def test_knobs_1_to_3_set_the_velocity_length_and_swing_of_the_focus_and_knob_4_
     assert not [e for e in rig.desk.history.entries if e.get("key") == key]
     press(rig, 6)  # a new step gets those values
     assert wait_for(lambda: focus_of(rig)["steps"][6] == 77)
-    assert [n for n in notes(rig) if n[3] == 77]  # in Live's clip (where swing puts it is zpkt.live.steps' own)
+    assert [n for n in notes(rig) if n[3] == 77]  # in Live's clip (where swing puts it is zpkt.ableton_live.steps' own)
     k4 = rig.state()["values"]["0:k4"]["key"]
     knobs[3].receive(127)
     assert wait_for(lambda: rig.state()["values"]["0:k4"]["n"] == pytest.approx(1.0)) and k4

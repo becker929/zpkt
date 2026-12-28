@@ -10,8 +10,8 @@ revert to a checkpoint is one entry too, so it can be undone, and so is going ba
 "Changed" counts against the base: the mix as it was at the last checkpoint saved or gone back to (`base`,
 `base_name`, `changed`). Right after a save or a go back it is zero.
 
-A checkpoint is the whole mix (zpkt.live.state: every fader, send, mute and device value of the set), saved as
-<sets_dir>/state/<set>/<name>.json, so `hands live state put NAME` and `diff NAME` work on it as well. Every state
+A checkpoint is the whole mix (zpkt.ableton_live.state: every fader, send, mute and device value of the set), saved as
+<sets_dir>/state/<set>/<name>.json, so `zpkt ableton_live state put NAME` and `diff NAME` work on it as well. Every state
 file there is a checkpoint here, including ones made outside the desk (B, the recipe; working-0854). Keys are the
 state's keys ("Hats bus/desk EQ/1 Gain A", "Kick bus/volume"), which is what the pager reports for each control.
 
@@ -22,8 +22,8 @@ the field) is "you"; it is read and written back as it is.
 The history itself is kept in history_dir()/<set>.json, so it outlives a server restart.
 
 Moves made through the app's command bus (`record`) are entries too, and carry the bus's "who" (any of
-zpkt.live.changes.WHO) and an optional "group": moves made together by one ask share a group and are one entry, so they
-undo as one. Every settled entry also goes to the set's change stream (zpkt.live.changes.Stream) as one Change per
+zpkt.ableton_live.changes.WHO) and an optional "group": moves made together by one ask share a group and are one entry, so they
+undo as one. Every settled entry also goes to the set's change stream (zpkt.ableton_live.changes.Stream) as one Change per
 control, with the entry's group (or "gesture-<id>"), so "what did the agent touch" reads one file.
 
 A batch of changes made as one ask (the command `live.change`, zpkt.app.change) is one entry of kind "change". It
@@ -55,7 +55,7 @@ such an entry (`back`) carries the spans, so it too undoes as one.
 A change to the collage (zpkt.app.collage_commands: a clip placed, moved, edited, split, copied or deleted) is one
 entry of kind "collage": what was done ("add", "move", "edit", "split", "duplicate", "delete"), the row's words ("Moved Synths clip to bar 9.2"), how many times
 ("count"), and "lanes": {"from": [...], "to": [...]}, a snapshot of each lane it touched before and after
-(zpkt.live.collage.snapshot). Undo makes the lanes hold "from" again, redo "to"; the history only keeps them, and
+(zpkt.ableton_live.collage.snapshot). Undo makes the lanes hold "from" again, redo "to"; the history only keeps them, and
 zpkt.app.collage_commands writes them into Live (`swap`). Moves of one clip by one hand within STEPS_RUN_S of each
 other are one entry, and so are edits of one clip. An effect on a lane (`collage.fx`) is an entry of kind "change"
 with "run": ["fx", lane, move]; such batches by one hand within STEPS_RUN_S join too (`change_run`). Going back to before such an entry carries the lanes too.
@@ -77,10 +77,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from zpkt.ableton_live import changes as live_changes
+from zpkt.ableton_live import config
+from zpkt.ableton_live import state as live_state
 from zpkt.app import protocol
-from zpkt.live import changes as live_changes
-from zpkt.live import config
-from zpkt.live import state as live_state
 
 COALESCE_S = 2.0  # an entry not touched for this long is settled: it goes to the change stream
 SAME_CONTROL_S = 30.0  # the same control changed again by the same person within this long: the same step
@@ -237,8 +237,8 @@ class History:
         clock: Callable[[], float] = time.time,
         changes: live_changes.Stream | None = None,
     ) -> None:
-        """`directory` holds <set>.json (default history_dir()); `checkpoints` the set's hands states (default
-        zpkt.live.state.folder(set_name)); `clock` gives seconds (tests pass their own); `changes` is the set's change
+        """`directory` holds <set>.json (default history_dir()); `checkpoints` the set's zpkt.ableton_live states (default
+        zpkt.ableton_live.state.folder(set_name)); `clock` gives seconds (tests pass their own); `changes` is the set's change
         stream (None: no stream is written)."""
         self.clock = clock
         self.changes = changes
@@ -1124,7 +1124,7 @@ class History:
                         if d["name"] in main_saved and "Device On" in d["params"]:
                             on = main_saved[d["name"]]
                             d["params"]["Device On"] = live_state.ShownRaw.of("On" if on else "Off", on)
-            # hands' State does not list a checkpoint's "name" and "made_by"; its readers keep unknown keys
+            # zpkt.ableton_live's State does not list a checkpoint's "name" and "made_by"; its readers keep unknown keys
             marked: Any = {**full, "name": name, "made_by": "mixdesk"}
             live_state.save(marked, self.folder() / f"{name}.json", self.set_name)
             e = self._push({"k": "checkpoint", "name": name, "moves": [], "who": who}, keep_redo=True)

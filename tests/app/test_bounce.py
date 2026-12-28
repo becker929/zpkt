@@ -12,10 +12,10 @@ import soundfile as sf
 
 from tests.app.test_monitor import live_value, move
 from tests.app.test_web import first_control
+from zpkt.ableton_live import render
 from zpkt.app import bounce_commands
 from zpkt.app.ask import mcp, tools
 from zpkt.app.bus import Command
-from zpkt.live import render
 
 SR = 44100
 BAR_S = 1.5  # a bar of four beats at 160
@@ -226,7 +226,7 @@ def test_a_wrong_file_is_refused_with_its_reason_and_the_loop_comes_back(rig, ex
 def test_a_disk_too_full_refuses_the_bounce_before_live_exports(rig, exports, monkeypatch):
     import shutil
 
-    from zpkt.live import sweep
+    from zpkt.ableton_live import sweep
 
     usage = shutil.disk_usage("/")
     monkeypatch.setattr(sweep.shutil, "disk_usage", lambda p: usage._replace(free=100 * 2**20))

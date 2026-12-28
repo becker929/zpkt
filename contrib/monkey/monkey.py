@@ -108,7 +108,7 @@ def app_state() -> dict[str, Any] | None:
 
 
 def agent_running() -> bool:
-    from zpkt.live import config
+    from zpkt.ableton_live import config
 
     sessions = sorted((config.rig().ask_dir / "sessions").glob("*.jsonl"), key=lambda p: p.stat().st_mtime)
     if not sessions:

@@ -113,7 +113,7 @@ export default {
       parts.loud.el,
     );
 
-    // the ears, once the engine has a context (the gate's tap)
+    // the zpkt.audio, once the engine has a context (the gate's tap)
     ctx.own(
       ctx.engine.onReady((engine) => {
         if (rt.dead || rt.taps) return;

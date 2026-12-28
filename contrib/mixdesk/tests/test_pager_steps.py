@@ -16,9 +16,9 @@ from pathlib import Path
 import pytest
 
 import pagercore as C
-from zpkt.live import desk_pager
-from zpkt.live import steps as live_steps
-from zpkt.live.testing import FakeLive, MiniLab_3, hw002_like, lom
+from zpkt.ableton_live import desk_pager
+from zpkt.ableton_live import steps as live_steps
+from zpkt.ableton_live.testing import FakeLive, MiniLab_3, hw002_like, lom
 
 MIXDESK = Path(__file__).resolve().parents[1]
 KICK_VOLUME = 0.85  # hw002_like's Kick bus

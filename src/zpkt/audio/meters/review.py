@@ -1,7 +1,7 @@
 """One-shot premaster review: premaster checklist + measurement sheet + delivery
 + reference comparison + a plain-language feedback list.
 
-    python3 -m mlab review audio/inbox/<premaster>.wav [--refs audio/refs] [--bpm 160]
+    zpkt audio review audio/inbox/<premaster>.wav [--refs audio/refs] [--bpm 160]
 
 Writes reports/review-<name>.md and .json. Feedback rules are deliberately simple
 and each one names the number it rests on, so Anthony can argue with it.

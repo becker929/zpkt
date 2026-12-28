@@ -8,7 +8,7 @@ zpkt is a Python package for making techno in Ableton Live 12 on a Mac. An agent
 measures the render. A person decides by ear. There are three parts:
 
 - `zpkt.app` is the one door to Live. It queues, locks and records every change.
-- `zpkt.live` drives Live: run code against the open set, set knobs, export audio.
+- `zpkt.ableton_live` drives Live: run code against the open set, set knobs, export audio.
 - `zpkt.audio` measures a render: loudness, true peak, dynamics, spectra.
 
 ## Five commands
@@ -16,16 +16,16 @@ measures the render. A person decides by ear. There are three parts:
 Run them from the repo root with `uv run`.
 
 1. `zpkt app` starts the app. Leave it running in its own terminal. Changes to Live need it.
-2. `zpkt live check` says which set is in front and whether a dialog is open. Run it before you act.
-3. `zpkt live exec "result = song.tempo"` runs Python against Live's object model. Keep each call short.
-4. `zpkt live export take.wav --start 8 --length 32` renders 32 beats from beat 8 through Live's Export dialog.
+2. `zpkt ableton_live check` says which set is in front and whether a dialog is open. Run it before you act.
+3. `zpkt ableton_live exec "result = song.tempo"` runs Python against Live's object model. Keep each call short.
+4. `zpkt ableton_live export take.wav --start 8 --length 32` renders 32 beats from beat 8 through Live's Export dialog.
 5. `zpkt audio measure take.wav` measures the file. Add `--json` for data. Add `--bars` for the tempo, where bar 1 starts, each bar's level in four bands and broadband, and
    the sections: boundaries (a 2-bar step of 2.5 dB or more, `--min-jump` to change it), graded builds, and whether
    the boundaries fall on 8-bar phrases (a permutation p-value). `--bpm` and `--anchor` set the grid by hand.
 
-`zpkt live ping` tests the connection. Reads and `ping` work without the app.
+`zpkt ableton_live ping` tests the connection. Reads and `ping` work without the app.
 
-If `ZPKT_AGENT=1` is set, you are an agent: you may read and make pages (`zpkt page make`), and the `zpkt live`
+If `ZPKT_AGENT=1` is set, you are an agent: you may read and make pages (`zpkt page make`), and the `zpkt ableton_live`
 commands that change Live refuse you. To change values or devices, send the app one batch (`live.change`, the
 `change_live` tool in Ask: `src/zpkt/app/README.md`, "A batch of changes"). To remove a device, make a track or run
 code in Live, propose the batch (`propose_live` in Ask): your user taps "Do it" in the chat and the app runs it.
@@ -68,10 +68,10 @@ tracks, 512 bars, and stems of groups and returns. The songbuild docstring has e
 | Install and a first export | [getting-started.md](getting-started.md) |
 | Rules for editing this repo | [`../CLAUDE.md`](../CLAUDE.md) |
 | The app: bus, web, API, Pages and compare states | [`../src/zpkt/app/README.md`](../src/zpkt/app/README.md) |
-| Driving Live: modules, commands, settings | [`../src/zpkt/live/README.md`](../src/zpkt/live/README.md) |
+| Driving Live: modules, commands, settings | [`../src/zpkt/ableton_live/README.md`](../src/zpkt/ableton_live/README.md) |
 | What crashes Live from LOM code | [`../agent/skills/ableton-guide/SKILL.md`](../agent/skills/ableton-guide/SKILL.md) |
 | Measuring renders | [`../src/zpkt/audio/README.md`](../src/zpkt/audio/README.md) |
 
 ## A render without opening the set in Live
 
-`zpkt daw import SET`, then `zpkt daw render SET --track NAME --start 0 --end 32`: the DAW of our own renders what it can itself, in parallel and from its cache. It does not go to Live by default: a stage that is only Live's and not yet cached stops the render, which names it; `--live` lets it make the trip. `zpkt daw plan SET` says which; `src/zpkt/daw/README.md` has the rest.
+`zpkt daw import SET`, then `zpkt daw render SET --track NAME --start 0 --end 32`: the DAW of our own renders what it can itself, in parallel and from its cache. It does not go to Live by default: a stage that is only Live's and not yet cached stops the render, which names it; `--ableton-live` lets it make the trip. `zpkt daw plan SET` says which; `src/zpkt/daw/README.md` has the rest.

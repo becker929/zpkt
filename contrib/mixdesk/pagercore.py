@@ -88,14 +88,14 @@ COMPARE_STEP = 0.001  # a continuous value holds a state's value within this muc
 def compare_state(cfg, page, pad):
     """The compare state (its place in the page's list) on pad `pad` (1-8) of page `page`, or None: that pad then
     arms a page as always. A page's "compare" is {"name", "pads": {"b7": 0, "b8": 1}, "states": [{"name", "writes":
-    [[key, raw], ...]}], "targets": {key: its track, device and param}} (zpkt.live.page_layout.to_surfaces)."""
+    [[key, raw], ...]}], "targets": {key: its track, device and param}} (zpkt.ableton_live.page_layout.to_surfaces)."""
     if not 0 <= page < len(cfg["pages"]):
         return None
     return ((cfg["pages"][page].get("compare") or {}).get("pads") or {}).get(f"b{pad}")
 
 
 def holds(value, want, lo, hi, quantized):
-    """Does a control at `value` hold a state's `want`? The same rule as zpkt.live.page.holds."""
+    """Does a control at `value` hold a state's `want`? The same rule as zpkt.ableton_live.page.holds."""
     if value is None or want is None:
         return False
     gap = abs(float(value) - float(want))
@@ -127,8 +127,8 @@ def lit_state(states, read):
 STEP_PADS = 16
 STEP_BANKS = {"pad_bank_a_raw": 0, "pad_bank_b_raw": PAGE_PADS}  # the factory script's bank -> its first step pad
 STEP_KNOBS = {"k1": "velocity", "k2": "length", "k3": "swing"}  # the knobs the layer takes; the rest stay the page's
-STEP_MIN_LENGTH = 0.25  # steps: the shortest note (zpkt.live.steps.MIN_LENGTH)
-STEP_MAX_SWING = 0.75  # of a step (zpkt.live.steps.MAX_SWING)
+STEP_MIN_LENGTH = 0.25  # steps: the shortest note (zpkt.ableton_live.steps.MIN_LENGTH)
+STEP_MAX_SWING = 0.75  # of a step (zpkt.ableton_live.steps.MAX_SWING)
 STEP_KNOB_HOLD_S = 0.5  # after a hand turned a knob, the app's word about that value does not move the knob's ring
 STEP_TURN_MAX = 4  # sounds one report of the data knob steps at most (a fast spin)
 # A pad's light, as red, green and blue (0-127 each): what Live's MiniLab_3 script sends a pad (its colors.py).

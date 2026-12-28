@@ -1,9 +1,10 @@
-"""The `zpkt` command: `zpkt live ...` is `hands ...`, `zpkt audio ...` is `ears ...`; `zpkt app` starts the app.
+"""The `zpkt` command: `zpkt ableton_live ...` drives Ableton Live, `zpkt audio ...` measures renders, `zpkt app`
+starts the app.
 
-`zpkt live ping` is short for `zpkt live live ping`: hands keeps the commands that talk to the open set in a group
-of its own, also named `live`, and nobody should have to say the word twice.
+`zpkt ableton_live ping` is short for `zpkt ableton_live ableton_live ping`: the commands that talk to the open set
+are a group of their own, named `ableton_live` too, and nobody should have to say it twice.
 
-Each half is imported only when asked for, so `zpkt live` runs where only zpkt[live] is installed.
+Each half is imported only when asked for, so `zpkt ableton_live` runs where only zpkt[ableton_live] is installed.
 """
 
 from __future__ import annotations
@@ -14,21 +15,21 @@ from collections.abc import Collection, Mapping
 
 USAGE = """usage: zpkt COMMAND [ARGS]...
 
-  live    drive Ableton Live (the same commands as `hands`)
-  audio   measure renders (the same commands as `ears`; the meters also as `mlab`)
+  ableton_live  drive Ableton Live
+  audio   measure renders: profiles, the corpus and the calibrated meters
   app     the one interface: the mix desk and the /app/ shell, the only door to Live
   page    make or check a page of controls (an agent hands the running app a spec)
   build   build a song from a spec, as an agent, through the running app, and bounce it
   daw     a DAW of our own, without a window: projects, plug-ins, parallel renders, Live only where needed
 
-`zpkt live --help` and `zpkt audio --help` list each one's commands."""
+`zpkt ableton_live --help` and `zpkt audio --help` list each one's commands."""
 
 
 def live_args(args: list[str], commands: Collection[str], live_commands: Collection[str]) -> list[str]:
-    """The arguments `hands` gets for `zpkt live ARGS`. A first word that is a command of hands' `live` group, and
-    not a command of hands itself, gets `live` put before it."""
+    """The arguments the Live commands get for `zpkt ableton_live ARGS`. A first word that is a command of the `live` group, and
+    not a top command itself, gets `live` put before it."""
     if args and args[0] in live_commands and args[0] not in commands:
-        return ["live", *args]
+        return ["ableton_live", *args]
     return args
 
 
@@ -50,17 +51,17 @@ def use_plain_help() -> None:
 def live_invocation(
     args: list[str], commands: Collection[str], live_commands: Collection[str]
 ) -> tuple[list[str], str]:
-    """The arguments `hands` gets for `zpkt live ARGS`, and the program name to show in usage. A command of hands'
-    `live` group gets `live` put before it and the name `zpkt`, so its usage reads `zpkt live state`, not
-    `zpkt live live state`; any other command is shown as `zpkt live ...`."""
+    """The arguments the Live commands get for `zpkt ableton_live ARGS`, and the program name to show in usage. A command of the
+    `live` group gets `live` put before it and the name `zpkt`, so its usage reads `zpkt ableton_live state`, not
+    `zpkt ableton_live state`; any other command is shown as `zpkt ableton_live ...`."""
     full = live_args(args, commands, live_commands)
-    return (full, "zpkt") if full != args else (full, "zpkt live")
+    return (full, "zpkt") if full != args else (full, "zpkt ableton_live")
 
 
 def main() -> None:
     args = sys.argv[1:]
     part = args[0] if args else ""
-    if part not in ("live", "audio", "app", "page", "build", "daw"):
+    if part not in ("ableton_live", "audio", "app", "page", "build", "daw"):
         print(USAGE)
         sys.exit(0 if part in ("", "-h", "--help") else 2)
     sys.argv = [f"zpkt {part}", *args[1:]]
@@ -85,15 +86,15 @@ def main() -> None:
 
         page_main()
         return
-    if part == "live":
+    if part == "ableton_live":
         import typer
 
-        from zpkt.live.cli import app as live_app
-        from zpkt.live.cli import main as live_main
+        from zpkt.ableton_live.cli import app as live_app
+        from zpkt.ableton_live.cli import main as live_main
 
-        hands = typer.main.get_group(live_app)
-        live_group = hands.commands["live"]
-        rest, prog = live_invocation(args[1:], list(hands.commands), list(getattr(live_group, "commands", {})))
+        group = typer.main.get_group(live_app)
+        live_group = group.commands["ableton_live"]
+        rest, prog = live_invocation(args[1:], list(group.commands), list(getattr(live_group, "commands", {})))
         live_main(rest, prog)
         return
     try:

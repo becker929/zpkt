@@ -81,7 +81,7 @@ UV=$(command -v uv 2>/dev/null || true)
 if [ -n "$UV" ]; then ok "uv: $UV ($("$UV" --version 2>/dev/null))"; else warn "uv not found (install it, or put ~/.local/bin on PATH)"; fi
 if [ -d "$REPO/.venv" ]; then
   ok ".venv exists"
-  for cmd in zpkt hands ears mlab; do
+  for cmd in zpkt; do
     if [ -x "$REPO/.venv/bin/$cmd" ]; then ok ".venv/bin/$cmd"; else warn ".venv/bin/$cmd missing: run uv sync --all-extras"; fi
   done
   site=$(ls -d "$REPO"/.venv/lib/python3*/site-packages 2>/dev/null | head -n 1)
@@ -100,7 +100,7 @@ if [ -d "$REPO/.venv" ]; then
 else
   warn "no .venv: run 'cd $REPO && uv sync --all-extras'"
 fi
-for old in hands/.venv ears/.venv ears/mlab/.venv; do
+for old in hands/.venv ears/.venv audio/mlab/.venv; do
   if [ -d "$REPO/$old" ]; then info "$old exists in this checkout but is no longer used (the root .venv is)"; fi
 done
 link=$(readlink "$HOME/.local/bin/hands" 2>/dev/null || true)
@@ -136,7 +136,7 @@ harness, walkthrough copy|tcp|8877
 Zpkt web|tcp|8789
 Zpkt web (second port)|tcp|8797
 image wall|tcp|8796
-booth (music-bot)|tcp|8794
+booth|tcp|8794
 tailnet home page|tcp|8800
 PORTS
 
@@ -236,7 +236,7 @@ for l in "$HOME/_agent_scratch/zpkt-e2e" "$HOME/_agent_scratch/booth"; do
     info "no ${l/#$HOME/~}"
   fi
 done
-for d in "$HOME/Desktop/music-bot" "$HOME/Desktop/zpkt-demo" "$HOME/Desktop/image-wall" "$HOME/zpkt-web"; do
+for d in "$HOME/Desktop/zpkt-demo" "$HOME/Desktop/image-wall" "$HOME/zpkt-web"; do
   if [ -d "$d" ]; then ok "${d/#$HOME/~}"; else info "missing: ${d/#$HOME/~}"; fi
 done
 if command -v ffmpeg >/dev/null 2>&1; then ok "ffmpeg"; else info "no ffmpeg (the codec rows of mlab deliver and calibrate need it)"; fi

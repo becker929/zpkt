@@ -39,7 +39,7 @@ The rules, in the order they act:
    first, then the device steps last one first (an added device is deleted, a moved one goes back). `replay` is how
    undo, redo and going back run an entry's device steps.
 
-The Live calls are zpkt.live.chain's (the device chain) and zpkt.live.describe's (ranges); values go through the
+The Live calls are zpkt.ableton_live.chain's (the device chain) and zpkt.ableton_live.describe's (ranges); values go through the
 desk's own write. Nothing here opens a connection: the desk hands its own in.
 """
 
@@ -50,14 +50,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from zpkt.ableton_live import chain, describe, monitor_tracks, page_layout
+from zpkt.ableton_live.describe import Description
+from zpkt.ableton_live.inlive import keys as live_keys
+from zpkt.ableton_live.inlive import tracks as live_tracks
+from zpkt.ableton_live.transport import LiveError
 from zpkt.app import abilities, coderun, effects
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
 from zpkt.app.history import left_by, same
-from zpkt.live import chain, describe, monitor_tracks, page_layout
-from zpkt.live.describe import Description
-from zpkt.live.inlive import keys as live_keys
-from zpkt.live.inlive import tracks as live_tracks
-from zpkt.live.transport import LiveError
 
 if TYPE_CHECKING:
     from zpkt.app.desk import Desk

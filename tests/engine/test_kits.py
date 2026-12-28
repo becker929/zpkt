@@ -80,7 +80,7 @@ def test_the_converted_file_s_name_has_no_spaces_and_changes_with_the_frames(tmp
 
 
 def test_the_core_library_is_inside_the_rig_s_live_app(monkeypatch: pytest.MonkeyPatch) -> None:
-    from zpkt.live import config
+    from zpkt.ableton_live import config
 
     monkeypatch.setenv("ZPKT_LIVE_APP", "Ableton Live 12 Suite")
     config.rig.cache_clear()

@@ -26,8 +26,8 @@ from pathlib import Path
 from typing import Any
 
 from meter import TEMPLATE, USER_LIB, _read, _write
+from zpkt.ableton_live.loudness import LOUD_PORT, NAME, SLOT, parse
 from zpkt.audio.meters.loudness import k_weighting
-from zpkt.live.loudness import LOUD_PORT, NAME, SLOT, parse
 
 RATES = (44100, 48000, 88200, 96000)
 INTERVAL_MS = 100
@@ -236,7 +236,7 @@ def install(live: Any = None, log: Any = print) -> int:
     """Put the device last on every track, return and Main that has none (through Live's browser), then number
     them all: slot 0 is Main, 1 on the tracks and returns in order. Returns how many it added."""
     if live is None:
-        from zpkt.live.transport import LiveClient
+        from zpkt.ableton_live.transport import LiveClient
 
         live = LiveClient.via_app("cli")
     if not TEMPLATE.exists():
@@ -315,7 +315,7 @@ result = got"""
 def remove(live: Any = None) -> int:
     """Take every one off. Returns how many."""
     if live is None:
-        from zpkt.live.transport import LiveClient
+        from zpkt.ableton_live.transport import LiveClient
 
         live = LiveClient.via_app("cli")
     code = (

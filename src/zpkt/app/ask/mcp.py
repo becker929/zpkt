@@ -2,7 +2,7 @@
 
 Claude Code and Gemini CLI start it for a session. It lists the eight tools of tools.py and sends each call to the app
 (`POST /app/ask/api/tool`) with the session's id and token, which come in the environment: ZPKT_DESK_URL,
-ZPKT_APP_SESSION, ZPKT_APP_TOKEN. It holds no Live connection and imports nothing from zpkt.live: it is a client of
+ZPKT_APP_SESSION, ZPKT_APP_TOKEN. It holds no Live connection and imports nothing from zpkt.ableton_live: it is a client of
 the app, like any other.
 
 The tool list is the app's own (`GET /app/ask/api/tools`): the seven built in, then one tool for each ability the

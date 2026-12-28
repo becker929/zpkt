@@ -12,7 +12,7 @@ heard at once.
 
 It runs inside `harness serve`, behind the harness password, at `/studio/lab/` (the home page at `/studio/` links it).
 Nothing it does reaches Live: it is a sketch of the set on the phone, made to find what to try in Live next. "Copy
-changes" in its menu gives every moved knob in Live's terms, ready to become a plan (`hands plan`).
+changes" in its menu gives every moved knob in Live's terms, ready to become a plan (`zpkt ableton_live plan`).
 
 ## What it plays, and how a control sounds
 
@@ -45,7 +45,7 @@ climbs, the references' gaps) and what each step is about:
 | arrange | 22 | length, the scooped opening, the kick's entry, the hat staircase, splashes, breaks, the chord loop, the SFX's entry |
 | collage | 22 | the game audio's chain, the chord loop's colour and texture, the break synths' filter and drive, the recordings, the break bus |
 
-Each carries its knob in Live as hands names it (`track|Tag:index|param`), its value in the set, the range an
+Each carries its knob in Live as zpkt.ableton_live names it (`track|Tag:index|param`), its value in the set, the range an
 experiment tried and what it found; a long press on any control shows them. Arrangement choices have no knob: their
 "set" value is the canonical Short. A surface's own controls (a synth's pitch drop, a grain size) are in
 `data/extras-<stage>.json` and are not among the 100.

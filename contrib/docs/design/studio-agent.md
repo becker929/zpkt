@@ -29,7 +29,7 @@ In order of priority:
   at all. The agent can come back to an open question, ask a follow-up, or ask again in another way. Questions are
   kept with the checklist item they belong to.
 - **The checklist.** Read it, add items, change an item's status, attach evidence (renders, measurements, answers).
-- **Render and present.** Changes go to Live through `hands`. What comes back is rendered audio, played by the
+- **Render and present.** Changes go to Live through `zpkt ableton_live`. What comes back is rendered audio, played by the
   player engine (`contrib/docs/sound.md`) and announced as studio already does (`present_music`).
 - **Widgets.** Make a control surface for the question at hand, as a description the page draws (a widget kind,
   the parameters or macro it moves, the rendered stops it plays, the reference range on it). Not code. Widgets are
@@ -138,7 +138,7 @@ The map won the flow round, so the next demos are the map only. `/studio/checkli
   and settle, white comes out from under the box, rings go out, the screen shakes and an impact mark stays. Nothing
   springs back. The sound is one of six layered hits rendered in Live (a low body, a click, a splash, with delay,
   distortion and compression), each with a heavier version for a finished step and a soft knock for the landing
-  (`map/sounds.js`; the recipe is `hands/scripts/ui_sounds/`, the files are in R2).
+  (`map/sounds.js`; the recipe is `ableton_live/scripts/ui_sounds/`, the files are in R2).
 - **The box becomes its room.** The map starts zoomed so the item's room sits exactly where the big box was, reveals
   it, then follows the trail out through the region's wall into The Wasteland to the item's find (`map/world.js`).
   Clearing a step opens its whole zone and its cache.
@@ -163,7 +163,7 @@ space, while about 10 % of what it offers deliberately breaks out of the region 
   things like sub weight, decay between hits, crest, click energy and low-end correlation, not anything that needs
   the kick on its own. Those limits shape what each step's decisions can be about.
 - **Macros are defined in this space.** "Mid warmth" or "sub weight" moves the track along one measured dimension;
-  which knobs do that, and how far, is learned from rendered sweeps, measured with `ears`.
+  which knobs do that, and how far, is learned from rendered sweeps, measured with `zpkt audio`.
 - **The region decides what to render**, since the player engine can only play what exists (`contrib/docs/sound.md`).
 
 ## From chat to a fixed flow

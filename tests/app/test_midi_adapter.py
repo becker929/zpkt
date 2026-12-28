@@ -10,12 +10,12 @@ import time
 import pytest
 
 from tests.app.conftest import wait_for
+from zpkt.ableton_live import state as S
 from zpkt.app import adapters
 from zpkt.app.adapters import AppContext
 from zpkt.app.adapters.midi import MidiAdapter
 from zpkt.app.minilab.latency import LatencyProbe
 from zpkt.app.minilab.ports import FakePort
-from zpkt.live import state as S
 
 KNOB_CC = {f"k{i}": cc for i, cc in enumerate((86, 87, 89, 90, 110, 111, 116, 117), 1)}
 FADER_CC = {"f1": 14, "f2": 15, "f3": 30, "f4": 31}

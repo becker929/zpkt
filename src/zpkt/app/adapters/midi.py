@@ -10,7 +10,7 @@ A knob's stream is coalesced: the latest place per control is kept, and each tic
 What comes back (LEDs, knob rings, the page's name) is sent as SysEx, once, when it changes.
 
 One worker thread owns the map's state, so the state needs no lock: the port's callback and the desk's events only put
-items in a queue. This module imports nothing from zpkt.live; Live is reached through the bus alone.
+items in a queue. This module imports nothing from zpkt.ableton_live; Live is reached through the bus alone.
 """
 
 from __future__ import annotations

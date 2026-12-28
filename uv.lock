@@ -2688,7 +2688,7 @@ requires-dist = [
     { name = "typer", specifier = ">=0.29.1" },
     { name = "zstandard", marker = "extra == 'serum'", specifier = ">=0.23" },
 ]
-provides-extras = ["live", "audio", "gemini", "e2e", "midi", "serum", "dev", "studio", "words", "align"]
+provides-extras = ["ableton-live", "audio", "gemini", "e2e", "midi", "serum", "dev", "studio", "words", "align"]
 
 [package.metadata.requires-dev]
 dev = [
