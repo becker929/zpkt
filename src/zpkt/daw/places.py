@@ -111,3 +111,64 @@ def move_in(project: Project, log: Callable[[str], None] | None = None) -> int:
     for f in files:
         f.unlink(missing_ok=True)
     return moved
+
+
+def elsewhere(here: Path) -> dict[str, Path]:
+    """Every file in the caches of the rig's other projects, by name. A file is named by the fingerprint of what
+    made it, and that does not know which project asked: a copy of a set finds what the original had made."""
+    base = fast()
+    if base is None or not base.is_dir():
+        return {}
+    found: dict[str, Path] = {}
+    for other in base.iterdir():
+        folder = other / "cache"
+        if folder != here and folder.is_dir():
+            for file in folder.iterdir():
+                if file.suffix in (".npy", ".wav", ".link") and ".tmp" not in file.name:
+                    found.setdefault(file.name, file)
+    return found
+
+
+def versions(project: Project) -> dict[str, str]:
+    """What made the cache's audio and could change under it: Live, and each plug-in the project's tracks carry."""
+    import plistlib
+
+    from zpkt.live import config
+
+    def version(bundle: Path) -> str:
+        plist = bundle / "Contents" / "Info.plist"
+        try:
+            info = plistlib.loads(plist.read_bytes())
+        except (OSError, ValueError):
+            return ""
+        return f"{info.get('CFBundleShortVersionString', '')} ({info.get('CFBundleVersion', '')})"
+
+    found = {"Live": version(Path("/Applications") / f"{config.rig().live_app}.app")}
+    for track in project.tracks:
+        for device in track["devices"]:
+            if device.get("path"):
+                found[device["path"]] = version(Path(device["path"]))
+    return found
+
+
+def current(project: Project, log: Callable[[str], None] | None = None) -> bool:
+    """Empty the project's cache when Live or one of its plug-ins is another version than the one that filled it
+    (a note beside the cache says which did). Answers whether the cache was kept."""
+    note, now = _home(project) / "versions.json", versions(project)
+    try:
+        was = json.loads(note.read_text())
+    except (OSError, ValueError):
+        was = None
+    changed = [name for name in now if was is not None and name in was and was[name] != now[name]]
+    if changed:
+        folder = cache(project)
+        for file in folder.iterdir() if folder.is_dir() else []:
+            if file.is_file():
+                file.unlink(missing_ok=True)
+        if log:
+            names = ", ".join(Path(name).stem for name in changed)
+            log(f"cache emptied: {names} changed version since it was filled")
+    if was != {**(was or {}), **now}:
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text(json.dumps({**(was or {}), **now}, indent=1, sort_keys=True))
+    return not changed

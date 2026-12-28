@@ -234,6 +234,9 @@ class Render:
         places.move_in(project, self.log)  # once, after the rig named a fast disk
         self.cache = places.cache(project)
         self.cache.mkdir(parents=True, exist_ok=True)
+        if not salt:
+            places.current(project, self.log)  # a new Live or plug-in: what the old one made is not the song's any more
+        self._others: dict[str, Path] | None = None  # the other projects' caches, looked through once (`path`)
         # Audio made in this run is written to the cache behind the render's back (a song-length array takes half
         # a second on a slow disk, the arithmetic that made it a millisecond) and is read from memory meanwhile.
         # The writing waits until the disk has nothing better to do (`release`: Live is busy with the patch set,
@@ -248,7 +251,21 @@ class Render:
         came (.wav: taking it into the cache is a rename, not a read and a write of 46 MB a file)."""
         ours = self.cache / f"{fp}.npy"
         theirs = ours.with_suffix(".wav")
+        if not ours.exists() and not theirs.exists() and not (self.cache / f"{fp}.link").exists():
+            self._borrow(fp)
         return theirs if theirs.exists() and not ours.exists() else ours
+
+    def _borrow(self, fp: str) -> None:
+        """Take the audio of `fp` from another project's cache when one has it (a copy of the same set, a variant
+        kept as a set of its own): a hard link, so it costs no room and each cache is trimmed by itself."""
+        if self._others is None:
+            self._others = places.elsewhere(self.cache)
+        for suffix in (".npy", ".wav", ".link"):
+            there = self._others.get(fp + suffix)
+            if there is not None:
+                with contextlib.suppress(OSError):
+                    os.link(there, self.cache / there.name)
+                    return
 
     def have(self, fp: str) -> bool:
         """Is the audio of `fp` made: in the cache, on its way there, or a known sum away from audio that is?"""

@@ -63,6 +63,12 @@ in the range's first moments, and a check against Live compares whole songs (ove
 are the same jobs). `--cold` renders the range alone as before. A set longer than 15 minutes
 (`render.WHOLE_MAX_S`: a collage of raw takes, not a song) is always rendered that way.
 
+What else keeps a trip from being made twice: a file in the cache is named by the fingerprint of what made it,
+and that does not know the project, so a copy of a set takes what the original made (a hard link out of the other
+project's cache on the fast disk, `places.elsewhere`). When the cache runs over its budget, what the engine made
+itself goes first and what Live made last (`tidy._trim`). And a note beside the cache says which Live and which
+version of each plug-in filled it: when one of them is another now, the cache is emptied (`places.current`).
+
 ## Edits and variants
 
 The project is ours to change (`edits.py`): a fader, a balance, a send, a track's switch, a device's switch, one
