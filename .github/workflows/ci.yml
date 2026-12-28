@@ -13,10 +13,12 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Every job has 15 minutes (the slowest takes about 3), so one that hangs fails instead of running for six hours.
 jobs:
   changes:
     # On a PR, which parts its files touch; a push to main runs everything. Lint and types always run.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       core: ${{ steps.f.outputs.core }}
       harness: ${{ steps.f.outputs.harness }}
@@ -51,6 +53,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -82,6 +85,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.app_browser == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +98,13 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Install WebKit
-        run: uv run --all-extras playwright install --with-deps webkit
+        # It takes half a minute. Now and then a download hangs for good: stop it after 100 s and try again.
+        run: |
+          for try in 1 2 3; do
+            timeout -k 5 100 uv run --all-extras playwright install --with-deps webkit && exit 0
+            echo "::warning::try $try did not finish"; sudo pkill apt-get || true
+          done
+          exit 1
       - name: Browser tests
         run: >
           uv run --all-extras pytest -q -p no:cacheprovider -n auto --reruns 2 --durations=15 -m browser
@@ -102,6 +112,7 @@ jobs:
 
   lint-and-types:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,6 +128,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.harness == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,6 +149,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.audio_browser == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,6 +165,7 @@ jobs:
     needs: [changes, test, app-browser, lint-and-types, contrib, audio-browser]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - env:
           NEEDS: ${{ toJSON(needs) }}
