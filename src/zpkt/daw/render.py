@@ -654,21 +654,17 @@ class Render:
             raise RuntimeError(f"{name} has NaN or infinite samples: a stage upstream blew up; render it --fresh")
         file = out_dir / f"{_safe(name)}_{self.asked_start:g}-{self.asked_end:g}_{(fp or 'silent')[:8]}.wav"
         what = f"{out_dir}/{_safe(name)}_{self.asked_start:g}-{self.asked_end:g}"
-        wav.write(file, audio, self.rate, what)
+        wav.write(file, audio, self.rate, what, places.near(self.project))
         return file
 
     def write_first(self, name: str, audio: np.ndarray, mark: str = "") -> Path:
         """A few bars that are there before the song (zpkt.daw.first), as a file. The next such takes its place, unless
         each has a `mark` of its own."""
-        import soundfile as sf
-
         file = self.project.dir / "renders" / f"{_safe(name)}_first{mark and f'_{mark[:8]}'}.wav"
         file.parent.mkdir(exist_ok=True)
-        tmp = file.with_suffix(f".{os.getpid()}.tmp.wav")
         out = min(audio.shape[1], int(0.02 * self.rate))  # it ends in the middle of the song
         audio[:, audio.shape[1] - out :] *= 1.0 - fade_curve(out)
-        sf.write(tmp, audio.T, self.rate, subtype="FLOAT")
-        tmp.replace(file)
+        wav.write(file, audio, self.rate, near=places.near(self.project))
         return file
 
     def pre(self, track: Track) -> str | None:

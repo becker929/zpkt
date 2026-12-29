@@ -82,6 +82,11 @@ def cache(project: Project) -> Path:
     return _home(project) / "cache"
 
 
+def near(project: Project) -> Path | None:
+    """The folder on the fast disk where the project's renders are written first (zpkt.daw.wav), if there is one."""
+    return _home(project) / "renders" if fast() is not None else None
+
+
 def trips(project: Project) -> Path:
     """The folder that holds a folder for each trip to Live while it lasts."""
     return _home(project) / "patch"

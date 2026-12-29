@@ -5,6 +5,10 @@ is what the file before had. So the process that keeps the plug-ins open (`zpkt.
 last. The disk makes a clone of that file, which shares its blocks and takes no time. Only what the edit changed is
 written into it. macOS has clones on every APFS disk, Linux on btrfs and XFS. Where there are none, the file is written
 whole.
+
+A disk like that is often the slow one. If the rig names a folder on a fast disk (`zpkt.daw.places`), that process
+writes the file there. The project's folder gets a link to it at once, so its path is good from then on. The file itself
+takes the link's place soon after, while nobody waits (`follow`).
 """
 
 from __future__ import annotations
@@ -16,7 +20,9 @@ import os
 import struct
 import sys
 import threading
+import time
 from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -24,13 +30,39 @@ import numpy as np
 FILES = 2  # so many are remembered, with their sound
 MOST = 0.5  # a change that is longer than this share of the file is written with the rest
 
-_lock = threading.Lock()
+LEFT_S = 10.0  # so long after the link has gone its file stays: somebody may have looked up where it led, to open that
+PIECE_B = 4 << 20  # so much is copied before it looks whether a render has begun
+
+later: Callable[[Callable[[], object]], None] | None = None  # in a process that stays: do this when nobody waits
+quiet = threading.Event()  # and nobody waits now
+quiet.set()
+_lock = threading.RLock()
 _last: OrderedDict[str, tuple[Path, tuple[int, int], np.ndarray, int]] = OrderedDict()
+_near: set[tuple[Path, Path]] = set()  # the fast folders that were written into, each with the project's own
 
 
-def write(file: Path, audio: np.ndarray, rate: int, what: str = "") -> bool:
+def write(file: Path, audio: np.ndarray, rate: int, what: str = "", near: Path | None = None) -> bool:
     """`audio` as a WAV file of 32-bit floats. `what` it is stays the same from one edit to the next: the file of before
-    is the one to clone. Who plays a file of this name already goes on playing it. Answers whether it was cloned."""
+    is the one to clone. Who plays a file of this name already goes on playing it. `near` is a folder on a fast disk to
+    write it in first, if there is one. Answers whether it was cloned."""
+    if near is not None and later is not None and _apart(near, file.parent):
+        try:
+            return _write(near / file.name, audio, rate, what, link=file)
+        except (OSError, RuntimeError):  # that disk is full, or this one has no links
+            (near / file.name).unlink(missing_ok=True)
+    return _write(file, audio, rate, what)
+
+
+def _apart(near: Path, folder: Path) -> bool:
+    """Are the two on different disks? Else there is nothing to win."""
+    try:
+        near.mkdir(parents=True, exist_ok=True)
+        return near.stat().st_dev != folder.stat().st_dev
+    except OSError:
+        return False
+
+
+def _write(file: Path, audio: np.ndarray, rate: int, what: str, link: Path | None = None) -> bool:
     import soundfile as sf
 
     tmp = file.with_suffix(f".{os.getpid()}.tmp.wav")
@@ -38,7 +70,10 @@ def write(file: Path, audio: np.ndarray, rate: int, what: str = "") -> bool:
         cloned = bool(what) and _changed_only(tmp, audio, rate, what)
         if not cloned:
             sf.write(tmp, audio.T, rate, subtype="FLOAT")
-        tmp.replace(file)
+        with _lock:  # `follow` sees both or none
+            tmp.replace(file)
+            if link is not None:
+                _link(link, file)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -49,7 +84,70 @@ def write(file: Path, audio: np.ndarray, rate: int, what: str = "") -> bool:
             _last[what] = held
             while len(_last) > FILES:
                 _last.popitem(last=False)
+    if link is not None and later is not None:
+        both = file.parent, link.parent
+        _near.add(both)
+        later(lambda: follow(*both))
     return cloned
+
+
+def _link(link: Path, file: Path) -> None:
+    tmp = link.with_suffix(f".{os.getpid()}.tmp.wav")
+    tmp.unlink(missing_ok=True)
+    tmp.symlink_to(file)
+    tmp.replace(link)
+
+
+def follow(near: Path, folder: Path) -> None:
+    """Put the files that are still links in `folder` there themselves. Those that have been there for `LEFT_S` are
+    deleted from `near`, but for the one that the next is cloned from. It waits while somebody else does."""
+    for made in near.glob("*.wav"):
+        if ".tmp" in made.suffixes:
+            continue
+        file = folder / made.name
+        with contextlib.suppress(OSError):
+            if _linked(file, made):
+                stamp, tmp = _stamp(made), file.with_suffix(f".{os.getpid()}.copy.tmp.wav")
+                try:
+                    _copy(made, tmp)
+                    with _lock:
+                        if _stamp(made) != stamp or not _linked(file, made):
+                            continue  # it was written again meanwhile, and that asked for another `follow`
+                        tmp.replace(file)
+                finally:
+                    tmp.unlink(missing_ok=True)
+            with _lock:
+                if _left(file, made) and made not in [held[0] for held in _last.values()]:
+                    made.unlink(missing_ok=True)
+
+
+def finish() -> None:
+    """The process ends: leave every file in its project's folder. What is still in the fast one goes next time."""
+    _last.clear()
+    quiet.set()
+    for near, folder in _near:
+        follow(near, folder)
+    _near.clear()
+
+
+def _left(file: Path, made: Path) -> bool:
+    """Has the link been gone for a while?"""
+    if not file.exists(follow_symlinks=False):
+        return True
+    return not _linked(file, made) and time.time() - file.lstat().st_mtime >= LEFT_S
+
+
+def _linked(file: Path, made: Path) -> bool:
+    return file.is_symlink() and file.readlink() == made
+
+
+def _copy(file: Path, to: Path) -> None:
+    with open(file, "rb") as given, open(to, "wb") as out:
+        while piece := given.read(PIECE_B):
+            quiet.wait()
+            out.write(piece)
+            out.flush()
+            os.fsync(out.fileno())  # else the slow disk is behind by all of it when the next render begins
 
 
 def _stamp(file: Path) -> tuple[int, int]:
