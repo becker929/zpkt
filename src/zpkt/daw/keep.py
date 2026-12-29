@@ -42,6 +42,7 @@ import traceback
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -721,6 +722,7 @@ def serve(
     _later, _say = [], say
     after = _after = ThreadPoolExecutor(1, thread_name_prefix="daw-later")
     wav.later = later
+    runs.write_behind(True)
     say(f"keeping plug-ins open for zpkt daw render, {cores} cores; ctrl-C ends it")
     threading.Thread(target=_load, name="daw-load", daemon=True).start()
     try:
@@ -756,9 +758,10 @@ def serve(
                     out, err = _Wire(line, "out"), _Wire(line, "err")
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                         answer = _run(command, asked["argv"])
-                    if not answer and asked["argv"][:1] == ["render"]:
-                        _last().write_text(json.dumps({"cwd": asked["cwd"], "argv": asked["argv"]}))
                     line.sendall((json.dumps({"exit": answer}) + "\n").encode())
+                    if not answer and asked["argv"][:1] == ["render"]:
+                        said_last = json.dumps({"cwd": asked["cwd"], "argv": asked["argv"]})
+                        later(partial(_last().write_text, said_last))
                     _by_and_by()  # only now: the render has written all of its own
                     say(f"{time.perf_counter() - began:.2f} s  {' '.join(asked['argv'])}")
                 except OSError:
@@ -777,6 +780,7 @@ def serve(
         _after = _later = _house = None
         wav.later = None
         wav.finish()
+        runs.write_behind(False)
         door.close()
         with contextlib.suppress(OSError):
             os.unlink(address)
@@ -885,11 +889,14 @@ def start() -> None:
     started here and runs other code ends. It is nobody's child, and it says what it does in `keep.log`."""
     if workers.hired is not None or os.environ.get("ZPKT_DAW_KEEP", "").lower() in ("off", "0", "no", "false"):
         return
+    asks = {"code": code(), "argv": ["?"], "is": True}
+    if (_call(asks, _address()) or {}).get("exit") == 0:
+        return  # as nearly always: before anything is written
     home = runs.home()
     home.mkdir(parents=True, exist_ok=True)
     with open(home / "keep.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # of two renders at once, one starts it
-        found = _call({"code": code(), "argv": ["?"], "is": True}, _address())
+        found = _call(asks, _address())
         if found is not None and "other" not in found:
             return
         if found is not None:
@@ -905,7 +912,7 @@ def start() -> None:
             )  # fmt: skip
         until = time.monotonic() + 20
         while made.poll() is None and time.monotonic() < until:
-            if _call({"code": code(), "argv": ["?"], "is": True}, _address()) is not None:
+            if _call(asks, _address()) is not None:
                 minutes = f"{IDLE_S / 60:.0f} minutes"
                 print(f"the plug-ins stay open now, until nothing was rendered for {minutes}", file=sys.stderr)
                 return

@@ -47,12 +47,23 @@ def write(file: Path, audio: np.ndarray, rate: int, what: str = "", near: Path |
     """`audio` as a WAV file of 32-bit floats. `what` it is stays the same from one edit to the next: the file of before
     is the one to clone. Who plays a file of this name already goes on playing it. `near` is a folder on a fast disk to
     write it in first, if there is one. Answers whether it was cloned."""
-    if near is not None and later is not None and _apart(near, file.parent):
+    if near is not None and nearer(near, file.parent):
         try:
             return _write(near / file.name, audio, rate, what, link=file)
         except (OSError, RuntimeError):  # that disk is full, or this one has no links
             (near / file.name).unlink(missing_ok=True)
     return _write(file, audio, rate, what)
+
+
+def put_off(work: Callable[[], object]) -> None:
+    """Do this when nobody waits."""
+    if later is not None:
+        later(work)
+
+
+def nearer(near: Path, folder: Path) -> bool:
+    """Is a file written sooner there, and does this process stay to put it into its folder?"""
+    return later is not None and _apart(near, folder)
 
 
 def _apart(near: Path, folder: Path) -> bool:

@@ -14,12 +14,37 @@ import json
 import os
 import time
 import traceback
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import TracebackType
 from typing import Any
 
 from zpkt.ableton_live import config
 from zpkt.daw.model import Project
+
+_behind: ThreadPoolExecutor | None = (
+    None  # who writes the records down, where nobody shall wait for it (`write_behind`)
+)
+_ids: set[str] = set()  # of this process's runs
+
+
+def write_behind(on: bool) -> None:
+    """In a process that stays: runs are written down by a thread of their own, in order. The disk they are on may be a
+    slow one that is busy, and an edit is not heard any later for that. Off: once all of them are there."""
+    global _behind
+    was, _behind = _behind, None
+    if was is not None:
+        was.shutdown()
+    if on:
+        _behind = ThreadPoolExecutor(1, thread_name_prefix="daw-runs")
+
+
+def _put(work: Callable[[], object]) -> None:
+    if _behind is None:
+        work()
+    else:
+        _behind.submit(work)
 
 
 def home() -> Path:
@@ -81,9 +106,10 @@ class Run:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.id = f"{time.strftime('%Y%m%d-%H%M%S')}-{what}"
         same = 1
-        while (self.dir / f"{self.id}.json").exists():  # another in the same second
+        while self.id in _ids or (self.dir / f"{self.id}.json").exists():  # another in the same second
             same += 1
             self.id = f"{self.id.removesuffix(f'-{same - 1}')}-{same}"
+        _ids.add(self.id)
         self.record: dict[str, Any] = {
             "id": self.id, "what": what, "asked": asked or {}, "state": "running", "began": time.time(),
             "pid": os.getpid(),
@@ -91,15 +117,26 @@ class Run:
         self.echo = True
 
     def _write(self) -> None:
-        tmp = self.dir / f"{self.id}.json.tmp"
-        tmp.write_text(json.dumps(self.record, indent=1, default=str))
-        os.replace(tmp, self.dir / f"{self.id}.json")
+        text, file = json.dumps(self.record, indent=1, default=str), self.dir / f"{self.id}.json"
+
+        def write() -> None:
+            tmp = file.with_suffix(".json.tmp")
+            tmp.write_text(text)
+            os.replace(tmp, file)
+
+        _put(write)
+
+    def _add(self, text: str) -> None:
+        def add() -> None:
+            with (self.dir / f"{self.id}.log").open("a") as f:
+                f.write(text)
+
+        _put(add)
 
     def log(self, line: str) -> None:
-        with (self.dir / f"{self.id}.log").open("a") as f:
-            f.write(f"{time.strftime('%H:%M:%S')} {line}\n")
         if self.echo:
             print(line, flush=True)
+        self._add(f"{time.strftime('%H:%M:%S')} {line}\n")
 
     def result(self, **values: Any) -> None:
         self.record.setdefault("result", {}).update(values)
@@ -117,8 +154,7 @@ class Run:
             self.record["state"] = "failed"
             self.record["error"] = f"{type(exc).__name__}: {exc}"
             self.log("failed: " + self.record["error"])
-            with (self.dir / f"{self.id}.log").open("a") as f:
-                f.write("".join(traceback.format_exception(kind, exc, tb)))
+            self._add("".join(traceback.format_exception(kind, exc, tb)))
         self._write()
 
 
