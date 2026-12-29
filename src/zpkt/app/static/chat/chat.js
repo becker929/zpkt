@@ -1,0 +1,248 @@
+// The chat page. You type, the edit is made, and its card plays the song before and after it at the same place.
+// A vague ask gets a card with versions beside the song as it is now. What each one does shows after the pick.
+// zpkt.app.chat_page gives the answers, and zpkt.daw.chat makes them.
+"use strict";
+(() => {
+  const $ = id => document.getElementById(id);
+  const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k !== null && k !== undefined)); return e; };
+  const button = (text, onclick, props = {}) => make("button", { type: "button", textContent: text, onclick, ...props });
+  const WIDE = 32, OLD = ["before", "now"];   // bars around the place; the names of the song without the edit
+  const S = { song: null, takes: [], open: null, busy: false, on: true };
+
+  const bar = () => 240 / S.song.tempo;                             // seconds in a bar of four beats
+  const inBars = ([a, b]) => a === b ? `Bar ${a}` : `Bars ${a} to ${b}`;
+  const around = a => Math.max(1, Math.min(Math.floor((a - 1) / 16) * 16 + 1, S.song.bars - WIDE + 1));   // where the wide part starts
+  const wide = t => [t.start, Math.min(S.song.bars, t.start + WIDE - 1)];
+  const stands = t => t.keys.length > 1 && !OLD.includes(t.used);
+  const free = t => !S.takes.slice(S.takes.indexOf(t) + 1).some(stands);   // nothing later is in the song
+
+  // ---- the sounds of a card
+  function files(t) {   // {version: the file it plays} for the part that is shown
+    const from = ((t.far ? t.start : t.bars[0]) - 1) * bar(), of = (mark, gain = 1) => ({ url: ChatApi.sound(mark, t.far ? wide(t) : null, S.song.tempo), from, gain });
+    if (t.far) return Object.fromEntries(Object.entries(t.whole).map(([k, mark]) => [k, of(mark)]));
+    const loud = Object.fromEntries(t.keys.map(k => [k.key, k.louder || 0])), least = t.blind ? Math.min(...Object.keys(t.sounds).map(k => loud[k])) : 0;
+    return Object.fromEntries(Object.entries(t.sounds).map(([k, mark]) => [k, of(mark, t.blind ? 10 ** ((least - loud[k]) / 20) : 1)]));
+  }
+  // Loads what isn't here, the version to hear first, and shows each as it comes. What plays goes on meanwhile.
+  async function sounds(t, first, play = false) {
+    const turn = t.turn = (t.turn || 0) + 1, want = files(t), hold = Object.values(want).map(f => f.url), far = t.far;
+    const same = t.live && Object.values(want)[0] && t.loopOf === `${Object.values(want)[0].from} ${far}`, here = same ? { ...t.versions } : {};
+    const one = async key => {
+      const f = want[key];
+      try { await Player.load(f.url); } catch (e) { if (t.turn === turn) { t.lost = e.message; draw(t); } return; }
+      if (t.turn !== turn || S.open !== t) return;
+      here[key] = [f]; const long = Player.long(f.url);
+      if (key !== first && !here[first]) return;
+      t.versions = { ...here }; t.loop = t.loopOf === `${f.from} ${far}` ? t.loop : [f.from, f.from + long]; t.loopOf = `${f.from} ${far}`; t.shown = far; t.lost = "";
+      Player.show({ versions: t.versions, loop: t.loop, beat: bar() / 4, hold }, here[Player.on] && Player.deck && t.live ? Player.on : first);
+      if (key === first) { t.live = true; if (play) Player.play(first); if (t.sent && !t.took) t.took = performance.now() - t.sent; }
+      draw(t);
+    };
+    if (!want[first]) return;
+    await Promise.all([one(first), ...Object.keys(want).filter(k => k !== first).map(one)]);
+  }
+
+  // ---- one card
+  const SIGN = { play: "M8 5v14l11-7z", stop: "M6 6h12v12H6z" };
+  function card(t) {
+    const el = t.el = make("section", { className: "take", ariaLabel: t.message || "The song" });
+    const p = t.parts = { what: make("div"), took: make("small"), doubt: make("div", { className: "doubt", hidden: true }), wave: make("div", { className: "wave" }), cv: make("canvas"), head: make("div", { className: "head" }),
+      far: make("div", { className: "far", role: "group", ariaLabel: "How much plays" }), keys: make("div", { className: "keys", role: "group", ariaLabel: "Versions" }), tells: make("p", { className: "tells", hidden: true }), keep: make("div", { className: "keep" }), why: make("div", { hidden: true }) };
+    p.play = button("", toggle, { className: "play" }); p.play.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="${SIGN.play}" fill="currentColor"/></svg>`;
+    p.near = button("", () => far(t, false)); p.all = button("", () => far(t, true));
+    p.less = button("‹", () => step(t, -1), { className: "step", ariaLabel: "Earlier" }); p.more = button("›", () => step(t, 1), { className: "step", ariaLabel: "Later" });
+    p.far.append(p.near, p.less, p.all, p.more); p.wave.append(p.cv, p.head);
+    const at = e => { const r = p.wave.getBoundingClientRect(), [a, b] = t.loop; Player.seek(a + (b - a) * Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))); };
+    p.wave.onpointerdown = e => { if (!t.live) return; Player.wake(); p.wave.setPointerCapture(e.pointerId); at(e); };
+    p.wave.onpointermove = e => { if (e.buttons && p.wave.hasPointerCapture(e.pointerId)) at(e); };
+    el.append(make("div", { className: "what" }, p.what, p.took), p.doubt, make("div", { className: "place" }, p.play, p.wave, p.far), p.keys, p.tells, p.keep, p.why);
+    return el;
+  }
+  const lines = t => t.id === 0 ? ["The song now"] : t.blind ? (t.picked && t.what.length ? t.what : [`${t.keys.length - 1} versions. Which one fits?`]) : t.what;
+
+  function draw(t) {
+    if (S.open !== t) return;
+    const p = t.parts, on = Player.on, now = Player.playing || Player.wanted;
+    p.what.replaceChildren(...lines(t).map(w => make("div", { textContent: w })));
+    p.took.textContent = t.took ? `${(t.took / 1000).toFixed(1)} s` : ""; p.took.title = "From send to sound";
+    const notes = [t.said, ...t.doubts.map(d => `Check this. ${d}`), ...t.left_out.map(d => `Not done. ${d}`), t.no_sound && `No sound. ${t.no_sound}`, t.lost].filter(Boolean);
+    p.doubt.hidden = !notes.length; p.doubt.replaceChildren(...notes.map(n => make("p", { textContent: n })));
+    p.play.setAttribute("aria-pressed", now); p.play.ariaLabel = now ? "Stop" : "Play"; p.play.classList.toggle("busy", Player.wanted); p.play.disabled = !t.live;
+    p.play.querySelector("path").setAttribute("d", now ? SIGN.stop : SIGN.play);
+    p.near.hidden = t.id === 0; p.near.textContent = t.bars.length ? inBars(t.bars) : "These bars"; p.near.setAttribute("aria-pressed", !t.far);
+    p.all.textContent = t.far ? inBars(wide(t)) : S.song.bars <= WIDE ? "Whole song" : `${WIDE} bars`; p.all.setAttribute("aria-pressed", t.far); p.all.classList.toggle("waits", t.far && t.shown !== true);
+    p.all.disabled = Object.keys(t.whole).length < Math.min(2, t.keys.length); p.less.hidden = p.more.hidden = !t.far;
+    p.less.disabled = t.start <= 1; p.more.disabled = t.start + WIDE > S.song.bars;
+    p.keys.hidden = t.keys.length < 2;
+    if (p.keys.children.length !== t.keys.length) p.keys.replaceChildren(...t.keys.map(k => { const b = button("", () => choose(t, k.key), { className: "key" }); b.dataset.key = k.key; return b; }));
+    [...p.keys.children].forEach((b, n) => {
+      const k = t.keys[n], used = t.used === k.key;
+      b.replaceChildren(k.name, ...(used ? [make("i")] : []));
+      b.setAttribute("aria-pressed", !!t.live && on === k.key); b.disabled = !t.versions[k.key]; b.classList.toggle("failed", !!k.failed);
+      b.ariaLabel = k.name + (used ? ", in the song" : "");
+    });
+    const says = t.blind && t.picked && on !== t.used ? t.keys.find(k => k.key === on)?.says : null;
+    p.tells.hidden = !says?.length; p.tells.textContent = says?.length ? `${on}: ${says.join(". ")}` : "";
+    keep(t, on); ends(t); wave(t);
+  }
+  // What is in the song, and one key to put the version you hear in its place.
+  function keep(t, on) {
+    const p = t.parts, name = key => t.keys.find(k => k.key === key)?.name || "";
+    p.keep.hidden = t.keys.length < 2;
+    if (p.keep.hidden) return;
+    const offer = t.live && t.versions[on] && free(t) && (on !== t.used || (t.blind && !t.picked));
+    p.keep.replaceChildren(make("p", { className: t.live ? "in" : "", textContent: t.live || t.no_sound ? `${name(t.used)} is in the song` : "Making the sound" }),
+      ...(offer ? [button(on === t.used ? `Keep ${name(on)}` : `Use ${name(on)}`, () => use(t, on), { className: "use" })] : []));
+  }
+  function ends(t) {   // after a pick between several: a word on why
+    const p = t.parts;
+    if (!(t.blind && t.picked && t.tapped) || t.asks === t.used) { p.why.hidden = !p.why.children.length; return; }
+    t.asks = t.used; p.why.hidden = false;
+    const box = make("input", { type: "text", placeholder: `Why ${t.keys.find(k => k.key === t.used).name}? You can skip this`, ariaLabel: "Why?", enterKeyHint: "done", autocomplete: "off", maxLength: 500 });
+    const send = async () => { const words = box.value.trim(); if (!words) return; p.why.replaceChildren(make("p", { className: "noted", textContent: `“${words}”` })); try { await ChatApi.why(S.song.name, t.id, words); } catch (e) { say(e.message, true); } };
+    box.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter" && !e.isComposing) send(); };
+    p.why.replaceChildren(make("div", { className: "why" }, box, button("Save", send))); down();
+  }
+
+  function wave(t) {
+    const cv = t.parts.cv, w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1; if (!w || S.open !== t) return;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    if (!t.live) return;
+    const g = cv.getContext("2d"), css = getComputedStyle(cv), color = n => css.getPropertyValue(n).trim(), [a, b] = t.loop, x = s => Math.max(0, Math.min(1, (s - a) / (b - a))) * w;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const lit = t.changed && [(t.changed[0] - 1) * bar(), t.changed[1] * bar()];
+    if (lit) { g.fillStyle = color("--wash"); g.fillRect(x(lit[0]), 0, x(lit[1]) - x(lit[0]), h); }
+    g.fillStyle = color("--hair"); const many = Math.round((b - a) / bar()), every = many > 16 ? 8 : 1;
+    for (let n = every; n < many; n += every) g.fillRect(Math.round(x(a + n * bar())), 0, 1, h);
+    if (lit) { g.fillStyle = color("--acc"); g.fillRect(x(lit[0]), h - 5, x(lit[1]) - x(lit[0]), 5); }
+    const n = Math.floor(w / 3), v = Player.levels(Player.on, a, b, n), top = t.top = Math.max(0.01, t.top || 0, ...v); g.fillStyle = color("--ink");
+    for (let i = 0; i < n; i++) { const y = Math.max(1, v[i] / top * (h - 14)); g.fillRect(i * 3, (h - 5 - y) / 2, 2, y); }
+  }
+
+  // ---- what a tap does
+  const toggle = () => Player.playing || Player.wanted ? Player.stop() : Player.play();
+  function choose(t, key) { t.heard.add(key); Player.play(key); }
+  function far(t, all) { if (t.far === all) return; Player.wake(); t.far = all; if (all && !t.start) t.start = around(t.bars[0]); draw(t); sounds(t, files(t)[Player.on] ? Player.on : t.used); }
+  function step(t, way) { Player.wake(); t.start = Math.max(1, Math.min(t.start + way * 16, S.song.bars - WIDE + 1)); t.shown = null; draw(t); sounds(t, Player.on); }
+  async function use(t, key) {
+    const was = [t.used, t.picked, t.tapped]; t.used = key; t.picked = t.tapped = true; draw(t);
+    let wrong = "";
+    try { await ChatApi.keep(S.song.name, t.id, key, [...t.heard], n => { if (n.what === "failed") wrong = n.why; else merge(t, n.take); }); } catch (e) { wrong = e.message; }
+    if (wrong || t.failed) { [t.used, t.picked, t.tapped] = was; draw(t); say(wrong || t.failed, true); }
+  }
+
+  // ---- the thread
+  const say = (text, bad = false) => { const e = make("div", { className: "reply" + (bad ? " bad" : ""), textContent: text }); if (bad) e.setAttribute("role", "alert"); $("list").append(e); down(); return e; };
+  const said = text => { $("list").append(make("div", { className: "said", textContent: text })); down(); };
+  const down = () => requestAnimationFrame(() => { $("thread").scrollTop = $("thread").scrollHeight; });
+  function past(t) {   // a card from before, in one line
+    const name = t.keys.length > 1 ? t.keys.find(k => k.key === t.used)?.name : "", line = button("", () => open(t), { className: "past" });
+    line.append(make("span", { textContent: lines(t).join(", ") }), ...(name ? [make("b", { textContent: t.blind && !t.picked ? "Not picked" : name })] : []));
+    line.ariaLabel = `Listen again: ${lines(t).join(", ")}`;
+    return line;
+  }
+  function open(t, play = false) {
+    const was = S.open; if (was === t) return;
+    S.open = t; if (was) { was.live = false; was.el.replaceWith(was.el = past(was)); }
+    const old = t.el; card(t); t.live = false; t.versions = {}; t.loopOf = ""; t.asks = null;
+    if (old) old.replaceWith(t.el); else $("list").append(t.el);
+    draw(t); if (t === S.takes.at(-1)) down(); else t.el.scrollIntoView({ block: "center" });
+    if (t.id === 0) return whole(t);
+    if (Object.keys(t.sounds).length) sounds(t, t.sounds[t.used] ? t.used : Object.keys(t.sounds)[0], play);
+  }
+  async function whole(t) {   // the song as it is, some bars at a time
+    try { const mark = await ChatApi.now(S.song.name); if (S.open !== t) return; if (!mark) { t.no_sound = "The song could not be rendered."; return draw(t); } t.whole = { now: mark }; draw(t); await sounds(t, "now"); }
+    catch (e) { t.lost = e.message; draw(t); }
+  }
+  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], no_sound: "", blind: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, live: false });
+  const taken = take => ({ ...blank(), far: false, start: 0, ...take, took: (take.seconds.playing || 0) * 1000 });
+
+  // More of an answer. The card shows it at once, and a sound that is new comes in where the music is.
+  function merge(t, take) {
+    const had = JSON.stringify([t.sounds, t.far && t.whole]), first = !Object.keys(t.sounds).length, used = t.used;
+    Object.assign(t, take, { whole: { ...t.whole, ...take.whole } });
+    if (t.tapped && take.used !== used && !take.picked) t.used = used;   // your pick is on its way
+    if (S.open !== t) { if (t.el?.className === "past") t.el.replaceWith(t.el = past(t)); return; }
+    draw(t);
+    if (had === JSON.stringify([t.sounds, t.far && t.whole]) || t.far) return;
+    const next = t.keys.slice(1).find(k => t.sounds[k.key])?.key;   // the first one that is new to you
+    if (first && next) { t.heard.add(next); sounds(t, next, true); }
+    else if (t.live) sounds(t, t.sounds[Player.on] ? Player.on : t.used);
+  }
+
+  // ---- a message
+  async function send(text, going = null) {
+    S.busy = true; box(); said(text); Player.wake();
+    const sent = performance.now(), wait = say("Thinking"); wait.classList.add("thinks"); let t = null, take = null;
+    const on = n => {
+      if (n.what === "failed") { wait.remove(); return say(n.why, true); }
+      take = n.take;
+      if (!take.keys.length) return;
+      wait.remove();
+      if (!t) { t = { ...taken(take), sounds: {}, took: 0, sent: going ? 0 : sent }; S.takes.push(t); open(t); }
+      merge(t, take);
+    };
+    try { await (going ? ChatApi.follow(going, on) : ChatApi.say(S.song.name, text, on)); } catch (e) { say(e.message, true); }
+    wait.remove();
+    if (take && !t) { if (take.failed) say(take.failed, true); else say([take.said, ...take.left_out.map(d => `Not done. ${d}`)].filter(Boolean).join(" ") || "Nothing was changed."); }
+    else if (take?.failed) say(take.failed, true);
+    S.busy = false; box();
+  }
+  function undo() {   // the last thing that is in the song goes out again
+    const t = S.takes.findLast(stands); if (!t) return say("There is nothing here to undo.");
+    open(t); use(t, t.keys[0].key);
+  }
+  function box() { $("send").disabled = S.busy || !S.on || !$("in").value.trim(); const i = $("in"); i.style.height = "52px"; if (i.scrollHeight > 54) i.style.height = i.scrollHeight + 3 + "px"; }
+  function submit() {
+    const v = $("in").value.trim(); if (!v || S.busy || !S.on) return;
+    $("in").value = ""; box(); if (matchMedia("(pointer: coarse)").matches) $("in").blur();
+    if (/^undo[.!]?$/i.test(v)) { said(v); undo(); } else send(v);
+  }
+  $("in").oninput = box; $("send").onclick = submit;
+  $("in").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
+
+  Player.changed = () => S.open && draw(S.open);
+  addEventListener("keydown", e => {   // with nothing typed: space plays, the arrows switch
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input,select") || (e.target.closest("button") && e.key === " ") || $("in").value) return;
+    const t = S.open; if (!t || !t.live) return;
+    if (e.key === " ") { e.preventDefault(); toggle(); }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const all = t.keys.filter(k => t.versions[k.key]); if (all.length < 2) return;
+      e.preventDefault(); choose(t, all[(all.findIndex(k => k.key === Player.on) + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length].key);
+    }
+  });
+  (function tick() {
+    const t = S.open; if (t && t.live) { const [a, b] = t.loop, x = (Player.position() - a) / (b - a); t.parts.head.style.transform = `translateX(${Math.max(0, Math.min(1, x)) * t.parts.wave.clientWidth}px)`; }
+    requestAnimationFrame(tick);
+  })();
+  addEventListener("resize", () => S.open && wave(S.open));
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => S.open && wave(S.open));
+  if (window.visualViewport) visualViewport.addEventListener("resize", () => {   // the phone's keyboard takes its part of the screen
+    const h = visualViewport.height, up = innerHeight - h > 120;
+    $("app").style.height = up ? h + "px" : ""; document.documentElement.classList.toggle("short", up); if (up) scrollTo(0, 0); down();
+  });
+
+  // ---- a song
+  async function begin(name) {
+    Player.stop(); Object.assign(S, { takes: [], open: null, busy: false }); $("list").replaceChildren();
+    try {
+      const got = await ChatApi.open(name); S.song = got.song; S.on = got.on; $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
+      try { localStorage.setItem("zpkt.chat.song", name); } catch { /* it opens the newest one then */ }
+      const takes = got.takes.filter(t => t.keys.length).map(taken), song = blank(), last = takes.at(-1);
+      song.start = last?.bars.length ? around(last.bars[0]) : 1;
+      if (last) { song.el = past(song); $("list").append(song.el); } else open(song);
+      for (const t of takes) { said(t.message); S.takes.push(t); if (t === last) open(t); else { t.el = past(t); $("list").append(t.el); } }
+      if (!got.on) say("The chat is off. Put daw_chat = true in ~/.config/zpkt/rig.toml and start the app again.");
+      box(); if (got.job) send(got.text || "…", got.job);
+    } catch (e) { say(e.message, true); }
+  }
+  (async () => {
+    try {
+      const got = await ChatApi.songs(); let was = ""; try { was = localStorage.getItem("zpkt.chat.song") || ""; } catch { /* no memory here */ }
+      if (!got.songs.length) return say("There are no songs yet: zpkt daw import SET");
+      const first = got.songs.includes(was) ? was : got.songs[0];
+      $("song").replaceChildren(...got.songs.map(n => make("option", { value: n, textContent: n, selected: n === first }))); $("song").onchange = () => begin($("song").value);
+      begin(first);
+    } catch (e) { say(e.message, true); }
+  })();
+})();
