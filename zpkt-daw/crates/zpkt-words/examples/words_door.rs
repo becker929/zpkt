@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use zpkt_words::planlog::{self, Book};
 use zpkt_words::shadow::{self, Around, Line};
 use zpkt_words::{
-    No, Project, Row, adapters, asked, by_agent, clock, locked, message, orders, say, say_daw, say_several, words,
+    No, Project, Row, adapters, asked, by_agent, clock, locked, message, orders, pages, say, say_daw, say_several, web,
+    words,
 };
 
 fn put(row: &Value) {
@@ -229,6 +230,13 @@ fn answer(asked: &Value) -> Result<Value, No> {
                 get().expect("an answer")
             };
             json!(around.after(ran["code"].as_i64().unwrap_or(1) as i32, ran["held"].as_str().unwrap_or("")))
+        }
+        "serve" => {
+            let door = web::open(asked["port"].as_u64().unwrap_or(0) as u16)?;
+            let port = door.local_addr()?.port();
+            let app = asked["app"].as_str().and_then(|app| app.parse().ok());
+            std::thread::spawn(move || web::Server::new(pages::mounts(), app).serve(&door));
+            json!(port)
         }
         "said" => json!(shadow::said(&rows(&asked["options"]), text)),
         "adapters" => json!([
