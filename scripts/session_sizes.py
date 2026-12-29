@@ -1,0 +1,174 @@
+"""How much of a song should the chat's model see? The same sessions and goals (scripts/sessions.py) with more and more of it.
+
+    uv run python -m scripts.session_sizes --file FILE --project NAME                 # sizes alone: free, nothing is sent
+    uv run python -m scripts.session_sizes --file FILE --project NAME --ask --most 1  # asks, and stops at $1 for all of it
+
+The sizes are names for `daw_chat_tells` (zpkt.daw.chat_sees), on top of what the rig has on already:
+
+    off      as the chat is today
+    heard    what the person hears, and what each track plays, measured, also of the muted ones
+    looks    the same with the clips' names, and the model may look things up
+    all      the same with all knobs and notes in every question, if that fits
+
+They take turns, so that a stop halfway leaves whole sizes to compare. Every run is on a copy of the song, as scripts/sessions.py has it,
+and all of them end when the person uses the song.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from scripts import sessions
+
+from zpkt.ableton_live import config
+from zpkt.daw.model import Project
+
+Row = dict[str, Any]
+SIZES = {
+    "off": (),
+    "heard": ("here", "sounds"),
+    "looks": ("here", "sounds", "names", "looks"),
+    "all": ("here", "sounds", "names", "all"),
+}
+MOST_TOKENS = 40_000  # in one question. More costs over 3 cents where a host holds none of it
+SLOW_S = 5.0  # to put a question together: nobody waits longer than that before the model is even asked
+ONE_RUN = 0.35  # dollars, for one replay or one round of goals
+LEFT = 0.05  # with less than this nothing new is begun
+SPENT = re.compile(r"^\$(\d+\.\d+)", re.M)
+ASKS = "Mute vocals and kick"
+
+
+def tells(size: str, base: frozenset[str]) -> str:
+    return ",".join(sorted(base.difference(*SIZES.values()) | set(SIZES[size])))
+
+
+def measured(args: argparse.Namespace, base: frozenset[str]) -> dict[str, tuple[int, float]]:
+    """Tokens of one question, and the seconds to put it together, for each size. Nothing is sent."""
+    out = dict[str, tuple[int, float]]()
+    with sessions.a_folder() as folder, sessions.a_song(args, folder, 0.0) as (song, _may):
+        for size in args.sizes:
+            os.environ["ZPKT_DAW_CHAT_TELLS"] = tells(size, base)
+            config.rig.cache_clear()
+            one = sessions.Session(lambda: Project.load(song), sessions.Recorded())
+            began = time.perf_counter()
+            one.ready(300)
+            if (took := time.perf_counter() - began) > 0.5:
+                print(f"what each track plays, measured for the first time: {took:.0f} s")
+            one.talk._listens = (1, 4)
+            one.talk.shown(ASKS)  # the first time opens plug-ins
+            began = time.perf_counter()
+            bodies = one.talk.shown(ASKS)
+            out[size] = max(len(json.dumps(body)) for body in bodies) // 3, time.perf_counter() - began
+            one.end()
+    return out
+
+
+def run(what: str, size: str, args: argparse.Namespace, base: frozenset[str], most: float, file: Path) -> tuple[int, float, Any]:  # fmt: skip
+    """One replay or one round of goals: its code, what it cost, and what came of it."""
+    argv = [sys.executable, "-P", "-m", "scripts.sessions", what, "--file", str(args.file), "--ask", "--json", str(file),
+            "--most", f"{min(most, ONE_RUN):.2f}", "--minutes", "12", "--quiet", f"{args.quiet:g}"]  # fmt: skip
+    argv += ["--project", args.project] if args.project else []
+    argv += ["--only", args.only] if args.only else []
+    env = {**os.environ, "ZPKT_DAW_CHAT_TELLS": tells(size, base)}
+    done = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, check=False)
+    print(f"\n===== {size}: {what}\n{done.stdout.strip()}", flush=True)
+    spent = SPENT.findall(done.stdout)
+    told = json.loads(file.read_text()) if done.returncode == 0 and file.exists() else []
+    stopped = done.returncode or int("Stopped: the song is in use" in done.stdout)
+    return stopped, float(spent[-1]) if spent else 0.0, told
+
+
+def table(rows: dict[str, list[tuple[Any, Any, float]]]) -> str:
+    """One line for each size, and then each message that went wrong somewhere, with how often it was right."""
+    out = ["| size | messages right | sessions right | goals reached | first sound, middle | 9 of 10 under | dollars a run |", "|---" * 7 + "|"]  # fmt: skip
+    each = dict[str, dict[str, list[bool]]]()
+    for size, runs in rows.items():
+        steps = [
+            step
+            for told, _goals, _cost in runs
+            for one in told
+            for step in one["steps"]
+            if step["verdict"] != "skipped"
+        ]
+        whole = [all(s["verdict"] != "wrong" for s in one["steps"]) for told, _goals, _cost in runs for one in told]
+        goals = [goal["there"] for _told, some, _cost in runs for goal in some]
+        waits = sorted(s["seconds"]["playing"] for s in steps if s["seconds"].get("playing"))
+        middle, most = (statistics.median(waits), waits[int(0.9 * (len(waits) - 1))]) if waits else (0.0, 0.0)
+        out.append(f"| {size} | {sum(s['verdict'] == 'right' for s in steps)} of {len(steps)} | {sum(whole)} of {len(whole)} "
+                   f"| {sum(goals)} of {len(goals)} | {middle:.1f} s | {most:.1f} s | {sum(cost for *_two, cost in runs) / len(runs):.3f} |")  # fmt: skip
+        for step in steps:
+            its = each.setdefault(f"{step['id']}: {step['say']}", {})
+            its.setdefault(size, []).append(step["verdict"] == "right")
+    out += ["", "| message | " + " | ".join(rows) + " |", "|---" * (len(rows) + 1) + "|"]
+    for says, some in each.items():
+        if not all(all(got) for got in some.values()):
+            cells = [f"{sum(some[size])} of {len(some[size])}" if size in some else "" for size in rows]
+            out.append(f"| {says} | {' | '.join(cells)} |")
+    return "\n".join(out)
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--file", type=Path, default=sessions.FILE)
+    p.add_argument("--project", help="a project of this rig, in a copy. Without it: the file's made-up song")
+    p.add_argument("--sizes", nargs="+", choices=tuple(SIZES), default=list(SIZES))
+    p.add_argument("--only", help="sessions and goals with this in their name")
+    p.add_argument("--ask", action="store_true", help="ask the real model, which costs money")
+    p.add_argument("--most", type=float, default=1.0, help="dollars for all of it")
+    p.add_argument("--times", type=int, default=2)
+    p.add_argument("--minutes", type=float, default=50.0, help="after which no new run begins")
+    p.add_argument(
+        "--quiet", type=float, default=5.0, help="minutes without a change by the person before a run begins"
+    )
+    p.add_argument("--out", type=Path, default=Path("/tmp/zpkt-tests"))
+    args = p.parse_args()
+    base, began, spent = config.rig().daw_chat_tells, time.time(), 0.0
+    try:
+        sizes = measured(args, base)
+    except sessions.Stopped as why:
+        print(f"Stopped: {why}")
+        return 2
+    fits = [size for size, (tokens, took) in sizes.items() if tokens <= MOST_TOKENS and took <= SLOW_S]
+    for size, (tokens, took) in sizes.items():
+        print(f"{size:6} {tokens:7} tokens a question, put together in {took:.1f} s" + ("" if size in fits else ". TOO MUCH, left out"))  # fmt: skip
+    if not args.ask:
+        return 0
+    args.out.mkdir(parents=True, exist_ok=True)
+    rows = dict[str, list[tuple[Any, Any, float]]]()
+    stop = ""
+    for n, size in ((n, size) for n in range(args.times) for size in fits):
+        got, cost = list[Any](), 0.0
+        for what in ("replay", "goals"):
+            if args.most - spent < LEFT:
+                stop = f"${spent:.2f} is spent"
+            elif time.time() - began > 60 * args.minutes:
+                stop = f"{args.minutes:g} minutes are up"
+            if stop:
+                break
+            code, one, told = run(what, size, args, base, args.most - spent, args.out / f"{size}-{what}-{n + 1}.json")
+            spent, cost = spent + one, cost + one
+            got.append(told)
+            if code:
+                stop = "the song is in use, or a run failed"
+        if len(got) == 2 and not stop:
+            rows.setdefault(size, []).append((got[0], got[1], cost))
+        if stop:
+            print(f"\nStopped: {stop}")
+            break
+    if rows:
+        print(f"\n{table(rows)}")
+    print(f"\n${spent:.2f} spent in {(time.time() - began) / 60:.0f} minutes")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

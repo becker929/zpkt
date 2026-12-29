@@ -724,6 +724,7 @@ uv run python -m scripts.sessions replay                                        
 uv run python -m scripts.sessions replay --file scripts/data/hw003-dec29.json    # a real session of 34 messages. Also free
 uv run python -m scripts.sessions replay --file FILE --project NAME --ask        # on a copy of the song itself, with the real model
 uv run python -m scripts.sessions goals --file FILE --project NAME --ask         # a second model chats until it has what it wants
+uv run python -m scripts.session_sizes --file FILE --project NAME --ask --most 1  # the same with more and more of the song in each question
 uv run python scripts/daw_monkey.py --walk 300                                   # random edits, undo and versions, by the chat
 ```
 
