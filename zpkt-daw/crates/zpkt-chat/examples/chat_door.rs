@@ -37,7 +37,7 @@ fn edited(project: &Project, state: &Row, raw: &Edit, asked: &Value) -> Result<V
         "plain": made.iter().map(words::in_plain).collect::<Vec<_>>(),
         "place": words::place_of(&made, &after, ears::pair(&asked["last"])),
         "hush": ears::unheard(&made, state, &after), "said": checks::as_said(&song, said, &made),
-        "doubts": checks::doubts(&song, said, &both, &rows(&asked["before"]), &into),
+        "doubts": checks::doubts(&song, said, &both, &rows(&asked["before"]), &into, asked["one_of"] == true),
     }))
 }
 
@@ -82,7 +82,7 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
                 ..Song::default()
             };
             let twice: Vec<(Edit, Edit)> = edits.iter().map(|edit| (edit.clone(), edit.clone())).collect();
-            json!(checks::doubts(&song, said, &twice, &before, &HashMap::new()))
+            json!(checks::doubts(&song, said, &twice, &before, &HashMap::new(), false))
         }
         other => return Err(Wrong::new(format!("there is no call {other}"))),
     })

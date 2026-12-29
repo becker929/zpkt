@@ -670,7 +670,9 @@ class Chat:
                 out.append({"edit": name, "why": "this song has no such track"})
         return out
 
-    def _doubts(self, message: str, wrote: Sequence[tuple[Row, Row]], project: Project) -> list[Row]:
+    def _doubts(
+        self, message: str, wrote: Sequence[tuple[Row, Row]], project: Project, one_of: bool = False
+    ) -> list[Row]:
         state = self._state(project)
         into = {t["name"]: t.get("into") for t in state["tracks"]}
         plain = [  # a new track has a name of its own, and nobody has to say where an edit of another kind begins to sound
@@ -681,7 +683,8 @@ class Chat:
         state["bars"] = chat_words.state(chat_words.tried(project, [edit for _raw, edit in wrote])[0])[
             "bars"
         ]  # it may be longer
-        found = chat_checks.doubts(chat_checks.song_of(state), message, plain, self.book.conversation(), into)
+        its, before = chat_checks.song_of(state), self.book.conversation()
+        found = chat_checks.doubts(its, message, plain, before, into, one_of=one_of)
         for raw, edit in wrote:
             kind = chat_kinds.of(edit)
             if kind and all(one["track"] != edit["track"] for one, _why in found):
@@ -796,7 +799,7 @@ class Chat:
                 deaf += [f"{name}: {why}" for name, why in hush]
                 continue
             if after.data["tracks"] != project.data["tracks"]:
-                doubts = self._doubts(turn.message, wrote, project)
+                doubts = self._doubts(turn.message, wrote, project, one_of=True)
                 out.append(self._version(NAMES[len(out)], edits, project, then, doubts))
         if out:
             turn.said, turn.left_out = "", []  # of a version that isn't offered nobody has to hear

@@ -150,12 +150,15 @@ struct Asked<'a> {
 ///
 /// `made`: what the model wrote and the edit that it became, for each edit. `before`: earlier messages, with "message" and
 /// "edits". `into`: the bus that each track plays into. The edits of one rule ("all hats") are doubted once.
+/// `one_of`: they are one of several versions, which are heard before one is made. zpkt chose their bars and tracks, so a
+/// track is not doubted, and bars only are when the message has a place.
 pub fn doubts(
     song: &Song,
     asked: &str,
     made: &[(Edit, Edit)],
     before: &[Row],
     into: &HashMap<String, String>,
+    one_of: bool,
 ) -> Vec<(usize, String)> {
     let said = |row: &Row| py::said(row, "message");
     let edits: Vec<Edit> = before.iter().flat_map(|row| rows(row, "edits")).collect();
@@ -164,7 +167,7 @@ pub fn doubts(
     let earlier = before.iter().map(|row| with_sections(song, &said(row))).collect();
     let asked_for = Asked { message: with_sections(song, asked), earlier, known };
     let message = &asked_for.message;
-    let loose = vague(song, asked);
+    let loose = one_of || vague(song, asked);
     let all: Vec<&Edit> = made.iter().map(|(_, edit)| edit).collect();
     let (mut out, mut seen) = (Vec::new(), HashSet::new());
     for (n, (raw, edit)) in made.iter().enumerate() {
@@ -176,7 +179,8 @@ pub fn doubts(
         if why.is_empty() && (!message.spots.is_empty() || !loose) {
             why = told(asked_for.bars(edit)); // "make it bigger": where is left to the model
         }
-        if why.is_empty() && raw.contains_key("track") && !message.hits.is_empty() && !covers(message, name, into) {
+        let named = one_of || message.hits.is_empty() || covers(message, name, into);
+        if why.is_empty() && raw.contains_key("track") && !named {
             why = told(message.names(name, &together));
         }
         if why.is_empty() && changed.is_empty() {
