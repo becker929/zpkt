@@ -6,6 +6,12 @@
     Fills 4.send1=-12dB        the level into the first return
     Kick bus/desk Sat.on=false a device's switch: by its name on the track, or by its place (Kick bus/3)
 
+A plug-in's knob is turned by its name, as the plug-in shows it (in Rust; `zpkt daw knobs` lists them). The line that is
+kept has its number, and its place from 0 to 1 (`turns.py`):
+
+    Kick bus/Drive.Mix=40%     Kick bus/Drive.Output-=3dB     Kick bus/Drive.Mode=Soft     Kick bus/Drive.Mix=saved
+    Kick bus/Drive.param3=0.4 (Mix: 40 %)
+
 The arrangement is edited the same way, a line each, with the beats counted from the song's start:
 
     Hats: cut 16 32                       nothing plays in beats 16 to 32: clips are shortened, split or dropped
@@ -384,6 +390,10 @@ def _draw_device(project: Project, device: Device, line: str, field: str, text: 
     if (moves and not device.get("followed")) or not plan.hosted({**device, "substitute": True}):
         why = "the renderer has no rule for it (README, Automation)" if moves else "Live would still play the set's"
         raise ProjectError(f"{line!r}: {why}, and Live does not know of an envelope drawn here")
+    if new["events"] and "param" in new:  # an envelope says where a knob is at any time
+        knobs = [row for row in device.pop("knobs", []) if (row.get("of"), row["param"]) != (None, new["param"])]
+        if knobs:
+            device["knobs"] = knobs
     _note(device, field, bool(new["events"]))
 
 
@@ -446,9 +456,28 @@ def _on_pads(track: Track) -> Iterator[tuple[Device, str, Device]]:
             yield from ((device, name, one) for name, one in inside(device["rack"], ""))
 
 
-def change(project: Project, line: str) -> None:
-    """Make one edit in the project's data."""
+def change(project: Project, line: str) -> str:
+    """Make one edit in the project's data. Answers the line as it is kept: one that makes the same again."""
     line = line.strip()
+    if IN_RUST.match(line) or _is_knob(project, line):
+        project.data, (line,) = in_rust.edited(project.dir, project.data, [line])
+        return line
+    _make(project, line)
+    return line
+
+
+def _is_knob(project: Project, line: str) -> bool:
+    """`<track>/<device>.<knob>=<value>`, and not a device's switch?"""
+    if parts.is_part(line) or ARRANGE.match(line) or DRAW.match(line):
+        return False
+    left, eq, _value = line.partition("=")
+    track, slash, rest = left.partition("/")
+    _device, dot, field = rest.rpartition(".")
+    known = any(one["name"] == track.strip() for one in project.data["tracks"])
+    return bool(eq and slash and dot and known) and field.strip() != "on"
+
+
+def _make(project: Project, line: str) -> None:
     if parts.TRACK.match(line) or line.startswith("+track"):
         parts.add_track(project, line)
         return
@@ -466,17 +495,12 @@ def change(project: Project, line: str) -> None:
     if hit:
         draw(project, line, hit["target"], hit["points"])
         return
-    if IN_RUST.match(line):
-        project.data = in_rust.edited(project.dir, project.data, [line])
-        return
     edit = parse(line)
     track = next((t for t in project.data["tracks"] if t["name"] == edit["track"]), None)
     if track is None:
         raise ProjectError(f"{line!r}: no track {edit['track']!r}")
     field, value = edit["field"], edit["value"]
     if edit["device"] is not None:
-        if field != "on":
-            raise ProjectError(f"{line!r}: of a device only `on` can be edited yet")
         _device(track, edit["device"])["on"] = _switch(value)
     elif field == "volume":
         track["volume"] = _gain(value)
@@ -500,8 +524,7 @@ def apply(project: Project, lines: Sequence[str]) -> Project:
 
 def keep(project: Project, lines: Sequence[str]) -> None:
     """Make the edits in the project itself, list them in it and save it."""
-    for line in lines:
-        change(project, line)
+    lines = [change(project, line) for line in lines]
     lines = [line for line in lines if not ((hit := ARRANGE.match(line)) and hit["verb"] == "clips")]
     project.data.setdefault("edits", []).extend(lines)
     project.save()

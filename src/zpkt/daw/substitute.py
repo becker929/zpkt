@@ -34,6 +34,7 @@ from typing import Any, TypedDict
 
 import numpy as np
 
+from zpkt.daw import turns
 from zpkt.daw.model import Device, Project, ProjectError, sha
 
 FILE = "substitutes.json"
@@ -111,7 +112,7 @@ def _device(project: Project, original: Device, row: dict[str, Any], n: int, one
         mark = sha(json.dumps(settings, sort_keys=True).encode())
         return {**base, "kind": "live", "tag": settings["device"], "native": settings, "print": mark}
     state, controller = states(Path(one["state"]).expanduser().read_bytes())
-    return {
+    made: Device = {
         **base,
         "kind": "vst3",
         "tag": "PluginDevice",
@@ -120,6 +121,8 @@ def _device(project: Project, original: Device, row: dict[str, Any], n: int, one
         "state": project.put(state),
         "controller": project.put(controller),
     }
+    turns.hand_on(original, made)
+    return made
 
 
 def applied(project: Project, log: Any = print, rows: list[dict[str, Any]] | None = None) -> Project:
@@ -148,6 +151,8 @@ def applied(project: Project, log: Any = print, rows: list[dict[str, Any]] | Non
         except OSError as exc:
             log(f"substitute left out: {row['track']} has one for its {row['tag']}, but {exc.filename} is not there")
             continue
+        if any("of" not in knob for knob in original.get("knobs", [])):
+            log(f"{row['track']}: the knobs turned on its {original['name']} are not those of what stands in for it")
         track["devices"][at : at + 1] = stands or [{**original, "on": False}]
     return variant
 

@@ -21,7 +21,7 @@ use zpkt_dsp::envelope::{Clock, MixerMoves, Scale, glide, mixer_gains};
 use crate::clips::{EDGE_FADE_S, beats_to_frames, clip_frame, fade_curve, pan_gains, placed};
 use crate::plan::{self, Source, Stage};
 use crate::store::{Store, cut};
-use crate::{Sound, lacks, places, returns, silence, wav};
+use crate::{Sound, knobs, lacks, places, returns, silence, wav};
 
 pub const RATE: u32 = 44100;
 /// What makes a track one stem of Live's, fader and all.
@@ -240,6 +240,7 @@ pub struct Render {
     pub offset: usize,
     base: Value,
     near: Option<PathBuf>,
+    rig: Rig,
     pub shared: Arc<Shared>,
     post: HashMap<i64, Option<String>>,
     pre: HashMap<i64, Option<String>>,
@@ -326,9 +327,12 @@ pub fn short(value: f64) -> String {
     format!("{}e{}{:02}", trimmed(digits.to_owned()), if power < 0 { '-' } else { '+' }, power.abs())
 }
 
-/// What stands for a track or a device in a fingerprint: its XML, less what Live changes on every save.
+/// What stands for a track or a device in a fingerprint: its XML, less what Live changes on every save, and the knobs that
+/// are turned since, also in the racks inside of it.
 fn same(thing: &Value) -> Value {
-    if yes(thing, "print") { get(thing, "print").clone() } else { get(thing, "xml").clone() }
+    let its = if yes(thing, "print") { get(thing, "print").clone() } else { get(thing, "xml").clone() };
+    let knobs = knobs::turned(thing);
+    if knobs.is_empty() { its } else { json!([its, knobs]) }
 }
 
 /// `round(value, 6)`, to tell whether two clips touch.
@@ -357,7 +361,8 @@ impl Render {
         }
         let frames = beats_to_frames(to - from, tempo, rate).max(0) as usize;
         let near = places::near(rig, &project);
-        let project = Arc::new(project);
+        let project = Arc::new(knobs::ready(rig, project, &*options.log));
+        let own = rig.clone();
         let (rig, looked) = (rig.clone(), project.clone());
         let look = Box::new(move || places::elsewhere(&rig, &looked));
         let store = Arc::new(Store::new(cache, frames, options.quick, look));
@@ -372,6 +377,7 @@ impl Render {
             offset: (clip_frame(start, tempo, rate) - clip_frame(from, tempo, rate)).max(0) as usize,
             base: base.into(),
             near,
+            rig: own,
             project,
             options,
             shared: Arc::new(Shared {
@@ -416,7 +422,8 @@ impl Render {
     /// common is made once.
     pub fn fork(&self, project: Project) -> Render {
         let (post, pre) = (HashMap::new(), HashMap::new());
-        Render { project: Arc::new(project), post, pre, ..self.clone() }
+        let project = Arc::new(knobs::ready(&self.rig, project, &*self.options.log));
+        Render { project, post, pre, ..self.clone() }
     }
 
     /// End `run` from another thread: it fails.

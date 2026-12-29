@@ -7,7 +7,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 use zpkt_base::scale::Scale;
-use zpkt_host::knobs::{ask, known_as};
+use zpkt_host::knobs::{ask, ask_way, known_as};
 
 fn folder() -> PathBuf {
     zpkt_host::use_program(env!("CARGO_BIN_EXE_zpkt-seat").into(), Vec::new());
@@ -76,6 +76,24 @@ fn a_vst3_says_them_once_its_halves_have_met() {
     ];
     assert_eq!(told(&found), right);
     assert_eq!((&found["less"], &found["agrees"]["right"]), (&json!(2), &json!(25)));
+}
+
+#[test]
+fn a_knob_that_is_told_is_checked_against_a_state_that_has_it() {
+    let folder = folder().join("knobs-way");
+    let bundle = folder.join("toy3.vst3");
+    built("toy_vst3.c", &bundle.join(format!("Contents/{}-linux/toy3.so", std::env::consts::ARCH)));
+    let state: Vec<u8> = [0.5f64, 1.0, 0.0, 0.0, 0.0].iter().flat_map(|value| value.to_le_bytes()).collect();
+    std::fs::write(folder.join("state"), state).unwrap();
+    let way = |param: i64, at: f64| {
+        let knobs = json!([{"param": param, "value": at}]);
+        let device = json!({"kind": "vst3", "name": "toy3", "path": bundle, "state": "state", "knobs": knobs});
+        let said = ask_way(&device, &folder, 44100).unwrap();
+        (said["by_state"].as_bool().unwrap(), said["turned_db"].as_f64().unwrap() > -40.0)
+    };
+    assert_eq!(way(100, 0.9), (false, true)); // Drive is heard at once
+    assert_eq!(way(103, 0.9), (true, true)); // Tone, only out of a state
+    assert_eq!(way(100, 0.5), (false, false)); // where it was
 }
 
 #[test]
