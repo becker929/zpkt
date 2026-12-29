@@ -15,13 +15,16 @@ ended() {
 rust() { home="$1"; shift; ZPKT_DATA_DIR="$home" ZPKT_DAW_RUST=on "$WORK/target/release/zpkt" daw "$@"; }
 trap ended EXIT
 trap 'exit 1' TERM INT
-rm -rf "$WORK" && mkdir -p "$WORK/code"
+rm -rf "$WORK" && mkdir -p "$WORK/code" "$WORK/stretcher"
 export PATH="$PATH:$HOME/.cargo/bin:/opt/homebrew/bin" CARGO_TARGET_DIR="$WORK/target" ZPKT_EDIT_MODEL_SHADOW=false
 command -v cargo >/dev/null || { echo "cargo: not here"; exit 1; }
 free=$(df -k /tmp | awk 'NR==2 {print int($4 / 1048576)}'); echo "disk: $free GB free"
 [ "$free" -ge 8 ] || { echo "too little"; exit 1; }
 git -C "$MAIN" fetch -q origin rust-night && git -C "$MAIN" archive FETCH_HEAD | tar -x -C "$WORK/code"
 git -C "$MAIN" rev-parse --short FETCH_HEAD
+# Rubber Band as it was in this branch, so that the build fetches nothing from the network for it.
+git -C "$MAIN" archive e6093cc2:zpkt-daw/crates/zpkt-rubberband/rubberband-3.3.0 | tar -x -C "$WORK/stretcher"
+export ZPKT_RUBBER_BAND="$WORK/stretcher"
 cd "$WORK/code" || exit 1
 began=$(date +%s)
 (cd zpkt-daw && cargo build --release --locked -p zpkt-cli -p zpkt-dsp 2>&1 | tail -3)
