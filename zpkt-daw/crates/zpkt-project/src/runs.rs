@@ -1,9 +1,11 @@
 //! The record of what zpkt daw is doing and has done (`zpkt.daw.runs`): the projects it knows, and each run's state and
 //! log lines.
 //!
-//!     <data_dir>/daw/projects.json     {name: folder} of every project imported on this rig
-//!     <project>/runs/<id>.json         one run: what, state (running, done, failed), began, ended, error, result
-//!     <project>/runs/<id>.log          its lines, as they were said
+//! ```text
+//! <data_dir>/daw/projects.json     {name: folder} of every project imported on this rig
+//! <project>/runs/<id>.json         one run: what, state (running, done, failed), began, ended, error, result
+//! <project>/runs/<id>.log          its lines, as they were said
+//! ```
 //!
 //! The progress page and `zpkt daw status` only read these files. So they show a run from any process, and a run whose
 //! process is gone without a word reads as "stopped".
@@ -95,15 +97,31 @@ pub fn register(rig: &Rig, project: &Project) -> Result<()> {
 pub fn find(rig: &Rig, key: &str) -> Result<Project> {
     let known = projects(rig);
     if let Some(folder) = known.get(key) {
-        return Project::load(folder);
+        return whole(Project::load(folder)?);
     }
     let folder = py::path(&rig::expanded(key, &rig::env).to_string_lossy());
     if folder.join("project.json").is_file() {
-        return Project::load(folder);
+        return whole(Project::load(folder)?);
     }
     let names: Vec<&str> = known.keys().map(String::as_str).collect();
     let names = if names.is_empty() { "(none: zpkt daw import SET)".to_owned() } else { names.join(", ") };
     Err(Error(format!("no project {}; the projects are {names}", quoted(key))))
+}
+
+/// Refuse a file that something damaged, rather than edit what is left of it.
+fn whole(project: Project) -> Result<Project> {
+    let has = |key: &str, is: fn(&Value) -> bool| if is(get(&project.data, key)) { None } else { Some(key.to_owned()) };
+    let tracks = get(&project.data, "tracks").as_array().map(Vec::as_slice).unwrap_or_default();
+    let bad = tracks.iter().position(|track| !(get(track, "name").is_string() && get(track, "id").is_i64()));
+    let missing = has("name", Value::is_string)
+        .or_else(|| has("tempo", Value::is_number))
+        .or_else(|| has("tracks", Value::is_array))
+        .or_else(|| bad.map(|at| format!("name or id for its track {}", at + 1)));
+    let file = project.dir.join("project.json");
+    match missing {
+        Some(what) => Err(Error(format!("{} is damaged: it has no good {what}", file.display()))),
+        None => Ok(project),
+    }
 }
 
 fn alive(pid: i64) -> bool {

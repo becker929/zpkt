@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
-use zpkt_base::Result;
 use zpkt_base::json::{FILE, Style, dumps};
 use zpkt_base::project::{get, number, text};
+use zpkt_base::{Error, Result};
 
 use crate::py;
 
@@ -25,13 +25,32 @@ pub fn load(home: &Path) -> Map<String, Value> {
     }
 }
 
+/// The same, to write it again: a file that something damaged is refused, rather than what is left of it kept.
+fn whole(home: &Path) -> Result<Map<String, Value>> {
+    let bad = |at: &str| Err(Error(format!("{} is damaged{at}", home.join("trust.json").display())));
+    let held = std::fs::read(home.join("trust.json")).ok().and_then(|text| crate::lenient::loads(&text));
+    if held.is_some_and(|held| !held.is_object()) {
+        return bad("");
+    }
+    let book = load(home);
+    let good = |row: &Value| {
+        get(row, "checks")
+            .as_object()
+            .is_some_and(|checks| checks.values().all(|check| get(check, "verdict").is_string()))
+    };
+    match book.iter().find(|(_, row)| !good(row)) {
+        Some((name, _)) => bad(&format!(" at {name}")),
+        None => Ok(book),
+    }
+}
+
 fn rank(verdict: &str) -> usize {
     ORDER.iter().position(|name| verdict.starts_with(name)).unwrap_or(ORDER.len())
 }
 
 /// Fold the results of plug-in checks into the trust file, and answer it.
 pub fn update(home: &Path, results: &[Value]) -> Result<Map<String, Value>> {
-    let mut book = load(home);
+    let mut book = whole(home)?;
     for r in results {
         let name = match text(r, "key") {
             "" => format!("{} ({})", text(r, "device"), text(r, "kind")),
@@ -65,7 +84,7 @@ pub fn update(home: &Path, results: &[Value]) -> Result<Map<String, Value>> {
 /// A person's decision for one plug-in ("Serum 2 (vst3)"): true hosts it, false sends it to Live, None goes back to
 /// what the checks say.
 pub fn set_override(home: &Path, name: &str, ours: Option<bool>) -> Result<Map<String, Value>> {
-    let mut book = load(home);
+    let mut book = whole(home)?;
     book.entry(name).or_insert_with(|| json!({"checks": {}}))["override"] = ours.map_or(Value::Null, Value::Bool);
     save(home, &book)?;
     update(home, &[])
