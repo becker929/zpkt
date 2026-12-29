@@ -173,6 +173,7 @@ class ChatPage:
             "doubts": [f"{d['edit']}: {d['why']}" for d in {json.dumps(d): d for d in doubts}.values()],
             "left_out": [f"{d['edit']}: {d['why']}" for d in turn["left_out"]],
             "no_sound": turn["no_sound"],
+            "silent": turn.get("silent", ""),  # a talk from before this was told has none
             "blind": several,
             "used": turn["kept"] or (old if several else "after" if turn["edits"] else old),
             "picked": bool(turn["kept"]),
