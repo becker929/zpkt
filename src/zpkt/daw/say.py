@@ -761,8 +761,9 @@ def whose(rig: config.Rig) -> str:
         return rig.edit_model_url
 
 
-def served(url: str, timeout: float = 60.0) -> Model:
-    """The model that a `llama-server` on this machine holds open: no file is read, so it answers sooner."""
+def served(url: str, timeout: float = 60.0, timed: list[dict[str, float]] | None = None) -> Model:
+    """The model that a `llama-server` on this machine holds open: no file is read, so it answers sooner. `timed` gets
+    the server's own times for each answer of a chat: how many tokens it read and wrote, and for how long."""
     door = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # it is on this machine, behind no proxy
 
     def chat(said: list[dict[str, str]], form: dict[str, Any]) -> str:
@@ -774,7 +775,10 @@ def served(url: str, timeout: float = 60.0) -> Model:
         try:
             asked = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(), head)
             with door.open(asked, timeout=timeout) as answer:
-                return str(json.loads(answer.read())["choices"][0]["message"]["content"]).strip()
+                got = json.loads(answer.read())
+                if timed is not None:
+                    timed.append(got.get("timings", {}))
+                return str(got["choices"][0]["message"]["content"]).strip()
         except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
             raise ProjectError(f"no answer from the edit model at {url}: {exc}") from None
 
