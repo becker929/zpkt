@@ -26,6 +26,8 @@ Automation); what it has no rule for is refused, because Live would not know of 
     Kick bus/Compressor.Threshold@ 8:-12dB 16:-30dB        (Utility, EQ Eight, Compressor: what `native` follows)
     Verb/Supermassive.on@ 0:off 32:on     a device's own switch
     Verb/Supermassive.param0@ 0:0 16:1    a hosted plug-in's parameter by its number, 0 to 1 (`host.PARAMS`)
+    Drums/Snare/Supermassive.param0@ 0:0 16:1   the same on a pad of a Drum Rack; without the pad's name if only one
+                                          pad has such a device
 
 A new track and a new device are a line each too (`parts.py`):
 
@@ -43,13 +45,14 @@ where they are also listed (`project.data["edits"]`), so that importing the set 
 from __future__ import annotations
 
 import copy
+import json
 import re
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal
 
 from zpkt.daw import parts
-from zpkt.daw.model import AudioClip, Clip, Device, MidiClip, Move, Project, ProjectError, Track
+from zpkt.daw.model import AudioClip, Clip, Device, MidiClip, Move, Project, ProjectError, Rack, Track, sha
 
 AS_IS = "as is"
 
@@ -373,8 +376,34 @@ def draw(project: Project, line: str, target: str, text: str) -> None:
         if len(found) == 1:
             _draw_device(project, found[0], line, rest[at + 1 :].strip(), text)
             return
-    names = ", ".join(f"{d['index']} {d['name']}" for d in track["devices"])
+        inside = [(holder, d) for holder, name, d in _on_pads(track) if key in (d["name"], name)] if not found else []
+        if len(inside) == 1:
+            holder, device = inside[0]
+            field = rest[at + 1 :].strip()
+            _draw_device(project, device, line, field, text)
+            moves = json.dumps(device.get("automation", []), sort_keys=True)  # another sound of the rack too
+            holder["print"] = sha(f"{holder.get('print') or holder['xml']} {key} {moves}".encode())
+            _note(holder, f"{key} {field}", bool(device.get("automation")))
+            return
+    names = ", ".join(
+        [f"{d['index']} {d['name']}" for d in track["devices"]] + [name for _h, name, _d in _on_pads(track)]
+    )
     raise ProjectError(f"{line!r}: write <track>/<device>.<setting>@ points; {track['name']} has: {names}")
+
+
+def _on_pads(track: Track) -> Iterator[tuple[Device, str, Device]]:
+    """The devices on the pads of a track's Drum Racks: the rack, "<pad>/<device>" and the device."""
+
+    def inside(rack: Rack, before: str) -> Iterator[tuple[str, Device]]:
+        for pad in rack["pads"]:
+            name = f"{before}{pad['name']}/"
+            yield from ((name + device["name"], device) for device in pad["devices"])
+            if "rack" in pad:
+                yield from inside(pad["rack"], name)
+
+    for device in track["devices"]:
+        if "rack" in device:
+            yield from ((device, name, one) for name, one in inside(device["rack"], ""))
 
 
 def change(project: Project, line: str) -> None:

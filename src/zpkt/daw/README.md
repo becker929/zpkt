@@ -325,7 +325,8 @@ An envelope is a line too (`edits.draw`): the target, `@`, and its points as bea
 and `Hats.volume@` with no points takes the envelope away. A device's setting is named by its place in Live's XML:
 `Kick bus/EQ Eight.Bands.3/ParameterA/Gain@ 0:0 16:6`, `Kick bus/Compressor.Threshold@ 8:-12dB 16:-30dB`,
 `Verb/Supermassive.on@ 0:off 32:on`, and a hosted plug-in's parameter by its number, from 0 to 1:
-`Verb/Supermassive.param0@ 0:0 16:1`. The line writes what the importer would have read from a set (`moves` and
+`Verb/Supermassive.param0@ 0:0 16:1`. A plug-in on a pad of a Drum Rack is named with its pad:
+`Drums/Snare/Supermassive.param0@ 0:0.4`. The line writes what the importer would have read from a set (`moves` and
 `send_moves` on the track; on the device its `automation`, judged again by `importer._followed`), so the renderer
 plays it by the rules of the Automation section. Live does not know of an envelope drawn here, so one the renderer
 has no rule for is refused, with that said: a number of a device other than Utility, EQ Eight and the Compressor's
