@@ -48,7 +48,11 @@ def on_screen(got: dict, name: str) -> None:
 def open_big(browser, rig, width, height):
     pg, _ = open_page(browser, rig, width, big_spec())  # the biggest Page: two MiniLab pages, every kind of control
     pg.set_viewport_size({"width": width, "height": height})
-    pg.wait_for_timeout(250)  # the map is fitted to its new box
+    pg.wait_for_timeout(250)
+    for _ in range(20):  # the map is fitted to its new box, and a busy computer takes longer for that
+        if not pg.evaluate(DESK)["spill"]:
+            break
+        pg.wait_for_timeout(150)
     return pg
 
 

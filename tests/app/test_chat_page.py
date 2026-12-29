@@ -245,6 +245,7 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg.wait_for_function("Player.deck.loop[1] - Player.deck.loop[0] > 20")
 
     box.fill("make bars 9 to 12 bigger")
+    pg.locator("#send:enabled").wait_for()  # the answer before is whole
     box.press("Enter")
     pg.locator(".key[data-key=A]:enabled").wait_for()
     assert pg.locator(".past").count() == 2 and pg.locator(".tells").is_hidden()
@@ -256,6 +257,7 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg.get_by_text("“it hits”").wait_for()
 
     box.fill("seven ways to make the kick hit harder")
+    pg.locator("#send:enabled").wait_for()  # the answer before is whole
     box.press("Enter")
     pg.locator(".take .key[data-key=G]:enabled").wait_for()
     assert pg.locator(".take .key").count() == 8 and pg.locator("button").evaluate_all(small) == []
@@ -269,6 +271,23 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg.locator(".key[data-key=A]:enabled").wait_for()
     assert pg.locator(".said").all_inner_texts() == ["hats 6 dB down in bars 17 to 20", "make bars 9 to 12 bigger", "seven ways to make the kick hit harder"]  # fmt: skip
     assert wrong == []
+
+
+def test_versions_that_come_while_the_first_one_loads_can_be_heard_too(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    held = list[Any]()
+    pg.route("**/sound/*.flac*", lambda route: route.continue_() if held else held.append(route))
+    box = pg.get_by_label("What should change?")
+    box.fill("seven ways to make the kick hit harder")
+    box.press("Enter")
+    pg.locator(".take .key[data-key=G]").wait_for()
+    box.fill("the next one")
+    pg.locator("#send:enabled").wait_for()  # the answer is whole, and the first sound still isn't here
+    held[0].continue_()
+    pg.locator(".take .key[data-key=G]:enabled").wait_for(timeout=10_000)
+    assert pg.locator(".take .key:enabled").count() == 8 and pg.evaluate("Player.on") == "A"
 
 
 def test_a_version_is_saved_and_opened_on_a_phone(app: Any, browser: Any) -> None:

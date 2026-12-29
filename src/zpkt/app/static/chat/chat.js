@@ -28,6 +28,7 @@
   }
   // Loads what isn't here, the version to hear first, and shows each as it comes. What plays goes on meanwhile.
   async function sounds(t, first, play = false) {
+    t.begun = [first, play];
     const turn = t.turn = (t.turn || 0) + 1, want = files(t), hold = Object.values(want).map(f => f.url), far = t.far;
     const same = t.live && Object.values(want)[0] && t.loopOf === `${Object.values(want)[0].from} ${far}`, here = same ? { ...t.versions } : {};
     const one = async key => {
@@ -186,7 +187,7 @@
   function open(t, play = false) {
     const was = S.open; if (was === t) return;
     S.open = t; if (was) { was.live = false; was.el.replaceWith(was.el = past(was)); }
-    const old = t.el; card(t); t.live = false; t.versions = {}; t.loopOf = ""; t.asks = null;
+    const old = t.el; card(t); t.live = false; t.versions = {}; t.loopOf = ""; t.asks = t.begun = null;
     if (old) old.replaceWith(t.el); else $("list").append(t.el);
     draw(t); if (t === S.takes.at(-1)) down(); else t.el.scrollIntoView({ block: "center" });
     if (t.id === 0) return whole(t);
@@ -219,6 +220,7 @@
     const next = t.keys.slice(1).find(k => t.sounds[k.key])?.key;   // the first one that is new to you
     if (first && next) { t.heard.add(next); sounds(t, next, true); }
     else if (t.live) sounds(t, t.sounds[Player.on] ? Player.on : t.used);
+    else if (t.begun && t.sounds[t.begun[0]]) sounds(t, ...t.begun);   // the first one is still on its way, and these come along
   }
 
   // ---- a message
