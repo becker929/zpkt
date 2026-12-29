@@ -1,0 +1,14 @@
+[package]
+name = "zpkt-soxr"
+description = "libsoxr (LGPL 2.1 or later, in libsoxr/), as far as zpkt daw brings a sound to another rate with it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "LGPL-2.1-or-later"
+publish.workspace = true
+
+[build-dependencies]
+cc = "1"
+
+[lints]
+workspace = true
