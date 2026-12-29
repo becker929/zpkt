@@ -173,6 +173,10 @@ static int32_t shows(Object *o, uint32_t id, double at, uint16_t *out) {
   char text[64] = "";
   double hz = 20 * pow(1000, at);
   (void)o;
+#ifdef TWO_UNITS /* as Serum shows a volume */
+  if (id == 100) snprintf(text, 64, at > 0 ? "%.0f%% (%.1f dB)" : "0%% (-inf dB)", at * 100, 40 * log10(at));
+  else
+#endif
   if (id == 101) snprintf(text, 64, hz < 1000 ? "%.0f Hz" : "%.1f kHz", hz < 1000 ? hz : hz / 1000);
   else if (id == 102) snprintf(text, 64, "%s", at < 0.33 ? "Off" : at < 0.67 ? "Soft" : "Hard");
   else snprintf(text, 64, "%.0f", at * 100);

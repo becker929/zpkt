@@ -27,6 +27,8 @@ pub struct Scale {
     law: Option<Law>,
     /// Places that have a name and no number ("Off", "LP 24").
     names: Vec<(f64, String)>,
+    /// The same way in the other unit, where the plug-in shows two: "75% (-5.0 dB)".
+    other: Option<Box<Scale>>,
 }
 
 /// Six digits: what is written down is short, and nearer than any ear.
@@ -42,6 +44,25 @@ impl Scale {
     /// By what the knob shows at places in order, from 0 to 1. `label`: the unit where the texts have none. `plain`: the
     /// plug-in's own numbers for the same places, which have more digits. They count where they are what it shows.
     pub fn of(looks: &[(f64, String)], label: &str, plain: Option<&[f64]>) -> Scale {
+        let halves: Vec<_> = looks.iter().map(|(_, text)| shown::halves(text)).collect();
+        if halves.iter().flatten().count() * 2 <= looks.len() {
+            return Scale::of_one(looks, label, plain);
+        }
+        let half = |which: fn(&(String, String)) -> &String| {
+            let text =
+                |((at, text), halves): (&(f64, String), &Option<_>)| (*at, halves.as_ref().map_or(text, which).clone());
+            Scale::of_one(&looks.iter().zip(&halves).map(text).collect::<Vec<_>>(), "", plain)
+        };
+        let (one, other) = (half(|halves| &halves.0), half(|halves| &halves.1));
+        match (one.has_numbers(), other.has_numbers()) {
+            (true, true) => Scale { other: Some(Box::new(other)), ..one },
+            (true, false) => one,
+            (false, true) => other,
+            (false, false) => Scale::of_one(looks, label, plain),
+        }
+    }
+
+    fn of_one(looks: &[(f64, String)], label: &str, plain: Option<&[f64]>) -> Scale {
         let mut read: Vec<Option<Shown>> = looks.iter().map(|(_, text)| shown::read(text, label)).collect();
         if read.iter().flatten().any(|shown| shown.unit == SIDES) {
             for (_, shown) in looks.iter().zip(&mut read).filter(|((_, text), _)| is_middle(text)) {
@@ -158,7 +179,8 @@ impl Scale {
                 x0 + (x1 - x0) * ((number - y0) / (y1 - y0)).clamp(0.0, 1.0)
             }
         })
-        .map(|at: f64| at.clamp(0.0, 1.0))
+        .filter(|at: &f64| at.is_finite())
+        .map(|at| at.clamp(0.0, 1.0))
     }
 
     /// The name that this place has, if it has one.
@@ -170,6 +192,14 @@ impl Scale {
 
     /// What the plug-in shows about here. Without a scale it is the place itself, in percent of the way.
     pub fn shown(&self, at: f64) -> String {
+        let own = self.shown_once(at);
+        match self.other.as_ref().map(|other| other.shown_once(at)) {
+            Some(other) if other != own => format!("{own} ({other})"),
+            _ => own,
+        }
+    }
+
+    fn shown_once(&self, at: f64) -> String {
         if let Some(name) = self.name_at(at) {
             return name.to_owned();
         }
@@ -182,7 +212,8 @@ impl Scale {
     /// What it goes from and to, in words.
     pub fn range(&self) -> String {
         if self.law.is_some() {
-            return format!("{} to {}", self.shown(0.0), self.shown(1.0));
+            let own = format!("{} to {}", self.shown_once(0.0), self.shown_once(1.0));
+            return self.other.as_ref().map_or(own.clone(), |other| format!("{own}, or {}", other.range()));
         }
         let names: Vec<&str> = self.names().collect();
         match names.len() {
@@ -195,6 +226,11 @@ impl Scale {
     /// The place that somebody means with "40 %", "1.2 kHz" or "LP 24". A percentage of a knob that shows something else
     /// is one of its way.
     pub fn find(&self, said: &str) -> Result<f64> {
+        if let Some(other) = self.in_other(said) {
+            return other.find(said);
+        }
+        let half = self.other.as_ref().and_then(|_| shown::halves(said));
+        let said = half.as_ref().map_or(said, |(own, _)| own);
         if let Some(at) = self.named(said)? {
             return Ok(at);
         }
@@ -216,8 +252,17 @@ impl Scale {
         self.place(shown.number).ok_or_else(|| Error(format!("{said} is too far: it goes from {}", self.range())))
     }
 
+    /// The scale in the other unit, if this is said in it.
+    fn in_other(&self, said: &str) -> Option<&Scale> {
+        let unit = shown::read(said, "")?.unit;
+        self.other.as_deref().filter(|other| unit == other.unit && unit != self.unit)
+    }
+
     /// The place after a turn from here: "+3 dB", "-10 %". It stops at the end of its way.
     pub fn turned(&self, from: f64, by: &str, sign: f64) -> Result<f64> {
+        if let Some(other) = self.in_other(by) {
+            return other.turned(from, by, sign);
+        }
         let shown = shown::read(by, "").filter(|shown| shown.number.is_finite()).ok_or_else(|| self.not_one(by))?;
         let by_way = shown.unit == "%" && self.unit != "%" || self.law.is_none();
         if by_way {
@@ -280,6 +325,9 @@ impl Scale {
         if !self.names.is_empty() {
             out.insert("names".into(), json!(self.names));
         }
+        if let Some(other) = &self.other {
+            out.insert("other".into(), other.to_json());
+        }
         out.into()
     }
 
@@ -294,6 +342,7 @@ impl Scale {
             step: number_of(held, "step"),
             law: law.or_else(|| (points.len() > 1).then_some(Law::Points(points))),
             names: list(held, "names").iter().filter_map(name).collect(),
+            other: held.get("other").map(|other| Box::new(Scale::from_json(other))),
         }
     }
 }
@@ -301,6 +350,8 @@ impl Scale {
 /// The law of these places, their values and what the last digit of each stands for. None: they go up and down, or
 /// nowhere.
 fn law(rows: &[(f64, f64, f64)]) -> Option<Law> {
+    // As they are written down: two that are the same then would be no way from one to the other.
+    let rows: Vec<(f64, f64, f64)> = rows.iter().map(|(at, value, step)| (short(*at), short(*value), *step)).collect();
     let (first, last) = (rows.first()?, rows.last()?);
     let (low, high) = (first.1, last.1);
     if low == high || (last.0 - first.0) < 0.5 {
@@ -407,6 +458,41 @@ mod tests {
         near(&side, "30L", 0.2);
         near(&side, "center", 0.5);
         assert_eq!(side.shown(0.8), "30R");
+    }
+
+    #[test]
+    fn a_level_in_percent_and_db_is_asked_for_in_either() {
+        let show = |at: f64| match at {
+            0.0 => "0% (-inf dB)".into(),
+            at => format!("{:.0}% ({:.1} dB)", at * 100.0, 40.0 * at.log10()),
+        };
+        let level = Scale::of(&looks(show), "", None);
+        near(&level, "75%", 0.75);
+        near(&level, "75% (-5.0 dB)", 0.75);
+        near(&level, "-5 dB", 0.75);
+        assert_eq!((level.find("-inf dB").unwrap(), level.find("0").unwrap()), (0.0, 0.0));
+        let down = level.turned(0.75, "3 dB", -1.0).unwrap();
+        assert_eq!((level.shown(0.75), level.shown(down)), ("75 % (-5.0 dB)".into(), "63 % (-8.0 dB)".into()));
+        assert!((level.turned(0.75, "10 %", -1.0).unwrap() - 0.65).abs() < 0.004);
+        assert_eq!(level.range(), "0 % to 100 %, or -inf dB to 0.0 dB");
+        assert!(level.find("6 dB").unwrap_err().0.contains("-inf dB to 0.0 dB"));
+        assert_eq!(Scale::from_json(&level.to_json()), level);
+    }
+
+    #[test]
+    fn a_place_is_a_number_also_where_the_first_values_are_all_but_one() {
+        // COLDFIRE's rates begin at 0.01 Hz, and rise by less than is written down.
+        let hz = |at: f64| 0.01 + 19.99 * at.powi(12);
+        let plain: Vec<f64> = looks(|_| String::new()).iter().map(|(at, _)| hz(*at)).collect();
+        let rate = Scale::of(&looks(|at| format!("{:.3} Hz", hz(at))), "", Some(&plain));
+        for said in ["0.010 Hz", "0.01 Hz", "0.02 Hz", "1 Hz", "20 Hz"] {
+            let at = rate.find(said).unwrap();
+            let wanted = shown::read(said, "").unwrap().number;
+            assert!((hz(at) - wanted).abs() <= 0.02 * wanted, "{said}: {at}");
+        }
+        for by in ["0.001 Hz", "5 Hz"] {
+            assert!(rate.turned(0.0, by, 1.0).unwrap().is_finite() && rate.turned(1.0, by, -1.0).unwrap().is_finite());
+        }
     }
 
     #[test]

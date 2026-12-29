@@ -88,6 +88,36 @@ pub fn read(text: &str, label: &str) -> Option<Shown> {
     Some(Shown { number: number * by, unit, step: step * by.abs() })
 }
 
+/// The two halves of a text that says one value in two units: "75% (-5.0 dB)" is "75%" and "-5.0 dB". Nothing where it is
+/// one number or has a word in it that is no unit.
+pub fn halves(text: &str) -> Option<(String, String)> {
+    const KNOWN: [&str; 7] = ["Hz", "ms", "dB", "%", "st", "°", SIDES];
+    let plain = text.trim().replace(['\u{2212}', '\u{2013}'], "-");
+    let between = |ch: char| ch.is_whitespace() || "()[]|,;/=~".contains(ch);
+    let mut found: Vec<(String, String)> = Vec::new();
+    let mut rest = plain.trim_start_matches(between);
+    while !rest.is_empty() {
+        let (_, end, _) = number_at(rest)?;
+        let behind = &rest[end..];
+        if behind.starts_with('/') && behind[1..].starts_with(|ch: char| ch.is_ascii_digit()) {
+            return None; // "1/8"
+        }
+        let its = behind.trim_start();
+        let long = its.find(|ch: char| !(ch.is_alphabetic() || ch == '%' || ch == '°')).unwrap_or(its.len());
+        let unit = unit_of(&its[..long]).0;
+        // A bare number is a value of its own only in front of one with a unit.
+        if !(KNOWN.contains(&unit.as_str()) || long == 0 && found.is_empty()) {
+            return None;
+        }
+        found.push((format!("{} {}", &rest[..end], &its[..long]).trim_end().to_owned(), unit));
+        rest = its[long..].trim_start_matches(between);
+    }
+    match <[(String, String); 2]>::try_from(found) {
+        Ok([one, other]) if one.1 != other.1 => Some((one.0, other.0)),
+        _ => None,
+    }
+}
+
 /// A number in a unit as a person reads it, to about this step.
 pub fn said(number: f64, unit: &str, step: f64) -> String {
     if number == f64::NEG_INFINITY {
@@ -148,6 +178,21 @@ mod tests {
             assert_eq!(number(text, ""), None, "{text}");
         }
         assert_eq!(read("1.25", "").unwrap().step, 0.01);
+    }
+
+    #[test]
+    fn one_value_in_two_units_has_two_halves() {
+        for text in ["75% (-5.0 dB)", "75 %(-5.0dB)", "75% / -5.0 dB", "75% -5.0 dB", "75% [\u{2212}5.0 dB]"] {
+            let (one, other) = halves(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!((number(&one, ""), number(&other, "")), (Some((75.0, "%".into())), Some((-5.0, "dB".into()))));
+        }
+        assert_eq!(halves("0% (-inf dB)"), Some(("0 %".into(), "-inf dB".into())));
+        assert_eq!(halves("0.50 (-6.0 dB)"), Some(("0.50".into(), "-6.0 dB".into())));
+        for text in
+            ["75%", "1/8", "1/8 (12 ms)", "12 LP 24", "2 x 4", "4:1", "Off", "", "-", "3 dB 4 dB", "C#3 (12 st)"]
+        {
+            assert_eq!(halves(text), None, "{text}");
+        }
     }
 
     #[test]
