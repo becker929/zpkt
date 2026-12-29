@@ -33,6 +33,12 @@ COMMANDS: dict[str, list[tuple[list[str], int | str]]] = {
         (["song", "--track", "au", "--no-substitutes", "--no-live"], "au: Limiter"),
     ],
     "set": [(["song", "au.volume=-3dB", "au/Limiter.on=false"], 0)],
+    "save": [(["song", "one"], 0)],
+    "versions": [(["song"], 0), (["song", "--json"], 0)],
+    "open": [(["song", "2"], "there is no version 2")],
+    "compare": [(["song", "now"], "cannot play")],
+    "export": [(["song", "{tmp}/out.wav"], "cannot play")],
+    "renders": [([], 0), (["song"], 0), (["song", "--clear"], 0)],
     "say": [(["song", "au", "down", "3", "dB"], "no model")],
     "chat": [
         (["song", "--show", "au", "down", "3", "dB"], 0),

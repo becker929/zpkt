@@ -210,6 +210,37 @@ def test_undo_leaves_what_something_else_changed(ask: Ask, song: Project) -> Non
     assert Project.load(song.dir).data == now.data
 
 
+def test_the_song_is_saved_and_opened_between_messages(ask: Ask, song: Project) -> None:
+    one, _server = ask(lambda _b: lines(level("Kick", -2)))
+    file = song.dir / "project.json"
+    before = file.read_bytes()
+    one.save("before")
+    one.say("kick down 2")
+    after = file.read_bytes()
+    done = one.open(1)
+    assert file.read_bytes() == before and done["saved"]["n"] == 2
+    assert [(row["name"], row["now"]) for row in one.saved()] == [("before", True), ("before opening 1", False)]
+    with pytest.raises(say.ProjectError, match="changed in another way"):
+        one.undo()  # the version doesn't have that message
+    one.open("2")
+    assert file.read_bytes() == after
+    one.undo()  # and this one has it
+    assert file.read_bytes() == before
+
+
+def test_a_typed_conversation_saves_and_opens(ask: Ask, song: Project, capsys: Any, monkeypatch: Any) -> None:
+    one, server = ask(lambda _b: lines(level("Kick", -2)))
+    typed = iter(["saved", "save as one", "save", "kick down 2", "open 1", "saved", "open 7", "open the hats", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(typed))
+    assert chat_cli.converse(one, chat_cli.Talk(one, chat_cli.Player(False))) == 0
+    said = capsys.readouterr()
+    for words in ("nothing is saved yet", 'saved as 1 "one"', 'it is saved already, as 1 "one"', 'the song is 1 "one" now',
+                  'what was there is 2 "before opening 1"', '  1 "one", the song now'):  # fmt: skip
+        assert words in said.out
+    assert "there is no version 7" in said.err
+    assert [m["content"] for m in server.asked[-1]["messages"] if m["role"] == "user"][-1] == "open the hats"
+
+
 def test_an_undone_message_is_no_part_of_the_conversation(ask: Ask) -> None:
     one, server = ask(lambda _b: lines(level("Kick", -2)))
     one.say("first")

@@ -105,7 +105,7 @@ fn answer(
             seat.hush()?;
             Value::Null
         }
-        "right" => seat.is_right().into(),
+        "cold" => seat.cold().into(),
         "thin" => seat.thin(read(what)?).into(),
         "accept" => seat.accept().map_or(Value::Null, Value::Object),
         _ => return Err(Error(format!("the plug-in's process knows no {word}")).into()),

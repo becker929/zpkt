@@ -25,7 +25,10 @@ Run every command from the repo root with `uv run`.
 3. `zpkt daw set PROJECT "Kick.volume=-3dB"` edits the project. The Live set is not touched.
 4. `zpkt daw render PROJECT --track Kick --start 0 --end 32` renders those beats. Without `--track` it renders Main.
    `--vary "Kick.volume=-6dB,-3dB"` makes a version per value in one run.
-5. `zpkt daw export-set PROJECT FILE.als` writes the edited project as a new Live set.
+5. `zpkt daw save PROJECT "NAME"` keeps the song as a version. It holds no sound and is tiny, so save before a larger change.
+   `zpkt daw open PROJECT NAME` goes back to it, and `zpkt daw compare PROJECT NAME` renders it beside the song.
+6. `zpkt daw export PROJECT` renders the whole song into a file that stays. Other renders may be deleted later.
+7. `zpkt daw export-set PROJECT FILE.als` writes the edited project as a new Live set.
 
 On a rig in shadow mode, steps 3 and 4 also need the edit in plain words: `--prompt "lower the kick by 3 dB"`, one for
 each thing. Use the person's own words where you have them. A small model reads each prompt, and its own edit is shown

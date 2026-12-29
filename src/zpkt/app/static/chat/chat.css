@@ -16,7 +16,7 @@ button:disabled{cursor:default}
 .mid{width:100%;max-width:720px;margin:0 auto}
 
 header{flex:none;background:var(--panel);border-bottom:1px solid var(--line);padding:env(safe-area-inset-top) 0 0}
-header .mid{display:flex;align-items:center;gap:10px;padding:0 12px}
+header .mid{display:flex;align-items:center;gap:10px;padding:4px 12px}
 #song{-webkit-appearance:none;appearance:none;color:var(--ink);font-size:16px;font-weight:700;border:0;background:none;min-height:44px;flex:1;text-overflow:ellipsis;padding:0;margin:0}
 #about{color:var(--mute);font-size:13px;white-space:nowrap}
 
@@ -80,4 +80,24 @@ footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8
 #hint{display:none;color:var(--mute);font-size:13px;text-align:center;margin:6px 0 0}
 @media (hover:hover) and (min-width:700px){#hint{display:block}}
 /* the phone's keyboard is up: what is left goes to the versions */
-@media (max-height:480px){.wave{height:36px}.far{display:none}.short .wave{height:36px}.short .far,.short @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-height:480px){.wave{height:36px}.far{display:none}#list{padding-block:6px}}
+.short .wave{height:36px}.short .far{display:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* the saved versions of the song, in a sheet of their own */
+#shelf{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:none}
+dialog{width:100%;max-width:560px;max-height:80dvh;margin:auto auto 0;border:1.5px solid var(--line);border-radius:14px 14px 0 0;background:var(--panel);color:var(--ink);padding:10px 12px calc(12px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
+dialog:focus-visible{outline:0}
+dialog::backdrop{background:#0008}
+@media (min-width:700px){dialog{margin:auto;border-radius:14px}}
+dialog .top{display:flex;align-items:center}dialog h2{flex:1;margin:0;font-size:16px}
+#vclose{width:44px;height:44px;border:0;background:none}
+#vsave{display:flex;gap:8px}
+#vname{flex:1;font-size:16px;min-height:48px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px}
+#vsave button,#vlist button{min-height:48px;padding:0 16px;border:1.5px solid var(--line);border-radius:8px;background:var(--panel);font-weight:600}
+#vsave button{background:var(--ink);color:var(--bg)}
+#versions button:disabled{opacity:.45}
+#vsays{margin:8px 0;color:var(--mute);min-height:19px;overflow-wrap:anywhere}
+#vlist{list-style:none;margin:0;padding:0}
+#vlist li{display:flex;align-items:center;gap:10px;min-height:60px;border-top:1px solid var(--hair);padding:5px 0}
+#vlist div{flex:1;overflow-wrap:anywhere}#vlist b{display:block;font-size:15px}#vlist small{color:var(--mute);font-size:13px}

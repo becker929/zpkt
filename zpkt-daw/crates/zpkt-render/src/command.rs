@@ -1,6 +1,6 @@
 //! `zpkt daw render` (`zpkt.daw.cli`, its `_render`), in a process of its own or in the one that keeps the plug-ins open.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -11,9 +11,8 @@ use zpkt_base::rig::Rig;
 use zpkt_base::{Error, Project, Result, Value, plan};
 use zpkt_project::args::Args;
 use zpkt_project::commands::{self, Failed};
-use zpkt_project::places::Places;
 use zpkt_project::runs::Run;
-use zpkt_project::{edits, logbook, runs, substitute, tidy, trust};
+use zpkt_project::{edits, logbook, renders, runs, substitute, tidy, trust, versions};
 
 use crate::first::{self, Ask};
 use crate::house::{Hired, Keepers};
@@ -21,7 +20,7 @@ use crate::keeper::Keeper;
 use crate::pool::lock;
 use crate::prover::Proof;
 use crate::render::{Done, Options, RATE, Say, Stopped, short};
-use crate::{Render, lacks};
+use crate::{Render, lacks, wav};
 
 /// Where a command's lines go.
 #[derive(Clone)]
@@ -68,6 +67,10 @@ struct Asked {
     rate: u32,
     workers: usize,
     whole: bool,
+    /// Where the finished file goes as well.
+    to: Option<PathBuf>,
+    /// Is there an edited place? Nothing is new in a version, so somebody has to say where to listen.
+    hear_first: bool,
 }
 
 /// A sound that a variant asked for: its label, its track, and its name in the cache.
@@ -76,7 +79,9 @@ type Made = (String, String, Option<String>);
 impl Asked {
     /// The song with these edits.
     fn varied(&self, lines: &[String]) -> Result<Project> {
-        if self.stood_in {
+        if lines.is_empty() {
+            Ok(self.project.clone())
+        } else if self.stood_in {
             substitute::edited(&self.original, lines, &mut |_| ()) // what a table says wrong was said once already
         } else {
             edits::apply(&self.project, lines)
@@ -133,6 +138,7 @@ pub fn goes_to_live(args: &Args) -> bool {
 /// Is this a render that the process which keeps the plug-ins open does not make?
 pub fn alone(args: &Args) -> bool {
     ["ableton_live", "on_its_own", "exact", "whole_chains", "fresh"].iter().any(|name| args.yes(name))
+        || args.text("to").is_some()
 }
 
 fn told(why: Stopped) -> Failed {
@@ -152,11 +158,33 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
             keeper.reached(what);
         }
     };
-    let original = commands::current_as(rig, args.text("project").unwrap_or_default(), &*talk.out)?;
+    let key = args.text("project").unwrap_or_default();
+    let version = args.text("version").filter(|version| !version.is_empty() && *version != versions::NOW);
+    let (original, table, wanted) = if let Some(version) = version {
+        if !args.texts("vary").is_empty() || !args.texts("variant").is_empty() {
+            return Err(Error("a version is rendered as it is: open it to try edits on it".into()).into());
+        }
+        let song = runs::find(rig, key).map_err(|why| Failed(why.to_string()))?;
+        let taken = versions::taken(&song, version)?;
+        let label = format!("version {}", taken.row["n"]);
+        taken.changed.iter().for_each(|line| (talk.err)(&format!("{label}: {line}")));
+        (taken.project, taken.table, vec![(label, Vec::new())])
+    } else {
+        let song = commands::current_as(rig, key, &*talk.out)?;
+        let table = substitute::table(&song)?;
+        (song, table, edits::variants(args.texts("vary"), args.texts("variant"))?)
+    };
+    let to = match args.text("to") {
+        Some(_) if args.texts("track").len().max(1) * wanted.len().max(1) != 1 => {
+            return Err(Error("--to takes one file: name one track and one version".into()).into());
+        }
+        Some(to) => Some(renders::place(&original, to)?),
+        None => None,
+    };
     let mut project = original.clone();
     let mut stood_in = false;
     if (args.yes("substitutes") || !args.yes("no_substitutes") && !args.yes("ableton_live"))
-        && let Some(made) = substitute::applied(&original, &mut |line| (talk.err)(line))?
+        && let Some(made) = substitute::applied_from(&original, &table, &mut |line| (talk.err)(line))?
     {
         (project, stood_in) = (made, true);
     }
@@ -169,7 +197,6 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
         plan::alone(&project, &trust::trusted(&book), trust::set_aside(&book))
     };
     let targets = if args.texts("track").is_empty() { vec!["Main".to_owned()] } else { args.texts("track").to_vec() };
-    let wanted = edits::variants(args.texts("vary"), args.texts("variant"))?;
     let asked = Arc::new(Asked {
         original,
         project,
@@ -182,6 +209,8 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
         rate: args.whole("rate").and_then(|rate| u32::try_from(rate).ok()).unwrap_or(RATE),
         workers: args.whole("workers").and_then(|many| usize::try_from(many).ok()).unwrap_or(0),
         whole: !args.yes("cold"),
+        to,
+        hear_first: version.is_none() || args.number("hear").is_some(),
     });
     let mut said = json!({
         "tracks": asked.targets, "start": asked.start, "end": asked.end, "rate": asked.rate, "live": false,
@@ -258,6 +287,7 @@ fn made(
     if let Some(keeper) = keeper
         && asked.wanted.len() <= 1
         && !asked.pre
+        && asked.hear_first
         && (talk.events || !args.yes("as_json"))
     {
         let mut state = match asked.wanted.first() {
@@ -306,6 +336,12 @@ fn made(
         log(&format!("{what}: {}", file.display()));
         prints.push(Print { what, name, fp });
     }
+    if let (Some(to), Some(print)) = (&asked.to, prints.first()) {
+        let row = &mut files[&print.what];
+        wav::put(Path::new(row["file"].as_str().unwrap_or_default()), to)?;
+        row["exported"] = to.to_string_lossy().into();
+        log(&format!("exported: {}", to.display()));
+    }
     let mut answer = Map::from_iter([
         ("files".to_owned(), Value::Object(files.clone())),
         ("counts".to_owned(), done.counts.clone()),
@@ -338,7 +374,6 @@ fn made(
             answer.insert("files".into(), Value::Object(lock(&measured.files).clone()));
         }
     }
-    let places = Places::read(&rig.home());
     if let Some(keeper) = keeper {
         keeper.prover.prove(proof(rig, asked, &measured, keeper, render.clone()));
     } else if !done.exact {
@@ -364,7 +399,7 @@ fn made(
         render.discard()?; // a fresh run's audio will never be asked for again
     }
     if keeper.is_none() {
-        tidy::trim(&places, &asked.project)?;
+        tidy::trim(rig, &asked.project)?;
     }
     Ok(Value::Object(answer))
 }
@@ -407,7 +442,7 @@ impl Measured {
 /// The same render again, whole and by new plug-ins.
 fn proof(rig: &Rig, asked: &Arc<Asked>, measured: &Arc<Measured>, keeper: &Arc<Keeper>, quick: Render) -> Proof {
     let (rig, asked, measured) = (rig.clone(), asked.clone(), measured.clone());
-    let trimmed = (Places::read(&rig.home()), asked.clone());
+    let trimmed = (rig.clone(), asked.clone());
     let its = asked.clone();
     Proof {
         make: Box::new(move || Render::new(its.project.clone(), &rig, its.start, its.end, its.options())),

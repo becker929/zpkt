@@ -52,6 +52,30 @@ impl Places {
         if let Some(gb) = gb {
             self.held.insert("fast_gb".into(), gb.into());
         }
+        self.save()
+    }
+
+    /// How many renders of a song stay by themselves (0: all of them), and since when that holds.
+    pub fn renders(&self) -> (usize, f64) {
+        let named = |key: &str| self.held.get(key).and_then(Value::as_f64).unwrap_or_default();
+        (named("renders_kept").max(0.0) as usize, named("renders_since"))
+    }
+
+    /// From now on so many renders of a song stay. 0: all of them. What is there already is not touched by itself.
+    pub fn set_renders(&mut self, keep: usize) -> Result<()> {
+        if keep == 0 {
+            self.held.shift_remove("renders_kept");
+            self.held.shift_remove("renders_since");
+        } else {
+            if self.renders().1 == 0.0 {
+                self.held.insert("renders_since".into(), crate::runs::now().into());
+            }
+            self.held.insert("renders_kept".into(), keep.into());
+        }
+        self.save()
+    }
+
+    fn save(&self) -> Result<()> {
         if let Some(home) = self.file.parent() {
             std::fs::create_dir_all(home)?;
         }

@@ -296,6 +296,21 @@ fn chunks(head: &[u8]) -> (Option<u64>, Option<u64>) {
     (None, None)
 }
 
+/// A finished file at another place too, where it is meant to stay (`zpkt daw export`). On a disk that has clones it takes
+/// no room of its own until one of the two goes.
+pub fn put(made: &Path, to: &Path) -> Result<()> {
+    if let Some(home) = to.parent() {
+        fs::create_dir_all(home)?;
+    }
+    let tmp = to.with_file_name(format!(".{}.tmp", to.file_name().unwrap_or_default().to_string_lossy()));
+    let _ = fs::remove_file(&tmp);
+    let from = fs::canonicalize(made)?;
+    if !clone(&from, &tmp) {
+        fs::copy(from, &tmp)?;
+    }
+    Ok(fs::rename(tmp, to)?)
+}
+
 /// A copy that shares the file's blocks until one of the two is changed. False where the disk has no such thing.
 pub fn clone(file: &Path, to: &Path) -> bool {
     let named = |path: &Path| CString::new(path.as_os_str().as_bytes());
