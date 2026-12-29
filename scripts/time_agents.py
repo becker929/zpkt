@@ -22,6 +22,8 @@ and nothing of it is run. These are other ways, each beside the first:
     reads    the song is not in the prompt, so the model has to ask for it first
     cold     nothing of the prompt is in the maker's cache
     picks    as lines, and an edit may say which tracks it is for: "every clap that plays in the drop"
+    split    as lines, but each sentence is a request of its own, and all of them leave at once
+    splitr   split and picks together
     pair     a quick model answers, and may hand a vague message to a smarter one
 
 **Right or wrong is checked on the song**, by code (scripts/agent_asks.py): the right tracks, places and values, and no more. A vague
@@ -38,11 +40,13 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import queue
 import random
 import re
 import shutil
 import statistics
 import tempfile
+import threading
 import time
 from collections import Counter
 from collections.abc import Iterator, Sequence
@@ -107,13 +111,14 @@ AGENTS = (
           (1000, 2000), best="morph/fast"),
     Agent("Sonnet, low", "openrouter", "anthropic/claude-sonnet-5.6", {"effort": "low"}, SONNET, CLAUDES, (300, 700), True),
 )  # fmt: skip
-WAYS = ("tool", "lines", "reads", "cold", "pair", "host", "again", "picks")
+WAYS = ("tool", "lines", "reads", "cold", "pair", "host", "again", "picks", "split", "splitr")
 BESIDE = (
     "Haiku, no thinking",
     "Helium, minimal",
     "DeepSeek Flash, no thinking",
     "Sonnet, low",
 )  # who shows the other ways
+APART = ("split", "splitr")
 KINDS_OF_ASK = ("clear", "several", "many", "loose", "hard", "whole", "follow", "follow, shown", "none", "vague")
 STEPS = (
     (1, 50),
@@ -144,6 +149,7 @@ SIZES: dict[str, Row] = {
     "talk": {"turns": 2, "clear": 3, "whole": 99, "follow": 99, "beside": ("lines", "picks"), "no_tool": 1},
     "daily": {"turns": 2, "clear": 3, "several": 4, "many": 9, "loose": 9, "hard": 99, "none": 99, "vague": 10, "beside": ("lines", "picks"),
               "no_tool": 1},
+    "split": {"turns": 1, "clear": 3, "many": 9, "loose": 9, "hard": 99, "riddles": 8, "edge": 5, "beside": ("picks", "split", "splitr"), "no_tool": 1},
     "hosts": {"turns": 1, "clear": 2, "several": 6, "many": 6, "loose": 4, "hard": 9, "none": 3, "hosts": 10},
 }  # fmt: skip
 QUICK, SMART = "DeepSeek Flash, no thinking", "Sonnet, low"  # the pair
@@ -183,6 +189,9 @@ Edits that you have made stay made. To take one back or to correct it, send the 
 what the person wants. "by" counts from now."""
 LINES = """Answer with the edits alone, one JSON object on each line. Write nothing else, except your one sentence when
 there is no edit to make."""
+PARTS = """
+When a message ends with "YOUR PART:", others do the other parts of it at this moment. Make only the edits of your part. Read the
+whole message first: when another part corrects yours or takes it back, make what is right in the end, or nothing."""
 NAMES = ("do", "track", "return", "by", "to", "from", "side", "far", "hz", "db", "band", "goal", "bars")
 PICKS = """
 In place of "track" an edit may have "tracks", for all tracks that are like that. The program finds them, so never list them yourself.
@@ -223,7 +232,9 @@ def tools(way: str) -> list[Row]:
             "parameters": {"type": "object", "properties": {}}}  # fmt: skip
     hand = {"name": "hand_over", "description": "Gives a vague message to someone with better ears.",
             "parameters": {"type": "object", "properties": {}}}  # fmt: skip
-    return {"lines": [], "picks": [], "reads": [read, edit], "pair": [edit, hand]}.get(way, [edit])
+    return {"lines": [], "picks": [], "split": [], "splitr": [], "reads": [read, edit], "pair": [edit, hand]}.get(
+        way, [edit]
+    )
 
 
 def told(mix: Row) -> str:
@@ -257,10 +268,10 @@ def turns_of(ask: Row, mix: Row) -> list[tuple[str, str]]:
 
 
 def request(agent: Agent, way: str, mix: Row, ask: Row, host: str) -> Asked:
-    how = {"lines": LINES, "picks": LINES, "reads": READS}.get(way, CALLS)
+    how = {"lines": LINES, "picks": LINES, "split": LINES, "splitr": LINES, "reads": READS}.get(way, CALLS)
     rules = RULES.format(
         how=how,
-        forms=FORMS + (PICKS if way == "picks" else ""),
+        forms=FORMS + (PICKS if way in ("picks", "splitr") else ""),
         more=TALK if "before" in ask else HANDS if way == "pair" else "",
     )
     if way == "cold":  # the cache goes by how a prompt begins
@@ -471,6 +482,7 @@ class Bench:
     host: dict[str, str] = field(default_factory=dict)  # model -> who runs it
     folder: Path = field(default_factory=lambda: Path(tempfile.mkdtemp(prefix="zpkt-agents-")))
     n: int = 0
+    beside: list[Line] = field(default_factory=list)  # more connections, for the parts of a message
 
     def desk(self, mix: Row) -> Desk:
         self.n += 1
@@ -490,8 +502,122 @@ def cost(agent: Agent, counts: Row) -> float:
     return float(fresh * p.read + counts["again"] * p.again + counts["kept"] * (p.keep or p.read) + counts["written"] * p.write) / 1e6  # fmt: skip
 
 
+def parts_of(ask: str, most: int = 8) -> list[str]:
+    """The sentences of a message, or what semicolons part. When there are too many, neighbours stay together."""
+    some, n = [part for part in re.split(r"(?<=[.!?])\s+|;\s+", ask) if part], 0
+    n = len(some)
+    return some if n <= most else ["; ".join(some[n * i // most : n * (i + 1) // most]) for i in range(most)]
+
+
+def apart(bench: Bench, agent: Agent, way: str, ask: Row, mix: Row) -> Row:
+    """Asks for every part of a message at once, each on a connection of its own. There is no second round: an edit that can't be
+    made is left out."""
+    took, used, base = Took(rounds=1), Told(), bench.lines[agent.door]
+    first = bench.host.get(agent.model, agent.hosts[0])
+    hosts = [first, *(host for host in agent.hosts if host != first)]
+    whole = request(agent, way, mix, ask, first)
+    mix = after(mix, ask.get("before", []))
+    desk, parts = bench.desk(mix), parts_of(ask["ask"])
+    said = [ask["ask"]] if len(parts) == 1 else [f"{ask['ask']}\n\nYOUR PART: {part}" for part in parts]
+    each_asked = [replace(whole, turns=[*whole.turns[:-1], ("user", text)]) for text in said]
+    while len(bench.beside) < len(parts):
+        bench.beside.append(base.another())
+    for line in bench.beside[: len(parts)]:
+        line.warm()
+    most = [worst(agent, asked) for asked in each_asked]
+    bench.purse.ahead(sum(most))
+    came: queue.Queue[tuple[int, Any]] = queue.Queue()
+
+    def ask_for(n: int, asked: Asked) -> None:
+        for host in hosts:
+            try:
+                for piece in bench.beside[n].ask(replace(asked, host=host), lambda _at: None):
+                    came.put((n, piece))
+                return came.put((n, None))
+            except Refused as why:
+                came.put((n, why))
+                if why.status not in (429, 503):
+                    return came.put((n, None))
+            except Exception as why:  # else the others would wait for it forever
+                came.put((n, Refused(f"{type(why).__name__}: {why}")))
+                return came.put((n, None))
+        return came.put((n, None))
+
+    began, found, heard = time.perf_counter(), dict[tuple[int, int], Objects](), [""] * len(parts)
+    threads = [threading.Thread(target=ask_for, args=(n, asked), daemon=True) for n, asked in enumerate(each_asked)]
+    for thread in threads:
+        thread.start()
+    left, dollars, failed, moved, made_at = len(parts), [0.0] * len(parts), "", 0, list[float]()
+    answered = [False] * len(parts)
+    while left:
+        n, piece = came.get()
+        if piece is None:
+            left -= 1
+            failed = failed if answered[n] else failed or "a part got no answer"
+            continue
+        if isinstance(piece, Refused):
+            moved += piece.status in (429, 503)
+            dollars[n] += 0.0 if piece.status else most[n]
+            failed = failed if piece.status in (429, 503) else str(piece)
+            continue
+        since = piece.at - began
+        if piece.kind == "end":
+            answered[n] = True
+            dollars[n] += cost(agent, piece.counts)
+            for name in ("read", "again", "kept", "written", "thought"):
+                setattr(used, name, getattr(used, name) + piece.counts[name])
+            used.by = piece.counts["by"] or used.by
+            continue
+        took.first = since if took.first is None else took.first
+        if piece.kind == "thought":
+            continue
+        heard[n] += piece.text
+        if took.answer is None and "{" in piece.text:
+            took.answer = since
+        for edit in found.setdefault((n, piece.which), Objects()).feed(piece.text):
+            before = time.perf_counter()
+            for one_edit in meant(edit, way, mix, desk):
+                if desk.edit(one_edit):
+                    made_at.append(time.perf_counter() - began)
+            took.ours += time.perf_counter() - before
+    took.end = time.perf_counter() - began
+    used.cost = bench.purse.paid(sum(dollars))
+    return told_of(
+        desk, ask, mix, took, used, made_at, agent.name, way, first, failed, moved, [text[:2000] for text in heard]
+    )
+
+
+def meant(edit: Edit, way: str, mix: Row, desk: Desk) -> list[Edit]:
+    """What an edit asks for: itself, or one for each track that fits its rule."""
+    if way not in ("picks", "splitr"):
+        return [edit]
+    try:
+        return spread_out(edit, mix)
+    except (ValueError, KeyError, TypeError, StopIteration) as why:
+        desk.not_made.append(f"{json.dumps(edit, ensure_ascii=False)[:200]}: {why}")
+        return []
+
+
+def told_of(desk: Desk, ask: Row, mix: Row, took: Took, used: Told, made_at: Sequence[float], who: str, way: str, host: str,
+            failed: str, moved: int, heard: Sequence[str]) -> Row:  # fmt: skip
+    """What came of one message, as it is written down."""
+    if made_at:
+        took.edit, took.made = made_at[0], made_at[-1]
+    if ask["kind"] != "vague":  # checked now, so that it is no part of the wait
+        took.right = next((at for at, edit in zip(made_at, desk.made, strict=True) if is_part(edit, ask, mix)), None)
+    desk.said = "" if desk.made else heard[-1]
+    result = "failed" if failed and not desk.made else verdict(desk, ask)
+    if ask["kind"] == "none" and result == "right":  # its answer is all there is to wait for
+        took.right = took.made = took.end
+    return {"who": who, "way": way, "ask": ask["id"], "kind": ask["kind"], "verdict": result, "took": asdict(took),
+            "used": asdict(used), "host": host, "edits": desk.made, "not_made": desk.not_made, "failed": failed,
+            "mended": desk.mended, "moved": moved, "heard": list(heard)}  # fmt: skip
+
+
 def one(bench: Bench, agent: Agent, way: str, ask: Row, mix: Row, host: str = "", smart: Agent | None = None) -> Row:
     """Asks one model for one message, and makes its edits as they come. `smart` is who gets what the first one hands over."""
+    if way in APART:
+        return apart(bench, agent, way, ask, mix)
     first = agent
     took, used = Took(), Told()
     shape = "lines" if way == "host" and agent.think != OFF else way  # the hosts are asked in both ways
@@ -528,14 +654,7 @@ def one(bench: Bench, agent: Agent, way: str, ask: Row, mix: Row, host: str = ""
                     took.answer = since
                 for edit in found.setdefault(piece.which, Objects()).feed(piece.text):
                     before = time.perf_counter()
-                    some = [edit]
-                    if way == "picks":
-                        try:
-                            some = spread_out(edit, mix)
-                        except (ValueError, KeyError, TypeError, StopIteration) as why:
-                            desk.not_made.append(f"{json.dumps(edit, ensure_ascii=False)[:200]}: {why}")
-                            some = []
-                    for one_edit in some:
+                    for one_edit in meant(edit, way, mix, desk):
                         if desk.edit(one_edit):
                             made_at.append(time.perf_counter() - began)
                     took.ours += time.perf_counter() - before
@@ -562,18 +681,8 @@ def one(bench: Bench, agent: Agent, way: str, ask: Row, mix: Row, host: str = ""
         else:
             desk.not_made = []  # what was refused has been put right
             break
-    if made_at:
-        took.edit, took.made = made_at[0], made_at[-1]
-    if ask["kind"] != "vague":  # checked now, so that it is no part of the wait
-        took.right = next((at for at, edit in zip(made_at, desk.made, strict=True) if is_part(edit, ask, mix)), None)
-    desk.said = "" if desk.made else heard[-1]
-    result = "failed" if failed and not desk.made else verdict(desk, ask)
-    if ask["kind"] == "none" and result == "right":  # its answer is all there is to wait for
-        took.right = took.made = took.end
-    return {"who": first.name, "way": "pair" if first is not agent or way == "pair" else way, "ask": ask["id"], "kind": ask["kind"], "verdict": result, "took": asdict(took),
-            "used": asdict(used), "host": asked.host, "edits": desk.made, "not_made": desk.not_made, "failed": failed,
-            "mended": desk.mended, "moved": moved,
-            "heard": heard}  # fmt: skip
+    shown = "pair" if first is not agent or way == "pair" else way
+    return told_of(desk, ask, mix, took, used, made_at, first.name, shown, asked.host, failed, moved, heard)
 
 
 # ---- a whole run -------------------------------------------------------------------------------------------------------------
@@ -904,7 +1013,7 @@ def table(rows: Sequence[Row]) -> str:
                 + f". Right, right in {SOON:g} s, first right edit, all made, and that without our own work"]  # fmt: skip
         for who, way in groups:
             some = [row for row in some_of(who, way) if row["kind"] == kind]
-            if some and way in ("tool", "pair", "lines", "picks"):
+            if some and way in ("tool", "pair", "lines", "picks", *APART):
                 good = [row for row in some if row["verdict"] == "right"]
                 out.append(f"{who:29}{way:6}{len(good):>4} of {len(some):<3}{soon(some):>8}  {spread(of(some, 'right'))}  {spread(of(good, 'made'))}  {spread([row['took']['made'] - row['took']['ours'] for row in good])}")  # fmt: skip
     out += ["", "Where the time goes until all is made, on average, and what a request costs",
@@ -1090,6 +1199,9 @@ def stand_in(songs: dict[str, Row], asks: Sequence[Row]) -> StandIn:
             return "words", f"No edit does that. {ask.get('says', '').split('|')[0]}"
         if "hand_over" in named and ask["kind"] == "vague":
             return "call:hand_over", "{}"
+        part = texts[-1].split("YOUR PART: ")[1:]
+        if part and not ask["ask"].startswith(part[0][:20]):
+            return "words", ""  # the first part has made them all
         edits = [entry[0] if isinstance(entry, list) else entry for entry in ask.get("want", [])] or [
             {"do": "level", "track": songs[ask["song"]]["tracks"][0]["name"], "by": 1}
         ]

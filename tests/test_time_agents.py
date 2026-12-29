@@ -242,6 +242,35 @@ def test_a_message_may_go_on_from_the_one_before(tmp_path: Path) -> None:
     assert asked(tmp_path, lambda _m, _b: ("words", undone), "follow5", "lines")[0]["verdict"] == "right"
 
 
+def test_the_parts_of_a_message_are_asked_for_at_once(tmp_path: Path) -> None:
+    assert ta.parts_of("Clap down 2 dB. High-pass the hats at 1.5 kHz; mute the ride.") == [
+        "Clap down 2 dB.", "High-pass the hats at 1.5 kHz", "mute the ride."]  # fmt: skip
+    many = ta.parts_of("; ".join(str(n) for n in range(30)))
+    assert len(many) == 8 and "; ".join(many) == "; ".join(str(n) for n in range(30))
+
+    ask = {"id": "two", "kind": "hard", "song": "Slate", "ask": "All claps 1 dB down. Mute the ride.",
+           "want": [*({"do": "level", "track": t, "by": -1} for t in ("Clap", "Clap Layer")), {"do": "mute", "track": "Ride"}]}  # fmt: skip
+    answers = {
+        "All claps 1 dB down.": {"do": "level", "by": -1, "tracks": {"role": "clap"}},
+        "Mute the ride.": ask["want"][-1],
+    }
+
+    def says(_model: str, body: Any) -> tuple[str, str]:
+        whole, part = body["messages"][-1]["content"].split("\n\nYOUR PART: ")
+        assert whole == ask["ask"]
+        return "words", json.dumps(answers[part])
+
+    stand = doors.StandIn(says)
+    try:
+        its_own = bench(tmp_path, stand)
+        row = ta.one(its_own, ta.AGENTS[0], "splitr", ask, SONGS["Slate"])
+        assert row["verdict"] == "right" and len(stand.asked) == 2 and not row["not_made"]
+        assert row["used"]["cost"] == pytest.approx(its_own.purse.spent) and row["used"]["cost"] > 0
+        assert 0 < row["took"]["right"] <= row["took"]["made"] <= row["took"]["end"]
+    finally:
+        stand.close()
+
+
 def test_a_refused_edit_goes_back_once_with_its_reason(tmp_path: Path) -> None:
     want = BY_ID["several1"]["want"]
 
