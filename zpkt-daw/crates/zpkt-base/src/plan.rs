@@ -102,16 +102,18 @@ pub fn rack_devices(rack: &Value) -> Vec<&Value> {
     out
 }
 
-/// Is this device rendered by our renderer: a plug-in in its own hosts, or a device of Live's in its own version?
-pub fn hosted(device: &Value) -> bool {
+/// Pure eligibility check for whether our renderer can host `device` under an explicit `trust` policy.
+fn hosted_with_trust(device: &Value, trust: Option<&Trust>) -> bool {
     let moving = yes(device, "automated") && !yes(device, "followed");
     let rack = get(device, "rack");
     if !rack.is_null() && !moving {
-        return rack_devices(rack).into_iter().all(hosted);
+        return rack_devices(rack).into_iter().all(|dev| hosted_with_trust(dev, trust));
     }
     if !get(device, "parallel").is_null() {
         let chains = list(device, "parallel").iter();
-        return chains.flat_map(|chain| chain.as_array().into_iter().flatten()).all(hosted);
+        return chains
+            .flat_map(|chain| chain.as_array().into_iter().flatten())
+            .all(|dev| hosted_with_trust(dev, trust));
     }
     if moving || !(plugin(device) || !get(device, "native").is_null()) {
         return false;
@@ -119,10 +121,15 @@ pub fn hosted(device: &Value) -> bool {
     if yes(device, "substitute") {
         return true; // put there to be ours: Live has no such device to be asked for
     }
-    let trust = TRUST.read().unwrap_or_else(PoisonError::into_inner);
-    let Some(trust) = trust.as_ref() else { return true };
+    let Some(trust) = trust else { return true };
     let name = key(device);
     !trust.but.contains(&name) && trust.only.as_ref().is_none_or(|only| only.contains(&name))
+}
+
+/// Is this device rendered by our renderer: a plug-in in its own hosts, or a device of Live's in its own version?
+pub fn hosted(device: &Value) -> bool {
+    let trust = TRUST.read().unwrap_or_else(PoisonError::into_inner);
+    hosted_with_trust(device, trust.as_ref())
 }
 
 /// Is this a device of Live's that the renderer has its own version of?
@@ -311,8 +318,25 @@ fn ranked(found: Vec<String>) -> Value {
             None => out.push((name, 1)),
         }
     }
-    out.sort_by_key(|(_, count)| -count);
+    out.sort_by(|a, b| b.1.cmp(&a.1));
     out.into_iter().map(|(name, count)| (name, json!(count))).collect()
+}
+
+/// Human-readable summary of a track's render stages (e.g., `"clips > ours[2] > live[1]"`).
+fn format_stage_path(stages: &[Stage]) -> String {
+    stages
+        .iter()
+        .map(|stage| {
+            let by = if stage.ours { "ours" } else { "live" };
+            match (stage.source, stage.devices.len()) {
+                (true, 0) => "clips".to_owned(),
+                (false, 0) => by.to_owned(),
+                (true, some) => format!("clips+{by}[{some}]"),
+                (false, some) => format!("{by}[{some}]"),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" > ")
 }
 
 /// What the renderer does itself in this project and what only Live can play. The totals count the tracks that are
@@ -325,18 +349,6 @@ pub fn coverage(project: &Project) -> Value {
         .map(|track| {
             let stages = stages(track);
             let active: Vec<&Value> = list(track, "devices").iter().filter(|device| active(device)).collect();
-            let path: Vec<String> = stages
-                .iter()
-                .map(|stage| {
-                    let by = if stage.ours { "ours" } else { "live" };
-                    match (stage.source, stage.devices.len()) {
-                        (true, 0) => "clips".to_owned(),
-                        (false, 0) => by.to_owned(),
-                        (true, some) => format!("clips+{by}[{some}]"),
-                        (false, some) => format!("{by}[{some}]"),
-                    }
-                })
-                .collect();
             json!({
                 "id": id(track),
                 "name": get(track, "name"),
@@ -349,7 +361,7 @@ pub fn coverage(project: &Project) -> Value {
                 "live_stages": stages.iter().filter(|stage| !stage.ours).count(),
                 "keyed": stages.iter().filter(|stage| !stage.keys.is_empty()).count(),
                 "whole": whole(track),
-                "path": path.join(" > "),
+                "path": format_stage_path(&stages),
             })
         })
         .collect();
@@ -380,4 +392,110 @@ pub fn coverage(project: &Project) -> Value {
         "live_devices": ranked(live),
         "plugins": ranked(plugins),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fuzz::Rng;
+
+    #[test]
+    fn shown_key_and_hosted_with_trust_rules() {
+        assert_eq!(shown(&json!({"kind": "live", "tag": "Eq8"})), "EQ Eight");
+        assert_eq!(shown(&json!({"kind": "live", "tag": "GlueCompressor2"})), "Glue Compressor");
+        assert_eq!(shown(&json!({"kind": "vst3", "tag": "PluginDevice", "name": "Pro-Q 3"})), "Pro-Q 3");
+        assert_eq!(key(&json!({"kind": "live", "tag": "Eq8", "native": {}})), "Eq8 (native)");
+        assert_eq!(key(&json!({"kind": "vst3", "name": "Serum"})), "Serum (vst3)");
+
+        let vst = json!({"kind": "vst3", "name": "Serum", "automated": false});
+        assert!(hosted_with_trust(&vst, None));
+        let blocked = Trust { only: None, but: HashSet::from(["Serum (vst3)".to_owned()]) };
+        assert!(!hosted_with_trust(&vst, Some(&blocked)));
+        let sub = json!({"kind": "vst3", "name": "Serum", "substitute": true});
+        assert!(hosted_with_trust(&sub, Some(&blocked)));
+        let unfollowed = json!({"kind": "vst3", "name": "Serum", "automated": true, "followed": false});
+        assert!(!hosted_with_trust(&unfollowed, None));
+    }
+
+    #[test]
+    fn format_stage_path_ranked_and_routing_predicates() {
+        let path = format_stage_path(&[
+            Stage { ours: false, devices: vec![], source: true, keys: vec![] },
+            Stage { ours: true, devices: vec![0, 1], source: false, keys: vec![] },
+            Stage { ours: false, devices: vec![2], source: true, keys: vec![] },
+        ]);
+        assert_eq!(path, "clips > ours[2] > clips+live[1]");
+
+        let r = ranked(vec!["b".into(), "a".into(), "a".into(), "c".into(), "a".into(), "b".into()]);
+        let keys: Vec<&str> = r.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, vec!["a", "b", "c"]);
+
+        assert!(opened(&json!({"on": true, "volume": 0.5}), false));
+        assert!(!opened(&json!({"on": true, "volume": 0.0}), false));
+        assert!(opened(&json!({"on": true, "volume": 0.0}), true));
+        assert!(opened(&json!({"on": true, "volume": 0.0, "moves": {"volume": []}}), false));
+        assert!(!sends(&json!({"kind": "return", "sends": [1.0]}), 0));
+        assert!(sends(&json!({"kind": "audio", "sends": [0.5]}), 0));
+    }
+
+    #[test]
+    fn fuzz_plan_pure_helpers() {
+        let mut rng = Rng::new(0x5a50_4b54_1999_0006);
+        let kinds = ["live", "vst2", "vst3", "au", "pass", ""];
+        let track_kinds = ["audio", "midi", "group", "return", "main"];
+
+        for _ in 0..1_000 {
+            let tag = rng.string(4);
+            let name = rng.string(4);
+            let kind = *rng.choose(&kinds);
+            let mut dev = json!({
+                "kind": kind,
+                "tag": tag,
+                "name": name,
+                "on": rng.bool(),
+                "automated": rng.bool(),
+                "followed": rng.bool(),
+                "substitute": rng.bool(),
+                "index": rng.usize(16) as i64,
+            });
+            if rng.bool() {
+                dev["native"] = json!({});
+            }
+            let _ = shown(&dev);
+            let k = key(&dev);
+            let trust = Trust {
+                only: if rng.bool() { Some(HashSet::from([k.clone()])) } else { None },
+                but: if rng.bool() { HashSet::from([k]) } else { HashSet::new() },
+            };
+            let _ = hosted_with_trust(&dev, if rng.bool() { Some(&trust) } else { None });
+            let _ = arithmetic_device(&dev);
+            let _ = active(&dev);
+
+            let track = json!({
+                "id": rng.usize(8) as i64,
+                "name": rng.string(3),
+                "kind": *rng.choose(&track_kinds),
+                "on": rng.bool(),
+                "volume": if rng.bool() { rng.f64().clamp(-1.0, 2.0) } else { 0.0 },
+                "sends": [0.0, 0.5, 1.0],
+                "clips": if rng.bool() { json!([{"kind": "audio", "plain": rng.bool()}]) } else { json!([]) },
+                "devices": [dev],
+                "flags": [rng.string(3), "frozen"],
+            });
+            let _ = source(&track).said();
+            let st = stages(&track);
+            let _ = format_stage_path(&st);
+            let _ = whole(&track);
+            let _ = opened(&track, rng.bool());
+            let _ = sends(&track, rng.usize(4));
+        }
+
+        for _ in 0..500 {
+            let n = rng.usize(12);
+            let items: Vec<String> = (0..n).map(|_| rng.string(2)).collect();
+            let r = ranked(items);
+            let counts: Vec<i64> = r.as_object().unwrap().values().filter_map(Value::as_i64).collect();
+            assert!(counts.windows(2).all(|w| w[0] >= w[1]));
+        }
+    }
 }
