@@ -151,6 +151,14 @@ struct Mark {
     exact: bool,
 }
 
+/// A silence that was not played: from where on the plug-in rests in it, from where on every mark in it is good
+/// (`come_to_rest`), and its end.
+struct Gap {
+    rests: usize,
+    good: usize,
+    end: usize,
+}
+
 pub struct Seat {
     device: Value,
     blobs: PathBuf,
@@ -1083,7 +1091,7 @@ impl Seat {
         let (mut on, mut since) = (0, low);
         let mut pieces = Vec::<Taken>::new();
         let into = |song: &Song, k: usize| song.into.get(k) as usize;
-        let (mut gaps, mut joins, mut rested) = (Vec::<(usize, usize)>::new(), 0, 0);
+        let (mut gaps, mut joins, mut rested) = (Vec::<Gap>::new(), 0, 0);
         for k in 1..tasks.len() {
             let start = tasks[k].0;
             if let Some(pause) = falls.get(&start)
@@ -1092,7 +1100,7 @@ impl Seat {
                 self.stop(song, &[on])?;
                 let end = since.max(hush(song, on, rest, start));
                 pieces.push(Taken { by: on, into: into(song, on), begin: since, end });
-                gaps.push((rest.1, start));
+                gaps.push(Gap { rests: rest.0, good: rest.1, end: start });
                 rested += start - rest.0;
                 (on, since) = (k, start);
                 continue;
@@ -1126,7 +1134,7 @@ impl Seat {
         {
             self.stop(song, &[on])?;
             let end = hush(song, on, rest, total);
-            gaps.push((rest.1, total));
+            gaps.push(Gap { rests: rest.0, good: rest.1, end: total });
             rested += end - rest.0;
             stop = Some(end);
         }
@@ -1367,17 +1375,15 @@ impl Seat {
     }
 
     /// The new sound becomes the song's, and the marks left on the way take the place of the old ones there. `anew`: to
-    /// its last bit. `gaps`: what was not played, since it is silence as before. The marks there are still good.
-    fn settle(
-        &mut self,
-        song: &mut Song,
-        pieces: &[Taken],
-        low: usize,
-        stop: usize,
-        anew: bool,
-        gaps: &[(usize, usize)],
-    ) {
+    /// its last bit. `gaps`: what was not played, since it is silence. The marks there are still good where the song as it
+    /// was before had been silent too for `QUIET_S`: an edit may have put a sound in there after them.
+    fn settle(&mut self, song: &mut Song, pieces: &[Taken], low: usize, stop: usize, anew: bool, gaps: &[Gap]) {
         let limit = TRIM_DB.min(self.join_db());
+        let (old, long, least) = (song.old, seconds(QUIET_S, song.rate), self.rest());
+        let quiet = |at: usize| old.part(at.saturating_sub(long), at).iter().all(|side| still(side, least));
+        let rested = |gap: &Gap, at: usize| gap.rests < at && at <= gap.end && (gap.good < at || quiet(at));
+        let still_good: Vec<usize> =
+            self.marks.keys().filter(|at| gaps.iter().any(|gap| rested(gap, **at))).copied().collect();
         let (begin, end) = if song.done && !anew {
             news(song.old, song.new, song.seam, pieces, low, stop, limit)
         } else {
@@ -1406,8 +1412,7 @@ impl Seat {
             }
         }
         for (at, mark) in &mut self.marks {
-            let rested = gaps.iter().any(|(a, b)| a < at && at <= b);
-            if low < *at && *at < stop && mark.take != self.take && !rested {
+            if low < *at && *at < stop && mark.take != self.take && !still_good.contains(at) {
                 mark.exact = false; // it has heard the song as it was before
             }
         }
