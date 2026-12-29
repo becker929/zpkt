@@ -523,7 +523,7 @@ pub struct Rendered {
 /// Renders these tracks from a beat to a beat into a folder, each as it is heard after its own fader.
 pub type Renders<'a> = &'a mut dyn FnMut(&[String], (f64, f64), &Path) -> Result<Rendered, String>;
 
-type Sound = (Vec<Vec<f64>>, f64);
+pub(crate) type Sound = (Vec<Vec<f64>>, f64);
 /// None: it was not measured. Of a silent sound there is nothing to say.
 type Measured<T> = Option<Result<Option<T>, No>>;
 
@@ -577,7 +577,7 @@ fn neat(x: f64) -> f64 {
     (x / step).round() * step
 }
 
-fn and(names: &[String]) -> String {
+pub(crate) fn and(names: &[String]) -> String {
     match names {
         [] => "the mix".into(),
         [one] => one.clone(),
@@ -679,33 +679,9 @@ impl Ears<'_> {
         Ok(found)
     }
 
-    /// The tracks that reach the mix in these bars, but for these: what plays by itself, and the returns.
+    /// The tracks that reach the mix in these bars, but for these (`sounding`).
     fn others(&self, but: &[String], bars: Option<Bars>, returns: bool) -> Vec<String> {
-        let tracks = self.project.tracks();
-        let above = |track: &Value| tracks.iter().find(|group| group["id"] == track["group"] && kind(group) == "group");
-        let on = |track: &Value| track.get("on").is_none_or(py::truthy);
-        let (from, to) = self.beats(bars).unwrap_or((0.0, f64::MAX));
-        let plays = |track: &Value| {
-            let clips = list(track, "clips");
-            kind(track) == "return"
-                || clips.iter().any(|clip| {
-                    clip["start"].as_f64().unwrap_or(0.0) < to && clip["end"].as_f64().unwrap_or(0.0) > from
-                })
-        };
-        let mut out = Vec::new();
-        for track in tracks.iter().filter(|track| {
-            (matches!(kind(track), "audio" | "midi") || returns && kind(track) == "return") && on(track)
-        }) {
-            let (mut group, mut heard) = (above(track), !but.contains(&named(track).to_owned()));
-            while let Some(one) = group {
-                heard &= on(one) && !but.contains(&named(one).to_owned());
-                group = above(one);
-            }
-            if heard && plays(track) {
-                out.push(named(track).to_owned());
-            }
-        }
-        out
+        sounding(self.project, but, self.beats(bars).unwrap_or((0.0, f64::MAX)), returns)
     }
 
     /// Something measured of each of these tracks alone, several at a time.
@@ -745,7 +721,36 @@ impl Ears<'_> {
     }
 }
 
-fn read_file(file: &Path) -> Result<Sound, No> {
+/// The tracks that reach the mix from a beat to a beat, but for these: what plays by itself, and the returns.
+pub(crate) fn sounding(project: &Project, but: &[String], (from, to): (f64, f64), returns: bool) -> Vec<String> {
+    let tracks = project.tracks();
+    let above = |track: &Value| tracks.iter().find(|group| group["id"] == track["group"] && kind(group) == "group");
+    let on = |track: &Value| track.get("on").is_none_or(py::truthy);
+    let plays = |track: &Value| {
+        let clips = list(track, "clips");
+        kind(track) == "return"
+            || clips
+                .iter()
+                .any(|clip| clip["start"].as_f64().unwrap_or(0.0) < to && clip["end"].as_f64().unwrap_or(0.0) > from)
+    };
+    let mut out = Vec::new();
+    for track in tracks
+        .iter()
+        .filter(|track| (matches!(kind(track), "audio" | "midi") || returns && kind(track) == "return") && on(track))
+    {
+        let (mut group, mut heard) = (above(track), !but.contains(&named(track).to_owned()));
+        while let Some(one) = group {
+            heard &= on(one) && !but.contains(&named(one).to_owned());
+            group = above(one);
+        }
+        if heard && plays(track) {
+            out.push(named(track).to_owned());
+        }
+    }
+    out
+}
+
+pub(crate) fn read_file(file: &Path) -> Result<Sound, No> {
     let (mut sides, info) = audio::read_f64(file, 0, usize::MAX)?;
     if sides.len() == 1 {
         sides.push(sides[0].clone()); // as it plays on two speakers
