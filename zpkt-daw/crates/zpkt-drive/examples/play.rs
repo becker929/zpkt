@@ -22,6 +22,7 @@ fn filter(words: &[&str]) -> Result<Filter, Box<dyn error::Error>> {
         ("high_cut", &[hz]) => Filter::HighCut(hz),
         ("low_cut_2", &[hz, q]) => Filter::LowCut2 { hz, q },
         ("high_cut_2", &[hz, q]) => Filter::HighCut2 { hz, q },
+        ("low_shelf_2", &[low, hz]) => Filter::LowShelf2 { low, hz },
         ("shelf", &[low, high, hz]) => Filter::Shelf { low, high, hz },
         _ => return Err(format!("no such filter: {words:?}").into()),
     })
