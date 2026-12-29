@@ -91,7 +91,9 @@ def song(project: Project, state: Row, parts: Sequence[Row], tells: Collection[s
             "WHAT THE TRACKS PLAY, measured from their sound:",
             *(plays(part) for part in parts if not part.get("muted")),
         ]
-        off = [plays(part) for part in parts if part.get("muted")]
+        off = [
+            plays(part) for part in parts if part.get("muted") and not part.get("down")
+        ]  # an unmute brings these back
         out += ["AND WHAT WOULD PLAY, IF IT WERE ON:", *off] if off else []
     if "names" in tells or "all" in tells:
         out += ["CLIPS AND THEIR SOUNDS:", *(line for t in project.tracks if (line := clips(t)))]
@@ -124,7 +126,7 @@ def now(hears: Hears | None, state: Row, parts: Sequence[Row], tells: Collection
         f"THE PERSON HEARS: bars {first} to {last} of {hears.version}.",
         f"Heard there: {', '.join(told) or 'nothing'}.",
     ]
-    if off := [f"{' + '.join(part['muted'])} ({part['kind']} {part['beat']}{_layers(part)}; {_off(part)})" for part in there if part.get("muted")]:  # fmt: skip
+    if off := [f"{' + '.join(part['muted'])} ({part['kind']} {part['beat']}{_layers(part)}; {_off(part)})" for part in there if part.get("muted") and not part.get("down")]:  # fmt: skip
         out.append(f"Not heard there: {', '.join(off)}.")
     if hears.last:
         did = f"it brought in {chat_ears.listed(hears.came)}" if hears.came else ""
@@ -190,14 +192,18 @@ def _found(
 def plays(part: Row) -> str:
     """ "Rim + Low 2, layers of one sound: bass in eighths, bars 17 to 24"."""
     spans = ", ".join(f"{a} to {b}" if a < b else f"{a}" for a, b in part["bars"])
-    many = ", layers of one sound" if len(part["tracks"]) > 1 else ""
+    bus = f" into {part['into']}" if part.get("into") else ""
+    many = f", layers of one sound{bus}" if len(part["tracks"]) > 1 else ""
     who = " + ".join(part.get("muted") or [])
     off = f". {who if who != ' + '.join(part['tracks']) else 'It'} isn't heard: {_off(part)}" if who else ""
     return f"{' + '.join(part['tracks'])}{many}: {part['kind']} {part['beat']}, bars {spans}{off}"
 
 
 def _off(part: Row) -> str:
-    return f"{chat_ears.listed(part['by'])} {'is' if len(part['by']) == 1 else 'are'} off"
+    some = [(part["by"], "muted"), (part.get("down") or [], "turned all the way down, so an unmute is not enough")]
+    return " and ".join(
+        f"{chat_ears.listed(names)} {'is' if len(names) == 1 else 'are'} {how}" for names, how in some if names
+    )
 
 
 def _layers(part: Row) -> str:

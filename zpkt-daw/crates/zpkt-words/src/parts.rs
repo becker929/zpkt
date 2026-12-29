@@ -7,7 +7,12 @@
 //! stretch may be another thing.
 //!
 //! **A muted track is listened to as well**, as if it were on: "unmute the kick" is said while the kick is muted. Its part names
-//! what is off, and stands behind those that are heard. The song itself stays as it is.
+//! what is muted, and stands behind those that are heard. The song itself stays as it is. One whose fader is all the way down
+//! comes last, since no unmute brings it back.
+//!
+//! **What plays into a bus that is named for a kick is judged as one sound first.** On December 29, 2026, such a bus held one
+//! kick that was split into its lows, mids and highs, and none of them alone was a kick. The name is a hint only: the sum has to
+//! sound like one.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -20,6 +25,7 @@ use zpkt_project::{args::Args, commands::current_as};
 use crate::audible::{self, Ways};
 use crate::hear::{Rendered, and, read_file};
 use crate::no::No;
+use crate::planlog;
 use crate::project::{Project, kind, named};
 use crate::rx;
 use crate::words::{self, BAR, Bars};
@@ -34,6 +40,9 @@ const EACH: usize = 3;
 /// Renders these tracks from a beat to a beat into a folder, with these edits, which are not kept.
 pub type Tries<'a> = &'a mut dyn FnMut(&[String], &[String], (f64, f64), &Path) -> Result<Rendered, String>;
 
+/// Tracks that are layers of one sound at most, where no bus holds them together. More of them only play to the same beat.
+const CROWD: usize = 4;
+
 /// Some tracks that play one thing together, mostly one alone.
 #[derive(Clone, Debug)]
 pub struct Part {
@@ -42,32 +51,35 @@ pub struct Part {
     pub into: String,
     pub plays: Plays,
     pub bars: Vec<Bars>,
-    /// Those of the tracks that nobody hears there, and what is muted or all the way down so that they aren't.
+    /// Those of the tracks that nobody hears there, and what is muted so that they aren't.
     pub muted: Vec<String>,
     pub by: Vec<String>,
+    /// What is all the way down in place of that.
+    pub down: Vec<String>,
 }
 
 impl Part {
     pub fn json(&self) -> Value {
         json!({"tracks": self.tracks, "into": self.into, "kind": self.plays.kind, "beat": self.plays.beat(),
-               "bars": self.bars, "muted": self.muted, "by": self.by})
+               "bars": self.bars, "muted": self.muted, "by": self.by, "down": self.down})
     }
 
     fn said(&self) -> String {
         let bars: Vec<String> =
             self.bars.iter().map(|(a, b)| if a == b { a.to_string() } else { format!("{a} to {b}") }).collect();
         let into = if self.into.is_empty() { String::new() } else { format!(", in {}", self.into) };
-        let off = match (self.muted.len(), self.by.len()) {
-            (0, _) => String::new(),
-            (n, many) => {
-                let who = if n == self.tracks.len() {
-                    "not heard".to_owned()
-                } else {
-                    format!("without {}", and(&self.muted))
-                };
-                format!(" ({who}, since {} {} off)", and(&self.by), if many == 1 { "is" } else { "are" })
-            }
+        let are = |names: &[String], how: &str| {
+            let verb = if names.len() == 1 { "is" } else { "are" };
+            if names.is_empty() { None } else { Some(format!("{} {verb} {how}", and(names))) }
         };
+        let why: Vec<String> =
+            [are(&self.by, "muted"), are(&self.down, "turned all the way down")].into_iter().flatten().collect();
+        let who = if self.muted.len() == self.tracks.len() {
+            "not heard".into()
+        } else {
+            format!("without {}", and(&self.muted))
+        };
+        let off = if why.is_empty() { String::new() } else { format!(" ({who}, since {})", why.join(" and ")) };
         format!("{}: {} {}, bars {}{into}{off}", and(&self.tracks), self.plays.kind, self.plays.beat(), bars.join(", "))
     }
 }
@@ -76,12 +88,11 @@ impl Part {
 struct Heard {
     track: String,
     bars: Bars,
-    into: (Value, Value),
+    into: Option<String>,
     file: PathBuf,
     samples: (usize, usize),
     plays: Plays,
-    /// What stands in its way to the master, none where it is heard.
-    by: Vec<String>,
+    off: Off,
 }
 
 impl Heard {
@@ -95,8 +106,21 @@ fn cut(sides: &[Vec<f64>], (from, to): (usize, usize)) -> Vec<Vec<f64>> {
     sides.iter().map(|side| side[from..to].to_vec()).collect()
 }
 
+/// What stands in a track's way to the master, nothing where it is heard.
+#[derive(Clone, Default)]
+struct Off {
+    muted: Vec<String>,
+    down: Vec<String>,
+}
+
+impl Off {
+    fn is_none(&self) -> bool {
+        self.muted.is_empty() && self.down.is_empty()
+    }
+}
+
 /// A track's stretches with clips, and what is off there so that nobody hears them.
-type Stretch = (Bars, Vec<String>);
+type Stretch = (Bars, Off);
 
 /// The stretches in which a track has clips and is heard, and those in which something is off: its first and last bar.
 fn stretches<'a>(
@@ -115,16 +139,19 @@ fn stretches<'a>(
     let its_way: Vec<&Value> = [vec![track], ways.after(track)].concat();
     let why = |(first, last): Bars| {
         let (muted, shut) = ways.stops(track, first, last);
-        let names = its_way.iter().filter(|one| muted.iter().chain(&shut).any(|off| off["id"] == one["id"]));
-        names.map(|one| named(one).to_owned()).collect::<Vec<_>>()
+        let names = |some: Vec<&Value>| -> Vec<String> {
+            let its = its_way.iter().filter(|one| some.iter().any(|off| off["id"] == one["id"]));
+            its.map(|one| named(one).to_owned()).collect()
+        };
+        Off { muted: names(muted), down: names(shut) }
     };
     let longest = |mut some: Vec<Stretch>| {
         some.sort_by_key(|((a, b), _)| (a - b, *a));
         some.truncate(EACH);
         some
     };
-    let on = within(&on).into_iter().map(|bars| (bars, Vec::new())).collect();
-    let off = within(&off).into_iter().map(|bars| (bars, why(bars))).filter(|(_, by)| !by.is_empty()).collect();
+    let on = within(&on).into_iter().map(|bars| (bars, Off::default())).collect();
+    let off = within(&off).into_iter().map(|bars| (bars, why(bars))).filter(|(_, off)| !off.is_none()).collect();
     (longest(on), longest(off))
 }
 
@@ -160,17 +187,20 @@ pub fn parts(project: &Project, bars: Option<Bars>, render: Tries, folder: &Path
             off.push((track, silent));
         }
     }
-    let mut heard = listen(project, &on, bars, end, render, &folder.join("on"))?;
+    let mut heard = listen(project, &ways, &on, bars, end, render, &folder.join("on"))?;
     let audible = heard.len();
-    heard.extend(listen(project, &off, bars, end, render, &folder.join("off"))?);
+    heard.extend(listen(project, &ways, &off, bars, end, render, &folder.join("off"))?);
     let mut out = together(project, heard[..audible].iter().collect())?;
-    out.extend(together(project, heard.iter().collect())?.into_iter().filter(|part| !part.muted.is_empty()));
+    let (down, near): (Vec<&Heard>, Vec<&Heard>) = heard.iter().partition(|one| !one.off.down.is_empty());
+    out.extend(together(project, near)?.into_iter().filter(|part| !part.muted.is_empty()));
+    out.extend(together(project, down)?);
     Ok(out)
 }
 
 /// The sound of these stretches, each from its beginning, and where something is off as if it were on.
 fn listen(
     project: &Project,
+    ways: &Ways,
     all: &[(&Value, Vec<Stretch>)],
     bars: Option<Bars>,
     end: i64,
@@ -194,10 +224,10 @@ fn listen(
         let names: Vec<String> = some.iter().map(|(track, _)| named(track).to_owned()).collect();
         let into = folder.join(n.to_string());
         std::fs::create_dir_all(&into)?;
-        let lines: Vec<String> = some.iter().flat_map(|(track, (_, by))| switched_on(track, by)).collect();
+        let lines: Vec<String> = some.iter().flat_map(|(track, (_, off))| switched_on(track, off)).collect();
         let beats = ((place.0 - 1) as f64 * BAR, (place.1 as f64 * BAR).min(project.end_beat()));
         let made = render(&names, &lines, beats, &into).map_err(No::Project)?;
-        for ((track, (span, by)), file) in some.into_iter().zip(made.files) {
+        for ((track, (span, off)), file) in some.into_iter().zip(made.files) {
             if made.left_out.iter().any(|name| name == named(track)) {
                 continue;
             }
@@ -205,17 +235,19 @@ fn listen(
             let at = |bars: i64| ((bars as f64 * bar * rate).round() as usize).min(sides[0].len());
             let samples = (at(span.0.max(place.0) - place.0), at(span.1.min(place.1) + 1 - place.0));
             let Some(plays) = hits::plays(&cut(&sides, samples), rate, bar) else { continue };
-            let into = (track["group"].clone(), track["out"].clone());
-            heard.push(Heard { track: named(track).to_owned(), bars: span, into, file, samples, plays, by });
+            let into = ways.after(track).first().map(|bus| named(bus).to_owned());
+            heard.push(Heard { track: named(track).to_owned(), bars: span, into, file, samples, plays, off });
         }
     }
     Ok(heard)
 }
 
 /// The edits that switch a track itself on. Its file is made before the buses that it plays into, so they can stay off.
-fn switched_on(track: &Value, by: &[String]) -> Vec<String> {
+fn switched_on(track: &Value, off: &Off) -> Vec<String> {
     let name = named(track);
-    if !by.iter().any(|one| one == name) || name.contains([';', ':', '=', '@']) {
+    if ![&off.muted, &off.down].iter().any(|some| some.iter().any(|one| one == name))
+        || name.contains([';', ':', '=', '@'])
+    {
         return Vec::new(); // such a name is no part of an edit line, so the track stays silent and is left out
     }
     let mut out = vec![format!("{name}.on=true")];
@@ -232,48 +264,83 @@ fn switched_on(track: &Value, by: &[String]) -> Vec<String> {
 fn together(project: &Project, mut heard: Vec<&Heard>) -> Result<Vec<Part>, No> {
     let mut out: Vec<Part> = Vec::new();
     let bar = BAR * 60.0 / project.tempo();
+    let sum = |one: &Heard, layers: &[&Heard]| -> Result<Option<Plays>, No> {
+        let (mut sides, rate) = one.sides()?;
+        for layer in layers {
+            for (side, more) in sides.iter_mut().zip(&layer.sides()?.0) {
+                side.iter_mut().zip(more).for_each(|(sample, more)| *sample += more);
+            }
+        }
+        Ok(hits::plays(&sides, rate, bar))
+    };
+    let mut crowd: Vec<(String, Bars)> = Vec::new();
+    let mut kicks: Vec<(String, Bars)> = Vec::new(); // the buses that were judged as one kick already, or not found to be one
     while !heard.is_empty() {
-        let one = heard.remove(0);
         let long = |(a, b): Bars| b - a + 1;
-        let alike = |other: &&Heard| {
+        let beside = |one: &Heard, other: &Heard| {
             let both = (one.bars.0.max(other.bars.0), one.bars.1.min(other.bars.1));
-            let same = one.plays.steps.iter().filter(|step| other.plays.steps.contains(step)).count();
             other.into == one.into
                 && other.samples.1 - other.samples.0 == one.samples.1 - one.samples.0
                 && 2 * long(both) >= long(one.bars).max(long(other.bars))
-                && same > 1
-                && 4 * same >= 3 * one.plays.steps.len().max(other.plays.steps.len())
+                && (one.into.is_some() || one.bars == other.bars)
         };
-        let (layers, rest): (Vec<&Heard>, Vec<&Heard>) = heard.into_iter().partition(alike);
-        heard = rest;
-        let (mut plays, mut bars) = (one.plays.clone(), one.bars);
-        if !layers.is_empty() {
-            let (mut sides, rate) = one.sides()?;
-            for layer in &layers {
-                bars = (bars.0.max(layer.bars.0), bars.1.min(layer.bars.1));
-                for (side, more) in sides.iter_mut().zip(&layer.sides()?.0) {
-                    side.iter_mut().zip(more).for_each(|(sample, more)| *sample += more);
+        let alike = |one: &[usize], other: &[usize]| {
+            let same = one.iter().filter(|step| other.contains(step)).count();
+            same > 1 && 4 * same >= 3 * one.len().max(other.len())
+        };
+        let one = heard.remove(0);
+        let (mut layers, mut plays) = (Vec::new(), None);
+        let bus = one.into.as_ref().filter(|bus| planlog::role(bus) == Some("kick"));
+        if let Some(bus) = bus.filter(|bus| !kicks.contains(&((*bus).clone(), one.bars))) {
+            kicks.push((bus.clone(), one.bars));
+            let all: Vec<&Heard> = heard.iter().copied().filter(|other| beside(one, other)).collect();
+            if !all.is_empty() {
+                plays = sum(one, &all)?.filter(|plays| plays.kind == "kick");
+            }
+            if plays.is_some() {
+                heard.retain(|other| !beside(one, other));
+                layers = all;
+            }
+        }
+        if layers.is_empty() {
+            let same = |other: &&Heard| {
+                let (a, b) = (&one.plays, &other.plays);
+                beside(one, other) && (alike(&a.steps, &b.steps) || alike(&a.strong, &b.strong))
+            };
+            layers = heard.iter().copied().filter(same).collect();
+            if one.into.is_none() && layers.len() >= CROWD {
+                crowd.extend(layers.drain(..).map(|one| (one.track.clone(), one.bars)));
+            }
+            if crowd.contains(&(one.track.clone(), one.bars)) {
+                layers.clear();
+            }
+            heard.retain(|other| !layers.iter().any(|one| std::ptr::eq(*one, *other)));
+            plays = if layers.is_empty() { None } else { sum(one, &layers)? };
+        }
+        let plays = plays.unwrap_or_else(|| one.plays.clone());
+        let bars = layers.iter().fold(one.bars, |all, one| (all.0.max(one.bars.0), all.1.min(one.bars.1)));
+        let all: Vec<&Heard> = std::iter::once(one).chain(layers).collect();
+        let names = |of: fn(&Heard) -> &[String]| {
+            let mut out: Vec<String> = Vec::new();
+            for name in all.iter().flat_map(|one| of(one)) {
+                if !out.contains(name) {
+                    out.push(name.clone());
                 }
             }
-            plays = hits::plays(&sides, rate, bar).unwrap_or(plays);
-        }
-        let all = || std::iter::once(&one).chain(&layers);
-        let tracks: Vec<String> = all().map(|one| one.track.clone()).collect();
-        let muted: Vec<String> = all().filter(|one| !one.by.is_empty()).map(|one| one.track.clone()).collect();
-        let mut by: Vec<String> = Vec::new();
-        for name in all().flat_map(|one| &one.by) {
-            if !by.contains(name) {
-                by.push(name.clone());
-            }
-        }
-        let group = project.tracks().iter().find(|track| track["id"] == one.into.0 && track["kind"] == "group");
-        let into = group.map(|group| named(group).to_owned()).unwrap_or_default();
+            out
+        };
+        let tracks: Vec<String> = all.iter().map(|one| one.track.clone()).collect();
+        let muted: Vec<String> = all.iter().filter(|one| !one.off.is_none()).map(|one| one.track.clone()).collect();
+        let (by, down) = (names(|one| &one.off.muted), names(|one| &one.off.down));
         let same = |part: &&mut Part| {
             part.tracks == tracks && part.plays.kind == plays.kind && part.plays.beat() == plays.beat() && part.by == by
         };
         match out.iter_mut().find(same) {
             Some(part) => part.bars.push(bars),
-            None => out.push(Part { tracks, into, plays, bars: vec![bars], muted, by }),
+            None => {
+                let into = one.into.clone().unwrap_or_default();
+                out.push(Part { tracks, into, plays, bars: vec![bars], muted, by, down });
+            }
         }
     }
     out.iter_mut().for_each(|part| part.bars.sort_unstable());

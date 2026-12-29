@@ -24,12 +24,14 @@ import statistics
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from scripts import sessions
 
 from zpkt.ableton_live import config
+from zpkt.daw import chat_sees
 from zpkt.daw.model import Project
 
 Row = dict[str, Any]
@@ -63,6 +65,14 @@ def measured(args: argparse.Namespace, base: frozenset[str]) -> dict[str, tuple[
             one.ready(300)
             if (took := time.perf_counter() - began) > 0.5:
                 print(f"what each track plays, measured for the first time: {took:.0f} s")
+            if (
+                args.kick
+                and size == args.sizes[-1]
+                and not one_kick(rows := one.talk._what_plays(), args.kick.split(","))
+            ):
+                print("\n".join(chat_sees.plays(row) for row in rows))
+                one.end()
+                raise sessions.Stopped(f"{args.kick} are not found as one kick on every beat")
             one.talk._listens = (1, 4)
             one.talk.shown(ASKS)  # the first time opens plug-ins
             began = time.perf_counter()
@@ -70,6 +80,13 @@ def measured(args: argparse.Namespace, base: frozenset[str]) -> dict[str, tuple[
             out[size] = max(len(json.dumps(body)) for body in bodies) // 3, time.perf_counter() - began
             one.end()
     return out
+
+
+def one_kick(rows: Sequence[Row], names: Sequence[str]) -> bool:
+    """Are these tracks known as the layers of one kick on every beat? Without that the wider view has nothing right to tell."""
+    return any(
+        set(names) <= set(row["tracks"]) and (row["kind"], row["beat"]) == ("kick", "on every beat") for row in rows
+    )
 
 
 def run(what: str, size: str, args: argparse.Namespace, base: frozenset[str], most: float, file: Path) -> tuple[int, float, Any]:  # fmt: skip
@@ -121,6 +138,9 @@ def main() -> int:
     p.add_argument("--file", type=Path, default=sessions.FILE)
     p.add_argument("--project", help="a project of this rig, in a copy. Without it: the file's made-up song")
     p.add_argument("--sizes", nargs="+", choices=tuple(SIZES), default=list(SIZES))
+    p.add_argument(
+        "--kick", help="tracks, with commas, that have to be found as one kick on every beat. Else nothing is asked"
+    )
     p.add_argument("--only", help="sessions and goals with this in their name")
     p.add_argument("--ask", action="store_true", help="ask the real model, which costs money")
     p.add_argument("--most", type=float, default=1.0, help="dollars for all of it")

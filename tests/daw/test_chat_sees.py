@@ -75,14 +75,17 @@ def test_what_is_muted_is_told_apart_from_what_is_heard(song: Project) -> None:
     heard, muted = chat_sees.song(song, state, parts, {"sounds"}).split("AND WHAT WOULD PLAY, IF IT WERE ON:")
     assert "Kick: kick on every beat" in heard and "Hats" not in heard
     assert muted.strip() == (
-        "Hats + Clap, layers of one sound: kick on every beat, bars 13 to 24. It isn't heard: Tops is off"
+        "Hats + Clap, layers of one sound into Tops: kick on every beat, bars 13 to 24. It isn't heard: Tops is muted"
     )
     told = chat_sees.now(chat_sees.Hears((13, 16)), state, parts, {"here"})
     assert "Heard there: Kick (kick on every beat), Pad." in told
-    assert told.endswith("Not heard there: Hats + Clap (kick on every beat; Tops is off).")
+    assert told.endswith("Not heard there: Hats + Clap (kick on every beat; Tops is muted).")
     one = [{**parts[1], "muted": ["Clap"], "by": ["Clap"]}]
-    assert "Clap (kick on every beat with Hats; Clap is off)" in chat_sees.now(chat_sees.Hears((13, 16)), state, one, {"here"})  # fmt: skip
-    assert "Clap isn't heard: Clap is off" in chat_sees.song(song, state, one, {"sounds"})
+    assert "Clap (kick on every beat with Hats; Clap is muted)" in chat_sees.now(chat_sees.Hears((13, 16)), state, one, {"here"})  # fmt: skip
+    assert "Clap isn't heard: Clap is muted" in chat_sees.song(song, state, one, {"sounds"})
+    down = [{**parts[1], "by": [], "down": ["Hats"]}]  # an unmute doesn't bring it back, so it is no candidate
+    assert "Hats" not in chat_sees.song(song, state, down, {"sounds"}) + chat_sees.now(chat_sees.Hears((13, 16)), state, down, {"here"})  # fmt: skip
+    assert "turned all the way down" in chat_sees.look({"at": "track", "track": "Hats"}, song, state, down, [], lambda *_a: 1)  # fmt: skip
 
 
 def test_what_plays_is_measured_before_the_next_message(ask: Ask, song: Project) -> None:
@@ -129,7 +132,9 @@ def test_a_look_is_no_edit_while_it_is_off(ask: Ask) -> None:
 
 def test_clips_and_samples_are_told_by_name_and_never_by_path(song: Project) -> None:
     text = chat_sees.song(song, chat_words.state(song), PARTS, {"sounds", "names"})
-    assert "Kick: kick on every beat, bars 1 to 24" in text and "Hats + Clap, layers of one sound: hats" in text
+    assert (
+        "Kick: kick on every beat, bars 1 to 24" in text and "Hats + Clap, layers of one sound into Tops: hats" in text
+    )
     assert 'Hats: "Hats" 1-8 13-24' in text and "/" not in text and ".wav" not in text
 
 

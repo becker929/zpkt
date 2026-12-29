@@ -14,6 +14,13 @@ def test_a_size_keeps_what_the_rig_has_on() -> None:
     assert sizes.tells("looks", base) == "here,knobs,looks,names,sounds"
 
 
+def test_the_kick_has_to_be_found_whole() -> None:
+    row = {"tracks": ["A", "B", "C"], "kind": "kick", "beat": "on every beat"}
+    assert sizes.one_kick([{**row, "kind": "bass"}, row], ["A", "B", "C"])
+    assert not sizes.one_kick([{**row, "tracks": ["A", "B"]}, {**row, "tracks": ["C"]}], ["A", "B", "C"])
+    assert not sizes.one_kick([{**row, "kind": "bass"}], ["A", "B", "C"])
+
+
 def told(*verdicts: str) -> list[dict[str, Any]]:
     steps = [{"id": str(n), "say": f"message {n}", "verdict": v, "seconds": {"playing": 1.0 + n}} for n, v in enumerate(verdicts, 1)]  # fmt: skip
     return [{"name": "one", "steps": steps}]
