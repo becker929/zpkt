@@ -337,9 +337,10 @@ fn asked(rig: &Rig, args: &Args) -> Result<Row, No> {
     }
 }
 
-// ---- the page, while the app is not there ---------------------------------------------------------------------------
+// ---- the page ---------------------------------------------------------------------------------------------------------
 
-/// The page of rounds and what it asks, for a server without zpkt's app. It shows the set whose round changed last.
+/// The page of rounds and what it asks. It shows the set whose round changed last. What else a page asks at the same
+/// address is for zpkt's app.
 pub fn mounts() -> Vec<(&'static str, Mount)> {
     vec![("/rounds", Box::new(page)), ("/api/command", Box::new(command))]
 }
@@ -391,12 +392,21 @@ fn command(asked: &Request) -> Result<Reply, No> {
     if asked.method != "POST" || !asked.rest.is_empty() {
         return Ok(Reply::not_found());
     }
+    let form = || No::Form("the body must be a JSON object".into());
+    let body = asked.json(100_000).and_then(|body| body.as_object().cloned().ok_or_else(form));
+    let kind = body.as_ref().ok().and_then(|body| at(body, "kind").as_str());
+    let own = kind.is_some_and(|kind| ["round.read", "round.verdict"].contains(&kind));
+    // Another command is the app's to do, and to say who may. So is one that a program sends.
+    let of_the_app = |mut reply: Reply| {
+        reply.for_the_app = !own || asked.header("Authorization").is_some();
+        reply
+    };
     if !asked.person() {
-        return Ok(Reply::error(401, "a write as you needs a page this server served: reload the page"));
+        let why = "a write as you needs a page this server served: reload the page";
+        return Ok(of_the_app(Reply::error(401, why)));
     }
     let done = || -> Result<Row, No> {
-        let form = || No::Form("the body must be a JSON object".into());
-        let body = asked.json(100_000)?.as_object().cloned().ok_or_else(form)?;
+        let body = body.clone()?;
         let args = at(&body, "args").as_object().cloned().unwrap_or_default();
         match at(&body, "kind").as_str() {
             Some("round.read") => all_rounds(&args),
@@ -406,7 +416,7 @@ fn command(asked: &Request) -> Result<Reply, No> {
     };
     Ok(match done() {
         Ok(row) => Reply::json(200, &Value::Object(row)),
-        Err(why) => Reply::error(400, &why.to_string()),
+        Err(why) => of_the_app(Reply::error(400, &why.to_string())),
     })
 }
 

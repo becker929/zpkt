@@ -1,0 +1,485 @@
+//! The chat's page, at /daw/chat. You type, the edit is made, and its card plays before and after.
+//!
+//! ```text
+//! /daw/chat                 the page (src/zpkt/app/static/chat). Nothing is asked of a model before you send a message
+//! /daw/chat/songs.json      the songs, the one changed last first, and whether the chat is on
+//! /daw/chat/open            POST {song}: the song, what was said lately, and the message that is worked on, if any
+//! /daw/chat/say             POST {song, text}: {job}. The work goes on when the page is closed
+//! /daw/chat/keep            POST {song, id, name, heard}: {job}. Another version of a message goes into the song
+//! /daw/chat/why             POST {song, id, why}: a word on a pick
+//! /daw/chat/versions        ?song=: the saved versions of a song, the newest first
+//! /daw/chat/save            POST {song, name}: the song as it is, as a version. The name may be empty
+//! /daw/chat/put-back        POST {song, n}: a version into the song. What was there is saved first
+//! /daw/chat/news            ?job=N&from=K: what is new. It waits up to `WAIT` for something
+//! /daw/chat/now             ?song=: the whole song as it is, once it is rendered
+//! /daw/chat/sound/T.flac    a sound of an answer; ?bars=1-32 cuts these bars out of a whole song
+//! ```
+//!
+//! **Only the page itself can use it.** A message changes a song and costs money, so it has to be a tap on this page: no token
+//! will do, so no agent can send one here.
+//!
+//! **A file has a name that says nothing.** The page gets a mark for each sound, never a path. Only sounds that an answer named
+//! can be had.
+//!
+//! **Your picks stay on this machine**, in `<data_dir>/daw/chat/picks.jsonl`, for its owner alone.
+
+use std::collections::{BTreeMap, HashMap};
+use std::os::unix::fs::MetadataExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use zpkt_base::rig::Rig;
+use zpkt_project::runs;
+use zpkt_words::web::{Mount, Reply, Request};
+use zpkt_words::words::BAR;
+use zpkt_words::{No, Row, clock, files, py, rx};
+
+use crate::chat::{Chat, Tell, Turn};
+use crate::words::rows;
+use crate::{Wrong, sound};
+
+/// A request for news waits so long: under the half minute after which a phone gives up.
+const WAIT: Duration = Duration::from_secs(20);
+/// Messages of before that the page shows.
+const LATELY: usize = 10;
+/// That can be asked for: some more than the last messages have.
+const SOUNDS: usize = 400;
+const JOBS: usize = 30;
+const HTML: &str = include_str!("../../../../src/zpkt/app/static/chat/index.html");
+const JS: &str = "text/javascript; charset=utf-8";
+const FILES: [(&str, &str, &str); 4] = [
+    ("/chat.css", "text/css; charset=utf-8", include_str!("../../../../src/zpkt/app/static/chat/chat.css")),
+    ("/chat.js", JS, include_str!("../../../../src/zpkt/app/static/chat/chat.js")),
+    ("/chat-api.js", JS, include_str!("../../../../src/zpkt/app/static/chat/chat-api.js")),
+    ("/player.js", JS, include_str!("../../../../src/zpkt/app/static/chat/player.js")),
+];
+const OFF: &str = "The chat is off. Put daw_chat = true in ~/.config/zpkt/rig.toml and start the app again";
+
+fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One message or pick that is worked on, and all that was told of it.
+#[derive(Default)]
+struct Job {
+    song: String,
+    text: String,
+    news: Vec<Value>,
+    done: bool,
+}
+
+#[derive(Default)]
+struct Now {
+    talks: HashMap<String, Arc<Chat>>,
+    jobs: BTreeMap<i64, Job>,
+    last: i64,
+    /// The songs that are rendered as they are, and the file of each once it is there.
+    renders: HashMap<String, Option<String>>,
+}
+
+/// The files that the page may play, each by a mark, the one asked for last at the end. A file that is written anew gets a new
+/// mark.
+#[derive(Default)]
+struct Sounds(Mutex<Vec<(String, PathBuf)>>);
+
+impl Sounds {
+    fn mark(&self, file: &str) -> String {
+        let Some(made) = Some(file).filter(|file| !file.is_empty()).and_then(|file| std::fs::metadata(file).ok())
+        else {
+            return String::new();
+        };
+        let at = i128::from(made.mtime()) * 1_000_000_000 + i128::from(made.mtime_nsec());
+        let mark = Sha256::digest(format!("{file}|{at}|{}", made.len()));
+        let mark: String = mark.iter().take(12).map(|byte| format!("{byte:02x}")).collect();
+        let mut all = held(&self.0);
+        all.retain(|(own, _)| *own != mark);
+        all.push((mark.clone(), file.into()));
+        let over = all.len().saturating_sub(SOUNDS);
+        all.drain(..over);
+        mark
+    }
+
+    fn find(&self, mark: &str) -> Option<PathBuf> {
+        held(&self.0).iter().find(|(own, _)| own == mark).map(|(_, file)| file.clone())
+    }
+}
+
+/// The conversations that the page has open, one for each song.
+pub struct Page {
+    rig: Rig,
+    now: Mutex<Now>,
+    new: Condvar,
+    sounds: Sounds,
+}
+
+impl Page {
+    pub fn new(rig: Rig) -> Arc<Page> {
+        Arc::new(Page { rig, now: Mutex::default(), new: Condvar::new(), sounds: Sounds::default() })
+    }
+
+    fn talk(&self, song: &str) -> Result<Arc<Chat>, Wrong> {
+        if !runs::projects(&self.rig).contains_key(song) {
+            return Err(Wrong::new("this song is not here any more"));
+        }
+        let mut now = held(&self.now);
+        if let Some(talk) = now.talks.get(song) {
+            return Ok(talk.clone());
+        }
+        let (rig, name) = (self.rig.clone(), song.to_owned());
+        let talk = Chat::new(self.rig.clone(), Box::new(move || Ok(runs::find(&rig, &name)?)))?;
+        now.talks.insert(song.to_owned(), talk.clone());
+        Ok(talk)
+    }
+
+    // ---- what the page is told ------------------------------------------------------------------------------------------
+
+    fn songs(&self) -> Value {
+        let changed =
+            |folder: &PathBuf| std::fs::metadata(folder.join("project.json")).and_then(|made| made.modified()).ok();
+        let mut found: Vec<_> =
+            runs::projects(&self.rig).into_iter().map(|(name, folder)| (changed(&folder), name)).collect();
+        found.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        json!({"on": self.rig.daw_chat, "songs": found.into_iter().map(|(_, name)| name).collect::<Vec<_>>()})
+    }
+
+    fn open(&self, song: &str) -> Result<Value, Wrong> {
+        let talk = self.talk(song)?;
+        let project = talk.load()?;
+        if talk.on() {
+            talk.get_ready()?;
+        }
+        let going = held(&self.now)
+            .jobs
+            .iter()
+            .rev()
+            .find(|(_, job)| job.song == song && !job.text.is_empty() && !job.done)
+            .map(|(id, job)| (*id, job.text.clone()));
+        let turns = talk.history();
+        let takes: Vec<Value> =
+            turns[turns.len().saturating_sub(LATELY)..].iter().map(|turn| self.take(turn)).collect();
+        let bars = ((project.end_beat() / BAR).ceil() as i64).max(1);
+        Ok(json!({
+            "song": {"name": song, "tempo": project.tempo(), "bars": bars}, "on": talk.on(), "takes": takes,
+            "job": going.as_ref().map(|(id, _)| id), "text": going.as_ref().map_or("", |(_, text)| text),
+        }))
+    }
+
+    /// A turn (`crate::chat::Turn`) as the page's card. No path is in it.
+    fn take(&self, turn: &Row) -> Value {
+        let said = |name: &str| py::said(turn, name);
+        let held = |name: &str, or: Value| turn.get(name).cloned().unwrap_or(or);
+        let (versions, edits, kept) = (rows(turn, "versions"), rows(turn, "edits"), said("kept"));
+        let several = !versions.is_empty();
+        let old = if several { "now" } else { "before" };
+        let mut files = vec![(old.to_owned(), said("before"))];
+        if several {
+            files.extend(versions.iter().map(|version| (py::said(version, "name"), py::said(version, "after"))));
+        } else {
+            files.push(("after".into(), said("after")));
+        }
+        let mut whole = Vec::new();
+        if py::yes(turn, "song") || py::yes(turn, "no_sound") {
+            whole.push((old.to_owned(), said("song_before"))); // no sound: the old one plays
+        }
+        if py::yes(turn, "song") && !kept.is_empty() && kept != old {
+            whole.push((kept.clone(), said("song")));
+        }
+        let places: Vec<(i64, i64)> =
+            edits.iter().filter_map(|edit| edit.get("bars").and_then(crate::ears::pair)).collect();
+        let first = places.iter().map(|(first, _)| first).min();
+        let changed = first.zip(places.iter().map(|(_, last)| last).max()).filter(|_| places.len() == edits.len());
+        let mut keys = vec![json!({"key": old, "name": py::capitalized(old)})];
+        if several {
+            keys.extend(versions.iter().map(|version| {
+                json!({"key": version["name"], "name": version["name"], "says": version["changed"],
+                       "louder": version["louder"], "failed": py::yes(version, "no_sound")})
+            }));
+        } else {
+            keys.push(json!({"key": "after", "name": "After", "louder": held("louder", Value::Null)}));
+        }
+        let mut doubts = Vec::new();
+        let own = versions.iter().filter(|version| py::said(version, "name") == kept);
+        for doubt in rows(turn, "doubts").into_iter().chain(own.flat_map(|version| rows(version, "doubts"))) {
+            if !doubts.contains(&doubt) {
+                doubts.push(doubt);
+            }
+        }
+        let lines = |of: &[Row]| -> Vec<String> {
+            of.iter().map(|row| format!("{}: {}", py::said(row, "edit"), py::said(row, "why"))).collect()
+        };
+        let marks = |of: &[(String, String)]| -> Row {
+            let marks = of.iter().map(|(key, file)| (key.clone(), self.sounds.mark(file)));
+            marks.filter(|(_, mark)| !mark.is_empty()).map(|(key, mark)| (key, mark.into())).collect()
+        };
+        let used = match kept.as_str() {
+            "" if several || edits.is_empty() => old,
+            "" => "after",
+            kept => kept,
+        };
+        let some = !edits.is_empty() || py::yes(turn, "lines") || several;
+        json!({
+            "id": held("id", json!(0)), "message": said("message"), "what": held("changed", json!([])),
+            "said": said("said"), "failed": said("failed"), "doubts": lines(&doubts),
+            "left_out": lines(&rows(turn, "left_out")), "no_sound": said("no_sound"), "silent": said("silent"),
+            // the tracks that a sound leaves out, and one line for a field that is long: {field: line}
+            "missing": held("missing", json!([])), "short": held("short", json!({})),
+            "blind": several, "used": used, "picked": !kept.is_empty(), "keys": if some { keys } else { vec![] },
+            "bars": held("bars", json!([])), "changed": changed.map(|(first, last)| [first, last]),
+            "sounds": marks(&files), "whole": marks(&whole), "seconds": held("seconds", json!({})), "by": said("model"),
+        })
+    }
+
+    // ---- the work -------------------------------------------------------------------------------------------------------
+
+    fn begin(
+        self: &Arc<Page>,
+        song: &str,
+        text: &str,
+        work: impl FnOnce(Tell) -> Result<Turn, Wrong> + Send + 'static,
+    ) -> i64 {
+        let id = {
+            let mut now = held(&self.now);
+            now.last += 1;
+            let id = now.last;
+            now.jobs.insert(id, Job { song: song.into(), text: text.into(), ..Job::default() });
+            while now.jobs.len() > JOBS {
+                now.jobs.pop_first();
+            }
+            id
+        };
+        let own = self.clone();
+        std::thread::spawn(move || {
+            let tell =
+                |what: &str, turn: &Turn| own.told(id, json!({"what": what, "take": own.take(&turn.row())}), false);
+            let last = match catch_unwind(AssertUnwindSafe(|| work(&tell))) {
+                Ok(Ok(turn)) => json!({"what": "done", "take": own.take(&turn.row())}),
+                Ok(Err(why)) => json!({"what": "failed", "why": why.why}),
+                Err(_) => json!({"what": "failed", "why": "This went wrong in zpkt"}), // the page has to hear of it
+            };
+            own.told(id, last, true);
+        });
+        id
+    }
+
+    fn told(&self, id: i64, row: Value, done: bool) {
+        if let Some(job) = held(&self.now).jobs.get_mut(&id) {
+            job.news.push(row);
+            job.done = done;
+        }
+        self.new.notify_all();
+    }
+
+    fn say(self: &Arc<Page>, song: &str, text: &str) -> Result<i64, Wrong> {
+        let talk = self.talk(song)?;
+        if !talk.on() {
+            return Err(Wrong::new(OFF));
+        }
+        if text.trim().is_empty() {
+            return Err(Wrong::new("say what to change"));
+        }
+        let words = text.to_owned();
+        Ok(self.begin(song, text, move |tell| talk.say(&words, tell, None)))
+    }
+
+    fn keep(self: &Arc<Page>, song: &str, id: i64, name: String, heard: Vec<String>) -> Result<i64, Wrong> {
+        let (talk, own) = (self.talk(song)?, self.clone());
+        Ok(self.begin(song, "", move |tell| {
+            let turn = talk.keep(id, &name, tell)?;
+            let each = turn.versions.iter().map(|version| (py::said(version, "name"), version["edits"].clone()));
+            let mut edits: Row = each.collect();
+            if edits.is_empty() {
+                edits.insert("after".into(), json!(turn.edits));
+            }
+            own.note(json!({"type": "pick", "song": talk.book.id, "turn": id, "message": turn.message,
+                            "versions": edits, "picked": name, "heard": heard}))?;
+            Ok(turn)
+        }))
+    }
+
+    fn versions(&self, song: &str) -> Result<Value, Wrong> {
+        let mut saved = self.talk(song)?.saved()?;
+        saved.reverse();
+        Ok(json!({"versions": saved}))
+    }
+
+    /// Opens a version. The messages of before were about another state of the song, so a new conversation begins.
+    fn put_back(&self, song: &str, n: i64) -> Result<Value, Wrong> {
+        let talk = self.talk(song)?;
+        let mut done = talk.open(&n.to_string())?;
+        talk.begin_anew()?;
+        for note in done["notes"].as_array_mut().into_iter().flatten() {
+            *note = rx!(r"\A/.*/").sub(&py::text_of(note), |_| String::new()).into(); // a file's name, and not where it is
+        }
+        Ok(done)
+    }
+
+    fn note(&self, row: Value) -> Result<(), Wrong> {
+        let home = self.rig.home().join("chat");
+        files::folder(&home)?;
+        let first = [("t".to_owned(), json!(clock::now()))];
+        let row = first.into_iter().chain(row.as_object().cloned().unwrap_or_default()).collect();
+        Ok(files::add(&home.join("picks.jsonl"), &[row])?)
+    }
+
+    fn news(&self, id: i64, since: usize) -> Result<Value, Wrong> {
+        let quiet = |now: &mut Now| now.jobs.get(&id).is_some_and(|job| !job.done && job.news.len() <= since);
+        let waits = self.new.wait_timeout_while(held(&self.now), WAIT, quiet);
+        let (now, _) = waits.unwrap_or_else(PoisonError::into_inner);
+        let Some(job) = now.jobs.get(&id) else {
+            return Err(Wrong::new("zpkt was started anew meanwhile. Reload the page to see what was done"));
+        };
+        let new = &job.news[since.min(job.news.len())..];
+        Ok(json!({"news": new, "at": job.news.len(), "done": job.done}))
+    }
+
+    /// The mark of the whole song as it is. `ready` is false while it is rendered: the page asks again then.
+    fn song_now(self: &Arc<Page>, song: &str) -> Result<Value, Wrong> {
+        let talk = self.talk(song)?;
+        let new = {
+            let mut now = held(&self.now);
+            let new = !now.renders.contains_key(song);
+            now.renders.entry(song.into()).or_default();
+            new
+        };
+        if new {
+            let (own, song) = (self.clone(), song.to_owned());
+            std::thread::spawn(move || {
+                let file = catch_unwind(AssertUnwindSafe(|| talk.now())).unwrap_or_default();
+                held(&own.now).renders.insert(song, Some(file));
+                own.new.notify_all();
+            });
+        }
+        let going = |now: &mut Now| now.renders.get(song).is_some_and(Option::is_none);
+        let waits = self.new.wait_timeout_while(held(&self.now), WAIT, going);
+        let (mut now, _) = waits.unwrap_or_else(PoisonError::into_inner);
+        match now.renders.get(song).cloned() {
+            Some(None) => Ok(json!({"ready": false})),
+            file => {
+                now.renders.remove(song);
+                Ok(json!({"ready": true, "whole": self.sounds.mark(&file.flatten().unwrap_or_default())}))
+            }
+        }
+    }
+
+    // ---- what is asked --------------------------------------------------------------------------------------------------
+
+    fn answer(self: &Arc<Page>, asked: &Request) -> Reply {
+        let rest = asked.rest.as_str();
+        if asked.looks() && rest.is_empty() {
+            return Reply::page(HTML);
+        }
+        if let Some((_, kind, text)) = FILES.iter().find(|(file, ..)| asked.looks() && *file == rest) {
+            return Reply::new(200, *text, kind);
+        }
+        let done = if asked.looks() {
+            if !asked.yours() {
+                return error(401, "Open the chat in the app, or reload it");
+            }
+            self.get(rest, asked)
+        } else {
+            if asked.method != "POST" || !["/open", "/say", "/keep", "/why", "/save", "/put-back"].contains(&rest) {
+                return Reply::not_found();
+            }
+            if !asked.person() {
+                return error(401, "Only this page can do that. Reload it and try again");
+            }
+            asked.json(20_000).map_err(|_| Bad::Form).and_then(|body| self.post(rest, &body))
+        };
+        match done {
+            Ok(reply) => reply,
+            Err(Bad::Wrong(why)) => error(409, &why.why),
+            Err(Bad::Form) => error(400, "The page asked for something that isn't there"),
+        }
+    }
+
+    fn get(self: &Arc<Page>, rest: &str, asked: &Request) -> Result<Reply, Bad> {
+        let of = |name: &str| asked.query.get(name).map(String::as_str);
+        let song = || of("song").ok_or(Bad::Form);
+        let whole = |text: &str| text.trim().parse::<i64>().map_err(|_| Bad::Form);
+        let told = match rest {
+            "/songs.json" => self.songs(),
+            "/news" => {
+                let since = usize::try_from(whole(of("from").unwrap_or("0"))?).unwrap_or(0);
+                self.news(whole(of("job").ok_or(Bad::Form)?)?, since)?
+            }
+            "/versions" => self.versions(song()?)?,
+            "/now" => self.song_now(song()?)?,
+            _ => {
+                let Some(mark) = rest.strip_prefix("/sound/").and_then(|name| name.strip_suffix(".flac")) else {
+                    return Ok(Reply::not_found());
+                };
+                let bars = match of("bars") {
+                    Some(bars) => {
+                        let (first, last) = bars.split_once('-').ok_or(Bad::Form)?;
+                        let (first, last) = (whole(first)?, whole(last)?);
+                        Some((first.max(1), last.max(first).min(first.saturating_add(63))))
+                    }
+                    None => None,
+                };
+                let tempo = py::float(of("tempo").unwrap_or("120")).filter(|tempo| *tempo > 0.0).ok_or(Bad::Form)?;
+                let made = self.sounds.find(mark).and_then(|file| sound::packed(&file, bars, tempo));
+                let Some(made) = made else {
+                    return Ok(error(404, "This sound is not here any more. Reload the page"));
+                };
+                let mut reply = Reply::new(200, made, "audio/flac");
+                reply.cache = "private, max-age=86400, immutable";
+                return Ok(reply);
+            }
+        };
+        Ok(Reply::json(200, &told))
+    }
+
+    fn post(self: &Arc<Page>, rest: &str, asked: &Value) -> Result<Reply, Bad> {
+        let of = |name: &str| asked.get(name).ok_or(Bad::Form);
+        let said = |name: &str, most: usize| Ok::<_, Bad>(py::first(&py::text_of(of(name)?), most).to_owned());
+        let whole = |name: &str| py::int(of(name)?).ok_or(Bad::Form);
+        let song = &said("song", usize::MAX)?;
+        let told = match rest {
+            "/open" => self.open(song)?,
+            "/say" => json!({"job": self.say(song, &said("text", 4000)?)?}),
+            "/save" => {
+                let name = asked.get("name").filter(|name| zpkt_base::project::truthy(name));
+                self.talk(song)?.save(&name.map(py::text_of).unwrap_or_default())?
+            }
+            "/put-back" => self.put_back(song, whole("n")?)?,
+            "/keep" => {
+                let heard = asked.get("heard").and_then(Value::as_array).into_iter().flatten().take(10);
+                let heard = heard.map(|one| py::first(&py::text_of(one), 10).to_owned()).collect();
+                json!({"job": self.keep(song, whole("id")?, said("name", 10)?, heard)?})
+            }
+            _ => {
+                let (talk, id, why) = (self.talk(song)?, whole("id")?, said("why", 2000)?);
+                self.note(json!({"type": "why", "song": talk.book.id, "turn": id, "why": why}))?;
+                json!({"ok": true})
+            }
+        };
+        Ok(Reply::json(200, &told))
+    }
+}
+
+/// Why a question gets no answer.
+enum Bad {
+    Wrong(Wrong),
+    /// It is none that the page asks.
+    Form,
+}
+
+impl From<Wrong> for Bad {
+    fn from(why: Wrong) -> Bad {
+        Bad::Wrong(why)
+    }
+}
+
+fn error(code: u16, why: &str) -> Reply {
+    Reply::json(code, &json!({"error": why}))
+}
+
+/// The page and what it asks.
+pub fn mounts(rig: &Rig) -> Vec<(&'static str, Mount)> {
+    let page = Page::new(rig.clone());
+    vec![("/daw/chat", Box::new(move |asked: &Request| Ok::<_, No>(page.answer(asked))))]
+}

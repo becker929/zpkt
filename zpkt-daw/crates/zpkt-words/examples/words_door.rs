@@ -247,8 +247,9 @@ fn answer(asked: &Value) -> Result<Value, No> {
         "serve" => {
             let door = web::open(asked["port"].as_u64().unwrap_or(0) as u16)?;
             let port = door.local_addr()?.port();
-            let app = asked["app"].as_str().and_then(|app| app.parse().ok());
-            std::thread::spawn(move || web::Server::new(commands::mounts(app, vec![]), app).serve(&door));
+            let app = asked["app"].as_str().and_then(|app| app.parse::<std::net::SocketAddr>().ok());
+            let app = app.map(|app| Box::new(app) as Box<dyn web::App>);
+            std::thread::spawn(move || web::Server::new(commands::mounts(vec![]), None, app).serve(&door));
             json!(port)
         }
         "said" => json!(shadow::said(&rows(&asked["options"]), text)),
