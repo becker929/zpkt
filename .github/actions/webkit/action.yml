@@ -1,0 +1,31 @@
+name: WebKit
+description: Playwright's WebKit and the packages it needs, for the tests that open a page
+runs:
+  using: composite
+  steps:
+    - name: Packages WebKit needs, as an earlier run downloaded them
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /tmp/webkit-debs
+        key: webkit-debs-${{ hashFiles('uv.lock') }}
+        # After a package update: start from the last ones, and download only what is new.
+        restore-keys: webkit-debs-
+    - name: Install WebKit
+      # It takes half a minute. On some runners the package server is so slow that 140 MB take over five minutes, so
+      # apt keeps its downloads in the folder above and checks each against its signed list. A try stops after 100 s,
+      # and the next goes on from there.
+      shell: bash
+      run: |
+        mkdir -p /tmp/webkit-debs
+        printf '%s\n' 'Dir::Cache::Archives "/tmp/webkit-debs";' 'APT::Keep-Downloaded-Packages "true";' |
+          sudo tee /etc/apt/apt.conf.d/99webkit-debs > /dev/null
+        for try in 1 2 3 4 5; do
+          if timeout -k 5 100 uv run --all-extras playwright install --with-deps webkit; then
+            # What only root can read could not be kept.
+            sudo rm -rf /tmp/webkit-debs/partial /tmp/webkit-debs/lock
+            sudo chown -R "$USER" /tmp/webkit-debs
+            exit 0
+          fi
+          echo "::warning::try $try did not finish"; sudo pkill apt-get || true
+        done
+        exit 1
