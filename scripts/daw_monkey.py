@@ -3,10 +3,15 @@
     uv run python scripts/daw_monkey.py --seconds 60                  # made-up songs, from the seed of the clock
     uv run python scripts/daw_monkey.py --seed 7 --songs 1            # the same songs and edits again
     uv run python scripts/daw_monkey.py --project NAME --seconds 600  # a project of this rig, in a copy
+    uv run python scripts/daw_monkey.py --kept                        # by `zpkt daw render`, its plug-ins kept open
 
 An edit is one that somebody could type (`zpkt.daw.edits`), and now and then one that has to be refused. Where the two
 differ, the row of edits is cut down to the few that still do it, and printed with its seed. The project itself is
 never written: the script works in a folder of its own and deletes it. Ctrl-C ends it after the state it is at.
+
+With `--kept`, each edit is made by the program as a person would: heard at the edited place first, rendered quickly, and
+proved a moment later. Each of the three is held to Python's render of the whole song: the first two may be -90 dB off.
+The next edit comes at once, soon, or after the proof.
 
 It needs the render in Rust: `cargo build --release -p zpkt-render --examples` in zpkt-daw/. It prints numbers and
 seeds; `--names` adds the edits' own text, which has a song's names in it.
@@ -17,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,7 +38,9 @@ import numpy as np
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 PROGRAM = HERE / "zpkt-daw/target/release/examples/render"
+ZPKT = HERE / "zpkt-daw/target/release/zpkt"
 CLOSE_DB = -130.0
+QUICK_DB = -90.0  # `zpkt.daw.kept.SAME_DB`: so far a quick render may be off until it is proved
 Edits = list[str]
 
 
@@ -95,18 +103,21 @@ def edit(here: np.random.Generator, song: Any, files: Sequence[str]) -> str:
     return kinds[str(here.choice(sorted(kinds)))]()
 
 
-def python(song: Any, edits: Edits, tracks: list[str]) -> dict[str, Any]:
+def python(song: Any, edits: Edits, tracks: list[str], stand_ins: bool = False) -> dict[str, Any]:
+    """`stand_ins`: as `zpkt daw render` has it, with stand-ins for what only Live plays."""
     from zpkt.daw import edits as made
+    from zpkt.daw import substitute
     from zpkt.daw.model import Project
     from zpkt.daw.render import Render
 
     fresh = Project.load(song.dir)
     try:
-        state = made.apply(fresh, edits)
+        stood_in = stand_ins and substitute.applied(fresh, lambda _line: None) is not fresh
+        state = substitute.edited(fresh, edits, lambda _line: None) if stood_in else made.apply(fresh, edits)
     except Exception as exc:
         return {"refused": str(exc.args[0]) if exc.args else str(exc)}
     try:
-        files = Render(state, whole=True).run(tracks)["files"]
+        files = Render(state, whole=True, merge=not stood_in).run(tracks)["files"]
         return {"data": state.data, "files": {name: str(file) for name, file in files.items()}}
     except Exception as exc:
         return {"data": state.data, "error": str(exc)}
@@ -172,6 +183,100 @@ def first_apart(one: Any, other: Any, at: str = "") -> str:
     return next((found for key, a, b in pairs if (found := first_apart(a, b, f"{at}/{key}"))), "")
 
 
+class Kept:
+    """`zpkt daw` in Rust with a data folder of its own, on a copy of the song."""
+
+    def __init__(self, song: Any, home: Path, program: Path, here: np.random.Generator, seen: Counter[str]) -> None:
+        self.song, self.home, self.program, self.here, self.seen = song, home, program, here, seen
+        self.folder = home / "rust"
+        self.env = {**os.environ, "ZPKT_DATA_DIR": str(home / "kept"), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off"}
+        self.log = home / "kept" / "daw" / "keep.log"
+        # The day's first render. A place that is heard before the plug-ins know the song may start a little off.
+        self.run("render", str(self.folder))
+        self.proved(0, 60.0)
+
+    def run(self, *words: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([self.program, "daw", *words], env=self.env, capture_output=True, text=True, timeout=120)
+
+    def proved(self, before: int, long: float) -> bool:
+        """Wait so long for one more proof than there were `before`."""
+        until = time.time() + long
+        while time.time() < until and self.said().count("warm:") <= before:
+            time.sleep(0.02)
+        return self.said().count("warm:") > before
+
+    def said(self) -> str:
+        return self.log.read_text() if self.log.exists() else ""
+
+    def differs(self, edits: Edits, tracks: list[str]) -> str:
+        theirs = python(self.song, edits, tracks, stand_ins=True)
+        if "" in edits:
+            return ""  # on a command line that is no edit at all
+        before = self.said().count("warm:")
+        words = ["render", str(self.folder), *(word for name in tracks for word in ("--track", name))]
+        ran = self.run(*words, "--variant", "; ".join(edits) or "as is")
+        wrong = theirs.get("refused") or theirs.get("error")
+        if wrong or ran.returncode:
+            self.seen["refused"] += 1
+            if not wrong or not ran.returncode or str(wrong) not in ran.stderr:
+                return f"Python says {wrong!r}, Rust {ran.returncode} {ran.stderr[-300:]!r}"
+            return ""
+        files = dict[str, str](re.findall(r"^(.*?) \[.*\]: (/.*\.wav)$", ran.stdout, re.MULTILINE))
+        for line in ran.stdout.splitlines():
+            if line.startswith("first, beats "):
+                found = self.place(line, theirs["files"])
+                if found:
+                    return found
+        for name, file in theirs["files"].items():
+            if Path(file).name != Path(files.get(name, "")).name:
+                return (
+                    f"{tracks.index(name)}: the files' names, {Path(file).name[-13:]} and {files.get(name, '')[-13:]}"
+                )
+            if found := self.far(f"{tracks.index(name)}, quick", apart(files[name], file), QUICK_DB):
+                return found
+        pause = float(self.here.choice([0.0, 0.0, 0.5, 60.0]))
+        proved = self.proved(before, pause)
+        if pause > 1:
+            if not proved:
+                return "it was not proved in a minute"
+            for name, file in theirs["files"].items():
+                if found := self.far(f"{tracks.index(name)}, proved", apart(files[name], file), CLOSE_DB):
+                    return found
+        said = [line for line in self.said().splitlines() if "could not" in line or "not heard the last" in line]
+        return f"the keeper says: {said[0]}" if said else ""
+
+    def place(self, line: str, theirs: dict[str, str]) -> str:
+        """The edited place that was heard first, against the same beats of the song."""
+        import soundfile as sf
+
+        words, (name, rest) = line.split(), line.split(" of ", 1)[1].split(": ", 1)
+        made, rate = sf.read(rest.split(" (in ")[0])
+        begin = round(float(words[2]) * 60 / self.song.tempo * rate)
+        right = sf.read(theirs[name], start=begin, stop=begin + len(made))[0]
+        long = min(len(made), len(right)) - int(0.021 * rate)  # it fades out
+        left = float(np.abs(made[:long] - right[:long]).max(initial=0.0))
+        loud = max(0.1, float(np.abs(right).max(initial=0.0)))
+        return self.far(f"{line[:60]}, the edited place", 20 * float(np.log10(max(left, 1e-15) / loud)), QUICK_DB)
+
+    def far(self, what: str, db: float, most: float) -> str:
+        kind = what.split(", ")[-1]
+        close = next((f"within {limit} dB" for limit in (-200, -130, -90) if db <= limit), "further off")
+        self.seen[f"{kind} {close}"] += 1
+        return f"{what}: {db:.0f} dB apart" if db > most else ""
+
+    def end(self) -> str:
+        checked = self.run("keep", "--check")
+        self.run("keep", "--stop")
+        said = self.said().splitlines()
+        for word in ("corrected", "at fault"):
+            self.seen[f"times {word}"] += sum(word in line for line in said)
+        left = subprocess.run(["pgrep", "-f", str(self.home)], capture_output=True, text=True).stdout.split()
+        self.log.unlink(missing_ok=True)
+        if checked.returncode:
+            return f"keep --check: {checked.stderr[-300:]}"
+        return f"{len(left)} processes are left" if left else ""
+
+
 def shrunk(edits: Edits, fails: Callable[[Edits], str], until: float) -> tuple[Edits, str]:
     """The fewest of these edits that still fail, found by leaving out one after another."""
     said, at = fails(edits), 0
@@ -192,9 +297,11 @@ def main() -> int:
     p.add_argument("--songs", type=int, default=10**6, help="so many made-up songs at most")
     p.add_argument("--edits", type=int, default=6, help="edits in a row on one song")
     p.add_argument("--project", help="a project of this rig instead of made-up songs")
-    p.add_argument("--program", type=Path, default=PROGRAM)
+    p.add_argument("--kept", action="store_true", help="by `zpkt daw render`, with the plug-ins kept open")
+    p.add_argument("--program", type=Path, help="the render in Rust, or with --kept the zpkt command")
     p.add_argument("--names", action="store_true", help="print the edits too: they have a song's names in them")
     args = p.parse_args()
+    program = args.program or (ZPKT if args.kept else PROGRAM)
     from tests.daw import songs, toy
 
     from zpkt.daw import edits as made
@@ -225,16 +332,24 @@ def main() -> int:
                 shutil.copytree(song.dir, twin)
                 row: Edits = []
                 state = song
+                kept = Kept(song, home, program, here, seen) if args.kept else None
                 while len(row) < args.edits and time.time() < until:
                     row.append(edit(here, state, files))
                     others = [t["name"] for t in state.tracks if t["kind"] != "main"]
                     tracks = ["Main", str(here.choice(others))] if given is None else ["Main"]
                     tracks = [t for t in tracks if t in {x["name"] for x in song.tracks}]
                     states += 1
-                    found = differs(song, twin, row, tracks, args.program, seen)
-                    if found:
+                    if kept is not None:
+                        # What went before matters here, so nothing is left out: the seed makes all of it again.
+                        found = kept.differs(row, tracks)
+                        if found:
+                            failed += 1
+                            print(f"seed {seed}, edit {states}: {found}", flush=True)
+                            print("".join(f"    {line}\n" for line in row) if args.names or given is None else "", end="", flush=True)  # fmt: skip
+                            break
+                    elif found := differs(song, twin, row, tracks, program, seen):
                         failed += 1
-                        few, said = shrunk(row, lambda some: differs(song, twin, some, tracks, args.program, Counter()), until + 60)  # noqa: B023  # fmt: skip
+                        few, said = shrunk(row, lambda some: differs(song, twin, some, tracks, program, Counter()), until + 60)  # noqa: B023  # fmt: skip
                         print(f"seed {seed}, after {len(row)} edits, {len(few)} are enough: {said if args.names or given is None else said[:60]}", flush=True)  # fmt: skip
                         if args.names or given is None:
                             print("".join(f"    {line}\n" for line in few), end="", flush=True)
@@ -245,7 +360,10 @@ def main() -> int:
                         state = made.apply(Project.load(song.dir), row)
                     except Exception:
                         row.pop()  # it was refused, by both
-                shutil.rmtree(home)
+                if kept is not None and (found := kept.end()):
+                    failed += 1
+                    print(f"seed {seed}: {found}", flush=True)
+                shutil.rmtree(home, ignore_errors=True)
         except KeyboardInterrupt:
             print("ended by hand")
     counted = ", ".join(f"{count} {what}" for what, count in seen.most_common())
