@@ -824,9 +824,7 @@ def main(
         _run(args, argv, listening_round)
 
 
-def _run(
-    args: argparse.Namespace, argv: Sequence[str], listening_round: Callable[[argparse.Namespace], int]
-) -> None:
+def _run(args: argparse.Namespace, argv: Sequence[str], listening_round: Callable[[argparse.Namespace], int]) -> None:
     try:
         commands: dict[str, Callable[[], int]] = {
             "import": lambda: _import(args),

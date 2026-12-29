@@ -12,7 +12,7 @@ from scripts.score_plain_edits import ASKS, alike, heard_as, made_up
 
 from tests.daw.test_liveset import a_set
 from zpkt.ableton_live import config
-from zpkt.daw import cli, runs, say, say_daw, words
+from zpkt.daw import cli, runs, say, words
 from zpkt.daw.model import Project
 
 GIVEN = json.loads(ASKS.read_text())
