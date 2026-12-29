@@ -264,6 +264,18 @@ def _import(args: argparse.Namespace) -> int:
     return 0
 
 
+_shas: dict[Path, tuple[tuple[int, int], str]] = {}  # of sets as they were read, each with the file's stamp
+
+
+def _sha(als: Path) -> str:
+    """A process that stays reads a set again only once it is another file: it may be on a slow disk."""
+    found = als.stat()
+    stamp = found.st_mtime_ns, found.st_size
+    if (known := _shas.get(als)) is None or known[0] != stamp:
+        known = _shas[als] = stamp, sha(als.read_bytes())
+    return known[1]
+
+
 def _current(key: str) -> Project:
     """The project, imported again first when the set it came from has changed since."""
     project = runs.find(key)
@@ -271,7 +283,7 @@ def _current(key: str) -> Project:
     als = Path(source.get("als", ""))
     if not als.is_file():
         return project
-    if sha(als.read_bytes()) != source.get("sha"):
+    if _sha(als) != source.get("sha"):
         print(f"{als.name} has changed since the import: importing it again", flush=True)
         project = _again(project)
     elif project.data.get("version") != VERSION:

@@ -62,7 +62,7 @@ KINDS = ("vst2", "vst3")
 _later: list[Callable[[], object]] | None = None  # in `serve`: what nobody has to wait for
 _after: ThreadPoolExecutor | None = None  # who does it
 READY_S = 0.15  # an edit that takes longer to begin should say why
-_reached: list[tuple[str, float]] = [("", 0.0)]  # what the render under way here has done so far, and when
+_reached: list[tuple[str, float]] = []  # what the render under way here has done so far, and when
 IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so long
 
 _HOME = threading.Lock()
@@ -102,6 +102,7 @@ def got_ready() -> float:
     if took > READY_S:
         parts = [(now - before, what) for (_was, before), (what, now) in pairwise(_reached)]
         say(f"{took:.2f} s to get ready: {', '.join(f'{long:.2f} s {what}' for long, what in parts if long > 0.005)}")
+    _reached.clear()
     return took
 
 
