@@ -200,6 +200,36 @@ def settings() -> None:
         fx.close()
 
 
+def hidden() -> None:
+    """The settings that a song keeps for it and no host is told, such as the routing: names and numbers only."""
+    import re
+
+    first: dict[str, str] = {}
+    for t in kinds():
+        data = (FOLDER / f"song-{t['song']}" / "blobs" / t["device"]["state"]).read_bytes()
+        if data[1:400:2].count(0) > 150:
+            data = data[::2]
+        text = data.decode("latin-1")
+        told = {re.sub(r"\W", "", name).lower() for _n, name, _v, _s in parameters(opened(t).fx, data)[:183]}
+        plain = re.sub(r"[^\x20-\x7e]+", " ", text)
+        pairs = re.findall(r"([A-Za-z][\w.:\-]{2,60})[ =\"'>]+([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)(?![\w.])", plain)
+        found: dict[str, str] = {}
+        for name, value in pairs:
+            key = name
+            while key in found:
+                key += "'"
+            found[key] = f"{float(value):.6g}"
+        print(f"== #{t['k']} {t['device']['kind']}: {len(plain)} characters, {len(pairs)} pairs")
+        if not first:
+            print(re.sub(r"/\S+|[\w.]+@[\w.]+", "(...)", plain[:260]))
+        shown = [
+            f"{key}={value}" for key, value in found.items()
+            if first.get(key) != value and re.sub(r"\W", "", key).lower() not in told
+        ]  # fmt: skip
+        first = first or found
+        print(" ".join(shown)[: 7000 if first is found else 2600])
+
+
 # ---- test tones -----------------------------------------------------------------------------------------------------
 
 
@@ -289,4 +319,4 @@ def probe_one(t: dict[str, Any]) -> None:
 
 if __name__ == "__main__":
     FOLDER.mkdir(mode=0o700, parents=True, exist_ok=True)
-    {"capture": lambda: capture(sys.argv[2:]), "settings": settings, "probe": probe}[sys.argv[1]]()
+    {"capture": lambda: capture(sys.argv[2:]), "settings": settings, "hidden": hidden, "probe": probe}[sys.argv[1]]()
