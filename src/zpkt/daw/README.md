@@ -408,7 +408,8 @@ Three things are missing before all of it works:
 - **Tempo.** zpkt daw can't change it.
 
 `python -m scripts.score_several scripts/data/several_asks.json --trained MODEL.gguf` scores a model. It counts messages that
-are all right, that miss something, and that have a wrong edit. It can also ask an untrained model with examples in its
+are all right, that miss something, and that have a wrong edit. It does so for the model alone, with the adapters, and with
+the checks too. It can also ask an untrained model with examples in its
 prompt, and the model for one sentence behind the sentence splitter. The checks were tuned on the messages in that file. So
 it shows that a model runs. How good it is needs messages that nobody has seen.
 
@@ -417,12 +418,19 @@ it shows that a model runs. How good it is needs messages that nobody has seen.
 A post hoc model adapter is a small rule in plain code that runs after the model. The trained model stays as it is. The
 rule puts right one mistake that the model makes again and again. It is not a LoRA adapter: nothing is trained.
 
-There are two:
+There are four. The first two are for the model for one sentence:
 
 - **`muted_or_cut`.** The model cut the clips for "drop the hats in bars 17 to 24". The rule makes that a mute. On 75
   real edits that the model had never seen, wrong edits went from 4 to 1, and right ones from 62 to 65.
 - **`right_end`.** The model took the number after "from" for the end of a fade. The rule turns that answer down, and
   asks for both ends.
+
+The other two are for the model for several edits. Its training left out two things:
+
+- **`masters_name`.** It never saw a song with a master. When a message speaks of the master, the song is shown with a last
+  track called "Master". The answer then gets the project's own name for it.
+- **`mute_or_cut_beside`.** It wasn't told which words are a mute. "Lose the hats" is a mute, and "delete the clips" is a cut.
+  The words of that track's own clause decide. For "remove" alone the model's answer stands.
 
 **Use one when** the mistake repeats and the words alone can settle it. It works at once, and it can be read and tested.
 **Train instead when** the right answer hangs on the meaning of the whole order, or when a rule needs exceptions. Add no

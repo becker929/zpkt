@@ -49,10 +49,11 @@ def test_numbers_in_words(typed: str, read: str) -> None:
 def test_the_right_answer_to_every_open_message_passes_the_checks() -> None:
     for ask in [*GIVEN["asks"], *GIVEN["shots"]]:
         song = score.song_of(GIVEN["songs"][ask["song"]])
-        said, kept, no = score.after_checks(song, ask, json.dumps({"edits": ask["want"]}))
+        edits, no = score.three_times(song, ask, {"answer": json.dumps({"edits": ask["want"]})})
         assert not no, (ask["say"], no)
-        assert score.judged(said, ask, song.bars)["verdict"] == "right"
-        assert score.judged(kept, ask, song.bars)["verdict"] == "right", ask["say"]
+        assert [score.judged(edits[way], ask, song.bars)["verdict"] for way in score.STAGES] == ["right"] * 3, ask[
+            "say"
+        ]
 
 
 @pytest.mark.parametrize(
@@ -129,11 +130,67 @@ def test_a_short_name_a_nickname_and_a_typing_mistake_are_the_track() -> None:
     assert Message(Song(["Guitar", "Piano"], [], 8), "gutiar down 2").hits[0][2] == ["Guitar"]
 
 
-def test_a_loose_word_is_a_mute_and_a_word_about_clips_a_cut() -> None:
-    cut = {"do": "cut", "track": "Hats", "bars": [17, 24]}
-    for asked, do in (("lose the hats in bars 17 to 24", "mute"), ("delete the hats in bars 17 to 24", "cut")):
-        (one,) = checked(SONG, asked, json.dumps({"edits": [cut]})).made
+@pytest.mark.parametrize(
+    ("asked", "do"),
+    [
+        ("lose the hats in bars 17 to 24", "mute"), ("take the hats out in bars 17 to 24", "mute"),
+        ("kill the hats in bars 17 to 24, and cut 3 dB at 300 Hz on the bass", "mute"),
+        ("delete the bass clips in the break. drop the hats in bars 17 to 24", "mute"),
+        ("delete the hats in bars 17 to 24", "cut"), ("cut the hats out of bars 17 to 24", "cut"),
+        ("mute the bass, and take the hat notes out in bars 17 to 24", "cut"),
+    ],
+)  # fmt: skip
+def test_the_words_of_its_clause_say_whether_a_track_is_muted_or_cut(asked: str, do: str) -> None:
+    for answered in ("mute", "cut"):  # whatever the model says
+        edit = {"do": answered, "track": "Hats", "bars": [17, 24]}
+        (one,) = checked(SONG, asked, json.dumps({"edits": [edit]})).made
+        assert one.edit["do"] == do and not one.why
+
+
+def test_remove_alone_can_be_both_so_the_model_decides() -> None:
+    for do in ("mute", "cut"):
+        edit = {"do": do, "track": "Hats", "bars": [17, 24]}
+        (one,) = checked(SONG, "remove the hats in bars 17 to 24", json.dumps({"edits": [edit]})).made
         assert one.edit["do"] == do
+
+
+def test_the_master_is_among_the_tracks_only_when_the_message_speaks_of_it() -> None:
+    """The first model never saw a song with a master. It has learned to take a track by its name."""
+    assert say_several.shown(SONG, "hats down 3 dB").tracks == SONG.tracks[:-1]
+    for asked in ("the master down 2 dB", "whole mix down 2 dB", "take 2 dB off the mix bus", "main down 2 dB"):
+        seen = say_several.shown(SONG, asked)
+        assert seen.tracks[-1] == "Master", asked
+        answer = json.dumps({"edits": [{"do": "level", "track": "Master", "by": -2}]})
+        (one,) = checked(SONG, asked, answer).made
+        assert one.edit == {"do": "level", "track": "Main", "by": -2} and not one.why, asked
+    busy = Song(["Kick", "Master keys", "Main"], [], 8)
+    assert say_several.shown(busy, "master down 1").tracks[-1] == "Main"  # that name is somebody else's
+
+
+def test_a_cut_without_bars_is_the_whole_song() -> None:
+    project, song, _mix = _project()
+    got = reading(project, song, "delete the clap clips", json.dumps({"edits": [{"do": "cut", "track": "Clap"}]}))
+    assert got.lines == [f"Clap: cut 0 {song.bars * 4}"]
+
+
+def test_the_score_counts_what_the_adapters_put_right() -> None:
+    song = score.song_of(GIVEN["songs"]["Night Ferry"])
+    ask = {"say": "master down 1 dB and lose the clap", "want": [
+        {"do": "level", "track": "Main", "by": -1}, {"do": "mute", "track": "Clap"}]}  # fmt: skip
+    cut = {"do": "cut", "track": "Clap"}
+    row = {
+        "answer": json.dumps({"edits": [{"do": "level", "track": "Master", "by": -1}, cut]}),
+        "plain": json.dumps({"edits": [{"do": "ask", "for": "meaning", "part": "master down 1 dB"}, cut]}),
+    }
+    edits, no = score.three_times(song, ask, row)
+    assert not no and [score.judged(edits[way], ask, song.bars)["verdict"] for way in score.STAGES] == [
+        "WRONG",
+        "right",
+        "right",
+    ]
+    counted = score.gaps(edits, ask, song.bars)
+    assert counted["master, said"] == counted["mute or cut, said"] == 1
+    assert not counted["master, adapted"] and not counted["mute or cut, adapted"]
 
 
 def test_open_parts_are_questions_in_the_persons_own_words() -> None:
@@ -310,5 +367,5 @@ def test_the_scores_name_no_message(capsys: pytest.CaptureFixture[str]) -> None:
     rows = [{"answer": json.dumps({"edits": ask["want"]}), "seconds": 0.5} for ask in GIVEN["asks"]]
     score.scored("trained", rows, GIVEN)
     told = capsys.readouterr().out
-    assert "after the checks" in told and "WRONG" in told
+    assert "with the adapters and the checks" in told and "WRONG" in told
     assert not any(ask["say"] in told for ask in GIVEN["asks"])
