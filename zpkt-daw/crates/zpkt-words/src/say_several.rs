@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use crate::adapters;
 use crate::by_agent::does;
-use crate::message::{HARD, Message, near, root_words};
+use crate::message::{HARD, Message, near, plainly, root_words, whole_song};
 use crate::no::{self, No, cannot_yet, unclear};
 use crate::orders::{self, Edit, edit as made_of, pair_of};
 use crate::project::{self, Project, kind, named};
@@ -239,7 +239,7 @@ fn shaped(given: &Value, song: &Song) -> Result<Edit, No> {
 }
 
 /// The edit, complete (with its units), if the message backs it up. Else what the message doesn't say.
-fn held(message: &Message, edit: &Edit, together: &HashSet<String>) -> Result<Edit, No> {
+fn held(message: &Message, edit: &Edit, together: &HashSet<String>, beside: &[Bars]) -> Result<Edit, No> {
     let (what, track, mut out) = (does(edit), text_in(edit, "track"), edit.clone());
     let (size, by) = size_of(edit);
     if what == "tempo" {
@@ -263,7 +263,7 @@ fn held(message: &Message, edit: &Edit, together: &HashSet<String>) -> Result<Ed
         }
     }
     if let Some(bars) = edit.get("bars").and_then(pair_of) {
-        message.bars(bars)?;
+        message.bars(bars, beside)?;
     }
     if let Some(goal) = number(edit, "goal") {
         message.goal(goal as i64)?;
@@ -469,7 +469,7 @@ fn but_for_the_track(edit: &Row) -> String {
 
 /// The model's answer, held against the message. No edit lines yet: this needs no project.
 pub fn checked(song: &Song, asked: &str, answer: &str) -> Result<Reading, No> {
-    let message = Message::new(song, asked);
+    let mut message = Message::new(song, asked);
     let (mut made, mut open) = (Vec::<Made>::new(), Vec::new());
     let given = adapted(&message, answered(answer)?);
     let mut together: HashMap<String, HashSet<String>> = HashMap::new();
@@ -478,7 +478,7 @@ pub fn checked(song: &Song, asked: &str, answer: &str) -> Result<Reading, No> {
             together.entry(but_for_the_track(one)).or_default().insert(track.to_owned());
         }
     }
-    let nobody = HashSet::new();
+    let (nobody, beside) = (HashSet::new(), firm(&message, &given));
     for one in &given {
         let same = one.as_object().and_then(|one| together.get(&but_for_the_track(one))).unwrap_or(&nobody);
         let kept = shaped(one, song).and_then(|edit| {
@@ -486,7 +486,7 @@ pub fn checked(song: &Song, asked: &str, answer: &str) -> Result<Reading, No> {
                 open.push(question(&message, &edit));
                 return Ok(None);
             }
-            held(&message, &edit, same).map(Some)
+            held(&message, &edit, same, &beside).map(Some)
         });
         match kept {
             Ok(None) => {}
@@ -497,7 +497,8 @@ pub fn checked(song: &Song, asked: &str, answer: &str) -> Result<Reading, No> {
             }
         }
     }
-    by_place(&message, &mut made);
+    let open_parts: Vec<String> = given.iter().filter_map(|one| Some(py::text_of(one.get("part")?))).collect();
+    by_place(&mut message, &mut made, &open_parts);
     let targets: Vec<Vec<String>> = made.iter().map(|one| target(&one.edit)).collect();
     for (one, own) in made.iter_mut().zip(&targets) {
         if one.why.is_empty() && targets.iter().filter(|other| *other == own).count() > 1 {
@@ -507,10 +508,33 @@ pub fn checked(song: &Song, asked: &str, answer: &str) -> Result<Reading, No> {
     Ok(Reading { made, open })
 }
 
-/// Where the message names a place and an edit has none, the edit would change the whole song.
-fn by_place(message: &Message, made: &mut [Made]) {
+/// The places of an answer that the message says by itself, and where a copy or a move goes.
+fn firm(message: &Message, given: &[Value]) -> Vec<Bars> {
+    let mut out = Vec::new();
+    for edit in given.iter().filter_map(|one| shaped(one, message.song).ok()) {
+        let Some((first, last)) = edit.get("bars").and_then(pair_of) else { continue };
+        if message.bars((first, last), &[]).is_err() {
+            continue;
+        }
+        out.push((first, last));
+        let goal = number(&edit, "goal").filter(|goal| message.goal(*goal as i64).is_ok() && goal.fract() == 0.0);
+        out.extend(goal.map(|goal| (goal as i64, goal as i64 + last - first)));
+    }
+    out
+}
+
+/// Where the message names a place and an edit has none, the edit would change the whole song. Not where the place is said
+/// of a part that stays open: "add a tuba in the chorus, and the kick up 1".
+fn by_place(message: &mut Message, made: &mut [Made], open_parts: &[String]) {
+    let low = message.text.to_lowercase();
+    for part in open_parts.iter().map(|part| plainly(part).to_lowercase()) {
+        if let Some(at) = low.find(&part) {
+            message.spots.retain(|spot| !(at..at + part.len()).contains(spot));
+        }
+    }
     let some = made.iter().any(|one| one.edit.contains_key("bars"));
-    let everywhere = !message.spots.is_empty() && (!some || message.opens_with_a_place());
+    let everywhere =
+        !message.spots.is_empty() && (!(some || whole_song().has(&message.text)) || message.opens_with_a_place());
     for one in made.iter_mut().filter(|one| one.why.is_empty() && !one.edit.contains_key("bars")) {
         let can = fields(does(&one.edit)).is_some_and(|fields| fields.split(' ').any(|field| field == "bars?"));
         if can && (everywhere || message.said_in_a_place(&one.edit)) {

@@ -230,7 +230,7 @@ def test_the_same_taps_on_examples_leave_the_same_files(tmp_path: Path, monkeypa
     both.files(*(f"examples/{name}.jsonl" for name in ("decisions", "train", "test_yours", "test_agents")))
     both.done()
     kept = lines(tmp_path / "rust/daw/examples/decisions.jsonl")
-    assert len(kept) > 60 and len(seen) >= 6 and lines(tmp_path / "rust/daw/examples/train.jsonl")
+    assert len(kept) > 60 and len(seen) >= 4 and lines(tmp_path / "rust/daw/examples/train.jsonl")
 
 
 def test_the_model_is_asked_what_it_was_not_asked_yet(

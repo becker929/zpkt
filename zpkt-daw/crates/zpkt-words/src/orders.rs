@@ -496,8 +496,8 @@ pub fn explicit(ops: &[Edit], said: &Said) -> Vec<Edit> {
     let mut out = Vec::new();
     for op in ops {
         let (mut one, what) = (op.clone(), does(op));
-        if matches!(what, "ask" | "cannot" | "tempo") {
-            out.push(one);
+        if !op.contains_key("track") {
+            out.push(one); // a tempo, a question, a part for an agent
             continue;
         }
         if let Some((first, last)) = said.places.first().filter(|_| what != "eq") {

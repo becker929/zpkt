@@ -168,6 +168,14 @@ fn answer(asked: &Value) -> Result<Value, No> {
             ])
         }
         "understood" => json!(say::understood(&project(), text, &model, asked["first"].as_str().unwrap_or(""))?),
+        "message" => {
+            let song = several_of(&asked["song"]);
+            let message = message::Message::new(&song, text);
+            let chars = |at: usize| message.text[..at].chars().count();
+            let hits = message.hits.iter().map(|hit| json!([chars(hit.begin), chars(hit.end), hit.names]));
+            let spots = message.spots.iter().map(|at| chars(*at));
+            json!([message.text, message.sections, spots.collect::<Vec<_>>(), hits.collect::<Vec<_>>()])
+        }
         "plainly" => json!(message::plainly(text)),
         "near" => json!(message::near(text, asked["other"].as_str().unwrap_or(""))),
         "several" => {

@@ -26,6 +26,7 @@ from tests.daw.test_words_in_rust import (
     messages_of,
     of_several,
     piece,
+    places_of,
     plainly,
     sent,
     several,
@@ -101,6 +102,8 @@ def main(first: int, last: int) -> int:
 
     def one(seed: int) -> None:
         dice = random.Random(seed)
+        for what, want, got in places_of(rust, dice, lambda text: garbled(dice, text) if seed % 2 else text):
+            same((seed, "places", what), want, got)
         song = dice.choice(songs)
         text = garbled(dice, dice.choice(SENTENCES if dice.random() < 0.7 else messages))
         said = held(lambda: words.read(song, text))
