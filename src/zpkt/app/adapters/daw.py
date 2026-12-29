@@ -12,6 +12,11 @@ from any process and send no Command.
     /daw/examples/answer      POST {id, answer: "approved" or "no edit", edits, written}
     /daw/examples/undo        POST: the last answer is taken back
 
+    /daw/sheet                the page of a blind test: plans side by side, and a person taps the good ones (zpkt.daw.sheet)
+    /daw/sheet/next.json      the next message with its plans. Whose they are is not in it
+    /daw/sheet/answer         POST {id, good: [0, 2]}: the plans that are good, by their places
+    /daw/sheet/undo           POST: the last answer is taken back
+
 An example has a person's own words in it, so nobody else's request gets one. An answer has to come from the page itself:
 no token will do, so no agent can approve what a model learns.
 """
@@ -225,6 +230,38 @@ class ExamplesMount:
         return {"example": examples.shown(item) if item else None, "waiting": len(waiting), "far": examples.progress()}
 
 
+class SheetMount:
+    def handle(self, request: Request) -> MountReply:
+        from zpkt.daw import sheet
+        from zpkt.daw.model import ProjectError
+
+        door, rest = request.connection, request.rest.rstrip("/")
+        if request.method in ("GET", "HEAD"):
+            if rest == "":
+                page = resources.files("zpkt.daw").joinpath("static/sheet.html").read_bytes()
+                return MountReply(200, page, "text/html; charset=utf-8")
+            if rest != "/next.json":
+                return MountReply(404, b"not found", "text/plain")
+            if not door.yours():
+                return _json({"error": "Open this page in the app, or reload it"}, 401)
+            return _json(sheet.state())
+        if request.method != "POST" or rest not in ("/answer", "/undo"):
+            return MountReply(404, b"not found", "text/plain")
+        if not door.person():
+            return _json({"error": "Only a tap on this page counts here. Reload it and try again"}, 401)
+        try:
+            asked = json.loads(request.read_body(5_000) or b"{}")
+            if rest == "/undo":
+                sheet.undo()
+            else:
+                sheet.answer(str(asked["id"]), list(asked["good"]))
+            return _json(sheet.state())
+        except ProjectError as why:
+            return _json({"error": str(why)}, 409)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return _json({"error": "This is no answer to a sheet"}, 400)
+
+
 class DawAdapter:
     name = "daw"
 
@@ -234,8 +271,10 @@ class DawAdapter:
     def start(self) -> None:
         self.context.desk.mounts.add(PREFIX, DawMount())
         self.context.desk.mounts.add(f"{PREFIX}/examples", ExamplesMount())
+        self.context.desk.mounts.add(f"{PREFIX}/sheet", SheetMount())
 
     def stop(self) -> None:
+        self.context.desk.mounts.remove(f"{PREFIX}/sheet")
         self.context.desk.mounts.remove(f"{PREFIX}/examples")
         self.context.desk.mounts.remove(PREFIX)
 

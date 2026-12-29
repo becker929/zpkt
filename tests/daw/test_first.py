@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
@@ -391,6 +392,42 @@ def test_every_plug_in_hears_the_song_while_nobody_waits(song: Project, house: k
     enough.set()
     house.rest(0.0)
     assert house.warm(exact, enough) == 0 and not house._free
+
+
+def test_an_edit_while_plug_ins_warm_up_gets_none_that_has_ended(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    quick(song).run()
+    house.rest(0.0)
+    exact, enough, playing = render.Render(song, rate=RATE, whole=True), threading.Event(), list[kept.KeptPlugin]()
+    exact.run()
+
+    def plays(self: kept.KeptPlugin, _audio: object, **_asked: object) -> np.ndarray:
+        """Until it is stopped."""
+        playing.append(self)
+        while self.lives():
+            time.sleep(0.01)
+        raise host.HostError("its process ended")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(kept.KeptPlugin, "run", plays)
+        warming = threading.Thread(target=house.warm, args=(exact, enough))
+        warming.start()
+        until = time.monotonic() + 30
+        while len(playing) < 3 and time.monotonic() < until:  # one of each chain
+            time.sleep(0.01)
+        enough.set()
+        house.cool()
+        warming.join(10)
+    assert not warming.is_alive() and not any(fx.lives() for fx in playing)
+    left = 5 - len(playing)  # those that waited for their turn
+    assert left == len(house._free) > 0 and all(fx.lives() for fx in house._free)
+    crashed = next(iter(house._free))
+    crashed.stop()
+    crashed._process.join(10)
+    said, after = list[str](), edits.apply(song, ["noise: cut 33 34"])
+    assert first.hear(quick(after), house, ["Main"], said.append, before=song), said
+    assert crashed not in house._free
 
 
 @pytest.fixture

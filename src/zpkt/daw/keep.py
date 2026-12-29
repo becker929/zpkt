@@ -159,6 +159,8 @@ class Lent(host.Hosted):
 
     def __init__(self, house: House, fx: kept.KeptPlugin, moves: Sequence[Move] = ()) -> None:
         self.house, self.fx, self.name, self.rate, self.moves = house, fx, fx.name, fx.rate, moves
+        self.enough: threading.Event | None = None  # set: nobody wants to hear it any more (`House.warm`)
+        self._turn, self._plays = threading.Lock(), False
 
     @property
     def delay(self) -> int:  # type: ignore[override]
@@ -167,7 +169,22 @@ class Lent(host.Hosted):
 
     def run(self, audio: Any, **asked: Any) -> Any:
         self.fx.moves, self.fx.lag = self.moves, self.lag
-        return self.fx.run(audio, **asked)
+        with self._turn:
+            if self.enough is not None and self.enough.is_set():
+                raise host.HostError(f"{self.name}: somebody waits for another render")
+            self._plays = True
+        try:
+            return self.fx.run(audio, **asked)
+        finally:
+            with self._turn:
+                self._plays = False
+
+    def stop(self) -> None:
+        """Once it is `enough`: end it if it plays. One that waits for its turn, or has played, stays open: whoever
+        needs it next would have to open it again."""
+        with self._turn:
+            if self._plays:
+                self.fx.stop()
 
     def did(self) -> dict[str, Any]:
         return self.fx.did()
@@ -227,6 +244,9 @@ class House:
             settings, plug = f"{kept.known_as(device)} {rate}", f"{device['path']} {device['name']} {rate}"
             self._asked.setdefault(plug, set()).add(settings)
             self._like[plug] = (device, rate)
+            for gone in [fx for fx in self._free if not fx.lives()]:  # a plug-in may crash while nobody uses it
+                del self._free[gone]
+                gone.close()
             found = [fx for fx, (what, _place, _at) in self._free.items() if what == settings]
             fx = max(found, key=lambda f: _shared(self._free[f][1], self.place), default=None)
             spare = self._spares.pop(plug, None) if fx is None else None
@@ -414,9 +434,14 @@ class House:
         def play(job: OursJob, chain: list[host.Hosted]) -> int:
             lent = list(_lent(chain))
             try:
-                if enough.is_set() or any(fx.fx.holds for fx in lent):  # a drum pad without notes holds nothing
+                if any(fx.fx.holds for fx in lent):  # a drum pad without notes holds nothing
                     return 0
                 self._warming += lent
+                for one in lent:
+                    one.enough = enough
+                    while not one.fx.is_open():  # it goes on opening, whoever waits for something else
+                        if enough.wait(0.01):
+                            return 0
                 with tempfile.TemporaryDirectory(prefix="zpkt-warm-") as folder:
                     asked = made.asks(job)
                     host.run_chain({**asked, "before": None, "output": f"{folder}/heard.npy"}, chain)
@@ -477,7 +502,7 @@ class House:
     def cool(self) -> None:
         """Somebody waits for a render: the plug-ins that are still playing for `warm` end."""
         for fx in list(self._warming):
-            fx.fx.stop()
+            fx.stop()
 
     def close(self) -> None:
         with self._lock:

@@ -1,0 +1,288 @@
+{
+ "about": "Invented songs, invented requests and invented past examples for scripts/try_planners.py. Nobody ever sent these, and what is `heard` was never measured.",
+ "songs": {
+  "a hard one": {
+   "tempo": 150.0,
+   "bars": 112,
+   "sections": {
+    "intro": [1, 16],
+    "build": [17, 32],
+    "drop": [33, 64],
+    "break": [65, 80],
+    "second drop": [81, 104],
+    "outro": [105, 112]
+   },
+   "tracks": [
+    { "name": "Kick", "kind": "audio", "role": "kick", "db": -4.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [1, 64], [81, 112] ], "heard": { "lufs": -14, "crest": 11, "khz": 0.1 } },
+    { "name": "Rumble", "kind": "audio", "role": "sub", "db": -9.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [17, 64], [81, 104] ], "heard": { "lufs": -19, "crest": 7, "khz": 0.06 } },
+    { "name": "Hats", "kind": "audio", "role": "hats", "db": -6.0, "pan": 0.1, "sends": [-24.0, -30.0], "plays": [ [17, 64], [81, 112] ], "heard": { "lufs": -17, "crest": 15, "khz": 9.8 } },
+    { "name": "Ride", "kind": "audio", "role": "cymbal", "db": -11.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [49, 64], [81, 104] ], "heard": { "lufs": -22, "crest": 13, "khz": 7.9 } },
+    { "name": "Clap", "kind": "audio", "role": "clap", "db": -8.0, "pan": 0.0, "sends": [-16.0, -30.0], "plays": [ [33, 64], [81, 104] ], "heard": { "lufs": -20, "crest": 16, "khz": 2.4 } },
+    { "name": "Acid", "kind": "audio", "role": "bass", "db": -10.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [25, 64], [81, 104] ], "heard": { "lufs": -18, "crest": 9, "khz": 1.1 } },
+    { "name": "Screech", "kind": "audio", "role": "lead", "db": -9.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [41, 64], [89, 104] ], "heard": { "lufs": -17, "crest": 8, "khz": 3.6 } },
+    { "name": "Pad", "kind": "audio", "role": "pad", "db": -13.0, "pan": 0.0, "sends": [-10.0, -24.0], "plays": [ [1, 32], [65, 88] ], "heard": { "lufs": -24, "crest": 6, "khz": 0.9 } },
+    { "name": "Reverb", "kind": "return", "db": 0.0, "pan": 0.0, "sends": [] },
+    { "name": "Delay", "kind": "return", "db": 0.0, "pan": 0.0, "sends": [] },
+    { "name": "Main", "kind": "main", "db": 0.0, "pan": 0.0, "sends": [] }
+   ]
+  },
+  "a sung one": {
+   "tempo": 124.0,
+   "bars": 96,
+   "sections": {
+    "intro": [1, 8],
+    "verse": [9, 24],
+    "chorus": [25, 40],
+    "second verse": [41, 56],
+    "second chorus": [57, 72],
+    "bridge": [73, 80],
+    "last chorus": [81, 92],
+    "outro": [93, 96]
+   },
+   "tracks": [
+    { "name": "Kick", "kind": "audio", "role": "kick", "db": -6.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [9, 72], [81, 92] ], "heard": { "lufs": -17, "crest": 12, "khz": 0.12 } },
+    { "name": "Snare", "kind": "audio", "role": "snare", "db": -7.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [9, 72], [81, 92] ], "heard": { "lufs": -18, "crest": 15, "khz": 1.9 } },
+    { "name": "Shaker", "kind": "audio", "role": "percussion", "db": -14.0, "pan": 0.25, "sends": [-24.0, -30.0], "plays": [ [25, 40], [57, 72], [81, 92] ], "heard": { "lufs": -29, "crest": 14, "khz": 8.2 } },
+    { "name": "Bass", "kind": "audio", "role": "bass", "db": -7.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [9, 92] ], "heard": { "lufs": -18, "crest": 7, "khz": 0.15 } },
+    { "name": "Keys", "kind": "audio", "role": "lead", "db": -9.0, "pan": -0.1, "sends": [-24.0, -30.0], "plays": [ [1, 96] ], "heard": { "lufs": -20, "crest": 10, "khz": 1.4 } },
+    { "name": "Guitar", "kind": "audio", "role": "lead", "db": -10.0, "pan": -0.3, "sends": [-24.0, -30.0], "plays": [ [25, 40], [57, 96] ], "heard": { "lufs": -20, "crest": 9, "khz": 2.2 } },
+    { "name": "Lead vocal", "kind": "audio", "role": "vocal", "db": -9.0, "pan": 0.0, "sends": [-14.0, -22.0], "plays": [ [9, 92] ], "heard": { "lufs": -21, "crest": 12, "khz": 1.8 } },
+    { "name": "Backing vocal", "kind": "audio", "role": "vocal", "db": -12.0, "pan": 0.0, "sends": [-10.0, -26.0], "plays": [ [25, 40], [57, 72], [81, 92] ], "heard": { "lufs": -24, "crest": 10, "khz": 2.1 } },
+    { "name": "Strings", "kind": "audio", "role": "pad", "db": -15.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [57, 96] ], "heard": { "lufs": -27, "crest": 7, "khz": 1.2 } },
+    { "name": "Reverb", "kind": "return", "db": 0.0, "pan": 0.0, "sends": [] },
+    { "name": "Delay", "kind": "return", "db": 0.0, "pan": 0.0, "sends": [] },
+    { "name": "Main", "kind": "main", "db": 0.0, "pan": 0.0, "sends": [] }
+   ]
+  },
+  "a slow one": {
+   "tempo": 92.0,
+   "bars": 64,
+   "sections": {
+    "intro": [1, 8],
+    "groove": [9, 32],
+    "break": [33, 40],
+    "groove again": [41, 60],
+    "end": [61, 64]
+   },
+   "tracks": [
+    { "name": "Kick", "kind": "audio", "role": "kick", "db": -7.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [9, 32], [41, 60] ], "heard": { "lufs": -19, "crest": 12, "khz": 0.1 } },
+    { "name": "Rimshot", "kind": "audio", "role": "snare", "db": -10.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [9, 32], [41, 60] ], "heard": { "lufs": -24, "crest": 18, "khz": 2.6 } },
+    { "name": "Hats", "kind": "audio", "role": "hats", "db": -15.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [17, 32], [41, 60] ], "heard": { "lufs": -31, "crest": 15, "khz": 9.1 } },
+    { "name": "Sub", "kind": "audio", "role": "sub", "db": -5.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [9, 60] ], "heard": { "lufs": -15, "crest": 5, "khz": 0.05 } },
+    { "name": "Rhodes", "kind": "audio", "role": "lead", "db": -8.0, "pan": 0.0, "sends": [-15.0, -18.0], "plays": [ [1, 64] ], "heard": { "lufs": -19, "crest": 11, "khz": 0.8 } },
+    { "name": "Pluck", "kind": "audio", "role": "lead", "db": -13.0, "pan": 0.4, "sends": [-20.0, -12.0], "plays": [ [25, 60] ], "heard": { "lufs": -26, "crest": 13, "khz": 2.9 } },
+    { "name": "Vinyl", "kind": "audio", "role": "effect", "db": -18.0, "pan": 0.0, "sends": [-24.0, -30.0], "plays": [ [1, 64] ], "heard": { "lufs": -36, "crest": 9, "khz": 4.4 } },
+    { "name": "Reverb", "kind": "return", "db": 0.0, "pan": 0.0, "sends": [] },
+    { "name": "Delay", "kind": "return", "db": 0.0, "pan": 0.0, "sends": [] },
+    { "name": "Main", "kind": "main", "db": 0.0, "pan": 0.0, "sends": [] }
+   ]
+  }
+ },
+ "past": [
+  {
+   "ask": "the drums feel far away",
+   "steps": [
+    "Raise the Clap by 1.5 dB",
+    "4 dB less Reverb on the Clap"
+   ]
+  },
+  {
+   "ask": "less",
+   "steps": [
+    "Lower the Clap by 1 dB"
+   ]
+  },
+  {
+   "ask": "it's all midrange, I can't hear the kick",
+   "steps": [
+    "Cut 2.5 dB at 400 Hz on the Pad",
+    "Lower the Acid by 2 dB",
+    "Raise the Kick by 1 dB"
+   ]
+  },
+  {
+   "ask": "give the break some room",
+   "steps": [
+    "Mute the Hats in bars 65 to 80",
+    "5 dB more Reverb on the Pad in bars 65 to 80"
+   ]
+  },
+  {
+   "ask": "vocal sounds like it's under a blanket",
+   "steps": [
+    "High-pass the Lead vocal at 110 Hz",
+    "Cut 2 dB at 250 Hz on the Lead vocal",
+    "Boost 2 dB at 9000 Hz with a high shelf on the Lead vocal"
+   ]
+  },
+  {
+   "ask": "make the last chorus the biggest",
+   "steps": [
+    "Raise the Backing vocal by 2 dB in bars 81 to 92",
+    "Raise the Strings by 3 dB in bars 81 to 92",
+    "Raise the Snare by 1 dB in bars 81 to 92"
+   ]
+  },
+  {
+   "ask": "those hats are giving me a headache",
+   "steps": [
+    "Lower the Hats by 2 dB",
+    "Cut 3 dB at 8000 Hz with a high shelf on the Hats"
+   ]
+  },
+  {
+   "ask": "I want it to creep in",
+   "steps": [
+    "Fade the Pad in in bars 1 to 16",
+    "Low-pass the Pad at 2000 Hz"
+   ]
+  },
+  {
+   "ask": "everything's in the middle",
+   "steps": [
+    "Pan the Guitar 40% left",
+    "Pan the Keys 30% right",
+    "Pan the Shaker 50% right"
+   ]
+  },
+  {
+   "ask": "the bass and kick are arguing",
+   "steps": [
+    "Cut 3 dB at 60 Hz on the Bass",
+    "Lower the Bass by 1 dB"
+   ]
+  },
+  {
+   "ask": "nice, now the same for the second drop",
+   "steps": [
+    "Lower the Hats by 2 dB in bars 81 to 104"
+   ]
+  },
+  {
+   "ask": "does this need a new synth?",
+   "steps": []
+  }
+ ],
+ "asks": [
+  {
+   "song": "a hard one",
+   "ask": "The drop feels weak and the hats are fighting the screech"
+  },
+  {
+   "song": "a hard one",
+   "ask": "I want the floor to disappear right before the drop"
+  },
+  {
+   "song": "a hard one",
+   "ask": "Second drop should hit harder than the first"
+  },
+  {
+   "song": "a hard one",
+   "ask": "It's too busy from bar 49 on, let the kick breathe"
+  },
+  {
+   "song": "a hard one",
+   "ask": "Rumble is eating the kick"
+  },
+  {
+   "song": "a hard one",
+   "ask": "The break drags. Make it feel lonely"
+  },
+  {
+   "song": "a hard one",
+   "ask": "Too harsh up there, but keep the energy"
+  },
+  {
+   "song": "a hard one",
+   "ask": "Give me a bit of tension going into the second drop"
+  },
+  {
+   "song": "a hard one",
+   "ask": "The outro is just the drop again, strip it down"
+  },
+  {
+   "song": "a hard one",
+   "ask": "Clap needs to feel like it's in a big empty hall, only in the drop"
+  },
+  {
+   "song": "a sung one",
+   "ask": "I can't make out the words in the chorus"
+  },
+  {
+   "song": "a sung one",
+   "ask": "The verse should feel intimate and the chorus huge"
+  },
+  {
+   "song": "a sung one",
+   "ask": "Guitar and keys are stepping on each other"
+  },
+  {
+   "song": "a sung one",
+   "ask": "Something's boomy, sort it out"
+  },
+  {
+   "song": "a sung one",
+   "ask": "The bridge needs to drop to almost nothing, then the last chorus comes in full"
+  },
+  {
+   "song": "a sung one",
+   "ask": "Backing vocals sound pasted on"
+  },
+  {
+   "song": "a sung one",
+   "ask": "It's narrow. Open up the choruses but leave the verses alone"
+  },
+  {
+   "song": "a sung one",
+   "ask": "The snare is way too polite"
+  },
+  {
+   "song": "a sung one",
+   "ask": "Can you make the ending less abrupt"
+  },
+  {
+   "song": "a sung one",
+   "ask": "Shaker and snare are the only things I hear on small speakers, and the bass is gone"
+  },
+  {
+   "song": "a slow one",
+   "ask": "Make it sleepier"
+  },
+  {
+   "song": "a slow one",
+   "ask": "The sub is swallowing everything"
+  },
+  {
+   "song": "a slow one",
+   "ask": "I like the pluck but it's shy, bring it out without making it loud"
+  },
+  {
+   "song": "a slow one",
+   "ask": "The break should feel like someone opened a window"
+  },
+  {
+   "song": "a slow one",
+   "ask": "It gets boring in the second groove"
+  },
+  {
+   "song": "a slow one",
+   "ask": "Rhodes is a bit woolly and sits on top of the rim"
+  },
+  {
+   "song": "a slow one",
+   "ask": "More dust, less shine"
+  },
+  {
+   "song": "a slow one",
+   "ask": "Let it end like a sigh"
+  },
+  {
+   "song": "a slow one",
+   "ask": "The groove starts too suddenly"
+  },
+  {
+   "song": "a slow one",
+   "ask": "Same feeling, but I want to nod my head more"
+  }
+ ]
+}
