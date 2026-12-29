@@ -378,6 +378,36 @@ answer. Shadow mode then says so, and writes no answer down as the model's.
 `scripts/score_plain_edits.py` tries the model on the sentences of `tests/daw/data/plain_asks.json`. It counts right
 answers, refusals and wrong edits. `scripts/time_plain_edits.py` times a sentence from Enter to the sound.
 
+### Post hoc model adapters (`adapters.py`)
+
+A post hoc model adapter is a small rule in plain code that runs after the model. The trained model stays as it is. The
+rule puts right one mistake that the model makes again and again. It is not a LoRA adapter: nothing is trained.
+
+There are two:
+
+- **`muted_or_cut`.** The model cut the clips for "drop the hats in bars 17 to 24". The rule makes that a mute. On 75
+  real edits that the model had never seen, wrong edits went from 4 to 1, and right ones from 62 to 65.
+- **`right_end`.** The model took the number after "from" for the end of a fade. The rule turns that answer down, and
+  asks for both ends.
+
+**Use one when** the mistake repeats and the words alone can settle it. It works at once, and it can be read and tested.
+**Train instead when** the right answer hangs on the meaning of the whole order, or when a rule needs exceptions. Add no
+rule for a single miss that no word explains.
+
+To add one:
+
+1. Find a mistake that repeats in a test, and the words that go with it.
+2. Ask the person what those words should do, if they can mean two things.
+3. Write the rule about words in general, never about one sentence.
+4. Put it in `adapters.py`, and call it where `say_daw.py` takes the answer.
+5. Test that it breaks no right answer. Try the orders of `tests/daw/data/plain_asks.json` and the training examples.
+6. Make the examples page follow it (`examples.py`), so that the next model learns the same.
+
+A rule written after a test has seen that test. So the better score needs new sentences to prove it.
+
+Try each rule again with every newly trained model. Score the model with the rule and without it. **A rule that no
+longer changes an answer goes.**
+
 ### Shadow mode (`shadow.py`)
 
     zpkt daw set song_HW003_drums "Hats.volume=-9dB" --prompt "drop the hats 3 dB"
@@ -1217,6 +1247,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `places` | where a project's cache and trip files live: its own folder, or the rig's fast disk |
 | `edits` | edits to a project and the variants of a render |
 | `say`, `say_daw`, `words` | an edit in plain words, read by a small model and by plain code |
+| `adapters` | the post hoc model adapters: rules that put right what the small model gets wrong again and again |
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `examples` | orders from the logs that a person approves as training data, the most useful first |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
