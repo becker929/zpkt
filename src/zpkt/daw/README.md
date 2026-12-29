@@ -326,6 +326,22 @@ plug-in's parameters and the Compressor's numbers where the lists above say so, 
 device, a send to a "Pre" return, the tempo, a pad's volume, and envelopes inside clips (the section above). A plug-in that follows the song's clock (LFOTool) and is switched off
 for a while is given the song without that stretch, so its clock is that much behind afterwards.
 
+## Knobs
+
+`zpkt daw knobs SONG` says how many knobs each plug-in of a song has. `zpkt daw knobs SONG "Kick bus/Decapitator"` lists them:
+the name, what it shows now, and what it goes from and to. `--find "attack release"` looks in all plug-ins of the song. Only the
+program in Rust does this (`zpkt-host/src/knobs.rs`).
+
+- **It opens the plug-in once more, in a process of its own**, which ends when it has answered. So a plug-in that is open for
+  renders never hears of it. For a VST3 that process also makes the controller, the half that knows the names.
+- **The scale is found by turning each knob** from one end to the other and reading what it shows (`zpkt-base/src/scale.rs`).
+  "40 %" or "1.2 kHz" then has a place, also with the plug-in closed.
+- **The list is written down** in `<data_dir>/daw/knobs`. It is read again when the plug-in's file or its state is another one.
+- **Left out**: parameters that the plug-in hides, that only show something, or that stand for a MIDI controller. An Audio Unit
+  is not opened.
+
+Without a song it says how many knobs each plug-in of all songs has. `--sure` also tries whether the scales hit.
+
 ## Rounds of our own renders
 
 `zpkt daw round new | take | ready | read` puts versions that `zpkt daw` rendered on the app's `/rounds/` page (hidden

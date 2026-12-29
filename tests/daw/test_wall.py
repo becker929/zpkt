@@ -62,6 +62,7 @@ COMMANDS: dict[str, list[tuple[list[str], int | str]]] = {
     "speed": [([], 1)],  # the song has no plug-in to time
     "clean": [([], 0)],
     "fast": [([], 0)],
+    "knobs": [([], 1)],  # it is in the Rust program only, and says so
     "status": [([], 0)],
 }
 
