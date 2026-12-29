@@ -238,6 +238,8 @@ def main() -> int:
                         print(f"seed {seed}, after {len(row)} edits, {len(few)} are enough: {said if args.names or given is None else said[:60]}", flush=True)  # fmt: skip
                         if args.names or given is None:
                             print("".join(f"    {line}\n" for line in few), end="", flush=True)
+                        if not few:
+                            break  # the song itself is what fails
                         row.pop()
                     try:
                         state = made.apply(Project.load(song.dir), row)

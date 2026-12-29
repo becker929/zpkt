@@ -48,17 +48,25 @@ pub struct Rack {
 
 /// Opens one, for `zpkt_host`.
 pub fn open(device: &Value, blobs: &Path, rate: u32) -> Result<Box<dyn Hosted>> {
+    open_with(device, rate, &|inner| load_device(inner, blobs, rate, &open))
+}
+
+/// `load`: how each device on a pad is opened. `hosted::open_chain` makes them ready.
+pub fn open_with(
+    device: &Value,
+    rate: u32,
+    load: &dyn Fn(&Value) -> Result<Box<dyn Hosted>>,
+) -> Result<Box<dyn Hosted>> {
     let settings = get(device, "rack").clone();
-    let pads = open_pads(&settings, blobs, rate)?;
+    let pads = open_pads(&settings, load)?;
     Ok(Box::new(Rack { name: text(device, "name").to_owned(), rate, settings, pads }))
 }
 
-/// Every pad's devices loaded, pad by pad. `hosted::open_chain` makes them ready.
-pub fn open_pads(settings: &Value, blobs: &Path, rate: u32) -> Result<Vec<Pad>> {
+/// Every pad's devices loaded, pad by pad.
+fn open_pads(settings: &Value, load: &dyn Fn(&Value) -> Result<Box<dyn Hosted>>) -> Result<Vec<Pad>> {
     let open_pad = |pad: &Value| {
-        let devices = list(pad, "devices").iter().map(|device| load_device(device, blobs, rate, &open));
-        let devices = devices.collect::<Result<Vec<_>>>()?;
-        let rack = if yes(pad, "rack") { Some(open_pads(get(pad, "rack"), blobs, rate)?) } else { None };
+        let devices = list(pad, "devices").iter().map(load).collect::<Result<Vec<_>>>()?;
+        let rack = if yes(pad, "rack") { Some(open_pads(get(pad, "rack"), load)?) } else { None };
         Ok(Pad { devices, rack })
     };
     list(settings, "pads").iter().map(open_pad).collect()

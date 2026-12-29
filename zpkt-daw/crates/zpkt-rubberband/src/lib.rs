@@ -15,6 +15,8 @@ type State = c_void;
 unsafe extern "C" {
     fn rubberband_new(rate: c_uint, channels: c_uint, options: c_int, time: c_double, pitch: c_double) -> *mut State;
     fn rubberband_delete(state: *mut State);
+    fn rubberband_set_expected_input_duration(state: *mut State, samples: c_uint);
+    fn rubberband_set_max_process_size(state: *mut State, samples: c_uint);
     fn rubberband_get_process_size_limit(state: *mut State) -> c_uint;
     fn rubberband_study(state: *mut State, input: *const *const f32, samples: c_uint, last: c_int);
     fn rubberband_process(state: *mut State, input: *const *const f32, samples: c_uint, last: c_int);
@@ -39,6 +41,12 @@ pub fn stretch(sound: &[Vec<f32>; 2], rate: u32, faster: f64, semitones: f64) ->
     let made = unsafe { rubberband_new(rate, 2, OPTIONS, 1.0 / faster, 2f64.powf(semitones / 12.0)) };
     let Some(held) = NonNull::new(made).filter(|_| frames > 0).map(Stretcher) else { return out };
     let state = held.0.as_ptr();
+    // SAFETY: the state is alive. With no word on how much comes at once, its buffer for a lower and slower sound ends at
+    // 65536 samples, and what is made past that is lost.
+    unsafe {
+        rubberband_set_max_process_size(state, frames as c_uint);
+        rubberband_set_expected_input_duration(state, frames as c_uint);
+    }
     let at = |begin: usize| [sound[0][begin..].as_ptr(), sound[1][begin..].as_ptr()];
     for begin in (0..frames).step_by(STUDIED) {
         let count = STUDIED.min(frames - begin);
@@ -66,4 +74,18 @@ pub fn stretch(sound: &[Vec<f32>; 2], rate: u32, faster: f64, semitones: f64) ->
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lower_and_slower_sound_is_whole() {
+        // A tone that goes on: with a buffer too small for it, the sound lost 49 samples here, 65536 samples in.
+        let side: Vec<f32> = (0..71_500).map(|n| (n as f32 * 0.05).sin() * 0.5).collect();
+        let faster = 0.853_572;
+        let made = stretch(&[side.clone(), side], 44100, faster, -5.0);
+        assert_eq!(made[0].len(), (71_500.0 / faster) as usize);
+    }
 }

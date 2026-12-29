@@ -2,15 +2,20 @@
 
 pub mod audiolog;
 pub mod clips;
+pub mod first;
+pub mod house;
 pub mod lacks;
 pub mod place;
 pub mod places;
-pub use zpkt_base::plan;
+pub mod pool;
+pub mod prover;
 pub mod rack;
 pub mod render;
 pub mod returns;
 pub mod store;
 pub mod wav;
+
+pub use zpkt_base::plan;
 
 pub use render::{Crew, Options, Render};
 

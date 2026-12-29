@@ -15,14 +15,15 @@ use crate::hosted::lead_in;
 use crate::model::{Change, Event};
 use crate::plugin::{Clock, Plugin};
 use crate::score::{Saved, joined, told, turned};
-use crate::shared::{Block, Cells, Rows};
+use crate::shared::{Bell, Block, Cells, Rows};
 use crate::steps::{BLOCK, LEAD_FRAMES, PARAM_AHEAD, changes_within, short_first, within};
 
 /// A copy looks up from its work this often.
 pub const STEP: usize = 32 * BLOCK;
 /// On the board: go home.
 pub const STOP: i64 = -1;
-const NAP: Duration = Duration::from_micros(300);
+/// Who waits for another process looks at the board this often in any case: one that was killed rings no bell.
+pub const LOOK: Duration = Duration::from_millis(50);
 
 /// A song's shape: how long its arrays are, the tempo, the beat it starts at, whether sound goes into the plug-in, and
 /// how many frames of the arrays come before the song's own first.
@@ -59,6 +60,9 @@ pub struct Song {
     pub until: Cells,
     pub gone: Cells,
     pub into: Cells,
+    /// Rung when a copy has come further, and for each copy when it may go further.
+    pub news: Bell,
+    pub go: Vec<Bell>,
     /// A row for each copy: 1 where it left a mark.
     board: Cells,
     pub places: usize,
@@ -105,6 +109,8 @@ impl Song {
             until: Cells::new(cores)?,
             gone: Cells::new(cores)?,
             into: Cells::new(cores)?,
+            news: Bell::new()?,
+            go: (0..cores).map(|_| Bell::new()).collect::<Result<_>>()?,
             board: Cells::new(cores * places)?,
             places,
             folder,
@@ -155,6 +161,18 @@ impl Song {
     /// The marks that copy `k` has left, by their place.
     pub fn left_by(&self, k: usize) -> Vec<usize> {
         self.board.marked(k * self.places, self.places)
+    }
+
+    /// Copy `k` may go to this frame, or home (`STOP`).
+    pub fn let_go_to(&self, k: usize, frame: i64) {
+        self.until.set(k, frame);
+        self.go[k].ring();
+    }
+
+    /// Copy `k` has ended.
+    pub fn has_gone(&self, k: usize) {
+        self.gone.set(k, 1);
+        self.news.ring();
     }
 
     pub fn wipe(&self, k: usize) {
@@ -306,7 +324,7 @@ impl Fork {
             }
             let until = until as usize;
             if at >= until {
-                std::thread::sleep(NAP);
+                song.go[k].wait(LOOK);
                 if looked.elapsed() > Duration::from_secs(2) {
                     looked = Instant::now();
                     if !alive(song.home) {
@@ -322,6 +340,7 @@ impl Fork {
             span(fx, song, out, at, stop, &self.events, &self.changes)?;
             at = stop;
             song.at.set(k, at as i64);
+            song.news.ring();
             let marked = at.is_multiple_of(song.grid) && at < song.total() && !(trial && leave.is_none());
             if (leave == Some(at) || marked) && self.leave_mark(song, at)? {
                 return Ok(false);

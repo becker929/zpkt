@@ -175,20 +175,22 @@ impl Plugin {
         self.fx = Loaded::Closed;
     }
 
-    /// What a plug-in still does after the main run loop has turned, before it can be run.
-    fn ready(&mut self) -> Result<()> {
+    /// It has its settings now: how late does it answer?
+    fn ask_delay(&mut self) {
         self.delay = match &mut self.fx {
             Loaded::Vst2(fx) => fx.latency_at(self.pdc_rate),
             Loaded::Vst3(fx) => fx.latency(),
             Loaded::Closed => 0,
         };
+    }
+
+    /// Run it on silence, the transport stopped, until its smoothed settings have arrived.
+    fn warm(&mut self) -> Result<()> {
         let frames = (WARM_S * f64::from(self.rate)) as usize;
         let mut out = crate::model::silence(frames);
         let clock = Clock { playing: false, ..Clock::new(120.0, 0.0) };
         // SAFETY: `out` is that long.
-        unsafe { self.span(None, sides(&mut out), (0, frames), &[], &[], 0, clock)? };
-        self.reset();
-        Ok(())
+        unsafe { self.span(None, sides(&mut out), (0, frames), &[], &[], 0, clock) }
     }
 
     /// Frames `begin` to `end` of `fed` through the plug-in, raw, into the same frames of `out`. Of `events` and
@@ -242,12 +244,23 @@ fn give_vst2(fx: &mut Vst2, device: &Value, state: &[u8]) -> Result<()> {
 }
 
 /// Plug-ins that are loaded made ready to run: the main run loop turns once for all (each takes its state in there),
-/// then each is run warm. On the process's main thread.
-pub fn settle(plugs: Vec<&mut Plugin>) -> Result<()> {
+/// then each is run warm. On the process's main thread. Only the sound is made side by side, a thread each, as a DAW
+/// makes it: switching a plug-in on and off stays on the main thread.
+pub fn settle(mut plugs: Vec<&mut Plugin>) -> Result<()> {
     if !plugs.is_empty() {
         system::turn_run_loop(SETTLE_S);
     }
-    plugs.into_iter().try_for_each(Plugin::ready)
+    plugs.iter_mut().for_each(|plug| plug.ask_delay());
+    if let [plug] = plugs.as_mut_slice() {
+        plug.warm()?;
+    } else {
+        std::thread::scope(|scope| {
+            let all: Vec<_> = plugs.iter_mut().map(|plug| scope.spawn(|| plug.warm())).collect();
+            all.into_iter().try_for_each(|warm| warm.join().unwrap_or_else(|_| no("a plug-in could not be run warm")))
+        })?;
+    }
+    plugs.into_iter().for_each(Plugin::reset);
+    Ok(())
 }
 
 /// The two sides of a sound, to write to.
