@@ -1044,7 +1044,7 @@ def table(rows: Sequence[Row]) -> str:
         out.append(f"{who:29}{way:6}{mean['first']:8.2f}{mean['answer'] - mean['first']:9.2f}"
                    f"{mean['made'] - mean['answer'] - mean['ours']:8.2f}{mean['ours']:6.2f}   {used['read']:6.0f}"
                    f"{used['again'] / max(1, used['read']):7.0%}{used['written']:8.0f}{used['thought']:8.0f}   {used['cost'] * 100:9.3f}")  # fmt: skip
-    vague = [row for row in rows if row["kind"] == "vague" and row["way"] in ("tool", "pair")]
+    vague = [row for row in rows if row["kind"] == "vague" and row["way"] not in ("look", "host", "again")]
     if vague:
         out += ["", "Vague messages. Sensible: all can be made, none is too big, and the direction makes sense",
                 f"{'':29}{'sensible':>13}  {'first edit':>13}  {'all made':>13}  {'edits':>5}   not sensible"]  # fmt: skip
@@ -1053,7 +1053,7 @@ def table(rows: Sequence[Row]) -> str:
             if some:
                 n = Counter(row["verdict"] for row in some)
                 rest = ", ".join(f"{k} {v}" for k, v in n.most_common() if k != "sensible")
-                name = who if way == "tool" else "the pair"
+                name = {"tool": who, "pair": "the pair"}.get(way, f"{who}, {way}")
                 out.append(f"{name:29}{n['sensible']:>7} of {len(some):<3}  {spread(of(some, 'edit'))}  {spread(of(some, 'made'))}  "
                            f"{statistics.mean(len(r['edits']) for r in some):5.1f}   {rest}")  # fmt: skip
     if again := [row for row in rows if row["way"] == "again"]:
@@ -1124,7 +1124,9 @@ def plans(rows: Sequence[Row]) -> str:
         first = dict[str, Row]()
         for row in rows:
             if row["ask"] == ask["id"]:
-                first.setdefault(row["who"] if row["way"] == "tool" else "the pair", row)
+                first.setdefault(
+                    {"tool": row["who"], "pair": "the pair"}.get(row["way"], f"{row['who']}, {row['way']}"), row
+                )
         out += [
             f"  {who}: {'; '.join(orders.plain(e) for e in row['edits'])}   ({row['verdict']})"
             for who, row in first.items()
