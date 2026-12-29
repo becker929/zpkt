@@ -344,6 +344,13 @@ class Bench:
         else:
             self.fx.fx.process(frames=RATE // 2, changes=[(0, n, v) for n, v in turned.items()])
 
+    def raw(self, x: np.ndarray) -> np.ndarray:
+        """What comes out of it, with its delay left in, after half a second of silence."""
+        x = np.atleast_2d(np.asarray(x, dtype=np.float32))
+        x = x if len(x) == 2 else np.repeat(x, 2, axis=0)
+        fed = np.concatenate([np.zeros((2, RATE // 2), dtype=np.float32), x], axis=1)
+        return np.asarray(self.fx.fx.process(fed, tempo=self.t["tempo"])[:, RATE // 2 :], dtype=np.float64)
+
     def play(self, x: np.ndarray) -> np.ndarray:
         """What comes out of it, from a rest of half a second."""
         rest = np.zeros((2, RATE // 2), dtype=np.float32)
@@ -443,6 +450,92 @@ def parts() -> None:
         bench.close()
 
 
+# ---- what a model of a part is fitted to -----------------------------------------------------------------------------
+
+
+def transfer(bench: Bench, level: float, freqs: np.ndarray, side: int = 0) -> tuple[np.ndarray, float]:
+    """Its gain at these frequencies for noise of `level` dB, as complex numbers with the delay taken out, and that delay
+    in samples."""
+    seconds, size = 6, 8192
+    x = np.random.default_rng(2).standard_normal(seconds * RATE) * 10 ** (level / 20)
+    y = bench.raw(x)[side]
+    window, hop = np.hanning(size), size // 4
+    at = range(RATE // 2, len(x) - size, hop)
+    a = np.array([np.fft.rfft(window * x[i : i + size]) for i in at])
+    b = np.array([np.fft.rfft(window * y[i : i + size]) for i in at])
+    whole = (np.conj(a) * b).sum(0) / (np.abs(a) ** 2).sum(0)
+    bins = np.arange(len(whole)) * RATE / size
+    late = float(np.abs(np.fft.irfft(whole)).argmax())
+    turned = whole * np.exp(2j * np.pi * bins * late / RATE)
+    return np.interp(freqs, bins, turned.real) + 1j * np.interp(freqs, bins, turned.imag), late
+
+
+def period(bench: Bench, samples: int, level: float, late: float) -> np.ndarray:
+    """One turn of what comes out for a sine of this many samples a turn, once it has settled."""
+    turns = int(np.ceil(1.5 * RATE / samples))
+    x = level * np.sin(2 * np.pi * np.arange(turns * samples) / samples)
+    y = bench.raw(np.r_[x, np.zeros(int(late))])[0][int(late) :]
+    keep = max(1, int(0.3 * RATE / samples))
+    return np.asarray(y[: turns * samples].reshape(turns, samples)[-keep:].mean(axis=0))
+
+
+def whole(values: np.ndarray) -> str:
+    """Numbers as whole ones, with what the largest stands for in front."""
+    most = float(np.abs(values).max()) or 1.0
+    return f"{most:.4g}: " + " ".join(str(round(v)) for v in values / most * 999)
+
+
+def shapes(which: list[tuple[int, int]]) -> None:
+    """Each part alone, its level at -12 dB so that the clip at the end is out of the way."""
+    for k, stage in which:
+        split = {2: 1.0, 7: 1.0}.get(k) if not stage else {2: 0.0, 7: 0.0}.get(k)
+        bench = alone(k, stage)
+        bench.turn({LEVEL + stage: 0.25, **({6: split} if split is not None else {})})
+        print(f"== #{k} {'B' if stage else 'A'}", flush=True)
+        for level in (-90.0, -60.0, -30.0):
+            gains, late = transfer(bench, level, HALVES)
+            print(f"noise at {level:.0f}: gains {row(db(gains), 2)}; turned by {row(np.degrees(np.angle(gains)), 0)}; late {late:.0f}")
+        for samples in (441, 42):
+            for level in (0.03, 0.1, 0.3, 1.0, 3.0):
+                y = period(bench, samples, level, late)
+                print(f"{samples} {level} {whole(y[:: max(1, samples // 63)])}")
+        bench.close()
+
+
+def facts() -> None:
+    """The routing and the like of each, what its own rounding does, and how the clip at the end bends."""
+    import re
+
+    for t in kinds():
+        data = (FOLDER / f"song-{t['song']}" / "blobs" / t["device"]["state"]).read_bytes()
+        text = data[::2] if data[1:400:2].count(0) > 150 else data
+        plain = re.sub(r"[^\x20-\x7e]+", " ", text.decode("latin-1"))
+        named = r"(?:Routing|Dynamics|Feedback|Oversampl|Quality|Post|Pre|MultiDist|Transfo|Wavefolder|BusForce|Tape|Grampian|Rectifier|BitCrusher|Slot|Mode|Bypass|_On)"
+        pairs = re.findall(rf"([A-Za-z]\w*{named}\w*) ([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)(?![\w.])", plain)
+        found: dict[str, str] = {}
+        for name, value in pairs:
+            found.setdefault(name.replace("DistortionVariant_", "").replace("Bypass", "Byp"), f"{float(value):.4g}")
+        print(f"#{t['k']} " + " ".join(f"{name}~{value}" for name, value in found.items())[:1500])
+        x = np.load(FOLDER / f"{t['k']}.in.npy")[:, : 60 * RATE]
+        bench = Bench(t["k"])
+        one, two = bench.raw(x), bench.raw(x)
+        bench.close()
+        bench = Bench(t["k"])
+        three = bench.raw(x)
+        print(
+            f"   its song's sound twice: rms {db(one.std()):.1f}, apart rms {db((one - two).std()):.1f} most "
+            f"{db(np.abs(one - two).max()):.1f}; opened anew, apart rms {db((one - three).std()):.1f}"
+        )
+        bench.close()
+    bench = Bench(3, {**PLAIN, SLOT: 0.0, SLOT + B: 0.0})
+    x = np.repeat(np.arange(0.9, 1.52, 0.02), 400)
+    y = bench.raw(x)[0]
+    late = transfer(bench, -30.0, HALVES)[1]
+    print("the clip at the end, from 0.9 in steps of 0.02:", row(y[np.arange(31) * 400 + 300 + int(late)], 5))
+    bench.close()
+
+
 if __name__ == "__main__":
     FOLDER.mkdir(mode=0o700, parents=True, exist_ok=True)
-    {"capture": lambda: capture(sys.argv[2:]), "settings": settings, "hidden": hidden, "parts": parts, "probe": probe}[sys.argv[1]]()
+    {"capture": lambda: capture(sys.argv[2:]), "settings": settings, "hidden": hidden, "parts": parts, "facts": facts,
+     "shapes": lambda: shapes([(int(w[:-1]), B * (w[-1] == "B")) for w in sys.argv[2:]]), "probe": probe}[sys.argv[1]]()
