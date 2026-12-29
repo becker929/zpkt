@@ -28,6 +28,7 @@ from typing import Any
 Row = dict[str, Any]
 HOST, PATH = "openrouter.ai", "/api/v1/chat/completions"
 IDLE_S = 30.0  # a connection that nothing used for this long is opened again
+CONNECT_S = 2.0  # it took 0.05 s all night: after this long there is no way to it
 MOST_TOKENS = 12_000
 UNTOLD = 0.01  # dollars that are counted for a question whose cost nobody said
 
@@ -53,11 +54,13 @@ CAREFUL = Mind("Claude Sonnet 5.6", "anthropic/claude-sonnet-5.6", ("anthropic",
 
 
 class Failed(RuntimeError):
-    """No answer. `tried`: what each host said. `final`: no other host can help, as when the key is not taken."""
+    """No answer. `tried`: what each host said. `final`: no other host can help, as when the key is not taken. `offline`:
+    there is no way to OpenRouter at all."""
 
-    def __init__(self, why: str, tried: Sequence[Row] = (), final: bool = False, dollars: float = 0.0) -> None:
+    def __init__(self, why: str, tried: Sequence[Row] = (), final: bool = False, dollars: float = 0.0,
+                 offline: bool = False) -> None:  # fmt: skip
         super().__init__(why)
-        self.tried, self.final, self.dollars = list(tried), final, dollars
+        self.tried, self.final, self.dollars, self.offline = list(tried), final, dollars, offline
 
 
 @dataclass
@@ -107,7 +110,7 @@ class Line:
         if sock is None or old or (self._used and select.select([sock], [], [], 0)[0]):  # the other side hung up
             self.close()
             kind = http.client.HTTPConnection if self._plain else http.client.HTTPSConnection
-            self._open = kind(self._host, self._port, timeout=5.0)
+            self._open = kind(self._host, self._port, timeout=CONNECT_S)
             self._open.connect()
             self._last, self._used = time.monotonic(), False
         assert self._open is not None
@@ -128,7 +131,7 @@ class Line:
         try:
             line = self.warm()
         except OSError as why:  # every host is behind this one address, so asking another is no use
-            raise Failed(f"OpenRouter can't be reached: {why}", final=True) from None
+            raise Failed(f"OpenRouter can't be reached: {why}", final=True, offline=True) from None
         try:
             sock = line.sock
             assert sock is not None
@@ -239,7 +242,7 @@ class Door:
                     dollars += why.dollars
                     tried.append({"model": mind.name, "host": host, "why": str(why)})
                     if why.final:
-                        raise Failed(str(why), tried, True, dollars) from None
+                        raise Failed(str(why), tried, True, dollars, why.offline) from None
         finally:
             with self._lock:
                 self._idle.append(line)

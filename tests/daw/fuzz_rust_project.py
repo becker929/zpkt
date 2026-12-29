@@ -120,7 +120,8 @@ class Lines:
                 ]
             )
             return f"+track {d.choice(['New one', 'New', other])} {d.choice(['audio', 'midi'])}{options}"
-        source = d.choice(["utility gain=-6dB width=0.5", "utility mono=on dc=x", "eq hp=80 bell=1000,-3,2", "eq bell=1,2,3,4",
+        source = d.choice(["utility gain=-6dB width=0.5", "utility mono=on dc=x", "eq hp=80 bell=1000,-3,2", "eq bell=1,2,3,4", "eq bell=300,-4 beats=4-8.5",
+                           "eq beats=0-4 hp=80", "eq hp=80 beats=8-4", "utility beats=1-2", f"from={other}/0 beats=1-2", "eq beats=1.2.3-4", "beats=1-2 eq hp=90",
                            "eq ls=5 gain=-1dB adaptive=on scale=0.5", f"from={other}/0", f"from={name}/{device}", "utility", "eq8 lp48=30000",
                            "chorus", "eq gain=3 hs=8000,3"])  # fmt: skip
         return f"{name}/+device {source}{d.choice(['', '', ' at=0', ' at=1', ' at=77'])}"

@@ -7,7 +7,8 @@
 
 **It is off until `daw_chat = true` is in `rig.toml`**, because it sends words of yours away. A quick model answers
 (zpkt.daw.openrouter: which one, and who runs it). A slower and stronger one is asked in three cases: nobody else answers, an
-edit of the quick one can't be made, or the message begins with "careful:".
+edit of the quick one can't be made, or the message begins with "careful:". Without internet a small model on this machine can take
+the simple messages, once `daw_chat_offline` names one (zpkt.daw.offline).
 
 **What leaves this machine** is `openrouter.body_of`, and nothing else: rules that are always the same, the song in one line a
 track (`chat_words.told`), up to `BEFORE` earlier messages of this conversation with their edits, and the message. `--show`
@@ -22,6 +23,8 @@ set`, or none is. An edit that can't be made is named, with why. An answer that 
 **A vague message gets several versions** (`chat_checks.vague`: "make the drop bigger"). They are asked for side by side, each
 to go about it in its own way, and rendered with `zpkt daw render --variant`, so the song stays as it is. `keep` makes one.
 It also goes back and forth between the old song and the new one, or between versions, as often as the person likes.
+
+**More kinds of edits** (notes, and what else zpkt.daw.chat_kinds names) are told to the model only when a message needs them.
 
 **An edit that the message doesn't back up is made, and said to be doubtful** (zpkt.daw.chat_checks).
 
@@ -56,7 +59,7 @@ import numpy as np
 
 from zpkt import program as programs
 from zpkt.ableton_live import config
-from zpkt.daw import chat_checks, chat_ears, chat_words, openrouter, orders, runs
+from zpkt.daw import chat_checks, chat_ears, chat_kinds, chat_words, offline, openrouter, runs
 from zpkt.daw import versions as on_the_shelf
 from zpkt.daw.model import PROJECT, Project, ProjectError
 from zpkt.daw.words import BAR
@@ -129,12 +132,14 @@ def stands(turn: Row) -> bool:
 Hears = Callable[[str], object]
 
 
-def another(program: str) -> Callable[[Sequence[str], Hears], int]:
-    """Runs `PROGRAM daw ...`, and gives each line that it prints to who listens, as it comes."""
+def another(program: str, session: str = "") -> Callable[[Sequence[str], Hears], int]:
+    """Runs `PROGRAM daw ...`, and gives each line that it prints to who listens, as it comes. `session` names the
+    conversation, so that shadow mode finds the message behind an edit."""
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", **({SESSION: session} if session else {})}
 
     def run(argv: Sequence[str], hears: Hears) -> int:
         try:
-            made = subprocess.Popen([program, "daw", *argv], env={**os.environ, "PYTHONUNBUFFERED": "1"}, text=True,
+            made = subprocess.Popen([program, "daw", *argv], env=env, text=True,
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)  # fmt: skip
         except OSError as why:
             hears(f"{program} does not start: {why.strerror}")
@@ -337,9 +342,11 @@ class Chat:
         self._load, project = load, load()
         self.dir, self.book, self.spent = project.dir, Book(project), Spent()
         program = program_of(self.rig)
-        self.run = run or (another(program) if program else here)
+        self.run = run or (another(program, self.book.id) if program else here)
         self._door = door
         self._one = threading.RLock()  # a message at a time
+        small = self.rig.daw_chat_offline
+        self._here = offline.Server(small, self.rig.edit_model_runner) if small else None
         self._ready: threading.Thread | None = None
 
     @property
@@ -363,29 +370,39 @@ class Chat:
             self._door = openrouter.Door(self.rig.daw_chat_key)
         return self._door
 
-    def question(self, message: str, project: Project | None = None) -> tuple[str, str, list[list[tuple[str, str]]]]:
+    def question(
+        self, message: str, project: Project | None = None, needs: chat_kinds.Needed | None = None
+    ) -> tuple[str, str, list[list[tuple[str, str]]]]:
         """What is asked: the rules, the song, and the messages of each question that this message becomes."""
-        state = chat_words.state(project or self._load())
+        project = project or self._load()
+        state = chat_words.state(project)
         song = chat_words.told(state)
         *earlier, (_who, now) = chat_words.question(message, self.book.conversation(), state)
         parts = chat_words.parts_of(message)
+        now += (needs or self._needed(message, state)).forms(message, project, state)
         asked = [now] if len(parts) == 1 else [f"{now}\n\nYOUR PART: {part}" for part in parts]
         return chat_words.RULES, song, [[*earlier, ("user", text)] for text in asked]
 
-    def _many(self, message: str, project: Project, versions: int | None) -> int:
-        """How many versions this message gets."""
-        many = versions or (
-            len(NAMES) if chat_checks.vague(chat_checks.song_of(chat_words.state(project)), message) else 1
-        )
-        return max(1, min(many, len(NAMES)))
+    def _needed(self, message: str, state: Row) -> chat_kinds.Needed:
+        """The kinds of edits beside the plain ones that this message needs, mostly none."""
+        return chat_kinds.needed(message, state, self.book.conversation(), self.rig.daw_chat_tells)
+
+    @staticmethod
+    def _ways_for(message: str, state: Row, needs: chat_kinds.Needed, versions: int | None) -> tuple[str, ...]:
+        """How each version that this message gets should go about it. One is none: the message is just done."""
+        ways = needs.ways(message, state)
+        many = versions or len(ways) or (chat_checks.vague(chat_checks.song_of(state), message) and len(NAMES)) or 1
+        return (ways if len(ways) >= many else chat_words.WAYS)[: min(many, len(NAMES))] if many > 1 else ()
 
     def shown(self, message: str, versions: int | None = None) -> list[Row]:
         """The bodies of the requests that this message would send. It sends nothing, and works with the switch off."""
         message, minds = _minds(message)
         project = self._load()
-        rules, song, each = self.question(message, project)
-        if (many := self._many(message, project, versions)) > 1:
-            each = self._ways_of(each, many)
+        needs = self._needed(message, state := chat_words.state(project))
+        minds = needs.minds(minds)
+        rules, song, each = self.question(message, project, needs)
+        if ways := self._ways_for(message, state, needs, versions):
+            each = self._ways_of(each, ways)
         elif minds[0] is not openrouter.QUICK:
             each = [self._whole(each)]
         return [openrouter.body_of(minds[0], minds[0].hosts[0], rules, song, turns) for turns in each]
@@ -395,9 +412,9 @@ class Chat:
         """The message in one question."""
         return [*each[0][:-1], ("user", each[0][-1][1].partition("\n\nYOUR PART:")[0])]
 
-    def _ways_of(self, each: Sequence[list[tuple[str, str]]], many: int) -> list[list[tuple[str, str]]]:
+    def _ways_of(self, each: Sequence[list[tuple[str, str]]], ways: Sequence[str]) -> list[list[tuple[str, str]]]:
         *earlier, (_who, now) = self._whole(each)
-        return [[*earlier, ("user", f"{now}\n\nYOUR WAY: {way}")] for way in chat_words.WAYS[:many]]
+        return [[*earlier, ("user", f"{now}\n\nYOUR WAY: {way}")] for way in ways]
 
     # ---- one message ---------------------------------------------------------------------------------------------------
 
@@ -426,9 +443,23 @@ class Chat:
                 self._ready = threading.Thread(target=self._old_sound, name="daw-chat-ready", daemon=True)
                 self._ready.start()
             project = self._load()
-            if (many := self._many(words, project, versions)) > 1:
-                self._offer(turn, self._ways(turn, door, minds, project, many, began), project, tell, began)
-            elif edits := self._answer(turn, door, minds, project, began):
+            needs = self._needed(words, state := chat_words.state(project))
+            minds = needs.minds(minds)
+            offered, edits = list[Row](), list[Row]()
+            try:
+                if ways := self._ways_for(words, state, needs, versions):
+                    offered = self._ways(turn, door, minds, project, needs, ways, began)
+                else:
+                    edits = self._answer(turn, door, minds, project, needs, began)
+                    offered = self._choices(turn, edits, project) if versions != 1 else []
+            except openrouter.Failed as why:
+                if self._here is None or not why.offline or minds[0] is not openrouter.QUICK:
+                    raise
+                turn.asked_before, turn.dollars = turn.asked_before + why.tried, turn.dollars + why.dollars
+                edits = self._offline(turn, project, tell, began)
+            if offered:
+                self._offer(turn, offered, project, tell, began)
+            elif edits:
                 self._make(turn, edits, project, tell, began)
         except openrouter.Failed as why:
             turn.failed, turn.asked_before = f"{why}. Nothing was changed", turn.asked_before + why.tried
@@ -441,15 +472,23 @@ class Chat:
             self.book.add(type="turn", **asdict(turn))
         return turn
 
-    def _answer(
-        self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], project: Project, began: float
-    ) -> list[Row]:
+    def _answer(self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], project: Project,
+                needs: chat_kinds.Needed, began: float) -> list[Row]:  # fmt: skip
         """The edits that can be made, all of them, and in `turn` why the others can't."""
-        rules, song, each = self.question(turn.message, project)
+        rules, song, each = self.question(turn.message, project, needs)
         each = each if minds[0] is openrouter.QUICK else [self._whole(each)]
         texts = self._ask(turn, door, minds, rules, song, each)
         turn.seconds["answer"] = round(time.perf_counter() - began, 3)
-        wrote, said, wrong = self._read(texts, project)
+        wrote, said, wrong, seen = self._read(texts, project, needs)
+        if seen:  # the model asked something of the song, and gets the answer to go on with
+            its_own = "\n".join(texts)[:8000]
+            asked = [
+                *self._whole(each),
+                ("assistant", its_own),
+                ("user", f"THE SONG SAYS:\n{seen}\nNow answer the message."),
+            ]
+            texts = self._ask(turn, door, minds, rules, song, [asked])
+            wrote, said, wrong, _again = self._read(texts, project, needs)
         if (
             any(not row["never"] for row in wrong) and minds[0] is openrouter.QUICK
         ):  # the stronger one puts it right, once
@@ -460,7 +499,7 @@ class Chat:
             with contextlib.suppress(openrouter.Failed):
                 more = self._ask(turn, door, (openrouter.CAREFUL,), rules, song, [again])
                 now = chat_words.tried(project, [edit for _raw, edit in wrote])[0]
-                new, its_words, still = self._read(more, now)
+                new, its_words, still, _seen = self._read(more, now, needs)
                 wrote, said = [*wrote, *new], its_words or said
                 wrong = [
                     *(row for row in wrong if row["never"]),
@@ -470,10 +509,37 @@ class Chat:
         edits = [edit for _raw, edit in wrote]
         turn.said, turn.doubts = said, self._doubts(turn.message, wrote, project)
         turn.left_out = self._left_out(turn.message, edits, said, wrong, project)
+        if needs.shut:
+            turn.said = f"{turn.said} {needs.notice}".strip()
         if wrong and not edits and not said:
             turn.failed = "Nothing was changed: " + "; ".join(row["why"] for row in wrong)
         elif not edits and not said:
             turn.failed = "Nothing was changed: the model gave no edit and no answer. Say it in other words"
+        return edits
+
+    def _offline(self, turn: Turn, project: Project, tell: Tell, began: float) -> list[Row]:
+        """The edits of the small model on this machine, for a simple message."""
+        assert self._here is not None
+        state = chat_words.state(project)
+        song, needs = chat_checks.song_of(state), self._needed(turn.message, state)
+        if needs.told or needs.shut:
+            raise ProjectError("No internet, and the small model on this Mac can't do this")
+        if why := offline.why_not(song, turn.message):
+            raise ProjectError(
+                f"No internet, and {why}. The small model on this Mac takes only messages that name each track and its amount"
+            )
+        if not self._here.open:
+            tell("starting", asdict(turn))
+        try:
+            edits, left = offline.edits(project, song, turn.message, self._here)
+            edits = [chat_words.whole(edit, project) for edit in edits]
+            chat_words.tried(project, edits)
+        except (ProjectError, KeyError, ValueError, TypeError, IndexError) as why:
+            raise ProjectError(f"No internet, and {why}") from None
+        turn.model, turn.host = self._here.model.stem, "this Mac"
+        turn.said = "No internet, so the small model on this Mac did this."
+        turn.left_out = [{"edit": part, "why": "the small model left this open"} for part in left]
+        turn.seconds["answer"] = round(time.perf_counter() - began, 3)
         return edits
 
     def _ask(self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], rules: str, song: str,
@@ -491,8 +557,11 @@ class Chat:
                 turn.host += f"{', ' * bool(turn.host)}{got.host}"
             texts.append(got.text)
         if failed:
-            failed[0].dollars = 0.0  # it is counted above
-            raise failed[0]
+            worst = next((one for one in failed if one.offline), failed[0])
+            worst.dollars = 0.0  # it is counted above
+            raise worst
+        if self._here is not None and self._here.open:  # the internet is back
+            threading.Thread(target=self._here.close, daemon=True).start()
         return texts
 
     def _as_said(self, message: str, wrote: Sequence[tuple[Row, Row]], project: Project) -> list[tuple[Row, Row]]:
@@ -513,7 +582,7 @@ class Chat:
         for row in wrong:
             if (one := {"edit": row["edit"], "why": row["why"]}) not in out:
                 out.append(one)
-        spoken = f"{said} {json.dumps(out)}".lower()
+        spoken = f"{said} {json.dumps(out)} {' '.join(chat_kinds.plain(edit) or '' for edit in edits)}".lower()
         for name in chat_checks.left_out(chat_checks.song_of(state), message, edits, {t["role"] for t in state["tracks"] if "role" in t}):  # fmt: skip
             if name.rstrip("s") not in spoken:
                 out.append({"edit": name, "why": "this song has no such track"})
@@ -522,21 +591,38 @@ class Chat:
     def _doubts(self, message: str, wrote: Sequence[tuple[Row, Row]], project: Project) -> list[Row]:
         state = chat_words.state(project)
         into = {t["name"]: t.get("into") for t in state["tracks"]}
-        found = chat_checks.doubts(chat_checks.song_of(state), message, wrote, self.book.conversation(), into)
-        return [{"edit": orders.plain(edit), "why": why} for edit, why in found]
+        known = [(raw, edit) for raw, edit in wrote if edit["track"] in into]  # a new track has a name of its own
+        found = chat_checks.doubts(chat_checks.song_of(state), message, known, self.book.conversation(), into)
+        for raw, edit in wrote:
+            kind = chat_kinds.of(edit)
+            if (
+                kind
+                and all(edit is not one for one, _why in found)
+                and (why := kind.doubt(message, raw, edit, project))
+            ):
+                found.append((edit, why))
+        return [{"edit": chat_words.in_plain(edit), "why": why} for edit, why in found]
 
-    def _read(self, texts: Sequence[str], project: Project) -> tuple[list[tuple[Row, Row]], str, list[Row]]:
-        """The answers as edits that can be made one after the other, their other words, and what can't be made. Each edit
-        has what the model wrote before it: a rule is one, and becomes an edit for each track."""
-        out, words, wrong = list[tuple[Row, Row]](), list[str](), list[Row]()
+    def _read(
+        self, texts: Sequence[str], project: Project, needs: chat_kinds.Needed
+    ) -> tuple[list[tuple[Row, Row]], str, list[Row], str]:
+        """The answers as edits that can be made one after the other, their other words, what can't be made, and what the song
+        said to questions that the model has to go on with. Each edit has what the model wrote before it: a rule is one, and
+        becomes an edit for each track."""
+        out, words, wrong, seen = list[tuple[Row, Row]](), list[str](), list[Row](), list[str]()
         song, now = chat_words.state(project), project
         for text in texts:
             found, said, broken = chat_words.read(text)
             words += [said] if said else []
             wrong += [{"edit": piece, "why": "this could not be read", "never": False} for piece in broken]
             for raw in found:
+                kind = needs.takes(raw)
                 try:
-                    some = chat_words.edits_of(raw, song)
+                    if kind and raw["do"] in kind.looks:
+                        found_out = kind.look(raw, now, self._sound_of_now)
+                        (seen if found_out.again else words).append(found_out.text)
+                        continue
+                    some = _by(kind, raw, now, song) if kind else chat_words.edits_of(raw, song)
                 except ProjectError as why:
                     never = isinstance(why, chat_words.Never)
                     wrong.append({"edit": json.dumps(raw, ensure_ascii=False)[:300], "why": f"{why}", "never": never})
@@ -546,35 +632,61 @@ class Chat:
                         now = chat_words.tried(now, [edit])[0]
                         out.append((raw, edit))
                     except (ProjectError, KeyError, ValueError, TypeError, IndexError) as why:
-                        plain = json.dumps(chat_words.plainly(edit), ensure_ascii=False)
-                        wrong.append({"edit": plain, "why": f"{why}", "never": False})
-        return out, " ".join(words), wrong
+                        plain = json.dumps(chat_words.plainly(edit), ensure_ascii=False)[:300]
+                        wrong.append({"edit": plain, "why": f"{why}", "never": isinstance(why, chat_words.Never)})
+                if kind:  # there may be a new track now, or another clip
+                    song = chat_words.state(now)
+        return out, " ".join(words), wrong, "\n".join(seen)
+
+    def _sound_of_now(self) -> str:
+        self._get_old()
+        return self._old_sound()
+
+    def _choices(self, turn: Turn, edits: Sequence[Row], project: Project) -> list[Row]:
+        """The versions that zpkt itself finds for an edit, such as three samples that fit the words. [] when there is one."""
+        some = [
+            (kind.choices(edit, project, turn.message) if (kind := chat_kinds.of(edit)) else [edit]) for edit in edits
+        ]
+        many = min(max(map(len, some), default=1), len(NAMES))
+        if many < 2:
+            return []
+        then, out = chat_words.state(project), list[Row]()
+        for n in range(many):
+            its = [ways[min(n, len(ways) - 1)] for ways in some]
+            with contextlib.suppress(ProjectError):
+                out.append(self._version(NAMES[len(out)], its, project, then, turn.doubts))
+        turn.doubts = [] if out else turn.doubts
+        return out
+
+    @staticmethod
+    def _version(name: str, edits: list[Row], project: Project, then: Row, doubts: list[Row]) -> Row:
+        after, lines = chat_words.tried(project, edits)
+        return {"name": name, "edits": edits, "lines": lines, "changed": chat_words.in_words(edits, then, chat_words.state(after)),
+                "doubts": doubts, "after": "", "louder": None, "no_sound": ""}  # fmt: skip
 
     # ---- several versions -----------------------------------------------------------------------------------------------
 
-    def _ways(self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], project: Project, many: int,
-              began: float) -> list[Row]:  # fmt: skip
+    def _ways(self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], project: Project,
+              needs: chat_kinds.Needed, ways: Sequence[str], began: float) -> list[Row]:  # fmt: skip
         """The versions, thought out side by side. One that can't be made whole is none. The song stays as it is."""
-        rules, song, each = self.question(turn.message, project)
-        texts = self._ask(turn, door, minds, rules, song, self._ways_of(each, many))
+        rules, song, each = self.question(turn.message, project, needs)
+        texts = self._ask(turn, door, minds, rules, song, self._ways_of(each, ways))
         turn.seconds["answer"] = round(time.perf_counter() - began, 3)
         out, then, deaf = list[Row](), chat_words.state(project), list[str]()
         for text in texts:
-            wrote, said, wrong = self._read([text], project)
+            wrote, said, wrong, _seen = self._read([text], project, needs)
             edits = [edit for _raw, edit in wrote]
             turn.said = turn.said or ("" if edits else said)
             if not edits or wrong or any(row["edits"] == edits for row in out):
                 turn.left_out += [{"edit": row["edit"], "why": row["why"]} for row in wrong]
                 continue
-            after, lines = chat_words.tried(project, edits)
+            after, _lines = chat_words.tried(project, edits)
             if len(hush := chat_ears.unheard(edits, then, chat_words.state(after))) == len({e["track"] for e in edits}):
                 deaf += [f"{name}: {why}" for name, why in hush]
                 continue
             if after.data["tracks"] != project.data["tracks"]:
-                out.append({"name": NAMES[len(out)], "edits": edits, "lines": lines,
-                            "changed": chat_words.in_words(edits, then, chat_words.state(after)),
-                            "doubts": self._doubts(turn.message, wrote, project),
-                            "after": "", "louder": None, "no_sound": ""})  # fmt: skip
+                doubts = self._doubts(turn.message, wrote, project)
+                out.append(self._version(NAMES[len(out)], edits, project, then, doubts))
         if out:
             turn.said, turn.left_out = "", []  # of a version that isn't offered nobody has to hear
         elif deaf:
@@ -584,6 +696,8 @@ class Chat:
                 "; ".join(dict.fromkeys(row["why"] for row in turn.left_out)) or "the model gave no edit and no answer"
             )
             turn.failed = f"Nothing was changed: {why}"
+        if needs.shut:
+            turn.said = f"{turn.said} {needs.notice}".strip()
         return out
 
     def _offer(self, turn: Turn, versions: list[Row], project: Project, tell: Tell, began: float) -> None:
@@ -961,6 +1075,14 @@ def _minds(message: str) -> tuple[str, tuple[openrouter.Mind, ...]]:
     if found and message[found.end() :]:
         return message[found.end() :], (openrouter.CAREFUL,)
     return message, (openrouter.QUICK, openrouter.CAREFUL)
+
+
+def _by(kind: chat_kinds.Kind, raw: Row, project: Project, song: Row) -> list[Row]:
+    """What the model wrote as whole edits of this kind. A field that is missing or of the wrong sort is told, too."""
+    try:
+        return kind.edits(raw, project, song)
+    except (KeyError, ValueError, TypeError, IndexError, AttributeError) as why:
+        raise ProjectError(f"{type(why).__name__} {why}") from None
 
 
 def _after(lines: Sequence[str], start: str) -> Iterator[str]:

@@ -659,6 +659,8 @@ pub struct Keepers {
     pool: Pool,
     others: Mutex<Option<Arc<zpkt_host::crew::Crew>>>,
     exacting: Mutex<HashSet<String>>,
+    /// Somebody else is asked for: no plug-in begins any more.
+    enough: Arc<Enough>,
 }
 
 impl Keepers {
@@ -670,12 +672,18 @@ impl Keepers {
             pool: Pool::new(size, "daw-keep"),
             others: Mutex::default(),
             exacting: Mutex::default(),
+            enough: Arc::default(),
         })
     }
 
     /// Processes of their own, for what cannot be kept.
     fn other(&self) -> Arc<zpkt_host::crew::Crew> {
-        lock(&self.others).get_or_insert_with(|| Arc::new(zpkt_host::crew::Crew::new(self.size))).clone()
+        let mut others = lock(&self.others);
+        let crew = others.get_or_insert_with(|| Arc::new(zpkt_host::crew::Crew::new(self.size))).clone();
+        if self.enough.is_said() {
+            crew.stop();
+        }
+        crew
     }
 }
 
@@ -718,8 +726,10 @@ impl Crew for Hired {
         Ok(answer)
     }
 
-    /// Somebody else is asked for: only a process of its own ends in the middle. A kept plug-in is soon done.
+    /// Only a process of its own ends in the middle. A kept plug-in is soon done, and none begins after it: neither the
+    /// next one of its chain, nor a chain that waits for its turn.
     fn stop(&self) {
+        self.0.enough.say();
         if let Some(others) = lock(&self.0.others).as_ref() {
             others.stop();
         }
@@ -737,6 +747,9 @@ impl Crew for Hired {
 
 impl Keepers {
     fn play(&self, name: &str, job: &Value) -> Result<Value> {
+        if self.enough.is_said() {
+            return no("somebody waits for another render");
+        }
         let opened = lock(&self.opened).remove(name);
         let blobs = Path::new(text(job, "blobs"));
         let mut chain = match opened {
@@ -744,7 +757,10 @@ impl Keepers {
             None => self.house.open_chain(list(job, "devices"), blobs, number(job, "rate") as u32)?,
         };
         let exacting = lock(&self.exacting).contains(name);
-        borrowed(&mut chain, &mut |one| one.lent.exacting = exacting);
+        borrowed(&mut chain, &mut |one| {
+            one.lent.exacting = exacting;
+            *lock(&one.loan.enough) = Some(self.enough.clone());
+        });
         // Each plug-in finds what changed in its own input, and has the song's marks to start from.
         hosted::run_chain(job, &mut chain)
     }

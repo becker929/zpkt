@@ -18,7 +18,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from zpkt.daw import chat_ears, orders, planlog, say
+from zpkt.daw import chat_ears, chat_kinds, orders, planlog, say
 from zpkt.daw.model import Project, ProjectError
 
 Row = dict[str, Any]
@@ -32,14 +32,13 @@ FORMS = """The edits, each a JSON object ("by" is a change in dB, "to" a new val
 {"do":"pan","track":T,"side":"left","far":30,"bars":[33,64]}  far in %. side: left, right, center
 {"do":"send","track":T,"return":R,"by":3,"bars":[33,64]}  more or less of an effect. Or "to"
 {"do":"send_off","track":T,"return":R}
-{"do":"eq","track":T,"band":"hp","hz":150}  band: hp, lp (no db); bell, ls, hs (low and high shelf) with "db"
+{"do":"eq","track":T,"band":"hp","hz":150,"bars":[33,64]}  band: hp, lp (no db); bell, ls, hs (low and high shelf) with "db"
 {"do":"mute","track":T,"bars":[31,32]}  also "unmute"
 {"do":"cut","track":T,"bars":[31,32]}  takes the clips out
 {"do":"fade_in","track":T,"bars":[25,32]}  also "fade_out"
 {"do":"fade","track":T,"from":-20,"to":-6,"bars":[25,32]}
 {"do":"copy","track":T,"bars":[1,8],"goal":17}  goal: the bar it goes to. Also "move"
-When the message is about a part of the song, every edit has the "bars" of that part. Leave "bars" out only when an edit is for the whole song.
-eq can't have "bars". When the message wants an eq in one part only, don't make it: say in your sentence that an EQ is always for the whole song."""
+When the message is about a part of the song, every edit has the "bars" of that part. Leave "bars" out only when an edit is for the whole song."""
 PICKS = """
 A track that the message names goes by "track". For a group ("all hats", "whatever is loud") write "tracks" in place of it. The program
 finds the tracks, so never list them yourself. "tracks" holds one or more of these, and a track has to fit them all:
@@ -145,7 +144,7 @@ def question(message: str, before: Sequence[Row], song: Row | None = None) -> li
 
 
 def _written(edits: Sequence[Edit]) -> str:
-    return "\n".join(json.dumps(plainly(edit), ensure_ascii=False) for edit in edits)
+    return "\n".join(json.dumps(plainly(chat_kinds.told(edit)), ensure_ascii=False) for edit in edits)
 
 
 def _came_of(row: Row) -> str:
@@ -244,9 +243,9 @@ def edits_of(raw: Edit, song: Row) -> list[Edit]:
 
 def _complete(raw: Edit, song: Row) -> Edit:
     must, may = orders.FIELDS[raw["do"]]  # some models fill every field in, those of other edits too
-    if raw.get("bars") and "bars" not in must | may and raw["bars"] != [1, song["bars"]]:
-        raise Never(f"an {raw['do'].upper()} is always for the whole song, and not for bars {raw['bars'][0]} to {raw['bars'][1]}")  # fmt: skip
     one = {k: v for k, v in raw.items() if k in {"do"} | must | may and v is not None and v not in ("", [])}
+    if one["do"] == "eq" and one.get("bars") == [1, song["bars"]]:
+        del one["bars"]  # what rings on after the last bar has it too
     if one["do"] == "pan" and isinstance(one.get("far"), int | float):
         one |= {"far": abs(one["far"]), "unit": "%"} if one["far"] else {"side": "center"}
     if one["do"] == "pan" and one.get("side") == "center":
@@ -378,13 +377,26 @@ def in_words(made: Sequence[Edit], before: Row, after: Row) -> list[str]:
 def _line(some: Sequence[Edit], before: Row, after: Row) -> str:
     names = list(dict.fromkeys(edit["track"] for edit in some))
     if len(names) > 1:
-        return orders.plain({**some[0], "track": f"{', '.join(names[:-1])} and {names[-1]}"})
+        return in_plain({**some[0], "track": f"{', '.join(names[:-1])} and {names[-1]}"})
     edit, then = some[0], ""
     if edit["do"] == "level" and "bars" not in edit and "by" in edit:
-        was, now = (next(t for t in song["tracks"] if t["name"] == names[0]) for song in (before, after))
+        was, now = (
+            next((t for t in song["tracks"] if t["name"] == names[0]), {"db": None}) for song in (before, after)
+        )
         if None not in (was["db"], now["db"]) and "volume" not in (now.get("moves") or []):
             then = f" ({was['db']:g} to {now['db']:g} dB)"
-    return orders.plain(edit) + then
+    return in_plain(edit) + then
+
+
+def in_plain(edit: Edit) -> str:
+    return chat_kinds.plain(edit) or orders.plain(edit)
+
+
+def whole(edit: Edit, project: Project) -> Edit:
+    """An edit of zpkt.daw.say_several, complete: clips are cut from a bar to a bar."""
+    if edit["do"] != "cut" or edit.get("bars"):
+        return edit
+    return {**edit, "bars": [1, planlog.state(project)["bars"]]}
 
 
 def place_of(made: Sequence[Edit], song: Row, last: Sequence[int] | None) -> tuple[int, int]:
@@ -425,7 +437,8 @@ def tried(project: Project, made: Sequence[Edit]) -> tuple[Project, list[str]]:
 
     lines = list[str]()
     for edit in made:
-        some = say.lines(project, [orders.step_of(edit)])
+        some = chat_kinds.lines(project, edit)
+        some = say.lines(project, [orders.step_of(edit)]) if some is None else some
         project = edits.apply(project, some)
         lines += some
     return project, lines

@@ -180,14 +180,15 @@ def _place(message: Message, edit: Edit, all_: Sequence[Edit], changed: Sequence
     """An edit of the whole song, though the message, or the one that it goes on from, is about a part of it."""
     if edit.get("bars"):
         return ""
-    whole = "an EQ is always for the whole song" if edit["do"] == "eq" else "this changes the whole song"
     if message.spots:
         some = any(e.get("bars") for e in all_)
         everywhere = not (some or WHOLE_SONG.search(message.text)) or message.opens_with_a_place()
-        return f"you named a place, and {whole}" if everywhere or message.said_in_a_place(edit) else ""
+        return (
+            "you named a place, and this changes the whole song" if everywhere or message.said_in_a_place(edit) else ""
+        )
     last = next((e for e in reversed(changed) if e["do"] == edit["do"]), None)
     if last and last.get("bars") and not message.hits and not WHOLE_SONG.search(message.text):
-        return f"the last one was for bars {last['bars'][0]} to {last['bars'][1]}, and {whole}"
+        return f"the last one was for bars {last['bars'][0]} to {last['bars'][1]}, and this changes the whole song"
     return ""
 
 
@@ -218,7 +219,8 @@ def _size(message: Message, raw: Edit, edit: Edit) -> None:
     if name is None or not isinstance(raw.get(name), int | float):
         return
     kind = "hz" if do == "eq" else str(do)
-    if any(n.unit in say_several.UNIT_OF[kind] and (n.unit or n.way) for n in message.numbers):
+    way = kind != "hz"  # "cut the mud in bars 13 to 16" has a way, and no number of an EQ
+    if any(n.unit in say_several.UNIT_OF[kind] and (n.unit or (way and n.way)) for n in message.numbers):
         step = name == "by" if name in ("by", "to") else None
         message.number(kind, float(raw[name]), track if "track" in raw else "", step=step)
         if do == "pan" and edit.get("side") in ("left", "right"):

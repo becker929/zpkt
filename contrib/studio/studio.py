@@ -2,7 +2,7 @@
 
 Each page below used to be a small server on its own port. Now each one's own handler runs under a prefix of the
 app's server (zpkt.app.legacy.LegacyMount), reading its data where it always lived, and "/" is the studio's
-homepage: the app, Ask, every page, and every project from the music inventory with its maturity.
+homepage: the chat, the app, Ask, every page, and every project from the music inventory with its maturity.
 
     /              the homepage (this file)
     /inventory/    ~/music-inventory/server.py        was :8915
@@ -26,11 +26,13 @@ import re
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from zpkt.ableton_live import config
 from zpkt.app.legacy import LegacyMount
 from zpkt.app.mounts import MountReply, Mounts, Request
 
@@ -125,7 +127,11 @@ def mount(mounts: Mounts) -> list[str]:
             m = Broken(f"{type(exc).__name__}: {exc}")
         mounts.add(site.prefix, m)
         added.append(site.prefix)
-    mounts.set_home(Home([s for s in SITES if s.prefix in added]))
+
+    def chat() -> bool:  # the page is served, and it is on
+        return "/daw/chat" in mounts.prefixes() and config.rig().daw_chat
+
+    mounts.set_home(Home([s for s in SITES if s.prefix in added], chat=chat))
     return added
 
 
@@ -190,6 +196,8 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute
 a{color:inherit}.go{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .go a{display:block;text-decoration:none;background:var(--acc);color:#111;border-radius:10px;padding:12px;font-weight:650}
 .go a span{display:block;font-weight:400;font-size:12px;opacity:.7}
+.go .chat{grid-column:1/-1;padding:18px 14px;font-size:20px}.go .chat span{font-size:14px;margin-top:2px}
+.go a:not(.chat){background:var(--panel);color:var(--ink);border:1px solid var(--hair)}
 .pages{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .pages a{display:block;text-decoration:none;background:var(--panel);border:1px solid var(--hair);border-radius:9px;
 padding:8px 10px;font-weight:600;font-size:14px}.pages a span{display:block;color:var(--mute);font-weight:400;font-size:12px}
@@ -210,7 +218,13 @@ footer{color:var(--mute);font-size:12px;margin:16px 2px}
 class Home:
     """The studio's homepage, at "/"."""
 
-    def __init__(self, sites: list[Site], report: Path = INVENTORY / "report.html") -> None:
+    def __init__(
+        self,
+        sites: list[Site],
+        report: Path = INVENTORY / "report.html",
+        chat: Callable[[], bool] = lambda: False,  # whether the chat about a song is on: then its link comes first
+    ) -> None:
+        self.chat = chat
         self.sites = sites
         self.report = report
 
@@ -222,6 +236,11 @@ class Home:
     def page(self) -> str:
         e = html.escape
         pages = "".join(f'<a href="{s.prefix}/">{e(s.title)}<span>{e(s.about)}</span></a>' for s in self.sites)
+        chat = (
+            '<a class=chat href="/daw/chat">Chat<span>Say a change, hear before and after</span></a>'
+            if self.chat()
+            else ""
+        )
         try:
             sections = projects(self.report.read_text(errors="replace"))
         except OSError:
@@ -250,7 +269,7 @@ class Home:
 <meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1"><title>Studio · zpkt</title>
 <style>{CSS}</style></head><body><main>
 <h1>Studio <small>zpkt</small></h1>
-<div class=go><a href="/app/">App<span>Desk · Song · Monitor</span></a><a href="/app/ask/">Ask<span>Claude · Gemini</span></a></div>
+<div class=go>{chat}<a href="/app/">App<span>Desk · Song · Monitor</span></a><a href="/app/ask/">Ask<span>Claude · Gemini</span></a></div>
 <h2>Pages</h2><div class=pages>{pages}</div>
 {blocks}
 <footer>Projects from the music inventory{" (" + built + ")" if built else ""}. {inv}</footer>

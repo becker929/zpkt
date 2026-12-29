@@ -275,6 +275,10 @@ fn a_crew_opens_its_chains_ahead_and_says_what_is_wrong() {
     let mut chain = open_chain(&[toy.device.clone(), toy.device.clone()], &toy.blobs, RATE as u32, &no_racks).unwrap();
     run_chain(&job("here", &[&toy.device, &toy.device]), &mut chain).unwrap();
     assert!(std::fs::read(folder.join("b.npy")).unwrap() == std::fs::read(folder.join("here.npy")).unwrap());
+
+    crew.stop(); // nobody wants any more of it: so nothing starts that somebody would have to wait for
+    let why = crew.run("d", &job("d", &[&toy.device])).err().unwrap();
+    assert!(why.0.contains("told to stop"), "{}", why.0);
 }
 
 #[test]

@@ -156,7 +156,7 @@ class ChatPage:
         several = bool(turn["versions"])
         old = "now" if several else "before"
         files = {old: turn["before"], **({v["name"]: v["after"] for v in turn["versions"]} if several else {"after": turn["after"]})}  # fmt: skip
-        whole = {old: turn["song_before"]} if turn["song"] else {}
+        whole = {old: turn["song_before"]} if turn["song"] or turn["no_sound"] else {}  # no sound: the old one plays
         if turn["song"] and turn["kept"] not in ("", old):
             whole[turn["kept"]] = turn["song"]
         places = [edit["bars"] for edit in turn["edits"] if edit.get("bars")]
@@ -178,6 +178,8 @@ class ChatPage:
             "left_out": [f"{d['edit']}: {d['why']}" for d in turn["left_out"]],
             "no_sound": turn["no_sound"],
             "silent": turn.get("silent", ""),  # a talk from before this was told has none
+            "missing": turn.get("missing", []),  # the tracks that a sound leaves out
+            "short": turn.get("short", {}),  # one line for a field that is long: {field: line}
             "blind": several,
             "used": turn["kept"] or (old if several else "after" if turn["edits"] else old),
             "picked": bool(turn["kept"]),

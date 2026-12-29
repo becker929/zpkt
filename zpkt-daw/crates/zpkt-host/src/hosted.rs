@@ -321,7 +321,7 @@ pub fn play(fx: &mut Box<dyn Hosted>, device: &Value, audio: Option<&Sound>, rat
     let audio = seen(audio, 0, play.frames);
     let switch: Vec<(f64, Value)> = serde_json::from_value(get(device, "switch").clone())?;
     let clock = envelope::Clock { rate: f64::from(rate), tempo: play.tempo, start_beat: play.start_beat };
-    let (stretches, weight) = envelope::gate(&switch, play.frames, clock);
+    let (stretches, weight) = envelope::gate(&switch, play.frames, clock, None);
     let runs: usize = stretches.iter().map(ExactSizeIterator::len).sum();
     let part = |sound: &Sound| {
         sound.each_ref().map(|side| stretches.iter().flat_map(|s| &side[s.clone()]).copied().collect::<Vec<f32>>())

@@ -1,0 +1,165 @@
+"""Kinds of edits that `zpkt daw chat` knows beside levels, pans, mutes and the like (zpkt.daw.chat_words has those).
+
+**A kind is one module with one object**: a class that extends `Kind`, and `KIND = Yours()` at its end. Its name goes into
+`MODULES`, and nothing else is changed. A kind turns what the model writes into lines of `zpkt daw set`. From these lines come
+undo, versions, before and after, and the sound, as for any other edit.
+
+**The model hears of a kind only when a message needs it** (`Kind.wanted`, by words alone). What it is told then stands behind
+the message. The rules and the song before it stay the same to the letter, so plain messages are as quick and as sure as ever.
+
+**What a kind newly tells the model needs a word of the person.** `daw_chat_tells` in `rig.toml` names the kinds whose facts may
+leave this machine: `daw_chat_tells = "notes"`. A kind that has something to tell (`Kind.leaves`) and isn't named there is not
+told, and the chat says what it would have needed.
+"""
+
+from __future__ import annotations
+
+import importlib
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from functools import cache
+from typing import Any, ClassVar
+
+from zpkt.daw import openrouter
+from zpkt.daw.model import Project, ProjectError
+
+Row = dict[str, Any]
+Edit = dict[str, Any]
+MODULES: tuple[str, ...] = ()  # of zpkt.daw, one for each kind
+MORE = "For this message there are more edits than those above. The same rules hold for them."
+
+
+@dataclass(frozen=True)
+class Look:
+    """What the song itself says to a question. `again`: the model reads it and answers once more. Else the person does."""
+
+    text: str
+    again: bool = False
+
+
+class Kind:
+    """One kind of edit. What isn't marked as "may be left out" has to be there."""
+
+    name: ClassVar[str]  # one word, for `daw_chat_tells` too
+    does: ClassVar[frozenset[str]]  # the "do" words of its edits. No other kind has them
+    leaves: ClassVar[str] = (
+        ""  # what newly leaves this machine, for the person. "": nothing does, so it needs no switch
+    )
+    looks: ClassVar[frozenset[str]] = frozenset()  # "do" words that only ask something of the song
+    careful: ClassVar[bool] = False  # is the stronger model asked first?
+
+    def wanted(self, message: str, song: Row, before: Sequence[Row]) -> bool:
+        """Does this message need it? By words alone, and rather no. `song`: chat_words.state. `before`: earlier turns."""
+        raise NotImplementedError
+
+    def forms(self, message: str, project: Project, song: Row) -> str:
+        """How the model writes these edits, and what it has to know for that. Only this and a `Look` leave the machine."""
+        raise NotImplementedError
+
+    def edits(self, raw: Edit, project: Project, song: Row) -> list[Edit]:
+        """What the model wrote as edits that are whole. `ProjectError` says why not; chat_words.Never: nobody can."""
+        raise NotImplementedError
+
+    def lines(self, edit: Edit, project: Project) -> list[str]:
+        """The lines of `zpkt daw set`, always the same ones for the same edit. No `;` is in them."""
+        raise NotImplementedError
+
+    def plain(self, edit: Edit) -> str:
+        """The edit as a person would say it."""
+        raise NotImplementedError
+
+    # ---- these may be left out ---------------------------------------------------------------------------------------
+
+    def doubt(self, message: str, raw: Edit, edit: Edit, project: Project) -> str:
+        """Why the message doesn't say so, or "". Place, bars and names of tracks are held against it already."""
+        return ""
+
+    def told(self, edit: Edit) -> Edit:
+        """The edit as it stands in the conversation, for the messages after it. Short."""
+        return edit
+
+    def ways(self, message: str, song: Row) -> tuple[str, ...]:
+        """How several versions should differ: the model is asked once for each. (): one version, or as chat_checks says."""
+        return ()
+
+    def choices(self, edit: Edit, project: Project, message: str) -> list[Edit]:
+        """Several edits that this one can become, the best first, as when a search finds three. The person hears them."""
+        return [edit]
+
+    def look(self, raw: Edit, project: Project, sound: Callable[[], str]) -> Look:
+        """The answer to one of `looks`. `sound` gives the file of the whole song as it is now, "" when there is none."""
+        raise NotImplementedError
+
+
+@cache
+def every() -> tuple[Kind, ...]:
+    """All kinds there are."""
+    return tuple(importlib.import_module(f"zpkt.daw.{name}").KIND for name in MODULES)
+
+
+def of(edit: Edit) -> Kind | None:
+    """The kind that an edit is of, None for the plain ones."""
+    return next((kind for kind in every() if edit.get("do") in kind.does), None)
+
+
+@dataclass(frozen=True)
+class Needed:
+    """The kinds that a message needs. `shut`: those whose facts may not leave this machine."""
+
+    told: list[Kind] = field(default_factory=list)
+    shut: list[Kind] = field(default_factory=list)
+
+    def forms(self, message: str, project: Project, song: Row) -> str:
+        """What stands behind the message, "" for a plain one."""
+        return (
+            "\n".join(["", "", MORE, *(kind.forms(message, project, song) for kind in self.told)]) if self.told else ""
+        )
+
+    def ways(self, message: str, song: Row) -> tuple[str, ...]:
+        return next((ways for kind in self.told if (ways := kind.ways(message, song))), ())
+
+    def minds(self, minds: tuple[openrouter.Mind, ...]) -> tuple[openrouter.Mind, ...]:
+        """Who is asked, the first one first. Some kinds are the stronger model's."""
+        turn = any(kind.careful for kind in self.told) and minds[0] is openrouter.QUICK
+        return (openrouter.CAREFUL, openrouter.QUICK) if turn else minds
+
+    def takes(self, raw: Edit) -> Kind | None:
+        return next((kind for kind in self.told if raw.get("do") in kind.does | kind.looks), None)
+
+    @property
+    def notice(self) -> str:
+        """What the person hears of a kind that is shut."""
+        return " ".join(
+            f'zpkt can do more here once "{kind.name}" stands in daw_chat_tells in rig.toml. Then this goes to the model too: '
+            f"{kind.leaves}."
+            for kind in self.shut
+        )
+
+
+def needed(message: str, song: Row, before: Sequence[Row], tells: frozenset[str]) -> Needed:
+    some = [kind for kind in every() if kind.wanted(message, song, before)]
+    may = [not kind.leaves or kind.name in tells for kind in some]
+    return Needed(
+        [k for k, yes in zip(some, may, strict=True) if yes], [k for k, yes in zip(some, may, strict=True) if not yes]
+    )
+
+
+def lines(project: Project, edit: Edit) -> list[str] | None:
+    """The lines of an edit of these kinds, None for a plain one."""
+    kind = of(edit)
+    if kind is None:
+        return None
+    made = kind.lines(edit, project)
+    if wrong := next((line for line in made if ";" in line), None):
+        raise ProjectError(f"an edit line can't have a ';' in it: {wrong[:80]!r}")
+    return made
+
+
+def plain(edit: Edit) -> str | None:
+    kind = of(edit)
+    return kind.plain(edit) if kind else None
+
+
+def told(edit: Edit) -> Edit:
+    kind = of(edit)
+    return kind.told(edit) if kind else edit

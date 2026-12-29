@@ -21,6 +21,10 @@ static TRACK: LazyLock<Regex> = LazyLock::new(|| {
 static DEVICE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?P<track>.+?)/\+device\s+(?P<rest>.+)$").expect("a pattern of ours"));
 static PLACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\s)at=(\d+)\s*$").expect("a pattern of ours"));
+static BEATS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|\s)beats=(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)(\s|$)").expect("a pattern of ours"));
+/// An EQ for some beats comes and goes in so many seconds, so that nothing clicks.
+const FADE_S: f64 = 0.02;
 /// The first number of a device made here: no chain of a set is that long.
 const ADDED_FROM: i64 = 5000;
 const BANDS: [(&str, i64); 8] =
@@ -311,6 +315,27 @@ fn eq(line: &str, words: &[&str]) -> Result<Value> {
     Ok(settings)
 }
 
+/// The device is on in these beats only, and fades in and out just before them: on the first beat it is all there.
+fn some_beats(project: &Project, device: &mut Value, line: &str, begin: f64, end: f64) -> Result<()> {
+    let fade = FADE_S * project.tempo() / 60.0;
+    let long = end - begin;
+    if long.is_nan() || long <= 2.0 * fade {
+        return no(line, "the beats go from a first to a later one, as in beats=128-192");
+    }
+    let (into, out) = (begin - fade, end - fade);
+    let events = if into > 0.0 {
+        json!([[edits::BEFORE, false], [into, true], [out, false]])
+    } else {
+        json!([[edits::BEFORE, true], [out, false]])
+    };
+    let moves = vec![json!({"path": "On", "events": events, "step": true, "fade": FADE_S})];
+    device["automated"] = true.into();
+    let tree = Tree::parse(&project.blob(text(device, "xml"))?)?;
+    importer::followed(device, tree.root(), moves, true, project.tempo())?;
+    device["drawn"] = json!(["on"]);
+    Ok(())
+}
+
 /// `TRACK/+device ...`: the new device, put into the track's chain.
 pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
     let Some(hit) = DEVICE.captures(line) else {
@@ -327,6 +352,14 @@ pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
     }
     if at > devices.len() {
         return no(line, format!("{name} has {} devices: at={at} is past its end", devices.len()));
+    }
+    let whole;
+    let mut beats = None;
+    if let Some(hit) = BEATS.captures(rest) {
+        beats = Some((py::finite(&hit[1])?, py::finite(&hit[2])?));
+        let its = hit.get(0).map_or(0..0, |its| its.start()..its.end() - hit[3].len());
+        whole = format!("{}{}", &rest[..its.start], &rest[its.end..]);
+        rest = py::strip(&whole);
     }
     let index = devices.iter().filter_map(|d| d["index"].as_i64()).fold(ADDED_FROM - 1, i64::max) + 1;
     let words = py::words(rest);
@@ -377,6 +410,12 @@ pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
         return no(line, why);
     }
     device["added"] = true.into();
+    if let Some((begin, end)) = beats {
+        if !matches!(what.as_str(), "eq" | "eq8") {
+            return no(line, "only an EQ can be for some beats");
+        }
+        some_beats(project, &mut device, line, begin, end)?;
+    }
     if let Some(devices) = project.tracks_mut()[owner]["devices"].as_array_mut() {
         devices.insert(at, device);
     }

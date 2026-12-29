@@ -1146,7 +1146,7 @@ grips, keys and effects); the Live side and the prepared files in `tests/ableton
 
 The `studio` adapter puts Anthony's music pages, which each had a small server and a port of their own, on this
 server, and a homepage at `/` that lists every project (from the music inventory) and links to the app, Ask and each
-page. The pages and the folders they read are his, so they are named in `contrib/studio/studio.py` (`ZPKT_STUDIO`
+page. While the chat about a song is on (`daw_chat = true`), its link to `/daw/chat` comes first. The pages and the folders they read are his, so they are named in `contrib/studio/studio.py` (`ZPKT_STUDIO`
 names another file); without it nothing is added and `/` opens `/app/`. Each page's own handler class runs unchanged
 under its prefix (`zpkt.app.legacy.LegacyMount`): byte ranges, writes (HW003 triage's decisions) and errors are its
 own, and in its HTML every root path in href, src, action and poster (and a Location) gets the prefix. A script

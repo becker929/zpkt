@@ -5,6 +5,7 @@
     Lead/+device from=Bass/2                   a copy of Bass's device 2 (its place or its name) at the chain's end
     Lead/+device utility gain=-6dB width=0.5   a Utility of Live's, in the renderer's own version (zpkt.daw.native)
     Lead/+device eq hp=80 bell=1000,-3,2       an EQ Eight: hp, hp48, ls, bell, notch, hs, lp, lp48 = Hz[,dB[,Q]]
+    Lead/+device eq bell=300,-4 beats=128-192  the same, heard in these beats only
     Lead/+device ... at=0                      at a place in the chain (0 is the top) instead of its end
 
 `after=` works as in Live: the new track joins the group of the track it stands behind. `out=` names the track it
@@ -27,10 +28,12 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.daw import importer, native, plan
-from zpkt.daw.model import Device, Project, ProjectError, Track, TrackKind, sha
+from zpkt.daw.model import Device, Move, Project, ProjectError, Track, TrackKind, sha
 
 TRACK = re.compile(r"^\+track\s+(?P<name>.+?)\s+(?P<kind>audio|midi)(?P<rest>(?:\s+(?:after|out)=.*)?)$")
 DEVICE = re.compile(r"^(?P<track>.+?)/\+device\s+(?P<rest>.+)$")
+BEATS = re.compile(r"(?:^|\s)beats=(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)(?=\s|$)")
+FADE_S = 0.02  # an EQ for some beats comes and goes in this time, so that nothing clicks
 ADDED_FROM = 5000  # the first number of a device made here: no chain of a set is that long
 BANDS = {"hp48": 0, "hp": 1, "ls": 2, "bell": 3, "notch": 4, "hs": 5, "lp": 6, "lp48": 7}
 MODELS = Path(__file__).with_name("static") / "devices.xml"
@@ -260,6 +263,21 @@ def _eq(line: str, words: Sequence[str]) -> dict[str, Any]:
     return settings
 
 
+def _some_beats(project: Project, device: Device, line: str, begin: float, end: float) -> None:
+    """The device is on in these beats only, and fades in and out just before them: on the first beat it is all there."""
+    from zpkt.daw.edits import BEFORE
+
+    fade = FADE_S * project.tempo / 60.0
+    if not end - begin > 2.0 * fade:
+        raise ProjectError(f"{line!r}: the beats go from a first to a later one, as in beats=128-192")
+    into = begin - fade
+    first = [[BEFORE, False], [into, True]] if into > 0.0 else [[BEFORE, True]]
+    move: Move = {"path": "On", "events": [*first, [end - fade, False]], "step": True, "fade": FADE_S}
+    device["automated"] = True
+    importer._followed(device, ET.fromstring(project.blob(device["xml"])), [move], True, project.tempo)
+    device["drawn"] = ["on"]
+
+
 def _hostable(device: Device) -> bool:
     """Can the renderer run it itself (whether the rig trusts it yet or not)?"""
     was = plan._trusted, plan._refused
@@ -284,6 +302,8 @@ def add_device(project: Project, line: str) -> Device:
     rest = rest[: place.start()].strip() if place else rest
     if at > len(track["devices"]):
         raise ProjectError(f"{line!r}: {track['name']} has {len(track['devices'])} devices: at={at} is past its end")
+    beats = BEATS.search(rest)
+    rest = BEATS.sub("", rest).strip() if beats else rest
     index = max([ADDED_FROM - 1] + [d["index"] for d in track["devices"]]) + 1
     words = rest.split()
     what = words[0].lower() if words else ""
@@ -318,5 +338,9 @@ def add_device(project: Project, line: str) -> Device:
             "yet (a hosted plug-in, an EQ Eight or a Utility can be added)"
         )
     device["added"] = True
+    if beats:
+        if what not in ("eq", "eq8"):
+            raise ProjectError(f"{line!r}: only an EQ can be for some beats")
+        _some_beats(project, device, line, float(beats[1]), float(beats[2]))
     track["devices"].insert(at, device)
     return device
