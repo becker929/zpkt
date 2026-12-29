@@ -15,13 +15,17 @@ import pytest
 
 from tests import live_watch
 from tests.daw.test_liveset import a_set
+from zpkt import program
 from zpkt.ableton_live import als, config
 from zpkt.daw import cli, plan, runs, substitute
 
 SRC = Path(cli.__file__).parent
 
 # Each command as a person or an agent types it, and what it ends with: 0, or words of what it says.
+# With the program there it answers 0, and without it says what is missing.
+IN_RUST = 0 if program.there() else "make rust"
 COMMANDS: dict[str, list[tuple[list[str], int | str]]] = {
+    "new": [(["song2", "--tempo", "128"], IN_RUST)],
     "import": [(["{set}", "--name", "again", "--to", "{tmp}/again"], 0)],
     "list": [([], 0)],
     "plan": [(["song"], 0), (["song", "--no-substitutes", "--all", "--json"], 0)],

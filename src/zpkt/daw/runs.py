@@ -83,7 +83,9 @@ def find(key: str, file: Path | None = None) -> Project:
         return Project.load(known[key])
     if (Path(key).expanduser() / "project.json").is_file():
         return Project.load(Path(key).expanduser())
-    raise KeyError(f"no project {key!r}; the projects are {', '.join(sorted(known)) or '(none: zpkt daw import SET)'}")
+    raise KeyError(
+        f"no project {key!r}; the projects are {', '.join(sorted(known)) or '(none: zpkt daw new NAME --tempo 128)'}"
+    )
 
 
 def _alive(pid: int) -> bool:

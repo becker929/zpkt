@@ -57,10 +57,11 @@ import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal
 
-from zpkt.daw import parts, turns
+from zpkt.daw import in_rust, parts
 from zpkt.daw.model import AudioClip, Clip, Device, MidiClip, Move, Project, ProjectError, Rack, Track, sha
 
 AS_IS = "as is"
+IN_RUST = re.compile(r"bars=")  # lines that only the program in Rust makes (zpkt.daw.in_rust)
 
 
 def _gain(text: str) -> float:
@@ -351,7 +352,9 @@ def _draw_device(project: Project, device: Device, line: str, field: str, text: 
         why = "the renderer has no rule for it (README, Automation)" if moves else "Live would still play the set's"
         raise ProjectError(f"{line!r}: {why}, and Live does not know of an envelope drawn here")
     if new["events"] and "param" in new:  # an envelope says where a knob is at any time
-        turns.keep(device, [row for row in device.get("knobs", []) if turns.whose(row) != (-1, new["param"])])
+        knobs = [row for row in device.pop("knobs", []) if (row.get("of"), row["param"]) != (None, new["param"])]
+        if knobs:
+            device["knobs"] = knobs
     _note(device, field, bool(new["events"]))
 
 
@@ -417,24 +420,22 @@ def _on_pads(track: Track) -> Iterator[tuple[Device, str, Device]]:
 def change(project: Project, line: str) -> str:
     """Make one edit in the project's data. Answers the line as it is kept: one that makes the same again."""
     line = line.strip()
-    knob = _knob_line(line)
-    track = next((t for t in project.data["tracks"] if knob and t["name"] == knob[0]), None)
-    if knob and track is not None:
-        return turns.turn(project, track, line, *knob[1:])
+    if IN_RUST.match(line) or _is_knob(project, line):
+        project.data, (line,) = in_rust.edited(project.dir, project.data, [line])
+        return line
     _make(project, line)
     return line
 
 
-def _knob_line(line: str) -> tuple[str, str, str] | None:
-    """`<track>/<device>.<knob>=<value>` as the track, `<device>.<knob>` and the value. A device's switch is none."""
-    if line.startswith("+track") or parts.DEVICE.match(line) or ARRANGE.match(line) or DRAW.match(line):
-        return None
-    left, eq, value = line.partition("=")
+def _is_knob(project: Project, line: str) -> bool:
+    """`<track>/<device>.<knob>=<value>`, and not a device's switch?"""
+    if parts.is_part(line) or ARRANGE.match(line) or DRAW.match(line):
+        return False
+    left, eq, _value = line.partition("=")
     track, slash, rest = left.partition("/")
     _device, dot, field = rest.rpartition(".")
-    if not (eq and slash and dot) or field.strip() == "on":
-        return None
-    return track.strip(), rest, value.strip()
+    known = any(one["name"] == track.strip() for one in project.data["tracks"])
+    return bool(eq and slash and dot and known) and field.strip() != "on"
 
 
 def _make(project: Project, line: str) -> None:
@@ -505,6 +506,6 @@ def variants(vary: Sequence[str], variant: Sequence[str]) -> list[tuple[str, lis
             out.append((line, [line]))
     for _label, lines in out:
         for line in lines:
-            if not (ARRANGE.match(line) or parts.is_part(line) or DRAW.match(line)):
+            if not (IN_RUST.match(line) or ARRANGE.match(line) or parts.is_part(line) or DRAW.match(line)):
                 parse(line)
     return out

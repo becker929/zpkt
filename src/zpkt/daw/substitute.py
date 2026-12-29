@@ -25,18 +25,17 @@ changes: a substitute is fitted to Live's device, it is not that device (see the
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import json
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, TypedDict
 
 import numpy as np
 
 from zpkt.daw import turns
-from zpkt.daw.model import PLUGIN_KINDS, Device, Project, ProjectError, sha
+from zpkt.daw.model import Device, Project, ProjectError, sha
 
 FILE = "substitutes.json"
 _B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
@@ -122,30 +121,8 @@ def _device(project: Project, original: Device, row: dict[str, Any], n: int, one
         "state": project.put(state),
         "controller": project.put(controller),
     }
-    turns.keep(made, turns.handed(original, made["index"]))
+    turns.hand_on(original, made)
     return made
-
-
-def plugins_for(project: Project, track: str, original: Device) -> list[Device]:
-    """The plug-ins that stand in for this device of the track, also those side by side in one place. A stand-in whose
-    file is gone is left out, as in the song."""
-
-    def plugins(one: Device) -> Iterator[Device]:
-        if "parallel" in one:
-            for chain in one["parallel"]:
-                for inner in chain:
-                    yield from plugins(inner)
-        elif one["kind"] in PLUGIN_KINDS:
-            yield one
-
-    out: list[Device] = []
-    for row in table(project):
-        if (row["track"], row["tag"], row["index"]) != (track, original["tag"], original["index"]):
-            continue
-        with contextlib.suppress(OSError):
-            made = [_device(project, original, row, n, one) for n, one in enumerate(row["with"])]
-            out.extend(plug for one in made for plug in plugins(one))
-    return out
 
 
 def applied(project: Project, log: Any = print, rows: list[dict[str, Any]] | None = None) -> Project:

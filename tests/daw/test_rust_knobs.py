@@ -151,7 +151,8 @@ def test_a_stand_in_s_knob_is_turned_by_the_name_of_what_it_stands_in_for(made: 
     assert "Drive: 100 %" in song.zpkt("knobs", "one", "Bus/Stand")
 
 
-def test_python_reads_the_song_and_does_not_render_it(made: tuple[Path, Path]) -> None:
+def test_python_reads_the_song_and_does_not_render_it(made: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ZPKT_PROGRAM", PROGRAM)
     song = Song(made[0], "one", made[1])
     song.zpkt("set", "one", "Kick/Toy 1.5.type=hard", "Bus/Stand.Cutoff=1kHz")
     lines = song.project.data["edits"]
@@ -159,7 +160,10 @@ def test_python_reads_the_song_and_does_not_render_it(made: tuple[Path, Path]) -
     assert edits.apply(fresh, lines).data["tracks"] == song.project.data["tracks"]
     with pytest.raises(ProjectError, match="only zpkt in Rust renders those"):
         Render(song.project)
-    with pytest.raises(ProjectError, match="nobody here can open a plug-in"):
+    with pytest.raises(ProjectError, match="it goes from 0 % to 100 %"):
+        edits.apply(fresh, ["Kick/Toy 1.5.Drive=180%"])
+    monkeypatch.setenv("ZPKT_PROGRAM", "/not/there")
+    with pytest.raises(ProjectError, match="needs `zpkt` in Rust"):
         edits.apply(fresh, ["Kick/Toy 1.5.Drive=80%"])
 
 

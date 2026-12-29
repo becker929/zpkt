@@ -818,6 +818,10 @@ def _null(
     from zpkt.daw.render import NeedsLive, Render
 
     stop = end if end is not None else max(want.end_beat(), back.end_beat())
+    # A set doesn't say that a track was made here, where notes without an instrument are silent (plan.source).
+    made = {t["id"] for t in want.data["tracks"] if t.get("added") or t.get("bare")}
+    marked = [{**t, "added": True} if t["id"] in made else t for t in back.data["tracks"]]
+    back = Project(back.dir, {**back.data, "tracks": marked})
 
     def one(name: str) -> dict[str, Any] | None:
         # A render of its own each time: one that stopped for want of Live takes the track it stopped at for silent.

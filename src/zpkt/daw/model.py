@@ -22,6 +22,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 PROJECT = "project.json"
 VERSION = 10  # raise it when an import would read a set differently: older projects are then imported again
 MAIN_ID = -2  # the main track's id. Live gives it none, and a track of the set may well have the id 0
+EMPTY = 32.0  # how many beats of silence a song without any clip is
 PLUGIN_KINDS = ("vst2", "vst3", "au")
 
 
@@ -196,6 +197,7 @@ class Track(TypedDict):
     flags: list[str]  # what the importer could not carry over
     pre: NotRequired[bool]  # of a return: it takes what is sent to it before the sender's fader
     added: NotRequired[bool]  # made in the project (zpkt.daw.parts): the set has no such track
+    bare: NotRequired[bool]  # its instrument was taken off in the project: its notes are silent
     clips_edited: NotRequired[bool]  # its clips are no longer the set's own (edits.arrange)
     moves: NotRequired[dict[str, list[list[Any]]]]  # its fader, balance and switch as the song goes, by name
     drawn: NotRequired[list[str]]  # as a device's
@@ -235,7 +237,7 @@ class Project:
     def load(cls, folder: str | Path) -> Project:
         file = Path(folder) / PROJECT
         if not file.is_file():
-            raise ProjectError(f"{folder} holds no {PROJECT}: make one with `zpkt daw import`")
+            raise ProjectError(f"{folder} holds no {PROJECT}: make one with `zpkt daw new` or `zpkt daw import`")
         return cls(folder, json.loads(file.read_text()))
 
     def save(self) -> Path:
@@ -305,4 +307,7 @@ class Project:
         return out
 
     def end_beat(self) -> float:
-        return max((c["end"] for t in self._tracks for c in t["clips"]), default=0.0)
+        """Where the song ends: behind its last clip, and not before the length that somebody gave it (`beats`). A song
+        with neither is EMPTY long."""
+        ends = [c["end"] for t in self._tracks for c in t["clips"]]
+        return max([float(self.data.get("beats") or 0.0), *ends]) or EMPTY

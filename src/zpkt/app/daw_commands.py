@@ -53,7 +53,7 @@ def the_project(desk: Desk, args: Mapping[str, Any]) -> Project:
         if len(mine) != 1:
             raise BadRequest(
                 f"name the 'project': {len(mine)} projects came from the set {on!r}; "
-                f"the projects are {', '.join(sorted(known)) or '(none: zpkt daw import SET)'}"
+                f"the projects are {', '.join(sorted(known)) or '(none: zpkt daw new NAME --tempo 128)'}"
             )
         key = mine[0]
     try:

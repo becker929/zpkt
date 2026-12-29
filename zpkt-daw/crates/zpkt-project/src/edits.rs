@@ -12,7 +12,7 @@ use zpkt_base::{Error, Project, Result};
 use crate::importer::{order, sort_notes, sorted};
 use crate::py::{self, Num};
 use crate::xml::Tree;
-use crate::{importer, notes, parts, turns};
+use crate::{importer, notes, parts, song, turns};
 use zpkt_base::plan;
 
 pub const AS_IS: &str = "as is";
@@ -700,6 +700,14 @@ fn make(project: &mut Project, line: &str) -> Result<()> {
     if let Some(hit) = DRAW.captures(line) {
         return draw(project, line, &hit["target"], &hit["points"]);
     }
+    if let Some(bars) = line.strip_prefix("bars=") {
+        let Ok(bars) = py::strip(bars).parse() else {
+            return no(line, "write bars=64, or bars=0 for no length of its own");
+        };
+        let beats = if bars == 0 { 0.0 } else { song::beats(bars)? };
+        project.data["beats"] = beats.into();
+        return Ok(());
+    }
     let edit = parse(line)?;
     let Some(at) = named(project, &edit.track) else { return no(line, format!("no track {}", quoted(&edit.track))) };
     let track = &mut project.tracks_mut()[at];
@@ -779,7 +787,7 @@ pub fn variants<V: AsRef<str>, W: AsRef<str>>(vary: &[V], variant: &[W]) -> Resu
         }
     }
     for line in out.iter().flat_map(|(_, lines)| lines) {
-        if !(ARRANGE.is_match(line) || parts::is_part(line) || DRAW.is_match(line)) {
+        if !(line.starts_with("bars=") || ARRANGE.is_match(line) || parts::is_part(line) || DRAW.is_match(line)) {
             parse(line)?;
         }
     }
