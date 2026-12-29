@@ -17,6 +17,8 @@ import soundfile as sf
 from tests.app.test_daw_examples_page import PHONES, raw
 from tests.daw.chat_song import KEY, OpenRouter, a_song
 from zpkt.ableton_live import config
+from zpkt.app.adapters import AppContext
+from zpkt.app.adapters.studio import StudioAdapter
 from zpkt.app.chat_page import ChatMount, ChatPage
 from zpkt.daw import chat, edits, runs
 
@@ -107,6 +109,23 @@ def test_it_is_off_until_you_turn_it_on(app: Any, monkeypatch: pytest.MonkeyPatc
     assert ask(app, "/songs.json") == {"on": False, "songs": [SONG]}
     assert ask(app, "/open", {"song": SONG})["on"] is False
     assert "off" in ask(app, "/say", {"song": SONG, "text": "hats down"}, 409)["error"]
+
+
+def test_the_homepage_leads_to_it_while_it_is_on(app: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    studio = StudioAdapter(AppContext(app.desk.bus, app.desk, app.desk.settings))
+    studio.start()
+    link = f'<a class=chat href="{PAGE}">'.encode()
+    home = raw(app, "GET", "/", {})[1]
+    assert link in home and home.index(link) < home.index(b'<a href="/app/">')  # it comes first
+    assert b'<a id="home" href="/"' in raw(app, "GET", PAGE, {})[1]
+    monkeypatch.setenv("ZPKT_DAW_CHAT", "false")
+    config.rig.cache_clear()
+    assert link not in raw(app, "GET", "/", {})[1]
+    monkeypatch.setenv("ZPKT_DAW_CHAT", "true")
+    config.rig.cache_clear()
+    app.desk.mounts.remove(PAGE)  # the daw adapter does not run
+    assert link not in raw(app, "GET", "/", {})[1]
+    studio.stop()
 
 
 def test_an_edit_that_nobody_hears_says_so(app: Any) -> None:
