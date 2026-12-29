@@ -121,12 +121,14 @@ def tests() -> tuple[np.ndarray, list[tuple[str, int, int]]]:
     return np.concatenate(parts), where
 
 
-def record(which: list[tuple[int, int]]) -> None:
+def record(which: list[tuple[int, int]], turned: dict[int, float] | None = None, mark: str = "") -> None:
+    """`turned`: settings of the part to turn first, as numbers of stage A's."""
     x, _where = tests()
     for k, stage in which:
         split = {(2, 0): 1.0, (7, 0): 1.0, (2, cf.B): 0.0, (7, cf.B): 0.0}.get((k, stage))
         bench = cf.alone(k, stage)
         bench.turn({cf.LEVEL + stage: 0.25, cf.POST + stage: 0.0, **({6: split} if split is not None else {})})
+        bench.turn({knob + stage: value for knob, value in (turned or {}).items()})
         song = np.load(FOLDER / f"{k}.in.npy")[0].astype(np.float64)
         rows = parameters(k)
         song *= 10 ** ((48 * rows[cf.IN] - 24) / 20)
@@ -136,9 +138,10 @@ def record(which: list[tuple[int, int]]) -> None:
         excerpt = song[start : start + size]
         fed = np.r_[x, excerpt]
         y = bench.raw(np.r_[fed, np.zeros(LATE)])[0][LATE:] * LOUDER
-        np.savez(FOLDER / f"part-{name_of(k, stage)}.npz", x=fed, y=y, balance=rows[5])
+        np.savez(FOLDER / f"part-{name_of(k, stage)}{mark}.npz", x=fed, y=y, balance=rows[5])
         bench.close()
-        print(f"{name_of(k, stage)}: in {np.abs(excerpt).max():.2f}, out {np.abs(y[len(x) :]).max():.3f} most in the song")
+        if not mark:
+            print(f"{name_of(k, stage)}: in {np.abs(excerpt).max():.2f}, out {np.abs(y[len(x) :]).max():.3f} most in the song")
 
 
 def parameters(k: int) -> dict[int, float]:
@@ -159,6 +162,7 @@ def name_of(k: int, stage: int) -> str:
 class Data:
     def __init__(self, name: str) -> None:
         self.name, name = name, name.split(".")[0]
+        part = name.split("_")[0]
         held = np.load(FOLDER / f"part-{name}.npz")
         self.x, self.y = held["x"], held["y"][: len(held["x"])]
         self.where = [*tests()[1]]
@@ -166,11 +170,11 @@ class Data:
         self.fast = up(self.x)
         # Where the sound goes two ways and only one of them has this part, the other way hands its sound on, and the
         # 12 dB that were given back above made that louder too. Take it out, and give the part what it gets.
-        if name[:-1] in ("2", "7"):
-            low, high = (low2(20000.0), cut2(20000.0)) if name[-1] == "A" else (cut2(20.0), low2(20.0))
+        if part[:-1] in ("2", "7"):
+            low, high = (low2(20000.0), cut2(20000.0)) if part[-1] == "A" else (cut2(20.0), low2(20.0))
             self.y = self.y - LOUDER * down(through(self.fast, high, high))
             self.fast = through(self.fast, low, low)
-        if name == "4B":
+        if part == "4B":
             balance = float(held["balance"])
             self.y = (self.y - LOUDER * (1 - balance) * down(self.fast)) / balance
         self.weight = np.zeros(len(self.x))
@@ -251,8 +255,35 @@ SATS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
 }  # fmt: skip
 
 
+def laws(name: str) -> None:
+    """How a part's numbers go with its drive: from the song's drive down to 0 and up to 1, each from the last one's."""
+    k, stage = int(name[:-1]), cf.B * (name[-1] == "B")
+    at = parameters(k)[cf.DRIVE + stage]
+    ways: dict[str, tuple[str, Model, list[float]]] = {
+        "0A": ("rectifier", rectifier, [1.0694, 0.37592, 1 - 2 * at, 20.18]),
+        "1A": ("coil", lambda p, x: coil_run(x, p), [1.6213, 1.8713e5, 1.8393]),
+        "2B": ("sine", lambda p, x: through(sine(p[:2], through(x, cut1(abs(p[2])))), cut1(abs(p[3]))), [0.2073, 27.3, 3.0, 1.0]),
+    }  # fmt: skip
+    kind, model, first = ways[name]
+    grid = np.round(np.arange(0, 1.01, 0.1), 2)
+    for side in (grid[grid <= at][::-1], grid[grid > at]):
+        p, last = list(first), at
+        for drive in side:
+            if kind == "rectifier":
+                p[2] += 2 * (last - drive)
+            if kind == "sine":
+                p[1] *= float(np.exp(5.18 * (drive - last)))
+            record([(k, stage)], {cf.DRIVE: float(drive)}, f"_{round(drive * 10)}")
+            data = Data(f"{name}_{round(drive * 10)}")
+            if kind == "sine":
+                data.only("0.03", *(["0.1"] if p[1] < 30 else []), *(["0.3"] if p[1] < 10 else []))
+            p, last = [float(v) for v in fit(data, f"{kind} at drive {drive}", model, p, 25)], drive
+
+
 def main() -> None:
     what, names = sys.argv[1], sys.argv[2:]
+    if what == "laws":
+        return laws(names[0])
     if what == "record":
         return record([(int(name[:-1]), cf.B * (name[-1] == "B")) for name in names])
     for name in names:
