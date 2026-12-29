@@ -15,6 +15,7 @@ from unittest import mock
 from zpkt.daw import cli
 
 FILE = Path(__file__).parents[2] / "zpkt-daw/crates/zpkt-project/src/commands.json"
+HOW = "run `python -m tests.daw.rust_commands` with Python 3.13"
 DOES = {"_StoreAction": "store", "_StoreTrueAction": "yes", "_AppendAction": "append", "_HelpAction": "help"}
 
 

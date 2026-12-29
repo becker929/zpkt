@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -34,11 +35,24 @@ def rust() -> Iterator[Rust]:
     made.close()
 
 
+# The argparse of 3.12 reads some lines in another way ("--" after an option), and lays its help out by itself.
+newest = pytest.mark.skipif(sys.version_info[:2] != (3, 13), reason="the parser is the one of Python 3.13")
+
+
 def test_the_table_of_commands_is_pythons() -> None:
-    assert rust_commands.FILE.read_text() == rust_commands.text(), "run `python -m tests.daw.rust_commands`"
+    def told(text: str) -> list[Any]:
+        return [{k: v for k, v in row.items() if k != "help"} for row in json.loads(text)["commands"]]
+
+    assert told(rust_commands.FILE.read_text()) == told(rust_commands.text()), rust_commands.HOW
+
+
+@newest
+def test_the_help_is_pythons() -> None:
+    assert rust_commands.FILE.read_text() == rust_commands.text(), rust_commands.HOW
 
 
 @built
+@newest
 @pytest.mark.parametrize("first", [0, 1000])
 def test_a_command_line_is_read_the_same(rust: Rust, first: int) -> None:
     assert fuzz_rust_args.differences(rust, first, first + 400) == []
@@ -48,6 +62,12 @@ def test_a_command_line_is_read_the_same(rust: Rust, first: int) -> None:
 @pytest.mark.parametrize("seed", range(8))
 def test_a_session_of_commands_is_the_same(seed: int) -> None:
     assert fuzz_rust_commands.differences(seed, lines=10) == []
+
+
+@built
+@pytest.mark.parametrize("seed", range(2))
+def test_a_damaged_file_is_refused_and_stays(seed: int) -> None:
+    assert fuzz_rust_commands.damaged(seed, times=4) == []
 
 
 @built
