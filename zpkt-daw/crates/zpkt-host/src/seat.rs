@@ -203,7 +203,10 @@ fn next_block(frame: usize) -> usize {
 }
 
 /// The frames where `apart` is true, the first and the last.
-fn first_and_last(frames: impl DoubleEndedIterator<Item = usize> + Clone, apart: impl Fn(usize) -> bool) -> Option<(usize, usize)> {
+fn first_and_last(
+    frames: impl DoubleEndedIterator<Item = usize> + Clone,
+    apart: impl Fn(usize) -> bool,
+) -> Option<(usize, usize)> {
     let first = frames.clone().find(|at| apart(*at))?;
     Some((first, frames.rev().find(|at| apart(*at)).unwrap_or(first)))
 }
@@ -516,8 +519,7 @@ impl Seat {
         let own = self.play_own(song, song.total())?;
         let Some(apart) = apart_db(piece(&own), song.old.whole()) else { return Ok(Map::new()) };
         let how = compared(piece(&own), song.old.whole(), song.rate);
-        let mut found =
-            did(json!({"apart_db": how.apart_db, "worst_s": how.worst_s, "worst_db": how.worst_db}));
+        let mut found = did(json!({"apart_db": how.apart_db, "worst_s": how.worst_s, "worst_db": how.worst_db}));
         let mut rounding = -400.0;
         if song.shape.fed {
             let (by, at) = self.of_nothing(song, &own)?;
@@ -691,7 +693,10 @@ impl Seat {
         let apart = |begin: usize, end: usize| -> Option<usize> {
             let (tried, held) = (song.trial.part(begin, end), song.input.part(begin, end));
             let sides = tried.iter().zip(&held);
-            sides.filter_map(|(a, b)| a.iter().zip(*b).position(|(a, b)| (a - b).abs() > least)).min().map(|k| begin + k)
+            sides
+                .filter_map(|(a, b)| a.iter().zip(*b).position(|(a, b)| (a - b).abs() > least))
+                .min()
+                .map(|k| begin + k)
         };
         let mut found = Vec::new();
         if song.shape.fed {
@@ -929,7 +934,8 @@ impl Seat {
     /// Wait until copy `k` has come to `frame`.
     fn wait_for(&mut self, song: &Song, k: usize, frame: usize) -> Tried<()> {
         let (mut seen, mut since) = (-1, Instant::now());
-        let stuck = |how: &str, seen: i64| Err(Trouble::Stuck(format!("a copy of {} {how} at frame {seen}", self.name)));
+        let stuck =
+            |how: &str, seen: i64| Err(Trouble::Stuck(format!("a copy of {} {how} at frame {seen}", self.name)));
         loop {
             let at = song.at.get(k);
             if at >= frame as i64 {
@@ -1061,7 +1067,8 @@ impl Seat {
         };
         self.stop(song, &[on])?;
         pieces.push(Taken { by: on, into: into(song, on), begin: since, end: stop });
-        let back = if song.done && self.fx.is_instrument { self.look_back(song, song.new[0], high) } else { Map::new() };
+        let back =
+            if song.done && self.fx.is_instrument { self.look_back(song, song.new[0], high) } else { Map::new() };
         self.settle(song, &pieces, low, stop, false);
         if let Some(own) = own {
             self.prove(song, &own);
@@ -1210,8 +1217,11 @@ impl Seat {
     /// its last bit.
     fn settle(&mut self, song: &mut Song, pieces: &[Taken], low: usize, stop: usize, anew: bool) {
         let limit = TRIM_DB.min(self.join_db());
-        let (begin, end) =
-            if song.done && !anew { news(song.old, song.new, song.seam, pieces, low, stop, limit) } else { (low, stop) };
+        let (begin, end) = if song.done && !anew {
+            news(song.old, song.new, song.seam, pieces, low, stop, limit)
+        } else {
+            (low, stop)
+        };
         for taken in pieces {
             let (a, b) = (taken.begin.max(begin), taken.end.min(end));
             if a < b {
@@ -1310,4 +1320,3 @@ fn wait_end(pid: i32) {
     // SAFETY: as above.
     unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
 }
-

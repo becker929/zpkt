@@ -322,7 +322,7 @@ impl Fork {
             span(fx, song, out, at, stop, &self.events, &self.changes)?;
             at = stop;
             song.at.set(k, at as i64);
-            let marked = at % song.grid == 0 && at < song.total() && !(trial && leave.is_none());
+            let marked = at.is_multiple_of(song.grid) && at < song.total() && !(trial && leave.is_none());
             if (leave == Some(at) || marked) && self.leave_mark(song, at)? {
                 return Ok(false);
             }
