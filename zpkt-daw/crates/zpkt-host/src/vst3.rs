@@ -167,12 +167,16 @@ unsafe impl Send for Vst3 {}
 impl Vst3 {
     /// The plug-in called `name` in a bundle, or its first.
     pub fn open(bundle: &Path, rate: u32, block: usize, name: &str) -> Result<Vst3> {
+        Vst3::open_for(com::host(), bundle, rate, block, name)
+    }
+
+    /// The same, with another host object to talk to.
+    pub(crate) fn open_for(host: Held<()>, bundle: &Path, rate: u32, block: usize, name: &str) -> Result<Vst3> {
         let factory = system::vst3_factory(bundle)?;
         let found = classes(factory);
         let Some((name, cid)) = found.iter().find(|class| class.0 == name).or(found.first()).cloned() else {
             return no(format!("{} holds no audio plug-in", bundle.display()));
         };
-        let host = com::host();
         let mut component: *mut c_void = ptr::null_mut();
         let got = call!(
             factory, 6, (*const Iid, *const Iid, *mut *mut c_void) -> i32,
@@ -264,6 +268,13 @@ impl Vst3 {
         let mut stream = com::stream(Vec::new());
         call!(self.component, 13, (*mut c_void) -> i32, stream.at());
         std::mem::take(&mut stream.body().data)
+    }
+
+    /// Its controller, for its knobs (`knobs`): the component itself where that is both halves, else one that is made now.
+    /// Answers whether it was made, and has to be connected and told the state.
+    pub(crate) fn controls(&mut self) -> Result<(*mut c_void, *mut c_void, bool)> {
+        self.normalized(0, 0.0)?;
+        Ok((self.controller, self.component, self.own_controller))
     }
 
     pub fn latency(&self) -> usize {
@@ -396,7 +407,7 @@ impl Vst3 {
 }
 
 /// A plug-in's object as another interface, or null.
-fn asked(of: *mut c_void, wants: &Iid) -> *mut c_void {
+pub(crate) fn asked(of: *mut c_void, wants: &Iid) -> *mut c_void {
     let mut found: *mut c_void = ptr::null_mut();
     let got = call!(of, 0, (*const Iid, *mut *mut c_void) -> i32, ptr::from_ref(wants), &raw mut found);
     if got == OK { found } else { ptr::null_mut() }

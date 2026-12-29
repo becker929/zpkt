@@ -1,0 +1,206 @@
+//! The knobs of a song's plug-ins, by name.
+//!
+//! Only a plug-in can say what its knobs are called and show. Who can open one hands that in (`read_by`); this crate opens
+//! none. What it said is kept, so a list is there at once the next time, with the plug-in closed.
+
+use std::path::Path;
+use std::sync::OnceLock;
+
+use zpkt_base::plan::rack_devices;
+use zpkt_base::project::{PLUGIN_KINDS, get, list, number, text};
+use zpkt_base::scale::Scale;
+use zpkt_base::{Error, Result, Value};
+
+type Reader = Box<dyn Fn(&Value, &Path) -> Result<Value> + Send + Sync>;
+
+static READER: OnceLock<Reader> = OnceLock::new();
+
+/// Say who reads the knobs of a device, given it and the folder of the song's blobs.
+pub fn read_by(reader: impl Fn(&Value, &Path) -> Result<Value> + Send + Sync + 'static) {
+    let _ = READER.set(Box::new(reader));
+}
+
+/// One knob of a plug-in, as the song's saved state has it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Knob {
+    /// The plug-in's own number for it.
+    pub param: i64,
+    pub name: String,
+    /// Which part of the plug-in it is on, where the plug-in says so.
+    pub group: String,
+    /// Where it stands, from 0 to 1.
+    pub value: f64,
+    pub shows: String,
+    pub scale: Scale,
+}
+
+impl Knob {
+    /// Its name, and its part of the plug-in.
+    pub fn called(&self) -> String {
+        if self.group.is_empty() { self.name.clone() } else { format!("{} ({})", self.name, self.group) }
+    }
+}
+
+/// Every knob of a plug-in.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Knobs {
+    /// The plug-in's name.
+    pub of: String,
+    pub all: Vec<Knob>,
+    /// So many more parameters are not for people.
+    pub less: usize,
+}
+
+/// Ask for a device's knobs.
+pub fn of(device: &Value, blobs: &Path) -> Result<Knobs> {
+    let name = text(device, "name");
+    if text(device, "kind") == "au" {
+        return Err(Error(format!("{name} is an Audio Unit, and zpkt opens only VST2 and VST3 plug-ins")));
+    }
+    if !is_plugin(device) {
+        return Err(Error(format!("{name} is no plug-in, so it has no knobs here")));
+    }
+    let reader = READER.get().ok_or_else(|| Error("nobody here can open a plug-in to read its knobs".into()))?;
+    Ok(read(name, &reader(device, blobs)?))
+}
+
+fn read(name: &str, held: &Value) -> Knobs {
+    let one = |row: &Value| Knob {
+        param: get(row, "param").as_i64().unwrap_or(-1),
+        name: text(row, "name").to_owned(),
+        group: text(row, "group").to_owned(),
+        value: number(row, "value"),
+        shows: text(row, "shows").to_owned(),
+        scale: Scale::from_json(get(row, "scale")),
+    };
+    let less = get(held, "less").as_u64().unwrap_or_default() as usize;
+    Knobs { of: name.to_owned(), all: list(held, "knobs").iter().map(one).collect(), less }
+}
+
+/// Words as they are compared: letters and digits, small.
+fn words(text: &str) -> Vec<String> {
+    let split = text.split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty());
+    split.map(str::to_lowercase).collect()
+}
+
+impl Knobs {
+    pub fn by_number(&self, param: i64) -> Option<&Knob> {
+        self.all.iter().find(|knob| knob.param == param)
+    }
+
+    /// The knob that these words name: by all of its name, with or without its part, or by words that no other knob has.
+    /// `param12` is the knob with that number.
+    pub fn find(&self, said: &str) -> Result<&Knob> {
+        if let Some(param) = param_of(said) {
+            return self.by_number(param).ok_or_else(|| Error(format!("{} has no knob {said}", self.of)));
+        }
+        let wanted = words(said);
+        let is = |of: &dyn Fn(&Knob) -> String| -> Vec<&Knob> {
+            self.all.iter().filter(|knob| words(&of(knob)) == wanted).collect()
+        };
+        let whole = |knob: &Knob| format!("{} {}", knob.group, knob.name);
+        // "Mix -" and "Mix +" have the same words.
+        let to_the_letter: Vec<&Knob> = self.all.iter().filter(|knob| knob.name == said.trim()).collect();
+        for found in [to_the_letter, is(&|knob| knob.name.clone()), is(&whole), is(&Knob::called)] {
+            match found[..] {
+                [] => {}
+                [one] => return Ok(one),
+                _ => return Err(self.which(said, &found)),
+            }
+        }
+        if wanted.is_empty() {
+            return Err(Error(format!("{said:?} names no knob")));
+        }
+        let near = self.like(said);
+        match near[..] {
+            [] => Err(Error(format!("{} has no knob {said:?}{}", self.of, self.some()))),
+            [one] => Ok(one),
+            _ => Err(self.which(said, &near)),
+        }
+    }
+
+    /// Every knob that has all of these words, or the beginnings of them.
+    pub fn like(&self, said: &str) -> Vec<&Knob> {
+        let wanted = words(said);
+        let has = |knob: &&Knob| {
+            let its = words(&format!("{} {}", knob.group, knob.name));
+            wanted.iter().all(|word| its.iter().any(|its| its.starts_with(word)))
+        };
+        self.all.iter().filter(has).collect()
+    }
+
+    fn which(&self, said: &str, some: &[&Knob]) -> Error {
+        let same = some.windows(2).all(|two| two[0].called() == two[1].called());
+        let named = |knob: &&Knob| {
+            if same { format!("param{} ({})", knob.param, knob.called()) } else { knob.called() }
+        };
+        let shown: Vec<String> = some.iter().take(8).map(named).collect();
+        let more = if some.len() > 8 { format!(" and {} more", some.len() - 8) } else { String::new() };
+        Error(format!("{} has {} knobs for {said:?}: {}{more}", self.of, some.len(), shown.join(", ")))
+    }
+
+    fn some(&self) -> String {
+        let names: Vec<String> = self.all.iter().take(12).map(Knob::called).collect();
+        let more = if self.all.len() > 12 { ", ..." } else { "" };
+        if names.is_empty() { ": it names none".into() } else { format!(". It has {}{more}", names.join(", ")) }
+    }
+}
+
+/// `param12` as 12.
+pub fn param_of(field: &str) -> Option<i64> {
+    let digits = field.trim().strip_prefix("param")?;
+    (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())).then(|| digits.parse().ok()).flatten()
+}
+
+pub fn is_plugin(device: &Value) -> bool {
+    PLUGIN_KINDS.contains(&text(device, "kind"))
+}
+
+/// A track's plug-ins, also those on the pads of its Drum Racks.
+pub fn plugins(track: &Value) -> Vec<&Value> {
+    let all = list(track, "devices").iter();
+    all.flat_map(|device| std::iter::once(device).chain(rack_devices(get(device, "rack"))))
+        .filter(|device| is_plugin(device))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn some() -> Knobs {
+        let row =
+            |param: i64, group: &str, name: &str| json!({"param": param, "group": group, "name": name, "value": 0.5});
+        read(
+            "toy",
+            &json!({"less": 2, "knobs": [
+                row(0, "", "Drive"), row(1, "Osc A", "Level"), row(2, "Osc B", "Level"), row(3, "Filter 1", "Freq"),
+                row(4, "", "Drive Mix"), row(5, "", "Mix +"), row(6, "", "Mix -"), row(7, "", "Out"), row(8, "", "Out"),
+            ]}),
+        )
+    }
+
+    #[test]
+    fn a_knob_is_named_by_words_that_only_it_has() {
+        let knobs = some();
+        for (said, param) in [
+            ("drive", 0),
+            ("Drive Mix", 4),
+            ("osc a level", 1),
+            ("Level (Osc B)", 2),
+            ("filter freq", 3),
+            ("Mix -", 6),
+            ("param8", 8),
+            ("frequ", -1),
+        ] {
+            let found = knobs.find(said);
+            assert_eq!(found.map_or(-1, |knob| knob.param), param, "{said}");
+        }
+        let said = |words: &str| knobs.find(words).unwrap_err().0;
+        assert_eq!(said("level"), "toy has 2 knobs for \"level\": Level (Osc A), Level (Osc B)");
+        assert_eq!(said("out"), "toy has 2 knobs for \"out\": param7 (Out), param8 (Out)");
+        assert!(said("cutoff").starts_with("toy has no knob \"cutoff\". It has Drive, Level (Osc A)"));
+        assert_eq!(said("param9"), "toy has no knob param9");
+    }
+}
