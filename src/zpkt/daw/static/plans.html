@@ -71,7 +71,7 @@ function numbers(e) {
   return out;
 }
 const WAY = { level: ["quieter", "louder"], send: ["less", "more"], eq: ["cut", "boost"] };
-const say = (e, n) => ["by", "db"].includes(n.field) && WAY[e.do] ? `${+Math.abs(n.value).toFixed(2)} dB ${WAY[e.do][+(n.value > 0)]}` : `${+n.value.toFixed(2)} ${n.unit}`.trim();
+const say = (e, n) => ["by", "db"].includes(n.field) && WAY[e.do] ? `${+Math.abs(n.value).toFixed(2)} dB ${WAY[e.do][+(n.value > 0)]}` : `${+n.value.toFixed(2)} ${n.unit}`.trim().replace(" %", "%");
 function tapped(k, i, field, to) {  // the number changes at once, and the app says the step's words anew
   const s = S.steps[k], edits = s.edits.map((e, n) => n === i ? { ...e, [field]: to } : e), turn = ++S.turn;
   S.steps[k] = { ...s, edits }; draw(); sound();
@@ -171,6 +171,7 @@ $("play").onclick = () => Hear.playing ? Hear.stop() : hear("plan");
 function show(got) {
   const plan = got.plan;
   Hear.stop();
+  clearTimeout(S.waits); S.sounds++; delete $("hear").dataset.ready;  // no sound of the last one comes up now
   Object.assign(S, { plan, open: null, wrong: false, any: got.done > 0, steps: plan ? plan.steps : [], heard: new Set() });
   $("left").textContent = plan ? `${got.done + 1} of ${got.of}` : "";
   $("one").hidden = $("do").hidden = $("later").hidden = !plan; $("none").hidden = !!plan;
