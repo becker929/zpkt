@@ -227,6 +227,19 @@ def test_an_instrument_whose_voices_remember_always_plays_to_the_end(
         assert fx.last["to"] == SONG_S * RATE
 
 
+def test_a_long_note_is_struck_once_however_often_the_song_is_edited(
+    instrument: Path, tmp_path: Path, keep: Keep
+) -> None:
+    device = toy.device(instrument, tmp_path)
+    fx = keep(device)
+    notes: list[host.Note] = [[36, 1, 70, 100], [60, 20, 1, 100], [62, 40, 1, 100], [64, 56, 1, 100]]  # beats
+    assert apart(fx, device, tmp_path, None, notes) < -90
+    while len(notes) > 1:  # one short note fewer each time: at 10, 20 and 28 s, from a mark that the last edit left
+        del notes[1]
+        assert apart(fx, device, tmp_path, None, notes) < -90
+        assert fx.last["how"] == "from marks"
+
+
 def test_a_note_across_the_place_where_it_starts_is_begun_or_ended() -> None:
     on, off = bytes([0x90, 60, 100]), bytes([0x80, 60, 64])
     other = bytes([0x90, 64, 90])
