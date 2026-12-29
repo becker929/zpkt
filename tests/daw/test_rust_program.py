@@ -43,3 +43,21 @@ def test_what_is_still_python_says_so_when_python_is_off(tmp_path: Path) -> None
     assert (known.returncode, known.stdout) == (0, "no projects yet: zpkt daw import SET\n")
     still = subprocess.run([PROGRAM, "daw", "speed"], env=env, capture_output=True, text=True)
     assert still.returncode == 1 and "still done in Python" in still.stderr
+
+
+def test_a_rack_says_that_its_pads_hold_plug_ins_open(tmp_path: Path) -> None:
+    """What open plug-ins make is only close, so it is made again to prove the song. A Drum Rack said nothing of those
+    in its pads, and passed for exact."""
+    from tests.daw import songs, toy
+
+    both = [tmp_path / "effect", tmp_path / "synth"]
+    for folder in both:
+        folder.mkdir()
+    song = songs.song(tmp_path / "song", 4, toys=(toy.build(both[0]), toy.build(both[1], instrument=True)))
+    env = {**os.environ, "ZPKT_DATA_DIR": str(tmp_path / "data"), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off", "ZPKT_DAW_KEEP": "on"}  # fmt: skip
+    try:
+        ran = subprocess.run([PROGRAM, "daw", "render", str(song.dir)], env=env, capture_output=True, text=True)
+    finally:
+        subprocess.run([PROGRAM, "daw", "keep", "--stop"], env=env, capture_output=True)
+    rack = next(line for line in ran.stdout.splitlines() if "the slowest, Drums" in line)
+    assert "kept open, rendered: toy" in rack

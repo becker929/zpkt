@@ -106,7 +106,13 @@ fn between(x: f64, n: usize, xs: impl Fn(usize) -> f64, ys: impl Fn(usize) -> f6
     if at == n - 1 || xs(at) == x {
         return ys(at);
     }
-    (ys(at + 1) - ys(at)) / (xs(at + 1) - xs(at)) * (x - xs(at)) + ys(at)
+    along((ys(at + 1) - ys(at)) / (xs(at + 1) - xs(at)), x - xs(at), ys(at))
+}
+
+/// `slope * far + from`, rounded as `np.interp` rounds it: once in the numpy that is made for Apple's processors (its
+/// machine code has `fmadd` there), and twice elsewhere.
+pub fn along(slope: f64, far: f64, from: f64) -> f64 {
+    if cfg!(target_arch = "aarch64") { slope.mul_add(far, from) } else { slope * far + from }
 }
 
 fn fader_way(gain: f64) -> f64 {
