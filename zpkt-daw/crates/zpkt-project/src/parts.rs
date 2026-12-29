@@ -29,6 +29,8 @@ const FADE_S: f64 = 0.02;
 const ADDED_FROM: i64 = 5000;
 const BANDS: [(&str, i64); 8] =
     [("hp48", 0), ("hp", 1), ("ls", 2), ("bell", 3), ("notch", 4), ("hs", 5), ("lp", 6), ("lp48", 7)];
+/// Live's Analog Clip, Soft Sine and Digital Clip.
+const CURVES: [(&str, i64); 3] = [("analog", 0), ("soft", 1), ("hard", 5)];
 const COMP_KEY: &str = "SideChain/RoutedInput/Routable/Target";
 /// The devices that come with the package, Live 12's.
 const MODELS: &str = include_str!("../../../../src/zpkt/daw/static/devices.xml");
@@ -155,7 +157,7 @@ pub fn add_track(project: &mut Project, line: &str) -> Result<()> {
 pub fn model(project: &Project, tag: &str) -> Result<Tree> {
     for device in project.tracks().iter().flat_map(|track| list(track, "devices")) {
         if text(device, "tag") == tag
-            && !get(device, "native").is_null()
+            && (!get(device, "native").is_null() || tag == "Saturator") // that one is played by a stand-in
             && !yes(device, "automated")
             && let Ok(tree) = project.blob(text(device, "xml")).and_then(|xml| Tree::parse(&xml))
         {
@@ -219,6 +221,20 @@ pub fn write(tree: &mut Tree, settings: &Value) -> Result<()> {
         }
         if tree.root().find(COMP_KEY).is_some() {
             native::put(tree, COMP_KEY, &"AudioIn/None".into())?;
+        }
+        return Ok(());
+    }
+    if tree.root().tag() == "Saturator" {
+        for (path, key) in [("Type", "type"), ("PreDrive", "drive"), ("PostDrive", "out"), ("DryWet", "wet")] {
+            native::put(tree, path, &settings[key])?;
+        }
+        native::put(tree, "Oversampling", &true.into())?;
+        // A switch once, and a choice of three since.
+        let clip = tree.root().find("PostClip/Manual").and_then(|clip| clip.get("Value"));
+        let none: Value = if matches!(clip, Some("true" | "false")) { false.into() } else { 0.into() };
+        native::put(tree, "PostClip", &none)?;
+        for path in ["ColorOn", "PreDcFilter"] {
+            native::put(tree, path, &false.into())?;
         }
         return Ok(());
     }
@@ -336,6 +352,38 @@ fn comp(line: &str, words: &[&str]) -> Result<Value> {
     Ok(settings)
 }
 
+fn drive(line: &str, words: &[&str]) -> Result<Value> {
+    let mut settings = json!({"device": "Saturator", "type": 1, "drive": 0.0, "out": 0.0, "wet": 1.0});
+    for word in words {
+        let (key, value) = word.split_once('=').unwrap_or(("", ""));
+        let mut set = || -> Said {
+            settings[key] = match key {
+                "drive" | "out" => {
+                    let level = py::strip(value).to_lowercase();
+                    let Ok(level) = py::finite(level.strip_suffix("db").unwrap_or(&level)) else { return Ok(None) };
+                    let (what, high) = if key == "drive" { ("the drive", 36.0) } else { ("the output", 0.0) };
+                    within(line, what, level, -36.0, high)?
+                }
+                "wet" => {
+                    let Ok(read) = py::finite(value) else { return Ok(None) };
+                    within(line, "the wet", read, 0.0, 1.0)?
+                }
+                "type" => match CURVES.iter().find(|(name, _)| *name == value) {
+                    Some((_, curve)) => (*curve).into(),
+                    None => return Ok(None),
+                },
+                _ => return Ok(None),
+            };
+            Ok(Some(()))
+        };
+        if set()?.is_none() {
+            let why = "is not a setting of a Saturator here: drive=9dB type=soft (or analog, hard) out=-6dB wet=0.5";
+            return no(line, format!("{} {why}", quoted(word)));
+        }
+    }
+    Ok(settings)
+}
+
 fn eq(line: &str, words: &[&str]) -> Result<Value> {
     let mut settings = json!({
         "device": "Eq8", "channels": 0, "scale": 1.0, "gain_db": 0.0, "adaptive": false, "factor": 1.12,
@@ -414,7 +462,7 @@ fn some_beats(project: &Project, device: &mut Value, line: &str, begin: f64, end
 /// `TRACK/+device ...`: the new device, put into the track's chain.
 pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
     let Some(hit) = DEVICE.captures(line) else {
-        return no(line, "write <track>/+device from=<track>/<device>, or utility ..., eq ... or comp ...");
+        return no(line, "write <track>/+device from=<track>/<device>, or utility ..., eq ..., comp ... or drive ...");
     };
     let owner = named(project, line, py::strip(&hit["track"]))?;
     let track = &project.tracks()[owner];
@@ -448,10 +496,11 @@ pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
         let mut tree = Tree::parse(&project.blob(text(original, "xml"))?)?;
         native::put(&mut tree, "On", &yes(original, "on").into())?;
         tree
-    } else if matches!(what.as_str(), "utility" | "eq" | "eq8" | "comp") {
+    } else if matches!(what.as_str(), "utility" | "eq" | "eq8" | "comp" | "drive") {
         let settings = match what.as_str() {
             "utility" => utility(line, &words[1..])?,
             "comp" => comp(line, &words[1..])?,
+            "drive" => drive(line, &words[1..])?,
             _ => eq(line, &words[1..])?,
         };
         let mut tree = model(project, text(&settings, "device"))?;
@@ -460,13 +509,13 @@ pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
             tree.set(at, "Value", "");
         }
         let got = native::read(tree.root());
-        if !got.as_ref().is_some_and(|got| py::same(got, &settings)) {
+        if what != "drive" && !got.as_ref().is_some_and(|got| py::same(got, &settings)) {
             let got = got.unwrap_or_default();
             return no(line, format!("the device's XML does not read back as it was written: {got}"));
         }
         tree
     } else {
-        return no(line, "write from=<track>/<device>, or utility ..., eq ... or comp ...");
+        return no(line, "write from=<track>/<device>, or utility ..., eq ..., comp ... or drive ...");
     };
     let before: Vec<&str> =
         devices[..at].iter().filter(|d| text(d, "kind") != "pass").map(|d| text(d, "role")).collect();
@@ -480,11 +529,11 @@ pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
         return no(line, format!("{name} has no instrument in front of that place: no sound to work on"));
     }
     let mut device = importer::device(project, tree.root(), index, &Automated::new())?;
-    if !plan::hosted(&device) {
+    if what != "drive" && !plan::hosted(&device) {
         let (name, tag) = (text(&device, "name"), text(&device, "tag"));
         let why = format!(
             "{name} ({tag}) is a device only Live can run: the renderer cannot add it yet (a hosted plug-in, an EQ \
-             Eight, a Utility or a Compressor can be added)"
+             Eight, a Utility, a Compressor or a Saturator can be added)"
         );
         return no(line, why);
     }

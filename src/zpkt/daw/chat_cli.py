@@ -81,7 +81,7 @@ class Talk:
 
     def tell(self, what: str, row: chat.Row) -> None:
         if what == "edits":
-            _say("\n".join(row["changed"]))
+            _say(row["short"].get("changed") or "\n".join(row["changed"]))
             for doubt in row["doubts"]:
                 _say(f"LOOK AT THIS: {doubt['edit']}\n  {doubt['why']}. Undo takes it back")
         elif what == "starting":
@@ -90,7 +90,9 @@ class Talk:
             self._version(row)
         elif what == "playing":
             if row["silent"]:
-                _say(f"NOT HEARD: {row['silent']}")
+                _say(f"NOT HEARD: {row['short'].get('silent') or row['silent']}")
+            if row["missing"]:
+                _say(row["short"].get("missing") or "; ".join(row["missing"]))
             if self.player.play(row["after"]):
                 _say(f"  {_bars(row)} play{'' if row['before'] else '. There is no sound of the song before'}")
                 return

@@ -7,6 +7,7 @@
     Lead/+device eq hp=80 bell=1000,-3,2       an EQ Eight: hp, hp48, ls, bell, notch, hs, lp, lp48 = Hz[,dB[,Q]]
     Lead/+device eq bell=300,-4 beats=128-192  the same, heard in these beats only
     Lead/+device comp threshold=-18dB ratio=4  a Compressor: also attack=10 release=80 (ms) knee=6 gain=3dB wet=0.5 peak=on
+    Lead/+device drive drive=9dB out=-6dB      a Saturator: also type=soft (or analog, hard: a clipper) wet=0.5. Only Rust plays it
     Lead/+device ... at=0                      at a place in the chain (0 is the top) instead of its end
 
 `after=` works as in Live: the new track joins the group of the track it stands behind. `out=` names the track it
@@ -38,6 +39,7 @@ FADE_S = 0.02  # an EQ for some beats comes and goes in this time, so that nothi
 ADDED_FROM = 5000  # the first number of a device made here: no chain of a set is that long
 BANDS = {"hp48": 0, "hp": 1, "ls": 2, "bell": 3, "notch": 4, "hs": 5, "lp": 6, "lp48": 7}
 COMP_OFF = ("AutoReleaseControlOnOff", "SideListen", "Live8LegacyMode", "SideChain/OnOff", "SideChainEq_On")
+CURVES = {"analog": 0, "soft": 1, "hard": 5}  # Live's Analog Clip, Soft Sine and Digital Clip
 COMP_KEY = "SideChain/RoutedInput/Routable/Target"
 MODELS = Path(__file__).with_name("static") / "devices.xml"
 
@@ -150,7 +152,8 @@ def _model(project: Project, tag: str) -> ET.Element:
     the one that comes with the package."""
     for track in project.data["tracks"]:
         for device in track["devices"]:
-            if device.get("tag") == tag and device.get("native") is not None and not device.get("automated"):
+            known = device.get("native") is not None or tag == "Saturator"  # that one is played by a stand-in
+            if device.get("tag") == tag and known and not device.get("automated"):
                 try:
                     return ET.fromstring(project.blob(device["xml"]))
                 except (ProjectError, ET.ParseError):
@@ -188,6 +191,15 @@ def _write(dev: ET.Element, settings: dict[str, Any]) -> None:
                 _put(dev, path, False)
         if dev.find(COMP_KEY) is not None:
             _put(dev, COMP_KEY, "AudioIn/None")
+        return
+    if dev.tag == "Saturator":
+        for path, key in (("Type", "type"), ("PreDrive", "drive"), ("PostDrive", "out"), ("DryWet", "wet")):
+            _put(dev, path, settings[key])
+        _put(dev, "Oversampling", True)
+        clip = dev.find("PostClip/Manual")  # a switch once, and a choice of three since
+        _put(dev, "PostClip", False if clip is not None and clip.get("Value") in ("true", "false") else 0)
+        for path in ("ColorOn", "PreDcFilter"):
+            _put(dev, path, False)
         return
     for path, key in (
         ("Mode", "channels"), ("Scale", "scale"), ("GlobalGain", "gain_db"), ("AdaptiveQ", "adaptive"),
@@ -270,6 +282,29 @@ def _comp(line: str, words: Sequence[str]) -> dict[str, Any]:
     return settings
 
 
+def _drive(line: str, words: Sequence[str]) -> dict[str, Any]:
+    settings: dict[str, Any] = {"device": "Saturator", "type": CURVES["soft"], "drive": 0.0, "out": 0.0, "wet": 1.0}
+    for word in words:
+        key, eq, value = word.partition("=")
+        try:
+            if key in ("drive", "out") and eq:
+                level = float(value.strip().lower().removesuffix("db"))
+                settings[key] = _within(
+                    line, "the drive" if key == "drive" else "the output", level, -36.0, 36.0 if key == "drive" else 0.0
+                )
+            elif key == "wet" and eq:
+                settings[key] = _within(line, "the wet", float(value), 0.0, 1.0)
+            elif key == "type" and value in CURVES:
+                settings[key] = CURVES[value]
+            else:
+                raise ValueError
+        except ValueError:
+            raise ProjectError(
+                f"{line!r}: {word!r} is not a setting of a Saturator here: drive=9dB type=soft (or analog, hard) out=-6dB wet=0.5"
+            ) from None
+    return settings
+
+
 def _eq(line: str, words: Sequence[str]) -> dict[str, Any]:
     from zpkt.daw.edits import _switch
 
@@ -327,7 +362,7 @@ def _some_beats(project: Project, device: Device, line: str, begin: float, end: 
     device["drawn"] = ["on"]
 
 
-SETTINGS = {"utility": _utility, "eq": _eq, "eq8": _eq, "comp": _comp}
+SETTINGS = {"utility": _utility, "eq": _eq, "eq8": _eq, "comp": _comp, "drive": _drive}
 
 
 def _hostable(device: Device) -> bool:
@@ -346,7 +381,9 @@ def add_device(project: Project, line: str) -> Device:
 
     hit = DEVICE.match(line)
     if not hit:
-        raise ProjectError(f"{line!r}: write <track>/+device from=<track>/<device>, or utility ..., eq ... or comp ...")
+        raise ProjectError(
+            f"{line!r}: write <track>/+device from=<track>/<device>, or utility ..., eq ..., comp ... or drive ..."
+        )
     track = _named(project, line, hit["track"].strip())
     rest = hit["rest"].strip()
     place = re.search(r"(?:^|\s)at=(\d+)\s*$", rest)
@@ -373,10 +410,10 @@ def add_device(project: Project, line: str) -> Device:
         for name in elem.iter("UserName"):
             name.set("Value", "")
         got = native.read(elem)
-        if got is None or any(got[key] != value for key, value in settings.items()):
+        if what != "drive" and (got is None or any(got[key] != value for key, value in settings.items())):
             raise ProjectError(f"{line!r}: the device's XML does not read back as it was written: {got}")
     else:
-        raise ProjectError(f"{line!r}: write from=<track>/<device>, or utility ..., eq ... or comp ...")
+        raise ProjectError(f"{line!r}: write from=<track>/<device>, or utility ..., eq ..., comp ... or drive ...")
     before = [d.get("role") for d in track["devices"][:at] if d["kind"] != "pass"]
     if importer.role(elem) != "audio":  # an instrument or a MIDI effect
         if track["kind"] != "midi" or any(r != "midi" for r in before):
@@ -384,10 +421,10 @@ def add_device(project: Project, line: str) -> Device:
     elif track["kind"] == "midi" and "instrument" not in before:
         raise ProjectError(f"{line!r}: {track['name']} has no instrument in front of that place: no sound to work on")
     device = importer._device(project, elem, index, {})
-    if not _hostable(device):
+    if what != "drive" and not _hostable(device):
         raise ProjectError(
             f"{line!r}: {device['name']} ({device['tag']}) is a device only Live can run: the renderer cannot add it "
-            "yet (a hosted plug-in, an EQ Eight, a Utility or a Compressor can be added)"
+            "yet (a hosted plug-in, an EQ Eight, a Utility, a Compressor or a Saturator can be added)"
         )
     device["added"] = True
     if beats:

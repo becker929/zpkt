@@ -1293,6 +1293,19 @@ class Render:
             walk(fp)
         return order
 
+    def for_live(self, goals: Sequence[str]) -> bool:
+        """Is there a stage that only Live can make, and that is not in the cache, on the way to these goals?"""
+        seen, stack = set[str](), list(goals)
+        while stack:
+            fp = stack.pop()
+            if fp in seen or self.have(fp):
+                continue
+            seen.add(fp)
+            if self.jobs[fp]["kind"] == "live":
+                return True
+            stack.extend(self.jobs[fp]["deps"])
+        return False
+
     def run(self, targets: Sequence[str] = ("Main",), stage: str = "post", extra: Sequence[str] = ()) -> dict[str, Any]:
         """Render the named tracks (after the fader, or `stage="pre"` before it) and answer their files. `extra`
         names more jobs to finish in the same run (their audio stays in the cache)."""

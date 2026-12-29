@@ -264,7 +264,7 @@ fn other_side() -> &'static Rx {
     )
 }
 
-fn units(what: &str) -> &'static [&'static str] {
+pub fn units(what: &str) -> &'static [&'static str] {
     match what {
         "send" => &["db", "%", ""],
         "pan" | "knob" => &["%", ""],
@@ -423,15 +423,15 @@ pub struct Number {
     /// -1, 1 or 0 when none was typed.
     pub sign: i32,
     /// What the words right around it say: more is 1, less is -1.
-    way: i32,
+    pub way: i32,
     /// A change (true), a new value (false), or the words do not say.
-    step: Option<bool>,
+    pub step: Option<bool>,
     /// The tracks around it.
     about: HashSet<String>,
     pub begin: usize,
     end: usize,
     /// It was corrected: "3 dB, no, make that 2".
-    gone: bool,
+    pub gone: bool,
 }
 
 pub struct Message<'a> {
@@ -441,7 +441,7 @@ pub struct Message<'a> {
     words: HashSet<String>,
     pub hits: Vec<Spot>,
     unwanted: HashSet<String>,
-    numbers: Vec<Number>,
+    pub numbers: Vec<Number>,
     /// Where the message names a place.
     pub spots: Vec<Range<usize>>,
     /// And where that place is a section.
