@@ -128,7 +128,14 @@ def of_shell(text: str) -> tuple[list[Record], str | None, bool]:
         return edits, song, cleared
     for words in commands(text):
         words = _with_zpkt(words)
-        at = next((i for i, w in enumerate(words) if w.rsplit("/", 1)[-1] in ("zpkt", "zpkt.cli", "zpkt-rust")), None)
+        at = next(
+            (
+                i
+                for i, w in enumerate(words)
+                if w.rsplit("/", 1)[-1] in ("zpkt", "zpkt.cli", "zpkt-rust", "zpkt-python")
+            ),
+            None,
+        )
         if at is None or len(words) < at + 3:
             continue
         part, rest = words[at + 1], words[at + 2 :]

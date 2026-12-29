@@ -47,14 +47,15 @@ def test_a_logged_message_is_tried_on_the_song_as_it_was(day: Project) -> None:
     assert len(got["makes"]) == 1 and not got["refused"] and got["same"] is True
 
 
-def test_a_message_that_the_log_missed_comes_from_the_transcript(day: Project) -> None:
+@pytest.mark.parametrize("program", ["zpkt", "zpkt-python", "zpkt-rust"])
+def test_a_message_that_the_log_missed_comes_from_the_transcript(day: Project, program: str) -> None:
     says("clap 2 dB louder", "n1", 60, "another-session")
     file = Path.home() / ".claude/projects/-Users-me-zpkt/another-session.jsonl"
     call = {
         "type": "tool_use",
         "id": "c1",
         "name": "Bash",
-        "input": {"command": "zpkt-rust daw set asks 'Clap.volume=+2dB'"},
+        "input": {"command": f"{program} daw set asks 'Clap.volume=+2dB'"},
     }
     row = {"type": "assistant", "timestamp": T0 + 61, "message": {"content": [call]}}
     with file.open("a") as f:
