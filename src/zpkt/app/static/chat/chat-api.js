@@ -31,7 +31,12 @@ const ChatApi = (() => {
     save: (song, name) => ask("/save", { song, name }),
     putBack: (song, n) => ask("/put-back", { song, n }),
     follow,
-    async now(song) { for (;;) { const got = await ask(`/now?song=${encodeURIComponent(song)}`); if (got.ready) return got.whole; } },
+    async now(song) {
+      for (let tries = 0; ;) {
+        try { const got = await ask(`/now?song=${encodeURIComponent(song)}`); if (got.ready) return got.whole; tries = 0; }
+        catch (e) { if (!e.away || ++tries > 60) throw e; await pause(1000); }
+      }
+    },
     loud: async (mark, tempo) => (await ask(`/sound/${mark}.json?tempo=${tempo}`)).loud,
     sound: (mark, bars, tempo) => `${at}/sound/${mark}.flac` + (bars ? `?bars=${bars[0]}-${bars[1]}&tempo=${tempo}` : ""),
   };
