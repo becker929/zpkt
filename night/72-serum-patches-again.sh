@@ -1,5 +1,6 @@
 #!/bin/bash
 # at most 15 minutes
+# Again, since every patch ended Serum the first time: now each is opened as a render opens it.
 # How fast is Serum 2 with the patches that Anthony's own songs have, and is it the unison, the filters or the effects that
 # make it slow? He asked for this on December 28, 11:48 PM ("Time them"). It reads the saved Serum settings of the songs and
 # opens copies of them in Serum. Made-up notes play into them, not aloud. It changes no song, project or preset, writes no

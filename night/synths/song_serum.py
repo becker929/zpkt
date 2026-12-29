@@ -1,15 +1,20 @@
 """How fast is Serum 2 with the patches of the songs, and what in a patch makes it slow? Used by night/72-*.sh.
 
-    python song_serum.py            # every different patch, each in a process of its own
-    python song_serum.py one FILE   # the patch in this file
+    python song_serum.py            # every different patch
+    python song_serum.py one        # one run, asked for on the standard input: used by the first
 
-It only reads the projects. It opens a copy of each patch in Serum, plays made-up notes into it without a sound, and
-prints numbers: speeds, which parts are on, how many unison voices. It prints no name of a song, a track or a preset.
+It only reads the projects. It opens a copy of each patch the way a render does (zpkt.daw.host), in a process of its own
+for each run, plays made-up notes into it without a sound, and prints numbers: speeds, which parts are on, how many
+unison voices, which kinds of effects. It prints no name of a song, a track or a preset.
 """
 
 from __future__ import annotations
 
+import base64
+import faulthandler
 import hashlib
+import json
+import re
 import subprocess
 import sys
 import time
@@ -21,13 +26,72 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 from serum_time import RATE, SERUM, Knobs, cpu
-from serum_time import notes as made_up
 
-from zpkt.daw.vst3 import Vst3
-
-SECONDS, MOST = 12.0, 14
-PARTS = ["A Enable", "B Enable", "C Enable", "Noise Enable", "Sub Enable", "Filter 1 On", "Filter 2 On"]
+SECONDS, TEMPO, MOST = 6.0, 160.0, 14
+SLOW, LATE = (
+    100.0,
+    780.0,
+)  # times real time from which on it is not worth a closer look; seconds after which none is begun
 UNISON = ["A Unison", "B Unison", "C Unison"]
+WANTED = [*UNISON, "Filter 1 On", "Filter 2 On", "Env 1 Release"]
+TOLD = re.compile(r"enable|unison|type|qual|oversamp|poly|voice", re.I)
+
+
+def notes(what: str) -> list[list[float]]:
+    """[pitch, beat, length in beats, velocity]. "mixed" is the line of `zpkt daw speed`."""
+    from zpkt.daw import speed
+
+    beats = SECONDS * TEMPO / 60
+    if what == "held":
+        return [[48.0, 0.0, beats, 100.0]]
+    if what == "chord":
+        return [[pitch, 0.0, beats, 100.0] for pitch in (48.0, 55.0, 60.0, 63.0)]
+    return speed.line(SECONDS)
+
+
+def one() -> None:
+    from zpkt.daw import host
+
+    faulthandler.enable()
+    task = json.loads(sys.stdin.read())
+    if task.get("ids"):
+        from zpkt.daw.vst3 import Vst3
+
+        knobs = Knobs(Vst3(SERUM, rate=RATE, block=512))
+        print("\n" + json.dumps({"ids": {n: knobs.ids[n] for n in WANTED if n in knobs.ids}}), flush=True)
+        return
+    device, state = task["device"], base64.b64decode(task["state"])
+    kind: Any = host.HostedVst2 if device["kind"] == "vst2" else host.HostedVst3
+    fx = kind(device, state, RATE)
+    host.settle([fx])
+    if task["moves"]:
+        fx.fx.process(frames=RATE // 2, changes=[(0, i, v) for i, v in task["moves"]])
+    for what in task["notes"]:
+        used, took, level = [], [], 0.0
+        for _ in range(2):
+            began, before = time.perf_counter(), cpu()
+            x = fx.run(None, frames=int(SECONDS * RATE), tempo=TEMPO, start_beat=0.0, notes=notes(what))
+            used.append(cpu() - before)
+            took.append(time.perf_counter() - began)
+            level = 20 * float(np.log10(max(float(np.abs(x).max()), 1e-9)))
+        row = {"what": what, "cpu": SECONDS / min(used), "clock": SECONDS / min(took), "peak": level}
+        print("\n" + json.dumps(row), flush=True)
+
+
+def ask(task: dict[str, Any]) -> tuple[list[dict[str, Any]], str]:
+    """The rows of one run, and how it ended if not well: only names of functions, no text of a song."""
+    try:
+        ran = subprocess.run(
+            [sys.executable, __file__, "one"], input=json.dumps(task), capture_output=True, text=True, timeout=60
+        )
+    except subprocess.TimeoutExpired:
+        return [], "no answer in 60 s"
+    rows = [json.loads(r) for r in ran.stdout.splitlines() if r.startswith(('{"what"', '{"ids"'))]
+    if not ran.returncode:
+        return rows, ""
+    last = (ran.stderr.strip().splitlines() or ["?"])[-1].split(":")[0][:60]
+    at = re.findall(r"line (\d+) in (\w+)", ran.stderr)[:5]
+    return rows, f"ended with {ran.returncode} in {', '.join(f'{f} {n}' for n, f in at) or last}"
 
 
 def inside(devices: list[Any]) -> list[Any]:
@@ -43,14 +107,13 @@ def inside(devices: list[Any]) -> list[Any]:
     return out
 
 
-def patches() -> list[tuple[Path, int, int]]:
-    """(file, on how many tracks, in how many songs) of each different patch, the most used first."""
+def patches() -> list[tuple[Any, bytes, int]]:
+    """(device, its state, on how many tracks) of each different patch, the most used first."""
     from zpkt.daw import runs
 
-    where: dict[str, Path] = {}
+    held: dict[str, tuple[Any, bytes]] = {}
     tracks: Counter[str] = Counter()
-    songs: dict[str, set[str]] = {}
-    held = 0
+    sorts: Counter[str] = Counter()
     for name in runs.projects():
         try:
             project = runs.find(name)
@@ -58,108 +121,109 @@ def patches() -> list[tuple[Path, int, int]]:
                 for d in inside(track["devices"]):
                     if "serum" not in str(d.get("path") or "").lower() or not d.get("on", True) or not d.get("state"):
                         continue
-                    file = project.dir / "blobs" / str(d["state"])
-                    mark = hashlib.sha256(file.read_bytes()).hexdigest()
-                    where[mark] = file
+                    state = (project.dir / "blobs" / str(d["state"])).read_bytes()
+                    mark = hashlib.sha256(state).hexdigest()
+                    few = ("kind", "name", "path", "state_kind", "program", "pdc_rate")
+                    held[mark] = ({k: d[k] for k in few if k in d}, state)
                     tracks[mark] += 1
-                    songs.setdefault(mark, set()).add(name)
-                    held += 1
+                    form = "Serum 2's own form" if state.startswith(b"XferJson") else "another form"
+                    sorts[f"{Path(d['path']).name} as {d['kind']}, state in {form}"] += 1
         except Exception as exc:  # one that cannot be read must not hide the others
             print(f"a song that could not be read: {type(exc).__name__}")
-    print(f"{held} tracks have Serum 2 on, with {len(where)} different patches", flush=True)
-    return [(where[m], n, len(songs[m])) for m, n in tracks.most_common()]
+    print("tracks: " + "; ".join(f"{n} with {what}" for what, n in sorts.most_common()), flush=True)
+    return [(*held[m], n) for m, n in tracks.most_common()]
 
 
-def speed_line() -> list[tuple[int, int, float, bool]]:
-    """The notes of `zpkt daw speed`, which gave 7.5 to 12 times real time."""
-    from zpkt.daw import speed
-
-    out = []
-    for pitch, at, length, loud in speed.line(SECONDS):
-        begin, end = (round(b * 60 / speed.TEMPO * RATE) for b in (at, at + length))
-        out += [(begin, int(pitch), loud, True), (end, int(pitch), 0.0, False)]
-    return sorted(out, key=lambda n: (n[0], n[3]))
-
-
-def pace(state: bytes, wanted: list[str], moves: list[tuple[str, float]] | None = None) -> str:
-    fx = Vst3(SERUM, rate=RATE, block=512)
-    if state:
-        fx.set_state(state)
-    knobs = Knobs(fx)
-    fx.idle(1.0)
-    fx.process(frames=RATE, changes=[(0, knobs.ids[n], v) for n, v in moves or [] if n in knobs.ids])
-    said = []
-    for what in wanted:
-        played = speed_line() if what == "mixed" else made_up(what, SECONDS)
-        used = []
-        for _ in range(2):
-            before = cpu()
-            x = fx.process(frames=int(SECONDS * RATE), notes=played)
-            used.append(cpu() - before)
-        level = 20 * np.log10(max(float(np.abs(x).max()), 1e-9))
-        said.append(f"{what} {SECONDS / min(used):.1f} ({level:.0f} dB)")
-    return ", ".join(said)
+def looks(data: dict[str, Any]) -> None:
+    """Numbers of the patch that may matter for its speed. What is not named is as in Serum's first patch."""
+    for key in sorted(data, key=str):
+        part = data[key]
+        if not isinstance(part, dict) or not re.match(r"(Osc|VoiceFilter|Global|Voice)", str(key)):
+            continue
+        said = []
+        for name, value in part.items():
+            if isinstance(value, dict) and name != "plainParams":
+                said.append(str(name))
+            inner = value if name == "plainParams" else value.get("plainParams") if isinstance(value, dict) else None
+            for knob, number in inner.items() if isinstance(inner, dict) else ():
+                if TOLD.search(str(knob)) and isinstance(number, (int, float)):
+                    said.append(f"{str(knob).removeprefix('kParam')} {number:g}")
+        if said:
+            print(f"  {key}: {', '.join(said)[:220]}")
 
 
-def one(file: Path | None) -> None:
-    state = file.read_bytes() if file else b""
-    fx = Vst3(SERUM, rate=RATE, block=512)
-    if state:
-        fx.set_state(state)
-    knobs = Knobs(fx)
-    on = [n.replace(" Enable", "").replace(" On", "") for n in PARTS if n in knobs.ids and knobs.value(n) >= 0.5]
-    print(f"  on: {', '.join(on)}; unison " + " ".join(knobs.said(n).strip() for n in UNISON if n in knobs.ids))
-    print(f"  as it is: {pace(state, ['mixed', 'plain', 'chord'])}", flush=True)
-    single = [(n, 0.0) for n in UNISON]
-    print(f"  unison 1: {pace(state, ['mixed'], single)}", flush=True)
-    filters = [("Filter 1 On", 0.0), ("Filter 2 On", 0.0)]
-    print(f"  no filters: {pace(state, ['mixed'], filters)}", flush=True)
-    if state:
-        bare(state)
+def effects(data: dict[str, Any]) -> list[tuple[list[Any], int]]:
+    """Each effect of the patch, as the list that it is in and its place there."""
+    found = []
+    for key, rack in data.items():
+        if str(key).startswith("FXRack") and isinstance(rack, dict):
+            for held in rack.values():
+                if isinstance(held, list):
+                    found += [(held, k) for k, f in enumerate(held) if isinstance(f, dict) and "type" in f]
+    return found
 
 
-def bare(state: bytes) -> None:
-    """The patch without its effects, by its own saved form."""
+def variants(state: bytes) -> list[tuple[str, bytes]]:
+    """The patch without some of it, by its own saved form."""
     from zpkt.ableton_live.serum2 import state as st
 
-    blob = st.decode(state)
     kinds = {number: name for name, number in st.FX_TYPES.items()}
-    found: list[str] = []
-    racks = [k for k in blob.data if str(k).startswith("FXRack")]
-    for key in racks:
-        rack = blob.data[key]
-        if not isinstance(rack, dict):
-            continue
-        for part, held in list(rack.items()):
-            if isinstance(held, list) and held and all(isinstance(f, dict) for f in held):
-                found += [kinds.get(f.get("type"), "?") for f in held]
-                rack[part] = []
-    print(f"  effects: {', '.join(found) or 'none found'} ({len(racks)} racks)")
-    if found:
-        print(f"  no effects: {pace(st.encode(blob), ['mixed'])}", flush=True)
+    looks(st.decode(state).data)
+    there = [kinds.get(held[k].get("type"), "?") for held, k in effects(st.decode(state).data)]
+    print(f"  effects: {', '.join(there) or 'none'}")
+    out = []
+    for gone in [None, *dict.fromkeys(there)][: 7 if len(set(there)) > 1 else 1] if there else []:
+        blob = st.decode(state)
+        for held, k in reversed(effects(blob.data)):
+            if gone in (None, kinds.get(held[k].get("type"), "?")):
+                del held[k]
+        out.append((f"without {gone or 'all effects'}", st.encode(blob)))
+    blob = st.decode(state)
+    slots = [k for k in blob.data if str(k).startswith("ModSlot")]
+    for k in slots:
+        del blob.data[k]
+    if slots:
+        out.append((f"without its {len(slots)} modulations", st.encode(blob)))
+    return out
 
 
 def main() -> None:
     if sys.argv[1:2] == ["one"]:
-        one(Path(sys.argv[2]) if len(sys.argv) > 2 else None)
+        one()
         return
     began = time.perf_counter()
-    rows: list[tuple[Path | None, str]] = [(None, "Serum's own first patch")]
-    rows += [(f, f"patch {k + 1}, on {n} tracks in {s} songs") for k, (f, n, s) in enumerate(patches()[:MOST])]
-    for file, title in rows:
-        print(f"{title}, times real time by processor time, after {time.perf_counter() - began:.0f} s", flush=True)
-        try:
-            ran = subprocess.run(
-                [sys.executable, __file__, "one", *([str(file)] if file else [])],
-                capture_output=True, text=True, timeout=120,
-            )  # fmt: skip
-        except subprocess.TimeoutExpired:
-            print("  no answer in 120 s")
+    rows, wrong = ask({"ids": True})
+    ids = rows[0]["ids"] if rows else {}
+    print(f"Serum's knobs: {len(ids)} of {len(WANTED)} found {wrong}")
+    print("times real time, by processor time (by the clock)")
+    for k, (device, state, n) in enumerate(patches()[:MOST]):
+        print(f"patch {k + 1}, on {n} tracks, after {time.perf_counter() - began:.0f} s", flush=True)
+
+        def pace(
+            title: str, state: bytes, wanted: list[str], moves: list[tuple[int, float]], device: Any = device
+        ) -> float:
+            task = {"device": device, "state": base64.b64encode(state).decode(), "notes": wanted, "moves": moves}
+            rows, wrong = ask(task)
+            said = [f"{r['what']} {r['cpu']:.1f} ({r['clock']:.1f}, {r['peak']:.0f} dB)" for r in rows]
+            print(f"  {title}: {'; '.join([*said, wrong] if wrong else said)}", flush=True)
+            return float(rows[0]["cpu"]) if rows else 0.0
+
+        fast = pace("as it is", state, ["mixed", "chord", "held"], [])
+        if not fast or fast >= SLOW or time.perf_counter() - began > LATE:
             continue
-        print("\n".join(line for line in ran.stdout.splitlines() if line.startswith("  ")))
-        if ran.returncode:
-            last = (ran.stderr.strip().splitlines() or ["?"])[-1]
-            print(f"  ended with {ran.returncode}: {last.split(':')[0][:80]}")
+        turned = {
+            "unison 1": [n for n in UNISON if n in ids],
+            "no filters": [n for n in ("Filter 1 On", "Filter 2 On") if n in ids],
+            "shortest release": [n for n in ("Env 1 Release",) if n in ids],
+        }
+        if device["kind"] == "vst3":
+            for title, names in turned.items():
+                pace(title, state, ["mixed"], [(ids[n], 0.0) for n in names])
+        try:
+            for title, other in variants(state):
+                pace(title, other, ["mixed"], [])
+        except Exception as exc:
+            print(f"  its saved form could not be read: {type(exc).__name__}")
 
 
 if __name__ == "__main__":
