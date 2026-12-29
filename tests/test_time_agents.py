@@ -191,6 +191,33 @@ def test_a_refused_edit_goes_back_once_with_its_reason(tmp_path: Path) -> None:
     assert "no track 'Hat Clsd'" in stand.asked[1]["body"]["messages"][-1]["content"]
 
 
+def test_a_broken_field_name_is_mended_and_counted(tmp_path: Path) -> None:
+    edits = [
+        {"do": "eq", "track": "Pad", "band": "hp", "hz drum": 180},
+        {"do": "copy", "track": "Piano", "bars": [73, 76], "goal:": 97},
+    ]
+    desk = ta.Desk(SONGS["Slate"], tmp_path)
+    assert all(desk.edit(edit) for edit in edits) and desk.mended == 2 and desk.made[0]["hz"] == 180
+    assert not desk.edit({"do": "eq", "track": "Pad", "band": "hp", "herz": 180}) and desk.mended == 2
+
+
+def test_a_busy_host_is_left_for_the_next_one(tmp_path: Path) -> None:
+    right = json.dumps({"edits": BY_ID["clear1"]["want"]})
+
+    def says(_model: str, body: Any) -> tuple[str, str]:
+        return ("429", "too busy") if body["provider"]["only"] == [ta.AGENTS[0].hosts[0]] else ("call:edit_song", right)
+
+    row, stand = asked(tmp_path, says, "clear1")
+    assert (
+        row["verdict"] == "right"
+        and row["moved"] == 1
+        and row["host"] == ta.AGENTS[0].hosts[1]
+        and len(stand.asked) == 2
+    )
+    row, stand = asked(tmp_path, lambda _m, _b: ("429", "too busy"), "clear1")
+    assert row["verdict"] == "failed" and len(stand.asked) == len(ta.AGENTS[0].hosts)
+
+
 def test_nothing_is_sent_that_could_cost_too_much(tmp_path: Path) -> None:
     stand = doors.StandIn(lambda _m, _b: ("call:edit_song", '{"edits": []}'))
     try:

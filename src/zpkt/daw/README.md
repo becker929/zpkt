@@ -593,6 +593,8 @@ Some ask for one edit, some for eight. Some are loose, some are sums, some are q
 - **Right or wrong** is checked on the song by code. Edits that sound the same count as the same. A vague message has no
   one right answer. The program checks that its edits are possible, not too big, and go in a direction that makes sense.
   A person judges the rest on `/daw/sheet`.
+- **Hosts.** One model can run at ten companies. `--size hosts` gives each the same messages. Some are too busy, and one
+  broke the names of fields. So the program mends such a name, counts it, and goes to the next host when one is busy.
 - **It costs money.** `plan` shows what a run would cost and asks nobody. `run` needs a limit for itself and one for all
   runs together. It sends nothing that could go over either.
 - **What leaves the machine** is invented: the songs, the messages and the rules. It reads no song and no log of yours.
