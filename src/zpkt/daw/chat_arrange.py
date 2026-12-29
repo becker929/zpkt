@@ -5,6 +5,7 @@ go onto another track: "let Kick 2 play what Kick plays". It tells the model not
 
     {"do": "repeat", "track": "Kick", "bars": [69, 76], "into": [1, 128]}
     {"do": "repeat", "track": "Kick", "onto": "Kick 2", "bars": [1, 128], "into": [1, 128]}
+    {"do": "repeat", "track": "Fill 1", "bars": [56, 56], "into": [104, 128], "every": 8}      in bars 104, 112, 120 and 128
 
 As an edit that is whole, `track` is the one that is changed, `of` another one that it comes from, and `goal` the first bar
 that sounds new.
@@ -31,9 +32,13 @@ SPAN = r"(?:over|across|into|through|in|to|on|for|from|at)\s+bars?\s+\d+\s*(?:-|
 ASKS = re.compile(
     rf"\b(?:repeat|loop|copy|duplicate|paste|extend|spread|continue|lay)\b[^.;!?]*?(?:\b(?:{ON_AND_ON}|everywhere|\d+ (?:more )?times)\b|{SPAN}[^.;!?]*{SPAN})"
     rf"|\b(?:play|plays|put|keep|bring|use|let|have|want|run|carry|need)\b[^.;,!?]*\b(?:{ON_AND_ON})\b"
+    r"|\bgo(?:es)? on\b[^.;!?]*\b(?:through|until|till|over|into)\b|\b(?:once more|one more time)\b[^.;!?]+\b(?:until|till|after)\b"
     r"|\bplays? (?:what|the same|exactly what)\b|\bsame (?:pattern|notes|part|hits|rhythm|clips) as\b|\breplace\b[^.;!?]*\b(?:with|by)\b"
     r"|\b(?:instead|in place) of\b|\bswap\b[^.;!?]*\b(?:for|with)\b", re.I,
 )  # fmt: skip
+EVERY = re.compile(r"[^.;!?:]*\bevery (?:\d+|two|four|eight|sixteen|other|second|fourth|eighth) bars?\b[^.;!?]*", re.I)
+AWAY = re.compile(r"\b(?:take|away|out|mutes?|muted|cut|drop|remove|kill|lose|no|without|less|down|up)\b", re.I)
+LOOP = re.compile(r"\bloop (?=(?:bars?|it|that|this|the|my|its)\b)", re.I)  # to do it, and no track's name
 
 
 class Arrange(Kind):
@@ -41,18 +46,24 @@ class Arrange(Kind):
     does = frozenset({"repeat"})
 
     def wanted(self, message: str, song: Row, before: Sequence[Row]) -> bool:
-        return bool(ASKS.search(chat_checks.without_names(chat_checks.song_of(song), message, main=False)))
+        bare = chat_checks.without_names(chat_checks.song_of(song), LOOP.sub("repeat ", message), main=False)
+        return bool(ASKS.search(bare)) or any(not AWAY.search(m[0]) for m in EVERY.finditer(bare))
 
     def forms(self, message: str, project: Project, song: Row) -> str:
         return f"""{{"do":"repeat","track":T,"bars":[17,24],"into":[25,96]}}  what T plays in "bars", again and again from the first to the last bar of "into". \
 What was there makes room.
 {{"do":"repeat","track":T,"onto":U,"bars":[1,64],"into":[1,64]}}  the notes or the audio of T on the track U, which has to be of the same kind
+{{"do":"repeat","track":T,"bars":[56,56],"into":[104,128],"every":8}}  once at bar 104 and then every 8 bars, here also at 112, 120 and 128. \
+What is between stays
 "tracks" may be there in place of "track". "tracks":{{}} is every track, so a whole part of the song is repeated. The song ends with bar {song["bars"]}, \
 and gets longer when "into" goes on."""
 
     def edits(self, raw: Edit, project: Project, song: Row) -> list[Edit]:
         first, last = _span(raw["bars"], song["bars"], "bars")
         begin, end = _span(raw["into"], song["bars"] + LONGER, "into")
+        every, long = raw.get("every"), last - first + 1
+        if every is not None and (type(every) is not int or not long <= every <= end - begin + 1):
+            raise ProjectError(f'"every" is a number of bars, from {long} to {end - begin + 1}')
         by_rule, onto, out = "tracks" in raw, raw.get("onto"), list[Edit]()
         kinds = {t["name"]: t["kind"] for t in song["tracks"]}
         for one in chat_words.spread_out({k: v for k, v in raw.items() if k in ("do", "track", "tracks")}, song):
@@ -67,23 +78,32 @@ and gets longer when "into" goes on."""
                 if by_rule:
                     continue
                 raise chat_words.Never(f"{one['track']} plays nothing in bars {first} to {last}")
-            new = last + 1 if goal == one["track"] and begin == first else begin
+            new = (begin + every if every else last + 1) if goal == one["track"] and begin == first else begin
             if new > end:
                 raise ProjectError('"into" is where it already plays')
-            out.append({"do": "repeat", "track": goal, **({"of": one["track"]} if onto else {}), "bars": [first, last], "into": [begin, end], "goal": new})  # fmt: skip
+            out.append({"do": "repeat", "track": goal, **({"of": one["track"]} if onto else {}), "bars": [first, last], "into": [begin, end], "goal": new,
+                        **({"every": every} if every else {})})  # fmt: skip
         if not out:
             raise chat_words.Never(f"nothing plays in bars {first} to {last}")
         return out
 
     def lines(self, edit: Edit, project: Project) -> list[str]:
         (first, last), (begin, end) = edit["bars"], edit["into"]
-        onto = f" on {edit['track']}" if "of" in edit else ""
-        return [
-            f"{edit.get('of', edit['track'])}: copy {(first - 1) * BAR:g} {last * BAR:g} to {(begin - 1) * BAR:g} until {end * BAR:g}{onto}"
-        ]
+        onto, name = f" on {edit['track']}" if "of" in edit else "", edit.get("of", edit["track"])
+        if "every" in edit:
+            source = f"{name}: copy {(first - 1) * BAR:g} {last * BAR:g} to "
+            return [
+                f"{source}{(bar - 1) * BAR:g}{onto}"
+                for bar in range(begin, end - (last - first) + 1, edit["every"])
+                if onto or bar != first
+            ]
+        return [f"{name}: copy {(first - 1) * BAR:g} {last * BAR:g} to {(begin - 1) * BAR:g} until {end * BAR:g}{onto}"]
 
     def plain(self, edit: Edit) -> str:
         source, goal = _said(edit["bars"]), _said(edit["into"])
+        if "every" in edit:
+            who = f"{edit['of']}'s {source} on {edit['track']}" if "of" in edit else f"{edit['track']}: {source}"
+            return f"{who} every {edit['every']} bars, from bar {edit['into'][0]} to {edit['into'][1]}"
         if "of" in edit:
             same = f"plays what {edit['of']} plays"
             return (

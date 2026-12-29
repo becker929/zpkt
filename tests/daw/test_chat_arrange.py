@@ -24,6 +24,8 @@ def bars_of(song: Project, track: str) -> set[int]:
         ("copy the clap from bars 9 to 12 over bars 1 to 8", True), ("bring the pad back until the end", True),
         ("let the kick play what the clap plays", True), ("extend the kick to the end", True), ("loop the pad 4 times", True),
         ("use the kick instead of the clap in bars 1 to 8", True), ("repeat bars 9 to 16 of everything until bar 48", True),
+        ("the kick goes on through bars 9 to 16", True), ("the clap of bar 9 every 4 bars", True), ("copy bar 9 of the clap to every fourth bar", True),
+        ("take the kick out every 8 bars", False), ("mute the clap every other bar", False),
         ("copy the clap from bars 9 to 12 to bar 1", False), ("hats down 2 dB for the whole song", False), ("kick up, all the way", False),
         ("mute the pad until bar 9", False), ("bring the pad back in bars 9 to 16", False), ("move the clap to bar 9", False),
     ],
@@ -57,6 +59,19 @@ def test_onto_another_track(ask: Ask, song: Project) -> None:
     assert len(clap["clips"]) == 24 and {c["name"] for c in clap["clips"]} == {"Kick.wav"}
 
 
+def test_every_so_many_bars(ask: Ask, song: Project) -> None:
+    """What is between stays, and so does the one that it is copied from."""
+    one, _server = ask(
+        lambda _b: lines({"do": "repeat", "track": "Hats", "onto": "Clap", "bars": [1, 1], "into": [8, 24], "every": 8})
+    )
+    turn = one.say("the hats of bar 1 also on the clap, every 8 bars from bar 8")
+    assert turn.lines == [f"Hats: copy 0 4 to {beat} on Clap" for beat in (28, 60, 92)] and not turn.doubts
+    assert turn.changed == ["Hats's bar 1 on Clap every 8 bars, from bar 8 to 24"] and turn.bars[0] == 8
+    assert bars_of(song, "Clap") == {8, *range(9, 25)}
+    edit = {"do": "repeat", "track": "Hats", "bars": [8, 8], "into": [8, 24], "every": 8, "goal": 16}
+    assert KIND.lines(edit, song) == ["Hats: copy 28 32 to 60", "Hats: copy 28 32 to 92"]
+
+
 def test_a_whole_part_of_the_song(ask: Ask, song: Project) -> None:
     """Where a track is silent in the part, it is silent in each copy. The bars that are new can be named at once."""
     answer = lines(
@@ -78,6 +93,7 @@ def test_a_whole_part_of_the_song(ask: Ask, song: Project) -> None:
         ({"track": "Kick", "onto": "Tops", "bars": [1, 8], "into": [9, 24]}, "Tops a group track"),
         ({"track": "Kick", "bars": [1, 80], "into": [9, 24]}, '"bars" goes from a first to a last bar, up to 24'),
         ({"track": "Kick", "bars": [1, 8]}, "into"),
+        ({"track": "Kick", "bars": [1, 8], "into": [9, 24], "every": 4}, '"every" is a number of bars, from 8 to 16'),
         ({"track": "Kick", "bars": [1, 8], "into": [1, 8]}, "where it already plays"),
     ],
 )
