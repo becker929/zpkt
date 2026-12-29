@@ -125,9 +125,13 @@ pub fn body_of(mind: &Mind, host: &str, rules: &str, song: &str, turns: &[Said])
     })
 }
 
+fn extract_key(held: &str) -> Option<String> {
+    rx!(r"sk-or-[\w-]+").find(held).map(|found| found.all().to_owned())
+}
+
 fn key_in(file: &Path) -> Result<String, Failed> {
     let held = std::fs::read_to_string(file).unwrap_or_default(); // there may be more in the file
-    rx!(r"sk-or-[\w-]+").find(&held).map(|found| found.all().to_owned()).ok_or_else(|| {
+    extract_key(&held).ok_or_else(|| {
         let why = format!("there is no OpenRouter key in {}: daw_chat_key in rig.toml names the file", file.display());
         Failed { fatal: true, ..Failed::new(why) }
     })
@@ -236,7 +240,7 @@ impl Line {
     }
 
     fn without_key(&self, text: &str) -> String {
-        text.replace(&self.key, "(the key)")
+        redact_key(text, &self.key)
     }
 
     /// The answer's words, and what it cost.
@@ -334,6 +338,7 @@ impl Coming<'_> {
 }
 
 /// How an answer's body ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Long {
     Chunks,
     Bytes(usize),
@@ -365,9 +370,8 @@ impl Body<'_> {
                     }
                     self.begun = true;
                     let line = self.from.line()?.ok_or_else(Body::cut_off)?;
-                    let text = String::from_utf8_lossy(&line).into_owned();
-                    let size = text.split(';').next().unwrap_or_default().trim().to_owned();
-                    self.left = usize::from_str_radix(&size, 16).map_err(|_| Body::cut_off())?;
+                    let text = String::from_utf8_lossy(&line);
+                    self.left = parse_chunk_size(&text).ok_or_else(Body::cut_off)?;
                     if self.left == 0 {
                         while self.from.line()?.is_some_and(|line| !line.is_empty()) {}
                         self.done = true;
@@ -414,27 +418,39 @@ impl Body<'_> {
     }
 }
 
-/// One question on an open connection. Answers whether the connection stays good, too.
-fn asked(line: &mut dyn Wire, host: &str, key: &str, body: &Value, mind: &Mind) -> Result<(Heard, bool), Failed> {
-    let (began, first_s) = (Instant::now(), Duration::from_secs_f64(mind.first_s));
-    let whole = began + Duration::from_secs_f64(mind.whole_s);
-    let body = serde_json::to_vec(body).map_err(|why| Failed::new(why.to_string()))?;
+/// Replace any occurrence of `key` in `text` without corrupting output when `key` is empty.
+fn redact_key(text: &str, key: &str) -> String {
+    if key.is_empty() { text.to_owned() } else { text.replace(key, "(the key)") }
+}
+
+/// Parse a chunked-transfer hex size line (ignoring optional `;extension`).
+fn parse_chunk_size(line: &str) -> Option<usize> {
+    let size = line.split(';').next().unwrap_or_default().trim();
+    usize::from_str_radix(size, 16).ok()
+}
+
+/// Frame an HTTP/1.1 POST request to OpenRouter.
+fn build_http_request(host: &str, key: &str, body_bytes: &[u8]) -> Vec<u8> {
     let mut said = format!(
         "POST {PATH} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\nContent-Length: {}\r\n\
          Authorization: Bearer {key}\r\nContent-Type: application/json\r\n\r\n",
-        body.len()
+        body_bytes.len()
     )
     .into_bytes();
-    said.extend(body);
-    line.socket().set_write_timeout(Some(first_s)).map_err(|why| gone(&why))?;
-    line.write_all(&said).and_then(|()| line.flush()).map_err(|why| gone(&why))?;
-    let mut from = Coming { line, held: Vec::new(), at: 0, until: began + first_s };
-    let text = |line: Vec<u8>| String::from_utf8_lossy(&line).into_owned();
-    let top = from.line()?.map(text).ok_or_else(|| Failed::new("no connection: it hung up"))?;
-    let status: u16 = top.split(' ').nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
+    said.extend_from_slice(body_bytes);
+    said
+}
+
+/// Parse the numeric HTTP status code from a status line like `HTTP/1.1 200 OK`.
+fn parse_status_code(status_line: &str) -> u16 {
+    status_line.split(' ').nth(1).and_then(|code| code.parse().ok()).unwrap_or(0)
+}
+
+/// Determine body framing (`Long`) and keep-alive (`stays`) from HTTP response header lines.
+fn parse_response_headers(lines: &[String]) -> (Long, bool) {
     let (mut long, mut stays) = (Long::Open, true);
-    while let Some(field) = from.line()?.map(text).filter(|field| !field.is_empty()) {
-        let (name, value) = field.split_once(':').unwrap_or((&field, ""));
+    for field in lines {
+        let (name, value) = field.split_once(':').unwrap_or((field, ""));
         let (name, value) = (name.trim().to_lowercase(), value.trim().to_lowercase());
         match name.as_str() {
             "transfer-encoding" if value.contains("chunked") => long = Long::Chunks,
@@ -446,6 +462,79 @@ fn asked(line: &mut dyn Wire, host: &str, key: &str, body: &Value, mind: &Mind) 
         }
     }
     stays &= !matches!(long, Long::Open);
+    (long, stays)
+}
+
+/// Pure accumulator for an OpenRouter SSE completion stream.
+struct StreamState {
+    text: String,
+    dollars: f64,
+    ended: String,
+    first_seen: bool,
+}
+
+impl StreamState {
+    fn new() -> Self {
+        Self { text: String::new(), dollars: UNTOLD, ended: String::new(), first_seen: false }
+    }
+
+    /// Process one trimmed SSE line; returns `Ok(true)` on the line that delivers the first token/reasoning.
+    fn apply_line(&mut self, line: &str) -> Result<bool, Failed> {
+        let data = line.strip_prefix("data:").map(str::trim).filter(|data| *data != "[DONE]");
+        let read = data.map_or(Ok(Value::Null), serde_json::from_str);
+        let data: Value = read.map_err(|why| Failed::new(format!("no connection: {why}")))?;
+        if data.get("error").is_some_and(py::truthy) {
+            return Err(Failed::cost(format!("it broke off: {}", why_of(&data)), UNTOLD));
+        }
+        let mut became_first = false;
+        for choice in data["choices"].as_array().into_iter().flatten() {
+            let (delta, words) = (&choice["delta"], choice["delta"]["content"].as_str().unwrap_or_default());
+            let thinks = |name: &str| delta.get(name).is_some_and(py::truthy);
+            if !self.first_seen && (!words.is_empty() || thinks("reasoning") || thinks("reasoning_details")) {
+                self.first_seen = true;
+                became_first = true;
+            }
+            self.text += words;
+            if let Some(why) = choice["finish_reason"].as_str().filter(|why| !why.is_empty()) {
+                self.ended = why.to_owned();
+            }
+        }
+        if data.get("usage").is_some_and(py::truthy) {
+            if let Some(cost) = data["usage"]["cost"].as_f64().filter(|c| c.is_finite() && *c >= 0.0) {
+                self.dollars = cost;
+            } else {
+                self.dollars = UNTOLD;
+            }
+        }
+        Ok(became_first)
+    }
+
+    fn finish(self) -> Result<Heard, Failed> {
+        if self.ended != "stop" {
+            let how = if self.ended.is_empty() { "it broke off" } else { &self.ended };
+            return Err(Failed::cost(format!("its answer is not whole ({how})"), self.dollars));
+        }
+        Ok(Heard { text: self.text, dollars: self.dollars })
+    }
+}
+
+/// One question on an open connection. Answers whether the connection stays good, too.
+fn asked(line: &mut dyn Wire, host: &str, key: &str, body: &Value, mind: &Mind) -> Result<(Heard, bool), Failed> {
+    let (began, first_s) = (Instant::now(), Duration::from_secs_f64(mind.first_s));
+    let whole = began + Duration::from_secs_f64(mind.whole_s);
+    let body_bytes = serde_json::to_vec(body).map_err(|why| Failed::new(why.to_string()))?;
+    let said = build_http_request(host, key, &body_bytes);
+    line.socket().set_write_timeout(Some(first_s)).map_err(|why| gone(&why))?;
+    line.write_all(&said).and_then(|()| line.flush()).map_err(|why| gone(&why))?;
+    let mut from = Coming { line, held: Vec::new(), at: 0, until: began + first_s };
+    let text = |line: Vec<u8>| String::from_utf8_lossy(&line).into_owned();
+    let top = from.line()?.map(text).ok_or_else(|| Failed::new("no connection: it hung up"))?;
+    let status = parse_status_code(&top);
+    let mut headers = Vec::new();
+    while let Some(field) = from.line()?.map(text).filter(|field| !field.is_empty()) {
+        headers.push(field);
+    }
+    let (long, stays) = parse_response_headers(&headers);
     let mut body = Body { from, long, left: 0, begun: false, done: false, held: Vec::new() };
     if status != 200 {
         while !body.done && body.held.len() < 2000 {
@@ -454,41 +543,19 @@ fn asked(line: &mut dyn Wire, host: &str, key: &str, body: &Value, mind: &Mind) 
         let held = &body.held[..body.held.len().min(2000)];
         return Err(refused(status, &String::from_utf8_lossy(held)));
     }
-    let (mut heard, mut dollars, mut ended, mut first) = (String::new(), UNTOLD, String::new(), false);
+    let mut stream = StreamState::new();
     while let Some(line) = body.line()? {
         if Instant::now() > whole {
             return Err(Failed::cost(format!("it was not done after {} s", py::g(mind.whole_s)), UNTOLD));
         }
-        let data = line.strip_prefix("data:").map(str::trim).filter(|data| *data != "[DONE]");
-        let read = data.map_or(Ok(Value::Null), serde_json::from_str);
-        let data: Value = read.map_err(|why| Failed::new(format!("no connection: {why}")))?;
-        if data.get("error").is_some_and(py::truthy) {
-            return Err(Failed::cost(format!("it broke off: {}", why_of(&data)), UNTOLD));
+        if stream.apply_line(&line)? {
+            body.from.until = whole;
         }
-        for choice in data["choices"].as_array().into_iter().flatten() {
-            let (delta, words) = (&choice["delta"], choice["delta"]["content"].as_str().unwrap_or_default());
-            let thinks = |name: &str| delta.get(name).is_some_and(py::truthy);
-            if !first && (!words.is_empty() || thinks("reasoning") || thinks("reasoning_details")) {
-                first = true;
-                body.from.until = whole;
-            }
-            heard += words;
-            if let Some(why) = choice["finish_reason"].as_str().filter(|why| !why.is_empty()) {
-                ended = why.to_owned();
-            }
-        }
-        if data.get("usage").is_some_and(py::truthy) {
-            dollars = data["usage"]["cost"].as_f64().unwrap_or(UNTOLD);
-        }
-        if !first && began.elapsed() > first_s {
+        if !stream.first_seen && began.elapsed() > first_s {
             return Err(Failed::cost(format!("nothing came for {} s", py::g(mind.first_s)), UNTOLD));
         }
     }
-    if ended != "stop" {
-        let how = if ended.is_empty() { "it broke off" } else { &ended };
-        return Err(Failed::cost(format!("its answer is not whole ({how})"), dollars));
-    }
-    Ok((Heard { text: heard, dollars }, stays))
+    Ok((stream.finish()?, stays))
 }
 
 fn why_of(data: &Value) -> String {
@@ -577,9 +644,8 @@ impl Door {
         }
         self.put_back(line);
         out.unwrap_or_else(|| {
-            let one = |row: &Value| format!("{}: {}", py::text_of(&row["host"]), py::text_of(&row["why"]));
-            let said = tried.iter().map(one).collect::<Vec<_>>().join("; ");
-            Err(Failed { tried, dollars, ..Failed::new(format!("nobody answered ({said})")) })
+            let why = format_nobody_answered(&tried);
+            Err(Failed { tried, dollars, ..Failed::new(why) })
         })
     }
 
@@ -599,5 +665,143 @@ impl Door {
             let ends = asks.into_iter().map(|one| one.join().unwrap_or_else(|_| Err(Failed::new("zpkt failed here"))));
             ends.collect()
         })
+    }
+}
+
+fn format_nobody_answered(tried: &[Value]) -> String {
+    let one = |row: &Value| format!("{}: {}", py::text_of(&row["host"]), py::text_of(&row["why"]));
+    let said = tried.iter().map(one).collect::<Vec<_>>().join("; ");
+    format!("nobody answered ({said})")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn new(seed: u64) -> Self {
+            Self(seed)
+        }
+
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        }
+
+        fn usize(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+
+        fn str(&mut self, max_len: usize) -> String {
+            const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:-_ ;./{}[]\"'\r\n";
+            let len = self.usize(max_len);
+            (0..len).map(|_| CHARS[self.usize(CHARS.len())] as char).collect()
+        }
+    }
+
+    #[test]
+    fn extract_and_redact_key_guard_empty_key() {
+        assert_eq!(extract_key("key=sk-or-v1-abc_123\n").as_deref(), Some("sk-or-v1-abc_123"));
+        assert_eq!(extract_key("no key here"), None);
+        assert_eq!(redact_key("err with sk-or-123", "sk-or-123"), "err with (the key)");
+        assert_eq!(redact_key("unchanged", ""), "unchanged");
+    }
+
+    #[test]
+    fn http_framing_and_header_parsers_handle_chunked_length_and_close() {
+        let req = build_http_request("openrouter.ai", "sk-or-abc", b"{\"a\":1}");
+        let text = String::from_utf8(req).unwrap();
+        assert!(text.starts_with("POST /api/v1/chat/completions HTTP/1.1\r\n"));
+        assert!(text.contains("Content-Length: 7\r\n"));
+        assert!(text.ends_with("\r\n\r\n{\"a\":1}"));
+
+        assert_eq!(parse_status_code("HTTP/1.1 200 OK"), 200);
+        assert_eq!(parse_status_code("HTTP/1.1 429 Too Many Requests"), 429);
+        assert_eq!(parse_status_code("garbage"), 0);
+        assert_eq!(parse_chunk_size("1a;ext=1"), Some(0x1a));
+        assert_eq!(parse_chunk_size("zz"), None);
+
+        let (long, stays) = parse_response_headers(&[
+            "Transfer-Encoding: chunked".into(),
+            "Content-Length: 99".into(),
+        ]);
+        assert_eq!(long, Long::Chunks);
+        assert!(stays);
+
+        let (long, stays) = parse_response_headers(&[
+            "Content-Length: 42".into(),
+            "Connection: close".into(),
+        ]);
+        assert_eq!(long, Long::Bytes(42));
+        assert!(!stays);
+    }
+
+    #[test]
+    fn stream_state_accumulates_text_cost_and_errors() {
+        let mut s = StreamState::new();
+        assert_eq!(s.apply_line(": keepalive").unwrap(), false);
+        assert_eq!(s.apply_line("data: {\"choices\":[{\"delta\":{\"content\":\"hi \"}}]}").unwrap(), true);
+        assert_eq!(s.apply_line("data: {\"choices\":[{\"delta\":{\"content\":\"there\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.002}}").unwrap(), false);
+        assert_eq!(s.apply_line("data: [DONE]").unwrap(), false);
+        let heard = s.finish().unwrap();
+        assert_eq!(heard.text, "hi there");
+        assert!((heard.dollars - 0.002).abs() < 1e-12);
+
+        let mut cut = StreamState::new();
+        cut.apply_line("data: {\"choices\":[{\"delta\":{\"content\":\"half\"}}]}").unwrap();
+        assert!(cut.finish().is_err());
+
+        let mut neg_cost = StreamState::new();
+        neg_cost.apply_line("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":-5.0}}").unwrap();
+        assert_eq!(neg_cost.finish().unwrap().dollars, UNTOLD);
+    }
+
+    #[test]
+    fn refused_and_body_of_cover_status_and_cache_control() {
+        assert!(refused(401, "").fatal);
+        assert!(refused(402, "").fatal);
+        assert!(!refused(429, "").fatal);
+        assert_eq!(refused(500, "{\"error\":{\"message\":\"boom\"}}").why, "it answered 500: boom");
+
+        let quick_body = body_of(&QUICK, "h", "r", "s", &[("user".into(), "hi".into())]);
+        assert!(quick_body["messages"][0]["content"][1].get("cache_control").is_none());
+        let careful_body = body_of(&CAREFUL, "h", "r", "s", &[]);
+        assert!(careful_body["messages"][0]["content"][1].get("cache_control").is_some());
+    }
+
+    #[test]
+    fn fuzz_openrouter_pure_helpers() {
+        let mut rng = Rng::new(0x5a50_4b54_1999_0008);
+        for _ in 0..1_000 {
+            let s = rng.str(80);
+            let k = rng.str(20);
+            let _ = extract_key(&s);
+            let redacted = redact_key(&s, &k);
+            if !k.is_empty() && !"(the key)".contains(&k) {
+                assert!(!redacted.contains(&k));
+            }
+            let _ = parse_status_code(&s);
+            let _ = parse_chunk_size(&s);
+            let _ = build_http_request(&k, &k, s.as_bytes());
+
+            let hcount = rng.usize(6);
+            let headers: Vec<String> = (0..hcount).map(|_| rng.str(40)).collect();
+            let (long, stays) = parse_response_headers(&headers);
+            if matches!(long, Long::Open) {
+                assert!(!stays);
+            }
+
+            let status = (rng.next_u64() % 600) as u16;
+            let _ = refused(status, &s);
+            let mut stream = StreamState::new();
+            let _ = stream.apply_line(&s);
+            let _ = stream.finish();
+            let _ = format_nobody_answered(&[json!({"host": k, "why": s})]);
+        }
     }
 }
