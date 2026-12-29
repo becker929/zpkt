@@ -63,6 +63,20 @@ impl Scale {
     }
 
     fn of_one(looks: &[(f64, String)], label: &str, plain: Option<&[f64]>) -> Scale {
+        let sided = |looks: &[(f64, String)]| looks.iter().filter(|(_, text)| shown::side(text).is_some()).count();
+        // A balance, its letters in front or behind: each look is said again in one way.
+        if sided(looks) * 2 > looks.len() {
+            let again = |(at, text): &(f64, String)| {
+                let side = shown::side(text).map(|side| shown::said(side.number, SIDES, side.step));
+                (*at, side.unwrap_or_else(|| text.clone()))
+            };
+            return Scale::of_plain(&looks.iter().map(again).collect::<Vec<_>>(), label, None);
+        }
+        let own = Scale::of_plain(looks, label, plain);
+        if own.has_numbers() { own } else { two_ways(looks).unwrap_or(own) }
+    }
+
+    fn of_plain(looks: &[(f64, String)], label: &str, plain: Option<&[f64]>) -> Scale {
         let mut read: Vec<Option<Shown>> = looks.iter().map(|(_, text)| shown::read(text, label)).collect();
         if read.iter().flatten().any(|shown| shown.unit == SIDES) {
             for (_, shown) in looks.iter().zip(&mut read).filter(|((_, text), _)| is_middle(text)) {
@@ -237,7 +251,7 @@ impl Scale {
         if self.unit == SIDES && is_middle(said) {
             return self.place(0.0).ok_or_else(|| self.not_one(said));
         }
-        let shown = shown::read(said, "").ok_or_else(|| self.not_one(said))?;
+        let shown = self.read(said).ok_or_else(|| self.not_one(said))?;
         if shown.unit == "%" && self.unit != "%" || self.law.is_none() && shown.unit.is_empty() {
             let at = if shown.unit == "%" { shown.number / 100.0 } else { shown.number };
             let way = "without a scale it is set by its way: 0 % to 100 %, or 0 to 1";
@@ -252,9 +266,15 @@ impl Scale {
         self.place(shown.number).ok_or_else(|| Error(format!("{said} is too far: it goes from {}", self.range())))
     }
 
+    /// What a person says of this knob.
+    fn read(&self, said: &str) -> Option<Shown> {
+        let side = if self.unit == SIDES { shown::side(said) } else { None };
+        side.or_else(|| shown::read(said, ""))
+    }
+
     /// The scale in the other unit, if this is said in it.
     fn in_other(&self, said: &str) -> Option<&Scale> {
-        let unit = shown::read(said, "")?.unit;
+        let unit = self.read(said)?.unit;
         self.other.as_deref().filter(|other| unit == other.unit && unit != self.unit)
     }
 
@@ -263,7 +283,9 @@ impl Scale {
         if let Some(other) = self.in_other(by) {
             return other.turned(from, by, sign);
         }
-        let shown = shown::read(by, "").filter(|shown| shown.number.is_finite()).ok_or_else(|| self.not_one(by))?;
+        let shown = self.read(by).filter(|shown| shown.number.is_finite()).ok_or_else(|| self.not_one(by))?;
+        // "10 to the left" goes to the left, whatever sign is in front of it.
+        let sign = if shown.unit == SIDES { 1.0 } else { sign };
         let by_way = shown.unit == "%" && self.unit != "%" || self.law.is_none();
         if by_way {
             if !matches!(shown.unit.as_str(), "" | "%") {
@@ -345,6 +367,24 @@ impl Scale {
             other: held.get("other").map(|other| Box::new(Scale::from_json(other))),
         }
     }
+}
+
+/// The scale of a balance that says how far it is and not to which side: "50" at both ends and "0" in the middle.
+fn two_ways(looks: &[(f64, String)]) -> Option<Scale> {
+    let read: Vec<Shown> = looks
+        .iter()
+        .map(|(_, text)| if is_middle(text) { shown::read("0", "") } else { shown::read(text, "") })
+        .collect::<Option<_>>()?;
+    let (first, last) = (read.first()?, read.last()?);
+    let plain = |shown: &Shown| matches!(shown.unit.as_str(), "" | "%") && shown.number >= 0.0;
+    let least = read.iter().map(|shown| shown.number).fold(f64::INFINITY, f64::min);
+    if first.number != last.number || least != 0.0 || first.number == 0.0 || !read.iter().all(plain) {
+        return None;
+    }
+    let sign = |at: f64| if at < 0.5 { -1.0 } else { 1.0 };
+    let said =
+        looks.iter().zip(&read).map(|((at, _), shown)| (*at, shown::said(sign(*at) * shown.number, SIDES, shown.step)));
+    Some(Scale::of_plain(&said.collect::<Vec<_>>(), "", None)).filter(Scale::has_numbers)
 }
 
 /// The law of these places, their values and what the last digit of each stands for. None: they go up and down, or
@@ -456,6 +496,34 @@ mod tests {
             None,
         );
         near(&side, "30L", 0.2);
+        near(&side, "left 30", 0.2);
+        // However a plug-in writes it, it is asked for and shown in the same words.
+        let forms: [fn(i64) -> String; 5] = [
+            |to| if to < 0 { format!("L{}", -to) } else { format!("R{to}") },
+            |to| if to < 0 { format!("{}% L", -to) } else { format!("{to}% R") },
+            |to| if to < 0 { format!("Left {}", -to) } else { format!("Right {to}") },
+            |to| format!("{}", to.abs()),
+            |to| format!("{}%", to.abs()),
+        ];
+        for form in forms {
+            for middle in ["0", "C"] {
+                let show = |at: f64| match (at * 100.0 - 50.0).round() as i64 {
+                    0 => middle.into(),
+                    to => form(to),
+                };
+                let pan = Scale::of(&looks(show), "", None);
+                assert_eq!((pan.range(), pan.shown(0.5)), ("50L to 50R".into(), "center".into()), "{}", form(-3));
+                for said in ["20 left", "L20", "20L", "20% left"] {
+                    near(&pan, said, 0.3);
+                }
+                near(&pan, "20 right", 0.7);
+                near(&pan, "center", 0.5);
+                for (by, sign) in [("10 left", 1.0), ("10L", -1.0), ("10", -1.0)] {
+                    assert!((pan.turned(0.5, by, sign).unwrap() - 0.4).abs() < 0.004, "{by}");
+                }
+                assert_eq!(Scale::from_json(&pan.to_json()), pan);
+            }
+        }
         near(&side, "center", 0.5);
         assert_eq!(side.shown(0.8), "30R");
     }

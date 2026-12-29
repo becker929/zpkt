@@ -25,7 +25,7 @@ use crate::vst2::Vst2;
 use crate::vst3::{Vst3, asked};
 
 /// Raise it when more is read, or in another way: what was written down before is then read again.
-pub const VERSION: i64 = 3;
+pub const VERSION: i64 = 4;
 /// The main run loop's time that a plug-in gets to take its state in and to know its knobs' names.
 const TAKE_IN_S: f64 = 0.3;
 /// No longer than this is a plug-in asked what its knobs show. The ones after that are known by name and place.
@@ -266,7 +266,10 @@ fn misses(panel: &mut dyn Panel, knob: &Knob, scale: &Scale, places: &[f64]) -> 
         let then = with_unit(&panel.shows(knob, place).0, &knob.label);
         // "--" is how some write a zero.
         let nothing = |text: &str| !text.chars().any(char::is_alphanumeric);
-        let first = |text: &str| shown::read(&shown::halves(text).map_or(text.to_owned(), |(own, _)| own), "");
+        let first = |text: &str| {
+            let own = shown::halves(text).map_or(text.to_owned(), |(own, _)| own);
+            shown::read(&own, "").or_else(|| shown::side(&own))
+        };
         let same = then == shows
             || first(&then).zip(first(&shows)).is_some_and(|(one, other)| near(&one, &other))
             || nothing(&then) && first(&shows).is_some_and(|shown| shown.number.abs() <= shown.step);

@@ -173,6 +173,11 @@ static int32_t shows(Object *o, uint32_t id, double at, uint16_t *out) {
   char text[64] = "";
   double hz = 20 * pow(1000, at);
   (void)o;
+#ifdef PANS /* Tone shows a side with its letter in front */
+  int side = (int)round(at * 100 - 50);
+  if (id == 103) snprintf(text, 64, side ? "%s%d" : "0", side < 0 ? "L" : side > 0 ? "R" : "", abs(side));
+  else
+#endif
 #ifdef TWO_UNITS /* as Serum shows a volume */
   if (id == 100) snprintf(text, 64, at > 0 ? "%.0f%% (%.1f dB)" : "0%% (-inf dB)", at * 100, 40 * log10(at));
   else

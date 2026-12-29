@@ -365,6 +365,7 @@ program in Rust does this (`zpkt-host/src/knobs.rs`).
   renders never hears of it. For a VST3 that process also makes the controller, the half that knows the names.
 - **The scale is found by turning each knob** from one end to the other and reading what it shows (`zpkt-base/src/scale.rs`).
   "40 %" or "1.2 kHz" then has a place, also with the plug-in closed. A volume that shows "75% (-5.0 dB)" takes either unit.
+  A pan takes "20 left", however the plug-in writes it.
 - **The list is written down** in `<data_dir>/daw/knobs`. It is read again when the plug-in's file or its state is another one.
 - **Left out**: parameters that the plug-in hides, that only show something, or that stand for a MIDI controller. An Audio Unit
   is not opened.
@@ -667,6 +668,7 @@ when a message needs it. So a plain message is asked as ever, to the letter.
     to 16 knobs of each: the name, the value now, and what the knob goes from and to.
   - A knob that shows presets, samples or wavetables is left out. No path, no saved state and no sound goes out.
   - Without the switch no name of a plug-in or a knob leaves, also not of earlier messages.
+  - "Pan osc A a bit left" turns the plug-in's own pan. "Pan the lead left" moves the track, as ever.
   - "Turn the drive down" is a knob that is there. "Drive the kick" and "more drive" add a device (`chat_punch.py`).
 - **More of the song** (`chat_sees.py`). These names in `daw_chat_tells` each let the model have one part. All are off at first.
   - `here`: the bars and the version you hear, what plays there, and what the last edit did there. So "this" has a meaning.

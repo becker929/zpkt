@@ -197,6 +197,17 @@ def test_a_volume_in_percent_and_db_is_turned_by_either(made: tuple[Path, Path])
     assert "tries right" in (sure := song.zpkt("knobs", "--sure", "--find", "toy")) and "read as names" not in sure
 
 
+def test_a_pan_is_turned_by_its_side(made: tuple[Path, Path]) -> None:
+    """Serum 2's pans had no numbers for zpkt (December 29, 2026)."""
+    toy = made[0] / "pan/toy3.vst3"
+    build(toy, "-DPANS")
+    song = Song(made[0], "one", toy, (0.5, 1.0, 0.0, 0.5, 0.0))
+    assert "Tone (Late): center   (50L to 50R)" in song.zpkt("knobs", "one", "Kick/Toy 1.5")
+    for edit, shows in (("=20 left", "20L"), ("+=5R", "15L"), ("-=10", "25L"), ("=R30", "30R"), ("=center", "center")):
+        song.zpkt("set", "one", "Kick/Toy 1.5.Tone" + edit)
+        assert song.project.data["edits"][-1].endswith(f"(Tone (Late): {shows})")
+
+
 def test_python_reads_the_song_and_does_not_render_it(made: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ZPKT_PROGRAM", PROGRAM)
     song = Song(made[0], "one", made[1])

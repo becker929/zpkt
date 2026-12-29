@@ -88,6 +88,26 @@ pub fn read(text: &str, label: &str) -> Option<Shown> {
     Some(Shown { number: number * by, unit, step: step * by.abs() })
 }
 
+/// A side of a balance with its letter in front ("L50", "R 12%", "left 20"), as some plug-ins write it. `read` takes such a
+/// text for a name, so this is only for a knob that is known to be a balance.
+pub fn side(text: &str) -> Option<Shown> {
+    let plain = text.trim().to_lowercase();
+    let front =
+        ["left", "right", "l", "r", "<", ">"].into_iter().find_map(|side| Some((side, plain.strip_prefix(side)?)));
+    let (sign, rest) = match front {
+        Some(("left" | "l" | "<", rest)) => (-1.0, rest),
+        Some((_, rest)) => (1.0, rest),
+        None => {
+            // "-20 L" is 20 to the left too: the side says which way.
+            let own = read(&plain, "").filter(|own| own.unit == SIDES)?;
+            let left = plain.ends_with(['l', 't']) && !plain.ends_with("right");
+            return Some(Shown { number: if left { -own.number.abs() } else { own.number.abs() }, ..own });
+        }
+    };
+    let own = read(rest, "").filter(|own| (own.unit.is_empty() || own.unit == "%") && own.number >= 0.0)?;
+    Some(Shown { number: sign * own.number, unit: SIDES.into(), step: own.step })
+}
+
 /// The two halves of a text that says one value in two units: "75% (-5.0 dB)" is "75%" and "-5.0 dB". Nothing where it is
 /// one number or has a word in it that is no unit.
 pub fn halves(text: &str) -> Option<(String, String)> {
@@ -178,6 +198,19 @@ mod tests {
             assert_eq!(number(text, ""), None, "{text}");
         }
         assert_eq!(read("1.25", "").unwrap().step, 0.01);
+    }
+
+    #[test]
+    fn a_side_is_read_with_its_letter_in_front_or_behind() {
+        for text in ["L20", "l 20", "Left 20%", "20L", "20 left", "20% L", "-20 L", "< 20"] {
+            assert_eq!(side(text).map(|side| side.number), Some(-20.0), "{text}");
+        }
+        for text in ["R20", "right 20", "20 R", "20% right", "-20R"] {
+            assert_eq!(side(text).map(|side| side.number), Some(20.0), "{text}");
+        }
+        for text in ["20", "LP 24", "Off", "L", "R2 D2", "20 dB", "L-3"] {
+            assert_eq!(side(text), None, "{text}");
+        }
     }
 
     #[test]

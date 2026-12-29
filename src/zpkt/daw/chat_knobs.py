@@ -25,13 +25,14 @@ Row = dict[str, Any]
 MOST_PLUGS = 8  # plug-ins whose knobs are told for one message
 NAMES = (  # what a knob is called, and hardly anything else in a song
     r"knobs?|drive|cut-?off|resonance|threshold|ratio|attack|release time|decay|sustain|detune|unison|saturation|feedback"
-    r"|depth|lfo|dry/?wet|portamento|glide|ceiling|knee"
+    r"|depth|lfo|dry/?wet|portamento|glide|ceiling|knee|osc(?:illator)?s?"
 )
 KNOB = re.compile(rf"\b(?:{NAMES})\b|\bmix\b(?= (?:to|at|up|down)\b)", re.I)
 THERE = re.compile(  # it is there already. "Drive the kick" and "more drive" add a device (zpkt.daw.chat_punch), by dB
     r"\bknobs?\b|\d\s*(?:%|percent)|(?:\bthe|\bits|\bless|'s) (?:drive|saturation)\b|\b(?:drive|saturation) (?:of|up|down|at|to \d)",
     re.I,
 )
+PANS = 'The edit "pan" moves a whole track. A pan in this list moves only its part of the sound, such as one oscillator: that is a "knob".'
 ON = re.compile(r"^\W*(?:and |a |an |now |even |still |just |make (?:it|that) )*(?:bit |little |lot |touch |much |way |too )*"
                 r"(?:more|less|again|further|higher|lower|up|down|back|half|twice|too much|not enough)\b", re.I)  # fmt: skip
 SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent|db|k?hz|m?s\b)", re.I)
@@ -99,6 +100,10 @@ GENERIC = frozenset(  # words in the names of plug-ins that people use for other
 )
 
 
+def _long_words(text: str) -> set[str]:
+    return {word for word in re.findall(r"[a-z]+", text.lower()) if len(word) > 2}
+
+
 def _named(message: str, name: str) -> bool:
     """Does the message name this plug-in: all of its name, or a word that is no other thing's?"""
     said, its = re.findall(r"\w+", message.lower()), re.findall(r"\w+", name.lower())
@@ -119,11 +124,13 @@ class Knobs(Kind):
 
     def __init__(self) -> None:
         self._before: list[str] = []  # tracks whose knobs the last message turned
+        self._turned: set[str] = set()  # and the words that name those knobs
 
     def wanted(self, message: str, song: Row, before: Sequence[Row]) -> bool:
         last = before[-1].get("edits", []) if before else []
         self._before = [edit["track"] for edit in last if edit.get("do") == "knob"]
-        if self._before and ON.match(message):
+        self._turned = {word for edit in last if edit.get("do") == "knob" for word in _long_words(edit.get("knob", ""))}
+        if self._before and (ON.match(message) or self._turned & _long_words(message)):
             return True
         if not any(track.get("plugs") for track in song["tracks"]):
             return False
@@ -139,6 +146,8 @@ class Knobs(Kind):
     def forms(self, message: str, project: Project, song: Row) -> str:
         rows, more = self._rows(message, project, song)
         told = [_said(row) for row in rows]
+        if any("pan" in re.findall(r"[a-z]+", knob["name"].lower()) for row in rows for knob in row["knobs"]):
+            told.append(PANS)
         if more:
             told.append(f"(and {more} more plug-ins: say which one is meant, if it is none of these)")
         return f"""{{"do":"knob","track":T,"device":D,"knob":K,"to":"40 %"}}  a knob of a plug-in, for the whole song. "to" is a value as the \
