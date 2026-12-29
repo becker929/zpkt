@@ -63,7 +63,7 @@ import numpy as np
 
 from zpkt import program as programs
 from zpkt.ableton_live import config
-from zpkt.daw import chat_checks, chat_ears, chat_hears, chat_kinds, chat_words, offline, openrouter, runs
+from zpkt.daw import chat_checks, chat_ears, chat_hears, chat_kinds, chat_solo, chat_words, offline, openrouter, runs
 from zpkt.daw import versions as on_the_shelf
 from zpkt.daw.model import PROJECT, Project, ProjectError
 from zpkt.daw.words import BAR
@@ -129,6 +129,7 @@ class Turn:
     here: bool = False  # answered by measuring, on this machine: `said` and the edits' sizes go to no model later
     offer: list[Row] = field(default_factory=list)  # edits that a "yes" to `said` makes
     again: Row = field(default_factory=dict)  # what to measure once the edits are made (zpkt.daw.chat_hears)
+    solos: list[Row] = field(default_factory=list)  # {"name", "file"}: tracks alone, to listen to (zpkt.daw.chat_solo)
     options: str = ""  # the small edit model's own edits (zpkt.daw.shadow)
     seconds: Row = field(default_factory=dict)  # since the message: "answer", "edits", "playing", "whole"
 
@@ -424,7 +425,10 @@ class Chat:
     @staticmethod
     def _ways_for(message: str, state: Row, needs: chat_kinds.Needed, versions: int | None) -> tuple[str, ...]:
         """How each version that this message gets should go about it. One is none: the message is just done."""
-        ways = needs.ways(message, state)
+        ways, asked = needs.ways(message, state), 0
+        if not ways and not versions and (asked := chat_checks.options(message)):
+            asked = min(asked, len(NAMES))
+            ways = tuple(chat_words.OPTION.format(n=n, many=asked) for n in range(1, asked + 1))
         many = versions or len(ways) or (chat_checks.vague(chat_checks.song_of(state), message) and USUAL) or 1
         return (ways if len(ways) >= many else chat_words.WAYS)[: min(many, len(NAMES))] if many > 1 else ()
 
@@ -471,6 +475,9 @@ class Chat:
         turn = Turn(words, id=1 + max((row["id"] for row in self.book.rows() if row["type"] == "turn"), default=0))
         self.book.add(type="prompt", text=words, seq=turn.id)
         try:
+            if versions is None and chat_solo.wanted(words, state := self._state(self._load())):
+                self._solo(turn, state, tell, began)
+                return turn
             if versions is None and (measured := self._measured(turn)) is not None:
                 turn.seconds["answer"] = round(time.perf_counter() - began, 3)
                 if measured:
@@ -514,6 +521,57 @@ class Chat:
                 self.spent.add(turn.dollars)
             self.book.add(type="turn", **asdict(turn))
         return turn
+
+    def _solo(self, turn: Turn, song: Row, tell: Tell, began: float) -> None:
+        """Tracks alone, each for itself, in the bars that the person hears. The song stays as it is."""
+        project, before = self._load(), self.book.conversation()
+        last = next((t["bars"] for t in reversed(self.book.turns()) if t["bars"]), None)
+        bars = chat_solo.bars_of(turn.message, song, chat_words.MOST_LISTENED) or self._listens or tuple(last or ())
+        first = chat_words.busiest(song) or 1
+        edited = [edit["track"] for edit in (before[-1]["edits"] if before else [])]
+        here = (bars[0], bars[1]) if bars else (first, min(first + 3, song["bars"]))
+        names, here, turn.said = chat_solo.tracks_of(turn.message, song, here, edited)
+        if not names:
+            turn.said = turn.said or f"Nothing plays in {_named(here)}."
+            return
+        begin, end, _beat = self._span(here, project, stays=True)
+        self._get_old()
+        was = turn.song_before = self._old_sound()
+        found, without = dict[str, str](), list[Row]()
+
+        def hears(line: str) -> None:
+            if row := chat_ears.gone(line):
+                without.append(row)
+            if (name := max((n for n in names if line.startswith(f"{n}: ")), key=len, default="")) and (
+                file := ALONE.search(line)
+            ):
+                found[name] = file["file"]
+
+        with tempfile.TemporaryDirectory(prefix="zpkt-solo-") as folder:
+            code = self.run(["render", str(self.dir), "--rest", *(f"--track={name}" for name in names), "--start", f"{begin:g}",
+                             "--end", f"{end:g}", "--into", folder], hears)  # fmt: skip
+            sounds = {name: _cut(found.get(name, ""), 0.0, None, project.tempo) for name in names}
+        heard = {n: s for n, s in sounds.items() if s and len(s[0]) and float(np.abs(s[0]).max()) >= chat_ears.FAINT}
+        self._goes_without(turn, without, set(names))
+        if code or not heard:
+            turn.said = f"{turn.said} {'These tracks can' if code else 'Nothing of it sounds, so it can'}'t be heard alone.".strip()
+            return
+        turn.bars = _bars(begin, end)
+        for old in self.book.sounds.glob("*-solo*.wav"):  # they are many, and quickly made again
+            if int(old.name.split("-")[0]) < turn.id - 1:
+                old.unlink(missing_ok=True)
+        loudest = max(1.0, *(float(np.abs(part).max()) for part, _rate in heard.values()))
+        for n, (name, (part, rate)) in enumerate(heard.items(), 1):
+            file = self.book.sounds / f"{turn.id}-solo{n}.wav"
+            _write(file, part / loudest, rate)
+            turn.solos.append({"name": name, "file": str(file)})
+        if (now := _cut(was, begin, end, project.tempo)) is not None:
+            _write(self.book.sounds / f"{turn.id}-before.wav", *now)
+            turn.before = str(self.book.sounds / f"{turn.id}-before.wav")
+        many = f"{len(heard)} tracks, each alone" if len(heard) > 1 else f"{next(iter(heard))} alone"
+        turn.changed = [f"{many}, in {_named(turn.bars)}. The song stays as it is"]
+        turn.seconds["playing"] = turn.seconds["whole"] = round(time.perf_counter() - began, 3)
+        tell("whole", asdict(turn))
 
     def _measured(self, turn: Turn) -> list[Row] | None:
         """The edits of a message that only the sound can answer, mostly none, with the answer in `turn`. None: it is a

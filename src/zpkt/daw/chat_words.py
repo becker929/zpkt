@@ -71,6 +71,9 @@ WAYS = (  # how the versions of a vague message differ: each goes about it in an
     "with effects, width or EQ more than with levels",
     "by what plays when: mutes, cuts and fades more than levels",
 )
+OPTION = (
+    "make only option {n} of the {many} that the message asks for. Each option is another one, and others make those"
+)
 KINDS = {"level", "pan", "send", "send_off", "eq", "mute", "unmute", "cut", "fade", "fade_in", "fade_out", "copy", "move"}  # fmt: skip
 NAMES = ("do", "track", "tracks", "return", "by", "to", "from", "side", "far", "far_by", "hz", "db", "band", "goal", "bars")  # fmt: skip
 
@@ -191,6 +194,8 @@ def _written(edits: Sequence[Edit]) -> str:
 def _came_of(row: Row) -> str:
     """The answer to an earlier message, and which of it is in the song, so that "like C, but less" is understood."""
     kept = row.get("kept")
+    if row.get("solos"):
+        return "(The person listened to tracks alone. Nothing was changed.)"
     if row.get("here"):  # what was measured stays here
         back = "\n(The person took this back.)" if row["edits"] and kept == "before" else ""
         return chat_hears.left_here(row["edits"]) + back
@@ -463,12 +468,12 @@ def place_of(made: Sequence[Edit], song: Row, last: Sequence[int] | None) -> tup
     if last and any(a <= last[0] <= b for a, b in whole):
         return last[0], last[0] + 1
     if whole:
-        first = _busiest(song) if len(whole) == 1 and whole[0] == [1, song["bars"]] else 0
+        first = busiest(song) if len(whole) == 1 and whole[0] == [1, song["bars"]] else 0
         first = first or max(whole, key=lambda span: span[1] - span[0])[0]
         return first, first + 1
     if places:  # nobody hears it, and that is said
         return places[0][1], places[0][2]
-    return (last[0], last[0] + 1) if last else (_busiest(song) or 1, (_busiest(song) or 1) + 1)
+    return (last[0], last[0] + 1) if last else (busiest(song) or 1, (busiest(song) or 1) + 1)
 
 
 MOST_LISTENED = 8  # bars that a card plays at most, where the person listens to so many
@@ -508,7 +513,7 @@ def for_a_round(made: Sequence[Edit], song: Row, place: tuple[int, int], most: i
     return place[0], max(place[1], min(max(ends, default=0), place[0] + most - 1))
 
 
-def _busiest(song: Row) -> int:
+def busiest(song: Row) -> int:
     """The bar from which the most tracks are heard."""
     every = [span for t in song["tracks"] if t.get("plays") for span in t["heard"]]
     return max(sorted({a for a, _b in every}), key=lambda bar: sum(a <= bar <= b for a, b in every), default=0)

@@ -15,7 +15,7 @@ import pytest
 import soundfile as sf
 
 from tests.app.test_daw_examples_page import PHONES, raw
-from tests.daw.chat_song import KEY, OpenRouter, a_song
+from tests.daw.chat_song import KEY, RATE, OpenRouter, a_song
 from zpkt.ableton_live import config
 from zpkt.app.adapters import AppContext
 from zpkt.app.adapters.studio import StudioAdapter
@@ -167,6 +167,36 @@ def test_the_answer_plays_what_you_listen_to(app: Any) -> None:
     here = {"bars": [15, 20], "at": 16}
     news = follow(app, ask(app, "/say", {"song": SONG, "text": "hats 6 dB down in bars 17 to 20", "here": here})["job"])
     assert news[-1]["take"]["bars"] == [15, 20] and news[-1]["take"]["changed"] == [17, 20]
+
+
+def test_each_track_alone_has_a_key(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    wrong = list[str]()
+    pg.on("pageerror", lambda e: wrong.append(str(e)))
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    was = runs.find(SONG).data
+    box = pg.get_by_label("What should change?")
+    box.fill("give me every instrument soloed on its own option in bars 13 to 16")
+    box.press("Enter")
+    pg.locator(".keys.solo .key[data-key=solo4]:enabled").wait_for()
+    assert pg.locator(".key").all_inner_texts() == ["All", "Kick", "Hats", "Clap", "Pad"]
+    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    pg.get_by_role("button", name="Clap").click()
+    pg.wait_for_function("Player.on === 'solo3' && Player.playing")
+    pg.get_by_role("button", name="Write its name").click()
+    assert box.input_value() == "Clap " and pg.locator(".use").count() == 1  # nothing here goes into the song
+    assert runs.find(SONG).data == was and wrong == []
+
+
+def test_the_sounds_of_tracks_alone_are_the_pages(app: Any) -> None:
+    take = follow(app, ask(app, "/say", {"song": SONG, "text": "solo the pad and the kick in bars 5 to 6"})["job"])[-1][
+        "take"
+    ]
+    assert take["solo"] and [key["name"] for key in take["keys"]] == ["All", "Kick", "Pad"]
+    assert set(take["sounds"]) == {"before", "solo1", "solo2"} and take["used"] == "before" and not take["whole"]
+    assert len(heard(app, take["sounds"]["solo2"])[0]) == 2 * RATE
+    assert ask(app, "/open", {"song": SONG})["takes"][-1]["keys"] == take["keys"]
 
 
 def test_a_vague_one_has_versions_and_the_pick_is_noted_on_this_machine_only(app: Any) -> None:

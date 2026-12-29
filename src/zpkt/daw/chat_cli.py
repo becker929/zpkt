@@ -88,6 +88,10 @@ class Talk:
             _say("no internet. The small model on this Mac starts")
         elif what == "version":
             self._version(row)
+        elif what == "whole" and row["solos"]:
+            _say(row["changed"][0])
+            for one in row["solos"]:
+                _say(f"  {one['name']}: {one['file']}")
         elif what == "playing":
             if row["silent"]:
                 _say(f"NOT HEARD: {row['short'].get('silent') or row['silent']}")
