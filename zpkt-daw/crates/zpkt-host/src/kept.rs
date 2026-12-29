@@ -211,7 +211,11 @@ impl KeptPlugin {
         inner.blocks.clear();
         inner.names.clear();
         let size = (8 * shape.total).max(1);
-        inner.blocks = names.iter().map(|name| Block::open(name, size)).collect::<Result<_>>()?;
+        let blocks: Result<_> = names.iter().map(|name| Block::open(name, size)).collect();
+        inner.blocks = match blocks {
+            Err(_) if self.is_broken() => return no(format!("{}: its process ended (it was stopped)", self.name)),
+            blocks => blocks?,
+        };
         inner.names = names;
         Ok(false)
     }
