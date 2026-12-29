@@ -131,6 +131,23 @@ def test_a_long_silence_is_not_played(built: Path, tmp_path: Path, keep: Keep, m
     assert apart(fx, device, tmp_path, louder) < -90  # what sounds in the old song there is not left in it
 
 
+@pytest.mark.parametrize("exacting", [False, True])
+def test_a_knob_for_the_whole_song_spares_the_silence_too(
+    built: Path, tmp_path: Path, keep: Keep, exacting: bool
+) -> None:
+    device = toy.device(built, tmp_path, feedback=0.2, motion=0.5, delay=2000)
+    fx, sound = keep(device), song()
+    fx.exacting = exacting
+    sound[:, 6 * RATE : 26 * RATE] = 0
+    sound[:, 31 * RATE :] = 0
+    for value in (0.5, 0.4, 0.3):
+        moves = knob(0, [0, value])
+        with host.open_device({**device, "moves": moves}, tmp_path, RATE) as fresh:
+            fresh.moves, fx.moves = moves, moves
+            assert (kept.apart_db(play(fresh, sound), play(fx, sound)) or 0) < -90
+    assert fx.last["rested"] > 12 * RATE and fx.last["to"] <= 37 * RATE
+
+
 def test_a_silence_with_an_echo_in_it_is_played(built: Path, tmp_path: Path, keep: Keep) -> None:
     device = toy.device(built, tmp_path, feedback=0.97, delay=30000)
     fx, sound = keep(device), song()
