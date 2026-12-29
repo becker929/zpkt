@@ -1001,6 +1001,12 @@ impl Render {
         })
     }
 
+    /// The tracks, by their id, with a part that only Live makes and that is not in the cache.
+    pub fn lacking(&self, goals: &[String]) -> Vec<i64> {
+        let lives = self.missing(goals, &self.needed(goals)).into_iter().filter(|job| job.kind == Kind::Live);
+        lives.map(|job| job.track).collect()
+    }
+
     /// What still has to be made: a goal that is not there, and what a job that has to be made needs.
     fn missing(&self, goals: &[String], order: &[String]) -> Vec<Arc<Job>> {
         let (mut must, mut stack) = (HashSet::new(), goals.to_vec());

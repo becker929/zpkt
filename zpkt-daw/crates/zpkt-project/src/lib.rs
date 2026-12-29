@@ -11,6 +11,7 @@ pub mod importer;
 pub mod lenient;
 pub mod logbook;
 pub mod native;
+pub mod near;
 pub mod notes;
 pub mod parts;
 pub mod places;
