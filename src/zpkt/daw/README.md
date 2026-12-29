@@ -177,8 +177,14 @@ A warped clip that is really stretched, or warped and moved in pitch, is still L
 project). With `--substitutes` it gets a stand-in: Beats mode is cut where its sounds start and each piece plays as
 it is on the song's grid (`render._sliced`; a crash at 122 in a song at 160: same decay and level as Live's), every
 other mode goes through Rubber Band (`render._stretched`; a beatbox clip in Tones mode, 2.1 times slower and 18
-semitones down: bands within 2 dB below 10 kHz). Not played yet: markers that are not on one line, clip envelopes,
-bent fades.
+semitones down: bands within 2 dB below 10 kHz).
+
+The renderer in Rust stands in for every other clip by itself, without a table (`zpkt_project::near`): a stretched
+clip, one whose markers make it faster and slower on the way, and one with a bent fade, whose fade is then played as
+the plain one. Re-Pitch runs the file faster and slower. Beats moves each sound in it to its place. Every other mode
+is led along the markers by Rubber Band: a click lands within 1 ms at the file's own speed, and within 10 ms at half of
+it. It does so only on a track that would else stop the render, and says which. `--no-substitutes` leaves it out.
+Python has none of this. Not played yet: clip envelopes.
 
 ## Automation
 
@@ -377,7 +383,7 @@ again; `... on Hats 2`: onto another track), `Hats: audio 32 /path/hit.wav gain=
 36 36@0+0.5 43@1+0.25v90`; `Hats: clips` lists what a track holds. A clip that a cut goes through is shortened or
 split (`edits.part`: an audio clip starts further into its file or its loop, a MIDI clip keeps the notes it played
 there) and gets Live's default edge. The renderer plays the edited clips itself; a track whose clips Live has to play
-(an instrument of Live's, a clip only Live can stretch) stops the render with that said, since Live would play the
+(an instrument of Live's) stops the render with that said, since Live would play the
 set's own clips.
 
 An envelope is a line too (`edits.draw`): the target, `@`, and its points as beat:value. `Hats.volume@ 16:-6dB
@@ -399,12 +405,13 @@ after=Bass out=Drums bus` (as in Live, a track put behind a group's member joins
 it plays into, a group or any other), `Lead/+device from=Bass/2` (a copy of another track's device, by its place or
 its name), `Lead/+device utility gain=-6dB width=0.5`, `Lead/+device eq hp=80 bell=1000,-3,2 hs=8000,2`,
 `Lead/+device eq bell=300,-4 beats=128-192` (heard in these beats only: it fades in and out in 20 ms just before them,
-and outside them the track's sound stays the same to the last bit); `at=0`
+and outside them the track's sound stays the same to the last bit), `Kick/+device comp threshold=-18dB ratio=4
+attack=10 release=80 knee=6 gain=3dB wet=0.5` (a Compressor, its times in ms; `peak=on makeup=on` too); `at=0`
 puts a device at a place in the chain instead of its end. Only what the renderer can run itself is added: a hosted
-plug-in, an EQ Eight, a Utility, a Drum Rack of ours. Each new device has the XML Live loads it from, as an imported
+plug-in, an EQ Eight, a Utility, a Compressor, a Drum Rack of ours. Each new device has the XML Live loads it from, as an imported
 one has: a copy keeps its own, and a Utility or an EQ Eight is the set's own first one (or Live 12's, which comes
 with the package) with the settings written in and read back by the importer, so the renderer and Live are given the
-same device. A new track has no track of Live's behind it, so its clips cannot be played by Live: an instrument of
+same device. No Compressor comes with the package: a song that has none refuses the line. A new track has no track of Live's behind it, so its clips cannot be played by Live: an instrument of
 Live's on it is refused. On the HW003 drums song a new audio track (a file, a Utility, an EQ Eight, a copy of the
 hats bus's transient shaper) and a new MIDI track (a copy of Serum 2 and its reverb, four notes) rendered in 3.7 s,
 no Live. Not there yet: taking a track or a device out again (`--clear` drops every edit), a new group or return.

@@ -29,6 +29,7 @@ const FADE_S: f64 = 0.02;
 const ADDED_FROM: i64 = 5000;
 const BANDS: [(&str, i64); 8] =
     [("hp48", 0), ("hp", 1), ("ls", 2), ("bell", 3), ("notch", 4), ("hs", 5), ("lp", 6), ("lp48", 7)];
+const COMP_KEY: &str = "SideChain/RoutedInput/Routable/Target";
 /// The devices that come with the package, Live 12's.
 const MODELS: &str = include_str!("../../../../src/zpkt/daw/static/devices.xml");
 
@@ -162,7 +163,9 @@ pub fn model(project: &Project, tag: &str) -> Result<Tree> {
         }
     }
     let models = Tree::parse(MODELS.as_bytes())?;
-    let found = models.root().find(tag).ok_or_else(|| Error(format!("no model of a {tag}")))?;
+    let found = models.root().find(tag).ok_or_else(|| {
+        Error(format!("no track of this song has a {tag} to take as a model, and none comes with zpkt"))
+    })?;
     Ok(found.copied())
 }
 
@@ -189,6 +192,33 @@ pub fn write(tree: &mut Tree, settings: &Value) -> Result<()> {
         }
         if tree.root().find("LegacyMode").is_some() {
             native::put(tree, "LegacyMode", &false.into())?;
+        }
+        return Ok(());
+    }
+    if tree.root().tag() == "Compressor2" {
+        for (path, key) in [
+            ("Threshold", "threshold"),
+            ("Ratio", "ratio"),
+            ("Attack", "attack"),
+            ("Release", "release"),
+            ("Knee", "knee"),
+            ("LookAhead", "look"),
+            ("Gain", "gain"),
+            ("GainCompensation", "makeup"),
+            ("DryWet", "wet"),
+        ] {
+            native::put(tree, path, &settings[key])?;
+        }
+        native::put(tree, "Model", &i64::from(!yes(settings, "peak")).into())?;
+        native::put(tree, "LogEnvelope", &true.into())?;
+        // The model may listen to another track, or to a part of the sound.
+        for path in ["AutoReleaseControlOnOff", "SideListen", "Live8LegacyMode", "SideChain/OnOff", "SideChainEq_On"] {
+            if tree.root().find(path).is_some() {
+                native::put(tree, path, &false.into())?;
+            }
+        }
+        if tree.root().find(COMP_KEY).is_some() {
+            native::put(tree, COMP_KEY, &"AudioIn/None".into())?;
         }
         return Ok(());
     }
@@ -255,6 +285,51 @@ fn utility(line: &str, words: &[&str]) -> Result<Value> {
         };
         if set()?.is_none() {
             let why = "is not a setting of a Utility here: gain=-6dB width=0.5 balance=-0.3 mono=on mute=on dc=on";
+            return no(line, format!("{} {why}", quoted(word)));
+        }
+    }
+    Ok(settings)
+}
+
+fn comp(line: &str, words: &[&str]) -> Result<Value> {
+    let mut settings = json!({
+        "device": "Compressor2", "threshold": 1.0, "ratio": 4.0, "attack": 1.0, "release": 30.0, "knee": 6.0,
+        "peak": false, "look": 0, "gain": 0.0, "makeup": false, "wet": 1.0, "key_cut": null,
+    });
+    for word in words {
+        let (key, value) = word.split_once('=').unwrap_or(("", ""));
+        let mut set = || -> Said {
+            let (low, high) = match key {
+                "threshold" => {
+                    let Ok(gain) = edits::gain(value) else { return Ok(None) };
+                    let (low, high) = (zpkt_dsp::pow(10.0, -70.0 / 20.0), zpkt_dsp::pow(10.0, 6.0 / 20.0));
+                    settings[key] = within(line, "the threshold", gain, low, high)?;
+                    return Ok(Some(()));
+                }
+                "gain" => {
+                    let level = py::strip(value).to_lowercase();
+                    let Ok(level) = py::finite(level.strip_suffix("db").unwrap_or(&level)) else { return Ok(None) };
+                    settings[key] = within(line, "the gain", level, -36.0, 36.0)?;
+                    return Ok(Some(()));
+                }
+                "peak" | "makeup" => {
+                    settings[key] = edits::switch(value)?.into();
+                    return Ok(Some(()));
+                }
+                "ratio" => (1.0, 100.0),
+                "attack" => (0.01, 1000.0),
+                "release" => (1.0, 3000.0),
+                "knee" => (0.0, 18.0),
+                "wet" => (0.0, 1.0),
+                _ => return Ok(None),
+            };
+            let Ok(read) = py::finite(value) else { return Ok(None) };
+            settings[key] = within(line, &format!("the {key}"), read, low, high)?;
+            Ok(Some(()))
+        };
+        if set()?.is_none() {
+            let why = "is not a setting of a Compressor here: threshold=-18dB ratio=4 attack=10 release=80 (ms) knee=6 \
+                       gain=3dB wet=0.5 peak=on makeup=on";
             return no(line, format!("{} {why}", quoted(word)));
         }
     }
@@ -339,7 +414,7 @@ fn some_beats(project: &Project, device: &mut Value, line: &str, begin: f64, end
 /// `TRACK/+device ...`: the new device, put into the track's chain.
 pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
     let Some(hit) = DEVICE.captures(line) else {
-        return no(line, "write <track>/+device from=<track>/<device>, or utility ..., or eq ...");
+        return no(line, "write <track>/+device from=<track>/<device>, or utility ..., eq ... or comp ...");
     };
     let owner = named(project, line, py::strip(&hit["track"]))?;
     let track = &project.tracks()[owner];
@@ -373,8 +448,12 @@ pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
         let mut tree = Tree::parse(&project.blob(text(original, "xml"))?)?;
         native::put(&mut tree, "On", &yes(original, "on").into())?;
         tree
-    } else if matches!(what.as_str(), "utility" | "eq" | "eq8") {
-        let settings = if what == "utility" { utility(line, &words[1..])? } else { eq(line, &words[1..])? };
+    } else if matches!(what.as_str(), "utility" | "eq" | "eq8" | "comp") {
+        let settings = match what.as_str() {
+            "utility" => utility(line, &words[1..])?,
+            "comp" => comp(line, &words[1..])?,
+            _ => eq(line, &words[1..])?,
+        };
         let mut tree = model(project, text(&settings, "device"))?;
         write(&mut tree, &settings)?;
         for at in tree.root().iter_tag("UserName").map(|name| name.at).collect::<Vec<_>>() {
@@ -387,7 +466,7 @@ pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
         }
         tree
     } else {
-        return no(line, "write from=<track>/<device>, or utility ..., or eq ...");
+        return no(line, "write from=<track>/<device>, or utility ..., eq ... or comp ...");
     };
     let before: Vec<&str> =
         devices[..at].iter().filter(|d| text(d, "kind") != "pass").map(|d| text(d, "role")).collect();
@@ -405,7 +484,7 @@ pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
         let (name, tag) = (text(&device, "name"), text(&device, "tag"));
         let why = format!(
             "{name} ({tag}) is a device only Live can run: the renderer cannot add it yet (a hosted plug-in, an EQ \
-             Eight or a Utility can be added)"
+             Eight, a Utility or a Compressor can be added)"
         );
         return no(line, why);
     }

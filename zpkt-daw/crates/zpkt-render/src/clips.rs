@@ -271,6 +271,126 @@ fn stretched(clip: &Value, _at_s: f64, _frames: usize, _rate: u32, _faster: f64)
     Err(format!("{name}: this zpkt was built without Rubber Band, so it cannot stretch a clip").into())
 }
 
+/// A piece of a clip whose speed changes: seconds from the piece's first frame, and the file's second that sounds there.
+/// In order, from its beginning to its end.
+type Way = Vec<(f64, f64)>;
+
+/// The file's second at a beat of the clip, by its warp markers: straight between two, and on as it was past the ends.
+fn second_at(marks: &[(f64, f64)], beat: f64) -> f64 {
+    let after = marks.partition_point(|mark| mark.1 <= beat).clamp(1, marks.len() - 1);
+    let ((s0, b0), (s1, b1)) = (marks[after - 1], marks[after]);
+    s0 + (beat - b0) * (s1 - s0) / (b1 - b0)
+}
+
+/// The warp markers of a clip that has more than one speed: (second of the file, beat of the clip).
+fn marks(clip: &Value) -> Option<Vec<(f64, f64)>> {
+    let marks: Vec<(f64, f64)> = serde_json::from_value(get(clip, "marks").clone()).ok()?;
+    (marks.len() > 1).then_some(marks)
+}
+
+/// What a stretch of the clip from this beat on plays of the file.
+fn way(marks: &[(f64, f64)], beat: f64, seconds: f64, tempo: f64) -> Way {
+    let per_s = tempo / 60.0;
+    let last = beat + seconds * per_s;
+    let inside = marks.iter().filter(|mark| mark.1 > beat + 1e-9 && mark.1 < last - 1e-9);
+    std::iter::once((0.0, second_at(marks, beat)))
+        .chain(inside.map(|(second, at)| ((at - beat) / per_s, *second)))
+        .chain([(seconds, second_at(marks, last))])
+        .collect()
+}
+
+/// `frames` frames of a clip along its `way`: in Re-Pitch the file runs faster and slower, in Beats each sound in it is
+/// moved to its place, and in every other mode it is stretched.
+fn bent(clip: &Value, way: &Way, frames: usize, rate: u32) -> Result<Sound> {
+    let (file, mode) = (text(clip, "file"), get(clip, "mode").as_f64().unwrap_or_default());
+    if mode == 3.0 {
+        let mut out = silence(0);
+        for part in way.windows(2) {
+            let until = round(part[1].0 * f64::from(rate)).clamp(0, frames as i64) as usize;
+            let count = until.saturating_sub(out[0].len());
+            let speed = (part[1].1 - part[0].1) / (part[1].0 - part[0].0);
+            if count == 0 || speed <= 0.0 {
+                continue;
+            }
+            let late = out[0].len() as f64 / f64::from(rate) - part[0].0;
+            let made = file_span(file, part[0].1 + late * speed, count, rate, speed)?;
+            out.iter_mut().zip(made).for_each(|(out, made)| out.extend(made));
+        }
+        out.iter_mut().for_each(|side| side.resize(frames, 0.0));
+        return Ok(out);
+    }
+    if mode == 0.0 && number(clip, "pitch") == 0.0 {
+        return moved_hits(clip, way, frames, rate);
+    }
+    stretched_along(clip, way, frames, rate)
+}
+
+/// `sliced` along a `way`.
+fn moved_hits(clip: &Value, way: &Way, frames: usize, rate: u32) -> Result<Sound> {
+    let per_s = f64::from(rate);
+    let (from, to) = (way[0].1, way[way.len() - 1].1);
+    let need = ((to - from).max(0.0) * per_s).ceil() as usize + rate as usize / 10;
+    let span = file_span(text(clip, "file"), from, need, rate, 1.0)?;
+    let place = |frame: usize| {
+        let second = from + frame as f64 / per_s;
+        let after = way.partition_point(|part| part.1 <= second).clamp(1, way.len() - 1);
+        let ((t0, s0), (t1, s1)) = (way[after - 1], way[after]);
+        round((t0 + if s1 > s0 { (second - s0) * (t1 - t0) / (s1 - s0) } else { 0.0 }) * per_s).max(0) as usize
+    };
+    let mut cuts = onsets(&span, rate);
+    cuts.push(need);
+    let mut out = silence(frames);
+    let fade = fade_curve((0.002 * per_s) as usize);
+    for cut in cuts.windows(2) {
+        let (begin, end) = (cut[0], cut[1]);
+        let (at, until) = (place(begin), if end == need { frames } else { place(end).min(frames) });
+        let long = until.saturating_sub(at).min(end - begin);
+        for (out, span) in out.iter_mut().zip(&span) {
+            let n = if end == need { 0 } else { fade.len().min(long) };
+            for (k, sample) in span[begin..begin + long].iter().enumerate() {
+                let left = long - k; // cut where the next one starts
+                let by = if left <= n { 1.0 - fade[fade.len() - left] } else { 1.0 };
+                out[at + k] = sample * by;
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(feature = "rubber-band")]
+fn stretched_along(clip: &Value, way: &Way, frames: usize, rate: u32) -> Result<Sound> {
+    let per_s = f64::from(rate);
+    let (file, pitch) = (text(clip, "file"), number(clip, "pitch"));
+    let first = (way[1].1 - way[0].1) / (way[1].0 - way[0].0); // how fast the file runs at the beginning
+    let lead = way[0].1.min(0.05); // of the file, so that the stretcher has settled
+    let before = if first > 0.0 { lead / first } else { 0.0 };
+    let mut numbers = vec![frames as f64, per_s, pitch];
+    numbers.extend(way.iter().flat_map(|(at, second)| [*at, *second]));
+    let made = kept(file, "bent", &numbers, || {
+        let (from, to) = (way[0].1 - lead, way[way.len() - 1].1 + 0.05);
+        let need = ((to - from) * per_s).ceil().max(1.0) as usize;
+        let span = span_read(file, from, need, rate, 1.0)?;
+        let along: Vec<(f64, f64)> = [(-before, from)]
+            .iter()
+            .chain(way)
+            .map(|(at, second)| ((second - from) * per_s, at * per_s))
+            .fold(Vec::new(), |mut along, one| {
+                if along.last().is_none_or(|last: &(f64, f64)| one.0 > last.0 && one.1 > last.1) {
+                    along.push(one);
+                }
+                along
+            });
+        let made = zpkt_rubberband::stretch_along(&span, rate, pitch, &along, frames);
+        Ok(made)
+    })?;
+    Ok(Sound::clone(&*made))
+}
+
+#[cfg(not(feature = "rubber-band"))]
+fn stretched_along(clip: &Value, _way: &Way, _frames: usize, _rate: u32) -> Result<Sound> {
+    stretched(clip, 0.0, 0, 0, 1.0)
+}
+
 /// `frames` frames of a clip that is played without being exact to the sample, from the first whole sample at or after
 /// its start, with its gain: a clip at another pitch, or a warped one, looped or not. The frames past the clip's end are
 /// what the file holds next.
@@ -286,6 +406,7 @@ fn free_clip(clip: &Value, rate: u32, tempo: f64, frames: usize) -> Result<Sound
         times(&mut sound, gain);
         return Ok(sound);
     }
+    let marks = marks(clip);
     let (beat, bpm) = (60.0 / tempo, number(clip, "bpm"));
     let faster = tempo / bpm; // seconds of the file in a second of the song: 1 unless the clip is stretched
     let looped = yes(clip, "loop", false);
@@ -300,7 +421,10 @@ fn free_clip(clip: &Value, rate: u32, tempo: f64, frames: usize) -> Result<Sound
         let until = until.max(frame + 1);
         let into = late + frame as f64 / per_s - gone; // the pass has run this long at its first whole sample
         let begin = number(clip, "at_s") + at * 60.0 / bpm + into * faster;
-        let piece = if yes(clip, "stretch", false) {
+        let piece = if let Some(marks) = &marks {
+            let seconds = (until - frame) as f64 / per_s;
+            bent(clip, &way(marks, at + into / beat, seconds, tempo), until - frame, rate)?
+        } else if yes(clip, "stretch", false) {
             let beats = get(clip, "mode").as_f64() == Some(0.0) && number(clip, "pitch") == 0.0;
             let stand_in = if beats { sliced } else { stretched };
             stand_in(clip, begin, until - frame, rate, faster)?
