@@ -506,7 +506,7 @@ class Chat:
         try:
             state = self._state(self._load())
             words = self._in_names(turn, state)
-            if what := chat_heard.wanted(words, state):
+            if what := chat_heard.wanted(words, state, self.book.conversation()):
                 self._who(turn, what, state, began)
                 return turn
             if (place := chat_play.wanted(words, state)) is not None:
@@ -610,10 +610,10 @@ class Chat:
 
     def _who(self, turn: Turn, what: str, song: Row, began: float) -> None:
         """Which tracks are heard, or are not, without a model."""
-        whole = re.search(r"\bsong\b", turn.message, re.I) and not chat_words.SPAN.search(turn.message)
-        bars = (
-            (1, song["bars"]) if whole or not (self._listens or self.book.turns()) else self._where(turn.message, song)
-        )
+        whole = re.search(r"\bsong\b", turn.message, re.I) or not (self._listens or self.book.turns())
+        whole = whole or (what == "muted" and not chat_heard.HERE.search(turn.message))  # "list muted tracks"
+        named = chat_words.SPAN.search(turn.message)
+        bars = (1, song["bars"]) if whole and not named else self._where(turn.message, song)
         turn.here, (turn.listed, turn.said) = True, chat_heard.answer(what, song, bars)
         turn.seconds["answer"] = round(time.perf_counter() - began, 3)
 
@@ -737,6 +737,8 @@ class Chat:
         wrote = self._as_said(turn.message, wrote, project)
         if off := chat_checks.all_on(turn.message, project, [edit for _raw, edit in wrote]):
             wrote, said = [*wrote, *(({"do": "unmute", "tracks": "all"}, edit) for edit in off)], ""
+        if missing := self._all_off(turn.message, project, [edit for _raw, edit in wrote]):
+            wrote, said = [*wrote, *(({"do": "mute", "tracks": "all"}, edit) for edit in missing)], ""
         wrote, alone = self._left_alone(turn, wrote, project)
         edits = [edit for _raw, edit in wrote]
         turn.said, turn.doubts = said, self._doubts(turn.message, wrote, project)
@@ -747,6 +749,8 @@ class Chat:
             turn.failed = "Nothing was changed: " + "; ".join(row["why"] for row in wrong)
         elif alone:
             turn.said = f"{turn.said} {alone}".strip()
+        elif said and not edits:
+            turn.said = chat_heard.put_right(turn.said, self._state(project))
         elif not edits and not said:
             turn.failed = "Nothing was changed: the model gave no edit and no answer. Say it in other words"
         return edits
@@ -797,6 +801,14 @@ class Chat:
         if self._here is not None and self._here.open:  # the internet is back
             threading.Thread(target=self._here.close, daemon=True).start()
         return texts
+
+    def _all_off(self, message: str, project: Project, edits: list[Row]) -> list[Row]:
+        if not chat_checks.ALL_OFF.search(message):
+            return []
+        with contextlib.suppress(ProjectError):
+            now = chat_words.state(chat_words.tried(project, edits)[0])
+            return chat_checks.all_off(message, self._state(project), now, edits)
+        return []
 
     def _as_said(self, message: str, wrote: Sequence[tuple[Row, Row]], project: Project) -> list[tuple[Row, Row]]:
         song = chat_checks.song_of(self._state(project))

@@ -166,6 +166,33 @@ def all_on(text: str, project: Project, edits: Sequence[Edit]) -> list[Edit]:
     return [{"do": "unmute", "track": name} for name in off if name not in done]
 
 
+ALL_OFF = re.compile(
+    rf"\bmute\s+(?:{ALL.pattern}|all|everyone)\s+(?:but|except(?:\s+for)?|besides|apart from|other than)\b", re.I
+)
+HOW_MANY = re.compile(rf"\b(\d+|{'|'.join(COUNT)})\b", re.I)
+
+
+def all_off(text: str, state: Row, now: Row, edits: Sequence[Edit]) -> list[Edit]:
+    """A post hoc adapter for "mute all but the three saw tracks": the model once left the kick on. The mutes that are still missing.
+    `now`: the song with these edits. Only where it is certain what stays: as many as the message counts, or names in full."""
+    message = Message(song_of(state), text)
+    if not (said := ALL_OFF.search(message.text)) or re.search(r"\bbars?\b", text, re.I) or not edits:
+        return []
+    if any(edit["do"] != "mute" or edit.get("bars") for edit in edits):
+        return []
+    rows = {t["name"]: t for t in now["tracks"]}
+    sounds = [name for name, t in rows.items() if t.get("plays") and t["heard"]]
+    behind = message.text[said.end() :]
+    hits = [hit for hit in message.hits if hit[0] >= said.end()]
+    stay = {name for _a, _b, some in hits for name in some}
+    many = HOW_MANY.search(behind)
+    counted = many and (COUNT.get(many[1].lower()) or int(many[1])) == sum(name in stay for name in sounds)
+    in_full = bool(hits) and all(len(some) == 1 and message.text[a:b].lower() == some[0].lower() for a, b, some in hits)
+    if not (counted or in_full) or any(rows[name]["kind"] == "group" for name in stay if name in rows):
+        return []
+    return [{"do": "mute", "track": name} for name in sounds if name not in stay]
+
+
 def left_alone(state: Row, text: str, edits: Sequence[Edit]) -> tuple[list[str], list[str]]:
     """A post hoc adapter for "all tracks": a person means the music. So these tracks are no part of it: helpers such as a click or
     a monitor track, and empty ones. Not if the message names them, and a helper that is heard can still be muted."""
