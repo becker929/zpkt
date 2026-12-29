@@ -19,6 +19,19 @@ ZIP = "504B0304" + "0A0000000000" + "ABCDEF01" * 3 + "504B0102" + "1400" * 4 + "
 NAMES = ["Kick", "Hats 2", "Bäss", "日本", "A&B <x>", 'say "hi"', "a.b", "Kick/bus", "x: cut", "🎹", " tab\tin "]
 
 
+SATURATOR = "".join(  # the rest of one, always the same
+    f'<{name}><Manual Value="{value}"/></{name}>'
+    for name, value in {
+        "Type": 3,
+        "PreDrive": 4.5,
+        "PostDrive": -2,
+        "Oversampling": "false",
+        "ColorOn": "true",
+        "PostClip": 1,
+    }.items()
+)
+
+
 class Dice(random.Random):
     """`odd` is how often something is as Live would not write it."""
 
@@ -199,7 +212,7 @@ class Set:
         if kind == "rack":
             return self.rack(deep)
         if kind == "saturator":
-            return f"<Saturator>{self.switch('On')}{self.knob('DryWet', d.choice([0, 9e-13, 1]))}{self.switch('PreDcFilter', 0.1)}</Saturator>"
+            return f"<Saturator>{self.switch('On')}{self.knob('DryWet', d.choice([0, 9e-13, 1]))}{self.switch('PreDcFilter', 0.1)}{SATURATOR}</Saturator>"
         tag = d.choice(["Limiter", "Roar", "GlueCompressor", "Operator", "MidiArpeggiator", "Reverb", "FilterEQ3"])
         return f'<{tag} Id="5">{self.switch("On")}{self.leaf("UserName", d.choice(["", *NAMES]))}{self.knob("Gain", 1)}</{tag}>'
 

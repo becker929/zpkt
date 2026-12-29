@@ -94,7 +94,9 @@ def of_line(line: str) -> Edit | None:
     if m := re.fullmatch(r"\+track (.+?) (?:audio|midi)(?: (?:after|out)=.*)?", line):
         return {"do": "track", "track": m[1].strip(), "line": line}
     if m := re.fullmatch(r"(.+?)/\+device (?:from=([^/]+)/(\S.*?)|(\w+).*?)(?: at=\d+)?", line):
-        named = {"utility": "Utility", "eq": "EQ Eight", "comp": "Compressor"}.get(m[4] or "", m[4])
+        named = {"utility": "Utility", "eq": "EQ Eight", "comp": "Compressor", "drive": "Saturator"}.get(
+            m[4] or "", m[4]
+        )
         return {"do": "device", "track": m[1], "device": named or f"{m[2]}'s {m[3]}", "line": line}
     if m := re.fullmatch(r"([^@=]+?)@(?:\s+(.*))?", line):
         owner, _dot, field = m[1].partition(".") if "/" in m[1] else m[1].rpartition(".")

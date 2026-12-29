@@ -1285,6 +1285,29 @@ def test_a_compressor_is_added_with_its_own_settings_and_none_of_its_models(proj
             edits.change(project, f"a/+device comp {bad}")
 
 
+def test_a_saturator_is_added_for_drive_and_for_clipping(project: Project) -> None:
+    """Python writes it into the song and has no sound for it. The program in Rust plays it with a stand-in."""
+    import xml.etree.ElementTree as ET
+
+    knobs = {"Type": 6, "PreDrive": 3, "PostDrive": -1, "DryWet": 0.2, "Oversampling": "false", "PostClip": "true",
+             "ColorOn": "true", "PreDcFilter": "true"}  # fmt: skip
+    xml = "".join(f'<{k}><Manual Value="{v}"/></{k}>' for k, v in knobs.items())
+    dev = f'<Saturator Id="1"><On><Manual Value="true"/></On>{xml}</Saturator>'.encode()
+    with pytest.raises(ProjectError, match="no track of this song has a Saturator"):
+        edits.change(project, "a/+device drive drive=6dB")
+    project.track("b")["devices"] = [device(0, "live", "Saturator", xml=project.put(dev), native=None)]
+    made = edits.apply(project, ["a/+device drive drive=6dB type=hard out=-2.5dB"]).track("a")["devices"][-1]
+    held = {one.tag: one.find("Manual") for one in ET.fromstring(project.blob(made["xml"]))}
+    assert {name: one.get("Value") for name, one in held.items() if one is not None} == {
+        "On": "true", "Type": "5", "PreDrive": "6.0", "PostDrive": "-2.5", "DryWet": "1.0", "Oversampling": "true",
+        "PostClip": "false", "ColorOn": "false", "PreDcFilter": "false",
+    }  # fmt: skip
+    assert made["tag"] == "Saturator" and made["on"] and made.get("native") is None
+    for bad in ("drive=40dB", "out=1dB", "type=warm", "wet=2", "clip=on"):
+        with pytest.raises(ProjectError, match=r"a/.device drive"):
+            edits.change(project, f"a/+device drive {bad}")
+
+
 def test_a_track_and_a_device_are_added_a_line_each_and_the_engine_plays_them(project: Project, tmp_path: Path) -> None:
     import xml.etree.ElementTree as ET
 

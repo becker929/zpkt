@@ -417,12 +417,14 @@ it plays into, a group or any other), `Lead/+device from=Bass/2` (a copy of anot
 its name), `Lead/+device utility gain=-6dB width=0.5`, `Lead/+device eq hp=80 bell=1000,-3,2 hs=8000,2`,
 `Lead/+device eq bell=300,-4 beats=128-192` (heard in these beats only: it fades in and out in 20 ms just before them,
 and outside them the track's sound stays the same to the last bit), `Kick/+device comp threshold=-18dB ratio=4
-attack=10 release=80 knee=6 gain=3dB wet=0.5` (a Compressor, its times in ms; `peak=on makeup=on` too); `at=0`
+attack=10 release=80 knee=6 gain=3dB wet=0.5` (a Compressor, its times in ms; `peak=on makeup=on` too), `Kick/+device drive drive=9dB out=-6dB`
+(a Saturator; `type=soft` bends the sound, `type=hard` clips it, and the program in Rust plays it); `at=0`
 puts a device at a place in the chain instead of its end. Only what the renderer can run itself is added: a hosted
-plug-in, an EQ Eight, a Utility, a Compressor, a Drum Rack of ours. Each new device has the XML Live loads it from, as an imported
+plug-in, an EQ Eight, a Utility, a Compressor, a Saturator, a Drum Rack of ours. Each new device has the XML Live loads it from, as an imported
 one has: a copy keeps its own, and a Utility or an EQ Eight is the set's own first one (or Live 12's, which comes
 with the package) with the settings written in and read back by the importer, so the renderer and Live are given the
-same device. No Compressor comes with the package: a song that has none refuses the line. A new track has no track of Live's behind it, so its clips cannot be played by Live: an instrument of
+same device. No Compressor and no Saturator comes with the package: a song
+that has none refuses the line. A new track has no track of Live's behind it, so its clips cannot be played by Live: an instrument of
 Live's on it is refused. On the HW003 drums song a new audio track (a file, a Utility, an EQ Eight, a copy of the
 hats bus's transient shaper) and a new MIDI track (a copy of Serum 2 and its reverb, four notes) rendered in 3.7 s,
 no Live. Not there yet: taking a track or a device out again (`--clear` drops every edit), a new group or return.
