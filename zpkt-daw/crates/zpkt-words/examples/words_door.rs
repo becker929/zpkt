@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use zpkt_words::planlog::{self, Book};
 use zpkt_words::shadow::{self, Around, Line};
 use zpkt_words::{
-    No, Project, Row, adapters, asked, by_agent, clock, commands, hear, locked, message, orders, say, say_daw,
+    No, Project, Row, adapters, asked, audible, by_agent, clock, commands, hear, locked, message, orders, say, say_daw,
     say_several, web, words,
 };
 
@@ -140,6 +140,10 @@ fn answer(asked: &Value) -> Result<Value, No> {
             Some(hear::Heard::Open(open)) => json!({"open": open}),
             Some(hear::Heard::Asked(found)) => found.json(),
         },
+        "heard" => {
+            let told = |one: &audible::Heard| json!([audible::spans(&one.bars), one.why, one.empty]);
+            json!(audible::heard(&project()).iter().map(told).collect::<Vec<_>>())
+        }
         "clauses" => json!(orders::clauses(text, &project())),
         "known_words" => json!(orders::known_words(text)),
         "examples_of" => {

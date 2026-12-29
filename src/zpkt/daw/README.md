@@ -637,6 +637,8 @@ isn't changed, and no render of yours goes.
 - Say once where a part is: "the drop is bars 33 to 64". "And in the intro?" goes on from the last question.
 - Where an edit follows, it is offered: "yes" makes it, and the same is measured again.
 - A track is measured alone, after its fader and before its group and the master.
+- A track counts only where it can be heard: every track, group and bus on its way to the master is on.
+- When nobody can hear what you ask about, it says what is muted. It goes on with the tracks that play that part there.
 - It says where a sound is strongest, not whether that's too much. A hit shorter than 0.1 s reads up to 2 dB weaker.
 - The numbers stay on this machine. The model hears of such a message later without them.
 - `zpkt daw render SONG --track Kick --into FOLDER` makes files for a measurement: they count for no render of the song's.
