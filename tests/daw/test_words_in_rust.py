@@ -460,7 +460,7 @@ CALLED = [["in", "V1", "CH1", "V2", "CH2", "Solo gtr", "A", "out"], ["Intro", "V
           ["first drop", "break 1", "DROP 2 real", "Break II", "Drop III", "Outro"], ["Build up", "Drop", "Breakdown", "Buildup 2", "2nd drop"],
           ["INTRO", "Pre-Chorus", "Pre-Chorus 2", "Hook", "Bridge", "hook 2", "1", "2"], ["A", "B", "A2", "C", "rest", "Turn", "Peak time"],
           ["Main groove", "Main groove 2", "the big loop", "Interlude", "mid", "Middle 8"]]  # fmt: skip
-PLACES = ["{0}", "the {0}", "the first {1}", "the second {1}", "both {1}s", "the last {1}", "{1} 2", "{1} two", "every {1}", "all {1}s", "the {1} ii",
+PLACES = ["{0}", "the {0}", "the first {1}", "the second {1}", "both {1}s", "the last {1}", "{1} 2", "{1} two", "every {1}", "all {1}s", "the {1} ii", "the first 8 bars of {0}", "the end of {0} until the {1}", "the {0} and the {1}",
           "the last 4 bars of the {0}", "the first half of {0}", "the bar before {0}", "the ninth bar of the {1}", "the next 4 bars", "{0} again",
           "the third and fourth bars of {0}", "bars 9 to 16", "the {1} part", "section {0}", "{1}:", "the {1}rs", "the new spot"]  # fmt: skip
 SHORTER = ["ch", "chorus", "chours", "ch2", "v", "verse", "vs 1", "pre", "prechorus", "drop", "drp", "build", "buildup", "break", "brk", "breakdwon",
@@ -483,7 +483,10 @@ def placed(pick: random.Random) -> tuple[say_several.Song, str, str]:
         return pick.choice(PLACES).format(pick.choice([name, name.lower(), name.upper(), short]), short)
 
     does = ["mute the kick", "drop the hats", "hats down 3", "kick up 1 dB", "copy the hats", "the glock 30 left", "take the solo guitar out",
-            "and the lead's vox 2 dB up", "pan the kick 20 right, no, left", "the hats the same on the other side", "add a tuba"]  # fmt: skip
+            "and the lead's vox 2 dB up", "pan the kick 20 right, no, left", "the hats the same on the other side", "add a tuba",
+            "just the kick, everything else muted", "only the hats and also the glock, the rest out", "mute everything but the kick, both the hats and my lead vox",
+            "shelve 2 dB onto the hats at 9k", "then pull that copy down 4 dB", "kill the hats in bars 17 and 18, bring them back for 19 and 20 three dB louder",
+            "the hats muted in the break, and delete their clips", "and that down 4 dB in the whole song"]  # fmt: skip
     parts = [
         f"{pick.choice(does)} {pick.choice(['in ', 'for ', '', 'from ', 'to '])}{place()}"
         for _ in range(pick.randint(1, 3))
@@ -492,7 +495,8 @@ def placed(pick: random.Random) -> tuple[say_several.Song, str, str]:
         parts.append(pick.choice(does))
     text = pick.choice([", ", " and ", "\n- ", ". ", " - ", "\n", "; "]).join(parts)
     text = text.upper() if pick.random() < 0.05 else text
-    places = [*sections.values(), (1, at - 1), (9, 16), (at - 4, at - 1)]
+    gaps = [(b + 1, a - 1) for _, b in sections.values() for a, _ in sections.values() if b + 1 < a]
+    places = [*sections.values(), (1, at - 1), (9, 16), (17, 18), (19, 20), (at - 4, at - 1), pick.choice(gaps)]
     edits: list[Any] = []
     for _ in range(pick.randint(1, 4)):
         first, last = pick.choice(places)
@@ -511,6 +515,8 @@ def placed(pick: random.Random) -> tuple[say_several.Song, str, str]:
             {"do": "mute", "track": track, "bars": bars}, {"do": "level", "track": track, "by": -3, "bars": bars}, {"do": "level", "track": track, "by": 1},
             {"do": "copy", "track": track, "bars": bars, "goal": pick.choice(places)[0]}, {"do": "cut", "track": track, "bars": bars},
             {"do": "pan", "track": track, "side": pick.choice(["left", "right"]), "far": pick.choice([30, 20])},
+            {"do": "level", "track": track, "by": pick.choice([-4, 3])}, {"do": "move", "track": track, "bars": bars, "goal": pick.choice(places)[0]},
+            {"do": "eq", "track": track, "band": pick.choice(["bell", "hs"]), "hz": 9000, "db": 2}, {"do": "unmute", "track": track, "bars": bars},
             {"do": "cannot", "part": "add a tuba"}, {"do": "ask", "for": "meaning", "part": pick.choice(parts)}]))  # fmt: skip
     return song, text, json.dumps({"edits": edits})
 

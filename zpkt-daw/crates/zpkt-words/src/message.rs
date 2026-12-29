@@ -2,6 +2,7 @@
 //! For the third form of the edit model ([`crate::say_several`]).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use crate::adapters;
@@ -221,6 +222,11 @@ fn every() -> &'static Rx {
     )
 }
 
+/// Between two names, it says that the second goes with the first.
+fn also_not() -> &'static Rx {
+    rx!(r"(?i)\A\s*(?:,|and|or|&|,\s*and)\s+(?:(?:both|all|also|even)\s+)?(?:of\s+)?(?:the\s+|my\s+)?$")
+}
+
 /// It says that something goes.
 pub fn silences() -> &'static Rx {
     rx!(
@@ -415,7 +421,7 @@ pub struct Number {
     step: Option<bool>,
     /// The tracks around it.
     about: HashSet<String>,
-    begin: usize,
+    pub begin: usize,
     end: usize,
     /// It was corrected: "3 dB, no, make that 2".
     gone: bool,
@@ -430,7 +436,9 @@ pub struct Message<'a> {
     unwanted: HashSet<String>,
     numbers: Vec<Number>,
     /// Where the message names a place.
-    pub spots: Vec<usize>,
+    pub spots: Vec<Range<usize>>,
+    /// And where that place is a section.
+    parts: Vec<Range<usize>>,
     pub sections: Vec<Bars>,
 }
 
@@ -446,6 +454,7 @@ impl<'a> Message<'a> {
             unwanted: HashSet::new(),
             numbers: Vec::new(),
             spots: Vec::new(),
+            parts: Vec::new(),
             sections: Vec::new(),
         };
         it.hits = it.named();
@@ -453,7 +462,7 @@ impl<'a> Message<'a> {
         it.numbers = it.numbers();
         it.find_sections();
         let bars = rx!(r"(?i)\bbars?\s+\d+|\b\d+\s+bars?\b|\b(?:first|last) bar\b").all(&it.text);
-        it.spots.extend(bars.iter().map(Hit::start));
+        it.spots.extend(bars.iter().map(Hit::range));
         it
     }
 
@@ -550,9 +559,32 @@ impl<'a> Message<'a> {
         {
             return true;
         }
-        let also_not = rx!(r"(?i)\A\s*(?:,|and|or|&|,\s*and)\s+(?:the\s+)?$");
         let past = self.hits.iter().rfind(|one| one.end <= hit.begin);
-        past.is_some_and(|past| also_not.has(&self.text[past.end..hit.begin]) && self.left_out(past))
+        past.is_some_and(|past| also_not().has(&self.text[past.end..hit.begin]) && self.left_out(past))
+    }
+
+    /// "just the crackle, everything else muted": the crackle is not.
+    pub fn plays_alone(&self, track: &str) -> bool {
+        let rest = rx!(
+            r"(?i)\b(?:every(?:thing|one|body) else|all else|(?:all )?the rest|(?:all )?(?:the )?others?|no(?:thing|body| one) else|every other)\b"
+        );
+        if !rest.has(&self.text) {
+            return false;
+        }
+        let just = rx!(
+            r"(?i)(?<!mute )(?<!cut )(?<!lose )(?<!kill )(?<!drop )\b(?:just|only|nothing but)\s+(?:the\s+|my\s+)?$"
+        );
+        let (mut alone, mut past) = (false, 0);
+        for hit in &self.hits {
+            // "just the kick, the clap and the bass"
+            let front = self.text.get(past..hit.begin).unwrap_or("");
+            alone = just.has(front) || alone && also_not().has(front);
+            if alone && hit.names == [track] {
+                return true;
+            }
+            past = hit.end;
+        }
+        false
     }
 
     /// Does the message mean this track? `together`: the tracks that get the same edit.
@@ -736,7 +768,7 @@ impl<'a> Message<'a> {
         }
         let found = rx!(r"[^\W\d_]+|\d+").all(&self.text);
         let said: Vec<Word> = found.iter().map(|m| (m.start(), m.end(), called_as(m.all()))).collect();
-        let (mut out, mut spots, mut i) = (Vec::new(), Vec::new(), 0);
+        let (mut out, mut spots, mut parts, mut i) = (Vec::new(), Vec::new(), Vec::new(), 0);
         while i < said.len() {
             let (long, names) = section_at(&said[i..], &groups);
             if !names.is_empty() && self.is_a_place(&said, i, long) {
@@ -744,15 +776,18 @@ impl<'a> Message<'a> {
                 let picked = self.picked(&said, i, (begin, end), &names);
                 // "the solo guitar", where a section is a solo
                 let named = self.hits.iter().any(|hit| hit.begin <= begin && begin < hit.end);
-                if !picked.is_empty() && !named {
-                    spots.push(begin);
+                if !picked.is_empty() {
+                    parts.push(begin..end);
+                    if !named {
+                        spots.push(begin..end);
+                    }
                 }
                 out.extend(picked.into_iter().map(|n| all[n].1));
             }
             i += long;
         }
         self.sections = words::once(out);
-        self.spots = spots;
+        (self.spots, self.parts) = (spots, parts);
     }
 
     /// Of the sections that a name fits, those that are meant.
@@ -823,9 +858,9 @@ impl<'a> Message<'a> {
             self.numbers.iter().filter(bar).flat_map(|n| [n.value as i64, n.value as i64 + 1]).collect();
         edges.extend(self.sections.iter().flat_map(|(a, b)| [*a, b + 1]));
         let ends = rx!(
-            r"(?i)\b(?:first|last|begin\w*|start\w*|end\w*|until|till?|from|onwards?|before|after|rest|opening|whole|up to|entire|throughout|then on)\b"
+            r"(?i)\b(?:(?P<of>first|last|begin\w*|start\w*|end|ending|opening)|ends|ended|until|till?|from|onwards?|before|after|rest|whole|up to|entire|throughout|then on)\b"
         );
-        if ends.has(&self.text) {
+        if ends.all(&self.text).iter().any(|m| m.name("of").is_none() || !self.of_a_section(m.end())) {
             edges.extend([1, all + 1]);
         }
         if !counted {
@@ -836,6 +871,28 @@ impl<'a> Message<'a> {
             edges.iter().flat_map(|edge| counts.iter().flat_map(move |k| [edge - k, edge + k])).collect();
         edges.extend(more);
         edges
+    }
+
+    /// "the first 8 bars of drop 1" and "the first chorus" say nothing about where the song begins.
+    fn of_a_section(&self, at: usize) -> bool {
+        let between = rx!(r"(?i)\A(?:\s|\d+|half|bars?|few|of|in|the)*\z");
+        let part = self.parts.iter().find(|part| part.start >= at);
+        part.is_some_and(|part| between.has(&self.text[at..part.start]))
+    }
+
+    /// These bars lie between two sections that the message names, and it names nothing there.
+    fn between(&self, first: i64, last: i64) -> bool {
+        let joined = rx!(
+            r"(?i)\b(?:until|till?|between|after|before|from(?!\s*-?\d)|onwards?|up to|through\w*|rest|then on|leading|into|starts?|ends?|gap|middle)\b"
+        );
+        let whole = self.numbers.iter().map(|n| n.value).filter(|value| value.fract() == 0.0 && *value < 10_000.0);
+        let said: HashSet<i64> = whole.flat_map(|value| [value as i64, value as i64 + 1]).collect();
+        self.sections.iter().any(|(_, b)| b + 1 == first)
+            && self.sections.iter().any(|(a, _)| *a == last + 1)
+            && !self.sections.contains(&(first, last))
+            && !said.contains(&first)
+            && !said.contains(&(last + 1))
+            && !joined.has(&self.text)
     }
 
     /// How many bars the message speaks of: "the last 4 bars", "half of the drop", "from its ninth bar on".
@@ -877,6 +934,9 @@ impl<'a> Message<'a> {
         if !(1 <= first && first <= last && last <= all) {
             return unclear(format!("bars {first} to {last} are no stretch of this song: it has {all} bars"));
         }
+        if self.between(first, last) {
+            return unclear(format!("the message doesn't say bars {first} to {last}"));
+        }
         let mut edges = self.edges(true);
         let there = |edges: &HashSet<i64>| edges.contains(&first) && edges.contains(&(last + 1));
         if (first, last) == (1, all) || beside.contains(&(first, last)) || there(&edges) {
@@ -907,8 +967,9 @@ impl<'a> Message<'a> {
     }
 
     /// Where the parts begin that a rule cuts the message into, and the end of the last one.
-    fn cuts(&self, rule: &Rx) -> Vec<(usize, usize)> {
-        let ends: Vec<usize> = rule.all(&self.text).iter().map(Hit::end).collect();
+    fn cuts(&self, rule: &Rx, but_for: &[Range<usize>]) -> Vec<(usize, usize)> {
+        let inside = |end: &usize| but_for.iter().any(|spot| spot.start < *end && *end < spot.end);
+        let ends: Vec<usize> = rule.all(&self.text).iter().map(Hit::end).filter(|end| !inside(end)).collect();
         let begins = [0].into_iter().chain(ends.iter().copied());
         begins.zip(ends.iter().copied().chain([self.text.len()])).collect()
     }
@@ -919,7 +980,7 @@ impl<'a> Message<'a> {
             let its = |hit: &&Spot| hit.names.iter().any(|name| name == track);
             let holds = |a: usize, b: usize| self.hits.iter().filter(its).any(|hit| a <= hit.begin && hit.begin < b);
             let found: Vec<&str> = self
-                .cuts(rule)
+                .cuts(rule, &[])
                 .into_iter()
                 .filter(|(a, b)| holds(*a, *b))
                 .map(|(a, b)| &self.text[a..b])
@@ -934,7 +995,7 @@ impl<'a> Message<'a> {
 
     /// "Second drop: hats down 3 and clap out": the place stands before every name, so it is said for all of it.
     pub fn opens_with_a_place(&self) -> bool {
-        let first = self.spots.iter().copied().min().unwrap_or(self.text.len());
+        let first = self.spots.iter().map(|spot| spot.start).min().unwrap_or(self.text.len());
         let name = self.hits.iter().map(|hit| hit.begin).min().unwrap_or(self.text.len());
         first < name && !whole_song().has(&self.text)
     }
@@ -950,10 +1011,11 @@ impl<'a> Message<'a> {
             at = its.map(|hit| hit.begin).collect();
         }
         let [at] = at.as_slice() else { return false };
-        let clause = self.cuts(words::split()).into_iter().find(|(a, b)| a <= at && at < b);
+        let clause = self.cuts(words::split(), &self.spots).into_iter().find(|(a, b)| a <= at && at < b);
         let Some((begin, end)) = clause else { return false };
         let until = if end == self.text.len() { end + 1 } else { end };
-        !whole_song().has(&self.text[begin..end]) && self.spots.iter().any(|spot| begin <= *spot && *spot < until)
+        !whole_song().has(&self.text[begin..end])
+            && self.spots.iter().any(|spot| begin <= spot.start && spot.start < until)
     }
 }
 
