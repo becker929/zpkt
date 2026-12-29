@@ -29,7 +29,7 @@ from typing import Any, Protocol, cast
 
 import numpy as np
 
-from zpkt.daw import drumrack, host, importer, kept, lacks, native, places, plan, workers
+from zpkt.daw import drumrack, host, importer, kept, lacks, native, places, plan, wav, workers
 from zpkt.daw.jobs import Heard, Job, LiveJob, OursJob, Owner, Stage
 from zpkt.daw.model import AudioClip, Clip, Device, Key, Project, ProjectError, Track, fingerprint
 
@@ -647,17 +647,14 @@ class Render:
 
     def write(self, name: str, fp: str | None) -> Path:
         """The audio of `fp` as a file in the project's renders folder."""
-        import soundfile as sf
-
         out_dir = self.project.dir / "renders"
         out_dir.mkdir(exist_ok=True)
         audio = self.heard(fp)
         if not np.isfinite(audio).all():  # a stem of Live's is taken by its header alone; what goes out is looked at
             raise RuntimeError(f"{name} has NaN or infinite samples: a stage upstream blew up; render it --fresh")
         file = out_dir / f"{_safe(name)}_{self.asked_start:g}-{self.asked_end:g}_{(fp or 'silent')[:8]}.wav"
-        tmp = file.with_suffix(f".{os.getpid()}.tmp.wav")  # who plays the file of before goes on playing it
-        sf.write(tmp, audio.T, self.rate, subtype="FLOAT")
-        tmp.replace(file)
+        what = f"{out_dir}/{_safe(name)}_{self.asked_start:g}-{self.asked_end:g}"
+        wav.write(file, audio, self.rate, what)
         return file
 
     def write_first(self, name: str, audio: np.ndarray, mark: str = "") -> Path:

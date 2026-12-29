@@ -299,6 +299,18 @@ def test_the_next_edit_does_not_wait_until_the_one_before_is_proved(
     assert all(fx.check(who=False).get("apart_db", -400) < -100 for fx in house._free)
 
 
+def test_an_edit_after_silence_is_joined_too(song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(first, "_last", {})
+    monkeypatch.setattr(first, "off", set())
+    before, said = edits.apply(song, ["noise: cut 20 36", "keys: cut 20 36"]), list[str]()
+    quick(before).run()
+    after = edits.apply(song, ["noise: cut 20 37", "keys: cut 20 36"])
+    first.hear(one := quick(after), house, ["Main"], said.append, before=before)
+    assert "goes on as before" in said[-1] and len(one.joined) == 1
+    (goal,) = one.joined
+    assert (kept.apart_db(whole(after), np.array(one.load(goal))) or 0) < -100
+
+
 def test_a_song_that_was_joined_wrongly_is_the_last_one(
     song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
 ) -> None:
