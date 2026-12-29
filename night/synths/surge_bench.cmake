@@ -1,0 +1,6 @@
+foreach(ZB_ONE bench server)
+  if(EXISTS "${ZB_HERE}/surge_${ZB_ONE}.cpp")
+    add_executable(surge-${ZB_ONE} "${ZB_HERE}/surge_${ZB_ONE}.cpp")
+    target_link_libraries(surge-${ZB_ONE} PRIVATE surge::surge-common)
+  endif()
+endforeach()
