@@ -1287,7 +1287,13 @@ class KeptPlugin(host.Hosted):
         return self._process.is_alive()
 
     def _answer(self) -> Any:
+        # The copies that it left behind hold the pipe open too, and stay for as long as its process is not taken away,
+        # which is what asking whether it lives does. So the pipe alone would never say that it has ended.
+        while not self._pipe.poll(0.25) and self._process.is_alive():
+            pass
         try:
+            if not self._pipe.poll():
+                raise EOFError
             word, what = self._pipe.recv()
         except (EOFError, OSError) as exc:
             self.broken = True
