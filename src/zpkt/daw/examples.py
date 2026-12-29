@@ -228,12 +228,11 @@ def items() -> list[Row]:
 
 
 def _lock(found: Iterable[Row]) -> None:
-    """What was asked about a locked song is held out, whatever session it is from (zpkt.daw.locked)."""
-    kept, found, songs = locked._list(), list(found), dict[str, set[str]]()
+    """What was asked about a locked song is held out, whatever session it is from (zpkt.daw.locked). So is what was asked
+    about nobody knows which."""
+    kept = locked._list()
     for item in found:
-        songs.setdefault(item["session"], set()).add(item["song"])
-    for item in found:
-        if locked.side(item["song"], songs[item["session"]], kept) != "learn":
+        if locked.side(item["song"], kept) != "learn":
             item["held_out"] = True
 
 

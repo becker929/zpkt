@@ -230,13 +230,25 @@ def test_a_song_is_chosen_once_and_nothing_learns_from_it(song: Project) -> None
     first = locked.pick(asks)
     assert locked.pick({"AB001": 1, "AB002": 900}) == first and sum(first.values()) >= 1 and not first["ab001"]
     shut = next(name for name, is_shut in first.items() if is_shut)
-    assert locked.side(f"{shut} copy.als") == "test" and locked.side("", ["ab001", shut]) == "neither"
-    assert locked.side("") == "learn" and locked.guard([{"song": "ab001"}])
-    with pytest.raises(locked.Locked):
-        locked.guard([{"song": "ab001"}, {"song": shut}])
+    assert locked.side(f"{shut} copy.als") == "test" and locked.side("ab001") == "learn"
+    assert locked.side("") == "neither" == locked.side(None)  # it may be about a locked one
+    for wrong in (shut, "", None):
+        with pytest.raises(locked.Locked):
+            locked.guard([{"song": "ab001"}, {"song": wrong}], "a test")
+    more = locked.pick(
+        {"AB001": 1, "AB002": 60, "AB003": 1, "AB004": 60, "AB005": 70}, again=True
+    )  # nothing learned yet
+    assert set(more) == {"ab001", "ab002", "ab003", "ab004", "ab005"} and sum(more.values())
+    kept = json.loads((locked.home() / "locked.json").read_text())
+    assert kept["before"][0]["songs"] == first
+    free = next(name for name, is_shut in more.items() if not is_shut)
+    assert locked.guard([{"song": free}], "a training") == [{"song": free}]
+    with pytest.raises(locked.Locked, match="learned already"):
+        locked.pick(asks, again=True)
+    assert locked.pick(asks) == more
     (locked.home() / "locked.json").write_text("{")
     with pytest.raises(locked.Locked):  # a list that can't be read lets nothing through
-        locked.guard([{"song": "ab001"}])
+        locked.guard([{"song": "ab001"}], "a test")
 
 
 def test_what_was_approved_leaves_the_training_when_its_song_is_locked(song: Project) -> None:
