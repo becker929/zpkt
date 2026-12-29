@@ -126,7 +126,7 @@ def stand_in(text: str) -> Row:
     tracks = [{"name": n, "kind": "midi", "db": -6.0, "pan": 0.0, "sends": [-24.0] * len(back)} for n in named]
     tracks += [{"name": n, "kind": "return", "db": 0.0, "pan": 0.0, "sends": []} for n in back]
     tracks += [{"name": "Main", "kind": "main", "db": 0.0, "pan": 0.0, "sends": []}]
-    return {"tempo": 130.0, "bars": 256, "tracks": tracks}
+    return {"tempo": 130.0, "bars": 256, "tracks": tracks, "stand_in": True}
 
 
 # ---- the orders there are ----------------------------------------------------------------------------------------------
@@ -451,7 +451,7 @@ def plain_line(line: str, mix: Row) -> str:
     """An edit line of zpkt daw as a person would say it; one that is not of the usual kinds stays as it is."""
     was = {t["name"]: t for t in mix["tracks"]}
     if m := re.fullmatch(r"(.+)\.volume=(-?[\d.]+)\s*dB", line):
-        now = was.get(m[1], {}).get("db")
+        now = None if mix.get("stand_in") else was.get(m[1], {}).get("db")
         return f"{m[1]} level {'' if now is None else f'from {now:g} '}to {float(m[2]):g} dB"
     if m := re.match(r"(.+)\.(volume|pan|send\d)@", line):
         return f"{m[1]} {m[2].replace('volume', 'level')} drawn over the song"
@@ -495,7 +495,7 @@ def _reason(item: Row) -> str:
         return "back"
     if not model:
         return "waiting"
-    if not agent:
+    if not agent or item["mix"].get("stand_in"):  # a new level says nothing without the old one
         return "alone"
     if "lines" not in model:
         return "gap"
@@ -546,6 +546,7 @@ def shown(item: Row, text: str | None = None) -> Row:
     project, own = song_of(item["mix"]), item["words"]
     text = own if text is None else " ".join(text.split())
     agent, model = item["agent"], item["model"]
+    comparable = [] if item["mix"].get("stand_in") else agent
     out: Row = {
         "id": item["id"], "words": text, "asked": own, "whose": item["whose"], "song": item["song"], "t": item.get("t"),
         "why": REASONS[item.get("why", "alone")], "all": item.get("all") or "", "live": item.get("live") or [],
@@ -559,8 +560,8 @@ def shown(item: Row, text: str | None = None) -> Row:
     except ProjectError as why:
         return {**out, "problem": f"{why}", "choices": [], "first": None, "from": None}
     choices = readings(project, said)
-    first, by = _likely(project, said, choices, agent, model)
-    for who, lines in (("agent", agent), ("model", model.get("lines") or [])):
+    first, by = _likely(project, said, choices, comparable, model)
+    for who, lines in (("agent", comparable), ("model", model.get("lines") or [])):
         hit = next((c for c in choices if lines and same(project, c["lines"], lines)), None)
         if hit:
             out[who] = [plain(hit["edits"], said)]

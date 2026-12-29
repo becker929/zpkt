@@ -241,6 +241,13 @@ def test_an_edit_in_live_is_shown_and_not_taken_for_an_answer() -> None:
     assert row["live"] == ["track.volume = 0.7"] and row["agent"] == [] and row["from"] == "words"
 
 
+def test_an_edit_on_a_song_that_is_gone_is_not_measured_against_a_stand_in() -> None:
+    """The stand-in's hats are at -6 dB, so "-9 dB" would look like the 3 dB of the words. Nobody knows."""
+    typed("drop the hats 3 dB", edits=[{"way": "zpkt daw", "did": ["Hats.volume=-9dB"]}])
+    row = examples.shown(examples.items()[0])
+    assert row["agent"] == ["Hats level to -9 dB"] and row["from"] == "words"
+
+
 def test_the_model_is_asked_what_it_was_not_asked_then(monkeypatch: pytest.MonkeyPatch) -> None:
     typed("drop the hats 3 dB")
     typed("make the clap louder", session="s2")
