@@ -1,5 +1,5 @@
 {
- "help": "usage: zpkt daw [-h]\n                {import,list,plan,render,set,say,chat,export-set,check,trust,round,queue,lab,keep,speed,clean,fast,status} ...\n\nA DAW of our own, without a window.\n\npositional arguments:\n  {import,list,plan,render,set,say,chat,export-set,check,trust,round,queue,lab,keep,speed,clean,fast,status}\n    import              make a project from a Live set\n    list                the projects on this rig\n    plan                what the renderer does itself in this project and what\n                        it still asks of Live\n    render              render tracks of the project to 32-bit float WAV files\n    set                 edit the project: a fader, a balance, a send, a\n                        switch, the clips (see edits.py)\n    say                 an edit in plain words, rendered and not kept (see\n                        say.py)\n    chat                say what to change in your own words: it is changed,\n                        and plays (see chat.py)\n    export-set          write the project back into a Live set: a new file, a\n                        copy of the set it came from\n    check               compare our sound with Live's and keep the verdicts\n    trust               which plug-ins the renderer hosts itself\n    round               a listening round of versions zpkt daw rendered, on\n                        the app's /rounds/ page\n    queue               the one line for Live: add a lab job, wait for it, or\n                        be the worker\n    lab                 ask Live how its devices sound: a track a case,\n                        against the renderer's own version\n    keep                stay between renders with the plug-ins open, so an\n                        edit costs what it changes\n    speed               how many times faster than real time each hosted plug-\n                        in renders here\n    clean               delete what runs left behind: old trip folders, old\n                        references, old cache\n    fast                keep every project's cache and trip files on a fast\n                        disk (or say where they are)\n    status              what is running, done and failed\n\noptions:\n  -h, --help            show this help message and exit\n",
+ "help": "usage: zpkt daw [-h]\n                {import,list,plan,render,set,save,versions,open,compare,export,say,chat,export-set,check,trust,round,queue,lab,keep,speed,renders,clean,fast,status} ...\n\nA DAW of our own, without a window.\n\npositional arguments:\n  {import,list,plan,render,set,save,versions,open,compare,export,say,chat,export-set,check,trust,round,queue,lab,keep,speed,renders,clean,fast,status}\n    import              make a project from a Live set\n    list                the projects on this rig\n    plan                what the renderer does itself in this project and what\n                        it still asks of Live\n    render              render tracks of the project to 32-bit float WAV files\n    set                 edit the project: a fader, a balance, a send, a\n                        switch, the clips (see edits.py)\n    save                keep the song as it is as a version: its settings, and\n                        no sound\n    versions            the versions of a song, the oldest first\n    open                put a version into the song; what was there is saved\n                        first, if it wasn't yet\n    compare             render two versions, and say which edits only one of\n                        them has\n    export              render the whole song into a file that stays until you\n                        delete it\n    say                 an edit in plain words, rendered and not kept (see\n                        say.py)\n    chat                say what to change in your own words: it is changed,\n                        and plays (see chat.py)\n    export-set          write the project back into a Live set: a new file, a\n                        copy of the set it came from\n    check               compare our sound with Live's and keep the verdicts\n    trust               which plug-ins the renderer hosts itself\n    round               a listening round of versions zpkt daw rendered, on\n                        the app's /rounds/ page\n    queue               the one line for Live: add a lab job, wait for it, or\n                        be the worker\n    lab                 ask Live how its devices sound: a track a case,\n                        against the renderer's own version\n    keep                stay between renders with the plug-ins open, so an\n                        edit costs what it changes\n    speed               how many times faster than real time each hosted plug-\n                        in renders here\n    renders             the renders of a song that are on the disk, and which\n                        of them can go\n    clean               delete what runs left behind: old trip folders, old\n                        references, old cache\n    fast                keep every project's cache and trip files on a fast\n                        disk (or say where they are)\n    status              what is running, done and failed\n\noptions:\n  -h, --help            show this help message and exit\n",
  "commands": [
   {
    "name": "import",
@@ -101,7 +101,7 @@
   },
   {
    "name": "render",
-   "help": "usage: zpkt daw render [-h] [--track TRACK] [--pre] [--ableton-live]\n                       [--substitutes | --no-substitutes] [--no-live] [--stay]\n                       [--all-ours] [--cold] [--fresh] [--whole-chains]\n                       [--variant EDITS] [--vary EDIT] [--workers WORKERS]\n                       [--on-its-own] [--exact] [--hear BEAT] [--play]\n                       [--prompt WORDS] [--start START] [--end END]\n                       [--rate RATE] [--json]\n                       project\n\nrender tracks of the project to 32-bit float WAV files\n\npositional arguments:\n  project            a project's name (zpkt daw list) or its folder\n\noptions:\n  -h, --help         show this help message and exit\n  --track TRACK      a track to render (repeat; default Main)\n  --pre              before the track's fader instead of after it\n  --ableton-live     render with Live's own devices and let Live make what is\n                     not in the cache (add --substitutes to keep the stand-\n                     ins)\n  --substitutes      with the project's stand-ins for Live's devices\n                     (substitutes.json): the default without --ableton-live\n  --no-substitutes   without them\n  --no-live          the default since 27 Dec 2026; kept so old commands run\n  --stay             leave the patch set in front in Live instead of opening\n                     the song again (10 to 14 s less); the next render without\n                     --stay brings the song back\n  --all-ours         host every plug-in, checked or not\n  --cold             render the range alone, its devices starting cold as in\n                     Live's own export of it; by default every stage is made\n                     over the whole song once and any range is cut out of that\n  --fresh            render everything again, taking nothing from the cache\n  --whole-chains     run a plug-in chain over the whole song also where only a\n                     stretch of its input changed (by default only that\n                     stretch is run again and set into the sound the chain\n                     made before)\n  --variant EDITS    render the project with these edits made (\"a.volume=-6dB;\n                     b.on=false\", or \"as is\"); repeatable: all variants are\n                     made in one run and share one trip to Live\n  --vary EDIT        a variant per value: \"a.volume=-6dB,-3dB,0dB\"\n  --workers WORKERS  plug-in chains rendered at once (default: the cores, less\n                     two)\n  --on-its-own       render here even while `zpkt daw keep` runs\n  --exact            whole chains by new plug-ins, and nothing that was joined\n                     to the sound of before\n  --hear BEAT        while `zpkt daw keep` runs: the bars around this beat\n                     first\n  --play             while `zpkt daw keep` runs: play the edited place at once\n                     (a Mac)\n  --prompt WORDS     what the edit should do, in plain words, one for each\n                     thing (\"lower the hats by 3 dB in bars 17 to 24\");\n                     repeatable. In shadow mode an edit needs one: the small\n                     edit model reads it, and what it would have done is shown\n                     beside the answer, not applied (shadow.py)\n  --start START      the first beat (default 0)\n  --end END          the beat to stop before (default: the end of the last\n                     clip)\n  --rate RATE        the sample rate (default 44100)\n  --json             print the answer as JSON\n",
+   "help": "usage: zpkt daw render [-h] [--track TRACK] [--pre] [--ableton-live]\n                       [--substitutes | --no-substitutes] [--no-live] [--stay]\n                       [--all-ours] [--cold] [--fresh] [--whole-chains]\n                       [--variant EDITS] [--vary EDIT] [--version VERSION]\n                       [--to FILE] [--workers WORKERS] [--on-its-own]\n                       [--exact] [--hear BEAT] [--play] [--prompt WORDS]\n                       [--start START] [--end END] [--rate RATE] [--json]\n                       project\n\nrender tracks of the project to 32-bit float WAV files\n\npositional arguments:\n  project            a project's name (zpkt daw list) or its folder\n\noptions:\n  -h, --help         show this help message and exit\n  --track TRACK      a track to render (repeat; default Main)\n  --pre              before the track's fader instead of after it\n  --ableton-live     render with Live's own devices and let Live make what is\n                     not in the cache (add --substitutes to keep the stand-\n                     ins)\n  --substitutes      with the project's stand-ins for Live's devices\n                     (substitutes.json): the default without --ableton-live\n  --no-substitutes   without them\n  --no-live          the default since 27 Dec 2026; kept so old commands run\n  --stay             leave the patch set in front in Live instead of opening\n                     the song again (10 to 14 s less); the next render without\n                     --stay brings the song back\n  --all-ours         host every plug-in, checked or not\n  --cold             render the range alone, its devices starting cold as in\n                     Live's own export of it; by default every stage is made\n                     over the whole song once and any range is cut out of that\n  --fresh            render everything again, taking nothing from the cache\n  --whole-chains     run a plug-in chain over the whole song also where only a\n                     stretch of its input changed (by default only that\n                     stretch is run again and set into the sound the chain\n                     made before)\n  --variant EDITS    render the project with these edits made (\"a.volume=-6dB;\n                     b.on=false\", or \"as is\"); repeatable: all variants are\n                     made in one run and share one trip to Live\n  --vary EDIT        a variant per value: \"a.volume=-6dB,-3dB,0dB\"\n  --version VERSION  render this version of the song (its number or its name)\n  --to FILE          put the finished file here as well. zpkt never deletes it\n                     there\n  --workers WORKERS  plug-in chains rendered at once (default: the cores, less\n                     two)\n  --on-its-own       render here even while `zpkt daw keep` runs\n  --exact            whole chains by new plug-ins, and nothing that was joined\n                     to the sound of before\n  --hear BEAT        while `zpkt daw keep` runs: the bars around this beat\n                     first\n  --play             while `zpkt daw keep` runs: play the edited place at once\n                     (a Mac)\n  --prompt WORDS     what the edit should do, in plain words, one for each\n                     thing (\"lower the hats by 3 dB in bars 17 to 24\");\n                     repeatable. In shadow mode an edit needs one: the small\n                     edit model reads it, and what it would have done is shown\n                     beside the answer, not applied (shadow.py)\n  --start START      the first beat (default 0)\n  --end END          the beat to stop before (default: the end of the last\n                     clip)\n  --rate RATE        the sample rate (default 44100)\n  --json             print the answer as JSON\n",
    "options": [
     {
      "name": "help",
@@ -207,6 +207,20 @@
       "--vary"
      ],
      "default": []
+    },
+    {
+     "name": "version",
+     "does": "store",
+     "flags": [
+      "--version"
+     ]
+    },
+    {
+     "name": "to",
+     "does": "store",
+     "flags": [
+      "--to"
+     ]
     },
     {
      "name": "workers",
@@ -327,6 +341,158 @@
      "flags": [
       "--prompt"
      ]
+    }
+   ]
+  },
+  {
+   "name": "save",
+   "help": "usage: zpkt daw save [-h] [--json] project [name]\n\nkeep the song as it is as a version: its settings, and no sound\n\npositional arguments:\n  project     a project's name (zpkt daw list) or its folder\n  name        what to call it\n\noptions:\n  -h, --help  show this help message and exit\n  --json      print the version as JSON\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "name",
+     "does": "store",
+     "takes": "?",
+     "default": ""
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "versions",
+   "help": "usage: zpkt daw versions [-h] [--json] project\n\nthe versions of a song, the oldest first\n\npositional arguments:\n  project     a project's name (zpkt daw list) or its folder\n\noptions:\n  -h, --help  show this help message and exit\n  --json      print them as JSON\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "open",
+   "help": "usage: zpkt daw open [-h] [--json] project version\n\nput a version into the song; what was there is saved first, if it wasn't yet\n\npositional arguments:\n  project     a project's name (zpkt daw list) or its folder\n  version     its number or its name\n\noptions:\n  -h, --help  show this help message and exit\n  --json      print what was done as JSON\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "version",
+     "does": "store"
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "compare",
+   "help": "usage: zpkt daw compare [-h] project version [other]\n\nrender two versions, and say which edits only one of them has\n\npositional arguments:\n  project     a project's name (zpkt daw list) or its folder\n  version     a version's number or name, or `now` for the song as it is\n  other       another one (default: the song as it is)\n\noptions:\n  -h, --help  show this help message and exit\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "version",
+     "does": "store"
+    },
+    {
+     "name": "other",
+     "does": "store",
+     "takes": "?",
+     "default": "now"
+    }
+   ]
+  },
+  {
+   "name": "export",
+   "help": "usage: zpkt daw export [-h] [--version VERSION] [--rate RATE] project [file]\n\nrender the whole song into a file that stays until you delete it\n\npositional arguments:\n  project            a project's name (zpkt daw list) or its folder\n  file               the file, or a folder for it (default: exports/ in the\n                     project's folder)\n\noptions:\n  -h, --help         show this help message and exit\n  --version VERSION  this version of the song, and not the song as it is\n  --rate RATE        the sample rate (default 44100)\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "file",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "version",
+     "does": "store",
+     "flags": [
+      "--version"
+     ]
+    },
+    {
+     "name": "rate",
+     "does": "store",
+     "flags": [
+      "--rate"
+     ],
+     "type": "int",
+     "default": 44100
     }
    ]
   },
@@ -950,6 +1116,46 @@
      ],
      "type": "int",
      "default": 44100
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "renders",
+   "help": "usage: zpkt daw renders [-h] [--clear] [--keep N] [--json] [project]\n\npositional arguments:\n  project     a project (default: all)\n\noptions:\n  -h, --help  show this help message and exit\n  --clear     delete all but the latest 5\n  --keep N    from now on, keep so many of each song and delete older ones, or\n              `all`\n  --json      print each file as JSON\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "clear",
+     "does": "yes",
+     "flags": [
+      "--clear"
+     ]
+    },
+    {
+     "name": "keep",
+     "does": "store",
+     "flags": [
+      "--keep"
+     ]
     },
     {
      "name": "as_json",

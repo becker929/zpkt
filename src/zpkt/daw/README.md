@@ -13,6 +13,10 @@ zpkt daw plan song_HW003_drums            # what is ours and what is missing, of
 zpkt daw plan song_HW003_drums --no-substitutes  # the same without the stand-ins for Live's devices
 zpkt daw render song_HW003_drums --end 32 # Main, beats 0 to 32, 32-bit float WAV
 zpkt daw render song_HW003_drums --variant "as is" --vary "Fills 4.volume=-6dB,-12dB"   # three states, one run
+zpkt daw save song_HW003_drums "fills up"  # keep the song as it is as a version: its settings, and no sound
+zpkt daw open song_HW003_drums "fills up"  # go back to it. What was there is saved first
+zpkt daw export song_HW003_drums          # the whole song as a file that stays until you delete it
+zpkt daw renders song_HW003_drums         # the old renders on the disk, and what can go
 zpkt daw set song_HW003_drums "Fills 4.volume=-6dB"  # edit the project itself (Live's set is not touched)
 zpkt daw chat song_HW003_drums             # say what to change, and hear it. Off until you turn it on
 zpkt daw export-set song_HW003_drums ~/out/edit.als  # the edited project as a new Live set, read back and compared
@@ -349,6 +353,41 @@ same device. A new track has no track of Live's behind it, so its clips cannot b
 Live's on it is refused. On the HW003 drums song a new audio track (a file, a Utility, an EQ Eight, a copy of the
 hats bus's transient shaper) and a new MIDI track (a copy of Serum 2 and its reverb, four notes) rendered in 3.7 s,
 no Live. Not there yet: taking a track or a device out again (`--clear` drops every edit), a new group or return.
+
+### Versions, exports and old renders (`versions.py`, `renders.py`)
+
+    zpkt daw save SONG "kick up"        # the song as it is, as a version
+    zpkt daw versions SONG              # all of them, and which one the song is now
+    zpkt daw open SONG "kick up"        # that version into the song
+    zpkt daw compare SONG "kick up"     # render it beside the song as it is now
+    zpkt daw export SONG [FILE]         # the whole song as a file that stays
+
+**A version holds no sound.** It is the song's settings, packed: well under 0.1 MB for most songs. Its sound is made
+again when you open or compare it. What the cache still has is not made twice.
+
+**A version opens as it was**, to the last letter, whatever you changed since. What was in the song is saved first, if it
+wasn't yet, so nothing is lost. These parts take care of that:
+
+- Plug-in states are blobs. A blob never changes, and no version loses one.
+- The stand-ins for Live's devices belong to the version too.
+- A Live set that was saved since doesn't mix into the version. The song stays with the version until the set changes again.
+- Sound files are not copied. When one was changed or is gone, `open` names it.
+
+In `zpkt daw chat` it is `save`, `save as kick up`, `saved` and `open 3`.
+
+`zpkt daw render SONG --version 3` renders a version and leaves the song as it is.
+
+**Renders** pile up while you work: each edit that you hear leaves a file of the whole song. They can all be made again.
+
+    zpkt daw renders SONG               # how many there are, and what can go. Deletes nothing
+    zpkt daw renders SONG --clear       # delete all but the latest 5
+    zpkt daw renders --keep 5           # from now on after every render. "--keep all" ends that
+
+- **It is off** until you say `--keep`. Then only what is rendered from that moment on goes by itself.
+- One command is one render, however many files it made. The same sound twice counts once.
+- A file stays that a song or a version plays as a clip. So do the songs of the chat's last two messages.
+- **An export stays.** It is in `exports/` in the project's folder, or where you say. Nothing is ever written over.
+- A set in Live is not looked at. Give Live an export, and not a file from `renders/`.
 
 ### Edits in plain words (`say.py`, `words.py`)
 
@@ -1527,6 +1566,8 @@ measured; a whole song is not, and other rates are not measured at all.
 | `plan` | stages, coverage |
 | `render` | jobs, cache, parallel run, mixing |
 | `tidy` | what a project's folder may keep: the cache's budget, old trip folders, old references |
+| `versions` | a song's versions: its settings, packed, and no sound |
+| `renders` | which old renders stay, which can go, and where an export goes |
 | `places` | where a project's cache and trip files live: its own folder, or the rig's fast disk |
 | `edits` | edits to a project and the variants of a render |
 | `say`, `say_daw`, `words` | an edit in plain words, read by a small model and by plain code |

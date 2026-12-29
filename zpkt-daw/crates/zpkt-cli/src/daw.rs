@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use zpkt_base::rig::Rig;
 use zpkt_project::args::{self, Args};
 use zpkt_project::commands::{self, Failed};
+use zpkt_project::{renders, runs, versions};
 use zpkt_render::command::{self, Talk};
 use zpkt_render::keeper;
 use zpkt_words::shadow;
@@ -33,7 +34,10 @@ pub fn run(argv: &[String]) -> i32 {
         eprintln!("`zpkt daw {name}` works in Ableton Live, so it runs only with --ableton-live on the line.");
         return 1;
     }
-    let here = ["import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say", "round"];
+    let here = [
+        "import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say", "round", "save",
+        "versions", "open", "compare", "export", "renders",
+    ];
     if !here.contains(&args.command.as_str()) || args.command == "render" && command::goes_to_live(&args) {
         return python::run(["daw".to_owned()].iter().chain(argv));
     }
@@ -52,6 +56,8 @@ pub fn run(argv: &[String]) -> i32 {
             }),
             "round" => zpkt_words::rounds::round(&rig, &args),
             "keep" => told(keeper::command(&rig, &args)),
+            "compare" => told(compare(&rig, &args)),
+            "export" => told(export(&rig, &args)),
             _ => told(render(&rig, &args, argv)),
         })
     })
@@ -80,6 +86,55 @@ pub fn pages(words: &[OsString]) -> i32 {
             1
         }
     }
+}
+
+/// Two renders, one after the other: what they share is made once, because it is in the cache.
+fn compare(rig: &Rig, args: &Args) -> Result<i32, Failed> {
+    let key = args.text("project").unwrap_or_default();
+    let song = runs::find(rig, key).map_err(|why| Failed(why.to_string()))?;
+    let both = [args.text("version").unwrap_or_default(), args.text("other").unwrap_or(versions::NOW)];
+    let made = |version: &str| match version {
+        versions::NOW => commands::current(rig, key),
+        version => Ok(versions::taken(&song, version)?.project),
+    };
+    let differs = versions::differs(&made(both[0])?, &made(both[1])?);
+    let talk = Talk::here();
+    for (version, lines) in both.iter().zip(differs) {
+        let lines: String = lines.iter().map(|line| format!("\n  {line}")).collect();
+        (talk.out)(&format!("only in {version}:{}", if lines.is_empty() { " nothing" } else { &lines }));
+    }
+    for version in both {
+        let mut argv = vec!["render".to_owned(), key.to_owned()];
+        if version != versions::NOW {
+            argv.extend(["--version".to_owned(), version.to_owned()]);
+        }
+        let code = args::parse(&argv).map_or_else(|stop| Ok(stop.told()), |args| render(rig, &args, &argv))?;
+        if code != 0 {
+            return Ok(code);
+        }
+    }
+    Ok(0)
+}
+
+/// The whole song, made whole, as a file that stays.
+fn export(rig: &Rig, args: &Args) -> Result<i32, Failed> {
+    let key = args.text("project").unwrap_or_default();
+    let song = runs::find(rig, key).map_err(|why| Failed(why.to_string()))?;
+    let version = args.text("version").filter(|version| !version.is_empty());
+    let name = match version.filter(|version| *version != versions::NOW) {
+        Some(version) => match versions::taken(&song, version)?.row["name"].as_str() {
+            Some(name) if !name.is_empty() => name.to_owned(),
+            _ => format!("version {version}"),
+        },
+        None => String::new(),
+    };
+    let to = renders::export_to(&song, args.text("file"), &name)?.to_string_lossy().into_owned();
+    let rate = args.whole("rate").unwrap_or(44100).to_string();
+    let mut argv: Vec<String> = ["render", key, "--to", &to, "--rate", &rate].map(str::to_owned).into();
+    if let Some(version) = version {
+        argv.extend(["--version".to_owned(), version.to_owned()]);
+    }
+    args::parse(&argv).map_or_else(|stop| Ok(stop.told()), |args| command::render(rig, &args, &Talk::here(), None))
 }
 
 /// A render, by the process that keeps the plug-ins open when there is one.

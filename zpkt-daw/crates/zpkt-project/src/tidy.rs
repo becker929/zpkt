@@ -1,14 +1,16 @@
 //! Keeping a project's folder from growing without end (`zpkt.daw.tidy`): what trips to Live left behind, old
-//! references and labs, and the files of the cache that were not used for the longest. `renders/` is never touched:
-//! those are the files that somebody asked for.
+//! references and labs, and the files of the cache that were not used for the longest. `renders/` is not touched
+//! here: `trim` lets old renders go where the rig says how many stay (`renders`). `exports/` and `versions/` are never touched.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use zpkt_base::rig::Rig;
 use zpkt_base::{Project, Result};
 
 use crate::places::Places;
+use crate::renders;
 
 pub const CACHE_GB: f64 = 12.0;
 
@@ -27,11 +29,12 @@ pub fn size(folder: &Path) -> u64 {
     inside(folder).iter().map(of).sum()
 }
 
-/// Bring the project's cache and the fast folder under their budgets.
-pub fn trim(places: &Places, project: &Project) -> Result<()> {
-    trim_cache(places, project, CACHE_GB)?;
-    trim_fast(places)?;
-    Ok(())
+/// Bring the project's cache and the fast folder under their budgets, and let old renders go.
+pub fn trim(rig: &Rig, project: &Project) -> Result<()> {
+    let places = Places::read(&rig.home());
+    trim_cache(&places, project, CACHE_GB)?;
+    trim_fast(&places)?;
+    renders::trim(rig, &places, project)
 }
 
 /// Delete the cache's least recently used files until it is under `budget_gb`. Answers the bytes freed.

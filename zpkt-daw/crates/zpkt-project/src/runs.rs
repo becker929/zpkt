@@ -136,15 +136,36 @@ pub fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64()
 }
 
+/// A time as the clock here shows it.
+fn local(at: f64) -> libc::tm {
+    let at = at as libc::time_t;
+    // SAFETY: both have room of their own.
+    unsafe {
+        let mut here: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&raw const at, &raw mut here);
+        here
+    }
+}
+
+/// "2026-12-28 22:45", here.
+pub fn when(at: f64) -> String {
+    let at = local(at);
+    let (year, month) = (at.tm_year + 1900, at.tm_mon + 1);
+    format!("{year:04}-{month:02}-{:02} {:02}:{:02}", at.tm_mday, at.tm_hour, at.tm_min)
+}
+
+/// Sorts the ids of runs of one kind by time: the tenth of a second comes after the second.
+pub fn order(ident: &str) -> (String, u64) {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    match ident.rsplit_once('-') {
+        Some((first, last)) if digits(last) && !digits(first) => (first.to_owned(), last.parse().unwrap_or(1)),
+        _ => (ident.to_owned(), 1),
+    }
+}
+
 /// The date and the time here now: ("20261228", "224501").
 fn clock() -> (String, [String; 3]) {
-    // SAFETY: both are given room of their own.
-    let at = unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut at: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&raw const now, &raw mut at);
-        at
-    };
+    let at = local(now());
     let two = |n: i32| format!("{n:02}");
     let day = format!("{:04}{:02}{:02}", at.tm_year + 1900, at.tm_mon + 1, at.tm_mday);
     (day, [two(at.tm_hour), two(at.tm_min), two(at.tm_sec)])

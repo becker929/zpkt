@@ -1,4 +1,5 @@
-//! The commands of `zpkt daw` that need no sound: import, list, plan, set, trust, status, clean and fast. They say what
+//! The commands of `zpkt daw` that need no sound: import, list, plan, set, trust, status, clean, fast,
+//! save, versions, open and renders. They say what
 //! Python's say (`zpkt.daw.cli`), on the same outputs and with the same codes.
 
 use std::collections::HashMap;
@@ -7,15 +8,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use zpkt_base::json::{FILE, dumps, sha};
-use zpkt_base::project::{VERSION, get, list, text, truthy, yes};
+use zpkt_base::project::{VERSION, get, list, number, text, truthy, yes};
 use zpkt_base::rig::{self, Rig};
 use zpkt_base::{Error, Project, Result, plan};
 
 use crate::args::Args;
 use crate::places::{Places, resolved, source};
-use crate::{edits, importer, lenient, py, runs, substitute, tidy, trust};
+use crate::renders::{self, Found};
+use crate::{edits, importer, lenient, py, runs, substitute, tidy, trust, versions};
 
 /// Why a command stopped, as it is said.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +51,10 @@ pub fn run(rig: &Rig, args: &Args) -> Option<i32> {
         "status" => status(rig, args),
         "clean" => clean(rig, args),
         "fast" => fast(rig, args),
+        "save" => save(rig, args),
+        "versions" => all_versions(rig, args),
+        "open" => open(rig, args),
+        "renders" => old_renders(rig, args),
         _ => return None,
     };
     Some(done.unwrap_or_else(|why| {
@@ -159,6 +165,131 @@ fn set(rig: &Rig, args: &Args) -> Done {
     let lines: String = made.iter().filter_map(Value::as_str).map(|line| format!("\n  {line}")).collect();
     say(&format!("{}: {} edit(s){lines}", project.name(), made.len()));
     Ok(0)
+}
+
+fn save(rig: &Rig, args: &Args) -> Done {
+    let key = args.text("project").unwrap_or_default();
+    let row = versions::save(&current(rig, key)?, args.text("name").unwrap_or_default())?;
+    let label = versions::label(&row);
+    say(&if args.yes("as_json") {
+        dumps(&row, FILE)
+    } else if yes(&row, "new") {
+        format!("saved as version {label}. To go back to it: zpkt daw open {key} {}", row["n"])
+    } else {
+        format!("the song is version {label} already, so nothing was saved")
+    });
+    Ok(0)
+}
+
+fn all_versions(rig: &Rig, args: &Args) -> Done {
+    let key = args.text("project").unwrap_or_default();
+    let rows = versions::listed(&find(rig, key)?)?;
+    if args.yes("as_json") {
+        say(&dumps(&rows.into(), FILE));
+        return Ok(0);
+    }
+    for row in &rows {
+        let (saved, now) = (number(row, "saved"), if yes(row, "now") { ", as the song is now" } else { "" });
+        say(&format!("{}: {}, {} edit(s){now}", versions::label(row), runs::when(saved), row["edits"]));
+    }
+    if rows.is_empty() {
+        say(&format!("no versions yet: zpkt daw save {key}"));
+    }
+    Ok(0)
+}
+
+fn open(rig: &Rig, args: &Args) -> Done {
+    let project = find(rig, args.text("project").unwrap_or_default())?;
+    let done = versions::put_back(&project, args.text("version").unwrap_or_default())?;
+    if args.yes("as_json") {
+        say(&dumps(&done, FILE));
+        return Ok(0);
+    }
+    say(&format!("the song is version {} now", versions::label(&done["opened"])));
+    if yes(&done, "saved") {
+        say(&format!("what was there is version {}", versions::label(&done["saved"])));
+    }
+    list(&done, "notes").iter().filter_map(Value::as_str).for_each(|line| say(&format!("note: {line}")));
+    Ok(0)
+}
+
+fn old_renders(rig: &Rig, args: &Args) -> Done {
+    let mut places = Places::read(&rig.home());
+    let song = args.text("project").filter(|song| !song.is_empty());
+    if let Some(asked) = args.text("keep") {
+        let many = if asked == "all" { Some(0) } else { asked.parse().ok().filter(|many| *many > 0) };
+        let many = many.ok_or_else(|| Error("--keep takes a number from 1, or `all`".into()))?;
+        places.set_renders(many)?;
+        if many == 0 {
+            say("every render stays from now on");
+        } else {
+            say(&format!(
+                "from now on the latest {asked} renders of each song stay, and older ones are deleted after a render."
+            ));
+            say("What was made before now is only deleted with --clear.");
+        }
+        if song.is_none() {
+            return Ok(0);
+        }
+    }
+    let clear = args.yes("clear");
+    if clear && song.is_none() {
+        let how = "name the song whose old renders are to be deleted: zpkt daw renders SONG --clear";
+        return Err(Error(how.into()).into());
+    }
+    let keep = Some(places.renders().0).filter(|keep| *keep > 0).unwrap_or(renders::KEEP);
+    let mut out = serde_json::Map::new();
+    for name in named(rig, args) {
+        let project = find(rig, &name)?;
+        let rows = if clear { renders::clear(rig, &project, keep, 0.0)? } else { renders::found(rig, &project, keep) };
+        if !args.yes("as_json") {
+            renders_said(&name, &rows, keep, clear).iter().for_each(|line| say(line));
+        }
+        let row = |row: &Found| {
+            let file = row.file.to_string_lossy();
+            json!({"file": file, "bytes": row.bytes, "made": row.made, "stays": row.stays})
+        };
+        out.insert(name, rows.iter().map(row).collect());
+    }
+    if args.yes("as_json") {
+        say(&dumps(&out.into(), FILE));
+    }
+    Ok(0)
+}
+
+fn renders_said(name: &str, rows: &[Found], keep: usize, cleared: bool) -> Vec<String> {
+    let files = |some: &[&Found]| {
+        let gb = some.iter().map(|row| row.bytes).sum::<u64>() as f64 / 1e9;
+        format!("{} file(s), {gb:.1} GB", some.len())
+    };
+    let all: Vec<&Found> = rows.iter().collect();
+    if cleared {
+        return vec![format!("{name}: deleted {}", files(&all))];
+    }
+    let (Some(first), Some(last)) = (rows.first(), rows.last()) else { return vec![format!("{name}: no renders")] };
+    let (goes, stay): (Vec<&Found>, Vec<&Found>) = rows.iter().partition(|row| row.stays.is_empty());
+    let mut why: Vec<(&str, usize)> = Vec::new();
+    for row in &stay {
+        match why.iter_mut().find(|(reason, _)| *reason == row.stays) {
+            Some((_, many)) => *many += 1,
+            None => why.push((row.stays, 1)),
+        }
+    }
+    let why: Vec<String> = why
+        .iter()
+        .map(|(reason, many)| match *reason {
+            "latest" => format!("{many} of the latest {keep} renders"),
+            reason => format!("{many} because {reason}"),
+        })
+        .collect();
+    let mut out =
+        vec![format!("{name}: {}, from {} to {}", files(&all), runs::when(first.made), runs::when(last.made))];
+    out.push(format!("  stay: {} ({})", files(&stay), why.join(", ")));
+    if let Some(newest) = goes.last() {
+        out.push(format!("  can go: {}, the newest from {}", files(&goes), runs::when(newest.made)));
+        out.push(format!("  to delete them: zpkt daw renders {name} --clear"));
+    }
+    out
 }
 
 fn known(rig: &Rig) -> Done {
