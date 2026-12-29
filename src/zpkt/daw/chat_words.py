@@ -466,6 +466,13 @@ def place_of(made: Sequence[Edit], song: Row, last: Sequence[int] | None) -> tup
     return (last[0], last[0] + 1) if last else (_busiest(song) or 1, (_busiest(song) or 1) + 1)
 
 
+def for_a_round(made: Sequence[Edit], song: Row, place: tuple[int, int], most: int) -> tuple[int, int]:
+    """`place` for several versions. An edit of the whole song is heard for longer, as far as its track goes on."""
+    whole = {edit["track"] for edit in made if not edit.get("bars")}
+    ends = [b for t in song["tracks"] if t["name"] in whole for a, b in t["heard"] if a <= place[0] <= b]
+    return place[0], max(place[1], min(max(ends, default=0), place[0] + most - 1))
+
+
 def _busiest(song: Row) -> int:
     """The bar from which the most tracks are heard."""
     every = [span for t in song["tracks"] if t.get("plays") for span in t["heard"]]
