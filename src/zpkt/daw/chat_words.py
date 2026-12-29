@@ -191,6 +191,11 @@ def _written(edits: Sequence[Edit]) -> str:
     return "\n".join(json.dumps(plainly(chat_kinds.told(edit)), ensure_ascii=False) for edit in edits)
 
 
+NO_CHANGE = re.compile(  # what the sound said of an edit, which stays here
+    r"Bars? \d+(?: to \d+)? (?:(?:is|are) silent, before and after|sounds? the same as before)\.", re.I
+)
+
+
 def _came_of(row: Row) -> str:
     """The answer to an earlier message, and which of it is in the song, so that "like C, but less" is understood."""
     kept = row.get("kept")
@@ -205,7 +210,9 @@ def _came_of(row: Row) -> str:
         return f"(Offered to choose from. {made})\n{each}"
     if row["edits"] and kept == "before":
         return f"{_written(row['edits'])}\n(The person took this back. The song is as it was before.)"
-    return _written(row["edits"]) or row["said"] or "(nothing was changed)"
+    why = NO_CHANGE.sub("", row.get("silent") or "").strip() if row["edits"] else ""
+    told = f"\n(Nobody hears that. {why})" if why else ""
+    return _written(row["edits"]) + told or row["said"] or "(nothing was changed)"
 
 
 def plainly(edit: Edit) -> Edit:
@@ -286,11 +293,30 @@ def edits_of(raw: Edit, song: Row) -> list[Edit]:
         if isinstance(names := raw.get("tracks"), list) and all(isinstance(name, str) for name in names):
             one = {k: v for k, v in raw.items() if k != "tracks"}  # it lists them, though it was told to give a rule
             return [edit for name in dict.fromkeys(names) for edit in edits_of({**one, "track": name}, song)]
-        return [_complete(one, song) for one in spread_out(_mended(raw), song)]
+        return [part for one in spread_out(_mended(raw), song) for part in _of_a_bus(_complete(one, song), song)]
     except Never:
         raise
     except (KeyError, ValueError, TypeError, IndexError, AttributeError) as why:
         raise ProjectError(f"{why}") from None
+
+
+def _of_a_bus(edit: Edit, song: Row) -> list[Edit]:
+    """A bus has no clips. So where one is to be copied, moved or cut, it is done with each track that plays into it there."""
+    rows = {t["name"]: t for t in song["tracks"]}
+    if edit["do"] not in ("copy", "move", "cut") or rows.get(edit["track"], {}).get("kind") != "group":
+        return [edit]
+
+    def inside(name: str | None) -> bool:
+        seen = set[str]()
+        while name and name in rows and name not in seen:
+            seen.add(name)
+            if (name := rows[name].get("into")) == edit["track"]:
+                return True
+        return False
+
+    first, last = edit.get("bars") or (1, song["bars"])
+    some = [name for name, t in rows.items() if chat_ears.within(t.get("plays") or [], first, last) and inside(name)]
+    return [{**edit, "track": name} for name in some] or [edit]
 
 
 def _complete(raw: Edit, song: Row) -> Edit:

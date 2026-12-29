@@ -93,7 +93,7 @@ def test_who_is_heard(ask: Ask, song: Project) -> None:
     turn = one.say("how many are audible?", here={"bars": [5, 12], "at": 6})
     assert turn.said == "2 tracks are heard in bars 5 to 12: 1 Kick and 2 Pad."
     assert turn.listed == ["Kick", "Pad"] and server.asked == []
-    assert one.say("which tracks are muted?", here={"bars": [5, 12], "at": 6}).said == (
+    assert one.say("which tracks are muted here?", here={"bars": [5, 12], "at": 6}).said == (
         "2 tracks are silent in bars 5 to 12, though there are clips: 1 Hats (Tops is muted) and 2 Clap (Tops is muted)."
     )
     state = chat_words.state(song)
