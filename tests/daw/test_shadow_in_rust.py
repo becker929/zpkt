@@ -12,6 +12,7 @@ import os
 import random
 import re
 import stat
+import subprocess
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -24,7 +25,7 @@ from scripts.score_plain_edits import ASKS, made_up
 from tests.daw.test_words_in_rust import differ, held, plainly, sent
 from tests.daw.words_door import DOOR, Rust, sentences
 from zpkt.ableton_live import config
-from zpkt.daw import asked, cli, locked, orders, planlog, plans_tryout, runs
+from zpkt.daw import asked, cli, locked, orders, planlog, plans_tryout, runs, say_several
 from zpkt.daw.model import Project
 
 pytestmark = pytest.mark.skipif(not DOOR, reason="ZPKT_WORDS_DOOR names no program")
@@ -39,13 +40,15 @@ Row = dict[str, Any]
 class Model(BaseHTTPRequestHandler):
     """A server that holds a model of the second form. It reads a few sentences."""
 
+    several: Row = {}  # noqa: RUF012  (what a model of the third form says to anything)
+
     def do_GET(self) -> None:
         self.answer({"model_path": "/models/small.gguf"})
 
     def do_POST(self) -> None:
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if "messages" in asked:  # the third form, which this model does not read
-            return self.answer({"choices": [{"message": {"content": "{}"}}]})
+            return self.answer({"choices": [{"message": {"content": json.dumps(self.several)}}]})
         text = asked["prompt"].lower()
         name = next((n for n in ("Clap", "Kick", "Bass") if n.lower() in text.rsplit("order", 1)[-1]), "Hats")
         by = next((n for n in (-7, -3, -2, -1, 2) if str(abs(n)) in text.rsplit("order", 1)[-1]), -3)
@@ -250,6 +253,50 @@ def without_edits(project: Project) -> Project:
     project.data["edits"] = []
     project.save()
     return project
+
+
+SEVERAL = {"edits": [{"do": "level", "for": "hats", "track": "Hats", "by": -3}, {"do": "mute", "for": "x", "track": "Clap"},
+                     {"do": "ask", "part": "warmer", "for": "amount"}]}  # fmt: skip
+
+
+def test_an_edit_in_words_is_said_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rigs = Rigs(tmp_path, monkeypatch, model)
+    monkeypatch.setattr(cli, "_rendered", lambda _args, argv: print(json.dumps(argv)) or 0)
+    called = list[tuple[Any, Any, Any]]()
+
+    def both(*argv: str) -> None:
+        rigs.turn("rust", on=True)
+        got = subprocess.run([DOOR, *argv], capture_output=True, text=True, timeout=30, check=False)
+        rigs.turn("python", on=True)
+        want = ran(list(argv))
+        said = [
+            re.sub(r"in \d+\.\d\d s", "in no time", text)
+            for text in (want[1] + want[2], got.stdout + got.stderr.rstrip("\n"))
+        ]
+        called.append((argv, (want[0], said[0]), (got.returncode, said[1])))
+
+    more = ["--track", "Hats", "--track", "Main", "--hear", "16", "--play"]
+    both("say", "asks", "lower", "the", "hats", "by", "3", "dB")
+    both("say", "asks", "lower the hats by 3 dB", *more)
+    both("say", "asks", "--lines", "it's the clap: 2 dB up")
+    both("say", "asks", "make it warmer")
+    both("say", "nothing", "lower the hats by 3 dB")
+    forms = tmp_path / "rust/data/daw/edit-model-forms.json"
+    for who in ("rust", "python"):  # and a model of the third form
+        file = tmp_path / who / "data/daw/edit-model-forms.json"
+        file.write_text(json.dumps({"/models/small.gguf": say_several.FIRST}))
+    monkeypatch.setattr(Model, "several", SEVERAL)
+    both("say", "asks", "hats 3 dB down, mute the clap, and make it warmer")
+    monkeypatch.setattr(Model, "several", {"edits": SEVERAL["edits"][2:]})
+    both("say", "asks", "make it warmer")
+    monkeypatch.setattr(Model, "several", {"edits": 3})
+    both("say", "asks", "make it warmer")
+    rigs.rust.end()
+    assert forms.exists()
+    differ(called)
+    assert "left out" in called[5][1][1] or "open: " in called[5][1][1]
 
 
 def test_without_a_model_the_same_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

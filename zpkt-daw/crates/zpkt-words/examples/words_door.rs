@@ -248,7 +248,24 @@ fn answer(asked: &Value) -> Result<Value, No> {
     })
 }
 
+/// `words_door say SONG WORDS`: the command itself. The render only says how it was called.
+fn say(argv: &[String]) -> i32 {
+    let args = match zpkt_project::args::parse(argv) {
+        Ok(args) => args,
+        Err(stop) => return stop.told(),
+    };
+    let rig = zpkt_base::rig::Rig::now().expect("a rig that can be read");
+    zpkt_words::commands::say(&rig, &args, |argv| {
+        println!("{argv:?}");
+        0
+    })
+}
+
 fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if !argv.is_empty() {
+        std::process::exit(say(&argv));
+    }
     while let Some(asked) = get() {
         put(&json!({"done": answer(&asked).unwrap_or_else(|no| why(&no))}));
     }

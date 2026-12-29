@@ -13,6 +13,7 @@ pub mod adapters;
 pub mod asked;
 pub mod by_agent;
 pub mod clock;
+pub mod commands;
 pub mod examples;
 pub mod files;
 pub mod locked;
