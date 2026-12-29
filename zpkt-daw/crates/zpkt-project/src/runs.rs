@@ -1,9 +1,11 @@
 //! The record of what zpkt daw is doing and has done (`zpkt.daw.runs`): the projects it knows, and each run's state and
 //! log lines.
 //!
-//!     <data_dir>/daw/projects.json     {name: folder} of every project imported on this rig
-//!     <project>/runs/<id>.json         one run: what, state (running, done, failed), began, ended, error, result
-//!     <project>/runs/<id>.log          its lines, as they were said
+//! ```text
+//! <data_dir>/daw/projects.json     {name: folder} of every project imported on this rig
+//! <project>/runs/<id>.json         one run: what, state (running, done, failed), began, ended, error, result
+//! <project>/runs/<id>.log          its lines, as they were said
+//! ```
 //!
 //! The progress page and `zpkt daw status` only read these files. So they show a run from any process, and a run whose
 //! process is gone without a word reads as "stopped".
