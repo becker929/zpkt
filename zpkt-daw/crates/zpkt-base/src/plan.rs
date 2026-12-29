@@ -323,18 +323,19 @@ pub fn coverage(project: &Project) -> Value {
     }
     let of = |row: &Value, name: &str| get(row, name).as_i64().unwrap_or_default();
     let whole = |row: &Value| truthy(get(row, "whole"));
+    let totals = json!({
+        "tracks": rows.len(),
+        "all_ours": count(&rows, |row| i64::from(of(row, "live_stages") == 0 && !whole(row))),
+        "sounding": count(&rows, |_| 1),
+        "devices": count(&rows, |row| of(row, "devices")),
+        "devices_ours": count(&rows, |row| of(row, "ours")),
+        "live_stages": count(&rows, |row| of(row, "live_stages")),
+        "keyed": count(&rows, |row| of(row, "keyed")),
+        "whole": count(&rows, |row| i64::from(whole(row))),
+    });
     json!({
-        "totals": {
-            "tracks": rows.len(),
-            "all_ours": count(&rows, |row| i64::from(of(row, "live_stages") == 0 && !whole(row))),
-            "sounding": count(&rows, |_| 1),
-            "devices": count(&rows, |row| of(row, "devices")),
-            "devices_ours": count(&rows, |row| of(row, "ours")),
-            "live_stages": count(&rows, |row| of(row, "live_stages")),
-            "keyed": count(&rows, |row| of(row, "keyed")),
-            "whole": count(&rows, |row| i64::from(whole(row))),
-        },
         "tracks": rows,
+        "totals": totals,
         "live_devices": ranked(live),
         "plugins": ranked(plugins),
     })

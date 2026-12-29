@@ -10,7 +10,7 @@ use zpkt_base::project::{dict, get, list, number, quoted, text, yes};
 use zpkt_base::{Error, Project, Result};
 
 use crate::importer::{order, sort_notes, sorted};
-use crate::plan::Trust;
+use zpkt_base::plan;
 use crate::py::{self, Num};
 use crate::xml::Tree;
 use crate::{importer, notes, parts};
@@ -87,10 +87,15 @@ pub fn parse(line: &str) -> Result<Edit> {
     Ok(Edit { track: strip(track), device, field: strip(field), value: strip(value) })
 }
 
+/// Is this the device's place, as somebody wrote it?
+fn at_index(device: &Value, key: &str) -> bool {
+    get(device, "index").as_i64().is_some_and(|index| index.to_string() == *key)
+}
+
 /// Where in a list of a track the one device is that somebody named, by its name or its place.
 pub fn device_at(track: &Value, key: &str) -> Result<usize> {
     let devices = list(track, "devices");
-    let named = |device: &Value| text(device, "name") == key || device["index"].to_string() == key;
+    let named = |device: &Value| text(device, "name") == key || at_index(device, key);
     let found: Vec<usize> = (0..devices.len()).filter(|at| named(&devices[*at])).collect();
     if let [one] = found[..] {
         return Ok(one);
@@ -522,7 +527,7 @@ fn draw_device(project: &Project, device: &mut Value, line: &str, field: &str, t
     }
     let mut stands = device.clone();
     stands["substitute"] = true.into();
-    if (any && !yes(device, "followed")) || !Trust::default().hosted(&stands) {
+    if (any && !yes(device, "followed")) || !plan::hosted(&stands) {
         let why = if any {
             "the renderer has no rule for it (README, Automation)"
         } else {
@@ -608,7 +613,7 @@ fn draw(project: &mut Project, line: &str, target: &str, text_of: &str) -> Resul
         let devices = list(track, "devices");
         let is = |d: &Value| {
             let shown = shown_as(text(d, "tag"));
-            text(d, "name") == key || d["index"].to_string() == key || (!shown.is_empty() && shown == key)
+            text(d, "name") == key || at_index(d, key) || (!shown.is_empty() && shown == key)
         };
         let found: Vec<usize> = (0..devices.len()).filter(|i| is(&devices[*i])).collect();
         if let [one] = found[..] {

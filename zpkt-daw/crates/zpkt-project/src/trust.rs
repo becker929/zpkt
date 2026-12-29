@@ -1,7 +1,7 @@
 //! Which plug-ins, and which of Live's own devices, the renderer may do itself (`zpkt.daw.trust`): the rig's
 //! trust.json, in its folder for zpkt daw.
 
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
@@ -16,13 +16,7 @@ const ORDER: [&str; 5] = ["exact", "inaudible", "same sound", "close", "differs"
 
 /// The name a device earns trust under: a plug-in by its name and kind, a device of Live's that the renderer has its
 /// own version of by what it is, whatever its track calls it.
-pub fn key(device: &Value) -> String {
-    let kind = text(device, "kind");
-    if kind == "live" && !get(device, "native").is_null() {
-        return format!("{} (native)", text(device, "tag"));
-    }
-    format!("{} ({kind})", text(device, "name"))
-}
+pub use zpkt_base::plan::key;
 
 pub fn load(home: &Path) -> Map<String, Value> {
     match std::fs::read(home.join("trust.json")).ok().and_then(|text| crate::lenient::loads(&text)) {
@@ -83,12 +77,12 @@ fn save(home: &Path, book: &Map<String, Value>) -> Result<()> {
     zpkt_base::project::put_file(&home.join("trust.json"), crate::lenient::written(&text).as_bytes())
 }
 
-pub fn trusted(book: &Map<String, Value>) -> BTreeSet<String> {
+pub fn trusted(book: &Map<String, Value>) -> HashSet<String> {
     let ours = book.iter().filter(|(_, row)| zpkt_base::project::yes(row, "ours"));
     ours.map(|(name, _)| name.clone()).collect()
 }
 
 /// The plug-ins that a person said the renderer is not to host.
-pub fn set_aside(book: &Map<String, Value>) -> BTreeSet<String> {
+pub fn set_aside(book: &Map<String, Value>) -> HashSet<String> {
     book.iter().filter(|(_, row)| row["override"] == false).map(|(name, _)| name.clone()).collect()
 }
