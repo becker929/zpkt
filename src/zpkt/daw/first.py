@@ -34,7 +34,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from itertools import chain, islice, pairwise
 from pathlib import Path
@@ -60,6 +60,7 @@ AHEAD = 512  # frames: more than any device of Live's looks ahead (its Compresso
 HOLD_S = 2.0  # the stretch is the song of before again once it has been that for so long: longer than an echo takes
 ROUNDS = 3  # so many are under way at once while it goes on, a plug-in in one and the next plug-in in the one before
 LONGEST_S = 16.0  # of a round
+APART_S = 15.0  # an edit in two places so far from each other: what lies between them is not played
 SAME = 1e-6  # beats, or anything else that is a number
 
 
@@ -73,11 +74,23 @@ class NotHere(RuntimeError):
 @dataclass
 class Place:
     """The beats that an edit changed. `everywhere`: it is heard in the whole song (a fader, a new device), and `begin`
-    is where what was drawn leaves its first value, or only where the track that has it first plays."""
+    is where what was drawn leaves its first value, or only where the track that has it first plays. `spans`: each
+    stretch of beats that it changed, in no order."""
 
     begin: float
     end: float
     everywhere: bool = False
+    spans: list[tuple[float, float]] = field(default_factory=list, compare=False, repr=False)
+
+    def parts(self, apart: float) -> list[Place]:
+        """The same as places that are so many beats from each other, or more."""
+        out = list[Place]()
+        for a, b in sorted(self.spans or [(self.begin, self.end)]):
+            if out and a - out[-1].end < apart:
+                out[-1].end = max(out[-1].end, b)
+            else:
+                out.append(Place(a, b))
+        return out
 
 
 def _alike(one: Any, other: Any) -> bool:
@@ -200,7 +213,7 @@ def place(before: Project, after: Project) -> Place | None:
         begins += [a for a, _b in spans]
         starts = [c["start"] for track in everywhere for c in track["clips"]]
         return Place(min(begins or starts, default=0.0), end, everywhere=True)
-    return Place(min(a for a, _b in spans), max(b for _a, b in spans)) if spans else None
+    return Place(min(a for a, _b in spans), max(b for _a, b in spans), spans=spans) if spans else None
 
 
 def stretch(where: Place, hear: float | None = None) -> tuple[float, float, float]:
@@ -276,10 +289,12 @@ class First:
 
     def __init__(
         self, render: Render, house: House, goals: Sequence[str], beats: tuple[float, float, float],
-        everywhere: bool = False, was: Sequence[np.ndarray] = (), over: float = 0.0,
+        everywhere: bool = False, was: Sequence[np.ndarray] = (), over: float = 0.0, rest: Sequence[Place] = (),
     ) -> None:  # fmt: skip
         """`beats`: a `stretch`. `everywhere`: the edit is heard before it too (`Place`). `was`: each goal's sound in the
-        song before the edit, to come to `joined`; `over` is the beat at which the edit ends."""
+        song before the edit, to come to `joined`; `over` is the beat at which the edit ends. `rest`: other places
+        that it changes, further on. Where the song is as before until the next of them, it is `joined` without them, and
+        they are left in `rest`."""
         self.render, self.house, self.goals, self.everywhere = render, house, list(goals), everywhere
         begin, edit, end = beats
         rate, spb = render.rate, 60.0 / render.tempo
@@ -292,6 +307,7 @@ class First:
         if first >= self.end:
             raise NotHere("the song ends before that place")
         self.was, self.over = list(was), max(self.end, round((over - render.start) * spb * rate))
+        self.rest = list(rest)
         self.joined: list[np.ndarray] = []  # each goal's sound in the whole song, once `pieces` has ended (or none)
         self.taken = False  # the plug-ins hold the joined song
         self.why = ""  # what kept it from being joined to the song of before, where something did
@@ -488,16 +504,22 @@ class First:
 
     def _go_on(self, begin: Callable[[int], dict[str, Future[np.ndarray]]], late: int) -> None:
         """From the end of the stretch on, until each goal is the song of before again, or else to the song's end. Both
-        give the whole song (`joined`)."""
+        give the whole song (`joined`), but for what the `rest` changes in it."""
         rate, song, waiting = self.render.rate, self.render.frames, deque[tuple[int, dict[str, Future[np.ndarray]]]]()
         self._until = song
         self._cached.clear()
         for listening in _listening(self._opened_as):
             listening.settles, listening.over = True, self.over
-        ends, first = self._later(late), True
+        ends, first, end = self._later(late), True, self.end
         while True:
             for end in islice(ends, ROUNDS - len(waiting)):
                 waiting.append((end, begin(end)))
+            if not waiting:  # the next place comes before it is as before: they are one
+                at, self.over = max(end, self.end), max(self.over, self._frame(self.rest.pop(0).end))
+                for listening in _listening(self._opened_as):
+                    listening.over = self.over
+                ends = self._later(late, at)
+                continue
             end, sound = waiting.popleft()
             made = [piece[:, self.first - self.begin : end - self.begin] for piece in self._made(sound)]
             if first and not self._began_alike(made):
@@ -510,15 +532,21 @@ class First:
                     self.joined.append(whole)
                 return
 
-    def _later(self, late: int) -> Iterator[int]:
-        """Where the rounds after the stretch end: close together at first, since most edits are over soon."""
-        at, step, rate = self.end, self.render.rate, self.render.rate
-        while at + step + late + rate < self.render.frames:
+    def _frame(self, beat: float) -> int:
+        return round((beat - self.render.start) * 60.0 / self.render.tempo * self.render.rate)
+
+    def _later(self, late: int, at: int | None = None) -> Iterator[int]:
+        """Where the rounds after the stretch end: close together at first, since most edits are over soon. None goes
+        into the next place of the `rest`."""
+        at, step, rate = self.end if at is None else at, self.render.rate, self.render.rate
+        until = self._frame(self.rest[0].begin) if self.rest else self.render.frames
+        while at + step + late + rate < until:
             at += step
             yield at
             if at - self.end >= 8 * rate:
                 step = min(2 * step, int(LONGEST_S * rate))
-        yield self.render.frames
+        if not self.rest:
+            yield self.render.frames
 
     def _began_alike(self, made: Sequence[np.ndarray]) -> bool:
         """Is the stretch the song of before until shortly before the edit? If not, some device had not run in. (A device
@@ -598,14 +626,18 @@ def hear(
         return []
     _spot[folder] = at
     goals = {name: fp for name in names if (fp := render.post(project.track(name)))}
-    begin, at, end = stretch(where or Place(at, at, everywhere=True), at)
+    parts = [where or Place(at, at, everywhere=True)]
+    if not parts[0].everywhere and at == parts[0].begin:
+        parts = parts[0].parts(APART_S * project.tempo / 60.0)
+    begin, at, end = stretch(parts[0], at)
     begin, end = max(begin, render.asked_start), min(end, render.asked_end)
     try:
         was, over = [], end
         if before is not None and where is not None and not where.everywhere and folder not in off:
-            was, over = _before(render, before, list(goals)), where.end
+            was, over = _before(render, before, list(goals)), parts[0].end
         made = First(
-            render, house, list(goals.values()), (begin, at, end), where is None or where.everywhere, was, over
+            render, house, list(goals.values()), (begin, at, end), where is None or where.everywhere, was, over,
+            parts[1:],
         )  # fmt: skip
         if not made.jobs and not play:
             return []  # the song itself is there as soon
@@ -623,6 +655,14 @@ def hear(
                 tell(out[-1])
                 if play and not k:
                     _play(file)
+        while made.joined and made.rest:  # the song has the edit in its first place now, and so have the plug-ins
+            following, held = made.rest[0], made.taken
+            made = First(
+                render, house, list(goals.values()), stretch(following), False, made.joined, following.end, made.rest[1:]
+            )  # fmt: skip
+            for _piece in made.pieces():
+                pass
+            made.taken = made.taken and held
         for fp, song in zip(goals.values(), made.joined, strict=False):
             render.join(fp, song)
             joined.add(fp)

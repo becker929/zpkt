@@ -311,6 +311,40 @@ def test_an_edit_after_silence_is_joined_too(song: Project, house: keep.House, m
     assert (kept.apart_db(whole(after), np.array(one.load(goal))) or 0) < -100
 
 
+def test_what_lies_between_two_edited_places_is_not_played(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(first, "_last", {})
+    monkeypatch.setattr(first, "off", set())
+    quick(song).run()
+    said, heard, listened, before = list[str](), list[first.Heard](), list[tuple[int, int]](), song
+    listen = kept.KeptPlugin.listen
+    # An instrument is not believed before it has shown that it comes back: the two places are played as one.
+    ends = {"noise: cut 4 5; noise: cut 56 57": 2, "noise: cut 8 9; keys: cut 10 11; keys: cut 50 51": 1}
+    for lines, places in ends.items():
+        after = edits.apply(song, lines.split("; "))
+        listened.clear()
+
+        def noted(fx: kept.KeptPlugin, asked: dict[str, Any]) -> np.ndarray | None:
+            if "begin" in asked:
+                listened.append((int(asked["begin"]), int(asked["until"])))
+            return listen(fx, asked)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(kept.KeptPlugin, "listen", noted)
+            first.hear(one := quick(after), house, ["Main"], said.append, before=before, tell=heard.append)
+        assert ("goes on as before" in said[-1]) == (places == 2) and "is there too" in said[-1]
+        assert one.joined and one.joined == one.taken
+        assert len({begin // RATE for begin, _end in listened}) == places
+        (goal,) = one.joined
+        assert (kept.apart_db(whole(after), np.array(one.load(goal))) or 0) < -100
+        one.run()
+        one.catch_up()
+        assert all(fx.check(who=False).get("apart_db", -400) < -100 for fx in house._free)
+        before = after
+    assert len(heard) == len(ends)
+
+
 def test_a_song_that_was_joined_wrongly_is_the_last_one(
     song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
 ) -> None:

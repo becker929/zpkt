@@ -857,14 +857,17 @@ class Seat:
             self._dismiss(self.hot.pop(0))
 
     def accept(self, _asked: None = None) -> dict[str, Any] | None:
-        """What was listened to last is the song now, and what comes after it is as before. Answers what `run` would
-        have for that song, or None where it has to be asked: then nothing has changed here."""
+        """What was listened to last is the song now, and what comes after it is as before, also where another change
+        waits there (`first.First.rest`). Answers what `run` would have for that song, or None where it has to be asked:
+        then nothing has changed here."""
         new, song = self.tried, self.song
         if song is None or not song.done:
             return None
         if new is None:
             return dict(NOTHING) if self.unmoved else None
         first, last = int(new["from"]), int(new["at"])
+        new["events"] = [*_within(new["events"], 0, last), *_within(song.events, last, song.total + 1)]
+        new["changes"] = [*_within(new["changes"], 0, last), *_within(song.changes, last, song.total + 1)]
         spans = [changed(new["events"], song.events), moved(new["changes"], song.changes, song.total)]
         if song.fed:
             other = np.flatnonzero((song.trial[:, first:last] != song.input[:, first:last]).any(axis=0))
