@@ -22,7 +22,7 @@ pub type State = [[f64; 2]; 2];
 /// One biquad of the cookbook. The modes of 48 dB are made of several (`eq8`).
 pub fn cookbook(mode: i64, freq: f64, gain_db: f64, q: f64, rate: f64) -> Section {
     let w = 2.0 * PI * freq / rate;
-    let (cs, alpha, a) = (w.cos(), w.sin() / (2.0 * q), 10f64.powf(gain_db / 40.0));
+    let (cs, alpha, a) = (w.cos(), w.sin() / (2.0 * q), crate::pow(10.0, gain_db / 40.0));
     let (b, den) = match mode {
         LOW_CUT_12 => (
             [(1.0 + cs) / 2.0, -(1.0 + cs), (1.0 + cs) / 2.0], //
@@ -53,10 +53,25 @@ pub fn cookbook(mode: i64, freq: f64, gain_db: f64, q: f64, rate: f64) -> Sectio
 
 /// One step of a section (the transposed direct form II, as scipy's `sosfilt` has it).
 #[inline(always)]
-fn step(&[b0, b1, b2, a1, a2]: &Section, [z0, z1]: &mut [f64; 2], x: f64) -> f64 {
+fn step(section: &Section, state: &mut [f64; 2], x: f64) -> f64 {
+    // The scipy that is made for Apple's processors rounds a product and its sum once, not twice: its compiler does so.
+    if cfg!(target_arch = "aarch64") { fused(section, state, x) } else { plain(section, state, x) }
+}
+
+#[inline(always)]
+fn plain(&[b0, b1, b2, a1, a2]: &Section, [z0, z1]: &mut [f64; 2], x: f64) -> f64 {
     let y = b0 * x + *z0;
     *z0 = b1 * x - a1 * y + *z1;
     *z1 = b2 * x - a2 * y;
+    y
+}
+
+/// Read in the machine code of scipy 1.18.1: `fmadd` where a sum follows `b`'s product, and `fmul` for `a`'s.
+#[inline(always)]
+fn fused(&[b0, b1, b2, a1, a2]: &Section, [z0, z1]: &mut [f64; 2], x: f64) -> f64 {
+    let y = b0.mul_add(x, *z0);
+    *z0 = b1.mul_add(x, -(a1 * y)) + *z1;
+    *z1 = b2.mul_add(x, -(a2 * y));
     y
 }
 
@@ -121,4 +136,24 @@ pub fn butter_3_high(freq: f64, rate: f64) -> [Section; 2] {
     let (zr, zi) = ((up.0 * down.0 + up.1 * down.1) / size, (up.1 * down.0 - up.0 * down.1) / size);
     let gain = 64.0 / ((4.0 + warped) * size);
     [[gain, -gain, 0.0, -real, 0.0], [1.0, -2.0, 1.0, -2.0 * zr, zr * zr + zi * zi]]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_ways_to_round_are_the_same_filter() {
+        let section = cookbook(BELL, 900.0, 7.0, 1.2, 44_100.0);
+        let (mut one, mut other) = ([0.0; 2], [0.0; 2]);
+        let (mut apart, mut same) = (0.0_f64, 0);
+        for n in 0..10_000 {
+            let x = (f64::from(n) * 0.37).sin() * 0.5;
+            let (a, b) = (plain(&section, &mut one, x), fused(&section, &mut other, x));
+            apart = apart.max((a - b).abs());
+            same += i32::from(a == b);
+        }
+        assert!(apart < 1e-14, "{apart}");
+        assert!(same < 10_000, "they round in the same way, so nothing was tried");
+    }
 }
