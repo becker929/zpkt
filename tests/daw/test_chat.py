@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import os
 import stat
+import threading
 from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from pathlib import Path
@@ -25,6 +27,7 @@ from zpkt.daw import (
     chat_words,
     cli,
     edits,
+    lacks,
     openrouter,
     orders,
     planlog,
@@ -765,6 +768,104 @@ def test_what_needs_live_is_said_in_a_line() -> None:
             "Give each device a stand-in in the project's substitutes.json, or switch it off with `zpkt daw set`.")  # fmt: skip
     assert chat_ears.short(long) == "zpkt daw can't play this yet. Fill: a stretched audio clip, Auto Filter"
     assert chat_ears.short("one\n  the disk is full  \n") == "the disk is full"
+
+
+def big_song(song: Project) -> dict[str, list[str]]:
+    """As on December 29, 2026, when "Please unmute all tracks" gave no sound, and three long lists: a song with most of its tracks
+    muted, and among them a click, monitor tracks, empty ones, and some that only Live can play."""
+    kinds = {
+        "music": [f"Synth {n}" for n in range(1, 7)], "lives": [f"Rack {n}" for n in range(1, 6)], "empty": ["Crash src", "Old bus", "Spare"],
+        "helpers": ["Click", "mon A", "mon B"],
+    }  # fmt: skip
+    pad = song.track("Pad")
+    for kind, names in kinds.items():
+        for name in names:
+            track = {**copy.deepcopy(pad), "id": 100 + len(song.tracks), "name": name, "on": False, "volume": 0.05}
+            track["clips"] = [] if kind == "empty" else track["clips"]
+            if kind == "lives":
+                track["devices"] = [{"index": 0, "kind": "live", "tag": "DrumGroupDevice", "name": "Rack", "on": True, "automated": False, "xml": ""}]  # fmt: skip
+            song.data["tracks"].insert(-2, track)
+    song.save()
+    return kinds
+
+
+def test_unmute_all_tracks_is_heard_and_told_in_short_lines(
+    ask: Ask, song: Project, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kinds, every = big_song(song), '{"do":"unmute","tracks":{"not_role":[]}}'
+    says = iter([every, lines(level("Kick", -6)), lines(level("Rack 5", -2)), '{"do":"mute","tracks":{"not_role":[]}}'])
+    one, _server = ask(lambda _b: next(says))
+    turn = chat_cli.Talk(one, chat_cli.Player(False)).say("Please unmute all tracks")
+    now = {t["name"]: t["on"] for t in Project.load(song.dir).tracks}
+    assert all(now[name] for name in kinds["music"] + kinds["lives"])
+    assert not any(now[name] for name in kinds["empty"] + kinds["helpers"])
+    assert turn.said == "I left Click, mon A and mon B as they were, and 3 empty tracks."
+    assert not turn.no_sound and turn.before and turn.after and turn.song and not turn.silent  # and the sound is there
+    was, is_ = (sf.read(file)[0] for file in (turn.before, turn.after))
+    assert was.shape == is_.shape and np.abs(was - is_).max() > 0.01
+    assert turn.missing == [f"Rack {n}: Drum Rack" for n in range(1, 6)]
+    assert turn.short["missing"] == "5 tracks can't be played yet: Rack 1, Rack 2, Rack 3 and 2 more"
+    assert turn.short["changed"].endswith("tracks on again") and "Synth 6" in turn.changed[0]
+    out = capsys.readouterr().out
+    assert f"\n{turn.short['missing']}\n" in out and "nothing plays on it" not in out and "15 tracks on again" not in turn.changed[0]  # fmt: skip
+
+    turn = one.say("kick down 6 dB")  # what is still missing is only counted
+    assert turn.after and turn.short == {"missing": "Still left out: 5 tracks can't be played yet"} and turn.missing
+    turn = one.say("rack 5 down 2 dB")
+    assert turn.silent.endswith("sound the same as before.") and turn.short["missing"].startswith("5 tracks can't be played yet: Rack 5")  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("message", "do", "stay"),
+    [
+        ("unmute all tracks", "unmute", ["Click", "mon A", "Spare"]), ("unmute everything", "unmute", ["Click", "mon A", "Spare"]),
+        ("unmute all tracks, the click too", "unmute", ["Spare"]), ("unmute all tracks and Spare", "unmute", ["Click", "mon A"]),
+        ("unmute all tracks, also the empty ones", "unmute", ["Click", "mon A"]),
+        ("mute every track", "mute", ["mon A", "Spare"]),  # the click is heard, so it goes quiet with the others
+        ("unmute the click and mon A", "unmute", []), ("all hats down 2 dB", "level", []),
+    ],
+)  # fmt: skip
+def test_all_tracks_are_those_of_the_music(song: Project, message: str, do: str, stay: list[str]) -> None:
+    big_song(song)
+    song.track("Click")["on"] = True
+    state = chat_words.state(song)
+    edits_ = [{"do": do, "track": name} for name in ("Kick", "Click", "mon A", "Spare", "Synth 1")]
+    helpers, empty = chat_checks.left_alone(state, message, edits_)
+    assert [*helpers, *empty] == stay
+
+
+def test_a_bus_is_empty_when_nothing_could_play_into_it(song: Project) -> None:
+    now = edits.apply(song, ["Hats.on=false", "Clap.on=false", "Tops.on=false", "Pad: cut 0 96"])
+    empty = {t["name"]: t["empty"] for t in chat_words.state(now)["tracks"]}
+    assert empty == {"Kick": False, "Hats": False, "Clap": False, "Pad": True, "Tops": False, "Reverb": True, "Main": False}  # fmt: skip
+
+
+def test_a_version_of_tracks_that_cannot_be_played_says_so(ask: Ask, song: Project) -> None:
+    big_song(song)
+    ways = iter([lines(level("Kick", 2)), '{"do":"unmute","track":"Rack 1"}', '{"do":"unmute","track":"Synth 1"}'])
+    lock = threading.Lock()
+
+    def says(_body: Row) -> str:
+        with lock:
+            return next(ways)
+
+    one, _server = ask(says)
+    turn = one.say("make it bigger")
+    assert sorted(v["no_sound"] for v in turn.versions) == ["", "", "zpkt daw can't play Rack 1 yet"]
+    assert turn.missing == ["Rack 1: Drum Rack"]
+
+
+def test_what_a_sound_goes_without_is_told_in_a_line() -> None:
+    a, b, c = ({"track": name, "what": what, "heard": bus} for name, what, bus in [("A", "Gate", False), ("B: x", "Rack, Gate", False), ("Bus", "Gate, Echo", True)])  # fmt: skip
+    assert [chat_ears.gone(line) for line in lacks.Without({"A": ["Gate"], "B: x": ["Rack", "Gate"]}, {"Bus": ["Gate", "Echo"]}).lines()] == [a, b, c]  # fmt: skip
+    assert chat_ears.gone("Main: /a/b.wav") is None
+    told = {
+        "A can't be played yet, so it's left out": ([a], [], []), "Bus plays without its Gate and Echo": ([c], [], []),
+        "2 tracks can't be played yet: A and B: x. Bus plays without some effects": ([a, b, c], [], []),
+        "Still left out: 1 track can't be played yet": ([a], [a], []), "Bus plays without its Gate and Echo, as before": ([c], [c], []),
+        "2 tracks can't be played yet: B: x and A": ([a, b], [a, b], ["B: x"]), "": ([], [a], []),
+    }  # fmt: skip
+    assert {chat_ears.missing(*about)[1] for about in told.values()} == set(told)
 
 
 def test_the_first_bar_that_is_heard_is_played(song: Project) -> None:

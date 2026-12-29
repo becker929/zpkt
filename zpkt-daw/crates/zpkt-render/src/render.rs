@@ -1001,6 +1001,11 @@ impl Render {
         })
     }
 
+    /// Is there a stage that only Live can make, and that is not in the cache, on the way to these goals?
+    pub fn for_live(&self, goals: &[String]) -> bool {
+        self.missing(goals, &self.needed(goals)).iter().any(|job| job.kind == Kind::Live)
+    }
+
     /// What still has to be made: a goal that is not there, and what a job that has to be made needs.
     fn missing(&self, goals: &[String], order: &[String]) -> Vec<Arc<Job>> {
         let (mut must, mut stack) = (HashSet::new(), goals.to_vec());

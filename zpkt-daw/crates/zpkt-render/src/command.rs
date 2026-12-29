@@ -1,5 +1,6 @@
 //! `zpkt daw render` (`zpkt.daw.cli`, its `_render`), in a process of its own or in the one that keeps the plug-ins open.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -17,10 +18,11 @@ use zpkt_project::{edits, logbook, renders, runs, substitute, tidy, trust, versi
 use crate::first::{self, Ask};
 use crate::house::{Hired, Keepers};
 use crate::keeper::Keeper;
+use crate::lacks::{self, Without};
 use crate::pool::lock;
 use crate::prover::Proof;
 use crate::render::{Done, Options, RATE, Say, Stopped, short};
-use crate::{Render, lacks, wav};
+use crate::{Render, wav};
 
 /// Where a command's lines go.
 #[derive(Clone)]
@@ -69,9 +71,14 @@ struct Asked {
     whole: bool,
     /// Where the finished file goes as well.
     to: Option<PathBuf>,
+    /// Play the rest where a track can't be played (`--rest`): the song of each variant without it, once worked out.
+    rest: Option<Mutex<Played>>,
     /// Is there an edited place? Nothing is new in a version, so somebody has to say where to listen.
     hear_first: bool,
 }
+
+/// The song that is played for each variant's edits, and what it goes without.
+type Played = HashMap<Vec<String>, (Project, Without)>;
 
 /// A sound that a variant asked for: its label, its track, and its name in the cache.
 type Made = (String, String, Option<String>);
@@ -88,6 +95,17 @@ impl Asked {
         }
     }
 
+    /// The song with these edits, as this render can play it.
+    fn played(&self, render: &Render, lines: &[String]) -> Result<(Project, Without)> {
+        let Some(known) = &self.rest else { return Ok((self.varied(lines)?, Without::default())) };
+        if let Some(found) = lock(known).get(lines) {
+            return Ok(found.clone());
+        }
+        let found = lacks::rest(render, self.varied(lines)?, &self.targets)?;
+        lock(known).insert(lines.to_vec(), found.clone());
+        Ok(found)
+    }
+
     fn options(&self) -> Options {
         Options {
             rate: self.rate,
@@ -102,7 +120,10 @@ impl Asked {
     fn go(&self, render: &mut Render) -> std::result::Result<(Done, Vec<Made>), Stopped> {
         let mut forks = Vec::new();
         for (label, lines) in &self.wanted {
-            forks.push((label, render.fork(self.varied(lines)?)));
+            forks.push((label, render.fork(self.played(render, lines)?.0)));
+        }
+        if self.rest.is_some() && forks.is_empty() {
+            *render = render.fork(self.played(render, &[])?.0);
         }
         let mut made: Vec<Made> = Vec::new();
         for (label, fork) in &mut forks {
@@ -210,6 +231,7 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
         workers: args.whole("workers").and_then(|many| usize::try_from(many).ok()).unwrap_or(0),
         whole: !args.yes("cold"),
         to,
+        rest: args.yes("rest").then(Mutex::default),
         hear_first: version.is_none() || args.number("hear").is_some(),
     });
     let mut said = json!({
@@ -284,6 +306,9 @@ fn made(
         options.hire = Arc::new(move |size, _quick| Ok(Arc::new(Hired(Keepers::new(house.clone(), size)))));
     }
     let mut render = Render::new(asked.project.clone(), rig, asked.start, asked.end, options)?;
+    let edited = asked.wanted.first().map(|(_, lines)| lines.as_slice()).unwrap_or_default();
+    let without = asked.played(&render, edited)?.1; // with several variants, what the first one goes without
+    without.lines().iter().for_each(|line| log(line));
     if let Some(keeper) = keeper
         && asked.wanted.len() <= 1
         && !asked.pre
@@ -291,9 +316,10 @@ fn made(
         && (talk.events || !args.yes("as_json"))
     {
         let mut state = match asked.wanted.first() {
-            Some((_, lines)) => render.fork(asked.varied(lines)?),
-            None => render.clone(),
+            None if asked.rest.is_none() => render.clone(),
+            _ => render.fork(asked.played(&render, edited)?.0),
         };
+        let saved = asked.played(&render, &[])?.0;
         keeper.reached("to make the edit");
         let waited = keeper.got_ready();
         let names: Vec<&str> = asked.targets.iter().map(String::as_str).collect();
@@ -316,7 +342,7 @@ fn made(
         let ask = Ask {
             at: args.number("hear"),
             play: args.yes("play"),
-            saved: Some(Arc::new(asked.project.clone())),
+            saved: Some(Arc::new(saved)),
             apart: talk.events, // it may show the player of an earlier edit for a long time
             tell: Some(&mut tell),
             ..Ask::default()
@@ -349,6 +375,10 @@ fn made(
         ("spent".to_owned(), done.spent.clone()),
     ]);
     let fps: Vec<String> = prints.iter().filter_map(|print| print.fp.clone()).collect();
+    if asked.rest.is_some() {
+        answer.insert("left_out".into(), lacks::as_json(&without.tracks));
+        answer.insert("played_without".into(), lacks::as_json(&without.devices));
+    }
     let earlier = lacks::borrowed(&render, &fps);
     if !earlier.is_empty() {
         answer.insert("made_by_live_earlier".into(), lacks::as_json(&earlier));

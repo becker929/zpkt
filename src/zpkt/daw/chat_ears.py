@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from zpkt.daw import lacks
 from zpkt.daw.model import Project, Track
 from zpkt.daw.words import BAR
 
@@ -23,6 +24,18 @@ Row = dict[str, Any]
 FAINT = 10 ** (-60 / 20)  # a fader or a send this low is as good as shut
 SILENT = 10 ** (-80 / 20)  # the loudest sample of a sound that nobody hears
 ALIKE = 10 ** (-90 / 20)  # of the difference between two sounds that nobody can tell apart
+
+
+FEW = 4  # tracks that a sentence names. Of more it gives the count, and their names are behind it
+
+
+def listed(names: Sequence[str]) -> str:
+    return f"{', '.join(names[:-1])} and {names[-1]}" if len(names) > 1 else "".join(names)
+
+
+def some(names: Sequence[str]) -> str:
+    """The first of many names, and how many more there are."""
+    return listed(names) if len(names) <= FEW else f"{', '.join(names[:3])} and {len(names) - 3} more"
 
 
 def spans(bars: Collection[int]) -> list[list[int]]:
@@ -62,7 +75,8 @@ def _open(track: Track, bars: int) -> set[int]:
 
 
 def heard(project: Project) -> list[Row]:
-    """For each track of the project, in its order: {"bars": those where it is heard, "why": why it never is, or ""}."""
+    """For each track of the project, in its order: {"bars": those where it is heard, "why": why it never is, or "",
+    "empty": has it no clip, and nothing that plays into it one, switched on or not?}."""
     tracks, bars = project.tracks, max(1, math.ceil(project.end_beat() / BAR))
     open_ = {t["id"]: _open(t, bars) for t in tracks}
     shut = {t["id"] for t in tracks if t["volume"] < FAINT and "volume" not in (t.get("moves") or {})}
@@ -104,6 +118,20 @@ def heard(project: Project) -> list[Row]:
         out[me] = found, "" if found else why
         return out[me]
 
+    full = {t["id"] for t in tracks if t["kind"] in ("audio", "midi") and _clips(t)}
+    more = full
+    while more:  # and what those play into, on and on
+        next_ = {into[one]["id"] for one in more if one in into}
+        for track in tracks:
+            if track["id"] in more and track["kind"] != "return":
+                next_ |= {
+                    back["id"]
+                    for n, back in enumerate(returns)
+                    if n < len(track["sends"]) and track["sends"][n] >= FAINT
+                }
+        more = next_ - full
+        full = full | more
+
     rows = list[Row]()
     for track in tracks:
         comes, (reach, way) = own(track), onward(track)
@@ -112,7 +140,7 @@ def heard(project: Project) -> list[Row]:
             me = track["id"]
             silent = "it is all the way down" if me in shut else "it is muted" if not open_[me] else ""
             why = silent or ("nothing plays on it" if not comes else way or "nothing of it comes through")
-        rows.append({"bars": comes & reach, "why": why})
+        rows.append({"bars": comes & reach, "why": why, "empty": track["id"] not in full})
     return rows
 
 
@@ -141,6 +169,50 @@ def unheard(edits: Sequence[Row], before: Row, after: Row) -> list[tuple[str, st
         where = f"in bar{'' if first == last else 's'} {first}{'' if first == last else f' to {last}'}"
         out[edit["track"]] = row["hush"] or f"nothing plays on it {where}"
     return list(out.items())
+
+
+def hushed(rows: Sequence[tuple[str, str]], edited: int) -> tuple[str, str]:
+    """What `unheard` found, in words, and in one line where that is long. Of many tracks nobody has to hear that the empty
+    ones are silent."""
+    if edited > FEW:
+        rows = [(name, why) for name, why in rows if not why.startswith("nothing plays on it")]
+    every = "; ".join(f"{name}: {why}" for name, why in rows) + "." * bool(rows)
+    return every, f"{len(rows)} of these tracks: {some([name for name, _why in rows])}." if len(rows) > 2 else ""
+
+
+GONE = re.compile(rf"(?:(?P<out>{lacks.LEFT_OUT})|{lacks.PLAYED_WITHOUT}): (?P<name>.+): (?P<what>.+?)")
+
+
+def gone(line: str) -> Row | None:
+    """A track that a render had to go without, or a bus that it played without some of its devices: `zpkt daw render --rest`
+    says so in a line (zpkt.daw.lacks)."""
+    found = GONE.fullmatch(line)
+    return {"track": found["name"], "what": found["what"], "heard": not found["out"]} if found else None
+
+
+def missing(rows: Sequence[Row], before: Sequence[Row], edited: Collection[str]) -> tuple[list[str], str]:
+    """What a person has to know of `gone`: a line for each, and one line for all. `before`: what the last sound went
+    without. That is named once, and again when one of them is edited."""
+    if not rows:
+        return [], ""
+    out = sorted((row for row in rows if not row["heard"]), key=lambda row: row["track"] not in edited)
+    less = [row for row in rows if row["heard"]]
+    every = [f"{row['track']}: {row['what']}" for row in out]
+    every += [f"{row['track']} plays without its {listed(row['what'].split(', '))}" for row in less]
+    names = [row["track"] for row in out]
+    count = f"{len(names)} track{'s' * (len(names) != 1)} can't be played yet"
+    if list(rows) == list(before) and not {row["track"] for row in rows} & set(edited):
+        return every, f"Still left out: {count}" if names else f"{every[0]}, as before" if len(
+            less
+        ) == 1 else f"Still without some effects of {some([row['track'] for row in less])}"
+    if not names:
+        return every, every[0] if len(
+            less
+        ) == 1 else f"{some([row['track'] for row in less])} play without some effects"
+    also = f". {some([row['track'] for row in less])} play{'s' * (len(less) == 1)} without some effects" if less else ""
+    return every, (
+        f"{names[0]} can't be played yet, so it's left out" if len(names) == 1 else f"{count}: {some(names)}"
+    ) + also
 
 
 def compared(old: np.ndarray | None, new: np.ndarray | None) -> str:

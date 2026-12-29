@@ -96,9 +96,14 @@ class Turn:
     edits: list[Row] = field(default_factory=list)  # those that were made, complete (zpkt.daw.orders)
     lines: list[str] = field(default_factory=list)  # and as lines of `zpkt daw set`
     changed: list[str] = field(default_factory=list)  # in words, a line for each thing
+    short: dict[str, str] = field(default_factory=dict)  # one line for a field that is long: {field: line}
     left_out: list[Row] = field(default_factory=list)  # {"edit", "why"}: what could not be made
     doubts: list[Row] = field(default_factory=list)  # {"edit", "why"}: made, but the message doesn't say so
     silent: str = ""  # why nobody can hear this edit, where that is so. To be shown at the A/B
+    missing: list[str] = field(
+        default_factory=list
+    )  # a line for each track that the sound goes without: it can't be played yet
+    without: list[Row] = field(default_factory=list)  # {"track", "what", "heard"}: the same (zpkt.daw.chat_ears.gone)
     said: str = ""  # the model's own words: an answer, a question back, or which part is not done
     failed: str = ""  # why nothing was changed, where that is a fault
     model: str = ""
@@ -506,6 +511,7 @@ class Chat:
                     *(still or ([] if new else [r for r in wrong if not r["never"]])),
                 ]
         wrote = self._as_said(turn.message, wrote, project)
+        wrote, alone = self._left_alone(turn, wrote, project)
         edits = [edit for _raw, edit in wrote]
         turn.said, turn.doubts = said, self._doubts(turn.message, wrote, project)
         turn.left_out = self._left_out(turn.message, edits, said, wrong, project)
@@ -513,6 +519,8 @@ class Chat:
             turn.said = f"{turn.said} {needs.notice}".strip()
         if wrong and not edits and not said:
             turn.failed = "Nothing was changed: " + "; ".join(row["why"] for row in wrong)
+        elif alone:
+            turn.said = f"{turn.said} {alone}".strip()
         elif not edits and not said:
             turn.failed = "Nothing was changed: the model gave no edit and no answer. Say it in other words"
         return edits
@@ -573,6 +581,20 @@ class Chat:
         except ProjectError:  # such as a fader above its top
             return list(wrote)
         return out
+
+    @staticmethod
+    def _left_alone(
+        turn: Turn, wrote: Sequence[tuple[Row, Row]], project: Project
+    ) -> tuple[list[tuple[Row, Row]], str]:
+        """What "all tracks" doesn't mean goes out again, and is told (zpkt.daw.chat_checks.left_alone)."""
+        edits = [edit for _raw, edit in wrote]
+        helpers, empty = chat_checks.left_alone(chat_words.state(project), turn.message, edits)
+        if not helpers and not empty:
+            return list(wrote), ""
+        alone, count = {*helpers, *empty}, f"{len(empty)} empty track{'s' * (len(empty) != 1)}"
+        as_ = "as it was" if len(helpers or empty) == 1 else "as they were"
+        said = f"I left {chat_ears.some(helpers) or count} {as_}{f', and {count}' if helpers and empty else ''}."
+        return [(raw, edit) for raw, edit in wrote if edit["track"] not in alone], said
 
     @staticmethod
     def _left_out(message: str, edits: Sequence[Row], said: str, wrong: Sequence[Row], project: Project) -> list[Row]:
@@ -661,7 +683,7 @@ class Chat:
     @staticmethod
     def _version(name: str, edits: list[Row], project: Project, then: Row, doubts: list[Row]) -> Row:
         after, lines = chat_words.tried(project, edits)
-        return {"name": name, "edits": edits, "lines": lines, "changed": chat_words.in_words(edits, then, chat_words.state(after)),
+        return {"name": name, "edits": edits, "lines": lines, "changed": chat_words.in_words(edits, then, chat_words.state(after), short=True),
                 "doubts": doubts, "after": "", "louder": None, "no_sound": ""}  # fmt: skip
 
     # ---- several versions -----------------------------------------------------------------------------------------------
@@ -716,14 +738,23 @@ class Chat:
         if old is not None:
             _write(before, *old)
             turn.before = str(before)
+            old = _cut(turn.before, 0.0, None, project.tempo)  # written and read again, as each version is
+        gone, edited = list[Row](), {edit["track"] for edit in every}
         for row in versions:
             file = self.book.sounds / f"{turn.id}-{row['name']}.wav"
-            row["no_sound"] = self._variant(row["lines"], beat, turn.message, (begin, end, project.tempo), file)
+            row["no_sound"], without = self._variant(
+                row["lines"], beat, turn.message, (begin, end, project.tempo), file
+            )
+            gone += [one for one in without if one not in gone]
+            self._goes_without(turn, gone, edited)
             if not row["no_sound"]:
                 row["after"] = str(file)
                 new = _cut(str(file), 0.0, None, project.tempo)
                 if new and chat_ears.compared(old[0] if old else None, new[0]):
                     row["after"], row["no_sound"] = "", f"it changes nothing that is heard in {_named(turn.bars)}"
+                    its = {edit["track"] for edit in row["edits"]}
+                    if mute := [one["track"] for one in without if one["track"] in its]:
+                        row["no_sound"] = f"zpkt daw can't play {chat_ears.some(mute)} yet"
                 row["louder"] = _louder(old[0], new[0]) if old and new else None
                 turn.seconds.setdefault("playing", round(time.perf_counter() - began, 3))
             tell("version", asdict(turn))
@@ -732,28 +763,31 @@ class Chat:
 
     def _variant(
         self, lines: Sequence[str], beat: float, message: str, span: tuple[float, float, float], to: Path
-    ) -> str:
-        """Renders the song with these edits, without making them, and writes the bars of `span`. Or says why it can't."""
+    ) -> tuple[str, list[Row]]:
+        """Renders the song with these edits, without making them, and writes the bars of `span`. Answers why it can't, and
+        what the sound goes without."""
         if any(";" in line for line in lines):
-            return "a track with ';' in its name can't be rendered with an edit that isn't made"
-        heard, there, file = list[str](), threading.Event(), list[str]()
+            return "a track with ';' in its name can't be rendered with an edit that isn't made", []
+        heard, there, file, without = list[str](), threading.Event(), list[str](), list[Row]()
 
         def hears(line: str) -> None:
             heard.append(line)
+            if row := chat_ears.gone(line):
+                without.append(row)
             if found := VERSION.fullmatch(line):
                 file.append(found["file"])
                 there.set()
 
         def work() -> None:  # in shadow mode it waits for the small model after the sound is there
-            self.run(["render", str(self.dir), f"--variant={'; '.join(lines)}", "--hear", f"{beat:g}", *self._prompts(message)], hears)  # fmt: skip
+            self.run(["render", str(self.dir), "--rest", f"--variant={'; '.join(lines)}", "--hear", f"{beat:g}", *self._prompts(message)], hears)  # fmt: skip
             there.set()
 
         threading.Thread(target=work, name="daw-chat-version", daemon=True).start()
         there.wait()
         if (sound := _cut(file[0] if file else "", *span)) is None:
-            return chat_ears.short("\n".join(heard))
+            return chat_ears.short("\n".join(heard)), without
         _write(to, *sound)
-        return ""
+        return "", without
 
     def keep(self, ident: int, name: str, tell: Tell = _nobody) -> Turn:
         """Puts another version of a message into the song, as often as the person likes: "before" or "after" its edit, or
@@ -824,7 +858,11 @@ class Chat:
         now, then = chat_words.state(project), chat_words.state(after)
         turn.changed = chat_words.in_words(edits, now, then)
         turn.kept, turn.no_sound = version["name"] if version else "after", ""
-        turn.silent = _silent(edits, now, then)
+        turn.short = {}
+        _short(turn, "changed", "; ".join(chat_words.in_words(edits, now, then, short=True)), "; ".join(turn.changed))
+        hush = chat_ears.unheard(edits, now, then)
+        turn.silent, line = self._hush(turn, hush)
+        _short(turn, "silent", line)
         self._get_old()
         was = turn.song_before = self._old_sound()
         old = (self.dir / PROJECT).read_bytes()
@@ -863,7 +901,7 @@ class Chat:
         if version and version["after"]:
             self._whole_song(turn, place, tell, began)
         else:
-            self._sound(turn, place, after, was, tell, began)
+            self._sound(turn, place, after, was, hush, tell, began)
         setting.join()
         turn.options = "\n".join(_after(heard, "the edit model"))
         if turn.options:
@@ -879,20 +917,41 @@ class Chat:
             return ["set", *prompts, "--", str(self.dir), *lines]
         return ["set", str(self.dir), *lines, *prompts]
 
+    @staticmethod
+    def _hush(turn: Turn, hush: Sequence[tuple[str, str]]) -> tuple[str, str]:
+        """Which of the edited tracks nobody hears there, and why, and in one line. Of those that the sound goes without `missing`
+        tells."""
+        out = {row["track"] for row in turn.without if not row["heard"]}
+        tracks = {edit["track"] for edit in turn.edits}
+        return chat_ears.hushed([row for row in hush if row[0] not in out], len(tracks))
+
+    def _goes_without(self, turn: Turn, rows: list[Row], edited: set[str]) -> None:
+        """Tells which tracks the sound goes without."""
+        turn.without = rows
+        last = next((t for t in reversed(self.book.turns()) if t["bars"]), {})
+        turn.missing, line = chat_ears.missing(rows, last.get("without", []), edited)
+        _short(turn, "missing", line)
+
     def _render(self, beat: float | None, hears: Hears) -> tuple[str, str]:
-        """The whole song's file, or why there is none. `beat`: the bars around it are heard first."""
-        said, file = list[str](), ""
+        """The whole song's file, or why there is none. `beat`: the bars around it are heard first. A track that can't be
+        played yet is left out, and the conversation's book notes it with the sound."""
+        said, file, without = list[str](), "", list[Row]()
 
         def hears_too(line: str) -> None:
             nonlocal file
             said.append(line)
+            if row := chat_ears.gone(line):
+                without.append(row)
             if (found := re.fullmatch(r"Main: (.+\.wav)", line)) is not None:
                 file = found[1]
             hears(line)
 
-        code = self.run(["render", str(self.dir), *(["--hear", f"{beat:g}"] if beat is not None else [])], hears_too)
+        code = self.run(
+            ["render", str(self.dir), "--rest", *(["--hear", f"{beat:g}"] if beat is not None else [])], hears_too
+        )
         if code or not file:
             return "", chat_ears.short("\n".join(said))
+        self.book.add(type="sound", of=_mark((self.dir / PROJECT).read_bytes()), file=file, without=without)
         return file, ""
 
     def _get_old(self) -> None:
@@ -911,10 +970,7 @@ class Chat:
         """The whole song as it is now, to be heard against the next one: the last render's, if the song is still that one."""
         if known := self._known():
             return known
-        file, _why = self._render(None, lambda _line: None)
-        if file:
-            self.book.add(type="sound", of=_mark((self.dir / PROJECT).read_bytes()), file=file)
-        return file
+        return self._render(None, lambda _line: None)[0]
 
     def get_ready(self) -> None:
         """Before the first message: the connection is opened and the song rendered, so its plug-ins are open too."""
@@ -942,16 +998,16 @@ class Chat:
         turn.song, turn.no_sound = self._render((bars[0] - 1) * BAR, lambda _line: None)
         if turn.song:
             turn.seconds["whole"] = round(time.perf_counter() - began, 3)
-            self.book.add(type="sound", of=_mark((self.dir / PROJECT).read_bytes()), file=turn.song)
         tell("whole", asdict(turn))
 
-    def _sound(self, turn: Turn, bars: tuple[int, int], project: Project, was: str, tell: Tell, began: float) -> None:
+    def _sound(self, turn: Turn, bars: tuple[int, int], project: Project, was: str, hush: Sequence[tuple[str, str]],
+               tell: Tell, began: float) -> None:  # fmt: skip
         tempo, (begin, end, beat) = project.tempo, self._span(bars, project)
         turn.bars = _bars(begin, end)
         before, after = (self.book.sounds / f"{turn.id}-{name}.wav" for name in ("before", "after"))
 
-        old, reason = _cut(was, begin, end, tempo), turn.silent
-        partly = reason and reason.count(": ") < len({edit["track"] for edit in turn.edits})
+        old, edited = _cut(was, begin, end, tempo), {edit["track"] for edit in turn.edits}
+        without = list[Row]()
 
         def there(part: np.ndarray, rate: int) -> None:
             _write(after, part, rate)
@@ -960,15 +1016,19 @@ class Chat:
             if old is not None and old[0].shape == part.shape:
                 _write(before, *old)
                 turn.before, turn.louder = str(before), _louder(old[0], part)
-            verdict = chat_ears.compared(old[0] if old else None, part)
+            self._goes_without(turn, list(without), edited)
+            (reason, line), verdict = self._hush(turn, hush), chat_ears.compared(old[0] if old else None, part)
             if verdict:
                 what = "are silent, before and after" if verdict == "silent" else "sound the same as before"
-                because = f" {reason}" if reason else ""
-                turn.silent = f"{_named(turn.bars).capitalize()} {what}.{because}"
-            elif old is not None and old[0].shape == part.shape:
-                turn.silent = reason if partly else ""  # the sound knows better than the project
+                heard = f"{_named(turn.bars).capitalize()} {what}."
+                turn.silent, line = f"{heard} {reason}".strip(), f"{heard} {line}" if line else ""
+            elif old is not None and old[0].shape == part.shape:  # the sound knows better than the project
+                turn.silent, line = (reason, line) if len(hush) < len(edited) else ("", "")
+            _short(turn, "silent", line)
 
         def hears(line: str) -> None:
+            if row := chat_ears.gone(line):
+                without.append(row)
             if not turn.after and (first := FIRST.match(line)) and first["name"] == "Main":
                 a, b = float(first["begin"]), float(first["end"])
                 part = _cut(first["file"], begin - a, end - a, tempo) if a <= begin and end <= b else None
@@ -981,7 +1041,6 @@ class Chat:
             turn.no_sound = why
             return
         turn.song, turn.seconds["whole"] = song, round(time.perf_counter() - began, 3)
-        self.book.add(type="sound", of=_mark((self.dir / PROJECT).read_bytes()), file=song)
         whole, told = _cut(song, begin, end, tempo), bool(turn.after)
         if whole is not None:  # the whole song's is the one that counts: the first bars were joined in a hurry
             there(*whole)
@@ -1097,10 +1156,11 @@ def _named(bars: Sequence[int]) -> str:
     return f"bar {bars[0]}" if bars[0] == bars[1] else f"bars {bars[0]} to {bars[1]}"
 
 
-def _silent(edits: Sequence[Row], before: Row, after: Row) -> str:
-    """Which of the edited tracks nobody hears there, and why, as far as the project tells."""
-    hush = chat_ears.unheard(edits, before, after)
-    return "; ".join(f"{name}: {why}" for name, why in hush) + "." if hush else ""
+def _short(turn: Turn, name: str, line: str, whole: str = "") -> None:
+    """One line for a field that is long, or none."""
+    turn.short.pop(name, None)
+    if line and line != whole:
+        turn.short[name] = line
 
 
 def _turn(row: Row) -> Turn:

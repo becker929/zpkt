@@ -3,13 +3,18 @@ Each is heard at the edited place, rendered and proved, with no Python (scripts/
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile as sf
+
+from zpkt.daw import lacks
 
 PROGRAM = os.environ.get("ZPKT_RUST_PROGRAM", "")
 MONKEY = Path(__file__).parents[2] / "scripts/daw_monkey.py"
@@ -78,3 +83,28 @@ def test_a_rack_says_that_its_pads_hold_plug_ins_open(tmp_path: Path) -> None:
         subprocess.run([PROGRAM, "daw", "keep", "--stop"], env=env, capture_output=True)
     rack = next(line for line in ran.stdout.splitlines() if "the slowest, Drums" in line)
     assert "kept open, rendered: toy" in rack
+
+
+def test_the_rest_of_a_song_is_played_as_python_plays_it(tmp_path: Path) -> None:
+    """`--rest` leaves out what can't be played yet, names it, and the others sound the same (zpkt.daw.lacks)."""
+    from tests.daw.test_rest import heard, lacking_song
+
+    song = lacking_song(tmp_path / "song")
+    sound, told = heard(song, "--rest", "--variant=Kick.volume=-10dB")
+    shutil.rmtree(song.dir / "cache")
+    env = {**os.environ, "ZPKT_DATA_DIR": str(tmp_path / "data"), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off", "ZPKT_DAW_KEEP": "off"}  # fmt: skip
+    asked = [PROGRAM, "daw", "render", str(song.dir), "--rest", "--variant=Kick.volume=-10dB"]
+    ran = subprocess.run([*asked, "--json"], env=env, capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    answer = json.loads(ran.stdout)
+    assert {k: answer[k] for k in ("left_out", "played_without")} == {
+        k: told[k] for k in ("left_out", "played_without")
+    }
+    [file] = [row["file"] for row in answer["files"].values()]
+    assert np.abs(sf.read(file)[0] - sound).max() < 1e-6
+    lines = subprocess.run(asked, env=env, capture_output=True, text=True).stdout.splitlines()
+    assert lacks.Without(told["left_out"], told["played_without"]).lines() == [
+        line for line in lines if line.startswith((lacks.LEFT_OUT, lacks.PLAYED_WITHOUT))
+    ]
+    refused = subprocess.run(asked[:4], env=env, capture_output=True, text=True)
+    assert refused.returncode and "cannot play 3 tracks" in refused.stdout + refused.stderr

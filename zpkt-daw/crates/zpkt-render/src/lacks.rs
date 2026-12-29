@@ -2,12 +2,12 @@
 
 use std::collections::HashSet;
 
-use zpkt_base::Project;
-use zpkt_base::Value;
 use zpkt_base::project::{get, id, list, text, yes};
+use zpkt_base::{Project, Result, Value};
 
 use crate::plan;
 use crate::render::{Job, Kind, Render};
+use zpkt_base::plan::Source;
 
 /// The names Live shows, where the tag in its files is another word.
 const SHOWN: [(&str, &str); 11] = [
@@ -95,6 +95,98 @@ pub fn said(tracks: &ByTrack) -> String {
         if many == 1 { "" } else { "s" },
         listed(tracks)
     )
+}
+
+/// What the renderer cannot run of this track, whether or not its sound is in the cache.
+pub fn lacking(track: &Value) -> Vec<String> {
+    let whole = plan::whole(track);
+    if !whole.is_empty() {
+        return whole.into_iter().map(str::to_owned).collect();
+    }
+    let devices = list(track, "devices").iter().filter(|device| plan::active(device) && !plan::hosted(device));
+    let found: Vec<String> = devices.map(shown).collect();
+    if plan::source(track) != Source::Live {
+        return found;
+    }
+    if list(track, "clips").iter().all(|clip| text(clip, "kind") == "audio") {
+        return [vec!["a stretched audio clip".to_owned()], found].concat();
+    }
+    if found.is_empty() { vec!["an instrument for its notes".to_owned()] } else { found }
+}
+
+/// What a render went without (`zpkt daw render --rest`), by track.
+#[derive(Clone, Debug, Default)]
+pub struct Without {
+    /// These have clips of their own, and are not heard at all.
+    pub tracks: ByTrack,
+    /// Buses, groups, returns and the Main: heard, without these devices.
+    pub devices: ByTrack,
+}
+
+impl Without {
+    pub fn lines(&self) -> Vec<String> {
+        let line = |start: &str, (name, what): &(String, Vec<String>)| format!("{start}: {name}: {}", what.join(", "));
+        let out = self.tracks.iter().map(|row| line("left out, zpkt daw cannot play it yet", row));
+        out.chain(self.devices.iter().map(|row| line("played without what zpkt daw cannot play yet", row))).collect()
+    }
+}
+
+/// The track without what the renderer cannot run. One with clips of its own gives no sound then: without its
+/// instrument or an effect it would be another sound. What plays through it is still heard.
+fn cut_down(track: &mut Value) {
+    let flags = list(track, "flags").iter().filter(|flag| !plan::whole(track).contains(&flag.as_str().unwrap_or("")));
+    let flags: Vec<Value> = flags.cloned().collect();
+    let devices = list(track, "devices").iter().filter(|device| !plan::active(device) || plan::hosted(device));
+    let devices: Vec<Value> = devices.cloned().collect();
+    track["flags"] = flags.into();
+    track["devices"] = devices.into();
+    track["clips"] = Value::Array(Vec::new());
+}
+
+/// The song without the tracks and devices that only Live can play and has not played, or the song itself. A song that
+/// lacks nothing costs one look at its tracks.
+pub fn rest(render: &Render, project: Project, targets: &[String]) -> Result<(Project, Without)> {
+    let (mut project, mut without) = (project, Without::default());
+    loop {
+        let mut heard = plan::heard(&project);
+        for name in targets {
+            heard.insert(id(project.track(name)?));
+        }
+        let lacking: Vec<(i64, Vec<String>)> = project
+            .tracks()
+            .iter()
+            .filter(|track| heard.contains(&id(track)))
+            .map(|track| (id(track), lacking(track)))
+            .filter(|(_, what)| !what.is_empty())
+            .collect();
+        if lacking.is_empty() {
+            return Ok((project, without));
+        }
+        // Each is asked by itself: two tracks that play the same have one job. One whose clips were edited, and are Live's
+        // to play, would stop the render too.
+        let mut fork = render.fork(project.clone());
+        let gone: Vec<(i64, Vec<String>)> = lacking
+            .into_iter()
+            .filter(|(track, _)| {
+                let Some(track) = project.by_id(*track) else { return false };
+                let made = if plan::whole(track).is_empty() { fork.pre(track) } else { fork.post(track) };
+                made.map_or(true, |fp| fp.is_some_and(|fp| fork.for_live(&[fp])))
+            })
+            .collect();
+        if gone.is_empty() {
+            return Ok((project, without)); // it is all in the cache
+        }
+        for track in project.tracks_mut() {
+            let Some((_, what)) = gone.iter().find(|(gone, _)| *gone == id(track)) else { continue };
+            let row = (text(track, "name").to_owned(), what.clone());
+            if list(track, "clips").is_empty() {
+                without.devices.push(row)
+            } else {
+                without.tracks.push(row)
+            }
+            cut_down(track);
+        }
+    }
 }
 
 /// Of the sound of these jobs, what Live made in an earlier render, by track. It came out of the cache.
