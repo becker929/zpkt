@@ -1,14 +1,28 @@
 #!/bin/bash
-# at most 15 minutes
+# at most 40 minutes
 # Does a small model that guesses ahead (DFlash2, models/night-dflash2) make the trained one quicker? The same model, the
 # same 200 invented messages, with and without it. Prints the server's times, how many guesses were right, and in how many
-# messages the answer is the same. Counts only.
+# messages the answer is the same. Counts only. The llama-server that is installed doesn't know this drafter, so the
+# official llama.cpp is built in /tmp/zpkt-llama, which stays for the next script and goes in the morning.
 set -u
 N="$(cd "$(dirname "$0")" && pwd)"; M="$(cd "$N" && dirname "$(cd "$(git rev-parse --git-common-dir)" && pwd)")/models"
 export PATH="$PATH:/opt/homebrew/bin"
 D="$M/night-dflash2/LFM3-1.7B-DFlash2-BF16.gguf"
 S="${ZPKT_LLAMA_SERVER:-$(command -v llama-server)}"
-for one in /tmp/zpkt-llama*/build/bin/llama-server; do [ -x "$one" ] && S="$one"; done
+L=/tmp/zpkt-llama
+if ! "$S" --help 2>&1 | grep -q draft-dflash2; then
+  command -v cmake >/dev/null || { echo "cmake is not here, so nothing was built"; exit 3; }
+  if [ ! -x $L/build/bin/llama-server ]; then
+    U=https://github.com/ggml-org/llama.cpp
+    T=$(git ls-remote --tags $U | grep -oE 'refs/tags/v?1\.2\.[0-9]+$' | sed 's#refs/tags/##' | sort -V | tail -1)
+    echo "llama.cpp ${T:-default branch}"
+    rm -rf $L; git clone -q --depth 1 ${T:+--branch "$T"} $U $L || exit 1
+    git -C $L log -1 --format='%h %cd'
+    (cmake -S $L -B $L/build -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF && cmake --build $L/build --target llama-server -j 8) >$L/log 2>&1 \
+      || { tail -15 $L/log; exit 1; }
+  fi
+  S=$L/build/bin/llama-server
+fi
 "$S" --version 2>&1 | head -2
 [ -f "$D" ] || { echo "no drafter at $D"; exit 3; }
 "$S" --help 2>&1 | grep -q draft-dflash2 || { echo "this llama-server doesn't know draft-dflash2"; exit 3; }
