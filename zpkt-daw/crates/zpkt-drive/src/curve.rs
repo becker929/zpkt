@@ -17,6 +17,8 @@ pub struct Curve {
     /// Four numbers of a cubic for each stretch, for a sound above 0 and below it.
     up: Vec<[f64; 4]>,
     down: Vec<[f64; 4]>,
+    /// The area under it from 0 to where each stretch begins.
+    areas: [Vec<f64>; 2],
 }
 
 /// Where the points of a curve of so many octaves lie, on one side of 0.
@@ -53,27 +55,71 @@ impl Curve {
             stretches.push([y, slope * sign, 0.0, 0.0]);
             stretches
         };
-        Curve { first, each: 1.0 / first, up: side(1.0, up), down: side(-1.0, down) }
+        let (up, down) = (side(1.0, up), side(-1.0, down));
+        let areas = [&up, &down].map(|side| {
+            let widths = points(first, (side.len() - 2) / PARTS);
+            let widths = std::iter::once(first).chain(widths.windows(2).map(|two| two[1] - two[0]));
+            let mut sum = 0.0;
+            let parts = side.iter().zip(widths).map(|([a, b, c, d], wide)| wide * (a + b / 2.0 + c / 3.0 + d / 4.0));
+            std::iter::once(0.0)
+                .chain(parts)
+                .map(|part| {
+                    sum += part;
+                    sum
+                })
+                .collect()
+        });
+        Curve { first, each: 1.0 / first, up, down, areas }
+    }
+
+    /// Which stretch a size lies in, counted in `first`, and how far through it, from 0 to 1.
+    #[inline(always)]
+    fn place(size: f64) -> (usize, f64) {
+        const LOW_BITS: u32 = 52 - PARTS.trailing_zeros();
+        if size < 1.0 {
+            return (0, size);
+        }
+        // The octave and its part stand in the number's own highest bits; the rest is the way through that part.
+        let bits = size.to_bits();
+        let stretch = ((bits >> LOW_BITS) - (1023 << PARTS.trailing_zeros())) as usize + 1;
+        let through = bits & ((1 << LOW_BITS) - 1);
+        (stretch, through as f64 * (1.0 / (1u64 << LOW_BITS) as f64))
+    }
+
+    /// Where the last point lies, on the side that has these stretches.
+    fn last(&self, stretches: usize) -> f64 {
+        self.first * f64::powi(2.0, ((stretches - 2) / PARTS) as i32)
+    }
+
+    /// The area under the curve from 0 to `x`, counted as above 0 on both sides.
+    fn area(&self, x: f64) -> f64 {
+        let (side, areas) = if x < 0.0 { (&self.down, &self.areas[1]) } else { (&self.up, &self.areas[0]) };
+        let (stretch, t) = Curve::place(x.abs() * self.each);
+        if stretch >= side.len() - 1 {
+            let [y, slope, ..] = side[side.len() - 1];
+            let past = x.abs() - self.last(side.len());
+            return areas[side.len() - 1] + past * (y + 0.5 * slope * past);
+        }
+        let [a, b, c, d] = side[stretch];
+        let wide = if stretch == 0 { 1.0 } else { f64::powi(2.0, ((stretch - 1) / PARTS) as i32) / PARTS as f64 };
+        areas[stretch] + self.first * wide * t * (a + t * (b / 2.0 + t * (c / 3.0 + t * d / 4.0)))
+    }
+
+    /// The curve's mean on the way from one sound to the next. It rounds off corners that would fold back.
+    pub fn mean(&self, from: f64, to: f64) -> f64 {
+        if (to - from).abs() < 1e-6 {
+            return self.at(0.5 * (from + to));
+        }
+        (self.area(to) * to.signum() - self.area(from) * from.signum()) / (to - from)
     }
 
     #[inline(always)]
     pub fn at(&self, x: f64) -> f64 {
-        const LOW_BITS: u32 = 52 - PARTS.trailing_zeros();
         let side = if x < 0.0 { &self.down } else { &self.up };
-        let size = x.abs() * self.each;
-        let (stretch, t) = if size < 1.0 {
-            (0, size)
-        } else {
-            // The octave and its part stand in the number's own highest bits; the rest is the way through that part.
-            let bits = size.to_bits();
-            let stretch = ((bits >> LOW_BITS) - (1023 << PARTS.trailing_zeros())) as usize + 1;
-            let through = bits & ((1 << LOW_BITS) - 1);
-            (stretch, through as f64 * (1.0 / (1u64 << LOW_BITS) as f64))
-        };
+        let (stretch, t) = Curve::place(x.abs() * self.each);
         if stretch >= side.len() - 1 {
             let [y, slope, ..] = side[side.len() - 1];
-            let last = self.first * f64::powi(2.0, ((side.len() - 2) / PARTS) as i32);
-            return y + slope * (x.abs() - last);
+            return y + slope * (x.abs() - self.last(side.len()));
         }
         let [a, b, c, d] = side[stretch];
         a + t * (b + t * (c + t * d))
@@ -123,14 +169,19 @@ pub enum Shape {
         size: f64,
         speed: f64,
     },
-    /// Rounds to steps that are wider the louder the sound is, up to `most`: step `n` lies at
-    /// `size * (exp(growth * n) - 1)`.
+    /// Steps that are wider the louder the sound is, up to `most`, and none at 0: a sound between
+    /// `size * (exp(growth * n) - 1)` and the same with `n + 1` becomes the one with `n + 1/2`. It takes a new one only
+    /// every `hold` samples, first at the one numbered `turn`.
     Steps {
         size: f64,
         growth: f64,
         most: f64,
+        hold: usize,
+        turn: usize,
     },
     Bend(Curve),
+    /// The mean of a curve between each sample and the last one: half a sample late.
+    Mean(Curve),
     /// A curve that its sound follows at a pace that goes with its slope, like diodes beside a capacitor: what comes out is
     /// the curve of what came out last and `pull` times what goes in.
     Slow {
@@ -150,8 +201,17 @@ pub enum Shape {
 #[derive(Clone, Debug)]
 pub enum Bender {
     Plain(Shape),
-    /// From which size on a sound goes to the next step, and where that step lies.
-    Steps(Vec<[f64; 2]>),
+    Steps {
+        /// From which size on a sound goes to each step, and where that step lies.
+        steps: Vec<[f64; 2]>,
+        hold: usize,
+        turn: usize,
+        last: Both,
+    },
+    Mean {
+        curve: Curve,
+        last: Both,
+    },
     Coil {
         /// The flux after a step, by the flux before it with the whole sound added.
         next: Curve,
@@ -169,11 +229,13 @@ impl Bender {
     pub fn new(shape: &Shape, rate: f64) -> Bender {
         let (small, big, power) = match *shape {
             Shape::Coil { small, big, power } => (small, big, power),
-            Shape::Steps { size, growth, most } => {
+            Shape::Steps { size, growth, most, hold, turn } => {
                 let step = |n: f64| size * (growth * n).exp_m1();
-                let steps = (1..).map(f64::from).take_while(|n| step(n - 0.5) < most);
-                return Bender::Steps(steps.map(|n| [step(n - 0.5), step(n).min(most)]).collect());
+                let steps = (0..).map(f64::from).take_while(|n| *n == 0.0 || step(*n) < most);
+                let steps = steps.map(|n| [step(n), step(n + 0.5)]).collect();
+                return Bender::Steps { steps, hold: hold.max(1), turn: (hold - turn) % hold.max(1), last: [0.0; 2] };
             }
+            Shape::Mean(ref curve) => return Bender::Mean { curve: curve.clone(), last: [0.0; 2] },
             Shape::Slow { pull, ref next } => return Bender::Slow { pull, next: next.clone(), last: [0.0; 2] },
             _ => return Bender::Plain(shape.clone()),
         };
@@ -196,7 +258,7 @@ impl Bender {
     pub fn run(&mut self, sound: &mut [Both]) {
         match self {
             Bender::Plain(shape) => match shape {
-                Shape::Straight | Shape::Coil { .. } | Shape::Slow { .. } | Shape::Steps { .. } => {}
+                Shape::Straight | Shape::Coil { .. } | Shape::Slow { .. } | Shape::Steps { .. } | Shape::Mean(_) => {}
                 &mut Shape::Sine { size, speed } => each(sound, |x| size * sine(speed * x)),
                 &mut Shape::Turn { gain, center, slope } => {
                     each(sound, |x| gain * if x > -center { x } else { slope * (x + center) - center });
@@ -207,10 +269,25 @@ impl Bender {
                 }),
                 Shape::Bend(curve) => each(sound, |x| curve.at(x)),
             },
-            Bender::Steps(steps) => each(sound, |x| {
-                let below = steps.partition_point(|step| step[0] <= x.abs());
-                if below == 0 { 0.0 } else { steps[below - 1][1].copysign(x) }
-            }),
+            Bender::Steps { steps, hold, turn, last } => {
+                for sample in sound {
+                    if *turn == 0 {
+                        *last = sample.map(|x| {
+                            let below = steps.partition_point(|step| step[0] <= x.abs());
+                            if x == 0.0 { 0.0 } else { steps[below - 1][1].copysign(x) }
+                        });
+                    }
+                    *turn = (*turn + 1) % *hold;
+                    *sample = *last;
+                }
+            }
+            Bender::Mean { curve, last } => {
+                for sample in sound {
+                    let to = *sample;
+                    *sample = [curve.mean(last[0], to[0]), curve.mean(last[1], to[1])];
+                    *last = to;
+                }
+            }
             Bender::Slow { pull, next, last } => {
                 for sample in sound {
                     for (x, last) in sample.iter_mut().zip(last.iter_mut()) {
@@ -236,8 +313,8 @@ impl Bender {
     pub fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
         match self {
             Bender::Coil { flux, .. } => flux.iter_mut(),
-            Bender::Slow { last, .. } => last.iter_mut(),
-            Bender::Plain(_) | Bender::Steps(_) => Default::default(),
+            Bender::Slow { last, .. } | Bender::Steps { last, .. } | Bender::Mean { last, .. } => last.iter_mut(),
+            Bender::Plain(_) => Default::default(),
         }
     }
 }
@@ -281,11 +358,26 @@ mod tests {
 
     #[test]
     fn steps_grow_with_the_sound() {
-        let mut sound = [0.004, 0.0052, -0.03, 0.5, 5.0].map(|x| [x; 2]);
-        Bender::new(&Shape::Steps { size: 0.1, growth: 0.1, most: 1.0 }, 176_400.0).run(&mut sound);
+        let mut sound = [0.004, 0.02, -0.03, 0.0, 0.5, 5.0].map(|x| [x; 2]);
+        let steps = |hold| Bender::new(&Shape::Steps { size: 0.1, growth: 0.1, most: 1.0, hold, turn: 0 }, 176_400.0);
+        let mut held = sound;
+        steps(1).run(&mut sound);
         let step = |n: f64| 0.1 * (0.1 * n).exp_m1();
-        for (made, want) in sound.iter().zip([0.0, step(1.0), -step(3.0), step(18.0), 1.0]) {
+        for (made, want) in sound.iter().zip([step(0.5), step(1.5), -step(2.5), 0.0, step(17.5), step(23.5)]) {
             assert!((made[0] - want).abs() < 1e-12, "{} {want}", made[0]);
+        }
+        steps(4).run(&mut held);
+        assert_eq!(held, [sound[0], sound[0], sound[0], sound[0], sound[4], sound[4]]);
+    }
+
+    #[test]
+    fn the_mean_of_a_curve_is_that_of_its_values() {
+        let curve = Curve::new(0.01, 6, |x| [(3.0 * x).tanh() + 0.1 * x * x, 3.0 / (3.0 * x).cosh().powi(2) + 0.2 * x]);
+        for (from, to) in [(-0.3, 0.5), (0.004, 0.3), (0.2, 0.1), (-0.9, -0.05), (0.3, 2.0), (0.1, 0.1 + 1e-7)] {
+            let parts = 20_000;
+            let along = |i: i32| from + (to - from) * (f64::from(i) + 0.5) / f64::from(parts);
+            let want = (0..parts).map(|i| curve.at(along(i))).sum::<f64>() / f64::from(parts);
+            assert!((curve.mean(from, to) - want).abs() < 1e-7, "{from} {to}: {} {want}", curve.mean(from, to));
         }
     }
 

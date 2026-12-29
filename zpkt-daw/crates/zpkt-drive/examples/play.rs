@@ -35,9 +35,12 @@ fn shape(words: &[&str]) -> Result<Shape, Box<dyn error::Error>> {
         ("sine", &[size, speed]) => Shape::Sine { size, speed },
         ("turn", &[gain, center, slope]) => Shape::Turn { gain, center, slope },
         ("wrap", &[size, speed]) => Shape::Wrap { size, speed },
-        ("steps", &[size, growth, most]) => Shape::Steps { size, growth, most },
+        ("steps", &[size, growth, most, hold, turn]) => {
+            Shape::Steps { size, growth, most, hold: hold as usize, turn: turn as usize }
+        }
         ("coil", &[small, big, power]) => Shape::Coil { small, big, power },
         ("bend", points) => Shape::Bend(curve(points)?),
+        ("mean", points) => Shape::Mean(curve(points)?),
         ("slow", [pull, points @ ..]) => Shape::Slow { pull: *pull, next: curve(points)? },
         _ => return Err(format!("no such shape: {}", words[0]).into()),
     })
