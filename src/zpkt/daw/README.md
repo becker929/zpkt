@@ -969,6 +969,13 @@ on a Linux machine with 4 cores. The keeper asks the edit model itself then, so 
 misses no edit. Every other command, and a render that needs a process of its own, goes to the Python beside the door.
 `uv sync` may put the Python command back. Everything works as before then, only later.
 
+**`zpkt daw` without Python** is in the same program, behind a switch while it is new: `ZPKT_DAW_RUST=on`. Then the
+program does the work itself: projects, edits, renders, the keeper, `say`, listening rounds and shadow mode. Songs come
+out as Python makes them, within -130 dB, and one cache serves both. A few commands still start Python: `export-set`,
+`check`, `lab`, `queue`, `speed`, and all that goes to Live. `ZPKT_PYTHON=off` makes each of those an error, so you see
+what is left. `scripts/daw_monkey.py` makes random edits and compares the two. A stretched clip needs Rubber Band, which
+the build fetches ([its licence](../../../README.md#more)).
+
 The app does this for its own renders (`daw_render`), without `zpkt daw keep`. It closes a plug-in that nothing has
 asked for in 20 minutes.
 

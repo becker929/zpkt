@@ -58,7 +58,7 @@ except ImportError:  # a checkout from before it was looked at
     memory = None  # type: ignore[assignment]
 
 os.environ["ZPKT_EDIT_MODEL_SHADOW"] = "false"  # the daw alone is timed
-ZPKT = [".venv/bin/zpkt", "daw"]
+ZPKT = [os.environ.get("ZPKT_PROGRAM") or ".venv/bin/zpkt", "daw"]
 
 
 def hits(song: str, track: str, made: list[str]) -> list[float]:
