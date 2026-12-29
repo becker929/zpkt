@@ -72,7 +72,7 @@ def shelf(low: float, high: float, freq: float) -> np.ndarray:
 
 
 def low1(freq: float) -> np.ndarray:
-    return sos1([freq], [1.0, freq])
+    return sos1([0.0, freq], [1.0, freq])
 
 
 def cut1(freq: float) -> np.ndarray:
@@ -81,7 +81,7 @@ def cut1(freq: float) -> np.ndarray:
 
 def low2(freq: float, q: float = 2**-0.5) -> np.ndarray:
     warped = FAST / np.pi * np.tan(np.pi * min(freq, 0.49 * FAST) / FAST)
-    return sos1([warped**2], [1.0, warped / q, warped**2])
+    return sos1([0.0, 0.0, warped**2], [1.0, warped / q, warped**2])
 
 
 def cut2(freq: float, q: float = 2**-0.5) -> np.ndarray:
