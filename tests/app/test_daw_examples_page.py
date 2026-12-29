@@ -67,54 +67,71 @@ def test_only_the_page_itself_can_approve(app: Any) -> None:
         assert raw(app, "GET", f"{PAGE}/next.json", nobody)[0] == 401
     got = json.loads(raw(app, "GET", f"{PAGE}/next.json", cookie)[1])
     ident = got["example"]["id"]
-    for path, body in (("/answer", {"id": ident, "answer": "rejected"}), ("/undo", {})):
+    for path, body in (("/answer", {"id": ident, "answer": "no edit"}), ("/undo", {})):
         for not_the_page in ({}, origin, cookie, *tokens.values(), {**origin, **cookie, **tokens["cli"]}):
             assert raw(app, "POST", PAGE + path, not_the_page, body)[0] == 401
         assert raw(app, "POST", PAGE + path, {**cookie, "Origin": "https://evil.example"}, body)[0] == 403
     assert not (examples.home() / "decisions.jsonl").exists()
-    assert raw(app, "POST", f"{PAGE}/answer", {**cookie, **origin}, {"id": ident, "answer": "rejected"})[0] == 200
+    assert raw(app, "POST", f"{PAGE}/answer", {**cookie, **origin}, {"id": ident, "answer": "no edit"})[0] == 200
 
 
 def test_a_wrong_answer_is_refused_in_words(app: Any) -> None:
     cookie = raw(app, "GET", PAGE, {})[2]["Set-Cookie"].split(";")[0]
     page = {"Cookie": cookie, "Origin": app.url}
     ident = json.loads(raw(app, "GET", f"{PAGE}/next.json", page)[1])["example"]["id"]
-    loud = [{"do": "level", "track": "Hats", "by": 9}]
+    loud = [{"do": "level", "track": "Nobody", "by": 9}]
     for body, code in (
         ({"id": ident, "answer": "approved", "edits": loud}, 409), ({"id": ident, "answer": "maybe"}, 409),
-        ({"id": "nobody's", "answer": "rejected"}, 409), ({"answer": "rejected"}, 400), ([], 400),
+        ({"id": "nobody's", "answer": "no edit"}, 409), ({"answer": "no edit"}, 400), ([], 400),
         ({"id": ident, "answer": "approved", "edits": "all"}, 409),
+        ({"id": ident, "answer": "approved", "edits": []}, 409),
     ):  # fmt: skip
         got = raw(app, "POST", f"{PAGE}/answer", page, body)
         assert got[0] == code and json.loads(got[1])["error"], body
 
 
 @pytest.mark.parametrize("viewport", PHONES, ids=lambda v: str(v["width"]))
-def test_approve_fix_and_undo_on_a_phone(app: Any, browser: Any, viewport: Any) -> None:
+def test_an_answer_in_own_words_on_a_phone(app: Any, browser: Any, viewport: Any) -> None:
     pg = browser.new_context(viewport=viewport).new_page()
     pg.goto(app.url + PAGE)
-    pg.get_by_text("“drop the hats 3 dB”").wait_for()
+    pg.get_by_text("drop the hats 3 dB").wait_for()
+    edits = pg.locator("#edits .what")
     assert "did different things" in pg.locator("#why").inner_text()
-    assert pg.locator("#edit").inner_text() == "Hats 3 dB quieter"
-    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    keys = pg.locator("#tap button").evaluate_all("all => all.map(b => b.getBoundingClientRect().toJSON())")
-    assert len(keys) == 4 and all(
-        k["height"] >= 44 and k["width"] >= 44 and k["bottom"] <= viewport["height"] for k in keys
-    )
+    assert edits.all_inner_texts() == ["Hats 3 dB quieter"]
 
-    pg.get_by_role("button", name="Fix").click()
-    pg.get_by_label("The words").fill("drop the hats 4 dB")
-    pg.get_by_role("button", name="Read the new words").click()
-    pg.get_by_role("button", name="Hats 4 dB quieter").click()
+    pg.get_by_label("Or say in your own words").fill("hats 4 dB down, and mute the clap in bars 9 to 16")
+    pg.locator("#approve", has_text="Read my words").click()
+    pg.get_by_text("Clap muted in bars 9 to 16").wait_for()
+    assert edits.all_inner_texts() == ["Hats 4 dB quieter", "Clap muted in bars 9 to 16"]
+    pg.get_by_role("button", name="Change: Clap muted").click()
+    pg.get_by_label("To bar").fill("24")
+    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    pg.get_by_role("button", name="Change it").click()
+    pg.get_by_text("Clap muted in bars 9 to 24").wait_for()
+    pg.get_by_role("button", name="Add an edit").click()
+    pg.get_by_label("What", exact=True).select_option(label="Panned left")
+    pg.get_by_label("Track").select_option("Ride")
+    pg.get_by_label("How far").fill("20")
+    pg.get_by_role("button", name="Add it").click()
+    pg.get_by_text("Ride panned 20% left").wait_for()
+    pg.get_by_role("button", name="Remove: Hats").click()
+    small = "all => all.filter(b => b.offsetParent && (b.offsetHeight < 44 || b.offsetWidth < 44)).map(b => b.id)"
+    assert pg.locator("button").evaluate_all(small) == []
+    bar = pg.locator("#tap button").evaluate_all("all => all.map(b => b.getBoundingClientRect().bottom)")
+    assert len(bar) == 3 and max(bar) <= viewport["height"]
+    pg.get_by_role("button", name="Approve all 2").click()
+
     pg.get_by_text("make the pad 2 dB softer").wait_for()
     pg.get_by_role("button", name="Approve").click()
     pg.get_by_text("All done for now").wait_for()
+    kept = [json.loads(line) for line in (examples.home() / "decisions.jsonl").read_text().splitlines()]
+    assert [len(row["edits"]) for row in kept] == [2, 1] and kept[0]["written"].startswith("hats 4 dB down")
     taught = [json.loads(line)["messages"] for line in (examples.home() / "train.jsonl").read_text().splitlines()]
-    assert taught[0][1]["content"] == "drop the Hats 4 dB"
-    assert taught[1][2]["content"] == '{"edits":[{"do":"level","track":"Pad","by":-2}]}'
+    assert taught[-1][2]["content"] == '{"edits":[{"do":"level","track":"Pad","by":-2}]}'
 
     pg.reload()
     pg.get_by_text("All done for now").wait_for()
     pg.get_by_role("button", name="Undo").click()
     pg.get_by_text("make the pad 2 dB softer").wait_for()
-    assert len((examples.home() / "train.jsonl").read_text().splitlines()) == 1
+    pg.get_by_role("button", name="Not an edit").click()
+    pg.get_by_text("All done for now").wait_for()

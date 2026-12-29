@@ -6,8 +6,13 @@ A model learns from pairs: an order in plain words, and the edit that it means. 
     <data_dir>/daw/transcripts.jsonl   what a person asked agents before that (scripts/compile_transcripts.py)
 
 An agent's edit can be wrong, and so can the model's. So nothing goes into the data until a person says so. This module
-picks the example whose answer teaches the most (`queue`), lists what its words can mean (`readings`), and keeps the
-answers (`decide`, `undo`). It trains nothing.
+picks the example whose answer teaches the most (`queue`), offers every edit that its words ask for (`shown`, with
+zpkt.daw.orders), reads what a person writes instead (`written`), and keeps the answers (`decide`, `undo`). It trains
+nothing.
+
+An example is a whole message, and its answer is a list of edits. The model reads one sentence at a time, so an approved
+example becomes a pair for each piece of the message whose words say its edit in full (`orders.examples_of`). What a
+person wrote as the answer makes pairs of its own. An answer that makes none is kept all the same.
 
 What it writes is in <data_dir>/daw/examples, readable by its owner alone:
 
@@ -24,21 +29,20 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import itertools
 import json
 import os
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import runs, say, say_daw, words
-from zpkt.daw.model import MAIN_ID, Project, ProjectError
+from zpkt.daw import orders, runs, say, words
+from zpkt.daw.model import Project, ProjectError
+from zpkt.daw.orders import Edit, Row, plain, same, song_of, stand_in
 from zpkt.daw.say import CannotYet, Unclear
-from zpkt.daw.words import BAR, Said
 
 HOLD_OUT = 5  # one session in so many is for testing, and is never trained on
 AT_RANDOM = 5  # one example in so many is picked at random, from those sessions, and not for what it teaches
@@ -46,11 +50,6 @@ ENOUGH = 100  # so many new examples to train on, and it is time to ask whether 
 IN_A_ROW = 100  # so many right edits one after the other, of one kind: the bar to apply that kind without an agent
 WHOSE = ("yours", "agents")  # whose words go into the data
 
-Row = dict[str, Any]
-Op = dict[str, Any]
-ASK_AMOUNT: Op = {"do": "ask", "for": "amount"}
-ASK_MEANING: Op = {"do": "ask", "for": "meaning"}
-CANNOT: Op = {"do": "cannot"}
 _LOCK = threading.RLock()
 
 
@@ -91,50 +90,6 @@ def _hash(*parts: object) -> int:
     return int(hashlib.sha256("\n".join(map(str, parts)).encode()).hexdigest()[:12], 16)
 
 
-# ---- the song an order was said about ----------------------------------------------------------------------------------
-
-
-def song_of(mix: Row) -> Project:
-    """A project with this mix (`say.mix_of`) and a clip on each track over the whole song: enough to try edits on."""
-    names = [t["name"] for t in mix["tracks"] if t["kind"] == "return"]
-
-    def gain(db: float | None) -> float:
-        return 0.0 if db is None else 10.0 ** (db / 20.0)
-
-    tracks = []
-    for n, t in enumerate(mix["tracks"], 1):
-        end = mix["bars"] * BAR
-        clip = {"kind": "midi", "name": t["name"], "start": 0.0, "end": end, "loop_start": 0.0, "loop_end": end,
-                "start_rel": 0.0, "loop_on": False, "notes": []}  # fmt: skip
-        sends = [gain(db) for db in t.get("sends") or []]
-        tracks.append(
-            {"id": MAIN_ID if t["kind"] == "main" else n, "name": t["name"], "kind": t["kind"], "group": -1,
-             "out": "main", "volume": gain(t["db"]), "pan": t["pan"], "on": True, "xml": "", "flags": [], "devices": [],
-             "sends": [] if t["kind"] in ("main", "return") else (sends + [0.0] * len(names))[: len(names)],
-             "clips": [clip] if t["kind"] in ("audio", "midi") else []}
-        )  # fmt: skip
-    data = {"version": 1, "name": "", "tempo": mix["tempo"], "tracks": tracks, "source": {}}
-    return Project(home() / "song", data)  # the folder is only for what a new EQ writes
-
-
-SOUNDS = re.compile(
-    r"\b(?:kicks?|(?:hi-?)?hats?|claps?|snares?|rides?|crash(?:es)?|cymbals?|percs?|percussion|toms?|rumble|bass(?:line)?"
-    r"|sub|leads?|pads?|synths?|arps?|acid|vocals?|vox|risers?|stabs?|drums?|melody|chords?|plucks?|fx)\b", re.I,
-)  # fmt: skip
-EFFECTS = re.compile(r"\b(?:reverb|delay|echo)\b", re.I)
-
-
-def stand_in(text: str) -> Row:
-    """A mix with the sounds that the words name, for an order whose song is not known. The model reads only those
-    names of a song, so the example is as good. What it cannot show is how loud they were."""
-    named = dict.fromkeys(m[0].capitalize() for m in SOUNDS.finditer(text))
-    back = dict.fromkeys(m[0].capitalize() for m in EFFECTS.finditer(text))
-    tracks = [{"name": n, "kind": "midi", "db": -6.0, "pan": 0.0, "sends": [-24.0] * len(back)} for n in named]
-    tracks += [{"name": n, "kind": "return", "db": 0.0, "pan": 0.0, "sends": []} for n in back]
-    tracks += [{"name": "Main", "kind": "main", "db": 0.0, "pan": 0.0, "sends": []}]
-    return {"tempo": 130.0, "bars": 256, "tracks": tracks, "stand_in": True}
-
-
 # ---- the orders there are ----------------------------------------------------------------------------------------------
 
 PIECE = re.compile(r"(?<=[.!?;])\s+|\n+")
@@ -142,13 +97,21 @@ ORDER = re.compile(
     r"\d|\b(?:lower|raise|drop|cut|boost|loud\w*|quiet\w*|soft\w*|mute|unmute|remove|take|bring|push|pull|pan|send|fade"
     r"|copy|move|repeat|turn|more|less|too|up|down|left|right|high-?pass|low-?pass)\b", re.I,
 )  # fmt: skip
-LONGEST = 240  # letters: a longer sentence is no order for one edit
+
+
+def _ident(source: str, text: str, song: str) -> str:
+    return f"{_hash(source, ' '.join(text.lower().split()), song):012x}"
+
+
+def _sentences(message: str, song: str) -> dict[str, str]:
+    """The examples that this message once was, one for each sentence, by their ids. Those answers still count."""
+    pieces = (piece.strip() for piece in PIECE.split(message))
+    return {_ident("transcript", s, song): s for s in pieces if s and len(s) <= 240 and ORDER.search(s)}
 
 
 def _item(source: str, whose: str, session: str, text: str, song: str, **more: Any) -> Row:
-    ident = f"{_hash(source, ' '.join(text.lower().split()), song):012x}"
     held = _hash("side", source, session) % HOLD_OUT == 0
-    return {"id": ident, "source": source, "whose": whose, "session": session, "words": text, "song": song,
+    return {"id": _ident(source, text, song), "source": source, "whose": whose, "session": session, "words": text, "song": song,
             "held_out": held, **more}  # fmt: skip
 
 
@@ -168,7 +131,8 @@ def of_shadow(row: Row) -> list[Row]:
         model = {k: option[k] for k in ("lines", "said") if k in option} if row.get("form") else {}
         out.append(
             _item("shadow", "agents", f"{song}/{str(row.get('t'))[:10]}", text, song, t=row.get("t"), mix=row["mix"],
-                  agent=did[0] if did and row.get("worked") else [], model=model, model_name=row.get("model") or "")
+                  agent=did[0] if did and row.get("worked") else [], model=model, model_name=row.get("model") or "",
+                  others=[str(o.get("prompt")) for o in options if o is not option])
         )  # fmt: skip
     return out
 
@@ -179,31 +143,30 @@ def _about(text: str, mix: Row, lines: list[str]) -> list[str]:
         said = words.read(song_of(mix), text)
     except ProjectError:
         return lines
-    names = [*said.tracks, *itertools.chain(*said.alike.values())]
+    names = orders.names_of(said)
     return [line for line in lines if any(re.match(rf"{re.escape(name)}\s*[./:]", line) for name in names)] or lines
 
 
 def of_transcript(row: Row, known: Callable[[str], Row | None]) -> list[Row]:
-    """The orders in what a person typed: each sentence that names a sound and says what to do with it."""
-    if not row.get("sound"):
+    """What a person typed, when it asks for an edit of a sound: the whole message, with all that the agent then did."""
+    asked, song = str(row.get("asked") or "").strip(), str(row.get("song") or "")
+    if not row.get("sound") or not asked:
         return []
-    out, song = list[Row](), str(row.get("song") or "")
-    pieces = [piece.strip() for piece in PIECE.split(str(row.get("asked") or ""))]
-    for text in pieces:
-        if not text or len(text) > LONGEST or not ORDER.search(text):
-            continue
-        mix = known(song) if song else None
-        if not (mix and _reads(mix, text)):
-            mix = stand_in(text)
-        good = [e for e in row.get("edits") or [] if not e.get("failed")]
-        lines = [str(x) for e in good if e.get("way") == "zpkt daw" for x in e.get("did") or []]
-        live = [str(x) for e in good if e.get("way") == "live" for x in e.get("did") or []]
-        rest = str(row.get("asked")) if len(pieces) > 1 else ""
-        out.append(
-            _item("transcript", "yours", str(row.get("session")), text, song, t=row.get("t"), mix=mix, model={},
-                  agent=lines if len(pieces) == 1 else [], live=live[:3], all=rest, back=row.get("kept") == "taken back")
-        )  # fmt: skip
-    return out
+    good = [e for e in row.get("edits") or [] if not e.get("failed")]
+    lines = [str(x) for e in good if e.get("way") == "zpkt daw" for x in e.get("did") or []]
+    live = [str(x) for e in good if e.get("way") == "live" for x in e.get("did") or []]
+    mix = known(song) if song else None
+    if not (mix and _pieces(mix, asked)):
+        mix = stand_in(asked, _tracks_of(lines))
+    return [
+        _item("transcript", "yours", str(row.get("session")), asked, song, t=row.get("t"), mix=mix, model={},
+              agent=lines, live=live[:3], was=_sentences(asked, song), back=row.get("kept") == "taken back")
+    ]  # fmt: skip
+
+
+def _tracks_of(lines: Iterable[str]) -> list[str]:
+    found = (re.match(r"([^./:=@]+?)\s*(?:\.(?:volume|pan|on|send\d+)[=@]|/|: )", line) for line in lines)
+    return [m[1] for m in found if m]
 
 
 def _known(song: str) -> Row | None:
@@ -217,7 +180,7 @@ def _known(song: str) -> Row | None:
         return None
 
 
-_HELD: dict[str, Any] = {"key": None, "items": [], "left": 0, "unclear": 0}
+_HELD: dict[str, Any] = {"key": None, "items": [], "left": 0}
 
 
 def items() -> list[Row]:
@@ -239,23 +202,19 @@ def items() -> list[Row]:
             shadow = [{**item, "back": n in back} for n, row in enumerate(calls) for item in of_shadow(row)]
             for item in [*shadow, *(item for row in _lines(files[1]) for item in of_transcript(row, known))]:
                 if item["whose"] in WHOSE and item["id"] not in found:
-                    item["reads"] = _reads(item["mix"], item["words"])
-                    if item["reads"] is None:
-                        left += 1  # it names no track, so the code asks before the model does
-                    else:
+                    item["pieces"] = _pieces(item["mix"], item["words"])
+                    item["reads"] = any(row["edits"] for row in item["pieces"])
+                    if any(row["said"] is None or row["said"].tracks or row["edits"] for row in item["pieces"]):
                         found[item["id"]] = item
-            unclear = sum(not item["reads"] for item in found.values())
-            _HELD.update(key=key, items=list(found.values()), left=left, unclear=unclear)
+                    else:
+                        left += 1  # no order for a sound in it, or one that names no track
+            _HELD.update(key=key, items=list(found.values()), left=left)
         return list(_HELD["items"])
 
 
-def _reads(mix: Row, text: str) -> bool | None:
-    """Does the model get to read this? None: no, it names no track. False: not before the words are clearer."""
-    try:
-        said = words.read(song_of(mix), text)
-    except ProjectError:
-        return False
-    return True if said.tracks or _tempo(said) else None
+def _pieces(mix: Row, text: str) -> list[Row]:
+    """The pieces of a message that ask for something, each as the model gets to read it (`orders.taken`)."""
+    return orders.taken(song_of(mix), text)
 
 
 def _taken_back(calls: list[Row]) -> set[int]:
@@ -274,206 +233,6 @@ def _taken_back(calls: list[Row]) -> set[int]:
     return out
 
 
-# ---- what the words can mean -------------------------------------------------------------------------------------------
-
-SAID = {  # words that speak for an edit, or for one kind of EQ
-    "mute": r"\b(?:muted?|silen\w+|kill|off|no|without|out)\b", "unmute": r"\b(?:unmute|back (?:in|on))\b",
-    "cut": r"\b(?:cut|remove|take|delete)\b", "move": r"\bmove\b", "copy": r"\b(?:copy|repeat|duplicate)\b",
-    "fade": r"\b(?:fade|slowly|gradual\w*|automate|ramp|sweep|glide)\b", "fade_in": r"\bfade\b.*\bin\b",
-    "fade_out": r"\bfade\b.*\b(?:out|silence)\b", "send_off": r"\b(?:no|off|remove|without)\b",
-    "fade_pan": r"\bpan\w*\b", "hp": r"\b(?:high-? ?pass|hpf?|below|under|roll off)\b",
-    "lp": r"\b(?:low-? ?pass|lpf?|above|over)\b", "ls": r"\blow shelf\b", "hs": r"\bhigh shelf\b",
-}  # fmt: skip
-MOST_SHOWN = 8  # readings of one sentence on the page
-MOST_TRIED = 6000  # combinations of edits for one sentence
-
-
-def _whole(value: float) -> float:
-    """3 and not 3.0: an answer copies the number as the sentence has it."""
-    return int(value) if float(value).is_integer() else value
-
-
-def _alone(said: Said, track: str) -> list[Op]:
-    """Every single edit of this track that the sentence's numbers and bars allow, right or not."""
-    values = list(dict.fromkeys(_whole(n.value) for n in said.numbers if n.unit not in ("bpm", "bars", "beats")))
-    hz = list(dict.fromkeys(_whole(n.value) for n in said.numbers if n.unit == "hz"))
-    out: list[Op] = []
-    for v in values:
-        out += [{"do": "level", "track": track, by: x} for by, x in itertools.product(("by", "to"), (-v, v))]
-        out += [{"do": "pan", "track": track, "side": side, "far": v} for side in ("left", "right")]
-        for name in said.returns:
-            out += [{"do": "send", "track": track, "return": name, by: x} for by in ("by", "to") for x in (-v, v)]
-    for f in hz:
-        out += [{"do": "eq", "track": track, "band": band, "hz": f} for band in ("hp", "lp")]
-        out += [{"do": "eq", "track": track, "band": band, "hz": f, "db": x}
-                for band in ("bell", "ls", "hs") for v in values if v != f for x in (-v, v)]  # fmt: skip
-    if said.words & say.PANS:
-        out += [{"do": "pan", "track": track, "side": side} for side in ("left", "right", "center")]
-    out += [{"do": "send_off", "track": track, "return": name} for name in said.returns]
-    out += [{"do": do, "track": track} for do in ("mute", "unmute")]
-    if said.places:
-        signed = [x for v in values for x in (-v, v)]
-        out += [{"do": "fade", "track": track, "to": x} for x in signed]
-        out += [{"do": "fade", "track": track, "from": a, "to": b} for a in signed for b in signed if a != b]
-        out += [{"do": "fade_in", "track": track}, *({"do": "fade_in", "track": track, "to": x} for x in signed)]
-        out += [{"do": "fade_out", "track": track}, {"do": "cut", "track": track}]
-        out += [{"do": "fade_pan", "track": track, "from": a, "to": b} for a in signed for b in signed if a != b]
-        out += [{"do": do, "track": track} for do in ("move", "copy") if said.goal is not None]
-    return out
-
-
-def _tempo(said: Said) -> list[Op]:
-    if not said.words & {"tempo", "bpm", "faster", "slower", "speed"} and not any(
-        n.unit == "bpm" for n in said.numbers
-    ):
-        return []
-    out = list[Op]()
-    for n in said.numbers:
-        value = _whole(n.value)
-        steps: list[Op] = [{"do": "tempo", "by": x} for x in sorted((-value, value), key=lambda x: x * n.way < 0)]
-        level: list[Op] = [{"do": "tempo", "to": value}]
-        out += steps + level if n.step else level + steps
-    return out
-
-
-def _fits(said: Said, ops: list[Op]) -> bool:
-    try:
-        say_daw.meant(said, ops)
-    except (Unclear, CannotYet, KeyError, ValueError):
-        return False
-    return True
-
-
-def lines_of(project: Project, said: Said, ops: list[Op]) -> list[str] | None:
-    """The edit lines of an answer, or None: the code would not take it."""
-    try:
-        return say.lines(project, say_daw.steps(said, json.dumps({"edits": ops}), project.tempo))
-    except (ProjectError, KeyError, ValueError):
-        return None
-
-
-def readings(project: Project, said: Said) -> list[Row]:
-    """What the sentence can mean, as answers that the model may give and that the code takes: {"edits", "lines"}."""
-    tracks = say_daw._shown(said) or (["Main"] if "Main" in said.tracks else [])
-    single = [op for track in tracks for op in _alone(said, track) if _fits(said, [op])]
-    parts = max(1, len(tracks))
-    sizes = range(parts, min(3, max(parts, len(said.numbers))) + 1)
-    tries = itertools.chain.from_iterable(itertools.combinations(single, size) for size in sizes)
-    out, seen = list[Row](), set[tuple[str, ...]]()
-    for ops in itertools.islice(tries, MOST_TRIED):
-        made = lines_of(project, said, list(ops))
-        if made is not None and tuple(made) not in seen:
-            seen.add(tuple(made))
-            out.append({"edits": list(ops), "lines": made})
-
-    for row in out:
-        row["speaks"] = sum(_speaks(said, op) for op in row["edits"])
-    out.sort(key=lambda row: (-row["speaks"], len(row["edits"])))
-    return [*out, *({"edits": [op], "lines": [], "speaks": 1} for op in _tempo(said))]
-
-
-def _speaks(said: Said, op: Op) -> int:
-    """How much the words speak for this edit: so the likeliest reading is offered first."""
-    kind = str(op.get("band") or op["do"])
-    points = (3 if kind.startswith("fade_") else 2) * bool(kind in SAID and re.search(SAID[kind], said.text, re.I))
-    value = op.get("far", op.get("db", op.get("by")))
-    told = [n for n in said.numbers if value is not None and n.value == abs(value)]
-    way = next((n.way for n in sorted(told, key=lambda n: op["track"] not in n.about)), 0)
-    if op["do"] == "pan":
-        side = {"left": -1, "center": 0, "right": 1}[op["side"]]
-        named = {-1: {"left"}, 0: {"center", "centre", "middle", "centered", "centred"}, 1: {"right"}}[side]
-        points += (way == side) if "far" in op else 2 * bool(said.words & named)
-    elif value and way:
-        points += (value > 0) == (way > 0)
-    return points + (op["do"] in ("level", "send", "bell") or "far" in op or op.get("band") == "bell")
-
-
-def same(project: Project, one: Sequence[str], other: Sequence[str]) -> bool:
-    if list(one) == list(other):
-        return True
-    try:
-        return say.alike(say.heard_as(project, list(one)), say.heard_as(project, list(other)))
-    except (ProjectError, KeyError, ValueError):
-        return False
-
-
-# ---- in plain words ----------------------------------------------------------------------------------------------------
-
-BANDS = {"hp": "high-pass", "lp": "low-pass", "bell": "EQ", "ls": "low shelf", "hs": "high shelf"}
-
-
-def plain(ops: Sequence[Op], said: Said) -> str:
-    """An answer as a person would say it."""
-    first, last = said.places[0] if said.places else (0, 0)
-    place = "" if not first else f" in bar {first}" if first == last else f" in bars {first} to {last}"
-
-    def one(op: Op) -> str:
-        do = op["do"]
-        if do == "ask":
-            return "Ask by how much" if op.get("for") == "amount" else "Ask what is meant"
-        if do == "cannot":
-            return "Say that zpkt daw can't do this"
-        if do == "tempo":
-            return (
-                f"Tempo to {op['to']:g} BPM"
-                if "to" in op
-                else f"Tempo {abs(op['by']):g} BPM {'up' if op['by'] > 0 else 'down'}"
-            )
-        who = " and ".join([op["track"], *said.alike.get(op["track"], [])])
-        size = abs(float(op.get("far") or op.get("to") or 0))
-        percent = any(n.unit == "%" and n.value == size for n in said.numbers)
-        if do == "level":
-            if "by" in op:
-                return f"{who} {abs(op['by']):g} dB {'louder' if op['by'] > 0 else 'quieter'}{place}"
-            return f"{who} level at {op['to']:g} dB{place}"
-        if do == "pan":
-            if op["side"] == "center":
-                return f"{who} panned to the middle{place}"
-            far = "hard" if "far" not in op else f"{op['far']:g}{'%' if percent else ''}"
-            return f"{who} panned {far} {op['side']}{place}"
-        if do == "send":
-            unit = "%" if percent else " dB" if any(n.unit == "db" for n in said.numbers) else ""
-            if "by" in op:
-                return f"{who} into {op['return']}: {abs(op['by']):g}{unit} {'more' if op['by'] > 0 else 'less'}{place}"
-            return f"{who} into {op['return']} at {op['to']:g}{unit}{place}"
-        if do == "send_off":
-            return f"{who} no longer into {op['return']}{place}"
-        if do == "eq":
-            return f"{who} {BANDS[op['band']]} at {op['hz']:g} Hz" + (f", {op['db']:+g} dB" if "db" in op else "")
-        if do == "fade":
-            return f"Fade {who}" + (f" from {op['from']:g}" if "from" in op else "") + f" to {op['to']:g} dB{place}"
-        if do == "fade_in":
-            return f"Fade {who} in" + (f" to {op['to']:g} dB" if "to" in op else "") + place
-        if do == "fade_out":
-            return f"Fade {who} out{place}"
-        if do == "fade_pan":
-            return f"Move the pan of {who} from {op['from']:g} to {op['to']:g}{place}"
-        done = {"mute": "muted", "unmute": "on again", "cut": "taken out", "move": "moved", "copy": "copied"}[do]
-        return f"{who} {done}{place}" + (f" to bar {said.goal}" if do in ("move", "copy") else "")
-
-    return ", and ".join(one(op) for op in ops)
-
-
-def plain_line(line: str, mix: Row) -> str:
-    """An edit line of zpkt daw as a person would say it; one that is not of the usual kinds stays as it is."""
-    was = {t["name"]: t for t in mix["tracks"]}
-    if m := re.fullmatch(r"(.+)\.volume=(-?[\d.]+)\s*dB", line):
-        now = None if mix.get("stand_in") else was.get(m[1], {}).get("db")
-        return f"{m[1]} level {'' if now is None else f'from {now:g} '}to {float(m[2]):g} dB"
-    if m := re.match(r"(.+)\.(volume|pan|send\d)@", line):
-        return f"{m[1]} {m[2].replace('volume', 'level')} drawn over the song"
-    if m := re.fullmatch(r"(.+)\.pan=(-?[\d.]+)", line):
-        far = float(m[2])
-        return f"{m[1]} panned " + (f"{abs(far):g} {'left' if far < 0 else 'right'}" if far else "to the middle")
-    if m := re.fullmatch(r"(.+)\.on=(true|false)", line):
-        return f"{m[1]} {'on again' if m[2] == 'true' else 'muted'}"
-    if m := re.fullmatch(r"(.+): (cut|move|copy) ([\d.]+) ([\d.]+)(?: to ([\d.]+))?", line):
-        bars = f"bars {float(m[3]) / BAR + 1:g} to {float(m[4]) / BAR:g}"
-        done = {"cut": "taken out", "move": "moved", "copy": "copied"}[m[2]]
-        return f"{m[1]} {done} in {bars}" + (f" to bar {float(m[5]) / BAR + 1:g}" if m[5] else "")
-    return line
-
-
 # ---- which one comes next ----------------------------------------------------------------------------------------------
 
 REASONS = {
@@ -484,8 +243,9 @@ REASONS = {
     "waiting": "The model wasn't asked this one yet.",
     "agree": "The model and the agent agree.",
     "random": "Picked at random, for a fair test.",
+    "unread": "zpkt can't read this one. Your own words would help most.",
 }
-ORDER_OF = {"differ": 0, "gap": 1, "back": 2, "alone": 3, "waiting": 4, "agree": 5}
+ORDER_OF = {"differ": 0, "gap": 1, "back": 2, "alone": 3, "waiting": 4, "agree": 5, "unread": 6}
 
 
 def wording(text: str, names: Iterable[str]) -> set[str]:
@@ -498,6 +258,8 @@ def wording(text: str, names: Iterable[str]) -> set[str]:
 
 def _reason(item: Row) -> str:
     model, agent = item["model"], item["agent"]
+    if not item["reads"] and not agent:
+        return "unread"
     if item.get("back"):
         return "back"
     if not model:
@@ -527,13 +289,14 @@ def queue() -> list[Row]:
     known = [wording(d["words"], d.get("names") or []) for d in decided.values()]
     teach, test = list[tuple[Any, Row]](), list[tuple[Any, Row]]()
     for item in items():
-        if item["id"] in decided or not item["reads"]:
-            continue  # what zpkt cannot read ("in the break") has no edit that a person could judge
+        was = item.get("was") or {}
+        if item["id"] in decided or (was and all(ident in decided for ident in was)):
+            continue
         if item["id"] in asked_now:
             item = {**item, "model": asked_now[item["id"]]}
         why = _reason(item)
         if item["held_out"]:
-            test.append((_hash("turn", item["id"]), {**item, "why": "random"}))
+            test.append(((why == "unread", _hash("turn", item["id"])), {**item, "why": "random"}))
             continue
         mine = wording(item["words"], _names(item))
         close = max((len(mine & w) / max(1, len(mine | w)) for w in known), default=0.0)
@@ -548,48 +311,117 @@ def queue() -> list[Row]:
     return out
 
 
-def shown(item: Row, text: str | None = None) -> Row:
-    """An example as the page shows it. `text`: with these words instead of its own."""
-    project, own = song_of(item["mix"]), item["words"]
-    text = own if text is None else " ".join(text.split())
-    agent, model = item["agent"], item["model"]
-    comparable = [] if item["mix"].get("stand_in") else agent
-    out: Row = {
-        "id": item["id"], "words": text, "asked": own, "whose": item["whose"], "song": item["song"], "t": item.get("t"),
-        "why": REASONS[item.get("why", "alone")], "all": item.get("all") or "", "live": item.get("live") or [],
-        "test": item["held_out"], "agent": [plain_line(line, item["mix"]) for line in agent],
-        "model": [plain_line(line, item["mix"]) for line in model.get("lines") or []], "model_said": model.get("said"),
+# ---- an example on the page --------------------------------------------------------------------------------------------
+
+
+def _rows(edits: Iterable[Edit]) -> list[Row]:
+    return [{"edit": edit, "plain": plain(edit)} for edit in edits]
+
+
+def shown(item: Row, answer: Row | None = None) -> Row:
+    """An example as the page shows it, with every edit that its words ask for. `answer`: one that was taken back, whose
+    edits and words are there again."""
+    mix = _mix(item, (answer or {}).get("written") or "", (answer or {}).get("edits") or [])
+    project, model = song_of(mix), item["model"]
+    pieces = item["pieces"]
+    done = _standing(_lines(home() / "decisions.jsonl"))
+    was = {s: done[ident] for ident, s in (item.get("was") or {}).items() if ident in done}
+    agent = orders.of_lines(project, item["agent"], mix)
+    said = orders.of_lines(project, model.get("lines") or [], mix)
+    edits, by, missing = _offer(item, project, agent, said, was)
+    if answer and "pairs" in answer:  # an older one left its bars to the sentence, and is offered anew
+        edits, by, missing = answer["edits"], "yours", []
+    return {
+        "id": item["id"], "asked": item["words"], "whose": item["whose"], "song": item["song"], "t": item.get("t"),
+        "why": REASONS[item.get("why", "alone")], "test": item["held_out"], "live": item.get("live") or [],
+        "about": next((name for row in pieces for name in orders.names_of(row["said"])), None),
+        "marks": [row["was"] for row in pieces], "others": item.get("others") or [],
+        "edits": _rows(edits), "from": by, "missing": [{"text": row["was"], "why": row["why"]} for row in missing],
+        "agent": _rows(agent), "model": _rows(said), "model_said": model.get("said"),
+        "written": (answer or {}).get("written") or "",
+        "tracks": [t["name"] for t in mix["tracks"] if t["kind"] != "return"] + (SOUNDS if mix.get("stand_in") else []),
+        "returns": [t["name"] for t in mix["tracks"] if t["kind"] == "return"] + (["Reverb", "Delay"] if mix.get("stand_in") else []),
     }  # fmt: skip
+
+
+SOUNDS = ["Kick", "Hats", "Clap", "Snare", "Ride", "Percussion", "Bass", "Sub", "Lead", "Pad", "Synth", "Vocal"]
+
+
+def _mix(item: Row, text: str = "", edits: Iterable[Edit] = ()) -> Row:
+    """The song's mix. A stand-in gets the tracks of an answer too, because its own were taken from the message."""
+    mix: Row = item["mix"]
+    if not mix.get("stand_in"):
+        return mix
+    given = [e for e in edits if isinstance(e, dict)]
+    more = [str(e["track"]) for e in given if e.get("track")] + _tracks_of(item["agent"])
+    back = " ".join(str(e["return"]) for e in given if e.get("return"))
+    return stand_in(f"{item['words']}\n{text}\n{back}", more)
+
+
+def _offer(
+    item: Row, project: Project, agent: list[Edit], model: list[Edit], was: dict[str, Row]
+) -> tuple[list[Edit], str, list[Row]]:
+    """The edits to offer first, whose they are, and the pieces of the message that they leave out. An offer that covers
+    only a part says so: nobody should approve half an order for a whole one."""
+    pieces, comparable = item["pieces"], [] if item["mix"].get("stand_in") else item["agent"]
+    lines = item["model"].get("lines") or []
+    if len(pieces) == 1:  # the words can mean what the agent or the model did: told as the words have it
+        for by, made in (("agent", comparable), ("model", lines)):
+            hit = next((row for row in pieces[0]["rows"] if made and same(project, row["lines"], made)), None)
+            if hit:
+                return hit["whole"], by, []
+    edits, missing, used = list[Edit](), list[Row](), set[str]()
+    for row in pieces:
+        whole = next((s for s in was if row["was"] in s), "")
+        if whole and whole not in used and was[whole]["answer"] == "approved":
+            edits += _earlier(project, was[whole])
+        elif not whole:
+            edits += row["edits"]
+            missing += [] if row["edits"] else [row]
+        used.add(whole)
+    if missing and agent and not item.get("back") and len(agent) >= max(len(pieces), len(edits)):
+        return agent, "agent", []
+    if missing and not edits and model and not item["model"].get("said"):
+        return model, "model", []
+    if len(pieces) == 1 and not edits and pieces[0]["why"] == orders.HOW_MUCH:
+        return [orders.ASK_AMOUNT], "words", []  # "make the hats quieter": the model is right to ask
+    return edits, "words", missing
+
+
+def _earlier(project: Project, decision: Row) -> list[Edit]:
+    """The edits of an answer from when an example was one sentence, and its edits left the bars to that."""
     try:
-        said = words.read(project, text)
-        if not said.tracks and not _tempo(said):
-            raise Unclear("The words name no track of this song")
-    except ProjectError as why:
-        return {**out, "problem": f"{why}", "choices": [], "first": None, "from": None}
-    choices = readings(project, said)
-    first, by = _likely(project, said, choices, comparable, model)
-    for who, lines in (("agent", comparable), ("model", model.get("lines") or [])):
-        hit = next((c for c in choices if lines and same(project, c["lines"], lines)), None)
-        if hit:
-            out[who] = [plain(hit["edits"], said)]
-    spoken = [c for c in choices if c["speaks"] > 0 or c["edits"] == first]
-    choices = (spoken or choices)[:MOST_SHOWN]
-    choices += [{"edits": [op], "lines": []} for op in (ASK_AMOUNT, ASK_MEANING, CANNOT)]
-    if first not in [c["edits"] for c in choices]:
-        choices.insert(0, {"edits": first, "lines": []})
-    rows = [{"edits": c["edits"], "plain": plain(c["edits"], said)} for c in choices]
-    return {**out, "choices": rows, "first": next(i for i, r in enumerate(rows) if r["edits"] == first), "from": by}
+        return orders.explicit(decision["edits"], words.read(project, decision["words"]))
+    except ProjectError:
+        return []
 
 
-def _likely(project: Project, said: Said, choices: list[Row], agent: list[str], model: Row) -> tuple[list[Op], str]:
-    """The answer to offer first, and whose it is."""
-    for by, lines in (("agent", agent), ("model", model.get("lines") or [])):
-        hit = next((c for c in choices if lines and same(project, c["lines"], lines)), None)
-        if hit:
-            return hit["edits"], by
-    if choices and choices[0]["speaks"] > 0:
-        return choices[0]["edits"], "words"
-    return [ASK_AMOUNT if not said.numbers else ASK_MEANING], "words"
+def _tidy(text: str) -> str:
+    """Without spare spaces. A new line stays, since it ends a sentence as a full stop does."""
+    return "\n".join(line for line in (" ".join(line.split()) for line in text.splitlines()) if line)
+
+
+def written(ident: str, text: str) -> list[Row]:
+    """What a person wrote as the right answer, as edits. What zpkt cannot read is in the list too, in their words."""
+    item, text = _waiting(ident), _tidy(text)
+    project = song_of(_mix(item, text))
+    about = [name for row in item["pieces"] for name in orders.names_of(row["said"])]
+    out = list[Edit]()
+    for row in orders.taken(project, text, list(dict.fromkeys(about)), all_of_it=True):
+        out += row["edits"] or [{"do": "other", "text": row["was"]}]
+    return _rows(out or [{"do": "other", "text": text}])
+
+
+def worded(ident: str, edit: Any) -> list[Row]:
+    """An edit that a person put together on the page, checked and in plain words."""
+    return _rows([orders.checked(edit, _mix(_waiting(ident), "", [edit]))])
+
+
+def _waiting(ident: str) -> Row:
+    item = next((i for i in queue() if i["id"] == ident), None)
+    if item is None:
+        raise ProjectError("this example has an answer already: reload the page")
+    return item
 
 
 # ---- the answers -------------------------------------------------------------------------------------------------------
@@ -606,34 +438,34 @@ def _standing(decisions: list[Row]) -> dict[str, Row]:
     return {row["id"]: row for row in kept}
 
 
-def decide(ident: str, answer: str, edits: list[Op] | None = None, text: str | None = None) -> Row:
-    """One answer of the person's: "approved" with `edits`, and `text` when the words were corrected; or "rejected"."""
+def decide(ident: str, answer: str, edits: list[Edit] | None = None, text: str = "") -> Row:
+    """One answer of the person's: "approved" with all the `edits` that are right, and `text`, what they wrote in their
+    own words; or "no edit", when the message asks for none."""
     with _LOCK:
-        item = next((i for i in queue() if i["id"] == ident), None)
-        if item is None:
-            raise ProjectError("this example has an answer already: reload the page")
+        item = _waiting(ident)
+        text = _tidy(text)
         row: Row = {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "id": ident, "answer": answer, "whose": item["whose"],
                     "source": item["source"], "session": item["session"], "held_out": item["held_out"],
-                    "picked": item["why"], "words": item["words"], "names": _names(item)}  # fmt: skip
+                    "picked": item["why"], "words": item["words"], "names": _names(item), "written": text}  # fmt: skip
         if answer == "approved":
-            text = " ".join((text or item["words"]).split())
-            project = song_of(item["mix"])
-            said = words.read(project, text)
-            made = _checked(project, said, edits or [])
-            edits = [{k: _whole(v) if isinstance(v, float) else v for k, v in op.items()} for op in edits or []]
-            reply = json.dumps({"edits": edits}, separators=(",", ":"), ensure_ascii=False)
-            before = shown(item)
-            offered = before["choices"][before["first"]]["edits"] if before["choices"] else None
-            model = item["model"]
+            mix = _mix(item, text, edits or [])
+            edits = [orders.checked(edit, mix) for edit in edits or []]
+            if not edits:
+                raise ProjectError("the list is empty: add an edit, or say in your own words what should have happened")
+            project, model = song_of(mix), item["model"].get("lines")
+            made = orders.lines(project, edits)
+            pairs = [{**pair, "whose": item["whose"]} for pair in orders.examples_of(project, item["words"], edits)]
+            about = [name for piece in item["pieces"] for name in orders.names_of(piece["said"])]
+            if text:
+                pairs += [{**pair, "whose": "yours"} for pair in orders.examples_of(project, text, edits, about)]
+            unread = any(edit["do"] == "other" for edit in edits)  # nobody can say what the model should have done
             row |= {
-                "words": text, "asked": item["words"], "edits": edits, "lines": made,
-                "fixed": text != item["words"] or edits != offered,
-                "model_right": bool(made and same(project, model["lines"], made)) if model.get("lines") else None,
-                "model_kind": _kind(model["lines"][0]) if model.get("lines") else None,
-                "messages": [*say_daw.messages(said), {"role": "assistant", "content": reply}],
+                "edits": edits, "lines": made, "pairs": pairs,
+                "model_right": bool(made and same(project, model, made)) if model and not unread else None,
+                "model_kind": _kind(model[0]) if model else None,
             }  # fmt: skip
-        elif answer != "rejected":
-            raise ProjectError(f"an answer is 'approved' or 'rejected', not {answer!r}")
+        elif answer != "no edit":
+            raise ProjectError(f"an answer is 'approved' or 'no edit', not {answer!r}")
         _add(home() / "decisions.jsonl", row)
         write()
         return row
@@ -644,45 +476,44 @@ def _kind(line: str) -> str:
     return next((part for part in hit.groups() if part), "other") if hit else "other"
 
 
-def _checked(project: Project, said: Said, edits: list[Op]) -> list[str]:
-    """The lines of an answer that the model could give: what the code would refuse is not taught."""
-    if not said.tracks and not _tempo(said):
-        raise ProjectError("the words name no track of this song")
-    if edits in ([ASK_AMOUNT], [ASK_MEANING], [CANNOT]) or (len(edits) == 1 and edits[0] in _tempo(said)):
-        return []
-    made = lines_of(project, said, edits) if edits else None
-    if made is None:
-        raise ProjectError("these words do not say that edit: change the words, or pick another one")
-    return made
-
-
-def undo() -> str | None:
-    """Take the last answer back. Answers the example's id, or None when there is none."""
+def undo() -> Row | None:
+    """Take the last answer back. Answers it, or None when there is none."""
     with _LOCK:
-        decisions = _lines(home() / "decisions.jsonl")
-        kept = list(_standing(decisions))
+        kept = _standing(_lines(home() / "decisions.jsonl"))
         if not kept:
             return None
-        _add(
-            home() / "decisions.jsonl", {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "answer": "undone", "id": kept[-1]}
-        )
+        ident = list(kept)[-1]
+        _add(home() / "decisions.jsonl", {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "answer": "undone", "id": ident})
         write()
-        return kept[-1]
+        return kept[ident]
+
+
+def _pairs(decision: Row) -> list[Row]:
+    """What an approved answer teaches. One from when an example was a sentence is a pair itself."""
+    if "pairs" in decision:
+        return list(decision["pairs"])
+    return [{"text": decision["words"], "names": decision["names"], "messages": decision["messages"],
+             "do": decision["edits"][0]["do"], "whose": decision["whose"]}]  # fmt: skip
 
 
 def write() -> dict[str, int]:
     """The files that a training and a test read, made anew from the answers. An order that is worded like one of the
     test is not trained on, whatever session it is from."""
     good = [d for d in _standing(_lines(home() / "decisions.jsonl")).values() if d["answer"] == "approved"]
-    tested = [d for d in good if d["held_out"]]
-    asked = {(frozenset(wording(d["words"], d["names"])), d["edits"][0]["do"]) for d in tested}
-    learnt = [
-        d for d in good
-        if not d["held_out"] and (frozenset(wording(d["words"], d["names"])), d["edits"][0]["do"]) not in asked
-    ]  # fmt: skip
-    files = {"train": learnt} | {f"test_{whose}": [d for d in tested if d["whose"] == whose] for whose in WHOSE}
+
+    def pairs(held_out: bool) -> list[Row]:
+        found = (pair for d in good if d["held_out"] == held_out for pair in _pairs(d))
+        return list({json.dumps(pair["messages"][:2]): pair for pair in found}.values())  # the newest answer counts
+
+    def worded_like(pair: Row) -> tuple[Any, ...]:
+        return frozenset(wording(pair["text"], pair["names"])), pair["do"]
+
+    tested = pairs(True)
+    asked = {worded_like(pair) for pair in tested}
+    files = {"train": [pair for pair in pairs(False) if worded_like(pair) not in asked]}
+    files |= {f"test_{whose}": [pair for pair in tested if pair["whose"] == whose] for whose in WHOSE}
     for name, rows in files.items():
-        _put(home() / f"{name}.jsonl", ({"messages": d["messages"]} for d in rows))
+        _put(home() / f"{name}.jsonl", ({"messages": pair["messages"]} for pair in rows))
     return {name: len(rows) for name, rows in files.items()}
 
 
@@ -695,8 +526,28 @@ def progress() -> Row:
         if d["picked"] == "random" and d.get("model_right") is not None:
             kind = d["model_kind"]
             row[kind] = row.get(kind, 0) + 1 if d["model_right"] else 0
-    return {"approved": sum(d["answer"] == "approved" for d in standing), "rejected": sum(d["answer"] == "rejected" for d in standing),
-            **counts, "left_out": _HELD["left"], "unclear": _HELD["unclear"], "trouble": next(iter(_TROUBLE), ""), "enough": ENOUGH, "in_a_row": row, "bar": IN_A_ROW}  # fmt: skip
+    good = [d for d in standing if d["answer"] == "approved"]
+    return {"approved": len(good), "no_edit": len(standing) - len(good), "kept": sum(not _pairs(d) for d in good),
+            **counts, "left_out": _HELD["left"], "trouble": next(iter(_TROUBLE), ""), "enough": ENOUGH, "in_a_row": row, "bar": IN_A_ROW}  # fmt: skip
+
+
+def shape() -> dict[str, int]:
+    """Numbers about the waiting messages, and nothing of their words: how many ask for more than one edit, and of how
+    many the page offers every edit."""
+    out = dict.fromkeys(
+        ("waiting", "ask for one", "of these in full", "ask for more", "of those in full", "in part", "nothing read"), 0
+    )
+    for item in queue():
+        got = shown(item)
+        many = max(len(item["pieces"]), len(got["edits"]), len(item["agent"])) > 1
+        full = bool(got["edits"]) and not got["missing"]
+        out["waiting"] += 1
+        out["ask for more" if many else "ask for one"] += 1
+        if full:
+            out["of those in full" if many else "of these in full"] += 1
+        else:
+            out["in part" if got["edits"] else "nothing read"] += 1
+    return out
 
 
 # ---- the model's own answer, where it was not asked at the time --------------------------------------------------------
@@ -731,10 +582,14 @@ def ask_the_model() -> int:
         for item in queue():
             if item["id"] in done or (item["model"] and item.get("model_name") == name):
                 continue
-            try:
-                out: Row = {"lines": say.understood(song_of(item["mix"]), item["words"], model, first)}
-            except (Unclear, CannotYet) as no:
-                out = {"said": str(no)}
+            out, lines = Row(), list[str]()
+            for piece in item["pieces"]:  # it reads one sentence at a time
+                try:
+                    lines += say.understood(song_of(item["mix"]), piece["text"], model, first)
+                except (Unclear, CannotYet) as no:
+                    out.setdefault("said", str(no))
+            if lines:
+                out["lines"] = lines
             _add(home() / "answers.jsonl", {"id": item["id"], "model": name, **out})
             n += 1
         return n

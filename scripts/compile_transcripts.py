@@ -30,7 +30,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import time
 from collections import Counter
 from collections.abc import Iterable, Iterator
@@ -171,20 +170,21 @@ def of_call(name: str, args: Any) -> tuple[list[Record], str | None, bool]:
 
 def used(name: str, args: Any) -> list[str]:
     """What a call ran: the tool's name, or the programs of a shell command. Nothing else, because the rest of a command
-    can hold somebody's words, and so can a line that was read wrong. So only a program that is known, or is there."""
+    can hold somebody's words, and so can a line that was read wrong. So only the programs in KNOWN go by name."""
     args = args if isinstance(args, dict) else {}
     command = args.get("command") or args.get("CommandLine") or args.get("cmd")
     if not isinstance(command, str):
-        return [name if re.fullmatch(r"[\w:.-]{1,60}", name) else "a tool"]
+        return [name if re.fullmatch(r"[A-Za-z][A-Za-z_]{1,40}", name) else "a tool"]
     out = []
     for words in commands(command.split("<<", 1)[0]):
         own = _program(words)[:1]
         if own and own[0] not in LOOKS and re.fullmatch(r"[a-z][\w.-]*", own[0]):
-            out.append(own[0] if own[0] in KNOWN or shutil.which(own[0]) else "something else")
+            out.append(own[0] if own[0] in KNOWN else "something else")
     return out
 
 
-KNOWN = {"zpkt", "hands", "ears", "python", "python3", "uv", "node", "npx", "make"}
+KNOWN = {"zpkt", "hands", "ears", "python", "python3", "uv", "node", "npx", "make", "bash", "zsh", "sh", "curl",
+         "ffmpeg", "sox", "open", "osascript", "tailscale", "pytest", "ruff", "pip", "npm", "gh", "launchctl"}  # fmt: skip
 LOOKS = {"cd", "ls", "cat", "echo", "head", "tail", "grep", "rg", "sed", "wc", "sleep", "find", "git", "export", "done",
          "for", "do", "if", "then", "fi", "true", "jq", "sort", "mkdir", "pwd", "which", "test"}  # fmt: skip
 

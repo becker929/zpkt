@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from scripts.score_plain_edits import ASKS, made_up
 
-from zpkt.daw import examples, runs, say, say_daw, words
+from zpkt.daw import examples, orders, runs, say, say_daw, words
 from zpkt.daw.model import Project, ProjectError
 
 GIVEN = json.loads(ASKS.read_text())
@@ -31,7 +31,7 @@ def log(song: Project) -> Callable[..., None]:
     def write(prompt: str, did: str = "", model: str | None = None, day: int = 1, **more: Any) -> None:
         option: Row = {"prompt": prompt, **({"lines": [model]} if model else {"said": "by how much?"})}
         row = {"t": f"2026-12-{day:02}T10:00:00-0800", "by": "cli", "command": "set", "prompts": [prompt],
-               "did": [[did]] if did else [], "project": f"song{day}", "folder": f"/songs/{day}", "edits_before": list(held.setdefault(day, [])),
+               "did": [did.split("; ")] if did else [], "project": f"song{day}", "folder": f"/songs/{day}", "edits_before": list(held.setdefault(day, [])),
                "mix": mix, "model": "small.gguf", "form": "zpkt daw", "worked": True, "kept": True, "options": [option], **more}  # fmt: skip
         held[day] += [did] * bool(did)
         file = runs.home() / "shadow.jsonl"
@@ -61,64 +61,64 @@ def side(session: str) -> int:
     return examples._hash("side", "shadow", session) % examples.HOLD_OUT
 
 
+def offered(row: Row) -> list[str]:
+    return [one["plain"] for one in row["edits"]]
+
+
+def approve(item: Row, edits: list[Row] | None = None, text: str = "") -> Row:
+    """What a tap on Approve sends: the list as it is offered, unless other edits are given."""
+    given = [one["edit"] for one in examples.shown(item)["edits"]] if edits is None else edits
+    return examples.decide(item["id"], "approved", given, text)
+
+
 def messages(name: str) -> list[list[Row]]:
     return [json.loads(line)["messages"] for line in (examples.home() / f"{name}.jsonl").read_text().splitlines()]
 
 
-# ---- what words can mean
-
-
-def test_the_right_edit_is_among_the_readings_of_nearly_every_order(song: Project) -> None:
-    """So that a correction is a tap. The asks are the ones that `zpkt daw say` is scored on."""
-    twin = examples.song_of(say.mix_of(song))
-    first = there = 0
-    rows = [a for a in [*GIVEN["asks"], *GIVEN["unseen"]] if isinstance(a["want"], list)]
-    for ask in rows:
-        said = words.read(twin, ask["say"])
-        hits = [examples.same(twin, one["lines"], ask["want"]) for one in examples.readings(twin, said)]
-        there += any(hits)
-        first += bool(hits and hits[0])
-    assert there >= 110 and first >= 105, (there, first, len(rows))
+# ---- what the page offers
 
 
 @pytest.mark.parametrize(
     ("asked", "plain"),
     [
-        ("drop the hats 3 dB in bars 17 to 24", "Hats 3 dB quieter in bars 17 to 24"),
-        ("set the kick to -7 dB", "Kick level at -7 dB"),
-        ("pan the ride 20% left", "Ride panned 20% left"),
-        ("hats and clap 2 dB up", "Hats and Clap 2 dB louder"),
-        ("high-pass the pad at 200 Hz", "Pad high-pass at 200 Hz"),
-        ("mute the hats in bar 9", "Hats muted in bar 9"),
-        ("fade the riser out over bars 9 to 16", "Fade Riser out in bars 9 to 16"),
-        ("copy the clap in bars 9 to 16 to bar 25", "Clap copied in bars 9 to 16 to bar 25"),
-        ("set the tempo to 128 BPM", "Tempo to 128 BPM"),
-        ("make the hats quieter", "Ask by how much"),
+        ("drop the hats 3 dB in bars 17 to 24", ["Hats 3 dB quieter in bars 17 to 24"]),
+        ("hats and clap 2 dB up", ["Hats 2 dB louder", "Clap 2 dB louder"]),
+        ("set the tempo to 128 BPM", ["Tempo to 128 BPM"]),
+        ("make the hats quieter", ["zpkt should ask by how much"]),
+        (
+            "Love this. Drop the hats 3 dB and mute the clap in bars 9 to 16.\nThen pan the ride 20% left!",
+            ["Hats 3 dB quieter", "Clap muted in bars 9 to 16", "Ride panned 20% left"],
+        ),
     ],
 )
-def test_the_likeliest_edit_is_offered_first_in_plain_words(log: Callable[..., None], asked: str, plain: str) -> None:
+def test_every_edit_that_an_order_needs_is_offered(log: Callable[..., None], asked: str, plain: list[str]) -> None:
     log(asked, day=day(held_out=False))
-    (item,) = examples.queue()
-    row = examples.shown(item)
-    assert row["choices"][row["first"]]["plain"] == plain
-    assert {"Ask by how much", "Ask what is meant", "Say that zpkt daw can't do this"} <= {
-        c["plain"] for c in row["choices"]
-    }
+    row = examples.shown(examples.queue()[0])
+    assert offered(row) == plain and row["missing"] == [] and row["asked"] == asked
+
+
+def test_an_offer_that_covers_a_part_says_what_it_leaves_out(log: Callable[..., None]) -> None:
+    log("drop the hats 3 dB and make the clap brighter", day=day(held_out=False))
+    row = examples.shown(examples.queue()[0])
+    assert offered(row) == ["Hats 3 dB quieter"]
+    assert row["missing"] == [{"text": "make the clap brighter", "why": "by how much?"}]
+    assert examples.shape()["in part"] == examples.shape()["ask for more"] == 1
 
 
 def test_the_agents_edit_is_offered_when_the_words_can_mean_it(log: Callable[..., None], song: Project) -> None:
     """Its line has the new level: 3 dB under the old one."""
     log("hats 3 dB", did="Hats.volume=-7.5dB", model="Hats.volume=-3dB", day=day(held_out=False))
     row = examples.shown(examples.queue()[0])
-    assert (row["from"], row["choices"][row["first"]]["plain"]) == ("agent", "Hats 3 dB quieter")
-    assert row["agent"] == ["Hats 3 dB quieter"] and row["model"] == ["Hats level from -4.5 to -3 dB"]
+    assert (row["from"], offered(row)) == ("agent", ["Hats 3 dB quieter"])
+    assert [r["plain"] for r in row["model"]] == ["Hats level at -3 dB"]
 
 
-def test_an_edit_that_the_words_do_not_say_is_still_told_in_plain_words(log: Callable[..., None]) -> None:
-    log("make the hats quieter", did="Hats.volume=-9dB", model="Hats.pan=-0.3", day=day(held_out=False))
+def test_all_that_the_agent_did_is_offered_when_the_words_have_no_amount(log: Callable[..., None]) -> None:
+    did = "Hats.volume=-9dB; Clap/+device eq hp=200"
+    log("make the hats quieter and the clap thinner", did=did, model="Hats.pan=-0.3", day=day(held_out=False))
     row = examples.shown(examples.queue()[0])
-    assert row["agent"] == ["Hats level from -4.5 to -9 dB"] and row["model"] == ["Hats panned 0.3 left"]
-    assert row["choices"][row["first"]]["plain"] == "Ask by how much"
+    assert (row["from"], offered(row)) == ("agent", ["Hats level at -9 dB", "Clap high-pass at 200 Hz"])
+    assert [r["plain"] for r in row["model"]] == ["Hats panned 0.3 left"]
 
 
 # ---- which comes first
@@ -130,7 +130,8 @@ def test_what_teaches_most_comes_first(log: Callable[..., None]) -> None:
     log("make the pad 2 dB softer", did="Pad.volume=-12dB", day=d)
     log("drop the hats 3 dB", did="Hats.volume=-7.5dB", model="Hats.volume=-1.5dB", day=d)
     log("make it warmer", day=d)  # names no track: the code asks, and the model never reads it
-    assert [item["why"] for item in examples.queue()] == ["differ", "gap", "agree"]
+    log("mute the hats in the break", day=d)
+    assert [item["why"] for item in examples.queue()] == ["differ", "gap", "agree", "unread"]
     assert examples.progress()["left_out"] == 1
 
 
@@ -150,8 +151,7 @@ def test_a_held_out_session_comes_up_at_random_and_is_never_trained_on(log: Call
     why = [item["why"] for item in examples.queue()]
     assert why.index("random") == examples.AT_RANDOM - 1 and why.count("random") == 1
     test = examples.queue()[examples.AT_RANDOM - 1]
-    row = examples.shown(test)
-    examples.decide(test["id"], "approved", row["choices"][row["first"]]["edits"])
+    approve(test)
     assert messages("train") == [] and len(messages("test_agents")) == 1 and messages("test_yours") == []
     assert examples.progress()["in_a_row"] == {"volume": 1}
 
@@ -160,17 +160,86 @@ def test_what_is_worded_like_a_test_is_not_trained_on(log: Callable[..., None]) 
     log("drop the hats 3 dB", did="Hats.volume=-7.5dB", day=day(held_out=False))
     log("drop the clap 2 dB", did="Clap.volume=-10dB", day=day(held_out=True))
     for item in examples.queue():
-        row = examples.shown(item)
-        examples.decide(item["id"], "approved", row["choices"][row["first"]]["edits"])
+        approve(item)
     assert messages("train") == [] and len(messages("test_agents")) == 1
 
 
-def test_an_order_that_cannot_be_read_is_set_aside_and_counted(log: Callable[..., None]) -> None:
-    log("drop the hats 3 dB in the break", day=day(held_out=False))
-    log("drop the ride 3 dB in the break", day=day(held_out=True))
-    log("drop the clap 3 dB", day=day(held_out=False))
-    assert [item["words"] for item in examples.queue()] == ["drop the clap 3 dB"]
-    assert examples.progress()["unclear"] == 2
+# ---- in the person's own words
+
+
+def test_an_order_that_cannot_be_read_can_still_be_answered(log: Callable[..., None]) -> None:
+    log("mute the hats in the break", day=day(held_out=False))
+    (item,) = examples.queue()
+    row = examples.shown(item)
+    assert row["edits"] == [] and "in the break" in row["missing"][0]["why"]
+    text = "hats out in bars 33 to 40, and the clap 2 dB down"
+    read = examples.written(item["id"], text)
+    assert [one["plain"] for one in read] == ["Hats muted in bars 33 to 40", "Clap 2 dB quieter"]
+    approve(item, [one["edit"] for one in read], text)
+    said = [row[1]["content"] for row in messages("train")]  # the order itself says no bars, so it teaches nothing
+    assert said == ["Hats out in bars 33 to 40", "the Clap 2 dB down"]
+
+
+def test_an_answer_that_nobody_can_read_is_kept_and_holds_nobody_up(log: Callable[..., None]) -> None:
+    log("make the hats groove", day=day(held_out=False), model="Hats.pan=-0.3")
+    log("lower the hats", day=day(held_out=False))
+    item = next(i for i in examples.queue() if i["words"] == "lower the hats")
+    read = examples.written(item["id"], "more swing on every second hat")
+    assert [one["edit"] for one in read] == [{"do": "other", "text": "more swing on every second hat"}]
+    row = approve(item, [one["edit"] for one in read], "more swing on every second hat")
+    assert row["written"] == "more swing on every second hat" and row["pairs"] == [] and row["model_right"] is None
+    assert messages("train") == [] and examples.progress()["kept"] == 1
+    assert item["id"] not in [i["id"] for i in examples.queue()]
+
+
+def test_a_new_line_ends_a_sentence_in_an_answer(log: Callable[..., None]) -> None:
+    log("fix the hats", day=day(held_out=False))
+    (item,) = examples.queue()
+    text = "hats 3 dB down in bars 9 to 16\n\nmute the clap  in bars 17 to 24"
+    read = examples.written(item["id"], text)
+    assert [one["plain"] for one in read] == ["Hats 3 dB quieter in bars 9 to 16", "Clap muted in bars 17 to 24"]
+    assert len(approve(item, [one["edit"] for one in read], text)["pairs"]) == 2
+
+
+def test_an_answer_may_leave_the_track_to_the_order(log: Callable[..., None]) -> None:
+    log("make the hats quieter", day=day(held_out=False))
+    (item,) = examples.queue()
+    assert [one["plain"] for one in examples.written(item["id"], "3 dB down")] == ["Hats 3 dB quieter"]
+
+
+@pytest.mark.parametrize(
+    ("edit", "plain"),
+    [
+        ({"do": "level", "track": "Hats", "by": -2.0, "bars": [9, 16]}, "Hats 2 dB quieter in bars 9 to 16"),
+        ({"do": "pan", "track": "Hats", "side": "left", "far": 20, "unit": "%"}, "Hats panned 20% left"),
+        ({"do": "copy", "track": "Clap", "bars": [9, 16], "goal": 25}, "Clap copied in bars 9 to 16 to bar 25"),
+        ({"do": "eq", "track": "Pad", "band": "bell", "hz": 300, "db": -3}, "Pad EQ at 300 Hz, -3 dB"),
+    ],
+)
+def test_an_edit_can_be_put_together_by_hand(log: Callable[..., None], edit: Row, plain: str) -> None:
+    log("fix the hats, the clap and the pad: too loud", day=day(held_out=False))
+    ident = examples.queue()[0]["id"]
+    assert [one["plain"] for one in examples.worded(ident, edit)] == [plain]
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        "all", {"do": "burn"}, {"do": "level", "track": "Hats"}, {"do": "level", "track": "Nobody", "by": 1},
+        {"do": "level", "track": "Hats", "by": True}, {"do": "level", "track": "Hats", "by": float("nan")},
+        {"do": "cut", "track": "Hats"}, {"do": "mute", "track": "Hats", "bars": [9, 8]},
+        {"do": "mute", "track": "Hats", "bars": [90, 900]}, {"do": "mute", "track": "Hats", "why": "x"},
+        {"do": "eq", "track": "Hats", "band": "bell", "hz": 300}, {"do": "other", "text": " "},
+    ],
+)  # fmt: skip
+def test_an_edit_that_is_not_complete_is_refused_in_words(log: Callable[..., None], edit: Any) -> None:
+    log("drop the hats 3 dB", day=day(held_out=False))
+    (item,) = examples.queue()
+    with pytest.raises(ProjectError):
+        examples.worded(item["id"], edit)
+    with pytest.raises(ProjectError):
+        approve(item, [edit])
+    assert len(examples.queue()) == 1
 
 
 # ---- the answers
@@ -179,7 +248,7 @@ def test_an_order_that_cannot_be_read_is_set_aside_and_counted(log: Callable[...
 def test_an_approved_example_is_what_the_model_reads_and_should_say(log: Callable[..., None], song: Project) -> None:
     log("drop the hats 3 dB in bars 17 to 24", day=day(held_out=False))
     (item,) = examples.queue()
-    examples.decide(item["id"], "approved", [{"do": "level", "track": "Hats", "by": -3}])
+    approve(item)
     assert examples.queue() == []
     (example,) = messages("train")
     said = words.read(song, "drop the hats 3 dB in bars 17 to 24")
@@ -191,57 +260,91 @@ def test_an_approved_example_is_what_the_model_reads_and_should_say(log: Callabl
         assert stat.S_IMODE((examples.home() / f"{name}.jsonl").stat().st_mode) == 0o600
 
 
+def test_each_piece_of_a_message_is_an_example_of_its_own(log: Callable[..., None]) -> None:
+    """The model reads one sentence with one place in it."""
+    log("drop the hats 3 dB in bars 17 to 24 and mute the clap in bars 9 to 16", day=day(held_out=False))
+    (item,) = examples.queue()
+    row = approve(item)
+    assert [orders.plain(edit) for edit in row["edits"]] == [
+        "Hats 3 dB quieter in bars 17 to 24", "Clap muted in bars 9 to 16",
+    ]  # fmt: skip
+    assert [m[2]["content"] for m in messages("train")] == [
+        '{"edits":[{"do":"level","track":"Hats","by":-3}]}', '{"edits":[{"do":"mute","track":"Clap"}]}',
+    ]  # fmt: skip
+
+
+def test_words_that_say_less_than_the_right_edits_are_not_taught(log: Callable[..., None]) -> None:
+    log("drop the hats 3 dB, and mute the clap", day=day(held_out=False))
+    (item,) = examples.queue()
+    hats = {"do": "level", "track": "Hats", "by": -3}
+    more: list[Row] = [hats, {"do": "eq", "track": "Hats", "band": "hp", "hz": 300}, {"do": "mute", "track": "Clap"}]
+    row = approve(item, more)
+    assert [pair["text"] for pair in row["pairs"]] == ["mute the clap"] and row["edits"] == more
+
+
 def test_undo_takes_back_one_answer_at_a_time_and_nothing_is_erased(log: Callable[..., None]) -> None:
     d = day(held_out=False)
     log("drop the hats 3 dB", day=d)
     log("raise the clap 2 dB", day=d)
     one, other = examples.queue()
-    examples.decide(one["id"], "approved", [{"do": "ask", "for": "meaning"}])
-    examples.decide(other["id"], "rejected")
-    assert examples.undo() == other["id"] and len(messages("train")) == 1
-    assert examples.undo() == one["id"] and messages("train") == []
+    approve(one, [orders.ASK_MEANING], "it should ask")
+    examples.decide(other["id"], "no edit")
+    assert (examples.undo() or {})["id"] == other["id"] and len(messages("train")) == 1
+    back = examples.undo() or {}
+    assert back["id"] == one["id"] and messages("train") == []
+    row = examples.shown(one, back)
+    assert row["written"] == "it should ask" and offered(row) == ["zpkt should ask what is meant"]
     assert examples.undo() is None and len(examples.queue()) == 2
     assert len((examples.home() / "decisions.jsonl").read_text().splitlines()) == 4
-
-
-def test_corrected_words_are_what_is_taught(log: Callable[..., None]) -> None:
-    log("hats a bit down", day=day(held_out=False))
-    (item,) = examples.queue()
-    assert examples.shown(item, "hats down 2 dB")["choices"][0]["plain"] == "Hats 2 dB quieter"
-    row = examples.decide(item["id"], "approved", [{"do": "level", "track": "Hats", "by": -2}], "hats down 2 dB")
-    assert row["fixed"] and row["asked"] == "hats a bit down"
-    assert messages("train")[0][1]["content"] == "Hats down 2 dB"
-
-
-@pytest.mark.parametrize(
-    "edits",
-    [[], [{"do": "level", "track": "Hats", "by": -5}], [{"do": "level", "track": "Kick", "by": -3}], [{"do": "burn"}]],
-)
-def test_an_edit_that_the_words_do_not_say_is_not_taught(log: Callable[..., None], edits: list[Row]) -> None:
-    log("drop the hats 3 dB", day=day(held_out=False))
-    (item,) = examples.queue()
-    with pytest.raises(ProjectError):
-        examples.decide(item["id"], "approved", edits)
-    assert len(examples.queue()) == 1
 
 
 def test_an_answer_counts_once(log: Callable[..., None]) -> None:
     log("drop the hats 3 dB", day=day(held_out=False))
     (item,) = examples.queue()
-    examples.decide(item["id"], "rejected")
+    examples.decide(item["id"], "no edit")
     with pytest.raises(ProjectError, match="an answer already"):
-        examples.decide(item["id"], "rejected")
+        examples.decide(item["id"], "no edit")
+
+
+def test_answers_from_when_an_example_was_one_sentence_still_count() -> None:
+    """Those had their messages in the answer itself, and their edits left the bars to the sentence."""
+    typed("Drop the hats 3 dB in bars 9 to 16. Mute the clap.")
+    typed("Raise the ride 2 dB!", session="s2")
+    first, second, third = "Drop the hats 3 dB in bars 9 to 16.", "Mute the clap.", "Raise the ride 2 dB!"
+
+    def answer(text: str, **more: Any) -> Row:
+        return {"id": examples._ident("transcript", text, ""), "whose": "yours", "held_out": False, "picked": "alone",
+                "words": text, "names": ["Hats"], **more}  # fmt: skip
+
+    taught = [
+        {"role": "system", "content": "x"},
+        {"role": "user", "content": first},
+        {"role": "assistant", "content": "y"},
+    ]
+    examples._add(
+        examples.home() / "decisions.jsonl",
+        answer(first, answer="approved", messages=taught, edits=[{"do": "level", "track": "Hats", "by": -3}]),
+    )
+    examples._add(examples.home() / "decisions.jsonl", answer(third, answer="rejected"))
+    assert examples.write()["train"] == 1 and messages("train") == [taught]
+    (item,) = examples.queue()
+    assert offered(examples.shown(item)) == ["Hats 3 dB quieter in bars 9 to 16", "Clap muted"]
+    examples._add(examples.home() / "decisions.jsonl", answer(second, answer="rejected"))
+    assert examples.queue() == []
 
 
 # ---- what a person typed
 
 
-def test_a_message_gives_an_example_for_each_order_in_it() -> None:
+def test_a_message_is_one_example_and_talk_is_passed_over() -> None:
     typed("I like this. Drop the hats 3 dB. The clap needs a bit less reverb!", song="nowhere")
-    items = examples.items()
-    assert [i["words"] for i in items] == ["Drop the hats 3 dB.", "The clap needs a bit less reverb!"]
-    assert all(i["whose"] == "yours" and i["session"] == "s1" for i in items)
-    assert "SONG:" in say_daw.messages(words.read(examples.song_of(items[1]["mix"]), items[1]["words"]))[0]["content"]
+    typed("Raise the hats limit in the CLI, and fix hats.py.", session="s2")
+    (item,) = examples.items()
+    assert item["whose"] == "yours" and item["session"] == "s1"
+    row = examples.shown(item)
+    assert row["marks"] == ["Drop the hats 3 dB.", "The clap needs a bit less reverb!"]
+    assert offered(row) == ["Hats 3 dB quieter"] and [m["text"] for m in row["missing"]] == row["marks"][1:]
+    assert examples.progress()["left_out"] == 1
 
 
 def test_an_edit_in_live_is_shown_and_not_taken_for_an_answer() -> None:
@@ -254,7 +357,7 @@ def test_an_edit_on_a_song_that_is_gone_is_not_measured_against_a_stand_in() -> 
     """The stand-in's hats are at -6 dB, so "-9 dB" would look like the 3 dB of the words. Nobody knows."""
     typed("drop the hats 3 dB", edits=[{"way": "zpkt daw", "did": ["Hats.volume=-9dB"]}])
     row = examples.shown(examples.items()[0])
-    assert row["agent"] == ["Hats level to -9 dB"] and row["from"] == "words"
+    assert [r["plain"] for r in row["agent"]] == ["Hats level at -9 dB"] and row["from"] == "words"
 
 
 def test_the_model_is_asked_what_it_was_not_asked_then(monkeypatch: pytest.MonkeyPatch) -> None:
