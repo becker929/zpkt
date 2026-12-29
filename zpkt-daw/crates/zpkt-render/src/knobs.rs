@@ -191,16 +191,17 @@ fn told(talk: &Talk, name: &str, read: &Knobs, some: &[&Knob]) {
     }
 }
 
-/// Which plug-ins of all songs say what their knobs are: each once, with one of its states. Nothing of a song is named.
+/// Which plug-ins of all songs, stand-ins too, say what their knobs are: each once, with one of its states. Nothing of a song is named.
 fn every(rig: &Rig, args: &Args, talk: &Talk) -> i32 {
     let mut seen = BTreeSet::new();
     let mut found: Vec<(String, Value, PathBuf)> = Vec::new();
     for name in runs::projects(rig).into_keys() {
         let Ok(project) = runs::find(rig, &name) else { continue };
-        for device in project.tracks().iter().flat_map(knobs::plugins) {
-            let name = plan::key(device);
+        // A stand-in is as much of the song as a plug-in of its own. One that cannot be looked up is no reason to stop.
+        for one in project.tracks().iter().flat_map(|track| knobs::heard(&project, track).unwrap_or_default()) {
+            let name = plan::key(&one.device);
             if seen.insert(name.clone()) {
-                found.push((name, device.clone(), project.dir.join("blobs")));
+                found.push((name, one.device, project.dir.join("blobs")));
             }
         }
     }

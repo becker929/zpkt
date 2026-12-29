@@ -206,14 +206,6 @@ pub fn heard(project: &Project, track: &Value) -> Result<Vec<Heard>> {
     Ok(out)
 }
 
-/// A track's plug-ins, also those on the pads of its Drum Racks.
-pub fn plugins(track: &Value) -> Vec<&Value> {
-    let all = list(track, "devices").iter();
-    all.flat_map(|device| std::iter::once(device).chain(rack_devices(get(device, "rack"))))
-        .filter(|device| is_plugin(device))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -149,6 +149,7 @@ def test_a_stand_in_s_knob_is_turned_by_the_name_of_what_it_stands_in_for(made: 
     assert device["knobs"] == [{"param": 100, "value": 1.0, "name": "Drive", "shows": "100 %", "of": 1000}]
     assert apart(before, song.sound()) > 0.01
     assert "Drive: 100 %" in song.zpkt("knobs", "one", "Bus/Stand")
+    assert [line.split(":")[0] for line in song.zpkt("knobs").splitlines()] == ["Stand (vst3)", "Toy 1.5 (vst3)"]
 
 
 def test_python_reads_the_song_and_does_not_render_it(made: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
