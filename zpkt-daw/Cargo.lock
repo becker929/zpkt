@@ -497,7 +497,15 @@ dependencies = [
  "serde_json",
  "zpkt-base",
  "zpkt-dsp",
+ "zpkt-rubberband",
  "zpkt-soxr",
+]
+
+[[package]]
+name = "zpkt-rubberband"
+version = "0.1.0"
+dependencies = [
+ "cc",
 ]
 
 [[package]]

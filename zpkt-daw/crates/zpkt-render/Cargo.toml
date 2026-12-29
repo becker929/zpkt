@@ -14,7 +14,13 @@ realfft = "3"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 zpkt-base = { path = "../zpkt-base" }
 zpkt-dsp = { path = "../zpkt-dsp" }
+zpkt-rubberband = { path = "../zpkt-rubberband", optional = true }
 zpkt-soxr = { path = "../zpkt-soxr" }
+
+[features]
+default = ["rubber-band"]
+# Stretched clips. Rubber Band is under the GPL, so a program built with it is too.
+rubber-band = ["dep:zpkt-rubberband"]
 
 [lints]
 workspace = true

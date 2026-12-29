@@ -4,9 +4,9 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{PoisonError, RwLock};
 
-use zpkt_base::json::json;
-use zpkt_base::project::{PLUGIN_KINDS, get, id, list, number, text, truthy, yes};
-use zpkt_base::{Project, Value};
+use crate::json::json;
+use crate::project::{PLUGIN_KINDS, get, id, list, number, text, truthy, yes};
+use crate::{Project, Value};
 
 pub const MIN_GAIN: f64 = 0.000317; // the bottom of a fader or a send in Live (-70 dB, shown as -inf): it is silence
 
@@ -143,7 +143,7 @@ pub fn whole(track: &Value) -> Vec<&str> {
     flagged(track, &WHOLE_FLAGS)
 }
 
-pub(crate) fn flagged<'a>(track: &'a Value, with: &[&str]) -> Vec<&'a str> {
+pub fn flagged<'a>(track: &'a Value, with: &[&str]) -> Vec<&'a str> {
     let flags = list(track, "flags").iter().filter_map(Value::as_str);
     flags.filter(|flag| with.iter().any(|start| flag.starts_with(start))).collect()
 }

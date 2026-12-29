@@ -43,7 +43,9 @@ def clips(here: np.random.Generator, files: list[tuple[Path, float]], tempo: flo
         length = float(here.choice([0.02, 0.25, 0.5, 1.0, 2.0, 4.0, 1.37]))
         file, seconds = files[here.integers(len(files))]
         from_s = float(here.uniform(0, seconds * 0.6)) if here.random() < 0.6 else 0.0
-        kind = here.choice(["plain", "pitched", "warped", "looped", "sliced"], p=[0.6, 0.1, 0.1, 0.1, 0.1])
+        kind = here.choice(
+            ["plain", "pitched", "warped", "looped", "sliced", "stretched"], p=[0.6, 0.08, 0.08, 0.08, 0.08, 0.08]
+        )
         clip: dict[str, Any] = {
             "kind": "audio", "name": file.stem, "file": str(file), "start": beat, "end": beat + length, "warped": False,
             "mode": 0, "from_s": from_s, "to_s": min(seconds, from_s + length * 60 / tempo),
@@ -60,11 +62,13 @@ def clips(here: np.random.Generator, files: list[tuple[Path, float]], tempo: flo
         if kind == "pitched":
             clip["pitch"] = float(here.integers(-12, 13))
         elif kind != "plain":
-            bpm = tempo if kind != "sliced" else tempo * float(here.uniform(0.8, 1.25))
+            bpm = tempo if kind not in ("sliced", "stretched") else tempo * float(here.uniform(0.8, 1.25))
             turn = float(here.choice([0.5, 1.0, 1.5]))
             clip |= {"warped": True, "bpm": bpm, "from_s": 0.0, "to_s": turn if kind == "looped" else length,
                      "loop": bool(kind == "looped"), "rel": 0.25 if kind == "looped" else 0.0,
-                     "at_s": float(here.uniform(0, 0.1)), "stretch": bool(kind == "sliced")}  # fmt: skip
+                     "at_s": float(here.uniform(0, 0.1)), "stretch": kind in ("sliced", "stretched"),
+                     "mode": 0 if kind == "sliced" else 4,
+                     "pitch": float(here.integers(-5, 6)) if kind == "stretched" else 0.0}  # fmt: skip
         out.append(clip)
         beat += length
     return out
@@ -152,7 +156,9 @@ def song(folder: Path, seed: int, tracks: int = 6) -> Project:
         rows.append(row)
     rows.append(track(here, project, 20, "Bus", "audio", sends=[0.0, 0.3], devices=devices(here, project, [1, 2])))
     rows.append(track(here, project, 21, "Drums", "group", sends=[0.2, 0.0], devices=devices(here, project, [1])))
-    rows.append(track(here, project, 30, "Room", "return", pre=bool(here.random() < 0.5), devices=devices(here, project, [])))
+    rows.append(
+        track(here, project, 30, "Room", "return", pre=bool(here.random() < 0.5), devices=devices(here, project, []))
+    )
     rows.append(track(here, project, 31, "Dirt", "return", pre=False, out=str(here.choice(["main", "track:20"])),
                       devices=devices(here, project, [])))  # fmt: skip
     rows.append(track(here, project, MAIN_ID, "Main", "main", devices=devices(here, project, [])))

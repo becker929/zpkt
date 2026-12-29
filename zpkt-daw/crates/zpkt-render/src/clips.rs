@@ -236,10 +236,26 @@ fn sliced(clip: &Value, at_s: f64, frames: usize, rate: u32, faster: f64) -> Res
     Ok(out)
 }
 
-/// A stretched clip, at its own pitch. This is a stand-in for Live's warping, not a copy of it.
+/// A stretched clip, at its own pitch, by Rubber Band. This is a stand-in for Live's warping, not a copy of it.
+#[cfg(feature = "rubber-band")]
 fn stretched(clip: &Value, at_s: f64, frames: usize, rate: u32, faster: f64) -> Result<Sound> {
-    let _ = (at_s, frames, rate, faster);
-    Err(format!("{}: a clip that is stretched is not played without Python yet", text(clip, "name")).into())
+    let per_s = f64::from(rate);
+    let lead = at_s.min(0.05); // a little of what comes before, so the stretcher has settled where the span begins
+    let need = ((frames as f64 / per_s + 0.05) * faster * per_s).ceil() as usize + (lead * per_s) as usize;
+    let span = file_span(text(clip, "file"), at_s - lead, need, rate, 1.0)?;
+    let mut made = zpkt_rubberband::stretch(&span, rate, faster, number(clip, "pitch"));
+    let skip = round(lead / faster * per_s).max(0) as usize;
+    for side in &mut made {
+        side.drain(..skip.min(side.len()));
+        side.resize(frames, 0.0);
+    }
+    Ok(made)
+}
+
+#[cfg(not(feature = "rubber-band"))]
+fn stretched(clip: &Value, _at_s: f64, _frames: usize, _rate: u32, _faster: f64) -> Result<Sound> {
+    let name = text(clip, "name");
+    Err(format!("{name}: this zpkt was built without Rubber Band, so it cannot stretch a clip").into())
 }
 
 /// `frames` frames of a clip that is played without being exact to the sample, from the first whole sample at or after

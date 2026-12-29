@@ -3,7 +3,7 @@
 pub mod clips;
 pub mod lacks;
 pub mod places;
-pub mod plan;
+pub use zpkt_base::plan;
 pub mod render;
 pub mod returns;
 pub mod store;
