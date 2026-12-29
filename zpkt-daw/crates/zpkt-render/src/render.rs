@@ -103,13 +103,32 @@ pub trait Crew: Send + Sync {
     /// The whole render that the chains are of.
     fn know(&self, _jobs: &Jobs, _frames: usize) {}
     /// This chain will run: open its devices as soon as there is room.
-    fn expect(&self, name: &str, devices: &Value, blobs: &Path, rate: u32);
-    /// Run the job, as `host.run_chain` takes it. The answer is what ran, or why it did not.
-    fn run(&self, name: &str, job: Value) -> Receiver<std::result::Result<Value, String>>;
+    fn expect(&self, name: &str, devices: &[Value], blobs: &Path, rate: u32) -> Result<()>;
+    /// Run the job, as `zpkt_host::hosted::run_chain` takes it. The answer is what ran, or why it did not.
+    fn run(&self, name: &str, job: &Value) -> Result<Receiver<Result<Value>>>;
     /// End everything at once, whatever it is doing: every `run` fails.
     fn stop(&self) {}
     /// Send home whoever still waits.
     fn close(&self) {}
+}
+
+/// New processes, one for each chain.
+impl Crew for zpkt_host::crew::Crew {
+    fn expect(&self, name: &str, devices: &[Value], blobs: &Path, rate: u32) -> Result<()> {
+        self.expect(name, devices, blobs, rate)
+    }
+
+    fn run(&self, name: &str, job: &Value) -> Result<Receiver<Result<Value>>> {
+        self.run(name, job)
+    }
+
+    fn stop(&self) {
+        self.stop();
+    }
+
+    fn close(&self) {
+        self.close();
+    }
 }
 
 /// Hires a crew of so many, for a quick render or not.
@@ -131,8 +150,8 @@ pub struct Options {
     /// Take plug-ins that are kept open, and what only they make.
     pub quick: bool,
     pub log: Say,
-    pub hire: Option<Hire>,
-    pub saved: Option<Saved>,
+    pub hire: Hire,
+    pub saved: Saved,
 }
 
 impl Default for Options {
@@ -145,8 +164,8 @@ impl Default for Options {
             whole: true,
             quick: false,
             log: Arc::new(|_| ()),
-            hire: None,
-            saved: None,
+            hire: Arc::new(|size, _quick| Ok(Arc::new(zpkt_host::crew::Crew::new(size)))),
+            saved: Arc::new(zpkt_project::importer::mixer_as_saved),
         }
     }
 }
@@ -708,8 +727,8 @@ impl Render {
 
     /// `whole`, a stem of Live's with the fader and balance that the set has, as it sounds with the project's.
     fn refaded(&self, track: &Value, whole: Option<String>) -> Result<Option<String>> {
-        let (Some(whole), Some(saved)) = (whole.clone(), &self.options.saved) else { return Ok(whole) };
-        let was = saved(&self.project, track)?;
+        let Some(whole) = whole else { return Ok(None) };
+        let was = (self.options.saved)(&self.project, track)?;
         let name = text(track, "name");
         let mut now = [number(track, "volume"), number(track, "pan")];
         let held = [number(&was, "volume"), number(&was, "pan")];
@@ -898,8 +917,7 @@ impl Render {
     fn hire(&self) -> Result<Arc<dyn Crew>> {
         let cores = std::thread::available_parallelism().map_or(4, usize::from);
         let size = if self.options.workers > 0 { self.options.workers } else { cores.saturating_sub(2).max(2) };
-        let hire = self.options.hire.as_ref().ok_or("nobody here can run a plug-in")?;
-        let crew = hire(size, self.options.quick)?;
+        let crew = (self.options.hire)(size, self.options.quick)?;
         crew.know(&lock(&self.shared.jobs), self.frames);
         *lock(&self.shared.crew) = Some(crew.clone());
         Ok(crew)
@@ -937,7 +955,7 @@ impl Render {
         if let Some(crew) = &crew {
             // Every plug-in chain that this run will make opens its plug-ins while the chains before it run.
             for job in todo.iter().filter(|job| job.heavy()) {
-                crew.expect(&job.fp, get(&job.more, "devices"), &project.dir.join("blobs"), self.options.rate);
+                crew.expect(&job.fp, list(&job.more, "devices"), &project.dir.join("blobs"), self.options.rate)?;
             }
         }
         let made = self.make(&mut todo, crew.as_ref(), &mut tally);
@@ -1019,11 +1037,11 @@ impl Render {
                         if self.options.quick {
                             store.mark_near(&job.fp, true); // until it is known how it was made
                         }
-                        let answer = crew.run(&job.fp, self.asks(&job));
+                        let answer = crew.run(&job.fp, &self.asks(&job))?;
                         away += 1;
                         threads.spawn(move || {
                             let found = answer.recv().unwrap_or_else(|_| Err("a plug-in chain's worker died".into()));
-                            let _ = tell.send((job, 0.0, found.map(Some).map_err(Error)));
+                            let _ = tell.send((job, 0.0, found.map(Some)));
                         });
                     } else {
                         working += 1;

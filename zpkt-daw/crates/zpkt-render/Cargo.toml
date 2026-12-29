@@ -14,6 +14,8 @@ realfft = "3"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 zpkt-base = { path = "../zpkt-base" }
 zpkt-dsp = { path = "../zpkt-dsp" }
+zpkt-host = { path = "../zpkt-host" }
+zpkt-project = { path = "../zpkt-project" }
 zpkt-rubberband = { path = "../zpkt-rubberband", optional = true }
 zpkt-soxr = { path = "../zpkt-soxr" }
 

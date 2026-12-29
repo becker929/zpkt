@@ -4,6 +4,7 @@ pub mod clips;
 pub mod lacks;
 pub mod places;
 pub use zpkt_base::plan;
+pub mod rack;
 pub mod render;
 pub mod returns;
 pub mod store;

@@ -9,6 +9,9 @@ use zpkt_render::{Options, Render};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args[0].starts_with("--") {
+        zpkt_host::serve(&args[0], &zpkt_render::rack::open).expect("a line");
+    }
     let project = Project::load(&args[0]).expect("a project");
     let rig = Rig::now().expect("a rig");
     let beat = |text: &str| text.parse::<f64>().expect("a beat");
