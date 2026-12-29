@@ -61,6 +61,8 @@ pub struct KeptPlugin {
     sure: AtomicBool,
     exact: AtomicBool,
     holds: AtomicUsize,
+    /// The fingerprint of the job it last played: whose song it holds.
+    song: Mutex<String>,
     inner: Mutex<Inner>,
 }
 
@@ -92,6 +94,7 @@ impl KeptPlugin {
             sure: AtomicBool::new(false),
             exact: AtomicBool::new(false),
             holds: AtomicUsize::new(0),
+            song: Mutex::default(),
             inner: Mutex::new(Inner {
                 line,
                 names: Vec::new(),
@@ -141,6 +144,15 @@ impl KeptPlugin {
     /// Bytes of sound: the song as it goes in and as it comes out.
     pub fn holds(&self) -> usize {
         self.holds.load(Relaxed)
+    }
+
+    /// Whose song it holds, as who had it play said (`plays`).
+    pub fn song(&self) -> String {
+        locked(&self.song).clone()
+    }
+
+    pub fn plays(&self, fp: &str) {
+        fp.clone_into(&mut locked(&self.song));
     }
 
     /// Is `wait` over at once?
