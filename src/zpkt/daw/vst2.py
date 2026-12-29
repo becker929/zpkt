@@ -17,7 +17,19 @@ import sys
 import time
 from bisect import bisect_left
 from collections.abc import Sequence
-from ctypes import CFUNCTYPE, POINTER, Structure, c_char, c_char_p, c_double, c_float, c_int32, c_ssize_t, c_void_p
+from ctypes import (
+    CFUNCTYPE,
+    POINTER,
+    Structure,
+    c_char,
+    c_char_p,
+    c_double,
+    c_float,
+    c_int32,
+    c_ssize_t,
+    c_ubyte,
+    c_void_p,
+)
 from itertools import pairwise
 from pathlib import Path
 
@@ -120,7 +132,7 @@ class MidiEvent(Structure):
         ("flags", c_int32),
         ("noteLength", c_int32),
         ("noteOffset", c_int32),
-        ("midiData", c_char * 4),
+        ("midiData", c_ubyte * 4),  # not c_char: that ends at a byte of 0, and the lowest note is one
         ("detune", c_char),
         ("noteOffVelocity", c_char),
         ("reserved1", c_char),
@@ -345,7 +357,7 @@ class Vst2:
             _fields_ = [("numEvents", c_int32), ("reserved", c_ssize_t), ("events", POINTER(MidiEvent) * count)]
 
         held = [
-            MidiEvent(type=1, byteSize=ctypes.sizeof(MidiEvent), deltaFrames=frame, midiData=data[:3].ljust(4, b"\0"))
+            MidiEvent(type=1, byteSize=ctypes.sizeof(MidiEvent), deltaFrames=frame, midiData=(c_ubyte * 4)(*data[:3]))
             for frame, data in events
         ]
         box = Events(numEvents=count)

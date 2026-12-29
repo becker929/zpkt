@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from tests.daw import toy
-from zpkt.daw import host, kept
+from zpkt.daw import host, kept, vst2
 from zpkt.daw.model import Device, Move
 
 RATE, TEMPO, SONG_S = 44100, 120.0, 40
@@ -238,6 +238,18 @@ def test_a_long_note_is_struck_once_however_often_the_song_is_edited(
         del notes[1]
         assert apart(fx, device, tmp_path, None, notes) < -90
         assert fx.last["how"] == "from marks"
+
+
+def test_the_lowest_note_reaches_a_vst2_as_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    fx, sent = object.__new__(vst2.Vst2), []
+
+    def call(_opcode: int, ptr: Any) -> None:
+        event = ptr._obj.events[0].contents
+        sent.append((event.deltaFrames, bytes(event.midiData)))
+
+    monkeypatch.setattr(fx, "_call", call)
+    fx._send([(7, bytes([0x90, 0, 100]))])
+    assert sent == [(7, bytes([0x90, 0, 100, 0]))]
 
 
 def test_a_note_across_the_place_where_it_starts_is_begun_or_ended() -> None:
