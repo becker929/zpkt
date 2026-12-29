@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Callable
@@ -125,7 +126,7 @@ def record(which: list[tuple[int, int]], turned: dict[int, float] | None = None,
     """`turned`: settings of the part to turn first, as numbers of stage A's."""
     x, _where = tests()
     for k, stage in which:
-        split = {(2, 0): 1.0, (7, 0): 1.0, (2, cf.B): 0.0, (7, cf.B): 0.0}.get((k, stage))
+        split = {(2, 0): 1.0, (7, 0): 1.0}.get((k, stage))  # the lows' part gets all; the highs' what it gets in the song
         bench = cf.alone(k, stage)
         bench.turn({cf.LEVEL + stage: 0.25, cf.POST + stage: 0.0, **({6: split} if split is not None else {})})
         bench.turn({knob + stage: value for knob, value in (turned or {}).items()})
@@ -138,7 +139,7 @@ def record(which: list[tuple[int, int]], turned: dict[int, float] | None = None,
         excerpt = song[start : start + size]
         fed = np.r_[x, excerpt]
         y = bench.raw(np.r_[fed, np.zeros(LATE)])[0][LATE:] * LOUDER
-        np.savez(FOLDER / f"part-{name_of(k, stage)}{mark}.npz", x=fed, y=y, balance=rows[5])
+        np.savez(FOLDER / f"part-{name_of(k, stage)}{mark}.npz", x=fed, y=y, balance=rows[5], split=told_hz(k).get(6, 0.0))
         bench.close()
         if not mark:
             print(f"{name_of(k, stage)}: in {np.abs(excerpt).max():.2f}, out {np.abs(y[len(x) :]).max():.3f} most in the song")
@@ -150,6 +151,55 @@ def parameters(k: int) -> dict[int, float]:
     found = {number: value for number, _name, value, _said in cf.parameters(bench.fx.fx, data)[:183]}
     bench.close()
     return found
+
+
+def told_hz(k: int) -> dict[int, float]:
+    """The frequencies that the plug-in tells for its settings."""
+    bench = cf.Bench(k)
+    data = (FOLDER / f"song-{bench.t['song']}" / "blobs" / bench.t["device"]["state"]).read_bytes()
+    found = {}
+    for number, _name, _value, said in cf.parameters(bench.fx.fx, data)[:183]:
+        if hz := re.match(r"\s*([\d.]+)\s*(k?)Hz", said, re.IGNORECASE):
+            found[number] = float(hz[1]) * (1000 if hz[2] else 1)
+    bench.close()
+    return found
+
+
+def waves(name: str) -> None:
+    """One turn of a sine through a part, and what the best model makes of it less that, in thousandths of the largest."""
+    k, stage = int(name[:-1]), cf.B * (name[-1] == "B")
+    p = np.array(json.loads((FOLDER / f"found-{name}.json").read_text())["force, a shelf, a curve, the shelf undone"]["p"])
+    knots = knots_from(0.0005 if name == "3A" else 0.004)
+
+    def model(x: np.ndarray) -> np.ndarray:
+        made = through(bent(knots, p[5:], through(x, shelf(abs(p[0]), 1, abs(p[1])))), shelf(1 / abs(p[0]), 1, abs(p[1])), low1(abs(p[2])), cut1(abs(p[3])))
+        return down(later(made, p[4]))
+
+    bench = cf.alone(k, stage)
+    bench.turn({cf.LEVEL + stage: 0.25, cf.POST + stage: 0.0, **({6: 1.0} if k in (2, 7) else {})})
+    for samples in (441, 126, 42):
+        for level in (0.003, 0.03, 0.3, 3.0):
+            real = cf.period(bench, samples, level, LATE) * LOUDER
+            turns = max(8, 4410 // samples)
+            x = level * np.sin(2 * np.pi * np.arange(turns * samples) / samples)
+            made = model(up(np.r_[np.zeros(200), x, np.zeros(200)]))[200 : 200 + turns * samples].reshape(turns, samples)[-2]
+            most, step = float(np.abs(real).max()), max(1, samples // 42)
+            print(f"{samples} {level} {most:.4g}: {' '.join(str(round(v)) for v in real[::step] / most * 999)}")
+            print(f"   off by {20 * np.log10((made - real).std() / real.std()):.1f} dB, mean {(made - real).mean() / most * 999:.0f}: {' '.join(str(round(v)) for v in (made - real)[::step] / most * 999)}")
+    bench.close()
+
+
+def quiet() -> None:
+    """What a tiny click through one part gives, at a few frequencies: how loud in dB, and how far turned, 95.5 samples taken off."""
+    freqs = np.array([20, 28, 40, 56, 80, 160, 320, 640, 1280, 2560, 5120, 10240, 14480, 20480.0])
+    for k, stage, more in ((2, cf.B, {cf.DRIVE: 0.0, 6: 0.0}), (2, cf.B, {cf.DRIVE: 0.0}), (2, cf.B, {cf.DRIVE: 0.0, 6: 0.0, cf.POST: 1.0}), (3, 0, {}), (7, 0, {6: 1.0}), (2, 0, {6: 1.0}), (9, 0, {}), (12, cf.B, {})):
+        bench = cf.alone(k, stage)
+        bench.turn({cf.LEVEL + stage: 0.25, cf.POST + stage: 0.0, **{knob if knob == 6 else knob + stage: v for knob, v in more.items()}})
+        for size in (1e-5, 1e-3):
+            y, late = cf.click(bench, size)
+            h = cf.at_freqs(y, 95.5, freqs) * LOUDER
+            print(f"#{k}{'B' if stage else 'A'} {more} {size}: late {late}: {' '.join(f'{20 * np.log10(abs(v) + 1e-9):.2f}/{np.degrees(np.angle(v)):.0f}' for v in h)}")
+        bench.close()
 
 
 def name_of(k: int, stage: int) -> str:
@@ -171,7 +221,7 @@ class Data:
         # Where the sound goes two ways and only one of them has this part, the other way hands its sound on, and the
         # 12 dB that were given back above made that louder too. Take it out, and give the part what it gets.
         if part[:-1] in ("2", "7"):
-            low, high = (low2(20000.0), cut2(20000.0)) if part[-1] == "A" else (cut2(20.0), low2(20.0))
+            low, high = (low2(20000.0), cut2(20000.0)) if part[-1] == "A" else (cut2(float(held["split"])), low2(float(held["split"])))
             self.y = self.y - LOUDER * down(through(self.fast, high, high))
             self.fast = through(self.fast, low, low)
         if part == "4B":
@@ -282,6 +332,10 @@ def laws(name: str) -> None:
 
 def main() -> None:
     what, names = sys.argv[1], sys.argv[2:]
+    if what == "quiet":
+        return quiet()
+    if what == "waves":
+        return waves(names[0])
     if what == "laws":
         return laws(names[0])
     if what == "record":
@@ -389,7 +443,7 @@ def curved(data: Data, name: str, gain: float, first: float, before: Callable[[n
 
 
 def fold(data: Data, start: list[float]) -> None:
-    every_way(data, "sine", lambda p, x: through(sine(p[:2], through(x, cut1(abs(p[2])))), cut1(abs(p[3]))), [*start, 3.0, 1.0], [])
+    every_way(data, "sine", lambda p, x: through(sine(p[:2], through(x, cut1(abs(p[2])))), cut1(abs(p[3]))), [*start, 2.0, 1.0], [])
 
 
 def fit_2b(data: Data) -> None:
