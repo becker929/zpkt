@@ -12,6 +12,8 @@ const PARTS: usize = 4;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Curve {
     first: f64,
+    /// One over it.
+    each: f64,
     /// Four numbers of a cubic for each stretch, for a sound above 0 and below it.
     up: Vec<[f64; 4]>,
     down: Vec<[f64; 4]>,
@@ -51,14 +53,14 @@ impl Curve {
             stretches.push([y, slope * sign, 0.0, 0.0]);
             stretches
         };
-        Curve { first, up: side(1.0, up), down: side(-1.0, down) }
+        Curve { first, each: 1.0 / first, up: side(1.0, up), down: side(-1.0, down) }
     }
 
     #[inline(always)]
     pub fn at(&self, x: f64) -> f64 {
         const LOW_BITS: u32 = 52 - PARTS.trailing_zeros();
         let side = if x < 0.0 { &self.down } else { &self.up };
-        let size = x.abs() / self.first;
+        let size = x.abs() * self.each;
         let (stretch, t) = if size < 1.0 {
             (0, size)
         } else {
