@@ -13,7 +13,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from zpkt.daw import chat_checks, chat_ears, chat_words
+from zpkt.daw import chat_checks, chat_ears, chat_play, chat_words
 from zpkt.daw.say_several import Message
 
 Row = dict[str, Any]
@@ -34,12 +34,18 @@ MUTES = re.compile(r"\b(?:un)?mut(?:e|es|ed|ing)\b", re.I)
 IT = re.compile(r"\b(?:it|this|that|these|those|them)\b", re.I)
 
 
+IN_ORDER = re.compile(r"\b(?:(?:one|1) (?:at a time|by (?:one|1)|after (?:another|the other))|in (?:order|sequence|turn|a row)|(?:the|their) order)\b", re.I)  # fmt: skip
+PLAY = re.compile(r"\b(?:play|hear|listen to)\b", re.I)
+
+
 def wanted(message: str, song: Row) -> bool:
     """Does this message only want to hear tracks alone? "Instead of solo, use mutes" does too: nobody wants these in the song."""
     its = chat_checks.song_of(song)
     bare = chat_checks.without_names(its, message, main=False)
     solo = SOLO.search(bare) and not A_SOLO.search(bare)
-    if not (solo or ALONE.search(bare)) or CHANGES.search(bare):
+    only = PLAY.search(bare) and _named(message, song)[0] and not re.search(r"\d", bare)  # "play the hats"
+    only = only and all(word in chat_play.ELSE for word in re.findall(r"[a-z']+", bare.lower()))
+    if not (solo or only or ALONE.search(bare)) or CHANGES.search(bare):
         return False
     return not (MUTES.search(bare) and _named(message, song)[0])
 
@@ -60,32 +66,39 @@ def bars_of(message: str, song: Row, most: int) -> tuple[int, int] | None:
     return (a, min(b, a + most - 1)) if a else None
 
 
-def tracks_of(
-    message: str, song: Row, bars: tuple[int, int], last: Sequence[str]
-) -> tuple[list[str], tuple[int, int], str]:
-    """The tracks to hear, in the song's order, the bars, and what to say. `last`: the tracks of the message before, for "solo it"."""
+Place = tuple[int, int]
+
+
+def tracks_of(message: str, song: Row, bars: Place, last: Sequence[str]) -> tuple[list[tuple[str, Place]], str]:
+    """The tracks to hear, in the song's order, each with its bars, and what to say. A track that the message names plays where it
+    sounds, as long as the others do. `last`: the tracks of the message before, for "solo it"."""
     named, but = _named(message, song)
     if not named and IT.search(message) and not re.search(r"\b(?:each|every|all)\b", message, re.I):
         named = list(last)
     rows = {t["name"]: t for t in song["tracks"]}
     if not named:
-        return [name for name in dict.fromkeys(chat_ears.at(song, *bars)) if name not in but], bars, ""
-    some = [name for name in rows if name in named]
+        return [(name, bars) for name in dict.fromkeys(chat_ears.at(song, *bars)) if name not in but], ""
+    some, long = [name for name in rows if name in named], bars[1] - bars[0]
     here = [name for name in some if chat_ears.within(rows[name]["heard"], *bars)]
-    away = [name for name in some if name not in here]
-    if here or not any(rows[name]["heard"] for name in away):
-        why = "; ".join(f"{name}: {rows[name]['hush'] or f'it plays in {_spans(rows[name])}'}" for name in away)
-        return here, bars, f"Not here. {why}." if why else ""
-    first, end = max((span for name in away for span in rows[name]["heard"]), key=lambda span: span[1] - span[0])
-    place = first, min(end, first + bars[1] - bars[0])
-    there = [name for name in away if chat_ears.within(rows[name]["heard"], *place)]
-    verb = "doesn't" if len(some) == 1 else "don't"
-    return (
-        there,
-        place,
-        f"{chat_ears.some(some)} {verb} sound in the bars that you hear, so this plays from bar {first}.",
-    )
+    away = {
+        name: _where(rows[name]["heard"], long, song["bars"])
+        for name in some
+        if name not in here and rows[name]["heard"]
+    }
+    silent = "; ".join(f"{name}: {rows[name]['hush']}" for name in some if not rows[name]["heard"])
+    said = f"Not heard. {silent}." if silent else ""
+    if away and not here:  # all of them where the longest of them is, and else each in its own place
+        first = max(away, key=lambda name: max(b - a for a, b in rows[name]["heard"]))
+        bars = away[first]
+        away = {name: bars if chat_ears.within(rows[name]["heard"], *bars) else place for name, place in away.items()}
+        verb = "doesn't" if len(some) == 1 else "don't"
+        said = f"{chat_ears.some(list(away))} {verb} sound in the bars that you hear, so this plays from bar {bars[0]}. {said}"
+    if there := [f"{name} plays from bar {place[0]}" for name, place in away.items() if place != bars]:
+        said = f"{said.strip()} {chat_ears.listed(there)}."
+    return [(name, bars if name in here else away[name]) for name in some if name in here or name in away], said.strip()
 
 
-def _spans(track: Row) -> str:
-    return "bars " + chat_ears.some([f"{a} to {b}" if a < b else f"{a}" for a, b in track["heard"]])
+def _where(heard: Sequence[Sequence[int]], long: int, end: int) -> Place:
+    """As many bars as the others have, where this track is heard the longest."""
+    first = max(1, min(max(heard, key=lambda span: span[1] - span[0])[0], end - long))
+    return first, first + long

@@ -99,7 +99,7 @@
     if (p.keys.children.length !== t.keys.length) p.keys.replaceChildren(...t.keys.map(k => { const b = button("", () => choose(t, k.key), { className: "key" }); b.dataset.key = k.key; return b; }));
     [...p.keys.children].forEach((b, n) => {
       const k = t.keys[n], used = t.used === k.key;
-      b.replaceChildren(k.name, ...(used ? [make("i")] : []));
+      b.replaceChildren(k.n ? `${k.n} ${k.name}` : k.name, ...(used ? [make("i")] : []));
       b.setAttribute("aria-pressed", !!t.live && on === k.key); b.disabled = !t.versions[k.key]; b.classList.toggle("failed", !!k.failed);
       b.ariaLabel = k.name + (used ? ", in the song" : "");
     });
@@ -139,7 +139,8 @@
     const p = t.parts, name = key => t.keys.find(k => k.key === key)?.name || "";
     p.keep.hidden = t.keys.length < 2;
     if (p.keep.hidden) return;
-    if (t.solo) return p.keep.replaceChildren(make("p", { textContent: "To listen only" }), ...(OLD.includes(on) ? [] : [button("Write its name", () => write(name(on)), { className: "use quiet" })]));
+    if (t.solo) return p.keep.replaceChildren(make("p", { textContent: "To listen only" }), ...(OLD.includes(on) ? [] : [button("Write its name", () => write(name(on)), { className: "use quiet" })]),
+      ...(t.keys.length > 2 ? [button(t.goes ? "Stay on this one" : "One after another", () => { t.goes = !t.goes; if (t.goes) { t.at = null; choose(t, OLD.includes(on) ? "solo1" : on, true); } draw(t); }, { className: "use quiet" })] : []));
     const offer = !mute(t) && t.live && t.versions[on] && free(t) && (on !== t.used || (t.blind && !t.picked));
     const old = t.keys[0].key, there = t.live || mute(t), under = stands(t) && !free(t);
     const text = !there ? "Making the sound" : under ? `${name(t.used)} is in the song. Undo what came later first` : mute(t) ? (stands(t) ? "The change is in the song" : "The song is as it was") : `${name(t.used)} is in the song`;
@@ -178,7 +179,15 @@
 
   // ---- what a tap does
   const toggle = () => Player.playing || Player.wanted ? Player.stop() : Player.play();
-  function choose(t, key) { t.heard.add(key); Player.play(key); }
+  function choose(t, key, goes = false) { if (!goes) t.goes = false; t.heard.add(key); Player.play(key); }
+  // Tracks alone, one after another: each plays through once. A tap on a key ends that.
+  function next(t) {
+    const [a, b] = t.loop, at = Player.position(), was = t.at; t.at = at;
+    if (!t.goes || !Player.playing || was === null || was < b - 1 || at > a + 1) return;
+    const all = t.keys.filter(k => k.n && t.versions[k.key]), k = all[all.findIndex(k => k.key === Player.on) + 1];
+    if (k) return choose(t, k.key, true);
+    t.goes = false; Player.stop(); Player.seek(a);
+  }
   function far(t, all) { if (t.far === all) return; Player.wake(); t.far = all; t.end = 0; if (all && !t.start) t.start = around(t.bars[0]); draw(t); sounds(t, files(t)[Player.on] ? Player.on : t.used); }
   function step(t, way) { Player.wake(); t.start = Math.max(1, Math.min(t.start + way * 16, S.song.bars - WIDE + 1)); t.end = 0; t.shown = null; draw(t); sounds(t, Player.on); }
   function back(t) { const old = t.keys[0].key; if (t.live && t.versions[old] && Player.playing) choose(t, old); return use(t, old); }   // you hear what is in the song
@@ -233,7 +242,7 @@
     if (mute(t)) { if (!t.live) unheard(t); return; }
     if (had === JSON.stringify([t.sounds, t.far && t.whole]) || t.far) return;
     const next = t.keys.slice(1).find(k => t.sounds[k.key])?.key;   // the first one that is new to you
-    if (first && next) { t.heard.add(next); sounds(t, next, true); }
+    if (first && next) { t.heard.add(next); t.goes = !!take.in_order; t.at = null; sounds(t, next, true); }
     else if (t.live) sounds(t, t.sounds[Player.on] ? Player.on : t.used);
     else if (t.begun && t.sounds[t.begun[0]]) sounds(t, ...t.begun);   // the first one is still on its way, and these come along
   }
@@ -241,7 +250,7 @@
   // The bars that you listen to, for the answer to play the same ones. Nothing, as long as nothing was played.
   function here() {
     const t = S.open; if (!S.listened || !t || !t.live) return null;
-    return { bars: t.far ? wide(t) : t.bars, at: Math.floor(Player.position() / bar() + 0.001) + 1 };
+    return { bars: t.far ? wide(t) : t.keys.find(k => k.key === Player.on)?.bars || t.bars, id: t.id, key: Player.on, at: Math.floor(Player.position() / bar() + 0.001) + 1 };
   }
 
   // ---- a message
@@ -289,7 +298,7 @@
     }
   });
   (function tick() {
-    const t = S.open; if (t && t.live) { const [a, b] = t.loop, x = (Player.position() - a) / (b - a); t.parts.head.style.transform = `translateX(${Math.max(0, Math.min(1, x)) * t.parts.wave.clientWidth}px)`; }
+    const t = S.open; if (t && t.live) { next(t); const [a, b] = t.loop, x = (Player.position() - a) / (b - a); t.parts.head.style.transform = `translateX(${Math.max(0, Math.min(1, x)) * t.parts.wave.clientWidth}px)`; }
     requestAnimationFrame(tick);
   })();
   addEventListener("resize", () => S.open && wave(S.open));

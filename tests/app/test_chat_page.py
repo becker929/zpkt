@@ -180,7 +180,7 @@ def test_each_track_alone_has_a_key(app: Any, browser: Any) -> None:
     box.fill("give me every instrument soloed on its own option in bars 13 to 16")
     box.press("Enter")
     pg.locator(".keys.solo .key[data-key=solo4]:enabled").wait_for()
-    assert pg.locator(".key").all_inner_texts() == ["All", "Kick", "Hats", "Clap", "Pad"]
+    assert pg.locator(".key").all_inner_texts() == ["All", "1 Kick", "2 Hats", "3 Clap", "4 Pad"]
     assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
     pg.get_by_role("button", name="Clap").click()
     pg.wait_for_function("Player.on === 'solo3' && Player.playing")
