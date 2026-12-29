@@ -187,6 +187,15 @@ class ChatPage:
                       "failed": bool(v["no_sound"])} for v in turn["versions"]]  # fmt: skip
         else:
             keys.append({"key": "after", "name": "After", "louder": turn["louder"]})
+        solos = turn.get(
+            "solos", []
+        )  # tracks alone. The page writes the name of one into a message, and nothing is kept
+        if solos:
+            files = {old: turn["before"], **{f"solo{n}": one["file"] for n, one in enumerate(solos, 1)}}
+            keys = [
+                {"key": old, "name": "All"},
+                *({"key": f"solo{n}", "name": one["name"]} for n, one in enumerate(solos, 1)),
+            ]
         doubts = [*turn["doubts"], *(d for v in turn["versions"] if v["name"] == turn["kept"] for d in v["doubts"])]
         return {
             "id": turn["id"],
@@ -203,7 +212,8 @@ class ChatPage:
             "blind": several,
             "used": turn["kept"] or (old if several else "after" if turn["edits"] else old),
             "picked": bool(turn["kept"]),
-            "keys": keys if turn["edits"] or turn["lines"] or several else [],
+            "solo": bool(solos),
+            "keys": keys if turn["edits"] or turn["lines"] or several or solos else [],
             "bars": turn["bars"],
             "changed": None if everywhere else [min(a for a, _ in places), max(b for _, b in places)],
             "sounds": {key: mark for key, file in files.items() if (mark := self.sounds.mark(file))},

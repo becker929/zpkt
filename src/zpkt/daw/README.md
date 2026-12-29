@@ -596,6 +596,12 @@ would hear is not offered.
 **The answer plays where you listen.** The page tells the chat which bars go round, and an edit that is heard there plays there,
 up to eight bars. If it isn't heard there, the chat says so and names the bar that it plays from. This stays on your machine.
 
+**It plays tracks alone** (`chat_solo.py`). "Give me every instrument soloed" gives each track that sounds in the bars you
+hear a key of its own. No model is asked, and nothing goes into the song. You hear a track as it leaves its own fader, before its
+bus. "Write its name" on the page puts the track into your next message.
+
+**Options are offered, and none is made.** "Two options for the hats" gives two versions, and "each on its own button" too.
+
 **A track that can't be played yet doesn't silence the song.** The others are heard, before and after, and the chat names
 what is left out. A bus is heard without the effect that is missing. `zpkt daw render --rest` does the same.
 
@@ -1739,6 +1745,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `chat_kinds` | more kinds of edits in the chat, each in a module of its own, and which of them a message needs |
 | `chat_arrange` | a part of the song over many bars at once, or on another track |
 | `chat_punch` | a track compressed, driven or clipped, and a round of ways to give a kick more power |
+| `chat_solo` | tracks alone, to listen to |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |
 | `offline` | which messages a small model on this machine takes when there is no internet, and that model's server |
 | `openrouter` | the only way out to the models: what a request holds, and who is asked when a host fails |

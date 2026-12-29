@@ -94,6 +94,7 @@
     p.all.textContent = t.far ? (mute(t) ? "Before, " + inBars(wide(t)).toLowerCase() : inBars(wide(t))) : S.song.bars <= WIDE ? "Whole song" : `${WIDE} bars`; p.all.setAttribute("aria-pressed", t.far); p.all.classList.toggle("waits", t.far && t.shown !== true);
     p.all.disabled = Object.keys(t.whole).length < (mute(t) ? 1 : Math.min(2, t.keys.length)); p.less.hidden = p.more.hidden = !t.far;
     p.less.disabled = t.start <= 1; p.more.disabled = t.start + WIDE > S.song.bars;
+    p.far.hidden = t.solo; p.keys.classList.toggle("solo", t.solo);
     p.keys.hidden = t.keys.length < 2 || mute(t);   // one sound is no choice
     if (p.keys.children.length !== t.keys.length) p.keys.replaceChildren(...t.keys.map(k => { const b = button("", () => choose(t, k.key), { className: "key" }); b.dataset.key = k.key; return b; }));
     [...p.keys.children].forEach((b, n) => {
@@ -128,6 +129,7 @@
     const p = t.parts, name = key => t.keys.find(k => k.key === key)?.name || "";
     p.keep.hidden = t.keys.length < 2;
     if (p.keep.hidden) return;
+    if (t.solo) return p.keep.replaceChildren(make("p", { textContent: "To listen only" }), ...(OLD.includes(on) ? [] : [button("Write its name", () => write(name(on)), { className: "use quiet" })]));
     const offer = !mute(t) && t.live && t.versions[on] && free(t) && (on !== t.used || (t.blind && !t.picked));
     const old = t.keys[0].key, there = t.live || mute(t), under = stands(t) && !free(t);
     const text = !there ? "Making the sound" : under ? `${name(t.used)} is in the song. Undo what came later first` : mute(t) ? (stands(t) ? "The change is in the song" : "The song is as it was") : `${name(t.used)} is in the song`;
@@ -135,6 +137,9 @@
     p.keep.replaceChildren(make("p", { className: there ? "in" : "", textContent: text }),
       ...(undo ? [button("Undo", () => back(t), { className: "use quiet" })] : []), ...(redo ? [button("Redo", () => use(t, "after"), { className: "use quiet" })] : []),
       ...(offer ? [button(on === t.used ? `Keep ${name(on)}` : `Use ${name(on)}`, () => use(t, on), { className: "use" })] : []));
+  }
+  function write(name) {   // into your message, so that it can go on: "Kick 2 up 2 dB"
+    const i = $("in"); i.value = `${i.value.trimEnd()} ${name} `.trimStart(); box(); i.focus(); i.setSelectionRange(i.value.length, i.value.length);
   }
   function ends(t) {   // after a pick between several: a word on why
     const p = t.parts;
@@ -179,7 +184,7 @@
   const said = text => { $("list").append(make("div", { className: "said", textContent: text })); down(); };
   const down = () => requestAnimationFrame(() => { $("thread").scrollTop = $("thread").scrollHeight; });
   function past(t) {   // a card from before, in one line
-    const name = t.keys.length > 1 ? t.keys.find(k => k.key === t.used)?.name : "", line = button("", () => open(t), { className: "past" });
+    const name = t.keys.length > 1 && !t.solo ? t.keys.find(k => k.key === t.used)?.name : "", line = button("", () => open(t), { className: "past" });
     line.append(make("span", { textContent: lines(t).join(", ") }), ...(name ? [make("b", { textContent: t.blind && !t.picked ? "Not picked" : name })] : []));
     line.ariaLabel = `Listen again: ${lines(t).join(", ")}`;
     return line;
@@ -202,7 +207,7 @@
     try { const mark = await ChatApi.now(S.song.name); if (S.open !== t) return; if (!mark) { t.no_sound = "The song could not be rendered."; return draw(t); } t.whole = { now: mark }; draw(t); await sounds(t, "now"); }
     catch (e) { t.lost = e.message; draw(t); }
   }
-  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], missing: [], short: {}, silent: "", no_sound: "", blind: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, live: false });
+  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], missing: [], short: {}, silent: "", no_sound: "", blind: false, solo: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, live: false });
   const taken = take => ({ ...blank(), far: false, start: 0, ...take, took: (take.seconds.playing || 0) * 1000 });
 
   function grow(t) { const list = $("thread"), low = list.scrollHeight - list.scrollTop - list.clientHeight < 40; draw(t); if (low) down(); }   // you were at its end, and stay there

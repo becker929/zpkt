@@ -84,6 +84,25 @@ def vague(song: Song, text: str) -> bool:
     return any(not any(a < m.end() and m.start() < b for a, b in named) for m in VAGUE.finditer(message.text))
 
 
+OPTIONS = re.compile(  # to choose from, so none of them is made. Not the saved versions of the song
+    r"(?<!saved )(?<!old )(?<!my )(?<!the )(?<!which )(?<!what )\b(?:options|versions|alternatives|variations|variants|choices)\b"
+    r"|\b(?:each|every|all)\b[^.;!?]*\b(?:as|on|in|with|for) (?:its|their|an?|separate) (?:own )?(?:options?|versions?|buttons?|keys?)\b"
+    r"|\b(?:[2-8]|two|three|four|five|six|seven|eight) (?:\w+ )?(?:ways|ideas|takes)\b", re.I,
+)  # fmt: skip
+COUNT = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8}
+MANY = re.compile(rf"\b([2-8]|{'|'.join(COUNT)})\s+(?:\w+\s+){{0,2}}?(?:options|versions|alternatives|variations|variants|choices|ways|ideas|takes)\b", re.I)  # fmt: skip
+
+
+def options(text: str) -> int:
+    """How many versions the message asks for, to choose from: 3 where it gives no number, and 0 if it asks for none."""
+    if not OPTIONS.search(text) or re.match(
+        r"\s*(?:what|which|how|why|when|where|who|is|are|does|do|did|open|save|delete)\b", text, re.I
+    ):
+        return 0
+    found = MANY.search(text)
+    return COUNT.get(found[1].lower(), 0) or int(found[1]) if found else 3
+
+
 def _message(song: Song, text: str) -> Message:
     out = Message(song, text)
     names = [(a, b) for a, b, _found in out.hits]
