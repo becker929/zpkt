@@ -2,13 +2,24 @@
 //!
 //! `vst2` and `vst3` are the two kinds of plug-in, `plugin` is one of either with its saved settings, and `hosted` a
 //! chain of devices. `crew` has a process for each chain of a render.
+//!
+//! `seat` is the process of one plug-in that stays open between renders, with copies of itself along the song, and
+//! `serve` is what it is asked. `song` is what it shares with those copies.
 
+pub mod book;
 mod com;
+pub mod compare;
 pub mod crew;
 pub mod hosted;
 mod line;
+
 pub mod model;
 pub mod plugin;
+mod score;
+pub mod seat;
+mod serve;
+mod shared;
+pub mod song;
 pub mod steps;
 pub mod system;
 pub mod vst2;
@@ -20,6 +31,7 @@ pub use line::use_program;
 /// nobody needs it any more.
 pub fn serve(how: &str, racks: hosted::Racks) -> zpkt_base::Result<()> {
     match how {
+        "--seat" => serve::serve(line::Line::of_this_process()?),
         "--chain" => crew::serve(&mut line::Line::of_this_process()?, racks),
         _ => return Err("this program is started by zpkt itself, with --seat or --chain".into()),
     }
