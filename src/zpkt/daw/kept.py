@@ -75,7 +75,7 @@ import time
 import traceback
 from bisect import bisect_left
 from collections.abc import Callable, Sequence
-from multiprocessing import get_context
+from multiprocessing import get_context, resource_tracker
 from multiprocessing.connection import Connection
 from multiprocessing.shared_memory import SharedMemory
 from pathlib import Path
@@ -83,7 +83,7 @@ from typing import Any
 
 import numpy as np
 
-from zpkt.daw import host, vst2, vst3
+from zpkt.daw import host, rust_host, vst2, vst3
 from zpkt.daw.model import Device, Move, sha
 
 BLOCK = host.BLOCK
@@ -306,6 +306,17 @@ def _pass_on(made: np.ndarray, quiet: np.ndarray, first: int, last: int, delay: 
     return out
 
 
+def _attached(name: str) -> SharedMemory:
+    """A block that a seat made. The seat ends it, and Python shall not try that too when this process ends."""
+    if rust_host.program() is None:
+        return SharedMemory(name=name)  # both processes are Python's, and it keeps one list for both
+    if sys.version_info >= (3, 13):
+        return SharedMemory(name=name, track=False)
+    block = SharedMemory(name=name)
+    resource_tracker.unregister(f"/{name}", "shared_memory")
+    return block
+
+
 def _stereo_in(block: SharedMemory, frames: int) -> np.ndarray:
     assert block.buf is not None
     return np.frombuffer(block.buf, dtype=np.float32, count=2 * frames).reshape(2, frames)
@@ -400,7 +411,9 @@ class Fork:
     def __init__(
         self, fx: host.Hosted, song: Song, task: dict[str, Any], events: list[host.Event], changes: list[host.Change]
     ) -> None:
-        self.fx, self.song, self.task, self.events, self.changes = fx, song, task, events, changes
+        self.fx, self.song, self.task, self.changes = fx, song, task, changes
+        self.heard = events  # the song's notes as the plug-in has heard them
+        self.events = joined(events, [], int(task["first"]))  # and what it still has to be told of them
         self.k = int(task["k"])
 
     def run(self) -> None:
@@ -463,8 +476,8 @@ class Fork:
                 self.task = word["task"]
                 self.k = int(self.task["k"])
                 self.song.enter(self.task["room"])
-                before, self.events = self.events, [(int(f), bytes(d)) for f, d in word["events"]]
-                self.events = joined(self.events, before, at)
+                before, self.heard = self.heard, [(int(f), bytes(d)) for f, d in word["events"]]
+                self.events = joined(self.heard, before, at)
                 heard, now = self.changes, [(int(f), int(p), float(v)) for f, p, v in word["changes"]]
                 self.changes = turned(now, heard, at, {int(p): v for p, v in word["saved"].items()})
                 return True
@@ -964,7 +977,7 @@ class Seat:
         try:
             first = int(task["first"])
             _come_in(self.fx, song, first, knobs)
-            fork = Fork(self.fx, song, task, joined(notes, [], first), come_in_with(knobs, first))
+            fork = Fork(self.fx, song, task, notes, come_in_with(knobs, first))
             fork.run()
         finally:  # whoever comes back here is this fork, or one of a mark it left: `fork.k` says which
             song.gone[fork.k if fork else k] = 1
@@ -1352,11 +1365,17 @@ class KeptPlugin(host.Hosted):
 
     def __init__(self, device: Device, blobs: Path | None, rate: int, cores: int = 1, book: Path | None = None) -> None:
         self.rate, self.name = rate, device["name"]
-        ours, theirs = get_context("spawn").Pipe()
-        self._pipe = ours
-        self._process = get_context("spawn").Process(target=_serve, args=(theirs, device, rate, cores), daemon=True)
-        self._process.start()
-        theirs.close()
+        self._pipe: Any
+        self._process: Any
+        if rust_host.program():
+            self._process = rust_host.Process("--seat")
+            self._pipe = rust_host.SeatLine(self._process.end)
+            self._pipe.say({"blank": {"device": device, "rate": rate, "cores": cores}})
+        else:
+            self._pipe, theirs = get_context("spawn").Pipe()
+            self._process = get_context("spawn").Process(target=_serve, args=(theirs, device, rate, cores), daemon=True)
+            self._process.start()
+            theirs.close()
         self._open = False
         self.broken = False  # its process has ended: nothing more comes from it
         self._names: list[str] = []
@@ -1421,7 +1440,7 @@ class KeptPlugin(host.Hosted):
         if names == self._names:
             return True
         self._let_go()
-        self._names, self._blocks = names, [SharedMemory(name=name) for name in names]
+        self._names, self._blocks = names, [_attached(name) for name in names]
         return False
 
     def _let_go(self) -> None:
