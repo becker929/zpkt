@@ -11,6 +11,7 @@ README.md has the picture and how to add an adapter.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from collections.abc import Sequence
@@ -36,6 +37,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "(app_live = false in rig.toml does the same)",
     )
     p.add_argument("--no-supervise", action="store_true", help="do not start or watch the MiniLab link in Live")
+    p.add_argument("--with-parent", action="store_true", help="end when the program that started this one has ended")
     return p.parse_args(list(argv))
 
 
@@ -93,9 +95,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
         if adapter.name == "agents":
             print(f"zpkt app: Ask at /app/ask/ (data in {getattr(adapter, 'data_dir', '?')})", flush=True)
+    parent = os.getppid()
     try:
-        while True:
-            time.sleep(3600)
+        while not args.with_parent or os.getppid() == parent:
+            time.sleep(2 if args.with_parent else 3600)
+        raise KeyboardInterrupt
     except KeyboardInterrupt:
         for adapter in adapters:
             adapter.stop()

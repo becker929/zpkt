@@ -562,6 +562,14 @@ the same bars at the same moment, and it says which is louder. `undo` puts the o
 **A vague message gets up to three versions**, as in "make the drop bigger". `now` is the song as it is. `a`, `b` and
 `c` are the versions. The song stays as it is until you say `keep b`. "versions: ..." asks for them with any message.
 
+**A kick gets a round** (`chat_punch.py`). "Seven ideas to make the kick hit harder" gives seven versions, `a` to `g`. Without
+a number there are five. Each goes another way: drive, clipping, compression, EQ, room from the bass. They play 8 bars.
+
+- "Compress the kick by 6 dB" works on any track, and so do "drive" and "clip". zpkt adds a device of its own for it.
+- The model says how strong, and zpkt finds the threshold or the drive. For that it plays the track by itself. What it
+  measures stays here, and the model hears no plug-in's name.
+- "I like C, four more like it" makes the next round.
+
 **You can change your mind.** `keep a`, `keep now`, `keep before` and `keep after` put another version into the song, as
 often as you like, until a later message changes it.
 
@@ -623,6 +631,7 @@ when a message needs it. So a plain message is asked as ever, to the letter.
     to 16 knobs of each: the name, the value now, and what the knob goes from and to.
   - A knob that shows presets, samples or wavetables is left out. No path, no saved state and no sound goes out.
   - Without the switch no name of a plug-in or a knob leaves, also not of earlier messages.
+  - "Turn the drive down" is a knob that is there. "Drive the kick" and "more drive" add a device (`chat_punch.py`).
 - To write a kind, read the top of `chat_kinds.py`. `tests/daw/test_chat_kinds.py` has a whole example.
 
 What to know:
@@ -1710,6 +1719,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `chat_hears` | questions about the sound, answered by measuring and with no model |
 | `chat_kinds` | more kinds of edits in the chat, each in a module of its own, and which of them a message needs |
 | `chat_arrange` | a part of the song over many bars at once, or on another track |
+| `chat_punch` | a track compressed, driven or clipped, and a round of ways to give a kick more power |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |
 | `offline` | which messages a small model on this machine takes when there is no internet, and that model's server |
 | `openrouter` | the only way out to the models: what a request holds, and who is asked when a host fails |

@@ -1,8 +1,9 @@
 //! `zpkt daw chat`: a message in plain words becomes edits of a song, and the changed bars play.
 //!
-//! [`chat`] is the conversation and [`cli`] its command. [`words`] is what the model reads and writes, [`checks`] holds its
-//! edits against the message, [`ears`] knows what is heard where, and [`kinds`] is where a new kind of edit joins.
-//! [`openrouter`] is the only way out of this machine, [`offline`] what is done without it.
+//! [`chat`] is the conversation, [`page`] its page and [`cli`] its command. [`words`] is what the model reads and writes,
+//! [`checks`] holds its edits against the message, [`ears`] knows what is heard where, and [`kinds`] is where a new kind of
+//! edit joins. [`openrouter`] is the only way out of this machine, [`offline`] what is done without it. [`home`] has the
+//! homepage, and starts zpkt's app when one of its pages is opened.
 //!
 //! Each does what the Python module of its name does (`zpkt.daw.chat`, `chat_words`, `chat_checks` and so on).
 
@@ -10,9 +11,11 @@ pub mod chat;
 pub mod checks;
 pub mod cli;
 pub mod ears;
+pub mod home;
 pub mod kinds;
 pub mod offline;
 pub mod openrouter;
+pub mod page;
 pub mod sound;
 pub mod words;
 

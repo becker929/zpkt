@@ -55,7 +55,7 @@ def knob(**more: Any) -> str:
 def test_what_leaves_this_machine(ask: Ask, toy: Project, monkeypatch: pytest.MonkeyPatch) -> None:
     """Written out, so that a change of it is seen."""
     one, server = ask(lambda _b: knob(to="80 %"))
-    turn = one.say("more drive on the pad")
+    turn = one.say("turn the drive of the pad up")
     asked = server.asked[0]["messages"][-1]["content"]
     assert asked.split("some bars only.\n")[1] == (
         "Pad, Velvet Toy: Drive 50 % [0 % to 100 %]; Cutoff 20.0 kHz [20 Hz to 20.0 kHz]; Type Off [Off, Soft, Hard]; "
@@ -114,9 +114,20 @@ def test_which_messages_and_which_tracks(toy: Project) -> None:
         "cutoff of the pad to 2 kHz",
         "what about the attack on the clap",
         "less resonance",
+        "turn the drive on the pad down a bit",
+        "20% more drive on the pad",
     ):
         assert kind.wanted(yes, state, []), yes
-    for no in ("hats down 2 dB", "make the pad warmer", "a bit less", "mute the toys", "bring the drop in at 33"):
+    for no in (
+        "hats down 2 dB",
+        "make the pad warmer",
+        "a bit less",
+        "mute the toys",
+        "bring the drop in at 33",
+        "drive the pad a bit",
+        "more drive on the pad",
+        "compress the kick with a slow attack",
+    ):  # these add a device
         assert not kind.wanted(no, state, []), no
     knobbed: Row = {"message": "", "edits": [{"do": "knob", "track": "Pad"}]}
     assert kind.wanted("a bit less", state, [knobbed]) and kind.wanted("Too much!", state, [knobbed])

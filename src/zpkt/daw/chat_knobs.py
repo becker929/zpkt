@@ -16,7 +16,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from zpkt.daw import chat_checks, chat_words, in_rust
+from zpkt.daw import chat_checks, chat_punch, chat_words, in_rust
 from zpkt.daw.chat_kinds import Edit, Kind
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.say_several import Message
@@ -28,6 +28,10 @@ NAMES = (  # what a knob is called, and hardly anything else in a song
     r"|depth|lfo|dry/?wet|portamento|glide|ceiling|knee"
 )
 KNOB = re.compile(rf"\b(?:{NAMES})\b|\bmix\b(?= (?:to|at|up|down)\b)", re.I)
+THERE = re.compile(  # it is there already. "Drive the kick" and "more drive" add a device (zpkt.daw.chat_punch), by dB
+    r"\bknobs?\b|\d\s*(?:%|percent)|(?:\bthe|\bits|\bless|'s) (?:drive|saturation)\b|\b(?:drive|saturation) (?:of|up|down|at|to \d)",
+    re.I,
+)
 ON = re.compile(r"^\W*(?:and |a |an |now |even |still |just |make (?:it|that) )*(?:bit |little |lot |touch |much |way |too )*"
                 r"(?:more|less|again|further|higher|lower|up|down|back|half|twice|too much|not enough)\b", re.I)  # fmt: skip
 SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent|db|k?hz|m?s\b)", re.I)
@@ -125,7 +129,10 @@ class Knobs(Kind):
         names = {track["name"].lower() for track in song["tracks"]}
         if any(_named(message, name) and name.lower() not in names for name in known):
             return True
-        return bool(KNOB.search(chat_checks.without_names(chat_checks.song_of(song), message)))
+        bare = chat_checks.without_names(chat_checks.song_of(song), message)
+        if chat_punch.COMPRESS.search(bare) or chat_punch.DRIVE.search(bare):
+            return bool(THERE.search(bare))
+        return bool(KNOB.search(bare))
 
     def forms(self, message: str, project: Project, song: Row) -> str:
         rows, more = self._rows(message, project, song)

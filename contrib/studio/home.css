@@ -1,0 +1,27 @@
+:root{--bg:#f1eee6;--panel:#fff;--ink:#111;--mute:#6a6963;--hair:#d9d7d0;--acc:#c6f432;--accd:#8aa31b;--tint:#f7f5ef}
+@media(prefers-color-scheme:dark){:root{--bg:#121212;--panel:#1c1c1c;--ink:#f2f2ee;--mute:#9c9b95;--hair:#3d3d40;
+--tint:#232323}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
+font:15px/1.35 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:760px;margin:0 auto;padding:12px 12px 40px}
+h1{font-size:20px;margin:4px 2px 10px;letter-spacing:-.01em}h1 small{font-weight:400;color:var(--mute);font-size:13px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:18px 2px 6px}
+a{color:inherit}.go{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.go a{display:block;text-decoration:none;background:var(--acc);color:#111;border-radius:10px;padding:12px;font-weight:650}
+.go a span{display:block;font-weight:400;font-size:12px;opacity:.7}
+.go .chat{grid-column:1/-1;padding:18px 14px;font-size:20px}.go .chat span{font-size:14px;margin-top:2px}
+.go a:not(.chat){background:var(--panel);color:var(--ink);border:1px solid var(--hair)}
+.pages{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pages a{display:block;text-decoration:none;background:var(--panel);border:1px solid var(--hair);border-radius:9px;
+padding:8px 10px;font-weight:600;font-size:14px}.pages a span{display:block;color:var(--mute);font-weight:400;font-size:12px}
+.list{background:var(--panel);border:1px solid var(--hair);border-radius:10px;overflow:hidden}
+details{border-top:1px solid var(--hair)}details:first-child{border-top:0}
+summary{list-style:none;display:grid;grid-template-columns:1fr 92px;gap:8px;padding:8px 10px;cursor:pointer;
+align-items:center}summary::-webkit-details-marker{display:none}
+.nm{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mt{color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m{font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:3px;background:var(--hair);margin-top:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accd)}.done .bar i{background:var(--acc)}
+.more{padding:0 10px 10px;font-size:13px;color:var(--mute)}.more b{color:var(--ink);font-weight:600}
+footer{color:var(--mute);font-size:12px;margin:16px 2px}

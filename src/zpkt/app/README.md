@@ -1146,11 +1146,24 @@ grips, keys and effects); the Live side and the prepared files in `tests/ableton
 
 The `studio` adapter puts Anthony's music pages, which each had a small server and a port of their own, on this
 server, and a homepage at `/` that lists every project (from the music inventory) and links to the app, Ask and each
-page. While the chat about a song is on (`daw_chat = true`), its link to `/daw/chat` comes first. The pages and the folders they read are his, so they are named in `contrib/studio/studio.py` (`ZPKT_STUDIO`
-names another file); without it nothing is added and `/` opens `/app/`. Each page's own handler class runs unchanged
+page. While the chat about a song is on (`daw_chat = true`), its link to `/daw/chat` comes first. The pages and the folders they read are his, so they are named in `contrib/studio/studio.json` and run by
+`studio.py` beside it (`ZPKT_STUDIO` names another file); without it nothing is added and `/` opens `/app/`. Each page's own handler class runs unchanged
 under its prefix (`zpkt.app.legacy.LegacyMount`): byte ranges, writes (HW003 triage's decisions) and errors are its
 own, and in its HTML every root path in href, src, action and poster (and a Location) gets the prefix. A script
 that fetches must use relative paths. A page whose folder is missing is left out, and the app starts anyway.
+
+## The same address without Python: `zpkt pages 8985 8988`
+
+`zpkt pages` in Rust (`zpkt-daw/crates/zpkt-chat/src/home.rs`) can stand at port 8985 in the app's place. It has the
+homepage, the chat, the listening rounds and the pages for your answers.
+
+- **Every other page is still the app's.** When a person opens one, the app starts at the second port, 8988 here. The
+  first time takes a few seconds.
+- **The app ends by itself**, half an hour after its last use, or with `zpkt pages`. An open page of Ask counts as use.
+  `ZPKT_APP_IDLE_S` names another time.
+- A page that was left open can't start the app: only opening one does.
+- `zpkt pages 8985` alone has no app behind it, and starts no Python at all.
+- The Live adapters (the MiniLab, listening) run only while the app does.
 
 ## Ask
 
