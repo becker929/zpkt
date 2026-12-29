@@ -3,6 +3,7 @@
 pub mod audiolog;
 pub mod clips;
 pub mod lacks;
+pub mod place;
 pub mod places;
 pub use zpkt_base::plan;
 pub mod rack;

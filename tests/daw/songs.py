@@ -109,6 +109,7 @@ def plugin(here: np.random.Generator, project: Project, index: int, file: Path, 
     ))  # fmt: skip
     made |= {"index": index, "on": True, "automated": False, "role": "instrument" if instrument else "audio"}
     made |= {"name": "toy synth" if instrument else "toy", "print": f"{made['state']} {instrument}"}
+    made["xml"] = project.put(b"<PluginDevice><On><Manual Value='true'/></On></PluginDevice>")
     if here.random() < 0.3:
         move = {"path": None, "param": 0, "step": False, "events": envelope(here, lambda: float(here.uniform(0, 0.7)))}
         made |= {"automated": True, "followed": True, "moves": [move]}

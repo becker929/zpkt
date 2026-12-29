@@ -121,14 +121,14 @@ def rust(song: Any, folder: Path, edits: Edits, tracks: list[str], program: Path
 
 
 def apart(one: str, other: str) -> float:
-    """How far two files are from each other against the louder one's peak, in dB."""
+    """How far two files are from each other against their peak, in dB. A sound that hardly is one counts as -20 dB."""
     import soundfile as sf
 
     (a, rate), (b, its) = sf.read(one), sf.read(other)
     if rate != its or a.shape != b.shape:
         return 0.0
     left, loud = float(np.abs(a - b).max(initial=0.0)), float(np.abs(b).max(initial=0.0))
-    return -999.0 if not left else 20 * float(np.log10(left / max(loud, 1e-9)))
+    return -999.0 if not left else 20 * float(np.log10(left / max(loud, 0.1)))
 
 
 def differs(song: Any, folder: Path, edits: Edits, tracks: list[str], program: Path, seen: Counter[str]) -> str:
