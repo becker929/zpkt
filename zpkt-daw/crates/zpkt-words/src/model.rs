@@ -172,7 +172,7 @@ pub fn two_tracks() -> Project {
     let track = |ident: i64, name: &str, kind: &str| {
         let clip = json!({"kind": "midi", "name": name, "start": 0.0, "end": 256.0, "loop_start": 0.0, "loop_end": 256.0,
             "start_rel": 0.0, "loop_on": false, "notes": []});
-        json!({"id": ident, "name": name, "kind": kind, "group": -1, "out": "main", "volume": 10f64.powf(-6.0 / 20.0),
+        json!({"id": ident, "name": name, "kind": kind, "group": -1, "out": "main", "volume": zpkt_dsp::pow(10.0, -6.0 / 20.0),
             "pan": 0.0, "on": true, "xml": "", "flags": [], "sends": [], "devices": [],
             "clips": if kind == "midi" { vec![clip] } else { vec![] }})
     };
