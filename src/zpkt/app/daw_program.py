@@ -20,13 +20,14 @@ ON = ("on", "1", "yes", "true")
 
 
 def program() -> Path | None:
-    """The program, if it does `zpkt daw` here and is there: `ZPKT_PROGRAM`, or the one beside this Python."""
+    """The program, if it does `zpkt daw` here and is there: `ZPKT_PROGRAM`, or the one beside this Python.
+    A script there that starts the program will do too."""
     if os.environ.get("ZPKT_DAW_RUST", "").lower() not in ON:
         return None
     file = Path(os.environ.get("ZPKT_PROGRAM") or Path(sys.prefix, "bin", "zpkt"))
     try:
         with file.open("rb") as start:
-            return None if start.read(2) == b"#!" else file  # the command that Python installs is a script
+            return None if b"zpkt.cli" in start.read(1000) else file  # that is the command which Python installs
     except OSError:
         return None
 

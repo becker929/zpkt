@@ -757,35 +757,61 @@ fn moved(step: &Step) -> Result<String, No> {
     Ok(format!("{}: {} {} {}{}", step.track, step.does, py::g(begin), py::g(end), to.unwrap_or_default()))
 }
 
-fn switched(project: &Project, track: &Value, step: &Step) -> Result<String, No> {
-    let (now, new) = if step.does == "mute" { ("on", "off") } else { ("off", "on") };
-    let name = &step.track;
-    if !project::moves(track, "on").is_empty() {
-        return cannot_yet(format!("{name} goes on and off in this song already. zpkt daw say cannot change that yet"));
+fn truth(value: &Value) -> bool {
+    value.as_bool().unwrap_or_else(|| value.as_f64().is_some_and(|value| value != 0.0))
+}
+
+/// A mute, or its end. What is drawn on the switch elsewhere in the song stays. A mute of the whole song has no place
+/// for it, so the track then plays everywhere once it is back.
+fn switched(project: &Project, track: &Value, step: &Step) -> Vec<String> {
+    let (name, new) = (&step.track, step.does == "unmute");
+    let on_at = |point: &Value| (point[0].as_f64().unwrap_or(0.0), truth(&point[1]));
+    let drawn: Vec<(f64, bool)> = project::moves(track, "on").iter().map(on_at).collect();
+    let whole = |on: bool| {
+        let take_away = (!drawn.is_empty()).then(|| format!("{name}.on@"));
+        take_away.into_iter().chain([format!("{name}.on={on}")]).collect()
+    };
+    let Some(bars) = step.bars else { return whole(new) };
+    let ((begin, end), last) = (beats(bars), project.end_beat());
+    let was = |beat: f64| match drawn.iter().rfind(|point| point.0 <= beat).or(drawn.first()) {
+        Some(point) => point.1,
+        None => truth(&track["on"]),
+    };
+    let mut at = vec![0.0, begin];
+    at.extend((end < last).then_some(end));
+    at.extend(drawn.iter().map(|point| point.0).filter(|beat| *beat > 0.0));
+    at.sort_by(f64::total_cmp);
+    let mut points: Vec<(f64, bool)> = Vec::new();
+    for beat in at {
+        let on = if begin <= beat && beat < end { new } else { was(beat) };
+        if points.last().is_none_or(|point| point.1 != on) {
+            points.push((beat, on));
+        }
     }
-    let Some(bars) = step.bars else { return Ok(format!("{name}.on={}", new == "on")) };
-    let (begin, end) = beats(bars);
-    let mut points = Vec::new();
-    if begin != 0.0 {
-        points.push(format!("0:{now}"));
+    if let [(_, on)] = points[..] {
+        return whole(on); // there is nothing to draw
     }
-    points.push(format!("{}:{new}", py::g(begin)));
-    if end < project.end_beat() {
-        points.push(format!("{}:{now}", py::g(end)));
-    }
-    Ok(format!("{name}.on@ {}", points.join(" ")))
+    let told = points.iter().map(|(beat, on)| format!("{}:{}", py::g(*beat), if *on { "on" } else { "off" }));
+    vec![format!("{name}.on@ {}", told.collect::<Vec<_>>().join(" "))]
 }
 
 /// The steps as edit lines of `zpkt daw`, with each sum done from the project's own values.
 pub fn lines(project: &Project, made: &[Step]) -> Result<Vec<String>, No> {
-    made.iter().map(|step| line(project, step)).collect()
+    let mut out = Vec::new();
+    for step in made {
+        if ["mute", "unmute"].contains(&step.does.as_str()) {
+            out.extend(switched(project, project.track(&step.track)?, step));
+        } else {
+            out.push(line(project, step)?);
+        }
+    }
+    Ok(out)
 }
 
 fn line(project: &Project, step: &Step) -> Result<String, No> {
     let track = project.track(&step.track)?;
     match step.does.as_str() {
         "eq" => return Ok(format!("{}/+device eq {}", step.track, step.band)),
-        "mute" | "unmute" => return switched(project, track, step),
         "cut" | "move" | "copy" => return moved(step),
         _ => {}
     }
