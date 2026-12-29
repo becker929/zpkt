@@ -123,6 +123,17 @@ pub fn messages(song: &Song, text: &str) -> Vec<(&'static str, String)> {
     vec![("system", format!("{FIRST}\n{}", told(song))), ("user", py::spaced(text))]
 }
 
+/// llama.cpp lets a field that may be left out come only after all the others. "from" stands before "to" in a fade, so a
+/// model that wants to say it could not. Hence one form with it and one without.
+fn last_what_may_go(form: &str) -> Vec<String> {
+    let held: Vec<&str> = form.split(' ').collect();
+    let needed = held.iter().rposition(|one| !one.ends_with('?')).unwrap_or(0);
+    let Some(early) = held[..needed].iter().find(|one| one.ends_with('?')) else { return vec![form.to_owned()] };
+    let with = form.replacen(early, early.trim_end_matches('?'), 1);
+    let without: Vec<&str> = held.iter().filter(|one| one != &early).copied().collect();
+    [with, without.join(" ")].iter().flat_map(|form| last_what_may_go(form)).collect()
+}
+
 /// The JSON schema of an answer: only these edits, and only names that this song has.
 pub fn schema(song: &Song) -> Value {
     let everything: Vec<&String> = song.tracks.iter().chain(&song.returns).collect();
@@ -143,7 +154,7 @@ pub fn schema(song: &Song) -> Value {
         if song.returns.is_empty() && fields.split(' ').any(|field| field == "return") {
             continue;
         }
-        for form in forms(fields) {
+        for form in forms(fields).iter().flat_map(|form| last_what_may_go(form)) {
             if does != "knob" {
                 variants.push(variant(does, &form, kind));
                 continue;

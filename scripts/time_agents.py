@@ -21,6 +21,7 @@ and nothing of it is run. These are other ways, each beside the first:
     lines    no tool: the model writes one edit on each line
     reads    the song is not in the prompt, so the model has to ask for it first
     cold     nothing of the prompt is in the maker's cache
+    picks    as lines, and an edit may say which tracks it is for: "every clap that plays in the drop"
     pair     a quick model answers, and may hand a vague message to a smarter one
 
 **Right or wrong is checked on the song**, by code (scripts/agent_asks.py): the right tracks, places and values, and no more. A vague
@@ -35,6 +36,7 @@ song isn't counted, because it fills the cache.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import random
 import re
@@ -48,11 +50,11 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from scripts.agent_asks import fits, is_part, ladder, riddles
+from scripts.agent_asks import after, fits, is_part, ladder, riddles, spread_out
 from scripts.agent_doors import DOORS, Asked, Enough, Line, Price, Purse, Refused, StandIn, key_of, tokens_in
 
 from zpkt.daw import edits as daw_edits
-from zpkt.daw import orders, runs, sheet
+from zpkt.daw import orders, runs, say, sheet
 from zpkt.daw.model import VERSION, Project, ProjectError
 
 DATA = Path(__file__).parent / "data"
@@ -76,6 +78,7 @@ class Agent:
     hosts: tuple[str, ...] = ("",)  # who can run it, the likeliest quickest one first
     guess: tuple[int, int] = (150, 300)  # tokens it writes for a clear message and for a vague one, thoughts too
     marks: bool = False
+    best: str = ""  # the host that runs it whenever it answers, so that a run tells about the model and not about hosts
 
 
 # Prices and hosts as openrouter.ai listed them on December 28, 2026. What a request did cost is what the router says.
@@ -97,19 +100,21 @@ AGENTS = (
     Agent("Helium, low", "openrouter", "google/gemini-helium", {"effort": "low"}, HELIUM,
           ("google-ai-studio", "google-vertex/global"), (400, 800)),
     Agent("Helium, minimal, at Google", "google", "gemini-helium", {"thinkingLevel": "minimal"}, HELIUM),
-    Agent("DeepSeek Flash, no thinking", "openrouter", "deepseek/deepseek-v4.1-flash-1214", OFF, FLASH, FLASHES),
+    Agent("DeepSeek Flash, no thinking", "openrouter", "deepseek/deepseek-v4.1-flash-1214", OFF, FLASH, FLASHES, best="morph/fast"),
     Agent("DeepSeek Flash, low", "openrouter", "deepseek/deepseek-v4.1-flash-1214", {"effort": "low"}, FLASH, FLASHES,
-          (500, 1000)),
+          (500, 1000), best="morph/fast"),
+    Agent("DeepSeek Flash, high", "openrouter", "deepseek/deepseek-v4.1-flash-1214", {"effort": "high"}, FLASH, FLASHES,
+          (1000, 2000), best="morph/fast"),
     Agent("Sonnet, low", "openrouter", "anthropic/claude-sonnet-5.6", {"effort": "low"}, SONNET, CLAUDES, (300, 700), True),
 )  # fmt: skip
-WAYS = ("tool", "lines", "reads", "cold", "pair", "host", "again")
+WAYS = ("tool", "lines", "reads", "cold", "pair", "host", "again", "picks")
 BESIDE = (
     "Haiku, no thinking",
     "Helium, minimal",
     "DeepSeek Flash, no thinking",
     "Sonnet, low",
 )  # who shows the other ways
-KINDS_OF_ASK = ("clear", "several", "many", "loose", "hard", "none", "vague")
+KINDS_OF_ASK = ("clear", "several", "many", "loose", "hard", "whole", "follow", "follow, shown", "none", "vague")
 STEPS = (
     (1, 50),
     (3, 50),
@@ -121,6 +126,7 @@ STEPS = (
     (5, 150),
     (5, 400),
 )  # edits asked for, tracks in the song
+EDGE = ((30, 150), (40, 150), (60, 150), (80, 150), (5, 800), (5, 1600))  # where a second might not be enough
 RULES_OF = ((1, 30), (2, 30), (3, 50), (4, 50), (5, 60), (5, 120), (6, 200))  # rules in a message, tracks in the song
 SIZES: dict[str, Row] = {
     # how often each clear message is asked, how many of each kind, how many for a look at the hosts, and the other ways.
@@ -130,9 +136,15 @@ SIZES: dict[str, Row] = {
     "full": {"turns": 3, "clear": 10, "several": 10, "look": 3, "ways": 10},
     "vague": {"turns": 1, "vague": 10},
     "hard": {"turns": 2, "clear": 4, "several": 4, "many": 9, "loose": 9, "hard": 99, "none": 99, "vague": 10, "look": 2, "pair": 1},
+    "lines": {"turns": 2, "clear": 3, "several": 4, "many": 9, "loose": 9, "hard": 99, "none": 99, "look": 2, "pair": 1, "beside": ("lines", "picks")},
     "ladder": {"turns": 1, "clear": 3, "ladder": 6, "look": 2},
-    "climb": {"turns": 1, "clear": 3, "riddles": 8, "look": 2, "again": 2},
-    "hosts": {"turns": 1, "clear": 2, "several": 6, "many": 3, "loose": 4, "hard": 5, "none": 2, "hosts": 10},
+    "edge": {"turns": 1, "clear": 3, "edge": 5, "look": 2, "beside": ("lines",)},
+    "rules": {"turns": 1, "clear": 3, "loose": 9, "hard": 99, "riddles": 8, "look": 2, "again": 2, "beside": ("lines", "picks"), "no_tool": 1},
+    "climb": {"turns": 1, "clear": 3, "riddles": 8, "look": 2, "again": 2, "beside": ("lines", "picks")},
+    "talk": {"turns": 2, "clear": 3, "whole": 99, "follow": 99, "beside": ("lines", "picks"), "no_tool": 1},
+    "daily": {"turns": 2, "clear": 3, "several": 4, "many": 9, "loose": 9, "hard": 99, "none": 99, "vague": 10, "beside": ("lines", "picks"),
+              "no_tool": 1},
+    "hosts": {"turns": 1, "clear": 2, "several": 6, "many": 6, "loose": 4, "hard": 9, "none": 3, "hosts": 10},
 }  # fmt: skip
 QUICK, SMART = "DeepSeek Flash, no thinking", "Sonnet, low"  # the pair
 SOON = 1.0  # seconds: with a second to render, an edit is heard within a bar at 120 BPM
@@ -166,7 +178,19 @@ READS = (
 HANDS = """
 If the message is vague, so that you would have to choose what to change or by how much, call hand_over instead. Someone with
 better ears takes it from there. A message that says what to change, even in loose words, is yours."""
-LINES = "Answer with the edits alone, one JSON object on each line. Write nothing else."
+TALK = """
+Edits that you have made stay made. To take one back or to correct it, send the edit that gets from the song as it is now to
+what the person wants. "by" counts from now."""
+LINES = """Answer with the edits alone, one JSON object on each line. Write nothing else, except your one sentence when
+there is no edit to make."""
+NAMES = ("do", "track", "return", "by", "to", "from", "side", "far", "hz", "db", "band", "goal", "bars")
+PICKS = """
+In place of "track" an edit may have "tracks", for all tracks that are like that. The program finds them, so never list them yourself.
+It holds one or more of these, and a track has to fit them all:
+{"role":"clap","plays_in":[33,64],"silent_in":[1,16],"side":"left","pan_over":30,"louder_than":-9.5,"quieter_than":"Sub","sends_to":"Reverb",
+"not_sent_to":"Delay","but_not":["Kick","Sub"],"leave_out":"quietest"}  louder_than and quieter_than: dB or a track. leave_out: or loudest.
+Example: {"do":"mute","tracks":{"role":"hats","plays_in":[33,64]},"bars":[33,64]}
+"to" may be {"halfway":["Kick","Sub"]} or {"same_as":"Kick"}. pan may have "far_by":10, for further out on its own side, and no "side"."""
 KINDS = {
     "level",
     "pan",
@@ -199,7 +223,7 @@ def tools(way: str) -> list[Row]:
             "parameters": {"type": "object", "properties": {}}}  # fmt: skip
     hand = {"name": "hand_over", "description": "Gives a vague message to someone with better ears.",
             "parameters": {"type": "object", "properties": {}}}  # fmt: skip
-    return {"lines": [], "reads": [read, edit], "pair": [edit, hand]}.get(way, [edit])
+    return {"lines": [], "picks": [], "reads": [read, edit], "pair": [edit, hand]}.get(way, [edit])
 
 
 def told(mix: Row) -> str:
@@ -218,14 +242,32 @@ def told(mix: Row) -> str:
     return "\n".join(out)
 
 
-def request(agent: Agent, way: str, mix: Row, ask: str, host: str) -> Asked:
-    how = {"lines": LINES, "reads": READS}.get(way, CALLS)
-    rules = RULES.format(how=how, forms=FORMS, more=HANDS if way == "pair" else "")
+def turns_of(ask: Row, mix: Row) -> list[tuple[str, str]]:
+    """The messages before this one with their edits, and then this one. The song above them is the one that they began with, so
+    that it can stay in the cache. For "follow, shown" the tracks that were changed are told again, as they are now."""
+    out = list[tuple[str, str]]()
+    for row in ask.get("before", []):
+        out += [("user", row["ask"]), ("assistant", "\n".join(json.dumps(edit) for edit in row["made"]))]
+    now = ""
+    if ask["kind"].endswith("shown"):
+        changed = {edit["track"] for row in ask["before"] for edit in row["made"]}
+        tracks = [t for t in after(mix, ask["before"])["tracks"] if t["name"] in changed or t["kind"] == "return"]
+        now = "NOW:\n" + "\n".join(told({**mix, "tracks": tracks}).split("\n")[4:]) + "\n\n"
+    return [*out, ("user", now + ask["ask"])]
+
+
+def request(agent: Agent, way: str, mix: Row, ask: Row, host: str) -> Asked:
+    how = {"lines": LINES, "picks": LINES, "reads": READS}.get(way, CALLS)
+    rules = RULES.format(
+        how=how,
+        forms=FORMS + (PICKS if way == "picks" else ""),
+        more=TALK if "before" in ask else HANDS if way == "pair" else "",
+    )
     if way == "cold":  # the cache goes by how a prompt begins
         rules = f"Request {random.getrandbits(64):016x}.\n{rules}"
     song = "" if way == "reads" else told(mix)
     return Asked(
-        agent.model, rules, song, [("user", ask)], agent.think, tools(way), host, agent.marks and way != "cold"
+        agent.model, rules, song, turns_of(ask, mix), agent.think, tools(way), host, agent.marks and way != "cold"
     )
 
 
@@ -270,9 +312,23 @@ class Desk:
         self.was.dir = folder
         self.was.data["version"] = VERSION
         folder.mkdir(parents=True, exist_ok=True)
-        self.now: Project = self.was
+        self.now = Project(
+            folder, copy.deepcopy(self.was.data)
+        )  # each edit changes it in place, which takes a millisecond
         self.lines, self.made, self.not_made = list[str](), list[Edit](), list[str]()
         self.said = ""  # in words, when it made no edit
+        self.mended = 0
+
+    def mend(self, raw: Edit) -> Edit:
+        """Some hosts of a model break the names of fields: "hz drum" for "hz", "goal:" for "goal". A name that only begins with
+        that of a field is taken for it, when that field isn't there."""
+        out = Edit()
+        for key, value in raw.items():
+            close = max((name for name in NAMES if key.startswith(name)), key=len, default=key)
+            broken = key not in NAMES and close not in raw
+            self.mended += broken
+            out[close if broken else key] = value
+        return out
 
     def edit(self, raw: Edit) -> bool:
         """Makes one edit and saves the song, or writes down why it can't."""
@@ -280,6 +336,7 @@ class Desk:
             if raw.get("do") not in KINDS:
                 raise ProjectError(f"there is no edit {raw.get('do')!r}")
             must, may = orders.FIELDS[raw["do"]]  # some models fill every field in, those of other edits too
+            raw = self.mend(raw)
             one = {k: v for k, v in raw.items() if k in {"do"} | must | may and v is not None and v not in ("", [])}
             if one["do"] == "pan" and isinstance(one.get("far"), int | float):
                 one |= {"far": abs(one["far"]), "unit": "%"} if one["far"] else {"side": "center"}
@@ -288,15 +345,18 @@ class Desk:
             if one["do"] == "send":
                 one["unit"] = "db"
             one = orders.checked(one, self.mix)
-            lines = orders.lines(self.now, [one])
-            if not lines:
-                raise ProjectError("this song can't take it")
-            after = daw_edits.apply(self.now, lines)
-            after.save()
+            lines = say.lines(self.now, [orders.step_of(one)])
         except (ProjectError, KeyError, ValueError, TypeError, IndexError) as why:
             self.not_made.append(f"{json.dumps(raw, ensure_ascii=False)[:200]}: {why}")
             return False
-        self.now = after
+        try:
+            for line in lines:
+                daw_edits.change(self.now, line)
+        except (ProjectError, KeyError, ValueError, TypeError, IndexError) as why:
+            self.now = daw_edits.apply(self.was, self.lines)  # without what was done of this one
+            self.not_made.append(f"{json.dumps(raw, ensure_ascii=False)[:200]}: {why}")
+            return False
+        self.now.save()
         self.lines += lines
         self.made.append(one)
         return True
@@ -365,7 +425,10 @@ def verdict(desk: Desk, ask: Row) -> str:
         return "WRONG" if desk.made else "right" if said and re.search(ask.get("says", ""), said) else "nothing"
     if not desk.made:
         return "nothing"
-    if fits(desk.made, ask, desk.mix) or any(orders.same(desk.was, desk.lines, lines) for lines in wanted(desk, ask)):
+    others = [{**ask, "want": want} for want in ask.get("also", [])]
+    if any(fits(desk.made, one, desk.mix) for one in (ask, *others)) or any(
+        orders.same(desk.was, desk.lines, lines) for lines in wanted(desk, ask)
+    ):
         return "right"
     return "WRONG" if any(not is_part(edit, ask, desk.mix) for edit in desk.made) else "missing"
 
@@ -430,9 +493,13 @@ def cost(agent: Agent, counts: Row) -> float:
 def one(bench: Bench, agent: Agent, way: str, ask: Row, mix: Row, host: str = "", smart: Agent | None = None) -> Row:
     """Asks one model for one message, and makes its edits as they come. `smart` is who gets what the first one hands over."""
     first = agent
-    desk, took, used = bench.desk(mix), Took(), Told()
-    asked = request(agent, way, mix, ask["ask"], host or bench.host.get(agent.model, agent.hosts[0]))
+    took, used = Took(), Told()
+    shape = "lines" if way == "host" and agent.think != OFF else way  # the hosts are asked in both ways
+    asked = request(agent, shape, mix, ask, host or bench.host.get(agent.model, agent.hosts[0]))
+    mix = after(mix, ask.get("before", []))
+    desk = bench.desk(mix)
     began, failed, heard, made_at = 0.0, "", list[str](), list[float]()
+    moved, spare = 0, [host for host in agent.hosts if host != asked.host] if way not in ("host", "look") else []
 
     def start(at: float) -> None:
         nonlocal began
@@ -442,6 +509,7 @@ def one(bench: Bench, agent: Agent, way: str, ask: Row, mix: Row, host: str = ""
         bench.purse.ahead(worst(agent, asked))
         took.rounds += 1
         found, calls, refused, said, dollars = dict[int, Objects](), Counter[str](), len(desk.not_made), "", None
+        busy = False
         try:
             for piece in bench.lines[agent.door].ask(asked, start):
                 since = piece.at - began
@@ -460,19 +528,31 @@ def one(bench: Bench, agent: Agent, way: str, ask: Row, mix: Row, host: str = ""
                     took.answer = since
                 for edit in found.setdefault(piece.which, Objects()).feed(piece.text):
                     before = time.perf_counter()
-                    if desk.edit(edit):
-                        made_at.append(time.perf_counter() - began)
+                    some = [edit]
+                    if way == "picks":
+                        try:
+                            some = spread_out(edit, mix)
+                        except (ValueError, KeyError, TypeError, StopIteration) as why:
+                            desk.not_made.append(f"{json.dumps(edit, ensure_ascii=False)[:200]}: {why}")
+                            some = []
+                    for one_edit in some:
+                        if desk.edit(one_edit):
+                            made_at.append(time.perf_counter() - began)
                     took.ours += time.perf_counter() - before
         except Refused as why:
-            failed, dollars = str(why), 0.0 if why.status else None
+            failed, dollars, busy = str(why), 0.0 if why.status else None, why.status in (429, 503)
         took.end = time.perf_counter() - began
         used.cost += bench.purse.paid(dollars)
         heard.append(said[:2000])
+        if busy and spare:  # the clock runs on
+            asked.host, moved, failed = spare.pop(0), moved + 1, ""
+            took.rounds -= 1
+            continue
         if failed:
             break
         if smart and calls["hand_over"] and not desk.made:
             took.handed, agent, way = took.end, smart, "tool"
-            asked, smart = request(agent, way, mix, ask["ask"], bench.host.get(agent.model, agent.hosts[0])), None
+            asked, smart = request(agent, way, mix, ask, bench.host.get(agent.model, agent.hosts[0])), None
         elif way == "reads" and calls["read_song"] and not desk.made:
             asked.turns += [("assistant", "read_song()"), ("user", f"read_song gave this:\n{told(mix)}")]
         elif len(desk.not_made) > refused:
@@ -492,6 +572,7 @@ def one(bench: Bench, agent: Agent, way: str, ask: Row, mix: Row, host: str = ""
         took.right = took.made = took.end
     return {"who": first.name, "way": "pair" if first is not agent or way == "pair" else way, "ask": ask["id"], "kind": ask["kind"], "verdict": result, "took": asdict(took),
             "used": asdict(used), "host": asked.host, "edits": desk.made, "not_made": desk.not_made, "failed": failed,
+            "mended": desk.mended, "moved": moved,
             "heard": heard}  # fmt: skip
 
 
@@ -504,7 +585,8 @@ def asks_of(size: Row) -> tuple[dict[str, Row], list[Row]]:
     songs, some = {**others["songs"], **own["songs"]}, list[Row]()
     for kind in KINDS_OF_ASK:
         some += [ask for ask in own["asks"] if ask["kind"] == kind][: size.get(kind, 0)]
-    for name, make, steps in (("ladder", ladder, STEPS), ("riddles", riddles, RULES_OF)):
+    some += [{**ask, "id": f"{ask['id']}, shown", "kind": "follow, shown"} for ask in some if ask["kind"] == "follow"]
+    for name, make, steps in (("ladder", ladder, STEPS), ("edge", ladder, EDGE), ("riddles", riddles, RULES_OF)):
         if size.get(name):
             more, asks = make(steps, size[name])
             songs, some = {**songs, **more}, some + asks
@@ -538,13 +620,16 @@ def jobs(who: Sequence[Agent], size: Row, asks: Sequence[Row], seed: int = 1) ->
         return
     for song in dict.fromkeys(ask["song"] for ask in asks):
         mine = [ask for ask in asks if ask["song"] == song]
-        yield from (Job(agent, "tool", mine[0], False) for agent in who)
+        usual = () if size.get("no_tool") else ("tool",)
+        ways_now = (*usual, *size.get("beside", ()))
+        yield from (Job(agent, way, mine[0], False) for agent in who for way in ways_now)
         yield from (Job(agent, "pair", mine[0], False) for agent in pair)
         if every_other:
             yield from (Job(agent, way, mine[0], False) for agent in aside for way in ("lines", "reads"))
         for turn in range(size["turns"]):
             for ask in dice.sample(mine, len(mine)):
-                now = [*(Job(agent, "tool", ask) for agent in who), *(Job(agent, "pair", ask) for agent in pair)]
+                now = [Job(agent, way, ask) for agent in who for way in ways_now]
+                now += [Job(agent, "pair", ask) for agent in pair]
                 if not turn and ask in every_other:
                     now += [Job(agent, way, ask) for agent in aside for way in ("lines", "reads", "cold")]
                 yield from dice.sample(now, len(now))
@@ -664,12 +749,14 @@ def look(bench: Bench, who: Sequence[Agent], asks: Sequence[Row], songs: dict[st
             made = [row["took"]["made"] for row in mine if row["took"]["made"] is not None]
             waits[host] = statistics.median(made) if len(made) == len(mine) and made else float("inf")
         bench.host[model] = min(agent.hosts, key=lambda host: waits[host])
+        if waits.get(agent.best, float("inf")) < float("inf"):
+            bench.host[model] = agent.best
         told_all = ", ".join(
             f"{host} {'did not work' if s == float('inf') else f'{s:.2f} s'}" for host, s in waits.items()
         )
         print(f"{model}: {told_all}. {bench.host[model]} runs it", flush=True)
         for why in {row["failed"] for row in rows if row["who"] == agent.name and row["failed"]}:
-            print(f"  {why}", flush=True)
+            print(f"  {why[:160]}", flush=True)
     return rows
 
 
@@ -708,17 +795,34 @@ def run(bench: Bench, who: Sequence[Agent], size: Row, out: Path, minutes: float
                 )
                 broken[name] = broken[name] + 1 if row["verdict"] == "failed" else 0
                 if row["failed"]:
-                    print(f"  {job.agent.name}, {job.way}, {job.ask['id']}: {row['failed']}", flush=True)
+                    print(f"  {job.agent.name}, {job.way}, {job.ask['id']}: {row['failed'][:160]}", flush=True)
                 keep([row] if job.counted else [])
                 if n % 200 == 0:
                     print(f"  {n} of {len(left)}, ${bench.purse.spent:.2f}", flush=True)
             if size.get("again") and smart:
-                quick = [row for row in rows if row["who"].startswith("DeepSeek") and row["way"] == "tool"]
+                quick = [
+                    row
+                    for row in rows
+                    if row["who"].startswith("DeepSeek") and row["way"] in ("tool", "lines", "picks")
+                ]
                 solved = {row["ask"] for row in quick if row["verdict"] == "right"}
                 hard = [ask for ask in asks if ask["id"] in {row["ask"] for row in quick} - solved]
                 for ask in hard * size["again"]:
                     if time.monotonic() < until:
-                        keep([{**one(bench, smart, "tool", ask, songs[ask["song"]]), "way": "again"}])
+                        keep(
+                            [
+                                {
+                                    **one(
+                                        bench,
+                                        smart,
+                                        "lines" if size.get("no_tool") else "tool",
+                                        ask,
+                                        songs[ask["song"]],
+                                    ),
+                                    "way": "again",
+                                }
+                            ]
+                        )
         except Enough as why:
             print(why, flush=True)
     print(f"spent ${bench.purse.spent:.3f} in this run, ${bench.purse.all_runs:.3f} in all runs together", flush=True)
@@ -751,15 +855,16 @@ def of_hosts(rows: Sequence[Row]) -> str:
     """The hosts of a model side by side."""
     some = [row for row in rows if row["way"] == "host"]
     out = [f"The hosts at {time.strftime('%H:%M')}, quickest first. Seconds until all is made: the middle one, what 9 of 10 stay under, the longest",
-           f"{'':24}{'right':>9}{'wrong':>6}{'no answer':>10}{f'in {SOON:g} s':>8}  {'all made':>20}   $ for 100"]  # fmt: skip
+           f"{'':36}{'right':>9}{'wrong':>6}{'no answer':>10}{'mended':>9}{f'in {SOON:g} s':>8}  {'all made':>20}   $ for 100"]  # fmt: skip
     lines = list[tuple[float, str]]()
-    for host in dict.fromkeys(row["host"] for row in some):
-        mine = [row for row in some if row["host"] == host]
+    for host, who in dict.fromkeys((row["host"], row["who"]) for row in some):
+        mine = [row for row in some if (row["host"], row["who"]) == (host, who)]
+        name = f"{host}, {'a tool' if who.endswith('no thinking') else 'lines, low'}"
         made, n = [row["took"]["made"] for row in mine if row["took"]["made"]], Counter(row["verdict"] for row in mine)
         cost = statistics.mean(row["used"]["cost"] for row in mine) * 100
         lines.append((statistics.median(made) if made else 99.0,
-                      f"{host:24}{n['right']:>4} of {len(mine):<3}{n['WRONG'] + n['missing']:>4}{n['failed'] + n['nothing']:>10}"
-                      f"{soon(mine):>8}  {spread(made)} {max(made, default=0):6.2f}   {cost:9.3f}"))  # fmt: skip
+                      f"{name:36}{n['right']:>4} of {len(mine):<3}{n['WRONG'] + n['missing']:>4}{n['failed'] + n['nothing']:>10}"
+                      f"{sum(bool(row.get('mended')) for row in mine):>9}{soon(mine):>8}  {spread(made)} {max(made, default=0):6.2f}   {cost:9.3f}"))  # fmt: skip
         lines += [(lines[-1][0] + 1e-6, f"    {why[:200]}") for why in {row["failed"] for row in mine if row["failed"]}]
     return "\n".join([*out, *(line for _s, line in sorted(lines))])
 
@@ -794,13 +899,14 @@ def table(rows: Sequence[Row]) -> str:
     for kind in kinds:
         out += ["", {"clear": "One edit", "several": "Two to five edits", "many": "Six to eight edits, in one message",
                      "loose": "Loose words: the answer is in the song", "hard": "Hard ones: arithmetic, a change of mind, typos",
-                     "none": "Questions, and what no edit can do"}.get(kind, kind)
-                + f". Right, right in {SOON:g} s, first right edit, all made"]  # fmt: skip
+                     "none": "Questions, and what no edit can do", "whole": "About the whole song, in a person's words",
+                     "follow": "It goes on from the message before", "follow, shown": "The same, and it is told what is so now"}.get(kind, kind)
+                + f". Right, right in {SOON:g} s, first right edit, all made, and that without our own work"]  # fmt: skip
         for who, way in groups:
             some = [row for row in some_of(who, way) if row["kind"] == kind]
-            if some and way in ("tool", "pair"):
+            if some and way in ("tool", "pair", "lines", "picks"):
                 good = [row for row in some if row["verdict"] == "right"]
-                out.append(f"{who:29}{way:6}{len(good):>4} of {len(some):<3}{soon(some):>8}  {spread(of(some, 'right'))}  {spread(of(good, 'made'))}")  # fmt: skip
+                out.append(f"{who:29}{way:6}{len(good):>4} of {len(some):<3}{soon(some):>8}  {spread(of(some, 'right'))}  {spread(of(good, 'made'))}  {spread([row['took']['made'] - row['took']['ours'] for row in good])}")  # fmt: skip
     out += ["", "Where the time goes until all is made, on average, and what a request costs",
             f"{'':29}{'way':6}{'waiting':>8}{'thinking':>9}{'writing':>8}{'ours':>6}   {'read':>6}{'cached':>7}{'written':>8}"
             f"{'thought':>8}   $ for 100"]  # fmt: skip
@@ -844,6 +950,13 @@ def table(rows: Sequence[Row]) -> str:
             ]
             out.append(f"  {kind:9}{len(gone):>3} of {len(some):<3} after {spread(of(gone, 'handed'))}, all made {spread(of(gone, 'made'))}. "
                        f"Had both been asked at once: {spread(alone)}")  # fmt: skip
+    broken, moved = (
+        Counter(row["host"] for row in rows if row.get("mended")),
+        Counter(row["who"] for row in rows if row.get("moved")),
+    )
+    if broken or moved:
+        out += ["", f"Answers with a broken field name, which was mended, by host: {dict(broken) or 'none'}",
+                f"Messages that went to a second host, since the first was too busy: {dict(moved) or 'none'}"]  # fmt: skip
     out += ["", "Each other way against the first one, on the same messages: seconds until all is made"]
     out += [
         line
@@ -927,7 +1040,7 @@ def expected(who: Sequence[Agent], size: Row) -> tuple[int, float, float]:
     smart = next((agent for agent in who if agent.name == SMART), None)
     every = [*looks, *jobs(who, size, asks)]
     for job in [*every, *(Job(smart, "tool", job.ask) for job in every if smart and job.way == "pair")]:
-        asked = request(job.agent, job.way, songs[job.ask["song"]], job.ask["ask"], "")
+        asked = request(job.agent, job.way, songs[job.ask["song"]], job.ask, "")
         twice = 2 if job.way == "reads" else 1
         held = tokens_in(json.dumps(asked.tools) + asked.rules + told(songs[job.ask["song"]]) + job.ask["ask"])
         p, writes = job.agent.price, job.agent.guess[job.ask["kind"] == "vague"]
@@ -965,7 +1078,8 @@ def stand_in(songs: dict[str, Row], asks: Sequence[Row]) -> StandIn:
     def says(_model: str, body: Row) -> tuple[str, str]:
         turns = body.get("messages") or body["contents"]
         texts = [t["content"] if "content" in t and isinstance(t["content"], str) else json.dumps(t) for t in turns]
-        named_in = [a for a in asks if any(a["ask"] in text or json.dumps(a["ask"])[1:-1] in text for text in texts)]
+        in_each = ([a for a in asks if a["ask"] in t or json.dumps(a["ask"])[1:-1] in t] for t in reversed(texts))
+        named_in = next((some for some in in_each if some), [])  # the last message is the one to answer
         ask = max(named_in, key=lambda a: len(a["ask"]), default=None)  # a short message can stand in a long one
         if ask is None:
             return "words", "Yes"  # the first word
@@ -1017,7 +1131,10 @@ def main() -> None:
     if args.what == "sheet":
         sheet.make("agents", "Which of these would you want to hear?", sheet_of(read_rows(args.file)), SHOWN)
         return print("the blind sheet is at /daw/sheet of the app")
-    who = [a for a in AGENTS if (args.google or a.door != "google") and any(w in a.name for w in args.only or [""])]
+    usual = [
+        a for a in AGENTS if (args.google or a.door != "google") and (args.only or a.name != "DeepSeek Flash, high")
+    ]
+    who = [a for a in usual if any(w in a.name for w in args.only or [""])]
     size = SIZES[args.size]
     n, likely, most = expected(who, size)
     print(
