@@ -45,14 +45,15 @@ def asked(
 def test_every_right_answer_can_be_made_and_is_right(tmp_path: Path) -> None:
     for n, ask in enumerate(a for a in ASKS if a["kind"] not in ("vague", "none")):
         want = [made_up.each_way(entry)[0] for entry in ask["want"]]
+        song = made_up.after(SONGS[ask["song"]], ask.get("before", []))
         for m, right in enumerate((want, *ask.get("also", []))):
-            desk = ta.Desk(SONGS[ask["song"]], tmp_path / f"{n}-{m}")
+            desk = ta.Desk(song, tmp_path / f"{n}-{m}")
             assert all(desk.edit(edit) for edit in right), (ask["id"], desk.not_made)
             assert ta.verdict(desk, ask) == "right", ask["id"]
-        less = ta.Desk(SONGS[ask["song"]], tmp_path / f"{n}-less")
+        less = ta.Desk(song, tmp_path / f"{n}-less")
         assert [less.edit(edit) for edit in want[:-1]] == [True] * (len(want) - 1)
         assert ta.verdict(less, ask) == ("missing" if less.made else "nothing")
-        more = ta.Desk(SONGS[ask["song"]], tmp_path / f"{n}-more")
+        more = ta.Desk(song, tmp_path / f"{n}-more")
         assert all(more.edit(edit) for edit in [*want, {"do": "mute", "track": "Riser"}])
         assert ta.verdict(more, ask) == "WRONG"
 
@@ -175,8 +176,70 @@ def test_the_other_ways_of_asking(tmp_path: Path) -> None:
         and "Hat Closed" not in first
         and "Hat Closed" in second
     )
-    cold = [ta.request(ta.AGENTS[0], "cold", SONGS["Slate"], "x", "") for _ in range(2)]
+    cold = [ta.request(ta.AGENTS[0], "cold", SONGS["Slate"], BY_ID["clear1"], "") for _ in range(2)]
     assert cold[0].rules != cold[1].rules and not cold[0].marks
+
+
+def test_an_edit_may_name_a_rule_and_the_program_finds_the_tracks() -> None:
+    mix = SONGS["Slate"]
+
+    def names(**who: Any) -> list[str]:
+        return [track["name"] for track in made_up.picked(who, mix)]
+
+    assert names(role="hats") == ["Hat Closed", "Hat Open", "Hat Pedal"]
+    assert names(role="hats", leave_out="quietest") == ["Hat Closed", "Hat Open"]
+    assert names(role="hats", but_not="Hat Open", side="right") == ["Hat Closed", "Hat Pedal"]
+    assert names(role=["pad", "bass"], plays_in=[73, 88], quieter_than="Pad Dark") == ["Strings", "Choir", "Drone"]
+    assert names(role="bass", silent_in=[25, 40]) == ["Bass Mid"]
+    assert names(sends_to="Crush") == ["Acid", "Glitch"]
+    assert names(pan_over=25) == ["Conga", "Woodblock"]
+    with pytest.raises(ValueError, match="color"):
+        names(color="red")
+
+    down = {"do": "level", "by": -1, "tracks": {"role": "clap"}}
+    assert made_up.spread_out(down, mix) == [
+        {"do": "level", "by": -1, "track": "Clap"},
+        {"do": "level", "by": -1, "track": "Clap Layer"},
+    ]
+    between = {"do": "level", "track": "Lead", "to": {"halfway": ["Kick", "Kick Top"]}}
+    assert made_up.spread_out(between, mix) == [{"do": "level", "track": "Lead", "to": -9.0}]
+    wider = {"do": "pan", "tracks": {"role": "hats", "side": "left"}, "far_by": 5}
+    assert made_up.spread_out(wider, mix) == [{"do": "pan", "track": "Hat Open", "side": "left", "far": 15.0}]
+    for nobody in ({"tracks": {"role": "tuba"}}, {"track": "Tuba"}):
+        with pytest.raises(ValueError, match="no track"):
+            made_up.spread_out({"do": "mute", **nobody}, mix)
+
+
+def test_a_rule_is_followed_as_soon_as_it_has_arrived(tmp_path: Path) -> None:
+    song, want = SONGS["Slate"], [{"do": "level", "track": name, "by": -1} for name in ("Clap", "Clap Layer")]
+    ask = {"id": "claps", "kind": "hard", "song": "Slate", "ask": "All claps 1 dB down.", "want": want}
+    says = json.dumps({"do": "level", "by": -1, "tracks": {"role": "clap"}})
+    stand = doors.StandIn(lambda _m, _b: ("words", says))
+    try:
+        row = ta.one(bench(tmp_path, stand), ta.AGENTS[0], "picks", ask, song)
+        assert row["verdict"] == "right" and row["took"]["rounds"] == 1
+        assert '\\"plays_in\\"' in json.dumps(stand.asked[0]["body"])
+        plain = ta.request(ta.AGENTS[0], "lines", song, ask, "")
+        assert "plays_in" not in plain.rules
+    finally:
+        stand.close()
+
+
+def test_a_message_may_go_on_from_the_one_before(tmp_path: Path) -> None:
+    ask, right = BY_ID["follow8"], json.dumps(BY_ID["follow8"]["want"][0])
+    row, stand = asked(tmp_path, lambda _m, _b: ("words", right), "follow8", "lines")
+    turns = stand.asked[0]["body"]["messages"]
+    assert row["verdict"] == "right" and [t["role"] for t in turns] == ["system", *["user", "assistant"] * 2, "user"]
+    assert turns[-1]["content"] == ask["ask"] and "NOW" not in json.dumps(turns)
+    assert "Lead (lead): -9 dB" in json.dumps(turns[0])  # the song that it began with, so that it stays in the cache
+
+    row, stand = asked(tmp_path, lambda _m, _b: ("words", right), "follow8, shown", "lines")
+    last = stand.asked[0]["body"]["messages"][-1]["content"]
+    assert row["verdict"] == "right" and last.startswith("NOW:\nAcid (bass): -9.5 dB") and last.endswith(ask["ask"])
+    assert "Lead (lead): -12 dB" in last and "Kick" not in last
+
+    undone = json.dumps({"do": "level", "track": "Pad", "to": -14.5})  # as good as 2 dB down
+    assert asked(tmp_path, lambda _m, _b: ("words", undone), "follow5", "lines")[0]["verdict"] == "right"
 
 
 def test_a_refused_edit_goes_back_once_with_its_reason(tmp_path: Path) -> None:
@@ -189,6 +252,33 @@ def test_a_refused_edit_goes_back_once_with_its_reason(tmp_path: Path) -> None:
     row, stand = asked(tmp_path, says, "several1")
     assert row["verdict"] == "right" and row["took"]["rounds"] == 2
     assert "no track 'Hat Clsd'" in stand.asked[1]["body"]["messages"][-1]["content"]
+
+
+def test_a_broken_field_name_is_mended_and_counted(tmp_path: Path) -> None:
+    edits = [
+        {"do": "eq", "track": "Pad", "band": "hp", "hz drum": 180},
+        {"do": "copy", "track": "Piano", "bars": [73, 76], "goal:": 97},
+    ]
+    desk = ta.Desk(SONGS["Slate"], tmp_path)
+    assert all(desk.edit(edit) for edit in edits) and desk.mended == 2 and desk.made[0]["hz"] == 180
+    assert not desk.edit({"do": "eq", "track": "Pad", "band": "hp", "herz": 180}) and desk.mended == 2
+
+
+def test_a_busy_host_is_left_for_the_next_one(tmp_path: Path) -> None:
+    right = json.dumps({"edits": BY_ID["clear1"]["want"]})
+
+    def says(_model: str, body: Any) -> tuple[str, str]:
+        return ("429", "too busy") if body["provider"]["only"] == [ta.AGENTS[0].hosts[0]] else ("call:edit_song", right)
+
+    row, stand = asked(tmp_path, says, "clear1")
+    assert (
+        row["verdict"] == "right"
+        and row["moved"] == 1
+        and row["host"] == ta.AGENTS[0].hosts[1]
+        and len(stand.asked) == 2
+    )
+    row, stand = asked(tmp_path, lambda _m, _b: ("429", "too busy"), "clear1")
+    assert row["verdict"] == "failed" and len(stand.asked) == len(ta.AGENTS[0].hosts)
 
 
 def test_nothing_is_sent_that_could_cost_too_much(tmp_path: Path) -> None:
