@@ -393,6 +393,31 @@ def test_every_plug_in_hears_the_song_while_nobody_waits(song: Project, house: k
     assert house.warm(exact, enough) == 0 and not house._free
 
 
+def test_a_fader_is_heard_by_all_plug_ins_at_once_where_none_can_be_cut(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said, ran, seat_run = list[str](), list[dict[str, Any]](), kept.KeptPlugin.run
+    monkeypatch.setattr(keep.House, "exacting", lambda _house, jobs: {*jobs})
+    song.track("keys")["clips"][0]["end"] = 30.0  # then it is silent for a while, and not to the end
+    song.track("keys")["clips"].append({**song.track("keys")["clips"][0], "start": 60.0, "end": 70.0})
+    quick(song).run()
+    after = edits.apply(song, ["keys.volume=-3dB", "noise.volume=-inf"])
+    where = first.place(song, after)
+    assert where is not None and where.levels
+    knob = first.place(song, edits.apply(song, ["keys.volume=-3dB", "Main/0.on=false"]))
+    assert knob is not None and not knob.levels
+    first.hear(one := quick(after), house, ["Main"], said.append, before=song)
+    assert "all plug-ins at once" in said[-1], said
+    goal = one.post(after.track("Main"))
+    assert one.joined == {goal} and goal is not None
+    sound = np.array(one.load(goal))
+    assert np.abs(sound - whole(after)).max() < 1e-4
+    with monkeypatch.context() as patch:
+        patch.setattr(kept.KeptPlugin, "run", lambda fx, *a, **k: (seat_run(fx, *a, **k), ran.append(fx.last))[0])
+        one.catch_up()
+    assert {how["how"] for how in ran} <= {"listened to", "nothing changed"}, ran
+
+
 @pytest.fixture
 def rack(song: Project, built: tuple[Path, Path], tmp_path: Path) -> Project:
     """The song with a Drum Rack of two pads for its notes. One of them is never hit."""

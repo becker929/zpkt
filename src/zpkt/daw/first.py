@@ -75,11 +75,13 @@ class NotHere(RuntimeError):
 class Place:
     """The beats that an edit changed. `everywhere`: it is heard in the whole song (a fader, a new device), and `begin`
     is where what was drawn leaves its first value, or only where the track that has it first plays. `spans`: each
-    stretch of beats that it changed, in no order."""
+    stretch of beats that it changed, in no order. `levels`: every device is set as it was, so only what goes into it
+    can make it sound different."""
 
     begin: float
     end: float
     everywhere: bool = False
+    levels: bool = field(default=False, compare=False)
     spans: list[tuple[float, float]] = field(default_factory=list, compare=False, repr=False)
 
     def parts(self, apart: float) -> list[Place]:
@@ -190,6 +192,12 @@ def _rest(track: Track) -> dict[str, Any]:
     return {**held, "devices": devices, "racks": [_bare(d["rack"]) for d in track["devices"] if "rack" in d]}
 
 
+def _set_as(track: Track) -> tuple[Any, ...]:
+    """What the devices of a track are, and how they are set as the song goes."""
+    rest, moved = _rest(track), {k: v for k, v in _envelopes(track).items() if not k.startswith(("mixer ", "send "))}
+    return rest["devices"], rest["racks"], moved
+
+
 def _bare(rack: Rack) -> list[dict[str, Any]]:
     """A Drum Rack less the devices on its pads."""
     return [
@@ -230,7 +238,8 @@ def place(before: Project, after: Project) -> Place | None:
     if everywhere:
         begins += [a for a, _b in spans]
         starts = [c["start"] for track in everywhere for c in track["clips"]]
-        return Place(min(begins or starts, default=0.0), end, everywhere=True)
+        levels = all(track["id"] in was and _set_as(was[track["id"]]) == _set_as(track) for track in after.tracks)
+        return Place(min(begins or starts, default=0.0), end, everywhere=True, levels=levels)
     return Place(min(a for a, _b in spans), max(b for _a, b in spans), spans=spans) if spans else None
 
 
@@ -308,6 +317,7 @@ class First:
     def __init__(
         self, render: Render, house: House, goals: Sequence[str], beats: tuple[float, float, float],
         everywhere: bool = False, was: Sequence[np.ndarray] = (), over: float = 0.0, rest: Sequence[Place] = (),
+        levels: bool = False,
     ) -> None:  # fmt: skip
         """`beats`: a `stretch`. `everywhere`: the edit is heard before it too (`Place`). `was`: each goal's sound in the
         song before the edit, to come to `joined`; `over` is the beat at which the edit ends. `rest`: other places
@@ -325,7 +335,7 @@ class First:
         if first >= self.end:
             raise NotHere("the song ends before that place")
         self.was, self.over = list(was), max(self.end, round((over - render.start) * spb * rate))
-        self.rest = list(rest)
+        self.rest, self.levels = list(rest), levels
         self.joined: list[np.ndarray] = []  # each goal's sound in the whole song, once `pieces` has ended (or none)
         self.taken = False  # the plug-ins hold the joined song
         self.why = ""  # what kept it from being joined to the song of before, where something did
@@ -527,7 +537,7 @@ class First:
         self._until = song
         self._cached.clear()
         for listening in _listening(self._opened_as):
-            listening.settles, listening.over = True, self.over
+            listening.settles, listening.over = True, self.end if self.levels else self.over
         ends, first, end = self._later(late), True, self.end
         while True:
             for end in islice(ends, ROUNDS - len(waiting)):
@@ -673,6 +683,15 @@ def hear(
                 tell(out[-1])
                 if play and not k:
                     _play(file)
+        if before is not None and where is not None and where.levels and folder not in off:
+            # All of the song is another now. A render cuts it into stretches for each plug-in, but not for one that is
+            # never as before again (`kept.touchy`). There all plug-ins play at once, each a little behind the last.
+            was = _before(render, before, list(goals)) if house.exacting(render.jobs) else []
+            if was:
+                spot = (render.asked_start, render.asked_start, min(render.asked_start + 2 * BAR, render.asked_end))
+                made = First(render, house, list(goals.values()), spot, False, was, render.end, levels=True)
+                for _piece in made.pieces():
+                    pass
         while made.joined and made.rest:  # the song has the edit in its first place now, and so have the plug-ins
             following, held = made.rest[0], made.taken
             made = First(
@@ -690,7 +709,9 @@ def hear(
         say(f"the edited place does not come before the song: {why}")
         return []
     there = f"{time.perf_counter() - began:.2f} s in"
-    if made.joined and not made.why:
+    if made.joined and made.levels:
+        say(f"the song was played by all plug-ins at once, and is there too, {there}")
+    elif made.joined and not made.why:
         say(f"the song goes on as before after that: it is there too, {there}")
     elif made.joined:
         say(f"the song was played to its end, and is there too, {there}: {made.why}")
