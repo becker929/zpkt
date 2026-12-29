@@ -145,17 +145,26 @@ def rests(after: After, name: str, bars: tuple[int, int]) -> bool:
     return float(np.abs(part).max(initial=0.0)) <= HEARD
 
 
-def differs(after: After, names: Sequence[str], bars: tuple[int, int]) -> list[bool]:
-    """For each of these bars: is Main another one without these tracks?"""
+def apart(after: After, names: Sequence[str], bars: tuple[int, int]) -> list[float]:
+    """For each of these bars: how far is Main from itself without these tracks? The peak of the difference."""
     without(after, [(), names])
     one, other = after.heard[()], after.heard[tuple(sorted(names))]
-    long, out = 44100 * 60 / after.now.tempo * BAR, list[bool]()
+    long, out = 44100 * 60 / after.now.tempo * BAR, list[float]()
     for bar in range(bars[0], bars[1] + 1):
         x, y = (sound[round((bar - 1) * long + 44100 * FADE_S) : round(bar * long)] for sound in (one, other))
         n = max(len(x), len(y))
         x, y = (np.pad(z, ((0, n - len(z)), (0, 0))) for z in (x, y))
-        out.append(bool(n) and float(np.abs(x - y).max()) > HEARD)
+        out.append(float(np.abs(x - y).max(initial=0.0)))
     return out
+
+
+def differs(after: After, names: Sequence[str], bars: tuple[int, int]) -> list[bool]:
+    return [peak > HEARD for peak in apart(after, names, bars)]
+
+
+def _loud(after: After, names: Sequence[str], bars: tuple[int, int]) -> str:
+    """Tracks with the level at which each is heard."""
+    return _some([f"{name} ({20 * np.log10(max(1e-6, *apart(after, [name], bars))):.0f} dB)" for name in names])
 
 
 # ---- the song's state --------------------------------------------------------------------------------------------------
@@ -234,13 +243,13 @@ def _one(must: Row, after: After) -> str:
         loud = [name for name in names if any(differs(after, [name], bars))]
         if bars != span({}, now) and loud and all(rests(after, name, bars) for name in loud):
             return ""
-        return f"still heard in {_bars(bars)}: {_some(loud or names)}"
+        return f"still heard in {_bars(bars)}: {_loud(after, loud, bars) or _some(names)}"
     if kind == "plays":
         names = who(want, after)
         without(after, [(), *([name] for name in names)])
         test = all if must.get("every") else any
         quiet = [name for name in names if not test(differs(after, [name], bars))]
-        return f"not heard in {_bars(bars)}: {_some(quiet)}" if quiet else ""
+        return f"not heard in {_bars(bars)}: {_loud(after, quiet, bars)}" if quiet else ""
     if kind == "only":
         more = [name for name in changed(after.before, now) if name not in who(want, after)]
         return f"changed too: {_some(more)}" if more else ""

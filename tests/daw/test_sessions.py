@@ -58,7 +58,7 @@ def test_mistakes_of_the_model_are_found_and_count_once(begin: Callable[[], sess
     one = begin()
     told = {row.id: row for row in one.replay(named("fifteen messages in a row")["steps"][:6])}
     assert told["3"].verdict == "wrong" and told["3"].why == [
-        "still heard in bars 1 to 20: Ana, Ana harmony", "changed too: Whistle",
+        "still heard in bars 1 to 20: Ana (-22 dB), Ana harmony (-24 dB)", "changed too: Whistle",
     ]  # fmt: skip
     assert told["4"].verdict == "wrong" and told["5"].verdict == "right"  # and 4 is asked, since 3 went wrong
     now = one.song()
@@ -71,12 +71,12 @@ def test_mistakes_of_the_model_are_found_and_count_once(begin: Callable[[], sess
 @pytest.mark.parametrize(
     ("must", "why"),
     [
-        ({"silent": ["Upright"]}, "still heard in bars 1 to 20: Upright"),
+        ({"silent": ["Upright"]}, "still heard in bars 1 to 20: Upright (-20 dB)"),
         ({"silent": ["Organ"], "bars": [13, 16]}, ""),  # muted there, and its fade doesn't count
         ({"silent": ["Trumpet", "Tuba"]}, ""),  # it is on, and its group is muted
-        ({"plays": ["Trumpet"]}, "not heard in bars 1 to 20: Trumpet"),
+        ({"plays": ["Trumpet"]}, "not heard in bars 1 to 20: Trumpet (-120 dB)"),
         ({"plays": ["Ana"], "bars": [1, 8]}, ""),
-        ({"plays": ["Ana"], "bars": [1, 8], "every": True}, "not heard in bars 1 to 8: Ana"),
+        ({"plays": ["Ana"], "bars": [1, 8], "every": True}, "not heard in bars 1 to 8: Ana (-22 dB)"),
         ({"only": ["Ana"]}, "changed too: Thud"),
         ({"changed": ["Thud", "Ana"]}, "not changed: Ana"),
         ({"no_edit": True}, "it wrote into the song: Thud.volume=-7dB"),

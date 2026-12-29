@@ -455,7 +455,6 @@ def walk(folder: Path, steps: int, here: np.random.Generator, keep: Path, own: b
 
 def walks(args: argparse.Namespace) -> int:
     from scripts import sessions
-    from tests.daw import songs
 
     if ZPKT.exists():
         os.environ.setdefault("ZPKT_PROGRAM", str(ZPKT))
@@ -466,6 +465,8 @@ def walks(args: argparse.Namespace) -> int:
             if args.project:
                 song, may = last.enter_context(sessions.copied(args.project, folder, 5.0, 0.01))
             else:
+                from tests.daw import songs
+
                 sessions.settings(folder, 0.01)
                 song = songs.song(folder / "made up", args.seed).dir
             (folder / "sounds").mkdir()

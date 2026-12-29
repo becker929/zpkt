@@ -435,7 +435,8 @@ def settings(folder: Path, most: float) -> None:
     from zpkt.ableton_live import config
 
     os.environ |= {"ZPKT_DATA_DIR": str(folder / "data"), "ZPKT_DAW_CHAT": "true", "ZPKT_EDIT_MODEL_SHADOW": "false",
-                   "ZPKT_DAW_CHAT_DOLLARS": f"{most:g}", "ZPKT_DAW_CHAT_OFFLINE": ""}  # fmt: skip
+                   "ZPKT_DAW_CHAT_DOLLARS": f"{most:g}", "ZPKT_DAW_CHAT_OFFLINE": "",
+                   "ZPKT_DAW_CHAT_PROGRAM": os.environ.get("ZPKT_PROGRAM", "")}  # fmt: skip
     config.rig.cache_clear()
 
 
@@ -472,6 +473,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--ask", action="store_true", help="ask the real model, which costs money")
     p.add_argument("--right", action="store_true", help="without --ask: a model that always answers right")
     p.add_argument("--most", type=float, default=0.10, help="dollars, at which it stops")
+    p.add_argument("--minutes", type=float, default=15.0, help="after which it asks nothing more")
     p.add_argument("--times", type=int, default=1)
     p.add_argument("--quiet", type=float, default=5.0, help="minutes without a change by the person before it begins")
     p.add_argument("--json", type=Path, help="write all of it into this file")
@@ -496,6 +498,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             quiet()
             if chat.Spent().today() >= args.most:
                 raise Stopped(f"${args.most:g} is spent")
+            if time.time() - began > args.minutes * 60:
+                raise Stopped(f"{args.minutes:g} minutes are up")
 
         first = (song / PROJECT).read_bytes()
         try:
