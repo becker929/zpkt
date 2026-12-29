@@ -21,8 +21,10 @@ from zpkt.daw import (
     chat,
     chat_checks,
     chat_cli,
+    chat_ears,
     chat_words,
     cli,
+    edits,
     openrouter,
     orders,
     planlog,
@@ -120,7 +122,7 @@ def test_only_this_leaves(ask: Ask) -> None:
         "Hats (hats): -12 dB, in Tops, its level moves, bars 1-8 13-24",
         "Clap (clap): -9 dB, in Tops, bars 9-24",
         "Pad (pad): -15 dB, Reverb -20, bars 1-24",
-        "Tops (group of tracks): 0 dB",
+        "Tops (group of tracks): 0 dB, bars 1-24",
     ]
     assert talk == [
         {"role": "user", "content": "hats down 2 dB in bars 13 to 16"},
@@ -163,16 +165,16 @@ def test_the_changed_bars_are_there_old_and_new(ask: Ask, song: Project) -> None
     one, _server = ask(lambda _b: lines(level("Hats", -6, 13, 16), {"do": "mute", "track": "Kick", "bars": [13, 16]}))
     heard = list[str]()
     turn = one.say("hats down 6 dB and no kick in bars 13 to 16", lambda what, _row: heard.append(what))
-    assert turn.ok and heard == ["edits", "playing", "whole"] and turn.bars == [12, 17]
+    assert turn.ok and heard == ["edits", "playing", "whole"] and turn.bars == [13, 17]
     assert turn.changed == ["Hats 6 dB quieter in bars 13 to 16", "Kick muted in bars 13 to 16"]
     assert Project.load(song.dir).data["edits"] == turn.lines
     (old, rate), (new, _rate) = sf.read(turn.before), sf.read(turn.after)
-    assert old.shape == new.shape == (6 * 4 * rate // 4, 2) and turn.louder is not None and turn.louder < -2
-    bar = rate  # at 240 BPM
-    assert np.array_equal(old[:bar], new[:bar])  # the bar before the edit is the same, at the same moment
-    assert np.abs(old[bar : 5 * bar] - new[bar : 5 * bar]).max() > 0.1
+    assert old.shape == new.shape == (5 * rate, 2) and turn.louder is not None and turn.louder < -2
     whole, _rate = sf.read(turn.song)
-    assert np.allclose(whole[11 * bar : 17 * bar - rate // 50], new[: -rate // 50])
+    was, _rate = sf.read(turn.song_before)
+    at, end = 12 * rate, 17 * rate - rate // 50  # at 240 BPM a bar is a second. The end is faded out
+    assert np.allclose(whole[at:end], new[: end - at]) and np.allclose(was[at:end], old[: end - at])  # the same moment
+    assert np.abs(old - new).max() > 0.1 and not turn.silent
 
 
 def test_undo_keeps_the_old_one(ask: Ask, song: Project) -> None:
@@ -296,14 +298,13 @@ def test_what_cannot_be_made_goes_to_the_stronger_one_once(ask: Ask) -> None:
     def says(body: Row) -> str:
         if "claude" in body["model"]:
             return lines(level("Clap", -3))
-        return lines(level("Hats", -2), level("Snare", -3))
+        return lines(level("Hats", -2)) + '\n{"do":"level","track":"Clap","by"'
 
     one, server = ask(says)
-    turn = one.say("hats down 2, snare down 3")
+    turn = one.say("hats down 2, clap down 3")
     assert turn.lines == ["Hats.volume=-14dB", "Clap.volume=-12dB"] and not turn.left_out
     assert turn.model == "DeepSeek V4.1 Flash, Claude Sonnet 5.6" and len(server.asked) == 2
-    told = server.asked[1]["messages"][-1]["content"]
-    assert "could not be made" in told and "no track 'Snare'" in told
+    assert "could not be made" in server.asked[1]["messages"][-1]["content"]
 
 
 def test_what_still_cannot_be_made_is_told(ask: Ask, capsys: pytest.CaptureFixture[str]) -> None:
@@ -393,7 +394,7 @@ def test_the_command_line(
         return end.value.code, capsys.readouterr().out
 
     code, out = run("--quiet", "hats", "down", "2", "in", "bars", "13", "to", "16")
-    assert not code and "Hats 2 dB quieter in bars 13 to 16" in out and "--undo" in out and "bars 12 to 17, old:" in out
+    assert not code and "Hats 2 dB quieter in bars 13 to 16" in out and "--undo" in out and "bars 13 to 17, old:" in out
     code, out = run("--json", "how loud is the kick?")
     assert not code and json.loads(out)["said"] == "It is at -4 dB."
     typed = iter(["help", "a", "undo", "undo", "quit"])
@@ -544,7 +545,7 @@ def test_versions_on_the_command_line(ask: Ask, capsys: pytest.CaptureFixture[st
     talk = chat_cli.Talk(one, chat_cli.Player(False))
     talk.say("versions: hats up 1 dB in bars 13 to 16")
     out = capsys.readouterr().out
-    assert "2 versions, none of them made yet. Bars 12 to 17 of each." in out and "\nB: Pad muted in bar 13" in out
+    assert "2 versions, none of them made yet. Bars 13 to 15 of each." in out and "\nB: Pad muted in bar 13" in out
     talk.ab("b")
     talk.ab("c")
     out = capsys.readouterr().out
@@ -585,6 +586,7 @@ def said(message: str, bars: Any = None, **edit: Any) -> Row:
         ("hats down 2 dB", level("Hats", -4), [], "the message doesn't say 4 for the level of Hats"),
         ("hats down 2 dB", level("Hats", 2), [], "2 more or less?"),
         ("hats down 2 dB", level("Kick", -2), [], "the message doesn't name Kick"),
+        ("tops down 2 dB", level("Tops", -2), [], ""),
         ("a bit less than that", level("Hats", -1, 13, 16), [said("hats", [13, 16], do="level", track="Hats", by=-2)], ""),
         ("a bit less than that", level("Hats", -1), [said("hats", [13, 16], do="level", track="Hats", by=-2)], "the last one was for bars 13 to 16"),
         ("no, 3 dB down", level("Hats", -1), [said("hats", do="level", track="Hats", by=-2)], ""),
@@ -629,6 +631,139 @@ def test_a_doubtful_edit_is_made_and_said(ask: Ask, song: Project, capsys: pytes
         "LOOK AT THIS: Hats 2 dB quieter\n  you named a place, and this changes the whole song"
         in capsys.readouterr().out
     )
+
+
+# ---- what nobody hears, and what is not done ---------------------------------------------------------------------------------
+
+
+def test_what_this_song_does_not_have_needs_no_second_model(ask: Ask) -> None:
+    vocal = {"do": "mute", "tracks": {"role": "vocal"}, "bars": [13, 16]}
+    one, server = ask(lambda _b: lines(vocal, level("Snare", -3), level("kick", 1, 13, 16)))
+    turn = one.say("mute all vocals in bars 13 to 16, snare down 3, and the kick up 1 dB there")
+    assert len(server.asked) == 1 and [edit["track"] for edit in turn.edits] == ["Kick"]
+    assert [row["why"] for row in turn.left_out] == ["no track is called like vocal", "this song has no track 'Snare'"]
+
+
+def test_a_part_that_the_model_forgets_is_named(ask: Ask, capsys: pytest.CaptureFixture[str]) -> None:
+    kick = lines(level("Kick", 1))
+    says = iter([kick, f"{kick}\nThere are no vocals to mute.", lines(level("Pad", 1))])
+    one, _server = ask(lambda _b: next(says))
+    turn = chat_cli.Talk(one, chat_cli.Player(False)).say("mute all vocals, and the kick up 1 dB")
+    assert turn.edits and "NOT done: vocals, this song has no such track" in capsys.readouterr().out
+    turn = one.say("mute all vocals, and the kick up 1 dB")
+    assert turn.edits and turn.said == "There are no vocals to mute." and not turn.left_out
+    assert not one.say("the pad up 1 dB in the break").left_out
+
+
+def test_the_model_is_told_what_is_heard(ask: Ask, song: Project) -> None:
+    now = edits.apply(song, ["Tops.on=false", "Pad.on@ 0:off 48:on"])
+    assert chat_words.told(chat_words.state(now)).splitlines()[3:] == [
+        "Kick (kick): -4 dB, bars 1-24",
+        "Hats (hats): -12 dB, in Tops, NOT HEARD (Tops is muted), bars 1-8 13-24",
+        "Clap (clap): -9 dB, in Tops, NOT HEARD (Tops is muted), bars 9-24",
+        "Pad (pad): -15 dB, Reverb -20, muted in some bars, bars 13-24",
+        "Tops (group of tracks): 0 dB, NOT HEARD (it is muted)",
+    ]
+    one, server = ask(lambda _b: "Fine.")
+    one.say("what is in bars 9 to 12?")
+    assert server.asked[0]["messages"][-1]["content"].endswith("\n(Heard in bars 9 to 12: Kick, Clap, Pad.)")
+
+
+@pytest.mark.parametrize(
+    ("before", "why"),
+    [
+        (["Hats.on=false"], "it is muted"), (["Tops.on=false"], "Tops is muted"), (["Hats.volume=-70dB"], "it is all the way down"),
+        (["Tops.volume=-90dB"], "Tops is all the way down"), (["Hats: cut 0 96"], "nothing plays on it"),
+        (["Hats.on@ 0:off 80:on"], ""), ([], ""),
+    ],
+)  # fmt: skip
+def test_why_a_track_is_not_heard(song: Project, before: list[str], why: str) -> None:
+    row = chat_words.state(edits.apply(song, before))["tracks"][1]
+    assert (row["name"], row["hush"]) == ("Hats", why) and bool(row["heard"]) is not bool(why)
+
+
+def test_a_bus_is_heard_where_its_members_are(song: Project) -> None:
+    now = edits.apply(song, ["Clap.on=false", "Pad.on=false"])
+    assert {t["name"]: t["heard"] for t in chat_words.state(now)["tracks"]} == {
+        "Kick": [[1, 24]], "Hats": [[1, 8], [13, 24]], "Clap": [], "Pad": [], "Tops": [[1, 8], [13, 24]], "Reverb": [],
+        "Main": [[1, 24]],
+    }  # fmt: skip
+
+
+def test_an_edit_that_nobody_hears_says_so(ask: Ask, song: Project, capsys: pytest.CaptureFixture[str]) -> None:
+    """On December 29, 2026, the first try on a real song edited silent bars and a muted bus, without a word."""
+    edits.change(song, "Hats.on=false")
+    song.save()
+    says = iter([lines(level("Hats", -2, 13, 16)), lines(level("Hats", -2, 13, 16), level("Kick", -2, 13, 16))])
+    one, _server = ask(lambda _b: next(says))
+    turn = chat_cli.Talk(one, chat_cli.Player(False)).say("hats down 2 dB in bars 13 to 16")
+    assert turn.ok and Project.load(song.dir).data["edits"][-1] == turn.lines[0] and turn.before and turn.after
+    assert turn.silent == "Bars 13 to 17 sound the same as before. Hats: it is muted."
+    assert f"NOT HEARD: {turn.silent}" in capsys.readouterr().out
+    turn = one.say("hats and kick down 2 dB in bars 13 to 16")
+    assert turn.silent == "Hats: it is muted."  # the kick is heard
+
+
+def test_silent_bars_are_called_silent(ask: Ask, song: Project) -> None:
+    for name in ("Kick", "Hats", "Clap", "Pad"):
+        edits.change(song, f"{name}: cut 48 64")
+    song.save()
+    one, _server = ask(lambda _b: lines(level("Kick", -2, 13, 14)))
+    turn = one.say("kick down 2 dB in bars 13 to 14")
+    assert turn.silent == "Bars 13 to 15 are silent, before and after. Kick: nothing plays on it in bars 13 to 14."
+
+
+def test_no_version_that_nobody_hears(ask: Ask, song: Project) -> None:
+    edits.change(song, "Tops.on=false")
+    song.save()
+
+    def says(body: Row) -> str:
+        way = body["messages"][-1]["content"].partition("YOUR WAY: ")[2]
+        return lines(level("Hats" if "plainest" in way else "Kick" if "what plays when" in way else "Clap", 2, 13, 16))
+
+    one, _server = ask(says)
+    turn = one.say("make bars 13 to 16 bigger")
+    assert [(v["name"], v["changed"]) for v in turn.versions] == [("A", ["Kick 2 dB louder in bars 13 to 16"])]
+    one, _server = ask(lambda _b: lines(level("Hats", 2, 13, 16)))
+    turn = one.say("make bars 13 to 16 bigger")
+    assert not turn.versions and turn.ok and "Nobody could hear" in turn.said and "Hats: Tops is muted" in turn.said
+
+
+def test_what_needs_live_is_said_in_a_line() -> None:
+    long = ("the edited place does not come before the song: Fill has a stage that only Live can make\n"
+            "zpkt daw cannot play 1 track of this song yet, so nothing was rendered.\n  Fill: a stretched audio clip, Auto Filter\n"
+            "Give each device a stand-in in the project's substitutes.json, or switch it off with `zpkt daw set`.")  # fmt: skip
+    assert chat_ears.short(long) == "zpkt daw can't play this yet. Fill: a stretched audio clip, Auto Filter"
+    assert chat_ears.short("one\n  the disk is full  \n") == "the disk is full"
+
+
+def test_the_first_bar_that_is_heard_is_played(song: Project) -> None:
+    state = chat_words.state(song)
+    assert chat_words.place_of([level("Hats", -1, 9, 16)], state, None) == (13, 16)
+    assert chat_words.place_of([level("Hats", -1, 9, 10), level("Clap", -1, 3, 12)], state, None) == (9, 12)
+    assert chat_words.place_of([level("Hats", -1, 9, 10)], state, None) == (9, 10)  # nobody hears it
+
+
+@pytest.mark.parametrize(
+    ("message", "by", "becomes"),
+    [
+        ("all hats down 2 dB in bars 17 to 24", -1, -2), ("hats down 2", -3, -2), ("hats up 1.5 dB", 1, 1.5),
+        ("no, only 2 dB down", -1, -1), ("hats down 2 dB in total", -1, -1), ("hats down 2 dB, kick down 3 dB", -1, -1),
+        ("hats to -2 dB", -1, -1), ("hats down 2 dB", 1, 1), ("a bit less", -1, -1),
+    ],
+)  # fmt: skip
+def test_down_2_db_is_2_db_from_now(song: Project, message: str, by: float, becomes: float) -> None:
+    its = chat_checks.song_of(chat_words.state(song))
+    assert [edit["by"] for edit in chat_checks.as_said(its, message, [level("Hats", by)])] == [becomes]
+
+
+def test_a_new_talk_begins_a_new_conversation(ask: Ask, monkeypatch: pytest.MonkeyPatch) -> None:
+    one, server = ask(lambda _b: "Fine.")
+    one.say("the first one")
+    typed = iter(["the next one", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _ask: next(typed))
+    chat_cli.converse(one, chat_cli.Talk(one, chat_cli.Player(False)))
+    assert [m["content"] for m in server.asked[-1]["messages"][1:]] == ["the next one"]
 
 
 # ---- what the model writes -----------------------------------------------------------------------------------------------------
@@ -687,7 +822,7 @@ def test_a_rule_names_the_tracks(song: Project) -> None:
     assert who(sends_to="Reverb") == ["Pad"] and who(only="2 quietest", but_not=["Pad"]) == ["Hats", "Clap"]
     with pytest.raises(say.ProjectError, match="can't be picked by colour"):
         who(colour="red")
-    with pytest.raises(say.ProjectError, match="no track is like that"):
+    with pytest.raises(say.ProjectError, match="no track is called like vocal"):
         chat_words.edits_of({"do": "mute", "tracks": {"role": "vocal"}}, state)
     (one,) = chat_words.edits_of({"do": "level", "track": "Pad", "to": {"halfway": ["Kick", "Clap"]}}, state)
     assert one["to"] == -6.5

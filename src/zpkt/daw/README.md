@@ -433,10 +433,12 @@ OpenRouter is read from `~/openrouter.txt` (`daw_chat_key`) at the moment it is 
 - the rules for the model, which are always the same,
 - the song's tempo, its length in bars, and the names of its tracks, returns and master,
 - for each track its part (guessed from its name), level, pan, sends, group, whether it is muted or automated, and the
-  bars where it plays,
+  bars where it is heard,
+- for bars that you name, which tracks are heard there,
 - your message, and up to 8 earlier ones of the same conversation with the edits that they became.
 
-The song's own name, paths, devices, notes, sound and transcripts stay here. A test spells the whole request out.
+Paths, devices, notes, sound and transcripts stay here. So does the project's own name, but a track's name can hold a
+song's name, and then that goes. A test spells the whole request out.
 
 **Each edit can be heard against the song before it.** `a` plays the bars as they were, `b` as they are now. Both are
 the same bars at the same moment, and it says which is louder. `undo` puts the old song back, to the last letter.
@@ -451,15 +453,23 @@ often as you like, until a later message changes it.
 `say_several.py`. Where they don't fit, the edit is made, and "LOOK AT THIS" says why. On 75 test messages it never
 doubted a right edit. It found 99 of 112 edits that had lost their bars, which is the quick model's usual mistake.
 
+**It says what you won't hear** (`chat_ears.py`). When the changed bars are silent, or sound the same as before, it says so
+and why: "Hats: Tops is muted". The first listen starts at the first changed bar that is heard. A version that nobody
+would hear is not offered.
+
+**It says what is not done.** A part for a track that the song doesn't have is named. The other parts are made.
+
 **A message is one step.** When an answer breaks off, or `zpkt daw set` refuses an edit, nothing is changed. An edit
 that can't be made is named, with why, and the others are made.
 
 **Who answers** (`openrouter.py`): DeepSeek V4.1 Flash, at three hosts one after the other. When none of them answers, or an
-edit can't be made, Claude Sonnet 5.6 is asked once. "careful: ..." asks it at once. It says who answered and what
+answer can't be read, Claude Sonnet 5.6 is asked once. "careful: ..." asks it at once. It says who answered and what
 it cost. After $2 in a day it stops (`daw_chat_dollars`).
 
 What to know:
 
+- `zpkt daw chat SONG` begins a new conversation. One message on the line goes on from the last one, for 6 hours.
+- "Down 2 dB" is 2 dB from now, whatever was said before.
 - A project doesn't know its sections. Say once which bars they have ("the drop is bars 33 to 64"), then use the name.
 - An EQ is for the whole song. Tempo and the knobs of plug-ins can't be changed here yet.
 - An EQ and a copied clip are taken back by `undo`, and not by words.
@@ -1508,6 +1518,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `adapters` | the post hoc model adapters: rules that put right what the small model gets wrong again and again |
 | `chat`, `chat_cli` | a message in plain words is made and heard, old and new; the conversation on the command line |
 | `chat_words`, `chat_checks` | what its model reads and writes; where an edit doesn't fit the message |
+| `chat_ears` | which tracks are heard in which bars, and why one is not |
 | `openrouter` | the only way out to the models: what a request holds, and who is asked when a host fails |
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `asked` | the person's message that an agent is at work on, from the agent's own transcript |

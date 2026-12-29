@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
-from zpkt.daw import say_several
+from zpkt.daw import planlog, say_several
 from zpkt.daw.model import ProjectError
 from zpkt.daw.say_several import WHOLE_SONG, Message, Song, Unclear
 
@@ -76,11 +76,56 @@ def _message(song: Song, text: str) -> Message:
     return out
 
 
-def doubts(song: Song, text: str, made: Sequence[tuple[Edit, Edit]], before: Sequence[Row] = ()) -> list[tuple[Edit, str]]:  # fmt: skip
+CORRECTS = re.compile(
+    r"\b(?:no|not|instead|rather|make (?:that|it)|meant?|only|just|back|again|total|altogether|than)\b", re.I
+)
+
+
+def as_said(song: Song, text: str, edits: Sequence[Edit]) -> list[Edit]:
+    """A post hoc model adapter (zpkt.daw.adapters has those of the small model). "Hats down 2 dB" is 2 dB from now. The
+    quick model once made it 1 dB, because an earlier message had left the hats 1 dB down: it reckoned from the song of
+    before. So where a message has one size, a plain change, and all its level edits go that way, they get that size."""
+    message = Message(song, text)
+    sizes = [n for n in message.numbers if n.unit in say_several.UNIT_OF["level"] and (n.unit or n.way) and not n.gone]
+    levels = [edit for edit in edits if edit["do"] == "level"]
+    if len(sizes) != 1 or CORRECTS.search(message.text) or not levels:
+        return list(edits)
+    (size,) = sizes
+    way = size.sign or size.way
+    plain = (
+        size.step is not False and way and size.value and all("by" in edit and edit["by"] * way > 0 for edit in levels)
+    )
+    return [
+        {**edit, "by": way * (int(size.value) if size.value.is_integer() else size.value)}
+        if plain and edit in levels
+        else edit
+        for edit in edits
+    ]
+
+
+ONE_OF = re.compile(r"\b(?:the|all|both|every|each|my|any|more|less|no)\s+(\w+)\b", re.I)
+
+
+def left_out(song: Song, text: str, edits: Sequence[Edit], roles: Collection[str]) -> list[str]:
+    """What the message asks for by a common name that no track of this song has: "mute all claps" in a song without one.
+    `roles`: the parts that its tracks have by their names. The quick model leaves such a part out without a word."""
+    message, out = Message(song, text), list[str]()
+    spoken = [(a, b) for a, b, _found in message.hits]
+    for m in ONE_OF.finditer(message.text):
+        part = planlog.role(m[1])
+        if part is None or part in roles or part in ("reverb", "delay", "effect", "drums") or SECTION.search(m[0]):
+            continue
+        if not any(a < m.end(1) and m.start(1) < b for a, b in spoken) and m[1].lower() not in out:
+            out.append(m[1].lower())
+    return out
+
+
+def doubts(song: Song, text: str, made: Sequence[tuple[Edit, Edit]], before: Sequence[Row] = (),
+           into: Mapping[str, str | None] | None = None) -> list[tuple[Edit, str]]:  # fmt: skip
     """The edits that the message doesn't back up, each with why.
 
     `made`: what the model wrote and the edit that it became, for each edit. `before`: earlier messages, with "message" and
-    "edits". The edits of one rule ("all hats") are doubted once."""
+    "edits". `into`: the bus that each track plays into. The edits of one rule ("all hats") are doubted once."""
     message = _message(song, text)
     loose = vague(song, text)
     earlier = [_message(song, row["message"]) for row in before]
@@ -93,7 +138,7 @@ def doubts(song: Song, text: str, made: Sequence[tuple[Edit, Edit]], before: Seq
         why = _place(message, edit, [e for _raw, e in made], changed)
         if message.spots or not loose:  # "make it bigger": where is left to the model
             why = why or _said(_bars, message, earlier, known, edit)
-        if "track" in raw and message.hits:
+        if "track" in raw and message.hits and not _covers(message, edit["track"], into or {}):
             why = why or _said(message.names, edit["track"], together)
         if not changed:
             why = why or _said(_size, message, raw, edit)
@@ -102,6 +147,22 @@ def doubts(song: Song, text: str, made: Sequence[tuple[Edit, Edit]], before: Seq
             out.append((edit, why))
         seen.add(same)
     return out
+
+
+def _covers(message: Message, track: str, into: Mapping[str, str | None]) -> bool:
+    """ "All pads" fits "Pads" and "Pad group", and the one plays into the other: so either of them is meant."""
+
+    def chain(name: str) -> set[str]:
+        out, now = {name}, into.get(name)
+        while now and now not in out:
+            out.add(now)
+            now = into.get(now)
+        return out
+
+    return any(
+        len(found) > 1 and track in found and all(track in chain(one) or one in chain(track) for one in found)
+        for _a, _b, found in message.hits
+    )
 
 
 def _said(check: Callable[..., object], *about: Any) -> str:

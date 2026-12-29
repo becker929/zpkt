@@ -66,7 +66,7 @@
     const p = t.parts, on = Player.on, now = Player.playing || Player.wanted;
     p.what.replaceChildren(...lines(t).map(w => make("div", { textContent: w })));
     p.took.textContent = t.took ? `${(t.took / 1000).toFixed(1)} s` : ""; p.took.title = "From send to sound";
-    const notes = [t.said, ...t.doubts.map(d => `Check this. ${d}`), ...t.left_out.map(d => `Not done. ${d}`), t.no_sound && `No sound. ${t.no_sound}`, t.lost].filter(Boolean);
+    const notes = [t.said, t.silent && `Not heard. ${t.silent}`, ...t.doubts.map(d => `Check this. ${d}`), ...t.left_out.map(d => `Not done. ${d}`), t.no_sound && `No sound. ${t.no_sound}`, t.lost].filter(Boolean);
     p.doubt.hidden = !notes.length; p.doubt.replaceChildren(...notes.map(n => make("p", { textContent: n })));
     p.play.setAttribute("aria-pressed", now); p.play.ariaLabel = now ? "Stop" : "Play"; p.play.classList.toggle("busy", Player.wanted); p.play.disabled = !t.live;
     p.play.querySelector("path").setAttribute("d", now ? SIGN.stop : SIGN.play);
@@ -155,7 +155,7 @@
     try { const mark = await ChatApi.now(S.song.name); if (S.open !== t) return; if (!mark) { t.no_sound = "The song could not be rendered."; return draw(t); } t.whole = { now: mark }; draw(t); await sounds(t, "now"); }
     catch (e) { t.lost = e.message; draw(t); }
   }
-  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], no_sound: "", blind: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, live: false });
+  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], silent: "", no_sound: "", blind: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, live: false });
   const taken = take => ({ ...blank(), far: false, start: 0, ...take, took: (take.seconds.playing || 0) * 1000 });
 
   // More of an answer. The card shows it at once, and a sound that is new comes in where the music is.

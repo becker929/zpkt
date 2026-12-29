@@ -18,7 +18,7 @@ from tests.app.test_daw_examples_page import PHONES, raw
 from tests.daw.chat_song import KEY, OpenRouter, a_song
 from zpkt.ableton_live import config
 from zpkt.app.chat_page import ChatMount, ChatPage
-from zpkt.daw import chat, runs
+from zpkt.daw import chat, edits, runs
 
 PAGE, SONG = "/daw/chat", "Secret name"
 
@@ -109,17 +109,26 @@ def test_it_is_off_until_you_turn_it_on(app: Any, monkeypatch: pytest.MonkeyPatc
     assert "off" in ask(app, "/say", {"song": SONG, "text": "hats down"}, 409)["error"]
 
 
+def test_an_edit_that_nobody_hears_says_so(app: Any) -> None:
+    song = runs.find(SONG)
+    edits.change(song, "Hats.on=false")
+    song.save()
+    ask(app, "/open", {"song": SONG})
+    take = follow(app, ask(app, "/say", {"song": SONG, "text": "hats 6 dB down in bars 17 to 20"})["job"])[-1]["take"]
+    assert take["silent"] == "Bars 17 to 21 sound the same as before. Hats: it is muted."
+
+
 def test_a_message_is_heard_before_and_after_and_either_one_is_kept(app: Any) -> None:
     song = ask(app, "/open", {"song": SONG})
     assert song["song"] == {"name": SONG, "tempo": 240.0, "bars": 24} and song["takes"] == []
     news = follow(app, ask(app, "/say", {"song": SONG, "text": "hats 6 dB down in bars 17 to 20"})["job"])
     assert news[0]["what"] == "edits" and news[-1]["what"] == "done"
     take = news[-1]["take"]
-    assert (take["used"], take["bars"], take["changed"], take["blind"]) == ("after", [16, 21], [17, 20], False)
+    assert (take["used"], take["bars"], take["changed"], take["blind"]) == ("after", [17, 21], [17, 20], False)
     assert str(app.page.sounds.find(take["sounds"]["after"])) not in json.dumps(news) and "/" not in json.dumps(take)
     (old, rate), (new, _) = (heard(app, take["sounds"][k]) for k in ("before", "after"))
-    assert old.shape == new.shape and len(old) == 6 * rate and np.abs(old - new).max() > 0.01  # a bar is a second here
-    wide = [heard(app, take["whole"][k], "?bars=16-21&tempo=240")[0] for k in ("before", "after")]
+    assert old.shape == new.shape and len(old) == 5 * rate and np.abs(old - new).max() > 0.01  # a bar is a second here
+    wide = [heard(app, take["whole"][k], "?bars=17-21&tempo=240")[0] for k in ("before", "after")]
     n = len(new) - rate // 40  # the short one fades at its end
     assert np.abs(wide[0][:n] - old[:n]).max() < 1e-3 and np.abs(wide[1][:n] - new[:n]).max() < 1e-3
 
