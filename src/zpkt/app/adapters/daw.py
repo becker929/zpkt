@@ -23,6 +23,8 @@ from any process and send no Command.
     /daw/sheet/answer         POST {id, good: [0, 2], words}: the plans that are good, by their places
     /daw/sheet/undo           POST: the last answer is taken back
 
+    /daw/chat                 the chat about a song: zpkt.app.chat_page has its routes
+
 An example has a person's own words in it, so nobody else's request gets one. An answer has to come from the page itself:
 no token will do, so no agent can approve what a model learns.
 """
@@ -36,6 +38,7 @@ from importlib import resources
 from typing import Any
 
 from zpkt.app.adapters import AdapterSpec, AppContext
+from zpkt.app.chat_page import ChatMount
 from zpkt.app.mounts import MountReply, Request
 
 PREFIX = "/daw"
@@ -321,8 +324,10 @@ class DawAdapter:
         self.context.desk.mounts.add(f"{PREFIX}/examples", ExamplesMount())
         self.context.desk.mounts.add(f"{PREFIX}/sheet", SheetMount())
         self.context.desk.mounts.add(f"{PREFIX}/plans", PlansMount())
+        self.context.desk.mounts.add(f"{PREFIX}/chat", ChatMount())
 
     def stop(self) -> None:
+        self.context.desk.mounts.remove(f"{PREFIX}/chat")
         self.context.desk.mounts.remove(f"{PREFIX}/plans")
         self.context.desk.mounts.remove(f"{PREFIX}/sheet")
         self.context.desk.mounts.remove(f"{PREFIX}/examples")
