@@ -7,7 +7,8 @@
 
 **It is off until `daw_chat = true` is in `rig.toml`**, because it sends words of yours away. A quick model answers
 (zpkt.daw.openrouter: which one, and who runs it). A slower and stronger one is asked in three cases: nobody else answers, an
-edit of the quick one can't be made, or the message begins with "careful:".
+edit of the quick one can't be made, or the message begins with "careful:". Without internet a small model on this machine can take
+the simple messages, once `daw_chat_offline` names one (zpkt.daw.offline).
 
 **What leaves this machine** is `openrouter.body_of`, and nothing else: rules that are always the same, the song in one line a
 track (`chat_words.told`), up to `BEFORE` earlier messages of this conversation with their edits, and the message. `--show`
@@ -56,7 +57,7 @@ import numpy as np
 
 from zpkt import program as programs
 from zpkt.ableton_live import config
-from zpkt.daw import chat_checks, chat_ears, chat_words, openrouter, orders, runs
+from zpkt.daw import chat_checks, chat_ears, chat_words, offline, openrouter, orders, runs
 from zpkt.daw import versions as on_the_shelf
 from zpkt.daw.model import PROJECT, Project, ProjectError
 from zpkt.daw.words import BAR
@@ -129,12 +130,14 @@ def stands(turn: Row) -> bool:
 Hears = Callable[[str], object]
 
 
-def another(program: str) -> Callable[[Sequence[str], Hears], int]:
-    """Runs `PROGRAM daw ...`, and gives each line that it prints to who listens, as it comes."""
+def another(program: str, session: str = "") -> Callable[[Sequence[str], Hears], int]:
+    """Runs `PROGRAM daw ...`, and gives each line that it prints to who listens, as it comes. `session` names the
+    conversation, so that shadow mode finds the message behind an edit."""
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", **({SESSION: session} if session else {})}
 
     def run(argv: Sequence[str], hears: Hears) -> int:
         try:
-            made = subprocess.Popen([program, "daw", *argv], env={**os.environ, "PYTHONUNBUFFERED": "1"}, text=True,
+            made = subprocess.Popen([program, "daw", *argv], env=env, text=True,
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)  # fmt: skip
         except OSError as why:
             hears(f"{program} does not start: {why.strerror}")
@@ -337,9 +340,11 @@ class Chat:
         self._load, project = load, load()
         self.dir, self.book, self.spent = project.dir, Book(project), Spent()
         program = program_of(self.rig)
-        self.run = run or (another(program) if program else here)
+        self.run = run or (another(program, self.book.id) if program else here)
         self._door = door
         self._one = threading.RLock()  # a message at a time
+        small = self.rig.daw_chat_offline
+        self._here = offline.Server(small, self.rig.edit_model_runner) if small else None
         self._ready: threading.Thread | None = None
 
     @property
@@ -426,9 +431,20 @@ class Chat:
                 self._ready = threading.Thread(target=self._old_sound, name="daw-chat-ready", daemon=True)
                 self._ready.start()
             project = self._load()
-            if (many := self._many(words, project, versions)) > 1:
-                self._offer(turn, self._ways(turn, door, minds, project, many, began), project, tell, began)
-            elif edits := self._answer(turn, door, minds, project, began):
+            offered, edits = list[Row](), list[Row]()
+            try:
+                if (many := self._many(words, project, versions)) > 1:
+                    offered = self._ways(turn, door, minds, project, many, began)
+                else:
+                    edits = self._answer(turn, door, minds, project, began)
+            except openrouter.Failed as why:
+                if self._here is None or not why.offline or minds[0] is not openrouter.QUICK:
+                    raise
+                turn.asked_before, turn.dollars = turn.asked_before + why.tried, turn.dollars + why.dollars
+                edits = self._offline(turn, project, tell, began)
+            if offered:
+                self._offer(turn, offered, project, tell, began)
+            elif edits:
                 self._make(turn, edits, project, tell, began)
         except openrouter.Failed as why:
             turn.failed, turn.asked_before = f"{why}. Nothing was changed", turn.asked_before + why.tried
@@ -476,6 +492,28 @@ class Chat:
             turn.failed = "Nothing was changed: the model gave no edit and no answer. Say it in other words"
         return edits
 
+    def _offline(self, turn: Turn, project: Project, tell: Tell, began: float) -> list[Row]:
+        """The edits of the small model on this machine, for a simple message."""
+        assert self._here is not None
+        song = chat_checks.song_of(chat_words.state(project))
+        if why := offline.why_not(song, turn.message):
+            raise ProjectError(
+                f"No internet, and {why}. The small model on this Mac takes only messages that name each track and its amount"
+            )
+        if not self._here.open:
+            tell("starting", asdict(turn))
+        try:
+            edits, left = offline.edits(project, song, turn.message, self._here)
+            edits = [chat_words.whole(edit, project) for edit in edits]
+            chat_words.tried(project, edits)
+        except (ProjectError, KeyError, ValueError, TypeError, IndexError) as why:
+            raise ProjectError(f"No internet, and {why}") from None
+        turn.model, turn.host = self._here.model.stem, "this Mac"
+        turn.said = "No internet, so the small model on this Mac did this."
+        turn.left_out = [{"edit": part, "why": "the small model left this open"} for part in left]
+        turn.seconds["answer"] = round(time.perf_counter() - began, 3)
+        return edits
+
     def _ask(self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], rules: str, song: str,
              each: Sequence[Sequence[tuple[str, str]]]) -> list[str]:  # fmt: skip
         """An answer to each question. When one has none, all are thrown away: the message is one step."""
@@ -491,8 +529,11 @@ class Chat:
                 turn.host += f"{', ' * bool(turn.host)}{got.host}"
             texts.append(got.text)
         if failed:
-            failed[0].dollars = 0.0  # it is counted above
-            raise failed[0]
+            worst = next((one for one in failed if one.offline), failed[0])
+            worst.dollars = 0.0  # it is counted above
+            raise worst
+        if self._here is not None and self._here.open:  # the internet is back
+            threading.Thread(target=self._here.close, daemon=True).start()
         return texts
 
     def _as_said(self, message: str, wrote: Sequence[tuple[Row, Row]], project: Project) -> list[tuple[Row, Row]]:

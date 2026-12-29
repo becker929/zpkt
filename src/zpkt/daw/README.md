@@ -506,6 +506,16 @@ that can't be made is named, with why, and the others are made.
 answer can't be read, Claude Sonnet 5.6 is asked once. "careful: ..." asks it at once. It says who answered and what
 it cost. After $2 in a day it stops (`daw_chat_dollars`).
 
+**Without internet** (`offline.py`) a small model on this machine can take the simple messages. It is off until
+`daw_chat_offline` in `rig.toml` names its file, a GGUF that knows the form of `say_several.py`. `llama-server` has to be there.
+
+- It is asked only when OpenRouter can't be reached. A busy host or a refused key is no such case.
+- It takes a message that names each track and its amount: "bass down 2 dB, and mute the clap in bars 9 to 12".
+- It takes nothing that compares tracks, takes something back, moves a knob or leaves something open. It says which.
+- If the checks doubt any of its edits, nothing is changed.
+- It starts with the first such message, if 3 GB of memory are free. It ends after 10 minutes, or when the internet is back.
+- On 66 made-up messages of this kind 54 were right and 1 to 3 wrong. The word check was written on 38 of them.
+
 What to know:
 
 - `zpkt daw chat SONG` begins a new conversation. One message on the line goes on from the last one, for 6 hours.
@@ -1578,6 +1588,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `chat`, `chat_cli` | a message in plain words is made and heard, old and new; the conversation on the command line |
 | `chat_words`, `chat_checks` | what its model reads and writes; where an edit doesn't fit the message |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |
+| `offline` | which messages a small model on this machine takes when there is no internet, and that model's server |
 | `openrouter` | the only way out to the models: what a request holds, and who is asked when a host fails |
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `asked` | the person's message that an agent is at work on, from the agent's own transcript |

@@ -178,6 +178,7 @@
     const on = n => {
       if (n.what === "failed") { wait.remove(); return say(n.why, true); }
       take = n.take;
+      if (n.what === "starting") wait.textContent = "No internet. The small model on the Mac starts";
       if (!take.keys.length) return;
       wait.remove();
       if (!t) { t = { ...taken(take), sounds: {}, took: 0, sent: going ? 0 : sent }; S.takes.push(t); open(t); }

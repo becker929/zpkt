@@ -387,6 +387,13 @@ def _line(some: Sequence[Edit], before: Row, after: Row) -> str:
     return orders.plain(edit) + then
 
 
+def whole(edit: Edit, project: Project) -> Edit:
+    """An edit of zpkt.daw.say_several, complete: clips are cut from a bar to a bar."""
+    if edit["do"] != "cut" or edit.get("bars"):
+        return edit
+    return {**edit, "bars": [1, planlog.state(project)["bars"]]}
+
+
 def place_of(made: Sequence[Edit], song: Row, last: Sequence[int] | None) -> tuple[int, int]:
     """The bars to listen to, first and last: from the first changed bar in which an edited track is heard. An edit of the
     whole song is heard where the last one was, if the track is heard there, so that a person hears "a bit less" at the
