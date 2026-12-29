@@ -617,17 +617,18 @@ impl<'a> First<'a> {
                 stage.board.forget(&rounds[k - 1].1);
             }
         }
-        let mut new = Vec::new();
+        let (mut new, mut whys) = (Vec::new(), Vec::new());
         for one in &stage.listening {
-            if !one.is_right()? {
+            if let Some(why) = one.cold()? {
                 new.push(one.fx.name.as_str());
+                whys.push(format!("{}: {why}", one.fx.name));
             }
         }
         if self.was.is_empty() {
             return Ok(());
         }
         if !new.is_empty() {
-            self.why = format!("{} had to run in", new.join(", "));
+            self.why = format!("{} had to run in ({})", new.join(", "), whys.join("; "));
             return Ok(());
         }
         if let Some((_, last)) = rounds.pop() {

@@ -189,6 +189,24 @@ fn a_plug_in_that_is_as_before_again_rests_and_goes_on_where_it_has_to() {
 }
 
 #[test]
+fn a_plug_in_that_has_to_run_in_says_why() {
+    let toy = device(false, 0.3, 0.0, 2000);
+    let (fx, sound) = (toy.keep(), song());
+    let one = Listening::new(fx.clone(), stretch(9)).unwrap();
+    heard(&one, &sound, 9, 11 * RATE);
+    let why = one.cold().unwrap().unwrap();
+    assert!(why.starts_with("it had not heard the song yet, open for "), "{why}");
+    one.close();
+    play(&fx, Some(&sound), &[], Way::default());
+    let mut edited = sound.clone();
+    times(&mut edited, 10, 11, 0.0);
+    let one = Listening::new(fx, stretch(9)).unwrap();
+    heard(&one, &edited, 9, 11 * RATE);
+    assert_eq!(one.cold().unwrap(), None);
+    one.close();
+}
+
+#[test]
 fn what_was_listened_to_is_not_played_again() {
     let toy = device(false, 0.3, 0.0, 2000);
     let (fx, sound) = (toy.keep(), song());
@@ -201,7 +219,7 @@ fn what_was_listened_to_is_not_played_again() {
     for until in [11, 12, 13, 15, 17, 20] {
         heard(&one, &edited, 9, until * RATE);
     }
-    assert!(one.is_right().unwrap() && one.goes_on(2.0) && one.accept().unwrap());
+    assert!(one.cold().unwrap().is_none() && one.goes_on(2.0) && one.accept().unwrap());
     let made = play(&fx, Some(&edited), &[], Way::default());
     assert_eq!(fx.last()["how"], "nothing changed");
     assert!(close(piece(&toy.fresh(Value::Null, 0, Some(&edited), &[])), piece(&made)));

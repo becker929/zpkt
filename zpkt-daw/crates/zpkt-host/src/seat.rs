@@ -192,6 +192,9 @@ pub struct Seat {
     pace: f64,
     /// Renders in a row in which no stretch from a mark met the one before.
     lost: i64,
+    /// Since when it is open, and why it has let go of its song or its marks (`cold`).
+    since: Instant,
+    let_go: &'static str,
     /// Called in a copy of this process, which has no use for the line to who asks.
     pub in_copy: Box<dyn Fn()>,
 }
@@ -283,6 +286,8 @@ impl Seat {
             proofs: number("proofs").map_or(if fx.is_instrument { 0 } else { PROOFS }, |proofs| proofs as i64),
             pace: number("pace").unwrap_or(0.0),
             lost: number("lost").map_or(0, |lost| lost as i64),
+            since: Instant::now(),
+            let_go: "",
             fx,
             in_copy: Box::new(|| {}),
         })
@@ -314,6 +319,9 @@ impl Seat {
     pub fn shape(&mut self, shape: Shape, most: usize) -> Tried<[String; 2]> {
         self.hush()?;
         if self.song.as_ref().is_none_or(|song| song.shape != shape) {
+            if self.song.is_some() {
+                self.let_go = "the song has another length or tempo";
+            }
             self.forget();
             let often = match self.pace {
                 pace if 0.0 < pace && pace < SLOW => 0.5,
@@ -402,6 +410,7 @@ impl Seat {
             self.forks = false;
             self.send_home(song);
             self.dismiss_all();
+            self.let_go = "it cannot be copied";
             let mut answer = self.whole(song)?;
             answer.insert("forks".into(), made.into());
             return Ok(answer);
@@ -420,6 +429,7 @@ impl Seat {
         if !gone.is_empty() {
             // Nobody can say what it was, so no copy that has heard it moved is of use.
             self.dismiss_all();
+            self.let_go = "an envelope is gone";
             gone.iter().for_each(|param| {
                 self.saved.remove(param);
             });
@@ -436,6 +446,7 @@ impl Seat {
     fn whole(&mut self, song: &mut Song) -> Tried<Did> {
         self.play(song, song.old, song.total())?;
         song.done = true;
+        self.let_go = "";
         Ok(did(json!({"how": "in one piece", "from": 0, "to": song.total(), "stretches": 1})))
     }
 
@@ -522,6 +533,7 @@ impl Seat {
             self.proofs = -1;
             self.write_book();
             self.forget();
+            self.let_go = "a check found it at fault";
         }
         Ok(found)
     }
@@ -688,10 +700,28 @@ impl Seat {
         Ok(Some(out))
     }
 
-    /// Is what is listened to what a render makes, and not only close (a plug-in that had to run in)?
-    pub fn is_right(&self) -> bool {
-        self.song.as_ref().is_some_and(|song| song.done)
-            && self.trying.as_ref().is_some_and(|new| new.from.is_none() || new.right)
+    /// Is what is listened to what a render makes, and not only close (a plug-in that had to run in)? None: it is. Else
+    /// why it is not.
+    pub fn cold(&self) -> Option<String> {
+        let (Some(song), Some(new)) = (&self.song, &self.trying) else { return Some("it has no song".into()) };
+        if song.done && (new.from.is_none() || new.right) {
+            return None;
+        }
+        let of = |frames: usize| frames as f64 / f64::from(song.rate);
+        let because = if self.let_go.is_empty() { String::new() } else { format!(", {}", self.let_go) };
+        let open = format!("open for {:.0} s{because}", self.since.elapsed().as_secs_f64());
+        if !song.done {
+            return Some(format!("it had not heard the song yet, {open}"));
+        }
+        let first = new.from.unwrap_or(new.begin);
+        let before = |exact: bool| self.marks.iter().filter(move |(at, mark)| mark.exact == exact && **at <= first);
+        let near = before(true).next_back().map_or("none".into(), |(at, _)| format!("{:.0} s", of(first - at)));
+        Some(format!(
+            "edit at {:.0} s, last snapshot before it: {near}, {} more before it are of an older song, {} in all, {open}",
+            of(first),
+            before(false).count(),
+            self.marks.len(),
+        ))
     }
 
     /// The first frame in these at which a first listen can be another sound than what is held of the song: the start
@@ -1360,6 +1390,9 @@ impl Seat {
             }
         }
         song.done = true;
+        if low == 0 {
+            self.let_go = "";
+        }
         for k in 0..song.cores {
             for place in song.left_by(k) {
                 let at = place * song.grid;

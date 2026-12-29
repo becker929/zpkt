@@ -356,8 +356,9 @@ impl KeptPlugin {
         Ok(true)
     }
 
-    pub(crate) fn is_right(&self) -> Result<bool> {
-        Ok(self.ask(&mut locked(&self.inner), "right", Value::Null, None)?.0 == true)
+    /// Why a first listen is only close, if it is (`Seat::cold`).
+    pub(crate) fn cold(&self) -> Result<Option<String>> {
+        Ok(self.ask(&mut locked(&self.inner), "cold", Value::Null, None)?.0.as_str().map(str::to_owned))
     }
 
     /// End a first listen.

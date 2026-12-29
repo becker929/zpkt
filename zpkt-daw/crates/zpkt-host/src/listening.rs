@@ -243,8 +243,9 @@ impl Listening {
         Ok(self.state().at.is_none() || self.fx.accept(self.total(), self.pad)?)
     }
 
-    pub fn is_right(&self) -> Result<bool> {
-        Ok(self.state().at.is_none() || self.fx.is_right()?)
+    /// Why it is not what a render makes, but only close: the plug-in had to run in. None: it is right.
+    pub fn cold(&self) -> Result<Option<String>> {
+        if self.state().at.is_none() { Ok(None) } else { self.fx.cold() }
     }
 
     /// Is the plug-in back at what it holds of the song: the same all the time, or again for `long_s`? An instrument
