@@ -387,6 +387,7 @@ class Render:
         self.asked_start = float(start)  # where what goes out starts
         self.asked_end = float(end if end is not None else project.end_beat())  # and where it stops
         self.rate = rate
+        self.into: Path | None = None  # where files go that are no render of the song's
         self.tempo = project.tempo
         # `whole`: every job is made over the whole song and the range is cut out of it. A job's fingerprint then
         # does not know the range, so what Live made once serves every range until something upstream changes, and
@@ -647,7 +648,7 @@ class Render:
 
     def write(self, name: str, fp: str | None) -> Path:
         """The audio of `fp` as a file in the project's renders folder."""
-        out_dir = self.project.dir / "renders"
+        out_dir = self.into or self.project.dir / "renders"
         out_dir.mkdir(exist_ok=True)
         audio = self.heard(fp)
         if not np.isfinite(audio).all():  # a stem of Live's is taken by its header alone; what goes out is looked at

@@ -149,6 +149,8 @@ pub struct Options {
     pub whole: bool,
     /// Take plug-ins that are kept open, and what only they make.
     pub quick: bool,
+    /// Where files go that are no render of the song's. None: its renders folder.
+    pub into: Option<PathBuf>,
     pub log: Say,
     pub hire: Hire,
     pub saved: Saved,
@@ -163,6 +165,7 @@ impl Default for Options {
             salt: String::new(),
             whole: true,
             quick: false,
+            into: None,
             log: Arc::new(|_| ()),
             hire: Arc::new(|size, _quick| Ok(Arc::new(zpkt_host::crew::Crew::new(size)))),
             saved: Arc::new(zpkt_project::importer::mixer_as_saved),
@@ -1154,9 +1157,9 @@ impl Render {
         Ok(())
     }
 
-    /// The audio of `fp` as a file in the project's renders folder.
+    /// The audio of `fp` as a file in the project's renders folder, or in the one that was asked for.
     pub fn write(&self, name: &str, fp: Option<&str>) -> Result<PathBuf> {
-        let folder = self.project.dir.join("renders");
+        let folder = self.options.into.clone().unwrap_or_else(|| self.project.dir.join("renders"));
         std::fs::create_dir_all(&folder)?;
         let sound = self.heard(fp)?;
         if sound.iter().flatten().any(|sample| !sample.is_finite()) {
@@ -1166,8 +1169,9 @@ impl Render {
         }
         let stem = format!("{}_{}-{}", safe(name), short(self.asked_start), short(self.asked_end));
         let file = folder.join(format!("{stem}_{}.wav", &fp.unwrap_or("silent")[..fp.map_or(6, |fp| fp.len().min(8))]));
-        let what = folder.join(stem).to_string_lossy().into_owned();
-        wav::write(&file, &Arc::new(sound), self.options.rate, &what, self.near.as_deref())?;
+        let own = self.options.into.is_none(); // else it is read once, and gone
+        let what = if own { folder.join(stem).to_string_lossy().into_owned() } else { String::new() };
+        wav::write(&file, &Arc::new(sound), self.options.rate, &what, self.near.as_deref().filter(|_| own))?;
         Ok(file)
     }
 

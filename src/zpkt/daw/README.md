@@ -537,6 +537,20 @@ it cost. After $2 in a day it stops (`daw_chat_dollars`).
 - It starts with the first such message, if 3 GB of memory are free. It ends after 10 minutes, or when the internet is back.
 - On 66 made-up messages of this kind 54 were right and 1 to 3 wrong. The word check was written on 38 of them.
 
+**It measures what only the sound can answer** (`chat_hears.py`, and `zpkt daw hear` in Rust). No model is asked, the song
+isn't changed, and no render of yours goes.
+
+- "How loud is the drop?", "is the kick louder than in the intro?", "what's the loudest track in bars 33 to 48?"
+- "Does the bass mask the kick?", "how strong is the kick's low end in the drop?" It compares them while the kick hits.
+- "What's harsh in bars 40 to 48?", "why is the drop so muddy?", "how wide is the drop?"
+- "Bring the drop to -8 LUFS" is measured, made and measured again. It says when the peaks then clip.
+- Say once where a part is: "the drop is bars 33 to 64". "And in the intro?" goes on from the last question.
+- Where an edit follows, it is offered: "yes" makes it, and the same is measured again.
+- A track is measured alone, after its fader and before its group and the master.
+- It says where a sound is strongest, not whether that's too much. A hit shorter than 0.1 s reads up to 2 dB weaker.
+- The numbers stay on this machine. The model hears of such a message later without them.
+- `zpkt daw render SONG --track Kick --into FOLDER` makes files for a measurement: they count for no render of the song's.
+
 **More kinds of edits** (`chat_kinds.py`) join as modules of their own, one for each kind. The model hears of a kind only
 when a message needs it. So a plain message is asked as ever, to the letter.
 
@@ -1616,6 +1630,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `adapters` | the post hoc model adapters: rules that put right what the small model gets wrong again and again |
 | `chat`, `chat_cli` | a message in plain words is made and heard, old and new; the conversation on the command line |
 | `chat_words`, `chat_checks` | what its model reads and writes; where an edit doesn't fit the message |
+| `chat_hears` | questions about the sound, answered by measuring and with no model |
 | `chat_kinds` | more kinds of edits in the chat, each in a module of its own, and which of them a message needs |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |
 | `offline` | which messages a small model on this machine takes when there is no internet, and that model's server |

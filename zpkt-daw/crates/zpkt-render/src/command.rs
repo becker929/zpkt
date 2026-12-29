@@ -69,6 +69,8 @@ struct Asked {
     whole: bool,
     /// Where the finished file goes as well.
     to: Option<PathBuf>,
+    /// The folder for files that only somebody's question needs: they are no render of the song's.
+    into: Option<PathBuf>,
     /// Is there an edited place? Nothing is new in a version, so somebody has to say where to listen.
     hear_first: bool,
 }
@@ -94,6 +96,7 @@ impl Asked {
             workers: self.workers,
             merge: !self.stood_in,
             whole: self.whole,
+            into: self.into.clone(),
             ..Options::default()
         }
     }
@@ -210,6 +213,7 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
         workers: args.whole("workers").and_then(|many| usize::try_from(many).ok()).unwrap_or(0),
         whole: !args.yes("cold"),
         to,
+        into: args.text("into").map(PathBuf::from),
         hear_first: version.is_none() || args.number("hear").is_some(),
     });
     let mut said = json!({
@@ -287,6 +291,7 @@ fn made(
     if let Some(keeper) = keeper
         && asked.wanted.len() <= 1
         && !asked.pre
+        && asked.into.is_none()
         && asked.hear_first
         && (talk.events || !args.yes("as_json"))
     {
@@ -353,6 +358,16 @@ fn made(
     if !earlier.is_empty() {
         answer.insert("made_by_live_earlier".into(), lacks::as_json(&earlier));
         log(&lacks::borrowed_said(&earlier));
+    }
+    if asked.into.is_some() {
+        // Who asked measures them and throws them away. So the record names no files, and they are nobody's latest.
+        run.result(
+            answer.iter().filter(|(name, _)| *name != "files").map(|(name, value)| (name.as_str(), value.clone())),
+        );
+        if let Some(keeper) = keeper {
+            keeper.prover.prove(proof_of_main(rig, asked, keeper, render.clone()));
+        }
+        return Ok(Value::Object(answer));
     }
     run.result(answer.iter().map(|(name, value)| (name.as_str(), value.clone())));
     let measured = Arc::new(Measured {
@@ -466,8 +481,32 @@ fn proof(rig: &Rig, asked: &Arc<Asked>, measured: &Arc<Measured>, keeper: &Arc<K
     }
 }
 
-/// The project that this names from a folder of somebody else's.
+/// The song itself is proved after a question about it, since the question ended the proof of the last edit. It writes no
+/// file.
+fn proof_of_main(rig: &Rig, asked: &Arc<Asked>, keeper: &Arc<Keeper>, quick: Render) -> Proof {
+    let trimmed = (rig.clone(), asked.clone());
+    let (rig, asked, its) = (rig.clone(), asked.clone(), asked.clone());
+    Proof {
+        make: Box::new(move || {
+            Render::new(its.project.clone(), &rig, 0.0, None, Options { into: None, ..its.options() })
+        }),
+        run: Box::new(move |render| {
+            let main = asked.project.track("Main")?;
+            let fp: Vec<String> = render.post(main)?.into_iter().collect();
+            render.run(&[], false, &fp)?;
+            Ok(())
+        }),
+        say: keeper.say.clone(),
+        last: Box::new(move || drop(tidy::trim(&trimmed.0, &trimmed.1.project))),
+        quick: Some(quick),
+    }
+}
+
+/// The project that this names from a folder of somebody else's, and the folder that its files go into.
 pub fn named_from(rig: &Rig, cwd: &Path, args: &mut Args) {
+    if let Some(into) = args.text("into").map(|into| cwd.join(into)) {
+        args.given.insert("into".into(), zpkt_project::args::Given::Text(into.to_string_lossy().into_owned()));
+    }
     let Some(key) = args.text("project").map(str::to_owned) else { return };
     let there = cwd.join(&key);
     if !Path::new(&key).is_absolute() && !runs::projects(rig).contains_key(&key) && there.join("project.json").is_file()

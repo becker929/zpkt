@@ -19,6 +19,8 @@
                                    machine reads it, the edited place is rendered, and nothing is kept (say.py)
                                    in shadow mode `set` and `render --variant` need --prompt "...", the edit in plain
                                    words: that model's own edit is then shown beside the answer (shadow.py)
+    zpkt daw hear PROJECT "..."    a question about the sound ("does the bass mask the kick in bars 33 to 64?"), answered by
+                                   measuring it, on this machine and with no model (zpkt-words/src/hear.rs, in Rust only)
     zpkt daw chat PROJECT ["..."]  a message in your own words becomes edits, they are kept, and the changed bars play. A
                                    model on the network reads it: off until `daw_chat = true` in rig.toml (chat.py)
     zpkt daw export-set PROJECT OUT.als   the project written back into a Live set: a new file, a copy of the set
@@ -166,6 +168,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     c.add_argument("--version", metavar="VERSION", help="render this version of the song (its number or its name)")
     c.add_argument("--to", metavar="FILE", help="put the finished file here as well. zpkt never deletes it there")
+    c.add_argument(
+        "--into", metavar="FOLDER", help="put the files here, for who measures them. They are no render of the song's"
+    )
     c.add_argument("--workers", type=int, help="plug-in chains rendered at once (default: the cores, less two)")
     c.add_argument("--on-its-own", action="store_true", help="render here even while `zpkt daw keep` runs")
     c.add_argument(
@@ -213,6 +218,15 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--play", action="store_true", help="play the edited place at once, as for render")
     c.add_argument("--model", help="another model file than the rig's edit_model")
     c.add_argument("--device", default="", help="what llama.cpp runs the model on (none: only the processor)")
+    c = project_command("hear", "answer a question about the sound by measuring it, on this machine and with no model")
+    c.add_argument("words", nargs="*", help='the question: "does the bass mask the kick in bars 33 to 64?"')
+    c.add_argument(
+        "--said", action="append", default=[], metavar="WORDS",
+        help='what was said before, the latest last, as in "the drop is bars 33 to 64"; repeatable',
+    )  # fmt: skip
+    c.add_argument("--ask", metavar="JSON", help="the question as an earlier answer gave it, in place of words")
+    c.add_argument("--lines", action="store_true", help="only say what was understood, and measure nothing")
+    c.add_argument("--json", action="store_true", dest="as_json", help="print the answer as JSON")
     c = project_command("chat", "say what to change in your own words: it is changed, and plays (see chat.py)")
     c.add_argument("words", nargs="*", help="one message; none: a conversation, until ctrl-D")
     way = c.add_mutually_exclusive_group()
@@ -661,6 +675,7 @@ def _render(args: argparse.Namespace) -> int:
             salt=str(time.time()) if args.fresh else "", whole=not args.cold, merge=not stood_in, ranges=not whole,
             quick=quick,
         )  # fmt: skip
+        render.into = Path(args.into) if args.into else None
 
         def go(render: Render) -> tuple[dict[str, Any], dict[tuple[str, str], str | None]]:
             """Everything that was asked for, with this render, and the fingerprint of each variant's tracks."""
@@ -709,6 +724,11 @@ def _render(args: argparse.Namespace) -> int:
         if not done["counts"]["live"] and (earlier := lacks.borrowed(render, [fp for _name, fp in prints.values()])):
             answer["made_by_live_earlier"] = earlier
             run.log(lacks.borrowed_said(earlier))
+        if args.into:  # the record names no files, so they are nobody's latest
+            run.result(**{name: value for name, value in answer.items() if name != "files"})
+            if args.as_json:
+                print(json.dumps(answer, indent=1))
+            return 0
         run.result(**answer)
 
         def measure() -> None:
@@ -939,7 +959,7 @@ def _keep(args: argparse.Namespace) -> int:
 
 def _alone(args: argparse.Namespace) -> bool:
     """Is this a render that the process which keeps the plug-ins open does not make?"""
-    return bool(args.ableton_live or args.on_its_own or args.exact or args.whole_chains or args.fresh)
+    return bool(args.ableton_live or args.on_its_own or args.exact or args.whole_chains or args.fresh or args.into)
 
 
 def _rendered(args: argparse.Namespace, argv: Sequence[str]) -> int:
@@ -1088,6 +1108,7 @@ def _run(args: argparse.Namespace, argv: Sequence[str], listening_round: Callabl
             "export": lambda: _export(args),
             "renders": lambda: _renders(args),
             "say": lambda: _say(args),
+            "hear": lambda: in_rust.run(argv),
             "chat": lambda: _chat(args),
             "clean": lambda: _clean(args),
             "fast": lambda: _fast(args),
