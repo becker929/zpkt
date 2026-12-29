@@ -1,3 +1,4 @@
+# ruff: noqa: B023  (every lambda here is called at once)
 """zpkt-daw/crates/zpkt-words against the Python that it takes the place of: the same edits and the same refusals for every
 open sentence of the repo.
 
@@ -12,7 +13,6 @@ import json
 import math
 import random
 from collections.abc import Callable, Iterator
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -71,9 +71,7 @@ def sent(project: Project) -> Row:
 
 
 def told(said: words.Said) -> Row:
-    numbers = [
-        [n.value, n.unit, n.way, n.step, n.signed, sorted(n.near), sorted(n.about)] for n in said.numbers
-    ]
+    numbers = [[n.value, n.unit, n.way, n.step, n.signed, sorted(n.near), sorted(n.about)] for n in said.numbers]
     return plainly({**dataclasses.asdict(said), "numbers": numbers, "words": sorted(said.words)})
 
 
@@ -123,7 +121,10 @@ def test_it_can_mean_the_same(rust: Rust, songs: list[Project]) -> None:
 
 def test_a_message_comes_apart_the_same(rust: Rust, songs: list[Project]) -> None:
     pick = random.Random(4)
-    messages = [*SENTENCES, *(pick.choice([". ", ", ", " and ", "\n- "]).join(pick.sample(SENTENCES, 3)) for _ in range(150))]
+    messages = [
+        *SENTENCES,
+        *(pick.choice([". ", ", ", " and ", "\n- "]).join(pick.sample(SENTENCES, 3)) for _ in range(150)),
+    ]
     out = []
     for song in songs:
         for n, text in enumerate(messages):
@@ -140,7 +141,12 @@ def test_right_edits_make_the_same_pairs_to_train_on(rust: Rust, songs: list[Pro
     for song in songs:
         for text in SENTENCES:
             edits = [edit for row in orders.taken(song, text) for edit in row["edits"]]
-            for some in (edits, edits[:1], [*edits[1:], {"do": "level", "track": "Kick", "by": -3}], [orders.ASK_AMOUNT]):
+            for some in (
+                edits,
+                edits[:1],
+                [*edits[1:], {"do": "level", "track": "Kick", "by": -3}],
+                [orders.ASK_AMOUNT],
+            ):
                 if some and pick.random() < 0.5:
                     want = held(lambda: plainly(orders.examples_of(song, text, some)))
                     out.append((text, want, rust.ask("examples_of", project=sent(song), text=text, edits=some)))
@@ -158,7 +164,9 @@ def test_an_edit_has_the_same_words_and_lines(rust: Rust, songs: list[Project]) 
         mix = plainly(say.mix_of(song))
         out.append(("mix", mix, rust.ask("mix_of", project=sent(song))))
         for edit in edits_of(song):
-            out.append((edit, [orders.plain(edit), orders.sentence(edit), by_agent.who(edit)], rust.ask("plain", edit=edit)))
+            out.append(
+                (edit, [orders.plain(edit), orders.sentence(edit), by_agent.who(edit)], rust.ask("plain", edit=edit))
+            )
             out.append((edit, held(lambda: orders.checked(edit, mix)), rust.ask("checked", edit=edit, mix=mix)))
             made = held(lambda: orders.lines(song, [edit]))
             out.append((edit, made, rust.ask("lines", project=sent(song), edits=[edit])))
@@ -209,18 +217,37 @@ def as_ops(edits: list[orders.Edit]) -> list[Row]:
         if e["do"] == "level":
             out.append({"op": "set_mix", "track": track, "volume_db": size} | ({"pan": 0.0} if size == -3 else {}))
         elif e["do"] == "pan":
-            out.append({"op": "set_mix", "track": track, "pan": {"left": -1, "right": 1, "center": 0}[e["side"]] * e.get("far", 1)})
+            out.append(
+                {
+                    "op": "set_mix",
+                    "track": track,
+                    "pan": {"left": -1, "right": 1, "center": 0}[e["side"]] * e.get("far", 1),
+                }
+            )
         elif e["do"] == "send":
             out.append({"op": "set_mix", "track": track, "send_space": size})
         elif e["do"] == "eq":
-            kind = {"hp": "high_pass", "lp": "low_pass", "bell": "peak", "ls": "low_shelf", "hs": "high_shelf"}[e["band"]]
-            out.append({"op": "add_effect", "track": track, "kind": "eq", "eq_type": kind, "hz": e["hz"], "gain_db": e.get("db", 0)})
+            kind = {"hp": "high_pass", "lp": "low_pass", "bell": "peak", "ls": "low_shelf", "hs": "high_shelf"}[
+                e["band"]
+            ]
+            out.append(
+                {
+                    "op": "add_effect",
+                    "track": track,
+                    "kind": "eq",
+                    "eq_type": kind,
+                    "hz": e["hz"],
+                    "gain_db": e.get("db", 0),
+                }
+            )
         elif e["do"].startswith("fade"):
             what = "Pan" if e["do"] == "fade_pan" else "Volume"
             points = [[1, e.get("from", -60)], [9, e.get("to", 0)]]
             out.append({"op": "add_mixer_automation", "track": track, "param": what, "bars": [1, 8], "points": points})
         else:
-            out.append({"op": {"tempo": "set_tempo", "mute": "remove_effect"}.get(e["do"], "add_track"), "track": track})
+            out.append(
+                {"op": {"tempo": "set_tempo", "mute": "remove_effect"}.get(e["do"], "add_track"), "track": track}
+            )
     return out
 
 
@@ -260,7 +287,11 @@ def test_an_unknown_song_gets_the_same_stand_in(rust: Rust) -> None:
             out.append((text, plainly(mix), rust.ask("stand_in", text=text, more=more)))
         out.append((text, plainly(orders.song_of(mix).data), rust.ask("song", mix=mix)))
         names = ["Master hall", "Kick"] if "a" in text else ["Kick"]
-        want = [adapters.mute_or_cut_beside(text, "mute"), adapters.mute_or_cut_beside(text, "cut"), adapters.masters_name(text, names)]
+        want = [
+            adapters.mute_or_cut_beside(text, "mute"),
+            adapters.mute_or_cut_beside(text, "cut"),
+            adapters.masters_name(text, names),
+        ]
         out.append((text, want, rust.ask("adapters", text=text, names=names)))
     differ(out)
 
@@ -287,7 +318,9 @@ def test_an_edit_line_is_told_the_same(rust: Rust, songs: list[Project]) -> None
         for line in LINES:
             edit = plainly(orders.of_line(line, mix))
             out.append((line, edit, rust.ask("of_line", text=line, mix=mix)))
-            out.append((line, [orders.plain(edit), orders.sentence(edit), by_agent.who(edit)], rust.ask("plain", edit=edit)))
+            out.append(
+                (line, [orders.plain(edit), orders.sentence(edit), by_agent.who(edit)], rust.ask("plain", edit=edit))
+            )
             want = held(lambda: plainly(orders.of_lines(song, [line], mix)))
             out.append((line, want, rust.ask("of_lines", project=sent(song), lines=[line], mix=mix)))
     differ(out)
@@ -320,11 +353,24 @@ def test_what_a_page_sends_is_checked_the_same(rust: Rust, songs: list[Project])
             want = held(lambda: orders.checked(edit, mix))
             out.append((edit, want, rust.ask("checked", edit=edit, mix=mix)))
             if "no" not in want:
-                out.append((edit, [orders.plain(want), orders.sentence(want), by_agent.who(want)], rust.ask("plain", edit=want)))
+                out.append(
+                    (
+                        edit,
+                        [orders.plain(want), orders.sentence(want), by_agent.who(want)],
+                        rust.ask("plain", edit=want),
+                    )
+                )
     differ(out)
 
 
-SECTIONS = {"Intro": (1, 16), "Build": (17, 32), "Drop": (33, 48), "Breakdown": (49, 56), "Drop 2": (57, 72), "Outro": (73, 80)}
+SECTIONS = {
+    "Intro": (1, 16),
+    "Build": (17, 32),
+    "Drop": (33, 48),
+    "Breakdown": (49, 56),
+    "Drop 2": (57, 72),
+    "Outro": (73, 80),
+}
 DEVICES = {"Hats": {"ValhallaSupermassive": ["Mix", "Feedback", "DelayWarp"], "EQ": []}, "Clap": {"ValhallaSupermassive": ["Mix"]},
            "Bass": {"Decapitator": ["Drive", "Low Cut Frequency"]}}  # fmt: skip
 KNOBS = {"ValhallaSupermassive (vst2)": {"Mix": 0, "Feedback": 3, "DelayWarp": 99}, "Decapitator (vst2)": {"Drive": 1}}
@@ -359,7 +405,9 @@ def of_several(song: say_several.Song, project: Project, message: str, pick: ran
     for edit in edits:
         edit.pop("unit", None)
         if pick.random() < 0.3:
-            edit["bars"] = pick.choice([[33, 48], [45, 48], [57, 72], [9, 16], [1, song.bars], [16, 16], [49, 52], [9, 8], [1.5, 2]])
+            edit["bars"] = pick.choice(
+                [[33, 48], [45, 48], [57, 72], [9, 16], [1, song.bars], [16, 16], [49, 52], [9, 8], [1.5, 2]]
+            )
         if pick.random() < 0.15 and "track" in edit:
             edit["track"] = pick.choice(names)
         if pick.random() < 0.1:
@@ -385,7 +433,9 @@ def several(rust: Rust, project: Project, song: say_several.Song, message: str, 
     """What becomes of an answer, with and without a project, here and there."""
 
     def shown(read: say_several.Reading) -> Any:
-        return plainly([[[one.edit, one.lines, one.why, say_several.as_said(one.edit)] for one in read.made], read.open])
+        return plainly(
+            [[[one.edit, one.lines, one.why, say_several.as_said(one.edit)] for one in read.made], read.open]
+        )
 
     as_row = {"song": plainly(dataclasses.asdict(song)), "text": message, "answer": answer}
     want = [
@@ -399,7 +449,10 @@ def messages_of(pick: random.Random, n: int) -> list[str]:
     out = [text for text in SENTENCES if len(text) < 300]
     for _ in range(n):
         parts = [f"{pick.choice(DOES)} {pick.choice(SAYS)}".strip() for _ in range(pick.randint(1, 3))]
-        out.append((pick.choice(SAYS) + ": " if pick.random() < 0.2 else "") + pick.choice([", ", " and ", ". ", "; "]).join(parts))
+        out.append(
+            (pick.choice(SAYS) + ": " if pick.random() < 0.2 else "")
+            + pick.choice([", ", " and ", ". ", "; "]).join(parts)
+        )
     return out
 
 
@@ -410,9 +463,9 @@ def test_a_message_with_several_edits_is_held_to_its_words_the_same(rust: Rust, 
         want, got = several(rust, project, song, message, answer := of_several(song, project, message, pick))
         out.append(((message, answer), want, got))
         seen = say_several.shown(song, message)
-        asked = plainly([[[m["role"], m["content"]] for m in say_several.messages(seen, message)], say_several.schema(seen)])
+        asked = plainly(
+            [[[m["role"], m["content"]] for m in say_several.messages(seen, message)], say_several.schema(seen)]
+        )
         out.append((message, asked, rust.ask("several_asked", song=plainly(dataclasses.asdict(song)), text=message)))
         out.append((message, say_several.plainly(message), rust.ask("plainly", text=message)))
     differ(out)
-
-

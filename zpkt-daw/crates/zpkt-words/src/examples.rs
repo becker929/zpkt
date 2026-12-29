@@ -704,11 +704,9 @@ fn parts(pieces: &[Piece]) -> Vec<Value> {
             out.push((&piece.was, vec![], vec![]));
             out.len() - 1
         });
-        for name in orders::names_of(piece.said.as_ref()) {
-            if !out[k].1.contains(&name) {
-                out[k].1.push(name);
-            }
-        }
+        let new = orders::names_of(piece.said.as_ref()).into_iter().filter(|name| !out[k].1.contains(name));
+        let new: Vec<String> = new.collect();
+        out[k].1.extend(new);
         out[k].2.extend(piece.edits.iter().map(orders::plain));
     }
     out.into_iter().map(|(text, tracks, edits)| json!({"text": text, "tracks": tracks, "edits": edits})).collect()

@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use zpkt_base::rig::Rig;
 
 use crate::no::{self, No};
-use crate::orders::{self, Edit, edit as row};
+use crate::orders::{self, Edit, Piece, edit as row};
 use crate::planlog::{self, Answer, Book, at};
 use crate::project::Project;
 use crate::py::{self, Row, first};
@@ -117,13 +117,15 @@ pub fn step(text: &str, edits: &Value, off: bool) -> Result<Row, No> {
     if !asked.is_empty() {
         return step(&asked, json!({}));
     }
-    let left: Vec<_> = pieces.iter().filter(|piece| piece.edits.is_empty()).collect();
-    if let Some(wants) =
-        left.iter().map(|piece| orders::wants(piece)).find(|wants| orders::FOR_AN_AGENT.contains(wants))
-    {
+    let mut left: Vec<Piece> = pieces.into_iter().filter(|piece| piece.edits.is_empty()).collect();
+    if left.is_empty() {
+        let why = "which track, and what about it?".into();
+        left.push(Piece { text: text.clone(), said: None, rows: vec![], edits: vec![], why, was: text.clone() });
+    }
+    if let Some(wants) = left.iter().map(orders::wants).find(|wants| orders::FOR_AN_AGENT.contains(wants)) {
         return step(&[], json!({"who": "agent", "open": wants}));
     }
-    let why = left.first().map_or("which track, and what about it?", |piece| piece.why.as_str());
+    let why = left[0].why.as_str();
     let names: HashSet<String> = left.iter().flat_map(|piece| orders::names_of(piece.said.as_ref())).collect();
     let mut more = json!({"who": "open", "open": why});
     if let Some(name) = names.iter().next().filter(|_| names.len() == 1 && why == orders::HOW_MUCH) {

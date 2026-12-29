@@ -139,7 +139,9 @@ def test_what_has_no_page_here_goes_to_the_app(app: Any) -> None:
 
     there = HTTPServer(("127.0.0.1", 0), There)
     Thread(target=there.serve_forever, daemon=True).start()
-    both = SimpleNamespace(url=f"http://127.0.0.1:{app.rust.ask('serve', port=0, app=f'127.0.0.1:{there.server_port}')}")
+    both = SimpleNamespace(
+        url=f"http://127.0.0.1:{app.rust.ask('serve', port=0, app=f'127.0.0.1:{there.server_port}')}"
+    )
     code, body, _ = raw(both, "GET", "/app/ask?x=1", {"Host": "mini.tail1.ts.net", "Cookie": "a=b"})
     assert code == 200 and body == b"data: 0\n\ndata: 1\n\ndata: 2\n\n"
     big = "x" * 300_000
