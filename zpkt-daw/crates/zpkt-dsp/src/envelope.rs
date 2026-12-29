@@ -294,9 +294,14 @@ pub fn eased(events: &Events, frames: usize, clock: Clock, scale: Scale) -> Vec<
 // ---- switches -------------------------------------------------------------------------------------------------------
 
 /// A device's own switch as the song goes: the frames that the device runs on, as stretches, and how much of it is
-/// heard on every frame.
-pub fn gate(events: &Events, frames: usize, clock: Clock) -> (Vec<std::ops::Range<usize>>, Vec<f64>) {
-    let length = clock.samples(SWITCH_S);
+/// heard on every frame. `fade_s`: the seconds that it comes and goes in, where that isn't Live's own time.
+pub fn gate(
+    events: &Events,
+    frames: usize,
+    clock: Clock,
+    fade_s: Option<f64>,
+) -> (Vec<std::ops::Range<usize>>, Vec<f64>) {
+    let length = clock.samples(fade_s.unwrap_or(SWITCH_S));
     let curve = |n: usize| (1.0 - (PI * n as f64 / length as f64).cos()) / 2.0;
     let mut weight = vec![0.0; frames];
     let mut runs = vec![false; frames];

@@ -8,6 +8,7 @@ made for that one job.
 A move from Python to Rust is planned: [the plan](../../../contrib/docs/design/rust-migration-plan.md).
 
 ```bash
+zpkt daw new "Night 1" --tempo 128        # a song that starts from nothing, with no Live set
 zpkt daw import song_HW003_drums          # a project from a Live set (name or path)
 zpkt daw plan song_HW003_drums            # what is ours and what is missing, of the tracks that are heard
 zpkt daw plan song_HW003_drums --no-substitutes  # the same without the stand-ins for Live's devices
@@ -36,6 +37,24 @@ zpkt daw check song_HW003_drums --ableton-live --plugins --end 32   # each plug-
 zpkt daw lab song_HW003_drums cases.json --ableton-live  # ask Live how its own devices sound, a track a case
 zpkt daw render song_HW003_drums --ableton-live          # with Live's own devices, made in Live where the cache has none
 ```
+
+## A song that starts from nothing (`zpkt-daw/crates/zpkt-project/src/song.rs`)
+
+    zpkt daw new "Night 1" --tempo 128              # as long as what you put into it
+    zpkt daw new "Night 1" --tempo 128 --bars 64    # at least 64 bars
+    zpkt daw set "Night 1" "+track Bass midi" "Bass: notes 0 4 36@0+1 36@2+1"
+
+It has a tempo and a master, and nothing else. No Live set stands behind it, so nothing in it needs a stand-in.
+
+- **The tempo stays** as it was chosen. zpkt daw has no edit for it.
+- **The length** is where the last clip ends, or `--bars` if that is later. `bars=128` as an edit changes it, and `bars=0` takes
+  it away. An empty song without a length is 8 bars of silence.
+- **The folder** is `daw/<name>` in the rig's `sets_dir`, or `--to`.
+- **Notes without an instrument are silent.** In a song from a Live set such a track still stops the render, because Live may
+  play it in a way that the project doesn't know.
+- **`set --clear` is refused**: there is no set to go back to. Versions and undo do that here.
+
+Only the program in Rust makes such a song (`make rust`). Python asks it (`in_rust.py`), and reads and plays the song itself.
 
 ## How a render works
 
@@ -360,7 +379,9 @@ set (`liveset` lists each as left), and drawing over a part of an envelope (a li
 A new track and a new device are a line each as well (`parts.py`): `+track Hats2 audio`, `+track Lead midi
 after=Bass out=Drums bus` (as in Live, a track put behind a group's member joins the group; `out=` names the track
 it plays into, a group or any other), `Lead/+device from=Bass/2` (a copy of another track's device, by its place or
-its name), `Lead/+device utility gain=-6dB width=0.5`, `Lead/+device eq hp=80 bell=1000,-3,2 hs=8000,2`; `at=0`
+its name), `Lead/+device utility gain=-6dB width=0.5`, `Lead/+device eq hp=80 bell=1000,-3,2 hs=8000,2`,
+`Lead/+device eq bell=300,-4 beats=128-192` (heard in these beats only: it fades in and out in 20 ms just before them,
+and outside them the track's sound stays the same to the last bit); `at=0`
 puts a device at a place in the chain instead of its end. Only what the renderer can run itself is added: a hosted
 plug-in, an EQ Eight, a Utility, a Drum Rack of ours. Each new device has the XML Live loads it from, as an imported
 one has: a copy keeps its own, and a Utility or an EQ Eight is the set's own first one (or Live 12's, which comes
@@ -522,12 +543,30 @@ that can't be made is named, with why, and the others are made.
 answer can't be read, Claude Sonnet 5.6 is asked once. "careful: ..." asks it at once. It says who answered and what
 it cost. After $2 in a day it stops (`daw_chat_dollars`).
 
+**Without internet** (`offline.py`) a small model on this machine can take the simple messages. It is off until
+`daw_chat_offline` in `rig.toml` names its file, a GGUF that knows the form of `say_several.py`. `llama-server` has to be there.
+
+- It is asked only when OpenRouter can't be reached. A busy host or a refused key is no such case.
+- It takes a message that names each track and its amount: "bass down 2 dB, and mute the clap in bars 9 to 12".
+- It takes nothing that compares tracks, takes something back, moves a knob or leaves something open. It says which.
+- If the checks doubt any of its edits, nothing is changed.
+- It starts with the first such message, if 3 GB of memory are free. It ends after 10 minutes, or when the internet is back.
+- On 66 made-up messages of this kind 54 were right and 1 to 3 wrong. The word check was written on 38 of them.
+
+**More kinds of edits** (`chat_kinds.py`) join as modules of their own, one for each kind. The model hears of a kind only
+when a message needs it. So a plain message is asked as ever, to the letter.
+
+- Some kinds have to tell the model more of the song than its track list, such as notes. Those wait for your word.
+- `daw_chat_tells = "notes"` in `rig.toml` names the kinds that may tell. Until then the chat says what would leave.
+- To see it all without sending anything: `ZPKT_DAW_CHAT_TELLS=notes zpkt daw chat SONG --show "..."`.
+- To write a kind, read the top of `chat_kinds.py`. `tests/daw/test_chat_kinds.py` has a whole example.
+
 What to know:
 
 - `zpkt daw chat SONG` begins a new conversation. One message on the line goes on from the last one, for 6 hours.
 - "Down 2 dB" is 2 dB from now, whatever was said before.
 - A project doesn't know its sections. Say once which bars they have ("the drop is bars 33 to 64"), then use the name.
-- An EQ is for the whole song. Tempo and the knobs of plug-ins can't be changed here yet.
+- An EQ can be for some bars, as in "cut the mud on the bass in bars 33 to 48". Tempo and the knobs of plug-ins can't be changed here yet.
 - An EQ and a copied clip are taken back by `undo`, and not by words.
 - `daw_chat_program` names another `zpkt` that makes the edits and the sound. Without it that is the program in Rust, if you have built it.
 - The conversation, the sounds of the last 20 steps and the cost are in `<data_dir>/daw/chat`, for you alone.
@@ -1593,7 +1632,9 @@ measured; a whole song is not, and other rates are not measured at all.
 | `adapters` | the post hoc model adapters: rules that put right what the small model gets wrong again and again |
 | `chat`, `chat_cli` | a message in plain words is made and heard, old and new; the conversation on the command line |
 | `chat_words`, `chat_checks` | what its model reads and writes; where an edit doesn't fit the message |
+| `chat_kinds` | more kinds of edits in the chat, each in a module of its own, and which of them a message needs |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |
+| `offline` | which messages a small model on this machine takes when there is no internet, and that model's server |
 | `openrouter` | the only way out to the models: what a request holds, and who is asked when a host fails |
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `asked` | the person's message that an agent is at work on, from the agent's own transcript |

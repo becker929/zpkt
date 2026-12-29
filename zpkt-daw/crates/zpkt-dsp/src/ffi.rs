@@ -13,7 +13,7 @@ use crate::simpler::{Hit, Simpler};
 use crate::{Memory, Stereo};
 
 /// Raised when a function here changes: Python then does without a library of another version.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 thread_local! {
     static WHY: RefCell<String> = const { RefCell::new(String::new()) };

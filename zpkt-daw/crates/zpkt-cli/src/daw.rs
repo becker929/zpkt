@@ -3,10 +3,13 @@
 
 use std::ffi::OsString;
 
+use serde_json::json;
+use zpkt_base::project::{list, text};
 use zpkt_base::rig::Rig;
+use zpkt_base::{Project, Value};
 use zpkt_project::args::{self, Args};
 use zpkt_project::commands::{self, Failed};
-use zpkt_project::{renders, runs, versions};
+use zpkt_project::{edits, renders, runs, versions};
 use zpkt_render::command::{self, Talk};
 use zpkt_render::keeper;
 use zpkt_words::shadow;
@@ -35,8 +38,8 @@ pub fn run(argv: &[String]) -> i32 {
         return 1;
     }
     let here = [
-        "import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say", "round", "save",
-        "versions", "open", "compare", "export", "renders", "knobs",
+        "new", "import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say", "round",
+        "save", "versions", "open", "compare", "export", "renders", "knobs",
     ];
     if !here.contains(&args.command.as_str()) || args.command == "render" && command::goes_to_live(&args) {
         return python::run(["daw".to_owned()].iter().chain(argv));
@@ -62,6 +65,19 @@ pub fn run(argv: &[String]) -> i32 {
             _ => told(render(&rig, &args, argv)),
         })
     })
+}
+
+/// `{"dir", "data", "lines"}` on the standard input: the project's data with these edits made, as `{"data"}`, or
+/// `{"failed"}` with why not. Nothing is saved.
+pub fn edited() -> i32 {
+    let made = || -> zpkt_base::Result<Value> {
+        let mut asked: Value = serde_json::from_reader(std::io::stdin().lock())?;
+        let song = Project { dir: text(&asked, "dir").into(), data: asked["data"].take() };
+        let lines: Vec<&str> = list(&asked, "lines").iter().filter_map(Value::as_str).collect();
+        Ok(json!({"data": edits::apply(&song, &lines)?.data}))
+    };
+    println!("{}", made().unwrap_or_else(|why| json!({"failed": why.0})));
+    0
 }
 
 fn told(done: Result<i32, Failed>) -> i32 {

@@ -811,7 +811,11 @@ pub fn lines(project: &Project, made: &[Step]) -> Result<Vec<String>, No> {
 fn line(project: &Project, step: &Step) -> Result<String, No> {
     let track = project.track(&step.track)?;
     match step.does.as_str() {
-        "eq" => return Ok(format!("{}/+device eq {}", step.track, step.band)),
+        "eq" => {
+            let beats = step.bars.map(|(first, last)| (py::g((first - 1) as f64 * BAR), py::g(last as f64 * BAR)));
+            let beats = beats.map(|(begin, end)| format!(" beats={begin}-{end}")).unwrap_or_default();
+            return Ok(format!("{}/+device eq {}{beats}", step.track, step.band));
+        }
         "cut" | "move" | "copy" => return moved(step),
         _ => {}
     }

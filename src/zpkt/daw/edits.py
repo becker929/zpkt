@@ -51,10 +51,11 @@ import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal
 
-from zpkt.daw import parts
+from zpkt.daw import in_rust, parts
 from zpkt.daw.model import AudioClip, Clip, Device, MidiClip, Move, Project, ProjectError, Rack, Track, sha
 
 AS_IS = "as is"
+IN_RUST = re.compile(r"bars=")  # lines that only the program in Rust makes (zpkt.daw.in_rust)
 
 
 def _gain(text: str) -> float:
@@ -332,8 +333,8 @@ def _draw_device(project: Project, device: Device, line: str, field: str, text: 
 
         new = {"path": field, "events": _points(line, text, read), "step": not glides}
     moves = [m for m in device.get("automation", []) if target(m) != target(new)] + ([new] if new["events"] else [])
-    said: tuple[Literal["followed", "switch", "moves", "automation"], ...]
-    said = ("followed", "switch", "moves", "automation")
+    said: tuple[Literal["followed", "switch", "fade_s", "moves", "automation"], ...]
+    said = ("followed", "switch", "fade_s", "moves", "automation")
     for key in said:
         device.pop(key, None)
     device["automated"] = bool(moves)
@@ -426,6 +427,9 @@ def change(project: Project, line: str) -> None:
     if hit:
         draw(project, line, hit["target"], hit["points"])
         return
+    if IN_RUST.match(line):
+        project.data = in_rust.edited(project.dir, project.data, [line])
+        return
     edit = parse(line)
     track = next((t for t in project.data["tracks"] if t["name"] == edit["track"]), None)
     if track is None:
@@ -479,6 +483,6 @@ def variants(vary: Sequence[str], variant: Sequence[str]) -> list[tuple[str, lis
             out.append((line, [line]))
     for _label, lines in out:
         for line in lines:
-            if not (ARRANGE.match(line) or parts.is_part(line) or DRAW.match(line)):
+            if not (IN_RUST.match(line) or ARRANGE.match(line) or parts.is_part(line) or DRAW.match(line)):
                 parse(line)
     return out

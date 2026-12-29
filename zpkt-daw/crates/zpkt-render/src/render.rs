@@ -1024,7 +1024,7 @@ impl Render {
         let done = std::thread::scope(|threads| {
             let (tell, told) = channel::<Answer>();
             let (mut working, mut away) = (0, 0);
-            loop {
+            let mut go = || loop {
                 if self.shared.halted.load(Ordering::SeqCst) {
                     return Err(Error::from("the render was told to stop"));
                 }
@@ -1083,13 +1083,15 @@ impl Render {
                     }
                 }
                 waits.remove(&job.fp);
+            };
+            let done = go();
+            if done.is_err()
+                && let Some(crew) = crew
+            {
+                crew.stop(); // now: the threads that wait for the other chains end before this scope does
             }
+            done
         });
-        if done.is_err()
-            && let Some(crew) = crew
-        {
-            crew.stop();
-        }
         tally.seconds += began.elapsed().as_secs_f64();
         done
     }
@@ -1329,4 +1331,61 @@ pub fn compared(right: &Sound, other: &Sound, rate: u32) -> Map<String, Value> {
 /// Frames of a sound that is in memory.
 pub fn part(sound: &Sound, begin: usize, end: usize) -> Sound {
     cut(sound, begin, end)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pool::{Enough, Scratch};
+    use std::time::Duration;
+
+    /// One chain fails soon. The others go on for `LONG`, unless they are stopped.
+    struct Busy(Arc<Enough>);
+    const LONG: Duration = Duration::from_secs(5);
+
+    impl Crew for Busy {
+        fn expect(&self, _name: &str, _devices: &[Value], _blobs: &Path, _rate: u32) -> Result<()> {
+            Ok(())
+        }
+
+        fn run(&self, name: &str, _job: &Value) -> Result<Receiver<Result<Value>>> {
+            let (tell, answer) = channel();
+            let (enough, fails) = (self.0.clone(), name == "fails");
+            std::thread::spawn(move || {
+                enough.wait(if fails { Duration::from_millis(20) } else { LONG });
+                let _ = tell.send(Err(if fails { "a plug-in failed" } else { "stopped" }.into()));
+            });
+            Ok(answer)
+        }
+
+        fn stop(&self) {
+            self.0.say();
+        }
+    }
+
+    #[test]
+    fn where_one_chain_fails_nobody_waits_for_the_others() {
+        let folder = Scratch::new("fails").unwrap();
+        let home = folder.0.to_string_lossy().into_owned();
+        std::fs::write(folder.0.join("project.json"), r#"{"name": "a", "tempo": 120.0, "tracks": []}"#).unwrap();
+        let rig = Rig::load(&|name| match name {
+            "ZPKT_RIG_CONFIG" => Some(format!("{home}/none")),
+            "ZPKT_DATA_DIR" | "HOME" => Some(home.clone()),
+            _ => None,
+        })
+        .unwrap();
+        let project = Project::load(&home).unwrap();
+        let render = Render::new(project, &rig, 0.0, Some(4.0), Options::default()).unwrap();
+        let job = |fp: &str| {
+            let more = json!({"devices": [{"kind": "vst3", "name": "a"}]});
+            let (fp, track_name) = (fp.to_owned(), "a".to_owned());
+            Arc::new(Job { fp, kind: Kind::Ours, deps: Vec::new(), track: 1, track_name, more })
+        };
+        let crew: Arc<dyn Crew> = Arc::new(Busy(Arc::default()));
+        let began = Instant::now();
+        let mut todo = vec![job("goes on"), job("fails"), job("goes on too")];
+        let made = render.make(&mut todo, Some(&crew), &mut Tally::default());
+        assert_eq!(made.unwrap_err().0, "a plug-in failed");
+        assert!(began.elapsed() < LONG / 2, "{:?}", began.elapsed());
+    }
 }

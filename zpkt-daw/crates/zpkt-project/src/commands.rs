@@ -1,4 +1,4 @@
-//! The commands of `zpkt daw` that need no sound: import, list, plan, set, trust, status, clean, fast,
+//! The commands of `zpkt daw` that need no sound: new, import, list, plan, set, trust, status, clean, fast,
 //! save, versions, open and renders. They say what
 //! Python's say (`zpkt.daw.cli`), on the same outputs and with the same codes.
 
@@ -17,7 +17,7 @@ use zpkt_base::{Error, Project, Result, plan};
 use crate::args::Args;
 use crate::places::{Places, resolved, source};
 use crate::renders::{self, Found};
-use crate::{edits, importer, lenient, py, runs, substitute, tidy, trust, versions};
+use crate::{edits, importer, lenient, py, runs, song, substitute, tidy, trust, versions};
 
 /// Why a command stopped, as it is said.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +43,7 @@ fn aside(line: &str) {
 /// Do what was asked, where it is one of these commands, and answer the code to end with.
 pub fn run(rig: &Rig, args: &Args) -> Option<i32> {
     let done = match args.command.as_str() {
+        "new" => new(rig, args),
         "import" => import(rig, args),
         "list" => known(rig),
         "plan" => planned(rig, args),
@@ -70,6 +71,28 @@ fn find(rig: &Rig, key: &str) -> std::result::Result<Project, Failed> {
 
 fn named(rig: &Rig, args: &Args) -> Vec<String> {
     args.text("project").map_or_else(|| runs::projects(rig).into_keys().collect(), |name| vec![name.to_owned()])
+}
+
+fn new(rig: &Rig, args: &Args) -> Done {
+    let tempo =
+        args.number("tempo").ok_or_else(|| Error("say how fast it is: zpkt daw new NAME --tempo 128".into()))?;
+    let to = args.text("to").filter(|to| !to.is_empty()).map(typed);
+    let song = song::new(rig, args.text("name").unwrap_or_default(), tempo, args.whole("bars"), to)?;
+    let long = if number(&song.data, "beats") > 0.0 {
+        format!("{} bars", py::g(song.end_beat() / song::BAR))
+    } else {
+        "as long as what you put into it".to_owned()
+    };
+    let (name, dir) = (song.name(), song.dir.display());
+    say(&format!("{name}: a new song at {} BPM, {long}, in {dir}", py::g(tempo)));
+    say(&format!("a first track: zpkt daw set {} \"+track Bass midi\"", in_quotes(name)));
+    Ok(0)
+}
+
+/// A name as a command line takes it.
+fn in_quotes(name: &str) -> String {
+    let plain = |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.');
+    if name.chars().all(plain) { name.to_owned() } else { format!("'{}'", name.replace('\'', "'\\''")) }
 }
 
 fn import(rig: &Rig, args: &Args) -> Done {
@@ -134,7 +157,11 @@ pub fn current_as(rig: &Rig, key: &str, say: &dyn Fn(&str)) -> std::result::Resu
 
 /// Import the project's set again. The project's own edits are made again on top, or dropped.
 fn again(rig: &Rig, was: &Project, keep_edits: bool) -> Result<Project> {
-    let als = source(was).ok_or_else(|| Error("the project names no set to import again".into()))?;
+    let als = source(was).ok_or_else(|| {
+        let how =
+            "it was not made from a Live set, so there is none to go back to. An earlier state: zpkt daw versions";
+        Error(format!("{}: {how}", was.name()))
+    })?;
     let mut project = importer::from_als(Path::new(als), &was.dir, Some(was.name()))?;
     // How late Live plays its returns: that holds while the tracks and devices do.
     if yes(&was.data, "late") {
@@ -299,7 +326,7 @@ fn known(rig: &Rig) -> Done {
         say(&format!("{name}\t{}", folder.display()));
     }
     if known.is_empty() {
-        say("no projects yet: zpkt daw import SET");
+        say("no projects yet: zpkt daw new NAME --tempo 128, or zpkt daw import SET");
     }
     Ok(0)
 }
