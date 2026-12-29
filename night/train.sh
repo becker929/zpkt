@@ -1,6 +1,6 @@
 #!/bin/bash
 # One training of LFM3-1.7B through .metal_bridge/queue. Used by night/NN-*.sh:
-#     bash night/train.sh NAME STEPS RATE RANK OLD HAND MADE [short]
+#     [MORE=N] bash night/train.sh NAME STEPS RATE RANK OLD HAND MADE [short]
 # It trains on weights that are already here (HF_HUB_OFFLINE=1), with Gemini's trainer, which it only runs. What it writes:
 # /tmp/zpkt-night-NAME (removed at the end), models/night-NAME.gguf and models/night-NAME-lora.pt, and in .metal_bridge
 # its own job, log and exit file. It prints no example.
@@ -15,7 +15,7 @@ ended() { rm -f "$B/queue/$JOB.sh"; [ -f "$WORK/pid" ] && [ ! -f "$B/done/$JOB.e
 trap ended EXIT
 trap 'exit 1' TERM INT
 rm -f "$B/done/$JOB.exit" "$B/done/$JOB.sh" "$B/logs/$JOB.log" "models/$JOB.gguf"
-PYTHONPATH="$HERE/../src" .venv/bin/python "$HERE/mix.py" --theirs $V --out "$WORK" --old "$OLD" --hand "$HAND" --made "$MADE" ${SHORT:+--short} || exit 1
+PYTHONPATH="$HERE/../src" .venv/bin/python "$HERE/mix.py" --theirs $V --out "$WORK" --old "$OLD" --hand "$HAND" --made "$MADE" --more "${MORE:-0}" ${SHORT:+--short} || exit 1
 EVERY=$((STEPS / 4)) FIRST=""
 if [ -n "$SHORT" ]; then
   # Gemini's trainer compares answers as JSON, so it finds none of these right. Then the first look would count as the best

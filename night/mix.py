@@ -98,6 +98,7 @@ def main() -> None:
     p.add_argument("--old", type=int, default=0, help="examples of Gemini's")
     p.add_argument("--hand", type=int, default=0, help="written one by one")
     p.add_argument("--made", type=int, default=0, help="from night/make_data.py")
+    p.add_argument("--more", type=int, default=0, help="written one by one later, for what run 1 got wrong (more.jsonl.gz)")
     p.add_argument("--short", action="store_true", help="answers in the form of scripts/short_form.py, Gemini's rows too")
     p.add_argument("--most", type=int, default=1700, help="letters in one example of ours, so that two fit into memory")
     p.add_argument("--seed", type=int, default=5)
@@ -125,11 +126,16 @@ def main() -> None:
     hand = [row for row in ours if row["from"].startswith("hand")]
     hand.sort(key=lambda row: row["from"])  # each of them once, then again in another song
     made = [row for row in ours if row["from"] == "made"]
+    late = [json.loads(line) for line in gzip.open(HERE / "more.jsonl.gz", "rt", encoding="utf-8")]
+    late = [row for row in late if sum(len(row[k]) for k in ("system", "message", "answer")) <= args.most]
+    late.sort(key=lambda row: row["from"])
+    if len(late) < args.more:
+        sys.exit(f"there are only {len(late)} later ones")
     if len(hand) < args.hand or len(made) < args.made or len(theirs) < args.old:
         sys.exit(f"there are only {len(theirs)}, {len(hand)} and {len(made)}")
     picked = r.sample(range(len(theirs)), args.old)
     train = [written(said_in(theirs[i])) if args.short else (theirs[i], metas[i]) for i in picked]
-    train += [written(row) for row in [*hand[: args.hand], *made[: args.made]]]
+    train += [written(row) for row in [*hand[: args.hand], *made[: args.made], *late[: args.more]]]
     r.shuffle(train)
     valid = [written(row) for row in ours if row["from"] == "valid"]
     r.shuffle(valid)
@@ -140,7 +146,7 @@ def main() -> None:
                 "".join(json.dumps(row[k], ensure_ascii=False) + "\n" for row in rows)
             )
     print(
-        f"{len(train)} to train on: {args.old} of Gemini's, {args.hand} by hand, {args.made} made. {len(valid)} to look at meanwhile"
+        f"{len(train)} to train on: {args.old} of Gemini's, {args.hand} by hand, {args.made} made, {args.more} by hand later. {len(valid)} to look at meanwhile"
     )
 
 
