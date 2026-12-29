@@ -51,6 +51,7 @@ import time
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -145,6 +146,7 @@ STEPS = (
 )  # edits asked for, tracks in the song
 EDGE = ((30, 150), (40, 150), (60, 150), (80, 150), (5, 800), (5, 1600))  # where a second might not be enough
 NEW_RULES = ((1, 30), (2, 50), (4, 60), (5, 120), (6, 200))  # the same, with rules in other words
+HARDER = ((1, 30), (2, 50), (4, 60), (5, 120))  # the same, with what a rule for picking tracks can't say in one go
 RULES_OF = ((1, 30), (2, 30), (3, 50), (4, 50), (5, 60), (5, 120), (6, 200))  # rules in a message, tracks in the song
 SIZES: dict[str, Row] = {
     # how often each clear message is asked, how many of each kind, how many for a look at the hosts, and the other ways.
@@ -166,6 +168,8 @@ SIZES: dict[str, Row] = {
     "fresh": {"turns": 1, "clear": 3, "loose": 9, "hard": 99, "whole": 99, "riddles": 8, "fresh": 8, "beside": ("picks", "splitr"), "no_tool": 1},
     "again": {"turns": 1, "clear": 3, "whole": 99, "whole, new": 99, "hard": 99, "riddles": 3, "fresh": 8, "from": 8, "beside": ("picks", "splitr"), "no_tool": 1},
     "own": {"turns": 2, "clear": 3, "whole, new": 99, "beside": ("lines", "picks"), "no_tool": 1},
+    "harder": {"turns": 1, "clear": 3, "harder": 8, "look": 1, "beside": ("picks", "splitr"), "no_tool": 1},
+    "harder, once": {"turns": 1, "clear": 3, "harder": 8, "look": 1, "beside": ("picks",), "no_tool": 1},
     "unseen": {"turns": 1, "clear": 3, "fresh": 8, "beside": ("picks",), "no_tool": 1},
     "hosts": {"turns": 1, "clear": 2, "several": 6, "many": 6, "loose": 4, "hard": 9, "none": 3, "hosts": 10},
 }  # fmt: skip
@@ -727,12 +731,11 @@ def asks_of(size: Row) -> tuple[dict[str, Row], list[Row]]:
         ("ladder", ladder, STEPS),
         ("edge", ladder, EDGE),
         ("riddles", riddles, RULES_OF),
-        ("fresh", riddles, NEW_RULES),
+        ("fresh", partial(riddles, kind="N", begin=size.get("from", 0)), NEW_RULES),
+        ("harder", partial(riddles, kind="H"), HARDER),
     ):
         if size.get(name):
             more, asks = make(steps, size[name])
-            if name == "fresh":
-                more, asks = riddles(steps, size[name], True, size.get("from", 0))
             songs, some = {**songs, **more}, some + asks
     return songs, some
 
