@@ -1,5 +1,6 @@
 """`zpkt daw ...`: the DAW of our own from the command line.
 
+    zpkt daw new NAME --tempo 128  a song that starts from nothing: a tempo, a master, and no Live set (in_rust.py)
     zpkt daw import SET            make a project from a Live set (a set's name, or a path to an .als)
     zpkt daw list                  the projects on this rig
     zpkt daw plan PROJECT          what the renderer does itself and what it still asks of Live
@@ -57,6 +58,7 @@ from zpkt.ableton_live import config
 from zpkt.daw import (
     edits,
     importer,
+    in_rust,
     lacks,
     logbook,
     places,
@@ -109,6 +111,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     def with_live(c: argparse.ArgumentParser) -> None:
         c.add_argument("--ableton-live", action="store_true", help="needed: this command works in Ableton Live")
 
+    c = sub.add_parser("new", help="a song that starts from nothing, with no Live set behind it")
+    c.add_argument("name", help="the song's name")
+    c.add_argument("--tempo", type=float, metavar="BPM", help="needed: how fast it is. It stays")
+    c.add_argument("--bars", type=int, metavar="N", help="how long it is at least (default: as long as what is in it)")
+    c.add_argument("--to", metavar="FOLDER", help="the song's folder (default: daw/<name> in the rig's sets_dir)")
     c = sub.add_parser("import", help="make a project from a Live set")
     c.add_argument("set", help="a set's name (found as zpkt ableton_live finds it) or a path to an .als")
     c.add_argument("--to", help="the project's folder (default: daw/<set name> beside the set)")
@@ -350,6 +357,11 @@ def _current(key: str) -> Project:
 
 def _again(project: Project, keep_edits: bool = True) -> Project:
     """Import the project's set again; the project's own edits are made again on top (or dropped)."""
+    if not (project.data.get("source") or {}).get("als"):
+        raise ProjectError(
+            f"{project.data['name']}: it was not made from a Live set, so there is none to go back to. An earlier state: "
+            "zpkt daw versions"
+        )
     made = project.data.get("edits", []) if keep_edits else []
     late = project.data.get("late")  # how late Live plays its returns: holds while the tracks and devices do
     project = importer.from_als(project.data["source"]["als"], project.dir, project.data["name"])
@@ -534,7 +546,7 @@ def _list() -> int:
     for name, folder in sorted(known.items()):
         print(f"{name}\t{folder}")
     if not known:
-        print("no projects yet: zpkt daw import SET")
+        print("no projects yet: zpkt daw new NAME --tempo 128, or zpkt daw import SET")
     return 0
 
 
@@ -1059,6 +1071,7 @@ def main(
 def _run(args: argparse.Namespace, argv: Sequence[str], listening_round: Callable[[argparse.Namespace], int]) -> None:
     try:
         commands: dict[str, Callable[[], int]] = {
+            "new": lambda: in_rust.run(argv),
             "import": lambda: _import(args),
             "list": _list,
             "plan": lambda: _plan(args),

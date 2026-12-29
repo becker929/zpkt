@@ -268,7 +268,7 @@
   (async () => {
     try {
       const got = await ChatApi.songs(); let was = ""; try { was = localStorage.getItem("zpkt.chat.song") || ""; } catch { /* no memory here */ }
-      if (!got.songs.length) return say("There are no songs yet: zpkt daw import SET");
+      if (!got.songs.length) return say("There are no songs yet: zpkt daw new NAME --tempo 128");
       const first = got.songs.includes(was) ? was : got.songs[0];
       $("song").replaceChildren(...got.songs.map(n => make("option", { value: n, textContent: n, selected: n === first }))); $("song").onchange = () => begin($("song").value);
       begin(first);

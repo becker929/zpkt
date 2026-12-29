@@ -8,6 +8,7 @@ made for that one job.
 A move from Python to Rust is planned: [the plan](../../../contrib/docs/design/rust-migration-plan.md).
 
 ```bash
+zpkt daw new "Night 1" --tempo 128        # a song that starts from nothing, with no Live set
 zpkt daw import song_HW003_drums          # a project from a Live set (name or path)
 zpkt daw plan song_HW003_drums            # what is ours and what is missing, of the tracks that are heard
 zpkt daw plan song_HW003_drums --no-substitutes  # the same without the stand-ins for Live's devices
@@ -36,6 +37,24 @@ zpkt daw check song_HW003_drums --ableton-live --plugins --end 32   # each plug-
 zpkt daw lab song_HW003_drums cases.json --ableton-live  # ask Live how its own devices sound, a track a case
 zpkt daw render song_HW003_drums --ableton-live          # with Live's own devices, made in Live where the cache has none
 ```
+
+## A song that starts from nothing (`zpkt-daw/crates/zpkt-project/src/song.rs`)
+
+    zpkt daw new "Night 1" --tempo 128              # as long as what you put into it
+    zpkt daw new "Night 1" --tempo 128 --bars 64    # at least 64 bars
+    zpkt daw set "Night 1" "+track Bass midi" "Bass: notes 0 4 36@0+1 36@2+1"
+
+It has a tempo and a master, and nothing else. No Live set stands behind it, so nothing in it needs a stand-in.
+
+- **The tempo stays** as it was chosen. zpkt daw has no edit for it.
+- **The length** is where the last clip ends, or `--bars` if that is later. `bars=128` as an edit changes it, and `bars=0` takes
+  it away. An empty song without a length is 8 bars of silence.
+- **The folder** is `daw/<name>` in the rig's `sets_dir`, or `--to`.
+- **Notes without an instrument are silent.** In a song from a Live set such a track still stops the render, because Live may
+  play it in a way that the project doesn't know.
+- **`set --clear` is refused**: there is no set to go back to. Versions and undo do that here.
+
+Only the program in Rust makes such a song (`make rust`). Python asks it (`in_rust.py`), and reads and plays the song itself.
 
 ## How a render works
 

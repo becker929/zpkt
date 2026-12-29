@@ -17,6 +17,7 @@ pub mod places;
 pub mod py;
 pub mod renders;
 pub mod runs;
+pub mod song;
 pub mod substitute;
 pub mod tidy;
 pub mod trust;

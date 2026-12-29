@@ -132,7 +132,14 @@ pub fn source(track: &Value) -> Source {
     if clips.iter().all(|clip| text(clip, "kind") == "audio") {
         return if clips.iter().all(|clip| yes(clip, "plain")) { Source::Clips } else { Source::Live };
     }
-    match list(track, "devices").iter().find(|device| active(device)) {
+    let playing = || list(track, "devices").iter().filter(|device| active(device));
+    // On a track that was made here, or whose instrument was taken off here, notes without an instrument are silent. A
+    // set's own track may play into something that the project does not know.
+    let ours = yes(track, "added") || yes(track, "bare");
+    if ours && text(track, "kind") == "midi" && playing().all(|device| text(device, "role") != "instrument") {
+        return Source::None;
+    }
+    match playing().next() {
         Some(first) if hosted(first) && get(first, "native").is_null() && text(track, "kind") == "midi" => Source::Midi,
         _ => Source::Live,
     }
