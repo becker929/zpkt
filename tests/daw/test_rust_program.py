@@ -46,7 +46,10 @@ def test_random_edits_sound_as_python_renders_them(seed: int) -> None:
 def test_what_is_still_python_says_so_when_python_is_off(tmp_path: Path) -> None:
     env = {**os.environ, "ZPKT_DATA_DIR": str(tmp_path), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off"}
     known = subprocess.run([PROGRAM, "daw", "list"], env=env, capture_output=True, text=True)
-    assert (known.returncode, known.stdout) == (0, "no projects yet: zpkt daw import SET\n")
+    assert (known.returncode, known.stdout) == (
+        0,
+        "no projects yet: zpkt daw new NAME --tempo 128, or zpkt daw import SET\n",
+    )
     still = subprocess.run([PROGRAM, "daw", "speed"], env=env, capture_output=True, text=True)
     assert still.returncode == 1 and "still done in Python" in still.stderr
 

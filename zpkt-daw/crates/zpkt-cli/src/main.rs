@@ -21,6 +21,9 @@ fn main() {
         }
         exit(1);
     }
+    if args.first().is_some_and(|first| first == "--edited") {
+        exit(daw::edited()); // Python asks for a project with edits in it (`zpkt.daw.in_rust`)
+    }
     if args.first().is_some_and(|first| first == "pages") {
         exit(daw::pages(&args[1..]));
     }

@@ -104,7 +104,7 @@ pub fn find(rig: &Rig, key: &str) -> Result<Project> {
         return whole(Project::load(folder)?);
     }
     let names: Vec<&str> = known.keys().map(String::as_str).collect();
-    let names = if names.is_empty() { "(none: zpkt daw import SET)".to_owned() } else { names.join(", ") };
+    let names = if names.is_empty() { "(none: zpkt daw new NAME --tempo 128)".to_owned() } else { names.join(", ") };
     Err(Error(format!("no project {}; the projects are {names}", quoted(key))))
 }
 

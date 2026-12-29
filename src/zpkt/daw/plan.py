@@ -70,7 +70,7 @@ WHOLE_FLAGS = ("mixer automation", "track delay", "takes its input", "frozen", "
 
 
 def source(track: Track) -> str:
-    """Where the track's own sound starts: "none", "clips" (plain audio, ours), "midi" (into a hosted instrument),
+    """Where the track's own sound starts: "none" (also notes without an instrument), "clips" (plain audio, ours), "midi" (into a hosted instrument),
     or "live" (clips or an instrument only Live can play)."""
     clips = track["clips"]
     if not clips:
@@ -78,7 +78,13 @@ def source(track: Track) -> str:
     audio = [c for c in clips if c["kind"] == "audio"]
     if len(audio) == len(clips):
         return "clips" if all(c["plain"] for c in audio) else "live"
-    first = next((d for d in track["devices"] if d["on"] and d["kind"] != "pass"), None)
+    playing = [d for d in track["devices"] if d["on"] and d["kind"] != "pass"]
+    # On a track that was made here, or whose instrument was taken off here, notes without an instrument are silent. A
+    # set's own track may play into something that the project does not know.
+    ours = track.get("added") or track.get("bare")
+    if ours and track["kind"] == "midi" and all(d.get("role") != "instrument" for d in playing):
+        return "none"
+    first = next(iter(playing), None)
     if first and hosted(first) and first.get("native") is None and track["kind"] == "midi":
         return "midi"
     return "live"

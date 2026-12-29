@@ -13,6 +13,8 @@ use crate::{Error, Result};
 pub const VERSION: i64 = 10;
 /// The main track's id. Live gives it none, and a track of the set may well have the id 0.
 pub const MAIN_ID: i64 = -2;
+/// How many beats of silence a song without any clip is.
+pub const EMPTY: f64 = 32.0;
 pub const PLUGIN_KINDS: [&str; 3] = ["vst2", "vst3", "au"];
 
 static NOTHING: Value = Value::Null;
@@ -99,7 +101,10 @@ impl Project {
         let dir = folder.into();
         let file = dir.join("project.json");
         if !file.is_file() {
-            return Err(Error(format!("{} holds no project.json: make one with `zpkt daw import`", dir.display())));
+            return Err(Error(format!(
+                "{} holds no project.json: make one with `zpkt daw new` or `zpkt daw import`",
+                dir.display()
+            )));
         }
         Ok(Project { data: serde_json::from_slice(&std::fs::read(file)?)?, dir })
     }
@@ -197,9 +202,12 @@ impl Project {
             .collect()
     }
 
+    /// Where the song ends: behind its last clip, and not before the length that somebody gave it (`beats`). A song with
+    /// neither is `EMPTY` long.
     pub fn end_beat(&self) -> f64 {
         let ends = self.tracks().iter().flat_map(|track| list(track, "clips")).map(|clip| number(clip, "end"));
-        ends.reduce(f64::max).unwrap_or(0.0)
+        let end = ends.fold(number(&self.data, "beats"), f64::max);
+        if end > 0.0 { end } else { EMPTY }
     }
 }
 
