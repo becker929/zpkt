@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +13,9 @@ import soundfile as sf
 from tests.app.test_ask_tools import call
 from tests.daw.test_liveset import a_set
 from zpkt.app import daw_commands
+from zpkt.app.bus import Command
 from zpkt.audio import audiolog
-from zpkt.daw import importer, plan, runs, workers
+from zpkt.daw import importer, plan, runs, say, workers
 from zpkt.daw.model import Project
 
 
@@ -109,3 +111,25 @@ def test_an_agent_edits_the_project_and_the_set_stays_as_it_was(asked, song: Pro
     assert Project.load(song.dir).data["edits"] == ["au.volume=-6dB", "au: cut 1 2"]
     assert source.read_bytes() == before
     assert call(asked, "daw_edit", {"project": "song", "lines": []})[0] == 400
+
+
+def test_in_shadow_mode_an_agents_edit_needs_a_prompt_and_gets_the_models_options(
+    asked, song: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(daw_commands.shadow, "on", lambda: True)
+    answer = json.dumps({"edits": [{"do": "level", "track": "au", "by": -3}]})
+    monkeypatch.setattr(say, "the_rigs", lambda *_a, **_k: lambda *_: answer)
+    ask = {"project": "song", "lines": ["au.volume=-6dB"]}
+    code, no = call(asked, "daw_edit", ask)
+    assert code == 400 and "needs 'prompts'" in no["error"]
+    code, no = call(asked, "daw_render", {"project": "song", "what": "au", "edits": ["au.volume=-6dB"]})
+    assert code == 400 and "needs 'prompts'" in no["error"]
+    assert Project.load(song.dir).data.get("edits", []) == []
+    code, reply = call(asked, "daw_edit", {**ask, "prompts": ["lower au by 3 dB"]})
+    (option,) = reply["edit_model"]
+    assert code == 200 and option["lines"][0].startswith("au.volume=") and not option["same_as_yours"]
+    assert Project.load(song.dir).data["edits"] == ["au.volume=-6dB"]  # the option was not applied
+    assert call(asked, "daw_render", {"project": "song", "what": "au", "bars": [1, 1]})[0] == 200  # no edit in it
+    # the person on the page is no agent
+    page = asked.rig.desk.bus.submit(Command("daw.edit", "you", {"project": "song", "lines": ["au.volume=-7dB"]}))
+    assert page[0] == 200 and "edit_model" not in page[1]
