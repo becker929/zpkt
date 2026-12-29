@@ -204,7 +204,9 @@ def instrument(
 
 def envelope(here: np.random.Generator, value: Any) -> list[list[Any]]:
     beats = sorted(float(here.choice(np.arange(0, 64)) / 4) for _ in range(int(here.integers(1, 6))))
-    return [[beat, value()] for beat in beats]
+    first = value()
+    # Live puts a point before the song too. It says what the value is until the first one.
+    return [[-63072000.0, first], [beats[0], first], *([beat, value()] for beat in beats[1:])]
 
 
 def track(here: np.random.Generator, project: Project, ident: int, name: str, kind: str, **more: Any) -> dict[str, Any]:
