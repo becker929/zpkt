@@ -119,7 +119,7 @@ function draw() {
   $("ask").textContent = S.wrong ? "What did they mean? You can leave this empty" : "Anything else, in your own words?";
   listening();
 }
-const WHO = { agent: s => `Only the agent can do this: ${s.open}`, open: s => s.open === "by how much?" ? "By how much?" : `Not clear yet: ${s.open}` };
+const WHO = { agent: s => `Only the agent can do this: ${s.open}`, nobody: () => "zpkt can't do this yet", open: s => s.open === "by how much?" ? "By how much?" : `Not clear yet: ${s.open}` };
 function face(s, k) {
   const b = button("", () => { S.open = k; S.fresh = false; draw(); }, { className: "face" });
   b.append(make("span", { className: "n", textContent: k + 1 }), make("span", {}, make("span", { className: "text", textContent: s.text }), ...(WHO[s.who] ? [make("span", { className: "who " + s.who, textContent: WHO[s.who](s) })] : [])), make("span", { className: "pen", textContent: "✎", ariaHidden: "true" }));

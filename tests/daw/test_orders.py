@@ -97,8 +97,8 @@ def test_what_is_left_open_is_named(song: Project, message: str, open_: str) -> 
         ("Clap.send1=-12dB", "Clap into A-Reverb at -12 dB"),
         ("Riser: move 288 320 to 256", "Riser moved in bars 73 to 80 to bar 65"),
         ("Pad/+device eq bell=300,-3", "Pad EQ at 300 Hz, -3 dB"),
-        ("Ride.volume@ 0:-12dB 128:-12dB 160:-6dB", "Ride level drawn over the song"),
-        ("Bass/0:Synth.Cutoff=0.4", "Bass/0:Synth.Cutoff=0.4"),
+        ("Ride.volume@ 0:-12dB 128:-12dB 160:-6dB", "Ride: level drawn over time in bars 1 to 40"),
+        ("Bass/0:Synth.Cutoff=0.4", "Cutoff of 0:Synth on Bass at 0.4"),
     ],
 )
 def test_an_edit_line_is_told_in_plain_words(song: Project, line: str, plain: str) -> None:

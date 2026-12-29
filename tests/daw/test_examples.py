@@ -191,10 +191,12 @@ def test_an_answer_that_nobody_can_read_is_kept_and_holds_nobody_up(log: Callabl
     log("make the hats groove", day=day(held_out=False), model="Hats.pan=-0.3")
     log("lower the hats", day=day(held_out=False))
     item = next(i for i in examples.queue() if i["words"] == "lower the hats")
-    read = examples.written(item["id"], "more swing on every second hat")
-    assert [one["edit"] for one in read] == [{"do": "other", "text": "more swing on every second hat"}]
-    row = approve(item, [one["edit"] for one in read], "more swing on every second hat")
-    assert row["written"] == "more swing on every second hat" and row["pairs"] == [] and row["model_right"] is None
+    read = examples.written(item["id"], "more of that thing on every second hat")
+    assert [one["edit"] for one in read] == [{"do": "other", "text": "more of that thing on every second hat"}]
+    row = approve(item, [one["edit"] for one in read], "more of that thing on every second hat")
+    assert (
+        row["written"] == "more of that thing on every second hat" and row["pairs"] == [] and row["model_right"] is None
+    )
     assert messages("train") == [] and examples.progress()["kept"] == 1
     assert item["id"] not in [i["id"] for i in examples.queue()]
 
@@ -379,8 +381,27 @@ def test_what_zpkt_has_no_edit_for_waits_on_its_own() -> None:
     aside = examples.queue(aside=True)
     assert {i["words"] for i in aside} == {"add a new riser with the clap", "put more compression on the kick"}
     assert examples.progress()["aside"] == 2
+    assert sorted(offered(examples.shown(i))[0] for i in aside) == [
+        "“add a new riser with the clap”", "“put more compression on the kick”"]  # fmt: skip
+    assert {row["who"] for i in aside for row in examples.shown(i)["edits"]} == {"agent"}
     examples.decide(aside[0]["id"], "no edit")
     assert examples.progress()["aside"] == 1
+
+
+def test_what_only_an_agent_can_make_is_kept_and_teaches_the_small_model_nothing() -> None:
+    typed(
+        "drop the hats 3 dB, and add a new riser",
+        edits=[{"way": "live", "did": ['track("Wind").create_midi_clip(0, 16)']}],
+    )
+    (item,) = examples.items()
+    row = examples.shown(item)
+    assert offered(row) == ["Hats 3 dB quieter", "“add a new riser”"] and row["missing"] == []
+    assert [one["who"] for one in row["edits"]] == ["model", "agent"]
+    assert [one["plain"] for one in row["agent"]] == ["New notes on Wind in bars 1 to 4"] and row["agent_left"] == []
+    held = examples.decide(item["id"], "approved", [one["edit"] for one in (*row["edits"], *row["agent"])])
+    assert held["model_right"] is None and [
+        json.loads(p["messages"][-1]["content"])["edits"] for p in held["pairs"]
+    ] == [[{"do": "level", "track": "Hats", "by": -3}]]
 
 
 def test_the_counts_tell_nothing_that_was_written() -> None:
@@ -395,7 +416,7 @@ def test_the_counts_tell_nothing_that_was_written() -> None:
     assert counts["what agents did in Live"] == {
         "messages": 1,
         "read in part": 1,
-        "level": 1,
+        "model: level": 1,
         "left: a device's knob": 1,
     }
     assert "quokka" not in json.dumps(counts).lower() and "zanzibar" not in json.dumps(counts).lower()

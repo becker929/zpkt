@@ -118,6 +118,7 @@ function draw() {
   $("edits").replaceChildren(...S.list.map((row, n) => make("div", { className: "edit" },
     make("button", { type: "button", className: "what", ariaLabel: "Change: " + row.plain, onclick: () => form(n) }, ...(partOf(row) >= 0 ? [badge(partOf(row))] : []), row.plain,
       ...(row.edit.do === "other" ? [make("small", { textContent: "kept in your words: zpkt can't read this yet" })] : []),
+      ...(row.who === "agent" ? [make("small", { textContent: "only an agent can do this, not the small model" })] : row.who === "nobody" && row.edit.do !== "other" ? [make("small", { textContent: "zpkt can't do this yet" })] : []),
       ...(row.by === "agent" ? [make("small", { textContent: "what the agent did" })] : [])),
     make("button", { type: "button", className: "gone", textContent: "×", ariaLabel: "Remove: " + row.plain, onclick: () => { S.list.splice(n, 1); mine(); } }))));
   $("missing").replaceChildren(...S.missing.map(m => make("div", { className: "open" }, ...[S.ex.parts.findIndex(p => p.text === m.text)].filter(n => n >= 0).map(badge), `No edit yet for “${m.text}”: ${m.why}`)));
@@ -139,10 +140,10 @@ const KINDS = [
   ["Low shelf", { do: "eq", band: "ls" }, ["hz*", "db*"]], ["High shelf", { do: "eq", band: "hs" }, ["hz*", "db*"]],
   ["Fade in", { do: "fade_in" }, []], ["Fade out", { do: "fade_out" }, []], ["Fade to a level", { do: "fade" }, ["to*"]],
   ["Moved to a bar", { do: "move" }, ["goal*"]], ["Copied to a bar", { do: "copy" }, ["goal*"]],
-  ["Tempo to", { do: "tempo" }, ["to*"]], ["Something else, in words", { do: "other" }, ["text*"]],
+  ["Tempo to", { do: "tempo" }, ["to*"]], ["New notes, sounds or effects", { do: "agent" }, ["part*"]], ["Something else, in words", { do: "other" }, ["text*"]],
 ];
-const NEEDS_BARS = ["cut", "fade_in", "fade_out", "fade", "move", "copy"], NO_BARS = ["eq", "tempo", "other"], NO_TRACK = ["tempo", "other"];
-const NAMES = { by: "dB", "by-": "dB", to: "dB (with a minus below 0)", far: "How far, in %", hz: "Hz", db: "dB (minus: less)", goal: "To bar", return: "Return", text: "In words" };
+const NEEDS_BARS = ["cut", "fade_in", "fade_out", "fade", "move", "copy"], NO_BARS = ["eq", "tempo", "other", "agent"], NO_TRACK = ["tempo", "other", "agent"];
+const WORDS = ["text", "part"], NAMES = { by: "dB", "by-": "dB", to: "dB (with a minus below 0)", far: "How far, in %", hz: "Hz", db: "dB (minus: less)", goal: "To bar", return: "Return", text: "In words", part: "In words" };
 function kindOf(edit) {
   if (!edit) return 0;
   const same = k => k[1].do === edit.do && (!k[1].side || k[1].side === edit.side) && (!k[1].band || k[1].band === edit.band)
@@ -163,7 +164,7 @@ function form(at) {
     for (const a of asks) {
       const key = a.replace("*", ""), name = key.replace("-", "");
       if (name === "return") out.push(pick("return", NAMES.return, S.ex.returns.map(n => [n, n]), values.return));
-      else out.push(field(name, edit.do === "tempo" ? "BPM" : NAMES[key], name === "by" && values.by !== undefined ? String(values.by).replace("-", "") : values[name], name === "text"));
+      else out.push(field(name, edit.do === "tempo" ? "BPM" : NAMES[key], name === "by" && values.by !== undefined ? String(values.by).replace("-", "") : values[name], WORDS.includes(name)));
     }
     if (!NO_BARS.includes(edit.do)) {
       const need = NEEDS_BARS.includes(edit.do), [a, b] = values.bars || [];
@@ -177,14 +178,14 @@ function form(at) {
 }
 $("form").onsubmit = ev => {
   ev.preventDefault();
-  const f = $("form"), get = name => f.elements[name] ? f.elements[name].value.trim().replace(",", name === "text" ? "," : ".").replace("\u2212", "-") : "";
+  const f = $("form"), get = name => f.elements[name] ? f.elements[name].value.trim().replace(",", WORDS.includes(name) ? "," : ".").replace("\u2212", "-") : "";
   const [, edit, asks] = KINDS[get("kind")], out = { ...edit };
   const number = v => v === "" || Number.isNaN(+v) ? null : +v;
   if (get("track")) out.track = get("track");
   for (const a of asks) {
     const key = a.replace("*", ""), name = key.replace("-", "");
-    out[name] = name === "return" || name === "text" ? get(name) : number(get(name));
-    if (out[name] === null || out[name] === "") { f.elements[name].focus(); $("said").textContent = `“${KINDS[get("kind")][0]}” still needs ${name === "text" ? "words" : "a number"}.`; return; }
+    out[name] = name === "return" || WORDS.includes(name) ? get(name) : number(get(name));
+    if (out[name] === null || out[name] === "") { f.elements[name].focus(); $("said").textContent = `“${KINDS[get("kind")][0]}” still needs ${WORDS.includes(name) ? "words" : "a number"}.`; return; }
     if (name === "by" && out.by !== null) out.by = Math.abs(out.by) * (key === "by-" ? -1 : 1);
   }
   if (get("first") || get("last")) out.bars = [number(get("first") || get("last")), number(get("last") || get("first"))];
@@ -247,7 +248,7 @@ function show(got) {
     line(`${far.no_edit} that ask for no edit.`),
     ...(far.trouble ? [line("The model wasn't asked: " + far.trouble + ".")] : []),
     ...(far.left_out ? [line(`${far.left_out} left out: they name no track, or are talk.`)] : []),
-    ...(far.aside ? [line(`${far.aside} set aside: they ask for a new part, other notes or an effect, and zpkt daw has no edit for these yet.`), other(far)] : []),
+    ...(far.aside ? [line(`${far.aside} set aside: they ask for a new part, other notes or an effect. An agent can make these, the small model can't.`), other(far)] : []),
     ...Object.entries(far.in_a_row).map(([kind, k]) => line(`The model's ${kind} edits: ${k} right in a row, of ${far.bar}.`)));
   if (!ex) {
     $("none").replaceChildren(make("b", { textContent: S.any ? "All done for now" : "No examples yet" }), S.any ? "New ones come when agents edit in shadow mode." : "They come from shadow mode, and from scripts/compile_transcripts.py.", ...(far.aside || S.aside ? [make("br"), other(far)] : []));

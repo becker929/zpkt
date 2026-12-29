@@ -37,7 +37,8 @@ PLANS: list[dict[str, Any]] = [
     {
         "message": "I want people to hold their breath right before the drop",
         "steps": ["Fade the Pad out in bars 25 to 32", "Mute the Kick in bars 31 to 32", "Add a riser in bars 29 to 32"],
-        "agent": [{"do": "mute", "track": "Kick", "bars": [29, 32]}, {"do": "mute", "track": "Bass", "bars": [31, 32]}],
+        "agent": [{"do": "mute", "track": "Kick", "bars": [29, 32]}, {"do": "track", "track": "Riser"},
+                  {"do": "notes", "track": "Riser", "bars": [25, 32]}],
     },
     {
         "message": "Wider up top please, but keep the low end dead center. And the ride is a bit much",
