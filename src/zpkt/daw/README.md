@@ -589,6 +589,8 @@ Some ask for one edit, some for eight. Some are loose, some are sums, some are q
 - **The loop.** The model gets short rules, the song and the message. It has one tool, which takes all edits in one call.
   Each edit is made as soon as it has arrived. The model is only asked again when an edit could not be made.
 - **Other ways, for comparison.** Edits written as plain lines, a model that has to ask for the song, and nothing cached.
+- **A rule in place of names.** An edit may say "every clap that plays in the drop". The program then finds the tracks.
+  A quick model makes mistakes when it has to go through a long song itself.
 - **A pair.** A quick agent answers, and may hand a vague message to a smarter one.
 - **Right or wrong** is checked on the song by code. Edits that sound the same count as the same. A vague message has no
   one right answer. The program checks that its edits are possible, not too big, and go in a direction that makes sense.

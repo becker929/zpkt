@@ -179,6 +179,51 @@ def test_the_other_ways_of_asking(tmp_path: Path) -> None:
     assert cold[0].rules != cold[1].rules and not cold[0].marks
 
 
+def test_an_edit_may_name_a_rule_and_the_program_finds_the_tracks() -> None:
+    mix = SONGS["Slate"]
+
+    def names(**who: Any) -> list[str]:
+        return [track["name"] for track in made_up.picked(who, mix)]
+
+    assert names(role="hats") == ["Hat Closed", "Hat Open", "Hat Pedal"]
+    assert names(role="hats", leave_out="quietest") == ["Hat Closed", "Hat Open"]
+    assert names(role="hats", but_not="Hat Open", side="right") == ["Hat Closed", "Hat Pedal"]
+    assert names(role=["pad", "bass"], plays_in=[73, 88], quieter_than="Pad Dark") == ["Strings", "Choir", "Drone"]
+    assert names(role="bass", silent_in=[25, 40]) == ["Bass Mid"]
+    assert names(sends_to="Crush") == ["Acid", "Glitch"]
+    assert names(pan_over=25) == ["Conga", "Woodblock"]
+    with pytest.raises(ValueError, match="color"):
+        names(color="red")
+
+    down = {"do": "level", "by": -1, "tracks": {"role": "clap"}}
+    assert made_up.spread_out(down, mix) == [
+        {"do": "level", "by": -1, "track": "Clap"},
+        {"do": "level", "by": -1, "track": "Clap Layer"},
+    ]
+    between = {"do": "level", "track": "Lead", "to": {"halfway": ["Kick", "Kick Top"]}}
+    assert made_up.spread_out(between, mix) == [{"do": "level", "track": "Lead", "to": -9.0}]
+    wider = {"do": "pan", "tracks": {"role": "hats", "side": "left"}, "far_by": 5}
+    assert made_up.spread_out(wider, mix) == [{"do": "pan", "track": "Hat Open", "side": "left", "far": 15.0}]
+    for nobody in ({"tracks": {"role": "tuba"}}, {"track": "Tuba"}):
+        with pytest.raises(ValueError, match="no track"):
+            made_up.spread_out({"do": "mute", **nobody}, mix)
+
+
+def test_a_rule_is_followed_as_soon_as_it_has_arrived(tmp_path: Path) -> None:
+    song, want = SONGS["Slate"], [{"do": "level", "track": name, "by": -1} for name in ("Clap", "Clap Layer")]
+    ask = {"id": "claps", "kind": "hard", "song": "Slate", "ask": "All claps 1 dB down.", "want": want}
+    says = json.dumps({"do": "level", "by": -1, "tracks": {"role": "clap"}})
+    stand = doors.StandIn(lambda _m, _b: ("words", says))
+    try:
+        row = ta.one(bench(tmp_path, stand), ta.AGENTS[0], "picks", ask, song)
+        assert row["verdict"] == "right" and row["took"]["rounds"] == 1
+        assert '\\"plays_in\\"' in json.dumps(stand.asked[0]["body"])
+        plain = ta.request(ta.AGENTS[0], "lines", song, "x", "")
+        assert "plays_in" not in plain.rules
+    finally:
+        stand.close()
+
+
 def test_a_refused_edit_goes_back_once_with_its_reason(tmp_path: Path) -> None:
     want = BY_ID["several1"]["want"]
 
