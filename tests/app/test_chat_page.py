@@ -415,7 +415,7 @@ def test_the_page_notices_that_the_phone_paused_the_sound(app: Any, browser: Any
     pg.wait_for_function(f"made.length === 2 && Player.playing && Player.position() > {was + 0.5}")
     pg.wait_for_function("made[0].state === 'closed'")
 
-    pg.evaluate("Object.assign(AudioContext.prototype, {resume: () => new Promise(() => {})}); made[1].suspend()")
+    pg.evaluate("Object.assign(AudioContext.prototype, {resume() { return this.suspend(); }}); made[1].suspend()")
     pg.get_by_role("button", name="Play").click()  # the phone gives nothing: the key doesn't go on saying "Stop"
     pg.get_by_role("button", name="Stop").wait_for()
     pg.get_by_role("button", name="Play").wait_for()
