@@ -1,6 +1,7 @@
 """The finished song as a file: what an edit did not change is not written again (zpkt.daw.wav)."""
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -72,3 +73,48 @@ def test_a_disk_without_clones_gets_the_whole_file(tmp_path: Path, monkeypatch: 
         assert not copy.exists()
     monkeypatch.setattr(wav, "clone", lambda _file, _to: False)
     assert not wav.write(file, after, RATE, "Main") and np.array_equal(heard(file), after)
+
+
+@pytest.fixture
+def slow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, list[Callable[[], object]]]:
+    """A project's folder on a slow disk, one on a fast disk, and what is left for when nobody waits."""
+    folder, near, left = tmp_path / "renders", tmp_path / "near", list[Callable[[], object]]()
+    folder.mkdir()
+    near.mkdir()
+    monkeypatch.setattr(wav, "_last", type(wav._last)())
+    monkeypatch.setattr(wav, "_near", set())
+    monkeypatch.setattr(wav, "_apart", lambda *_both: True)
+    monkeypatch.setattr(wav, "later", left.append)
+    return folder, near, left
+
+
+def test_the_slow_disk_gets_the_file_when_nobody_waits(slow: tuple[Path, Path, list[Callable[[], object]]]) -> None:
+    folder, near, left = slow
+    song = np.random.default_rng(1).uniform(-0.5, 0.5, (2, 4 * RATE)).astype(np.float32)
+    first, second, place = folder / "a_0.5-1.wav", folder / "b.wav", folder / "first.wav"
+    wav.write(first, song, RATE, "Main", near)
+    wav.write(place, song[:, :RATE], RATE, near=near)
+    assert first.is_symlink() and np.array_equal(heard(first), song)
+    wav.write(place, song[:, RATE : 2 * RATE], RATE, near=near)  # before the slow disk had the one before
+    for work in left:
+        work()
+    assert not first.is_symlink() and np.array_equal(heard(first), song)
+    assert not place.is_symlink() and np.array_equal(heard(place), song[:, RATE : 2 * RATE])
+    assert [file.name for file in near.iterdir()] == [first.name]  # the next one is cloned from it
+    wav.write(second, 0.5 * song, RATE, "Main", near)
+    wav.finish()  # the process ends before its turn came
+    assert not second.is_symlink() and np.array_equal(heard(second), 0.5 * song)
+    assert not list(near.iterdir()) and len(list(folder.iterdir())) == 3
+
+
+def test_without_links_the_file_is_written_where_it_belongs(
+    slow: tuple[Path, Path, list[Callable[[], object]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def none(*_both: Path) -> None:
+        raise OSError("not on this disk")
+
+    folder, near, left = slow
+    monkeypatch.setattr(wav, "_link", none)
+    wav.write(folder / "a.wav", np.full((2, RATE), 0.5, np.float32), RATE, "Main", near)
+    assert not (folder / "a.wav").is_symlink() and np.all(heard(folder / "a.wav") == 0.5)
+    assert not left and not list(near.iterdir())

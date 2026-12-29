@@ -45,7 +45,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import drumrack, host, kept, memory, render, runs, workers
+from zpkt.daw import drumrack, host, kept, memory, render, runs, wav, workers
 from zpkt.daw.jobs import Job, OursJob
 from zpkt.daw.model import Device, Move
 
@@ -58,6 +58,7 @@ LEAST = 3  # marks that each plug-in may leave all the same
 PACE = 130.0  # times real time: a plug-in that nobody has timed yet
 KINDS = ("vst2", "vst3")
 _later: list[Callable[[], object]] | None = None  # in `serve`: what nobody has to wait for
+_after: ThreadPoolExecutor | None = None  # who does it
 IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so long
 
 _HOME = threading.Lock()
@@ -87,10 +88,18 @@ def say(line: str) -> None:
 
 def later(work: Callable[[], object]) -> None:
     """Do this once who asked for the render has it, where a process stays to do it. Else now."""
-    if _later is None:
+    if _later is None or _after is None:
         work()
+    elif wav.quiet.is_set():  # nobody waits now (`Prover`)
+        _after.submit(work)
     else:
         _later.append(work)
+
+
+def _by_and_by() -> None:
+    wav.quiet.set()
+    while _later and _after:
+        _after.submit(_later.pop(0))
 
 
 # ---- the plug-ins ----------------------------------------------------------------------------------------------------
@@ -693,7 +702,7 @@ def serve(
 ) -> None:
     """Take renders until ctrl-C: `command` is run with each one's arguments, one at a time. With `idle_s` it was
     started for a render that waits already (`start`), and ends once nobody has asked for one for so long."""
-    global _later, _house, _say
+    global _after, _later, _house, _say
     address = _address()
     if _call({"code": "?"}, address) is not None:
         raise RuntimeError("zpkt daw keep is running already")
@@ -710,7 +719,8 @@ def serve(
     mine, home = code(), os.getcwd()
     workers.hired = lambda size: Crew(house, size)
     _later, _say = [], say
-    after = ThreadPoolExecutor(1, thread_name_prefix="daw-later")
+    after = _after = ThreadPoolExecutor(1, thread_name_prefix="daw-later")
+    wav.later = later
     say(f"keeping plug-ins open for zpkt daw render, {cores} cores; ctrl-C ends it")
     threading.Thread(target=_load, name="daw-load", daemon=True).start()
     try:
@@ -742,18 +752,19 @@ def serve(
                         continue
                     began = time.perf_counter()
                     os.chdir(asked["cwd"])
+                    wav.quiet.clear()
                     out, err = _Wire(line, "out"), _Wire(line, "err")
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                         answer = _run(command, asked["argv"])
                     if not answer and asked["argv"][:1] == ["render"]:
                         _last().write_text(json.dumps({"cwd": asked["cwd"], "argv": asked["argv"]}))
                     line.sendall((json.dumps({"exit": answer}) + "\n").encode())
-                    while _later:  # only now: the render has written all of its own
-                        after.submit(_later.pop(0))
+                    _by_and_by()  # only now: the render has written all of its own
                     say(f"{time.perf_counter() - began:.2f} s  {' '.join(asked['argv'])}")
                 except OSError:
                     continue  # who asked has gone
                 finally:
+                    _by_and_by()
                     since = time.monotonic()
                     os.chdir(home)
     except KeyboardInterrupt:
@@ -761,8 +772,10 @@ def serve(
     finally:
         prover.make_way()
         workers.hired = None
-        _later = _house = None
         after.shutdown()
+        _after = _later = _house = None
+        wav.later = None
+        wav.finish()
         door.close()
         with contextlib.suppress(OSError):
             os.unlink(address)
