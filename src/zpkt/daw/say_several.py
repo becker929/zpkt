@@ -123,6 +123,13 @@ def schema(song: Song) -> dict[str, Any]:
     variants = list[dict[str, Any]]()
 
     def add(do: str, form: str, held: dict[str, Any]) -> None:
+        # llama.cpp lets a field that may be left out come only after all the others. "from" stands before "to" in a fade,
+        # so a model that wants to say it could not. Hence one form with it and one without.
+        early = re.search(r"\S+\?(?= (?:\S+ )*\S*[^?\s](?:\s|$))", form)
+        if early:
+            add(do, form.replace(early[0], early[0][:-1], 1), held)
+            add(do, " ".join(one for one in form.split() if one != early[0]), held)
+            return
         names = [one.rstrip("?") for one in form.split()]
         variants.append(
             {
@@ -712,9 +719,15 @@ class Message:
         cuts = [0, *ends, len(self.text) + 1]
         begin, end = next((a, b) for a, b in itertools.pairwise(cuts) if a <= at[0] < b)
         clause = self.text[begin:end]
-        return not WHOLE_SONG.search(clause) and any(begin <= a < end for a, _b in self.spots)
+        return not WHOLE_SONG.search(clause) and (
+            any(begin <= a < end for a, _b in self.spots) or bool(self.spots and THERE.search(clause))
+        )
 
 
+THERE = re.compile(  # the clause points back to a place
+    r"\bthere\b(?!'s| is| are|\s*$)|\bin there\b|\b(?:in|over|during|for|across|through) (?:that|those|these|the same) (?:\w+ )?(?:bars?|sections?|parts?|half|stretch|spots?|place)\b",
+    re.I,
+)
 WHOLE_SONG = re.compile(
     r"\b(?:everywhere|overall|throughout|(?:whole|entire) (?:song|track|thing|way|tune)|across the (?:song|track)|all the way through|not just|in general)\b",
     re.I,
