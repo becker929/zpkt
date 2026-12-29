@@ -182,3 +182,37 @@ def test_the_song_of_an_ask_is_found_or_nobody_knows() -> None:
     assert (before.song, before.song_from) == ("AB001 v2", ct.EARLIER) and own.song == "AB001"
     assert stale.song is None and (silent.song, silent.song_from) == ("AB001 v2", ct.SESSION)
     assert (alone.song, alone.song_from) == ("ab002", "a save in Live near that time") and both.song is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[(0, 'Kick'), (1, 'Hats'), (2, \"Lead's\")]", '[[0, "Kick"], [1, "Hats"], [2, "Lead\'s"]]',
+        '{"result": "[(0, \\"Kick\\"), (1, \\"Hats\\"), (2, \\"Lead\'s\\")]"}',
+        '[{"index": 0, "name": "Kick"}, {"index": 1, "name": "Hats"}, {"index": 2, "name": "Lead\'s"}]',
+        "0: Kick\n1: Hats\n2: Lead's",
+    ],
+)  # fmt: skip
+def test_the_names_behind_the_numbers_of_tracks(text: str) -> None:
+    assert ct.numbered(text) == {"0": "Kick", "1": "Hats", "2": "Lead's"}
+
+
+def test_a_list_with_a_hole_is_no_list() -> None:
+    assert ct.numbered("[(0, 'Kick'), (2, 'Hats')]") == {} == ct.numbered("done, 3 tracks")
+
+
+def test_a_track_by_its_number_gets_the_name_that_live_told_before(tmp_path: Path) -> None:
+    def answered(text: str, t: int, ident: str) -> dict[str, Any]:
+        told = {"type": "tool_result", "tool_use_id": ident, "content": text}
+        return {"type": "user", "timestamp": f"2026-12-28T10:{t:02}:40Z", "message": {"content": [told]}}
+
+    listing = "zpkt ableton_live exec 'result = [(i, t.name) for i, t in enumerate(song.tracks)]'"
+    file = tmp_path / "s.jsonl"
+    write(
+        file, said("mute the hats", 1), ran(listing, 2, "a"), answered("[(0, 'Kick'), (1, 'Hats')]", 2, "a"),
+        ran("zpkt ableton_live exec 'song.tracks[1].mute = True'", 3, "b"),
+        ran("zpkt ableton_live exec 'song.delete_track(0)'", 4, "c"),
+        ran("zpkt ableton_live exec 'song.tracks[1].mute = True'", 5, "d"),
+    )  # fmt: skip
+    _source, (ask,), _counts = ct.read(("claude code", file))
+    assert [edit.get("tracks") for edit in ask.edits] == [{"0": "Kick", "1": "Hats"}, None, None]

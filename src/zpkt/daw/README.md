@@ -544,6 +544,8 @@ A model that has seen a song knows it. So a fair test needs whole songs that not
   those that were approved before.
 - `--pick --again` chooses anew, as when the songs of more asks are known. It refuses once anything has learned.
 - "HW003 drums", "song_HW003_drums" and "hw003 v2.als" are one song.
+- **Many small songs, and never the biggest.** A test on many songs says more than one on many asks of a single song. New
+  songs mostly go to learning, so that side grows by itself.
 - **An ask whose song nobody knows is for neither.** It may be about a locked one, so nothing learns from it.
 
 A person rarely names the song. `scripts/compile_transcripts.py` finds it in three places, and says which it was:
