@@ -232,7 +232,9 @@ NOT_THESE = re.compile(
     r"(?:\b(?:except|apart from|other than|besides|excluding|bar)(?: for)?|\b(?:everything|all|rest)\b[^.;]{0,30}\bbut(?: not)?"
     r"|\bnot|n't touch|\bdont touch)\s+(?:the\s+|my\s+)?$", re.I,
 )  # fmt: skip
-ALSO_NOT = re.compile(r"^\s*(?:,|and|or|&|,\s*and)\s+(?:the\s+)?$", re.I)
+ALSO_NOT = re.compile(r"^\s*(?:,|and|or|&|,\s*and)\s+(?:(?:both|all|also|even)\s+)?(?:of\s+)?(?:the\s+|my\s+)?$", re.I)
+REST = re.compile(r"\b(?:every(?:thing|one|body) else|all else|(?:all )?the rest|(?:all )?(?:the )?others?|no(?:thing|body| one) else|every other)\b", re.I)
+ALONE = re.compile(r"(?<!mute )(?<!cut )(?<!lose )(?<!kill )(?<!drop )\b(?:just|only|nothing but)\s+(?:the\s+|my\s+)?$", re.I)
 SAME = re.compile(r"\b(?:same|also|too|likewise|as well|both|each|respectively|ditto|match\w*)\b", re.I)
 TAKEN_BACK = re.compile(
     r"\b(?:no|nah|wait|actually|sorry|scratch that|i mean|make (?:that|it)|rather|or rather|hmm|on second thought)\b",
@@ -292,6 +294,7 @@ class Message:
         }
         self.numbers = self._numbers()
         self.spots = list[tuple[int, int]]()  # where the message names a place
+        self.parts = list[tuple[int, int]]()  # and where that place is a section
         self.sections = self._sections()
         self.spots += [
             m.span() for m in re.finditer(r"\bbars?\s+\d+|\b\d+\s+bars?\b|\b(?:first|last) bar\b", self.text, re.I)
@@ -350,6 +353,19 @@ class Message:
             return True
         past = [h for h in self.hits if h[1] <= hit[0]]
         return bool(past) and ALSO_NOT.match(self.text[past[-1][1] : hit[0]]) is not None and self._left_out(past[-1])
+
+    def plays_alone(self, track: str) -> bool:
+        """ "just the crackle, everything else muted": the crackle is not."""
+        if not REST.search(self.text):
+            return False
+        alone, past = False, 0
+        for a, b, names in self.hits:  # "just the kick, the clap and the bass"
+            front = self.text[past:a]
+            alone = ALONE.search(front) is not None or (alone and ALSO_NOT.match(front) is not None)
+            if alone and names == [track]:
+                return True
+            past = b
+        return False
 
     def names(self, track: str, together: set[str]) -> None:
         """Does the message mean this track? `together`: the tracks that get the same edit."""
@@ -536,6 +552,7 @@ class Message:
                     a <= begin < b for a, b, _found in self.hits
                 )  # "the solo guitar", where a section is a solo
                 self.spots += [(begin, end)] if picked and not named else []
+                self.parts += [(begin, end)] if picked else []
             i += max(long, 1)
         return list(dict.fromkeys(out))
 
@@ -582,16 +599,39 @@ class Message:
             int(n.value) for n in self.numbers if n.unit in ("", "bars") and n.value.is_integer() and n.value < 10_000
         ]
         edges = {n + more for n in said for more in (0, 1)} | {edge for a, b in self.sections for edge in (a, b + 1)}
-        if re.search(
-            r"\b(?:first|last|begin\w*|start\w*|end\w*|until|till?|from|onwards?|before|after|rest|opening|whole|up to|entire|throughout|then on)\b",
-            self.text,
-            re.I,
+        if any(
+            not (m["of"] and self._of_a_section(m.end()))
+            for m in re.finditer(
+                r"\b(?:(?P<of>first|last|begin\w*|start\w*|end|ending|opening)|ends|ended|until|till?|from|onwards?|before|after|rest|whole|up to|entire|throughout|then on)\b",
+                self.text,
+                re.I,
+            )
         ):
             edges |= {1, self.song.bars + 1}
         if not counted:
             return edges
         counts = self._counts()
         return edges | {edge + k * way for edge in edges for k in counts for way in (-1, 1)}
+
+    def _of_a_section(self, at: int) -> bool:
+        """ "the first 8 bars of drop 1" and "the first chorus" say nothing about where the song begins."""
+        begin = next((a for a, _b in self.parts if a >= at), None)
+        return begin is not None and bool(
+            re.fullmatch(r"(?:\s|\d+|half|bars?|few|of|in|the)*", self.text[at:begin], re.I)
+        )
+
+    def _between(self, first: int, last: int) -> bool:
+        """These bars lie between two sections that the message names, and it names nothing there."""
+        after, before = {b + 1 for _a, b in self.sections}, {a for a, _b in self.sections}
+        said = {int(n.value) + more for n in self.numbers if n.value.is_integer() and n.value < 10_000 for more in (0, 1)}
+        joined = r"\b(?:until|till?|between|after|before|from(?!\s*-?\d)|onwards?|up to|through\w*|rest|then on|leading|into|starts?|ends?|gap|middle)\b"
+        return (
+            first in after
+            and last + 1 in before
+            and (first, last) not in self.sections
+            and not {first, last + 1} & said
+            and not re.search(joined, self.text, re.I)
+        )
 
     def _counts(self) -> set[int]:
         """How many bars the message speaks of: "the last 4 bars", "half of the drop", "from its ninth bar on"."""
@@ -624,6 +664,8 @@ class Message:
         """`beside`: places of the same answer that this one can lean on: "in the new spot", "for the next 4 bars"."""
         if not 1 <= first <= last <= self.song.bars:
             raise Unclear(f"bars {first} to {last} are no stretch of this song: it has {self.song.bars} bars")
+        if self._between(first, last):
+            raise Unclear(f"the message doesn't say bars {first} to {last}")
         if (first, last) == (1, self.song.bars) or (first, last) in beside or {first, last + 1} <= self._edges():
             return
         edges = {edge for a, b in beside for edge in (a, b + 1)}
@@ -659,7 +701,8 @@ class Message:
         at = at or [a for a, _b, names in self.hits if edit.get("track") in names]
         if len(at) != 1:
             return False
-        cuts = [0, *(m.end() for m in CLAUSE.finditer(self.text)), len(self.text) + 1]
+        ends = [m.end() for m in CLAUSE.finditer(self.text) if not any(a < m.end() < b for a, b in self.spots)]
+        cuts = [0, *ends, len(self.text) + 1]
         begin, end = next((a, b) for a, b in itertools.pairwise(cuts) if a <= at[0] < b)
         clause = self.text[begin:end]
         return not WHOLE_SONG.search(clause) and any(begin <= a < end for a, _b in self.spots)
@@ -841,6 +884,8 @@ def held(message: Message, edit: Edit, together: set[str], beside: Sequence[tupl
                     raise Unclear(f"is that {n.value:g} or -{n.value:g}?")
     elif do == "unmute" and not LIFTS.search(message.text):
         raise Unclear(f"the message doesn't say that {track} comes back")
+    elif do in ("mute", "cut") and message.plays_alone(track):
+        raise Unclear(f"{track} is what stays")
     elif do in ("mute", "cut") and not SILENCES.search(message.text):
         raise Unclear(f"the message doesn't say that {track} goes")
     return out
@@ -851,7 +896,10 @@ def _eq(message: Message, edit: Edit, track: str) -> None:
     other = {"hp": "lp", "lp": "hp"}.get(edit["band"])
     if other and said[other] and not said[edit["band"]]:
         raise Unclear("a high-pass or a low-pass?")
-    message.number("hz", float(edit["hz"]))
+    hz = message.number("hz", float(edit["hz"]))
+    around = CLAUSE.split(message.text[: hz.begin])[-1] + CLAUSE.split(message.text[hz.begin :], maxsplit=1)[0]
+    if edit["band"] == "bell" and re.search(r"\bshel(?:f|v)", around, re.I):
+        raise Unclear("a shelf, or a bell?")
     if (edit["band"] in ("hp", "lp")) == ("db" in edit):
         raise Unclear(f"by how much at {edit['hz']:g} Hz?" if "db" not in edit else "a filter has no dB")
     if "db" in edit:
@@ -988,12 +1036,21 @@ def _by_place(message: Message, made: list[Made], open_parts: Sequence[str] = ()
         at = message.text.lower().find(plainly(part).lower())
         if at >= 0:
             message.spots = [(a, b) for a, b in message.spots if not at <= a < at + len(plainly(part))]
+    for first, last in {tuple(one.edit["bars"]) for one in made if "bars" in one.edit and not one.why}:  # "for 19 and 20"
+        message.spots += [
+            m.span() for m in re.finditer(rf"\b{first}\s*(?:-|to|and|through|thru|till|until)\s*{last}\b", message.text)
+        ]
     can = [one for one in made if not one.why and "bars?" in EDITS[one.edit["do"]].split() and "bars" not in one.edit]
     some = any("bars" in one.edit for one in made)
     everywhere = message.spots and (not (some or WHOLE_SONG.search(message.text)) or message.opens_with_a_place())
     for one in can:
         if everywhere or message.said_in_a_place(one.edit):
             one.why = "the message names a place, and this edit would change the whole song"
+    for k, one in enumerate(made):  # "copy it to bar 63, then pull that copy down 4 dB"
+        if any(one is c for c in can) and one.edit["do"] != "knob" and not one.why and not WHOLE_SONG.search(message.text):
+            before = [m.edit for m in made[:k] if m.edit.get("track") == one.edit.get("track")]
+            if any(e.get("do") in ("move", "copy") for e in before):
+                one.why = f"only where the {before[-1]['do']} is, or the whole song?"
 
 
 def _question(message: Message, edit: Edit) -> str:

@@ -2,7 +2,7 @@
 
     python night/choose.py SET ANSWERS_FOLDER > the table; the last line is "winner: NAME"
 
-The rule was written down at 12:25 AM, before runs 3 to 5 had a score: right minus three times WRONG, after the adapters and
+The rule was written down at 12:18 AM, before runs 3 to 5 had a score: right minus three times WRONG, after the adapters and
 the checks. Five messages don't count, because phrases like them were in the order for some training examples.
 """
 

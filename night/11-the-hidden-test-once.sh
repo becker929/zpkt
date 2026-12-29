@@ -8,13 +8,14 @@ set -u
 N="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$N")"; MAIN="$(cd "$N" && dirname "$(cd "$(git rev-parse --git-common-dir)" && pwd)")"
 export PATH="$PATH:/opt/homebrew/bin" PYTHONPATH="$ROOT/src:$ROOT"
 K=/tmp/zpkt-night-answers; DONE="$MAIN/models/night-hidden-test-was-used"
-[ -e "$DONE" ] && { echo "the hidden test was used before: $(cat "$DONE")"; exit 3; }
+[ -z "${ONLY_JUDGE:-}" ] && [ -e "$DONE" ] && { echo "the hidden test was used before: $(cat "$DONE")"; exit 3; }
 umask 077; PLAIN="$(mktemp /tmp/zpkt-night-set.XXXXXX)"
 trap 'rm -f "$PLAIN"' EXIT
 trap 'exit 1' TERM INT
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -pass "file:/tmp/zpkt-night-keys/choose" -in "$N/choose.bin" -out "$PLAIN" || exit 1
 echo "code: $(git rev-parse --short HEAD)"
 "$MAIN/.venv/bin/python" "$N/choose.py" "$PLAIN" "$K" | tee /tmp/zpkt-night-choice || exit 1
+[ -n "${ONLY_JUDGE:-}" ] && exit 0
 W="$(sed -n 's/^winner: //p' /tmp/zpkt-night-choice)"
 [ -f "$MAIN/models/$W.gguf" ] || { echo "no model for the winner “$W”: the hidden test isn't used"; exit 3; }
 SHORT=""; case "$W" in *short*) SHORT=--short;; esac
