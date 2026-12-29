@@ -25,8 +25,8 @@ import itertools
 import json
 import math
 import re
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from zpkt.daw import adapters, edits, host, orders, say, words
@@ -59,6 +59,7 @@ EDITS: dict[str, str] = {
     "ask": "for part",
     "cannot": "part",
 }
+MAIN = "Main"  # the master, as a project calls it
 MOST = 30  # edits in one answer: "everything except the kick" is one for each track
 
 
@@ -85,14 +86,27 @@ def song_of(
     return Song([*tracks, *main], [t["name"] for t in project.returns], bars, sections or {}, devices or {})
 
 
-def messages(song: Song, text: str) -> list[dict[str, str]]:
-    """What the model reads. The words stay as they were typed."""
-    told = {
+def shown(song: Song, text: str) -> Song:
+    """The song as the model is told it: with a master only when the message speaks of it (`adapters.masters_name`)."""
+    tracks = [name for name in song.tracks if name != MAIN]
+    master = adapters.masters_name(text, [*tracks, *song.returns]) if MAIN in song.tracks else None
+    return replace(song, tracks=[*tracks, *([master] if master else [])])
+
+
+def told(song: Song) -> str:
+    held = {
         "tracks": song.tracks, "returns": song.returns, "sections": {k: list(v) for k, v in song.sections.items()},
         "devices": song.devices,
     }  # fmt: skip
-    line = json.dumps(told, separators=(",", ":"), ensure_ascii=False)
-    return [{"role": "system", "content": f"{FIRST}\nSONG:{line}"}, {"role": "user", "content": " ".join(text.split())}]
+    return "SONG:" + json.dumps(held, separators=(",", ":"), ensure_ascii=False)
+
+
+def messages(song: Song, text: str) -> list[dict[str, str]]:
+    """What the model reads. The words stay as they were typed. `song`: as it is `shown`."""
+    return [
+        {"role": "system", "content": f"{FIRST}\n{told(song)}"},
+        {"role": "user", "content": " ".join(text.split())},
+    ]
 
 
 def schema(song: Song) -> dict[str, Any]:
@@ -302,7 +316,7 @@ class Message:
                     fits = [n for n, how in near.items() if how >= 0.8 and how == max(near.values())]
             if fits:
                 out.append((m.start(), m.end(), fits))
-        for m in words.WHOLE.finditer(self.text):
+        for m in [*words.WHOLE.finditer(self.text), *adapters.MASTER.finditer(self.text)]:
             if "Main" in self.song.tracks and not any(a <= m.start() < b for a, b, _found in out):
                 out.append((m.start(), m.end(), ["Main"]))
         joined = list[tuple[int, int, list[str]]]()
@@ -538,6 +552,18 @@ class Message:
         if bar < 1 or bar not in self._edges(bool(self.words & {"before", "after", "later", "earlier"})):
             raise Unclear(f"the message doesn't say bar {bar}")
 
+    def clause_of(self, track: str) -> str:
+        """The words that say what happens to a track: its own clause, else its sentence, else the message."""
+        for rule in (CLAUSE, re.compile(r"[.!?;](?!\d)")):
+            cuts = [0, *(m.end() for m in rule.finditer(self.text)), len(self.text)]
+            spans = [
+                (a, b) for a, b in itertools.pairwise(cuts) if any(a <= h[0] < b and track in h[2] for h in self.hits)
+            ]
+            found = [self.text[a:b] for a, b in spans if SILENCES.search(self.text[a:b])]
+            if found:
+                return " ".join(found)
+        return self.text
+
     def opens_with_a_place(self) -> bool:
         """ "Second drop: hats down 3 and clap out": the place stands before every name, so it is said for all of it."""
         first = min((a for a, _b in self.spots), default=len(self.text))
@@ -683,8 +709,6 @@ def held(message: Message, edit: Edit, together: set[str]) -> Edit:
         raise Unclear(f"the message doesn't say that {track} comes back")
     elif do in ("mute", "cut") and not SILENCES.search(message.text):
         raise Unclear(f"the message doesn't say that {track} goes")
-    elif do == "cut" and not message.words & adapters.CUTTING:
-        out["do"] = "mute"  # as in `adapters.muted_or_cut`: a loose word is a mute, for that works on a group too
     return out
 
 
@@ -750,15 +774,37 @@ class Reading:
         return [one for one in self.made if one.why]
 
 
-def checked(song: Song, asked: str, answer: str) -> Reading:
-    """The model's answer, held against the message. No edit lines yet: this needs no project."""
+def answered(answer: str) -> list[Any]:
     try:
         given = json.loads(answer)["edits"]
         if not isinstance(given, list):
             raise TypeError
+        return given
     except (ValueError, KeyError, TypeError):
         raise Unclear("the model gave no answer that can be read. Say it in other words") from None
+
+
+def adapted(message: Message, given: Sequence[Any]) -> list[Any]:
+    """The answer with what this model gets wrong again and again put right (zpkt.daw.adapters). Nothing is refused here."""
+    song, out = message.song, list[Any]()
+    master = shown(song, message.asked).tracks[-1:] if MAIN in song.tracks else []
+    for one in given:
+        if not isinstance(one, dict):
+            out.append(one)
+            continue
+        edit = dict(one)
+        if edit.get("track") in master and edit["track"] not in song.tracks:
+            edit["track"] = MAIN
+        if edit.get("do") in ("mute", "cut") and isinstance(edit.get("track"), str):
+            edit["do"] = adapters.mute_or_cut_beside(message.clause_of(edit["track"]), edit["do"])
+        out.append(edit)
+    return out
+
+
+def checked(song: Song, asked: str, answer: str) -> Reading:
+    """The model's answer, held against the message. No edit lines yet: this needs no project."""
     message, made, open_ = Message(song, asked), list[Made](), list[str]()
+    given = adapted(message, answered(answer))
     together = dict[str, set[str]]()
     for one in given:
         if isinstance(one, dict) and isinstance(one.get("track"), str):
@@ -828,6 +874,11 @@ def knob_line(project: Project, edit: Edit, knobs: Knobs) -> str:
     return f"{edit['track']}/{edit['device']}.param{number}@ 0:{edit['to'] / 100:g}"
 
 
+def _all_of_it(edit: Edit, song: Song) -> Edit:
+    """A cut with no bars is a cut of the whole song: clips are cut from a bar to a bar."""
+    return edit if edit["do"] != "cut" or edit.get("bars") else {**edit, "bars": [1, song.bars]}
+
+
 def reading(project: Project, song: Song, asked: str, answer: str, knobs: Knobs | None = None) -> Reading:
     """`checked`, and each edit as lines of zpkt daw, one after the other: "copy it, then mute the first one"."""
     out, now = checked(song, asked, answer), project
@@ -840,7 +891,7 @@ def reading(project: Project, song: Song, asked: str, answer: str, knobs: Knobs 
             made = (
                 [knob_line(now, one.edit, knobs or {})]
                 if one.edit["do"] == "knob"
-                else say.lines(now, [orders.step_of(one.edit)])
+                else say.lines(now, [orders.step_of(_all_of_it(one.edit, song))])
             )
             if any(";" in line for line in made):
                 raise say.CannotYet("a track with ';' in its name cannot be edited this way")
@@ -860,7 +911,8 @@ def understood(
     knobs: Knobs | None = None,
 ) -> Reading:
     song = song or song_of(project)
-    return reading(project, song, asked, model(messages(song, asked), schema(song)), knobs)
+    seen = shown(song, asked)
+    return reading(project, song, asked, model(messages(seen, asked), schema(seen)), knobs)
 
 
 def or_nothing(got: Reading) -> list[str]:

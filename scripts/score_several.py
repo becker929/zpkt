@@ -7,8 +7,10 @@
     untrained    the same model before training, with the form explained and SHOTS examples in its prompt
     small        the model for one sentence (zpkt.daw.say_daw) behind the sentence splitter (zpkt.daw.orders)
 
-Each answer is judged twice: as the model gave it, and after the checks of `say_several`, which refuse what the message does
-not back up. The second is what a person would get. A message is
+Each answer is judged three times: as the model gave it, with the adapters (zpkt.daw.adapters), and after the checks of
+`say_several` too, which refuse what the message does not back up. The last is what a person would get. The adapters are for
+two things that the first model was not taught: the master, and that "lose the hats" is a mute. How many messages they
+change is counted. A message is
 
     right      every edit is there, nothing else, and each open part is asked about
     missing    some of it is there and nothing is wrong
@@ -29,6 +31,7 @@ import statistics
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +44,7 @@ Edit = dict[str, Any]
 Row = dict[str, Any]
 OPEN = Path(__file__).parent / "data/several_asks.json"
 SHOTS = 5
+STAGES = ("said", "adapted", "kept")
 VERDICTS = ("right", "missing", "nothing", "WRONG")
 FORM = """
 Answer with one line of JSON and nothing else: {"edits":[...]}. The edits ("?" may be left out; "by" is a change, "to" a new value):
@@ -133,19 +137,19 @@ def song_of(song: Row) -> say_several.Song:
     return say_several.Song([*tracks, *names["main"]], names["return"], song["bars"], sections, song.get("devices", {}))
 
 
-def alone(ask: Row, song: say_several.Song) -> list[dict[str, str]]:
-    return say_several.messages(song, ask["say"])
+def without_master(song: say_several.Song) -> say_several.Song:
+    """The song as the first model was trained on: the master is not among its tracks."""
+    return replace(song, tracks=[name for name in song.tracks if name != say_several.MAIN])
 
 
 def with_examples(ask: Row, song: say_several.Song) -> list[dict[str, str]]:
     held = json.loads(OPEN.read_text())
     out = [{"role": "system", "content": say_several.FIRST + FORM}]
     for shot in held["shots"][:SHOTS]:
-        line = say_several.messages(song_of(held["songs"][shot["song"]]), shot["say"])
-        out += [{"role": "user", "content": f"{line[0]['content'].split(chr(10))[-1]}\n{line[1]['content']}"},
+        line = say_several.told(song_of(held["songs"][shot["song"]]))
+        out += [{"role": "user", "content": f"{line}\n{shot['say']}"},
                 {"role": "assistant", "content": json.dumps({"edits": shot["want"]}, separators=(",", ":"))}]  # fmt: skip
-    mine = say_several.messages(song, ask["say"])
-    return [*out, {"role": "user", "content": f"{mine[0]['content'].split(chr(10))[-1]}\n{mine[1]['content']}"}]
+    return [*out, {"role": "user", "content": f"{say_several.told(song)}\n{ask['say']}"}]
 
 
 def in_bars(text: str, song: say_several.Song) -> str:
@@ -194,15 +198,43 @@ def adapted(edit: Edit, said: words.Said) -> Edit:
     )
 
 
-def after_checks(song: say_several.Song, ask: Row, answer: str) -> tuple[list[Edit], list[Edit], list[str]]:
-    """What the model said, what is left of it after the checks, and why the rest is not."""
+def known(edits: Sequence[Any]) -> list[Edit]:
+    return [e for e in edits if isinstance(e, dict) and e.get("do") in say_several.EDITS]
+
+
+def three_times(song: say_several.Song, ask: Row, row: Row) -> tuple[dict[str, list[Edit]], list[str]]:
+    """What the model said, the same with the adapters, what is left after the checks, and why the rest is not. `plain`:
+    its answer when the master was not among the tracks."""
+    out: dict[str, list[Edit]] = {way: [] for way in STAGES}
     try:
-        got = say_several.checked(song, ask["say"], answer)
-        said = [e for e in json.loads(answer)["edits"] if isinstance(e, dict) and e.get("do") in say_several.EDITS]
+        out["said"] = known(say_several.answered(row.get("plain", row["answer"])))
+        given = say_several.answered(row["answer"])
     except ProjectError as why:
-        return [], [], [str(why)]
-    opened = [e for e in said if e["do"] in ("ask", "cannot")]
-    return said, [*(m.edit for m in got.made if not m.why), *opened], [m.why for m in got.refused]
+        return out, [str(why)]
+    out["adapted"] = known(say_several.adapted(say_several.Message(song, ask["say"]), given))
+    got = say_several.checked(song, ask["say"], row["answer"])
+    opened = [e for e in out["adapted"] if e["do"] in ("ask", "cannot")]
+    out["kept"] = [*(m.edit for m in got.made if not m.why), *opened]
+    return out, [m.why for m in got.refused]
+
+
+def gaps(edits: dict[str, list[Edit]], ask: Row, bars: int) -> Counter[str]:
+    """The two things that the first model was not taught: how many wanted edits of each kind are there, and how many are
+    missing before the adapters and after them."""
+    out = Counter[str]()
+    for want in ask["want"]:
+        kind = (
+            "master"
+            if want.get("track") == say_several.MAIN
+            else "mute or cut"
+            if want["do"] in ("mute", "cut")
+            else ""
+        )
+        if kind:
+            out[kind] += 1
+            for way in ("said", "adapted"):
+                out[f"{kind}, {way}"] += plain(want, bars) not in {plain(e, bars) for e in edits[way] if "track" in e}
+    return out
 
 
 # ---- the tables ----------------------------------------------------------------------------------------------------------
@@ -213,9 +245,14 @@ def size(ask: Row) -> str:
     return f"{min(n, 5)}{' or more' if n >= 5 else ''} edit{'s' * (n != 1)}"
 
 
-def table(rows: Sequence[Row], asks: Sequence[Row], which: str) -> str:
+def table(rows: Sequence[Row], asks: Sequence[Row], which: str, short: bool = False) -> str:
+    """`short`: by the number of edits only."""
     out = [f"{'':30}" + "".join(f"{v:>9}" for v in VERDICTS) + f"{'of':>6}"]
-    groups = [*sorted({size(a) for a in asks}), *sorted({t for a in asks for t in a.get("about", [])}), "all"]
+    groups = [
+        *sorted({size(a) for a in asks}),
+        *sorted({t for a in asks if not short for t in a.get("about", [])}),
+        "all",
+    ]
     for group in groups:
         some = [r[which] for r, a in zip(rows, asks, strict=True) if group in ("all", size(a), *a.get("about", []))]
         n = Counter(r["verdict"] for r in some)
@@ -226,13 +263,26 @@ def table(rows: Sequence[Row], asks: Sequence[Row], which: str) -> str:
 
 
 def scored(name: str, rows: Sequence[Row], given: Row) -> list[Row]:
-    out = list[Row]()
+    out, missed = list[Row](), Counter[str]()
     for row, ask in zip(rows, given["asks"], strict=True):
         song = song_of(given["songs"][ask["song"]])
-        said, kept, whys = (row["raw"], row["kept"], []) if name == "small" else after_checks(song, ask, row["answer"])
-        out.append({"said": judged(said, ask, song.bars), "kept": judged(kept, ask, song.bars), "whys": whys})
-    print(f"\n######## {name}: as the model said it\n{table(out, given['asks'], 'said')}")
-    print(f"\n######## {name}: after the checks\n{table(out, given['asks'], 'kept')}")
+        if name == "small":
+            edits, whys = {"said": row["raw"], "adapted": row["raw"], "kept": row["kept"]}, list[str]()
+        else:
+            edits, whys = three_times(song, ask, row)
+        missed += gaps(edits, ask, song.bars)
+        out.append({**{way: judged(edits[way], ask, song.bars) for way in STAGES}, "whys": whys})
+    titles = {"said": "the model alone", "adapted": "with the adapters", "kept": "with the adapters and the checks"}
+    for way in STAGES if name != "small" else ("said", "kept"):
+        print(f"\n######## {name}, {titles[way]}\n{table(out, given['asks'], way, short=way != 'kept')}")
+    for kind in ("master", "mute or cut") if name != "small" else ():
+        print(f"{kind}: {missed[kind]} wanted. Not right by the model alone: {missed[f'{kind}, said']}. "
+              f"With the adapters: {missed[f'{kind}, adapted']}")  # fmt: skip
+    better = Counter((r["said"]["verdict"], r["adapted"]["verdict"]) for r in out)
+    print(
+        "the adapters changed:",
+        ", ".join(f"{n} from {a} to {b}" for (a, b), n in better.items() if a != b) or "nothing",
+    )
     ids = {
         v: [
             a.get("id", n) for n, (r, a) in enumerate(zip(out, given["asks"], strict=True)) if r["kept"]["verdict"] == v
@@ -282,8 +332,16 @@ def main() -> None:
                 if way == "small":
                     said, passed = split_up(ask, mix, song, model)
                     return {"raw": said, "kept": passed}
-                told = alone(ask, song) if way == "trained" else with_examples(ask, song)
-                return {"answer": model(told, say_several.schema(song))}
+                if way == "untrained":
+                    return {"answer": model(with_examples(ask, song), say_several.schema(song))}
+                seen, bare = say_several.shown(song, ask["say"]), without_master(song)
+                answer = model(say_several.messages(seen, ask["say"]), say_several.schema(seen))
+                if seen == bare:
+                    return {"answer": answer}
+                return {
+                    "answer": answer,
+                    "plain": model(say_several.messages(bare, ask["say"]), say_several.schema(bare)),
+                }
 
             print(f"{way}: {file.name}", flush=True)
             ask_one(
