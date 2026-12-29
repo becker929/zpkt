@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -34,12 +37,29 @@ def nobody_hired(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(workers, "hired", None)
 
 
+PROGRAM = os.environ.get("ZPKT_RUST_PROGRAM", "")
+RUST = pytest.param("rust", marks=pytest.mark.skipif(not PROGRAM, reason="ZPKT_RUST_PROGRAM names no program"))
+
+
+@pytest.fixture(params=["python", RUST])
+def renderer(request: pytest.FixtureRequest, asked: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """Who renders for the app: itself, or the `zpkt` program with the plug-ins that it keeps open."""
+    if request.param == "rust":
+        monkeypatch.setenv("ZPKT_DAW_RUST", "on")
+        monkeypatch.setenv("ZPKT_PROGRAM", PROGRAM)
+        monkeypatch.setenv("ZPKT_PYTHON", "off")
+        monkeypatch.setenv("ZPKT_DAW_KEEP", "on")
+    yield request.param
+    if request.param == "rust":
+        subprocess.run([PROGRAM, "daw", "keep", "--stop"], check=True, capture_output=True)
+
+
 def level(file: str) -> float:
     return float(np.abs(sf.read(file)[0]).max())
 
 
 def test_an_agent_renders_in_the_engine_and_the_measurement_is_in_the_audio_log(
-    asked, song: Project, monkeypatch: pytest.MonkeyPatch
+    asked, song: Project, renderer: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     said_before = len(asked.rig.live.calls)
     told = list[dict[str, Any]]()
@@ -75,7 +95,9 @@ def test_an_agent_renders_in_the_engine_and_the_measurement_is_in_the_audio_log(
     assert len(asked.rig.live.calls) == said_before  # nothing was said to Live in all of this
 
 
-def test_an_edit_is_heard_before_a_render_is_asked_for(asked, song: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_edit_is_heard_before_a_render_is_asked_for(
+    asked, song: Project, renderer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     told = list[dict[str, Any]]()
     monkeypatch.setattr(asked.ask.gate, "tell", lambda _session, event: told.append(event))
     monkeypatch.setattr(daw_commands, "stood_in", {})
@@ -95,6 +117,7 @@ def test_an_edit_is_heard_before_a_render_is_asked_for(asked, song: Project, mon
     assert code == 200 and told == []  # it was heard already
     assert level(heard["file"]) == pytest.approx(level(reply["files"][0]["file"]), rel=0.05)
     monkeypatch.setattr(daw_commands, "Render", lambda *_args, **_how: 1 / 0)
+    monkeypatch.setenv("ZPKT_PROGRAM", "/bin/false")
     code, reply = call(asked, "daw_edit", {"project": "song", "lines": ["au.volume=-7dB"]})
     assert code == 200 and reply["kept"] == 1  # a sound that cannot be made does not lose the edit
 

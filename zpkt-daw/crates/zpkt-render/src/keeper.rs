@@ -170,12 +170,12 @@ fn answer(line: &UnixStream, word: &Value) {
 }
 
 /// What the render prints, sent to who asked.
-fn wire(line: &Arc<UnixStream>) -> Talk {
+fn wire(line: &Arc<UnixStream>, events: bool) -> Talk {
     let to = |name: &'static str| -> Say {
         let line = line.clone();
         Arc::new(move |said: &str| answer(&line, &json!({ name: format!("{said}\n") })))
     };
-    Talk { out: to("out"), err: to("err") }
+    Talk { out: to("out"), err: to("err"), events }
 }
 
 /// Take renders until ctrl-C, one at a time. With `idle` it was started for a render that waits already (`start`), and
@@ -265,9 +265,9 @@ fn serves(keeper: &Arc<Keeper>, line: UnixStream, mine: &str, started: bool) -> 
     let began = Instant::now();
     let argv: Vec<String> = list(&asked, "argv").iter().filter_map(|word| word.as_str().map(str::to_owned)).collect();
     let line = Arc::new(line);
-    let talk = wire(&line);
     keeper.begins();
     let env = |name: &str| asked["env"][name].as_str().map(str::to_owned).or_else(|| std::env::var(name).ok());
+    let talk = wire(&line, command::said(&|name| asked["env"][name].as_str().map(str::to_owned)));
     // One that fails in a way that nobody thought of ends that render, and not this process.
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         Rig::load(&env).map_or_else(
@@ -341,7 +341,7 @@ fn again(rig: &Rig, keeper: &Arc<Keeper>) {
     let words = list(&asked, "argv").iter().filter_map(|word| word.as_str().map(str::to_owned));
     let argv: Vec<String> = words.filter(|word| word != "--play").collect();
     (keeper.say)(&format!("warming up with the last render: {}", argv.join(" ")));
-    let nowhere = Talk { out: Arc::new(|_| ()), err: Arc::new(|_| ()) };
+    let nowhere = Talk { out: Arc::new(|_| ()), err: Arc::new(|_| ()), events: false };
     keeper.begins();
     if does(rig, keeper, &argv, Path::new(text(&asked, "cwd")), &nowhere) != Some(0) {
         (keeper.say)("warm: with nothing, since the last render cannot be made again");
