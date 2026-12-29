@@ -70,7 +70,7 @@ fn bars_in(mix: &Row) -> i64 {
 
 /// A project with this mix (`say::mix_of`) and a clip on each track over the whole song: enough to try edits on.
 pub fn song_of(mix: &Row) -> Project {
-    let gain = |level: Option<&Value>| level.and_then(py::num).map_or(0.0, |db| 10f64.powf(db / 20.0));
+    let gain = |level: Option<&Value>| level.and_then(py::num).map_or(0.0, |db| zpkt_dsp::pow(10.0, db / 20.0));
     let shown = tracks_of(mix);
     let names = shown.iter().filter(|t| kind(t) == "return").count();
     let end = bars_in(mix) as f64 * BAR;

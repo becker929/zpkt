@@ -38,7 +38,8 @@ pub fn stretch(sound: &[Vec<f32>; 2], rate: u32, faster: f64, semitones: f64) ->
     let frames = sound[0].len().min(sound[1].len());
     let mut out = [Vec::new(), Vec::new()];
     // SAFETY: it only makes a new one.
-    let made = unsafe { rubberband_new(rate, 2, OPTIONS, 1.0 / faster, 2f64.powf(semitones / 12.0)) };
+    let made =
+        unsafe { rubberband_new(rate, 2, OPTIONS, 1.0 / faster, std::hint::black_box(2f64).powf(semitones / 12.0)) };
     let Some(held) = NonNull::new(made).filter(|_| frames > 0).map(Stretcher) else { return out };
     let state = held.0.as_ptr();
     // SAFETY: the state is alive. With no word on how much comes at once, its buffer for a lower and slower sound ends at

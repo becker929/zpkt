@@ -45,7 +45,7 @@ impl Simpler {
         let cut = (CUT_S * rate).round_ties_even().max(1.0) as i64;
         hits.sort_by(|one, other| one.partial_cmp(other).unwrap_or(std::cmp::Ordering::Equal));
         for (n, hit) in hits.iter().enumerate() {
-            let step = 2f64.powf((self.transpose + hit.pitch - self.root) / 12.0) * its_rate / rate;
+            let step = crate::pow(2.0, (self.transpose + hit.pitch - self.root) / 12.0) * its_rate / rate;
             let first = whole(hit.at);
             let count = (long as f64 / step).ceil() as i64;
             if first >= frames as i64 || first + count <= 0 || count <= 0 {
@@ -55,7 +55,7 @@ impl Simpler {
             let left = hits.get(n + 1).map(|next| whole(next.at) - first).filter(|left| *left < count);
             let stop = left.map_or(count, |left| count.min(left + cut));
             let db = self.volume_db + self.velocity * VELOCITY_DB * (hit.velocity.round_ties_even() - VELOCITY_ZERO);
-            let level = 10f64.powf(db / 20.0);
+            let level = crate::pow(10.0, db / 20.0);
             // It may have begun before the first frame.
             for i in (-first).max(0)..stop.min(frames as i64 - first) {
                 let mut by = [1.0; 2];

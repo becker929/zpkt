@@ -192,7 +192,7 @@ fn weighting_of_pyloudnorm(rate: f64) -> [Section; 2] {
 /// The same as the standard has them, for the loudness of the bars (`meters.loudness.k_weighting`).
 fn weighting(rate: f64) -> [Section; 2] {
     let (k, q) = ((PI * 1681.974450955533 / rate).tan(), 0.7071752369554196);
-    let high = 10f64.powf(3.999843853973347 / 20.0);
+    let high = crate::pow(10.0, 3.999843853973347 / 20.0);
     let band = high.powf(0.4996667741545416);
     let a0 = 1.0 + k / q + k * k;
     let shelf = [
@@ -355,7 +355,7 @@ fn ceiling(side: &[f64], rate: f64) -> (f64, f64) {
         if top < 1e-6 {
             continue;
         }
-        let (close, level) = (top * 10f64.powf(-NEAR_DB / 20.0), top * 10f64.powf(-FLAT_DB / 20.0));
+        let (close, level) = (top * crate::pow(10.0, -NEAR_DB / 20.0), top * crate::pow(10.0, -FLAT_DB / 20.0));
         near.push(part.iter().filter(|sample| sample.abs() >= close).count() as f64 / step as f64 * 100.0);
         let tops = part.chunk_by(|one, next| (one.abs() >= level) == (next.abs() >= level));
         let tops = tops.filter(|run| run.len() >= 3 && run[0].abs() >= level).count();
