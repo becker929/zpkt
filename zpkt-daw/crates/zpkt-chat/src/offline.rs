@@ -236,7 +236,7 @@ pub fn edits(
     let made: Vec<Edit> = got.made.iter().filter(|one| one.why.is_empty()).map(|one| one.edit.clone()).collect();
     let refused = made.len() < got.made.len();
     let both: Vec<(Edit, Edit)> = made.iter().map(|edit| (edit.clone(), edit.clone())).collect();
-    if refused || made.is_empty() || !checks::doubts(song, text, &both, &[], &Default::default()).is_empty() {
+    if refused || made.is_empty() || !checks::doubts(song, text, &both, &[], &Default::default(), false).is_empty() {
         return Err(Wrong::new("I'm not sure that I read this right"));
     }
     Ok((made, got.open))

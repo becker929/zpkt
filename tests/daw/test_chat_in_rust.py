@@ -285,7 +285,9 @@ RAWS: list[Row] = [
 ]  # fmt: skip
 
 
-def of_edits(song: Project, text: str, raws: list[Row], before: list[Row], last: list[int] | None) -> list[Row]:
+def of_edits(
+    song: Project, text: str, raws: list[Row], before: list[Row], last: list[int] | None, one_of: bool
+) -> list[Row]:
     state, out = chat_words.state(song), list[Row]()
     its, into = chat_checks.song_of(state), {t["name"]: t.get("into") for t in state["tracks"]}
     sound, _rate = sf.read(_alone(song), dtype="float32")
@@ -304,7 +306,7 @@ def of_edits(song: Project, text: str, raws: list[Row], before: list[Row], last:
             continue
         after = chat_words.state(done)
         both = [(raw, edit) for edit in made]
-        found = chat_checks.doubts(its, text, both, before, into)
+        found = chat_checks.doubts(its, text, both, before, into, one_of=one_of)
         at = [next(n for n, edit in enumerate(made) if edit is one) for one, _why in found]
         out.append(as_json({
             "made": made, "lines": written, "words": chat_words.in_words(made, state, after),
@@ -337,10 +339,8 @@ def test_an_edit_becomes_the_same_and_is_doubted_alike(door: Door, songs: list[P
     for n, text in enumerate([*MESSAGES, *more]):
         for song, before in [(songs[n % len(songs)], BEFORE[n % 4])]:
             last = [[15, 18], None, [9, 12]][n % 3]
-            want = of_edits(song, text, RAWS, before, last)
-            got = door.ask(
-                "edits", project=of(song), text=text, edits=RAWS, before=before, last=last, sound=_alone(song)
-            )
+            want = of_edits(song, text, RAWS, before, last, one_of := n % 5 == 1)
+            got = door.ask("edits", project=of(song), text=text, edits=RAWS, before=before, last=last, one_of=one_of, sound=_alone(song))  # fmt: skip
             for raw, own, other in zip(RAWS, want, got, strict=True):
                 assert other == own, (text, raw)
 

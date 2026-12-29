@@ -168,13 +168,15 @@ def left_out(song: Song, text: str, edits: Sequence[Edit], roles: Collection[str
 
 
 def doubts(song: Song, text: str, made: Sequence[tuple[Edit, Edit]], before: Sequence[Row] = (),
-           into: Mapping[str, str | None] | None = None) -> list[tuple[Edit, str]]:  # fmt: skip
+           into: Mapping[str, str | None] | None = None, *, one_of: bool = False) -> list[tuple[Edit, str]]:  # fmt: skip
     """The edits that the message doesn't back up, each with why.
 
     `made`: what the model wrote and the edit that it became, for each edit. `before`: earlier messages, with "message" and
-    "edits". `into`: the bus that each track plays into. The edits of one rule ("all hats") are doubted once."""
+    "edits". `into`: the bus that each track plays into. The edits of one rule ("all hats") are doubted once.
+    `one_of`: they are one of several versions, which are heard before one is made. zpkt chose their bars and tracks, so a
+    track is not doubted, and bars only are when the message has a place."""
     message = _message(song, text)
-    loose = vague(song, text)
+    loose = one_of or vague(song, text)
     earlier = [_message(song, row["message"]) for row in before]
     known = [tuple(e["bars"]) for row in before for e in row["edits"] if e.get("bars")]
     known += [(int(a), int(b)) for row in before for a, b in SPAN.findall(row["message"])]
@@ -185,7 +187,7 @@ def doubts(song: Song, text: str, made: Sequence[tuple[Edit, Edit]], before: Seq
         why = _place(message, edit, [e for _raw, e in made], changed)
         if message.spots or not loose:  # "make it bigger": where is left to the model
             why = why or _said(_bars, message, earlier, known, edit)
-        if "track" in raw and message.hits and not _covers(message, edit["track"], into or {}):
+        if "track" in raw and message.hits and not one_of and not _covers(message, edit["track"], into or {}):
             why = why or _said(message.names, edit["track"], together)
         if not changed:
             why = why or _said(_size, message, raw, edit)

@@ -1,5 +1,5 @@
 {
-  "commit": "d391e170e98b6d3cff6ddd3fc74417bb7f3c9ff0",
+  "commit": "7acc3a982ad4107d0906f8fa4652762b87a0506f",
   "files": {
     "src/zpkt/app/chat_page.py": "8807153ffa3af807",
     "src/zpkt/app/static/chat/chat-api.js": "980692d81b62c951",
@@ -7,9 +7,9 @@
     "src/zpkt/app/static/chat/chat.js": "2e147c50775e1eca",
     "src/zpkt/app/static/chat/index.html": "ebe74b6e56c3f3a9",
     "src/zpkt/app/static/chat/player.js": "9a68b249a8c57355",
-    "src/zpkt/daw/chat.py": "573ab9958a101a5e",
+    "src/zpkt/daw/chat.py": "7e302563ad36ed34",
     "src/zpkt/daw/chat_arrange.py": "a3d94bbbc7ddb33c",
-    "src/zpkt/daw/chat_checks.py": "a96fe16b9ae53424",
+    "src/zpkt/daw/chat_checks.py": "f91a8cd7e53c32c4",
     "src/zpkt/daw/chat_cli.py": "cbc87ef0012ca046",
     "src/zpkt/daw/chat_ears.py": "a75157120b977149",
     "src/zpkt/daw/chat_hears.py": "cd252518abd1f9f6",

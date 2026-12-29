@@ -128,7 +128,7 @@ def test_a_round_of_five_plays_eight_bars_and_one_is_kept(ask: Ask, with_one: Pr
         n = next(n for n, way in enumerate(chat_punch.WAYS) if body["messages"][-1]["content"].endswith(way))
         return [
             lines({**HARDER, "attack": 25}),
-            lines({"do": "eq", "track": "Kick", "band": "bell", "hz": 60, "db": 3}),
+            lines({"do": "eq", "track": "Kick", "band": "bell", "hz": 60, "db": 3, "bars": [1, 8]}),
             lines(level("Pad", -3)),
             lines({**HARDER, "amount": 12, "mix": 40}),
             lines({"do": "eq", "track": "Kick", "band": "bell", "hz": 60, "db": 2}, {**HARDER, "attack": 15}),
@@ -139,6 +139,7 @@ def test_a_round_of_five_plays_eight_bars_and_one_is_kept(ask: Ask, with_one: Pr
     assert [v["name"] for v in turn.versions] == list("ABCDE") and len(server.asked) == 5
     assert turn.bars == [1, 8] and turn.before and all(v["after"] and not v["no_sound"] for v in turn.versions)
     assert len(turn.versions[4]["lines"]) == 2 and "edits" not in Project.load(with_one.dir).data
+    assert [v["doubts"] for v in turn.versions] == [[]] * 5  # zpkt chose the bars and the tracks of the round
     alone, after_eq = (turn.versions[n]["edits"][-1]["threshold"] for n in (0, 4))
     assert alone != after_eq  # it hears what the edits before it did
     assert one.keep(turn.id, "E").lines == Project.load(with_one.dir).data["edits"]

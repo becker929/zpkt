@@ -869,7 +869,7 @@ impl Chat {
         let (made, alone) = left_alone(turn, made, project, state);
         let edits: Vec<Edit> = made.iter().map(|(_, edit)| edit.clone()).collect();
         turn.said = read.said.clone();
-        turn.doubts = self.doubts(&turn.message, &made, project, state);
+        turn.doubts = self.doubts((&turn.message, false), &made, project, state);
         turn.left_out = left_out(&turn.message, &edits, &turn.said, &read.wrong, state);
         if !needs.shut.is_empty() {
             turn.said = format!("{} {}", turn.said, needs.notice()).trim().to_owned();
@@ -992,7 +992,9 @@ impl Chat {
         Ok(texts)
     }
 
-    fn doubts(&self, message: &str, made: &[(Edit, Edit)], project: &Project, state: &Row) -> Vec<Row> {
+    /// `asked`: the message, and whether the edits are one of several versions.
+    fn doubts(&self, asked: (&str, bool), made: &[(Edit, Edit)], project: &Project, state: &Row) -> Vec<Row> {
+        let (message, one_of) = asked;
         let into: HashMap<String, String> =
             words::tracks(state).iter().map(|t| (text(t, "name").to_owned(), text(t, "into").to_owned())).collect();
         // a new track has a name of its own, and nobody has to say where an edit of another kind begins to sound
@@ -1010,7 +1012,7 @@ impl Chat {
         if let Ok((after, _)) = tried(project, &edits) {
             song.bars = words::state(&after)["bars"].as_i64().unwrap_or(song.bars); // it may be longer
         }
-        let found = checks::doubts(&song, message, &some, &self.book.conversation(), &into);
+        let found = checks::doubts(&song, message, &some, &self.book.conversation(), &into, one_of);
         let mut found: Vec<(usize, String)> = found.into_iter().map(|(n, why)| (known[n], why)).collect();
         for (n, (raw, edit)) in made.iter().enumerate() {
             let own = |(at, _): &(usize, String)| track_of(&made[*at].1) == track_of(edit);
@@ -1169,7 +1171,7 @@ impl Chat {
                 continue;
             }
             if !py::equal(&after.data["tracks"], &project.data["tracks"]) {
-                let doubts = self.doubts(&turn.message, &read.made, project, state);
+                let doubts = self.doubts((&turn.message, true), &read.made, project, state);
                 out.push(version(NAMES[out.len()], &edits, asking, &doubts)?);
             }
         }

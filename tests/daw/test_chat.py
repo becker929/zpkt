@@ -635,6 +635,24 @@ def test_what_the_message_does_not_say_is_doubted(song: Project, message: str, e
     assert [why in told for _edit, told in found] == ([True] if why else [])
 
 
+@pytest.mark.parametrize(
+    ("message", "edit", "why"),
+    [
+        ("three ideas for the pad", level("Pad", 1, 9, 12), ""),
+        ("three ideas for the pad", level("Kick", -1), ""),
+        ("three ideas for the pad in bars 13 to 16", level("Pad", 1, 9, 12), "you didn't say bars 9 to 12"),
+        ("three ideas for the pad in bars 13 to 16", level("Pad", 1), "you named a place"),
+    ],
+)
+def test_zpkt_chose_the_bars_and_tracks_of_one_of_several_versions(
+    song: Project, message: str, edit: Row, why: str
+) -> None:
+    its = chat_checks.song_of(chat_words.state(song))
+    assert chat_checks.doubts(its, message, [(edit, edit)])  # when it is just made, it is said
+    found = chat_checks.doubts(its, message, [(edit, edit)], one_of=True)
+    assert [why in told for _edit, told in found] == ([True] if why else [])
+
+
 def test_the_checks_leave_right_edits_alone_and_find_a_lost_place() -> None:
     """75 messages with the edits that they mean (scripts/data/several_asks.json)."""
     held = json.loads((Path(__file__).parents[2] / "scripts/data/several_asks.json").read_text())
