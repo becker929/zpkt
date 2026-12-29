@@ -16,6 +16,7 @@ libc = "0.2"
 serde_json = "1"
 sha2 = "0.10"
 zpkt-base = { path = "../zpkt-base" }
+zpkt-chat = { path = "../zpkt-chat" }
 zpkt-host = { path = "../zpkt-host" }
 zpkt-project = { path = "../zpkt-project" }
 zpkt-render = { path = "../zpkt-render", default-features = false }

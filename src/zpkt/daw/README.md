@@ -417,12 +417,14 @@ it plays into, a group or any other), `Lead/+device from=Bass/2` (a copy of anot
 its name), `Lead/+device utility gain=-6dB width=0.5`, `Lead/+device eq hp=80 bell=1000,-3,2 hs=8000,2`,
 `Lead/+device eq bell=300,-4 beats=128-192` (heard in these beats only: it fades in and out in 20 ms just before them,
 and outside them the track's sound stays the same to the last bit), `Kick/+device comp threshold=-18dB ratio=4
-attack=10 release=80 knee=6 gain=3dB wet=0.5` (a Compressor, its times in ms; `peak=on makeup=on` too); `at=0`
+attack=10 release=80 knee=6 gain=3dB wet=0.5` (a Compressor, its times in ms; `peak=on makeup=on` too), `Kick/+device drive drive=9dB out=-6dB`
+(a Saturator; `type=soft` bends the sound, `type=hard` clips it, and the program in Rust plays it); `at=0`
 puts a device at a place in the chain instead of its end. Only what the renderer can run itself is added: a hosted
-plug-in, an EQ Eight, a Utility, a Compressor, a Drum Rack of ours. Each new device has the XML Live loads it from, as an imported
+plug-in, an EQ Eight, a Utility, a Compressor, a Saturator, a Drum Rack of ours. Each new device has the XML Live loads it from, as an imported
 one has: a copy keeps its own, and a Utility or an EQ Eight is the set's own first one (or Live 12's, which comes
 with the package) with the settings written in and read back by the importer, so the renderer and Live are given the
-same device. No Compressor comes with the package: a song that has none refuses the line. A new track has no track of Live's behind it, so its clips cannot be played by Live: an instrument of
+same device. No Compressor and no Saturator comes with the package: a song
+that has none refuses the line. A new track has no track of Live's behind it, so its clips cannot be played by Live: an instrument of
 Live's on it is refused. On the HW003 drums song a new audio track (a file, a Utility, an EQ Eight, a copy of the
 hats bus's transient shaper) and a new MIDI track (a copy of Serum 2 and its reverb, four notes) rendered in 3.7 s,
 no Live. Not there yet: taking a track or a device out again (`--clear` drops every edit), a new group or return.
@@ -589,6 +591,20 @@ it cost. After $2 in a day it stops (`daw_chat_dollars`).
 - It starts with the first such message, if 3 GB of memory are free. It ends after 10 minutes, or when the internet is back.
 - On 66 made-up messages of this kind 54 were right and 1 to 3 wrong. The word check was written on 38 of them.
 
+**It measures what only the sound can answer** (`chat_hears.py`, and `zpkt daw hear` in Rust). No model is asked, the song
+isn't changed, and no render of yours goes.
+
+- "How loud is the drop?", "is the kick louder than in the intro?", "what's the loudest track in bars 33 to 48?"
+- "Does the bass mask the kick?", "how strong is the kick's low end in the drop?" It compares them while the kick hits.
+- "What's harsh in bars 40 to 48?", "why is the drop so muddy?", "how wide is the drop?"
+- "Bring the drop to -8 LUFS" is measured, made and measured again. It says when the peaks then clip.
+- Say once where a part is: "the drop is bars 33 to 64". "And in the intro?" goes on from the last question.
+- Where an edit follows, it is offered: "yes" makes it, and the same is measured again.
+- A track is measured alone, after its fader and before its group and the master.
+- It says where a sound is strongest, not whether that's too much. A hit shorter than 0.1 s reads up to 2 dB weaker.
+- The numbers stay on this machine. The model hears of such a message later without them.
+- `zpkt daw render SONG --track Kick --into FOLDER` makes files for a measurement: they count for no render of the song's.
+
 **More kinds of edits** (`chat_kinds.py`) join as modules of their own, one for each kind. The model hears of a kind only
 when a message needs it. So a plain message is asked as ever, to the letter.
 
@@ -620,6 +636,14 @@ switch.
 - Only a tap on the page sends a message. No token does, so no agent can.
 - **Versions** at the top saves the song and opens an earlier version. What was there is saved first.
 - Your picks and why are in `<data_dir>/daw/chat/picks.jsonl`, for you alone. Nothing learns from them yet.
+
+**The same in Rust** (`zpkt-daw/crates/zpkt-chat`) does what Python's did at the commit that its `ported.json` names. New
+kinds of edits come to Python first, and are ported in one go. So Python's chat answers wherever a Python can be started. With
+`ZPKT_PYTHON=off` the one in Rust does.
+
+- `tests/daw/test_chat_in_rust.py` holds the two against each other: every sentence of the tests, the edits, and whole
+  conversations with a made-up model. It steps aside while Python's files are newer than the ported ones.
+- `uv run python -m tests.daw.chat_ported COMMIT` writes their marks down anew, after a port.
 
 ### Post hoc model adapters (`adapters.py`)
 
@@ -1671,6 +1695,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `adapters` | the post hoc model adapters: rules that put right what the small model gets wrong again and again |
 | `chat`, `chat_cli` | a message in plain words is made and heard, old and new; the conversation on the command line |
 | `chat_words`, `chat_checks` | what its model reads and writes; where an edit doesn't fit the message |
+| `chat_hears` | questions about the sound, answered by measuring and with no model |
 | `chat_kinds` | more kinds of edits in the chat, each in a module of its own, and which of them a message needs |
 | `chat_arrange` | a part of the song over many bars at once, or on another track |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |

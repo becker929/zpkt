@@ -156,6 +156,7 @@ pub fn of_line(line: &str) -> Option<Row> {
             Some("utility") => "Utility".to_owned(),
             Some("eq") => "EQ Eight".to_owned(),
             Some("comp") => "Compressor".to_owned(),
+            Some("drive") => "Saturator".to_owned(),
             Some(other) if !other.is_empty() => other.to_owned(),
             _ => format!("{}'s {}", m.at(2), m.at(3)),
         };

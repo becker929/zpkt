@@ -41,7 +41,7 @@ pub fn whose(rig: &Rig) -> String {
 }
 
 /// The model that a `llama-server` on this machine holds open: no file is read, so it answers sooner.
-fn served(url: &str, timeout: f64) -> Asked {
+pub fn served(url: &str, timeout: f64) -> Asked {
     let (url, base) = (url.to_owned(), url.trim_end_matches('/').to_owned());
     Box::new(move |ask, form| {
         let (path, body) = match ask {

@@ -18,6 +18,7 @@ MIX = orders.stand_in("the bass and the kick")
         ("Lead/+device from=Bass/2", "device", "Bass's 2 added to Lead"),
         ("Lead/+device utility gain=-6dB", "device", "Utility added to Lead"),
         ("Kick/+device comp threshold=-18dB ratio=4", "device", "Compressor added to Kick"),
+        ("Kick/+device drive drive=9dB", "device", "Saturator added to Kick"),
         ("Kick bus/desk Sat.on=false", "device_off", "desk Sat on Kick bus switched off"),
         ("Kick bus/Compressor.Threshold=-18dB", "knob", "Threshold of Compressor on Kick bus at -18"),
         ("Verb/Supermassive.param0@ 0:0 16:1", "draw", "Verb: param0 of Supermassive drawn over time in bars 1 to 4"),
