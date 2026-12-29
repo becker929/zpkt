@@ -522,13 +522,14 @@ class First:
 
     def _began_alike(self, made: Sequence[np.ndarray]) -> bool:
         """Is the stretch the song of before until shortly before the edit? If not, some device had not run in. (A device
-        that looks ahead, and a plug-in with a delay, answer an edit before it comes.)"""
+        that looks ahead, and a plug-in with a delay, answer an edit before it comes.) Silence will do: nothing is left
+        there of what a device would have to remember."""
         rate = self.render.rate
         long = min(self.edit - self.first - rate // 4, int(HOLD_S * rate))
         for was, now in zip(self.was, made, strict=True):
             before = was[:, self.first : self.first + long]
-            if long > host.BLOCK and not kept.alike_for(before, now[:, :long], rate):
-                self.why = f"what comes before the edit is {kept.apart_db(before, now[:, :long]) or -400:.0f} dB from the song's"
+            if long > host.BLOCK and not kept.alike_for(before, now[:, :long], rate, silence=True):
+                self.why = f"what comes before the edit is {_far(before, now[:, :long])}"
                 return False
         return True
 
@@ -541,8 +542,7 @@ class First:
             if not kept.alike_for(before[:, -long:], now[:, -long:], self.render.rate) and not kept.gone_quiet(
                 before, now, self.render.rate
             ):
-                far = kept.apart_db(before[:, -long:], now[:, -long:])
-                self.why = f"the song itself is {far or -400:.0f} dB from the one before"
+                self.why = f"the song itself is {_far(before[:, -long:], now[:, -long:])}"
                 return False
         for fx in _listening(self._opened_as):
             if not fx.goes_on(HOLD_S):
@@ -550,6 +550,11 @@ class First:
                 return False
         self.why = ""
         return True
+
+
+def _far(was: np.ndarray, now: np.ndarray) -> str:
+    far = kept.apart_db(was, now)
+    return "silent, as before" if far is None else f"{far:.0f} dB from the one before"
 
 
 _last: dict[str, Project] = {}  # each project's state as it was rendered last in this process, by its folder

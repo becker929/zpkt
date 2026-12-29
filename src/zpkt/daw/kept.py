@@ -144,12 +144,15 @@ def compared(right: np.ndarray, other: np.ndarray, rate: int) -> dict[str, Any]:
     }
 
 
-def alike_for(one: np.ndarray, other: np.ndarray, rate: int, limit: float = JOIN_DB) -> bool:
-    """Are two takes the same here, in each `SEAM_S`? Silence proves nothing: some of it has to sound."""
+def alike_for(
+    one: np.ndarray, other: np.ndarray, rate: int, limit: float = JOIN_DB, silence: bool = False
+) -> bool:  # fmt: skip
+    """Are two takes the same here, in each `SEAM_S`? Silence proves nothing: some of it has to sound, but for one who
+    asks for `silence` too."""
     size = max(1, int(SEAM_S * rate))
     found = [apart_db(one[:, at : at + size], other[:, at : at + size]) for at in range(0, one.shape[1], size)]
     known = [apart for apart in found if apart is not None]
-    return bool(known) and max(known) < limit
+    return max(known) < limit if known else silence
 
 
 def gone_quiet(one: np.ndarray, other: np.ndarray, rate: int, exacting: bool = False) -> bool:
