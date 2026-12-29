@@ -720,8 +720,11 @@ dependencies = [
  "libc",
  "regex",
  "roxmltree",
+ "rusqlite",
+ "serde",
  "serde_json",
  "zpkt-base",
+ "zpkt-dsp",
 ]
 
 [[package]]

@@ -224,3 +224,29 @@ pub fn stem(path: &str) -> &str {
 pub fn has_suffix(path: &str) -> bool {
     dot(file_name(path)).is_some()
 }
+
+/// `str(Path(text))`: no "." in it, and no slash that says nothing.
+pub fn path(text: &str) -> std::path::PathBuf {
+    let parts = std::path::Path::new(text).components();
+    let whole: std::path::PathBuf = parts.filter(|part| *part != std::path::Component::CurDir).collect();
+    if whole.as_os_str().is_empty() { ".".into() } else { whole }
+}
+
+/// `text.splitlines()`.
+pub fn lines(text: &str) -> Vec<&str> {
+    let ends = |ch: char| {
+        matches!(ch, '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}')
+    };
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(ends) {
+        out.push(&rest[..at]);
+        let end = &rest[at..];
+        let long = if end.starts_with("\r\n") { 2 } else { end.chars().next().map_or(1, char::len_utf8) };
+        rest = &end[long..];
+    }
+    if !rest.is_empty() {
+        out.push(rest);
+    }
+    out
+}
