@@ -308,11 +308,11 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     asked = list[Any]()
     pg.on("request", lambda r: asked.append(r.post_data_json["here"]) if r.url.endswith("/say") else None)
     pg.goto(app.url + PAGE)
-    play = pg.get_by_role("button", name="Play")
+    play = pg.get_by_role("button", name="Play", exact=True)
     pg.locator(".play:enabled").wait_for()  # the song as it is
     play.click()
     pg.wait_for_function("Player.playing")
-    assert pg.locator("footer button").count() == 1  # play and stop are not beside the text box
+    assert pg.locator("footer button:visible").count() == 1  # play and stop are not beside the text box
 
     box = pg.get_by_label("What should change?")
     box.fill("hats 6 dB down in bars 17 to 20")
@@ -510,24 +510,26 @@ def test_the_page_notices_that_the_phone_paused_the_sound(app: Any, browser: Any
     pg.add_init_script(HELD)
     pg.goto(app.url + PAGE)
     pg.locator(".play:enabled").wait_for()
-    pg.get_by_role("button", name="Play").click()
+    pg.get_by_role("button", name="Play", exact=True).click()
     pg.wait_for_function("Player.position() > 1 && Player.position() < 9")
     pg.evaluate("made[0].suspend()")
-    pg.get_by_role("button", name="Play").wait_for()  # and not "Stop", with nothing to hear
+    pg.get_by_role("button", name="Play", exact=True).wait_for()  # and not "Stop", with nothing to hear
     was = pg.evaluate("Player.position()")
     pg.evaluate("made[0].resume()")  # the call is over: the music goes on from there by itself
     pg.get_by_role("button", name="Stop").wait_for()
     assert -0.1 < pg.evaluate("Player.position()") - was < 2
 
     pg.evaluate("made[0].suspend()")
-    pg.get_by_role("button", name="Play").click()  # or with one tap, on a new connection
+    pg.get_by_role("button", name="Play", exact=True).click()  # or with one tap, on a new connection
     pg.wait_for_function(f"made.length === 2 && Player.playing && Player.position() > {was + 0.5}")
     pg.wait_for_function("made[0].state === 'closed'")
 
     pg.evaluate("Object.assign(AudioContext.prototype, {resume() { return this.suspend(); }}); made[1].suspend()")
-    pg.get_by_role("button", name="Play").click()  # the phone gives nothing: the key doesn't go on saying "Stop"
+    pg.get_by_role(
+        "button", name="Play", exact=True
+    ).click()  # the phone gives nothing: the key doesn't go on saying "Stop"
     pg.get_by_role("button", name="Stop").wait_for()
-    pg.get_by_role("button", name="Play").wait_for()
+    pg.get_by_role("button", name="Play", exact=True).wait_for()
 
 
 def test_a_tap_on_play_makes_a_new_connection_to_the_speaker(app: Any, browser: Any) -> None:
@@ -540,12 +542,12 @@ def test_a_tap_on_play_makes_a_new_connection_to_the_speaker(app: Any, browser: 
     pg.locator(".play:enabled").wait_for()
     assert pg.evaluate("made.length") == 0  # none before a tap: a phone keeps such a one shut
     assert pg.get_by_role("button", name="No sound?").is_hidden()
-    pg.get_by_role("button", name="Play").click()
+    pg.get_by_role("button", name="Play", exact=True).click()
     pg.wait_for_function("Player.position() > 1 && Player.position() < 9")
     pg.get_by_role("button", name="Stop").click()
     was = pg.evaluate("Player.position()")
     pg.evaluate("(now => { Date.now = () => now() + 60000; })(Date.now)")  # a minute later
-    pg.get_by_role("button", name="Play").click()
+    pg.get_by_role("button", name="Play", exact=True).click()
     pg.wait_for_function(f"made.length === 2 && made[1].state === 'running' && Player.position() > {was + 0.2}")
     assert pg.evaluate("Player.position()") - was < 5  # from the same place
 
@@ -555,3 +557,88 @@ def test_a_tap_on_play_makes_a_new_connection_to_the_speaker(app: Any, browser: 
     pg.wait_for_function("made.length === 3 && Player.playing")  # and the music goes on
     pg.wait_for_function("made[0].state === 'closed' && made[1].state === 'closed'")
     assert wrong == []
+
+
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.2 Mobile/15E148 Safari/604.1"  # fmt: skip
+# A connection that can lie as a phone's does: `lie` holds what it says of itself, and whether it answers at all.
+LIAR = """const Real = AudioContext; window.made = [];
+window.AudioContext = class extends Real {
+  constructor(...a) { super(...a); this.lie = {}; made.push(this); }
+  get state() { return this.lie.state ?? super.state; }
+  get currentTime() { return this.lie.at ?? super.currentTime; }
+  resume() { return this.lie.dead ? new Promise(() => {}) : super.resume(); }
+};
+let hides = false;
+Object.defineProperty(document, "hidden", { get: () => hides });
+window.leaves = on => { hides = on; document.dispatchEvent(new Event("visibilitychange")); };"""
+LIES = {
+    "it says running, and stands still": "c.lie = {state: 'running', at: c.currentTime, dead: true}",
+    "it stays interrupted, and never answers": "c.lie = {state: 'interrupted', at: c.currentTime, dead: true}",
+    "it is shut": "c.close()",
+}
+
+
+def on_an_iphone(app: Any, browser: Any) -> Any:
+    """The page plays, a second or more into the song."""
+    pg = browser.new_context(viewport=PHONES[0], user_agent=IPHONE).new_page()
+    pg.add_init_script(LIAR)
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").click()
+    pg.wait_for_function("Player.position() > 1 && Player.position() < 9")
+    return pg
+
+
+def test_the_music_goes_on_when_you_come_back_from_another_app(app: Any, browser: Any) -> None:
+    pg = on_an_iphone(app, browser)
+    pg.evaluate("leaves(true)")
+    pg.wait_for_function("made[0].state === 'suspended' && !Player.playing")  # the page lets go by itself
+    was = pg.evaluate("Player.position()")
+    pg.evaluate("leaves(false)")
+    pg.wait_for_function(f"Player.playing && Player.position() > {was + 0.3}")
+    assert pg.evaluate("Player.position()") - was < 5 and pg.evaluate("made.length") == 1
+    assert pg.locator("#again").is_hidden()
+
+
+@pytest.mark.parametrize("lie", LIES.values(), ids=LIES)
+def test_one_tap_anywhere_brings_the_sound_back(app: Any, browser: Any, lie: str) -> None:
+    pg = on_an_iphone(app, browser)
+    pg.evaluate("leaves(true)")
+    pg.wait_for_function("made[0].state === 'suspended'")
+    was = pg.evaluate("Player.position()")
+    pg.evaluate(f"(c => {{ {lie} }})(made[0])")
+    pg.evaluate("leaves(false)")
+    pg.get_by_role("button", name="Tap to go on playing").wait_for()
+    pg.locator("#thread").click(position={"x": 100, "y": 20})  # not on a key
+    pg.wait_for_function(f"made.length === 2 && Player.playing && Player.position() > {was + 0.3}")
+    assert pg.evaluate("Player.position()") - was < 5  # from the same place
+    pg.locator("#again").wait_for(state="hidden")
+
+    pg.evaluate("leaves(true)")  # and once more, by the Play key
+    pg.wait_for_function("made[1].state === 'suspended'")
+    pg.evaluate("made[1].lie = {state: 'interrupted', dead: true}; leaves(false)")
+    pg.get_by_role("button", name="Tap to go on playing").wait_for()
+    pg.get_by_role("button", name="Play", exact=True).click()
+    pg.wait_for_function("made.length === 3 && made[2].state === 'running' && Player.playing")
+    assert pg.evaluate("made.slice(0, 2).every(c => { c.lie = {}; return c.state === 'closed'; })")  # one at a time
+
+
+def test_a_clock_that_stands_still_is_no_sound(app: Any, browser: Any) -> None:
+    pg = on_an_iphone(app, browser)
+    pg.wait_for_function("made[0].currentTime > 4.2")  # it was well at first
+    pg.evaluate("made[0].lie = {state: 'running', at: made[0].currentTime, dead: true}")
+    pg.get_by_role("button", name="Tap to go on playing").click()
+    pg.wait_for_function("made.length === 2 && Player.playing && made[1].currentTime > 0.3")
+
+
+def test_a_sound_that_the_phone_cut_is_asked_for_again(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0], user_agent=IPHONE).new_page()
+    cut = list[str]()
+
+    def once(route: Any) -> None:
+        cut.append(route.request.url)
+        route.abort() if len(cut) == 1 else route.continue_()
+
+    pg.route("**/sound/*.flac*", once)
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    assert len(cut) > 1

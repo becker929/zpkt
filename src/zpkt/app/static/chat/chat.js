@@ -287,7 +287,7 @@
   $("in").oninput = box; $("send").onclick = submit;
   $("in").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
 
-  Player.changed = () => { if (Player.playing) S.listened = true; if (S.open) draw(S.open); };
+  Player.changed = () => { $("again").hidden = !Player.asks; document.body.classList.toggle("asks", Player.asks); if (Player.playing) S.listened = true; if (S.open) draw(S.open); };
   addEventListener("keydown", e => {   // with nothing typed: space plays, the arrows switch
     if (e.metaKey || e.ctrlKey || e.altKey || $("versions").open || e.target.closest("input,select") || (e.target.closest("button") && e.key === " ") || $("in").value) return;
     const t = S.open; if (!t || !t.live) return;

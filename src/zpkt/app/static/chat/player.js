@@ -7,38 +7,76 @@ const Player = (() => {
   const FADE = 0.008;
   let ctx = null, deck = null, on = null, playing = false, wanted = false, voices = new Map(), t0 = 0, rest = 0;
   const buffers = new Map(), shapes = new Map();   // url -> decoded sound; url -> how loud it is, 32 values a second
-  let changed = () => {}, cut = 0, stale = false, born = 0;   // cut: when the device paused the sound. stale: do not trust this connection
+  let changed = () => {};
 
-  // The connection to the speaker (AudioContext). A phone can cut its output, when headphones connect for example, and it
-  // still says "running" with its clock going on. Nothing tells the page. On December 29, 2026 an iPhone stayed silent until
-  // the page was opened anew. So a tap that starts the music makes a new connection, if the last one is some seconds old.
-  const OLD = 5000, SLOW = 4000;   // ms. Bluetooth takes a second or two to open, and that is not a fault
+  // The connection to the speaker (AudioContext). A phone cuts it for another app, a call or headphones, and says little
+  // of it: it can stand still and say "running", or never answer resume(). On December 29, 2026 an iPhone had sound again
+  // only when the page was opened anew. So here:
+  // - Only a clock that moves counts as sound, not what the phone says.
+  // - There is one connection at a time. A new one is made in a tap, after the old one is shut, as a new page would.
+  // - On an iPhone or iPad the page lets go of the speaker by itself when it is left, so nothing is torn off.
+  let cut = 0, stale = false, born = 0, turn = 0, asks = false;   // cut: since when the music waits to go on. asks: only a tap brings it back
+  const OLD = 5000, SLOW = 4000, AWAY = 600000;   // ms. Bluetooth takes a second or two to open, and that is not a fault
+  const TRIES = [0, 300, 700, 1500], LOOK = 300;
+  const phone = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+  const opens = c => { try { c.resume().catch(() => {}); } catch { /* it is shut */ } };
   function connect() {
-    const old = ctx;
-    if (navigator.audioSession) navigator.audioSession.type = "playback";
-    if (old) { old.onstatechange = null; if (playing) { rest = position(); playing = false; cut = Date.now(); } voices = new Map(); setTimeout(() => old.close().catch(() => {}), 500); }   // the new one is open by then
+    const s = navigator.audioSession; if (s) { s.type = "auto"; s.type = "playback"; }
     const c = ctx = new (window.AudioContext || window.webkitAudioContext)();
-    c.onstatechange = () => told(c); stale = false; born = Date.now();
+    c.onstatechange = () => told(c); stale = asks = false; born = Date.now();
     try { localStorage.setItem("zpkt.chat.rate", c.sampleRate); } catch { /* the next page guesses it */ }
+  }
+  function drop() {
+    if (playing) { rest = position(); playing = false; cut = Date.now(); }
+    const c = ctx; ctx = null; voices = new Map(); turn++;
+    if (c) { c.onstatechange = null; try { c.close().catch(() => {}); } catch { /* it is shut */ } }
   }
   // Only from a tap or a key press: a connection made without one stays shut.
   function wake(anew = false) {
-    if (!ctx || anew || stale || (!playing && !wanted && Date.now() - born > OLD)) connect();
-    const c = ctx; if (c.state === "running") return;
-    const from = c.currentTime; c.resume().catch(() => {});
-    setTimeout(() => { if (c === ctx && c.currentTime === from) { stale = true; if (playing) paused(); } }, SLOW);
+    if (ctx && (anew || stale || ctx.state === "closed" || (!playing && !wanted && Date.now() - born > OLD))) drop();
+    if (!ctx) connect();
+    asks = false;
+    const c = ctx, from = c.currentTime; if (c.state !== "running") opens(c);
+    setTimeout(() => { if (c !== ctx || c.currentTime !== from || document.hidden) return; const was = playing; drop(); if (was) asks = true; changed(); }, SLOW);
   }
-  // A phone pauses the sound for a call, a lock or another app, and its clock stands still then. The keys have to say so.
+  const soon = () => !!cut && !!deck && !document.hidden && Date.now() - cut < AWAY;   // you were not long away: the music goes on
+  async function moves(c) { const from = c.currentTime; await pause(LOOK); return c.state === "running" && c.currentTime > from; }
+  // The music goes on from where it was, if the phone gives the speaker back. Else the page asks for a tap.
+  async function goOn() {
+    const mine = ++turn, c = ctx, still = () => mine === turn && c === ctx && soon() && !playing;
+    for (const [n, ms] of (c && c.state !== "closed" ? TRIES : []).entries()) {
+      if (n === 2) { asks = true; changed(); }   // a tap helps now already, and the tries go on
+      await pause(ms); if (!still()) return;
+      if (c.state !== "running") opens(c);
+      if (await moves(c)) { if (still()) { begin(); changed(); } return; }
+    }
+    if (!still()) return;
+    drop(); asks = true; changed();
+  }
   function told(c) {
     if (c !== ctx) return;
-    if (c.state === "running") { if (soon()) begin(); return changed(); }
-    stale = true; if (playing) paused();
+    if (c.state === "running") { if (soon() && !playing) goOn(); return changed(); }
+    stale = true; if (playing) { paused(); goOn(); }
   }
   function paused() { rest = position(); hush(); playing = false; cut = Date.now(); changed(); }
-  const soon = () => cut && deck && !document.hidden && Date.now() - cut < 300000;   // the page is seen again, and you were not long away: the music goes on
-  function back() { if (!soon() || !ctx) return; if (ctx.state === "running") begin(); else ctx.resume().catch(() => {}); }
-  document.addEventListener("visibilitychange", back); addEventListener("pageshow", back);
+  function away() {
+    if (!document.hidden) return back();
+    if (!phone || !ctx) return;
+    if (playing) paused();
+    turn++; try { ctx.suspend().catch(() => {}); } catch { /* it is shut */ }
+  }
+  function back() { if (soon() && !playing) goOn(); }
+  document.addEventListener("visibilitychange", away); addEventListener("pageshow", back); addEventListener("focus", back);
   navigator.mediaDevices?.addEventListener?.("devicechange", () => { stale = true; });
+  let last = -1;   // a clock that stands still while the key says Stop
+  setInterval(() => {
+    const now = playing && !document.hidden ? ctx.currentTime : -1;
+    if (now >= 0 && now === last && Date.now() - born > SLOW) { stale = true; paused(); goOn(); }
+    last = now;
+  }, 1000);
+  // Any tap on the page does, when it asks for one. The keys of a card do it themselves.
+  document.addEventListener("click", e => { if (asks && !e.target.closest?.(".play,.key")) { wake(); if (deck) begin(); changed(); } }, true);
 
   // "No sound?": a new connection in this tap, three beeps on it, and what the phone says of it. The music goes on after.
   function check(tell) {
@@ -65,10 +103,17 @@ const Player = (() => {
     for (let i = 0; i < n; i++) { let m = 0; for (let j = Math.floor(i * step), e = Math.floor((i + 1) * step); j < e; j += 6) { const v = Math.abs(d[j]); if (v > m) m = v; } out[i] = m; }
     return out;
   }
+  // A phone that is put away cuts what is on its way. That is no fault of the sound: it is asked for again.
+  async function bring(url) {
+    for (let n = 1; ; n++) {
+      try { return await fetch(url); } catch (e) { if (n > 5) throw e; }
+      await pause(500 * n);
+    }
+  }
   function load(url) {
     if (!buffers.has(url)) {
       const got = (async () => {
-        const r = await fetch(url); if (!r.ok) throw new Error(`The sound didn't arrive (${r.status}).`);
+        const r = await bring(url); if (!r.ok) throw new Error(`The sound didn't arrive (${r.status}).`);
         const b = await unpack(await r.arrayBuffer());
         shapes.set(url, shape(b)); return b;
       })();
@@ -97,7 +142,7 @@ const Player = (() => {
     voices.set(f.url, { src, g });
   }
   function start(at, pos) {   // every file that is here, from the same place at the same moment
-    t0 = at - (pos - deck.loop[0]); playing = true; wanted = false; cut = 0;
+    t0 = at - (pos - deck.loop[0]); playing = true; wanted = asks = false; cut = 0;
     for (const f of files(deck)) if (here(f.url)) voice(f, at, pos);
   }
   // A new deck takes over without a stop. In its bars already: at once. Elsewhere: on the next beat, at its start.
@@ -119,7 +164,7 @@ const Player = (() => {
     const keep = new Set([...files(deck).map(f => f.url), ...(deck.hold || [])]);
     for (const url of [...buffers.keys()]) if (here(url) && !keep.has(url)) { buffers.delete(url); shapes.delete(url); }
   }
-  function begin() { if (!ready(on)) { wanted = true; return; } start(ctx.currentTime + 0.04, rest); }
+  function begin() { if (!ready(on)) { wanted = true; return; } if (!ctx) { cut = Date.now(); asks = true; wanted = false; return; } start(ctx.currentTime + 0.04, rest); }
   function arrived() {   // more files of this deck are here
     if (!deck) return;
     if (wanted && ready(on)) begin();
@@ -130,8 +175,10 @@ const Player = (() => {
     wake(); if (!deck) return;
     pick(key); if (!playing) begin(); changed();
   }
-  function go(key) {   // the same without a tap, when an answer arrives: only on a connection that is open or opens now
-    if (ctx && deck && ctx.state !== "closed") { pick(key); if (!playing) begin(); }
+  function go(key) {   // the same without a tap, when an answer arrives. It waits until you are back, or for a tap
+    if (!deck) return;
+    pick(key);
+    if (!playing) { if (ctx?.state === "running" && !document.hidden) begin(); else { cut = Date.now(); if (!document.hidden) goOn(); } }
     changed();
   }
   function pick(key) {
@@ -143,7 +190,7 @@ const Player = (() => {
     const t = ctx.currentTime;
     for (const [url, v] of voices) { v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(heard(url), t, FADE / 2); }
   }
-  function stop() { if (playing) { rest = position(); hush(); } playing = false; wanted = false; cut = 0; changed(); }
+  function stop() { if (playing) { rest = position(); hush(); } playing = wanted = asks = false; cut = 0; turn++; changed(); }
   function seek(pos) {
     const [a, b] = deck.loop; rest = Math.max(a, Math.min(b - 0.01, pos));
     if (playing) { hush(); start(ctx.currentTime + 0.01, rest); }
@@ -165,5 +212,5 @@ const Player = (() => {
   }
   return { wake, check, load, show, arrived, ready, play, go, stop, seek, loop, position, levels,
     long: url => here(url) ? buffers.get(url).duration : 0,
-    get playing() { return playing; }, get wanted() { return wanted; }, get on() { return on; }, get deck() { return deck; }, set changed(f) { changed = f; } };
+    get playing() { return playing; }, get wanted() { return wanted; }, get asks() { return asks; }, get on() { return on; }, get deck() { return deck; }, set changed(f) { changed = f; } };
 })();
