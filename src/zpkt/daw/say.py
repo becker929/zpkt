@@ -41,7 +41,9 @@ from zpkt.daw import edits, native, runs, substitute
 from zpkt.daw.model import MAIN_ID, Project, ProjectError, Track
 from zpkt.daw.words import BAR, Number, Said, Unclear, read
 
-Model = Callable[[str, dict[str, Any]], str]  # the prompt and the JSON schema of the answer; the answer
+# The prompt and the JSON schema of the answer; the answer. The third form's prompt is a list of messages, which the
+# server puts into the words of the model it holds.
+Model = Callable[[Any, dict[str, Any]], str]
 SHOWN_TEMPO = 120
 RETURNS = ("space", "echo")  # what the spec calls the first two returns
 TOP = 2.0  # a fader's top, as a gain: +6 dB
@@ -654,9 +656,12 @@ def alike(one: Any, other: Any) -> bool:
 
 def understood(project: Project, asked: str, model: Model, first: str) -> list[str]:
     """The edit lines a sentence stands for. They are tried on a copy of the project, which stays as it is. `first` is
-    the first form's opening sentence; without one the model is taken for the second form (zpkt.daw.say_daw)."""
-    from zpkt.daw import say_daw
+    the first form's opening sentence; without one the model is taken for the second form (zpkt.daw.say_daw), and with
+    the third form's own for that one (zpkt.daw.say_several)."""
+    from zpkt.daw import say_daw, say_several
 
+    if first == say_several.FIRST:
+        return _new_ones(project, say_several.or_nothing(say_several.understood(project, asked, model)))
     said = read(project, asked)
     if not said.tracks and not said.words & {"tempo", "bpm", "faster", "slower", "speed"}:
         names = [t["name"] for t in project.tracks if t["kind"] not in ("return", "main")]
@@ -667,7 +672,11 @@ def understood(project: Project, asked: str, model: Model, first: str) -> list[s
         meant = steps(project, said, model(prompt(project, said, first), schema(said)))
     else:
         meant = say_daw.steps(said, model(say_daw.prompt(project, said), say_daw.schema(said)), project.tempo)
-    made = lines(project, meant)
+    return _new_ones(project, lines(project, meant))
+
+
+def _new_ones(project: Project, made: list[str]) -> list[str]:
+    """The lines, if they change the song."""
     if any(";" in line for line in made):
         raise CannotYet("a track with ';' in its name cannot be edited this way")
     tried = substitute.edited(project, made, lambda _line: None)
@@ -676,11 +685,12 @@ def understood(project: Project, asked: str, model: Model, first: str) -> list[s
     return made
 
 
-TRIED = {  # orders that a model of either form was trained on, and the last one only for the second form
+TRIED = {  # orders that a model of any form was trained on. The first form has no muting, and only the third two places
     "lower the Hats by 3 dB": "Hats.volume=-9dB",
     "set the Clap to -7 dB": "Clap.volume=-7dB",
     "pan the Hats 30% left": "Hats.pan=-0.3",
     "mute the Clap": "Clap.on=false",
+    "mute the Hats in bars 9 to 16 and the Clap in bars 33 to 40": "Hats.on@ 0:on 32:off 64:on; Clap.on@ 0:on 128:off 160:on",
 }
 
 
@@ -698,9 +708,11 @@ def _two_tracks() -> Project:
 
 def form(rig: config.Rig, model: Model, name: str = "") -> str:
     """The opening sentence that the model at `edit_model_url` reads: `edit_model_prompt` for the first form, "" for the
-    second. Somebody else may load another model there at any time, and in the wrong form its answers mean nothing. So
-    each model is tried once on the orders above, in both forms, and what it reads is written down. A model that reads
-    neither is no model for `zpkt daw`, and that is said."""
+    second, `say_several.FIRST` for the third. Somebody else may load another model there at any time, and in the wrong
+    form its answers mean nothing. So each model is tried once on the orders above, in every form, and what it reads is
+    written down. A model that reads none is no model for `zpkt daw`, and that is said."""
+    from zpkt.daw import say_several
+
     if not rig.edit_model_url:
         return rig.edit_model_prompt  # a file of the rig's own, set beside its sentence
     name = name or whose(rig)
@@ -710,14 +722,14 @@ def form(rig: config.Rig, model: Model, name: str = "") -> str:
         name = f"{name} {stamp.st_size} {stamp.st_mtime_ns}"  # trained again under the same name
     with contextlib.suppress(OSError, ValueError):
         held = json.loads(file.read_text())
-    if name in held and held[name] in ("", rig.edit_model_prompt):
+    if name in held and held[name] in ("", rig.edit_model_prompt, say_several.FIRST):
         return held[name]
     song, right = _two_tracks(), dict[str, int]()
-    for first in dict.fromkeys((rig.edit_model_prompt, "")):
+    for first in dict.fromkeys((rig.edit_model_prompt, "", say_several.FIRST)):
         right[first] = 0
         for asked, line in TRIED.items():
             with contextlib.suppress(Unclear, CannotYet):
-                right[first] += understood(song, asked, model, first) == [line]
+                right[first] += understood(song, asked, model, first) == line.split("; ")
     best = max(right, key=lambda first: right[first])  # of two that are as good, the one that is set
     if right[best] < 2:
         raise ProjectError(f"the model there does not read what zpkt daw writes: {name.split(' ')[0]}")
@@ -753,7 +765,22 @@ def served(url: str, timeout: float = 60.0) -> Model:
     """The model that a `llama-server` on this machine holds open: no file is read, so it answers sooner."""
     door = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # it is on this machine, behind no proxy
 
-    def ask(text: str, form: dict[str, Any]) -> str:
+    def chat(said: list[dict[str, str]], form: dict[str, Any]) -> str:
+        """Several messages: the server knows how its model is told them, and how it is told not to think first."""
+        body = {"messages": said, "temperature": 0, "top_k": 1, "max_tokens": 1500, "cache_prompt": True,
+                "chat_template_kwargs": {"enable_thinking": False},
+                "response_format": {"type": "json_schema", "json_schema": {"name": "edits", "schema": form}}}  # fmt: skip
+        head = {"Content-Type": "application/json"}
+        try:
+            asked = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(), head)
+            with door.open(asked, timeout=timeout) as answer:
+                return str(json.loads(answer.read())["choices"][0]["message"]["content"]).strip()
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+            raise ProjectError(f"no answer from the edit model at {url}: {exc}") from None
+
+    def ask(text: Any, form: dict[str, Any]) -> str:
+        if not isinstance(text, str):
+            return chat(text, form)
         body = {"prompt": text, "json_schema": form, "temperature": 0, "top_k": 1, "n_predict": 256,
                 "cache_prompt": True, "stop": ["<|im_end|>"]}  # fmt: skip
         head = {"Content-Type": "application/json"}
@@ -777,7 +804,9 @@ def local(model: str, runner: str = "llama-completion", device: str = "", timeou
     if program is None:
         raise ProjectError(f"{runner} is not there: it comes with llama.cpp (brew install llama.cpp)")
 
-    def ask(text: str, form: dict[str, Any]) -> str:
+    def ask(text: Any, form: dict[str, Any]) -> str:
+        if not isinstance(text, str):
+            raise ProjectError("a model for several edits is asked through a llama-server: set edit_model_url")
         with tempfile.NamedTemporaryFile("w", suffix=".json") as held:
             json.dump(form, held)
             held.flush()
