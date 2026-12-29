@@ -19,6 +19,7 @@ struct Song {
 
 impl Song {
     fn new(name: &str, tracks: impl FnOnce(&Project, &Path) -> Vec<Value>) -> Song {
+        zpkt_host::use_program(env!("CARGO_BIN_EXE_zpkt").into(), Vec::new());
         let folder = Scratch::new(name).unwrap();
         let home = folder.0.to_string_lossy().into_owned();
         let rig = Rig::load(&|name| match name {
@@ -46,7 +47,7 @@ impl Song {
         };
         let made = command::render(&self.rig, &args, &Talk { out: say.clone(), err: say, events: false }, None);
         let said = said.lock().unwrap().clone();
-        let file = said.iter().find_map(|line| line.strip_prefix("Main").and_then(|line| line.split_once(": ")));
+        let file = said.iter().filter(|line| line.starts_with("Main")).find_map(|line| line.rsplit_once(": "));
         let sound = match made {
             Ok(_) => Ok(audio::read(Path::new(file.expect("a file").1), 0, usize::MAX).unwrap().0.swap_remove(0)),
             Err(why) => Err(why.0),
@@ -147,6 +148,13 @@ fn a_cut_clip_goes_on_as_it_would_have() {
 }
 
 #[test]
+fn a_clip_that_an_edit_moves_is_heard_there() {
+    let song = Song::new("moved", |project, folder| vec![slower(project, folder, 4, 0.0)]);
+    let found = heard(&song.render(&["--variant", "Voice: cut 0 4"]).0.unwrap());
+    assert!((found[0] - 2.25).abs() < 0.015 && found.len() == 8, "{found:?}");
+}
+
+#[test]
 fn without_stand_ins_it_still_says_what_is_missing() {
     let song = Song::new("without", |project, folder| vec![slower(project, folder, 4, 0.0)]);
     let why = song.render(&["--no-substitutes"]).0.unwrap_err();
@@ -208,4 +216,150 @@ fn a_saturator_plays_and_its_drive_moves() {
     let (before, after) = (level(&moves, 0.5, 1.9), level(&moves, 2.1, 3.5));
     assert!((before - 0.2 / 2f64.sqrt() / 2.0).abs() < 0.002, "{before}");
     assert!((after - still).abs() < 0.002, "{after}, not {still}");
+}
+
+fn notes(all: &[[f64; 4]], end: f64) -> Value {
+    json!([{
+        "kind": "midi", "name": "", "start": 0.0, "end": end, "loop_start": 0.0, "loop_end": end, "start_rel": 0.0,
+        "loop_on": true, "off": false, "notes": all,
+    }])
+}
+
+fn manual(name: &str, value: impl std::fmt::Display) -> String {
+    format!("<{name}><Manual Value='{value}'/></{name}>")
+}
+
+/// Simpler with a sample, as a set holds it.
+fn simpler(file: &str, mode: i64, more: &str) -> String {
+    format!(
+        "<OriginalSimpler>{on}<Player><MultiSampleMap><SampleParts><MultiSamplePart><RootKey Value='60'/>\
+         <SampleRef><FileRef><Path Value='{file}'/></FileRef></SampleRef><SampleStart Value='0'/>\
+         <SampleEnd Value='30000'/></MultiSamplePart></SampleParts></MultiSampleMap></Player>\
+         <Globals><PlaybackMode Value='{mode}'/></Globals><VolumeAndPan>{volume}<OneShotEnvelope>\
+         <SustainMode Value='0'/></OneShotEnvelope><Envelope>{decay}{sustain}{release}</Envelope></VolumeAndPan>{more}\
+         </OriginalSimpler>",
+        on = manual("On", "true"),
+        volume = manual("Volume", 0),
+        decay = manual("DecayTime", 1),
+        sustain = manual("SustainLevel", 1),
+        release = manual("ReleaseTime", 5),
+    )
+}
+
+fn pad(note: i64, devices: &str, pan: f64, send: f64, choke: i64) -> String {
+    format!(
+        "<DrumBranch><BranchInfo><ReceivingNote Value='{}'/><SendingNote Value='60'/><ChokeGroup Value='{choke}'/>\
+         </BranchInfo><DeviceChain><MidiToAudioDeviceChain><Devices>{devices}</Devices></MidiToAudioDeviceChain>\
+         </DeviceChain><MixerDevice>{}{}{}<SendInfos><AudioBranchSendInfo Id='0'>{}</AudioBranchSendInfo></SendInfos>\
+         </MixerDevice></DrumBranch>",
+        128 - note,
+        manual("Speaker", "true"),
+        manual("Volume", 1),
+        manual("Panorama", pan),
+        manual("Send", send),
+    )
+}
+
+fn rack(project: &Project, tag: &str, inside: &str) -> Value {
+    json!([{
+        "kind": "live", "tag": tag, "name": tag, "on": true, "index": 0, "role": "instrument", "print": "rack",
+        "automated": false, "xml": project.put(format!("<{tag}>{inside}</{tag}>").as_bytes()).unwrap(),
+    }])
+}
+
+#[test]
+fn a_drum_rack_has_places_chokes_effects_and_returns() {
+    let kit = |pads: &dyn Fn(&str) -> String, all: &[[f64; 4]]| {
+        let song = Song::new("kit", |project, folder| {
+            let clip = tone(folder, 300.0, 0.5);
+            let file = clip["file"].as_str().unwrap().to_owned();
+            let devices = rack(project, "DrumGroupDevice", &pads(&file));
+            vec![track(project, 1, "Kit", "midi", notes(all, 8.0), devices)]
+        });
+        let (sound, said) = song.render(&[]);
+        assert!(said.contains("Kit: Drum Rack"), "{said}");
+        sound.unwrap()
+    };
+    let hit = [36.0, 1.0, 0.25, 70.0];
+    // To the left end: 3 dB up on that side.
+    let left = kit(&|file| format!("<Branches>{}</Branches>", pad(36, &simpler(file, 1, ""), -1.0, 0.0, 0)), &[hit]);
+    assert!((level(&left, 0.55, 0.9) - 0.5).abs() < 0.03, "{}", level(&left, 0.55, 0.9)); // a plain one-shot is 0.89 of its file
+    // Classic: a note is as long as it is held, and another pad of its group ends it.
+    let two = |file: &str| {
+        let one = |note, choke| pad(note, &simpler(file, 0, ""), 0.0, 0.0, choke);
+        format!("<Branches>{}{}</Branches>", one(36, 1), one(38, 1))
+    };
+    let held = kit(&two, &[[36.0, 0.0, 1.0, 70.0], [38.0, 0.5, 0.125, 70.0]]);
+    assert!(level(&held, 0.05, 0.24) > 0.3 && level(&held, 0.33, 0.5) < 1e-6);
+    // A pad's own effect, and a return chain with one: the return alone is what the send lets through.
+    let with = |file: &str| {
+        let gate = "<Saturator><On><Manual Value='true'/></On><PostDrive><Manual Value='-6'/></PostDrive></Saturator>";
+        format!(
+            "<Branches>{}</Branches><ReturnBranches><ReturnBranch><DeviceChain><AudioToAudioDeviceChain><Devices>{gate}\
+             </Devices></AudioToAudioDeviceChain></DeviceChain><MixerDevice>{}</MixerDevice></ReturnBranch>\
+             </ReturnBranches>",
+            pad(36, &simpler(file, 1, ""), 0.0, 0.1, 0),
+            manual("Volume", 1),
+        )
+    };
+    let both = kit(&with, &[hit]);
+    let plain = kit(
+        &|file| format!("<Branches>{}</Branches>", pad(36, &simpler(file, 0, ""), 0.0, 0.0, 0)),
+        &[[36.0, 1.0, 1.0, 70.0]],
+    );
+    let more = level(&both, 0.55, 0.9) / level(&plain, 0.55, 0.9);
+    assert!((more - 1.05).abs() < 0.005, "{more}");
+}
+
+#[test]
+fn a_rack_of_effects_sums_its_chains() {
+    let song = Song::new("chains", |project, folder| {
+        let chain = |devices: &str, volume: f64| {
+            format!(
+                "<AudioEffectBranch><DeviceChain><AudioToAudioDeviceChain><Devices>{devices}</Devices>\
+                 </AudioToAudioDeviceChain></DeviceChain><MixerDevice>{}{}{}</MixerDevice></AudioEffectBranch>",
+                manual("Speaker", "true"),
+                manual("Volume", volume),
+                manual("Panorama", 0),
+            )
+        };
+        let gate = "<Gate><On><Manual Value='true'/></On><Threshold><Manual Value='0.9'/></Threshold><Gain><Manual \
+                    Value='-90'/></Gain></Gate>";
+        let inside = format!("<Branches>{}{}{}</Branches>", chain("", 1.0), chain("", 0.5), chain(gate, 1.0));
+        let devices = rack(project, "AudioEffectGroupDevice", &inside);
+        vec![track(project, 1, "Perc", "audio", json!([tone(folder, 300.0, 0.2)]), devices)]
+    });
+    let (sound, said) = song.render(&[]);
+    let got = level(&sound.unwrap(), 0.5, 3.0);
+    assert!((got - 0.3 / 2f64.sqrt()).abs() < 1e-4, "{got}"); // whole, half, and nothing
+    assert!(said.contains("Perc: Audio Effect Rack"), "{said}");
+}
+
+#[test]
+fn a_wavetable_plays_a_chord_through_a_reverb() {
+    let song = Song::new("chord", |project, _| {
+        let xml: String = [
+            ("Voice_Oscillator1_On", "true"),
+            ("Voice_Oscillator1_Wavetables_WavePosition", "0.666"),
+            ("Voice_Modulators_AmpEnvelope_Sustain", "0.7"),
+            ("Voice_Unison_Mode", "1"),
+            ("Voice_Unison_VoiceCount", "8"),
+            ("Volume", "0.2"),
+            ("MonoPoly", "1"),
+        ]
+        .iter()
+        .map(|(name, value)| manual(name, value))
+        .collect();
+        let mut devices = rack(project, "InstrumentVector", &xml);
+        let set = [("DecayTime", "1200"), ("MixDirect", "0.3"), ("SpinOn", "true")];
+        devices.as_array_mut().unwrap().push(device(project, 1, "Reverb", &set));
+        let chord = [[50.0, 0.0, 2.0, 104.0], [57.0, 0.0, 2.0, 104.0], [62.0, 0.0, 2.0, 104.0]];
+        vec![track(project, 1, "Chord", "midi", notes(&chord, 8.0), devices)]
+    });
+    let (sound, said) = song.render(&[]);
+    let sound = sound.unwrap();
+    assert!(said.contains("Chord: Wavetable, Reverb"), "{said}");
+    let (chord, tail, end) = (level(&sound, 0.1, 0.9), level(&sound, 1.3, 1.6), level(&sound, 3.2, 3.9));
+    assert!(chord > 0.03 && chord < 0.3, "{chord}");
+    assert!(tail < chord * 0.3 && tail > 1e-4 && end < tail * 0.1, "{chord} {tail} {end}");
 }

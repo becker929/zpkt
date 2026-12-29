@@ -85,7 +85,7 @@ impl Device {
                 near_moving(dev, moves, sound, key, clock, at)
             }
             Some((dev, moves)) => run_moving(dev, moves, sound, key, clock, at),
-            None => Ok(self.native.run(sound, key, clock.rate, &mut Memory::default(), true)),
+            None => Ok(self.native.run(sound, key, clock.rate, &mut Memory::from(clock.song_frame()), true)),
         };
         let frames = sound[0].len();
         let Some(switch) = self.switch.as_deref().filter(|switch| !switch.is_empty()) else {
@@ -300,7 +300,7 @@ fn near_moving(
         }
     }
     let mut dev = dev.clone();
-    let mut memory = Memory::default();
+    let mut memory = Memory::from(clock.song_frame());
     let mut out: Stereo = Stereo::default();
     let (mut start, mut set, mut last) = (0, None::<Near>, Vec::new());
     while start < frames {

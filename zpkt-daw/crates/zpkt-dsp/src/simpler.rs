@@ -9,7 +9,7 @@ const VELOCITY_ZERO: f64 = 70.0; // the velocity that plays at the Volume as set
 const KERNEL: [f64; 5] = [-0.0120397640, 0.0613491851, 0.8910009191, 0.0613491851, -0.0120397640];
 const SNAP_SWING: f64 = 0.005; // a crossing counts when the sample is this far from zero on both sides of it
 const SNAP_REACH: usize = 3;
-const CUT_S: f64 = 0.001; // the fade of a hit that the same pad's next hit cuts
+pub(crate) const CUT_S: f64 = 0.001; // the fade of a hit that the same pad's next hit cuts
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Simpler {
@@ -75,13 +75,18 @@ impl Simpler {
     }
 }
 
+/// What a velocity adds to the Volume as it is set, at so much of "Vel > Vol".
+pub(crate) fn velocity_db(share: f64, velocity: f64) -> f64 {
+    share * VELOCITY_DB * (velocity.round_ties_even() - VELOCITY_ZERO)
+}
+
 /// The first whole sample at or after a time.
-fn whole(at: f64) -> i64 {
+pub(crate) fn whole(at: f64) -> i64 {
     (at - 1e-6).ceil() as i64
 }
 
 /// `np.convolve(side, KERNEL, "same")`: as long as the longer of the two.
-fn through_kernel(side: &[f64]) -> Vec<f64> {
+pub(crate) fn through_kernel(side: &[f64]) -> Vec<f64> {
     if side.is_empty() {
         return Vec::new();
     }
@@ -92,7 +97,7 @@ fn through_kernel(side: &[f64]) -> Vec<f64> {
 }
 
 /// The sample between its samples: Lagrange through the six around `at`.
-fn between(sample: &[f64], at: f64) -> f64 {
+pub(crate) fn between(sample: &[f64], at: f64) -> f64 {
     let base = at.floor();
     let frac = at - base;
     let mut out = 0.0;
@@ -105,7 +110,7 @@ fn between(sample: &[f64], at: f64) -> f64 {
 }
 
 /// Where a sample with Snap on ends: the last crossing of zero at or before `end` with a real swing.
-fn snapped(left: &[f64], end: usize) -> usize {
+pub(crate) fn snapped(left: &[f64], end: usize) -> usize {
     let last = end.min(left.len().saturating_sub(1));
     let low = |part: &[f64]| part.iter().copied().fold(f64::INFINITY, f64::min);
     let high = |part: &[f64]| part.iter().copied().fold(f64::NEG_INFINITY, f64::max);

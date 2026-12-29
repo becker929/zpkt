@@ -254,6 +254,9 @@ impl Hosted for Native {
         let key = self.key.as_ref().map(|key| wide(&seen(key, 0, play.frames)));
         let clock = envelope::Clock { rate: f64::from(self.rate), tempo: play.tempo, start_beat: play.start_beat };
         let made = self.settings.run(self.xml.as_deref(), wide(&fed), key, clock)?;
+        if zpkt_dsp::near::stopped() {
+            return no("stopped");
+        }
         Ok(seen(&narrow(&made), 0, play.frames))
     }
 

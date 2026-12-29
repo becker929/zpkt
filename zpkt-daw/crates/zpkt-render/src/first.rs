@@ -794,13 +794,15 @@ impl Build<'_> {
             };
             if let Some(native) = fx.as_any().downcast_mut::<Native>().filter(still) {
                 let (settings, rate) = (native.settings.native.clone(), native.rate);
+                let (tempo, start_beat) = (self.of.render.tempo, self.of.beat);
+                let clock = zpkt_dsp::envelope::Clock { rate: f64::from(rate), tempo, start_beat };
                 fx = Box::new(Onward {
                     name: fx.name().to_owned(),
                     settings,
                     rate,
                     late: late.max(AHEAD),
                     key: None,
-                    memory: Memory::default(),
+                    memory: Memory::from(clock.song_frame()),
                     heard: 0,
                     at: 0,
                     made: Grown::default(),
@@ -846,6 +848,8 @@ impl Build<'_> {
     fn pads(&mut self, pads: &mut [Pad], late: usize, job: &Job) -> Result<usize> {
         let mut latest = late;
         for pad in pads {
+            // A return chain comes after the pads that it hears.
+            let late = if pad.returns { latest } else { late };
             let after = match &mut pad.rack {
                 Some(rack) => self.pads(rack, late, job)?,
                 None => late,

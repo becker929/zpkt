@@ -55,6 +55,12 @@ impl Dev {
         self.text(path).map_or(Some(default), |text| text.trim().parse().ok())
     }
 
+    /// Does it listen to another track?
+    pub(crate) fn keyed(&self) -> bool {
+        let target = self.text("SideChain/RoutedInput/Routable/Target");
+        self.on("SideChain/OnOff") && target.is_some_and(|target| target != "AudioIn/None")
+    }
+
     fn bands(&self, side: &str) -> Option<Vec<Band>> {
         let mut out = Vec::new();
         for number in 0..8 {

@@ -64,7 +64,10 @@ impl Prover {
         }
         self.house.cool();
         if let Some(thread) = now.thread.take() {
+            // What it still makes itself is thrown away.
+            zpkt_dsp::near::stop(true);
             let _ = thread.join();
+            zpkt_dsp::near::stop(false);
         }
         *lock(&self.render) = None;
     }
