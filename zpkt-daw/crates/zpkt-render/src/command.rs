@@ -28,6 +28,9 @@ use crate::{Render, lacks};
 pub struct Talk {
     pub out: Say,
     pub err: Say,
+    /// A program reads it, and not a person (`ZPKT_DAW_EVENTS=on`): the edited place, and what only Live has, are said
+    /// as lines of JSON among the errors, also with `--json`.
+    pub events: bool,
 }
 
 impl Talk {
@@ -41,8 +44,13 @@ impl Talk {
         let err = |line: &str| {
             let _ = writeln!(std::io::stderr(), "{line}");
         };
-        Talk { out: Arc::new(out), err: Arc::new(err) }
+        Talk { out: Arc::new(out), err: Arc::new(err), events: said(&|name| std::env::var(name).ok()) }
     }
+}
+
+/// Does a program read what is said (`Talk::events`)?
+pub fn said(env: &dyn Fn(&str) -> Option<String>) -> bool {
+    env("ZPKT_DAW_EVENTS").is_some_and(|said| said == "on")
 }
 
 /// What a render was asked for, and of which song.
@@ -196,7 +204,7 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
         log(&format!("hosted, though no check has compared them with Live yet: {}", unchecked.join(", ")));
     }
     reached("to begin its record");
-    let done = made(rig, args, &asked, &run, &log, keeper);
+    let done = made(rig, args, &asked, &run, &log, talk, keeper);
     match done {
         Ok(answer) => {
             run.done();
@@ -208,6 +216,9 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
         Err(why) => {
             let kind = if let Stopped::NeedsLive(missing) = &why {
                 run.result([("missing", lacks::as_json(missing))]);
+                if talk.events {
+                    (talk.err)(&json!({"missing": lacks::as_json(missing)}).to_string());
+                }
                 "NeedsLive"
             } else {
                 "ProjectError"
@@ -228,6 +239,7 @@ fn made(
     asked: &Arc<Asked>,
     run: &Arc<Run>,
     log: &Say,
+    talk: &Talk,
     keeper: Option<&Arc<Keeper>>,
 ) -> std::result::Result<Value, Stopped> {
     if let Some(keeper) = keeper {
@@ -246,7 +258,7 @@ fn made(
     if let Some(keeper) = keeper
         && asked.wanted.len() <= 1
         && !asked.pre
-        && !args.yes("as_json")
+        && (talk.events || !args.yes("as_json"))
     {
         let mut state = match asked.wanted.first() {
             Some((_, lines)) => render.fork(asked.varied(lines)?),
@@ -256,6 +268,10 @@ fn made(
         let waited = keeper.got_ready();
         let names: Vec<&str> = asked.targets.iter().map(String::as_str).collect();
         let mut tell = |heard: &first::Heard| {
+            if talk.events {
+                let place = json!({"file": heard.file, "name": heard.name, "begin": heard.begin, "end": heard.end});
+                (talk.err)(&json!({ "heard": place }).to_string());
+            }
             log(&format!(
                 "first, beats {} to {} of {}: {} (in {:.2} s, its first piece in {:.2} s, after {waited:.2} s to get \
                  ready)",
@@ -271,6 +287,7 @@ fn made(
             at: args.number("hear"),
             play: args.yes("play"),
             saved: Some(Arc::new(asked.project.clone())),
+            apart: talk.events, // it may show the player of an earlier edit for a long time
             tell: Some(&mut tell),
             ..Ask::default()
         };
