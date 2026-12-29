@@ -1,15 +1,17 @@
 """`zpkt daw keep`: a process that stays between renders, with the plug-ins open.
 
-    zpkt daw keep                              # in a terminal of its own; ctrl-C ends it
-    zpkt daw render song_HW003_drums ...       # as always: it is rendered there, and its lines are printed here
+    zpkt daw render song_HW003_drums ...       # starts it, unseen; the render runs there, its lines are printed here
     zpkt daw keep --check                      # is what each plug-in holds of its song right?
+    zpkt daw keep --stop                       # end it now: it ends by itself after 20 minutes without a render
+    zpkt daw keep                              # in a terminal instead, to see what it does; ctrl-C ends it
 
 Without it, each `zpkt daw render` starts Python, opens every plug-in it needs, warms them and renders whole songs
 through them. With it, all of that is there already: each plug-in is kept open and renders only what an edit changed
 (zpkt.daw.kept). Everything else is the same: the same jobs, the same cache, the same files.
 
-`zpkt daw render` looks for it by itself and renders on its own when there is none, when it runs other code than the
-one asking (after a pull: start it again), when the render may go to Live, or when it is asked to (`--on-its-own`).
+`zpkt daw render` looks for it by itself and starts one where there is none (`start`), or in the place of one that runs
+other code (after a pull). It renders on its own when it is asked to (`--on-its-own`, or `ZPKT_DAW_KEEP=off` for every
+render), when the render may go to Live, and when somebody has one of other code open in a terminal.
 
 A process that stays anyway, such as the app, keeps its plug-ins itself (`at_home`).
 
@@ -23,27 +25,36 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import fcntl
+import gc
 import hashlib
 import io
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import drumrack, host, kept, render, runs, workers
+from zpkt.daw import drumrack, host, kept, memory, render, runs, workers
 from zpkt.daw.jobs import Job, OursJob
 from zpkt.daw.model import Device, Move
 
-SEATS = 40  # so many plug-ins are kept open at most; the one not used for the longest is closed first
-SHARE = 0.25  # nor do the songs they hold take more of the machine's memory than this
+SEATS = 64  # so many plug-ins are kept open at most; the one not used for the longest is closed first
+MARKS = 1000  # nor do they leave more marks in a song than this, all together: each is a process
+SPARE = 1 / 16  # so much of the machine's memory is left unused
+SEAT_B = 60 << 20  # a plug-in that is open, before it holds anything of a song
+MARK_B = 8 << 20  # a mark: what the plug-in changes of its memory until the next one, 2 to 25 MB
+LEAST = 3  # marks that each plug-in may leave all the same
+PACE = 130.0  # times real time: a plug-in that nobody has timed yet
 KINDS = ("vst2", "vst3")
 _later: list[Callable[[], object]] | None = None  # in `serve`: what nobody has to wait for
 IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so long
@@ -144,10 +155,6 @@ def _plugins(devices: Sequence[Device]) -> Iterator[Device]:
             yield device
 
 
-def _count(devices: Sequence[Device]) -> int:
-    return sum(1 for _ in _plugins(devices))
-
-
 def _lent(chain: Sequence[host.Hosted]) -> Iterator[Lent]:
     """The kept plug-ins of a chain that is open."""
     for fx in chain:
@@ -167,6 +174,8 @@ class House:
         self._asked: dict[str, set[str]] = {}  # each plug-in, and the settings it has been asked for with
         self._spares: dict[str, kept.KeptPlugin] = {}  # one with no settings yet, for a plug-in that gets new ones
         self._like: dict[str, tuple[Device, int]] = {}
+        self._most: dict[str, int] = {}  # how many marks each plug-in of the song may leave (`plan`)
+        self.left_out = 0  # plug-ins that `warm` has not opened, for want of memory
         self.place = ""  # the chain that is being opened, by its devices
         self._warming: list[Lent] = []
 
@@ -197,6 +206,7 @@ class House:
             else:
                 del self._free[fx]
             self._out[fx] = (settings, self.place)
+            fx.most = self._most.get(kept.known_as(device)) or self.marks()
             return Lent(self, fx, device.get("moves") or ())
 
     def exacting(self, jobs: Mapping[str, Job]) -> set[str]:
@@ -211,6 +221,55 @@ class House:
                 found |= {fp, *job["deps"]}
         return found
 
+    def marks(self) -> int:
+        """How many marks each plug-in may leave: a user may have only so many processes, and others need some too."""
+        return max(LEAST, min(MARKS, os.sysconf("SC_CHILD_MAX") // 3) // (len(self._free) + len(self._out)))
+
+    def _settings(self) -> list[str]:
+        return [*(what for what, _place, _at in self._free.values()), *(what for what, _place in self._out.values())]
+
+    def _to_open(self, devices: Iterable[Device]) -> list[str]:
+        """Those of these plug-ins that are not open."""
+        there = Counter(what.rsplit(" ", 1)[0] for what in self._settings())
+        names = [kept.known_as(device) for device in devices]
+        return list((Counter(names) - there).elements())
+
+    def _paces(self, names: Sequence[str]) -> list[float]:
+        """How many times faster than the song each of these plays, as far as anybody has timed it."""
+        known = kept.noted(self.book)
+        kinds: dict[str, float] = {
+            name.rsplit(" ", 1)[0]: what["pace"] for name, what in known.items() if what.get("pace")
+        }
+        return [known.get(name, {}).get("pace") or kinds.get(name.rsplit(" ", 1)[0]) or PACE for name in names]
+
+    def plan(self, jobs: Mapping[str, Job], frames: int) -> None:
+        """How many marks may each plug-in of this render leave? Half of the memory that nobody uses, less what they
+        need anyway, is for marks: while a song is played again its old marks are still there. A slow plug-in gets more
+        of them: with n marks an edit waits for 1/n of what it takes to play the song, and the least all together comes
+        of n that goes by the root of that."""
+        chains = {job.get("slot", fp): job["devices"] for fp, job in jobs.items() if job["kind"] == "ours"}
+        devices = [device for chain in chains.values() if keepable(chain) for device in _plugins(chain)]
+        with self._lock:
+            new = self._to_open(devices)
+        if not new:
+            return
+        room = memory.unused() - SPARE * memory.total() - len(new) * (SEAT_B + 16 * frames)
+        marks = min(MARKS, os.sysconf("SC_CHILD_MAX") // 3, max(0, int(room / 2 / MARK_B)))
+        slow = [pace**-0.5 for pace in self._paces(new)]
+        self._most |= {name: max(LEAST, int(marks * by / sum(slow))) for name, by in zip(new, slow, strict=True)}
+
+    def ease(self) -> int:
+        """Is memory short although nothing is played? Then every second mark goes. Answers how many are left."""
+        left = 0
+        for _ in range(3):
+            with self._lock:
+                resting = [] if self._out else [fx for fx in self._free if fx.holds]
+            if not resting or memory.unused(0.0) > SPARE * memory.total() / 2:
+                break
+            with contextlib.suppress(host.HostError):
+                left = sum(fx.thin(LEAST) for fx in resting)
+        return left
+
     def _stock(self) -> None:
         """Have a spare of each plug-in that has been asked for with more than one setting: a knob turned in Live is
         a new one each time. Only while nothing is rendered."""
@@ -219,14 +278,13 @@ class House:
                 self._spares[plug] = kept.KeptPlugin(self._like[plug][0], None, self._like[plug][1], self.cores)
 
     def _make_room(self) -> None:
-        room = SHARE * os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-        while self._free and (
-            len(self._free) + len(self._out) + len(self._spares) >= self.seats
-            or sum(fx.holds for fx in [*self._free, *self._out]) > room
-        ):
+        """For one more: close those that nothing has asked for the longest."""
+        short = memory.unused() < SPARE * memory.total()
+        while self._free and (short or len(self._free) + len(self._out) + len(self._spares) >= self.seats):
             oldest = min(self._free, key=lambda fx: self._free[fx][2])
             del self._free[oldest]
             oldest.close()
+            short = False  # one for one: what it held is not back at once
 
     def back(self, fx: kept.KeptPlugin) -> None:
         with self._lock:
@@ -296,15 +354,28 @@ class House:
 
     def warm(self, made: render.Render, enough: threading.Event) -> int:
         """Have the plug-ins of every chain of this song open, and holding the song: then the first edit of a track is
-        as quick as the next one. The song's sound is in the cache. Answers how many chains it played."""
+        as quick as the next one. The song's sound is in the cache. Those that take longest come first, since memory may
+        not be enough for all. Answers how many chains it played."""
         slots = {job.get("slot", fp): job for fp, job in made.jobs.items() if job["kind"] == "ours"}
         jobs = [job for job in slots.values() if not render.arithmetic(job) and keepable(job["devices"])]
-        chains = []
-        for job in jobs:
+        self.plan(made.jobs, made.frames)
+        took = {
+            job["fp"]: sum(1 / pace for pace in self._paces([kept.known_as(d) for d in _plugins(job["devices"])]))
+            for job in jobs
+        }
+        chains, self.left_out = [], 0
+        left = memory.unused() - SPARE * memory.total()
+        for job in sorted(jobs, key=lambda job: -took[job["fp"]]):
             with self._lock:
                 room = self.seats - len(self._free) - len(self._out) - len(self._spares)
-            if enough.is_set() or _count(job["devices"]) > room or not all(made.have(fp) for fp in job["deps"]):
+                new = len(self._to_open(_plugins(job["devices"])))
+            if enough.is_set() or not all(made.have(fp) for fp in job["deps"]):
                 continue
+            takes = new * (SEAT_B + 16 * made.frames)
+            if new and (new > room or takes > left):
+                self.left_out += new
+                continue
+            left -= takes
             with contextlib.suppress(host.HostError):
                 chains.append((job, self.open_chain(job["devices"], made.project.dir / "blobs", made.rate)))
 
@@ -399,8 +470,9 @@ class Crew:
         self._others = self._others or workers.Crew(self.size)
         return self._others
 
-    def know(self, jobs: Mapping[str, Job]) -> None:
+    def know(self, jobs: Mapping[str, Job], frames: int) -> None:
         self._exacting = self.house.exacting(jobs)
+        self.house.plan(jobs, frames)
 
     def expect(self, name: str, devices: Sequence[Device], blobs: str | Path, rate: int) -> None:
         if not keepable(devices):
@@ -459,8 +531,8 @@ class Prover:
     def make_way(self) -> None:
         """A render is asked for: stop proving the one before. What it made stays marked as only close."""
         self._enough.set()
-        if self._render is not None:
-            self._render.halt()
+        if (current := self._render) is not None:  # it may end just now
+            current.halt()
         if _house is not None:
             _house.cool()
         if self._thread is not None:
@@ -509,7 +581,13 @@ class Prover:
                 if not enough.is_set():
                     last()
                     told_so = f"{count} chains just now, {once_more} once more in one piece"
-                    say(f"warm: every plug-in has heard the song ({told_so})")
+                    closed = _house.left_out
+                    who = f"all plug-ins but {closed}, for want of memory, have" if closed else "every plug-in has"
+                    say(f"warm: {who} heard the song ({told_so})")
+                self._render = None
+                del exact
+                gc.collect()  # a render refers to itself, and holds sound until somebody looks for such circles
+                _house.ease()
 
         self._start(work)
 
@@ -608,8 +686,11 @@ class _Wire(io.TextIOBase):
         return len(text)
 
 
-def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str], None]) -> None:
-    """Take renders until ctrl-C: `command` is run with each one's arguments, one at a time."""
+def serve(
+    command: Callable[[list[str]], None], cores: int, say: Callable[[str], None], idle_s: float | None = None
+) -> None:
+    """Take renders until ctrl-C: `command` is run with each one's arguments, one at a time. With `idle_s` it was
+    started for a render that waits already (`start`), and ends once nobody has asked for one for so long."""
     global _later, _house, _say
     address = _address()
     if _call({"code": "?"}, address) is not None:
@@ -630,15 +711,31 @@ def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str],
     after = ThreadPoolExecutor(1, thread_name_prefix="daw-later")
     say(f"keeping plug-ins open for zpkt daw render, {cores} cores; ctrl-C ends it")
     try:
-        _again(command)
-        os.chdir(home)
+        if idle_s is None:
+            _again(command)
+            os.chdir(home)
+        door.settimeout(min(5.0, idle_s or 5.0))
+        since = time.monotonic()
         while True:
-            line, _who = door.accept()
+            try:
+                line, _who = door.accept()
+            except TimeoutError:
+                house.ease()
+                if idle_s is not None and time.monotonic() - since > idle_s:
+                    break
+                continue
             with line, line.makefile() as said:
                 try:
+                    line.settimeout(None)
                     asked = json.loads(said.readline() or "{}")
+                    if asked.get("end") and (asked["end"] == "now" or idle_s is not None):
+                        line.sendall((json.dumps({"exit": 0}) + "\n").encode())
+                        break
                     if asked.get("code") != mine:
                         line.sendall((json.dumps({"other": mine}) + "\n").encode())
+                        continue
+                    if asked.get("is"):
+                        line.sendall((json.dumps({"exit": 0}) + "\n").encode())
                         continue
                     began = time.perf_counter()
                     os.chdir(asked["cwd"])
@@ -654,6 +751,7 @@ def serve(command: Callable[[list[str]], None], cores: int, say: Callable[[str],
                 except OSError:
                     continue  # who asked has gone
                 finally:
+                    since = time.monotonic()
                     os.chdir(home)
     except KeyboardInterrupt:
         say("closing the plug-ins")
@@ -685,7 +783,9 @@ def _again(command: Callable[[list[str]], None]) -> None:
         os.chdir(asked["cwd"])
     say(f"warming up with the last render: {' '.join(argv)}")
     with open(os.devnull, "w") as nowhere, contextlib.redirect_stdout(nowhere), contextlib.redirect_stderr(nowhere):
-        _run(command, argv)
+        failed = _run(command, argv)
+    if failed:
+        say("warm: with nothing, since the last render cannot be made again")
 
 
 def _run(command: Callable[[list[str]], None], argv: list[str]) -> int:
@@ -737,3 +837,40 @@ def ask(argv: Sequence[str]) -> int | None:
         return int(word["exit"])
     print("zpkt daw keep ended in the middle of the render", file=sys.stderr)
     return 1
+
+
+def end() -> bool:
+    """End the one that runs, also where somebody has it in a terminal. Answers whether there was one."""
+    return _call({"end": "now"}, _address()) is not None
+
+
+def start() -> None:
+    """Have a process that keeps the plug-ins, unless one runs this code already or `ZPKT_DAW_KEEP` is off. One that was
+    started here and runs other code ends. It is nobody's child, and it says what it does in `keep.log`."""
+    if workers.hired is not None or os.environ.get("ZPKT_DAW_KEEP", "").lower() in ("off", "0", "no", "false"):
+        return
+    home = runs.home()
+    home.mkdir(parents=True, exist_ok=True)
+    with open(home / "keep.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # of two renders at once, one starts it
+        found = _call({"code": code(), "argv": ["?"], "is": True}, _address())
+        if found is not None and "other" not in found:
+            return
+        if found is not None:
+            if "exit" not in (_call({"end": "for a newer one"}, _address()) or {}):
+                return  # in somebody's terminal, or older than this: `ask` says so
+            until = time.monotonic() + 10
+            while Path(_address()).exists() and time.monotonic() < until:
+                time.sleep(0.05)
+        with open(home / "keep.log", "w") as log:
+            made = subprocess.Popen(
+                [sys.executable, "-m", "zpkt.cli", "daw", "keep", "--idle", str(IDLE_S / 60)], cwd=home,
+                stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+            )  # fmt: skip
+        until = time.monotonic() + 20
+        while made.poll() is None and time.monotonic() < until:
+            if _call({"code": code(), "argv": ["?"], "is": True}, _address()) is not None:
+                minutes = f"{IDLE_S / 60:.0f} minutes"
+                print(f"the plug-ins stay open now, until nothing was rendered for {minutes}", file=sys.stderr)
+                return
+            time.sleep(0.05)

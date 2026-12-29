@@ -55,6 +55,7 @@ song in one piece and opens the plug-in again.
 
 from __future__ import annotations
 
+import _posixshmem
 import contextlib
 import json
 import mmap
@@ -271,17 +272,28 @@ def _span(
     fx.span(fed, out[:, pad:], begin - pad, end - pad, rows[0], song.tempo, song.start_beat, rows[1], first)
 
 
-def _pass_on(made: np.ndarray, out: np.ndarray, first: int, last: int, delay: int) -> None:
-    """Frames `first` to `last` of a plug-in's raw output, as the next device gets them, into `out`: Live's silence
-    in it (`host.live_silence`, which looks two blocks back) and its delay taken out."""
+def _listen_for_quiet(made: np.ndarray, quiet: np.ndarray, first: int, last: int) -> None:
+    """Which blocks of these frames of a plug-in's raw output are quiet?"""
     size = host.SILENCE_BLOCK
-    begin, end = first // size * size, min((-(-last // size) + 2) * size, made.shape[1])
-    back = max(0, begin - 2 * size)
-    piece = host.live_silence(made[:, back:end])[:, begin - back :]
-    ahead = max(0, delay - begin)
-    at = begin + ahead - delay
-    piece = piece[:, ahead : ahead + max(0, out.shape[1] - at)]
-    out[:, at : at + piece.shape[1]] = piece
+    a, b = first // size, min(-(-last // size), len(quiet))
+    if a < b:
+        piece = made[:, a * size : b * size]
+        peaks = np.maximum.reduceat(np.abs(piece).max(axis=0), np.arange(0, piece.shape[1], size))
+        quiet[a:b] = peaks < host.SILENCE_PEAK
+
+
+def _pass_on(made: np.ndarray, quiet: np.ndarray, first: int, last: int, delay: int) -> np.ndarray:
+    """A plug-in's raw output as the next device gets it: Live's silence in it (`host.live_silence`), its delay taken
+    out. Only frames `first` to `last` are new, and `quiet` knows of each block of the others that it is quiet."""
+    size = host.SILENCE_BLOCK
+    _listen_for_quiet(made, quiet, first, last)
+    before = np.concatenate([[True, True], quiet])
+    silent = quiet & before[1:-1] & before[:-2]
+    out = np.array(made[:, delay:])
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], silent.astype(np.int8), [0]])))
+    for begin, end in edges.reshape(-1, 2) * size - delay:
+        out[:, max(0, begin) : max(0, end)] = 0
+    return out
 
 
 def _stereo_in(block: SharedMemory, frames: int) -> np.ndarray:
@@ -310,8 +322,8 @@ class Song:
         size = 2 * self.total * 4
         self.blocks = [SharedMemory(create=True, size=size) for _ in range(2)]  # its client sees these two
         self.input, self.old = (_stereo_in(b, self.total) for b in self.blocks)
-        self.new = _shared((2, 2, self.total), np.float32)  # stretches write by turns into one and the other
-        self.trial = _shared((2, self.total), np.float32)  # the input of a first listen (`Seat.listen`)
+        self.slate: SharedMemory | None = None  # only while something is played (`room`)
+        self.new, self.trial = np.zeros((2, 2, 0), dtype=np.float32), np.zeros((2, 0), dtype=np.float32)
         self.fed_by = self.input  # which of the two a copy hears is for its task to say
         self.left = _shared((1,), np.int64)  # where that listen has left a mark
         self.at = _shared((cores,), np.int64)  # the frame each fork has come to
@@ -325,7 +337,44 @@ class Song:
         self.events: list[host.Event] = []
         self.changes: list[host.Change] = []
 
+    def room(self) -> str:
+        """Room to play into, unless there is some: three times the song's own sound, so it is let go of again
+        (`clear`). Answers its name."""
+        if self.slate is None:
+            self.slate = SharedMemory(create=True, size=6 * self.total * 4)
+            self._write_to(self.slate.buf)
+        return self.slate.name
+
+    def enter(self, name: str) -> None:
+        """The same in a copy of a mark that was left before there was this room. Not as a `SharedMemory`: that would
+        end it for all when the copy ends."""
+        door = _posixshmem.shm_open(f"/{name}", os.O_RDWR, mode=0o600)
+        try:
+            self._write_to(mmap.mmap(door, 6 * self.total * 4))
+        finally:
+            os.close(door)
+
+    def _write_to(self, room: Any) -> None:
+        whole, size = np.frombuffer(room, dtype=np.float32, count=6 * self.total), 4 * self.total
+        self.new = whole[:size].reshape(2, 2, self.total)  # stretches write by turns into one or the other
+        self.trial = whole[size:].reshape(2, self.total)  # the input of a first listen (`Seat.listen`)
+
+    def clear(self) -> None:
+        """Let go of that room, and in the seat for good. A mark that kept it would hold all of it."""
+        slate, self.slate = self.slate, None
+        self.new, self.trial = np.zeros((2, 2, 0), dtype=np.float32), np.zeros((2, 0), dtype=np.float32)
+        if self.input is not self.fed_by:
+            self.input = self.fed_by
+        if slate is None:
+            return
+        with contextlib.suppress(OSError, BufferError):
+            slate.close()
+        if os.getpid() == self.home:
+            with contextlib.suppress(OSError):
+                slate.unlink()
+
     def close(self) -> None:
+        self.clear()
         shutil.rmtree(self.folder, ignore_errors=True)
         self.input = self.fed_by = self.old = np.zeros((2, 0), dtype=np.float32)
         for block in self.blocks:
@@ -375,18 +424,22 @@ class Fork:
         to a copy of it with a task of its own."""
         # Its line is there before the mark is announced. Opened to read and write, it has no end to run into.
         line = _line(self.song, self.task["take"], self.k, at)
+        # Open before there are two of them: a word that comes while nobody has it open is lost.
         os.mkfifo(line)
+        ear = os.open(line, os.O_RDWR)
         try:
             copy = os.fork()
         except OSError:  # so many processes are not allowed: the song goes on without this mark
+            os.close(ear)
             return False
         if copy:
+            os.close(ear)
             if at == self.task.get("leave"):
                 self.song.left[0] = at
             else:
                 self.song.board[self.k, at // self.song.grid] = 1
             return False
-        ear = os.open(line, os.O_RDWR)
+        self.song.clear()
         while True:
             if not select.select([ear], [], [], 5.0)[0]:
                 self._reap()
@@ -399,6 +452,7 @@ class Fork:
             if os.fork() == 0:
                 self.task = word["task"]
                 self.k = int(self.task["k"])
+                self.song.enter(self.task["room"])
                 before, self.events = self.events, [(int(f), bytes(d)) for f, d in word["events"]]
                 self.events = joined(self.events, before, at)
                 heard, now = self.changes, [(int(f), int(p), float(v)) for f, p, v in word["changes"]]
@@ -488,13 +542,16 @@ class Seat:
             learned = {"meets": self.meets, "jumps": self.jumps, "lost": self.lost}
             note(self.book, self.name, proofs=self.proofs, pace=self.pace, **learned)
 
-    def shape(self, shape: dict[str, Any]) -> list[str]:
-        """Make room for a song of this shape. Answers the names of the two arrays its client uses."""
+    def shape(self, asked: tuple[dict[str, Any], int]) -> list[str]:
+        """Make room for a song of this shape, with so many marks at most. Answers the names of the two arrays its
+        client uses."""
         self.hush()
+        shape, most = asked
         if self.song is None or self.song.shape != shape:
             self._forget()
             often = 0.5 if 0 < self.pace < SLOW else 2.0 if self.pace > FAST else 1.0
-            self.song = Song(shape, self.rate, self.cores, MARK_S * often)
+            apart = max(MARK_S * often, int(shape["total"]) / self.rate / most)
+            self.song = Song(shape, self.rate, self.cores, apart)
         return [block.name for block in self.song.blocks]
 
     def _forget(self) -> None:
@@ -573,6 +630,12 @@ class Seat:
         self.used = True
         _come_in(self.fx, song, 0, song.changes)
         _span(self.fx, song, out, 0, end, song.events, come_in_with(song.changes, 0))
+
+    def tidy(self) -> None:
+        """What was played is the song's now, or nobody's."""
+        self.renew()
+        if self.song is not None and self.trying is None and self.tried is None:
+            self.song.clear()
 
     def renew(self) -> None:
         """Open the plug-in anew if it has played."""
@@ -655,6 +718,7 @@ class Seat:
         if not self.forks:
             return found
         self.renew()
+        song.room()
         song.trial[:] = song.input
         try:
             self.take += 1
@@ -694,6 +758,7 @@ class Seat:
         if not self.forks or new is None or (new["afresh"] and not self.proven):
             return None
         at, new["at"] = new["at"], until
+        song.room()
         if song.fed:
             song.trial[:, at:until] = song.input[:, at:until]
             _put(song.trial[:, at:until], asked["piece"], known=bool(asked["settle"]) and song.done, least=self.least)
@@ -854,6 +919,14 @@ class Seat:
                 _tell(_line(self.song, self.take, 0, int(cell) * self.song.grid), {})
         self.song.board[0] = 0
 
+    def thin(self, least: int) -> int:
+        """Let go of every second mark, for want of memory, but not of the last `least`, nor of those where an edit
+        began. Answers how many it has."""
+        plain = sorted(at for at in self.marks if at not in self.hot)
+        for at in plain[1::2][: max(0, len(plain) - least)]:
+            self._dismiss(at)
+        return len(self.marks)
+
     # ---- with forks --------------------------------------------------------------------------------------------------
 
     def _start(
@@ -864,7 +937,7 @@ class Seat:
         these."""
         notes, knobs = song.events if notes is None else notes, song.changes if knobs is None else knobs
         song.at[k], song.until[k], song.gone[k], song.into[k] = task["first"], until, 0, k % 2
-        task = {**task, "k": k, "take": self.take}
+        task = {**task, "k": k, "take": self.take, "room": song.room()}
         line = self.marks[task["first"]][0] if task["from_mark"] else None
         if line is not None:
             events = [[at, list(data)] for at, data in notes]
@@ -1152,10 +1225,10 @@ def _serve(pipe: Connection, device: Device, rate: int, cores: int) -> None:
             word, what = pipe.recv()
             asks: dict[str, Callable[[Any], Any]] = {
                 "shape": seat.shape, "run": seat.run, "check": seat.check, "listen": seat.listen, "hush": seat.hush,
-                "right": seat.is_right, "accept": seat.accept,
+                "right": seat.is_right, "thin": seat.thin, "accept": seat.accept,
             }  # fmt: skip
             pipe.send(("done", asks[word](what)))
-            seat.renew()  # who asked has gone on by now
+            seat.tidy()  # who asked has gone on by now
     except (EOFError, OSError, KeyboardInterrupt):
         pass
     except Exception:
@@ -1184,14 +1257,15 @@ class KeptPlugin(host.Hosted):
         self.broken = False  # its process has ended: nothing more comes from it
         self._names: list[str] = []
         self._blocks: list[SharedMemory] = []
-        self._out = np.zeros((2, 0), dtype=np.float32)  # what the last render answered
+        self._quiet = np.zeros(0, dtype=bool)  # which blocks of its raw output are quiet (`_pass_on`)
         self._lock = threading.Lock()
         self.last: dict[str, Any] = {}  # how the last render was made
         self.afresh: threading.Event | None = None  # see `_hear`
         self.exact = False  # is what it holds of the song what one piece makes, and not stretches put together?
         self.exacting = False  # see `Seat.exacting`
+        self.most = 64  # marks that it may leave in a song: each is a process (`keep.House.marks`)
         self.sure = False  # has it been seen to sound as before again for good? (`Seat._look_back`)
-        self.holds = 0  # bytes of sound: the song's input, its output, and twice the room to make a new one, its answer
+        self.holds = 0  # bytes of sound: the song as it goes in and as it comes out
         if blobs is not None:
             self.be(device, blobs, book)
 
@@ -1250,9 +1324,9 @@ class KeptPlugin(host.Hosted):
             began = time.perf_counter()
             pad = self.lag % BLOCK if self.moves else 0
             total = frames + self.delay + pad
-            self.holds = 5 * 2 * total * 4
+            self.holds = 2 * 2 * total * 4
             shape = {"total": total, "tempo": tempo, "start": start_beat, "fed": audio is not None, "pad": pad}
-            known = self._attach(self._ask("shape", shape))
+            known = self._attach(self._ask("shape", (shape, self.most)))
             held, made = (_stereo_in(b, total)[:, pad:] for b in self._blocks)
             fed = host._stereo(audio, total - pad) if audio is not None else None
             events = [[at + pad, list(data)] for at, data in host._events(notes, tempo, self.rate)]
@@ -1270,10 +1344,10 @@ class KeptPlugin(host.Hosted):
             if audio is None:
                 out = np.array(made[:, self.delay :])
             else:
-                if not known or self._out.shape[1] != frames:
-                    self._out, answer = np.zeros((2, frames), dtype=np.float32), {**answer, "from": 0, "to": total}
-                _pass_on(made, self._out, max(0, answer["from"] - pad), max(0, answer["to"] - pad), self.delay)
-                out = self._out.copy()
+                blocks = -(-made.shape[1] // host.SILENCE_BLOCK)
+                if not known or len(self._quiet) != blocks:
+                    self._quiet, answer = np.zeros(blocks, dtype=bool), {**answer, "from": 0, "to": total}
+                out = _pass_on(made, self._quiet, max(0, answer["from"] - pad), max(0, answer["to"] - pad), self.delay)
             del held, made
             self.last = {**answer, "seconds": round(time.perf_counter() - began, 4)}
             return out
@@ -1307,9 +1381,8 @@ class KeptPlugin(host.Hosted):
                 return False
             self.sure = bool(answer.pop("sure", self.sure))
             self.exact = answer["stretches"] <= 1 and self.exact
-            if not self.is_instrument:
-                made = _stereo_in(self._blocks[1], total)[:, pad:]
-                _pass_on(made, self._out, max(0, answer["from"] - pad), max(0, answer["to"] - pad), self.delay)
+            made = _stereo_in(self._blocks[1], total)[:, pad:]
+            _listen_for_quiet(made, self._quiet, max(0, answer["from"] - pad), max(0, answer["to"] - pad))
             self.last = {**answer, "seconds": 0.0}
             return True
 
@@ -1320,7 +1393,7 @@ class KeptPlugin(host.Hosted):
         """Have the seat make room for a song of this shape, if it has not (`Seat.shape`)."""
         with self._lock:
             self.wait()
-            self._attach(self._ask("shape", shape))
+            self._attach(self._ask("shape", (shape, self.most)))
 
     def listen(self, asked: dict[str, Any]) -> np.ndarray | None:
         with self._lock:
@@ -1330,6 +1403,12 @@ class KeptPlugin(host.Hosted):
     def hush(self) -> None:
         with self._lock:
             self._ask("hush", None)
+
+    def thin(self, least: int) -> int:
+        """`Seat.thin`."""
+        with self._lock:
+            self.wait()
+            return int(self._ask("thin", least))
 
     def check(self, who: bool = True) -> dict[str, Any]:
         """How far what it holds of its song is from a render in one piece (`Seat.check`)."""

@@ -204,6 +204,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         action="store_true",
         help="have the one that runs compare what each plug-in holds with a whole render",
     )
+    c.add_argument("--stop", action="store_true", help="end the one that runs")
+    c.add_argument("--idle", type=float, metavar="MINUTES", help="end after so long without a render")
     c = sub.add_parser("speed", help="how many times faster than real time each hosted plug-in renders here")
     c.add_argument("project", nargs="?", help="only this project's plug-ins (default: those of every project)")
     c.add_argument("--plugin", action="append", default=[], metavar="PATH", help="time this .vst or .vst3, as it opens")
@@ -638,11 +640,18 @@ def _keep(args: argparse.Namespace) -> int:
             print("\n".join(keep.check()) or "no plug-in is open: start `zpkt daw keep` and render something with it")
         return code or 0
 
+    if args.stop:
+        print("ended" if keep.end() else "none runs")
+        return 0
+
     def ended(*_: object) -> None:
         raise KeyboardInterrupt  # told to end some other way than ctrl-C: the plug-ins are closed all the same
 
     signal.signal(signal.SIGTERM, ended)
-    keep.serve(main, args.cores or max(1, (os.cpu_count() or 4) - 2), lambda line: print(line, flush=True))
+    keep.serve(
+        main, args.cores or max(1, (os.cpu_count() or 4) - 2), lambda line: print(line, flush=True),
+        args.idle and args.idle * 60,
+    )  # fmt: skip
     return 0
 
 
@@ -651,6 +660,7 @@ def _rendered(args: argparse.Namespace, argv: Sequence[str]) -> int:
     if not (args.ableton_live or args.on_its_own or args.exact or args.whole_chains or args.fresh):
         from zpkt.daw import keep
 
+        keep.start()
         code = keep.ask(argv)
         if code is not None:
             return code

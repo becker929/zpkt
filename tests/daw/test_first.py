@@ -13,7 +13,7 @@ import pytest
 import soundfile as sf
 
 from tests.daw import toy
-from zpkt.daw import drumrack, edits, first, host, keep, kept, plan, render, workers
+from zpkt.daw import drumrack, edits, first, host, keep, kept, memory, plan, render, workers
 from zpkt.daw.model import MAIN_ID, Project, Simpler
 
 RATE = 44100
@@ -126,7 +126,7 @@ def test_a_mark_is_left_where_the_edit_began(song: Project, house: keep.House, m
     seat = kept.Seat(device, song.dir / "blobs", RATE, 1, None)
     try:
         delay = seat.fx.delay
-        seat.shape({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0})
+        seat.shape(({"total": sound.shape[1], "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0}, 64))
         assert seat.song is not None
         seat.song.input[:] = sound
         asked = {"events": [], "moves": [], "lag": 0}
@@ -370,6 +370,25 @@ def test_a_drum_pad_that_is_never_hit_does_not_stop_the_song(
     assert "goes on as before" in said[-1], said
     sound = one.load(one.post(after.track("Main")) or "")
     assert np.abs(sound - whole(after)).max() < 1e-4
+
+
+def test_only_what_memory_is_there_for_is_opened_ahead(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exact = render.Render(song, rate=RATE, whole=True)
+    exact.run()
+    house.rest(0.0)
+    each = keep.SEAT_B + 16 * exact.frames
+    monkeypatch.setattr(memory, "total", lambda: 0)
+    monkeypatch.setattr(memory, "unused", lambda _fresh=0.0: 3 * each)
+    assert 0 < house.warm(exact, threading.Event()) < 3
+    assert 0 < len(house._free) <= 3 and len(house._free) + house.left_out == 5
+    marks = {fx: fx.thin(1000) for fx in house._free}
+    monkeypatch.setattr(memory, "total", lambda: 1000 * each)
+    assert 0 < house.ease() < sum(marks.values()) or max(marks.values()) <= keep.LEAST
+    one = quick(edits.apply(song, ["noise: cut 33 34"]))
+    sound = np.array(one.load(one.run()["fingerprints"]["Main"] or ""))
+    assert np.abs(sound - whole(one.project)).max() < 1e-4
 
 
 def test_it_warms_up_with_the_last_render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

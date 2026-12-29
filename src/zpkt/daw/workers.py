@@ -79,7 +79,7 @@ class Crew:
         self._alive: dict[str, tuple[Any, Connection]] = {}
         self._lock = threading.Lock()
 
-    def know(self, jobs: Mapping[str, Job]) -> None:
+    def know(self, jobs: Mapping[str, Job], frames: int) -> None:
         """The whole render that the chains are of. New processes play a chain in one piece, and need not know."""
 
     def expect(self, name: str, devices: Sequence[Device], blobs: str | Path, rate: int) -> None:
