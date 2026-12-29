@@ -144,7 +144,7 @@ fn aiff_format(body: &[u8]) -> Option<(Info, Kind, bool)> {
         Some(b"sowt") => (whole(bytes), false),
         Some(b"in24") => (whole(3), true),
         Some(b"in32") => (whole(4), true),
-        Some(b"42ni") => (whole(3), false),
+        Some(b"42n1" | b"42ni") => (whole(3), false),
         Some(b"23ni") => (whole(4), false),
         Some(b"raw ") if bytes == 1 => (Kind::Whole { bytes, unsigned: true }, true),
         Some(b"fl32" | b"FL32") => (Kind::Float { bytes: 4 }, true),

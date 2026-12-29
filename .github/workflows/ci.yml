@@ -50,7 +50,7 @@ jobs:
           echo "app_browser=$(has '^(src/|contrib/mixdesk/|tests/app/|tests/conftest\.py|pyproject\.toml|uv\.lock|\.github/)')" >> "$GITHUB_OUTPUT"
           echo "audio_browser=$(has '^(prototypes/audio-browser/|\.github/)')" >> "$GITHUB_OUTPUT"
           # The door in Rust, and what it talks to.
-          echo "rust=$(has '^(zpkt-daw/|src/zpkt/daw/|src/zpkt/cli\.py|src/zpkt/ableton_live/config\.py|tests/daw/|scripts/daw_monkey\.py|\.github/)')" >> "$GITHUB_OUTPUT"
+          echo "rust=$(has '^(zpkt-daw/|src/zpkt/daw/|src/zpkt/cli\.py|src/zpkt/ableton_live/config\.py|tests/(daw|app)/|scripts/daw_monkey\.py|\.github/)')" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$files" | sed 's/^/  /'; cat "$GITHUB_OUTPUT"
 
   test:
@@ -102,31 +102,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Packages WebKit needs, as an earlier run downloaded them
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /tmp/webkit-debs
-          key: webkit-debs-${{ hashFiles('uv.lock') }}
-          # After a package update: start from the last ones, and download only what is new.
-          restore-keys: webkit-debs-
-      - name: Install WebKit
-        # It takes half a minute. On some runners the package server is so slow that 140 MB take over five minutes, so
-        # apt keeps its downloads in the folder above and checks each against its signed list. A try stops after 100 s,
-        # and the next goes on from there.
-        run: |
-          mkdir -p /tmp/webkit-debs
-          printf '%s\n' 'Dir::Cache::Archives "/tmp/webkit-debs";' 'APT::Keep-Downloaded-Packages "true";' |
-            sudo tee /etc/apt/apt.conf.d/99webkit-debs > /dev/null
-          for try in 1 2 3 4 5; do
-            if timeout -k 5 100 uv run --all-extras playwright install --with-deps webkit; then
-              # What only root can read could not be kept.
-              sudo rm -rf /tmp/webkit-debs/partial /tmp/webkit-debs/lock
-              sudo chown -R "$USER" /tmp/webkit-debs
-              exit 0
-            fi
-            echo "::warning::try $try did not finish"; sudo pkill apt-get || true
-          done
-          exit 1
+      - uses: ./.github/actions/webkit
       - name: Browser tests
         run: >
           uv run --all-extras pytest -q -p no:cacheprovider -n auto --reruns 2 --durations=15 -m browser
@@ -151,30 +127,43 @@ jobs:
         run: cargo test --locked --workspace
 
   rust-against-python:
-    # Each part in Rust does what Python does, on the same songs, sentences and commands.
+    # Each part in Rust does what Python does, on the same songs, sentences, commands and taps.
+    name: rust-against-python (${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: sound
+            tests: >-
+              tests/daw/test_quick_door.py tests/daw/test_dsp.py tests/daw/test_native.py tests/daw/test_automation.py
+              tests/daw/test_drumrack.py tests/daw/test_rust_*.py
+          - part: words and pages
+            tests: tests/daw/test_*_in_rust.py tests/app/test_*_in_rust.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: ./.github/actions/webkit
+        if: matrix.part == 'words and pages'
       - name: Build
+        # What is built here is never published: with Rubber Band in it, it is under the GPL.
         working-directory: zpkt-daw
-        run: cargo build --locked --release --workspace --bins --lib --examples
-      - name: Every part against Python
+        run: cargo build --locked --profile checks --workspace --bins --lib --examples
+      - name: Against Python
         env:
-          BUILT: ${{ github.workspace }}/zpkt-daw/target/release
+          BUILT: ${{ github.workspace }}/zpkt-daw/target/checks
+          ZPKT_REQUIRE_BROWSER: ${{ matrix.part == 'words and pages' && '1' || '' }}
         run: >
           ZPKT_QUICK_DOOR=$BUILT/zpkt ZPKT_RUST_PROGRAM=$BUILT/zpkt ZPKT_DSP=$BUILT/libzpkt_dsp.so
           ZPKT_RUST_RENDER=$BUILT/examples/render ZPKT_RUST_HOST=$BUILT/zpkt-seat
           ZPKT_RUST_PROJECT=$BUILT/examples/answer ZPKT_RUST_DAW=$BUILT/examples/daw
           ZPKT_WORDS_DOOR=$BUILT/examples/words_door
-          uv run --all-extras pytest -q -p no:cacheprovider -n auto --durations=10
-          tests/daw/test_quick_door.py tests/daw/test_dsp.py tests/daw/test_native.py tests/daw/test_automation.py
-          tests/daw/test_drumrack.py tests/daw/test_*rust*.py
+          uv run --all-extras pytest -q -p no:cacheprovider -n auto --durations=10 ${{ matrix.tests }}
 
   lint-and-types:
     runs-on: ubuntu-latest
