@@ -9,7 +9,7 @@ pub mod filter;
 pub mod resample;
 
 use curve::{Bender, Shape};
-use filter::{Both, Filter, Row};
+use filter::{Both, Filter, Row, Split};
 use resample::{Faster, LATE, Slower};
 
 /// How many times the rate it works at.
@@ -39,7 +39,7 @@ pub enum Path {
     Beside,
     /// The second what the first made.
     Row,
-    /// The first the sound below this frequency and the second the sound above, at 24 dB an octave.
+    /// The first of the two the sound below this frequency and the second the sound above, at 24 dB an octave.
     Bands(f64),
 }
 
@@ -131,10 +131,8 @@ impl Working {
         self.after.run(&mut self.sound);
     }
 
-    fn settle(&mut self) {
-        self.before.settle();
-        self.bender.settle();
-        self.after.settle();
+    fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
+        self.before.memory().chain(self.bender.memory()).chain(self.after.memory())
     }
 }
 
@@ -146,15 +144,17 @@ pub struct Drive {
     mix: f64,
     limit: Option<Limit>,
     in_row: bool,
-    /// What takes each stage's band out of the sound.
-    bands: Vec<Row>,
+    split: Option<Split>,
     stages: Vec<Working>,
     tilt: Row,
     faster: [Faster; 2],
     slower: [Slower; 2],
     dry: [Vec<f32>; 2],
-    /// Frames so far, up to the next whole piece.
+    /// Frames so far of this piece, and whether they were all silent.
     turn: usize,
+    silent: bool,
+    /// Nothing sounds, and it remembers nothing.
+    resting: bool,
     fast: [Vec<f32>; 2],
     louder: Vec<f32>,
     sum: Vec<Both>,
@@ -167,27 +167,21 @@ impl Drive {
 
     pub fn new(settings: &Settings, rate: f64) -> Drive {
         let fast = rate * TIMES as f64;
-        let bands = match settings.path {
-            Path::Bands(hz) => {
-                let q = 0.5f64.sqrt();
-                let (low, high) = (Filter::HighCut2 { hz, q }, Filter::LowCut2 { hz, q });
-                vec![Row::new(&[low; 2], fast), Row::new(&[high; 2], fast)]
-            }
-            Path::Beside | Path::Row => Vec::new(),
-        };
         Drive {
             gain_in: settings.gain_in,
             gain_out: settings.gain_out,
             mix: settings.mix,
             limit: settings.limit,
             in_row: settings.path == Path::Row,
-            bands,
+            split: if let Path::Bands(hz) = settings.path { Some(Split::new(hz, fast)) } else { None },
             stages: settings.stages.iter().map(|stage| Working::new(stage, fast)).collect(),
             tilt: Row::new(&tilt(settings.tilt), rate),
             faster: Default::default(),
             slower: Default::default(),
             dry: [vec![0.0; LATE], vec![0.0; LATE]],
             turn: 0,
+            silent: true,
+            resting: false,
             fast: Default::default(),
             louder: Vec::new(),
             sum: Vec::new(),
@@ -201,10 +195,15 @@ impl Drive {
         let mut at = 0;
         while at < left.len() {
             let to = left.len().min(at + PIECE - self.turn);
-            self.piece([&mut left[at..to], &mut right[at..to]]);
+            let silent = left[at..to].iter().chain(&right[at..to]).all(|x| *x == 0.0);
+            self.resting &= silent;
+            self.silent = silent && (self.silent || self.turn == 0);
+            if !self.resting {
+                self.piece([&mut left[at..to], &mut right[at..to]]);
+            }
             self.turn = (self.turn + to - at) % PIECE;
-            if self.turn == 0 {
-                self.settle();
+            if self.turn == 0 && self.silent && !self.resting {
+                self.rest();
             }
             at = to;
         }
@@ -251,14 +250,14 @@ impl Drive {
             }
             return;
         }
-        for (i, stage) in self.stages.iter_mut().enumerate() {
-            stage.sound.clear();
-            stage.sound.extend_from_slice(&self.sum);
-            if let Some(band) = self.bands.get_mut(i) {
-                band.run(&mut stage.sound);
+        if let (Some(split), [lows, highs]) = (&mut self.split, &mut self.stages[..]) {
+            split.run(&self.sum, &mut lows.sound, &mut highs.sound);
+        } else {
+            for stage in &mut self.stages {
+                stage.sound.clone_from(&self.sum);
             }
-            stage.run();
         }
+        self.stages.iter_mut().for_each(Working::run);
         let Some((first, others)) = self.stages.split_first() else { return };
         for (sum, made) in self.sum.iter_mut().zip(&first.sound) {
             *sum = [first.level * made[0], first.level * made[1]];
@@ -270,10 +269,20 @@ impl Drive {
         }
     }
 
-    fn settle(&mut self) {
-        self.bands.iter_mut().for_each(Row::settle);
-        self.stages.iter_mut().for_each(Working::settle);
-        self.tilt.settle();
+    /// At the end of a whole piece of silence: once nothing that it remembers can be heard any more, it forgets it, and
+    /// has no work to do until there is sound again.
+    fn rest(&mut self) {
+        let split = self.split.iter_mut().flat_map(Split::memory);
+        let filters = split.chain(self.stages.iter_mut().flat_map(Working::memory)).chain(self.tilt.memory());
+        let mut filters: Vec<&mut f64> = filters.collect();
+        let sound = self.faster.iter_mut().flat_map(Faster::memory);
+        let sound = sound.chain(self.slower.iter_mut().flat_map(Slower::memory)).chain(self.dry.iter_mut().flatten());
+        let mut sound: Vec<&mut f32> = sound.collect();
+        if filters.iter().all(|x| x.abs() < 1e-10) && sound.iter().all(|x| x.abs() < 1e-10) {
+            filters.iter_mut().for_each(|x| **x = 0.0);
+            sound.iter_mut().for_each(|x| **x = 0.0);
+            self.resting = true;
+        }
     }
 }
 
@@ -332,11 +341,13 @@ mod tests {
     }
 
     #[test]
-    fn it_falls_silent() {
+    fn it_falls_silent_and_wakes_up() {
         let mut drive = Drive::new(&all_of_it(), 44_100.0);
         play(&mut drive, &noise(1000, 0.8), 512);
         let rest = play(&mut drive, &[vec![0.0; 100_000], vec![0.0; 100_000]], 512);
-        assert!(rest[0][90_000..].iter().all(|x| *x == 0.0));
+        assert!(rest[0][90_000..].iter().all(|x| *x == 0.0) && drive.resting);
+        let sound = noise(3000, 0.8);
+        assert_eq!(play(&mut drive, &sound, 100), play(&mut Drive::new(&all_of_it(), 44_100.0), &sound, 100));
     }
 
     #[test]

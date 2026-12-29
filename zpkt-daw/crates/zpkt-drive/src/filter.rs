@@ -119,13 +119,55 @@ impl Row {
         N
     }
 
-    /// Lets go of what is far too small to hear, before it gets so small that it is slow to work with.
-    pub fn settle(&mut self) {
-        for value in self.held.iter_mut().flatten().flatten() {
-            if value.abs() < 1e-30 {
-                *value = 0.0;
+    /// All that it remembers.
+    pub fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
+        self.held.iter_mut().flatten().flatten()
+    }
+}
+
+/// Takes a sound apart into what lies below a frequency and what lies above, at 24 dB an octave (Linkwitz and Riley's
+/// filters). The two together are as loud as the sound at every frequency.
+#[derive(Clone, Debug)]
+pub struct Split {
+    low: Section,
+    high: Section,
+    /// The first half of both filters, which have the same poles, and then the second half of each.
+    first: [Both; 2],
+    held: [[Both; 2]; 2],
+}
+
+impl Split {
+    pub fn new(hz: f64, rate: f64) -> Split {
+        let q = 0.5f64.sqrt();
+        let (low, high) = (Filter::HighCut2 { hz, q }.section(rate), Filter::LowCut2 { hz, q }.section(rate));
+        Split { low, high, first: Default::default(), held: Default::default() }
+    }
+
+    pub fn run(&mut self, sound: &[Both], lows: &mut Vec<Both>, highs: &mut Vec<Both>) {
+        lows.resize(sound.len(), [0.0; 2]);
+        highs.resize(sound.len(), [0.0; 2]);
+        let ([l0, l1, l2, a1, a2], [h0, h1, h2, ..]) = (self.low, self.high);
+        let [mut w1, mut w2] = self.first;
+        let [[mut p1, mut p2], [mut q1, mut q2]] = self.held;
+        for ((x, low), high) in sound.iter().zip(lows).zip(highs) {
+            for i in 0..2 {
+                let w = x[i] - a1 * w1[i] - a2 * w2[i];
+                let (below, above) = (l0 * w + l1 * w1[i] + l2 * w2[i], h0 * w + h1 * w1[i] + h2 * w2[i]);
+                (w2[i], w1[i]) = (w1[i], w);
+                low[i] = l0 * below + p1[i];
+                p1[i] = l1 * below - a1 * low[i] + p2[i];
+                p2[i] = l2 * below - a2 * low[i];
+                high[i] = h0 * above + q1[i];
+                q1[i] = h1 * above - a1 * high[i] + q2[i];
+                q2[i] = h2 * above - a2 * high[i];
             }
         }
+        self.first = [w1, w2];
+        self.held = [[p1, p2], [q1, q2]];
+    }
+
+    pub fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
+        self.first.iter_mut().chain(self.held.iter_mut().flatten()).flatten()
     }
 }
 
@@ -166,6 +208,20 @@ mod tests {
         for hz in [40.0, 1500.0] {
             let apart = gain(&two[..1], hz) * gain(&two[1..], hz);
             assert!((gain(&two, hz) / apart - 1.0).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_split_is_two_filters_twice() {
+        let (hz, q, rate) = (330.0, 0.5f64.sqrt(), 176_400.0);
+        let sound: Vec<Both> =
+            (0..5000).map(|i| [((i * i) % 977) as f64 / 977.0 - 0.5, (i % 13) as f64 / 13.0]).collect();
+        let (mut lows, mut highs) = (Vec::new(), Vec::new());
+        Split::new(hz, rate).run(&sound, &mut lows, &mut highs);
+        for (made, filter) in [(lows, Filter::HighCut2 { hz, q }), (highs, Filter::LowCut2 { hz, q })] {
+            let mut want = sound.clone();
+            Row::new(&[filter; 2], rate).run(&mut want);
+            assert!(made.iter().flatten().zip(want.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-9));
         }
     }
 }

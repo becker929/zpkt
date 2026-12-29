@@ -196,11 +196,11 @@ impl Bender {
         }
     }
 
-    pub fn settle(&mut self) {
-        if let Bender::Coil { flux, .. } = self {
-            for flux in flux.iter_mut().filter(|flux| flux.abs() < 1e-30) {
-                *flux = 0.0;
-            }
+    /// All that it remembers.
+    pub fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
+        match self {
+            Bender::Coil { flux, .. } => flux.iter_mut(),
+            Bender::Plain(_) => Default::default(),
         }
     }
 }

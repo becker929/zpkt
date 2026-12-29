@@ -164,6 +164,11 @@ impl Default for Faster {
 }
 
 impl Faster {
+    /// All that it remembers.
+    pub fn memory(&mut self) -> impl Iterator<Item = &mut f32> {
+        self.long.held.sound.iter_mut().chain(&mut self.short.held.sound)
+    }
+
     pub fn run(&mut self, block: &[f32], four: &mut Vec<f32>) {
         self.long.run(&LONG, block, &mut self.two);
         self.short.run(&SHORT, &self.two, four);
@@ -186,6 +191,11 @@ impl Default for Slower {
 }
 
 impl Slower {
+    pub fn memory(&mut self) -> impl Iterator<Item = &mut f32> {
+        let short = self.short.kept.sound.iter_mut().chain(&mut self.short.dropped.sound);
+        short.chain(&mut self.long.kept.sound).chain(&mut self.long.dropped.sound)
+    }
+
     pub fn run(&mut self, four: &[f32], block: &mut Vec<f32>) {
         self.short.run(&SHORT, four, &mut self.two);
         self.long.run(&LONG, &self.two, block);
