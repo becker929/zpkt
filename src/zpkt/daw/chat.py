@@ -26,6 +26,8 @@ It also goes back and forth between the old song and the new one, or between ver
 
 **More kinds of edits** (notes, and what else zpkt.daw.chat_kinds names) are told to the model only when a message needs them.
 
+**A question about the sound** ("does the bass mask the kick?") is answered by measuring, with no model (zpkt.daw.chat_hears).
+
 **An edit that the message doesn't back up is made, and said to be doubtful** (zpkt.daw.chat_checks).
 
 **The edits and the sound are made by commands**: `zpkt daw set` and `zpkt daw render`. So another `zpkt` can make them too:
@@ -60,7 +62,7 @@ import numpy as np
 
 from zpkt import program as programs
 from zpkt.ableton_live import config
-from zpkt.daw import chat_checks, chat_ears, chat_kinds, chat_words, offline, openrouter, runs
+from zpkt.daw import chat_checks, chat_ears, chat_hears, chat_kinds, chat_words, offline, openrouter, runs
 from zpkt.daw import versions as on_the_shelf
 from zpkt.daw.model import PROJECT, Project, ProjectError
 from zpkt.daw.words import BAR
@@ -123,6 +125,9 @@ class Turn:
     versions: list[Row] = field(default_factory=list)  # several to choose from, and none is made: see `Chat._offer`
     kept: str = ""  # which is in the song: "after" or "before", and with versions "A", "now" ... See `Chat.keep`
     no_sound: str = ""  # why there is nothing to hear, though the edits are made
+    here: bool = False  # answered by measuring, on this machine: `said` and the edits' sizes go to no model later
+    offer: list[Row] = field(default_factory=list)  # edits that a "yes" to `said` makes
+    again: Row = field(default_factory=dict)  # what to measure once the edits are made (zpkt.daw.chat_hears)
     options: str = ""  # the small edit model's own edits (zpkt.daw.shadow)
     seconds: Row = field(default_factory=dict)  # since the message: "answer", "edits", "playing", "whole"
 
@@ -461,6 +466,12 @@ class Chat:
         turn = Turn(words, id=1 + max((row["id"] for row in self.book.rows() if row["type"] == "turn"), default=0))
         self.book.add(type="prompt", text=words, seq=turn.id)
         try:
+            if versions is None and (measured := self._measured(turn)) is not None:
+                turn.seconds["answer"] = round(time.perf_counter() - began, 3)
+                if measured:
+                    self._make(turn, measured, self._load(), tell, began)
+                    self._measure_again(turn, tell)
+                return turn
             if self.spent.today() >= self.rig.daw_chat_dollars:
                 raise openrouter.Failed(
                     f"it has spent ${self.spent.today():.2f} today, and may spend ${self.rig.daw_chat_dollars:g} "
@@ -498,6 +509,29 @@ class Chat:
                 self.spent.add(turn.dollars)
             self.book.add(type="turn", **asdict(turn))
         return turn
+
+    def _measured(self, turn: Turn) -> list[Row] | None:
+        """The edits of a message that only the sound can answer, mostly none, with the answer in `turn`. None: it is a
+        message for the model."""
+        last = next(iter(self.book.conversation()[-1:]), {})
+        if last.get("offer") and chat_hears.YES.fullmatch(turn.message):
+            turn.here, turn.again = True, last["again"]
+            return list(last["offer"])
+        said = [str(row["text"]) for row in self.book.rows() if row["type"] == "prompt"][:-1]
+        got = chat_hears.ask(self.run, self.dir, turn.message, chat_hears.said_before(said), bool(last.get("here")))
+        if got is None:
+            return None
+        turn.here, turn.said = True, str(got.get("text") or "")
+        if why := got.get("failed"):
+            raise ProjectError(f"This could not be measured: {why}")
+        turn.offer, turn.again = got["offer"], got["again"] or {}
+        return list(got["edits"])
+
+    def _measure_again(self, turn: Turn, tell: Tell) -> None:
+        """What came out of an edit whose size was measured."""
+        if turn.edits and turn.again and (now := chat_hears.again(self.run, self.dir, turn.again)):
+            turn.said = f"{turn.said} {now}".strip()
+            tell("measured", asdict(turn))
 
     def _answer(self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], project: Project,
                 needs: chat_kinds.Needed, began: float) -> list[Row]:  # fmt: skip

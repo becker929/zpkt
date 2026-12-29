@@ -23,7 +23,7 @@ const FLAT_TOPS_PER_S: f64 = 1.0;
 const STEADY_CREST_DB: f64 = 3.5;
 const NEAR_DB: f64 = 0.5;
 const FLAT_DB: f64 = 0.1;
-const LUFS_OFFSET: f64 = -0.691;
+pub(crate) const LUFS_OFFSET: f64 = -0.691;
 const BLOCK_S: f64 = 0.1;
 
 /// The sides of a file, one or two.
@@ -106,7 +106,7 @@ pub fn sheet(sides: Sides, rate: f64) -> Sheet {
         let power = work.spawn(|| powers(sides));
         let lufs = work.spawn(|| lufs(sides, rate));
         let crush = work.spawn(|| crush(sides, rate));
-        let true_peak = true_peak(sides, rate);
+        let true_peak = true_peak_of(sides, rate, true);
         let failed = "a measurement failed";
         (power.join().expect(failed), lufs.join().expect(failed), true_peak, crush.join().expect(failed))
     });
@@ -149,7 +149,7 @@ fn width(left: &[f64], right: &[f64]) -> Width {
 
 /// The power at each frequency, in parts that add up to the mean square. Hann windows that overlap by half, so a strong
 /// tone does not leak into bands far from it; every sample is under two of them, the ends too.
-fn powers(sides: Sides) -> Vec<f64> {
+pub(crate) fn powers(sides: Sides) -> Vec<f64> {
     let hop = NFFT / 2;
     let transform = realfft::RealFftPlanner::<f64>::new().plan_fft_forward(NFFT);
     let window: Vec<f64> = (0..NFFT).map(|n| 0.5 - 0.5 * (2.0 * PI * n as f64 / NFFT as f64).cos()).collect();
@@ -242,8 +242,8 @@ fn lufs(sides: Sides, rate: f64) -> Option<f64> {
 }
 
 /// BS.1770 true peak in dB: each side read at four times the rate (twice from 96 kHz on), as scipy's `resample_poly`
-/// does it. None for silence.
-fn true_peak(sides: Sides, rate: f64) -> Option<f64> {
+/// does it. None for silence. `ends`: with the steps from silence and to it.
+pub(crate) fn true_peak_of(sides: Sides, rate: f64, ends: bool) -> Option<f64> {
     let factor = if rate < 96000.0 { 4 } else { 2 };
     let taps = between_samples(factor);
     let of = |side: &[f64]| {
@@ -256,6 +256,9 @@ fn true_peak(sides: Sides, rate: f64) -> Option<f64> {
                 }
             };
             look(side);
+            if !ends {
+                continue;
+            }
             // The ends, with silence before and after.
             let ends = side.len().min(reach);
             look(&[vec![0.0; reach], side[..ends].to_vec()].concat());
@@ -377,16 +380,21 @@ fn note(crush: &Crush) -> Option<String> {
     ))
 }
 
+/// Each side as the standard weighs it.
+pub(crate) fn weighted_sides(sides: Sides, rate: f64) -> Vec<Vec<f64>> {
+    let filters = weighting(rate);
+    std::thread::scope(|work| {
+        let each: Vec<_> = sides.iter().map(|side| work.spawn(|| weighted(side, &filters))).collect();
+        each.into_iter().map(|side| side.join().unwrap_or_default()).collect()
+    })
+}
+
 /// `audiolog.bar_blocks`: each bar's weighted mean squares of its blocks of 100 ms, and its sample peak, of a sound that
 /// starts on the first beat of `first_bar`. A block belongs to the bar that it starts in.
 pub fn bars(sides: Sides, rate: f64, first_bar: i64, bar_s: f64) -> Vec<(i64, Vec<f64>, f64)> {
     let long = (BLOCK_S * rate).round_ties_even() as usize;
     let mut out: Vec<(i64, Vec<f64>, f64)> = Vec::new();
-    let filters = weighting(rate);
-    let weighted: Vec<Vec<f64>> = std::thread::scope(|work| {
-        let each: Vec<_> = sides.iter().map(|side| work.spawn(|| weighted(side, &filters))).collect();
-        each.into_iter().map(|side| side.join().unwrap_or_default()).collect()
-    });
+    let weighted = weighted_sides(sides, rate);
     for n in 0..sides[0].len() / long {
         let here = n * long..(n + 1) * long;
         let power = weighted.iter().map(|side| energy(&side[here.clone()]) / long as f64).sum();
