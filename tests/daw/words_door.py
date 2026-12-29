@@ -31,11 +31,13 @@ MADE_BY: dict[str, Callable[[Project, list[str]], Project]] = {
 
 
 class Rust:
-    """The program. `model`: what the edit model answers, where a call asks for one."""
+    """The program. `model`: what the edit model answers, where a call asks for one. `run`: does what stands between
+    the two halves of a call."""
 
-    def __init__(self) -> None:
-        self.runs = subprocess.Popen([DOOR], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    def __init__(self, env: dict[str, str] | None = None) -> None:
+        self.runs = subprocess.Popen([DOOR], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
         self.model: Callable[[Any, Row], str] = lambda _text, _form: ""
+        self.run: Callable[[], Row] = lambda: {}
 
     def _put(self, row: Row) -> None:
         assert self.runs.stdin
@@ -51,6 +53,9 @@ class Rust:
                 return got["done"]
             if "model" in got:
                 self._put({"answer": self.model(got["model"], got["form"])})
+                continue
+            if "run" in got:
+                self._put(self.run())
                 continue
             try:
                 made = MADE_BY[got["need"]](Project(got["dir"], got["data"]), got["lines"])

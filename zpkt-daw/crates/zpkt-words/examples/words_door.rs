@@ -2,15 +2,23 @@
 //!
 //! Edits in a project are made by whoever asks. A line with "need" goes back to them, and their answer is the next line.
 
+use std::collections::HashMap;
 use std::io::{BufRead, Write};
+use std::path::Path;
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
+use zpkt_words::planlog::{self, Book};
 use zpkt_words::project::{self, Edits};
-use zpkt_words::{No, Project, Row, adapters, by_agent, message, orders, say, say_daw, say_several, words};
+use zpkt_words::shadow::{self, Around, Line};
+use zpkt_words::{
+    No, Project, Row, adapters, asked, by_agent, clock, locked, message, orders, say, say_daw, say_several, words,
+};
 
 /// One at a time: a question back, and its answer.
-struct Asker(Mutex<()>);
+static ONE: Mutex<()> = Mutex::new(());
+
+struct Asker;
 
 fn put(row: &Value) {
     let mut out = std::io::stdout().lock();
@@ -25,7 +33,7 @@ fn get() -> Option<Value> {
 
 impl Asker {
     fn need(&self, what: &str, project: &Project, lines: &[String]) -> Result<Project, No> {
-        let _one = self.0.lock().expect("nobody failed in here");
+        let _one = ONE.lock().expect("nobody failed in here");
         put(&json!({"need": what, "dir": project.dir, "data": project.data, "lines": lines}));
         let mut answer = get().expect("an answer");
         match answer["no"].as_str() {
@@ -212,6 +220,51 @@ fn answer(asked: &Value) -> Result<Value, No> {
             let seen = say_several::shown(&several_of(&asked["song"]), text);
             json!([say_several::messages(&seen, text), say_several::schema(&seen)])
         }
+        "clean" => json!([
+            asked::clean(text),
+            asked::typed(&asked["content"]),
+            asked::asks_for_sound(text),
+            asked::about_music(text),
+            clock::of(&asked["content"]),
+            planlog::role(text),
+            locked::key(text),
+            format!("{:?}", locked::Locked::now()?.side(text)).to_lowercase(),
+        ]),
+        "place" => {
+            let env: HashMap<String, String> = serde_json::from_value(asked["env"].clone()).unwrap_or_default();
+            let place = asked::place(&texts(&asked["prompts"]), "", &|name| env.get(name).cloned());
+            json!(place.and_then(|place| asked::now(&place, asked["before"].as_f64())))
+        }
+        "steps_done" => {
+            let ops = planlog::done_to(&rows(&asked["one"]), &rows(&asked["other"]))?;
+            json!([ops, planlog::changed(&rows(&asked["one"]), &ops)?])
+        }
+        "state" => Value::Object(planlog::state(&project())),
+        "look_up" => json!(planlog::look_up("", Path::new(text))?),
+        "records" => json!(planlog::records(Book::Log)?),
+        "shadow" => {
+            let flag = |name: &str| asked[name].as_str().unwrap_or("").to_owned();
+            let line = Line {
+                command: flag("command"),
+                project: flag("project_name"),
+                edit: texts(&asked["edit"]),
+                vary: texts(&asked["vary"]),
+                variant: texts(&asked["variant"]),
+                prompt: texts(&asked["prompt"]),
+                clear: yes("clear"),
+                as_json: yes("json"),
+                argv: texts(&asked["argv"]),
+            };
+            let env: HashMap<String, String> = serde_json::from_value(asked["env"].clone()).unwrap_or_default();
+            let around = Around::before(&line, env)?;
+            let ran = {
+                let _one = ONE.lock().expect("nobody failed in here");
+                put(&json!({"run": true}));
+                get().expect("an answer")
+            };
+            json!(around.after(ran["code"].as_i64().unwrap_or(1) as i32, ran["held"].as_str().unwrap_or("")))
+        }
+        "said" => json!(shadow::said(&rows(&asked["options"]), text)),
         "adapters" => json!([
             adapters::mute_or_cut_beside(text, "mute"),
             adapters::mute_or_cut_beside(text, "cut"),
@@ -222,7 +275,7 @@ fn answer(asked: &Value) -> Result<Value, No> {
 }
 
 fn main() {
-    project::edits_are_made_by(Box::new(Asker(Mutex::new(()))));
+    project::edits_are_made_by(Box::new(Asker));
     while let Some(asked) = get() {
         put(&json!({"done": answer(&asked).unwrap_or_else(|no| why(&no))}));
     }

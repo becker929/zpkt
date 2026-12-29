@@ -48,7 +48,7 @@ pub fn ask(url: &str, body: Option<&str>, timeout: Duration) -> Result<Vec<u8>, 
             break;
         }
     }
-    let end = head_of(&got).ok_or("it closed the line without an answer")?;
+    let end = head_of(&got).ok_or("Remote end closed connection without response")?;
     let head = String::from_utf8_lossy(&got[..end]).into_owned();
     let first = head.lines().next().unwrap_or("");
     let code = first.split_whitespace().nth(1).unwrap_or("");

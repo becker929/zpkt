@@ -846,7 +846,7 @@ pub fn plain(edit: &Edit) -> String {
                 _ => "copied",
             };
             let goal = if matches!(what, "move" | "copy") {
-                format!(" to bar {}", py::said(edit, "goal"))
+                format!(" to bar {}", edit.get("goal").map(py::text_of).unwrap_or_default())
             } else {
                 String::new()
             };
@@ -896,7 +896,11 @@ pub fn sentence(edit: &Edit) -> String {
         ("fade_out", _) => format!("Fade {the} out{place}"),
         ("mute" | "unmute", _) => format!("{} {the}{place}", py::capitalized(what)),
         ("cut", _) => format!("Cut the clips of {the}{place}"),
-        ("move" | "copy", _) => format!("{} {the}{place} to bar {}", py::capitalized(what), py::said(edit, "goal")),
+        ("move" | "copy", _) => format!(
+            "{} {the}{place} to bar {}",
+            py::capitalized(what),
+            edit.get("goal").map(py::text_of).unwrap_or_default()
+        ),
         ("tempo", _) if edit.contains_key("to") => format!("Set the tempo to {} BPM", to()),
         _ => {
             let own = py::said(edit, "text");
