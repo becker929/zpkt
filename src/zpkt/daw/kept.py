@@ -96,6 +96,7 @@ JOIN_DB = -100.0  # what counts as the same there: stricter than the whole has t
 WELL_DB, MORE_S = -130.0, 2.0  # and while it is not even that, it is given a little longer to get there
 EXACT_JOIN_DB = float(os.environ.get("ZPKT_JOIN_DB", -200.0))  # and before one that makes much of it (`touchy`)
 TRIM_DB = -120.0
+REST_S = 2.0  # a plug-in that is listened to is as before again after so long: longer than an echo takes
 HEARD_AS_ONE = 1e-7  # -140 dB of full scale: the last bit or two
 LISTEN_S = 2.0  # who listens to an edit looks up from it this often: perhaps nobody wants more of it (`Listening.stop`)
 HEAR_S = 4.0  # who hears the song while nobody waits looks up from it this often (`KeptPlugin._hear`)
@@ -1459,6 +1460,9 @@ class Listening(host.Hosted):
         self._raw, self._out = host.Grown(), host.Grown()  # its sound as it makes it, and as the next device gets it
         self._same = True  # so far that is what the seat holds of the song, to the last bit
         self._over = False  # nobody wants any more of it (`stop`)
+        self._fed = -1  # what the seat has played; the rest is known without it (`_rests`)
+        self._other = 0  # so far what goes into it is not what the seat holds of the song
+        self._back = False  # it is as before since then, and rests
         self._turn = threading.Lock()  # `goes_on` is asked while a later round is under way
 
     def run(
@@ -1475,7 +1479,7 @@ class Listening(host.Hosted):
         if self.at < 0:
             shape = {"total": total, "tempo": tempo, "start": self.start_beat, "fed": audio is not None}
             self.fx.shape({**shape, "pad": self.pad})
-            self.at = -(-shift // BLOCK) * BLOCK
+            self.at = self._fed = -(-shift // BLOCK) * BLOCK
             events = [[at + self.pad, list(data)] for at, data in host._events(self.notes, tempo, self.rate)]
             asked |= {"begin": self.at, "heed": self.heed + self.pad, "events": events}
             asked |= {"moves": list(self.moves), "lag": self.lag}
@@ -1483,17 +1487,45 @@ class Listening(host.Hosted):
             if self._over:
                 raise host.HostError(f"{self.name} is not listened to any more")
             to = min(until, self.at + int(LISTEN_S * self.rate) // BLOCK * BLOCK)
-            if audio is not None:
-                asked["piece"] = np.ascontiguousarray(host.seen(audio, self.at - shift, to - shift))
-            piece = self.fx.listen({**asked, "until": to})
-            if piece is None:
-                raise host.HostError(f"{self.name} cannot be copied")
-            asked = {"settle": self.settles, "exacting": self.fx.exacting}
-            self._same = self._same and np.array_equal(self._old(total)[:, self.at : to], piece)
+            if self._rests(audio, shift, to, total):
+                piece = self._old(total)[:, self.at : to]
+            else:
+                piece = self._listen(audio, asked, shift, to)
+                asked = {"settle": self.settles, "exacting": self.fx.exacting}
+                self._same = self._same and np.array_equal(self._old(total)[:, self.at : to], piece)
             self._raw.room(to - shift)[:, self.at - shift : to - shift] = piece
             self._pass_on(self.at - shift, to - shift)
             self.at = to
         return self._out.room(frames)[:, :frames]
+
+    def _listen(self, audio: np.ndarray | None, asked: dict[str, Any], shift: int, to: int) -> np.ndarray:
+        """What the seat plays from `at` to `to`, and what it was spared before that if it has to go on after all."""
+        while True:
+            end = min(self.at, self._fed + int(LISTEN_S * self.rate) // BLOCK * BLOCK) if self._fed < self.at else to
+            if audio is not None:
+                asked["piece"] = np.ascontiguousarray(host.seen(audio, self._fed - shift, end - shift))
+            piece = self.fx.listen({**asked, "until": end})
+            if piece is None:
+                raise host.HostError(f"{self.name} cannot be copied")
+            self._fed = end
+            if end == to:
+                return np.asarray(piece)
+            asked = {"settle": self.settles, "exacting": self.fx.exacting}
+
+    def _rests(self, audio: np.ndarray | None, shift: int, to: int, total: int) -> bool:
+        """Is what comes until `to` known, since the plug-in is back at what it holds of the song and so is what goes
+        into it? Then it is not played: the next plug-in need not wait for it, and rests sooner itself."""
+        if audio is None or self.is_instrument:
+            return False
+        fed = host.seen(audio, self.at - shift, to - shift)
+        held = _stereo_in(self.fx._blocks[0], total)[:, self.at : to]
+        other = np.abs(fed - held).max(axis=0) > (0.0 if self.fx.exacting else HEARD_AS_ONE)
+        if other.any():
+            self._other, self._back = self.at + int(np.flatnonzero(other)[-1]) + 1, False
+        elif self.settles and not self._back:
+            since = self.at - max(self._other, self.over + self.pad)
+            self._back = since >= int(REST_S * self.rate) and self._is_back(REST_S)
+        return self._back
 
     def _old(self, total: int) -> np.ndarray:
         """What the seat holds of the song."""
@@ -1525,14 +1557,16 @@ class Listening(host.Hosted):
     def goes_on(self, long_s: float) -> bool:
         """Is the plug-in back at what it holds of the song: the same all the time, or again for `long_s`? An instrument
         takes longer to show it, and is only believed once it has kept to that (`Seat._look_back`)."""
-        shift = self.begin + self.pad
         with self._turn:
-            if self.at < 0:
-                return True  # a drum pad that is not hit is not played either
-            if self._same:
-                return True
-            old = self._old(self.frames + self.delay + self.pad)[:, shift : self.at]
-            made = self._raw.sound[:, : self.at - shift]
+            # At first: a drum pad that is not hit is not played either.
+            return self.at < 0 or self._back or self._is_back(long_s)
+
+    def _is_back(self, long_s: float) -> bool:
+        if self._same:
+            return True
+        shift = self.begin + self.pad
+        old = self._old(self.frames + self.delay + self.pad)[:, shift : self.at]
+        made = self._raw.sound[:, : self.at - shift]
         if self.is_instrument and not self.fx.sure:
             return False
         long = int((SURE_S if self.is_instrument else long_s) * self.rate)
