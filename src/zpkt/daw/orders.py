@@ -643,7 +643,7 @@ def _numbered(row: Row) -> bool:
 
 
 def _and_the(project: Project, sentence: str) -> list[str]:
-    """ "Drop the hats 3 dB, and the clap" as two orders that say the same of each. [] when it is not like that."""
+    """Takes "drop the hats 3 dB, and the clap" as two orders that say the same of each. [] when it is not like that."""
     marks = list(BETWEEN.finditer(sentence))
     names = [t["name"] for t in project.tracks if t["kind"] != "main"]
     if not marks:
@@ -657,7 +657,7 @@ def _and_the(project: Project, sentence: str) -> list[str]:
 
 
 def _in_db(one: Row) -> str:
-    """ "The clap up 1" as "the clap up 1 dB". The code takes a lone 1 for a pan, too. "" when that is not it."""
+    """Reads "the clap up 1" as "the clap up 1 dB". The code takes a lone 1 for a pan, too. "" when that is not it."""
     said, text = one["said"], str(one["text"])
     bare = [n for n in said.numbers if not n.unit and 0 < n.value <= 24]
     if len(bare) != 1 or len(said.numbers) != 1 or said.returns or said.words & (say.PANS | {"pass", "hz"}):

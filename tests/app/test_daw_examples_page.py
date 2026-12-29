@@ -135,38 +135,3 @@ def test_an_answer_in_own_words_on_a_phone(app: Any, browser: Any, viewport: Any
     pg.get_by_text("make the pad 2 dB softer").wait_for()
     pg.get_by_role("button", name="Not an edit").click()
     pg.get_by_text("All done for now").wait_for()
-
-
-def test_a_look(app: Any, browser: Any, tmp_path: Path) -> None:
-    import base64
-
-    mix = say.mix_of(made_up(json.loads(ASKS.read_text())["song"], tmp_path / "b"))
-    asked = "I like where this goes. Drop the hats 3 dB and mute the clap in bars 9 to 16.\nThe pad needs less reverb, and pan the ride 20% left!"
-    row = {
-        "t": "2026-12-03T10:00:00-0800",
-        "project": "invented",
-        "prompts": [asked],
-        "did": [["Hats.volume=-7.5dB", "Ride.pan=-0.2"]],
-        "mix": mix,
-        "edits_before": [],
-        "worked": True,
-        "kept": True,
-        "form": "zpkt daw",
-        "options": [{"prompt": asked, "lines": ["Hats.volume=-1.5dB"]}],
-    }
-    (runs.home() / "shadow.jsonl").write_text(json.dumps(row) + "\n")
-    pg = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
-    pg.goto(app.url + PAGE)
-    pg.get_by_text("Drop the hats").first.wait_for()
-    shots = [pg.screenshot(type="jpeg", quality=45), pg.screenshot(type="jpeg", quality=45, full_page=True)]
-    pg.locator("#text").fill("also pad 2 dB less into the reverb, and more swing on the hats")
-    pg.get_by_role("button", name="Read my words").first.click()
-    pg.get_by_text("more swing").first.wait_for()
-    shots.append(pg.screenshot(type="jpeg", quality=45, full_page=True))
-    pg.get_by_role("button", name="Change: Hats").first.click()
-    shots.append(pg.screenshot(type="jpeg", quality=45))
-    for n, shot in enumerate(shots):
-        text = base64.b64encode(shot).decode()
-        for k in range(0, len(text), 3000):
-            print(f"SHOT{n} {k // 3000:04} {text[k : k + 3000]}")
-    raise AssertionError("only a look")
