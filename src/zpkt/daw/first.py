@@ -42,9 +42,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from zpkt.daw import edits, host, kept, native
+from zpkt.daw import drumrack, edits, host, kept, native
 from zpkt.daw.jobs import Job, OursJob
-from zpkt.daw.model import Clip, Project, Track
+from zpkt.daw.model import Clip, Device, Project, Rack, Track
 
 if TYPE_CHECKING:
     from zpkt.daw.keep import House
@@ -157,11 +157,18 @@ def _drawn(before: Sequence[Sequence[Any]], after: Sequence[Sequence[Any]], end:
     ]
 
 
+def _devices(devices: Iterable[Device]) -> Iterator[Device]:
+    """A chain's devices, and after each Drum Rack those on its pads."""
+    for device in devices:
+        yield device
+        yield from drumrack.devices(device["rack"]) if "rack" in device else ()
+
+
 def _envelopes(track: Track) -> dict[str, list[list[Any]]]:
     """Every envelope of a track, by what it moves."""
     out = {f"mixer {what}": events for what, events in (track.get("moves") or {}).items()}
     out |= {f"send {what}": events for what, events in (track.get("send_moves") or {}).items()}
-    for k, device in enumerate(track["devices"]):
+    for k, device in enumerate(_devices(track["devices"])):
         for move in device.get("moves") or []:
             out[f"{k} {move.get('param')} {move['path']}"] = move["events"]
         if device.get("switch"):
@@ -178,8 +185,19 @@ def _leaves(events: Sequence[Sequence[Any]]) -> float | None:
 def _rest(track: Track) -> dict[str, Any]:
     """What else a track sounds by."""
     held = {k: v for k, v in track.items() if k in ("group", "out", "volume", "pan", "on", "sends", "pre")}
-    drop = ("moves", "switch", "xml", "print", "drawn", "automated", "automation", "followed")
-    return {**held, "devices": [{k: v for k, v in d.items() if k not in drop} for d in track["devices"]]}
+    drop = ("moves", "switch", "xml", "print", "drawn", "automated", "automation", "followed", "rack")
+    devices = [{k: v for k, v in d.items() if k not in drop} for d in _devices(track["devices"])]
+    return {**held, "devices": devices, "racks": [_bare(d["rack"]) for d in track["devices"] if "rack" in d]}
+
+
+def _bare(rack: Rack) -> list[dict[str, Any]]:
+    """A Drum Rack less the devices on its pads."""
+    return [
+        {**{k: v for k, v in pad.items() if k not in ("devices", "rack")}, "rack": _bare(pad["rack"])}
+        if "rack" in pad
+        else {k: v for k, v in pad.items() if k != "devices"}
+        for pad in rack["pads"]
+    ]
 
 
 def place(before: Project, after: Project) -> Place | None:

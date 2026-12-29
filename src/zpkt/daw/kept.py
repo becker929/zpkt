@@ -1524,7 +1524,9 @@ class Listening(host.Hosted):
             self._other, self._back = self.at + int(np.flatnonzero(other)[-1]) + 1, False
         elif self.settles and not self._back:
             since = self.at - max(self._other, self.over + self.pad)
-            self._back = since >= int(REST_S * self.rate) and self._is_back(REST_S)
+            # Also in the last `JOIN_S` alone, which may be silent: only then does the seat take the song as it is now.
+            back = since >= int(REST_S * self.rate) and self._is_back(REST_S)
+            self._back = back and self._is_back(JOIN_S)
         return self._back
 
     def _old(self, total: int) -> np.ndarray:

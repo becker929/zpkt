@@ -102,7 +102,8 @@ def test_an_offer_that_covers_a_part_says_what_it_leaves_out(log: Callable[..., 
     row = examples.shown(examples.queue()[0])
     assert offered(row) == ["Hats 3 dB quieter"]
     assert row["missing"] == [{"text": "make the clap brighter", "why": "by how much?", "tracks": ["Clap"]}]
-    assert examples.shape()["in part"] == examples.shape()["ask for more"] == 1
+    assert examples.shape()["more edits"] == {"in part": 1}
+    assert examples.shape()["not in full: what is missing"] == {"how it sounds": 1}
 
 
 @pytest.mark.parametrize(("asked", "do"), [("drop the hats", "mute"), ("delete the hats", "cut")])
@@ -348,9 +349,53 @@ def test_a_message_is_one_example_and_talk_is_passed_over() -> None:
     (item,) = examples.items()
     assert item["whose"] == "yours" and item["session"] == "s1"
     row = examples.shown(item)
-    assert row["marks"] == ["Drop the hats 3 dB.", "The clap needs a bit less reverb!"]
-    assert offered(row) == ["Hats 3 dB quieter"] and [m["text"] for m in row["missing"]] == row["marks"][1:]
+    assert row["parts"] == [
+        {"text": "Drop the hats 3 dB.", "tracks": ["Hats"], "edits": ["Hats 3 dB quieter"]},
+        {"text": "The clap needs a bit less reverb!", "tracks": ["Clap"], "edits": []},
+    ]
+    assert offered(row) == ["Hats 3 dB quieter"] and [m["text"] for m in row["missing"]] == [row["parts"][1]["text"]]
     assert examples.progress()["left_out"] == 1
+
+
+LIVE = 'exec \'by["Hats 2"].mixer_device.volume.value = 0.8; by["Clap"].devices[0].parameters[2].value = 1\''
+
+
+def test_what_an_agent_did_in_live_is_offered_where_the_words_leave_it_open() -> None:
+    typed("make the hats quieter, and mute the clap", edits=[{"way": "live", "did": [LIVE]}])
+    (item,) = examples.items()
+    row = examples.shown(item)
+    assert offered(row) == ["Clap muted", "Hats 2 level at -2 dB"] and row["missing"] == []
+    assert [one.get("by") for one in row["edits"]] == [None, "agent"] and row["agent_left"] == ["a device's knob"]
+
+
+def test_what_zpkt_has_no_edit_for_waits_on_its_own() -> None:
+    typed("add a new riser with the clap", session="s2")
+    typed("drop the hats 3 dB", session="s3")
+    typed("put more compression on the kick", session="s4")
+    assert [i["words"] for i in examples.queue()] == ["drop the hats 3 dB"]
+    aside = examples.queue(aside=True)
+    assert {i["words"] for i in aside} == {"add a new riser with the clap", "put more compression on the kick"}
+    assert examples.progress()["aside"] == 2
+    examples.decide(aside[0]["id"], "no edit")
+    assert examples.progress()["aside"] == 1
+
+
+def test_the_counts_tell_nothing_that_was_written() -> None:
+    typed("add Zanzibar to the hats, by Quokka", session="s2")
+    typed(
+        "lower the hats for Quokka in the break",
+        session="s3",
+        edits=[{"way": "live", "did": [LIVE.replace("Clap", "Quokka")]}],
+    )
+    typed("Quokka says the kick is nice", session="s4")
+    counts = examples.shape()
+    assert counts["what agents did in Live"] == {
+        "messages": 1,
+        "read in part": 1,
+        "level": 1,
+        "left: a device's knob": 1,
+    }
+    assert "quokka" not in json.dumps(counts).lower() and "zanzibar" not in json.dumps(counts).lower()
 
 
 def test_an_edit_in_live_is_shown_and_not_taken_for_an_answer() -> None:
