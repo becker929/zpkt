@@ -8,6 +8,7 @@ It knows the plug-in only from outside: sound in, sound out. All files stay in /
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -16,14 +17,14 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from scipy import interpolate, optimize, signal
+from scipy import fft, interpolate, optimize, signal
 
 import coldfire as cf
 
 RATE = 44100
 FAST = 4 * RATE
 FOLDER = Path(os.environ.get("COLDFIRE_HOME", "/tmp/zpkt-coldfire"))
-LATE = 95  # and half a sample, which the filters below have too
+LATE = 96  # less half a sample, as the filters below answer half a sample early
 
 # The odd taps of a half-band filter: what a click through the plug-in gives when nothing in it is in use.
 TAPS = np.array(
@@ -46,7 +47,7 @@ def up(x: np.ndarray) -> np.ndarray:
 
 def down(four: np.ndarray) -> np.ndarray:
     two = signal.fftconvolve(four, SHORT)[15 : 15 + len(four)][0::2]
-    # Half a sample later than x went in, as in the plug-in.
+    # Half a sample before x went in. The plug-in's is 95.5 samples after it: so take 96 off.
     even, odd = two[0::2], two[1::2]
     return np.asarray(0.5 * odd + 0.5 * signal.fftconvolve(even, SIDE)[len(TAPS) : len(TAPS) + len(even)])
 
@@ -151,6 +152,7 @@ def name_of(k: int, stage: int) -> str:
 
 class Data:
     def __init__(self, name: str) -> None:
+        self.name = name
         held = np.load(FOLDER / f"part-{name}.npz")
         self.x, self.y = held["x"], held["y"][: len(held["x"])]
         self.where = [*tests()[1]]
@@ -184,7 +186,18 @@ def fit(data: Data, name: str, model: Model, start: list[float], most: int = 25)
     p = np.asarray(found.x * size)
     made = down(model(p, data.fast))
     print(f"{name}: {data.told(made)} | {' '.join(f'{v:.5g}' for v in p)} ({time.time() - began:.0f} s)", flush=True)
+    kept = FOLDER / f"found-{data.name}.json"
+    book = json.loads(kept.read_text()) if kept.exists() else {}
+    book[name] = {"p": p.tolist(), "off": float(np.sqrt((data.off(made) ** 2).sum() / len(data.where)))}
+    kept.write_text(json.dumps(book))
     return p
+
+
+def later(x: np.ndarray, samples: float) -> np.ndarray:
+    """The sound at the fast rate, so many samples of the plain rate later. Its end is silent, so nothing comes round."""
+    size = fft.next_fast_len(len(x) + 64, real=True)
+    turn = np.exp(-2j * np.pi * np.arange(size // 2 + 1) / size * 4 * samples)
+    return np.asarray(fft.irfft(fft.rfft(x, size) * turn, size)[: len(x)])
 
 
 def bent(knots: np.ndarray, values: np.ndarray, x: np.ndarray) -> np.ndarray:
@@ -215,15 +228,6 @@ SATS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
 }  # fmt: skip
 
 
-def coil_loop(data_x: np.ndarray, y: np.ndarray, a: int, b: int) -> str:
-    """The coil's current (what is missing from y) against its flux (the sum of y), on the way up and down."""
-    flux = np.cumsum(y[a:b]) / RATE
-    flux -= flux[-RATE // 20 :].mean()
-    current = data_x[a:b] - y[a:b]
-    order = np.linspace(0.6 * (b - a), b - a - 1, 60).astype(int)
-    return " ".join(f"{flux[i] * 1e4:.2f},{current[i]:.3f}" for i in order)[:900]
-
-
 def main() -> None:
     what, names = sys.argv[1], sys.argv[2:]
     if what == "record":
@@ -232,23 +236,6 @@ def main() -> None:
         data = Data(name)
         print(f"== {name}: how far off in dB, for sweep, tones and noise at 0.03, 0.1, 0.3, 1 and 3, then the song", flush=True)
         FITS[name](data)
-
-
-def fit_0a(data: Data) -> None:
-    fit(data, "rectifier", rectifier, [1.07, 0.38, -0.47, 20.0])
-
-
-def fit_1a(data: Data) -> None:
-    half = np.r_[0.0, SIDE]  # the plug-in's own half sample, for a look at x against y
-    later = signal.fftconvolve(data.x, half)[len(TAPS) : len(TAPS) + len(data.x)]
-    for name, a, b in data.where:
-        if name.startswith("tones"):
-            print(f"{name}: flux 1e-4,current: {coil_loop(later, data.y, a, b)}")
-
-    def coil(p: np.ndarray, x: np.ndarray) -> np.ndarray:
-        return coil_run(x, p)
-
-    fit(data, "coil, a power", coil, [2.0, 1e4, 1.7], 15)
 
 
 def coil_run(x: np.ndarray, p: np.ndarray) -> np.ndarray:
@@ -280,74 +267,121 @@ def coil_run(x: np.ndarray, p: np.ndarray) -> np.ndarray:
 _coil: Any = None
 
 
-def spline_model(
-    data: Data, name: str, before: Callable[[np.ndarray], list[np.ndarray]], after: Callable[[np.ndarray], list[np.ndarray]],
-    count: int, start: list[float], knots: np.ndarray, first: Callable[[np.ndarray], np.ndarray], most: int = 20,
-) -> np.ndarray:  # fmt: skip
-    """Filters, any curve, filters: `count` numbers for the filters, then the curve at `knots`."""
+def knots_from(first: float, last: float = 4.0) -> np.ndarray:
+    side = first * 2.0 ** np.arange(0, int(np.ceil(np.log2(last / first))) + 1)
+    return np.asarray(np.r_[-side[::-1], 0.0, side])
 
-    def model(p: np.ndarray, x: np.ndarray) -> np.ndarray:
-        inner = through(x, *before(p[:count])) if before(p[:count]) else x
-        bend = bent(knots, p[count:], inner)
-        return through(bend, *after(p[:count])) if after(p[:count]) else bend
 
-    return fit(data, name, model, [*start, *first(knots)], most)
+def every_way(data: Data, name: str, shape: Callable[[np.ndarray, np.ndarray], np.ndarray], start: list[float], after: list[np.ndarray],
+              before: list[np.ndarray] | None = None, most: int = 30) -> None:  # fmt: skip
+    """The shape alone, a while later, and with a low pass or a shelf after it: which of them does the part need?"""
+    n = len(start)
+
+    def bend(p: np.ndarray, x: np.ndarray, *more: np.ndarray) -> np.ndarray:
+        made = shape(p[:n], through(x, *before) if before else x)
+        made = later(made, p[n])
+        return through(made, *after, *more) if after or more else made
+
+    fit(data, f"{name}, late", bend, [*start, 0.01], most)
+    fit(data, f"{name}, late, low pass", lambda p, x: bend(p, x, low1(abs(p[n + 1]))), [*start, 0.01, 30000.0], most)
+    fit(data, f"{name}, late, shelf", lambda p, x: bend(p, x, shelf(1, abs(p[n + 1]), abs(p[n + 2]))), [*start, 0.01, 1.2, 9000.0], most)
+
+
+# With the split at its top the lows still go through its two low passes; at its bottom the highs through two low cuts.
+LOW_20K = np.concatenate([low2(20000.0), low2(20000.0)])
+HIGH_20 = np.concatenate([cut2(20.0), cut2(20.0)])
+
+
+def fit_0a(data: Data) -> None:
+    every_way(data, "rectifier", rectifier, [1.07, 0.38, -0.47, 20.0], [])
+
+
+def fit_1a(data: Data) -> None:
+    every_way(data, "coil, a power", lambda p, x: coil_run(x, p), [2.0, 1e4, 1.7], [])
 
 
 def fit_2a(data: Data) -> None:
-    knots = np.array([-4, -3, -2, -1.4, -1, -0.6, -0.3, -0.1, 0, 0.1, 0.3, 0.6, 1, 1.4, 2, 3, 4.0])
-    for name, f in SATS.items():
-        fit(data, f"tape {name}", lambda p, x, f=f: through(p[0] * f(p[1] * x), shelf(1, abs(p[2]), abs(p[3])), LOW_20K), [1.2, 0.8, 2.5, 15000.0], 12)
-    spline_model(data, "tape, curve then a shelf", lambda p: [], lambda p: [shelf(1, abs(p[0]), abs(p[1])), LOW_20K], 2, [2.5, 15000.0], knots, lambda k: np.tanh(0.6 * k) / 0.6)
-    spline_model(data, "tape, a shelf then the curve", lambda p: [shelf(1, abs(p[0]), abs(p[1]))], lambda p: [LOW_20K], 2, [2.5, 15000.0], knots, lambda k: np.tanh(0.6 * k) / 0.6)
+    for name in ("tanh", "atan", "x/sqrt(1+x2)", "1-exp", "cubic", "sin"):
+        fit(data, f"tape {name}", lambda p, x, f=SATS[name]: later(through(p[0] * f(p[1] * x), shelf(1, abs(p[2]), abs(p[3])), LOW_20K), p[4]), [1.2, 0.8, 1.6, 9000.0, 0.01], 30)
+    curved(data, "tape, a curve, a shelf", 1.0, 0.05, None, [1.6, 9000.0], lambda p: [shelf(1, abs(p[0]), abs(p[1])), LOW_20K])
+    curved(data, "tape, a shelf, a curve", 1.0, 0.05, lambda p: [shelf(1, abs(p[0]), abs(p[1]))], [1.6, 9000.0], lambda p: [LOW_20K])
 
 
-# With the split at its top the lows still go through its two low passes.
-LOW_20K = np.concatenate([low2(20000.0), low2(20000.0)])
+def curved(data: Data, name: str, gain: float, first: float, before: Callable[[np.ndarray], list[np.ndarray]] | None, start: list[float],
+           after: Callable[[np.ndarray], list[np.ndarray]], top: float = 3.0, most: int = 25) -> None:  # fmt: skip
+    """Filters, any curve, filters, and some time. The curve's points come last in what it prints."""
+    knots, n = knots_from(first), len(start)
+
+    def model(p: np.ndarray, x: np.ndarray) -> np.ndarray:
+        inner = through(x, *before(p)) if before else x
+        return later(through(bent(knots, p[n + 1 :], inner), *after(p)), p[n])
+
+    fit(data, name, model, [*start, 0.01, *(top * np.tanh(gain / top * knots))], most)
 
 
 def fit_2b(data: Data) -> None:
-    high = np.concatenate([cut2(20.0), cut2(20.0)])
-    fit(data, "sine", lambda p, x: sine(p, through(x, high)), [0.207, 27.3], 20)
+    every_way(data, "sine", sine, [0.207, 27.3], [], [HIGH_20])
 
 
 def fit_7b(data: Data) -> None:
-    high = np.concatenate([cut2(20.0), cut2(20.0)])
-    fit(data, "sine", lambda p, x: sine(p, through(x, high)), [0.186, 103.4], 20)
+    every_way(data, "sine", sine, [0.186, 103.4], [], [HIGH_20])
 
 
 def force(data: Data, gain: float, top: float, extra: list[np.ndarray]) -> None:
-    side = 0.0015 * 2.0 ** np.arange(0, 12)
-    knots = np.r_[-side[::-1], 0.0, side]
-    start = lambda k: top * np.tanh(gain / top * k)  # noqa: E731
-    spline_model(
-        data, "force, a shelf, a curve, the shelf undone", lambda p: [shelf(abs(p[0]), 1, abs(p[1]))],
-        lambda p: [shelf(1 / abs(p[0]), 1, abs(p[1])), low1(abs(p[2])), cut1(abs(p[3])), *extra], 4, [0.2, 300.0, 20000.0, 1.0], knots, start, 14,
+    curved(
+        data, "force, a shelf, a curve, the shelf undone", gain, 0.002, lambda p: [shelf(abs(p[0]), 1, abs(p[1]))], [0.2, 300.0, 20000.0, 1.0],
+        lambda p: [shelf(1 / abs(p[0]), 1, abs(p[1])), low1(abs(p[2])), cut1(abs(p[3])), *extra], top,
     )  # fmt: skip
-    twice = [abs(gain), 0.2, 0.2, 0.0, 0.2, 300.0, 20000.0, 1.0]
-
-    def two_sides(p: np.ndarray, x: np.ndarray, f: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
-        u = through(x, shelf(abs(p[4]), 1, abs(p[5])))
-        bend = np.where(u > 0, p[1] * f(p[0] / p[1] * u), p[2] * f(p[0] / p[2] * u)) + p[3] * u
-        return through(bend, shelf(1 / abs(p[4]), 1, abs(p[5])), low1(abs(p[6])), cut1(abs(p[7])), *extra)
-
+    curved(
+        data, "force, a cut, a shelf, a curve, a shelf", gain, 0.002, lambda p: [cut1(abs(p[0])), shelf(abs(p[4]), 1, abs(p[5]))],
+        [1.0, 5.0, 300.0, 20000.0, 0.2, 300.0], lambda p: [shelf(abs(p[1]), 1, abs(p[2])), low1(abs(p[3])), *extra], top,
+    )  # fmt: skip
     for name in ("tanh", "1-exp", "clip"):
-        fit(data, f"force, two sides {name}", lambda p, x, f=SATS[name]: two_sides(p, x, f), twice, 15)
-    spline_model(
-        data, "force, a cut, a curve, a shelf", lambda p: [cut1(abs(p[0])), shelf(abs(p[4]), 1, abs(p[5]))],
-        lambda p: [shelf(abs(p[1]), 1, abs(p[2])), low1(abs(p[3])), *extra], 6, [2.0, 5.0, 300.0, 20000.0, 0.2, 300.0], knots, start, 14,
-    )  # fmt: skip
-    print("   at", " ".join(f"{v:.4g}" for v in knots))
+        def two_sides(p: np.ndarray, x: np.ndarray, f: Callable[[np.ndarray], np.ndarray] = SATS[name]) -> np.ndarray:
+            u = through(x, shelf(abs(p[4]), 1, abs(p[5])))
+            bend = np.where(u > 0, p[1] * f(p[0] / p[1] * u), p[2] * f(p[0] / p[2] * u)) + p[3] * u
+            return later(through(bend, shelf(1 / abs(p[4]), 1, abs(p[5])), low1(abs(p[6])), cut1(abs(p[7])), *extra), p[8])
+
+        fit(data, f"force, two sides {name}", two_sides, [gain, top, top, 0.01, 0.2, 300.0, 20000.0, 1.0, 0.01], 40)
 
 
 def fit_4b(data: Data) -> None:
-    for name, f in SATS.items():
-        fit(data, f"transistor {name}", lambda p, x, f=f: through(p[0] * x + p[1] * f(p[2] * x), low2(abs(p[3])), cut1(abs(p[4]))), [1.2315, 0.1305, 1592.0, 10300.0, 2.0], 12)
+    for name in ("tanh", "clip", "x/(1+|x|)", "1-exp"):
+        fit(data, f"transistor {name}", lambda p, x, f=SATS[name]: later(through(p[0] * x + p[1] * f(p[2] * x), low2(abs(p[3]), abs(p[5])), cut1(abs(p[4]))), p[6]), [1.2315, 0.1305, 1592.0, 10300.0, 2.0, 0.7, 0.01], 40)
+    curved(data, "transistor, a curve", 100.0, 0.0002, None, [10300.0, 2.0, 0.7], lambda p: [low2(abs(p[0]), abs(p[2])), cut1(abs(p[1]))], 0.13)
+
+
+def wrap(p: np.ndarray, x: np.ndarray) -> np.ndarray:
+    return np.asarray(p[0] * x - 2 * p[1] * np.round(p[0] * x / (2 * p[1])))
+
+
+def crush(p: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """Steps that grow with the sound."""
+    steps = np.round(np.log1p(np.minimum(np.abs(x), 1) / abs(p[0])) / abs(p[1]))
+    return np.asarray(np.sign(x) * np.minimum(abs(p[0]) * np.expm1(abs(p[1]) * steps), 1.0))
+
+
+def fit_9b(data: Data) -> None:
+    for a, b in ((0.08, 0.12), (0.12, 0.09), (0.2, 0.06)):
+        fit(data, f"steps from {a} {b}", lambda p, x: later(through(crush(p, x), low2(abs(p[2]))), p[3]), [a, b, 14000.0, 0.01], 30)
+
+
+def fit_12a(data: Data) -> None:
+    curved(data, "waveshaper, a curve", 44.0, 0.0002, None, [40000.0], lambda p: [low1(abs(p[0]))], 0.17)
+    for name in ("clip", "tanh", "1-exp"):
+        fit(data, f"waveshaper {name}", lambda p, x, f=SATS[name]: later(through(p[0] * f(p[1] * x), low1(abs(p[2]))), p[3]), [0.17, 250.0, 40000.0, 0.01], 30)
+
+
+def fit_12b(data: Data) -> None:
+    curved(data, "tube, a curve, filters", 7.7, 0.002, None, [16.0, 0.7, 6000.0], lambda p: [cut1(abs(p[0])), shelf(1, abs(p[1]), abs(p[2]))], 0.21)
+    curved(data, "tube, a shelf, a curve, a cut", 7.7, 0.002, lambda p: [shelf(1, abs(p[1]), abs(p[2]))], [16.0, 0.7, 6000.0], lambda p: [cut1(abs(p[0]))], 0.21)
+    curved(data, "tube, a cut, a curve, filters", 7.7, 0.002, lambda p: [cut1(abs(p[3]))], [16.0, 0.7, 6000.0, 5.0], lambda p: [cut1(abs(p[0])), shelf(1, abs(p[1]), abs(p[2]))], 0.21)
 
 
 FITS: dict[str, Callable[[Data], None]] = {
-    "0A": fit_0a, "1A": fit_1a, "2A": fit_2a, "2B": fit_2b, "7B": fit_7b, "4B": fit_4b,
+    "0A": fit_0a, "1A": fit_1a, "2A": fit_2a, "2B": fit_2b, "7B": fit_7b, "4B": fit_4b, "9B": fit_9b, "12A": fit_12a, "12B": fit_12b,
     "3A": lambda data: force(data, 12.3, 0.2, []), "7A": lambda data: force(data, 2.68, 0.2, [LOW_20K]),
+    "9A": lambda data: every_way(data, "wrap", wrap, [14.18, 0.2205], []),
 }  # fmt: skip
 
 if __name__ == "__main__":
