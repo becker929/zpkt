@@ -207,7 +207,7 @@ def three_times(song: say_several.Song, ask: Row, row: Row) -> tuple[dict[str, l
     its answer when the master was not among the tracks."""
     out: dict[str, list[Edit]] = {way: [] for way in STAGES}
     try:
-        out["said"] = known(say_several.answered(row.get("plain", row["answer"])))
+        out["said"] = known(say_several.answered(str(row.get("plain", row["answer"]))))
         given = say_several.answered(row["answer"])
     except ProjectError as why:
         return out, [str(why)]
@@ -271,13 +271,14 @@ def scored(name: str, rows: Sequence[Row], given: Row) -> list[Row]:
         else:
             edits, whys = three_times(song, ask, row)
         missed += gaps(edits, ask, song.bars)
-        out.append({**{way: judged(edits[way], ask, song.bars) for way in STAGES}, "whys": whys})
+        out.append({**{way: judged(edits[way], ask, song.bars) for way in STAGES}, "whys": whys, "held": edits["kept"]})
     titles = {"said": "the model alone", "adapted": "with the adapters", "kept": "with the adapters and the checks"}
     for way in STAGES if name != "small" else ("said", "kept"):
         print(f"\n######## {name}, {titles[way]}\n{table(out, given['asks'], way, short=way != 'kept')}")
     for kind in ("master", "mute or cut") if name != "small" else ():
         print(f"{kind}: {missed[kind]} wanted. Not right by the model alone: {missed[f'{kind}, said']}. "
               f"With the adapters: {missed[f'{kind}, adapted']}")  # fmt: skip
+    print(passed_on(out, given["asks"]))
     better = Counter((r["said"]["verdict"], r["adapted"]["verdict"]) for r in out)
     print(
         "the adapters changed:",
@@ -295,6 +296,42 @@ def scored(name: str, rows: Sequence[Row], given: Row) -> list[Row]:
     took = sorted(row["seconds"] for row in rows)
     print(f"seconds a message: {statistics.median(took):.2f} in the middle, {took[-1]:.2f} at worst")
     return out
+
+
+def passed_on(rows: Sequence[Row], asks: Sequence[Row]) -> str:
+    """Did it know what is not for it? `rows` have the edits as "held". A part that has to stay open (a vague wish, no
+    amount, no such track, or something zpkt cannot do) is known when an ask or a cannot is there for it."""
+    lines = list[str]()
+    for do, title in (("ask", "vague or unclear"), ("cannot", "zpkt can't do it")):
+        parts = [(e, row) for row, a in zip(rows, asks, strict=True) for e in a["want"] if e["do"] == do]
+        same = sum(
+            any(g["do"] == do and about_the_same(str(g.get("part", "")), e["part"]) for g in r["held"])
+            for e, r in parts
+        )
+        some = sum(
+            any(g["do"] in ("ask", "cannot") and about_the_same(str(g.get("part", "")), e["part"]) for g in r["held"])
+            for e, r in parts
+        )
+        lines.append(f"{title}: {some} of {len(parts)} passed on, {same} of them as {do!r}")
+    clear = [
+        (r, a) for r, a in zip(rows, asks, strict=True) if not any(e["do"] in ("ask", "cannot") for e in a["want"])
+    ]
+    more = sum(any(g["do"] in ("ask", "cannot") for g in r["held"]) for r, _a in clear)
+    return "\n".join([*lines, f"clear messages: something was passed on in {more} of {len(clear)} for no reason"])
+
+
+def times(timed: Sequence[dict[str, float]]) -> str:
+    """Where the time goes, by the server's own clock."""
+    if not (some := [t for t in timed if "predicted_ms" in t]):
+        return "the server gave no times"
+
+    def middle(name: str) -> float:
+        return statistics.median(t.get(name, 0.0) for t in some)
+
+    return (
+        f"the server's times, in the middle: {middle('prompt_n'):.0f} tokens read in {middle('prompt_ms'):.0f} ms "
+        f"({middle('cache_n'):.0f} more were kept), {middle('predicted_n'):.0f} written in {middle('predicted_ms'):.0f} ms"
+    )
 
 
 def answers(given: Row, ask_one: Callable[[Row, Row, say_several.Song], Row]) -> list[Row]:
@@ -326,7 +363,8 @@ def main() -> None:
         if file is None or args.again:
             continue
         with planner(file.expanduser()) as server:
-            model = say.served(server.url, 180)
+            timed = list[dict[str, float]]()
+            model = say.served(server.url, 180, timed)
 
             def ask_one(ask: Row, mix: Row, song: say_several.Song, way: str = way, model: say.Model = model) -> Row:
                 if way == "small":
@@ -349,7 +387,9 @@ def main() -> None:
                 given["songs"][given["asks"][0]["song"]],
                 song_of(given["songs"][given["asks"][0]["song"]]),
             )
+            timed.clear()
             kept[way] = answers(given, ask_one)
+            print(times(timed))
         if args.out:
             args.out.write_text(json.dumps(kept))
     for way, rows in kept.items():

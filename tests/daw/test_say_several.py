@@ -117,6 +117,53 @@ def test_places_are_worked_out_from_the_sections(asked: str, bars: list[int]) ->
     assert whys(asked, {"do": "mute", "track": "Hats", "bars": [bars[0] - 7, bars[1]]}) != [""]
 
 
+SHORT = Song(
+    ["Kick", "Strings", "Glockenspiel", "Main"], ["Hall"], 80,
+    {"in": (1, 8), "V1": (9, 24), "CH1": (25, 32), "V2": (33, 48), "CH2": (49, 56), "Solo gtr": (57, 64), "A": (65, 72), "out": (73, 80)},
+    {},
+)  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("asked", "bars"),
+    [
+        ("mute the kick in the second chorus", [49, 56]), ("mute the kick in ch2", [49, 56]), ("mute the kick in the first verse", [9, 24]),
+        ("mute the kick in the first chours", [25, 32]), ("mute the kick in the intro", [1, 8]), ("mute the kick in the outro", [73, 80]),
+        ("mute the kick for the solo", [57, 64]), ("mute the kick in section A", [65, 72]), ("mute the kick in the bar before V2", [32, 32]),
+        ("no kick from the ninth bar of V1 on till CH1", [17, 24]),
+    ],
+)  # fmt: skip
+def test_a_section_is_found_by_its_short_name(asked: str, bars: list[int]) -> None:
+    edit = {"do": "mute", "track": "Kick", "bars": bars}
+    assert [one.why for one in checked(SHORT, asked, json.dumps({"edits": [edit]})).made] == [""]
+    other = {**edit, "bars": [bars[0] + 3, bars[1] + 5]}
+    assert [one.why for one in checked(SHORT, asked, json.dumps({"edits": [other]})).made] != [""]
+
+
+def test_a_letter_or_an_order_is_no_section() -> None:
+    assert not Message(SHORT, "a bit more hall on the kick").sections
+    assert not Message(SONG, "drop the hats").sections and not Message(SHORT, "take the kick out").sections
+
+
+def test_a_place_may_lean_on_another_edit() -> None:
+    copied = {"do": "copy", "track": "Bass", "goal": 81, "bars": [9, 12]}
+    asked = "copy the bass from bars 9 to 12 to bar 81, and mute the clap in the new spot"
+    assert whys(asked, copied, {"do": "mute", "track": "Clap", "bars": [81, 84]}) == ["", ""]
+    assert whys(asked, copied, {"do": "mute", "track": "Clap", "bars": [70, 74]})[1]
+
+
+def test_a_place_in_an_open_part_does_not_stop_the_others() -> None:
+    up, part = {"do": "level", "track": "Kick", "by": 1}, {"do": "cannot", "part": "add a tuba in the break"}
+    assert whys("add a tuba in the break and turn the kick up 1", part, up) == [""]
+    assert "whole song" in whys("kick up 1 in the break", up)[0]
+
+
+def test_the_other_side_and_a_name_cut_short() -> None:
+    two = [{"do": "pan", "track": t, "side": s, "far": 30} for t, s in (("Strings", "left"), ("Glockenspiel", "right"))]
+    asked = "strings 30 left and the glock the same on the other side"
+    assert [one.why for one in checked(SHORT, asked, json.dumps({"edits": two})).made] == ["", ""]
+
+
 def test_a_short_name_a_nickname_and_a_typing_mistake_are_the_track() -> None:
     names = {
         "lead vocal": "Vox LD",
@@ -294,7 +341,8 @@ def test_the_server_is_asked_with_messages_and_without_thinking() -> None:
             got.append({"path": self.path, **json.loads(self.rfile.read(int(self.headers["Content-Length"])))})
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(json.dumps({"choices": [{"message": {"content": '{"edits": []} '}}]}).encode())
+            told = {"choices": [{"message": {"content": '{"edits": []} '}}], "timings": {"predicted_n": 5}}
+            self.wfile.write(json.dumps(told).encode())
 
         def log_message(self, *_: Any) -> None:
             pass
@@ -302,11 +350,13 @@ def test_the_server_is_asked_with_messages_and_without_thinking() -> None:
     server = HTTPServer(("127.0.0.1", 0), Door)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        ask = say.served(f"http://127.0.0.1:{server.server_port}")
+        timed: list[dict[str, float]] = []
+        ask = say.served(f"http://127.0.0.1:{server.server_port}", timed=timed)
         assert ask(say_several.messages(SONG, "hats down"), say_several.schema(SONG)) == '{"edits": []}'
     finally:
         server.shutdown()
         server.server_close()
+    assert timed == [{"predicted_n": 5}]
     assert got[0]["path"] == "/v1/chat/completions" and got[0]["chat_template_kwargs"] == {"enable_thinking": False}
     assert [m["role"] for m in got[0]["messages"]] == ["system", "user"]
     assert got[0]["response_format"]["json_schema"]["schema"]["properties"]["edits"]
@@ -368,4 +418,5 @@ def test_the_scores_name_no_message(capsys: pytest.CaptureFixture[str]) -> None:
     score.scored("trained", rows, GIVEN)
     told = capsys.readouterr().out
     assert "with the adapters and the checks" in told and "WRONG" in told
+    assert "vague or unclear" in told and "0 of" in told.split("for no reason")[0].splitlines()[-1]
     assert not any(ask["say"] in told for ask in GIVEN["asks"])
