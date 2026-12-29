@@ -10,13 +10,15 @@ or the sound that is in the cache already. With neither the render stops and say
 
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from zpkt.daw import plan
 from zpkt.daw.jobs import LiveJob
-from zpkt.daw.model import Device, Project
+from zpkt.daw.model import Device, Project, ProjectError, Track
 
 if TYPE_CHECKING:
     from zpkt.daw.render import Render
@@ -64,6 +66,74 @@ def missing(project: Project, jobs: Iterable[LiveJob]) -> dict[str, list[str]]:
         names = out.setdefault(job["track_name"], [])
         names += [name for name in _reasons(project, job) if name not in names]
     return out
+
+
+def lacking(track: Track) -> list[str]:
+    """What the renderer cannot run of this track, whether or not its sound is in the cache."""
+    if whole := plan.whole(track):
+        return whole
+    found = [shown(d) for d in track["devices"] if d["on"] and d["kind"] != "pass" and not plan.hosted(d)]
+    if plan.source(track) != "live":
+        return found
+    if all(clip["kind"] == "audio" for clip in track["clips"]):
+        return ["a stretched audio clip", *found]
+    return found or ["an instrument for its notes"]
+
+
+@dataclass
+class Without:
+    """What a render went without (`zpkt daw render --rest`), by track."""
+
+    tracks: dict[str, list[str]] = field(default_factory=dict)  # with clips of their own: not heard at all
+    devices: dict[str, list[str]] = field(default_factory=dict)  # buses, groups, returns, the Main: heard without these
+
+    def lines(self) -> list[str]:
+        return [
+            f"{start}: {name}: {', '.join(what)}"
+            for start, rows in ((LEFT_OUT, self.tracks), (PLAYED_WITHOUT, self.devices))
+            for name, what in rows.items()
+        ]
+
+
+LEFT_OUT, PLAYED_WITHOUT = "left out, zpkt daw cannot play it yet", "played without what zpkt daw cannot play yet"
+
+
+def _cut_down(track: Track) -> None:
+    """The track without what the renderer cannot run. One with clips of its own gives no sound then: without its
+    instrument or an effect it would be another sound. What plays through it is still heard."""
+    whole = plan.whole(track)
+    track["flags"] = [flag for flag in track["flags"] if flag not in whole]
+    track["devices"] = [d for d in track["devices"] if not d["on"] or d["kind"] == "pass" or plan.hosted(d)]
+    track["clips"] = []
+
+
+def rest(render: Render, project: Project, targets: Sequence[str]) -> tuple[Project, Without]:
+    """The song without the tracks and devices that only Live can play and has not played, or the song itself. A song
+    that lacks nothing costs one look at its tracks."""
+    without = Without()
+    while True:
+        heard = plan.heard(project) | {project.track(name)["id"] for name in targets}
+        lack = {t["id"]: what for t in project.tracks if t["id"] in heard and (what := lacking(t))}
+        if not lack:
+            return project, without
+        fork, gone = render.fork(project), dict[int, list[str]]()
+        for ident, what in lack.items():  # each asked by itself: two tracks that play the same have one job
+            track = project.track(ident)
+            try:
+                fp = fork.post(track) if plan.whole(track) else fork.pre(track)
+                missing_ = fp is not None and fork.for_live([fp])
+            except ProjectError:  # its clips were edited, and are Live's to play: that would stop the render too
+                missing_ = True
+            if missing_:
+                gone[ident] = what
+        if not gone:
+            return project, without  # it is all in the cache
+        project = Project(project.dir, copy.deepcopy(project.data))
+        for track in project.tracks:
+            if track["id"] in gone:
+                rows = without.tracks if track["clips"] else without.devices
+                rows[track["name"]] = gone[track["id"]]
+                _cut_down(track)
 
 
 def listed(tracks: dict[str, list[str]]) -> str:

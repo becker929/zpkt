@@ -1011,10 +1011,9 @@ impl Render {
         })
     }
 
-    /// The tracks, by their id, with a part that only Live makes and that is not in the cache.
-    pub fn lacking(&self, goals: &[String]) -> Vec<i64> {
-        let lives = self.missing(goals, &self.needed(goals)).into_iter().filter(|job| job.kind == Kind::Live);
-        lives.map(|job| job.track).collect()
+    /// Is there a stage that only Live can make, and that is not in the cache, on the way to these goals?
+    pub fn for_live(&self, goals: &[String]) -> bool {
+        self.missing(goals, &self.needed(goals)).iter().any(|job| job.kind == Kind::Live)
     }
 
     /// What still has to be made: a goal that is not there, and what a job that has to be made needs.
