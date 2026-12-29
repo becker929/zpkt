@@ -151,16 +151,28 @@ fn config() -> PathBuf {
     zpkt_base::rig::expanded(own.as_deref().unwrap_or("~/.config/zpkt"), &zpkt_base::rig::env)
 }
 
-/// Whose token of the app's an Authorization header carries.
-fn whose_token(header: &str) -> Option<&'static str> {
-    let (scheme, sent) = header.split_once(' ').unwrap_or((header, ""));
-    if !scheme.eq_ignore_ascii_case("bearer") || sent.trim().is_empty() {
+/// Extracts a trimmed Bearer token from an Authorization header value.
+fn extract_bearer_token(header: &str) -> Option<&str> {
+    let (scheme, sent) = header.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
         return None;
     }
+    let sent = sent.trim();
+    (!sent.is_empty()).then_some(sent)
+}
+
+/// Matches a presented token against known `(owner, stored_token)` pairs in constant time per entry.
+fn match_token_owner(sent: &str, known: &[(&'static str, String)]) -> Option<&'static str> {
+    known.iter().filter(|(_, token)| same(sent, token.trim())).map(|(who, _)| *who).next_back()
+}
+
+/// Whose token of the app's an Authorization header carries.
+fn whose_token(header: &str) -> Option<&'static str> {
+    let sent = extract_bearer_token(header)?;
     let files =
         [("agent", "app-token-agent"), ("booth", "app-token-booth"), ("demo", "app-token-demo"), ("cli", "app-token")];
     let held = files.map(|(who, file)| (who, std::fs::read_to_string(config().join(file)).unwrap_or_default()));
-    held.iter().filter(|(_, token)| same(sent.trim(), token.trim())).map(|(who, _)| *who).next_back()
+    match_token_owner(sent, &held)
 }
 
 /// The secret that the pages of this machine carry, the app's and these. It is made the first time.
@@ -252,10 +264,24 @@ pub struct Server {
     app: Option<Box<dyn App>>,
 }
 
+/// Parses a comma-separated host allow-list into trimmed, non-empty host names.
+fn parse_host_list(raw: &str) -> Vec<String> {
+    raw.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect()
+}
+
+/// Matches a request path against mounted prefixes (longest prefix wins) or the `/` home mount.
+fn match_mount<'a, T>(mounts: &'a [(&'static str, T)], home: Option<&'a T>, path: &str) -> Option<(&'a T, String)> {
+    if let Some(home) = home.filter(|_| path == "/") {
+        return Some((home, String::new()));
+    }
+    let rest = |prefix: &str| path.strip_prefix(prefix).filter(|rest| rest.is_empty() || rest.starts_with('/'));
+    let hit = mounts.iter().filter_map(|(prefix, mount)| Some((prefix.len(), mount, rest(prefix)?)));
+    hit.max_by_key(|(long, ..)| *long).map(|(_, mount, rest)| (mount, rest.trim_end_matches('/').to_owned()))
+}
+
 impl Server {
     pub fn new(mounts: Vec<(&'static str, Mount)>, home: Option<Mount>, app: Option<Box<dyn App>>) -> Server {
-        let hosts = std::env::var(HOSTS).unwrap_or_default();
-        let hosts = hosts.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect();
+        let hosts = parse_host_list(&std::env::var(HOSTS).unwrap_or_default());
         Server { mounts, hosts, home, app }
     }
 
@@ -276,12 +302,7 @@ impl Server {
 
     /// The page of a path, and the path behind its prefix. The longest prefix wins.
     fn find(&self, path: &str) -> Option<(&Mount, String)> {
-        if let Some(home) = self.home.as_ref().filter(|_| path == "/") {
-            return Some((home, String::new()));
-        }
-        let rest = |prefix: &str| path.strip_prefix(prefix).filter(|rest| rest.is_empty() || rest.starts_with('/'));
-        let hit = self.mounts.iter().filter_map(|(prefix, mount)| Some((prefix.len(), mount, rest(prefix)?)));
-        hit.max_by_key(|(long, ..)| *long).map(|(_, mount, rest)| (mount, rest.trim_end_matches('/').to_owned()))
+        match_mount(&self.mounts, self.home.as_ref(), path)
     }
 
     fn answer(&self, mut line: TcpStream) {
@@ -378,12 +399,13 @@ fn parse(head: &[u8]) -> Option<Request> {
     let mut lines = head.trim_end().split("\r\n");
     let mut first = lines.next()?.split(' ');
     let (method, target, version) = (first.next()?, first.next()?, first.next()?);
-    if !version.starts_with("HTTP/1.") || !target.starts_with('/') {
+    if first.next().is_some() || !version.starts_with("HTTP/1.") || !target.starts_with('/') {
         return None;
     }
     let headers =
         lines.map(|line| line.split_once(':').map(|(name, value)| (name.to_owned(), value.trim().to_owned())));
-    let (path, query) = target.split('#').next()?.split_once('?').unwrap_or((target, ""));
+    let before_hash = target.split('#').next()?;
+    let (path, query) = before_hash.split_once('?').unwrap_or((before_hash, ""));
     let mut found = HashMap::new();
     for (name, value) in query.split('&').filter_map(|one| one.split_once('=')).filter(|(_, value)| !value.is_empty()) {
         found.entry(plain(name)).or_insert_with(|| plain(value));
@@ -417,15 +439,21 @@ fn plain(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn read_body(asked: &Request, line: &mut TcpStream, begun: Vec<u8>) -> Result<Vec<u8>, Reply> {
-    if asked.header("Transfer-Encoding").is_some() {
+/// Validates Transfer-Encoding and Content-Length headers and returns the bounded body length.
+fn parse_content_length(transfer_encoding: Option<&str>, content_length: Option<&str>) -> Result<usize, Reply> {
+    if transfer_encoding.is_some() {
         return Err(Reply::error(411, "say how long the body is"));
     }
-    let long = asked.header("Content-Length").map_or(Ok(0), str::parse::<usize>);
+    let long = content_length.map_or(Ok(0), str::parse::<usize>);
     let long = long.map_err(|_| Reply::error(400, "Content-Length is not a number"))?;
     if long > MOST {
         return Err(Reply::error(413, "the body is over 16 MB"));
     }
+    Ok(long)
+}
+
+fn read_body(asked: &Request, line: &mut TcpStream, begun: Vec<u8>) -> Result<Vec<u8>, Reply> {
+    let long = parse_content_length(asked.header("Transfer-Encoding"), asked.header("Content-Length"))?;
     let mut body = begun;
     body.truncate(long);
     let left = (long - body.len()) as u64;
@@ -435,8 +463,9 @@ fn read_body(asked: &Request, line: &mut TcpStream, begun: Vec<u8>) -> Result<Ve
     }
 }
 
-fn send(line: &mut TcpStream, reply: &Reply, with_body: bool) {
-    let said = match reply.code {
+/// Returns the HTTP reason phrase for a status code.
+fn status_reason(code: u16) -> &'static str {
+    match code {
         200 => "OK",
         302 => "Found",
         400 => "Bad Request",
@@ -450,7 +479,12 @@ fn send(line: &mut TcpStream, reply: &Reply, with_body: bool) {
         502 => "Bad Gateway",
         503 => "Service Unavailable",
         _ => "Error",
-    };
+    }
+}
+
+/// Serializes an HTTP/1.1 response (sanitizing extra header values against CR/LF injection).
+fn format_reply_bytes(reply: &Reply, with_body: bool) -> Vec<u8> {
+    let said = status_reason(reply.code);
     let mut head = format!(
         "HTTP/1.1 {} {said}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nConnection: close\r\n",
         reply.code,
@@ -459,18 +493,34 @@ fn send(line: &mut TcpStream, reply: &Reply, with_body: bool) {
         reply.cache
     );
     for (name, value) in &reply.more {
-        head += &format!("{name}: {value}\r\n");
+        let clean: String = value.chars().filter(|c| *c != '\r' && *c != '\n').collect();
+        head += &format!("{name}: {clean}\r\n");
     }
     head += "\r\n";
     let mut all = head.into_bytes();
     if with_body {
         all.extend_from_slice(&reply.body);
     }
+    all
+}
+
+fn send(line: &mut TcpStream, reply: &Reply, with_body: bool) {
+    let all = format_reply_bytes(reply, with_body);
     // The page may have gone: a reload in the middle of an answer.
     let _ = line.write_all(&all).and_then(|()| line.shutdown(Shutdown::Write));
     // What is still on its way is read before the line closes, or the page would lose its answer too.
     let _ = line.set_read_timeout(Some(Duration::from_millis(500)));
     let _ = std::io::copy(&mut line.take(MOST as u64), &mut std::io::sink());
+}
+
+/// Rewrites a proxied HTTP request header block to drop hop-by-hop connection headers and force `Connection: close`.
+fn rewrite_proxy_head(head: &[u8]) -> String {
+    let head = String::from_utf8_lossy(head);
+    let kept = head.trim_end().split("\r\n").filter(|one| {
+        let name = one.split(':').next().unwrap_or("");
+        !name.eq_ignore_ascii_case("connection") && !name.eq_ignore_ascii_case("keep-alive")
+    });
+    kept.collect::<Vec<_>>().join("\r\n") + "\r\nConnection: close\r\n\r\n"
 }
 
 /// Let zpkt's app answer: all that is said goes on as it is, but one line is for one question.
@@ -490,12 +540,7 @@ fn handed_on(mut line: TcpStream, app: &dyn App, visit: bool, head: &[u8], begun
         Err(why) if visit => return send(&mut line, &Reply::new(502, why, "text/plain; charset=utf-8"), true),
         Err(why) => return send(&mut line, &Reply::error(502, &why), true),
     };
-    let head = String::from_utf8_lossy(head);
-    let kept = head.trim_end().split("\r\n").filter(|one| {
-        let name = one.split(':').next().unwrap_or("");
-        !name.eq_ignore_ascii_case("connection") && !name.eq_ignore_ascii_case("keep-alive")
-    });
-    let head = kept.collect::<Vec<_>>().join("\r\n") + "\r\nConnection: close\r\n\r\n";
+    let head = rewrite_proxy_head(head);
     let _ = there.set_nodelay(true);
     if there.write_all(head.as_bytes()).and_then(|()| there.write_all(begun)).is_err() {
         return;
@@ -563,5 +608,173 @@ mod tests {
         let asked = parse(b"GET /a/b?skip=x%2Cy+z&aside=1&empty= HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
         assert_eq!((asked.path.as_str(), asked.query["skip"].as_str(), asked.query.len()), ("/a/b", "x,y z", 2));
         assert!(parse(b"GET http://x/ HTTP/1.1\r\n\r\n").is_none() && parse(b"nonsense\r\n\r\n").is_none());
+        // Fragment without query must be stripped from path
+        let frag = parse(b"GET /a/b#section HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        assert_eq!(frag.path, "/a/b");
+        assert!(frag.query.is_empty());
+        // Extra trailing token on request line must be rejected
+        assert!(parse(b"GET /a/b HTTP/1.1 EXTRA\r\nHost: localhost\r\n\r\n").is_none());
+    }
+
+    #[test]
+    fn bearer_token_and_owner_matching() {
+        assert_eq!(extract_bearer_token("Bearer abc123"), Some("abc123"));
+        assert_eq!(extract_bearer_token("bearer   tok  "), Some("tok"));
+        assert_eq!(extract_bearer_token("Basic abc123"), None);
+        assert_eq!(extract_bearer_token("Bearer   "), None);
+        assert_eq!(extract_bearer_token(""), None);
+
+        let known = vec![
+            ("agent", "secret-agent\n".to_owned()),
+            ("cli", "secret-cli".to_owned()),
+            ("empty", "".to_owned()),
+        ];
+        assert_eq!(match_token_owner("secret-agent", &known), Some("agent"));
+        assert_eq!(match_token_owner("secret-cli", &known), Some("cli"));
+        assert_eq!(match_token_owner("", &known), None);
+        assert_eq!(match_token_owner("wrong", &known), None);
+    }
+
+    #[test]
+    fn host_list_and_mount_matching() {
+        assert_eq!(parse_host_list(" a.local , , b.local "), vec!["a.local", "b.local"]);
+        assert!(parse_host_list(" , ").is_empty());
+
+        let mounts = vec![("/api", "api"), ("/api/v2", "v2")];
+        let home = "home";
+        assert_eq!(match_mount(&mounts, Some(&home), "/"), Some((&"home", String::new())));
+        assert_eq!(match_mount(&mounts, Some(&home), "/api/v2/items/"), Some((&"v2", "/items".to_owned())));
+        assert_eq!(match_mount(&mounts, Some(&home), "/api/other"), Some((&"api", "/other".to_owned())));
+        assert_eq!(match_mount(&mounts, Some(&home), "/apix"), None);
+    }
+
+    #[test]
+    fn content_length_reply_and_proxy_head() {
+        assert_eq!(parse_content_length(None, None).ok(), Some(0));
+        assert_eq!(parse_content_length(None, Some("42")).ok(), Some(42));
+        assert_eq!(parse_content_length(Some("chunked"), Some("5")).err().map(|r| r.code), Some(411));
+        assert_eq!(parse_content_length(None, Some("nope")).err().map(|r| r.code), Some(400));
+        assert_eq!(parse_content_length(None, Some(&(MOST + 1).to_string())).err().map(|r| r.code), Some(413));
+
+        // CRLF injection in Location header must be stripped
+        let reply = Reply::go_to("/next\r\nSet-Cookie: evil=1");
+        let bytes = format_reply_bytes(&reply, true);
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.starts_with("HTTP/1.1 302 Found\r\n"));
+        assert!(!text.contains("\r\nSet-Cookie: evil=1"));
+        assert!(text.contains("Location: /nextSet-Cookie: evil=1\r\n"));
+
+        // HEAD response omits body bytes while preserving Content-Length
+        let ok = Reply::new(200, "hello", "text/plain");
+        let head_only = String::from_utf8(format_reply_bytes(&ok, false)).unwrap();
+        assert!(head_only.contains("Content-Length: 5\r\n"));
+        assert!(head_only.ends_with("\r\n\r\n"));
+
+        // Proxy header rewrite strips Connection and Keep-Alive
+        let rewritten = rewrite_proxy_head(
+            b"GET /x HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\nX-Test: 1\r\n\r\n",
+        );
+        assert!(rewritten.contains("Host: localhost\r\n"));
+        assert!(rewritten.contains("X-Test: 1\r\n"));
+        assert!(!rewritten.to_lowercase().contains("keep-alive"));
+        assert!(rewritten.ends_with("\r\nConnection: close\r\n\r\n"));
+    }
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn new(seed: u64) -> Self {
+            Self(seed)
+        }
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn range(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+        fn coin(&mut self) -> bool {
+            self.next_u64() & 1 == 1
+        }
+        fn text(&mut self, max_len: usize) -> String {
+            const ALPHABET: &[u8] = b"abcABC0123456789/ ?#&=%+:,.\r\n\t-_[]:";
+            let len = self.range(max_len + 1);
+            (0..len).map(|_| ALPHABET[self.range(ALPHABET.len())] as char).collect()
+        }
+    }
+
+    #[test]
+    fn fuzz_web_pure_core() {
+        let mut rng = Rng::new(0x7765_625f_6675_7a7a);
+        let mounts = vec![("/a", 1usize), ("/a/b", 2usize), ("/status", 3usize)];
+        let home = 0usize;
+
+        for _ in 0..1000 {
+            let s1 = rng.text(48);
+            let s2 = rng.text(48);
+
+            // Bearer token & constant-time comparison
+            let _ = same(&s1, &s2);
+            assert!(!same(&s1, ""));
+            if let Some(tok) = extract_bearer_token(&s1) {
+                assert!(!tok.is_empty());
+                assert_eq!(tok, tok.trim());
+            }
+            let known = vec![("agent", s1.clone()), ("cli", s2.clone())];
+            let owner = match_token_owner(&s1, &known);
+            if !s1.trim().is_empty() && s1 == s1.trim() {
+                assert!(owner.is_some());
+            }
+
+            // Host parsing & cross-site checks
+            let hosts = parse_host_list(&s1);
+            assert!(hosts.iter().all(|h| !h.is_empty() && h == h.trim()));
+            let _ = split_host(&s1);
+            let _ = host_allowed(&s1, &hosts);
+            let _ = cross_site(&s1, &s2, Some(&s1), Some(&s2));
+            assert!(!cross_site("", &s2, None, None));
+
+            // Mount matching
+            let path = format!("/{}", s1.replace(' ', ""));
+            if let Some((_, rest)) = match_mount(&mounts, Some(&home), &path) {
+                assert!(!rest.ends_with('/'));
+            }
+
+            // Request parsing & percent-decoding
+            let _ = plain(&s1);
+            let raw_req = format!("GET /{} HTTP/1.1\r\nHost: localhost\r\n\r\n", s1.replace(['\r', '\n', ' '], ""));
+            if let Some(req) = parse(raw_req.as_bytes()) {
+                assert!(req.path.starts_with('/'));
+                assert!(!req.path.contains('#'));
+                assert!(!req.path.contains('?'));
+            }
+            let _ = parse(s1.as_bytes());
+
+            // Content-Length validation
+            let te = rng.coin().then_some(s1.as_str());
+            let cl = rng.coin().then_some(s2.as_str());
+            match parse_content_length(te, cl) {
+                Ok(n) => assert!(n <= MOST),
+                Err(r) => assert!(matches!(r.code, 400 | 411 | 413)),
+            }
+
+            // Reply formatting (never injects CR/LF via extra headers)
+            let code = rng.range(600) as u16;
+            assert!(!status_reason(code).is_empty());
+            let reply = Reply::go_to(&s1);
+            let formatted = format_reply_bytes(&reply, rng.coin());
+            let head_end = formatted.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+            let head_str = std::str::from_utf8(&formatted[..head_end]).unwrap();
+            // Exactly 6 header lines: status + 4 standard headers + Location
+            assert_eq!(head_str.split("\r\n").count(), 6);
+
+            // Proxy head rewriting
+            let rewritten = rewrite_proxy_head(s1.as_bytes());
+            assert!(rewritten.ends_with("\r\nConnection: close\r\n\r\n"));
+        }
     }
 }
