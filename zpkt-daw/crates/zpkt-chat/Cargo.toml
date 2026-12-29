@@ -1,0 +1,23 @@
+[package]
+name = "zpkt-chat"
+description = "zpkt daw chat: a message in plain words becomes edits of a song, by a model on the network, and its page"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc = "0.2"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+sha2 = "0.10"
+webpki-roots = "1"
+zpkt-base = { path = "../zpkt-base" }
+zpkt-host = { path = "../zpkt-host" }
+zpkt-project = { path = "../zpkt-project" }
+zpkt-words = { path = "../zpkt-words" }
+
+[lints]
+workspace = true

@@ -673,10 +673,14 @@ pub fn reading(project: &Project, song: &Song, asked: &str, answer: &str, knobs:
 }
 
 pub fn understood(project: &Project, asked: &str, model: Model) -> Result<Reading, No> {
-    let song = song_of(project);
-    let seen = shown(&song, asked);
+    understood_as(project, &song_of(project), asked, model)
+}
+
+/// The same where somebody knows more of the song than the project says.
+pub fn understood_as(project: &Project, song: &Song, asked: &str, model: Model) -> Result<Reading, No> {
+    let seen = shown(song, asked);
     let answer = model(&Ask::Messages(messages(&seen, asked)), &schema(&seen))?;
-    reading(project, &song, asked, &answer, &Knobs::new())
+    reading(project, song, asked, &answer, &Knobs::new())
 }
 
 /// The lines, when all of the message was understood. For callers that can show no part of it.
