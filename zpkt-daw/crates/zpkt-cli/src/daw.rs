@@ -51,6 +51,7 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
     };
+    zpkt_render::knobs::teach(&rig); // an edit may name a plug-in's knob
     shadow::beside(&shadow::Line::of(&args, argv), || {
         commands::run(&rig, &args).unwrap_or_else(|| match args.command.as_str() {
             "say" => zpkt_words::commands::say(&rig, &args, |argv| match args::parse(argv) {
@@ -67,14 +68,16 @@ pub fn run(argv: &[String]) -> i32 {
     })
 }
 
-/// `{"dir", "data", "lines"}` on the standard input: the project's data with these edits made, as `{"data"}`, or
-/// `{"failed"}` with why not. Nothing is saved.
+/// `{"dir", "data", "lines"}` on the standard input: the project's data with these edits made and the lines as they
+/// are kept, as `{"data", "lines"}`, or `{"failed"}` with why not. Nothing is saved.
 pub fn edited() -> i32 {
     let made = || -> zpkt_base::Result<Value> {
         let mut asked: Value = serde_json::from_reader(std::io::stdin().lock())?;
-        let song = Project { dir: text(&asked, "dir").into(), data: asked["data"].take() };
-        let lines: Vec<&str> = list(&asked, "lines").iter().filter_map(Value::as_str).collect();
-        Ok(json!({"data": edits::apply(&song, &lines)?.data}))
+        let mut song = Project { dir: text(&asked, "dir").into(), data: asked["data"].take() };
+        zpkt_render::knobs::teach(&Rig::now()?);
+        let lines = list(&asked, "lines").iter().filter_map(Value::as_str);
+        let made: Vec<String> = lines.map(|line| edits::change(&mut song, line)).collect::<zpkt_base::Result<_>>()?;
+        Ok(json!({"data": song.data, "lines": made}))
     };
     println!("{}", made().unwrap_or_else(|why| json!({"failed": why.0})));
     0

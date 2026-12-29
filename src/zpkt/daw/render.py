@@ -29,7 +29,7 @@ from typing import Any, Protocol, cast
 
 import numpy as np
 
-from zpkt.daw import drumrack, host, importer, kept, lacks, native, places, plan, wav, workers
+from zpkt.daw import drumrack, host, importer, kept, lacks, native, places, plan, turns, wav, workers
 from zpkt.daw.jobs import Heard, Job, LiveJob, OursJob, Owner, Stage
 from zpkt.daw.model import AudioClip, Clip, Device, Key, Project, ProjectError, Track, fingerprint
 
@@ -383,6 +383,7 @@ class Render:
         ranges: bool = False,
         quick: bool = False,
     ) -> None:
+        turns.refuse(project)
         self.project = project
         self.asked_start = float(start)  # where what goes out starts
         self.asked_end = float(end if end is not None else project.end_beat())  # and where it stops
@@ -640,6 +641,7 @@ class Render:
         """The same render of another state of the project (a variant: `edits.apply`). The two share their jobs and
         the cache, so what they have in common is made once and one `run` (of either, with the other's
         fingerprints as `extra`) finishes both, in one trip to Live."""
+        turns.refuse(project)
         other = copy.copy(self)
         other.project = project
         other._pre, other._post = {}, {}

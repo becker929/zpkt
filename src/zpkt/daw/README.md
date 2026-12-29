@@ -348,6 +348,23 @@ program in Rust does this (`zpkt-host/src/knobs.rs`).
 
 Without a song it says how many knobs each plug-in of all songs has. `--sure` also tries whether the scales hit.
 
+**A knob is turned by its name**, for the whole song, in the words that the plug-in shows (`zpkt-project/src/turns.rs`):
+
+    zpkt daw set SONG "Kick bus/Decapitator.Drive=40%"    # or 3, 1.2kHz, Soft: whatever its scale has
+    zpkt daw set SONG "Kick bus/Decapitator.Drive+=10%"   # up from where it is; -= is down
+    zpkt daw set SONG "Kick bus/Decapitator.Drive=saved"  # back to what the set has
+
+- A percentage of a knob that shows something else is one of its way. So is one of a knob without a scale, or 0 to 1.
+- A stand-in's knobs go by the name of the device of Live's that it stands in for, or by its own.
+- **What is kept is the edit**: `Kick bus/Decapitator.param4=0.4 (Drive: 40 %)`, with the plug-in's own number for the knob and
+  its place from 0 to 1. The saved state stays as the set had it. So versions, variants, a new import and an undo work as for a
+  fader, with no plug-in open. `param4=0.4` may be written too.
+- **The host tells the plug-in** right after its saved state (`zpkt-host/src/plugin.rs`), whenever it is opened.
+- **Some plug-ins take a knob only out of a whole state.** The first time that a knob of a plug-in is turned, it is opened four
+  times side by side: told the knob, and given its own new state that has it. If the two do not sound the same, it always gets
+  the state. The answer is written down beside the list of knobs.
+- A knob that an envelope moves is refused. Python reads such a song, but does not render it.
+
 ## Rounds of our own renders
 
 `zpkt daw round new | take | ready | read` puts versions that `zpkt daw` rendered on the app's `/rounds/` page (hidden
@@ -357,7 +374,7 @@ it; the app sits above this package, so `zpkt.cli` hands it in). How to run one:
 ## Edits and variants
 
 The project is ours to change (`edits.py`): a fader, a balance, a send, a track's switch, a device's switch, one
-line each (`Fills 4.volume=-6dB`, `Kick bus/desk Sat.on=false`). `zpkt daw set` keeps an edit in the project
+line each (`Fills 4.volume=-6dB`, `Kick bus/desk Sat.on=false`), a plug-in's knob (Knobs, above). `zpkt daw set` keeps an edit in the project
 (importing the set again makes the kept edits again; `--clear` drops them).
 
 The arrangement is edited the same way (`edits.arrange`), with beats counted from the song's start: `Hats: cut 16

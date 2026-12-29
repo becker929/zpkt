@@ -12,7 +12,7 @@ use zpkt_base::{Error, Project, Result};
 use crate::importer::{order, sort_notes, sorted};
 use crate::py::{self, Num};
 use crate::xml::Tree;
-use crate::{importer, notes, parts, song};
+use crate::{importer, notes, parts, song, turns};
 use zpkt_base::plan;
 
 pub const AS_IS: &str = "as is";
@@ -33,7 +33,7 @@ const MOST_COPIES: f64 = 4000.0;
 static NOTE: LazyLock<Regex> = LazyLock::new(|| regex(r"^(\d+)@([\d.]+)\+([\d.]+)(?:v([\d.]+))?$"));
 static DRAW: LazyLock<Regex> = LazyLock::new(|| regex(r"^(?P<target>[^:=@]+)@(?P<points>(?:\s+\S+:\S+)*)\s*$"));
 
-fn no<T>(line: &str, why: impl std::fmt::Display) -> Result<T> {
+pub(crate) fn no<T>(line: &str, why: impl std::fmt::Display) -> Result<T> {
     Err(Error(format!("{}: {why}", quoted(line))))
 }
 
@@ -94,6 +94,17 @@ pub fn parse(line: &str) -> Result<Edit> {
 /// Is this the device's place, as somebody wrote it?
 fn at_index(device: &Value, key: &str) -> bool {
     get(device, "index").as_i64().is_some_and(|index| index.to_string() == *key)
+}
+
+/// Is this the device that somebody named: by its name, its place, or what Live calls its kind?
+pub(crate) fn placed(device: &Value, key: &str) -> bool {
+    let shown = match text(device, "tag") {
+        "Eq8" => "EQ Eight",
+        "StereoGain" => "Utility",
+        "Compressor2" => "Compressor",
+        _ => "",
+    };
+    text(device, "name") == key || at_index(device, key) || (!shown.is_empty() && shown == key)
 }
 
 /// Where in a list of a track the one device is that somebody named, by its name or its place.
@@ -574,6 +585,7 @@ fn draw_device(project: &Project, device: &mut Value, line: &str, field: &str, t
         new["step"] = one.find("ModulationTarget").is_none().into(); // a switch or a choice only jumps
     }
     let there = yes(&new, "events");
+    let instead = new["param"].as_i64().filter(|_| there);
     let mut moves: Vec<Value> =
         list(device, "automation").iter().filter(|one| moved(one) != moved(&new)).cloned().collect();
     if there {
@@ -599,6 +611,9 @@ fn draw_device(project: &Project, device: &mut Value, line: &str, field: &str, t
         };
         return no(line, format!("{why}, and Live does not know of an envelope drawn here"));
     }
+    if let Some(param) = instead {
+        turns::drop_param(device, param);
+    }
     note(device, field, there);
     Ok(())
 }
@@ -619,17 +634,17 @@ fn setting(line: &str, tag: &str, path: &str, said: &str) -> std::result::Result
 }
 
 /// A device on a pad of one of the track's Drum Racks.
-struct OnPad {
+pub(crate) struct OnPad {
     /// Which of the track's devices the rack is.
-    rack: usize,
+    pub rack: usize,
     /// Where the device is, from the track's rack on, as a JSON pointer.
-    place: String,
+    pub place: String,
     /// "<pad>/<device>".
-    name: String,
-    own: String,
+    pub name: String,
+    pub own: String,
 }
 
-fn on_pads(track: &Value) -> Vec<OnPad> {
+pub(crate) fn on_pads(track: &Value) -> Vec<OnPad> {
     fn inside(rack: &Value, at: usize, place: &str, before: &str, out: &mut Vec<OnPad>) {
         for (k, pad) in list(rack, "pads").iter().enumerate() {
             let name = format!("{before}{}/", text(pad, "name"));
@@ -664,22 +679,12 @@ fn draw(project: &mut Project, line: &str, target: &str, text_of: &str) -> Resul
         return draw_mixer(project, at, line, py::strip(rest), text_of);
     }
     let track = &project.tracks()[at];
-    let shown_as = |tag: &str| match tag {
-        "Eq8" => "EQ Eight",
-        "StereoGain" => "Utility",
-        "Compressor2" => "Compressor",
-        _ => "",
-    };
     let pads = on_pads(track);
     // A device's name may hold a dot, and so may a setting.
     for (dot, _) in rest.match_indices('.') {
         let (key, field) = (py::strip(&rest[..dot]), py::strip(&rest[dot + 1..]));
         let devices = list(track, "devices");
-        let is = |d: &Value| {
-            let shown = shown_as(text(d, "tag"));
-            text(d, "name") == key || at_index(d, key) || (!shown.is_empty() && shown == key)
-        };
-        let found: Vec<usize> = (0..devices.len()).filter(|i| is(&devices[*i])).collect();
+        let found: Vec<usize> = (0..devices.len()).filter(|i| placed(&devices[*i], key)).collect();
         if let [one] = found[..] {
             let mut device = devices[one].clone();
             draw_device(project, &mut device, line, field, text_of)?;
@@ -719,9 +724,30 @@ pub fn arranges(line: &str) -> Option<(&str, &str)> {
     Some((hit.name("track")?.as_str(), hit.name("verb")?.as_str()))
 }
 
-/// Make one edit in the project's data.
-pub fn change(project: &mut Project, line: &str) -> Result<()> {
+/// Make one edit in the project's data. Answers the line as it is kept: one that makes the same again.
+pub fn change(project: &mut Project, line: &str) -> Result<String> {
     let line = py::strip(line);
+    if let Some((track, rest, value)) = device_line(line)
+        && let Some(at) = named(project, track)
+    {
+        return turns::turn(project, at, line, rest, value);
+    }
+    make(project, line)?;
+    Ok(line.to_owned())
+}
+
+/// `<track>/<device>.<knob>=<value>` as the track, `<device>.<knob>` and the value. A device's switch is none.
+fn device_line(line: &str) -> Option<(&str, &str, &str)> {
+    if line.starts_with("+track") || parts::is_device(line) || ARRANGE.is_match(line) || DRAW.is_match(line) {
+        return None;
+    }
+    let (left, value) = line.split_once('=')?;
+    let (track, rest) = left.split_once('/')?;
+    let (_, field) = rest.rsplit_once('.')?;
+    (py::strip(field) != "on").then_some((py::strip(track), rest, py::strip(value)))
+}
+
+fn make(project: &mut Project, line: &str) -> Result<()> {
     if line.starts_with("+track") {
         return parts::add_track(project, line);
     }
@@ -756,9 +782,6 @@ pub fn change(project: &mut Project, line: &str) -> Result<()> {
     let track = &mut project.tracks_mut()[at];
     let (field, value) = (edit.field.as_str(), edit.value.as_str());
     if let Some(device) = &edit.device {
-        if field != "on" {
-            return no(line, "of a device only `on` can be edited yet");
-        }
         let on = switch(value)?;
         let device = device_at(track, device)?;
         track["devices"][device]["on"] = on.into();
@@ -798,11 +821,12 @@ pub fn apply<L: AsRef<str>>(project: &Project, lines: &[L]) -> Result<Project> {
 
 /// Make the edits in the project itself, list them in it and save it.
 pub fn keep<L: AsRef<str>>(project: &mut Project, lines: &[L]) -> Result<()> {
+    let mut made = Vec::new();
     for line in lines {
-        change(project, line.as_ref())?;
+        made.push(change(project, line.as_ref())?);
     }
-    let told = |line: &&str| arranges(line).is_none_or(|(_, verb)| verb != "clips");
-    let lines: Vec<Value> = lines.iter().map(AsRef::as_ref).filter(told).map(Value::from).collect();
+    let told = |line: &String| arranges(line).is_none_or(|(_, verb)| verb != "clips");
+    let lines: Vec<Value> = made.into_iter().filter(told).map(Value::from).collect();
     let held = object(&mut project.data).entry("edits").or_insert_with(|| json!([]));
     if let Some(held) = held.as_array_mut() {
         held.extend(lines);

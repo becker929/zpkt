@@ -71,6 +71,10 @@ pub struct Plugin {
     pub delay: usize,
     /// Its parameters' envelopes: those of parameters it has, from 0 to 1.
     pub moves: Vec<Move>,
+    /// Its knobs that are turned since its state was saved: the parameter, and its place from 0 to 1.
+    knobs: Vec<(i64, f64)>,
+    /// It takes them only out of a whole state: its own, as it is after it was told.
+    by_state: bool,
     pdc_rate: u32,
     fx: Loaded,
 }
@@ -110,6 +114,8 @@ impl Plugin {
             is_instrument,
             delay: 0,
             moves: Vec::new(),
+            knobs: model::knobs(device),
+            by_state: model::by_state(device),
             pdc_rate: get(device, "pdc_rate")
                 .as_u64()
                 .filter(|rate| *rate > 0)
@@ -176,6 +182,40 @@ impl Plugin {
     /// Take the plug-in down.
     pub fn close(&mut self) {
         self.fx = Loaded::Closed;
+    }
+
+    /// Tell it the knobs that are turned. It has taken in its saved state by now.
+    fn turn(&mut self) -> Result<()> {
+        match &mut self.fx {
+            Loaded::Vst2(fx) => {
+                for (param, at) in &self.knobs {
+                    if (0..fx.params as i64).contains(param) {
+                        fx.set(*param as usize, *at as f32);
+                    }
+                }
+                return Ok(());
+            }
+            Loaded::Vst3(_) => {}
+            Loaded::Closed => return no(format!("{} is closed", self.name)),
+        }
+        // A VST3 hears of a knob only with sound: a block of silence, the transport stopped.
+        let mut out = model::silence(BLOCK);
+        let told: Vec<Change> = self.knobs.iter().map(|(param, at)| (0, *param, *at)).collect();
+        let clock = Clock { playing: false, ..Clock::new(120.0, 0.0) };
+        // SAFETY: `out` is that long.
+        unsafe { self.span(None, sides(&mut out), (0, BLOCK), &[], &told, 0, clock) }
+    }
+
+    /// Its whole state as it is now, and back into it.
+    fn renew(&mut self) -> Result<()> {
+        match &mut self.fx {
+            Loaded::Vst2(fx) => fx.renew(),
+            Loaded::Vst3(fx) => {
+                let state = fx.state();
+                if state.is_empty() { no(format!("{} says no state", self.name)) } else { fx.set_state(&state) }
+            }
+            Loaded::Closed => no(format!("{} is closed", self.name)),
+        }
     }
 
     /// It has its settings now: how late does it answer?
@@ -252,6 +292,19 @@ pub(crate) fn give_vst2(fx: &mut Vst2, device: &Value, state: &[u8]) -> Result<(
 pub fn settle(mut plugs: Vec<&mut Plugin>) -> Result<()> {
     if !plugs.is_empty() {
         system::turn_run_loop(SETTLE_S);
+    }
+    // Knobs that are turned since: after the state, which some plug-ins take in only now, and before anything is heard.
+    if plugs.iter().any(|plug| !plug.knobs.is_empty()) {
+        for plug in plugs.iter_mut().filter(|plug| !plug.knobs.is_empty()) {
+            plug.turn()?;
+        }
+        system::turn_run_loop(SETTLE_S);
+        if plugs.iter().any(|plug| plug.by_state && !plug.knobs.is_empty()) {
+            for plug in plugs.iter_mut().filter(|plug| plug.by_state && !plug.knobs.is_empty()) {
+                plug.renew()?;
+            }
+            system::turn_run_loop(SETTLE_S);
+        }
     }
     plugs.iter_mut().for_each(|plug| plug.ask_delay());
     if let [plug] = plugs.as_mut_slice() {

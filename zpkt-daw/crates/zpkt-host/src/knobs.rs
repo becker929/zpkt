@@ -14,10 +14,11 @@ use zpkt_base::scale::{LOOKS, Scale};
 use zpkt_base::{Error, Result, shown};
 
 use crate::com::{self, OK, call};
+use crate::compare::{apart_db, piece};
 use crate::crew::end;
 use crate::line::{self, Line, done, failed};
-use crate::model::no;
-use crate::plugin::give_vst2;
+use crate::model::{Event, Sound, no, silence};
+use crate::plugin::{Clock, Plugin, give_vst2, heard, settle, sides};
 use crate::steps::BLOCK;
 use crate::system;
 use crate::vst2::Vst2;
@@ -319,6 +320,62 @@ fn read(device: &Value, blobs: &Path, rate: u32, sure: bool) -> Result<Value> {
     Ok(out)
 }
 
+/// Of the test of a way: so long is heard.
+const HEARD_S: f64 = 1.5;
+/// Two sounds are the same up to here, in dB against their level.
+const ONE_DB: f64 = -60.0;
+
+/// A sound with something for every knob: a kick that falls from 400 to 50 Hz, loud and then soft, with a hiss on top.
+fn tried_on(rate: u32) -> Sound {
+    let frames = (HEARD_S * f64::from(rate)) as usize;
+    let (mut turn, mut seed) = (0.0f64, 1u32);
+    let side = (0..frames).map(|n| {
+        let at = n as f64 / f64::from(rate);
+        let (hit, loud) = (at % 0.5, 0.9 / (1.0 + (at / 0.5).floor() * 2.0));
+        turn += (50.0 + 350.0 * (-hit * 30.0).exp()) / f64::from(rate);
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let hiss = f64::from(seed) / f64::from(u32::MAX) - 0.5;
+        (loud * (-hit * 8.0).exp() * ((std::f64::consts::TAU * turn).sin() + 0.1 * hiss)) as f32
+    });
+    let side: Vec<f32> = side.collect();
+    [side.clone(), side]
+}
+
+/// How a device's knobs, as they are turned, reach its sound. It is opened four times side by side: once as the set saved
+/// it, once told the knobs, and twice told them and then given its own new state.
+fn way(device: &Value, blobs: &Path, rate: u32) -> Result<Value> {
+    let with = |knobs: bool, by_state: bool| {
+        let mut device = device.clone();
+        device["knobs_by_state"] = by_state.into();
+        if !knobs {
+            device["knobs"] = json!([]);
+        }
+        Plugin::load(&device, blobs, rate, None)
+    };
+    let mut all = [with(false, false)?, with(true, false)?, with(true, true)?, with(true, true)?];
+    settle(all.iter_mut().collect())?;
+    let fed = tried_on(rate);
+    let frames = fed[0].len();
+    let notes: Vec<Event> = [36u8, 48, 60]
+        .iter()
+        .map(|pitch| (0, [0x90, *pitch, 100]))
+        .chain([(frames as i64 / 2, [0x80, 48, 64])])
+        .collect();
+    let mut sounds = Vec::new();
+    for plug in &mut all {
+        let mut out = silence(frames);
+        let (fed, notes) = if plug.is_instrument { (None, &notes[..]) } else { (Some(heard(&fed)), &[][..]) };
+        // SAFETY: both are that long.
+        unsafe { plug.span(fed, sides(&mut out), (0, frames), notes, &[], 0, Clock::new(120.0, 0.0))? };
+        sounds.push(out);
+    }
+    let apart = |a: usize, b: usize| apart_db(piece(&sounds[a]), piece(&sounds[b])).unwrap_or(-300.0);
+    let (told, itself, turned) = (apart(2, 1), apart(2, 3), apart(2, 0));
+    std::mem::forget(all); // some plug-ins crash while they are taken down
+    let by_state = told > ONE_DB.max(itself + 6.0);
+    Ok(json!({"by_state": by_state, "told_db": told, "itself_db": itself, "turned_db": turned}))
+}
+
 /// What a knob shows, with its unit where only the label has it.
 fn with_unit(shows: &str, label: &str) -> String {
     let bare = shown::read(shows, "").is_some_and(|shown| shown.unit.is_empty());
@@ -329,7 +386,11 @@ fn with_unit(shows: &str, label: &str) -> String {
 pub(crate) fn serve(line: &mut Line) {
     let Ok((asked, _)) = line.hear(|| false) else { return };
     let (device, blobs) = (get(&asked, "device"), PathBuf::from(text(&asked, "blobs")));
-    let made = std::panic::catch_unwind(|| read(device, &blobs, number(&asked, "rate") as u32, yes(&asked, "sure")));
+    let rate = number(&asked, "rate") as u32;
+    let made = std::panic::catch_unwind(|| match yes(&asked, "way") {
+        true => way(device, &blobs, rate),
+        false => read(device, &blobs, rate, yes(&asked, "sure")),
+    });
     let word = match made {
         Ok(Ok(knobs)) => done(knobs),
         Ok(Err(why)) => failed(why.0),
@@ -342,9 +403,20 @@ pub(crate) fn serve(line: &mut Line) {
 /// where the saved state has it, from 0 to 1, and `less` how many parameters are not for people.
 /// `sure`: every scale is tried, and "agrees" says how many tries were right, and which knobs' were not.
 pub fn ask(device: &Value, blobs: &Path, rate: u32, sure: bool) -> Result<Value> {
-    let name = text(device, "name");
+    answer(json!({"device": device, "blobs": blobs, "rate": rate, "sure": sure}))
+}
+
+/// Do the knobs that are turned on a device (`knobs`) sound the same when it is told them as when it gets a whole state
+/// that has them? `{"by_state"}`: they do not, so it has to get them by a state. Most plug-ins take what they are told.
+/// "turned_db": how far they are from the sound that the set saved, on a test sound.
+pub fn ask_way(device: &Value, blobs: &Path, rate: u32) -> Result<Value> {
+    answer(json!({"device": device, "blobs": blobs, "rate": rate, "way": true}))
+}
+
+fn answer(what: Value) -> Result<Value> {
+    let name = text(get(&what, "device"), "name").to_owned();
     let (mut process, mut line) = line::start("--knobs")?;
-    let _ = line.say(json!({"device": device, "blobs": blobs, "rate": rate, "sure": sure}), None); // it has ended: said below
+    let _ = line.say(what, None); // it has ended: said below
     let began = Instant::now();
     let heard = line.hear(|| began.elapsed() > PATIENCE);
     let late = began.elapsed() > PATIENCE;
@@ -368,6 +440,15 @@ pub fn ask(device: &Value, blobs: &Path, rate: u32, sure: bool) -> Result<Value>
 
 /// What names a plug-in with its state for its list of knobs: another file or another state is asked anew.
 pub fn known_as(device: &Value) -> String {
+    named(device, &["kind", "name", "path", "state", "controller", "program", "state_kind"])
+}
+
+/// What names a plug-in and one of its knobs for the way it takes that knob: another file of it is asked anew.
+pub fn way_known_as(device: &Value, param: i64) -> String {
+    format!("{}-{param}", named(device, &["kind", "name", "path"]))
+}
+
+fn named(device: &Value, what: &[&str]) -> String {
     let path = Path::new(text(device, "path"));
     // A bundle is a folder, and an update writes the files in it.
     let stamp = |file: PathBuf| -> Value {
@@ -375,8 +456,7 @@ pub fn known_as(device: &Value) -> String {
         let time = held.as_ref().and_then(|held| held.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok());
         json!([held.map(|held| held.len()), time.map(|time| time.as_secs())])
     };
-    let what = ["kind", "name", "path", "state", "controller", "program", "state_kind"];
-    let what = what.map(|key| get(device, key).clone()).to_vec();
+    let what: Vec<Value> = what.iter().map(|key| get(device, key).clone()).collect();
     let files = [path.to_owned(), path.join("Contents/Info.plist"), path.join("Contents")].map(stamp).to_vec();
     let said = json!([VERSION, what, files]);
     zpkt_base::sha(said.to_string().as_bytes())[..32].to_owned()

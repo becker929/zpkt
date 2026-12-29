@@ -159,7 +159,7 @@ from zpkt.ableton_live import knobs, render, session
 from zpkt.ableton_live.knobs import Knob
 from zpkt.ableton_live.transport import LiveClient
 
-live = LiveClient.via_app()   # through the zpkt app, the one door to Live (it must be running)
+live = LiveClient.via_app()  # through the zpkt app, the one door to Live (it must be running)
 session.check(live, "render:start")
 knobs.apply(live, {Knob("zpkt_example_set", ("StereoGain", 0), "Gain"): 0.96})
 out = config.rig().renders_dir / "take-0001.wav"

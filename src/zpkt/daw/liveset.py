@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import als
-from zpkt.daw import importer, livepatch, substitute
+from zpkt.daw import importer, livepatch, substitute, turns
 from zpkt.daw.livepatch import _clear, _set, _value
 from zpkt.daw.model import MAIN_ID, AudioClip, Clip, Device, MidiClip, Project, ProjectError, Track
 
@@ -279,6 +279,10 @@ class Writer(livepatch.Builder):
             for what in owner.get("drawn", ()):
                 where = track["name"] if owner is track else f"{track['name']}/{owner['name']}"
                 self.left.append(f"{where}: the envelope drawn on its {what} is the project's only; Live has the set's")
+        for device in (one for owner in track["devices"] for one in turns.on(owner)):
+            for knob in device["knobs"]:
+                where = f"{track['name']}/{device['name']}"
+                self.left.append(f"{where}: its {knob['name']} is turned in the project only; Live has the set's")
         holders = mixer.findall("Sends/TrackSendHolder")
         for holder, gain in zip(holders, track["sends"], strict=False):
             was = importer._f(holder, "Send/Manual")
