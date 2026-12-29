@@ -278,23 +278,28 @@ def knots_from(first: float, last: float = 4.0) -> np.ndarray:
 
 
 def every_way(data: Data, name: str, shape: Callable[[np.ndarray, np.ndarray], np.ndarray], start: list[float], after: list[np.ndarray],
-              before: list[np.ndarray] | None = None, most: int = 30) -> None:  # fmt: skip
+              before: Callable[[np.ndarray], list[np.ndarray]] | None = None, most: int = 30) -> None:  # fmt: skip
     """The shape alone, a while later, and with a low pass or a shelf after it: which of them does the part need?"""
     n = len(start)
 
     def bend(p: np.ndarray, x: np.ndarray, *more: np.ndarray) -> np.ndarray:
-        made = shape(p[:n], through(x, *before) if before else x)
+        made = shape(p[:n], through(x, *before(p)) if before else x)
         made = later(made, p[n])
         return through(made, *after, *more) if after or more else made
 
-    fit(data, f"{name}, late", bend, [*start, 0.01], most)
-    fit(data, f"{name}, late, low pass", lambda p, x: bend(p, x, low1(abs(p[n + 1]))), [*start, 0.01, 30000.0], most)
-    fit(data, f"{name}, late, shelf", lambda p, x: bend(p, x, shelf(1, abs(p[n + 1]), abs(p[n + 2]))), [*start, 0.01, 1.2, 9000.0], most)
+    def far(late: float) -> float:
+        return float((data.off(down(bend(np.array([*start, late]), data.fast))) ** 2).sum())
+
+    # A shape that folds has many wrong delays that look right from close by. So look at all of them first.
+    late = min(np.arange(0, 1.8, 0.05), key=far)
+    print(f"{name}: from the start the best delay is {late:.2f}", flush=True)
+    best = fit(data, f"{name}, late", bend, [*start, late + 0.001], most).tolist()
+    fit(data, f"{name}, late, low pass", lambda p, x: bend(p, x, low1(abs(p[n + 1]))), [*best, 40000.0], most)
+    fit(data, f"{name}, late, shelf", lambda p, x: bend(p, x, shelf(1, abs(p[n + 1]), abs(p[n + 2]))), [*best, 0.9, 12000.0], most)
 
 
 # With the split at its top the lows still go through its two low passes; at its bottom the highs through two low cuts.
 LOW_20K = np.concatenate([low2(20000.0), low2(20000.0)])
-HIGH_20 = np.concatenate([cut2(20.0), cut2(20.0)])
 
 
 def fit_0a(data: Data) -> None:
@@ -324,12 +329,17 @@ def curved(data: Data, name: str, gain: float, first: float, before: Callable[[n
     fit(data, name, model, [*start, 0.01, *(top * np.tanh(gain / top * knots))], most)
 
 
+def fold(data: Data, start: list[float]) -> None:
+    """A sine of the sound, after the split's two low cuts at some frequency."""
+    every_way(data, "sine", lambda p, x: sine(p[:2], through(x, cut2(abs(p[2])), cut2(abs(p[2])))), [*start, 20.0], [])
+
+
 def fit_2b(data: Data) -> None:
-    every_way(data, "sine", sine, [0.207, 27.3], [], [HIGH_20])
+    fold(data, [0.207, 27.3])
 
 
 def fit_7b(data: Data) -> None:
-    every_way(data, "sine", sine, [0.186, 103.4], [], [HIGH_20])
+    fold(data, [0.186, 103.4])
 
 
 def force(data: Data, gain: float, top: float, extra: list[np.ndarray]) -> None:
