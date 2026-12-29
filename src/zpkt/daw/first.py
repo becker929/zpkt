@@ -273,6 +273,7 @@ class First:
             raise NotHere("the song ends before that place")
         self.was, self.over = list(was), max(self.end, round((over - render.start) * spb * rate))
         self.joined: list[np.ndarray] = []  # each goal's sound in the whole song, once `pieces` has ended (or none)
+        self.why = ""  # what kept it from being joined to the song of before, where something did
         self.jobs = self._needed()
         self._exacting = house.exacting(render.jobs)
         self._cached: dict[str, np.ndarray] = {}
@@ -440,7 +441,10 @@ class First:
                 for end, sound in zip(ends, [begin(end) for end in ends], strict=True):
                     yield [piece[:, at - self.begin : end - self.begin] for piece in self._made(sound)]
                     at = end
-                if self.was and all(listening.right() for listening in _listening(self._opened_as)):
+                new = [listening.name for listening in _listening(self._opened_as) if not listening.right()]
+                if self.was and new:
+                    self.why = f"{', '.join(new)} had to run in"
+                elif self.was:
                     self._go_on(begin, late)
                     pool.shutdown(wait=False, cancel_futures=True)
         finally:
@@ -491,10 +495,12 @@ class First:
         that looks ahead, and a plug-in with a delay, answer an edit before it comes.)"""
         rate = self.render.rate
         long = min(self.edit - self.first - rate // 4, int(HOLD_S * rate))
-        return long <= host.BLOCK or all(
-            kept.alike_for(was[:, self.first : self.first + long], now[:, :long], rate)
-            for was, now in zip(self.was, made, strict=True)
-        )
+        for was, now in zip(self.was, made, strict=True):
+            before = was[:, self.first : self.first + long]
+            if long > host.BLOCK and not kept.alike_for(before, now[:, :long], rate):
+                self.why = f"what comes before the edit is {kept.apart_db(before, now[:, :long]) or -400:.0f} dB from the song's"
+                return False
+        return True
 
     def _goes_on(self, made: Sequence[np.ndarray]) -> bool:
         """Is this stretch of each goal the song of before again at its end, and every plug-in back where it was?"""
@@ -505,8 +511,15 @@ class First:
             if not kept.alike_for(before[:, -long:], now[:, -long:], self.render.rate) and not kept.gone_quiet(
                 before, now, self.render.rate
             ):
+                far = kept.apart_db(before[:, -long:], now[:, -long:])
+                self.why = f"the song itself is {far or -400:.0f} dB from the one before"
                 return False
-        return all(fx.goes_on(HOLD_S) for fx in _listening(self._opened_as))
+        for fx in _listening(self._opened_as):
+            if not fx.goes_on(HOLD_S):
+                self.why = f"{fx.name} is not as before"
+                return False
+        self.why = ""
+        return True
 
 
 _last: dict[str, Project] = {}  # each project's state as it was rendered last in this process, by its folder
@@ -582,8 +595,13 @@ def hear(
         why = exc if isinstance(exc, NotHere | host.HostError) else f"{type(exc).__name__}: {exc}"
         say(f"the edited place does not come before the song: {why}")
         return []
-    if made.joined:
-        say(f"the song goes on as before after that: it is there too, {time.perf_counter() - began:.2f} s in")
+    there = f"{time.perf_counter() - began:.2f} s in"
+    if made.joined and not made.why:
+        say(f"the song goes on as before after that: it is there too, {there}")
+    elif made.joined:
+        say(f"the song was played to its end, and is there too, {there}: {made.why}")
+    elif made.why:
+        say(f"the song is rendered after that: {made.why}")
     return out
 
 

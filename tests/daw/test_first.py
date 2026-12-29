@@ -320,6 +320,31 @@ def test_every_plug_in_hears_the_song_while_nobody_waits(song: Project, house: k
     assert house.warm(exact, enough) == 0 and not house._free
 
 
+def test_a_drum_pad_that_is_never_hit_does_not_stop_the_song(
+    song: Project, house: keep.House, built: tuple[Path, Path], tmp_path: Path
+) -> None:
+    file = tmp_path / "hit.wav"
+    sf.write(file, np.random.default_rng(2).standard_normal((RATE // 2, 2)) * 0.1, RATE, subtype="FLOAT")
+    pads = [
+        {"name": str(note), "note": note, "plays": 60, "volume": 0.8, "simpler": {
+            "file": str(file), "start": 0, "end": RATE // 2 - 1, "snap": False, "fade_out_ms": 1.0, "transpose": 0,
+            "root": 60, "volume_db": 0.0, "velocity": 0.5,
+        }, "devices": [{**toy.device(built[0], song.dir / "blobs", feedback=0.3, delay=300), "index": 0, "automated": False}]}
+        for note in (60, 99)
+    ]  # fmt: skip
+    keys = song.track("keys")
+    keys["devices"] = cast(Any, [{"kind": "live", "tag": "DrumGroupDevice", "name": "rack", "on": True, "index": 0,
+                                  "xml": "4", "automated": False, "rack": {"pads": pads}, "print": "rack",
+                                  "role": "instrument"}])  # fmt: skip
+    said = list[str]()
+    quick(song).run()
+    after = edits.apply(song, ["keys: cut 40 41"])
+    first.hear(one := quick(after), house, ["Main"], said.append, before=song)
+    assert "goes on as before" in said[-1], said
+    sound = one.load(one.post(after.track("Main")) or "")
+    assert np.abs(sound - whole(after)).max() < 1e-4
+
+
 def test_it_warms_up_with_the_last_render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ran = list[list[str]]()
     monkeypatch.chdir(tmp_path)

@@ -1369,6 +1369,8 @@ class Listening(host.Hosted):
         takes longer to show it, and is only believed once it has kept to that (`Seat._look_back`)."""
         shift = self.begin + self.pad
         with self._turn:
+            if self.at < 0:
+                return True  # a drum pad that is not hit is not played either
             old = _stereo_in(self.fx._blocks[1], self.frames + self.delay + self.pad)[:, shift : self.at]
             made = self._made[:, : self.at - shift]
         if old.shape == made.shape and np.array_equal(old, made):
