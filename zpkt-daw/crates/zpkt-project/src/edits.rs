@@ -16,7 +16,7 @@ use crate::{importer, notes, parts};
 use zpkt_base::plan;
 
 pub const AS_IS: &str = "as is";
-const BEFORE: f64 = -63072000.0; // where Live puts the point that says what the value is before the first one
+pub const BEFORE: f64 = -63072000.0; // where Live puts the point that says what the value is before the first one
 /// What makes a track one stem of Live's, fader and all.
 pub const MIXER_FLAGS: [&str; 4] = ["mixer automation", "track delay", "frozen", "clip envelopes"];
 
@@ -517,7 +517,7 @@ fn draw_device(project: &Project, device: &mut Value, line: &str, field: &str, t
     }
     let ours = kind == "live" && !get(device, "native").is_null() && text(device, "tag") != "DrumGroupDevice";
     let any = !moves.is_empty();
-    for key in ["followed", "switch", "moves", "automation"] {
+    for key in ["followed", "switch", "fade_s", "moves", "automation"] {
         object(device).shift_remove(key);
     }
     device["automated"] = any.into();

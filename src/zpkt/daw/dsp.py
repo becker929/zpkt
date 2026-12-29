@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-VERSION = 2  # of the functions (ffi.rs)
+VERSION = 3  # of the functions (ffi.rs)
 FILE = Path(sys.prefix) / "lib" / ("libzpkt_dsp.dylib" if sys.platform == "darwin" else "libzpkt_dsp.so")
 AT, SIZE, REAL = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_double
 TEXT = [ctypes.c_char_p, SIZE]
@@ -126,7 +126,7 @@ def run_device(
     out = np.empty((2, frames), dtype=np.float32)
     _made(
         lib().zpkt_run_device(
-            *_text({name: device.get(name) for name in ("native", "moves", "switch")}),
+            *_text({name: device.get(name) for name in ("native", "moves", "switch", "fade_s")}),
             xml,
             len(xml or b""),
             fed.ctypes.data,

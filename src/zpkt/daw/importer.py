@@ -243,6 +243,8 @@ def _followed(out: Device, dev: ET.Element, moves: list[Move], ours: bool, tempo
         out["followed"] = True
         if switch:
             out["switch"] = switch[0]["events"]
+            if "fade" in switch[0]:
+                out["fade_s"] = switch[0]["fade"]
         if rest:
             out["moves"] = rest
 

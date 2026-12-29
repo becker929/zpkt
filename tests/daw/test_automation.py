@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from scipy import signal
 
 from zpkt.daw import importer, native, plan
 from zpkt.daw.model import Project
@@ -110,6 +111,32 @@ def test_a_band_switched_on_starts_from_nothing_and_one_switched_off_is_gone_at_
     np.testing.assert_allclose(out[:, :quarter], native.run(settings, audio, RATE)[:, :quarter], atol=1e-6)
     assert np.array_equal(out[:, quarter:half], audio[:, quarter:half])
     np.testing.assert_allclose(out[:, half:], native.run(settings, audio[:, half:], RATE), atol=1e-6)
+
+
+@pytest.mark.parametrize("hz", [41.7, 331.0])
+@pytest.mark.parametrize(
+    "words", ["hp=150", "lp=200", "bell=60,-9", "hs=300,6", "bell=300,12,4", "gain=-6dB notch=300"]
+)
+def test_an_eq_for_some_beats_comes_and_goes_without_a_click(tmp_path: Path, hz: float, words: str) -> None:
+    from tests.daw.chat_song import a_song
+    from zpkt.daw import edits
+
+    song = a_song(tmp_path)
+    tone = 0.5 * np.sin(2 * np.pi * hz * np.arange(4 * RATE) / RATE)
+    audio = np.stack([tone, tone]).astype(np.float32)
+
+    def through(line: str) -> np.ndarray:
+        device = edits.apply(song, [f"Pad/+device eq {line}"]).track("Pad")["devices"][0]
+        return np.asarray(native.run_device(device, audio, RATE, song.tempo, 0.0, None, song.blob(device["xml"])))
+
+    some, always = through(f"{words} beats=4-12"), through(words)
+    fade = round(0.02 * RATE)
+    assert np.array_equal(some[:, : RATE - fade], audio[:, : RATE - fade])
+    assert np.array_equal(some[:, 3 * RATE :], audio[:, 3 * RATE :])
+    inside = slice(RATE + RATE // 2, 3 * RATE - fade)
+    np.testing.assert_allclose(some[:, inside], always[:, inside], atol=1e-4)
+    click = signal.sosfilt(signal.butter(6, 1500, "hp", fs=RATE, output="sos"), some[0].astype(np.float64))
+    assert np.abs(click[RATE // 2 :]).max() < 0.5 * 10 ** (-65 / 20)  # Live's own switch, 44 samples, is at -20 dB
 
 
 def test_a_device_switched_off_stops_and_goes_on_where_it_was() -> None:

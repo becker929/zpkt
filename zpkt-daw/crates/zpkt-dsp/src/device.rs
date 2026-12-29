@@ -59,6 +59,9 @@ pub struct Device {
     /// The envelope on the device's own switch.
     #[serde(default)]
     pub switch: Option<Vec<(f64, Value)>>,
+    /// The seconds that the switch takes, where that isn't Live's own time.
+    #[serde(default)]
+    pub fade_s: Option<f64>,
 }
 
 impl Device {
@@ -78,7 +81,7 @@ impl Device {
         let Some(switch) = self.switch.as_deref().filter(|switch| !switch.is_empty()) else {
             return play(sound, key, &At::whole(frames));
         };
-        let (stretches, weight) = gate(switch, frames, clock);
+        let (stretches, weight) = gate(switch, frames, clock, self.fade_s);
         if stretches.iter().map(ExactSizeIterator::len).sum::<usize>() == frames && weight.iter().all(|w| *w == 1.0) {
             return play(sound, key, &At::whole(frames));
         }

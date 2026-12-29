@@ -1293,6 +1293,9 @@ def test_a_track_and_a_device_are_added_a_line_each_and_the_engine_plays_them(pr
         "a/+device utility gain=+60dB",
         "a/+device eq bell=5",
         "a/+device eq bell=100,0,1,2",
+        "a/+device eq bell=100,3 beats=8-4",
+        "a/+device eq bell=100,3 beats=8-8.05",  # no time to fade in and out
+        "a/+device utility gain=-6dB beats=4-8",
         "a/+device utility at=9",
         "Lead/+device utility",  # a MIDI track with no instrument: no sound to work on
         "a/+device chorus",

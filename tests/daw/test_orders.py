@@ -97,6 +97,8 @@ def test_what_is_left_open_is_named(song: Project, message: str, open_: str) -> 
         ("Clap.send1=-12dB", "Clap into A-Reverb at -12 dB"),
         ("Riser: move 288 320 to 256", "Riser moved in bars 73 to 80 to bar 65"),
         ("Pad/+device eq bell=300,-3", "Pad EQ at 300 Hz, -3 dB"),
+        ("Pad/+device eq bell=300,-3 beats=64-96", "Pad EQ at 300 Hz, -3 dB in bars 17 to 24"),
+        ("Pad/+device eq hp=300 beats=65-96", "EQ Eight added to Pad"),
         ("Ride.volume@ 0:-12dB 128:-12dB 160:-6dB", "Ride: level drawn over time in bars 1 to 40"),
         ("Bass/0:Synth.Cutoff=0.4", "Cutoff of 0:Synth on Bass at 0.4"),
     ],

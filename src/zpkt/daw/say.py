@@ -571,7 +571,8 @@ def lines(project: Project, made: Sequence[Step]) -> list[str]:
     for step in made:
         track = project.track(step.track)
         if step.do == "eq":
-            out.append(f"{step.track}/+device eq {step.band}")
+            beats = f" beats={(step.bars[0] - 1) * BAR:g}-{step.bars[1] * BAR:g}" if step.bars else ""
+            out.append(f"{step.track}/+device eq {step.band}{beats}")
             continue
         if step.do in ("mute", "unmute", "cut", "move", "copy"):
             out += _switched(project, track, step) if step.do.endswith("mute") else [_moved(step)]

@@ -32,14 +32,13 @@ FORMS = """The edits, each a JSON object ("by" is a change in dB, "to" a new val
 {"do":"pan","track":T,"side":"left","far":30,"bars":[33,64]}  far in %. side: left, right, center
 {"do":"send","track":T,"return":R,"by":3,"bars":[33,64]}  more or less of an effect. Or "to"
 {"do":"send_off","track":T,"return":R}
-{"do":"eq","track":T,"band":"hp","hz":150}  band: hp, lp (no db); bell, ls, hs (low and high shelf) with "db"
+{"do":"eq","track":T,"band":"hp","hz":150,"bars":[33,64]}  band: hp, lp (no db); bell, ls, hs (low and high shelf) with "db"
 {"do":"mute","track":T,"bars":[31,32]}  also "unmute"
 {"do":"cut","track":T,"bars":[31,32]}  takes the clips out
 {"do":"fade_in","track":T,"bars":[25,32]}  also "fade_out"
 {"do":"fade","track":T,"from":-20,"to":-6,"bars":[25,32]}
 {"do":"copy","track":T,"bars":[1,8],"goal":17}  goal: the bar it goes to. Also "move"
-When the message is about a part of the song, every edit has the "bars" of that part. Leave "bars" out only when an edit is for the whole song.
-eq can't have "bars". When the message wants an eq in one part only, don't make it: say in your sentence that an EQ is always for the whole song."""
+When the message is about a part of the song, every edit has the "bars" of that part. Leave "bars" out only when an edit is for the whole song."""
 PICKS = """
 A track that the message names goes by "track". For a group ("all hats", "whatever is loud") write "tracks" in place of it. The program
 finds the tracks, so never list them yourself. "tracks" holds one or more of these, and a track has to fit them all:
@@ -244,9 +243,9 @@ def edits_of(raw: Edit, song: Row) -> list[Edit]:
 
 def _complete(raw: Edit, song: Row) -> Edit:
     must, may = orders.FIELDS[raw["do"]]  # some models fill every field in, those of other edits too
-    if raw.get("bars") and "bars" not in must | may and raw["bars"] != [1, song["bars"]]:
-        raise Never(f"an {raw['do'].upper()} is always for the whole song, and not for bars {raw['bars'][0]} to {raw['bars'][1]}")  # fmt: skip
     one = {k: v for k, v in raw.items() if k in {"do"} | must | may and v is not None and v not in ("", [])}
+    if one["do"] == "eq" and one.get("bars") == [1, song["bars"]]:
+        del one["bars"]  # what rings on after the last bar has it too
     if one["do"] == "pan" and isinstance(one.get("far"), int | float):
         one |= {"far": abs(one["far"]), "unit": "%"} if one["far"] else {"side": "center"}
     if one["do"] == "pan" and one.get("side") == "center":

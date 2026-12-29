@@ -332,8 +332,8 @@ def _draw_device(project: Project, device: Device, line: str, field: str, text: 
 
         new = {"path": field, "events": _points(line, text, read), "step": not glides}
     moves = [m for m in device.get("automation", []) if target(m) != target(new)] + ([new] if new["events"] else [])
-    said: tuple[Literal["followed", "switch", "moves", "automation"], ...]
-    said = ("followed", "switch", "moves", "automation")
+    said: tuple[Literal["followed", "switch", "fade_s", "moves", "automation"], ...]
+    said = ("followed", "switch", "fade_s", "moves", "automation")
     for key in said:
         device.pop(key, None)
     device["automated"] = bool(moves)
