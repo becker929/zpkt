@@ -456,6 +456,86 @@ def messages_of(pick: random.Random, n: int) -> list[str]:
     return out
 
 
+CALLED = [["in", "V1", "CH1", "V2", "CH2", "Solo gtr", "A", "out"], ["Intro", "Verse", "Pre", "Chorus", "Verse 2", "Pre 2", "Chorus 2", "End"],
+          ["first drop", "break 1", "DROP 2 real", "Break II", "Drop III", "Outro"], ["Build up", "Drop", "Breakdown", "Buildup 2", "2nd drop"],
+          ["INTRO", "Pre-Chorus", "Pre-Chorus 2", "Hook", "Bridge", "hook 2", "1", "2"], ["A", "B", "A2", "C", "rest", "Turn", "Peak time"],
+          ["Main groove", "Main groove 2", "the big loop", "Interlude", "mid", "Middle 8"]]  # fmt: skip
+PLACES = ["{0}", "the {0}", "the first {1}", "the second {1}", "both {1}s", "the last {1}", "{1} 2", "{1} two", "every {1}", "all {1}s", "the {1} ii",
+          "the last 4 bars of the {0}", "the first half of {0}", "the bar before {0}", "the ninth bar of the {1}", "the next 4 bars", "{0} again",
+          "the third and fourth bars of {0}", "bars 9 to 16", "the {1} part", "section {0}", "{1}:", "the {1}rs", "the new spot"]  # fmt: skip
+SHORTER = ["ch", "chorus", "chours", "ch2", "v", "verse", "vs 1", "pre", "prechorus", "drop", "drp", "build", "buildup", "break", "brk", "breakdwon",
+           "hook", "bridge", "solo", "intro", "opening", "outro", "ending", "end", "a", "A", "B", "in", "out", "IN", "rest", "loop", "middle"]  # fmt: skip
+
+
+def placed(pick: random.Random) -> tuple[say_several.Song, str, str]:
+    """A song whose sections have names as people give them, a message with places in it, and an answer with such bars."""
+    names, at, sections = pick.choice(CALLED), 1, dict[str, tuple[int, int]]()
+    for name in names:
+        sections[name] = (at, at + pick.choice([4, 8, 8, 16]) - 1)
+        at = sections[name][1] + 1
+    song = say_several.Song(
+        ["Kick", "Hats", "Solo guitar", "Glockenspiel", "Lead vox", "Main"], ["Hall"], at - 1, sections, {}
+    )
+
+    def place() -> str:
+        name = pick.choice(names)
+        short = pick.choice([*SHORTER, name.lower(), name.split()[0]])
+        return pick.choice(PLACES).format(pick.choice([name, name.lower(), name.upper(), short]), short)
+
+    does = ["mute the kick", "drop the hats", "hats down 3", "kick up 1 dB", "copy the hats", "the glock 30 left", "take the solo guitar out",
+            "and the lead's vox 2 dB up", "pan the kick 20 right, no, left", "the hats the same on the other side", "add a tuba"]  # fmt: skip
+    parts = [
+        f"{pick.choice(does)} {pick.choice(['in ', 'for ', '', 'from ', 'to '])}{place()}"
+        for _ in range(pick.randint(1, 3))
+    ]
+    if pick.random() < 0.3:
+        parts.append(pick.choice(does))
+    text = pick.choice([", ", " and ", "\n- ", ". ", " - ", "\n", "; "]).join(parts)
+    text = text.upper() if pick.random() < 0.05 else text
+    places = [*sections.values(), (1, at - 1), (9, 16), (at - 4, at - 1)]
+    edits: list[Any] = []
+    for _ in range(pick.randint(1, 4)):
+        first, last = pick.choice(places)
+        moved = pick.choice([0, 0, 0, 4, -4, 8, -1, 1])
+        bars = pick.choice(
+            [
+                [first, last],
+                [last + moved, last],
+                [first, first + moved],
+                [first + moved, last + moved],
+                [first - 1, first - 1],
+            ]
+        )
+        track = pick.choice(song.tracks)
+        edits.append(pick.choice([
+            {"do": "mute", "track": track, "bars": bars}, {"do": "level", "track": track, "by": -3, "bars": bars}, {"do": "level", "track": track, "by": 1},
+            {"do": "copy", "track": track, "bars": bars, "goal": pick.choice(places)[0]}, {"do": "cut", "track": track, "bars": bars},
+            {"do": "pan", "track": track, "side": pick.choice(["left", "right"]), "far": pick.choice([30, 20])},
+            {"do": "cannot", "part": "add a tuba"}, {"do": "ask", "for": "meaning", "part": pick.choice(parts)}]))  # fmt: skip
+    return song, text, json.dumps({"edits": edits})
+
+
+def places_of(rust: Rust, pick: random.Random, typed: Callable[[str], str] = str) -> list[tuple[Any, Any, Any]]:
+    song, text, answer = placed(pick)
+    text = typed(text)
+    row, read = plainly(dataclasses.asdict(song)), say_several.Message(song, text)
+    found = plainly([read.text, read.sections, [a for a, _b in read.spots], read.hits])
+
+    def reading() -> Any:
+        got = say_several.checked(song, text, answer)
+        return plainly([[[one.edit, one.lines, one.why, say_several.as_said(one.edit)] for one in got.made], got.open])
+
+    return [
+        ((text, list(song.sections)), found, rust.ask("message", song=row, text=text)),
+        ((text, row["sections"], answer), held(reading), rust.ask("several", song=row, text=text, answer=answer)),
+    ]
+
+
+def test_a_place_is_found_the_same_by_any_name_of_a_section(rust: Rust) -> None:
+    pick = random.Random(9)
+    differ([pair for _ in range(600) for pair in places_of(rust, pick)])
+
+
 def test_a_message_with_several_edits_is_held_to_its_words_the_same(rust: Rust, songs: list[Project]) -> None:
     pick, out, held_songs = random.Random(7), [], several_songs(songs)
     for n, message in enumerate(messages_of(pick, 700)):

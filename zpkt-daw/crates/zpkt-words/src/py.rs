@@ -1,8 +1,12 @@
 //! Numbers and texts written as Python writes them, because people, logs and the model read them.
 
+use std::borrow::Cow;
+
 use serde_json::{Map, Number, Value};
 use zpkt_base::json::{self, PLAIN, Style};
 pub use zpkt_base::project::truthy;
+
+use crate::rx;
 
 /// What Python holds as a dict: a row of a log, an edit, what a page is sent.
 pub type Row = Map<String, Value>;
@@ -166,8 +170,37 @@ pub fn close(one: f64, other: f64, share: f64, least: f64) -> bool {
     one == other || (one - other).abs() <= (share * one.abs().max(other.abs())).max(least)
 }
 
+/// A number that a pattern found, in the digits of any script: `float`.
+pub fn float(text: &str) -> Option<f64> {
+    digits(text).parse().ok()
+}
+
+/// The same text with the digits 0 to 9 in place of those of other scripts, which a pattern's `\d` finds too.
+pub fn digits(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    let digit = |c: char| rx!(r"\A\d\z").has(c.encode_utf8(&mut [0; 4]));
+    let plain = |c: char| {
+        if c.is_ascii() || !digit(c) {
+            return c;
+        }
+        // each script has its ten in a row
+        let before = (1..).map_while(|n| char::from_u32(c as u32 - n)).take_while(|c| digit(*c)).count();
+        char::from(b'0' + (before % 10) as u8)
+    };
+    text.chars().map(plain).collect::<String>().into()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_digit_of_another_script_is_a_digit() {
+        use super::float;
+        let read = ["٣٠", "3.5", "１２", "𝟗", "3½"].map(float);
+        assert_eq!(read, [Some(30.0), Some(3.5), Some(12.0), Some(9.0), None]);
+    }
+
     use serde_json::json;
 
     use super::*;

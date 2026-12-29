@@ -496,8 +496,8 @@ pub fn explicit(ops: &[Edit], said: &Said) -> Vec<Edit> {
     let mut out = Vec::new();
     for op in ops {
         let (mut one, what) = (op.clone(), does(op));
-        if matches!(what, "ask" | "cannot" | "tempo") {
-            out.push(one);
+        if !op.contains_key("track") {
+            out.push(one); // a tempo, a question, a part for an agent
             continue;
         }
         if let Some((first, last)) = said.places.first().filter(|_| what != "eq") {
@@ -629,7 +629,7 @@ fn switched(track: &str, field: &str, value: &str, returns: &[&str]) -> Option<E
     }
     let hit = full!(r"(-?[\d.]+|-inf)\s*(dB)?").find(value)?;
     let (silent, db) = (hit.at(1) == "-inf", hit.get(2).is_some());
-    let size: f64 = if silent { 0.0 } else { hit.at(1).parse().ok()? };
+    let size: f64 = if silent { 0.0 } else { py::float(hit.at(1))? };
     match field {
         "volume" => db.then(|| edit(json!({"do": "level", "track": track, "to": whole(size)}))),
         "pan" if size == 0.0 => made(json!({"do": "pan", "track": track, "side": "center"})),
@@ -660,7 +660,7 @@ pub fn of_line(line: &str, mix: &Row) -> Edit {
             .at(3)
             .split_whitespace()
             .map(|point| point.split_once(':').unwrap_or((point, "")))
-            .map(|(at, value)| Some((at.parse().ok()?, value)))
+            .map(|(at, value)| Some((py::float(at)?, value)))
             .collect();
         let made = |value: &str| switched(name, field, value, &returns);
         let mut points = points.unwrap_or_default();
@@ -673,7 +673,7 @@ pub fn of_line(line: &str, mix: &Row) -> Edit {
         return stretch.or_else(|| by_agent::of_line(line)).unwrap_or_else(raw);
     }
     if let Some(m) = full!(r"(.+): (cut|move|copy) ([\d.]+) ([\d.]+)(?: to ([\d.]+))?").find(line) {
-        let beat = |n: usize| m.get(n).map_or(Some(0.0), |digits| digits.parse::<f64>().ok());
+        let beat = |n: usize| m.get(n).map_or(Some(0.0), py::float);
         if let (Some(begin), Some(end), Some(to)) = (beat(3), beat(4), beat(5)) {
             let goal = to / BAR + 1.0;
             if let Some(bars) = bars_from(begin, end).filter(|_| goal.fract() == 0.0) {
@@ -684,14 +684,14 @@ pub fn of_line(line: &str, mix: &Row) -> Edit {
     }
     if let Some(m) = full!(r"(.+)/\+device eq (\w+)=([\d.]+)(?:,([-\d.]+))?").find(line) {
         let (band, db) = (m.at(2), m.get(4));
-        if let (true, Ok(hz)) = (BANDS.iter().any(|(name, _)| *name == band), m.at(3).parse())
+        if let (true, Some(hz)) = (BANDS.iter().any(|(name, _)| *name == band), py::float(m.at(3)))
             && matches!(band, "hp" | "lp") == db.is_none()
         {
             let one = edit(json!({"do": "eq", "track": m.at(1), "band": band, "hz": whole(hz)}));
-            match db.map(str::parse::<f64>) {
+            match db.map(py::float) {
                 None => return one,
-                Some(Ok(db)) => return with(one, json!({"db": whole(db)})),
-                Some(Err(_)) => {}
+                Some(Some(db)) => return with(one, json!({"db": whole(db)})),
+                Some(None) => {}
             }
         }
     }

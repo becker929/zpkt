@@ -1,6 +1,8 @@
 //! Patterns as Python's `re` reads them, look-around and back-references too, and the few calls that zpkt makes of them.
 
+use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::LazyLock;
 
 use fancy_regex::{Captures, Regex, RegexBuilder};
 
@@ -18,13 +20,28 @@ pub struct Rx(Regex);
 /// One place where a pattern fits, with its groups.
 pub struct Hit<'t> {
     text: &'t str,
-    groups: Captures<'t, str>,
+    groups: Vec<Option<Range<usize>>>,
+    names: Vec<(String, usize)>,
+}
+
+/// A text, or a pattern, as Python tells letters from the rest: "½" is part of a word there and an accent that stands alone
+/// is not, and Rust has both the other way. One of the right kind and of the same length takes the place of each.
+fn as_python_sees(text: &str) -> Cow<'_, str> {
+    static ODD: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[\w--[\p{L}\p{N}_]]|([[\p{L}\p{N}]--\w])").expect("a pattern that can be read"));
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    ODD.replace_all(text, |odd: &Captures<str>| {
+        let long = odd.get(0).map_or(0, |all| all.as_str().len());
+        if odd.get(1).is_some() { ["ª", "ꀀ", "𐀀"][long - 2] } else { ["¶", "※", "🥁"][long - 2] }
+    })
 }
 
 impl<'t> Hit<'t> {
     pub fn range(&self) -> Range<usize> {
-        let whole = self.groups.get(0).expect("a hit has a place");
-        whole.start()..whole.end()
+        let whole = self.groups[0].clone();
+        whole.expect("a hit has a place")
     }
 
     pub fn start(&self) -> usize {
@@ -41,15 +58,15 @@ impl<'t> Hit<'t> {
 
     /// A group by its number; None where it took no part.
     pub fn get(&self, n: usize) -> Option<&'t str> {
-        self.groups.get(n).map(|m| m.as_str())
+        self.span(n).map(|place| &self.text[place])
     }
 
     pub fn span(&self, n: usize) -> Option<Range<usize>> {
-        self.groups.get(n).map(|m| m.start()..m.end())
+        self.groups.get(n).cloned().flatten()
     }
 
     pub fn name(&self, name: &str) -> Option<&'t str> {
-        self.groups.name(name).map(|m| m.as_str())
+        self.names.iter().find(|(own, _)| own == name).and_then(|(_, n)| self.get(*n))
     }
 
     /// A group that is always there.
@@ -61,7 +78,7 @@ impl<'t> Hit<'t> {
 impl Rx {
     pub fn new(pattern: impl AsRef<str>) -> Rx {
         let pattern = pattern.as_ref();
-        let made = RegexBuilder::new(pattern).backtrack_limit(50_000_000).build();
+        let made = RegexBuilder::new(&as_python_sees(pattern)).backtrack_limit(50_000_000).build();
         Rx(made.unwrap_or_else(|why| panic!("{pattern}: {why}")))
     }
 
@@ -90,11 +107,22 @@ impl Rx {
 
     pub fn find_from<'t>(&self, text: &'t str, begin: usize) -> Option<Hit<'t>> {
         // The only error is a search that is given up after 50 million steps: then it fits nowhere.
-        self.0.captures_from_pos(text, begin).ok().flatten().map(|groups| Hit { text, groups })
+        let seen = as_python_sees(text);
+        self.0.captures_from_pos(&*seen, begin).ok().flatten().map(|groups| self.hit(text, &groups))
+    }
+
+    fn hit<'t>(&self, text: &'t str, groups: &Captures<str>) -> Hit<'t> {
+        let names = self.0.capture_names().enumerate().filter_map(|(n, name)| Some((name?.to_owned(), n)));
+        let groups = groups.iter().map(|group| group.map(|group| group.start()..group.end())).collect();
+        Hit { text, groups, names: names.collect() }
     }
 
     pub fn all<'t>(&self, text: &'t str) -> Vec<Hit<'t>> {
-        self.0.captures_iter(text).map_while(Result::ok).map(|groups| Hit { text, groups }).collect()
+        self.0
+            .captures_iter(&*as_python_sees(text))
+            .map_while(Result::ok)
+            .map(|groups| self.hit(text, &groups))
+            .collect()
     }
 
     pub fn last<'t>(&self, text: &'t str) -> Option<Hit<'t>> {
@@ -156,4 +184,20 @@ impl Rx {
 /// `re.escape`, for a name inside a pattern.
 pub fn escaped(name: &str) -> String {
     fancy_regex::escape(name).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_ends_where_it_does_in_python() {
+        let word = Rx::new(r"\b3\b");
+        assert!(word.has("down 3 dB") && !word.has("down 3½") && !word.has("3²") && word.has("3\u{301} dB"));
+        assert_eq!(Rx::new(r"\w+").words("a½ e\u{301}x ⅔c"), ["a½", "e", "x", "⅔c"]);
+        assert_eq!(
+            Rx::new(format!("(?i)(?P<own>{})", escaped("Pad ½"))).find("the pad ½").unwrap().name("own"),
+            Some("pad ½")
+        );
+    }
 }

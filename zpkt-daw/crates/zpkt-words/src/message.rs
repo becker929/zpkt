@@ -9,7 +9,7 @@ use crate::no::{No, unclear};
 use crate::orders::Edit;
 use crate::py;
 use crate::rx;
-use crate::rx::{Hit, Rx, escaped};
+use crate::rx::{Hit, Rx};
 use crate::say_several::{MAIN, Song};
 use crate::words::{self, Bars, DOWN, Spot, UNIT, UP, parts, root};
 
@@ -93,6 +93,8 @@ fn counted(m: &Hit) -> String {
 
 /// The message with its numbers in digits.
 pub fn plainly(text: &str) -> String {
+    let listed = rx!(r"\s*\n\s*(?:[-*\u{2022}]\s+)?|\s[-\u{2013}\u{2014}]\s+(?!\d)"); // the lines of a list
+    let text = listed.sub(text.trim(), |_| "; ".into());
     let text = py::spaced(&text.replace('\u{2212}', "-").replace('\u{2019}', "'"));
     let text = spelled().sub(&text, counted);
     let text = rx!(format!(r"(?i)\b(?:a\s+)?couple(?:\s+of)?(?=\s+(?:more\s+|extra\s+)?(?:{UNIT})\b)"))
@@ -237,9 +239,15 @@ fn up() -> &'static Rx {
     rx!(format!(r"(?i)\b(?:(?:{UP}|loud|crank|gain|add|more|extra|another|give)(?:s|ed|ing)?)\b"))
 }
 
-fn whole_song() -> &'static Rx {
+pub fn whole_song() -> &'static Rx {
     rx!(
-        r"(?i)\b(?:everywhere|overall|throughout|(?:whole|entire) (?:song|track|thing|way|tune)|all the way through|not just|in general)\b"
+        r"(?i)\b(?:everywhere|overall|throughout|(?:whole|entire) (?:song|track|thing|way|tune)|across the (?:song|track)|all the way through|not just|in general)\b"
+    )
+}
+
+fn other_side() -> &'static Rx {
+    rx!(
+        r"(?i)\b(?:other|opposite) (?:side|way|direction|one)\b|\bopposite\b|\bmirror|\bflip|\bswap|\bsame (?:distance|amount|number)\b|\bbalance|\b(?:left|right)\b[^\w]*(?:no|nah|sorry|wait|i mean|actually|hang on)\b"
     )
 }
 
@@ -274,13 +282,117 @@ fn ordinal(word: &str) -> Option<i64> {
     })
 }
 
-/// "Second drop", "Drop 2" and "Drop" are all a drop; "Breakdown" is a break.
-fn base(section: &str) -> String {
+/// What a part of a song is called, and how it is shortened. The first of each is the one it goes by here.
+const SECTION_WORDS: [&[&str]; 13] = [
+    &["chorus", "ch", "cho", "chor", "refrain", "ref"],
+    &["verse", "v", "vs", "vrs", "ver"],
+    &["pre", "prechorus", "pc"],
+    &["bridge", "br", "brdg"],
+    &["break", "breakdown", "brk", "brkdwn", "bkdn", "brkdown"],
+    &["drop", "drp"],
+    &["build", "buildup", "bld"],
+    &["hook", "hk"],
+    &["intro", "opening", "beginning"],
+    &["outro", "ending"],
+    &["middle", "mid"],
+    &["solo", "sol"],
+    &["interlude", "inter"],
+];
+/// The second to the sixteenth.
+const NTH_BAR: [&str; 15] = [
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+    "tenth",
+    "eleventh",
+    "twelfth",
+    "thirteenth",
+    "fourteenth",
+    "fifteenth",
+    "sixteenth",
+];
+const FILLS: [&str; 14] =
+    ["in", "out", "big", "real", "again", "cold", "lol", "last", "first", "the", "dj", "loop", "one", "zone"];
+
+/// A word of the message: where it is, and what it is called as part of a section's name.
+type Word = (usize, usize, String);
+/// The words of a name, and the sections that have it, by their places.
+type Group = (Vec<String>, Vec<usize>);
+
+fn roman(word: &str) -> Option<i64> {
+    ["ii", "iii", "iv"].iter().position(|one| *one == word).map(|n| n as i64 + 2)
+}
+
+/// One word of a section's name, or one that may stand for it, in one spelling.
+fn called_as(word: &str) -> String {
+    let word = word.to_lowercase();
+    let some = [&word, word.strip_suffix("es").unwrap_or(&word), word.strip_suffix('s').unwrap_or(&word)];
+    let found = some.iter().find_map(|word| SECTION_WORDS.iter().find(|family| family.contains(word)));
+    found.map_or_else(|| word.clone(), |family| family[0].to_owned())
+}
+
+/// "Second drop", "Drop 2" and "Drop" are all a drop; "CH1" is a chorus and "Breakdown" a break.
+fn base(section: &str) -> Vec<String> {
     let low = section.to_lowercase();
-    let kept: Vec<&str> =
-        rx!("[a-z]+").words(&low).into_iter().filter(|w| ordinal(w).is_none() && w.chars().count() > 1).collect();
-    let word = if kept.is_empty() { low.clone() } else { kept.join(" ") };
-    rx!(r"(?<=\w{4})(?:[ -]?down|[ -]?up)$").sub(&word, |_| String::new())
+    let mut said = rx!(r"[^\W\d_]+").words(&low);
+    said.retain(|word| ordinal(word).is_none() && roman(word).is_none());
+    match said.as_slice() {
+        ["in"] => return vec!["intro".into()],
+        ["out"] => return vec!["outro".into()],
+        _ => {}
+    }
+    let mut kept: Vec<String> = said.into_iter().map(called_as).collect();
+    if kept.is_empty() {
+        kept.push(low);
+    }
+    let known = |word: &String| SECTION_WORDS.iter().any(|family| family.contains(&word.as_str()));
+    if kept.iter().any(known) && kept.iter().all(|word| known(word) || FILLS.contains(&word.as_str())) {
+        kept.retain(known); // "DROP 2 real"
+    }
+    if kept == ["pre", "chorus"] {
+        kept.pop();
+    }
+    kept
+}
+
+/// The number in a section's name.
+fn nth_of(section: &str) -> Option<i64> {
+    let low = section.to_lowercase();
+    let said = rx!("[a-z0-9]+").words(&low).into_iter().find_map(|word| ordinal(word).or_else(|| roman(word)));
+    said.or_else(|| Some(py::digits(rx!(r"\d+").find(section)?.all()).parse().unwrap_or(i64::MAX)))
+}
+
+/// How many words from here on name a section, and the sections that fit.
+fn section_at(told: &[Word], groups: &[Group]) -> (usize, Vec<usize>) {
+    // the same words, or one letter off in a long one
+    let same = |a: &str, b: &str| {
+        let near_enough = || b.chars().count() > 4 && a.chars().count() > 3 && a.chars().next() == b.chars().next();
+        a == b || near_enough() && near(a, b) >= 0.8
+    };
+    let fits = |name: &[String]| told.len() >= name.len() && told.iter().zip(name).all(|((_, _, a), b)| same(a, b));
+    let mut best: Option<&Group> = None;
+    for group in groups.iter().filter(|(name, _)| fits(name)) {
+        if best.is_none_or(|best| group.0.len() > best.0.len()) {
+            best = Some(group);
+        }
+    }
+    if let Some((name, all)) = best {
+        return (name.len(), all.clone());
+    }
+    let word = &told[0].2;
+    let in_part = |name: &[String]| name.len() > 1 && word.chars().count() > 2 && name.contains(word);
+    let part = groups.iter().filter(|(name, _)| !FILLS.contains(&word.as_str()) && in_part(name));
+    (1, part.flat_map(|(_, all)| all.iter().copied()).collect())
+}
+
+/// `text.isupper()`.
+fn is_upper(text: &str) -> bool {
+    text.chars().any(char::is_uppercase) && !text.chars().any(char::is_lowercase)
 }
 
 /// The last `n` letters of a text.
@@ -319,7 +431,7 @@ pub struct Message<'a> {
     numbers: Vec<Number>,
     /// Where the message names a place.
     pub spots: Vec<usize>,
-    sections: Vec<Bars>,
+    pub sections: Vec<Bars>,
 }
 
 impl<'a> Message<'a> {
@@ -372,6 +484,11 @@ impl<'a> Message<'a> {
                 let family = family(&word);
                 let mut fits = with(&|held| !held.is_disjoint(&family));
                 let own = root(&word);
+                if fits.is_empty() && own.chars().count() > 2 {
+                    // "glock", "ukes"
+                    let long = own.chars().count() + 2;
+                    fits = with(&|held| held.iter().any(|p| p.chars().count() > long && p.starts_with(&own)));
+                }
                 if fits.is_empty() && SOUNDS.split_whitespace().any(|sound| sound == own) {
                     fits = with(&|held| held.iter().any(|piece| short_for(piece, &own)));
                 }
@@ -404,7 +521,7 @@ impl<'a> Message<'a> {
             if let Some(last) = joined.last_mut() {
                 let both: Vec<String> = last.names.iter().filter(|name| hit.names.contains(name)).cloned().collect();
                 let between = self.text.get(last.end..hit.begin).unwrap_or("");
-                if !both.is_empty() && between.trim_matches([' ', '-', '_']).is_empty() {
+                if !both.is_empty() && rx!(r"\A(?:'s)?[ \-_]*\z").has(between) {
                     (last.end, last.names) = (hit.end, both);
                     continue;
                 }
@@ -491,7 +608,7 @@ impl<'a> Message<'a> {
             let until = m.end() + behind.len();
             let about = self.hits.iter().filter(|hit| since <= hit.begin && hit.begin < until);
             out.push(Number {
-                value: m.name("value").and_then(|value| value.parse::<f64>().ok()).unwrap_or(0.0) * times,
+                value: m.name("value").and_then(py::float).unwrap_or(0.0) * times,
                 unit,
                 sign,
                 way,
@@ -578,6 +695,9 @@ impl<'a> Message<'a> {
         if !said && !(side != "center" && mirrored.has(&self.text)) {
             return unclear(format!("the message doesn't say {side}"));
         }
+        if side != "center" && other_side().has(&self.text) {
+            return Ok(()); // "the choir on the opposite side", "40 right, no, left"
+        }
         let fits: Vec<&Number> = self
             .numbers
             .iter()
@@ -585,7 +705,9 @@ impl<'a> Message<'a> {
             .collect();
         let own: Vec<&Number> = fits.iter().filter(|n| n.about.contains(track)).copied().collect();
         let mut near = BTreeSet::new();
-        for n in if own.is_empty() { fits } else { own } {
+        // "10 left in the intro, 10 right in the drop"
+        let once = self.hits.iter().filter(|hit| hit.names.iter().any(|name| name == track)).count() < 2;
+        for n in if once || own.is_empty() { fits } else { own } {
             let behind = words::split().before(&self.text[n.end..]);
             let front = words::split().after(&self.text[..n.begin]);
             near.insert(sides.find(behind).or_else(|| sides.last(front)).map_or(side, |m| of(&m)));
@@ -600,68 +722,96 @@ impl<'a> Message<'a> {
 
     // -- places
 
-    /// The sections that the message names. Of two drops it has to say which.
+    /// The sections that the message names, also in short: "ch2" and "the second chorus" for "CH2". Of two drops it has to
+    /// say which, else none of them is meant.
     fn find_sections(&mut self) {
-        let mut bases: Vec<(String, Vec<usize>)> = Vec::new();
-        for (n, (name, _)) in self.song.sections.iter().enumerate() {
+        let all = &self.song.sections;
+        let mut groups: Vec<Group> = Vec::new();
+        for (n, (name, _)) in all.iter().enumerate() {
             let base = base(name);
-            match bases.iter_mut().find(|(known, _)| *known == base) {
-                Some((_, all)) => all.push(n),
-                None => bases.push((base, vec![n])),
+            match groups.iter_mut().find(|(known, _)| *known == base) {
+                Some((_, held)) => held.push(n),
+                None => groups.push((base, vec![n])),
             }
         }
-        let (mut out, mut spots) = (Vec::new(), Vec::new());
-        let name_of = |n: usize| self.song.sections[n].0.to_lowercase();
-        for (base, names) in bases {
-            let there = Rx::new(format!(r"(?i)\b{}(?:down|up|s|es)?\b", escaped(&base)));
-            for m in there.all(&self.text) {
-                let before = self.text[..m.start()].to_lowercase();
-                let words: Vec<&str> = before.split_whitespace().collect();
-                let front = &words[words.len().saturating_sub(2)..];
-                let rest = &self.text[m.end()..];
-                let after = rx!(r"(?i)\A\s*(\d+)\b(?!\s*(?:db|%|hz|k|bars?))").find(rest);
-                let last = front.last().map_or("", |word| word.trim_matches([',', '.']));
-                let is_a_place = after.is_some()
-                    || rx!(r"(?i)\A\s+(?:time|section|part)\b").has(rest)
-                    || BEFORE_A_SECTION.contains(&last)
-                    || front.iter().any(|word| ordinal(word).is_some());
-                if VERBS.contains(&base.as_str()) && !is_a_place {
-                    continue;
+        let found = rx!(r"[^\W\d_]+|\d+").all(&self.text);
+        let said: Vec<Word> = found.iter().map(|m| (m.start(), m.end(), called_as(m.all()))).collect();
+        let (mut out, mut spots, mut i) = (Vec::new(), Vec::new(), 0);
+        while i < said.len() {
+            let (long, names) = section_at(&said[i..], &groups);
+            if !names.is_empty() && self.is_a_place(&said, i, long) {
+                let (begin, end) = (said[i].0, said[i + long - 1].1);
+                let picked = self.picked(&said, i, (begin, end), &names);
+                // "the solo guitar", where a section is a solo
+                let named = self.hits.iter().any(|hit| hit.begin <= begin && begin < hit.end);
+                if !picked.is_empty() && !named {
+                    spots.push(begin);
                 }
-                let said = m.all().to_lowercase();
-                let mut exact: Vec<usize> =
-                    names.iter().filter(|n| [&said, &base].contains(&&name_of(**n))).copied().collect();
-                let nth = front.iter().rev().find_map(|word| ordinal(word));
-                let nth = nth.or_else(|| after.and_then(|after| after.at(1).parse().ok()));
-                let low = self.text.to_lowercase();
-                let long = |n: &&usize| {
-                    let name = name_of(**n);
-                    name.chars().count() > base.chars().count() && low.contains(&name)
-                };
-                let full: Vec<usize> = names.iter().filter(long).copied().collect();
-                if let Some(nth) = nth.filter(|_| full.is_empty()) {
-                    let at = if nth > 0 { nth - 1 } else { names.len() as i64 + nth };
-                    if let Some(one) = usize::try_from(at).ok().and_then(|at| names.get(at)).filter(|_| nth != 0) {
-                        exact = vec![*one];
-                    }
-                }
-                let every = front.iter().any(|word| ["both", "all", "each", "every"].contains(word))
-                    || said == format!("{base}s");
-                let picked = if every || names.len() == 1 {
-                    names.clone()
-                } else if full.is_empty() {
-                    exact
-                } else {
-                    full
-                };
-                if !picked.is_empty() {
-                    spots.push(m.start());
-                }
-                out.extend(picked.into_iter().map(|n| self.song.sections[n].1));
+                out.extend(picked.into_iter().map(|n| all[n].1));
             }
+            i += long;
         }
         self.sections = words::once(out);
         self.spots = spots;
+    }
+
+    /// Of the sections that a name fits, those that are meant.
+    fn picked(&self, said: &[Word], i: usize, (begin, end): (usize, usize), names: &[usize]) -> Vec<usize> {
+        let name_of = |n: usize| self.song.sections[n].0.as_str();
+        let front: Vec<&str> = said[i.saturating_sub(2)..i].iter().map(|(_, _, word)| word.as_str()).collect();
+        let after = rx!(r"(?i)\A\s*(\d+|ii|iii|iv)\b(?!\s*(?:db|%|hz|k|bars?|bpm|percent))").find(&self.text[end..]);
+        let behind = || {
+            let digits = after.as_ref()?.at(1).to_lowercase();
+            Some(roman(&digits).unwrap_or_else(|| py::digits(&digits).parse().unwrap_or(i64::MAX)))
+        };
+        let nth = front.iter().rev().find_map(|word| ordinal(word)).or_else(behind);
+        let word = self.text[begin..end].to_lowercase();
+        let mut exact = names.to_vec();
+        if names.len() > 1 {
+            exact.retain(|n| [&word, &said[i].2].contains(&&name_of(*n).to_lowercase()));
+        }
+        if let Some(nth) = nth {
+            let numbered: Vec<usize> = names.iter().copied().filter(|n| nth_of(name_of(*n)) == Some(nth)).collect();
+            let at = if nth > 0 { nth - 1 } else { names.len() as i64 + nth };
+            if !numbered.is_empty() {
+                exact = numbered;
+            } else if let Some(one) = usize::try_from(at).ok().and_then(|at| names.get(at)).filter(|_| nth != 0) {
+                exact = vec![*one];
+            }
+        }
+        let every = front.iter().any(|word| ["both", "all", "each", "every"].contains(word))
+            || nth.is_none() && rx!("[^s]s$").has(&word) && said[i].2 != word;
+        let how_many = names.len();
+        let all_of = || {
+            Rx::new(format!(r"(?i)\b(?:both|every|each|all (?:of (?:them|those)|two|three|four|{how_many}))\b"))
+                .has(&self.text)
+        };
+        if every || nth.is_none() && exact.is_empty() && all_of() { names.to_vec() } else { exact }
+    }
+
+    /// "Drop the hats" is no drop, and "a bit" no section A.
+    fn is_a_place(&self, said: &[Word], i: usize, long: usize) -> bool {
+        let (begin, end, word) = (said[i].0, said[i + long - 1].1, said[i].2.as_str());
+        let before = if i > 0 { said[i - 1].2.as_str() } else { "" };
+        let (raw, rest) = (&self.text[begin..end], &self.text[end..]);
+        let one = word.chars().count() == 1;
+        if one || ["in", "out", "end", "rest", "turn", "close", "count"].contains(&word) {
+            let part = if one { rx!(r"(?i)\A\s*(?:section|part)\b") } else { rx!(r"(?i)\A\s*(?:section|part|bit)\b") };
+            return part.has(rest)
+                || !one && raw.starts_with(char::is_uppercase) && rest.starts_with(':')
+                || BEFORE_A_SECTION.contains(&before) && (!one || is_upper(raw))
+                || ["part", "section"].contains(&before)
+                || is_upper(raw) && word != "a";
+        }
+        if VERBS.contains(&word) && long == 1 {
+            let after = rx!(r"(?i)\A\s*(?:\d+\b(?!\s*(?:db|%|hz|k|bars?))|(?:time|section|part|bit)\b)");
+            return after.has(rest)
+                || is_upper(raw) && !is_upper(&self.text)
+                || BEFORE_A_SECTION.contains(&before)
+                || said[i.saturating_sub(2)..i].iter().any(|(_, _, word)| ordinal(word).is_some())
+                || rx!(r"\A\s*(?:[:!,]|\.\.)").has(rest);
+        }
+        true
     }
 
     /// Every bar at which a place of this message can begin (a place ends where the next one could begin).
@@ -681,12 +831,21 @@ impl<'a> Message<'a> {
         if !counted {
             return edges;
         }
+        let counts = self.counts();
+        let more: Vec<i64> =
+            edges.iter().flat_map(|edge| counts.iter().flat_map(move |k| [edge - k, edge + k])).collect();
+        edges.extend(more);
+        edges
+    }
+
+    /// How many bars the message speaks of: "the last 4 bars", "half of the drop", "from its ninth bar on".
+    fn counts(&self) -> HashSet<i64> {
         let count = rx!(r"(?i)(?:first|last|final|next|opening|previous|other|another)\s*$");
         let of_bars = |n: &&Number| n.unit == "bars" || (n.unit.is_empty() && count.has(&self.text[..n.begin]));
         let mut counts: HashSet<i64> = self
             .numbers
             .iter()
-            .filter(|n| whole(n) && n.value <= 128.0 && of_bars(n))
+            .filter(|n| n.value.fract() == 0.0 && n.value <= 128.0 && of_bars(n))
             .map(|n| n.value as i64)
             .collect();
         if rx!(r"(?i)\b(?:first|last|final|single) bar\b|\b1 bar\b|\bbar (?:before|after)\b").has(&self.text) {
@@ -694,27 +853,49 @@ impl<'a> Message<'a> {
         }
         for (word, share) in [("half", 2), ("halves", 2), ("halfway", 2), ("third", 3), ("quarter", 4)] {
             if self.words.contains(word) {
-                for (a, b) in self.sections.iter().copied().chain([(1, all)]) {
+                for (a, b) in self.sections.iter().copied().chain([(1, self.song.bars)]) {
                     counts.extend((1..share).map(|k| (k * (b - a + 1)).div_euclid(share)));
                 }
             }
         }
-        let more: Vec<i64> =
-            edges.iter().flat_map(|edge| counts.iter().flat_map(move |k| [edge - k, edge + k])).collect();
-        edges.extend(more);
-        edges
+        static NTH: LazyLock<Rx> = LazyLock::new(|| {
+            let nth = NTH_BAR.join("|");
+            Rx::new(format!(r"(?i)\b({nth})(?:\s+(?:and|to|through)\s+(?:{nth}))?\s+bars?\b"))
+        });
+        for m in NTH.all(&self.text) {
+            for word in rx!("[a-z]+").words(&m.all().to_lowercase()) {
+                let at = NTH_BAR.iter().position(|one| *one == word).map(|n| n as i64 + 2);
+                counts.extend(at.into_iter().flat_map(|n| [n, n - 1]));
+            }
+        }
+        counts
     }
 
-    pub fn bars(&self, (first, last): Bars) -> Result<(), No> {
+    /// `beside`: places of the same answer that this one can lean on: "in the new spot", "for the next 4 bars".
+    pub fn bars(&self, (first, last): Bars, beside: &[Bars]) -> Result<(), No> {
         let all = self.song.bars;
         if !(1 <= first && first <= last && last <= all) {
             return unclear(format!("bars {first} to {last} are no stretch of this song: it has {all} bars"));
         }
-        let edges = self.edges(true);
-        if (first, last) != (1, all) && !(edges.contains(&first) && edges.contains(&(last + 1))) {
-            return unclear(format!("the message doesn't say bars {first} to {last}"));
+        let mut edges = self.edges(true);
+        let there = |edges: &HashSet<i64>| edges.contains(&first) && edges.contains(&(last + 1));
+        if (first, last) == (1, all) || beside.contains(&(first, last)) || there(&edges) {
+            return Ok(());
         }
-        Ok(())
+        let further = rx!(
+            r"(?i)\b(?:next|then|after|following|new|cop(?:y|ies|ied)|it|its|them|those|there|that|rest|paste\w*|spot|until|ahead)\b"
+        );
+        if !beside.is_empty() && further.has(&self.text) {
+            let counts = self.counts();
+            for edge in beside.iter().flat_map(|(a, b)| [*a, b + 1]) {
+                edges.insert(edge);
+                edges.extend(counts.iter().flat_map(|n| [edge - n, edge + n]));
+            }
+            if there(&edges) {
+                return Ok(());
+            }
+        }
+        unclear(format!("the message doesn't say bars {first} to {last}"))
     }
 
     pub fn goal(&self, bar: i64) -> Result<(), No> {

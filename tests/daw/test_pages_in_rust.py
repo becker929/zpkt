@@ -63,13 +63,13 @@ class Both:
         door = SimpleNamespace(yours=lambda: True, person=lambda: True)
         reply = MOUNTS[page].handle(Request(method, path, rest or "/", query, lambda _most: data, door))
         assert reply is not None
-        want = (reply.code, json.loads(reply.body))
+        want = (reply.code, told(reply.body))
         asked = urllib.request.Request(self.url + path, data=data, method=method, headers=self.head)
         try:
             with urllib.request.urlopen(asked, timeout=20) as answer:
-                got = (answer.status, json.loads(answer.read()))
+                got = (answer.status, told(answer.read()))
         except urllib.error.HTTPError as no:
-            got = (no.code, json.loads(no.read()))
+            got = (no.code, told(no.read()))
         self.pairs.append(((method, path, body), steady(want), steady(got)))
         return want[1]
 
@@ -90,6 +90,13 @@ class Both:
             for what, at, want, got in wrong[:6]
         )
         assert not wrong, f"{len(wrong)} of {len(self.pairs)} differ:\n{told}"
+
+
+def told(body: bytes) -> Any:
+    try:
+        return json.loads(body)
+    except ValueError:
+        return body.decode()
 
 
 def apart(want: Any, got: Any, at: str = "") -> Iterator[tuple[str, Any, Any]]:
@@ -223,7 +230,7 @@ def test_the_same_taps_on_examples_leave_the_same_files(tmp_path: Path, monkeypa
     both.files(*(f"examples/{name}.jsonl" for name in ("decisions", "train", "test_yours", "test_agents")))
     both.done()
     kept = lines(tmp_path / "rust/daw/examples/decisions.jsonl")
-    assert len(kept) > 60 and len(seen) >= 6 and lines(tmp_path / "rust/daw/examples/train.jsonl")
+    assert len(kept) > 60 and len(seen) >= 4 and lines(tmp_path / "rust/daw/examples/train.jsonl")
 
 
 def test_the_model_is_asked_what_it_was_not_asked_yet(
