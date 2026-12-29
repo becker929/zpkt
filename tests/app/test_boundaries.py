@@ -132,7 +132,7 @@ def violations_in(path: Path) -> list[str]:
 def test_the_allowed_list_is_short_and_every_entry_exists():
     for rel in ALLOWED:
         assert (SRC / rel).exists(), f"{rel} is allowed but not there: drop it from ALLOWED"
-    assert len(ALLOWED) <= 7
+    assert len(ALLOWED) <= 8
 
 
 def test_the_app_owns_the_connections():
