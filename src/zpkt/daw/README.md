@@ -580,6 +580,25 @@ planner has to be. It asks four ways the same 30 invented messages, about three 
 It downloads nothing and trains nothing. It needs two GGUF files that are on the machine already. It starts a
 `llama-server` of its own and ends it, and only asks the one that has the edit model.
 
+### Which agent is quick enough? (`scripts/time_agents.py`, `scripts/agent_doors.py`)
+
+An edit is heard in under a second, so the agent is most of the wait. This times agents that are asked by API: the
+seconds from a message to the right edit, and where they go. The messages are about invented songs of 12 to 400 tracks.
+Some ask for one edit, some for eight. Some are loose, some are sums, some are questions. Ten are vague goals.
+
+- **The loop.** The model gets short rules, the song and the message. It has one tool, which takes all edits in one call.
+  Each edit is made as soon as it has arrived. The model is only asked again when an edit could not be made.
+- **Other ways, for comparison.** Edits written as plain lines, a model that has to ask for the song, and nothing cached.
+- **A pair.** A quick agent answers, and may hand a vague message to a smarter one.
+- **Right or wrong** is checked on the song by code. Edits that sound the same count as the same. A vague message has no
+  one right answer. The program checks that its edits are possible, not too big, and go in a direction that makes sense.
+  A person judges the rest on `/daw/sheet`.
+- **It costs money.** `plan` shows what a run would cost and asks nobody. `run` needs a limit for itself and one for all
+  runs together. It sends nothing that could go over either.
+- **What leaves the machine** is invented: the songs, the messages and the rules. It reads no song and no log of yours.
+
+The key for OpenRouter is read from `~/openrouter.txt`. `--stand-in` runs it all with a pretend model, for free.
+
 ### Examples you approve (`examples.py`)
 
 A model learns from pairs: an order in plain words, and the edit that it means. Shadow mode's log has real orders in it.
