@@ -338,6 +338,7 @@ fn six(value: f64) -> String {
 
 impl Render {
     pub fn new(project: Project, rig: &Rig, start: f64, end: Option<f64>, options: Options) -> Result<Render> {
+        project.whole()?;
         let (rate, tempo) = (options.rate, project.tempo());
         let asked_end = end.unwrap_or_else(|| project.end_beat());
         let song = project.end_beat().max(asked_end);
