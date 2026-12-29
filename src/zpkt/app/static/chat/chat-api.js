@@ -1,0 +1,34 @@
+// What the chat page asks of zpkt (zpkt.app.chat_page). A message and a pick are jobs: their news come one by one, and a
+// phone that slept in between goes on where it was.
+"use strict";
+const ChatApi = (() => {
+  const at = "/daw/chat", pause = ms => new Promise(r => setTimeout(r, ms));
+  async function ask(path, body) {
+    let r;
+    try { r = await fetch(at + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}); }
+    catch { throw Object.assign(new Error("The app can't be reached."), { away: true }); }
+    const got = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(got.error || `The app gave no answer (${r.status}).`);
+    return got;
+  }
+  async function follow(job, on) {
+    let from = 0, tries = 0;
+    for (;;) {
+      let got;
+      try { got = await ask(`/news?job=${job}&from=${from}`); tries = 0; }
+      catch (e) { if (!e.away || ++tries > 60) throw e; await pause(1000); continue; }
+      got.news.forEach(on); from = got.at;
+      if (got.done) return;
+    }
+  }
+  return {
+    songs: () => ask("/songs.json"),
+    open: song => ask("/open", { song }),
+    say: async (song, text, on) => follow((await ask("/say", { song, text })).job, on),
+    keep: async (song, id, name, heard, on) => follow((await ask("/keep", { song, id, name, heard })).job, on),
+    why: (song, id, why) => ask("/why", { song, id, why }),
+    follow,
+    async now(song) { for (;;) { const got = await ask(`/now?song=${encodeURIComponent(song)}`); if (got.ready) return got.whole; } },
+    sound: (mark, bars, tempo) => `${at}/sound/${mark}.flac` + (bars ? `?bars=${bars[0]}-${bars[1]}&tempo=${tempo}` : ""),
+  };
+})();
