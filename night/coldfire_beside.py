@@ -1,0 +1,248 @@
+"""How close is our own distortion to Dist COLDFIRE, setting by setting, and how long do both take? Used by night/6*.sh.
+
+    python coldfire_beside.py PLAY 0 1 2 ...    # PLAY: our program, built by the script
+
+For each setting it writes ours as numbers from the fits (found-*.json), plays the song's own sound for that setting and
+made-up test sounds through both, and prints how far apart they are. All files stay in /tmp/zpkt-coldfire.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from scipy import signal
+
+import coldfire as cf
+import coldfire_fit as fits
+
+RATE, FOLDER = fits.RATE, fits.FOLDER
+OURS_LATE = 60
+
+
+def db(value: float) -> float:
+    return float(20 * np.log10(max(abs(value), 1e-9)))
+
+
+def words(*values: Any) -> str:
+    return " ".join(v if isinstance(v, str) else f"{v:.10g}" for v in values)
+
+
+def bend(knots: np.ndarray, values: np.ndarray) -> str:
+    """A curve as our program reads it: four points on each octave, each with its slope."""
+    from scipy.interpolate import PchipInterpolator
+
+    curve = PchipInterpolator(knots, values)
+    slope = curve.derivative()
+    first, last = knots[knots > 0][0], knots[-1]
+    octaves = round(np.log2(last / first))
+    side = np.array([first * 2.0**o * (1 + part / 4) for o in range(octaves) for part in range(4)] + [last])
+    pairs = [v for x in (*side, *-side) for v in (float(curve(x)), float(slope(x)))]
+    return words("shape", "bend", first, float(curve(0)), float(slope(0)), *pairs)
+
+
+def drawn(first: float, f: Any) -> str:
+    knots = fits.knots_from(first / 1, 8.0)
+    side = np.array([first * 2.0**o * (1 + part / 4) for o in range(round(np.log2(knots[-1] / first))) for part in range(4)] + [knots[-1]])
+    pairs = [v for x in (*side, *-side) for v in (float(f(x)), float((f(x * (1 + 1e-6)) - f(x * (1 - 1e-6))) / (2e-6 * x)))]
+    return words("shape", "bend", first, float(f(0.0)), float((f(1e-9) - f(-1e-9)) / 2e-9), *pairs)
+
+
+def third_octaves(x: np.ndarray) -> np.ndarray:
+    """The loudness of each third of an octave from 25 Hz to 16 kHz, over the whole sound, in dB."""
+    freqs, power = signal.welch(x, RATE, nperseg=16384, axis=-1)
+    power = np.atleast_2d(power).sum(0)
+    middles = 1000 * 2.0 ** (np.arange(-16, 13) / 3)
+    return np.array([10 * np.log10(power[(freqs >= m * 2 ** (-1 / 6)) & (freqs < m * 2 ** (1 / 6))].sum() + 1e-20) for m in middles])
+
+
+def apart(real: np.ndarray, ours: np.ndarray) -> str:
+    """How much is left when ours is taken from the real one, and how the loudness of each third of an octave differs."""
+    left = db(float((real - ours).std() / (real.std() + 1e-12)))
+    a, b = third_octaves(real), third_octaves(ours)
+    heard = a > a.max() - 40
+    off = (b - a)[heard]
+    return f"left {left:.1f} dB; louder by {db(float(ours.std() / (real.std() + 1e-12))):+.2f} dB; thirds within {np.abs(off).max():.2f} dB, mostly {np.abs(off).mean():.2f}"
+
+
+def ours(play: str, k: int, text: str, x: np.ndarray, times: int = 1) -> tuple[np.ndarray, float]:
+    """Our sound for x, with its delay taken off, and how many times faster than real time it was made."""
+    (FOLDER / f"ours-{k}.txt").write_text(text)
+    fed = np.concatenate([x, np.zeros((2, OURS_LATE))], axis=1).astype("<f4")
+    fed.tofile(FOLDER / f"ours-{k}.in.f32")
+    said = subprocess.run(
+        [play, str(FOLDER / f"ours-{k}.txt"), str(FOLDER / f"ours-{k}.in.f32"), str(FOLDER / f"ours-{k}.out.f32"), str(times)],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    seconds = float(said.split(" in ")[1].split()[0]) / 1e3
+    made = np.fromfile(FOLDER / f"ours-{k}.out.f32", dtype="<f4").reshape(2, -1)[:, OURS_LATE:].astype(np.float64)
+    return made, fed.shape[1] / RATE / seconds
+
+
+# ---- our settings, from what the fits found -------------------------------------------------------------------------
+
+Q = 2**-0.5
+
+
+def stage(part: str) -> tuple[str, list[str], float]:
+    """The best model found for a part, as lines for our program; its name; and how far off it was, in dB."""
+    book = json.loads((FOLDER / f"found-{part}.json").read_text())
+    name = min(book, key=lambda n: book[n]["off"])
+    p = [float(v) for v in book[name]["p"]]
+    return name, lines_of(name, p), db(book[name]["off"])
+
+
+def lines_of(name: str, p: list[float]) -> list[str]:
+    kind, _, way = name.partition(", ")
+    if kind in ("rectifier", "coil", "sine", "wrap"):
+        count = {"rectifier": 4, "coil": 3, "sine": 3, "wrap": 2}[kind]  # a sine's third is where the split was
+        first = p[:count]
+        rest, late = p[count + 1 :], p[count]
+        lines = [f"wait {late * 4:.6g}"]
+        if kind == "rectifier":
+            lines += [words("shape", "turn", *first[:3]), f"after low_cut_2 {abs(first[3]):.8g} {Q:.10f}"]
+        elif kind == "coil":
+            lines += [words("shape", "coil", abs(first[0]) * 2 * np.pi, abs(first[1]), max(1.0, first[2]))]
+        elif kind == "wrap":
+            lines += [words("shape", "wrap", first[1], first[0] / (2 * first[1]))]
+        else:
+            lines += [words("shape", kind, *first[:2])]
+        if way.endswith("low pass"):
+            lines += [words("after", "high_cut", abs(rest[0]))]
+        if way.endswith("shelf"):
+            lines += [words("after", "shelf", 1.0, abs(rest[0]), abs(rest[1]))]
+        return lines
+    sat = fits.SATS.get(name.split()[-1])
+    low, high = (lambda kept, hz: words("shelf", kept, 1.0, hz)), (lambda kept, hz: words("shelf", 1.0, kept, hz))
+
+    def sized(count: int) -> None:
+        p[:count] = [abs(v) for v in p[:count]]
+
+    def curve(first: float, values: list[float]) -> str:
+        return bend(fits.knots_from(first), np.array(values))
+
+    if kind.startswith("tape "):
+        return [f"wait {p[4] * 4:.6g}", drawn(0.05, lambda x: p[0] * sat(p[1] * x)), "after " + high(abs(p[2]), abs(p[3]))]
+    if kind == "tape":
+        sized(2)
+        shelf = high(p[0], p[1])
+        return [f"wait {p[2] * 4:.6g}", curve(0.05, p[3:]), ("before " if way.startswith("a shelf") else "after ") + shelf]
+    if kind.startswith("transistor "):
+        shape = drawn(0.0002, lambda x: p[0] * x + p[1] * sat(p[2] * x))
+        return [f"wait {p[6] * 4:.6g}", shape, words("after", "high_cut_2", abs(p[3]), abs(p[5])), words("after", "low_cut", abs(p[4]))]
+    if kind == "transistor":
+        sized(3)
+        return [f"wait {p[3] * 4:.6g}", curve(0.0002, p[4:]), words("after", "high_cut_2", p[0], p[2]), words("after", "low_cut", p[1])]
+    if kind.startswith("waveshaper "):
+        return [f"wait {p[3] * 4:.6g}", drawn(0.0002, lambda x: p[0] * sat(p[1] * x)), words("after", "high_cut", abs(p[2]))]
+    if kind == "waveshaper":
+        sized(1)
+        return [f"wait {p[1] * 4:.6g}", curve(0.0002, p[2:]), words("after", "high_cut", p[0])]
+    if kind == "tube":
+        n = 4 if way.startswith("a cut, a curve") else 3
+        sized(n)
+        lines = [f"wait {p[n] * 4:.6g}", curve(0.002, p[n + 1 :]), words("after", "low_cut", p[0])]
+        lines += [("before " if way.startswith("a shelf") else "after ") + high(p[1], p[2])]
+        return lines + ([words("before", "low_cut", p[3])] if n == 4 else [])
+    if kind == "force" and way.startswith("two sides"):
+        shape = drawn(0.002, lambda u: np.where(u > 0, p[1] * sat(p[0] / p[1] * u), p[2] * sat(p[0] / p[2] * u)) + p[3] * u)
+        q = [abs(v) for v in p]
+        return [f"wait {p[8] * 4:.6g}", "before " + low(q[4], q[5]), shape, "after " + low(1 / q[4], q[5]), words("after", "high_cut", q[6]), words("after", "low_cut", q[7])]
+    if kind == "force" and way.startswith("a shelf"):
+        sized(4)
+        return [f"wait {p[4] * 4:.6g}", "before " + low(p[0], p[1]), curve(0.002, p[5:]), "after " + low(1 / p[0], p[1]), words("after", "high_cut", p[2]), words("after", "low_cut", p[3])]
+    if kind == "force":
+        sized(6)
+        return [f"wait {p[6] * 4:.6g}", words("before", "low_cut", p[0]), "before " + low(p[4], p[5]), curve(0.002, p[7:]), "after " + low(p[1], p[2]), words("after", "high_cut", p[3])]
+    if kind.startswith("steps"):
+        return [f"wait {p[3] * 4:.6g}", words("shape", "steps", abs(p[0]), abs(p[1]), 1.0), words("after", "high_cut_2", abs(p[2]), Q)]
+    raise SystemExit(f"no way yet to write {name}")
+
+
+# Each setting: its parts, and how they are wired. What a fit was made with (a level of -12 dB) is already taken off.
+WIRED: dict[int, dict[str, list[str]]] = {
+    0: {"alone": ["0A"]}, 1: {"alone": ["1A"]}, 2: {"bands": ["2A", "2B"]}, 3: {"alone": ["3A"]}, 7: {"bands": ["7A", "7B"]},
+    4: {"alone": ["4B"], "beside a dry one": ["dry", "4B"]}, 9: {"row": ["9A", "9B"], "beside": ["9A", "9B"]}, 11: {"none": []},
+    12: {"row": ["12A", "12B"], "beside": ["12A", "12B"]},
+}  # fmt: skip
+
+
+def told_hz(k: int) -> dict[int, float]:
+    """The frequencies that the plug-in tells for its settings."""
+    bench = cf.Bench(k)
+    data = (FOLDER / f"song-{bench.t['song']}" / "blobs" / bench.t["device"]["state"]).read_bytes()
+    found = {}
+    for number, _name, _value, said in cf.parameters(bench.fx.fx, data)[:183]:
+        if hz := re.match(r"\s*([\d.]+)\s*(k?)Hz", said, re.IGNORECASE):
+            found[number] = float(hz[1]) * (1000 if hz[2] else 1)
+    bench.close()
+    return found
+
+
+def written(k: int, way: str, rows: dict[int, float], hz: dict[int, float]) -> str:
+    """Our settings for one of the songs' settings."""
+    level = lambda n: 48 * rows[n] - 24  # noqa: E731
+    lines = [words("in_db", level(cf.IN)), words("out_db", level(cf.OUT)), words("mix", rows[cf.MIX]), words("tilt", 2 * rows[cf.COLOR] - 1)]
+    if way == "bands":
+        lines.append(words("bands", hz[6]))
+    elif way == "row":
+        lines.append("row")
+    for part in WIRED[k][way]:
+        if part == "dry":
+            lines += ["stage 0", "shape straight"]
+            continue
+        other = cf.B * (part[-1] == "B")
+        lines += [words("stage", level(cf.LEVEL + other)), *stage(part)[1]]
+        if rows[cf.POST + other] > 0.5:
+            lines += [words("after", "high_cut_2", hz[cf.LP + other], Q)] * 2 + ["after gain -0.41"]
+    return "\n".join(lines) + "\n"
+
+
+def late_by(real: np.ndarray, made: np.ndarray) -> int:
+    """How many samples the real one's sound comes after ours."""
+    size = 2 ** int(np.ceil(np.log2(2 * real.shape[1])))
+    a, b = np.fft.rfft(real.sum(0), size), np.fft.rfft(made.sum(0), size)
+    at = int(np.fft.irfft(a * np.conj(b), size).argmax())
+    return at - size if at > size // 2 else at
+
+
+def moved(x: np.ndarray, by: int) -> np.ndarray:
+    return np.roll(x, by, axis=1)
+
+
+def main() -> None:
+    play = sys.argv[1]
+    for k in [int(v) for v in sys.argv[2:]]:
+        rows, hz = fits.parameters(k), told_hz(k)
+        print(f"#{k} told: split {hz.get(6)}, low pass {hz.get(cf.LP)} {hz.get(cf.LP + cf.B)} Hz")
+        for part in {p for parts in WIRED[k].values() for p in parts if p != "dry"}:
+            name, _lines, off = stage(part)
+            print(f"#{k} {part}: {name}, {off:.1f} dB")
+        x, real = np.load(FOLDER / f"{k}.in.npy").astype(np.float64), np.load(FOLDER / f"{k}.out.npy").astype(np.float64)
+        tests, where = fits.tests()
+        bench = cf.Bench(k)
+        quiet = 10 ** (-(48 * rows[cf.IN] - 24) / 20)  # so that the levels are those that the parts get
+        test = np.repeat((tests * min(1.0, quiet))[None], 2, axis=0)
+        answered = bench.raw(np.concatenate([test, np.zeros((2, 95))], axis=1))[:, 95:]
+        fed = x[:, : 60 * RATE]
+        began = time.perf_counter()
+        bench.raw(fed)
+        speed = (fed.shape[1] / RATE + 0.5) / (time.perf_counter() - began)
+        bench.close()
+        for way in WIRED[k]:
+            made, ours_speed = ours(play, k, written(k, way, rows, hz), x, 3)
+            by = late_by(real, made)
+            print(f"#{k} {way}: its song, {apart(real, moved(made, by))} (real one {by} later); real {speed:.0f} times real time, ours {ours_speed:.0f}")
+            made, _speed = ours(play, k, written(k, way, rows, hz), test)
+            left = [f"{name} {db(float((answered[:, a:b] - made[:, a:b]).std() / (answered[:, a:b].std() + 1e-9))):.0f}" for name, a, b in where]
+            print(f"   test sounds: {apart(answered, made)}; one by one: {', '.join(left)}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

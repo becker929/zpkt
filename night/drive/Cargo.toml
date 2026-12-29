@@ -1,0 +1,12 @@
+# The distortion of the branch rust-drive (zpkt-daw/crates/zpkt-drive), so that the Mac can build it. It needs no packages.
+[package]
+name = "zpkt-drive"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[profile.release]
+lto = "thin"
