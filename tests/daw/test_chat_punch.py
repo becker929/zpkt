@@ -42,6 +42,8 @@ def with_one(song: Project) -> Project:
         ("the kick should hit harder, give me seven ideas", True, 7), ("new round: 4 options for a more powerful kick", True, 4),
         ("three ways to compress the kick", True, 3), ("compress the kick by 6 dB, a few versions", True, 3),
         ("kick up 2 dB so that it hits harder", True, 0),
+        ("saturate the kick with 6 dB of drive", True, 0), ("clip the kick", True, 0), ("drive the kick harder, four versions", True, 4),
+        ("I'm clipping, bring the master down 1.5 dB", False, 0), ("cut the clips of the pad", False, 0), ("I hear the pad distort", False, 0),
         ("the kick is too heavy", False, 0), ("less punch in the kick", False, 0), ("make the drop bigger", False, 0),
         ("kick down 2 dB", False, 0), ("make the pad bigger", False, 0), ("give me three options for the pad", False, 0),
     ],
@@ -83,6 +85,17 @@ def test_the_loudest_moments_lose_what_was_asked(amount: float, attack: float) -
     loud = np.abs(kick).max(axis=0) > 0.01
     lost = -20 * np.log10(np.min(np.abs(out).max(axis=0)[loud] / np.abs(kick).max(axis=0)[loud]))
     assert lost == pytest.approx(amount, abs=0.3)
+
+
+@pytest.mark.parametrize(("do", "kind", "word"), [("drive", "soft", "driven softly"), ("clip", "hard", "clipped")])
+def test_drive_goes_by_how_loud_the_track_is_and_keeps_its_peaks(do: str, kind: str, word: str, song: Project) -> None:
+    quiet = np.full((2, 100), 0.25, np.float32)  # -12 dB
+    held = KIND.fits({"do": do, "track": "Kick", "amount": 6.0, "mix": 40.0}, lambda _track: (quiet, 44100))
+    assert KIND.lines(held, song) == [f"Kick/+device drive drive=18dB type={kind} out=-12dB wet=0.4"]
+    assert KIND.plain(held) == f"Kick {word} by 6 dB, 40% of it"
+    assert KIND.told(held) == {"do": do, "track": "Kick", "amount": 6.0, "mix": 40.0}
+    held = KIND.fits({"do": do, "track": "Kick", "amount": 6.0, "mix": 100.0}, lambda _track: None)
+    assert held["push"] == 12 and held["out"] == -6 and "are a guess" in KIND.doubt("clip the kick", {}, held, song)
 
 
 def test_a_track_that_cannot_be_heard_alone_gets_a_guess_and_a_doubt(song: Project) -> None:
