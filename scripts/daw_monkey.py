@@ -13,6 +13,13 @@ With `--kept`, each edit is made by the program as a person would: heard at the 
 proved a moment later. Each of the three is held to Python's render of the whole song: the first two may be -90 dB off.
 The next edit comes at once, soon, or after the proof.
 
+    uv run python scripts/daw_monkey.py --walk 300                    # what a person does with the chat: edits, undo, redo, versions
+    uv run python scripts/daw_monkey.py --walk 300 --project NAME     # on a copy of a project of this rig
+
+With `--walk`, one song goes through a long row of steps by `zpkt daw chat`: edits, undo, before and after, saving and opening
+versions. No model is asked. After each step the song has to be what it was at that place, and it has to sound the same. An edit may
+change only its own track. A track that was muted has to be silent, which is measured. At the end all of it is rendered from nothing.
+
 It needs the render in Rust: `cargo build --release -p zpkt-render --examples` in zpkt-daw/. It prints numbers and
 seeds; `--names` adds the edits' own text, which has a song's names in it.
 """
@@ -20,6 +27,7 @@ seeds; `--names` adds the edits' own text, which has a song's names in it.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import json
 import os
@@ -323,6 +331,153 @@ def place(file: str, song: str, beat: float, tempo: float, like: str = "") -> fl
     return 20 * float(np.log10(max(left, 1e-15) / loud))
 
 
+# ---- a long walk through one song by the chat -----------------------------------------------------------------------------
+
+
+def asked(here: np.random.Generator, song: dict[str, Any]) -> dict[str, Any]:
+    """An edit as the chat's model writes it."""
+    rows = [t for t in song["tracks"] if t["kind"] in ("audio", "midi", "group")]
+    track, end = rows[int(here.integers(len(rows)))]["name"], song["bars"]
+    returns = [t["name"] for t in song["tracks"] if t["kind"] == "return"]
+    first = int(here.integers(1, end + 1))
+    bars = [first, min(end, first + int(here.integers(0, 8)))]
+    part = {"bars": bars} if here.random() < 0.6 else {}
+    some: list[dict[str, Any]] = [
+        {"do": "level", "by": round(float(here.uniform(-9, 3)), 1), **part},
+        {"do": "pan", "side": str(here.choice(["left", "right"])), "far": int(here.integers(5, 90)), **part},
+        {"do": "eq", "band": "hp", "hz": int(here.integers(40, 900)), **part},
+        {"do": "mute", **part}, {"do": "mute", **part}, {"do": "unmute", **part}, {"do": "cut", "bars": bars},
+        {"do": str(here.choice(["fade_in", "fade_out"])), "bars": bars},
+        {"do": str(here.choice(["copy", "move"])), "bars": bars, "goal": int(here.integers(1, end + 1))},
+        *([{"do": "send", "return": str(here.choice(returns)), "to": round(float(here.uniform(-30, 0)), 1), **part}] if returns else []),
+    ]  # fmt: skip
+    return {**some[int(here.integers(len(some)))], "track": track}
+
+
+def alone(song: Any) -> set[str]:
+    """The tracks of which nothing is heard once they are muted. What is in a muted group still goes to the returns, and a muted
+    track can still press a compressor on another one."""
+    keys = set(re.findall(r'"key": \{"track": (\d+)', json.dumps(song.data["tracks"])))
+    return {t["name"] for t in song.tracks if t["kind"] in ("audio", "midi") and str(t["id"]) not in keys}
+
+
+def walk(folder: Path, steps: int, here: np.random.Generator, keep: Path, own: bool, may: Callable[[], object]) -> tuple[int, Counter[str]]:  # fmt: skip
+    """How many steps went wrong, and what was done. `own`: a project of this rig, whose plug-ins may not play twice the same."""
+    from scripts import session_judge as judge
+    from scripts import sessions
+
+    from zpkt.daw import chat_words
+    from zpkt.daw.model import Project, ProjectError
+
+    door = sessions.Recorded()
+    one = sessions.Session(lambda: Project.load(folder), door, may)
+    talk, most = one.talk, -60.0 if own else QUICK_DB
+    did, failed, sounds = Counter[str](), 0, dict[str, Path]()  # what the song sounded like in each state
+    was: dict[int, tuple[str, str]] = {}  # the song before and after each message
+    shelf: dict[int, str] = {}  # and in each version
+
+    def state() -> str:
+        return json.dumps(json.loads(one.held)["tracks"], sort_keys=True)
+
+    def heard() -> str:
+        """The song sounds as it did when it was in this state before."""
+        now, file = state(), talk.now()
+        if not file:
+            return "no sound"
+        if now not in sounds or not sounds[now].exists():
+            sounds.pop(now, None)
+            did["states"] += 1
+            sounds[now] = keep / f"{did['states']}.wav"
+            shutil.copyfile(file, sounds[now])
+            for old in list(sounds)[:-25]:
+                sounds.pop(old).unlink()
+            return ""
+        did["times it was in a state again"] += 1
+        db = apart(file, str(sounds[now]))
+        return f"it sounds different than before, {db:.0f} dB" if db > most else ""
+
+    heard()
+    for n in range(1, steps + 1):
+        may()
+        before, song = state(), chat_words.state(one.song())
+        last = next((row for row in reversed(talk.book.turns()) if row["lines"] and row["id"] in was), None)
+        what, found = str(here.choice(["edit", "undo", "keep", "save", "open"], p=[0.55, 0.2, 0.15, 0.05, 0.05])), ""
+        try:
+            if what == "edit":
+                raw = asked(here, song)
+                door.begin("", [json.dumps(raw)])
+                held = one.song()
+                turn = talk.say("make change number " + str(n), versions=1)
+                if not turn.lines:
+                    did["refused or nothing to do"] += 1
+                    found = "" if state() == before else "it was refused, and the song is another one"
+                else:
+                    was[turn.id] = before, state()
+                    did[raw["do"]] += 1
+                    after = judge.After({**vars(turn), "no_sound": turn.no_sound}, held, one.song(), talk.run)
+                    musts: list[dict[str, Any]] = [{"only": [raw["track"]]}]
+                    if raw["do"] == "mute" and raw["track"] in alone(held):
+                        musts.append({"silent": [raw["track"]], "bars": raw.get("bars") or [1, song["bars"]]})
+                    found = "; ".join(judge.wrong(musts, after))
+            elif what == "undo":
+                turn = talk.undo()
+                found = "" if state() == was[turn.id][0] else "undo gives another song than the one before"
+            elif what == "keep" and last:
+                name = "after" if last["kept"] == "before" else "before"
+                talk.keep(last["id"], name)
+                if before in was[last["id"]]:
+                    found = "" if state() == was[last["id"]][name == "after"] else f"{name} gives another song"
+                else:  # a version was opened since, and the edit is made in that one
+                    was[last["id"]] = before, state()
+            elif what == "save":
+                shelf[talk.save()["n"]] = before
+            elif shelf:
+                key = int(here.choice(sorted(shelf)))
+                if (saved := talk.open(key)["saved"]) is not None:
+                    shelf[saved["n"]] = before
+                found = "" if state() == shelf[key] else "a version opens as another song"
+            did[what] += what != "edit"
+        except ProjectError:  # nothing to undo, or another edit is in the way
+            did[f"{what} refused"] += 1
+            found = "" if state() == before else f"{what} was refused, and the song is another one"
+        if found := found or heard():
+            failed += 1
+            print(f"step {n}, {what}: {found if not own else re.sub(r':.*', '', found)}", flush=True)
+    new = list[str]()
+    heard()
+    talk.run(["render", str(folder), "--rest", "--fresh"], new.append)
+    again = next((line[6:] for line in new if re.fullmatch(r"Main: .+\.wav", line)), "")
+    db = apart(again, str(sounds[state()])) if again else 0.0
+    print(f"all of it rendered from nothing: {'the same samples' if db < -900 else f'{db:.0f} dB apart'}")
+    one.end()
+    return failed + (db > most), did
+
+
+def walks(args: argparse.Namespace) -> int:
+    from scripts import sessions
+    from tests.daw import songs
+
+    if ZPKT.exists():
+        os.environ.setdefault("ZPKT_PROGRAM", str(ZPKT))
+    began, here = time.time(), np.random.default_rng(args.seed)
+    with tempfile.TemporaryDirectory(prefix="zpkt-monkey-") as tmp, contextlib.ExitStack() as last:
+        folder, may = Path(tmp), lambda: None
+        try:
+            if args.project:
+                song, may = last.enter_context(sessions.copied(args.project, folder, 5.0, 0.01))
+            else:
+                sessions.settings(folder, 0.01)
+                song = songs.song(folder / "made up", args.seed).dir
+            (folder / "sounds").mkdir()
+            failed, did = walk(song, args.walk, here, folder / "sounds", bool(args.project), may)
+        except sessions.Stopped as why:
+            print(f"Stopped: {why}")
+            return 2
+    counted = ", ".join(f"{count} {what}" for what, count in did.most_common())
+    print(f"seed {args.seed}: {args.walk} steps, {failed} went wrong, {time.time() - began:.0f} s; {counted}")
+    return 1 if failed else 0
+
+
 def nameless(found: str) -> str:
     """What was found, without what could name something in the song."""
     known = re.match(r"(\d+, )?(quick|proved|the edited place): .* dB from itself$", found)
@@ -351,10 +506,15 @@ def main() -> int:
     p.add_argument("--project", help="a project of this rig instead of made-up songs")
     p.add_argument("--kept", action="store_true", help="by `zpkt daw render`, with the plug-ins kept open")
     p.add_argument("--program", type=Path, help="the render in Rust, or with --kept the zpkt command")
+    p.add_argument(
+        "--walk", type=int, default=0, metavar="STEPS", help="a long row of steps by the chat, undo among them"
+    )
     p.add_argument("--names", action="store_true", help="print the edits too: they have a song's names in them")
     args = p.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: signal.raise_signal(signal.SIGINT))  # the plug-ins are closed all the same
     program = args.program or (ZPKT if args.kept else PROGRAM)
+    if args.walk:
+        return walks(args)
     from tests.daw import songs, toy
 
     from zpkt.daw import edits as made

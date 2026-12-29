@@ -706,6 +706,33 @@ kinds of edits come to Python first, and are ported in one go.
   conversations with a made-up model. It steps aside while Python's files are newer than the ported ones.
 - `uv run python -m tests.daw.chat_ported COMMIT` writes their marks down anew, after a port.
 
+### Whole sessions with the chat, tested (`scripts/sessions.py`)
+
+A single message on a tidy song can pass where a conversation fails. So after a change to the chat, run whole conversations:
+
+```
+uv run python -m scripts.sessions replay                                         # a made-up song, recorded answers. Free
+uv run python -m scripts.sessions replay --file scripts/data/hw003-dec29.json    # a real session of 34 messages. Also free
+uv run python -m scripts.sessions replay --file FILE --project NAME --ask        # on a copy of the song itself, with the real model
+uv run python -m scripts.sessions goals --file FILE --project NAME --ask         # a second model chats until it has what it wants
+uv run python scripts/daw_monkey.py --walk 300                                   # random edits, undo and versions, by the chat
+```
+
+- **Code judges each answer** (`scripts/session_judge.py`). A track is silent when Main stays the same without it.
+- **A wrong answer counts once.** The song is put right before the next message.
+- **Some messages are left out.** A person typed them only because the chat went wrong before.
+- **`--right` stands in for a model that is always right.** What fails then is the chat's own fault.
+- **`--project` works on a copy** without the renders. It has its own plug-ins and its own costs, and stops at `--most` dollars.
+
+The session of December 29, 2026, with the answers that DeepSeek gave then (HW003's names and bars, played by tones):
+
+| Chat | Messages right | With a model that is always right |
+|---|---|---|
+| df3288fe, of that noon | 15 of 33 | 23 of 32 |
+| 36c43239, two hours later | 22 of 29 | 27 of 28 |
+
+None of this can tell whether a song sounds good.
+
 ### Post hoc model adapters (`adapters.py`)
 
 A post hoc model adapter is a small rule in plain code that runs after the model. The trained model stays as it is. The
