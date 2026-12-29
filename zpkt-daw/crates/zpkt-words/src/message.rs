@@ -491,7 +491,7 @@ impl<'a> Message<'a> {
             let until = m.end() + behind.len();
             let about = self.hits.iter().filter(|hit| since <= hit.begin && hit.begin < until);
             out.push(Number {
-                value: m.name("value").and_then(|value| value.parse::<f64>().ok()).unwrap_or(0.0) * times,
+                value: m.name("value").and_then(py::float).unwrap_or(0.0) * times,
                 unit,
                 sign,
                 way,
@@ -632,7 +632,7 @@ impl<'a> Message<'a> {
                 let mut exact: Vec<usize> =
                     names.iter().filter(|n| [&said, &base].contains(&&name_of(**n))).copied().collect();
                 let nth = front.iter().rev().find_map(|word| ordinal(word));
-                let nth = nth.or_else(|| after.and_then(|after| after.at(1).parse().ok()));
+                let nth = nth.or_else(|| after.and_then(|after| py::digits(after.at(1)).parse().ok()));
                 let low = self.text.to_lowercase();
                 let long = |n: &&usize| {
                     let name = name_of(**n);

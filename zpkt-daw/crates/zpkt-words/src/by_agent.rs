@@ -126,7 +126,7 @@ macro_rules! whole {
 }
 
 fn number(m: &Hit, n: usize) -> f64 {
-    m.at(n).parse().unwrap_or(f64::NAN)
+    py::float(m.at(n)).unwrap_or(f64::NAN)
 }
 
 /// An edit line of zpkt daw as one of these edits, with the line itself.

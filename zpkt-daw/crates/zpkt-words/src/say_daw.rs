@@ -96,9 +96,8 @@ pub fn schema(said: &Said) -> Value {
 /// What the model reads, as the training data has it: who says it, and the words.
 pub fn messages(said: &Said) -> [(&'static str, String); 2] {
     let song = py::compact(&json!({"tracks": shown(said), "returns": said.returns}));
-    let text = rx!(r"(?i)(\d+(?:\.\d+)?)\s*k(?:hz)?\b").sub(&said.text.replace("<|", "< |"), |m| {
-        format!("{} Hz", py::g(m.at(1).parse::<f64>().unwrap_or(0.0) * 1000.0))
-    });
+    let text = rx!(r"(?i)(\d+(?:\.\d+)?)\s*k(?:hz)?\b")
+        .sub(&said.text.replace("<|", "< |"), |m| format!("{} Hz", py::g(py::float(m.at(1)).unwrap_or(0.0) * 1000.0)));
     [("system", format!("{FIRST}\nSONG:{song}")), ("user", text)]
 }
 

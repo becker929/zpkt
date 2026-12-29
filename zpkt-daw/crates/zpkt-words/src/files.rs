@@ -1,7 +1,7 @@
 //! The files that zpkt daw keeps about a person: readable by their owner alone, and written as Python writes them.
 
 use std::fs::{self, DirBuilder, OpenOptions, Permissions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
@@ -21,9 +21,17 @@ pub fn add(file: &Path, rows: &[Row]) -> Result<(), No> {
     add_text(file, &rows.iter().map(line).collect::<String>())
 }
 
+/// Where the last line was cut off, by a full disk or a power cut, the new ones begin on a line of their own. Else the first
+/// would be lost with it.
 pub fn add_text(file: &Path, text: &str) -> Result<(), No> {
-    let mut log = OpenOptions::new().append(true).create(true).mode(0o600).open(file)?;
-    Ok(log.write_all(text.as_bytes())?)
+    let mut log = OpenOptions::new().read(true).append(true).create(true).mode(0o600).open(file)?;
+    let mut last = *b"\n";
+    if log.seek(SeekFrom::End(0))? > 0 {
+        log.seek(SeekFrom::End(-1))?;
+        log.read_exact(&mut last)?;
+    }
+    let cut_off = if last == *b"\n" { "" } else { "\n" };
+    Ok(log.write_all(format!("{cut_off}{text}").as_bytes())?)
 }
 
 /// Write a file anew. Who reads it meanwhile sees the old one or the new one, never a half.
@@ -44,4 +52,21 @@ pub fn rows(file: &Path) -> Vec<Row> {
     let text = fs::read(file).unwrap_or_default();
     let text = String::from_utf8_lossy(&text);
     text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_behind_a_line_that_was_cut_off_is_kept() {
+        let file = std::env::temp_dir().join(format!("zpkt-log-{}.jsonl", std::process::id()));
+        let row = |n: i64| Row::from_iter([("n".to_owned(), n.into())]);
+        fs::write(&file, "{\"n\": 1}\n{\"n\": 2, \"cu").unwrap();
+        add(&file, &[row(3)]).unwrap();
+        add(&file, &[row(4), row(5)]).unwrap();
+        let kept = rows(&file);
+        fs::remove_file(&file).unwrap();
+        assert_eq!(kept, [row(1), row(3), row(4), row(5)]);
+    }
 }

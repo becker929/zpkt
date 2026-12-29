@@ -370,7 +370,7 @@ fn numbers(text: &str, held: &[String]) -> Vec<Number> {
         }
         let around = format!("{} {behind}", text.get(since..m.start()).unwrap_or(""));
         let about = around.chars().filter_map(marked).filter_map(|n| held.get(n).cloned()).collect();
-        let value = m.name("value").and_then(|value| value.parse::<f64>().ok()).unwrap_or(0.0);
+        let value = m.name("value").and_then(py::float).unwrap_or(0.0);
         out.push(Number {
             value: value * times,
             unit,
@@ -431,7 +431,7 @@ impl Places {
 
 /// A group of digits as a number. One that is too long for that is after any song's end.
 fn whole(m: &Hit, n: usize) -> i64 {
-    m.get(n).map_or(1, |digits| digits.parse().unwrap_or(i64::MAX / 4))
+    m.get(n).map_or(1, |digits| py::digits(digits).parse().unwrap_or(i64::MAX / 4))
 }
 
 fn is_first(m: &Hit) -> bool {
