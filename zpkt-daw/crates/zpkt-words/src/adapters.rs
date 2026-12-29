@@ -56,12 +56,14 @@ pub fn right_end(text: &str, name: &str, value: f64) -> Result<(), No> {
 /// `muted_or_cut` for one clause of a message. "Lose the hats" is a mute, although another clause cuts 3 dB at 300 Hz.
 /// "Remove" and "cut" alone can be both, and there the model's answer stands.
 pub fn mute_or_cut_beside<'a>(clause: &str, model: &'a str) -> &'a str {
-    if rx!(r"(?i)\b(?:mut\w+|silen\w+)\b").has(clause) {
-        return "mute";
-    }
+    let muting = rx!(r"(?i)\b(?:mut\w+|silen\w+)\b").has(clause);
     // These speak of what is on the track, so they are a cut.
-    if rx!(r"(?i)\b(?:clips?|notes?|delet\w+|eras\w+)\b|\bcut\b[^,.;]{0,40}?\bout\b").has(clause) {
-        return "cut";
+    let clips = rx!(r"(?i)\b(?:clips?|notes?|delet\w+|eras\w+)\b|\bcut\b[^,.;]{0,40}?\bout\b").has(clause);
+    match (muting, clips) {
+        (true, true) => return model, // "muted in the break, and delete its clips in the build"
+        (true, false) => return "mute",
+        (false, true) => return "cut",
+        (false, false) => {}
     }
     let may_be_cut = rx!(r"(?i)\b(?:remov\w+|cut(?:s|ting)?|clear\w*|wip\w+|trim\w*|empt\w+)\b");
     if may_be_cut.has(clause) { model } else { "mute" }

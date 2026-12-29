@@ -28,6 +28,7 @@ use crate::orders::{self, Edit, edit as made_of, pair_of};
 use crate::project::{self, Project, kind, named};
 use crate::py::{self, Row};
 use crate::rx;
+use crate::rx::{Hit, Rx};
 use crate::say::{self, Ask, Model};
 use crate::say_daw::{forms, variant};
 use crate::words::{self, Bars};
@@ -322,6 +323,7 @@ fn held(message: &Message, edit: &Edit, together: &HashSet<String>, beside: &[Ba
         "unmute" if !rx!(r"(?i)\b(?:unmute\w*|back|return\w*|again|on|bring|open)\b").has(&message.text) => {
             return unclear(format!("the message doesn't say that {track} comes back"));
         }
+        "mute" | "cut" if message.plays_alone(track) => return unclear(format!("{track} is what stays")),
         "mute" | "cut" if !crate::message::silences().has(&message.text) => {
             return unclear(format!("the message doesn't say that {track} goes"));
         }
@@ -342,7 +344,12 @@ fn eq(message: &Message, edit: &Edit) -> Result<(), No> {
         return unclear("a high-pass or a low-pass?");
     }
     let hz = number(edit, "hz").unwrap_or(0.0);
-    message.number("hz", hz, "", None)?;
+    let at = message.number("hz", hz, "", None)?.begin;
+    let split = crate::words::split();
+    let around = [split.after(&message.text[..at]), split.before(&message.text[at..])].concat();
+    if band == "bell" && rx!(r"(?i)\bshel(?:f|v)").has(&around) {
+        return unclear("a shelf, or a bell?");
+    }
     let db = number(edit, "db");
     if other.is_some() == db.is_some() {
         return unclear(if db.is_none() {
@@ -529,16 +536,33 @@ fn by_place(message: &mut Message, made: &mut [Made], open_parts: &[String]) {
     let low = message.text.to_lowercase();
     for part in open_parts.iter().map(|part| plainly(part).to_lowercase()) {
         if let Some(at) = low.find(&part) {
-            message.spots.retain(|spot| !(at..at + part.len()).contains(spot));
+            message.spots.retain(|spot| !(at..at + part.len()).contains(&spot.start));
         }
+    }
+    for (first, last) in made.iter().filter(|one| one.why.is_empty()).filter_map(|one| pair_of(one.edit.get("bars")?)) {
+        // "for 19 and 20"
+        let both = Rx::new(format!(r"\b{first}\s*(?:-|to|and|through|thru|till|until)\s*{last}\b"));
+        message.spots.extend(both.all(&message.text).iter().map(Hit::range));
     }
     let some = made.iter().any(|one| one.edit.contains_key("bars"));
     let everywhere =
         !message.spots.is_empty() && (!(some || whole_song().has(&message.text)) || message.opens_with_a_place());
-    for one in made.iter_mut().filter(|one| one.why.is_empty() && !one.edit.contains_key("bars")) {
+    for k in 0..made.len() {
+        let (before, one) = made.split_at_mut(k);
+        let one = &mut one[0];
         let can = fields(does(&one.edit)).is_some_and(|fields| fields.split(' ').any(|field| field == "bars?"));
-        if can && (everywhere || message.said_in_a_place(&one.edit)) {
+        if !can || !one.why.is_empty() || one.edit.contains_key("bars") {
+            continue;
+        }
+        if everywhere || message.said_in_a_place(&one.edit) {
             one.why = "the message names a place, and this edit would change the whole song".into();
+        } else if does(&one.edit) != "knob" && !whole_song().has(&message.text) {
+            // "copy it to bar 63, then pull that copy down 4 dB"
+            let same = before.iter().map(|other| &other.edit).filter(|edit| edit.get("track") == one.edit.get("track"));
+            let same: Vec<&str> = same.map(does).collect();
+            if same.iter().any(|what| ["move", "copy"].contains(what)) {
+                one.why = format!("only where the {} is, or the whole song?", same[same.len() - 1]);
+            }
         }
     }
 }

@@ -173,7 +173,7 @@ fn answer(asked: &Value) -> Result<Value, No> {
             let message = message::Message::new(&song, text);
             let chars = |at: usize| message.text[..at].chars().count();
             let hits = message.hits.iter().map(|hit| json!([chars(hit.begin), chars(hit.end), hit.names]));
-            let spots = message.spots.iter().map(|at| chars(*at));
+            let spots = message.spots.iter().map(|at| chars(at.start));
             json!([message.text, message.sections, spots.collect::<Vec<_>>(), hits.collect::<Vec<_>>()])
         }
         "plainly" => json!(message::plainly(text)),
