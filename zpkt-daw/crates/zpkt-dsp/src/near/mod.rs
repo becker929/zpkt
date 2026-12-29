@@ -51,6 +51,8 @@ pub fn stopped() -> bool {
 
 macro_rules! devices {
     ($($tag:literal => $module:ident::$Set:ident),* $(,)?) => {
+        const TAGS: &[&str] = &[$($tag),*];
+
         /// What one of them is set to.
         #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
         #[serde(tag = "device")]
@@ -114,6 +116,24 @@ devices! {
     "Redux2" => redux::Redux,
     "Reverb" => reverb::Reverb,
     "Saturator" => saturator::Saturator,
+}
+
+/// A setting that does not read as what it should be.
+pub const ODD: &str = "a setting that zpkt does not know";
+
+/// Why `read` has nothing for this device, in a few words. Empty: zpkt has no such device.
+pub fn lacks(dev: &Dev) -> String {
+    let number = |name: &str| dev.choice(name, 0).unwrap_or(-1);
+    match dev.tag.as_str() {
+        "AutoFilter2" => match number("Filter_Type") {
+            0..=4 => ODD.into(),
+            kind => format!("filter type {kind}"),
+        },
+        "Gate" if dev.on("SideListen") || dev.on("SideChainListen") => "it plays its sidechain".into(),
+        "Saturator" if !(0..=7).contains(&number("Type")) => format!("curve type {}", number("Type")),
+        tag if TAGS.contains(&tag) => ODD.into(),
+        _ => String::new(),
+    }
 }
 
 /// A number from 0 to 1 that looks like chance, and is the same each time.

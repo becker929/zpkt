@@ -206,7 +206,8 @@ else stop, and the render names it. `--no-substitutes` leaves them all out.
 | Wavetable | what each control does (the manual) | how loud it is and how far Unison spreads; every table plays as Basic Shapes; the matrix, the LFOs, FM, Sync, Warp and Glide are left out |
 | Drum Rack, Instrument Rack, Audio Effect Rack | chains, zones, choke groups, return chains | - |
 
-A device whose settings have no stand-in still stops the render, which names it.
+A device whose settings have no stand-in still stops the render. It says which one, and why where it knows: "Kit: Drum Rack
+(the pad on note 38: Simpler: it plays slices)". A pad that the song never plays stops nothing.
 
 ## Automation
 

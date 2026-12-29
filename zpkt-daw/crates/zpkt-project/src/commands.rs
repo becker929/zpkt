@@ -337,7 +337,7 @@ fn planned(rig: &Rig, args: &Args) -> Done {
     let stood_in = stands.is_some();
     project = stands.unwrap_or(project);
     let near = if args.yes("no_substitutes") { None } else { loosely(|| near::added(&project, |_| true)) };
-    let instead = near.as_ref().map(|near| near::said(&project, near));
+    let instead = near.as_ref().map(|near| near::said(&project, near)).filter(|said| !said.is_empty());
     project = near.unwrap_or(project);
     if args.yes("all") {
         plan::use_trust(None, Default::default());

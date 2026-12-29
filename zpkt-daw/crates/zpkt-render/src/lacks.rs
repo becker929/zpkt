@@ -13,6 +13,14 @@ use zpkt_base::plan::Source;
 /// Names by track, in the order they were found.
 pub type ByTrack = Vec<(String, Vec<String>)>;
 
+/// The device's name, with what of it stops the render where that is known (`near::added`).
+fn told(device: &Value) -> String {
+    match text(device, "lacks") {
+        "" => shown(device),
+        why => format!("{} ({why})", shown(device)),
+    }
+}
+
 /// What about this stage the renderer cannot run.
 fn reasons(project: &Project, job: &Job) -> Vec<String> {
     let Some(track) = project.by_id(job.track) else { return Vec::new() };
@@ -22,7 +30,7 @@ fn reasons(project: &Project, job: &Job) -> Vec<String> {
     let its = list(&job.more, "devices");
     let devices = list(track, "devices").iter();
     let found: Vec<String> =
-        devices.filter(|device| its.contains(get(device, "index")) && !plan::hosted(device)).map(shown).collect();
+        devices.filter(|device| its.contains(get(device, "index")) && !plan::hosted(device)).map(told).collect();
     if yes(&job.more, "source") && list(track, "clips").iter().all(|clip| text(clip, "kind") == "audio") {
         return [vec!["a stretched audio clip".to_owned()], found].concat();
     }
@@ -71,7 +79,7 @@ pub fn lacking(track: &Value) -> Vec<String> {
         return whole.into_iter().map(str::to_owned).collect();
     }
     let devices = list(track, "devices").iter().filter(|device| plan::active(device) && !plan::hosted(device));
-    let found: Vec<String> = devices.map(shown).collect();
+    let found: Vec<String> = devices.map(told).collect();
     if plan::source(track) != Source::Live {
         return found;
     }

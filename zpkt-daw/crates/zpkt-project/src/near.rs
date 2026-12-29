@@ -6,7 +6,7 @@
 
 mod rack;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 use zpkt_base::json::sha;
@@ -19,8 +19,15 @@ use zpkt_dsp::set::Dev;
 use crate::importer::sorted;
 use crate::xml::{Tree, value};
 
-/// A copy of the song with these stand-ins on the tracks that `on` names by their id. None: they need none, or there is
-/// none for what they lack (a damaged file included: that is said where the song is read).
+/// What stands in, or why nothing can: a few words with no comma, and with no name of a sample, a preset or a pad.
+type Made<T> = std::result::Result<T, String>;
+
+/// The notes that a chain is given. None: it may be any.
+type Notes = Option<HashSet<i64>>;
+
+/// A copy of the song with these stand-ins on the tracks that `on` names by their id. A device that only Live plays is
+/// marked with what `lacks` in it. None: they need none, or nothing is known of what they lack (a damaged file
+/// included: that is said where the song is read).
 pub fn added(project: &Project, on: impl Fn(i64) -> bool) -> Option<Project> {
     let mut out = None::<Project>;
     for (at, track) in project.tracks().iter().enumerate().filter(|(_, track)| on(id(track))) {
@@ -28,10 +35,15 @@ pub fn added(project: &Project, on: impl Fn(i64) -> bool) -> Option<Project> {
         for (place, clip) in clips(project, track).unwrap_or_default() {
             new.get_or_insert_with(|| track.clone())["clips"][place] = clip;
         }
+        let notes = played(track);
         for (place, one) in list(track, "devices").iter().enumerate() {
             // What cannot be read has no stand-in.
-            if let Some(stand) = device(project, one).ok().flatten() {
-                new.get_or_insert_with(|| track.clone())["devices"][place] = stand;
+            match device(project, one, &notes).ok().flatten() {
+                Some(Ok(stand)) => new.get_or_insert_with(|| track.clone())["devices"][place] = stand,
+                Some(Err(why)) if !why.is_empty() => {
+                    new.get_or_insert_with(|| track.clone())["devices"][place]["lacks"] = why.into();
+                }
+                _ => (),
             }
         }
         if let Some(new) = new {
@@ -39,6 +51,12 @@ pub fn added(project: &Project, on: impl Fn(i64) -> bool) -> Option<Project> {
         }
     }
     out
+}
+
+/// The pitches of the track's notes.
+fn played(track: &Value) -> Notes {
+    let notes = list(track, "clips").iter().flat_map(|clip| list(clip, "notes"));
+    Some(notes.filter_map(|note| Some(note.get(0)?.as_f64()? as i64)).collect())
 }
 
 /// What `added` put in, for a person: "Synth: Saturator; Vocal: a stretched clip".
@@ -68,22 +86,21 @@ fn plays(device: &Value) -> bool {
     !yes(device, "on") || text(device, "kind") != "live" || (!get(device, "native").is_null() && !moving)
 }
 
-/// What stands in for a device. None: it needs nothing, or nothing can.
-fn device(project: &Project, one: &Value) -> Result<Option<Value>> {
+/// What stands in for a device. None: it needs nothing.
+fn device(project: &Project, one: &Value, notes: &Notes) -> Result<Option<Made<Value>>> {
     if plays(one) || yes(one, "missing") {
         return Ok(None);
     }
     let rack = get(one, "rack");
     if !rack.is_null() {
-        return Ok(pads(project, rack)?.map(|rack| with_rack(one, rack)));
+        return Ok(pads(project, rack, notes)?.map(|rack| rack.map(|rack| with_rack(one, rack))));
     }
     let bytes = project.blob(text(one, "xml"))?;
-    if let Some(made) = rack::read(project, one, &bytes)? {
+    if let Some(made) = rack::read(project, one, &bytes, notes)? {
         return Ok(Some(made));
     }
-    let Some(set) = Dev::parse(&String::from_utf8_lossy(&bytes)).ok().and_then(|dev| near::read(&dev)) else {
-        return Ok(None);
-    };
+    let Ok(dev) = Dev::parse(&String::from_utf8_lossy(&bytes)) else { return Ok(Some(Err(String::new()))) };
+    let Some(set) = near::read(&dev) else { return Ok(Some(Err(near::lacks(&dev)))) };
     let set = json!(set);
     let native = json!({"device": "near", "keyed": yes(&set, "keyed"), "set": set});
     let mut out = one.clone();
@@ -94,7 +111,7 @@ fn device(project: &Project, one: &Value) -> Result<Option<Value>> {
         let moves = list(one, "automation");
         // An envelope without a place in the device moves something that nobody can name.
         if moves.iter().any(|one| get(one, "path").is_null()) {
-            return Ok(None);
+            return Ok(Some(Err("an envelope on it".into())));
         }
         let of = |own: bool| moves.iter().filter(move |one| (text(one, "path") == "On") == own);
         out["followed"] = true.into();
@@ -106,7 +123,7 @@ fn device(project: &Project, one: &Value) -> Result<Option<Value>> {
             out["moves"] = rest.into();
         }
     }
-    Ok(Some(out))
+    Ok(Some(Ok(out)))
 }
 
 /// The device as a rack of ours.
@@ -123,31 +140,59 @@ pub(crate) fn marked(one: &Value, set: &Value) -> Value {
     sha(format!("{}{}{}", text(one, "print"), near::VERSION, sorted(set)).as_bytes()).into()
 }
 
-/// A device of a chain inside a rack, as it is when nothing is missing: ours, a plug-in, or with a stand-in. None: only
-/// Live can play it.
-pub(crate) fn whole(project: &Project, one: Value) -> Result<Option<Value>> {
-    if let Some(stand) = device(project, &one)? {
-        return Ok(Some(stand));
+/// A device of a chain inside a rack, as it is when nothing is missing: ours, a plug-in, or with a stand-in. If not, what
+/// only Live can play.
+pub(crate) fn whole(project: &Project, one: Value) -> Result<Made<Value>> {
+    if let Some(stand) = device(project, &one, &None)? {
+        return Ok(stand.map_err(|why| because(&plan::shown(&one), &why)));
     }
-    Ok((!yes(&one, "missing") && plan::hosted(&one)).then_some(one))
+    let plays = !yes(&one, "missing") && plan::hosted(&one);
+    Ok(if plays { Ok(one) } else { Err(plan::shown(&one)) })
 }
 
-/// The pads of a Drum Rack, with stand-ins for the devices on them.
-fn pads(project: &Project, rack: &Value) -> Result<Option<Value>> {
+/// "Simpler: it plays slices", or only the name.
+fn because(name: &str, why: &str) -> String {
+    if why.is_empty() { name.to_owned() } else { format!("{name}: {why}") }
+}
+
+/// The pads of a Drum Rack, with stand-ins for the devices on them. None: they need none.
+fn pads(project: &Project, rack: &Value, notes: &Notes) -> Result<Option<Made<Value>>> {
     let mut out = None::<Value>;
     for (at, pad) in list(rack, "pads").iter().enumerate() {
-        for (place, one) in list(pad, "devices").iter().enumerate() {
-            if let Some(stand) = device(project, one)? {
-                out.get_or_insert_with(|| rack.clone())["pads"][at]["devices"][place] = stand;
+        let hears = get(pad, "note").as_f64().map(|note| note as i64);
+        let silent = notes.as_ref().is_some_and(|notes| hears.is_some_and(|note| !notes.contains(&note)));
+        let place = hears.map_or("a pad".to_owned(), |note| format!("the pad on note {note}"));
+        for (place_in, one) in list(pad, "devices").iter().enumerate() {
+            let lacks = match device(project, one, &None)? {
+                Some(Ok(stand)) => {
+                    out.get_or_insert_with(|| rack.clone())["pads"][at]["devices"][place_in] = stand;
+                    continue;
+                }
+                Some(Err(why)) => because(&plan::shown(one), &why),
+                None if !plan::active(one) || plan::hosted(one) => continue,
+                None => plan::shown(one),
+            };
+            if !silent {
+                return Ok(Some(Err(because(&place, &lacks))));
+            }
+            // Nobody hears this pad, so nothing on it has to play.
+            out.get_or_insert_with(|| rack.clone())["pads"][at]["devices"] = json!([]);
+            break;
+        }
+        if yes(pad, "rack") {
+            let inner = Some(HashSet::from([number(pad, "plays") as i64]));
+            match pads(project, get(pad, "rack"), &inner)? {
+                Some(Ok(inside)) => out.get_or_insert_with(|| rack.clone())["pads"][at]["rack"] = inside,
+                Some(Err(why)) if !silent => return Ok(Some(Err(because(&place, &why)))),
+                Some(Err(_)) => {
+                    let pad = &mut out.get_or_insert_with(|| rack.clone())["pads"][at];
+                    pad["rack"]["pads"] = json!([]);
+                }
+                None => (),
             }
         }
-        if yes(pad, "rack")
-            && let Some(inside) = pads(project, get(pad, "rack"))?
-        {
-            out.get_or_insert_with(|| rack.clone())["pads"][at]["rack"] = inside;
-        }
     }
-    Ok(out)
+    Ok(out.map(Ok))
 }
 
 /// The track's audio clips that only Live would play, by their place, as zpkt plays them.
