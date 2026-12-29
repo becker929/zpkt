@@ -23,6 +23,7 @@ are libraries and never open one.
 | A drum pattern on 16 pads, painted along its track | `/app/` Song tab: Steps and Paint | Steps |
 | An audio collage: tray sounds placed, moved, sliced, faded and given effects on lanes by role | `/app/` Song tab: Collage | Collage |
 | Chat with Claude and Gemini | `/app/ask/` | Ask |
+| Say an edit of a `zpkt daw` song, and hear before and after (off until `daw_chat = true`) | `/daw/chat` | `zpkt.daw`'s README |
 | The song as a timeline you change only by telling the agent | `/line/` | The timeline |
 | Live's sound in the browser | the Listen button; `/app/listen` | Listen |
 | The MiniLab 3 | `--adapters web,midi` | The MiniLab |
