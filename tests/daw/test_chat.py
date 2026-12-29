@@ -1,0 +1,716 @@
+"""zpkt.daw.chat: a message becomes edits, and the changed bars are there twice, old and new. No model is asked here."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import stat
+from collections.abc import Callable, Iterator
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from tests.daw.chat_song import KEY, OpenRouter, Says, a_song
+from zpkt.ableton_live import config
+from zpkt.daw import (
+    chat,
+    chat_checks,
+    chat_cli,
+    chat_words,
+    cli,
+    openrouter,
+    orders,
+    planlog,
+    runs,
+    say,
+    say_several,
+    shadow,
+)
+from zpkt.daw.model import Project
+
+Row = dict[str, Any]
+
+
+def lines(*edits: Row) -> str:
+    return "\n".join(json.dumps(edit) for edit in edits)
+
+
+def level(track: str, by: float, *bars: int) -> Row:
+    return {"do": "level", "track": track, "by": by, **({"bars": list(bars)} if bars else {})}
+
+
+@pytest.fixture
+def song(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
+    monkeypatch.setenv("ZPKT_RIG_CONFIG", str(tmp_path / "rig.toml"))
+    monkeypatch.setenv("ZPKT_DAW_CHAT_KEY", str(tmp_path / "key.txt"))
+    monkeypatch.setenv("ZPKT_DAW_CHAT", "true")
+    monkeypatch.setenv("ZPKT_DAW_KEEP", "off")
+    monkeypatch.delenv(chat.SESSION, raising=False)
+    (tmp_path / "key.txt").write_text(f"my key: {KEY}\n")
+    config.rig.cache_clear()
+    return a_song(tmp_path)
+
+
+@pytest.fixture
+def ask(song: Project, tmp_path: Path) -> Iterator[Callable[[Says], tuple[chat.Chat, OpenRouter]]]:
+    """A conversation whose model answers with what this says."""
+    made, talks = list[OpenRouter](), list[chat.Chat]()
+
+    def one(says: Says) -> tuple[chat.Chat, OpenRouter]:
+        made.append(OpenRouter(says))
+        talks.append(chat.Chat(lambda: Project.load(song.dir), door=made[-1].door(tmp_path / "key.txt")))
+        return talks[-1], made[-1]
+
+    yield one
+    for talk in talks:
+        talk._get_old()  # else its render speaks in the next test
+    for server in made:
+        server.close()
+
+
+Ask = Callable[[Says], tuple[chat.Chat, OpenRouter]]
+
+
+def quietly(argv: Any, _hears: Any) -> int:
+    raise AssertionError(f"nothing should run: {argv}")
+
+
+# ---- what leaves this machine ------------------------------------------------------------------------------------------
+
+
+def test_nothing_leaves_while_the_switch_is_off(
+    song: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("ZPKT_DAW_CHAT")
+    config.rig.cache_clear()
+    monkeypatch.setattr(openrouter, "Door", lambda *_a, **_k: pytest.fail("a door was made"))
+    monkeypatch.setattr(openrouter, "key_in", lambda *_a: pytest.fail("the key was read"))
+    was = (song.dir / "project.json").read_bytes()
+    for argv in (["hats down 2 dB"], []):
+        with pytest.raises(SystemExit) as end:
+            cli.main(["chat", "Secret name", *argv])
+        assert "is off" in str(end.value.code) and "daw_chat = true" in str(end.value.code)
+    with pytest.raises(SystemExit) as end:
+        cli.main(["chat", "Secret name", "--show", "hats", "down", "2", "dB"])
+    assert not end.value.code and "Nothing was sent" in capsys.readouterr().out
+    assert (song.dir / "project.json").read_bytes() == was
+
+
+def test_only_this_leaves(ask: Ask) -> None:
+    """The whole body of a request, spelled out. What is added to it has to be added here, and to the README's list."""
+    one, server = ask(lambda _b: lines(level("Hats", -2, 13, 16)))
+    one.say("hats down 2 dB in bars 13 to 16")
+    one.say("a bit less than that")
+    body = server.asked[1]
+    assert set(body) == {"model", "stream", "max_tokens", "reasoning", "messages", "provider"}
+    assert body["provider"] == {"only": ["particle-ai/us/fast"], "allow_fallbacks": False, "require_parameters": True}
+    system, *talk = body["messages"]
+    rules, told = (part["text"] for part in system["content"])
+    assert rules == chat_words.RULES
+    assert told.splitlines() == [
+        "SONG: 240 BPM, 24 bars",
+        "RETURNS: Reverb. The master is Main.",
+        "TRACKS:",
+        "Kick (kick): -4 dB, bars 1-24",
+        "Hats (hats): -12 dB, in Tops, its level moves, bars 1-8 13-24",
+        "Clap (clap): -9 dB, in Tops, bars 9-24",
+        "Pad (pad): -15 dB, Reverb -20, bars 1-24",
+        "Tops (group of tracks): 0 dB",
+    ]
+    assert talk == [
+        {"role": "user", "content": "hats down 2 dB in bars 13 to 16"},
+        {"role": "assistant", "content": '{"do": "level", "track": "Hats", "by": -2, "bars": [13, 16]}'},
+        {"role": "user", "content": "a bit less than that"},
+    ]
+    sent = json.dumps(server.asked)
+    assert not any(word in sent for word in ("Secret name", "private folder", ".wav", str(one.dir), KEY))
+    assert server.keys == [f"Bearer {KEY}"] * 2  # the key is in the header, and only there
+
+
+def test_what_is_shown_is_what_is_sent(ask: Ask) -> None:
+    one, server = ask(lambda _b: lines(level("Kick", -1)))
+    message = "kick down 1. Hats down 2! Mute the clap in bar 9."
+    shown = one.shown(message)
+    one.say(message)
+    assert len(shown) == 3 and sorted(map(json.dumps, shown)) == sorted(map(json.dumps, server.asked))
+
+
+def test_the_key_is_told_nowhere(ask: Ask, capsys: pytest.CaptureFixture[str]) -> None:
+    one, _server = ask(lambda _b: "!500")  # its error repeats the key
+    turn = chat_cli.Talk(one, chat_cli.Player(False)).say("kick down 1 dB")
+    told = capsys.readouterr()
+    everywhere = "".join(f.read_text() for f in one.book.home.rglob("*.json*"))
+    assert "(the key)" in turn.failed and KEY not in json.dumps(asdict(turn)) + told.out + told.err + everywhere
+    assert KEY not in repr(one.door) and KEY not in repr(vars(one.rig))
+
+
+def test_without_a_key_it_says_where_one_belongs(ask: Ask, tmp_path: Path) -> None:
+    one, server = ask(lambda _b: "")
+    (tmp_path / "key.txt").write_text("nothing here")
+    turn = one.say("kick down 1 dB")
+    assert "key.txt" in turn.failed and "Nothing was changed" in turn.failed and not server.asked
+
+
+# ---- a message is one step -----------------------------------------------------------------------------------------------
+
+
+def test_the_changed_bars_are_there_old_and_new(ask: Ask, song: Project) -> None:
+    one, _server = ask(lambda _b: lines(level("Hats", -6, 13, 16), {"do": "mute", "track": "Kick", "bars": [13, 16]}))
+    heard = list[str]()
+    turn = one.say("hats down 6 dB and no kick in bars 13 to 16", lambda what, _row: heard.append(what))
+    assert turn.ok and heard == ["edits", "playing", "whole"] and turn.bars == [12, 17]
+    assert turn.changed == ["Hats 6 dB quieter in bars 13 to 16", "Kick muted in bars 13 to 16"]
+    assert Project.load(song.dir).data["edits"] == turn.lines
+    (old, rate), (new, _rate) = sf.read(turn.before), sf.read(turn.after)
+    assert old.shape == new.shape == (6 * 4 * rate // 4, 2) and turn.louder is not None and turn.louder < -2
+    bar = rate  # at 240 BPM
+    assert np.array_equal(old[:bar], new[:bar])  # the bar before the edit is the same, at the same moment
+    assert np.abs(old[bar : 5 * bar] - new[bar : 5 * bar]).max() > 0.1
+    whole, _rate = sf.read(turn.song)
+    assert np.allclose(whole[11 * bar : 17 * bar - rate // 50], new[: -rate // 50])
+
+
+def test_undo_keeps_the_old_one(ask: Ask, song: Project) -> None:
+    answers = iter([lines(level("Kick", -2)), lines({"do": "eq", "track": "Pad", "band": "hp", "hz": 200}), "Fine."])
+    one, _server = ask(lambda _b: next(answers))
+    file = song.dir / "project.json"
+    states = [file.read_bytes()]
+    for message in ("kick down 2", "thin the pad"):
+        assert one.say(message).edits
+        states.append(file.read_bytes())
+    one.say("is it good?")
+    back = one.undo()  # of the EQ, which no edit can take away. The question changed nothing
+    assert file.read_bytes() == states[1] and back.message == "thin the pad" and Path(back.after).is_file()
+    one.undo()
+    assert file.read_bytes() == states[0]
+    with pytest.raises(say.ProjectError, match="nothing to take back"):
+        one.undo()
+
+
+def test_undo_leaves_what_something_else_changed(ask: Ask, song: Project) -> None:
+    one, _server = ask(lambda _b: lines(level("Kick", -2)))
+    one.say("kick down 2")
+    chat.here(["set", str(song.dir), "Clap.volume=-20dB"], lambda _line: None)
+    one.undo()
+    now = Project.load(song.dir)
+    assert now.data["edits"] == ["Clap.volume=-20dB"] and now.track("Kick")["volume"] == song.track("Kick")["volume"]
+    one.say("kick down 2")
+    now = Project.load(song.dir)
+    now.data["edits"] = ["Pad.volume=-3dB"]  # begun anew by something else
+    now.save()
+    with pytest.raises(say.ProjectError, match="changed in another way"):
+        one.undo()
+    assert Project.load(song.dir).data == now.data
+
+
+def test_an_undone_message_is_no_part_of_the_conversation(ask: Ask) -> None:
+    one, server = ask(lambda _b: lines(level("Kick", -2)))
+    one.say("first")
+    one.say("second")
+    one.undo()
+    one.say("third")
+    assert [m["content"] for m in server.asked[-1]["messages"] if m["role"] == "user"] == ["first", "third"]
+    one.new()
+    one.say("fourth")
+    assert [m["content"] for m in server.asked[-1]["messages"] if m["role"] == "user"] == ["fourth"]
+
+
+def test_a_question_changes_nothing(ask: Ask, song: Project) -> None:
+    was = (song.dir / "project.json").read_bytes()
+    one, _server = ask(lambda _b: "The kick is at -4 dB.")
+    one.run = quietly if one._ready else one.run
+    turn = one.say("how loud is the kick?")
+    assert turn.ok and turn.said == "The kick is at -4 dB." and not turn.edits
+    assert (song.dir / "project.json").read_bytes() == was
+
+
+def test_a_song_that_is_like_that_already_says_so(ask: Ask, song: Project) -> None:
+    one, _server = ask(lambda _b: lines({"do": "unmute", "track": "Kick"}))
+    turn = one.say("bring the kick back")
+    assert turn.ok and "already" in turn.said and not Project.load(song.dir).data.get("edits")
+
+
+# ---- what goes wrong --------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fault", ["!429", "!503", "!404", "!cut", "!length", "!error", "!slow"])
+def test_the_next_host_is_asked_and_half_an_answer_is_none(
+    ask: Ask, song: Project, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    quick = openrouter.Mind(openrouter.QUICK.name, "deepseek/x", ("one", "two"), 0.3, 5.0)
+    monkeypatch.setattr(openrouter, "QUICK", quick)
+    one, server = ask(lambda body: fault if body["provider"]["only"] == ["one"] else lines(level("Hats", -2)))
+    turn = one.say("hats down 2 dB")
+    assert turn.lines == ["Hats.volume=-14dB"] and turn.host == "two"
+    assert [row["host"] for row in turn.asked_before] == ["one"] and len(server.asked) == 2
+    assert Project.load(song.dir).data["edits"] == turn.lines
+
+
+def test_the_stronger_model_answers_when_no_quick_host_does(ask: Ask) -> None:
+    one, server = ask(lambda b: lines(level("Hats", -2)) if "claude" in b["model"] else "!429")
+    turn = one.say("hats down 2 dB")
+    assert turn.edits and turn.model == "Claude Sonnet 5.6" and len(server.asked) == 4
+    assert server.asked[-1]["messages"][0]["content"][-1]["cache_control"]
+
+
+def test_when_nobody_answers_nothing_is_changed(ask: Ask, song: Project) -> None:
+    was = (song.dir / "project.json").read_bytes()
+    one, _server = ask(lambda _b: "!cut")
+    turn = one.say("hats down 2 dB")
+    assert not turn.ok and "nobody answered" in turn.failed and "Nothing was changed" in turn.failed
+    assert len(turn.asked_before) == 6 and (song.dir / "project.json").read_bytes() == was
+    assert one.book.conversation() == []
+
+
+@pytest.mark.parametrize(("status", "says"), [("!401", "does not take this key"), ("!402", "no money left")])
+def test_a_key_that_is_no_good_is_said_at_once(ask: Ask, status: str, says: str) -> None:
+    one, server = ask(lambda _b: status)
+    assert says in one.say("hats down 2 dB").failed and len(server.asked) == 1
+
+
+def test_one_part_without_an_answer_changes_nothing(ask: Ask, song: Project) -> None:
+    def says(body: Row) -> str:
+        return "!400" if "YOUR PART: Mute" in body["messages"][-1]["content"] else lines(level("Kick", -1))
+
+    one, _server = ask(says)
+    turn = one.say("Kick down 1 dB. Mute the clap in bar 9. Pad down 1 dB.")
+    assert not turn.ok and not turn.edits and not Project.load(song.dir).data.get("edits")
+
+
+def test_parts_are_put_together_in_the_order_of_the_message(ask: Ask) -> None:
+    def says(body: Row) -> str:
+        part = body["messages"][-1]["content"].partition("YOUR PART: ")[2]
+        return lines(level(part.split()[0], -1))
+
+    one, server = ask(says)
+    turn = one.say("Kick down 1 dB. Clap down 1 dB. Pad down 1 dB.")
+    assert [edit["track"] for edit in turn.edits] == ["Kick", "Clap", "Pad"] and len(server.asked) == 3
+
+
+def test_what_cannot_be_made_goes_to_the_stronger_one_once(ask: Ask) -> None:
+    def says(body: Row) -> str:
+        if "claude" in body["model"]:
+            return lines(level("Clap", -3))
+        return lines(level("Hats", -2), level("Snare", -3))
+
+    one, server = ask(says)
+    turn = one.say("hats down 2, snare down 3")
+    assert turn.lines == ["Hats.volume=-14dB", "Clap.volume=-12dB"] and not turn.left_out
+    assert turn.model == "DeepSeek V4.1 Flash, Claude Sonnet 5.6" and len(server.asked) == 2
+    told = server.asked[1]["messages"][-1]["content"]
+    assert "could not be made" in told and "no track 'Snare'" in told
+
+
+def test_what_still_cannot_be_made_is_told(ask: Ask, capsys: pytest.CaptureFixture[str]) -> None:
+    one, _server = ask(lambda _b: lines(level("Hats", -2), {"do": "tempo", "to": 130}) + '\n{"do":"level","tra')
+    turn = chat_cli.Talk(one, chat_cli.Player(False)).say("hats down 2, and faster")
+    out = capsys.readouterr().out
+    assert turn.changed[0].startswith("Hats 2 dB quieter") and out.count("NOT done:") == 2
+    assert "there is no edit 'tempo'" in out and "could not be read" in out
+
+
+def test_an_edit_that_set_refuses_changes_nothing(ask: Ask, song: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    one, _server = ask(lambda _b: lines(level("Hats", -2)))
+    real = one.run
+    monkeypatch.setattr(one, "run", lambda argv, hears: 1 if argv[0] == "set" else real(argv, hears))
+    was = (song.dir / "project.json").read_bytes()
+    turn = one.say("hats down 2")
+    assert not turn.ok and not turn.edits and not turn.lines and "did not make the edits" in turn.failed
+    assert (song.dir / "project.json").read_bytes() == was
+
+
+def test_an_edit_that_cannot_be_heard_is_made_and_says_so(ask: Ask, song: Project) -> None:
+    one, _server = ask(lambda _b: lines(level("Hats", -2)))
+    song.data["tracks"][3]["clips"][0]["file"] = "/nowhere.wav"
+    song.save()
+    turn = one.say("hats down 2")
+    assert turn.ok and turn.lines and turn.no_sound and not turn.after
+    assert Project.load(song.dir).data["edits"] == turn.lines
+
+
+def test_it_stops_at_what_it_may_spend_in_a_day(ask: Ask) -> None:
+    one, server = ask(lambda _b: "Yes.")
+    one.say("is it good?")
+    assert one.spent.today() == pytest.approx(0.001)
+    one.spent.add(5.0)
+    turn = one.say("is it good?")
+    assert "may spend $2" in turn.failed and len(server.asked) == 1
+
+
+def test_careful_goes_straight_to_the_stronger_one(ask: Ask) -> None:
+    one, server = ask(lambda _b: "Yes.")
+    assert one.say("careful: Is it good? Say so. Or not.").model == "Claude Sonnet 5.6"
+    assert [b["messages"][-1]["content"] for b in server.asked] == ["Is it good? Say so. Or not."]
+
+
+# ---- shadow mode, the command line, and another program ------------------------------------------------------------------------
+
+
+def test_shadow_mode_gets_the_persons_own_words(ask: Ask, song: Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ZPKT_EDIT_MODEL_SHADOW", "true")
+    config.rig.cache_clear()
+    monkeypatch.setattr(say, "the_rigs", lambda *_a, **_k: lambda *_: lines({"edits": [level("Hats", -3)]}))
+    one, _server = ask(lambda _b: lines(level("Hats", -3)))
+    monkeypatch.setenv(chat.SESSION, one.book.id)
+    heard = list[str]()
+    turn = one.say("lower the hats by 3 dB", lambda what, _row: heard.append(what))
+    assert turn.lines == ["Hats.volume=-15dB"] and heard[-1] == "options"
+    assert "the edit model's options (not applied)" in turn.options and "the same as yours" in turn.options
+    (row,) = [json.loads(line) for line in (runs.home() / "shadow.jsonl").read_text().splitlines()]
+    assert row["prompts"] == ["lower the hats by 3 dB"] and row["did"] == [turn.lines]
+    message = next(e for e in planlog.events() if e["e"] == "message")
+    assert message["words"] == "lower the hats by 3 dB" and message["source"] == "zpkt daw chat"
+
+
+def test_nobody_waits_for_the_small_model(ask: Ask, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    monkeypatch.setenv("ZPKT_EDIT_MODEL_SHADOW", "true")
+    config.rig.cache_clear()
+    monkeypatch.setattr(shadow, "WAIT_S", 20.0)
+    held = threading.Event()
+    monkeypatch.setattr(say, "the_rigs", lambda *_a, **_k: lambda *_: str(held.wait(20)))
+    one, _server = ask(lambda _b: lines(level("Hats", -3)))
+    turn = one.say("lower the hats by 3 dB", lambda what, _row: held.set() if what == "whole" else None)
+    assert held.is_set() and turn.after and turn.options
+
+
+def test_the_command_line(
+    ask: Ask, song: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = iter([lines(level("Hats", -2, 13, 16)), "It is at -4 dB."])
+    one, _server = ask(lambda _b: next(answers))
+    monkeypatch.setattr(chat, "Chat", lambda _load: one)
+
+    def run(*argv: str) -> tuple[Any, str]:
+        with pytest.raises(SystemExit) as end:
+            cli.main(["chat", "Secret name", *argv])
+        return end.value.code, capsys.readouterr().out
+
+    code, out = run("--quiet", "hats", "down", "2", "in", "bars", "13", "to", "16")
+    assert not code and "Hats 2 dB quieter in bars 13 to 16" in out and "--undo" in out and "bars 12 to 17, old:" in out
+    code, out = run("--json", "how loud is the kick?")
+    assert not code and json.loads(out)["said"] == "It is at -4 dB."
+    typed = iter(["help", "a", "undo", "undo", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(typed))
+    code, out = run()
+    assert not code and "is taken back" in out and not Project.load(song.dir).data.get("edits")
+    assert stat.S_IMODE(one.book.file.stat().st_mode) == 0o600 and stat.S_IMODE(one.book.home.stat().st_mode) == 0o700
+    assert chat.SESSION not in os.environ  # else the next command here would take its edit for one of the chat's
+
+
+def test_another_program_makes_the_edits(ask: Ask, song: Project, tmp_path: Path) -> None:
+    import sys
+
+    program = tmp_path / "zpkt-other"
+    program.write_text(f'#!/bin/sh\necho "$@" >> {tmp_path}/asked\nexec {sys.executable} -m zpkt.cli "$@"\n')
+    program.chmod(0o755)
+    one, _server = ask(lambda _b: lines(level("Hats", -2, 13, 16)))
+    one.run = chat.another(str(program))
+    turn = one.say("hats down 2 in bars 13 to 16")
+    assert turn.ok and turn.before and turn.after and Project.load(song.dir).data["edits"] == turn.lines
+    assert [line.split()[:2] for line in (tmp_path / "asked").read_text().splitlines()] == [
+        ["daw", "render"], ["daw", "set"], ["daw", "render"],
+    ]  # fmt: skip
+    one.run = chat.another(str(tmp_path / "no-such-zpkt"))
+    turn = one.say("hats down 2 in bars 13 to 16")
+    assert "does not start" in turn.failed and not turn.edits
+
+
+def test_zpkt_in_rust_makes_them_where_it_is_the_one_in_use(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Two programs would close each other's plug-ins."""
+    rig, program = config.rig(), tmp_path / "zpkt"
+    monkeypatch.setenv("ZPKT_PROGRAM", str(program))
+    monkeypatch.delenv("ZPKT_DAW_RUST", raising=False)
+    assert chat.program_of(rig) == ""  # nobody has built it
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    assert chat.program_of(rig) == str(program)
+    assert chat.program_of(dataclasses.replace(rig, daw_chat_program="mine")) == "mine"
+    monkeypatch.setenv("ZPKT_DAW_RUST", "off")
+    assert chat.program_of(rig) == ""
+
+
+# ---- several versions of a vague message ---------------------------------------------------------------------------------
+
+
+def three(body: Row) -> str:
+    way = body["messages"][-1]["content"].partition("YOUR WAY: ")[2]
+    if "levels, the plainest" in way:
+        return lines(level("Kick", 2, 13, 16), level("Pad", 1))
+    return lines({"do": "mute", "track": "Pad", "bars": [13, 13]}) if "what plays when" in way else "I can't do that."
+
+
+def test_a_vague_message_gets_versions_and_the_song_stays(ask: Ask, song: Project) -> None:
+    one, server = ask(three)
+    heard = list[tuple[str, Row]]()
+    before = (song.dir / "project.json").read_bytes()
+    turn = one.say("make the drop bigger", lambda what, row: heard.append((what, row)))
+    assert len(server.asked) == 3 and [what for what, _row in heard] == ["versions", "version", "version", "whole"]
+    assert (song.dir / "project.json").read_bytes() == before and turn.ok and not turn.edits and not turn.after
+    assert [v["name"] for v in turn.versions] == ["A", "B"]  # the one without an edit is none
+    assert turn.doubts == [] and [len(v["doubts"]) for v in turn.versions] == [2, 1]  # nobody said where the drop is
+    sounds = [sf.read(file)[0] for file in (turn.before, *(v["after"] for v in turn.versions))]
+    assert len({sound.shape for sound in sounds}) == 1 and all(np.abs(sounds[0] - s).max() > 0.01 for s in sounds[1:])
+    assert not heard[0][1]["before"] and heard[1][1]["before"]  # what is said early is no more than what is there
+
+    kept = one.keep(turn.id, "b")
+    assert kept.kept == "B" and kept.changed == ["Pad muted in bar 13"] and kept.bars == turn.bars
+    assert (kept.before, kept.after) == (turn.before, turn.versions[1]["after"])  # all versions keep the same bars
+    assert Project.load(song.dir).data["edits"] == kept.lines == turn.versions[1]["lines"]
+    whole, rate = sf.read(kept.song)
+    at = (kept.bars[0] - 1) * rate
+    np.testing.assert_allclose(sounds[2][:-1000], whole[at : at + len(sounds[2]) - 1000], atol=1e-4)
+    with pytest.raises(chat.ProjectError, match="no version D, only now, A, B"):
+        one.keep(turn.id, "D")
+    assert [t["kept"] for t in one.history()] == ["B"]
+    one.undo()
+    assert (song.dir / "project.json").read_bytes() == before and one.history() == []
+
+
+def test_any_version_as_often_as_the_person_likes(ask: Ask, song: Project) -> None:
+    one, server = ask(lambda b: three(b) if "YOUR WAY" in b["messages"][-1]["content"] else lines(level("Hats", -2)))
+    file, done = song.dir / "project.json", list[str]()
+    run = one.run
+    one.run = lambda argv, hears: done.append(argv[0]) or run(argv, hears)  # type: ignore[func-returns-value]
+    turn = one.say("make it bigger")
+    seen = {"now": file.read_bytes()}
+    for name in ("A", "B"):
+        assert one.keep(turn.id, name).kept == name
+        seen[name] = file.read_bytes()
+    assert len(set(seen.values())) == 3
+    done.clear()
+    for name in ("A", "now", "B", "B", "now", "A"):
+        got = one.keep(turn.id, name)
+        assert file.read_bytes() == seen[name] and got.kept == name and Path(got.song).is_file()
+        assert got.after == next((v["after"] for v in turn.versions if v["name"] == name), "")
+    assert not done  # what was made once needs no command, so shadow mode hears of it once
+
+    clear = one.say("hats down 2 dB")
+    told = server.asked[-1]["messages"][2]["content"]
+    assert "The person took A, and it is made." in told
+    after = file.read_bytes()
+    assert clear.kept == "after" and Path(clear.song_before).is_file() and clear.song_before != clear.song
+    with pytest.raises(chat.ProjectError, match="a later message changed the song"):
+        one.keep(turn.id, "B")
+    assert one.keep(clear.id, "before").song == clear.song_before and file.read_bytes() == seen["A"]
+    assert "The person took this back" in one.question("and now?")[2][0][3][1]
+    one.keep(clear.id, "after")
+    assert file.read_bytes() == after
+    one.keep(clear.id, "before")
+    one.undo()  # the step before it: the other one is not in the song
+    assert file.read_bytes() == seen["now"]
+
+
+def test_the_next_message_knows_the_versions(ask: Ask) -> None:
+    one, server = ask(lambda b: three(b) if "YOUR WAY" in b["messages"][-1]["content"] else lines(level("Kick", 1)))
+    one.say("make it bigger")
+    turn = one.say("like A, but only the kick and only 1 dB")
+    assert turn.lines == ["Kick.volume=-3dB"]
+    told = server.asked[3]["messages"][2]["content"]
+    assert "None of them is made" in told and "Version B:" in told
+
+
+def test_versions_that_all_fail_change_nothing(ask: Ask, song: Project) -> None:
+    one, _server = ask(lambda _b: lines(level("Snare", 2)))
+    turn = one.say("make it punchier", versions=2)
+    assert turn.failed.startswith("Nothing was changed: this song has no track 'Snare'") and not turn.versions
+    one, _server = ask(lambda _b: "Which bars is the drop?")
+    turn = one.say("make the drop bigger")
+    assert turn.ok and turn.said == "Which bars is the drop?" and not turn.versions
+
+
+def test_versions_go_through_shadow_mode(ask: Ask, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ZPKT_EDIT_MODEL_SHADOW", "true")
+    config.rig.cache_clear()
+    done = list[list[str]]()
+    one, _server = ask(three)
+    one.run = lambda argv, hears: done.append(list(argv)) or 0  # type: ignore[func-returns-value]
+    turn = one.say("make it bigger")
+    assert all(v["no_sound"] == "the render said nothing" for v in turn.versions) and turn.ok
+    assert all("--prompt=make it bigger" in argv for argv in done if any(a.startswith("--variant") for a in argv))
+    assert sum(any(a.startswith("--variant") for a in argv) for argv in done) == 2
+
+
+def test_versions_on_the_command_line(ask: Ask, capsys: pytest.CaptureFixture[str]) -> None:
+    one, _server = ask(three)
+    talk = chat_cli.Talk(one, chat_cli.Player(False))
+    talk.say("versions: hats up 1 dB in bars 13 to 16")
+    out = capsys.readouterr().out
+    assert "2 versions, none of them made yet. Bars 12 to 17 of each." in out and "\nB: Pad muted in bar 13" in out
+    talk.ab("b")
+    talk.ab("c")
+    out = capsys.readouterr().out
+    assert "-B.wav" in out and "there is no c here" in out
+    assert talk.keep("a").kept == "A"
+    assert talk.keep("now").kept == "now"
+    assert "the song is as it was before that message" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("message", "is_vague"),
+    [
+        ("make the drop bigger", True), ("can you make the kick punchier?", True), ("darker intro", True), ("thin the pad", False),
+        ("the kick 2 dB down, it is too big", False), ("mute the pad, the drop feels empty", False), ("less hats", False),
+        ("why does the kick feel thin?", False), ("kick and clap tighter", False), ("a bit more", False),
+    ],
+)  # fmt: skip
+def test_what_is_vague(song: Project, message: str, is_vague: bool) -> None:
+    assert chat_checks.vague(chat_checks.song_of(chat_words.state(song)), message) is is_vague
+
+
+# ---- where the message doesn't say so ------------------------------------------------------------------------------------
+
+
+def said(message: str, bars: Any = None, **edit: Any) -> Row:
+    return {"message": message, "edits": [{**edit, "bars": bars}] if edit else []}
+
+
+@pytest.mark.parametrize(
+    ("message", "edit", "before", "why"),
+    [
+        ("hats down 2 dB in bars 13 to 16", level("Hats", -2, 13, 16), [], ""),
+        ("hats down 2 dB in bars 13 to 16", level("Hats", -2), [], "you named a place, and this changes the whole song"),
+        ("hats down 2 dB in the drop", level("Hats", -2), [], "you named a place, and this changes the whole song"),
+        ("thin the pad in the second verse", {"do": "eq", "track": "Pad", "band": "hp", "hz": 200}, [], "an EQ is always for the whole"),
+        ("hats down 2 dB in bars 13 to 16", level("Hats", -2, 17, 20), [], "you didn't say bars 17 to 20"),
+        ("hats down 2 dB in the drop", level("Hats", -2, 13, 24), [said("the drop is bars 13 to 24")], ""),
+        ("hats down 2 dB", level("Hats", -4), [], "the message doesn't say 4 for the level of Hats"),
+        ("hats down 2 dB", level("Hats", 2), [], "2 more or less?"),
+        ("hats down 2 dB", level("Kick", -2), [], "the message doesn't name Kick"),
+        ("a bit less than that", level("Hats", -1, 13, 16), [said("hats", [13, 16], do="level", track="Hats", by=-2)], ""),
+        ("a bit less than that", level("Hats", -1), [said("hats", [13, 16], do="level", track="Hats", by=-2)], "the last one was for bars 13 to 16"),
+        ("no, 3 dB down", level("Hats", -1), [said("hats", do="level", track="Hats", by=-2)], ""),
+        ("make it warmer", level("Pad", 1), [], ""),
+        ("make it warmer", level("Pad", 1, 9, 12), [], ""),
+        ("make the drop warmer", level("Pad", 1, 9, 12), [], "you didn't say bars 9 to 12"),
+        ("drop the hats 2 dB", level("Hats", -2), [], ""),
+        ("pad 30% left", {"do": "pan", "track": "Pad", "side": "right", "far": 30, "unit": "%"}, [], "doesn't say right"),
+    ],
+)  # fmt: skip
+def test_what_the_message_does_not_say_is_doubted(song: Project, message: str, edit: Row, before: list[Row], why: str) -> None:  # fmt: skip
+    found = chat_checks.doubts(chat_checks.song_of(chat_words.state(song)), message, [(edit, edit)], before)
+    assert [why in told for _edit, told in found] == ([True] if why else [])
+
+
+def test_the_checks_leave_right_edits_alone_and_find_a_lost_place() -> None:
+    """75 messages with the edits that they mean (scripts/data/several_asks.json)."""
+    held = json.loads((Path(__file__).parents[2] / "scripts/data/several_asks.json").read_text())
+    lost = found = 0
+    for ask in held["asks"]:
+        song = held["songs"][ask["song"]]
+        names = [t["name"] for t in song["tracks"] if t["kind"] != "return"], [t["name"] for t in song["tracks"] if t["kind"] == "return"]  # fmt: skip
+        sections = {name: (first, last) for name, (first, last) in song["sections"].items()}
+        its = say_several.Song([*names[0], "Main"], names[1], song["bars"], sections)
+        want = [edit for edit in ask["want"] if edit["do"] not in ("knob", "ask", "cannot", "tempo")]
+        assert chat_checks.doubts(its, ask["say"], [(edit, edit) for edit in want]) == []
+        for n, edit in enumerate(want):
+            if edit.get("bars") and edit["do"] in ("level", "send", "send_off", "pan", "mute", "unmute"):
+                whole = {k: v for k, v in edit.items() if k != "bars"}
+                pairs = [(whole, whole) if i == n else (one, one) for i, one in enumerate(want)]
+                lost += 1
+                found += any(one is whole for one, _why in chat_checks.doubts(its, ask["say"], pairs))
+    assert lost > 100 and found / lost > 0.85
+
+
+def test_a_doubtful_edit_is_made_and_said(ask: Ask, song: Project, capsys: pytest.CaptureFixture[str]) -> None:
+    one, _server = ask(lambda _b: lines({"do": "level", "tracks": {"role": ["hats", "clap"]}, "by": -2}))
+    turn = chat_cli.Talk(one, chat_cli.Player(False)).say("hats and claps down 2 dB in bars 13 to 16")
+    assert len(turn.edits) == 2 and Project.load(song.dir).data["edits"] == turn.lines and turn.before and turn.after
+    assert len(turn.doubts) == 1  # a rule is doubted once
+    assert (
+        "LOOK AT THIS: Hats 2 dB quieter\n  you named a place, and this changes the whole song"
+        in capsys.readouterr().out
+    )
+
+
+# ---- what the model writes -----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("answer", "edits", "words", "broken"),
+    [
+        ('{"do":"mute","track":"A"}\n{"do":"mute","track":"B"}', 2, "", 0),
+        ('```json\n[{"do":"mute","track":"A"},\n{"do":"mute","track":"B"}]\n```', 2, "", 0),
+        ('{"edits":[{"do":"mute","track":"A {x}"}]}', 1, "", 0),
+        ("There is no cowbell [yet], so no.", 0, "There is no cowbell [yet], so no.", 0),
+        ('{"do":"mute","track":"A"}\n{"do":"mute","tra\n{"do":"mute","track":"C"}', 2, "", 1),
+        ('{"track":"A"}', 0, "", 1),
+        ("", 0, "", 0),
+    ],
+)
+def test_no_piece_of_an_answer_is_lost(answer: str, edits: int, words: str, broken: int) -> None:
+    found, said, wrong = chat_words.read(answer)
+    assert (len(found), said, len(wrong)) == (edits, words, broken)
+
+
+def test_each_edit_that_can_have_bars_is_shown_with_them() -> None:
+    """A quick model writes what it was shown. On December 29, 2026, half of its wrong edits were for the whole song in place of
+    the section that was named, and it had never been shown that kind of edit with bars."""
+    shown = {}
+    for line in chat_words.FORMS.splitlines():
+        if line.startswith("{"):
+            one = json.JSONDecoder().raw_decode(line.replace(":T", ':"T"').replace(":R", ':"R"'))[0]
+            shown[one["do"]] = one
+    alike = {"unmute": "mute", "fade_out": "fade_in", "move": "copy", "send_off": "send"}
+    assert {*shown, *alike} == chat_words.KINDS
+    for do in chat_words.KINDS:
+        must, may = orders.FIELDS[do]
+        assert ("bars" in shown[alike.get(do, do)]) == ("bars" in must | may), do
+
+
+def test_bars_that_an_edit_cannot_have_are_not_dropped_in_silence(song: Project) -> None:
+    state = chat_words.state(song)
+    eq = {"do": "eq", "track": "Pad", "band": "hp", "hz": 200}
+    with pytest.raises(say.ProjectError, match="an EQ is always for the whole song, and not for bars 13 to 16"):
+        chat_words.edits_of({**eq, "bars": [13, 16]}, state)
+    assert chat_words.edits_of({**eq, "bars": [1, 24]}, state) == [eq]
+
+
+def test_a_rule_names_the_tracks(song: Project) -> None:
+    state = chat_words.state(song)
+
+    def who(**rule: Any) -> list[str]:
+        return [t["name"] for t in chat_words.picked(rule, state)]
+
+    assert who(role=["hats", "clap"]) == ["Hats", "Clap"]
+    assert who() == ["Kick", "Hats", "Clap", "Pad"]  # never the group: its members are in it already
+    assert who(plays_in=[9, 12]) == ["Kick", "Clap", "Pad"] and who(silent_in=[9, 12]) == ["Hats"]
+    assert who(quieter_than="Clap") == ["Hats", "Pad"] and who(louder_than=-10, leave_out="loudest") == ["Clap"]
+    assert who(sends_to="Reverb") == ["Pad"] and who(only="2 quietest", but_not=["Pad"]) == ["Hats", "Clap"]
+    with pytest.raises(say.ProjectError, match="can't be picked by colour"):
+        who(colour="red")
+    with pytest.raises(say.ProjectError, match="no track is like that"):
+        chat_words.edits_of({"do": "mute", "tracks": {"role": "vocal"}}, state)
+    (one,) = chat_words.edits_of({"do": "level", "track": "Pad", "to": {"halfway": ["Kick", "Clap"]}}, state)
+    assert one["to"] == -6.5
+
+
+def test_a_name_that_two_tracks_have_is_asked_about(song: Project) -> None:
+    song.data["tracks"][1]["name"] = "Kick"
+    with pytest.raises(say.ProjectError, match="two tracks are called Kick"):
+        chat_words.edits_of(level("Kick", -1), chat_words.state(song))
+
+
+def test_a_track_whose_name_looks_like_an_option(ask: Ask, song: Project) -> None:
+    song.data["tracks"][0]["name"] = "--clear"
+    song.save()
+    one, _server = ask(lambda _b: lines(level("--clear", -1)))
+    turn = one.say("turn that track down")
+    assert turn.lines == ["--clear.volume=-5dB"] and Project.load(song.dir).data["edits"] == turn.lines
+
+
+def test_the_same_place_is_heard_again(song: Project) -> None:
+    state = chat_words.state(song)
+    whole = [level("Hats", -1)]
+    assert chat_words.place_of([level("Hats", -1, 13, 16)], state, None) == (13, 16)
+    assert chat_words.place_of(whole, state, [15, 18]) == (15, 16)
+    assert chat_words.place_of(whole, state, [9, 12]) == (13, 14)  # the hats are silent there
+    assert chat_words.place_of([level("Main", -1)], state, None) == (13, 14)  # where the most plays
+    copied = [{"do": "copy", "track": "Clap", "bars": [9, 10], "goal": 1}]
+    assert chat_words.place_of(copied, state, None) == (1, 2)

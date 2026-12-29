@@ -54,11 +54,11 @@ def test_a_command_that_it_does_not_know_goes_to_python(tmp_path: Path) -> None:
     def said(*words: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([program, "daw", *words], env=env, capture_output=True, text=True)
 
-    alone = said("chat", "hello")
-    assert alone.returncode == 2 and "invalid choice: 'chat'" in alone.stderr
+    alone = said("sing", "hello")
+    assert alone.returncode == 2 and "invalid choice: 'sing'" in alone.stderr
     python.write_text('#!/bin/sh\necho "$*"\n')
     python.chmod(0o755)
-    assert said("chat", "hello").stdout == "-P -m zpkt.cli daw chat hello\n"
+    assert said("sing", "hello").stdout == "-P -m zpkt.cli daw sing hello\n"
     assert "usage: zpkt daw" in said("--help").stdout
 
 

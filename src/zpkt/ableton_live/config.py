@@ -41,6 +41,12 @@ default:
                                                                 http://127.0.0.1:8080: asked instead of the file
     edit_model_shadow    ZPKT_EDIT_MODEL_SHADOW    false        true: an agent's edit in `zpkt daw` needs a prompt for
                                                                 the model too (shadow mode, zpkt.daw.shadow)
+    daw_chat        ZPKT_DAW_CHAT        false                  true: `zpkt daw chat` may ask a model over the network.
+                                                                Your words and the song's track list go to OpenRouter
+    daw_chat_key    ZPKT_DAW_CHAT_KEY    ~/openrouter.txt       the file that holds your OpenRouter key
+    daw_chat_dollars     ZPKT_DAW_CHAT_DOLLARS     2            what `zpkt daw chat` may spend in a day
+    daw_chat_program     ZPKT_DAW_CHAT_PROGRAM     (none)       another `zpkt` that makes its edits and renders. None: the
+                                                                program in Rust, if you have built it
 
 A front set without one of the prefixes means someone else is using Live, so the session guards
 stop rather than act on it. A key that is retired (RETIRED) is still accepted in the file, and ignored.
@@ -83,6 +89,10 @@ DEFAULTS = {
     "edit_model_runner": "llama-completion",
     "edit_model_url": "",
     "edit_model_shadow": False,
+    "daw_chat": False,
+    "daw_chat_key": "~/openrouter.txt",
+    "daw_chat_dollars": 2.0,
+    "daw_chat_program": "",
 }
 # Folders an older checkout of the app used when no setting names one; kept only so an existing rig carries on.
 LEGACY_DIRS = {
@@ -116,6 +126,10 @@ class Rig:
     edit_model_runner: str = "llama-completion"
     edit_model_url: str = ""
     edit_model_shadow: bool = False  # an agent's edit needs a prompt for the model too (zpkt.daw.shadow)
+    daw_chat: bool = False  # `zpkt daw chat` may go over the network (zpkt.daw.chat)
+    daw_chat_key: Path = Path("~/openrouter.txt")
+    daw_chat_dollars: float = 2.0  # a day
+    daw_chat_program: str = ""
 
     @property
     def projects(self) -> Path:
@@ -209,6 +223,10 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
         edit_model_runner=str(values["edit_model_runner"]),
         edit_model_url=str(values["edit_model_url"]),
         edit_model_shadow=_switch("edit_model_shadow", values["edit_model_shadow"]),
+        daw_chat=_switch("daw_chat", values["daw_chat"]),
+        daw_chat_key=Path(values["daw_chat_key"]).expanduser(),
+        daw_chat_dollars=float(values["daw_chat_dollars"]),
+        daw_chat_program=str(values["daw_chat_program"]),
     )
 
 

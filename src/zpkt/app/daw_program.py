@@ -9,27 +9,11 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-from zpkt.start import OFF, SWITCH
-
-
-def program() -> Path | None:
-    """The program, if it is there and does `zpkt daw`: `ZPKT_PROGRAM`, or the one beside this Python. A script that
-    starts it will do too."""
-    if os.environ.get(SWITCH, "").lower() in OFF:
-        return None
-    file = Path(os.environ.get("ZPKT_PROGRAM") or Path(sys.prefix, "bin", "zpkt-rust"))
-    try:
-        with file.open("rb") as begins:
-            return None if b"import main" in begins.read(1000) else file  # that is the command which Python installs
-    except OSError:
-        return None
 
 
 @dataclass

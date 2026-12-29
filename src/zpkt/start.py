@@ -10,15 +10,28 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 SWITCH = "ZPKT_DAW_RUST"  # `off`: Python does `zpkt daw`
 OFF = ("off", "0", "no", "false")
 
 
+def program() -> Path | None:
+    """The program in Rust, if it is there and does `zpkt daw`: `ZPKT_PROGRAM`, or the one beside this Python. A script
+    that starts it will do too, but not the command that Python installs."""
+    if os.environ.get(SWITCH, "").lower() in OFF:
+        return None
+    file = Path(os.environ.get("ZPKT_PROGRAM") or Path(sys.prefix, "bin", "zpkt-rust"))
+    try:
+        with file.open("rb") as begins:
+            return file if os.access(file, os.X_OK) and b"import main" not in begins.read(1000) else None
+    except OSError:
+        return None
+
+
 def main() -> None:
-    program = os.path.join(sys.prefix, "bin", "zpkt-rust")
-    if os.environ.get(SWITCH, "").lower() not in OFF and os.access(program, os.X_OK):
-        os.execv(program, ["zpkt", *sys.argv[1:]])
+    if file := program():
+        os.execv(file, ["zpkt", *sys.argv[1:]])
     python()
 
 

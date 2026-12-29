@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from zpkt import start
+
 BIN = Path(sys.executable).parent
 
 
@@ -39,6 +41,20 @@ def test_zpkt_is_the_program_in_rust_where_that_was_built(tmp_path: Path) -> Non
     assert "usage: zpkt COMMAND" in said("only_python")
     program.unlink()
     assert "usage: zpkt COMMAND" in said("main")
+
+
+def test_the_command_that_python_installs_is_not_the_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    file = tmp_path / "zpkt"
+    monkeypatch.setenv("ZPKT_PROGRAM", str(file))
+    monkeypatch.delenv("ZPKT_DAW_RUST", raising=False)
+    assert start.program() is None
+    file.write_text('#!/bin/sh\nexec /there/zpkt "$@"\n')
+    assert start.program() == file
+    monkeypatch.setenv("ZPKT_DAW_RUST", "off")
+    assert start.program() is None
+    monkeypatch.delenv("ZPKT_DAW_RUST")
+    file.write_text("#!/there/bin/python\nimport sys\nfrom zpkt.start import main\n")
+    assert start.program() is None
 
 
 def _words(text: str) -> list[str]:
