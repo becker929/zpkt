@@ -41,6 +41,8 @@ ALLOWED = {
     "ableton_live/rig.py": "setup and doctor stay direct: the rig check and reset build a client when none is given",
     "ableton_live/rigwatch.py": "the watchdog's phone page (one ntfy POST); it runs with no app and never reaches Live",
     "daw/rust_host.py": "a pair of ends for a child process of its own, as a pipe is; nothing else can reach it",
+    "daw/openrouter.py": "`zpkt daw chat` asks a model at OpenRouter, only while daw_chat is on; it never reaches Live",
+    "daw/offline.py": "finds a free port for the small model's server on this machine, and asks whether it is ready",
     "daw/keep.py": "`zpkt daw render` asks `zpkt daw keep`, over a file of the user's own; it never reaches Live or a net",
 }
 # Known debt, listed so it cannot grow: file -> how many places still build a LiveClient. None now: the reload loop's
@@ -130,7 +132,7 @@ def violations_in(path: Path) -> list[str]:
 def test_the_allowed_list_is_short_and_every_entry_exists():
     for rel in ALLOWED:
         assert (SRC / rel).exists(), f"{rel} is allowed but not there: drop it from ALLOWED"
-    assert len(ALLOWED) <= 6
+    assert len(ALLOWED) <= 7
 
 
 def test_the_app_owns_the_connections():

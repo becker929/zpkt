@@ -82,6 +82,8 @@ class Talk:
             _say("\n".join(row["changed"]))
             for doubt in row["doubts"]:
                 _say(f"LOOK AT THIS: {doubt['edit']}\n  {doubt['why']}. Undo takes it back")
+        elif what == "starting":
+            _say("no internet. The small model on this Mac starts")
         elif what == "version":
             self._version(row)
         elif what == "playing":

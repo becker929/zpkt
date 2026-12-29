@@ -47,6 +47,8 @@ default:
     daw_chat_dollars     ZPKT_DAW_CHAT_DOLLARS     2            what `zpkt daw chat` may spend in a day
     daw_chat_program     ZPKT_DAW_CHAT_PROGRAM     (none)       another `zpkt` that makes its edits and renders. None: the
                                                                 program in Rust, if you have built it
+    daw_chat_offline     ZPKT_DAW_CHAT_OFFLINE     (none)       a small model's file (GGUF) that takes simple messages
+                                                                when there is no internet; none: nobody does
 
 A front set without one of the prefixes means someone else is using Live, so the session guards
 stop rather than act on it. A key that is retired (RETIRED) is still accepted in the file, and ignored.
@@ -93,6 +95,7 @@ DEFAULTS = {
     "daw_chat_key": "~/openrouter.txt",
     "daw_chat_dollars": 2.0,
     "daw_chat_program": "",
+    "daw_chat_offline": "",
 }
 # Folders an older checkout of the app used when no setting names one; kept only so an existing rig carries on.
 LEGACY_DIRS = {
@@ -130,6 +133,7 @@ class Rig:
     daw_chat_key: Path = Path("~/openrouter.txt")
     daw_chat_dollars: float = 2.0  # a day
     daw_chat_program: str = ""
+    daw_chat_offline: Path | None = None  # zpkt.daw.offline
 
     @property
     def projects(self) -> Path:
@@ -227,6 +231,7 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
         daw_chat_key=Path(values["daw_chat_key"]).expanduser(),
         daw_chat_dollars=float(values["daw_chat_dollars"]),
         daw_chat_program=str(values["daw_chat_program"]),
+        daw_chat_offline=Path(values["daw_chat_offline"]).expanduser() if values["daw_chat_offline"] else None,
     )
 
 
