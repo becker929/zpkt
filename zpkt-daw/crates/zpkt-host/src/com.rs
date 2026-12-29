@@ -1,7 +1,8 @@
 //! The objects that a VST3 plug-in is handed: each starts with a table of our functions, as the interface wants it.
 
 use std::cell::UnsafeCell;
-use std::ffi::c_void;
+use std::collections::HashMap;
+use std::ffi::{CStr, c_char, c_void};
 use std::ptr;
 
 pub const OK: i32 = 0;
@@ -17,6 +18,11 @@ pub const UNKNOWN: Iid = iid(0x00000000_0000_0000_C000_000000000046);
 pub const COMPONENT: Iid = iid(0xE831FF31_F2D5_4301_928E_BBEE25697802);
 pub const PROCESSOR: Iid = iid(0x42043F99_B7DA_453C_A569_E79D9AAEC33D);
 pub const CONTROLLER: Iid = iid(0xDCD7BBE3_7742_448D_A874_AACC979C759E);
+pub const CONNECTION: Iid = iid(0x70A4156F_6E6E_4026_9891_48BFAA60D8D1);
+pub const UNITS: Iid = iid(0x3D4BD6B5_913A_4FD2_A886_E768A5EB92C1);
+const HANDLER: Iid = iid(0x93A0BEA3_0BD0_45DB_8E89_0B0CC1E46AC6);
+const MESSAGE: Iid = iid(0x936F033B_C6C0_47DB_BB08_82F813C1E613);
+const ATTRIBUTES: Iid = iid(0x1E5F0AEB_CC7F_4533_A254_401138AD5EE4);
 const STREAM: Iid = iid(0xC3BF6EA2_3099_4752_9B6B_F9901EE33E9B);
 const EVENTS: Iid = iid(0x3A2C4214_3463_49FE_B2C4_F397B9695A44);
 const HOST: Iid = iid(0x58E595CC_DB2D_4969_8B6A_AF8C36A664E5);
@@ -333,4 +339,157 @@ pub fn host() -> Held<()> {
         NO_INTERFACE
     }
     Held::new(HOST, &[name as Method, create as Method], ())
+}
+
+/// The same, and it makes the messages that the two halves of some plug-ins send each other. Only for a plug-in that is
+/// asked for its knobs: what it makes is never let go of, and ends with the process.
+pub fn talking_host() -> Held<()> {
+    unsafe extern "C" fn name(_this: This, out: *mut u16) -> i32 {
+        for (i, ch) in "zpkt\0".encode_utf16().enumerate() {
+            unsafe { *out.add(i) = ch };
+        }
+        OK
+    }
+    unsafe extern "C" fn create(_this: This, cid: *const Iid, _iid: *const Iid, out: *mut This) -> i32 {
+        if cid.is_null() || out.is_null() {
+            return NO_INTERFACE;
+        }
+        let wants = unsafe { ptr::read_unaligned(cid) };
+        let made = match wants {
+            MESSAGE => kept_for_good(message()),
+            ATTRIBUTES => kept_for_good(attributes()),
+            _ => ptr::null_mut(),
+        };
+        unsafe { *out = made };
+        if made.is_null() { NO_INTERFACE } else { OK }
+    }
+    Held::new(HOST, &[name as Method, create as Method], ())
+}
+
+fn kept_for_good<T>(held: Held<T>) -> This {
+    let at = held.at();
+    std::mem::forget(held);
+    at
+}
+
+struct Message {
+    id: std::ffi::CString,
+    attributes: This,
+}
+
+fn message() -> Held<Message> {
+    unsafe extern "C" fn id(this: This) -> *const c_char {
+        unsafe { body::<Message>(this) }.id.as_ptr()
+    }
+    unsafe extern "C" fn set_id(this: This, id: *const c_char) {
+        if !id.is_null() {
+            unsafe { body::<Message>(this).id = CStr::from_ptr(id).to_owned() };
+        }
+    }
+    unsafe extern "C" fn its(this: This) -> This {
+        unsafe { body::<Message>(this) }.attributes
+    }
+    let made = Message { id: std::ffi::CString::default(), attributes: kept_for_good(attributes()) };
+    Held::new(MESSAGE, &[id as Method, set_id as Method, its as Method], made)
+}
+
+/// What a message carries, by name.
+#[derive(Default)]
+struct Attributes {
+    whole: HashMap<Vec<u8>, i64>,
+    numbers: HashMap<Vec<u8>, f64>,
+    texts: HashMap<Vec<u8>, Vec<u16>>,
+    bytes: HashMap<Vec<u8>, Vec<u8>>,
+}
+
+fn attributes() -> Held<Attributes> {
+    /// SAFETY: a text that ends.
+    unsafe fn key(id: *const c_char) -> Vec<u8> {
+        if id.is_null() { Vec::new() } else { unsafe { CStr::from_ptr(id) }.to_bytes().to_vec() }
+    }
+    /// SAFETY: `out` has room for one.
+    unsafe fn give<T: Copy>(found: Option<&T>, out: *mut T) -> i32 {
+        match found {
+            Some(value) if !out.is_null() => {
+                unsafe { *out = *value };
+                OK
+            }
+            _ => 1,
+        }
+    }
+    unsafe extern "C" fn set_int(this: This, id: *const c_char, value: i64) -> i32 {
+        unsafe { body::<Attributes>(this).whole.insert(key(id), value) };
+        OK
+    }
+    unsafe extern "C" fn get_int(this: This, id: *const c_char, out: *mut i64) -> i32 {
+        unsafe { give(body::<Attributes>(this).whole.get(&key(id)), out) }
+    }
+    unsafe extern "C" fn set_float(this: This, id: *const c_char, value: f64) -> i32 {
+        unsafe { body::<Attributes>(this).numbers.insert(key(id), value) };
+        OK
+    }
+    unsafe extern "C" fn get_float(this: This, id: *const c_char, out: *mut f64) -> i32 {
+        unsafe { give(body::<Attributes>(this).numbers.get(&key(id)), out) }
+    }
+    unsafe extern "C" fn set_text(this: This, id: *const c_char, text: *const u16) -> i32 {
+        let mut held = Vec::new();
+        unsafe {
+            while !text.is_null() && *text.add(held.len()) != 0 {
+                held.push(*text.add(held.len()));
+            }
+            held.push(0);
+            body::<Attributes>(this).texts.insert(key(id), held);
+        }
+        OK
+    }
+    unsafe extern "C" fn get_text(this: This, id: *const c_char, out: *mut u16, room: u32) -> i32 {
+        let Some(held) = (unsafe { body::<Attributes>(this).texts.get(&key(id)) }) else { return 1 };
+        let count = held.len().min(room as usize / 2);
+        if out.is_null() || count == 0 {
+            return 1;
+        }
+        unsafe {
+            ptr::copy_nonoverlapping(held.as_ptr(), out, count);
+            *out.add(count - 1) = 0;
+        }
+        OK
+    }
+    unsafe extern "C" fn set_bytes(this: This, id: *const c_char, from: *const u8, count: u32) -> i32 {
+        let held = if from.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(from, count as usize) } };
+        unsafe { body::<Attributes>(this).bytes.insert(key(id), held.to_vec()) };
+        OK
+    }
+    unsafe extern "C" fn get_bytes(this: This, id: *const c_char, out: *mut *const u8, count: *mut u32) -> i32 {
+        let Some(held) = (unsafe { body::<Attributes>(this).bytes.get(&key(id)) }) else { return 1 };
+        if out.is_null() || count.is_null() {
+            return 1;
+        }
+        unsafe { (*out, *count) = (held.as_ptr(), held.len() as u32) };
+        OK
+    }
+    let methods = [
+        set_int as Method,
+        get_int as Method,
+        set_float as Method,
+        get_float as Method,
+        set_text as Method,
+        get_text as Method,
+        set_bytes as Method,
+        get_bytes as Method,
+    ];
+    Held::new(ATTRIBUTES, &methods, Attributes::default())
+}
+
+/// Who hears of knobs that the plug-in turns itself: nobody needs to.
+pub fn handler() -> Held<()> {
+    extern "C" fn one(_this: This, _param: u32) -> i32 {
+        OK
+    }
+    extern "C" fn turned(_this: This, _param: u32, _value: f64) -> i32 {
+        OK
+    }
+    extern "C" fn restart(_this: This, _flags: i32) -> i32 {
+        OK
+    }
+    Held::new(HANDLER, &[one as Method, turned as Method, one as Method, restart as Method], ())
 }

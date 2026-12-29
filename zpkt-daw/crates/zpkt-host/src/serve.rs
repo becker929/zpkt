@@ -30,6 +30,9 @@ pub fn serve(line: Line) -> ! {
     let line = Box::leak(Box::new(line)); // the copies of this process each let go of it
     let end = line.end();
     let said = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| served(line, end)));
+    if ENDED.load(Relaxed) {
+        go_home(); // it was told to: whatever went wrong since is no news
+    }
     let why = match said {
         Ok(Ok(()) | Err(Trouble::Ended)) => go_home(),
         Ok(Err(Trouble::Stuck(why) | Trouble::Failed(Error(why)))) => why,

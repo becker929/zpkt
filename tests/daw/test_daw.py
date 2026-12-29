@@ -1230,6 +1230,18 @@ def test_the_arrangement_is_edited_a_line_each(project: Project, tmp_path: Path)
     assert "au: clips" not in project.data["edits"] and len(edits.listed(project.track("au"))) == 2
     edits.keep(project, ["mi: notes 0 4 60@0+1 64@3+2v90", "mi: copy 2 4 to 8", "mi: cut 0 1"])
     assert expand_notes(project.track("mi")["clips"], 0.0, 12.0) == [[64, 3.0, 1.0, 90.0], [64, 9.0, 1.0, 90.0]]
+    other = {**midi, "name": "mi 2", "id": 92, "clips": []}
+    project.data["tracks"].append(other)
+    edits.keep(project, ["mi: copy 3 4 to 12 until 15.5", "mi: copy 8 16 to 8 on mi 2"])  # the last one is cut there
+    played = expand_notes(project.track("mi")["clips"], 11.0, 20.0)
+    assert played == [[64, 1.0, 1.0, 90.0], [64, 2.0, 1.0, 90.0], [64, 3.0, 1.0, 90.0], [64, 4.0, 0.5, 90.0]]
+    assert [n[1] for n in expand_notes(project.track("mi 2")["clips"], 0.0, 20.0)] == [9, 12, 13, 14, 15]
+    edits.keep(project, ["au: copy 16 18 to 0 until 16"])
+    assert [c["start"] for c in project.track("au")["clips"]] == [0, 2, 4, 6, 8, 10, 12, 14, 16]
+    for bad in ("mi: copy 0 4 to 8 on au", "mi: copy 0 4 to 8 on nobody", "mi: copy 0 4 to 8 until 8", "mi: copy 0 4 to 8 til 9",
+                "mi: copy 0 0.001 to 0 until 900", "mi: move 0 4 to 8 until 16"):  # fmt: skip
+        with pytest.raises(RuntimeError):
+            edits.change(project, bad)
     looped = {"kind": "audio", "warped": True, "loop": True, "rel": 1.0, "from_s": 0.0, "to_s": 4.0, "start": 0.0,
               "end": 16.0, "pitch": 0.0}  # fmt: skip
     assert edits.part(looped, 5.0, 9.0, 120.0)["rel"] == 2.0  # five beats on, in a loop of four that began at 1

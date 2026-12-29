@@ -8,6 +8,7 @@ pub mod commands;
 pub mod drumrack;
 pub mod edits;
 pub mod importer;
+pub mod knobs;
 pub mod lenient;
 pub mod logbook;
 pub mod native;

@@ -18,7 +18,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from zpkt.daw import chat_ears, chat_hears, chat_kinds, orders, planlog, say
+from zpkt.daw import chat_ears, chat_hears, chat_kinds, orders, planlog, say, say_several
 from zpkt.daw.model import Project, ProjectError
 
 Row = dict[str, Any]
@@ -119,16 +119,53 @@ SPAN = re.compile(r"\b(\d+)\s*(?:-|\u2013|to|through|until)\s*(\d+)\b")
 MOST_NAMES = 24
 
 
-def ears_of(message: str, song: Row) -> str:
+def ears_of(message: str, song: Row, more: Sequence[tuple[int, int]] = ()) -> str:
     """What is heard in the bars that the message names: a quick model overlooks it in a long list."""
     out = list[str]()
-    for a, b in SPAN.findall(message):
+    for a, b in [*SPAN.findall(message), *more]:
         first, last = int(a), int(b)
         if 1 <= first <= last <= song["bars"]:
             names = chat_ears.at(song, first, last)
-            more = f" and {len(names) - MOST_NAMES} more" if len(names) > MOST_NAMES else ""
-            out.append(f"Heard in bars {first} to {last}: {', '.join(names[:MOST_NAMES]) or 'nothing'}{more}.")
+            rest = f" and {len(names) - MOST_NAMES} more" if len(names) > MOST_NAMES else ""
+            out.append(f"Heard in bars {first} to {last}: {', '.join(names[:MOST_NAMES]) or 'nothing'}{rest}.")
     return "\n".join(dict.fromkeys(out))
+
+
+PART = (
+    r"pre-?chorus|chorus|verse|bridge|break(?:down)?|drop|build(?:-?up)?|hook|intro|outro|interlude|solo|groove|ending"
+)
+NTH = {"first": 1, "second": 2, "third": 3, "fourth": 4, "1st": 1, "2nd": 2, "3rd": 3, "4th": 4}
+_PART = rf"(?:(?P<nth>{'|'.join(NTH)})\s+)?(?P<part>{PART})(?:\s+(?P<n>\d)(?!\s*(?:-|–|to|db)))?"
+_BARS = r"(?P<a>\d+)\s*(?:-|–|to|through|until)\s*(?P<b>\d+)(?!\s*(?:\.\d|db|hz|k\b|%|ms|bpm))"
+NAMED = (  # "the drop is bars 33 to 64", "intro 1-16, second drop: 97-128", "bars 33 to 64 are the drop"
+    re.compile(
+        rf"\b{_PART}\s*(?:(?:is|are|=|:|,|\(|runs?|goes|lasts)\s*)?(?:(?:from|in|at|over)\s+)?bars?\s+{_BARS}", re.I
+    ),
+    re.compile(rf"\b{_PART}\s*(?:(?:is|=|:|\()\s*)?{_BARS}", re.I),
+    re.compile(rf"\bbars?\s+{_BARS}\s*(?:is|are|=|:|\()\s*(?:the\s+|my\s+)?{_PART}\b", re.I),
+)
+
+
+def parts_named(text: str, bars: int) -> dict[str, tuple[int, int]]:
+    """The parts of the song whose bars this message tells: {"drop 2": (97, 128)}."""
+    out = dict[str, tuple[int, int]]()
+    for rule in NAMED:
+        for m in rule.finditer(text):
+            first, last, n = int(m["a"]), int(m["b"]), m["n"] or NTH.get((m["nth"] or "").lower())
+            if 1 <= first < last <= bars:
+                out.setdefault(f"{m['part'].lower()}{f' {n}' if n else ''}", (first, last))
+    return out
+
+
+def places_of(message: str, song: Row) -> list[tuple[str, tuple[int, int]]]:
+    """The parts of the song that this message is about, each with the bars that the person gave for it some time ago."""
+    from zpkt.daw import chat_checks
+
+    held = {name: (a, b) for name, (a, b) in (song.get("sections") or {}).items()}
+    if not held or parts_named(message, song["bars"]):
+        return []
+    meant = say_several.Message(chat_checks.song_of(song), message).sections
+    return [(name, span) for name, span in held.items() if span in meant]
 
 
 def question(message: str, before: Sequence[Row], song: Row | None = None) -> list[tuple[str, str]]:
@@ -139,7 +176,9 @@ def question(message: str, before: Sequence[Row], song: Row | None = None) -> li
             ("user", row["message"]),
             ("assistant", _came_of(row)),
         ]
-    ears = ears_of(message, song) if song else ""
+    places = places_of(message, song) if song else []
+    heard = ears_of(message, song, [span for _name, span in places]) if song else ""
+    ears = "\n".join([*(f"The {name} is bars {a} to {b}." for name, (a, b) in places), *([heard] if heard else [])])
     return [*out, ("user", f"{message}\n({ears})" if ears else message)]
 
 

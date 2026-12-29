@@ -14,7 +14,7 @@ use std::process::exit;
 
 fn main() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    if let Some(how @ ("--seat" | "--chain")) = args.first().and_then(|first| first.to_str()) {
+    if let Some(how @ ("--seat" | "--chain" | "--knobs")) = args.first().and_then(|first| first.to_str()) {
         // This program was started for a plug-in, by itself.
         if let Err(why) = zpkt_host::serve(how, &zpkt_render::rack::open) {
             eprintln!("{why}");

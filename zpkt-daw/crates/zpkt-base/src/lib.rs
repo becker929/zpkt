@@ -9,6 +9,8 @@ mod packed;
 pub mod plan;
 pub mod project;
 pub mod rig;
+pub mod scale;
+pub mod shown;
 
 pub use json::{Value, fingerprint, sha};
 pub use project::Project;

@@ -1,5 +1,5 @@
 {
- "help": "usage: zpkt daw [-h]\n                {new,import,list,plan,render,set,save,versions,open,compare,export,say,hear,chat,export-set,check,trust,round,queue,lab,keep,speed,renders,clean,fast,status} ...\n\nA DAW of our own, without a window.\n\npositional arguments:\n  {new,import,list,plan,render,set,save,versions,open,compare,export,say,hear,chat,export-set,check,trust,round,queue,lab,keep,speed,renders,clean,fast,status}\n    new                 a song that starts from nothing, with no Live set\n                        behind it\n    import              make a project from a Live set\n    list                the projects on this rig\n    plan                what the renderer does itself in this project and what\n                        it still asks of Live\n    render              render tracks of the project to 32-bit float WAV files\n    set                 edit the project: a fader, a balance, a send, a\n                        switch, the clips (see edits.py)\n    save                keep the song as it is as a version: its settings, and\n                        no sound\n    versions            the versions of a song, the oldest first\n    open                put a version into the song; what was there is saved\n                        first, if it wasn't yet\n    compare             render two versions, and say which edits only one of\n                        them has\n    export              render the whole song into a file that stays until you\n                        delete it\n    say                 an edit in plain words, rendered and not kept (see\n                        say.py)\n    hear                answer a question about the sound by measuring it, on\n                        this machine and with no model\n    chat                say what to change in your own words: it is changed,\n                        and plays (see chat.py)\n    export-set          write the project back into a Live set: a new file, a\n                        copy of the set it came from\n    check               compare our sound with Live's and keep the verdicts\n    trust               which plug-ins the renderer hosts itself\n    round               a listening round of versions zpkt daw rendered, on\n                        the app's /rounds/ page\n    queue               the one line for Live: add a lab job, wait for it, or\n                        be the worker\n    lab                 ask Live how its devices sound: a track a case,\n                        against the renderer's own version\n    keep                stay between renders with the plug-ins open, so an\n                        edit costs what it changes\n    speed               how many times faster than real time each hosted plug-\n                        in renders here\n    renders             the renders of a song that are on the disk, and which\n                        of them can go\n    clean               delete what runs left behind: old trip folders, old\n                        references, old cache\n    fast                keep every project's cache and trip files on a fast\n                        disk (or say where they are)\n    status              what is running, done and failed\n\noptions:\n  -h, --help            show this help message and exit\n",
+ "help": "usage: zpkt daw [-h]\n                {new,import,list,plan,render,set,knobs,save,versions,open,compare,export,say,hear,chat,export-set,check,trust,round,queue,lab,keep,speed,renders,clean,fast,status} ...\n\nA DAW of our own, without a window.\n\npositional arguments:\n  {new,import,list,plan,render,set,knobs,save,versions,open,compare,export,say,hear,chat,export-set,check,trust,round,queue,lab,keep,speed,renders,clean,fast,status}\n    new                 a song that starts from nothing, with no Live set\n                        behind it\n    import              make a project from a Live set\n    list                the projects on this rig\n    plan                what the renderer does itself in this project and what\n                        it still asks of Live\n    render              render tracks of the project to 32-bit float WAV files\n    set                 edit the project: a fader, a balance, a send, a\n                        switch, the clips (see edits.py)\n    knobs               what the knobs of a song's plug-ins are called, and\n                        what they show\n    save                keep the song as it is as a version: its settings, and\n                        no sound\n    versions            the versions of a song, the oldest first\n    open                put a version into the song; what was there is saved\n                        first, if it wasn't yet\n    compare             render two versions, and say which edits only one of\n                        them has\n    export              render the whole song into a file that stays until you\n                        delete it\n    say                 an edit in plain words, rendered and not kept (see\n                        say.py)\n    hear                answer a question about the sound by measuring it, on\n                        this machine and with no model\n    chat                say what to change in your own words: it is changed,\n                        and plays (see chat.py)\n    export-set          write the project back into a Live set: a new file, a\n                        copy of the set it came from\n    check               compare our sound with Live's and keep the verdicts\n    trust               which plug-ins the renderer hosts itself\n    round               a listening round of versions zpkt daw rendered, on\n                        the app's /rounds/ page\n    queue               the one line for Live: add a lab job, wait for it, or\n                        be the worker\n    lab                 ask Live how its devices sound: a track a case,\n                        against the renderer's own version\n    keep                stay between renders with the plug-ins open, so an\n                        edit costs what it changes\n    speed               how many times faster than real time each hosted plug-\n                        in renders here\n    renders             the renders of a song that are on the disk, and which\n                        of them can go\n    clean               delete what runs left behind: old trip folders, old\n                        references, old cache\n    fast                keep every project's cache and trip files on a fast\n                        disk (or say where they are)\n    status              what is running, done and failed\n\noptions:\n  -h, --help            show this help message and exit\n",
  "commands": [
   {
    "name": "new",
@@ -388,6 +388,51 @@
      "does": "append",
      "flags": [
       "--prompt"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "knobs",
+   "help": "usage: zpkt daw knobs [-h] [--find WORDS] [--sure] [--json] [project] [of]\n\npositional arguments:\n  project       a project (default: how many knobs each plug-in of every\n                project has)\n  of            a track, or one plug-in on it: \"Kick bus/Decapitator\"\n\noptions:\n  -h, --help    show this help message and exit\n  --find WORDS  only knobs with these words in their names\n  --sure        without a project: also try whether each value is hit\n  --json        print them as JSON\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "of",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "find",
+     "does": "store",
+     "flags": [
+      "--find"
+     ]
+    },
+    {
+     "name": "sure",
+     "does": "yes",
+     "flags": [
+      "--sure"
+     ]
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
      ]
     }
    ]

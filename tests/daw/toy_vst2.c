@@ -12,6 +12,7 @@
    voice's tone hangs on how many notes that voice has played before. */
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -73,11 +74,16 @@ static float voices(Toy *toy) {
   return (float)sum;
 }
 
+static const char *NAMES[] = {"Feedback", "Motion", "Delay", "Alone", "Sleeps", "Secret", "Crumbs"};
 static intptr_t dispatch(AEffect *fx, int32_t op, int32_t i, intptr_t v, void *p, float f) {
   Toy *toy = fx->object;
-  (void)i, (void)p, (void)f;
+  (void)f;
   if (op == 12 && v) memset(toy->line, 0, sizeof toy->line), toy->at = toy->ran = toy->silent = 0, toy->sum = 0;
   if (op == 25) play(toy, p);
+  if (op == 8) strcpy(p, NAMES[i]);
+  if (op == 6) strcpy(p, i == 2 ? "smp" : i < 2 ? "%" : "");
+  if (op == 7 && i == 2) sprintf(p, "%ld", 1 + (long)(toy->values[2] * (SIZE - 1)));
+  if (op == 7 && i != 2) i < 2 ? sprintf(p, "%.1f", 100 * toy->values[i]) : sprintf(p, toy->values[i] > 0.5f ? "On" : "Off");
   if (op == 1) free(toy), free(fx);
   return 0;
 }
