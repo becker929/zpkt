@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw.asked import MOST, clean, of_app, of_claude, of_gemini, typed, when
+from zpkt.daw.asked import MOST, asks_for_sound, clean, of_app, of_claude, of_gemini, typed, when
 
 Record = dict[str, Any]
 
@@ -187,35 +187,6 @@ KNOWN = {"zpkt", "hands", "ears", "python", "python3", "uv", "node", "npx", "mak
          "ffmpeg", "sox", "open", "osascript", "tailscale", "pytest", "ruff", "pip", "npm", "gh", "launchctl"}  # fmt: skip
 LOOKS = {"cd", "ls", "cat", "echo", "head", "tail", "grep", "rg", "sed", "wc", "sleep", "find", "git", "export", "done",
          "for", "do", "if", "then", "fi", "true", "jq", "sort", "mkdir", "pwd", "which", "test"}  # fmt: skip
-
-
-# ---- a person's words ------------------------------------------------------------------------------------------------
-
-THING = re.compile(
-    r"\b(?:kicks?|(?:hi-?)?hats?|claps?|snares?|rides?|crash(?:es)?|cymbals?|perc\w*|toms?|rumble|bass(?:line)?|sub|leads?"
-    r"|pads?|synths?|arps?|acid|vocals?|vox|voice|chops?|risers?|stabs?|drums?|melody|chords?|mix|master|reverb|delay"
-    r"|echo|eq|compress\w*|saturat\w*|distort\w*|sidechain\w*|volume|faders?|db|hz|khz|groove|swing|filter|cutoff"
-    r"|transients?|low end|high end|highs|mids|lows|breakdown|intro|outro|stereo|bars?|drop)\b", re.I,
-)  # fmt: skip
-CHANGE = re.compile(
-    r"\b(?:lower|raise|drop|cut|boost|loud(?:er)?|quiet(?:er)?|soft(?:er)?|mute|unmute|solo|add|remove|take|bring|push"
-    r"|pull|pan|send|high-?pass|low-?pass|fade|automate|copy|move|repeat|duplicate|shorten|tighten|warmer|bright(?:er)?"
-    r"|dark(?:er)?|punch(?:y|ier)|clean(?:er)?|wet(?:ter)?|dr(?:y|ier)|harsh|muddy|thin|more|less|too|turn|swap|replace"
-    r"|change|make|give|put|start|stop|extend|widen|wider|narrow(?:er)?|louder|heavier|tame|duck)\b", re.I,
-)  # fmt: skip
-CODE = re.compile(
-    r"\b(?:prs?|pull requests?|commits?|branch(?:es)?|merge\w*|refactor\w*|tests?|ci|lint\w*|repo\w*|functions?|modules?"
-    r"|readme|docs?|apis?|bugs?|endpoints?|css|html|buttons?|pages?|servers?|scripts?|install\w*|codebase|deploy\w*"
-    r"|python|json|ui|ux|screens?|agents?|claude|gemini|sessions?|plugins? host\w*|training|datasets?|models?)\b"
-    r"|\.(?:py|js|ts|md|toml|json)\b|```", re.I,
-)  # fmt: skip
-
-
-def asks_for_sound(text: str) -> bool:
-    """A rule of thumb: a part of a song and a change are named, and nothing of the work on code is."""
-    if not (THING.search(text) and CHANGE.search(text)) or len(text) > 1200:
-        return False
-    return not CODE.search(text) or bool(re.search(r"\d\s*(?:db|hz|khz|bpm)\b", text, re.I) and len(text) < 300)
 
 
 # ---- the places ------------------------------------------------------------------------------------------------------

@@ -178,7 +178,7 @@ def test_a_plan_a_change_a_pick_and_a_verdict(song: Project) -> None:
         {"do": "number", "step": "s1", "edit": 0, "field": "by", "to": -3}, {"do": "move", "step": "s3", "at": 0},
         {"do": "remove", "step": "s2"}, {"do": "add", "step": {"text": "Mute the Clap"}, "at": 9}, {"do": "off", "step": "s1"},
     ])  # fmt: skip
-    assert [s["text"] for s in now] == ["Raise the Kick by 1 dB", "Lower the Hats by 2 dB", "Mute the Clap"]
+    assert [s["text"] for s in now] == ["Raise the Kick by 1 dB", "Lower the Hats by 3 dB", "Mute the Clap"]
     assert now[1]["edits"][0]["by"] == -3 and now[1]["off"]
     again = planlog.change(ident, [{"do": "on", "step": "s1"}, {"do": "word", "step": "s1", "to": "Mute the Hats"}])
     assert "off" not in again[1] and again[1]["edits"] == []
@@ -269,3 +269,25 @@ def test_the_log_is_parted_by_song(song: Project) -> None:
     assert planlog.to_learn_from() == [] and len(planlog.to_test_with()) == 1
     told = planlog.shape()
     assert told["to test with"] == 1 and "hats" not in str(told)
+
+
+def test_a_message_that_led_to_no_edit_is_kept_when_it_is_about_music(song: Project) -> None:
+    says("hats down", "m1", 1)
+    run("set", "asks", "Hats.volume=-9dB", "--prompt", "lower the hats by 3 dB")
+    says("merge the pull request please", "m2", 2)
+    says("write me a new bassline for the drop", "m3", 3)
+    says("can you play it from bar 9", "m4", 4)
+    says("clap down", "m5", 5)
+    run("set", "asks", "Clap.volume=-9dB", "--prompt", "lower the clap by 3 dB")
+    rows = {r["words"]: r for r in planlog.records()}
+    assert set(rows) == {"hats down", "write me a new bassline for the drop", "can you play it from bar 9", "clap down"}
+    asked_for = rows["write me a new bassline for the drop"]
+    assert asked_for["led_to"] == "no edit" and asked_for["asks_for_sound"] and asked_for["project"] == "asks"
+    assert "why there was no edit" in asked_for["unknown"] and asked_for["next_words"] == "can you play it from bar 9"
+    assert not rows["can you play it from bar 9"]["asks_for_sound"] and rows["clap down"]["led_to"] == "edits"
+    locked.home().joinpath("locked.json").write_text(json.dumps({"songs": {locked.key("asks"): False}}))
+    assert len(planlog.to_learn_from()) == 2  # nobody said yet what the others ask for
+    planlog.verdict(asked_for["id"], "not possible yet", "person", "a tap on the page")
+    assert len(planlog.to_learn_from()) == 3
+    assert planlog.look_up() == 0  # nothing is found twice
+    assert planlog.shape()["messages that led to no edit"] == 2

@@ -1,0 +1,23 @@
+/* The look of the pages where a person judges plans: /daw/plans and /daw/sheet. */
+:root { color-scheme: dark; --bg:#101214; --card:#191c20; --raised:#22262c; --line:#2a2f36; --ink:#e6e8eb; --dim:#a0a8b3;
+        --ok:#58c08a; --bad:#ec7a71; --live:#6ea8e8; --warn:#e0b25a; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 -apple-system, system-ui, sans-serif; }
+main { max-width:560px; margin:0 auto; padding:8px 14px 150px; }
+button, textarea, a { font:inherit; color:var(--ink); }
+button { min-height:48px; min-width:48px; border-radius:12px; border:1px solid var(--line); background:var(--card); padding:8px 14px; }
+button { touch-action:manipulation; } button:disabled { opacity:.4; } :focus-visible { outline:2px solid var(--live); outline-offset:2px; }
+nav { display:flex; gap:4px; } nav a { flex:1; text-align:center; padding:12px 4px; min-height:48px; color:var(--dim); text-decoration:none; border-bottom:2px solid var(--line); } nav a[aria-current] { color:var(--ink); border-color:var(--live); font-weight:600; }
+header { display:flex; align-items:center; gap:8px; min-height:56px; } #left { flex:1; color:var(--dim); font-size:14px; }
+#note { color:var(--dim); font-size:13px; margin:0 0 10px; }
+h2 { font-size:14px; font-weight:600; color:var(--dim); margin:18px 2px 8px; }
+#message { font-size:21px; line-height:1.3; font-weight:600; overflow-wrap:anywhere; margin:0; padding:12px 14px; border-left:4px solid var(--live); background:var(--card); border-radius:4px 14px 14px 4px; }
+ol { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.card { display:block; width:100%; text-align:left; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; }
+textarea { width:100%; font-size:16px; background:#0b0d0f; border:1px solid var(--line); border-radius:12px; padding:10px; margin:6px 0 0; display:block; }
+#said { color:var(--bad); min-height:20px; font-size:14px; margin:8px 2px; }
+#do { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border-top:1px solid var(--line); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
+#do > div { max-width:560px; margin:0 auto; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.main { grid-column:1 / -1; background:var(--ok); border-color:var(--ok); color:#08130d; font-weight:700; min-height:52px; }
+#none { padding:40px 6px; text-align:center; } #none h1 { font-size:20px; margin:0 0 8px; } #none p { color:var(--dim); margin:0 0 16px; }
+[hidden] { display:none !important; }

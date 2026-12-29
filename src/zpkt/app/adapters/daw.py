@@ -12,9 +12,15 @@ from any process and send no Command.
     /daw/examples/answer      POST {id, answer: "approved" or "no edit", edits, written}
     /daw/examples/undo        POST: the last answer is taken back
 
+    /daw/plans                the page where a person judges a plan of steps (zpkt.daw.plans), with invented messages so far
+    /daw/plans/next.json      the next plan, with the edits of each step; ?skip=ID,ID: not one of these
+    /daw/plans/step           POST {text, edits}: a step in new words, or with a changed number
+    /daw/plans/answer         POST {id, answer: "keep", "neither" or "no edit", steps, words, heard}
+    /daw/plans/undo, /again   POST: the last answer is taken back; the try-out starts over
+    /daw/plans/judge.css, /hear.js    the look of both pages, and the sound of versions side by side
     /daw/sheet                the page of a blind test: plans side by side, and a person taps the good ones (zpkt.daw.sheet)
     /daw/sheet/next.json      the next message with its plans. Whose they are is not in it
-    /daw/sheet/answer         POST {id, good: [0, 2]}: the plans that are good, by their places
+    /daw/sheet/answer         POST {id, good: [0, 2], words}: the plans that are good, by their places
     /daw/sheet/undo           POST: the last answer is taken back
 
 An example has a person's own words in it, so nobody else's request gets one. An answer has to come from the page itself:
@@ -230,6 +236,48 @@ class ExamplesMount:
         return {"example": examples.shown(item) if item else None, "waiting": len(waiting), "far": examples.progress()}
 
 
+JUDGE = {"/judge.css": "text/css; charset=utf-8", "/hear.js": "text/javascript; charset=utf-8"}
+
+
+class PlansMount:
+    def handle(self, request: Request) -> MountReply:
+        from zpkt.daw import plans
+        from zpkt.daw.model import ProjectError
+
+        door, rest = request.connection, request.rest.rstrip("/")
+        if request.method in ("GET", "HEAD"):
+            static = resources.files("zpkt.daw").joinpath("static")
+            if rest == "":
+                return MountReply(200, static.joinpath("plans.html").read_bytes(), "text/html; charset=utf-8")
+            if rest in JUDGE:
+                return MountReply(200, static.joinpath(rest[1:]).read_bytes(), JUDGE[rest])
+            if rest != "/next.json":
+                return MountReply(404, b"not found", "text/plain")
+            if not door.yours():
+                return _json({"error": "Open the page of plans in the app, or reload it"}, 401)
+            return _json(plans.state(request.query.get("skip", "").split(",")))
+        if request.method != "POST" or rest not in ("/step", "/answer", "/undo", "/again"):
+            return MountReply(404, b"not found", "text/plain")
+        if not door.person():
+            return _json({"error": "Only a tap on this page counts here. Reload it and try again"}, 401)
+        try:
+            asked = json.loads(request.read_body(50_000) or b"{}")
+            if rest == "/step":
+                return _json({"step": plans.step(str(asked.get("text") or ""), asked.get("edits"))})
+            if rest == "/undo":
+                return _json(plans.state(back=plans.undo()))
+            if rest == "/again":
+                plans.again()
+                return _json(plans.state())
+            words = str(asked.get("words") or "")
+            plans.decide(str(asked["id"]), str(asked["answer"]), asked.get("steps"), words, asked.get("heard"))
+            return _json(plans.state([str(x) for x in asked.get("skip") or []]))
+        except ProjectError as why:
+            return _json({"error": str(why)}, 409)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return _json({"error": "This is no answer to a plan"}, 400)
+
+
 class SheetMount:
     def handle(self, request: Request) -> MountReply:
         from zpkt.daw import sheet
@@ -254,7 +302,7 @@ class SheetMount:
             if rest == "/undo":
                 sheet.undo()
             else:
-                sheet.answer(str(asked["id"]), list(asked["good"]))
+                sheet.answer(str(asked["id"]), list(asked["good"]), str(asked.get("words") or ""))
             return _json(sheet.state())
         except ProjectError as why:
             return _json({"error": str(why)}, 409)
@@ -272,8 +320,10 @@ class DawAdapter:
         self.context.desk.mounts.add(PREFIX, DawMount())
         self.context.desk.mounts.add(f"{PREFIX}/examples", ExamplesMount())
         self.context.desk.mounts.add(f"{PREFIX}/sheet", SheetMount())
+        self.context.desk.mounts.add(f"{PREFIX}/plans", PlansMount())
 
     def stop(self) -> None:
+        self.context.desk.mounts.remove(f"{PREFIX}/plans")
         self.context.desk.mounts.remove(f"{PREFIX}/sheet")
         self.context.desk.mounts.remove(f"{PREFIX}/examples")
         self.context.desk.mounts.remove(PREFIX)
