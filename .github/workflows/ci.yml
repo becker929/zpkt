@@ -141,6 +141,7 @@ jobs:
             tests: >-
               tests/daw/test_quick_door.py tests/daw/test_dsp.py tests/daw/test_native.py tests/daw/test_automation.py
               tests/daw/test_drumrack.py tests/daw/test_kept.py tests/daw/test_rust_*.py
+              tests/app/test_daw_commands.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
