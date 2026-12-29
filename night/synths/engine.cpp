@@ -1,0 +1,6 @@
+#include "JuceHeader.h"
+#include "chorus_module.h"
+#include "src/unity_build/synthesis.cpp"
+#include "src/common/synth_parameters.cpp"
+#include "src/common/synth_types.cpp"
+#include "src/common/line_generator.cpp"
