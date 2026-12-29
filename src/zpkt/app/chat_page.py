@@ -6,6 +6,9 @@
     /daw/chat/say             POST {song, text}: {job}. The work goes on when the page is closed
     /daw/chat/keep            POST {song, id, name, heard}: {job}. Another version of a message goes into the song
     /daw/chat/why             POST {song, id, why}: a word on a pick
+    /daw/chat/versions        ?song=: the saved versions of a song, the newest first (zpkt.daw.versions)
+    /daw/chat/save            POST {song, name}: the song as it is, as a version. The name may be empty
+    /daw/chat/put-back        POST {song, n}: a version into the song. What was there is saved first
     /daw/chat/news            ?job=N&from=K: what is new. It waits up to WAIT_S for something
     /daw/chat/now             ?song=: the whole song as it is, once it is rendered
     /daw/chat/sound/T.flac    a sound of an answer; ?bars=1-32 cuts these bars out of a whole song
@@ -27,6 +30,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -235,6 +239,19 @@ class ChatPage:
 
         return self._start(song, "", work)
 
+    def versions(self, song: str) -> Row:
+        return {"versions": self.talk(song).saved()[::-1]}
+
+    def put_back(self, song: str, n: int) -> Row:
+        """Opens a version. The messages of before were about another state of the song, so a new conversation begins."""
+        talk = self.talk(song)
+        done = talk.open(n)
+        talk.new()
+        return {
+            **done,
+            "notes": [re.sub(r"^/.*/", "", note) for note in done["notes"]],
+        }  # a file's name, and not where it is
+
     def why(self, song: str, ident: int, words: str) -> None:
         self.note(type="why", song=self.talk(song).book.id, turn=ident, why=words[:2000])
 
@@ -302,7 +319,7 @@ class ChatMount:
                 if not door.yours():
                     return _json({"error": "Open the chat in the app, or reload it"}, 401)
                 return self._get(rest, request.query)
-            if request.method != "POST" or rest not in ("/open", "/say", "/keep", "/why"):
+            if request.method != "POST" or rest not in ("/open", "/say", "/keep", "/why", "/save", "/put-back"):
                 return MountReply(404, b"not found", "text/plain")
             if not door.person():
                 return _json({"error": "Only this page can do that. Reload it and try again"}, 401)
@@ -317,6 +334,8 @@ class ChatMount:
             return _json(self.page.songs())
         if rest == "/news":
             return _json(self.page.news(int(query["job"]), max(0, int(query.get("from", "0")))))
+        if rest == "/versions":
+            return _json(self.page.versions(query["song"]))
         if rest == "/now":
             return _json(self.page.now(query["song"]))
         if rest.startswith("/sound/") and rest.endswith(".flac"):
@@ -337,6 +356,10 @@ class ChatMount:
             return _json(self.page.open(song))
         if rest == "/say":
             return _json({"job": self.page.say(song, str(asked["text"])[:4000])})
+        if rest == "/save":
+            return _json(self.page.talk(song).save(str(asked.get("name") or "")))
+        if rest == "/put-back":
+            return _json(self.page.put_back(song, int(asked["n"])))
         if rest == "/keep":
             heard = [str(x)[:10] for x in list(asked.get("heard") or [])[:10]]
             return _json({"job": self.page.keep(song, int(asked["id"]), str(asked["name"])[:10], heard)})

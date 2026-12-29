@@ -204,7 +204,7 @@
 
   Player.changed = () => S.open && draw(S.open);
   addEventListener("keydown", e => {   // with nothing typed: space plays, the arrows switch
-    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input,select") || (e.target.closest("button") && e.key === " ") || $("in").value) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || $("versions").open || e.target.closest("input,select") || (e.target.closest("button") && e.key === " ") || $("in").value) return;
     const t = S.open; if (!t || !t.live) return;
     if (e.key === " ") { e.preventDefault(); toggle(); }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -222,6 +222,33 @@
     const h = visualViewport.height, up = innerHeight - h > 120;
     $("app").style.height = up ? h + "px" : ""; document.documentElement.classList.toggle("short", up); if (up) scrollTo(0, 0); down();
   });
+
+  // ---- versions: the song as it was at some moments. Opening one saves what is there first.
+  const called = v => v.name || `Version ${v.n}`;
+  const when = s => new Date(s * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const tells = text => { $("vsays").textContent = text; };
+  function still(on) { $("versions").querySelectorAll("#vsave button, #vlist button").forEach(b => { b.disabled = on; }); }
+  async function shelf() {
+    const all = await ChatApi.versions(S.song.name);
+    $("vlist").replaceChildren(...all.map(v => make("li", {}, make("div", {}, make("b", { textContent: called(v) }), make("small", { textContent: `${when(v.saved)}, ${v.edits} edit${v.edits === 1 ? "" : "s"}` })),
+      v.now ? make("small", { textContent: "In the song now" }) : button("Open", () => put(v), { ariaLabel: `Open ${called(v)}` }))));
+    if (!all.length) tells("None yet. A version keeps the song's settings, so it is small.");
+  }
+  async function sheet(work) {   // one thing at a time, and what goes wrong is said here
+    still(true); try { await work(); } catch (e) { tells(e.message); } still(false);
+  }
+  const put = v => sheet(async () => {
+    tells(`Opening ${called(v)}`); const got = await ChatApi.putBack(S.song.name, v.n);
+    $("versions").close(); await begin(S.song.name);
+    say([`Opened ${called(v)}.`, got.saved && `The song from before is saved as "${called(got.saved)}".`, ...got.notes.map(n => `${n}.`)].filter(Boolean).join(" "));
+  });
+  $("shelf").onclick = () => { if (!S.song) return; tells(""); $("vlist").replaceChildren(); $("versions").showModal(); $("versions").focus(); sheet(async () => { await shelf(); if (S.busy) tells("A message is worked on. Saving and opening wait for it."); }); };
+  $("vsave").onsubmit = e => { e.preventDefault(); sheet(async () => {
+    const got = await ChatApi.save(S.song.name, $("vname").value.trim()); $("vname").value = ""; await shelf();
+    tells(got.new ? `Saved: ${called(got)}` : `Saved already: ${called(got)}`);
+  }); };
+  $("vclose").onclick = () => $("versions").close();
+  $("versions").onclick = e => { if (e.target === $("versions")) $("versions").close(); };   // a tap beside it
 
   // ---- a song
   async function begin(name) {

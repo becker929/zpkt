@@ -89,9 +89,9 @@ def heard(app: Any, mark: str, more: str = "") -> tuple[np.ndarray, int]:
 def test_nobody_but_the_page_can_send_a_message(app: Any) -> None:
     page = page_of(app)
     cookie = {"Cookie": page["Cookie"]}
-    for path in ("/songs.json", "/news?job=1", "/now?song=x", "/sound/abc.flac"):
+    for path in ("/songs.json", "/news?job=1", "/now?song=x", "/versions?song=x", "/sound/abc.flac"):
         assert raw(app, "GET", PAGE + path, {})[0] == 401
-    for path in ("/open", "/say", "/keep", "/why"):
+    for path in ("/open", "/say", "/keep", "/why", "/save", "/put-back"):
         for nobody in ({}, cookie, {**page, "Authorization": "Bearer x"}):
             assert raw(app, "POST", PAGE + path, nobody, {"song": SONG, "text": "a"})[0] == 401
     assert ask(app, "/say", {"song": SONG, "text": " "}, 409)["error"] == "say what to change"
@@ -157,6 +157,23 @@ def test_a_vague_one_has_versions_and_the_pick_is_noted_on_this_machine_only(app
     assert stat.S_IMODE(file.stat().st_mode) == 0o600
 
 
+def test_a_version_is_saved_and_opened_and_nothing_is_lost(app: Any) -> None:
+    assert ask(app, f"/versions?song={SONG.replace(' ', '%20')}") == {"versions": []}
+    first = ask(app, "/save", {"song": SONG, "name": "as it began"})
+    assert (first["n"], first["new"]) == (1, True) and ask(app, "/save", {"song": SONG})["new"] is False
+    follow(app, ask(app, "/say", {"song": SONG, "text": "hats 6 dB down in bars 17 to 20"})["job"])
+    (runs.find(SONG).dir.parent / "private folder" / "Pad.wav").touch()
+    got = ask(app, "/put-back", {"song": SONG, "n": 1})
+    assert got["opened"]["name"] == "as it began" and got["saved"]["n"] == 2
+    assert got["notes"] == ["Pad.wav was changed since"]  # a file's name, and not where it is
+    assert not runs.find(SONG).data.get("edits") and ask(app, "/open", {"song": SONG})["takes"] == []
+    kept = ask(app, f"/versions?song={SONG.replace(' ', '%20')}")["versions"]
+    assert [(v["n"], v["now"]) for v in kept] == [(2, False), (1, True)]
+    ask(app, "/put-back", {"song": SONG, "n": 2})
+    assert len(runs.find(SONG).data["edits"]) > 0
+    assert "no version 9" in ask(app, "/put-back", {"song": SONG, "n": 9}, 409)["error"]
+
+
 def test_what_changes_nothing_says_why(app: Any) -> None:
     said = follow(app, ask(app, "/say", {"song": SONG, "text": "how loud is the kick?"})["job"])[-1]["take"]
     assert said["said"] == "The kick is at -4 dB." and said["keys"] == []
@@ -206,7 +223,41 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg.get_by_role("button", name="Save").click()
     pg.get_by_text("“it hits”").wait_for()
 
+    pg.set_viewport_size({"width": viewport["width"], "height": 380})  # the keyboard is up: the versions still fit
+    pg.locator(".take .far").wait_for(state="hidden")
+    pg.set_viewport_size(viewport)
+
     pg.reload()  # what was said is still there
     pg.locator(".key[data-key=A]:enabled").wait_for()
     assert pg.locator(".said").all_inner_texts() == ["hats 6 dB down in bars 17 to 20", "make bars 9 to 12 bigger"]
+    assert wrong == []
+
+
+def test_a_version_is_saved_and_opened_on_a_phone(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    wrong = list[str]()
+    pg.on("pageerror", lambda e: wrong.append(str(e)))
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    shelf = pg.get_by_role("button", name="Versions")
+    shelf.click()
+    pg.get_by_text("None yet.").wait_for()
+    pg.get_by_label("Name of the version").fill("as it began")
+    pg.get_by_role("button", name="Save").click()
+    pg.get_by_text("Saved: as it began").wait_for()
+    pg.get_by_text("In the song now").wait_for()
+    small = "all => all.filter(b => b.offsetHeight < 44 || b.offsetWidth < 44).map(b => b.outerHTML)"
+    assert pg.locator("#versions button").evaluate_all(small) == []
+    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    pg.get_by_role("button", name="Close").click()
+
+    box = pg.get_by_label("What should change?")
+    box.fill("hats 6 dB down in bars 17 to 20")
+    box.press("Enter")
+    pg.locator(".key[data-key=before]:enabled").wait_for()
+    shelf.click()
+    pg.get_by_role("button", name="Open as it began").click()
+    pg.get_by_text('The song from before is saved as "before opening 1".').wait_for()
+    pg.locator(".play:enabled").wait_for()
+    assert pg.locator(".said").count() == 0 and not runs.find(SONG).data.get("edits")
     assert wrong == []

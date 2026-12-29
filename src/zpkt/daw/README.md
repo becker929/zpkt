@@ -523,6 +523,7 @@ switch.
 - Before and After are named, because you asked for the edit. What A, B and C do shows only after your pick.
 - A, B and C play equally loud, since the louder one always seems better.
 - Only a tap on the page sends a message. No token does, so no agent can.
+- **Versions** at the top saves the song and opens an earlier version. What was there is saved first.
 - Your picks and why are in `<data_dir>/daw/chat/picks.jsonl`, for you alone. Nothing learns from them yet.
 
 ### Post hoc model adapters (`adapters.py`)
