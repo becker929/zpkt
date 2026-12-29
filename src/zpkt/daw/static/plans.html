@@ -9,7 +9,7 @@
   .face { display:grid; grid-template-columns:22px 1fr 24px; gap:8px; width:100%; text-align:left; border:0; background:none; padding:12px 12px 8px; min-height:52px; }
   .n { color:var(--dim); font-weight:700; } .text { font-weight:600; overflow-wrap:anywhere; } .who { display:block; font-size:14px; margin-top:2px; color:var(--warn); } .who.agent { color:var(--live); } .pen { color:var(--dim); text-align:right; }
   .tap { display:grid; grid-template-columns:48px 1fr 48px; align-items:center; text-align:center; gap:6px; padding:0 12px 10px; } .tap button { background:var(--raised); padding:0; font-size:22px; } .tap b { font-size:17px; } .guess { margin:0 12px 10px; width:calc(100% - 24px); background:var(--raised); }
-  .step.on { border-color:var(--live); padding-bottom:10px; } .step.on label { color:var(--dim); font-size:14px; padding:0 12px; } .step.on textarea { width:calc(100% - 24px); margin:6px 12px 10px; }
+  .step.on { border-color:var(--live); padding:10px 0; } .step.on label { color:var(--dim); font-size:14px; padding:0 12px; } .step.on textarea { width:calc(100% - 24px); margin:6px 12px 10px; }
   .tools { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; padding:0 12px; } .tools button { background:var(--raised); padding:8px 4px; font-size:14px; } .tools .go { grid-column:1 / -1; color:#08130d; background:var(--live); border-color:var(--live); font-weight:600; font-size:16px; }
   .empty { color:var(--dim); padding:14px; border:1px dashed var(--line); border-radius:14px; } #add { width:100%; margin-top:8px; border-style:dashed; background:none; }
   #agent li { padding:2px 0; font-size:15px; } #agent ol { gap:0; } #use { width:100%; margin-top:10px; background:var(--raised); }
@@ -23,10 +23,10 @@
   <section id="one" hidden>
     <h2>Someone asked</h2>
     <p id="message"></p>
+    <div id="hear"><h2>Listen: each one is equally loud</h2><div id="versions"><button type="button" id="play" aria-label="Play">▶</button><button type="button" data-v="before">Before</button><button type="button" data-v="plan">With plan</button><button type="button" data-v="agent">Agent's</button></div><p id="where"></p></div>
     <h2 id="lead"></h2>
     <ol id="steps"></ol>
     <button type="button" id="add">+ Add a step</button>
-    <div id="hear"><h2>Listen: each one is equally loud</h2><div id="versions"><button type="button" id="play" aria-label="Play">▶</button><button type="button" data-v="before">Before</button><button type="button" data-v="plan">With the plan</button><button type="button" data-v="agent">Agent's</button></div><p id="where"></p></div>
     <div id="did"><h2>What the agent really did then</h2><div id="agent" class="card"><ol></ol><button type="button" id="use">Use these steps instead</button></div></div>
     <h2><label for="words" id="ask">Anything else, in your own words?</label></h2>
     <textarea id="words" rows="2" maxlength="2000" placeholder="It should happen earlier, and be more subtle"></textarea>
@@ -34,7 +34,7 @@
   <div id="said" role="status"></div>
 </main>
 <div id="do" hidden><div id="tap">
-  <button type="button" id="keep" class="main"></button><button type="button" id="neither">Wrong idea</button><button type="button" id="nothing">Nothing to do here</button>
+  <button type="button" id="keep" class="main"></button><button type="button" id="neither">Wrong idea</button><button type="button" id="nothing">Nothing to do</button>
 </div><div id="meant" hidden>
   <button type="button" id="back">Back</button><button type="button" id="save">Save: wrong idea</button>
 </div></div>
@@ -113,7 +113,8 @@ function draw() {
     ...(n ? [] : [make("li", { className: "empty", textContent: "No steps: this doesn't ask for a change of the sound." })]));
   $("add").hidden = S.open !== null;
   $("keep").textContent = !live().length ? "Right: nothing to do" : changed() ? "Keep, with my changes" : "Keep this plan";
-  $("keep").disabled = S.open !== null; $("nothing").hidden = !n; $("neither").style.gridColumn = n ? "" : "1 / -1";
+  $("nothing").hidden = !n; $("neither").style.gridColumn = n ? "" : "1 / -1";
+  $("do").hidden = S.open !== null;  // Done is the only button then
   $("tap").hidden = S.wrong; $("meant").hidden = !S.wrong;
   $("ask").textContent = S.wrong ? "What did they mean? You can leave this empty" : "Anything else, in your own words?";
   listening();

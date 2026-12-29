@@ -483,7 +483,7 @@ invented, and nothing learns from the answers.** They have the log's form, in a 
 - **Listen** plays a few bars before and with the plan, and with what the agent did. They loop together and are equally loud,
   because the louder one always seems better. An invented song has a simple stand-in sound, made in the browser
   (`static/hear.js`). It leaves out what it can't play, and says so. Real renders can take its place as files.
-- **Keep**, **Wrong idea** and **Nothing to do here** are the answers. There is one box for the person's own words. Undo brings
+- **Keep**, **Wrong idea** and **Nothing to do** are the answers. There is one box for the person's own words. Undo brings
   the last answer back, with its changes.
 - **One answer teaches two things** (`plans.teaches`): the message with its right steps, and each step with its edit. It also
   says which steps were not right.

@@ -67,7 +67,7 @@ def test_a_plan_is_changed_heard_and_kept_on_a_phone(app: Any, browser: Any, vie
     assert keep.inner_text() == "Keep, with my changes"
     pg.get_by_role("button", name="Lower the Pad").click()  # a step in other words
     pg.get_by_label("in your own words", exact=False).first.fill("pad down a little in the drop")
-    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth") and keep.is_disabled()
+    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth") and keep.is_hidden()
     pg.get_by_role("button", name="Remove", exact=True).click()
     pg.get_by_role("button", name="Add a step").click()
     pg.locator("#step").fill("Turn the Ride down a little")
@@ -86,7 +86,7 @@ def test_a_plan_is_changed_heard_and_kept_on_a_phone(app: Any, browser: Any, vie
     assert (
         set(gains) == {"before", "plan", "agent"} and gains["before"] == 0 and gains["plan"] != 0
     )  # as loud as the others
-    pg.get_by_role("button", name="With the plan").click()
+    pg.get_by_role("button", name="With plan").click()
     pg.get_by_role("button", name="Before", exact=True).click()
     assert (
         pg.locator("[data-v=before]").get_attribute("aria-pressed") == "true"
@@ -129,28 +129,3 @@ def test_a_plan_is_changed_heard_and_kept_on_a_phone(app: Any, browser: Any, vie
     pg.get_by_role("button", name="Start over").click()
     pg.get_by_text("The drop doesn't hit").wait_for()
     assert wrong == []
-
-
-def test_a_look(app: Any, browser: Any) -> None:
-    import base64
-
-    pg = browser.new_context(viewport=PHONES[0], device_scale_factor=2).new_page()
-    pg.goto(app.url + PAGE)
-    pg.locator("#where", has_text="bars").wait_for()
-    shots = [pg.screenshot(type="jpeg", quality=60, full_page=True)]
-    pg.get_by_role("button", name="Lower the Hats").first.click()
-    shots.append(pg.screenshot(type="jpeg", quality=60, full_page=True))
-    pg.get_by_role("button", name="Done").click()
-    print("GAINS", pg.evaluate("S.gains"))
-    pg.get_by_role("button", name="Later").click()
-    pg.get_by_text("Vocal is buried").wait_for()
-    pg.get_by_role("button", name="Later").click()
-    pg.get_by_text("Add a riser").wait_for()
-    pg.locator("#where", has_text="can't be heard").wait_for()
-    shots.append(pg.screenshot(type="jpeg", quality=60, full_page=True))
-    print("GAINS", pg.evaluate("S.gains"))
-    for n, shot in enumerate(shots):
-        text = base64.b64encode(shot).decode()
-        for k in range(0, len(text), 3000):
-            print(f"SHOT{n} {k // 3000} {text[k : k + 3000]}")
-    raise AssertionError("a look")
