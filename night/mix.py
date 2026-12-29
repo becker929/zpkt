@@ -19,6 +19,11 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).parents[1]))
+from scripts import short_form  # noqa: E402
+
+from zpkt.daw import say_several  # noqa: E402
+
 Row = dict[str, Any]
 HERE = Path(__file__).parent
 
@@ -93,6 +98,7 @@ def main() -> None:
     p.add_argument("--old", type=int, default=0, help="examples of Gemini's")
     p.add_argument("--hand", type=int, default=0, help="written one by one")
     p.add_argument("--made", type=int, default=0, help="from night/make_data.py")
+    p.add_argument("--short", action="store_true", help="answers in the form of scripts/short_form.py, Gemini's rows too")
     p.add_argument("--most", type=int, default=1700, help="letters in one example of ours, so that two fit into memory")
     p.add_argument("--seed", type=int, default=5)
     args = p.parse_args()
@@ -106,9 +112,12 @@ def main() -> None:
     shape, meta, old = theirs[first], metas[first], told(said_in(theirs[first]))
     print("fields of a row:", sorted(shape), "of a meta:", sorted(meta))
 
-    def written(row: Row) -> tuple[Row, Row]:
+    def written(row: dict[str, str]) -> tuple[Row, Row]:
         new, put, also = told(row), Counter[str](), Counter[str]()
-        one, two = like(shape, old, new, put), like(meta, old, new, also)
+        if args.short:  # the meta file keeps the JSON
+            new["system"] = new["system"].replace(say_several.FIRST, short_form.FIRST)
+        read = {**new, "answer": short_form.shorter(new["edits"])} if args.short else new
+        one, two = like(shape, old, read, put), like(meta, old, new, also)
         if not (put["message"] and put["answer"] and also["message"] and also["answer"]):
             sys.exit(f"the fields are not understood: {dict(put)}, {dict(also)}")
         return one, two
@@ -119,7 +128,7 @@ def main() -> None:
     if len(hand) < args.hand or len(made) < args.made or len(theirs) < args.old:
         sys.exit(f"there are only {len(theirs)}, {len(hand)} and {len(made)}")
     picked = r.sample(range(len(theirs)), args.old)
-    train = [(theirs[i], metas[i]) for i in picked]
+    train = [written(said_in(theirs[i])) if args.short else (theirs[i], metas[i]) for i in picked]
     train += [written(row) for row in [*hand[: args.hand], *made[: args.made]]]
     r.shuffle(train)
     valid = [written(row) for row in ours if row["from"] == "valid"]

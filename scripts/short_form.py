@@ -112,18 +112,15 @@ def grammar(song: say_several.Song) -> str:
         if (not song.returns and "return" in fields.split()) or do == "knob":
             continue
         out = f'"{do}"'
-        for name in fields.split():
-            bare = name.rstrip("?")
-            if bare == "bars":
-                out += " bars" + ("?" if name != bare else "")
-            elif name != bare:
-                out += (
-                    f' ("|" {kinds.get(bare, "number")}?)?'
-                    if "bars" not in fields
-                    else f' ("|" {kinds.get(bare, "number")})?'
-                )
+        names = [name for name in fields.split() if name.rstrip("?") != "bars"]
+        for k, name in enumerate(names):
+            kind = kinds.get(name.rstrip("?"), "number")
+            if name.endswith("?") and k + 1 < len(names):  # it is empty, because another one follows
+                out += f' "|" {kind}?'
             else:
-                out += f' "|" {kinds.get(bare, "number")}'
+                out += f' ("|" {kind})?' if name.endswith("?") else f' "|" {kind}'
+        if "bars" in fields.split() or "bars?" in fields.split():
+            out += " bars" + ("?" if "bars?" in fields.split() else "")
         lines.append(out)
     for track, held in song.devices.items():
         for device, names in held.items():

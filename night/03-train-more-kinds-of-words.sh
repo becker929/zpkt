@@ -1,7 +1,7 @@
 #!/bin/bash
 # at most 100 minutes
 # Train LFM3-1.7B, run 1 of the night: the settings of Gemini's run, and other examples. 2,600 are Gemini's, 1,800 were
-# written one by one, 3,600 are made by night/make_data.py. All are invented. Through .metal_bridge/queue (night/train.sh).
+# written one by one by AI agents (800 different ones, used again in other songs), 3,600 are made by night/make_data.py.
 # First it makes a key pair in /tmp for the next script, which scores the models on an encrypted set: the private key
 # never leaves this Mac, and only the public one is printed.
 set -u
