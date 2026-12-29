@@ -3,6 +3,8 @@
 //! What is in it is plain JSON (`data`), in the order it was read. The functions here only save a few words: a track is
 //! a `Value`, and `text(track, "name")` its name.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -16,6 +18,18 @@ pub const MAIN_ID: i64 = -2;
 /// How many beats of silence a song without any clip is.
 pub const EMPTY: f64 = 32.0;
 pub const PLUGIN_KINDS: [&str; 3] = ["vst2", "vst3", "au"];
+
+thread_local! {
+    static LOOSE: RefCell<Option<HashMap<String, Vec<u8>>>> = const { RefCell::new(None) };
+}
+
+/// Do this with new blobs held in memory alone: for a look at a song, which leaves its folder as it is.
+pub fn loosely<T>(work: impl FnOnce() -> T) -> T {
+    let before = LOOSE.replace(Some(HashMap::new()));
+    let out = work();
+    LOOSE.set(before);
+    out
+}
 
 static NOTHING: Value = Value::Null;
 
@@ -125,7 +139,10 @@ impl Project {
     pub fn put(&self, data: &[u8]) -> Result<String> {
         let name = sha(data);
         let file = self.dir.join("blobs").join(&name);
-        if !file.exists() {
+        let is_loose = |loose: &RefCell<Option<HashMap<_, _>>>| {
+            loose.borrow_mut().as_mut().map(|held| held.insert(name.clone(), data.to_vec())).is_some()
+        };
+        if !file.exists() && !LOOSE.with(is_loose) {
             std::fs::create_dir_all(self.dir.join("blobs"))?;
             std::fs::write(file, data)?;
         }
@@ -134,6 +151,9 @@ impl Project {
 
     pub fn blob(&self, name: &str) -> Result<Vec<u8>> {
         let file = self.dir.join("blobs").join(name);
+        if let Some(held) = LOOSE.with(|loose| loose.borrow().as_ref()?.get(name).cloned()) {
+            return Ok(held);
+        }
         if !file.is_file() {
             let short: String = name.chars().take(12).collect();
             return Err(Error(format!("the project names blob {short} and does not hold it")));

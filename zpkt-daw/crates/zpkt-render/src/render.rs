@@ -1259,6 +1259,9 @@ pub fn run_device(
     let run: zpkt_dsp::device::Device = serde_json::from_value(device.clone())?;
     let made = run.run(xml.as_deref(), wide(sound), key.map(wide), clock);
     let made = made.map_err(|why| Error(format!("{}: {why}", text(device, "name"))))?;
+    if zpkt_dsp::near::stopped() {
+        return Err("stopped".into());
+    }
     Ok(made.map(|side| side.into_iter().map(|sample| sample as f32).collect()))
 }
 

@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use serde_json::{Value, json};
 use zpkt_base::json::{FILE, dumps, sha};
-use zpkt_base::project::{VERSION, get, list, number, text, truthy, yes};
+use zpkt_base::project::{VERSION, get, list, loosely, number, text, truthy, yes};
 use zpkt_base::rig::{self, Rig};
 use zpkt_base::{Error, Project, Result, plan};
 
@@ -336,7 +336,7 @@ fn planned(rig: &Rig, args: &Args) -> Done {
     let stands = if args.yes("no_substitutes") { None } else { substitute::applied(&project, &mut aside)? };
     let stood_in = stands.is_some();
     project = stands.unwrap_or(project);
-    let near = if args.yes("no_substitutes") { None } else { near::added(&project, |_| true) };
+    let near = if args.yes("no_substitutes") { None } else { loosely(|| near::added(&project, |_| true)) };
     let instead = near.as_ref().map(|near| near::said(&project, near));
     project = near.unwrap_or(project);
     if args.yes("all") {

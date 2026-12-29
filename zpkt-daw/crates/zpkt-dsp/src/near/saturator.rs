@@ -20,6 +20,7 @@ use crate::set::Dev;
 const LINEAR: f64 = 0.3;
 const BASE_HZ: f64 = 110.0;
 const DC_HZ: f64 = 5.0;
+const HELD: usize = 512; // samples after which nothing is left of a sound in the oversampler, or on its way
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub enum Curve {
@@ -106,6 +107,8 @@ pub struct State {
     /// The sound as it came, as late as what is made of it.
     dry: [Vec<f64>; 2],
     at: usize,
+    /// For so many samples nothing has come, on each side.
+    quiet: [usize; 2],
     into: f64,
     out: f64,
 }
@@ -116,7 +119,7 @@ fn gain(db: f64) -> f64 {
 
 /// The input itself at first, then ever less of it, up to 1.
 #[inline]
-fn soft(x: f64) -> f64 {
+pub fn soft(x: f64) -> f64 {
     let over = x.abs() - LINEAR;
     if over <= 0.0 {
         return x;
@@ -163,7 +166,7 @@ impl Saturator {
 }
 
 impl State {
-    pub fn new(set: &Saturator, rate: f64) -> State {
+    pub fn new(set: &Saturator, rate: f64, _from: u64) -> State {
         let four = set.fine.then(|| [Four::default(), Four::default()]);
         let late = if set.fine { LATE } else { 0 };
         let mut out = State {
@@ -174,6 +177,7 @@ impl State {
             after: Biquads::default(),
             dry: [vec![0.0; late], vec![0.0; late]],
             at: 0,
+            quiet: [0; 2],
             into: 0.0,
             out: 0.0,
         };
@@ -205,18 +209,24 @@ impl State {
     }
 
     pub fn play(&mut self, sound: &mut Stereo, _key: Option<&Stereo>) {
-        let State { set, four, before, after, dry, into, out, .. } = self;
+        let State { set, four, before, after, dry, into, out, quiet, .. } = self;
         let (set, late, wet) = (&*set, dry[0].len(), set.wet.clamp(0.0, 1.0));
         let start = self.at;
+        let still = set.bend(0.0) == 0.0;
         for (side, (sound, dry)) in sound.iter_mut().zip(dry).enumerate() {
-            let mut at = start;
+            let (mut at, quiet) = (start, &mut quiet[side]);
             for sample in sound.iter_mut() {
+                if still && *sample == 0.0 && *quiet > HELD && before.rests(side) && after.rests(side) {
+                    at = if at + 1 >= late { 0 } else { at + 1 }; // nothing in, and nothing left inside
+                    continue;
+                }
                 let mut came = *sample;
                 if late > 0 {
                     std::mem::swap(&mut came, &mut dry[at]);
                     at = if at + 1 == late { 0 } else { at + 1 };
                 }
                 let fed = before.step(side, *sample * *into);
+                *quiet = if fed == 0.0 { *quiet + 1 } else { 0 };
                 let bent = match four {
                     Some(four) => four[side].bend(fed, |x| set.bend(x)),
                     None => set.bend(fed),
@@ -291,6 +301,20 @@ mod tests {
             }
             assert_eq!(left, whole[0]);
         }
+    }
+
+    #[test]
+    fn it_goes_on_after_a_silence_as_if_it_had_run_through_it() {
+        let mut sound = sine(700.0, 1.4, 9000);
+        sound.iter_mut().for_each(|side| side[2000..6000].fill(0.0));
+        let mut set = plain(Curve::HardCurve, true);
+        (set.wet, set.color) = (0.6, Some([3.0, 900.0, 0.3, 6.0]));
+        let made = Near::Saturator(set.clone()).run(sound.clone(), None, 44100.0, &mut Memory::default(), true);
+        let later = sound.each_ref().map(|side| side[5900..].to_vec());
+        let alone = Near::Saturator(set).run(later, None, 44100.0, &mut Memory::default(), true);
+        let far =
+            made[0][5900..].iter().zip(&alone[0]).fold(0.0f64, |most, (one, other)| most.max((one - other).abs()));
+        assert!(far < 1e-9, "{far}");
     }
 
     #[test]

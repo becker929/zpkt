@@ -31,6 +31,11 @@ impl Clock {
         ((beat - self.start_beat) * 60.0 / self.tempo * self.rate - 1e-6).ceil()
     }
 
+    /// The sample of the song that the render starts at.
+    pub fn song_frame(&self) -> u64 {
+        (self.start_beat * 60.0 / self.tempo * self.rate).round().max(0.0) as u64
+    }
+
     fn frame_in(&self, beat: f64, frames: usize) -> usize {
         self.frame(beat).clamp(0.0, frames as f64) as usize
     }

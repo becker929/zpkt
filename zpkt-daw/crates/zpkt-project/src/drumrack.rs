@@ -23,7 +23,7 @@ fn all(elem: Elem, paths: &[(&str, &str, f64)]) -> Result<bool> {
 }
 
 /// Simpler playing one sample from start to end; None where it is set to anything else.
-fn simpler(dev: Elem) -> Result<Option<Value>> {
+pub(crate) fn simpler(dev: Elem) -> Result<Option<Value>> {
     let parts = dev.findall("Player/MultiSampleMap/SampleParts/MultiSamplePart");
     let [part] = parts[..] else { return Ok(None) };
     let off = |path: &str| setting(dev, path, "false") == "false";

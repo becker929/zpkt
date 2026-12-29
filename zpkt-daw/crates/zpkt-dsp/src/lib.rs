@@ -77,6 +77,14 @@ pub struct Memory {
     pub(crate) reduction: f64,
     pub(crate) waiting: Option<(Stereo, usize)>,
     pub(crate) near: Option<near::Running>,
+    pub(crate) from: u64,
+}
+
+impl Memory {
+    /// For a sound that begins at this sample of the song: what turns by itself in a device is then where it would be.
+    pub fn from(song_frame: u64) -> Memory {
+        Memory { from: song_frame, ..Memory::default() }
+    }
 }
 
 #[cfg(test)]

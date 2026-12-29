@@ -4,6 +4,8 @@
 //! The project's own table (`substitute`) comes first: what is here only takes what would else stop the song. It is made
 //! anew for each render and never saved, so the project stays what Python reads too.
 
+mod rack;
+
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -73,15 +75,17 @@ fn device(project: &Project, one: &Value) -> Result<Option<Value>> {
     }
     let rack = get(one, "rack");
     if !rack.is_null() {
-        let Some(rack) = pads(project, rack)? else { return Ok(None) };
-        let mut out = one.clone();
-        out["print"] = marked(one, &rack);
-        out["rack"] = rack;
-        return Ok(Some(out));
+        return Ok(pads(project, rack)?.map(|rack| with_rack(one, rack)));
     }
-    let xml = String::from_utf8_lossy(&project.blob(text(one, "xml"))?).into_owned();
-    let Some(set) = Dev::parse(&xml).ok().and_then(|dev| near::read(&dev)) else { return Ok(None) };
-    let native = json!({"device": "near", "set": set});
+    let bytes = project.blob(text(one, "xml"))?;
+    if let Some(made) = rack::read(project, one, &bytes)? {
+        return Ok(Some(made));
+    }
+    let Some(set) = Dev::parse(&String::from_utf8_lossy(&bytes)).ok().and_then(|dev| near::read(&dev)) else {
+        return Ok(None);
+    };
+    let set = json!(set);
+    let native = json!({"device": "near", "keyed": yes(&set, "keyed"), "set": set});
     let mut out = one.clone();
     out["print"] = marked(one, &native);
     out["native"] = native;
@@ -105,9 +109,27 @@ fn device(project: &Project, one: &Value) -> Result<Option<Value>> {
     Ok(Some(out))
 }
 
+/// The device as a rack of ours.
+pub(crate) fn with_rack(one: &Value, rack: Value) -> Value {
+    let mut out = one.clone();
+    out["print"] = marked(one, &rack);
+    out["rack"] = rack;
+    out["substitute"] = "of our own".into();
+    out
+}
+
 /// What the sound of a device with a stand-in is known by.
-fn marked(one: &Value, set: &Value) -> Value {
+pub(crate) fn marked(one: &Value, set: &Value) -> Value {
     sha(format!("{}{}{}", text(one, "print"), near::VERSION, sorted(set)).as_bytes()).into()
+}
+
+/// A device of a chain inside a rack, as it is when nothing is missing: ours, a plug-in, or with a stand-in. None: only
+/// Live can play it.
+pub(crate) fn whole(project: &Project, one: Value) -> Result<Option<Value>> {
+    if let Some(stand) = device(project, &one)? {
+        return Ok(Some(stand));
+    }
+    Ok((!yes(&one, "missing") && plan::hosted(&one)).then_some(one))
 }
 
 /// The pads of a Drum Rack, with stand-ins for the devices on them.

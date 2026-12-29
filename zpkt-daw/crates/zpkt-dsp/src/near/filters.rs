@@ -17,17 +17,29 @@ impl Biquads {
         self.sections = sections;
     }
 
+    /// It holds nothing: silence stays silence.
+    pub fn rests(&self, side: usize) -> bool {
+        self.states.iter().all(|state| state[side] == [0.0; 2])
+    }
+
     #[inline]
     pub fn step(&mut self, side: usize, mut sample: f64) -> f64 {
         for ([b0, b1, b2, a1, a2], state) in self.sections.iter().zip(&mut self.states) {
             let [z0, z1] = &mut state[side];
             let made = b0 * sample + *z0;
-            *z0 = b1 * sample - a1 * made + *z1;
-            *z1 = b2 * sample - a2 * made;
+            *z0 = flushed(b1 * sample - a1 * made + *z1);
+            *z1 = flushed(b2 * sample - a2 * made);
             sample = made;
         }
         sample
     }
+}
+
+/// A number too small to hear as nothing: a processor takes much longer over the very smallest ones, and a filter that
+/// dies away in silence would hold them for the rest of the song.
+#[inline]
+pub fn flushed(held: f64) -> f64 {
+    if held.abs() < 1e-18 { 0.0 } else { held }
 }
 
 /// `cookbook`, with a frequency that the rate can have.

@@ -196,6 +196,17 @@ else stop, and the render names it. `--no-substitutes` leaves them all out.
 | device | known from Live | a guess |
 |---|---|---|
 | Saturator | Soft Sine, Sinoid Fold, and Analog Clip up to 0.3 (measured); what each control does (the manual) | how Analog Clip reaches its ceiling, Medium and Hard Curve, the Waveshaper's numbers, where Base's shelf lies |
+| Auto Filter | the kinds, slopes, LFO, envelope and sidechain (the manual) | how much Q a resonance is, how far the LFO and the envelope move it; no stand-in for DJ, Comb, Resampling, Notch+LP and Vowel |
+| Channel EQ | the frequencies of its low bands (the manual) | the Q of each, where the high shelf lies |
+| Drum Buss, Glue Compressor, Limiter | what each control does (the manual) | Drum Buss' curves and levels, the Glue Compressor's knee and times |
+| Erosion, Overdrive, Redux | what each control does (the manual) | how strong each is; Redux' Jitter is left out |
+| Gate | what each control does (the manual) | how it hears the level, and that it moves along a straight line of dB |
+| Reverb | what each control does (the manual) | the room itself, and how loud it is |
+| Simpler, Sampler | zones, envelope, loop and filter (the manual) | how round the envelope is; a warped sample plays at its file's own speed, and the LFO is left out |
+| Wavetable | what each control does (the manual) | how loud it is and how far Unison spreads; every table plays as Basic Shapes; the matrix, the LFOs, FM, Sync, Warp and Glide are left out |
+| Drum Rack, Instrument Rack, Audio Effect Rack | chains, zones, choke groups, return chains | - |
+
+A device whose settings have no stand-in still stops the render, which names it.
 
 ## Automation
 
