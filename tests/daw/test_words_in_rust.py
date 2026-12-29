@@ -542,6 +542,25 @@ def test_a_place_is_found_the_same_by_any_name_of_a_section(rust: Rust) -> None:
     differ([pair for _ in range(600) for pair in places_of(rust, pick)])
 
 
+def test_what_a_message_leaves_open_is_open_in_both(rust: Rust, songs: list[Project]) -> None:
+    copy = {"do": "copy", "track": "Bass", "bars": [33, 36], "goal": 45}
+    down, said = {"do": "level", "track": "Bass", "by": -4}, "copy the bass from bars 33 to 36 to bar 45"
+    loud, alone = {"do": "level", "track": "Clap", "by": 3}, "bars 23 and 24: just the clap, everything else muted"
+    muted = {"do": "mute", "track": "Clap", "bars": [17, 32]}
+    asks: list[tuple[str, list[Any], str]] = [
+        (f"{said}, then pull that copy down 4 dB", [copy, down], "where the copy is"),
+        (f"{said}, and bring it down 4 dB in the whole song", [copy, down], ""),
+("kill the clap in bars 17 and 18, bring it back for 19 and 20 three dB louder", [{**muted, "bars": [17, 18]}, {"do": "unmute", "track": "Clap", "bars": [19, 20]}, loud], "names a place"),
+        (alone, [{**muted, "bars": [23, 24]}], "what stays"),
+        ("shelve 2 dB onto the hats at 9k", [{"do": "eq", "track": "Hats", "band": "bell", "hz": 9000, "db": 2}], "or a bell"),
+    ]  # fmt: skip
+    project, song = several_songs(songs)[0]
+    for message, edits, why in asks:
+        want, got = several(rust, project, song, message, json.dumps({"edits": edits}))
+        assert why in str(want), message
+        assert want == got, message
+
+
 def test_a_message_with_several_edits_is_held_to_its_words_the_same(rust: Rust, songs: list[Project]) -> None:
     pick, out, held_songs = random.Random(7), [], several_songs(songs)
     for n, message in enumerate(messages_of(pick, 700)):
