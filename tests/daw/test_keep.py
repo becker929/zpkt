@@ -232,10 +232,7 @@ def test_a_render_starts_the_process_that_keeps_the_plug_ins(
         assert "no project" in capsys.readouterr().err
     finally:
         assert keep.end()
-    until = time.monotonic() + 10
-    while Path(keep._address()).exists() and time.monotonic() < until:
-        time.sleep(0.02)
-    assert not keep.end()
+    assert not Path(keep._address()).exists() and not keep.end()  # it is gone by then
 
 
 def test_a_process_that_was_started_for_a_render_ends_by_itself() -> None:
