@@ -12,6 +12,7 @@
     /daw/chat/news            ?job=N&from=K: what is new. It waits up to WAIT_S for something
     /daw/chat/now             ?song=: the whole song as it is, once it is rendered
     /daw/chat/sound/T.flac    a sound of an answer; ?bars=1-32 cuts these bars out of a whole song
+    /daw/chat/sound/T.json    which bars of a whole song have sound in them; ?tempo=
 
 **Off until `daw_chat = true`** in `rig.toml` (zpkt.daw.chat). With it off the page says so, and nothing can be sent.
 
@@ -29,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import threading
@@ -40,7 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.app.mounts import MountReply, Request
-from zpkt.daw import chat, runs
+from zpkt.daw import chat, chat_ears, runs
 from zpkt.daw.model import ProjectError
 from zpkt.daw.words import BAR
 
@@ -49,6 +51,7 @@ WAIT_S = 20.0  # a request for news waits so long: under the half minute after w
 LATELY = 10  # messages of before that the page shows
 SOUNDS = 400  # that can be asked for: some more than the last messages have
 JOBS = 30
+QUIET = 10 ** (-60 / 20)  # a bar whose loudest sample is lower than this is silent to a listener
 FILES = {"/chat.css": "text/css; charset=utf-8", "/chat.js": "text/javascript; charset=utf-8",
          "/chat-api.js": "text/javascript; charset=utf-8", "/player.js": "text/javascript; charset=utf-8"}  # fmt: skip
 
@@ -100,6 +103,22 @@ def packed(file: Path, bars: tuple[int, int] | None = None, tempo: float = 120.0
     out = io.BytesIO()
     sf.write(out, cut[0].clip(-1.0, 1.0), cut[1], format="FLAC", subtype="PCM_16")
     return out.getvalue()
+
+
+def loud_bars(file: Path, tempo: float) -> list[list[int]] | None:
+    """The stretches of a whole song that have sound, first and last bar. It is measured: a clip or a level proves nothing."""
+    import soundfile as sf
+
+    try:
+        with sf.SoundFile(file) as held:
+            long, loud = BAR * 60 / tempo * held.samplerate, set[int]()
+            for bar in range(math.ceil(held.frames / long)):
+                part = held.read(round((bar + 1) * long) - round(bar * long), dtype="float32", always_2d=True)
+                if len(part) and float(abs(part).max()) >= QUIET:
+                    loud.add(bar + 1)
+    except (OSError, RuntimeError):
+        return None
+    return chat_ears.spans(loud)
 
 
 class ChatPage:
@@ -340,6 +359,11 @@ class ChatMount:
             return _json(self.page.versions(query["song"]))
         if rest == "/now":
             return _json(self.page.now(query["song"]))
+        if rest.startswith("/sound/") and rest.endswith(".json"):
+            file = self.page.sounds.find(rest[len("/sound/") : -len(".json")])
+            loud = loud_bars(file, float(query["tempo"])) if file else None
+            return _json({"loud": loud} if loud is not None else {"error": "This sound is not here any more"},
+                         200 if loud is not None else 404)  # fmt: skip
         if rest.startswith("/sound/") and rest.endswith(".flac"):
             file = self.page.sounds.find(rest[len("/sound/") : -len(".flac")])
             bars = None

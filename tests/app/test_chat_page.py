@@ -310,16 +310,22 @@ def test_what_cannot_be_played_says_so_first_and_is_undone_with_a_tap(
     box.press("Enter")
     pg.get_by_text("Done, but it can't be played yet").wait_for()
     undo = pg.get_by_role("button", name="Undo")
-    sees = "e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('footer').getBoundingClientRect().top; }"  # fmt: skip
+
+    def sees(what: str) -> None:  # the page scrolls to its end a moment after a card grew
+        pg.wait_for_function(
+            """what => { const r = [...document.querySelectorAll(what)].find(e => e.offsetParent).getBoundingClientRect();
+            return r.top >= 0 && r.bottom <= document.querySelector('footer').getBoundingClientRect().top; }""", arg=what,
+        )  # fmt: skip
+
     pg.locator(".play:enabled").wait_for()  # the song before it plays
     pg.get_by_role("button", name="Before, bars 1 to 24").wait_for()
     assert pg.locator(".key:visible").count() == 0  # no key that does nothing
-    for what in (".take", ".play"):  # all of it is in sight, though the lists are long
-        assert pg.locator(what).evaluate(sees), what
+    sees(".take")  # all of it is in sight, though the lists are long
     tall = pg.locator(".take").evaluate("e => e.offsetHeight")
     pg.get_by_role("button", name="More").click()
     assert pg.locator(".text").evaluate("e => e.scrollHeight > e.clientHeight")  # the whole list, in a box that scrolls
-    assert pg.locator(".play").evaluate(sees) and undo.evaluate(sees)
+    sees(".play")
+    sees(".keep")
     pg.get_by_role("button", name="Less").click()
     assert pg.locator(".take").evaluate("e => e.offsetHeight") == tall
     assert runs.find(SONG).data["edits"]
@@ -345,3 +351,65 @@ def test_every_edit_can_be_undone_with_a_tap(app: Any, browser: Any) -> None:
     pg.locator(".key[data-key=after]").click()
     pg.get_by_role("button", name="Use After").click()
     pg.get_by_role("button", name="Undo").wait_for()
+
+
+def a_gap() -> None:
+    """The song plays in bars 1 to 8 and 61 to 76, and is silent between them."""
+    song = runs.find(SONG)
+    for track in song.data["tracks"]:
+        for clip in track["clips"]:
+            if clip["start"] >= 32:
+                clip["start"], clip["end"] = clip["start"] + 208, clip["end"] + 208
+    song.save()
+
+
+def test_the_bars_that_have_sound_are_measured(app: Any) -> None:
+    a_gap()
+    mark = ask(app, "/now?song=Secret%20name")["whole"]
+    assert ask(app, f"/sound/{mark}.json?tempo=240") == {"loud": [[1, 8], [61, 76]]}
+    assert "not here" in ask(app, "/sound/abc.json?tempo=240", None, 404)["error"]
+    assert raw(app, "GET", f"{PAGE}/sound/{mark}.json?tempo=240", {})[0] == 401
+
+
+def test_a_silent_part_says_so_and_a_tap_goes_to_the_next_sound(app: Any, browser: Any) -> None:
+    a_gap()
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    pg.goto(app.url + PAGE)
+    pg.get_by_text("Silent from bar 9").wait_for()
+    pg.get_by_role("button", name="Next sound: bar 61").click()
+    pg.get_by_role("button", name="Bars 45 to 76").wait_for()
+    pg.wait_for_function("Player.playing && Player.position() >= 60")  # bar 61: a bar is a second long
+    assert pg.evaluate("Player.position()") < 64
+    assert pg.locator(".quiet").is_hidden()
+
+
+# The page's own AudioContext, so that a test can pause it as a phone does. The page is not told of it by the test.
+HELD = "const Real = AudioContext; window.made = []; window.AudioContext = class extends Real { constructor(...a) { super(...a); made.push(this); } };"  # fmt: skip
+
+
+def test_the_page_notices_that_the_phone_paused_the_sound(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    pg.add_init_script(HELD)
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    pg.get_by_role("button", name="Play").click()
+    pg.wait_for_function("Player.position() > 1 && Player.position() < 9")
+    pg.evaluate("made[0].suspend()")
+    pg.get_by_role("button", name="Play").wait_for()  # and not "Stop", with nothing to hear
+    was = pg.evaluate("Player.position()")
+    pg.evaluate("made[0].resume()")  # the call is over: the music goes on from there by itself
+    pg.get_by_role("button", name="Stop").wait_for()
+    assert -0.1 < pg.evaluate("Player.position()") - was < 2
+
+    pg.evaluate("made[0].suspend()")
+    pg.get_by_role("button", name="Play").click()  # or with one tap
+    pg.wait_for_function(f"Player.playing && Player.position() > {was + 0.5}")
+
+    pg.evaluate("made[0].resume = () => new Promise(() => {}); made[0].suspend()")  # it never comes back
+    pg.get_by_role("button", name="Play").click()
+    pg.get_by_role("button", name="Stop").wait_for()
+    pg.get_by_role("button", name="Play").wait_for()
+    was = pg.evaluate("Player.position()")
+    pg.get_by_role("button", name="Play").click()  # so this tap makes a new one, at the same place
+    pg.wait_for_function(f"made.length === 2 && made[1].state === 'running' && Player.position() > {was + 0.3}")
+    assert pg.evaluate("Player.position()") - was < 5
