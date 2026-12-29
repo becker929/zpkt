@@ -245,6 +245,13 @@ fn up() -> &'static Rx {
     rx!(format!(r"(?i)\b(?:(?:{UP}|loud|crank|gain|add|more|extra|another|give)(?:s|ed|ing)?)\b"))
 }
 
+/// A clause points back to a place.
+fn there() -> &'static Rx {
+    rx!(
+        r"(?i)\bthere\b(?!'s| is| are|\s*$)|\bin there\b|\b(?:in|over|during|for|across|through) (?:that|those|these|the same) (?:\w+ )?(?:bars?|sections?|parts?|half|stretch|spots?|place)\b"
+    )
+}
+
 pub fn whole_song() -> &'static Rx {
     rx!(
         r"(?i)\b(?:everywhere|overall|throughout|(?:whole|entire) (?:song|track|thing|way|tune)|across the (?:song|track)|all the way through|not just|in general)\b"
@@ -1014,8 +1021,10 @@ impl<'a> Message<'a> {
         let clause = self.cuts(words::split(), &self.spots).into_iter().find(|(a, b)| a <= at && at < b);
         let Some((begin, end)) = clause else { return false };
         let until = if end == self.text.len() { end + 1 } else { end };
-        !whole_song().has(&self.text[begin..end])
-            && self.spots.iter().any(|spot| begin <= spot.start && spot.start < until)
+        let clause = &self.text[begin..end];
+        !whole_song().has(clause)
+            && (self.spots.iter().any(|spot| begin <= spot.start && spot.start < until)
+                || (!self.spots.is_empty() && there().has(clause)))
     }
 }
 
