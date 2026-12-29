@@ -761,15 +761,22 @@ def whose(rig: config.Rig) -> str:
         return rig.edit_model_url
 
 
-def served(url: str, timeout: float = 60.0, timed: list[dict[str, float]] | None = None) -> Model:
+def served(
+    url: str,
+    timeout: float = 60.0,
+    timed: list[dict[str, float]] | None = None,
+    sure: list[list[tuple[int, float]]] | None = None,
+) -> Model:
     """The model that a `llama-server` on this machine holds open: no file is read, so it answers sooner. `timed` gets
-    the server's own times for each answer of a chat: how many tokens it read and wrote, and for how long."""
+    the server's own times for each answer of a chat: how many tokens it read and wrote, and for how long. `sure` gets
+    how likely each token of the answer was to the model: its length in bytes and the logarithm of its chance."""
     door = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # it is on this machine, behind no proxy
 
     def chat(said: list[dict[str, str]], form: dict[str, Any]) -> str:
         """Several messages: the server knows how its model is told them, and how it is told not to think first."""
         body = {"messages": said, "temperature": 0, "top_k": 1, "max_tokens": 1500, "cache_prompt": True,
                 "chat_template_kwargs": {"enable_thinking": False},
+                **({} if sure is None else {"logprobs": True, "top_logprobs": 1}),
                 **(form if "grammar" in form else
                    {"response_format": {"type": "json_schema", "json_schema": {"name": "edits", "schema": form}}})}  # fmt: skip
         head = {"Content-Type": "application/json"}
@@ -779,6 +786,9 @@ def served(url: str, timeout: float = 60.0, timed: list[dict[str, float]] | None
                 got = json.loads(answer.read())
                 if timed is not None:
                     timed.append(got.get("timings", {}))
+                if sure is not None:
+                    held = (got["choices"][0].get("logprobs") or {}).get("content") or []
+                    sure.append([(len(x.get("bytes") or x["token"].encode()), float(x["logprob"])) for x in held])
                 return str(got["choices"][0]["message"]["content"]).strip()
         except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
             raise ProjectError(f"no answer from the edit model at {url}: {exc}") from None

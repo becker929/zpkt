@@ -4,11 +4,16 @@
 # same 200 invented messages, with and without it. Prints the server's times, how many guesses were right, and in how many
 # messages the answer is the same. Counts only. The llama-server that is installed doesn't know this drafter, so the
 # official llama.cpp is built in /tmp/zpkt-llama, which stays for the next script and goes in the morning.
-# First it shows what runs 1 and 2 got wrong on the 200, in kinds and numbers (night/why.sh). That needs no model.
-# Please show all of its output (about 16 KB): the task that wrote this can read only what is shown.
+# First it shows what runs 1 and 2 got wrong on the 200, in kinds and numbers (night/why.sh).
+# Please show all of its output (about 20 KB): the task that wrote this can read only what is shown.
 set -u
 N="$(cd "$(dirname "$0")" && pwd)"; M="$(cd "$N" && dirname "$(cd "$(git rev-parse --git-common-dir)" && pwd)")/models"
 bash "$N/why.sh" night-1 night-2-short
+# Runs 1 and 2 answer once more, and this time how sure they were of each token is kept. Then: does that tell wrong edits
+# from right ones? (Counts only.)
+bash "$N/score.sh" choose night-1-sure "$M/night-1.gguf" --sure | grep -E "^####|server's times|^all "
+bash "$N/score.sh" choose night-2-short-sure "$M/night-2-short.gguf" --short --sure | grep -E "^####|server's times|^all "
+bash "$N/surer.sh" night-1-sure night-2-short-sure
 export PATH="$PATH:/opt/homebrew/bin"
 D="$M/night-dflash2/LFM3-1.7B-DFlash2-BF16.gguf"
 S="${ZPKT_LLAMA_SERVER:-$(command -v llama-server)}"

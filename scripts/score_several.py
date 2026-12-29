@@ -355,6 +355,7 @@ def main() -> None:
     for way in ("trained", "untrained", "small"):
         p.add_argument(f"--{way}", type=Path)
     p.add_argument("--short", action="store_true", help="the trained model answers in scripts/short_form.py")
+    p.add_argument("--sure", action="store_true", help="keep how sure the trained model was of each token, for night/surer.py")
     p.add_argument("--limit", type=int, help="only the first messages, to see that it runs and how long it takes")
     p.add_argument("--out", type=Path, help="keep every answer here (it holds what the messages say)")
     p.add_argument("--again", type=Path, help="judge the answers of such a file, with no model")
@@ -367,8 +368,8 @@ def main() -> None:
         if file is None or args.again:
             continue
         with planner(file.expanduser()) as server:
-            timed = list[dict[str, float]]()
-            model = say.served(server.url, 180, timed)
+            timed, sure = list[dict[str, float]](), list[list[tuple[int, float]]]()
+            model = say.served(server.url, 180, timed, sure if args.sure else None)
 
             def ask_one(ask: Row, mix: Row, song: say_several.Song, way: str = way, model: say.Model = model) -> Row:
                 if way == "small":
@@ -379,11 +380,15 @@ def main() -> None:
                 seen, bare = say_several.shown(song, ask["say"]), without_master(song)
                 if args.short:
                     form = {"grammar": short_form.grammar(seen)}
-                    return {"answer": short_form.longer(model(short_form.messages(seen, ask["say"]), form))}
+                    text = model(short_form.messages(seen, ask["say"]), form)
+                    held = {"text": text, "sure": sure[-1]} if args.sure else {}
+                    return {"answer": short_form.longer(text), **held}
                 answer = model(say_several.messages(seen, ask["say"]), say_several.schema(seen))
+                held = {"text": answer, "sure": sure[-1]} if args.sure else {}
                 if seen == bare:
-                    return {"answer": answer}
+                    return {"answer": answer, **held}
                 return {
+                    **held,
                     "answer": answer,
                     "plain": model(say_several.messages(bare, ask["say"]), say_several.schema(bare)),
                 }
