@@ -14,6 +14,7 @@ pub mod envelope;
 pub mod eq8;
 pub mod ffi;
 pub mod measure;
+pub mod near;
 pub mod set;
 pub mod simpler;
 pub mod utility;
@@ -74,6 +75,7 @@ pub struct Memory {
     pub(crate) mean: f32,
     pub(crate) reduction: f64,
     pub(crate) waiting: Option<(Stereo, usize)>,
+    pub(crate) near: Option<near::Running>,
 }
 
 #[cfg(test)]
