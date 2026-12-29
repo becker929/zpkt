@@ -38,6 +38,7 @@ ALLOWED = {
     "audio/cli.py": "the `zpkt audio` command line",
     "ableton_live/rig.py": "setup and doctor stay direct: the rig check and reset build a client when none is given",
     "ableton_live/rigwatch.py": "the watchdog's phone page (one ntfy POST); it runs with no app and never reaches Live",
+    "daw/rust_host.py": "a pair of ends for a child process of its own, as a pipe is; nothing else can reach it",
     "daw/keep.py": "`zpkt daw render` asks `zpkt daw keep`, over a file of the user's own; it never reaches Live or a net",
 }
 # Known debt, listed so it cannot grow: file -> how many places still build a LiveClient. None now: the reload loop's
