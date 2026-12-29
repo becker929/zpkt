@@ -94,6 +94,12 @@ def cut2(freq: float, q: float = 2**-0.5) -> np.ndarray:
     return sos1([1.0, 0.0, 0.0], [1.0, kept(freq) / q, kept(freq) ** 2])
 
 
+def low_shelf2(low: float, freq: float) -> np.ndarray:
+    """Second order: `low` times below the frequency, as it was above. The one with 1 / `low` undoes it."""
+    zero, pole = kept(freq) * low**0.25, kept(freq) / low**0.25
+    return sos1([1.0, 2**0.5 * zero, zero**2], [1.0, 2**0.5 * pole, pole**2])
+
+
 def through(x: np.ndarray, *filters: np.ndarray) -> np.ndarray:
     return np.asarray(signal.sosfilt(np.concatenate(filters), x))
 
@@ -129,6 +135,9 @@ def record(which: list[tuple[int, int]], turned: dict[int, float] | None = None,
         split = {(2, 0): 1.0, (7, 0): 1.0}.get((k, stage))  # the lows' part gets all; the highs' what it gets in the song
         bench = cf.alone(k, stage)
         bench.turn({cf.LEVEL + stage: 0.25, cf.POST + stage: 0.0, **({6: split} if split is not None else {})})
+        # The lows that the other way hands on are loud: so play all of it 24 dB more quietly, or the clip at the end shows.
+        quieter = 24.0 if (k, stage) in ((2, cf.B), (7, cf.B)) else 0.0
+        bench.turn({cf.OUT: (24 - quieter) / 48})
         bench.turn({knob + stage: value for knob, value in (turned or {}).items()})
         song = np.load(FOLDER / f"{k}.in.npy")[0].astype(np.float64)
         rows = parameters(k)
@@ -138,7 +147,7 @@ def record(which: list[tuple[int, int]], turned: dict[int, float] | None = None,
         start = max(0, int(power.argmax()) * (RATE // 10) - RATE // 4)
         excerpt = song[start : start + size]
         fed = np.r_[x, excerpt]
-        y = bench.raw(np.r_[fed, np.zeros(LATE)])[0][LATE:] * LOUDER
+        y = bench.raw(np.r_[fed, np.zeros(LATE)])[0][LATE:] * LOUDER * 10 ** (quieter / 20)
         np.savez(FOLDER / f"part-{name_of(k, stage)}{mark}.npz", x=fed, y=y, balance=rows[5], split=told_hz(k).get(6, 0.0))
         bench.close()
         if not mark:
@@ -199,6 +208,25 @@ def quiet() -> None:
             y, late = cf.click(bench, size)
             h = cf.at_freqs(y, 95.5, freqs) * LOUDER
             print(f"#{k}{'B' if stage else 'A'} {more} {size}: late {late}: {' '.join(f'{20 * np.log10(abs(v) + 1e-9):.2f}/{np.degrees(np.angle(v)):.0f}' for v in h)}")
+        bench.close()
+
+
+def spectra(names: list[str]) -> None:
+    """Sines through one part: each harmonic, folded or not, as thousandths of the largest and degrees, with the 95.5 samples
+    taken off. 441 samples hold a whole number of turns, and no two harmonics meet."""
+    for name in names:
+        k, stage = int(name[:-1]), cf.B * (name[-1] == "B")
+        bench = cf.alone(k, stage)
+        bench.turn({cf.LEVEL + stage: 0.25, cf.POST + stage: 0.0, **({6: 1.0 if not stage else 0.0} if k in (2, 7) else {})})
+        for turns in (1, 10, 40, 80):
+            for level in (0.03, 0.3, 1.5):
+                x = level * np.sin(2 * np.pi * turns * np.arange(441 * 60) / 441)
+                y = bench.raw(np.r_[x, np.zeros(LATE)])[0][LATE:][441 * 50 : 441 * 51] * LOUDER
+                bins = np.fft.fft(y) / 441
+                at = (np.arange(24) * turns + 220) % 441 - 220
+                h = bins[at] * np.exp(-1j * np.pi * at / 441)
+                most = np.abs(h).max()
+                print(f"{name} {turns} {level} {most:.4g}: {' '.join('.' if abs(v) < most / 1500 else f'{abs(v) / most * 999:.0f}/{np.degrees(np.angle(v)):.0f}' for v in h)}", flush=True)
         bench.close()
 
 
@@ -334,6 +362,8 @@ def main() -> None:
     what, names = sys.argv[1], sys.argv[2:]
     if what == "quiet":
         return quiet()
+    if what == "spectra":
+        return spectra(names)
     if what == "waves":
         return waves(names[0])
     if what == "laws":
@@ -514,6 +544,14 @@ def force(data: Data, gain: float, top: float, extra: list[np.ndarray], first: f
     )  # fmt: skip
 
 
+def force_squared(data: Data, gain: float, top: float, first: float) -> None:
+    """The lows are turned down by 12 dB before the curve and up again after it."""
+    begin = [309.0, 18000.0]
+    for name, last in (("a low pass", low1), ("a steep low pass", low2)):
+        curved(data, f"force, low shelves, {name}", gain, first, lambda p: [low_shelf2(0.25, abs(p[0]))], begin,
+               lambda p, last=last: [low_shelf2(4.0, abs(p[0])), last(abs(p[1]))], top, 14)  # fmt: skip
+
+
 def fit_4b(data: Data) -> None:
     for name in ("tanh", "clip", "x/(1+|x|)", "1-exp"):
         fit(data, f"transistor {name}", lambda p, x, f=SATS[name]: later(through(p[0] * x + p[1] * f(p[2] * x), low2(abs(p[3]), abs(p[5])), cut1(abs(p[4]))), p[6]), [0.01, 0.1843, 1592.0, 10300.0, 2.0, 0.7, 0.01], 40)
@@ -551,6 +589,7 @@ FITS: dict[str, Callable[[Data], None]] = {
     "0A": fit_0a, "1A": fit_1a, "2A": fit_2a, "2B": fit_2b, "7B": fit_7b, "4B": fit_4b, "9B": fit_9b, "12A": fit_12a, "12B": fit_12b,
     "3A.1": lambda data: force_ways(data, 0.0005, "dry beside it"), "3A.2": lambda data: force_ways(data, 0.0005, "slow"),
     "7A.1": lambda data: force_ways(data, 0.004, "dry beside it"), "7A.2": lambda data: force_ways(data, 0.004, "slow"),
+    "3A.3": lambda data: force_squared(data, 12.3, 0.05, 0.0005), "7A.3": lambda data: force_squared(data, 2.68, 0.2, 0.004),
     "3A": lambda data: force(data, 12.3, 0.05, [], 0.0005), "7A": lambda data: force(data, 2.68, 0.2, [], 0.004),
     "9A": lambda data: every_way(data, "wrap", wrap, [14.18, 0.2205], []),
 }  # fmt: skip
