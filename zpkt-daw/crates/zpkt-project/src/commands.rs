@@ -287,6 +287,7 @@ fn renders_said(name: &str, rows: &[Found], keep: usize, cleared: bool) -> Vec<S
     out.push(format!("  stay: {} ({})", files(&stay), why.join(", ")));
     if let Some(newest) = goes.last() {
         out.push(format!("  can go: {}, the newest from {}", files(&goes), runs::when(newest.made)));
+        out.push("  a deleted render can only be made again where its song was saved as a version".into());
         out.push(format!("  to delete them: zpkt daw renders {name} --clear"));
     }
     out

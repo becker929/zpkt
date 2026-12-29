@@ -1,5 +1,6 @@
 //! The renders of a song: which stay, and which go (`zpkt.daw.renders`). They are made while somebody works, and can be
-//! made again. A file that is meant to stay is an export: those have a folder of their own, and nothing here touches it.
+//! made again only where their song was saved as a version. A file that is meant to stay is an export: those have a folder
+//! of their own, and nothing here touches it.
 //!
 //! What stays: the latest renders (a render is all that one command made), a file that a song or a version plays as a
 //! clip, the whole songs of the chat's last messages, and a file with a name that zpkt doesn't give. Nothing goes by

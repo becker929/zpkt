@@ -234,7 +234,8 @@ def test_an_export_stays_and_nothing_is_written_over(song: Project, tmp_path: Pa
     names = sorted(f.name for f in (song.dir / "exports").iterdir())
     assert len(names) == 3 and names[0].startswith(f"{NAME} - a-b 20") and names[2].endswith((" (2).wav", ".wav"))
     [render] = (song.dir / "renders").glob("*.wav")
-    assert (song.dir / "exports" / names[1]).read_bytes() == render.read_bytes()
+    for name in names:  # their sound: each file also has the second it was written in
+        assert np.array_equal(sf.read(song.dir / "exports" / name)[0], sf.read(render)[0])
     out = tmp_path / "out.wav"
     zpkt("export", NAME, str(out))
     was = out.read_bytes()
@@ -274,6 +275,7 @@ def test_the_latest_five_stay_whatever_they_are_made_of(song: Project, capsys: S
     zpkt("renders", NAME)
     said = capsys.readouterr().out
     assert left(song) == before and "18 file(s)" in said and "can go: 6 file(s)" in said and "--clear" in said
+    assert "only be made again where its song was saved" in said
     zpkt("renders", NAME, "--clear")
     assert left(song) == {f.name for files in all_of[3:] for f in files} | {
         f"Main_first_{n:08x}.wav" for n in range(3, 8)

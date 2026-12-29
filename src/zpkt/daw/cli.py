@@ -489,6 +489,7 @@ def _renders_said(name: str, rows: list[dict[str, Any]], keep: int, cleared: boo
     out.append(f"  stay: {files([row for row in rows if row['stays']])} ({said})")
     if goes:
         out.append(f"  can go: {files(goes)}, the newest from {_when(goes[-1]['made'])}")
+        out.append("  a deleted render can only be made again where its song was saved as a version")
         out.append(f"  to delete them: zpkt daw renders {name} --clear")
     return out
 
