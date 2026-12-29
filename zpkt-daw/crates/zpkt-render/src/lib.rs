@@ -5,6 +5,7 @@ pub mod command;
 pub mod first;
 pub mod house;
 pub mod keeper;
+pub mod knobs;
 pub mod lacks;
 pub mod place;
 pub mod places;

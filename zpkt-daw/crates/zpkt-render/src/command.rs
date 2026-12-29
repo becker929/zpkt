@@ -1,9 +1,9 @@
 //! `zpkt daw render` (`zpkt.daw.cli`, its `_render`), in a process of its own or in the one that keeps the plug-ins open.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use zpkt_base::json::{FILE, Map, dumps, json, repr};
@@ -13,7 +13,7 @@ use zpkt_base::{Error, Project, Result, Value, plan};
 use zpkt_project::args::Args;
 use zpkt_project::commands::{self, Failed};
 use zpkt_project::runs::Run;
-use zpkt_project::{edits, logbook, renders, runs, substitute, tidy, trust, versions};
+use zpkt_project::{edits, logbook, near, renders, runs, substitute, tidy, trust, versions};
 
 use crate::first::{self, Ask};
 use crate::house::{Hired, Keepers};
@@ -60,6 +60,10 @@ struct Asked {
     /// With its stand-ins, where it has some.
     project: Project,
     stood_in: bool,
+    /// May zpkt stand in for what only Live plays?
+    stands: bool,
+    /// The tracks that it does so on, with what every song has for it (`near`).
+    near: OnceLock<HashSet<i64>>,
     /// Each variant's name and edits.
     wanted: Vec<(String, Vec<String>)>,
     targets: Vec<String>,
@@ -86,12 +90,16 @@ type Made = (String, String, Option<String>);
 impl Asked {
     /// The song with these edits.
     fn varied(&self, lines: &[String]) -> Result<Project> {
-        if lines.is_empty() {
-            Ok(self.project.clone())
+        let project = if lines.is_empty() {
+            self.project.clone()
         } else if self.stood_in {
-            substitute::edited(&self.original, lines, &mut |_| ()) // what a table says wrong was said once already
+            substitute::edited(&self.original, lines, &mut |_| ())? // what a table says wrong was said once already
         } else {
-            edits::apply(&self.project, lines)
+            edits::apply(&self.project, lines)?
+        };
+        match self.near.get() {
+            Some(on) if !on.is_empty() => Ok(near::added(&project, |id| on.contains(&id)).unwrap_or(project)),
+            _ => Ok(project),
         }
     }
 
@@ -104,6 +112,33 @@ impl Asked {
         let found = lacks::rest(render, self.varied(lines)?, &self.targets)?;
         lock(known).insert(lines.to_vec(), found.clone());
         Ok(found)
+    }
+
+    /// Find the tracks that would stop the render, so that zpkt stands in there. A track that Live made earlier and that
+    /// nothing has changed since comes out of the cache as it is, so what plays already stays as it was. All variants
+    /// get the same tracks: they are heard one against the other.
+    fn stand_in(&self, render: &Render) -> Result<()> {
+        if !self.stands || self.near.get().is_some() {
+            return Ok(());
+        }
+        let mut on = HashSet::new();
+        let none = [(String::new(), Vec::new())];
+        for (_, lines) in if self.wanted.is_empty() { &none[..] } else { &self.wanted[..] } {
+            let missing = lacks::not_made(render, &self.varied(lines)?, &self.targets)?;
+            on.extend(missing.into_iter().map(|(track, _)| track));
+        }
+        let _ = self.near.set(on);
+        Ok(())
+    }
+
+    /// The fingerprint of each track that was asked for.
+    fn goals(&self, fork: &mut Render) -> Result<Vec<Option<String>>> {
+        let project = fork.project_arc();
+        let tracks = self.targets.iter().map(|name| {
+            let track = project.track(name)?;
+            if self.pre { fork.pre(track) } else { fork.post(track) }
+        });
+        tracks.collect()
     }
 
     fn options(&self) -> Options {
@@ -127,10 +162,7 @@ impl Asked {
         }
         let mut made: Vec<Made> = Vec::new();
         for (label, fork) in &mut forks {
-            let project = fork.project_arc();
-            for name in &self.targets {
-                let track = project.track(name)?;
-                let fp = if self.pre { fork.pre(track)? } else { fork.post(track)? };
+            for (name, fp) in self.targets.iter().zip(self.goals(fork)?) {
                 if !made.iter().any(|(other, track, _)| other == *label && track == name) {
                     made.push(((*label).clone(), name.clone(), fp));
                 }
@@ -204,9 +236,8 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
     };
     let mut project = original.clone();
     let mut stood_in = false;
-    if (args.yes("substitutes") || !args.yes("no_substitutes") && !args.yes("ableton_live"))
-        && let Some(made) = substitute::applied_from(&original, &table, &mut |line| (talk.err)(line))?
-    {
+    let stands = args.yes("substitutes") || !args.yes("no_substitutes") && !args.yes("ableton_live");
+    if stands && let Some(made) = substitute::applied_from(&original, &table, &mut |line| (talk.err)(line))? {
         (project, stood_in) = (made, true);
     }
     reached("to read the song");
@@ -222,6 +253,8 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
         original,
         project,
         stood_in,
+        stands,
+        near: OnceLock::new(),
         wanted,
         targets,
         pre: args.yes("pre"),
@@ -306,6 +339,15 @@ fn made(
         options.hire = Arc::new(move |size, _quick| Ok(Arc::new(Hired(Keepers::new(house.clone(), size)))));
     }
     let mut render = Render::new(asked.project.clone(), rig, asked.start, asked.end, options)?;
+    asked.stand_in(&render)?;
+    if asked.near.get().is_some_and(|on| !on.is_empty()) {
+        let project = asked.varied(&[])?;
+        let said = near::said(&asked.project, &project);
+        if !said.is_empty() {
+            log(&format!("zpkt's own in place of Live's, which sounds a little different: {said}"));
+        }
+        render = render.fork(project);
+    }
     let edited = asked.wanted.first().map(|(_, lines)| lines.as_slice()).unwrap_or_default();
     let without = asked.played(&render, edited)?.1; // with several variants, what the first one goes without
     without.lines().iter().for_each(|line| log(line));
@@ -475,7 +517,7 @@ fn proof(rig: &Rig, asked: &Arc<Asked>, measured: &Arc<Measured>, keeper: &Arc<K
     let trimmed = (rig.clone(), asked.clone());
     let its = asked.clone();
     Proof {
-        make: Box::new(move || Render::new(its.project.clone(), &rig, its.start, its.end, its.options())),
+        make: Box::new(move || Render::new(its.varied(&[])?, &rig, its.start, its.end, its.options())),
         run: Box::new(move |render| {
             let (_done, made) = asked.go(render)?;
             for (_label, name, fp) in made {

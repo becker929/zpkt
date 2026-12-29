@@ -271,6 +271,7 @@ class Book:
         self.songs = self.home / f"{self.id}.before"
         for folder in (self.sounds, self.songs):
             folder.mkdir(exist_ok=True)
+        self._parts: tuple[tuple[int, int], dict[str, tuple[int, int]]] = (0, 0), {}  # for a file of this size
 
     def rows(self) -> list[Row]:
         out = list[Row]()
@@ -293,6 +294,17 @@ class Book:
             elif row["type"] == "undo":
                 out = [turn for turn in out if turn["id"] != row["of"]]
         return out
+
+    def parts_named(self, bars: int) -> dict[str, tuple[int, int]]:
+        """The bars of the song's parts, as the person said them last: "the drop is bars 33 to 64"."""
+        size = self.file.stat().st_size if self.file.is_file() else 0
+        if (size, bars) != self._parts[0]:
+            out = dict[str, tuple[int, int]]()
+            for row in self.rows():
+                if row["type"] == "prompt":
+                    out |= chat_words.parts_named(str(row["text"]), bars)
+            self._parts = (size, bars), out
+        return self._parts[1]
 
     def since_new(self) -> list[Row]:
         since = max((row["t"] for row in self.rows() if row["type"] == "new"), default=0.0)
@@ -380,13 +392,18 @@ class Chat:
     ) -> tuple[str, str, list[list[tuple[str, str]]]]:
         """What is asked: the rules, the song, and the messages of each question that this message becomes."""
         project = project or self._load()
-        state = chat_words.state(project)
+        state = self._state(project)
         song = chat_words.told(state)
         *earlier, (_who, now) = chat_words.question(message, self.book.conversation(), state)
         parts = chat_words.parts_of(message)
         now += (needs or self._needed(message, state)).forms(message, project, state)
         asked = [now] if len(parts) == 1 else [f"{now}\n\nYOUR PART: {part}" for part in parts]
         return chat_words.RULES, song, [[*earlier, ("user", text)] for text in asked]
+
+    def _state(self, project: Project) -> Row:
+        """The song as the model and the checks take it, with the bars of its parts as far as the person told them."""
+        state = chat_words.state(project)
+        return {**state, "sections": self.book.parts_named(state["bars"])}
 
     def _needed(self, message: str, state: Row) -> chat_kinds.Needed:
         """The kinds of edits beside the plain ones that this message needs, mostly none."""
@@ -403,7 +420,7 @@ class Chat:
         """The bodies of the requests that this message would send. It sends nothing, and works with the switch off."""
         message, minds = _minds(message)
         project = self._load()
-        needs = self._needed(message, state := chat_words.state(project))
+        needs = self._needed(message, state := self._state(project))
         minds = needs.minds(minds)
         rules, song, each = self.question(message, project, needs)
         if ways := self._ways_for(message, state, needs, versions):
@@ -448,7 +465,7 @@ class Chat:
                 self._ready = threading.Thread(target=self._old_sound, name="daw-chat-ready", daemon=True)
                 self._ready.start()
             project = self._load()
-            needs = self._needed(words, state := chat_words.state(project))
+            needs = self._needed(words, state := self._state(project))
             minds = needs.minds(minds)
             offered, edits = list[Row](), list[Row]()
             try:
@@ -528,7 +545,7 @@ class Chat:
     def _offline(self, turn: Turn, project: Project, tell: Tell, began: float) -> list[Row]:
         """The edits of the small model on this machine, for a simple message."""
         assert self._here is not None
-        state = chat_words.state(project)
+        state = self._state(project)
         song, needs = chat_checks.song_of(state), self._needed(turn.message, state)
         if needs.told or needs.shut:
             raise ProjectError("No internet, and the small model on this Mac can't do this")
@@ -573,7 +590,7 @@ class Chat:
         return texts
 
     def _as_said(self, message: str, wrote: Sequence[tuple[Row, Row]], project: Project) -> list[tuple[Row, Row]]:
-        song = chat_checks.song_of(chat_words.state(project))
+        song = chat_checks.song_of(self._state(project))
         edits = chat_checks.as_said(song, message, [edit for _raw, edit in wrote])
         out = [(raw if edit == was else edit, edit) for (raw, was), edit in zip(wrote, edits, strict=True)]
         try:
@@ -614,18 +631,21 @@ class Chat:
         return out
 
     def _doubts(self, message: str, wrote: Sequence[tuple[Row, Row]], project: Project) -> list[Row]:
-        state = chat_words.state(project)
+        state = self._state(project)
         into = {t["name"]: t.get("into") for t in state["tracks"]}
-        known = [(raw, edit) for raw, edit in wrote if edit["track"] in into]  # a new track has a name of its own
-        found = chat_checks.doubts(chat_checks.song_of(state), message, known, self.book.conversation(), into)
+        plain = [  # a new track has a name of its own, and nobody has to say where an edit of another kind begins to sound
+            (raw, {k: v for k, v in edit.items() if k != "goal"} if chat_kinds.of(edit) else edit)
+            for raw, edit in wrote
+            if edit["track"] in into
+        ]
+        state["bars"] = chat_words.state(chat_words.tried(project, [edit for _raw, edit in wrote])[0])[
+            "bars"
+        ]  # it may be longer
+        found = chat_checks.doubts(chat_checks.song_of(state), message, plain, self.book.conversation(), into)
         for raw, edit in wrote:
             kind = chat_kinds.of(edit)
-            if (
-                kind
-                and all(edit is not one for one, _why in found)
-                and (why := kind.doubt(message, raw, edit, project))
-            ):
-                found.append((edit, why))
+            if kind and all(one["track"] != edit["track"] for one, _why in found):
+                found += [(edit, why)] if (why := kind.doubt(message, raw, edit, project)) else []
         return [{"edit": chat_words.in_plain(edit), "why": why} for edit, why in found]
 
     def _read(
@@ -635,7 +655,7 @@ class Chat:
         said to questions that the model has to go on with. Each edit has what the model wrote before it: a rule is one, and
         becomes an edit for each track."""
         out, words, wrong, seen = list[tuple[Row, Row]](), list[str](), list[Row](), list[str]()
-        song, now = chat_words.state(project), project
+        song, now = self._state(project), project
         for text in texts:
             found, said, broken = chat_words.read(text)
             words += [said] if said else []
@@ -652,6 +672,7 @@ class Chat:
                     never = isinstance(why, chat_words.Never)
                     wrong.append({"edit": json.dumps(raw, ensure_ascii=False)[:300], "why": f"{why}", "never": never})
                     continue
+                was = now
                 for edit in some:
                     try:
                         now = chat_words.tried(now, [edit])[0]
@@ -659,8 +680,8 @@ class Chat:
                     except (ProjectError, KeyError, ValueError, TypeError, IndexError) as why:
                         plain = json.dumps(chat_words.plainly(edit), ensure_ascii=False)[:300]
                         wrong.append({"edit": plain, "why": f"{why}", "never": isinstance(why, chat_words.Never)})
-                if kind:  # there may be a new track now, or another clip
-                    song = chat_words.state(now)
+                if kind or now.end_beat() != was.end_beat():  # there may be a new track now, or more bars
+                    song = self._state(now)
         return out, " ".join(words), wrong, "\n".join(seen)
 
     def _sound_of_now(self) -> str:
@@ -675,7 +696,7 @@ class Chat:
         many = min(max(map(len, some), default=1), len(NAMES))
         if many < 2:
             return []
-        then, out = chat_words.state(project), list[Row]()
+        then, out = self._state(project), list[Row]()
         for n in range(many):
             its = [ways[min(n, len(ways) - 1)] for ways in some]
             with contextlib.suppress(ProjectError):
@@ -697,7 +718,7 @@ class Chat:
         rules, song, each = self.question(turn.message, project, needs)
         texts = self._ask(turn, door, minds, rules, song, self._ways_of(each, ways))
         turn.seconds["answer"] = round(time.perf_counter() - began, 3)
-        out, then, deaf = list[Row](), chat_words.state(project), list[str]()
+        out, then, deaf = list[Row](), self._state(project), list[str]()
         for text in texts:
             wrote, said, wrong, _seen = self._read([text], project, needs)
             edits = [edit for _raw, edit in wrote]
@@ -735,7 +756,7 @@ class Chat:
         was = turn.song_before = self._old_sound()
         last = next((t["bars"] for t in reversed(self.book.turns()) if t["bars"]), None)
         every = [edit for row in versions for edit in row["edits"]]
-        begin, end, beat = self._span(chat_words.place_of(every, chat_words.state(project), last), project)
+        begin, end, beat = self._span(chat_words.place_of(every, self._state(project), last), project)
         turn.bars = _bars(begin, end)
         old, before = _cut(was, begin, end, project.tempo), self.book.sounds / f"{turn.id}-before.wav"
         if old is not None:
@@ -858,7 +879,7 @@ class Chat:
             turn.said = turn.said or "It is like that already, so nothing was changed."
             return
         turn.edits, turn.lines = edits, lines
-        now, then = chat_words.state(project), chat_words.state(after)
+        now, then = self._state(project), chat_words.state(after)
         turn.changed = chat_words.in_words(edits, now, then)
         turn.kept, turn.no_sound = version["name"] if version else "after", ""
         turn.short = {}

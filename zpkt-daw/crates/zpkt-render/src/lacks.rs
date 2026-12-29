@@ -143,38 +143,36 @@ fn cut_down(track: &mut Value) {
     track["clips"] = Value::Array(Vec::new());
 }
 
-/// The song without the tracks and devices that only Live can play and has not played, or the song itself. A song that
-/// lacks nothing costs one look at its tracks.
+/// The tracks that this song needs, with a part that only Live can play and that is not in the cache, and what it is. A song
+/// that lacks nothing costs one look at its tracks.
+pub fn not_made(render: &Render, project: &Project, targets: &[String]) -> Result<Vec<(i64, Vec<String>)>> {
+    let mut heard = plan::heard(project);
+    for name in targets {
+        heard.insert(id(project.track(name)?));
+    }
+    let tracks = project.tracks().iter().filter(|track| heard.contains(&id(track)));
+    let found: Vec<(&Value, Vec<String>)> =
+        tracks.map(|track| (track, lacking(track))).filter(|(_, what)| !what.is_empty()).collect();
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Each is asked by itself: two tracks that play the same have one job. One whose clips were edited, and are Live's to
+    // play, would stop the render too.
+    let mut fork = render.fork(project.clone());
+    let missing = found.into_iter().filter(|(track, _)| {
+        let made = if plan::whole(track).is_empty() { fork.pre(track) } else { fork.post(track) };
+        made.map_or(true, |fp| fp.is_some_and(|fp| fork.for_live(&[fp])))
+    });
+    Ok(missing.map(|(track, what)| (id(track), what)).collect())
+}
+
+/// The song without the tracks and devices that `not_made` finds, or the song itself.
 pub fn rest(render: &Render, project: Project, targets: &[String]) -> Result<(Project, Without)> {
     let (mut project, mut without) = (project, Without::default());
     loop {
-        let mut heard = plan::heard(&project);
-        for name in targets {
-            heard.insert(id(project.track(name)?));
-        }
-        let lacking: Vec<(i64, Vec<String>)> = project
-            .tracks()
-            .iter()
-            .filter(|track| heard.contains(&id(track)))
-            .map(|track| (id(track), lacking(track)))
-            .filter(|(_, what)| !what.is_empty())
-            .collect();
-        if lacking.is_empty() {
-            return Ok((project, without));
-        }
-        // Each is asked by itself: two tracks that play the same have one job. One whose clips were edited, and are Live's
-        // to play, would stop the render too.
-        let mut fork = render.fork(project.clone());
-        let gone: Vec<(i64, Vec<String>)> = lacking
-            .into_iter()
-            .filter(|(track, _)| {
-                let Some(track) = project.by_id(*track) else { return false };
-                let made = if plan::whole(track).is_empty() { fork.pre(track) } else { fork.post(track) };
-                made.map_or(true, |fp| fp.is_some_and(|fp| fork.for_live(&[fp])))
-            })
-            .collect();
+        let gone = not_made(render, &project, targets)?;
         if gone.is_empty() {
-            return Ok((project, without)); // it is all in the cache
+            return Ok((project, without));
         }
         for track in project.tracks_mut() {
             let Some((_, what)) = gone.iter().find(|(gone, _)| *gone == id(track)) else { continue };

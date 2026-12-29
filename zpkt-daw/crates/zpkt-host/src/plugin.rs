@@ -225,7 +225,7 @@ impl Plugin {
 }
 
 /// The state that a set holds for a VST2.
-fn give_vst2(fx: &mut Vst2, device: &Value, state: &[u8]) -> Result<()> {
+pub(crate) fn give_vst2(fx: &mut Vst2, device: &Value, state: &[u8]) -> Result<()> {
     let kind = get(device, "state_kind").as_str().unwrap_or("FBCh");
     if !state.is_empty() && fx.has_chunks && (kind == "FBCh" || kind == "FPCh") {
         // Twice. One plug-in starts out from memory it never wrote, and only then starts the same way every time

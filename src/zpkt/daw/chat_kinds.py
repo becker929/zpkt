@@ -25,7 +25,7 @@ from zpkt.daw.model import Project, ProjectError
 
 Row = dict[str, Any]
 Edit = dict[str, Any]
-MODULES: tuple[str, ...] = ()  # of zpkt.daw, one for each kind
+MODULES: tuple[str, ...] = ("chat_arrange",)  # of zpkt.daw, one for each kind
 MORE = "For this message there are more edits than those above. The same rules hold for them."
 
 

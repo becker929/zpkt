@@ -177,8 +177,14 @@ A warped clip that is really stretched, or warped and moved in pitch, is still L
 project). With `--substitutes` it gets a stand-in: Beats mode is cut where its sounds start and each piece plays as
 it is on the song's grid (`render._sliced`; a crash at 122 in a song at 160: same decay and level as Live's), every
 other mode goes through Rubber Band (`render._stretched`; a beatbox clip in Tones mode, 2.1 times slower and 18
-semitones down: bands within 2 dB below 10 kHz). Not played yet: markers that are not on one line, clip envelopes,
-bent fades.
+semitones down: bands within 2 dB below 10 kHz).
+
+The renderer in Rust stands in for every other clip by itself, without a table (`zpkt_project::near`): a stretched
+clip, one whose markers make it faster and slower on the way, and one with a bent fade, whose fade is then played as
+the plain one. Re-Pitch runs the file faster and slower. Beats moves each sound in it to its place. Every other mode
+is led along the markers by Rubber Band: a click lands within 1 ms at the file's own speed, and within 10 ms at half of
+it. It does so only on a track that would else stop the render, and says which. `--no-substitutes` leaves it out.
+Python has none of this. Not played yet: clip envelopes.
 
 ## Automation
 
@@ -326,6 +332,22 @@ plug-in's parameters and the Compressor's numbers where the lists above say so, 
 device, a send to a "Pre" return, the tempo, a pad's volume, and envelopes inside clips (the section above). A plug-in that follows the song's clock (LFOTool) and is switched off
 for a while is given the song without that stretch, so its clock is that much behind afterwards.
 
+## Knobs
+
+`zpkt daw knobs SONG` says how many knobs each plug-in of a song has. `zpkt daw knobs SONG "Kick bus/Decapitator"` lists them:
+the name, what it shows now, and what it goes from and to. `--find "attack release"` looks in all plug-ins of the song. Only the
+program in Rust does this (`zpkt-host/src/knobs.rs`).
+
+- **It opens the plug-in once more, in a process of its own**, which ends when it has answered. So a plug-in that is open for
+  renders never hears of it. For a VST3 that process also makes the controller, the half that knows the names.
+- **The scale is found by turning each knob** from one end to the other and reading what it shows (`zpkt-base/src/scale.rs`).
+  "40 %" or "1.2 kHz" then has a place, also with the plug-in closed.
+- **The list is written down** in `<data_dir>/daw/knobs`. It is read again when the plug-in's file or its state is another one.
+- **Left out**: parameters that the plug-in hides, that only show something, or that stand for a MIDI controller. An Audio Unit
+  is not opened.
+
+Without a song it says how many knobs each plug-in of all songs has. `--sure` also tries whether the scales hit.
+
 ## Rounds of our own renders
 
 `zpkt daw round new | take | ready | read` puts versions that `zpkt daw` rendered on the app's `/rounds/` page (hidden
@@ -339,11 +361,12 @@ line each (`Fills 4.volume=-6dB`, `Kick bus/desk Sat.on=false`). `zpkt daw set` 
 (importing the set again makes the kept edits again; `--clear` drops them).
 
 The arrangement is edited the same way (`edits.arrange`), with beats counted from the song's start: `Hats: cut 16
-32`, `Hats: move 16 32 to 48`, `Hats: copy 16 32 to 48`, `Hats: audio 32 /path/hit.wav gain=-3dB`, `Bass: notes 32
+32`, `Hats: move 16 32 to 48`, `Hats: copy 16 32 to 48` (`... to 48 until 128`: again and
+again; `... on Hats 2`: onto another track), `Hats: audio 32 /path/hit.wav gain=-3dB`, `Bass: notes 32
 36 36@0+0.5 43@1+0.25v90`; `Hats: clips` lists what a track holds. A clip that a cut goes through is shortened or
 split (`edits.part`: an audio clip starts further into its file or its loop, a MIDI clip keeps the notes it played
 there) and gets Live's default edge. The renderer plays the edited clips itself; a track whose clips Live has to play
-(an instrument of Live's, a clip only Live can stretch) stops the render with that said, since Live would play the
+(an instrument of Live's) stops the render with that said, since Live would play the
 set's own clips.
 
 An envelope is a line too (`edits.draw`): the target, `@`, and its points as beat:value. `Hats.volume@ 16:-6dB
@@ -556,6 +579,9 @@ What to know:
 - `zpkt daw chat SONG` begins a new conversation. One message on the line goes on from the last one, for 6 hours.
 - "Down 2 dB" is 2 dB from now, whatever was said before.
 - A project doesn't know its sections. Say once which bars they have ("the drop is bars 33 to 64"), then use the name.
+  It holds for this song from then on, also in a new conversation, until you say other bars.
+- "Repeat the kick of bars 69 to 76 through the whole song" and "loop bars 17 to 24 of everything until bar 96" work
+  (`chat_arrange.py`). So does "let Kick 2 play what Kick plays", for two tracks of the same kind.
 - An EQ can be for some bars, as in "cut the mud on the bass in bars 33 to 48". Tempo and the knobs of plug-ins can't be changed here yet.
 - An EQ and a copied clip are taken back by `undo`, and not by words.
 - `daw_chat_program` names another `zpkt` that makes the edits and the sound. Without it that is the program in Rust, if you have built it.
@@ -1623,6 +1649,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `chat`, `chat_cli` | a message in plain words is made and heard, old and new; the conversation on the command line |
 | `chat_words`, `chat_checks` | what its model reads and writes; where an edit doesn't fit the message |
 | `chat_kinds` | more kinds of edits in the chat, each in a module of its own, and which of them a message needs |
+| `chat_arrange` | a part of the song over many bars at once, or on another track |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |
 | `offline` | which messages a small model on this machine takes when there is no internet, and that model's server |
 | `openrouter` | the only way out to the models: what a request holds, and who is asked when a host fails |

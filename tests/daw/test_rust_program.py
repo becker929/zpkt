@@ -89,14 +89,15 @@ def test_a_rack_says_that_its_pads_hold_plug_ins_open(tmp_path: Path) -> None:
 
 
 def test_the_rest_of_a_song_is_played_as_python_plays_it(tmp_path: Path) -> None:
-    """`--rest` leaves out what can't be played yet, names it, and the others sound the same (zpkt.daw.lacks)."""
+    """`--rest` leaves out what can't be played yet, names it, and the others sound the same (zpkt.daw.lacks). Without
+    the stand-ins of zpkt's own, which only Rust has for a stretched clip."""
     from tests.daw.test_rest import heard, lacking_song
 
     song = lacking_song(tmp_path / "song")
-    sound, told = heard(song, "--rest", "--variant=Kick.volume=-10dB")
+    sound, told = heard(song, "--rest", "--no-substitutes", "--variant=Kick.volume=-10dB")
     shutil.rmtree(song.dir / "cache")
     env = {**os.environ, "ZPKT_DATA_DIR": str(tmp_path / "data"), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off", "ZPKT_DAW_KEEP": "off"}  # fmt: skip
-    asked = [PROGRAM, "daw", "render", str(song.dir), "--rest", "--variant=Kick.volume=-10dB"]
+    asked = [PROGRAM, "daw", "render", str(song.dir), "--no-substitutes", "--rest", "--variant=Kick.volume=-10dB"]
     ran = subprocess.run([*asked, "--json"], env=env, capture_output=True, text=True)
     assert ran.returncode == 0, ran.stderr
     answer = json.loads(ran.stdout)
@@ -109,5 +110,7 @@ def test_the_rest_of_a_song_is_played_as_python_plays_it(tmp_path: Path) -> None
     assert lacks.Without(told["left_out"], told["played_without"]).lines() == [
         line for line in lines if line.startswith((lacks.LEFT_OUT, lacks.PLAYED_WITHOUT))
     ]
-    refused = subprocess.run(asked[:4], env=env, capture_output=True, text=True)
+    refused = subprocess.run(asked[:5], env=env, capture_output=True, text=True)
     assert refused.returncode and "cannot play 3 tracks" in refused.stdout + refused.stderr
+    stood = subprocess.run([*asked[:4], "--rest", "--json"], env=env, capture_output=True, text=True)
+    assert json.loads(stood.stdout)["left_out"] == {"Hats": ["Erosion"]}  # zpkt plays the stretched clip itself

@@ -17,7 +17,7 @@ use zpkt_base::{Error, Project, Result, plan};
 use crate::args::Args;
 use crate::places::{Places, resolved, source};
 use crate::renders::{self, Found};
-use crate::{edits, importer, lenient, py, runs, song, substitute, tidy, trust, versions};
+use crate::{edits, importer, lenient, near, py, runs, song, substitute, tidy, trust, versions};
 
 /// Why a command stopped, as it is said.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -336,13 +336,19 @@ fn planned(rig: &Rig, args: &Args) -> Done {
     let stands = if args.yes("no_substitutes") { None } else { substitute::applied(&project, &mut aside)? };
     let stood_in = stands.is_some();
     project = stands.unwrap_or(project);
+    let near = if args.yes("no_substitutes") { None } else { near::added(&project, |_| true) };
+    let instead = near.as_ref().map(|near| near::said(&project, near));
+    project = near.unwrap_or(project);
     if args.yes("all") {
         plan::use_trust(None, Default::default());
     } else {
         let book = trust::load(&rig.home());
         plan::alone(&project, &trust::trusted(&book), trust::set_aside(&book));
     }
-    let cover = plan::coverage(&project);
+    let mut cover = plan::coverage(&project);
+    if let Some(instead) = &instead {
+        cover["our_own"] = instead.as_str().into();
+    }
     if args.yes("as_json") {
         say(&dumps(&cover, FILE));
         return Ok(0);
@@ -372,6 +378,9 @@ fn planned(rig: &Rig, args: &Args) -> Done {
     say(&format!("devices that need a stand-in: {needed}"));
     if stood_in {
         say("the project's stand-ins are in place (--no-substitutes: the plan without them)");
+    }
+    if let Some(instead) = &instead {
+        say(&format!("zpkt's own in place of Live's: {instead}"));
     }
     if !silent.is_empty() {
         let stages: i64 = silent.iter().filter_map(|row| row["live_stages"].as_i64()).sum();

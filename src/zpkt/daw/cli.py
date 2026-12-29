@@ -195,6 +195,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     c.add_argument("--clear", action="store_true", help="drop every edit: import the set again as it is")
     prompted(c)
+    c = sub.add_parser("knobs", help="what the knobs of a song's plug-ins are called, and what they show")
+    c.add_argument("project", nargs="?", help="a project (default: how many knobs each plug-in of every project has)")
+    c.add_argument("of", nargs="?", help='a track, or one plug-in on it: "Kick bus/Decapitator"')
+    c.add_argument("--find", metavar="WORDS", help="only knobs with these words in their names")
+    c.add_argument("--sure", action="store_true", help="without a project: also try whether each value is hit")
+    c.add_argument("--json", action="store_true", dest="as_json", help="print them as JSON")
     c = project_command("save", "keep the song as it is as a version: its settings, and no sound")
     c.add_argument("name", nargs="?", default="", help="what to call it")
     c.add_argument("--json", action="store_true", dest="as_json", help="print the version as JSON")
@@ -457,6 +463,11 @@ def _export(args: argparse.Namespace) -> int:
     argv = ["render", args.project, "--to", str(to), "--rate", str(args.rate)]
     argv += ["--version", args.version] if args.version else []
     return _render(parse_args(argv))
+
+
+def _knobs(_args: argparse.Namespace) -> int:
+    print("zpkt daw knobs is in zpkt in Rust: `make rust`, and then `zpkt daw knobs`", file=sys.stderr)
+    return 1
 
 
 def _renders(args: argparse.Namespace) -> int:
@@ -1104,6 +1115,7 @@ def _run(args: argparse.Namespace, argv: Sequence[str], listening_round: Callabl
             "trust": lambda: _trust(args),
             "status": lambda: _status(args),
             "set": lambda: _set(args),
+            "knobs": lambda: _knobs(args),
             "save": lambda: _save(args),
             "versions": lambda: _versions(args),
             "open": lambda: _open(args),

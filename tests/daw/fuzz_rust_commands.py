@@ -100,7 +100,9 @@ class Session:
         apart = re.compile(
             r"(?<= )\d+(?= GB free)|(?<=is not a sound file ).*|\d{4}-\d\d-\d\d \d\d:\d\d|(?<=\"saved\": )[\d.]+"
         )
-        out = [f"{key}: {one[key]!r} is not {other[key]!r}" for key in ("code", "out", "err")
+        # What zpkt plays in place of Live's without a table is only in Rust, so a plan with it counts otherwise.
+        own = argv[0] == "plan" and ("zpkt's own in place" in other["out"] or '"our_own"' in other["out"])
+        out = [f"{key}: {one[key]!r} is not {other[key]!r}" for key in ("code", *([] if own else ["out"]), "err")
                if one[key] is not None and apart.sub('', str(one[key])) != apart.sub('', str(other[key]))]  # fmt: skip
         if ours != theirs:
             out.append(f"files: {[name for name in ours.keys() | theirs.keys() if ours.get(name) != theirs.get(name)]}")

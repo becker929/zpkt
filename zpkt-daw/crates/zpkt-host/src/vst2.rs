@@ -21,6 +21,9 @@ const MAGIC: i32 = 0x5673_7450; // 'VstP'
 // What a plug-in is told.
 const OPEN: i32 = 0;
 const CLOSE: i32 = 1;
+const PARAM_LABEL: i32 = 6;
+const PARAM_SHOWN: i32 = 7;
+const PARAM_NAME: i32 = 8;
 const SET_RATE: i32 = 10;
 const SET_BLOCK: i32 = 11;
 const MAINS: i32 = 12;
@@ -278,6 +281,27 @@ impl Vst2 {
     pub fn set(&mut self, index: usize, value: f32) {
         // SAFETY: as above.
         unsafe { ((*self.fx).set_parameter)(self.fx, index as i32, value) }
+    }
+
+    fn param_text(&mut self, op: i32, index: usize) -> String {
+        // The interface has room for 8 letters. Most plug-ins write more, and some a lot more.
+        let mut room = [0u8; 1024];
+        self.call(op, index as i32, 0, room.as_mut_ptr().cast(), 0.0);
+        room[1023] = 0;
+        let end = room.iter().position(|byte| *byte == 0).unwrap_or(0);
+        let text = std::str::from_utf8(&room[..end]).map(str::to_owned);
+        // Older ones write a letter as one byte.
+        text.unwrap_or_else(|_| room[..end].iter().map(|byte| char::from(*byte)).collect()).trim().to_owned()
+    }
+
+    /// What a parameter is called, and its unit.
+    pub fn param_name(&mut self, index: usize) -> (String, String) {
+        (self.param_text(PARAM_NAME, index), self.param_text(PARAM_LABEL, index))
+    }
+
+    /// What it shows where it stands now.
+    pub fn param_shown(&mut self, index: usize) -> String {
+        self.param_text(PARAM_SHOWN, index)
     }
 
     /// The plug-in's whole state (a bank's, or the present program's), as a set stores it.
