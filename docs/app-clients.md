@@ -12,7 +12,7 @@ Your code builds a `LiveClient` and runs code strings. Change that one line.
 # before
 live = LiveClient()
 # after
-live = LiveClient.via_app("booth")  # or "demo"
+live = LiveClient.via_app("booth")        # or "demo"
 ```
 
 `via_app(who)` returns a transport with the same `run(code)` and `execute(code)`. Every other call stays. The code
