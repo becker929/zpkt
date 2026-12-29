@@ -29,7 +29,7 @@ def answer(body: dict[str, Any]) -> str:
     text = body["messages"][-1]["content"]
     text = text if isinstance(text, str) else text[-1]["text"]
     if "hit harder" in text:
-        by = 1 + next(n for n, way in enumerate(chat_punch.WAYS) if text.endswith(way))
+        by = -1 - next(n for n, way in enumerate(chat_punch.WAYS) if text.endswith(way))
         return json.dumps({"do": "level", "track": "Kick", "by": by})
     if "bigger" in text:
         by = 3 + len(text) % 7 / 10  # each way is asked in other words, so each version is another
