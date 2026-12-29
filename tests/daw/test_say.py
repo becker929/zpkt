@@ -12,7 +12,7 @@ from scripts.score_plain_edits import ASKS, alike, heard_as, made_up
 
 from tests.daw.test_liveset import a_set
 from zpkt.ableton_live import config
-from zpkt.daw import cli, runs, say, words
+from zpkt.daw import cli, edits, runs, say, words
 from zpkt.daw.model import Project
 
 GIVEN = json.loads(ASKS.read_text())
@@ -311,6 +311,28 @@ def test_the_second_form_says_more_kinds_of_edit(song: Project, asked: str, edit
 )
 def test_the_words_say_whether_bars_are_muted_or_cut(song: Project, asked: str, line: str, answered: str) -> None:
     assert meant(song, asked, {"do": answered, "track": "Hats"}) == [line]
+
+
+def test_a_track_is_muted_in_several_places_and_comes_back(song: Project) -> None:
+    now = song
+
+    def then(do: str, *bars: int) -> list[str]:
+        nonlocal now
+        made = say.lines(now, [say.Step(do, "Hats", bars=(bars[0], bars[1]) if bars else None)])
+        now = edits.apply(now, made)
+        return made
+
+    assert then("mute", 17, 24) == ["Hats.on@ 0:on 64:off 96:on"]
+    assert then("mute", 33, 40) == ["Hats.on@ 0:on 64:off 96:on 128:off 160:on"]  # the first place stays
+    assert then("mute", 23, 34) == ["Hats.on@ 0:on 64:off 160:on"]
+    assert then("unmute", 19, 20) == ["Hats.on@ 0:on 64:off 72:on 80:off 160:on"]
+    assert then("mute", 90, 96) == ["Hats.on@ 0:on 64:off 72:on 80:off 160:on 356:off"]  # up to the song's end
+    assert then("unmute", 17, 96) == ["Hats.on@", "Hats.on=true"]
+    assert alike(now.tracks, song.tracks)
+    then("mute", 1, 8)
+    assert then("mute") == ["Hats.on@", "Hats.on=false"] and not now.track("Hats")["on"]
+    assert then("mute", 9, 16) == ["Hats.on=false"]  # it is silent there already, and plays nowhere else for it
+    assert then("unmute", 9, 16) == ["Hats.on@ 0:off 32:on 64:off"]
 
 
 def test_the_model_says_whether_bars_are_muted_or_cut_where_the_words_do_not(song: Project) -> None:

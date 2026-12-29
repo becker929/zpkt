@@ -541,19 +541,28 @@ def _moved(step: Step) -> str:
     return f"{step.track}: {step.do} {span}" + (f" to {(step.goal - 1) * BAR:g}" if step.goal else "")
 
 
-def _switched(project: Project, track: Track, step: Step) -> str:
-    now, new = ("on", "off") if step.do == "mute" else ("off", "on")
-    if (track.get("moves") or {}).get("on"):
-        raise CannotYet(f"{step.track} goes on and off in this song already. zpkt daw say cannot change that yet")
+def _switched(project: Project, track: Track, step: Step) -> list[str]:
+    """A mute, or its end. What is drawn on the switch elsewhere in the song stays. A mute of the whole song has no place
+    for it, so the track then plays everywhere once it is back."""
+    new, drawn = step.do == "unmute", (track.get("moves") or {}).get("on") or []
+    take_away = [f"{step.track}.on@"] if drawn else []
     if step.bars is None:
-        return f"{step.track}.on={'true' if new == 'on' else 'false'}"
-    begin, end = (step.bars[0] - 1) * BAR, step.bars[1] * BAR
-    points = (
-        ([f"0:{now}"] if begin else [])
-        + [f"{begin:g}:{new}"]
-        + ([f"{end:g}:{now}"] if end < project.end_beat() else [])
-    )
-    return f"{step.track}.on@ {' '.join(points)}"
+        return [*take_away, f"{step.track}.on={'true' if new else 'false'}"]
+    begin, end, last = (step.bars[0] - 1) * BAR, step.bars[1] * BAR, project.end_beat()
+
+    def was(beat: float) -> bool:
+        past = [on for at, on in drawn if at <= beat]
+        return bool(past[-1] if past else drawn[0][1] if drawn else track["on"])
+
+    beats = {0.0, begin, *([end] if end < last else []), *(float(at) for at, _on in drawn if at > 0)}
+    points = list[tuple[float, bool]]()
+    for beat in sorted(beats):
+        on = new if begin <= beat < end else was(beat)
+        if not points or points[-1][1] != on:
+            points.append((beat, on))
+    if len(points) == 1:  # there is nothing to draw
+        return [*take_away, f"{step.track}.on={'true' if points[0][1] else 'false'}"]
+    return [f"{step.track}.on@ " + " ".join(f"{beat:g}:{'on' if on else 'off'}" for beat, on in points)]
 
 
 def lines(project: Project, made: Sequence[Step]) -> list[str]:
@@ -565,7 +574,7 @@ def lines(project: Project, made: Sequence[Step]) -> list[str]:
             out.append(f"{step.track}/+device eq {step.band}")
             continue
         if step.do in ("mute", "unmute", "cut", "move", "copy"):
-            out.append(_switched(project, track, step) if step.do.endswith("mute") else _moved(step))
+            out += _switched(project, track, step) if step.do.endswith("mute") else [_moved(step)]
             continue
         if step.back:
             step = replace(step, send=1 + [t["name"] for t in project.returns].index(step.back))
