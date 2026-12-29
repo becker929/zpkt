@@ -17,7 +17,7 @@ fn main() {
         let said = found.map(|found| {
             let mut spans = found.spans.clone();
             spans.sort_by(|a, b| a.partial_cmp(b).expect("numbers"));
-            json!([found.begin, found.end, found.everywhere, spans, zpkt_render::place::stretch(&found, None)])
+            json!([found.begin, found.end, found.everywhere, spans, zpkt_render::place::stretch(&found, None, None)])
         });
         println!("{}", json!(said));
         before = after;

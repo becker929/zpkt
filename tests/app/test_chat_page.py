@@ -163,6 +163,12 @@ def test_a_message_is_heard_before_and_after_and_either_one_is_kept(app: Any) ->
     assert ask(app, "/open", {"song": SONG})["takes"][-1]["used"] == "before"
 
 
+def test_the_answer_plays_what_you_listen_to(app: Any) -> None:
+    here = {"bars": [15, 20], "at": 16}
+    news = follow(app, ask(app, "/say", {"song": SONG, "text": "hats 6 dB down in bars 17 to 20", "here": here})["job"])
+    assert news[-1]["take"]["bars"] == [15, 20] and news[-1]["take"]["changed"] == [17, 20]
+
+
 def test_a_vague_one_has_versions_and_the_pick_is_noted_on_this_machine_only(app: Any) -> None:
     news = follow(app, ask(app, "/say", {"song": SONG, "text": "make bars 9 to 12 bigger"})["job"])
     take = news[-1]["take"]
@@ -218,6 +224,8 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg = browser.new_context(viewport=viewport).new_page()
     wrong = list[str]()
     pg.on("pageerror", lambda e: wrong.append(str(e)))
+    asked = list[Any]()
+    pg.on("request", lambda r: asked.append(r.post_data_json["here"]) if r.url.endswith("/say") else None)
     pg.goto(app.url + PAGE)
     play = pg.get_by_role("button", name="Play")
     pg.locator(".play:enabled").wait_for()  # the song as it is
@@ -248,6 +256,7 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg.locator("#send:enabled").wait_for()  # the answer before is whole
     box.press("Enter")
     pg.locator(".key[data-key=A]:enabled").wait_for()
+    assert [one["bars"] for one in asked] == [[1, 24], [1, 24]] and asked[0]["at"] < 24  # what was playing
     assert pg.locator(".past").count() == 2 and pg.locator(".tells").is_hidden()
     pg.get_by_role("button", name="Use A").click()
     pg.get_by_text("A is in the song").wait_for()

@@ -189,6 +189,12 @@ def test_what_is_listened_to_starts_a_bar_before_the_edit() -> None:
     assert first.stretch(first.Place(33.0, 34.0)) == (28.0, 33.0, 38.0)
     assert first.stretch(first.Place(2.0, 70.0)) == (0.0, 2.0, 22.0)  # of a long edit the first four bars
     assert first.stretch(first.Place(0.0, 80.0, everywhere=True), 50.0) == (44.0, 50.0, 62.0)
+    assert first.stretch(first.Place(0.0, 80.0, everywhere=True), 50.0, 76.0) == (
+        44.0,
+        50.0,
+        76.0,
+    )  # somebody hears all of it
+    assert first.stretch(first.Place(33.0, 34.0), None, 400.0) == (28.0, 33.0, 60.0)  # eight bars at most
 
 
 def test_a_hit_that_rings_when_the_stretch_begins_is_heard(tmp_path: Path) -> None:

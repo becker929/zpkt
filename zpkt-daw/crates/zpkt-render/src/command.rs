@@ -388,6 +388,7 @@ fn made(
         };
         let ask = Ask {
             at: args.number("hear"),
+            until: args.number("until"),
             play: args.yes("play"),
             saved: Some(Arc::new(saved)),
             apart: talk.events, // it may show the player of an earlier edit for a long time

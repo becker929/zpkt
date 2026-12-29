@@ -906,6 +906,8 @@ pub struct Heard {
 pub struct Ask<'a> {
     /// Another beat to listen to.
     pub at: Option<f64>,
+    /// And until which beat at least.
+    pub until: Option<f64>,
     pub play: bool,
     /// The project without its edits.
     pub saved: Option<Arc<Project>>,
@@ -979,7 +981,7 @@ fn listen(
         parts = parts[0].parts(APART_S * project.tempo() / 60.0).into();
     }
     let Some(one) = parts.pop_front() else { return Ok(String::new()) };
-    let (begin, at, end) = stretch(&one, Some(at));
+    let (begin, at, end) = stretch(&one, Some(at), ask.until);
     let (begin, end) = (begin.max(render.asked_start), end.min(render.asked_end));
     let was = match &before {
         Some(before) if !everywhere && !off => song_before(render, before, &called)?,
@@ -1024,7 +1026,7 @@ fn listen(
         // The song has the edit in its first place now, and so have the plug-ins.
         let held = made.taken;
         let (over, rest, was) = (following.end, std::mem::take(&mut made.rest), std::mem::take(&mut made.joined));
-        made = First::new(render, house, goals.clone(), stretch(&following, None), false)?.after(was, over, rest);
+        made = First::new(render, house, goals.clone(), stretch(&following, None, None), false)?.after(was, over, rest);
         made.pieces(&mut |_| ())?;
         made.taken &= held;
     }

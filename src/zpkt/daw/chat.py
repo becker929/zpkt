@@ -372,6 +372,7 @@ class Chat:
         self.run = run or (another(program, self.book.id) if program else here)
         self._door = door
         self._one = threading.RLock()  # a message at a time
+        self._listens: tuple[int, int] | None = None  # the bars that the person hears, where that is known
         small = self.rig.daw_chat_offline
         self._here = offline.Server(small, self.rig.edit_model_runner) if small else None
         self._ready: threading.Thread | None = None
@@ -451,12 +452,15 @@ class Chat:
 
     # ---- one message ---------------------------------------------------------------------------------------------------
 
-    def say(self, message: str, tell: Tell = _nobody, versions: int | None = None) -> Turn:
+    def say(self, message: str, tell: Tell = _nobody, versions: int | None = None, here: Any = None) -> Turn:
         """Asks for the edits, makes them, and has the changed bars rendered. It comes back when the song is whole.
 
+        `here`: what the person listens to (zpkt.daw.chat_words.listened). An edit that is heard there is played there, so
+        nobody is taken to another place of the song. It stays on this machine.
         `versions`: how many to choose from. None: three for a vague message, and one for any other, which is made."""
         began = time.perf_counter()
         with self._one:
+            self._listens = chat_words.listened(here, -int(-self._load().end_beat() // BAR)) if here else None
             return self._say(message, tell, versions, began)
 
     def _say(self, message: str, tell: Tell, versions: int | None, began: float) -> Turn:
@@ -822,11 +826,12 @@ class Chat:
         tell("versions", asdict(turn))
         self._get_old()
         was = turn.song_before = self._old_sound()
-        last = next((t["bars"] for t in reversed(self.book.turns()) if t["bars"]), None)
         every = [edit for row in versions for edit in row["edits"]]
-        place = chat_words.place_of(every, then := self._state(project), last)
-        place = chat_words.for_a_round(every, then, place, most) if most > 4 else place
-        begin, end, beat = self._span(place, project, most)
+        then = self._state(project)
+        songs = [then, *(chat_words.state(chat_words.tried(project, row["edits"])[0]) for row in versions)]
+        place, stays = self._place(turn, every, songs, then)
+        place = chat_words.for_a_round(every, then, place, most) if most > 4 and not stays else place
+        begin, end, beat = self._span(place, project, most, stays)
         turn.bars = _bars(begin, end)
         old, before = _cut(was, begin, end, project.tempo), self.book.sounds / f"{turn.id}-before.wav"
         if old is not None:
@@ -990,16 +995,35 @@ class Chat:
         if version:
             self._take_from(turn, {**version, "edits": edits, "lines": lines, "changed": turn.changed})
         tell("edits", asdict(turn))
-        last = next((t["bars"] for t in reversed(self.book.turns()) if t["bars"]), None)
-        place = chat_words.place_of(edits, then, last)
+        place, stays = self._place(turn, edits, [now, then], then)
         if version and version["after"]:
             self._whole_song(turn, place, tell, began)
         else:
-            self._sound(turn, place, after, was, hush, tell, began)
+            self._sound(turn, self._span(place, after, stays=stays), after, was, hush, tell, began)
         setting.join()
         turn.options = "\n".join(_after(heard, "the edit model"))
         if turn.options:
             tell("options", asdict(turn))
+
+    def _place(
+        self, turn: Turn, edits: Sequence[Row], songs: Sequence[Row], after: Row
+    ) -> tuple[tuple[int, int], bool]:
+        """The bars to hear edits in, and whether they are those that the person listens to. It is there, as long as one of
+        these edits is heard there. If none is, it says where it went."""
+        before = (
+            (turn.bars[0], turn.bars[1]) if turn.bars else None
+        )  # it was heard already, and another version is picked
+        here = before or self._listens
+        if here and chat_words.heard_in(edits, songs, here):
+            return here, True
+        last = next((t["bars"] for t in reversed(self.book.turns()) if t["bars"]), None)
+        place = chat_words.place_of(edits, after, last)
+        if here and not before and not any(edit.get("bars") for edit in edits):
+            names = list(dict.fromkeys(edit["track"] for edit in edits))
+            there = chat_words.heard_in(edits, songs, place)
+            more = f", so this plays from bar {place[0]}" if there else ""
+            turn.said = f"{turn.said} {chat_ears.some(names)} {'does' if len(names) == 1 else 'do'}n't sound in {_named(here)}{more}.".strip()
+        return place, False
 
     def _prompts(self, message: str) -> list[str]:
         """An edit of an agent needs the words behind it in shadow mode (zpkt.daw.shadow)."""
@@ -1026,8 +1050,8 @@ class Chat:
         turn.missing, line = chat_ears.missing(rows, last.get("without", []), edited)
         _short(turn, "missing", line)
 
-    def _render(self, beat: float | None, hears: Hears) -> tuple[str, str]:
-        """The whole song's file, or why there is none. `beat`: the bars around it are heard first. A track that can't be
+    def _render(self, beat: float | None, hears: Hears, until: float = 0.0) -> tuple[str, str]:
+        """The whole song's file, or why there is none. `beat`: the bars around it are heard first, `until` a beat. A track that can't be
         played yet is left out, and the conversation's book notes it with the sound."""
         said, file, without = list[str](), "", list[Row]()
 
@@ -1041,7 +1065,14 @@ class Chat:
             hears(line)
 
         code = self.run(
-            ["render", str(self.dir), "--rest", *(["--hear", f"{beat:g}"] if beat is not None else [])], hears_too
+            [
+                "render",
+                str(self.dir),
+                "--rest",
+                *(["--hear", f"{beat:g}"] if beat is not None else []),
+                *(["--until", f"{until:g}"] if until else []),
+            ],
+            hears_too,
         )
         if code or not file:
             return "", chat_ears.short("\n".join(said))
@@ -1079,9 +1110,14 @@ class Chat:
             return self._old_sound()
 
     @staticmethod
-    def _span(bars: tuple[int, int], project: Project, most: int = 4) -> tuple[float, float, float]:
+    def _span(
+        bars: tuple[int, int], project: Project, most: int = 4, stays: bool = False
+    ) -> tuple[float, float, float]:
         """The beats to hear, from the place's first bar to a bar after it, and what `--hear` takes for that: a first
-        listen begins a bar before the beat that it is told (zpkt.daw.first.stretch)."""
+        listen begins a bar before the beat that it is told (zpkt.daw.first.stretch). `stays`: just these bars."""
+        if stays:
+            begin = (bars[0] - 1) * BAR
+            return begin, max(begin + BAR, min(bars[1] * BAR, project.end_beat())), begin + BAR
         long = min(max(bars[1] - bars[0] + 1, 2), most)
         begin, long = (bars[0] - 1) * BAR, long + (long <= 4)  # a longer stretch goes round without the bar after it
         return begin, max(begin + BAR, min(begin + long * BAR, project.end_beat())), begin + BAR
@@ -1095,9 +1131,9 @@ class Chat:
             turn.seconds["whole"] = round(time.perf_counter() - began, 3)
         tell("whole", asdict(turn))
 
-    def _sound(self, turn: Turn, bars: tuple[int, int], project: Project, was: str, hush: Sequence[tuple[str, str]],
+    def _sound(self, turn: Turn, span: tuple[float, float, float], project: Project, was: str, hush: Sequence[tuple[str, str]],
                tell: Tell, began: float) -> None:  # fmt: skip
-        tempo, (begin, end, beat) = project.tempo, self._span(bars, project)
+        tempo, (begin, end, beat) = project.tempo, span
         turn.bars = _bars(begin, end)
         before, after = (self.book.sounds / f"{turn.id}-{name}.wav" for name in ("before", "after"))
 
@@ -1131,7 +1167,7 @@ class Chat:
                     there(*_as_long(part, old))
                     tell("playing", asdict(turn))
 
-        song, why = self._render(beat, hears)
+        song, why = self._render(beat, hears, end)
         if not song:
             turn.no_sound = why
             return
