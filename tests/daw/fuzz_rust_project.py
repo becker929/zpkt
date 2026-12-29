@@ -128,7 +128,8 @@ class Lines:
                            "eq beats=0-4 hp=80", "eq hp=80 beats=8-4", "utility beats=1-2", f"from={other}/0 beats=1-2", "eq beats=1.2.3-4", "beats=1-2 eq hp=90",
                            "eq ls=5 gain=-1dB adaptive=on scale=0.5", f"from={other}/0", f"from={name}/{device}", "utility", "eq8 lp48=30000",
                            "chorus", "eq gain=3 hs=8000,3", "comp threshold=-18dB ratio=4 attack=10 release=80 gain=3dB", "comp wet=0.5 knee=0 peak=on makeup=on", "comp",
-                           "comp ratio=0.5", "comp threshold=0.25 look=1", "comp gain=2 beats=1-2"])  # fmt: skip
+                           "comp ratio=0.5", "comp threshold=0.25 look=1", "comp gain=2 beats=1-2",
+                           "drive drive=9dB out=-6dB", "drive drive=12.5 type=hard wet=0.4 out=-3", "drive", "drive type=warm", "drive out=1"])  # fmt: skip
         return f"{name}/+device {source}{d.choice(['', '', ' at=0', ' at=1', ' at=77'])}"
 
 
