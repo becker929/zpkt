@@ -18,7 +18,10 @@ pub fn folder(folder: &Path) -> Result<(), No> {
 
 /// Add rows to a log, a line for each. They go in one piece, so two commands at once don't mix their lines.
 pub fn add(file: &Path, rows: &[Row]) -> Result<(), No> {
-    let text: String = rows.iter().map(line).collect();
+    add_text(file, &rows.iter().map(line).collect::<String>())
+}
+
+pub fn add_text(file: &Path, text: &str) -> Result<(), No> {
     let mut log = OpenOptions::new().append(true).create(true).mode(0o600).open(file)?;
     Ok(log.write_all(text.as_bytes())?)
 }

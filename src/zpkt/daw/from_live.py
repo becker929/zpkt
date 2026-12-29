@@ -5,6 +5,10 @@ interpreter. A person who approves examples (zpkt.daw.examples) should see them 
 
     read('t = find_track("Hats")\\nt.mixer_device.volume.value -= 0.05')  ->  [Hats 2 dB quieter], nothing left
 
+    python -m zpkt.daw.from_live      reads every such call in <data_dir>/daw/transcripts.jsonl, and writes live-edits.jsonl
+                                      beside it: {"id": fingerprint(text, tracks), "edits", "left"}. The pages of the zpkt
+                                      program take the readings from there, since only Python can read this code
+
 The code is never run. It is read as text: names of tracks and devices, faders, knobs, numbers, loops over a list that
 stands in the code, and functions that it defines itself. Notes, clips, new tracks, new devices and drawn moves are told
 too, as edits that only an agent can make (zpkt.daw.by_agent): where they were made, not each note. What else it changes is
@@ -18,13 +22,15 @@ import contextlib
 import itertools
 import json
 import math
+import os
 import re
 import shlex
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from zpkt.daw import by_agent, native
+from zpkt.daw import by_agent, native, runs
+from zpkt.daw.model import fingerprint
 
 Edit = dict[str, Any]
 Found = tuple[list[Edit], Counter[str]]
@@ -742,3 +748,35 @@ def _worked_out(one: float, op: ast.operator, other: float) -> float | None:
             case ast.Pow() if abs(one) <= 100 and abs(other) <= 10:
                 return float(one**other)
     return None
+
+
+# ---- for the zpkt program ----------------------------------------------------------------------------------------------
+
+
+def calls(rows: Iterable[Mapping[str, Any]]) -> Iterable[tuple[str, dict[str, str]]]:
+    """Every call to Live in the compiled transcripts, with the names of its tracks."""
+    for row in rows:
+        for edit in row.get("edits") or []:
+            if edit.get("way") == "live":
+                yield from ((str(text), edit.get("tracks") or {}) for text in edit.get("did") or [])
+
+
+def write() -> int:
+    """Read them all, and write the readings down. Answers how many there are."""
+    lines = (runs.home() / "transcripts.jsonl").read_text().splitlines()
+    out = dict[str, dict[str, Any]]()
+    for text, tracks in calls(json.loads(line) for line in lines):
+        ident = fingerprint(text, tracks)
+        if ident not in out:
+            edits, left = read(text, tracks)
+            out[ident] = {"id": ident, "edits": edits, "left": sorted(left)}
+    file = runs.home() / "live-edits.jsonl"
+    tmp = file.with_name(f".{file.name}.tmp")
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in out.values())
+    os.replace(tmp, file)
+    return len(out)
+
+
+if __name__ == "__main__":
+    print(f"read: {write()}")

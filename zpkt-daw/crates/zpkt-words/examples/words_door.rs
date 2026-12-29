@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use zpkt_words::planlog::{self, Book};
 use zpkt_words::shadow::{self, Around, Line};
 use zpkt_words::{
-    No, Project, Row, adapters, asked, by_agent, clock, locked, message, orders, say, say_daw, say_several, words,
+    No, Project, Row, adapters, asked, by_agent, clock, locked, message, orders, pages, say, say_daw, say_several, web,
+    words,
 };
 
 fn put(row: &Value) {
@@ -230,6 +231,13 @@ fn answer(asked: &Value) -> Result<Value, No> {
             };
             json!(around.after(ran["code"].as_i64().unwrap_or(1) as i32, ran["held"].as_str().unwrap_or("")))
         }
+        "serve" => {
+            let door = web::open(asked["port"].as_u64().unwrap_or(0) as u16)?;
+            let port = door.local_addr()?.port();
+            let app = asked["app"].as_str().and_then(|app| app.parse().ok());
+            std::thread::spawn(move || web::Server::new(pages::mounts(), app).serve(&door));
+            json!(port)
+        }
         "said" => json!(shadow::said(&rows(&asked["options"]), text)),
         "adapters" => json!([
             adapters::mute_or_cut_beside(text, "mute"),
@@ -240,7 +248,24 @@ fn answer(asked: &Value) -> Result<Value, No> {
     })
 }
 
+/// `words_door say SONG WORDS`: the command itself. The render only says how it was called.
+fn say(argv: &[String]) -> i32 {
+    let args = match zpkt_project::args::parse(argv) {
+        Ok(args) => args,
+        Err(stop) => return stop.told(),
+    };
+    let rig = zpkt_base::rig::Rig::now().expect("a rig that can be read");
+    zpkt_words::commands::say(&rig, &args, |argv| {
+        println!("{argv:?}");
+        0
+    })
+}
+
 fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if !argv.is_empty() {
+        std::process::exit(say(&argv));
+    }
     while let Some(asked) = get() {
         put(&json!({"done": answer(&asked).unwrap_or_else(|no| why(&no))}));
     }

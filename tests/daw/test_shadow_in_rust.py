@@ -12,6 +12,7 @@ import os
 import random
 import re
 import stat
+import subprocess
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -24,7 +25,7 @@ from scripts.score_plain_edits import ASKS, made_up
 from tests.daw.test_words_in_rust import differ, held, plainly, sent
 from tests.daw.words_door import DOOR, Rust, sentences
 from zpkt.ableton_live import config
-from zpkt.daw import asked, cli, locked, orders, planlog, plans_tryout, runs, shadow
+from zpkt.daw import asked, cli, locked, orders, planlog, plans_tryout, runs, say_several
 from zpkt.daw.model import Project
 
 pytestmark = pytest.mark.skipif(not DOOR, reason="ZPKT_WORDS_DOOR names no program")
@@ -39,13 +40,15 @@ Row = dict[str, Any]
 class Model(BaseHTTPRequestHandler):
     """A server that holds a model of the second form. It reads a few sentences."""
 
+    several: Row = {}  # noqa: RUF012  (what a model of the third form says to anything)
+
     def do_GET(self) -> None:
         self.answer({"model_path": "/models/small.gguf"})
 
     def do_POST(self) -> None:
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if "messages" in asked:  # the third form, which this model does not read
-            return self.answer({"choices": [{"message": {"content": "{}"}}]})
+            return self.answer({"choices": [{"message": {"content": json.dumps(self.several)}}]})
         text = asked["prompt"].lower()
         name = next((n for n in ("Clap", "Kick", "Bass") if n.lower() in text.rsplit("order", 1)[-1]), "Hats")
         by = next((n for n in (-7, -3, -2, -1, 2) if str(abs(n)) in text.rsplit("order", 1)[-1]), -3)
@@ -177,7 +180,9 @@ def test_a_session_of_edits_is_told_and_written_down_the_same(
 
     def both(*argv: str) -> None:
         said = {"rust": rigs.in_rust(list(argv)), "python": rigs.python(list(argv))}
-        got, want = (re.sub(r'"seconds": [\d.]+', "", text.replace(str(tmp_path / who), "")) for who, text in said.items())
+        got, want = (
+            re.sub(r'"seconds": [\d.]+', "", text.replace(str(tmp_path / who), "")) for who, text in said.items()
+        )
         assert got == want, argv
 
     says("hi there", "m0", 0)
@@ -185,11 +190,31 @@ def test_a_session_of_edits_is_told_and_written_down_the_same(
     both("set", "asks", "Hats.volume=-9dB")  # refused, and shown how
     both("set", "asks", "Hats.volume=-9dB", "--prompt", " ")
     both("set", "asks", "Hats.volume=-9dB", "--prompt", "lower the hats by 3 dB")
-    both("set", "asks", "Kick.volume=-1dB", "Clap.on=false", "--prompt", "raise the kick by 2 dB", "--prompt", "mute the clap")
+    both(
+        "set",
+        "asks",
+        "Kick.volume=-1dB",
+        "Clap.on=false",
+        "--prompt",
+        "raise the kick by 2 dB",
+        "--prompt",
+        "mute the clap",
+    )
     says("does the kick need a layer?", "m2", 2)
     says("less than that on the hats", "m3", 3)
-    both("set", "asks", "Hats.volume=-7dB", "--prompt", "lower the hats by 1 dB", "--prompt", "make it warmer; it's cold")
-    both("render", "asks", "--variant", "Clap.volume=-3dB; Hats.pan=0.2", "--variant", "as is", "--prompt", "set it's level")
+    both(
+        "set", "asks", "Hats.volume=-7dB", "--prompt", "lower the hats by 1 dB", "--prompt", "make it warmer; it's cold"
+    )
+    both(
+        "render",
+        "asks",
+        "--variant",
+        "Clap.volume=-3dB; Hats.pan=0.2",
+        "--variant",
+        "as is",
+        "--prompt",
+        "set it's level",
+    )
     both("render", "asks", "--vary", "Hats.volume=-9dB,-12dB", "--prompt", "lower the hats by 2 dB", "--json")
     both("render", "asks", "--variant", "Hatz.volume=-3dB", "--prompt", "lower the hats by 3 dB")
     both("set", "asks", "Hatz.volume=-9dB", "--prompt", "lower the hats by 3 dB")
@@ -228,6 +253,50 @@ def without_edits(project: Project) -> Project:
     project.data["edits"] = []
     project.save()
     return project
+
+
+SEVERAL = {"edits": [{"do": "level", "for": "hats", "track": "Hats", "by": -3}, {"do": "mute", "for": "x", "track": "Clap"},
+                     {"do": "ask", "part": "warmer", "for": "amount"}]}  # fmt: skip
+
+
+def test_an_edit_in_words_is_said_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rigs = Rigs(tmp_path, monkeypatch, model)
+    monkeypatch.setattr(cli, "_rendered", lambda _args, argv: print(json.dumps(argv)) or 0)
+    called = list[tuple[Any, Any, Any]]()
+
+    def both(*argv: str) -> None:
+        rigs.turn("rust", on=True)
+        got = subprocess.run([DOOR, *argv], capture_output=True, text=True, timeout=30, check=False)
+        rigs.turn("python", on=True)
+        want = ran(list(argv))
+        said = [
+            re.sub(r"in \d+\.\d\d s", "in no time", text)
+            for text in (want[1] + want[2], got.stdout + got.stderr.rstrip("\n"))
+        ]
+        called.append((argv, (want[0], said[0]), (got.returncode, said[1])))
+
+    more = ["--track", "Hats", "--track", "Main", "--hear", "16", "--play"]
+    both("say", "asks", "lower", "the", "hats", "by", "3", "dB")
+    both("say", "asks", "lower the hats by 3 dB", *more)
+    both("say", "asks", "--lines", "it's the clap: 2 dB up")
+    both("say", "asks", "make it warmer")
+    both("say", "nothing", "lower the hats by 3 dB")
+    forms = tmp_path / "rust/data/daw/edit-model-forms.json"
+    for who in ("rust", "python"):  # and a model of the third form
+        file = tmp_path / who / "data/daw/edit-model-forms.json"
+        file.write_text(json.dumps({"/models/small.gguf": say_several.FIRST}))
+    monkeypatch.setattr(Model, "several", SEVERAL)
+    both("say", "asks", "hats 3 dB down, mute the clap, and make it warmer")
+    monkeypatch.setattr(Model, "several", {"edits": SEVERAL["edits"][2:]})
+    both("say", "asks", "make it warmer")
+    monkeypatch.setattr(Model, "several", {"edits": 3})
+    both("say", "asks", "make it warmer")
+    rigs.rust.end()
+    assert forms.exists()
+    differ(called)
+    assert "left out" in called[5][1][1] or "open: " in called[5][1][1]
 
 
 def test_without_a_model_the_same_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -320,7 +389,11 @@ def test_what_a_person_did_to_a_plan_is_told_the_same() -> None:
             if chance.random() < 0.2:
                 row["off"] = True
             if chance.random() < 0.2:
-                row |= {"text": chance.choice(["", "other words", "a  b"]), "edits": chance.choice([[], row["edits"]]), "open": "how much?"}
+                row |= {
+                    "text": chance.choice(["", "other words", "a  b"]),
+                    "edits": chance.choice([[], row["edits"]]),
+                    "open": "how much?",
+                }
         for row in chance.sample(made, chance.randint(0, 2)):
             other.insert(chance.randint(0, len(other)), {**row, "id": chance.choice([None, "s1", "x"])})
 
