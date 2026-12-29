@@ -99,6 +99,7 @@ def through(x: np.ndarray, *filters: np.ndarray) -> np.ndarray:
 
 # ---- what is played -------------------------------------------------------------------------------------------------
 
+LOUDER = 10 ** (12 / 20)  # each part is recorded 12 dB down, so that the clip at the end is out of the way
 LEVELS = (0.03, 0.1, 0.3, 1.0, 3.0)
 
 
@@ -134,8 +135,8 @@ def record(which: list[tuple[int, int]]) -> None:
         start = max(0, int(power.argmax()) * (RATE // 10) - RATE // 4)
         excerpt = song[start : start + size]
         fed = np.r_[x, excerpt]
-        y = bench.raw(np.r_[fed, np.zeros(LATE)])[0][LATE:] * 10 ** (12 / 20)
-        np.savez(FOLDER / f"part-{name_of(k, stage)}.npz", x=fed, y=y)
+        y = bench.raw(np.r_[fed, np.zeros(LATE)])[0][LATE:] * LOUDER
+        np.savez(FOLDER / f"part-{name_of(k, stage)}.npz", x=fed, y=y, balance=rows[5])
         bench.close()
         print(f"{name_of(k, stage)}: in {np.abs(excerpt).max():.2f}, out {np.abs(y[len(x) :]).max():.3f} most in the song")
 
@@ -163,6 +164,15 @@ class Data:
         self.where = [*tests()[1]]
         self.where.append(("song", self.where[-1][2] + RATE // 40, len(self.x)))
         self.fast = up(self.x)
+        # Where the sound goes two ways and only one of them has this part, the other way hands its sound on, and the
+        # 12 dB that were given back above made that louder too. Take it out, and give the part what it gets.
+        if name[:-1] in ("2", "7"):
+            low, high = (low2(20000.0), cut2(20000.0)) if name[-1] == "A" else (cut2(20.0), low2(20.0))
+            self.y = self.y - LOUDER * down(through(self.fast, high, high))
+            self.fast = through(self.fast, low, low)
+        if name == "4B":
+            balance = float(held["balance"])
+            self.y = (self.y - LOUDER * (1 - balance) * down(self.fast)) / balance
         self.weight = np.zeros(len(self.x))
         for _name, a, b in self.where:
             self.weight[a:b] = 1 / (np.sqrt((self.y[a:b] ** 2).mean()) * np.sqrt(b - a) + 1e-9)
@@ -273,7 +283,8 @@ _coil: Any = None
 
 
 def knots_from(first: float, last: float = 4.0) -> np.ndarray:
-    side = first * 2.0 ** np.arange(0, int(np.ceil(np.log2(last / first))) + 1)
+    octaves = 2.0 ** np.arange(0, int(np.ceil(np.log2(last / first))) + 1)
+    side = first * np.r_[np.outer(octaves[:-1], [1, 1.5]).ravel(), octaves[-1]]
     return np.asarray(np.r_[-side[::-1], 0.0, side])
 
 
@@ -298,10 +309,6 @@ def every_way(data: Data, name: str, shape: Callable[[np.ndarray, np.ndarray], n
     fit(data, f"{name}, late, shelf", lambda p, x: bend(p, x, shelf(1, abs(p[n + 1]), abs(p[n + 2]))), [*best, 0.9, 12000.0], most)
 
 
-# With the split at its top the lows still go through its two low passes; at its bottom the highs through two low cuts.
-LOW_20K = np.concatenate([low2(20000.0), low2(20000.0)])
-
-
 def fit_0a(data: Data) -> None:
     every_way(data, "rectifier", rectifier, [1.07, 0.38, -0.47, 20.0], [])
 
@@ -312,9 +319,10 @@ def fit_1a(data: Data) -> None:
 
 def fit_2a(data: Data) -> None:
     for name in ("tanh", "atan", "x/sqrt(1+x2)", "1-exp", "cubic", "sin"):
-        fit(data, f"tape {name}", lambda p, x, f=SATS[name]: later(through(p[0] * f(p[1] * x), shelf(1, abs(p[2]), abs(p[3])), LOW_20K), p[4]), [1.2, 0.8, 1.6, 9000.0, 0.01], 30)
-    curved(data, "tape, a curve, a shelf", 1.0, 0.05, None, [1.6, 9000.0], lambda p: [shelf(1, abs(p[0]), abs(p[1])), LOW_20K])
-    curved(data, "tape, a shelf, a curve", 1.0, 0.05, lambda p: [shelf(1, abs(p[0]), abs(p[1]))], [1.6, 9000.0], lambda p: [LOW_20K])
+        fit(data, f"tape {name}", lambda p, x, f=SATS[name]: later(through(p[0] * f(p[1] * x), shelf(1, abs(p[2]), abs(p[3]))), p[4]), [1.2, 0.8, 0.9, 9000.0, 0.01], 30)
+    curved(data, "tape, a curve", 1.0, 0.05, None, [], lambda p: [])
+    curved(data, "tape, a curve, a shelf", 1.0, 0.05, None, [0.9, 9000.0], lambda p: [shelf(1, abs(p[0]), abs(p[1]))])
+    curved(data, "tape, a shelf, a curve", 1.0, 0.05, lambda p: [shelf(1, abs(p[0]), abs(p[1]))], [0.9, 9000.0], lambda p: [])
 
 
 def curved(data: Data, name: str, gain: float, first: float, before: Callable[[np.ndarray], list[np.ndarray]] | None, start: list[float],
@@ -324,14 +332,14 @@ def curved(data: Data, name: str, gain: float, first: float, before: Callable[[n
 
     def model(p: np.ndarray, x: np.ndarray) -> np.ndarray:
         inner = through(x, *before(p)) if before else x
-        return later(through(bent(knots, p[n + 1 :], inner), *after(p)), p[n])
+        made = later(bent(knots, p[n + 1 :], inner), p[n])
+        return through(made, *after(p)) if after(p) else made
 
     fit(data, name, model, [*start, 0.01, *(top * np.tanh(gain / top * knots))], most)
 
 
 def fold(data: Data, start: list[float]) -> None:
-    """A sine of the sound, after the split's two low cuts at some frequency."""
-    every_way(data, "sine", lambda p, x: sine(p[:2], through(x, cut2(abs(p[2])), cut2(abs(p[2])))), [*start, 20.0], [])
+    every_way(data, "sine", sine, start, [])
 
 
 def fit_2b(data: Data) -> None:
@@ -342,27 +350,16 @@ def fit_7b(data: Data) -> None:
     fold(data, [0.186, 103.4])
 
 
-def force(data: Data, gain: float, top: float, extra: list[np.ndarray]) -> None:
+def force(data: Data, gain: float, top: float, extra: list[np.ndarray], first: float) -> None:
     curved(
-        data, "force, a shelf, a curve, the shelf undone", gain, 0.002, lambda p: [shelf(abs(p[0]), 1, abs(p[1]))], [0.2, 300.0, 20000.0, 1.0],
+        data, "force, a shelf, a curve, the shelf undone", gain, first, lambda p: [shelf(abs(p[0]), 1, abs(p[1]))], [0.2, 300.0, 20000.0, 1.0],
         lambda p: [shelf(1 / abs(p[0]), 1, abs(p[1])), low1(abs(p[2])), cut1(abs(p[3])), *extra], top,
     )  # fmt: skip
-    curved(
-        data, "force, a cut, a shelf, a curve, a shelf", gain, 0.002, lambda p: [cut1(abs(p[0])), shelf(abs(p[4]), 1, abs(p[5]))],
-        [1.0, 5.0, 300.0, 20000.0, 0.2, 300.0], lambda p: [shelf(abs(p[1]), 1, abs(p[2])), low1(abs(p[3])), *extra], top,
-    )  # fmt: skip
-    for name in ("tanh", "1-exp", "clip"):
-        def two_sides(p: np.ndarray, x: np.ndarray, f: Callable[[np.ndarray], np.ndarray] = SATS[name]) -> np.ndarray:
-            u = through(x, shelf(abs(p[4]), 1, abs(p[5])))
-            bend = np.where(u > 0, p[1] * f(p[0] / p[1] * u), p[2] * f(p[0] / p[2] * u)) + p[3] * u
-            return later(through(bend, shelf(1 / abs(p[4]), 1, abs(p[5])), low1(abs(p[6])), cut1(abs(p[7])), *extra), p[8])
-
-        fit(data, f"force, two sides {name}", two_sides, [gain, top, top, 0.01, 0.2, 300.0, 20000.0, 1.0, 0.01], 40)
 
 
 def fit_4b(data: Data) -> None:
     for name in ("tanh", "clip", "x/(1+|x|)", "1-exp"):
-        fit(data, f"transistor {name}", lambda p, x, f=SATS[name]: later(through(p[0] * x + p[1] * f(p[2] * x), low2(abs(p[3]), abs(p[5])), cut1(abs(p[4]))), p[6]), [1.2315, 0.1305, 1592.0, 10300.0, 2.0, 0.7, 0.01], 40)
+        fit(data, f"transistor {name}", lambda p, x, f=SATS[name]: later(through(p[0] * x + p[1] * f(p[2] * x), low2(abs(p[3]), abs(p[5])), cut1(abs(p[4]))), p[6]), [0.01, 0.1843, 1592.0, 10300.0, 2.0, 0.7, 0.01], 40)
     curved(data, "transistor, a curve", 100.0, 0.0002, None, [10300.0, 2.0, 0.7], lambda p: [low2(abs(p[0]), abs(p[2])), cut1(abs(p[1]))], 0.13)
 
 
@@ -395,7 +392,7 @@ def fit_12b(data: Data) -> None:
 
 FITS: dict[str, Callable[[Data], None]] = {
     "0A": fit_0a, "1A": fit_1a, "2A": fit_2a, "2B": fit_2b, "7B": fit_7b, "4B": fit_4b, "9B": fit_9b, "12A": fit_12a, "12B": fit_12b,
-    "3A": lambda data: force(data, 12.3, 0.2, []), "7A": lambda data: force(data, 2.68, 0.2, [LOW_20K]),
+    "3A": lambda data: force(data, 12.3, 0.05, [], 0.0005), "7A": lambda data: force(data, 2.68, 0.2, [], 0.004),
     "9A": lambda data: every_way(data, "wrap", wrap, [14.18, 0.2205], []),
 }  # fmt: skip
 

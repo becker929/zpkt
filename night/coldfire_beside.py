@@ -95,24 +95,25 @@ def stage(part: str) -> tuple[str, list[str], float]:
     book = json.loads((FOLDER / f"found-{part}.json").read_text())
     name = min(book, key=lambda n: book[n]["off"])
     p = [float(v) for v in book[name]["p"]]
-    return name, lines_of(name, p), db(book[name]["off"])
+    return name, lines_of(name, p, part), db(book[name]["off"])
 
 
-def lines_of(name: str, p: list[float]) -> list[str]:
+def lines_of(name: str, p: list[float], part: str) -> list[str]:
+    first = 0.0005 if part == "3A" else 0.004  # where a force's curve begins
     kind, _, way = name.partition(", ")
     if kind in ("rectifier", "coil", "sine", "wrap"):
-        count = {"rectifier": 4, "coil": 3, "sine": 3, "wrap": 2}[kind]  # a sine's third is where the split was
-        first = p[:count]
+        count = {"rectifier": 4, "coil": 3, "sine": 2, "wrap": 2}[kind]
+        numbers = p[:count]
         rest, late = p[count + 1 :], p[count]
         lines = [f"wait {late * 4:.6g}"]
         if kind == "rectifier":
-            lines += [words("shape", "turn", *first[:3]), f"after low_cut_2 {abs(first[3]):.8g} {Q:.10f}"]
+            lines += [words("shape", "turn", *numbers[:3]), f"after low_cut_2 {abs(numbers[3]):.8g} {Q:.10f}"]
         elif kind == "coil":
-            lines += [words("shape", "coil", abs(first[0]) * 2 * np.pi, abs(first[1]), max(1.0, first[2]))]
+            lines += [words("shape", "coil", abs(numbers[0]) * 2 * np.pi, abs(numbers[1]), max(1.0, numbers[2]))]
         elif kind == "wrap":
-            lines += [words("shape", "wrap", first[1], first[0] / (2 * first[1]))]
+            lines += [words("shape", "wrap", numbers[1], numbers[0] / (2 * numbers[1]))]
         else:
-            lines += [words("shape", kind, *first[:2])]
+            lines += [words("shape", kind, *numbers)]
         if way.endswith("low pass"):
             lines += [words("after", "high_cut", abs(rest[0]))]
         if way.endswith("shelf"):
@@ -129,6 +130,8 @@ def lines_of(name: str, p: list[float]) -> list[str]:
 
     if kind.startswith("tape "):
         return [f"wait {p[4] * 4:.6g}", drawn(0.05, lambda x: p[0] * sat(p[1] * x)), "after " + high(abs(p[2]), abs(p[3]))]
+    if kind == "tape" and way == "a curve":
+        return [f"wait {p[0] * 4:.6g}", curve(0.05, p[1:])]
     if kind == "tape":
         sized(2)
         shelf = high(p[0], p[1])
@@ -151,15 +154,15 @@ def lines_of(name: str, p: list[float]) -> list[str]:
         lines += [("before " if way.startswith("a shelf") else "after ") + high(p[1], p[2])]
         return lines + ([words("before", "low_cut", p[3])] if n == 4 else [])
     if kind == "force" and way.startswith("two sides"):
-        shape = drawn(0.002, lambda u: np.where(u > 0, p[1] * sat(p[0] / p[1] * u), p[2] * sat(p[0] / p[2] * u)) + p[3] * u)
+        shape = drawn(first, lambda u: np.where(u > 0, p[1] * sat(p[0] / p[1] * u), p[2] * sat(p[0] / p[2] * u)) + p[3] * u)
         q = [abs(v) for v in p]
         return [f"wait {p[8] * 4:.6g}", "before " + low(q[4], q[5]), shape, "after " + low(1 / q[4], q[5]), words("after", "high_cut", q[6]), words("after", "low_cut", q[7])]
     if kind == "force" and way.startswith("a shelf"):
         sized(4)
-        return [f"wait {p[4] * 4:.6g}", "before " + low(p[0], p[1]), curve(0.002, p[5:]), "after " + low(1 / p[0], p[1]), words("after", "high_cut", p[2]), words("after", "low_cut", p[3])]
+        return [f"wait {p[4] * 4:.6g}", "before " + low(p[0], p[1]), curve(first, p[5:]), "after " + low(1 / p[0], p[1]), words("after", "high_cut", p[2]), words("after", "low_cut", p[3])]
     if kind == "force":
         sized(6)
-        return [f"wait {p[6] * 4:.6g}", words("before", "low_cut", p[0]), "before " + low(p[4], p[5]), curve(0.002, p[7:]), "after " + low(p[1], p[2]), words("after", "high_cut", p[3])]
+        return [f"wait {p[6] * 4:.6g}", words("before", "low_cut", p[0]), "before " + low(p[4], p[5]), curve(first, p[7:]), "after " + low(p[1], p[2]), words("after", "high_cut", p[3])]
     if kind.startswith("steps"):
         return [f"wait {p[3] * 4:.6g}", words("shape", "steps", abs(p[0]), abs(p[1]), 1.0), words("after", "high_cut_2", abs(p[2]), Q)]
     raise SystemExit(f"no way yet to write {name}")
@@ -168,7 +171,7 @@ def lines_of(name: str, p: list[float]) -> list[str]:
 # Each setting: its parts, and how they are wired. What a fit was made with (a level of -12 dB) is already taken off.
 WIRED: dict[int, dict[str, list[str]]] = {
     0: {"alone": ["0A"]}, 1: {"alone": ["1A"]}, 2: {"bands": ["2A", "2B"]}, 3: {"alone": ["3A"]}, 7: {"bands": ["7A", "7B"]},
-    4: {"alone": ["4B"], "beside a dry one": ["dry", "4B"]}, 9: {"row": ["9A", "9B"], "beside": ["9A", "9B"]}, 11: {"none": []},
+    4: {"beside a dry one": ["dry", "4B"]}, 9: {"row": ["9A", "9B"], "beside": ["9A", "9B"]}, 11: {"none": []},
     12: {"row": ["12A", "12B"], "beside": ["12A", "12B"]},
 }  # fmt: skip
 
@@ -195,10 +198,11 @@ def written(k: int, way: str, rows: dict[int, float], hz: dict[int, float]) -> s
         lines.append("row")
     for part in WIRED[k][way]:
         if part == "dry":
-            lines += ["stage 0", "shape straight"]
+            lines += [words("stage", db(1 - rows[5])), "shape straight"]
             continue
         other = cf.B * (part[-1] == "B")
-        lines += [words("stage", level(cf.LEVEL + other)), *stage(part)[1]]
+        share = db(rows[5]) if "dry" in WIRED[k][way] else 0.0
+        lines += [words("stage", level(cf.LEVEL + other) + share), *stage(part)[1]]
         if rows[cf.POST + other] > 0.5:
             lines += [words("after", "high_cut_2", hz[cf.LP + other], Q)] * 2 + ["after gain -0.41"]
     return "\n".join(lines) + "\n"
