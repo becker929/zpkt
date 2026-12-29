@@ -7,13 +7,28 @@ const Player = (() => {
   const FADE = 0.008;
   let ctx = null, deck = null, on = null, playing = false, wanted = false, voices = new Map(), t0 = 0, rest = 0;
   const buffers = new Map(), shapes = new Map();   // url -> decoded sound; url -> how loud it is, 32 values a second
-  let changed = () => {};
+  let changed = () => {}, cut = 0, stuck = false;   // cut: when the device paused the sound. stuck: it did not come back
 
   function context() {
-    if (!ctx) { if (navigator.audioSession) navigator.audioSession.type = "playback"; ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+    if (!ctx) { if (navigator.audioSession) navigator.audioSession.type = "playback"; ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.onstatechange = () => told(ctx); }
     return ctx;
   }
-  const wake = () => { const c = context(); if (c.state !== "running") c.resume(); };   // from a tap or a key press
+  // A phone pauses the sound for a call, a lock or another app, and its clock stands still then. The keys have to say so.
+  function told(c) {
+    if (c !== ctx) return;
+    if (c.state === "running") { stuck = false; if (soon()) begin(); return changed(); }
+    if (playing) paused();
+  }
+  function paused() { rest = position(); hush(); playing = false; cut = Date.now(); changed(); }
+  function wake() {   // from a tap or a key press
+    if (stuck) { ctx.onstatechange = null; ctx.close().catch(() => {}); ctx = null; stuck = false; }   // the old one did not come back: a new one, in this tap
+    const c = context(); if (c.state === "running") return;
+    c.resume().catch(() => {});
+    setTimeout(() => { if (c !== ctx || c.state === "running") return; stuck = true; if (playing) paused(); }, 800);
+  }
+  const soon = () => cut && !document.hidden && Date.now() - cut < 300000;   // the page is seen again, and you were not long away: the music goes on
+  function back() { if (!soon()) return; if (ctx.state === "running") begin(); else wake(); }
+  document.addEventListener("visibilitychange", back); addEventListener("pageshow", back);
 
   const SHAPE = 48;
   function shape(buffer) {
@@ -54,7 +69,7 @@ const Player = (() => {
     voices.set(f.url, { src, g });
   }
   function start(at, pos) {   // every file that is here, from the same place at the same moment
-    t0 = at - (pos - deck.loop[0]); playing = true; wanted = false;
+    t0 = at - (pos - deck.loop[0]); playing = true; wanted = false; cut = 0;
     for (const f of files(deck)) if (here(f.url)) voice(f, at, pos);
   }
   // A new deck takes over without a stop. In its bars already: at once. Elsewhere: on the next beat, at its start.
@@ -96,7 +111,7 @@ const Player = (() => {
     const t = ctx.currentTime;
     for (const [url, v] of voices) { v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(heard(url), t, FADE / 2); }
   }
-  function stop() { if (playing) { rest = position(); hush(); } playing = false; wanted = false; changed(); }
+  function stop() { if (playing) { rest = position(); hush(); } playing = false; wanted = false; cut = 0; changed(); }
   function seek(pos) {
     const [a, b] = deck.loop; rest = Math.max(a, Math.min(b - 0.01, pos));
     if (playing) { hush(); start(ctx.currentTime + 0.01, rest); }

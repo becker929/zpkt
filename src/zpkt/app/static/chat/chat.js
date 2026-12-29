@@ -8,6 +8,7 @@
   const button = (text, onclick, props = {}) => make("button", { type: "button", textContent: text, onclick, ...props });
   const WIDE = 32, OLD = ["before", "now"];   // bars around the place; the names of the song without the edit
   const FEW = 2;   // lines of a text, and notes, that a card shows before "More": the player and the keys stay in sight
+  const LOUD = new Map();   // the mark of a whole song: the bars that have sound, once zpkt has measured them
   const S = { song: null, takes: [], open: null, busy: false, on: true };
 
   const bar = () => 240 / S.song.tempo;                             // seconds in a bar of four beats
@@ -37,6 +38,7 @@
       if (key !== first && !here[first]) return;
       t.versions = { ...here }; t.loop = t.loopOf === `${f.from} ${far}` ? t.loop : [f.from, f.from + long]; t.loopOf = `${f.from} ${far}`; t.shown = far; t.lost = "";
       Player.show({ versions: t.versions, loop: t.loop, beat: bar() / 4, hold }, here[Player.on] && Player.deck && t.live ? Player.on : first);
+      if (key === first && t.from) { Player.seek((t.from - 1) * bar()); t.from = 0; }
       if (key === first) { t.live = true; if (play) Player.play(first); if (t.sent && !t.took) t.took = performance.now() - t.sent; }
       draw(t);
     };
@@ -49,7 +51,7 @@
   function card(t) {
     const el = t.el = make("section", { className: "take", ariaLabel: t.message || "The song" });
     const p = t.parts = { text: make("div", { className: "text" }), what: make("div"), took: make("small"), doubt: make("div", { className: "doubt", hidden: true }), rest: button("More", () => { t.unfolded = !t.unfolded; draw(t); if (t === S.takes.at(-1)) down(); }, { className: "rest" }), place: make("div", { className: "place" }), wave: make("div", { className: "wave" }), cv: make("canvas"), head: make("div", { className: "head" }),
-      far: make("div", { className: "far", role: "group", ariaLabel: "How much plays" }), keys: make("div", { className: "keys", role: "group", ariaLabel: "Versions" }), tells: make("p", { className: "tells", hidden: true }), keep: make("div", { className: "keep" }), why: make("div", { hidden: true }) };
+      quiet: make("div", { className: "quiet", hidden: true, role: "status" }), far: make("div", { className: "far", role: "group", ariaLabel: "How much plays" }), keys: make("div", { className: "keys", role: "group", ariaLabel: "Versions" }), tells: make("p", { className: "tells", hidden: true }), keep: make("div", { className: "keep" }), why: make("div", { hidden: true }) };
     p.play = button("", toggle, { className: "play" }); p.play.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="${SIGN.play}" fill="currentColor"/></svg>`;
     p.near = button("", () => far(t, false)); p.all = button("", () => far(t, true));
     p.less = button("‹", () => step(t, -1), { className: "step", ariaLabel: "Earlier" }); p.more = button("›", () => step(t, 1), { className: "step", ariaLabel: "Later" });
@@ -58,7 +60,7 @@
     p.wave.onpointerdown = e => { if (!t.live) return; Player.wake(); p.wave.setPointerCapture(e.pointerId); at(e); };
     p.wave.onpointermove = e => { if (e.buttons && p.wave.hasPointerCapture(e.pointerId)) at(e); };
     p.text.append(make("div", { className: "what" }, p.what, p.took), p.doubt); p.place.append(p.play, p.wave, p.far);
-    el.append(p.text, p.rest, p.place, p.keys, p.tells, p.keep, p.why);
+    el.append(p.text, p.rest, p.place, p.quiet, p.keys, p.tells, p.keep, p.why);
     return el;
   }
   const lines = t => t.id === 0 ? ["The song now"] : !t.blind ? t.what : !t.picked ? [`${t.keys.length - 1} versions. Which one fits?`]
@@ -101,7 +103,24 @@
     });
     const says = t.blind && t.picked && on !== t.used ? t.keys.find(k => k.key === on)?.says : null;
     p.tells.hidden = !says?.length; p.tells.textContent = says?.length ? `${on}: ${says.join(". ")}` : "";
-    keep(t, on); ends(t); wave(t);
+    quiet(t, on); keep(t, on); ends(t); wave(t);
+  }
+  // The part that is shown can be silent in the song. It says so, and a tap goes to the next bars that have sound.
+  function quiet(t, on) {
+    const box = t.parts.quiet, mark = t.far && t.live && t.shown === true && t.whole[on], [a, b] = t.far && t.start ? wide(t) : [1, 0];
+    if (mark && !LOUD.has(mark)) { LOUD.set(mark, null); ChatApi.loud(mark, S.song.tempo).then(l => { LOUD.set(mark, l); if (S.open === t) grow(t); }, () => LOUD.delete(mark)); }
+    const loud = mark && LOUD.get(mark), key = loud ? `${mark} ${a}` : "";
+    if (box.of === key) return;
+    box.of = key; box.replaceChildren(); box.hidden = true; if (!loud) return;
+    const here = loud.map(([x, y]) => [Math.max(x, a), Math.min(y, b)]).filter(([x, y]) => x <= y), sum = here.reduce((n, [x, y]) => n + y - x + 1, 0);
+    if (sum * 2 >= b - a + 1) return;   // most of it is heard
+    const last = here.at(-1)?.[1] || 0, next = last > b - 4 ? here.at(-1)[0] : loud.find(([x]) => x > b)?.[0], back = !next && !here.length ? loud.at(-1)?.[0] : 0, to = next || back;
+    const text = !loud.length ? "The whole song is silent" : !here.length ? "Silent here" : last > b - 4 ? `Mostly silent until bar ${here.at(-1)[0]}` : `Silent from bar ${last + 1}`;
+    box.append(make("p", { textContent: to || !loud.length ? text : `${text} to the end` }), ...(to ? [button(back ? `Back to bar ${to}` : `Next sound: bar ${to}`, () => jump(t, to))] : []));
+    box.hidden = false;
+  }
+  function jump(t, to) {   // plays from that bar
+    Player.wake(); t.start = Math.max(1, Math.min(to, S.song.bars - WIDE + 1)); t.shown = null; t.from = to; draw(t); sounds(t, Player.on, true);
   }
   // What is in the song, a key to put the version you hear in its place, and one to take it out again.
   function keep(t, on) {
@@ -185,6 +204,8 @@
   const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], missing: [], short: {}, silent: "", no_sound: "", blind: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, live: false });
   const taken = take => ({ ...blank(), far: false, start: 0, ...take, took: (take.seconds.playing || 0) * 1000 });
 
+  function grow(t) { const list = $("thread"), low = list.scrollHeight - list.scrollTop - list.clientHeight < 40; draw(t); if (low) down(); }   // you were at its end, and stay there
+
   // More of an answer. The card shows it at once, and a sound that is new comes in where the music is.
   function merge(t, take) {
     const had = JSON.stringify([t.sounds, t.far && t.whole]), first = !Object.keys(t.sounds).length, used = t.used, hushed = mute(t);
@@ -192,8 +213,7 @@
     if (hushed && !mute(t)) t.far = false;   // it is made again, and may have a sound now
     if (t.tapped && take.used !== used && !take.picked) t.used = used;   // your pick is on its way
     if (S.open !== t) { if (t.el?.className === "past") t.el.replaceWith(t.el = past(t)); return; }
-    const list = $("thread"), low = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-    draw(t); if (low) down();   // it grew, and you were at its end
+    grow(t);
     if (mute(t)) { if (!t.live) unheard(t); return; }
     if (had === JSON.stringify([t.sounds, t.far && t.whole]) || t.far) return;
     const next = t.keys.slice(1).find(k => t.sounds[k.key])?.key;   // the first one that is new to you
