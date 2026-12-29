@@ -400,11 +400,13 @@ def _render(args: argparse.Namespace) -> int:
         house = keep.house()
         if quick and house is not None and len(wanted) <= 1 and not args.pre and not args.as_json:
             state = render.fork(varied(wanted[0][1]) if wanted else project)
-            for f in first.hear(state, house, targets, run.log, at=args.hear, play=args.play, saved=project):
-                run.log(
+            first.hear(
+                state, house, targets, run.log, at=args.hear, play=args.play, saved=project,
+                tell=lambda f: run.log(
                     f"first, beats {f.begin:g} to {f.end:g} of {f.name}: {f.file} "
                     f"(in {f.seconds:.2f} s, its first piece in {f.soon:.2f} s)"
-                )
+                ),
+            )  # fmt: skip
         try:
             done, made = go(render)
         except NeedsLive as exc:
@@ -451,7 +453,7 @@ def _render(args: argparse.Namespace) -> int:
                 run.result(proven=[{k: v for k, v in row.items() if k != "devices"} for row in render.proven])
                 measure()
 
-            keep.prover.prove(exact, prove, keep.say)
+            keep.prover.prove(exact, prove, keep.say, lambda: tidy.trim(project), render)
         if not done["exact"] and not quick:
             run.log("quick: an edit was joined to the sound of before; --exact renders the same whole")
         c, s = done["counts"], done["spent"]
@@ -466,8 +468,8 @@ def _render(args: argparse.Namespace) -> int:
             )
         if args.fresh:
             render.discard()  # a fresh run's audio will never be asked for again
-        tidy.trim_cache(project)
-        tidy.trim_fast()
+        if not quick:
+            tidy.trim(project)
     if args.as_json:
         print(json.dumps(answer, indent=1))
     return 0

@@ -5,12 +5,15 @@
 
 TRACK is a track with clips early in the song's routing, `--late` one near its end. What follows `--` goes to `zpkt daw
 render` as it is. `--kept` runs `zpkt daw keep` meanwhile. `--knob "kick/SSL Native FlexVerb.param0"` turns that one
-too. The edits are variants, so the project stays as it is; its `renders` folder gets seven files, or nine. Run it
+too. The edits are variants, so the project stays as it is; its `renders` folder gets eight files, or ten. Run it
 from the checkout to be timed (the script itself can lie in another one).
 
 With `--kept` each edit is given the time to be proved (zpkt.daw.keep) before the next one. The keeper says how far off
 the quick render was, and which plug-in was at fault. Two times are taken of each edit: until the edited place can be
 heard (zpkt.daw.first), with how far that sound is from the song's own there, and until the song is done.
+
+Other work on the computer slows an edit down. So a yardstick is taken before each step (scripts/yardstick.py), and the
+table has what the song would have taken on a free computer: a rough span.
 
 The first edit moves the track's clip by a hair and copies it to the middle of the song. So no edit after it can be
 in the cache. The cuts are made where notes play. At the end the song is rendered once from nothing and compared.
@@ -32,6 +35,7 @@ import time
 
 import numpy as np
 import soundfile as sf
+from yardstick import Taken, Yard
 
 from zpkt.daw import edits, keep, render, runs
 
@@ -57,12 +61,16 @@ class Keeper:
     """`zpkt daw keep` while this script runs. What it prints is printed here."""
 
     def __init__(self) -> None:
-        self._process = subprocess.Popen([*ZPKT, "keep"], stdout=subprocess.PIPE, text=True)
+        self._process = subprocess.Popen([*ZPKT, "keep"], stdout=subprocess.PIPE, text=True, start_new_session=True)
         self._said: queue.Queue[str] = queue.Queue()
         threading.Thread(target=self._listen, daemon=True).start()
-        self.wait("keeping plug-ins open")
-        if keep._last().exists():  # it opens the plug-ins of the last render first
-            self.wait("warm", "the quick render could not")
+        try:
+            self.wait("keeping plug-ins open")
+            if keep._last().exists():  # it opens the plug-ins of the last render first
+                self.wait("warm:", "the quick render could not")
+        except BaseException:
+            self.close()
+            raise
 
     def _listen(self) -> None:
         for line in self._process.stdout or []:
@@ -71,8 +79,19 @@ class Keeper:
 
     def wait(self, *starts: str) -> None:
         """Until it prints a line that starts with one of these."""
-        while not self._said.get(timeout=180).startswith(starts):
-            pass
+        line = "nothing"
+        while not line.startswith(starts):
+            try:
+                line = self._said.get(timeout=180)
+            except queue.Empty:
+                sys.exit(f"zpkt daw keep did not say {' or '.join(starts)}. The last it said: {line}")
+
+    def uses(self) -> str:
+        """Its processes and their memory. What copies of a plug-in share is counted in each, so this is too much."""
+        ran = subprocess.run(["ps", "-A", "-o", "pgid=,rss="], capture_output=True, text=True, check=False)
+        rows = [[int(word) for word in line.split()] for line in ran.stdout.splitlines()]
+        sizes = [size for group, size in rows if group == self._process.pid]
+        return f"the keeper has {len(sizes)} processes, {sum(sizes) / 2**20:.1f} GB at most"
 
     def close(self) -> None:
         self._process.send_signal(signal.SIGTERM)
@@ -88,11 +107,13 @@ def main() -> None:
     p.add_argument("--knob", help="a plug-in's parameter to turn as well: <track>/<device>.param<N> (host.PARAMS)")
     p.add_argument("flags", nargs="*")
     args = p.parse_args()
-    track, made, took = args.track, list[str](), list[tuple[str, float | None, str, float]]()
+    track, made, took = args.track, list[str](), list[tuple[str, float | None, str, float, str]]()
 
     def hear(what: str, *lines: str, fresh: bool = False) -> str:
         made.extend(lines)
         more = ["--fresh"] if fresh else []
+        sticks.append(yard.take())
+        print(sticks[-1].told(), flush=True)
         began = time.perf_counter()
         asked = [*ZPKT, "render", args.song, *args.flags, *more, "--variant", "; ".join(made)]
         ran = subprocess.Popen(asked, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -104,23 +125,25 @@ def main() -> None:
         ran.wait()
         seconds = time.perf_counter() - began
         print(f"== {what}: {seconds:.2f} s\n" + "\n".join(line[:900] for line in said.splitlines()), flush=True)
-        if ran.returncode or " 0 plug-in chains ours" in said:
+        if ran.returncode or (" 0 plug-in chains ours" in said and "goes on as before" not in said):
             sys.exit(f"{what}: it failed or no plug-in ran, so there is nothing to time")
-        file, there = str(re.findall(r": (/.*\.wav)", said)[-1]), ""
+        file, there, song = str(re.findall(r": (/.*\.wav)", said)[-1]), "", ""
         if keeper and not fresh:
             shutil.copy(file, quick)
-            keeper.wait("warm", "the quick render could not")
+            keeper.wait("warm:", "the quick render could not")
+            song = apart(sf.read(file)[0], sf.read(quick)[0]) + (", joined" if "goes on as before" in said else "")
         place = re.search(r"first, beats ([\d.]+) to .*?: (/.*?\.wav)", said)
         if place:
             heard, rate = sf.read(place[2])
             at, whole = round(float(place[1]) * 60 / project.tempo * rate), sf.read(file)[0]
             there = f"{apart(whole[at : at + len(heard) - rate // 50], heard[: len(heard) - rate // 50])}"
-        took.append((what, sooner, there, seconds))
+        took.append((what, sooner, there, seconds, song))
         return file
 
     project = runs.find(args.song)
     clip = min(project.track(track)["clips"], key=lambda c: c["start"])
     start, end, middle = clip["start"], clip["end"], round(project.end_beat() / 8) * 4
+    yard, sticks = Yard(runs.home() / "yardstick.json"), list[Taken]()
     keeper = Keeper() if args.kept else None
     quick = f"{tempfile.mkdtemp()}/quick.wav"  # the last quick render as it was answered: proving it replaces it
     try:
@@ -132,9 +155,13 @@ def main() -> None:
         for what, begin, beats in (
             ("cut a beat, early", start, 1), ("cut a bar, middle", middle, 4), ("cut a beat, middle", middle, 1),
         ):  # fmt: skip
-            at = next(h for h in hits(args.song, track, made)[2:] if h >= begin) - 0.05
+            played = hits(args.song, track, made)[2:]
+            at = next((h for h in played if h >= begin), played[-1]) - 0.05
             hear(what, f"{track}: cut {at:.3f} {at + beats:.3f}")
-        hear("fader, early in the routing", f"{track}.volume=-{random.uniform(1, 3):.3f}dB")
+        level = random.uniform(1, 3)
+        hear("fader, early in the routing", f"{track}.volume=-{level:.3f}dB")
+        dip = f"{middle}:-{level:.3f}dB {middle}:-9dB {middle + 4}:-9dB {middle + 4}:-{level:.3f}dB"
+        hear("fader, one bar in the middle", f"{track}.volume@ 0:-{level:.3f}dB {dip}")
         if args.knob:
             low, high = random.uniform(0.3, 0.4), random.uniform(0.5, 0.6)
             hear("knob, all song", f"{args.knob}@ 0:{low:.4f}")
@@ -144,18 +171,25 @@ def main() -> None:
             hear("knob, one bar in the middle", f"{args.knob}@ {points}")
         last = hear("fader, late in the routing", f"{args.late}.volume=-{random.uniform(1, 3):.3f}dB")
         if keeper:  # which plug-in's joins are the least exact
+            print(keeper.uses(), flush=True)
             print("== what each plug-in holds, against itself in one piece", flush=True)
             subprocess.run([*ZPKT, "keep", "--check"], check=True)
         whole = hear("the last one from nothing", fresh=True)
+        sticks.append(yard.take())
     finally:
+        yard.close()
         if keeper:
             keeper.close()
 
-    print("\n the song   the place")
-    for what, sooner, there, seconds in took:
-        print(
-            f"{seconds:7.2f} s " + (f"{sooner:9.2f} s" if sooner else " " * 11) + f"  {what}" + (there and f", {there}")
-        )
+    print(
+        "\n the song   the place   both on a free computer, about   how far each was from the song once it was proved"
+    )
+    for k, (what, sooner, there, seconds, song) in enumerate(took):
+        ahead = f"{sooner:9.2f} s" if sooner else " " * 11
+        spans = [yard.free(s, sticks[k : k + 2]) for s in (seconds, sooner) if s]
+        free = "; ".join(f"{low:.1f} to {high:.1f}" for low, high in spans)
+        far = "; ".join(x for x in (there and f"place {there}", song) if x)
+        print(f"{seconds:7.2f} s {ahead}   {free:>26} s   {what}: {far}")
     right = sf.read(whole)[0]
     print(f"the last edit's file and a render from nothing are {apart(right, sf.read(last)[0])} apart")
     if args.kept:

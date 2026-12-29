@@ -8,6 +8,7 @@ are not interchangeable.
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import numpy as np
@@ -75,8 +76,9 @@ def true_peak_dbtp(channels: np.ndarray, sr: float) -> float | None:
 
     x = channels.reshape(len(channels), -1)
     factor = 4 if sr < 96000 else 2
-    peak = max(float(np.max(np.abs(resample_poly(x[:, c], factor, 1)))) for c in range(x.shape[1]))
-    peak = max(peak, float(np.max(np.abs(x))))
+    with ThreadPoolExecutor(x.shape[1]) as pool:
+        peaks = pool.map(lambda c: float(np.max(np.abs(resample_poly(x[:, c], factor, 1)))), range(x.shape[1]))
+    peak = max(*peaks, float(np.max(np.abs(x))))
     return 20.0 * np.log10(peak) if peak > 0 else None
 
 

@@ -276,6 +276,69 @@ def test_a_quick_render_is_proved_and_corrected(song: Project, tmp_path: Path, m
         house.close()
 
 
+def test_what_was_made_of_stretches_is_heard_again_in_one_piece(
+    song: Project, built: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    device = toy.device(built, song.dir / "blobs", feedback=0.6, delay=3000)
+    song.data["tracks"][0]["devices"] = [{**device, "automated": False, "print": "toy"}]
+    house = keep.House(3, book=tmp_path / "plugins.json")
+    monkeypatch.setattr(workers, "hired", lambda size: keep.Crew(house, size))
+    monkeypatch.setattr(keep, "_house", house)
+    monkeypatch.setattr(keep, "PAUSE_S", 0.0)
+    plan.use_trust(None)
+    said, prover = list[str](), keep.Prover()
+
+    def quick(*lines: str) -> None:
+        one = render.Render(edits.apply(song, lines), rate=RATE, whole=True, quick=True)
+        one.run()
+        prover.prove(
+            lambda: render.Render(edits.apply(song, lines), rate=RATE, whole=True), lambda r: r.run(), said.append
+        )
+        prover.wait()
+
+    try:
+        quick()
+        (fx,) = house._free
+        assert fx.exact and "1 once more in one piece" in said[-1]
+        quick("noise.volume=-3dB")  # nothing for the plug-in to do
+        assert fx.exact and "0 once more" in said[-1]
+    finally:
+        prover.make_way()
+        house.close()
+
+
+def test_nothing_is_rounded_before_a_plug_in_that_makes_much_of_the_last_bit(
+    song: Project, built: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    blobs, like = song.dir / "blobs", {"automated": False, "print": "toy"}
+    echo, touchy = toy.device(built, blobs, feedback=0.8, delay=3000), toy.device(built, blobs, crumbs=True)
+    song.data["tracks"][0]["devices"] = [{**echo, **like}, {**touchy, **like, "index": 1}]
+    house = keep.House(3, book=tmp_path / "plugins.json")
+    monkeypatch.setattr(workers, "hired", lambda size: keep.Crew(house, size))
+    monkeypatch.setattr(keep, "_house", house)
+    monkeypatch.setattr(keep, "PAUSE_S", 0.0)
+    plan.use_trust(None)
+    said, prover = list[str](), keep.Prover()
+
+    def quick(*lines: str) -> str:
+        said.clear()
+        render.Render(edits.apply(song, lines), rate=RATE, whole=True, quick=True).run()
+        exact = render.Render(edits.apply(song, lines), rate=RATE, whole=True)
+        prover.prove(lambda: exact, lambda r: r.run(), said.append)
+        prover.wait()
+        return " ".join(said)
+
+    try:
+        cuts = ["noise: cut 4 5", "noise: cut 10 11", "noise: cut 20 21"]
+        first = quick() + quick(cuts[0])
+        assert "no fault: toy" in first and "corrected" in first  # now it is known
+        assert "proved" in quick(*cuts[:2])
+        assert "proved" in quick(*cuts)
+    finally:
+        prover.make_way()
+        house.close()
+
+
 def test_a_proof_makes_way_for_the_next_render(song: Project, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(keep, "PAUSE_S", 0.0)
     plan.use_trust(None)

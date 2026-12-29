@@ -28,8 +28,15 @@ the music (Dist COLDFIRE), so stretches start in one where there is one near. Wh
 time (`plugins.json`).
 
 An output that is the old one again to within `TRIM_DB` keeps the old samples, and an input that differs from the
-last one by less than `HEARD_AS_ONE` is the last one. So a
-rounding of the last bit is not a change for every plug-in after it.
+last one by less than `HEARD_AS_ONE` is the last one. So a rounding of the last bit is not a change for every plug-in
+after it.
+
+**Where that is not exact enough.** Some distortions turn a change of the last bit into one of -50 dB, much later in
+the song too (Dist COLDFIRE in HW003). In such a plug-in's chain and in all that comes before it nothing is rounded:
+a stretch is joined only where it is the same to `EXACT_JOIN_DB` (`Seat.exacting`, `keep.House.exacting`), and the
+rest plays on to the song's end. Which plug-ins do that is found out by the first proof that shows a difference
+(`touchy`). Also, what is held after a render made of stretches is made once more in one piece while nobody waits
+(`KeptPlugin.afresh`): the next edit starts from there, and what a join left would stay in every one after it.
 
 **Knobs.** A parameter the song moves (`moves`, a set's envelopes; one that holds still is an envelope of one point)
 is a change like any other: rendering starts at the mark before the first place where its value is another one, and a
@@ -79,13 +86,18 @@ SLOW, FAST = 60.0, 400.0  # times real time
 SEAM_S = 0.5  # two takes are compared in pieces of this length
 JOIN_S = 1.0  # so much has to be the same before one takes over from the other
 SURE_S = 8.0  # for an instrument
+QUIET_S = 4.0  # or both have been silent for so long: a drum pad that is not hit any more never sounds the same again
 RUN_IN_S = 4.0  # a first listen without a mark near it: the plug-in as it was opened hears so much of the song first
 HOT = 6  # so many marks are kept where edits began
-FAR_S = 20.0  # a mark further back than this is not near
+FAR_S = 20.0  # a mark further back than this is not near, unless the plug-in plays that
+WAIT_S = 0.35  # in no longer than this
 JOIN_DB = -100.0  # what counts as the same there: stricter than the whole has to be, since a piece can be lucky
 WELL_DB, MORE_S = -130.0, 2.0  # and while it is not even that, it is given a little longer to get there
+EXACT_JOIN_DB = float(os.environ.get("ZPKT_JOIN_DB", -200.0))  # and before one that makes much of it (`touchy`)
 TRIM_DB = -120.0
 HEARD_AS_ONE = 1e-7  # -140 dB of full scale: the last bit or two
+LISTEN_S = 2.0  # who listens to an edit looks up from it this often: perhaps nobody wants more of it (`Listening.stop`)
+HEAR_S = 4.0  # who hears the song while nobody waits looks up from it this often (`KeptPlugin._hear`)
 LONGEST_S = 8.0  # nor is a stretch ever made longer than this for a plug-in that forgets slowly
 TRIES = 3  # so many stretches that never met, and none that did: starting there is of no use
 RULES = 2  # of this file: what was learned under others is not used
@@ -97,6 +109,7 @@ HEARD = 1e-5  # -100 dB: below it a seam is silent and proves nothing (host.SILE
 STEP = 32 * BLOCK  # a fork looks up from its work this often
 STALL_S = 15.0  # a fork that gets nowhere for so long is given up, and forks with it
 STOP = -1
+NOTHING = {"how": "nothing changed", "from": 0, "to": 0, "stretches": 0}
 
 
 Piece = tuple[int, int, int, int]  # of a new sound: the fork that made it, the array it is in, from where, to where
@@ -128,6 +141,25 @@ def compared(right: np.ndarray, other: np.ndarray, rate: int) -> dict[str, Any]:
         "worst_s": round(at / rate, 1),
         "worst_db": None if there is None else round(there, 1),
     }
+
+
+def alike_for(one: np.ndarray, other: np.ndarray, rate: int, limit: float = JOIN_DB) -> bool:
+    """Are two takes the same here, in each `SEAM_S`? Silence proves nothing: some of it has to sound."""
+    size = max(1, int(SEAM_S * rate))
+    found = [apart_db(one[:, at : at + size], other[:, at : at + size]) for at in range(0, one.shape[1], size)]
+    known = [apart for apart in found if apart is not None]
+    return bool(known) and max(known) < limit
+
+
+def gone_quiet(one: np.ndarray, other: np.ndarray, rate: int, exacting: bool = False) -> bool:
+    """Have two takes come to rest: both silent for the last `QUIET_S`, and no further apart than that? Nothing sounds
+    that could show it, but what a plug-in still remembers of an edit has died away with its tail."""
+    long, least = int(QUIET_S * rate), 1e-9 if exacting else HEARD
+    if one.shape[1] < long:
+        return False
+    one, other = one[:, -long:], other[:, -long:]
+    loud = max(np.abs(one).max(initial=0), np.abs(other).max(initial=0))
+    return bool(loud <= HEARD and np.abs(one - other).max(initial=0) <= least)
 
 
 def sounding(events: Sequence[host.Event], frame: int) -> dict[int, bytes]:
@@ -334,7 +366,7 @@ class Fork:
             _span(self.fx, song, song.new[int(song.into[k])], at, stop, self.events, self.changes)
             at = stop
             song.at[k] = at
-            here = at == leave if trial else at % song.grid == 0 and at < song.total
+            here = at == leave or (at % song.grid == 0 and at < song.total and not (trial and leave < 0))
             if here and self._leave_mark(at):
                 return self.run()
 
@@ -349,7 +381,7 @@ class Fork:
         except OSError:  # so many processes are not allowed: the song goes on without this mark
             return False
         if copy:
-            if self.task.get("trial"):
+            if at == self.task.get("leave"):
                 self.song.left[0] = at
             else:
                 self.song.board[self.k, at // self.song.grid] = 1
@@ -419,8 +451,11 @@ class Seat:
         self.take = 0
         self.worst = 0.0
         self.pids: dict[int, int] = {}
+        self.exacting = False  # is there a plug-in after it that makes much of the last bit? Then nothing is rounded
         self.used = False  # `fx` has played and is not fresh any more
         self.trying: dict[str, Any] | None = None  # the first listen that goes on (`listen`)
+        self.unmoved = False  # that one was the song that is held all along
+        self.tried: dict[str, Any] | None = None  # the last one, until something else is played (`_adopt`)
         self.hot: list[int] = []  # the marks that first listens left where an edit began, the latest last
         self.saved: dict[int, float | None] = {}  # each parameter that was ever moved, as the saved state has it
         known = {**alike(book, self.name), **noted(book).get(self.name, {})}
@@ -431,6 +466,15 @@ class Seat:
         self.proofs = int(known.get("proofs", 0 if self.fx.is_instrument else PROOFS))  # see `_look_back`
         self.pace = float(known.get("pace", 0.0))  # times real time
         self.lost = int(known.get("lost", 0))  # renders in a row in which no stretch from a mark met the one before
+
+    @property
+    def least(self) -> float:
+        """A change of the input that is no larger is none."""
+        return 0.0 if self.exacting else HEARD_AS_ONE
+
+    @property
+    def join_db(self) -> float:
+        return EXACT_JOIN_DB if self.exacting else JOIN_DB
 
     def _open(self, loaded: vst2.Vst2 | vst3.Vst3 | None = None) -> host.Hosted:
         fx = host.load_device(self.device, self.blobs, self.rate, loaded)
@@ -454,6 +498,7 @@ class Seat:
         return [block.name for block in self.song.blocks]
 
     def _forget(self) -> None:
+        self._let_go()
         for at in list(self.marks):
             self._dismiss(at)
         if self.song is not None:
@@ -468,7 +513,7 @@ class Seat:
     def run(self, asked: dict[str, Any]) -> dict[str, Any]:
         """Render the song whose input is in the shared array, given where that input changed."""
         self.hush()
-        song = self.song
+        song, self.exacting = self.song, bool(asked.get("exacting"))
         assert song is not None
         events = [(int(frame), bytes(data)) for frame, data in asked["events"]]
         changes = self._changes(song, asked["moves"], asked["lag"])
@@ -477,12 +522,17 @@ class Seat:
             notes, knobs = changed(events, song.events), moved(changes, song.changes, song.total)
             spans += [span for span in (notes, knobs) if span]
         song.events, song.changes = events, changes
+        if asked.get("afresh") and (found := self._adopt(song, 0, song.total)):
+            return found
         if song.done and not spans:
-            return {"how": "nothing changed", "from": 0, "to": 0, "stretches": 0}
+            return dict(NOTHING)
         low = min(s[0] for s in spans) // BLOCK * BLOCK if song.done else 0
         high = max(s[1] for s in spans) if song.done else song.total
         if low >= song.total:
-            return {"how": "nothing changed", "from": 0, "to": 0, "stretches": 0}
+            return dict(NOTHING)
+        if found := self._adopt(song, low, high):
+            return found
+        self._let_go()
         if self.forks:
             try:
                 answer = self._render(song, low, min(high, song.total))
@@ -553,12 +603,13 @@ class Seat:
         if self.book is not None:
             note(self.book, self.name, copies=self.proven)
 
-    def check(self, rounding: bool = True) -> dict[str, Any]:
+    def check(self, who: bool = True) -> dict[str, Any]:
         """The song once more, by the plug-in itself and in one piece: how far what is held of it lies from that. A
         plug-in that turns out to be wrong is never cut or joined again: it plays from an edit to the song's end. Only
         this plug-in's own part is in it, since both heard the same input. `rounding_db` is how far two whole renders of
         it are apart when their inputs differ in the last bit or two (`HEARD_AS_ONE`): some plug-ins answer that with a
-        thousand times as much, and then nothing before them can be exact enough."""
+        million times as much (Dist COLDFIRE in HW003: -50 dB), and then nothing before them can be exact enough. What
+        is no further off than that is not `at_fault`. `who`: with what is off by itself (`_who_differs`)."""
         self.hush()
         song = self.song
         if song is None or not song.done:
@@ -569,20 +620,52 @@ class Seat:
         if apart is None:
             return {}
         found = compared(own, song.old, song.rate)
-        if apart >= SAME_DB:  # a join held where it was made, and what the plug-in kept to itself came out later
+        if song.fed:
+            found |= self._of_nothing(song, own)
+            if self.book is not None:
+                note(self.book, self.name, rounding=found["rounding_db"])
+        if apart >= JOIN_DB and who:
+            found |= self._who_differs(song, own)
+        found["at_fault"] = apart >= SAME_DB and apart > found.get("rounding_db", -400.0)
+        if found["at_fault"]:  # a join held where it was made, and what the plug-in kept to itself came out later
             self.proofs = -1
             self._write_book()
             self._forget()
-        elif song.fed and rounding:
-            fed, other = song.input, np.zeros((2, song.total), dtype=np.float32)
-            bits = np.random.default_rng(1).uniform(-HEARD_AS_ONE, HEARD_AS_ONE, fed.shape)
-            try:
-                song.input = np.asarray(np.where(fed == 0, 0, fed + bits), dtype=np.float32)
-                self._play(song, other, song.total)
-            finally:
-                song.input = fed
-            found["rounding_db"] = round(apart_db(own, other) or 0.0, 1)
         return found
+
+    def _of_nothing(self, song: Song, own: np.ndarray) -> dict[str, float]:
+        """How far the plug-in's sound is from `own` when its input changes in the last bit or two, and where most."""
+        fed, other = song.input, np.zeros((2, song.total), dtype=np.float32)
+        bits = np.random.default_rng(1).uniform(-HEARD_AS_ONE, HEARD_AS_ONE, fed.shape)
+        try:
+            song.input = np.asarray(np.where(fed == 0, 0, fed + bits), dtype=np.float32)
+            self._play(song, other, song.total)
+        finally:
+            song.input = fed
+        found = compared(own, other, song.rate)
+        return {"rounding_db": found["apart_db"] or 0.0, "rounding_s": found["worst_s"]}
+
+    def _who_differs(self, song: Song, own: np.ndarray) -> dict[str, Any]:
+        """What is held of the song is not what the plug-in itself plays (`own`). Is that the plug-in, the copies or the
+        joins? `repeat_db`: how far a second render of its own is from the first one. `copy_db`: how far one copy is that
+        plays the song from its start in one piece, most at `copy_s`."""
+        again = np.zeros((2, song.total), dtype=np.float32)
+        self._play(song, again, song.total)
+        found = {"repeat_db": round(apart_db(own, again) or 0.0, 1)}
+        if not self.forks:
+            return found
+        self.renew()
+        song.trial[:] = song.input
+        try:
+            self.take += 1
+            self._start(song, 0, {"first": 0, "from_mark": False, "trial": True, "leave": -1}, song.total)
+            self._await(song, 0, song.total)
+            self._stop(song, [0])
+        except (Stuck, OSError):
+            self._send_home(song)
+            return found
+        copied = compared(own, song.new[0], song.rate)
+        return {**found, "copy_db": copied["apart_db"], "copy_s": copied["worst_s"]}
 
     # ---- the edited place first --------------------------------------------------------------------------------------
 
@@ -591,25 +674,31 @@ class Seat:
         (zpkt.daw.first). `piece` is what goes into the plug-in from where the last call ended (at first: `begin`) to
         `until`. A copy of the plug-in plays it, from the last mark before the first change. None of what is held of
         the song is touched. Before frame `heed` a change of the input is none: a device before this one was still
-        running in. Answers None where the plug-in cannot be copied."""
+        running in. To `settle`, what is the same as before but for its last bits counts as the same: some plug-ins make
+        a lot of those (`check`), and would never sound as before again. `afresh`: from the song's start in one piece,
+        whatever is held of it (`KeptPlugin.afresh`). Answers None where the plug-in cannot be copied."""
         song = self.song
         assert song is not None
         until = int(asked["until"])
         if "begin" in asked:
             self.hush()
+            self._let_go()
+            self.exacting = bool(asked.get("exacting"))
             events = [(int(frame), bytes(data)) for frame, data in asked["events"]]
             changes = self._changes(song, asked["moves"], asked["lag"])
             begin = int(asked["begin"])
             self.trying = {"events": events, "changes": changes, "from": None, "at": begin, "begin": begin}
             self.trying["heed"] = max(begin, int(asked["heed"])) if song.done else begin
+            self.trying["afresh"] = bool(asked.get("afresh"))
         new = self.trying
-        if not self.forks or new is None:
+        if not self.forks or new is None or (new["afresh"] and not self.proven):
             return None
         at, new["at"] = new["at"], until
         if song.fed:
-            song.trial[:, at:until] = asked["piece"]
+            song.trial[:, at:until] = song.input[:, at:until]
+            _put(song.trial[:, at:until], asked["piece"], known=bool(asked["settle"]) and song.done, least=self.least)
         if new["from"] is None:
-            first = self._first_change(song, new, at, until)
+            first = at if new["afresh"] else self._first_change(song, new, at, until)
             if first is None:
                 return np.array(song.old[:, at:until])
             new["from"] = first
@@ -627,8 +716,12 @@ class Seat:
             out[:, : new["from"] - at] = song.old[:, at : new["from"]]
         return out
 
-    @staticmethod
-    def _first_change(song: Song, new: dict[str, Any], at: int, until: int) -> int | None:
+    def is_right(self, _asked: None = None) -> bool:
+        """Is what is listened to what a render makes, and not only close (a plug-in that had to run in)?"""
+        new, song = self.trying, self.song
+        return song is not None and song.done and new is not None and (new["from"] is None or bool(new["right"]))
+
+    def _first_change(self, song: Song, new: dict[str, Any], at: int, until: int) -> int | None:
         """The first frame in these at which a first listen can be another sound than what is held of the song: the
         start of the plug-in's block, since it is given a block at once."""
         if not song.done:
@@ -636,7 +729,7 @@ class Seat:
 
         def apart(begin: int, end: int) -> list[int]:
             """The first frame of these in which the input is another one."""
-            differs = np.abs(song.trial[:, begin:end] - song.input[:, begin:end]).max(axis=0) > HEARD_AS_ONE
+            differs = np.abs(song.trial[:, begin:end] - song.input[:, begin:end]).max(axis=0) > self.least
             return [begin + int(at) for at in np.flatnonzero(differs)[:1]]
 
         found = []
@@ -655,26 +748,36 @@ class Seat:
         first = new["from"]
         marks = [at for at, (_line, good) in self.marks.items() if good and at <= first]
         start = max(marks, default=0)
-        marked = bool(marks) and first - start <= FAR_S * song.rate
+        near = first - start <= max(FAR_S, WAIT_S * self.pace) * song.rate
+        marked = bool(marks) and near
         if not marked:
             start = max(0, first - int(RUN_IN_S * song.rate)) // BLOCK * BLOCK if song.done else new["begin"]
+            if song.done and near and not marks:
+                start = 0  # before the song's first mark: it hears all there is
         if song.done:
             song.trial[:, start:first] = song.input[:, start:first]
         self.take += 1
-        # Where the edit begins it leaves a mark: whoever tries something there tries the next thing there too.
+        song.board[:] = 0
+        # Where the edit begins it leaves a mark: whoever tries something there tries the next thing there too. Not if
+        # it has only run in: a render goes on from a mark as if the plug-in had heard the whole song.
+        right = marked or start == 0
+        new["right"] = right and (song.done or new["afresh"])
         song.left[0] = -1
-        task = {"first": start, "from_mark": marked, "trial": True, "leave": first if song.done else -1}
+        task = {"first": start, "from_mark": marked, "trial": True, "leave": first if new["right"] else -1}
         self._start(song, 0, task, until, new["events"], new["changes"])
 
     def hush(self, _asked: None = None) -> None:
         """End a first listen."""
         new, self.trying, song = self.trying, None, self.song
+        if new is not None:
+            self.unmoved = new["from"] is None
         if new is None or new["from"] is None or song is None:
             return
         try:
             self._stop(song, [0])
         except Stuck:
             return self._send_home(song)
+        self.tried = new
         at = int(song.left[0])
         if at < 0:
             return
@@ -684,6 +787,72 @@ class Seat:
         self.hot = [*(m for m in self.hot if m in self.marks and m != at), at]
         if len(self.hot) > HOT:
             self._dismiss(self.hot.pop(0))
+
+    def accept(self, _asked: None = None) -> dict[str, Any] | None:
+        """What was listened to last is the song now, and what comes after it is as before. Answers what `run` would
+        have for that song, or None where it has to be asked: then nothing has changed here."""
+        new, song = self.tried, self.song
+        if song is None or not song.done:
+            return None
+        if new is None:
+            return dict(NOTHING) if self.unmoved else None
+        first, last = int(new["from"]), int(new["at"])
+        spans = [changed(new["events"], song.events), moved(new["changes"], song.changes, song.total)]
+        if song.fed:
+            other = np.flatnonzero((song.trial[:, first:last] != song.input[:, first:last]).any(axis=0))
+            spans += [(first + int(other[0]), first + int(other[-1]) + 1)] if len(other) else []
+        found = [span for span in spans if span]
+        if not found:
+            self._let_go()
+            return dict(NOTHING)
+        held, events, changes = np.array(song.input[:, first:last]), song.events, song.changes
+        song.input[:, first:last] = song.trial[:, first:last]
+        song.events, song.changes = new["events"], new["changes"]
+        did = self._adopt(song, min(a for a, _b in found) // BLOCK * BLOCK, max(b for _a, b in found))
+        if did is None:
+            song.input[:, first:last], song.events, song.changes = held, events, changes
+        return did
+
+    def _adopt(self, song: Song, low: int, high: int) -> dict[str, Any] | None:
+        """The song has changed between these frames. Is that what was listened to last? Then it has been played."""
+        new, self.tried = self.tried, None
+        if new is None:
+            return None
+        self.tried = new  # until it is known to be of use: its marks are let go of otherwise
+        first, last = int(new["from"]), int(new["at"])
+        if (
+            not new["right"]
+            or first > low
+            or last < high
+            or (new["events"], new["changes"]) != (song.events, song.changes)
+        ):
+            return None
+        if song.fed and np.abs(song.trial[:, first:last] - song.input[:, first:last]).max(initial=0) > self.least:
+            return None
+        if last < song.total:  # it has to have come back to the song of before
+            if self.fx.is_instrument and self.proofs < PROOFS:
+                return None
+            long = int((SURE_S if self.fx.is_instrument else JOIN_S) * self.rate)
+            old, now = song.old[:, high:last], song.new[0][:, high:last]
+            alike = last - long >= high and alike_for(old[:, -long:], now[:, -long:], self.rate, self.join_db)
+            if not alike and not gone_quiet(old, now, self.rate, self.exacting):
+                return None
+        self.tried = None
+        if last == song.total and self.fx.is_instrument and not new["afresh"]:
+            self._look_back(song, song.new[0], high)
+            self._write_book()
+        self._settle(song, [(0, 0, first, last)], first, last, anew=bool(new["afresh"]))
+        return {"sure": self.proofs >= PROOFS, "how": "listened to", "from": first, "to": last, "stretches": 1}
+
+    def _let_go(self) -> None:
+        """What was listened to last is not the song: nobody goes on from the marks that it left on the way."""
+        if self.tried is None or self.song is None:
+            return
+        self.tried = None
+        for cell in np.flatnonzero(self.song.board[0]):
+            with contextlib.suppress(OSError):
+                _tell(_line(self.song, self.take, 0, int(cell) * self.song.grid), {})
+        self.song.board[0] = 0
 
     # ---- with forks --------------------------------------------------------------------------------------------------
 
@@ -803,7 +972,7 @@ class Seat:
         if own is not None:
             self._prove(song, own)
         self._write_book()
-        return {"how": "from marks" if exact else "from the start", "from": begin, "to": stop,
+        return {"sure": self.proofs >= PROOFS, "how": "from marks" if exact else "from the start", "from": begin, "to": stop,
                 "stretches": len({piece[0] for piece in pieces}), "cut": len(cuts), "seam_db": round(self.worst, 1),
                 **back}  # fmt: skip
 
@@ -864,7 +1033,7 @@ class Seat:
     ) -> int | None:
         """Let fork `on` play from `start` until it has been the same as `other` (which fork `by` is writing) for
         `long_s` seconds that sound. Answers where that was, or None: not before `end`."""
-        at, held = start, 0
+        at, held, quiet = start, 0, 0
         mine = song.new[int(song.into[on])]
         while at + song.seam <= end:
             stop = at + song.seam
@@ -876,8 +1045,13 @@ class Seat:
             apart = apart_db(other[:, at:stop], mine[:, at:stop])
             at = stop
             if apart is None:
+                quiet += 1
+                if by is None and quiet * SEAM_S >= QUIET_S and gone_quiet(
+                    other[:, start:at], mine[:, start:at], song.rate, self.exacting
+                ):  # fmt: skip
+                    return at
                 continue
-            held = held + 1 if apart < JOIN_DB else 0
+            quiet, held = 0, held + 1 if apart < self.join_db else 0
             long = held * SEAM_S
             if long >= long_s and (apart < WELL_DB or long >= long_s + MORE_S or at + song.seam > end):
                 self.worst = max(self.worst, apart)
@@ -907,9 +1081,12 @@ class Seat:
             self.proofs += 1
         return {"met_s": round((met - high) / song.rate, 1), "kept_to_it": True} if met >= 0 else {"met_s": None}
 
-    def _settle(self, song: Song, pieces: list[Piece], low: int, stop: int) -> None:
-        """The new sound becomes the song's, and the marks left on the way take the place of the old ones there."""
-        begin, end = self._news(song, pieces, low, stop) if song.done else (low, stop)
+    def _settle(self, song: Song, pieces: list[Piece], low: int, stop: int, anew: bool = False) -> None:
+        """The new sound becomes the song's, and the marks left on the way take the place of the old ones there. `anew`:
+        to its last bit."""
+        begin, end = (
+            self._news(song, pieces, low, stop, min(TRIM_DB, self.join_db)) if song.done and not anew else (low, stop)
+        )
         for _k, into, a, b in pieces:
             a, b = max(a, begin), min(b, end)
             if a < b:
@@ -931,15 +1108,18 @@ class Seat:
                 self.marks[at] = (line, False)  # it has heard the song as it was before
 
     @staticmethod
-    def _news(song: Song, pieces: list[Piece], low: int, stop: int) -> tuple[int, int]:
+    def _news(song: Song, pieces: list[Piece], low: int, stop: int, limit: float = TRIM_DB) -> tuple[int, int]:
         """From where to where the new sound is another than the old: what lies around that keeps its old samples."""
 
         def same(at: int) -> bool:
             for _k, into, a, b in pieces:
                 a, b = max(a, at), min(b, at + song.seam, stop)
                 if a < b:
-                    apart = apart_db(song.old[:, a:b], song.new[into][:, a:b])
-                    if apart is not None and apart >= TRIM_DB:
+                    old, now = song.old[:, a:b], song.new[into][:, a:b]
+                    apart = apart_db(old, now)
+                    if apart is None:  # as good as silent, but a distortion after it can make much of that
+                        apart = limit if np.abs(old - now).max() > HEARD_AS_ONE else limit - 1
+                    if apart >= limit:
                         return False
             return True
 
@@ -972,6 +1152,7 @@ def _serve(pipe: Connection, device: Device, rate: int, cores: int) -> None:
             word, what = pipe.recv()
             asks: dict[str, Callable[[Any], Any]] = {
                 "shape": seat.shape, "run": seat.run, "check": seat.check, "listen": seat.listen, "hush": seat.hush,
+                "right": seat.is_right, "accept": seat.accept,
             }  # fmt: skip
             pipe.send(("done", asks[word](what)))
             seat.renew()  # who asked has gone on by now
@@ -1006,6 +1187,10 @@ class KeptPlugin(host.Hosted):
         self._out = np.zeros((2, 0), dtype=np.float32)  # what the last render answered
         self._lock = threading.Lock()
         self.last: dict[str, Any] = {}  # how the last render was made
+        self.afresh: threading.Event | None = None  # see `_hear`
+        self.exact = False  # is what it holds of the song what one piece makes, and not stretches put together?
+        self.exacting = False  # see `Seat.exacting`
+        self.sure = False  # has it been seen to sound as before again for good? (`Seat._look_back`)
         self.holds = 0  # bytes of sound: the song's input, its output, and twice the room to make a new one, its answer
         if blobs is not None:
             self.be(device, blobs, book)
@@ -1069,10 +1254,19 @@ class KeptPlugin(host.Hosted):
             shape = {"total": total, "tempo": tempo, "start": start_beat, "fed": audio is not None, "pad": pad}
             known = self._attach(self._ask("shape", shape))
             held, made = (_stereo_in(b, total)[:, pad:] for b in self._blocks)
-            span = _put(held, host._stereo(audio, total - pad), known) if audio is not None else None
+            fed = host._stereo(audio, total - pad) if audio is not None else None
             events = [[at + pad, list(data)] for at, data in host._events(notes, tempo, self.rate)]
-            asked = {"changed": span and [at + pad for at in span], "events": events}
-            answer = self._ask("run", {**asked, "moves": list(self.moves), "lag": self.lag})
+            asked = {"events": events, "moves": list(self.moves), "lag": self.lag, "exacting": self.exacting}
+            heard = self.afresh is not None and self._hear(asked, fed, total, pad, self.afresh)
+            span = (
+                _put(held, fed, known and not heard, 0.0 if self.exacting else HEARD_AS_ONE)
+                if fed is not None
+                else None
+            )
+            answer = self._ask("run", {**asked, "changed": span and [at + pad for at in span], "afresh": heard})
+            self.sure = bool(answer.pop("sure", self.sure))
+            whole = answer["from"] == 0 and answer["to"] == total
+            self.exact = answer["stretches"] <= 1 and (self.exact or whole)
             if audio is None:
                 out = np.array(made[:, self.delay :])
             else:
@@ -1083,6 +1277,41 @@ class KeptPlugin(host.Hosted):
             del held, made
             self.last = {**answer, "seconds": round(time.perf_counter() - began, 4)}
             return out
+
+    def _hear(
+        self, asked: dict[str, Any], fed: np.ndarray | None, total: int, pad: int, enough: threading.Event
+    ) -> bool:  # fmt: skip
+        """With `afresh`, nobody waits for this render: play the song in one piece from its start, so that what is held
+        of it is exact to the last bit. A render that somebody waits for is made of stretches, and they are not. What is
+        held already stays as it is until that is done, and also where it is `enough` before."""
+        step = int(HEAR_S * self.rate) // BLOCK * BLOCK
+        first = {**asked, "begin": 0, "heed": 0, "afresh": True}
+        for at in range(0, total, step):
+            until = min(at + step, total)
+            if enough.is_set():
+                self._ask("hush", None)
+                raise host.HostError(f"{self.name}: somebody waits for another render")
+            piece = np.zeros((2, until - at), dtype=np.float32)
+            if fed is not None:
+                piece[:, max(0, pad - at) :] = fed[:, max(0, at - pad) : max(0, until - pad)]
+            if self._ask("listen", {**first, "until": until, "piece": piece, "settle": False}) is None:
+                return False
+            first = {}
+        return True
+
+    def accept(self, total: int, pad: int) -> bool:
+        """What was listened to last is the song now (`Seat.accept`). Answers whether the seat holds it."""
+        with self._lock:
+            answer = self._ask("accept", None)
+            if answer is None:
+                return False
+            self.sure = bool(answer.pop("sure", self.sure))
+            self.exact = answer["stretches"] <= 1 and self.exact
+            if not self.is_instrument:
+                made = _stereo_in(self._blocks[1], total)[:, pad:]
+                _pass_on(made, self._out, max(0, answer["from"] - pad), max(0, answer["to"] - pad), self.delay)
+            self.last = {**answer, "seconds": 0.0}
+            return True
 
     def did(self) -> dict[str, Any]:
         return {"kept": self.last}
@@ -1102,11 +1331,11 @@ class KeptPlugin(host.Hosted):
         with self._lock:
             self._ask("hush", None)
 
-    def check(self, rounding: bool = True) -> dict[str, Any]:
+    def check(self, who: bool = True) -> dict[str, Any]:
         """How far what it holds of its song is from a render in one piece (`Seat.check`)."""
         with self._lock:
             self.wait()
-            return dict(self._ask("check", rounding))
+            return dict(self._ask("check", who))
 
     def stop(self) -> None:
         """End its process, whatever it is doing: who waits for it gets a `host.HostError`."""
@@ -1135,19 +1364,29 @@ class Listening(host.Hosted):
         frames: int, start_beat: float, late: int,
     ) -> None:  # fmt: skip
         fx.wait()
+        self.over = frames  # where in the song the edit has ended, for `goes_on`
+        self.settles = False  # what comes now is no more for listening, but to come back to the song of before
         self.fx, self.moves, self.lag, self.notes, self.late = fx, moves, lag, notes, late
         self.name, self.rate, self.delay, self.is_instrument = fx.name, fx.rate, fx.delay, fx.is_instrument
         self.begin, self.heed, self.frames, self.start_beat = begin, heed, frames, start_beat
         self.pad = lag % BLOCK if moves else 0
         self.at = -1  # in the frames of the seat's arrays
-        self._made = np.zeros((2, 0), dtype=np.float32)
+        self._raw, self._out = host.Grown(), host.Grown()  # its sound as it makes it, and as the next device gets it
+        self._same = True  # so far that is what the seat holds of the song, to the last bit
+        self._over = False  # nobody wants any more of it (`stop`)
+        self._turn = threading.Lock()  # `goes_on` is asked while a later round is under way
 
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[host.Note] = ()
     ) -> np.ndarray:
+        with self._turn:
+            return self._run(audio, frames, tempo)
+
+    def _run(self, audio: np.ndarray | None, frames: int, tempo: float) -> np.ndarray:
         shift, total = self.begin + self.pad, self.frames + self.delay + self.pad
-        until = min((shift + frames - self.late) // BLOCK * BLOCK, total)
-        asked: dict[str, Any] = {"until": until}
+        whole = self.begin + frames >= self.frames  # the song's end: nobody holds anything back any more
+        until = total if whole else min((shift + frames - self.late) // BLOCK * BLOCK, total)
+        asked: dict[str, Any] = {"until": until, "settle": self.settles, "exacting": self.fx.exacting}
         if self.at < 0:
             shape = {"total": total, "tempo": tempo, "start": self.start_beat, "fed": audio is not None}
             self.fx.shape({**shape, "pad": self.pad})
@@ -1155,32 +1394,82 @@ class Listening(host.Hosted):
             events = [[at + self.pad, list(data)] for at, data in host._events(self.notes, tempo, self.rate)]
             asked |= {"begin": self.at, "heed": self.heed + self.pad, "events": events}
             asked |= {"moves": list(self.moves), "lag": self.lag}
-        if until > self.at:
+        while self.at < until:
+            if self._over:
+                raise host.HostError(f"{self.name} is not listened to any more")
+            to = min(until, self.at + int(LISTEN_S * self.rate) // BLOCK * BLOCK)
             if audio is not None:
-                asked["piece"] = host._stereo(audio, frames)[:, self.at - shift : until - shift]
-            piece = self.fx.listen(asked)
+                asked["piece"] = np.ascontiguousarray(host.seen(audio, self.at - shift, to - shift))
+            piece = self.fx.listen({**asked, "until": to})
             if piece is None:
                 raise host.HostError(f"{self.name} cannot be copied")
-            self._made = np.pad(self._made, ((0, 0), (0, until - shift - self._made.shape[1])))
-            self._made[:, self.at - shift :] = piece
-            self.at = until
-        out = np.zeros((2, frames), dtype=np.float32)
-        heard = host.live_silence(self._made)[:, self.delay :]
-        out[:, : heard.shape[1]] = heard
-        return out
+            asked = {"settle": self.settles, "exacting": self.fx.exacting}
+            self._same = self._same and np.array_equal(self._old(total)[:, self.at : to], piece)
+            self._raw.room(to - shift)[:, self.at - shift : to - shift] = piece
+            self._pass_on(self.at - shift, to - shift)
+            self.at = to
+        return self._out.room(frames)[:, :frames]
+
+    def _old(self, total: int) -> np.ndarray:
+        """What the seat holds of the song."""
+        return _stereo_in(self.fx._blocks[1], total)
+
+    def _pass_on(self, begin: int, end: int) -> None:
+        """These frames are new: what is Live's silence in them (it looks two blocks back) and the delay taken out."""
+        begin = begin // host.SILENCE_BLOCK * host.SILENCE_BLOCK
+        back = max(0, begin - 2 * host.SILENCE_BLOCK)
+        piece = host.live_silence(self._raw.sound[:, back:end])[:, begin - back :]
+        begin, end = begin - self.delay, end - self.delay
+        if end > 0:
+            self._out.room(end)[:, max(0, begin) : end] = piece[:, max(0, -begin) :]
+
+    def stop(self) -> None:
+        """Whoever is still at a later round of it need not finish."""
+        self._over = True
+
+    def accept(self) -> bool:
+        """The song goes on as before after this: have the plug-in hold it as it is now."""
+        self.stop()
+        self.close()
+        return self.at < 0 or self.fx.accept(self.frames + self.delay + self.pad, self.pad)
+
+    def right(self) -> bool:
+        with self.fx._lock:
+            return self.at < 0 or bool(self.fx._ask("right", None))
+
+    def goes_on(self, long_s: float) -> bool:
+        """Is the plug-in back at what it holds of the song: the same all the time, or again for `long_s`? An instrument
+        takes longer to show it, and is only believed once it has kept to that (`Seat._look_back`)."""
+        shift = self.begin + self.pad
+        with self._turn:
+            if self.at < 0:
+                return True  # a drum pad that is not hit is not played either
+            if self._same:
+                return True
+            old = self._old(self.frames + self.delay + self.pad)[:, shift : self.at]
+            made = self._raw.sound[:, : self.at - shift]
+        if self.is_instrument and not self.fx.sure:
+            return False
+        long = int((SURE_S if self.is_instrument else long_s) * self.rate)
+        after = max(0, self.over - self.begin)
+        if gone_quiet(old[:, after:], made[:, after:], self.rate, self.fx.exacting):
+            return True
+        return made.shape[1] >= long and alike_for(
+            old[:, -long:], made[:, -long:], self.rate, EXACT_JOIN_DB if self.fx.exacting else JOIN_DB
+        )
 
     def close(self) -> None:
         with contextlib.suppress(host.HostError):  # its process has ended, and `run` has said so
             self.fx.hush()
 
 
-def _put(held: np.ndarray, fed: np.ndarray, known: bool) -> tuple[int, int] | None:
+def _put(held: np.ndarray, fed: np.ndarray, known: bool, least: float = HEARD_AS_ONE) -> tuple[int, int] | None:
     """Write `fed` over `held` and answer the first and last frame where they differed (None: nowhere)."""
     if not known:
         held[:] = fed
         return 0, held.shape[1]
     whole = held.shape[1] // BLOCK * BLOCK
-    other = np.abs(held - fed) > HEARD_AS_ONE
+    other = np.abs(held - fed) > least
     apart = np.flatnonzero(np.append(other[:, :whole].reshape(2, -1, BLOCK).any(axis=(0, 2)), other[:, whole:].any()))
     if not len(apart):
         return None
@@ -1208,6 +1497,16 @@ def alike(book: Path | None, name: str) -> dict[str, Any]:
         return {}
     paces = sorted(what["pace"] for what in others)
     return {"meets": max(what["meets"] for what in others), "pace": paces[len(paces) // 2]}
+
+
+def touchy(book: Path | None, name: str) -> bool:
+    """Does this plug-in turn a change in the last bit of its input into one that counts (`Seat.check`)? With settings
+    that nobody has asked about yet: does it with any others?"""
+    known, kind = noted(book), name.rsplit(" ", 1)[0]
+    asked = {other: what["rounding"] for other, what in known.items() if "rounding" in what}
+    if name in asked:
+        return bool(asked[name] >= SAME_DB)
+    return any(found >= SAME_DB for other, found in asked.items() if other.rsplit(" ", 1)[0] == kind)
 
 
 def note(book: Path, name: str, **values: Any) -> None:

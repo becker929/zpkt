@@ -33,13 +33,13 @@ import tempfile
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from zpkt.daw import drumrack, host, kept, render, runs, workers
-from zpkt.daw.jobs import OursJob
+from zpkt.daw.jobs import Job, OursJob
 from zpkt.daw.model import Device, Move
 
 SEATS = 40  # so many plug-ins are kept open at most; the one not used for the longest is closed first
@@ -134,15 +134,18 @@ class Lent(host.Hosted):
         self.house.back(self.fx)
 
 
-def _count(devices: Sequence[Device]) -> int:
-    """How many plug-ins a chain has."""
-    count = 0
+def _plugins(devices: Sequence[Device]) -> Iterator[Device]:
+    """The plug-ins of a chain, also those inside of racks."""
     for device in devices:
-        inside = [d for chain in device.get("parallel") or [] for d in chain]
+        yield from _plugins([d for chain in device.get("parallel") or [] for d in chain])
         rack = device.get("rack")
-        inside += list(drumrack.devices(rack)) if rack else []
-        count += _count(inside) + (device["kind"] in KINDS)
-    return count
+        yield from _plugins(list(drumrack.devices(rack))) if rack else ()
+        if device["kind"] in KINDS:
+            yield device
+
+
+def _count(devices: Sequence[Device]) -> int:
+    return sum(1 for _ in _plugins(devices))
 
 
 def _lent(chain: Sequence[host.Hosted]) -> Iterator[Lent]:
@@ -195,6 +198,18 @@ class House:
                 del self._free[fx]
             self._out[fx] = (settings, self.place)
             return Lent(self, fx, device.get("moves") or ())
+
+    def exacting(self, jobs: Mapping[str, Job]) -> set[str]:
+        """The jobs of a render that a plug-in comes after which makes much of the last bit, and the chains it is in: a
+        join that is good enough anywhere else is not good enough there."""
+        found = set[str]()
+        for fp, job in reversed(list(jobs.items())):  # what goes into a job comes before it
+            touchy = job["kind"] == "ours" and any(
+                kept.touchy(self.book, kept.known_as(device)) for device in _plugins(job["devices"])
+            )
+            if fp in found or touchy:
+                found |= {fp, *job["deps"]}
+        return found
 
     def _stock(self) -> None:
         """Have a spare of each plug-in that has been asked for with more than one setting: a knob turned in Live is
@@ -251,26 +266,33 @@ class House:
             said = f"{fx.name}: {found['apart_db']} dB from a render in one piece, most at {found['worst_s']:.0f} s"
             if "rounding_db" in found:
                 said += f"; it answers a change of the last bit with {found['rounding_db']} dB"
+            if "repeat_db" in found:
+                said += f"; a second render of its own is {found['repeat_db']} dB from the first"
+            if "copy_db" in found:
+                said += f", and a copy's in one piece {found['copy_db']} dB, most at {found['copy_s']:.0f} s"
             return found["apart_db"], said
 
         with self._lock, ThreadPoolExecutor(self.cores) as pool:
             return [said for _apart, said in sorted(pool.map(one, list(self._free)), reverse=True)]
 
-    def doubt(self, chains: Sequence[Sequence[Device]], enough: threading.Event) -> list[str]:
-        """These chains turned out to be off. Answers which of their plug-ins are at fault; each has noted that."""
+    def doubt(self, chains: Sequence[Sequence[Device]], enough: threading.Event) -> tuple[list[str], list[str]]:
+        """These chains turned out to be off. Answers which of their plug-ins are at fault (each has noted that), and
+        which make so much of the last bit of what they hear that no join before them can be exact enough."""
         places = {_place(chain) for chain in chains}
         with self._lock:
             asked = [fx for fx, (_what, place, _at) in self._free.items() if place in places]
-        faults = []
+        faults, touchy = [], []
         for fx in asked:
             if enough.is_set():
                 break
-            found = fx.check(rounding=False)
+            found = fx.check(who=False)
             with contextlib.suppress(host.HostError):
                 fx.hush()  # answered once it is open again: the next render shall not wait for that
-            if found and found["apart_db"] >= kept.SAME_DB:
+            if found.get("rounding_db", -400.0) >= kept.SAME_DB:
+                touchy.append(f"{fx.name} ({found['rounding_db']} dB, most at {found['rounding_s']:.0f} s)")
+            if found.get("at_fault"):
                 faults.append(f"{fx.name} ({found['apart_db']} dB, most at {found['worst_s']:.0f} s)")
-        return faults
+        return faults, touchy
 
     def warm(self, made: render.Render, enough: threading.Event) -> int:
         """Have the plug-ins of every chain of this song open, and holding the song: then the first edit of a track is
@@ -289,7 +311,7 @@ class House:
         def play(job: OursJob, chain: list[host.Hosted]) -> int:
             lent = list(_lent(chain))
             try:
-                if enough.is_set() or all(fx.fx.holds for fx in lent):
+                if enough.is_set() or any(fx.fx.holds for fx in lent):  # a drum pad without notes holds nothing
                     return 0
                 self._warming += lent
                 with tempfile.TemporaryDirectory(prefix="zpkt-warm-") as folder:
@@ -306,6 +328,48 @@ class House:
         made.settle({fp for job, _chain in chains for fp in job["deps"]})
         with ThreadPoolExecutor(3, thread_name_prefix="daw-warm") as pool:
             return sum(pool.map(lambda both: play(*both), chains))
+
+    def hear_again(self, made: render.Render, off: set[str], enough: threading.Event) -> int:
+        """Have the plug-ins hear this song once more, each in one piece: all that hold a sound made of stretches, those
+        of the chains that were `off`, and all that come after them. A stretch is as good as exact where it is joined,
+        but a distortion further on can lift what is left of a difference by 50 dB (HW003), and every edit that goes on
+        from there would have it too. Answers how many chains did."""
+        with self._lock:
+            held = {place: list[kept.KeptPlugin]() for _what, place, _at in self._free.values()}
+            for fx, (_what, place, _at) in self._free.items():
+                held[place] += [fx] if fx.holds else []
+        again, chains = set[str](), []
+        for job in made.jobs.values():  # what goes into a job is made before it
+            fed = any(fp in again for fp in job["deps"])
+            if job["kind"] == "ours" and not render.arithmetic(job) and all(made.have(fp) for fp in job["deps"]):
+                there = held.get(_place(job["devices"]), [])
+                if there and (fed or job["fp"] in off or not all(fx.exact for fx in there)):
+                    chains.append(job)
+                    fed = True
+            if fed:
+                again.add(job["fp"])
+
+        def play(job: OursJob) -> int:
+            if enough.is_set():
+                return 0
+            chain = self.open_chain(job["devices"], made.project.dir / "blobs", made.rate)
+            lent = [fx.fx for fx in _lent(chain)]
+            try:
+                for fx in lent:
+                    fx.afresh = enough
+                with tempfile.TemporaryDirectory(prefix="zpkt-again-") as folder:
+                    host.run_chain({**made.asks(job), "before": None, "output": f"{folder}/heard.npy"}, chain)
+                return 1
+            except host.HostError:
+                return 0  # somebody waits for another render: what they hold is as it was
+            finally:
+                for fx in lent:
+                    fx.afresh = None
+                for one in chain:
+                    one.close()
+
+        with ThreadPoolExecutor(3, thread_name_prefix="daw-again") as pool:
+            return sum(pool.map(play, chains))
 
     def cool(self) -> None:
         """Somebody waits for a render: the plug-ins that are still playing for `warm` end."""
@@ -329,10 +393,14 @@ class Crew:
         self._opened: dict[str, list[host.Hosted]] = {}
         self._pool = ThreadPoolExecutor(max(1, size), thread_name_prefix="daw-keep")
         self._others: workers.Crew | None = None
+        self._exacting: set[str] = set()
 
     def _other(self) -> workers.Crew:
         self._others = self._others or workers.Crew(self.size)
         return self._others
+
+    def know(self, jobs: Mapping[str, Job]) -> None:
+        self._exacting = self.house.exacting(jobs)
 
     def expect(self, name: str, devices: Sequence[Device], blobs: str | Path, rate: int) -> None:
         if not keepable(devices):
@@ -350,6 +418,8 @@ class Crew:
         opened = self._opened.pop(name, None)
         try:
             opened = opened or self.house.open_chain(job["devices"], Path(job["blobs"]), int(job["rate"]))
+            for one in _lent(opened):
+                one.fx.exacting = name in self._exacting
             # Each plug-in finds what changed in its own input, and has the song's marks to start from: a stretch
             # chosen for the chain as a whole (zpkt.daw.ranges) would only be in the way.
             return host.run_chain({**job, "before": None}, opened)
@@ -358,6 +428,11 @@ class Crew:
         finally:
             for fx in opened or []:
                 fx.close()
+
+    def stop(self) -> None:
+        """Somebody else is asked for: only a process of its own ends in the middle. A kept plug-in is soon done."""
+        if self._others is not None:
+            self._others.stop()
 
     def close(self) -> None:
         self._pool.shutdown()
@@ -393,14 +468,20 @@ class Prover:
         self._thread = self._render = None
 
     def prove(
-        self, make: Callable[[], render.Render], run: Callable[[render.Render], object], say: Callable[[str], None]
-    ) -> None:
+        self, make: Callable[[], render.Render], run: Callable[[render.Render], object], say: Callable[[str], None],
+        last: Callable[[], object] = lambda: None, quick: render.Render | None = None,
+    ) -> None:  # fmt: skip
         """Once it has been quiet for `PAUSE_S`: `run` the render that `make` answers, and `say` how far off the quick
-        one was."""
+        one was. `last` is done when all of that is, if nothing else was asked for meanwhile. The plug-ins of the
+        `quick` render hear it first if they have not yet (`catch_up`)."""
         self.make_way()
         enough = self._enough = threading.Event()
 
         def work() -> None:
+            from zpkt.daw import first
+
+            if quick is not None and self._catch_up(quick, say):
+                return
             if enough.wait(PAUSE_S):
                 return
             exact = self._render = make()
@@ -408,9 +489,15 @@ class Prover:
                 return
             try:
                 run(exact)
-                off = [row["devices"] for row in exact.proven if (row["apart_db"] or -400) >= kept.SAME_DB]
-                for fault in _house.doubt(off, enough) if off and _house is not None else []:
+                wrong = [row for row in exact.proven if (row["apart_db"] or -400) >= kept.SAME_DB]
+                off = [row["devices"] for row in wrong if row["devices"]]
+                faults, touchy = _house.doubt(off, enough) if off and _house is not None else ([], [])
+                for fault in faults:
                     say(f"at fault: {fault}. From now on it plays from an edit to the song's end")
+                for name in touchy:
+                    say(f"no fault: {name} is what it makes of a change in the last bit, and joins are not that exact")
+                if not touchy and any(row["fp"] in first.joined for row in wrong):  # rendered from now on, not joined
+                    first.off.add(str(exact.project.dir))
             except Exception as exc:
                 if not enough.is_set():
                     say(f"the quick render could not be proved: {type(exc).__name__}: {exc}")
@@ -418,9 +505,40 @@ class Prover:
             say(told(exact.proven))
             if _house is not None:
                 count = _house.warm(exact, enough)
+                once_more = _house.hear_again(exact, {row["fp"] for row in wrong}, enough)
                 if not enough.is_set():
-                    say(f"warm: every plug-in has heard the song ({count} chains just now)")
+                    last()
+                    told_so = f"{count} chains just now, {once_more} once more in one piece"
+                    say(f"warm: every plug-in has heard the song ({told_so})")
 
+        self._start(work)
+
+    def catch_up(self, quick: render.Render, say: Callable[[str], None]) -> None:
+        """An edit was heard and its song joined (zpkt.daw.first): have the plug-ins hear it too, while nobody waits."""
+        self.make_way()
+        self._enough = threading.Event()
+        self._start(lambda: self._catch_up(quick, say))
+
+    def _catch_up(self, quick: render.Render, say: Callable[[str], None]) -> bool:
+        """`render.Render.catch_up`. Where the plug-ins hold the song already, it only makes the sound of each chain, for
+        the proof: that waits for `PAUSE_S`, and the next render or edit does not wait for it. Else they do: they go on
+        from there. Answers whether they came."""
+        enough = self._enough
+        quick.settle()
+        if quick.joined and quick.joined <= quick.taken:
+            if enough.wait(PAUSE_S):
+                return True
+            self._render = quick
+        try:
+            if not enough.is_set() or self._render is None:
+                quick.catch_up()
+        except Exception as exc:  # they play it when it is asked for
+            if not enough.is_set():
+                say(f"the plug-ins have not heard the last edit yet: {type(exc).__name__}: {exc}")
+        self._render = None
+        return enough.is_set()
+
+    def _start(self, work: Callable[[], object]) -> None:
         self._thread = threading.Thread(target=work, name="daw-prover", daemon=True)
         self._thread.start()
 
@@ -433,7 +551,8 @@ def told(proven: Sequence[dict[str, Any]]) -> str:
     """What a proof found, as a line."""
     off = [row for row in proven if (row["apart_db"] or -400) >= kept.SAME_DB]
     if not off:
-        return f"proved: {len(proven)} chains rendered whole, and the quick render was the same sound"
+        chains = sum(bool(row["devices"]) for row in proven)
+        return f"proved: {chains} chains rendered whole, and the quick render was the same sound"
     each = (
         f"{row['track']} by {row['apart_db']} dB (most at {row['worst_s']:.0f} s: {row['worst_db']} dB)" for row in off
     )
@@ -560,9 +679,10 @@ def _again(command: Callable[[list[str]], None]) -> None:
     try:
         asked = json.loads(_last().read_text())
         argv = [word for word in asked["argv"] if word != "--play"]
-        os.chdir(asked["cwd"])
     except (OSError, ValueError, KeyError):
         return
+    with contextlib.suppress(OSError, KeyError):  # a folder that is gone: a render of a project needs none
+        os.chdir(asked["cwd"])
     say(f"warming up with the last render: {' '.join(argv)}")
     with open(os.devnull, "w") as nowhere, contextlib.redirect_stdout(nowhere), contextlib.redirect_stderr(nowhere):
         _run(command, argv)

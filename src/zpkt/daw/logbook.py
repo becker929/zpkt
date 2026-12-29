@@ -34,9 +34,11 @@ def bars(start: float, end: float) -> list[float]:
 
 
 def rendered(
-    project: Project, what: str, path: Path, state: str | None, start: float, end: float, file: Path | None = None
-) -> dict[str, Any]:
-    """Measure one rendered file, write it to the audio log and answer its sheet ({} when it cannot be measured)."""
+    project: Project, what: str, path: Path, state: str | None, start: float, end: float, file: Path | None = None,
+    blocks: bool = True,
+) -> dict[str, Any]:  # fmt: skip
+    """Measure one rendered file, write it to the audio log and answer its sheet ({} when it cannot be measured).
+    `blocks`: with the numbers of each few bars, which nobody is told now."""
     try:
         from zpkt.audio import audiolog, brief
     except ImportError:
@@ -51,7 +53,7 @@ def rendered(
         set_name=name, what=what, source=SOURCE, detail="summary", numbers=sheet, file=str(path), bars=span,
         state=state,
     )  # fmt: skip
-    if state and float(span[0]).is_integer():
+    if blocks and state and float(span[0]).is_integer():
         x, sr = brief.read(path)
         bar_s = BEATS_PER_BAR * 60.0 / project.tempo
         log.add_blocks(

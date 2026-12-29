@@ -6,6 +6,8 @@
    quarter it is only half as loud there. With 4 it falls asleep in a pause, and the sine starts anew when it wakes.
    With 5 it counts the silent samples it ever heard and keeps that to itself, but for one second in every ten, in
    which its gain hangs on it: two takes with another past sound the same for a while, and then they do not.
+   With 6 it adds up all it ever heard, and a quiet tone hangs on a million times that: a change of the last bit
+   is one for good, and one that counts, as in some distortions.
    Built with -DINSTRUMENT it is one, of four voices that take the notes in turn: the motion then is how much each
    voice's tone hangs on how many notes that voice has played before. */
 #include <math.h>
@@ -34,10 +36,10 @@ struct AEffect {
 };
 #define SIZE 100000
 typedef struct {
-  float values[6], line[2][SIZE];
+  float values[7], line[2][SIZE];
   long at, ran, still, silent;
   int home, next, pitch[4], played[4];
-  double phase[4];
+  double phase[4], sum;
 } Toy;
 typedef struct {
   int32_t type, bytes, delta, flags, length, offset;
@@ -74,7 +76,7 @@ static float voices(Toy *toy) {
 static intptr_t dispatch(AEffect *fx, int32_t op, int32_t i, intptr_t v, void *p, float f) {
   Toy *toy = fx->object;
   (void)i, (void)p, (void)f;
-  if (op == 12 && v) memset(toy->line, 0, sizeof toy->line), toy->at = toy->ran = toy->silent = 0;
+  if (op == 12 && v) memset(toy->line, 0, sizeof toy->line), toy->at = toy->ran = toy->silent = 0, toy->sum = 0;
   if (op == 25) play(toy, p);
   if (op == 1) free(toy), free(fx);
   return 0;
@@ -102,13 +104,17 @@ static void run(AEffect *fx, float **in, float **out, int32_t n) {
       toy->line[ch][toy->at] = in[ch][k] + wet;
       out[ch][k] = (in[ch][k] + wet) * gain * loud;
     }
+    if (toy->values[6] > 0.5f) {
+      toy->sum += in[0][k];
+      out[0][k] += 0.01f * (float)sin(1e6 * toy->sum);
+    }
   }
 }
 __attribute__((visibility("default"))) AEffect *VSTPluginMain(Host host) {
   AEffect *fx = calloc(1, sizeof *fx);
   (void)host;
   fx->magic = 0x56737450, fx->dispatcher = dispatch, fx->set = set, fx->get = get, fx->replacing = run;
-  fx->params = 6, fx->inputs = fx->outputs = 2, fx->flags = 1 << 4, fx->id = 0x7a746f79, fx->version = 1;
+  fx->params = 7, fx->inputs = fx->outputs = 2, fx->flags = 1 << 4, fx->id = 0x7a746f79, fx->version = 1;
   Toy *toy = fx->object = calloc(1, sizeof(Toy));
   toy->home = getpid();
 #ifdef INSTRUMENT

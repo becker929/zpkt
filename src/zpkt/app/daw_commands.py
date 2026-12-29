@@ -96,11 +96,15 @@ def play_edited(
     house = keep.house()
     if house is None or cmd.tell is None:
         return
-    for heard in first.hear(render, house, [name], say, saved=saved, before=before, apart=True):
+
+    def tell(heard: first.Heard) -> None:
+        assert cmd.tell is not None
         bars = f"bars {int(heard.begin // BEATS_PER_BAR) + 1} to {math.ceil(heard.end / BEATS_PER_BAR)}"
         of = "" if heard.name == "Main" else f"{heard.name}, "
         with contextlib.suppress(OSError, Refused):  # a chat that is gone does not stop the render
             cmd.tell({"type": "heard", "file": str(heard.file), "name": f"The edited place: {of}{bars}"})
+
+    first.hear(render, house, [name], say, saved=saved, before=before, apart=True, tell=tell)
 
 
 def daw_render(desk: Desk, cmd: Command) -> Reply:
@@ -150,14 +154,13 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
             files = []
             for name, path in done["files"].items():
                 sheet = logbook.rendered(
-                    project, name, path, done["fingerprints"][name], render.asked_start, render.asked_end
-                )
+                    project, name, path, done["fingerprints"][name], render.asked_start, render.asked_end,
+                    blocks=not quick or done["exact"],  # else once the song is proved
+                )  # fmt: skip
                 files.append({"what": name, "file": str(path), "bars": logbook.bars(start, render.asked_end), **sheet})
             counts = done["counts"]
             earlier = lacks.borrowed(render, list(done["fingerprints"].values()))
             run.result(files={f["what"]: f for f in files}, counts=counts, seconds=done["seconds"])
-            tidy.trim_cache(project)
-            tidy.trim_fast()
 
             def prove(exact: Render) -> None:
                 """The same, whole: its files take the place of the quick ones, and are measured again."""
@@ -167,8 +170,13 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
                     logbook.rendered(project, name, path, fp, exact.asked_start, exact.asked_end)
                 run.result(proven=[{k: v for k, v in row.items() if k != "devices"} for row in exact.proven])
 
-            if quick and counts["ours"]:
-                keep.prover.prove(lambda: Render(variant, start, end, whole=True, merge=merge), prove, run.log)
+            if quick and not done["exact"]:
+                keep.prover.prove(
+                    lambda: Render(variant, start, end, whole=True, merge=merge), prove, run.log,
+                    lambda: tidy.trim(project), render,
+                )  # fmt: skip
+            else:
+                tidy.trim(project)
     return 200, {
         "ok": True,
         "project": project.data["name"],
@@ -204,6 +212,9 @@ def daw_edit(desk: Desk, cmd: Command) -> Reply:
                 was, now = (substitute.applied(p) if stands_in else p for p in (before, project))
                 render = Render(now, whole=True, merge=not stands_in, quick=True)
                 play_edited(cmd, render, "Main", log.info, before=was)
+                if render.joined:
+                    render.settle()
+                    keep.prover.catch_up(render, log.info)
             except Exception:  # the edit is kept all the same
                 log.warning("app: the edited place could not be played", exc_info=True)
     return 200, {

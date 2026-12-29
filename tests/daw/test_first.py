@@ -141,7 +141,14 @@ def test_a_mark_is_left_where_the_edit_began(song: Project, house: keep.House, m
             with monkeypatch.context() as patch:
                 patch.setattr(seat, "_start", lambda *a, start=start, told=told: (told.append(a[2]), start(*a)))
                 got = seat.listen(
-                    {**asked, "begin": begin, "heed": begin, "until": until, "piece": tried[:, begin:until]}
+                    {
+                        **asked,
+                        "begin": begin,
+                        "heed": begin,
+                        "until": until,
+                        "piece": tried[:, begin:until],
+                        "settle": False,
+                    }
                 )
             seat.hush()
             assert got is not None and told[0]["from_mark"]
@@ -164,7 +171,9 @@ def test_a_mark_is_left_where_the_edit_began(song: Project, house: keep.House, m
         (["noise: cut 20 21"], ["noise: cut 20 21", "noise: copy 0 1 to 40"], (40, 41, False)),
         (["noise.volume=-3dB"], ["noise.volume=-3dB"], None),
         ([], ["keys.volume=-3dB"], (0, 80, True)),
-        ([], ["noise.volume@ 0:0dB 24:0dB 24:-6dB"], (24, 80, True)),
+        ([], ["noise.volume@ 0:0dB 24:0dB 24:-6dB"], (24, 80, False)),
+        ([], ["noise.volume@ 0:0dB 24:0dB 24:-6dB 28:-6dB 28:0dB"], (24, 28, False)),  # it stood at 0 dB before
+        ([], ["noise.volume@ 0:-1dB"], (0, 80, False)),
         (["noise.volume@ 0:0dB 24:0dB 24:-6dB"], ["noise.volume@ 0:0dB 24:0dB 24:-6dB 40:-6dB 48:0dB"], (40, 80, False)),
     ],
 )  # fmt: skip
@@ -216,10 +225,99 @@ def test_the_place_is_a_file_before_the_song_is_made(
     outside = render.Render(
         edits.apply(after, ["keys.volume=-4dB", "noise: cut 60 61"]), 40, 44, whole=True, quick=True
     )
-    assert first.hear(outside, house, ["Main"], said.append) == [] and said == []
+    assert first.hear(outside, house, ["Main"], said.append) == []
+    assert ["goes on as before" in line for line in said] == [True]  # after the cut, and after no fader
+    said.clear()
     monkeypatch.setattr(keep, "keepable", lambda _devices: False)
     assert first.hear(quick(edits.apply(after, ["keys.volume=-5dB"])), house, ["Main"], said.append) == []
     assert "does not come before the song: Main has a plug-in that cannot be kept open" in said[0]
+
+
+def test_the_song_goes_on_as_before_after_a_cut(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(first, "_last", {})
+    monkeypatch.setattr(first, "off", set())
+    quick(song).run()
+    said, told, lines = list[str](), list[first.Heard](), list[str]()
+    after = edits.apply(song, ["noise: cut 33 34"])
+    one = quick(after)
+    made = first.hear(one, house, ["Main"], said.append, saved=song, tell=told.append)
+    assert told == made and len(one.joined) == 1 and "goes on as before" in said[-1]
+    done = one.run()
+    assert (done["counts"]["ours"], done["exact"]) == (0, False)  # it is there, and still to be proved
+    got = np.array(one.load(done["fingerprints"]["Main"]))
+
+    exact, prover = render.Render(after, rate=RATE, whole=True), keep.Prover()
+    prover.prove(lambda: exact, lambda r: r.run(), lines.append, quick=one)
+    prover.wait()
+    assert {row["track"] for row in exact.proven} == {"keys", "noise", "Main"}
+    assert "proved: 3 chains" in lines[0] and not first.off
+    assert (kept.apart_db(exact.load(done["fingerprints"]["Main"]), got) or 0) < -100
+
+    # What does not go on as before is played to the song's end: here a plug-in stays another for good.
+    monkeypatch.setattr(kept.Listening, "goes_on", lambda _self, _long: False)
+    third = edits.apply(after, ["noise: cut 40 41"])
+    other = quick(third)
+    first.hear(other, house, ["Main"], said.append)
+    goal = other.post(other.project.track("Main"))
+    assert other.joined == {goal} and goal is not None
+    got = np.array(other.load(goal))
+    ran = list[dict[str, Any]]()
+    seat_run = kept.KeptPlugin.run
+    with monkeypatch.context() as patch:
+        patch.setattr(kept.KeptPlugin, "run", lambda fx, *a, **k: (seat_run(fx, *a, **k), ran.append(fx.last))[0])
+        other.catch_up()
+    assert {one["how"] for one in ran} == {"nothing changed"}  # what was played is held, and not played again
+    assert (kept.apart_db(whole(third), got) or 0) < -100
+
+
+def test_the_next_edit_does_not_wait_until_the_one_before_is_proved(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(first, "_last", {})
+    monkeypatch.setattr(first, "off", set())
+    quick(song).run()
+    said, ran, prover, before, lines = list[str](), list[str](), keep.Prover(), song, list[str]()
+    seat_run = kept.KeptPlugin.run
+    for cut in ("noise: cut 33 34", "keys: cut 40 41", "noise: cut 34.5 35", "keys: cut 40 43"):
+        lines.append(cut)
+        after = edits.apply(song, lines)
+        one = quick(after)
+        first.hear(one, house, ["Main"], said.append, before=before)
+        assert "is there too" in said[-1]
+        assert one.joined and one.joined == one.taken
+        done = one.run()
+        got = np.array(one.load(done["fingerprints"]["Main"]))
+        with monkeypatch.context() as patch:
+            patch.setattr(kept.KeptPlugin, "run", lambda fx, *a, **k: (ran.append(fx.name), seat_run(fx, *a, **k))[1])
+            prover.prove(lambda state=after: render.Render(state, rate=RATE, whole=True), lambda r: r.run(), said.append,
+                         quick=one)  # fmt: skip
+            prover.make_way()
+        assert not ran and (kept.apart_db(whole(after), got) or 0) < -100
+        before = after
+    assert all(fx.check(who=False).get("apart_db", -400) < -100 for fx in house._free)
+
+
+def test_a_song_that_was_joined_wrongly_is_the_last_one(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(first, "_last", {})
+    monkeypatch.setattr(first, "off", set())
+    quick(song).run()
+    after, lines = edits.apply(song, ["noise: cut 33 34", "noise: cut 60 64"]), list[str]()
+    with monkeypatch.context() as patch:
+        patch.setattr(first, "place", lambda *_a: first.Place(33.0, 34.0))  # it misses the second cut
+        first.hear(one := quick(after), house, ["Main"], lines.append, saved=song)
+    assert one.joined
+    one.run()
+    prover = keep.Prover()
+    prover.prove(lambda: render.Render(after, rate=RATE, whole=True), lambda r: r.run(), lines.append)
+    prover.wait()
+    assert any("corrected: the quick render was off in Main" in line for line in lines)
+    assert first.off == {str(song.dir)}
+    first.hear(two := quick(edits.apply(after, ["noise: cut 40 41"])), house, ["Main"], lines.append)
+    assert not two.joined
 
 
 def test_a_plug_in_that_ends_does_not_stop_the_song(
@@ -247,6 +345,31 @@ def test_every_plug_in_hears_the_song_while_nobody_waits(song: Project, house: k
     enough.set()
     house.rest(0.0)
     assert house.warm(exact, enough) == 0 and not house._free
+
+
+def test_a_drum_pad_that_is_never_hit_does_not_stop_the_song(
+    song: Project, house: keep.House, built: tuple[Path, Path], tmp_path: Path
+) -> None:
+    file = tmp_path / "hit.wav"
+    sf.write(file, np.random.default_rng(2).standard_normal((RATE // 2, 2)) * 0.1, RATE, subtype="FLOAT")
+    pads = [
+        {"name": str(note), "note": note, "plays": 60, "volume": 0.8, "simpler": {
+            "file": str(file), "start": 0, "end": RATE // 2 - 1, "snap": False, "fade_out_ms": 1.0, "transpose": 0,
+            "root": 60, "volume_db": 0.0, "velocity": 0.5,
+        }, "devices": [{**toy.device(built[0], song.dir / "blobs", feedback=0.3, delay=300), "index": 0, "automated": False}]}
+        for note in (60, 99)
+    ]  # fmt: skip
+    keys = song.track("keys")
+    keys["devices"] = cast(Any, [{"kind": "live", "tag": "DrumGroupDevice", "name": "rack", "on": True, "index": 0,
+                                  "xml": "4", "automated": False, "rack": {"pads": pads}, "print": "rack",
+                                  "role": "instrument"}])  # fmt: skip
+    said = list[str]()
+    quick(song).run()
+    after = edits.apply(song, ["keys: cut 40 41"])
+    first.hear(one := quick(after), house, ["Main"], said.append, before=song)
+    assert "goes on as before" in said[-1], said
+    sound = one.load(one.post(after.track("Main")) or "")
+    assert np.abs(sound - whole(after)).max() < 1e-4
 
 
 def test_it_warms_up_with_the_last_render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
