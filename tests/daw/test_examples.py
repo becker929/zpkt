@@ -313,8 +313,11 @@ def test_an_answer_counts_once(log: Callable[..., None]) -> None:
         examples.decide(item["id"], "no edit")
 
 
-def test_answers_from_when_an_example_was_one_sentence_still_count() -> None:
+def test_answers_from_when_an_example_was_one_sentence_still_count(monkeypatch: pytest.MonkeyPatch) -> None:
     """Those had their messages in the answer itself, and their edits left the bars to the sentence."""
+    monkeypatch.setattr(
+        "zpkt.daw.locked.side", lambda *_: "learn"
+    )  # nobody knows their song, which would hold them out
     typed("Drop the hats 3 dB in bars 9 to 16. Mute the clap.")
     typed("Raise the ride 2 dB!", session="s2")
     first, second, third = "Drop the hats 3 dB in bars 9 to 16.", "Mute the clap.", "Raise the ride 2 dB!"

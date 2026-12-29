@@ -534,7 +534,7 @@ def records(book: str = LOG) -> list[Row]:
 def _side(record: Row, kept: Row) -> str:
     """A message about two songs, one of them locked, is for testing alone."""
     songs = [s["project"] for s in [*record["songs"], *record["calls"]]] or [record.get("project")]
-    sides = {locked.side(song, (), kept) if song else "neither" for song in songs}
+    sides = {locked.side(song, kept) for song in songs}
     return "test" if "test" in sides else "learn" if sides == {"learn"} else "neither"
 
 

@@ -499,10 +499,21 @@ A model that has seen a song knows it. So a fair test needs whole songs that not
 - `python -m zpkt.daw.locked --pick` chooses them once. It locks songs until 50 asks are behind the lock. The song with the
   most asks stays open, and so does at least half of all asks.
 - A song that comes up later is locked when a hash of its name says so. That is one song in five.
-- **Whatever learns has to go through it.** `planlog.to_learn_from()` leaves locked songs out. `locked.guard(rows)` raises
-  when a row is about one. The examples page keeps them out of `train.jsonl`, also those that were approved before.
+- **Whatever learns has to go through it.** `planlog.to_learn_from()` leaves locked songs out. `locked.guard(rows, by)` raises
+  when a row is about one, and writes down that something learned. The examples page keeps them out of `train.jsonl`, also
+  those that were approved before.
+- `--pick --again` chooses anew, as when the songs of more asks are known. It refuses once anything has learned.
 - "HW003 drums", "song_HW003_drums" and "hw003 v2.als" are one song.
-- An ask that names no song is never part of the test. It isn't learned from either when its session had a locked song.
+- **An ask whose song nobody knows is for neither.** It may be about a locked one, so nothing learns from it.
+
+A person rarely names the song. `scripts/compile_transcripts.py` finds it in three places, and says which it was:
+
+1. A command of the same session names a set or a project.
+2. It is the only song of that session.
+3. The machine's own files show only one song around that time (`songs_at.py`): changes in the mix, saves in Live and their
+   backups, measurements, renders, and Live's log.
+
+Where these disagree, nobody knows.
 
 ### Which small model can plan? (`scripts/try_planners.py`, `sheet.py`)
 
@@ -1364,6 +1375,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `asked` | the person's message that an agent is at work on, from the agent's own transcript |
 | `planlog` | the log of plans: a message, its steps, its edits and what became of them |
 | `plans`, `plans_tryout` | the page where a person judges a plan of steps, and the invented messages on it |
+| `songs_at` | which song was worked on at a time, from what the machine wrote down by itself |
 | `locked` | the songs that are for testing alone, and the rule that keeps everything from learning from them |
 | `sheet` | a blind sheet: plans side by side, and a person taps the good ones |
 | `examples` | orders from the logs that a person approves as training data, the most useful first |
