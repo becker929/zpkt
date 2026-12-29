@@ -193,6 +193,16 @@ def test_a_version_is_saved_and_opened_and_nothing_is_lost(app: Any) -> None:
     assert "no version 9" in ask(app, "/put-back", {"song": SONG, "n": 9}, 409)["error"]
 
 
+def test_an_edit_without_sound_still_has_the_song_before_it(app: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert ask(app, f"/now?song={SONG.replace(' ', '%20')}")["ready"]
+    monkeypatch.setattr(chat.Chat, "_render", lambda *_: ("", "zpkt daw can't play this yet. Hats: Wavetable"))
+    take = follow(app, ask(app, "/say", {"song": SONG, "text": "hats down"})["job"])[-1]["take"]
+    assert take["no_sound"] and not take["sounds"] and list(take["whole"]) == ["before"]
+    assert take["missing"] == [] and take["short"] == {}
+    follow(app, ask(app, "/keep", {"song": SONG, "id": take["id"], "name": "before", "heard": []})["job"])
+    assert not runs.find(SONG).data.get("edits")
+
+
 def test_what_changes_nothing_says_why(app: Any) -> None:
     said = follow(app, ask(app, "/say", {"song": SONG, "text": "how loud is the kick?"})["job"])[-1]["take"]
     assert said["said"] == "The kick is at -4 dB." and said["keys"] == []
@@ -280,3 +290,58 @@ def test_a_version_is_saved_and_opened_on_a_phone(app: Any, browser: Any) -> Non
     pg.locator(".play:enabled").wait_for()
     assert pg.locator(".said").count() == 0 and not runs.find(SONG).data.get("edits")
     assert wrong == []
+
+
+LONG = "; ".join(f"Track number {n}: nothing plays on it" for n in range(40))
+
+
+def test_what_cannot_be_played_says_so_first_and_is_undone_with_a_tap(
+    app: Any, browser: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    wrong = list[str]()
+    pg.on("pageerror", lambda e: wrong.append(str(e)))
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    monkeypatch.setattr(chat.Chat, "_render", lambda *_: ("", f"zpkt daw can't play this yet. {LONG}"))
+    monkeypatch.setattr(chat.chat_words, "in_words", lambda *_: [f"{LONG} on again"])
+    box = pg.get_by_label("What should change?")
+    box.fill("hats 6 dB down")
+    box.press("Enter")
+    pg.get_by_text("Done, but it can't be played yet").wait_for()
+    undo = pg.get_by_role("button", name="Undo")
+    sees = "e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('footer').getBoundingClientRect().top; }"  # fmt: skip
+    pg.locator(".play:enabled").wait_for()  # the song before it plays
+    pg.get_by_role("button", name="Before, bars 1 to 24").wait_for()
+    assert pg.locator(".key:visible").count() == 0  # no key that does nothing
+    for what in (".take", ".play"):  # all of it is in sight, though the lists are long
+        assert pg.locator(what).evaluate(sees), what
+    tall = pg.locator(".take").evaluate("e => e.offsetHeight")
+    pg.get_by_role("button", name="More").click()
+    assert pg.locator(".text").evaluate("e => e.scrollHeight > e.clientHeight")  # the whole list, in a box that scrolls
+    assert pg.locator(".play").evaluate(sees) and undo.evaluate(sees)
+    pg.get_by_role("button", name="Less").click()
+    assert pg.locator(".take").evaluate("e => e.offsetHeight") == tall
+    assert runs.find(SONG).data["edits"]
+    undo.click()
+    pg.get_by_text("The song is as it was").wait_for()
+    pg.get_by_role("button", name="Redo").wait_for()
+    assert app.page.talk(SONG).history()[-1]["kept"] == "before"
+    assert wrong == []
+
+
+def test_every_edit_can_be_undone_with_a_tap(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    box = pg.get_by_label("What should change?")
+    box.fill("hats 6 dB down in bars 17 to 20")
+    box.press("Enter")
+    pg.wait_for_function("Player.on === 'after' && Player.playing")
+    pg.locator(".key[data-key=before]:enabled").wait_for()
+    pg.get_by_role("button", name="Undo").click()
+    pg.get_by_text("Before is in the song").wait_for()
+    assert pg.evaluate("Player.on") == "before"  # you hear what is in the song
+    pg.locator(".key[data-key=after]").click()
+    pg.get_by_role("button", name="Use After").click()
+    pg.get_by_role("button", name="Undo").wait_for()
