@@ -53,6 +53,7 @@ def test_the_curve_is_used_as_far_as_it_was_measured(tmp_path: Path) -> None:
     assert yard.free(9.0, [busier]) == pytest.approx((1.0, 9 / 1.4))  # busier than any load it has seen
 
 
+@pytest.mark.usefixtures("scripts")
 def test_a_model_that_trains_is_seen() -> None:
     from yardstick import Taken, gpu_busy, wired
 
