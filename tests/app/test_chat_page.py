@@ -304,7 +304,7 @@ def test_what_cannot_be_played_says_so_first_and_is_undone_with_a_tap(
     pg.goto(app.url + PAGE)
     pg.locator(".play:enabled").wait_for()
     monkeypatch.setattr(chat.Chat, "_render", lambda *_: ("", f"zpkt daw can't play this yet. {LONG}"))
-    monkeypatch.setattr(chat.chat_words, "in_words", lambda *_: [f"{LONG} on again"])
+    monkeypatch.setattr(chat.chat_words, "in_words", lambda *_, **__: [f"{LONG} on again"])
     box = pg.get_by_label("What should change?")
     box.fill("hats 6 dB down")
     box.press("Enter")

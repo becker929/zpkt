@@ -118,6 +118,36 @@ def as_said(song: Song, text: str, edits: Sequence[Edit]) -> list[Edit]:
 ONE_OF = re.compile(r"\b(?:the|all|both|every|each|my|any|more|less|no)\s+(\w+)\b", re.I)
 
 
+ALL = re.compile(  # every track there is
+    r"\b(?:all|every|each)\s+(?:single\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:other\s+)?(?:tracks?|channels?|stems?)\b|\beverything\b"
+    r"|\ball\s+of\s+(?:it|them)\b", re.I,
+)  # fmt: skip
+HELPER = re.compile(
+    r"\b(?:clicks?|click track|metro(?:nomes?)?|mon|monitors?|monitoring|ref|refs|references?|guides?|count[- ]?in)\b",
+    re.I,
+)
+
+
+def left_alone(state: Row, text: str, edits: Sequence[Edit]) -> tuple[list[str], list[str]]:
+    """A post hoc adapter for "all tracks": a person means the music. So these tracks are no part of it: helpers such as a click or
+    a monitor track, and empty ones. Not if the message names them, and a helper that is heard can still be muted."""
+    if not (said := ALL.search(text)):
+        return [], []
+    rows, bare = {t["name"]: t for t in state["tracks"]}, text[: said.start()] + text[said.end() :]
+    named = {name for name in rows if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", bare, re.I)}
+    helpers, empty = list[str](), list[str]()
+    for name in dict.fromkeys(edit["track"] for edit in edits):
+        row = rows.get(name)
+        if row is None or name in named or row["kind"] in ("return", "main"):
+            continue
+        if row["empty"] and not re.search(r"\bempty\b", bare, re.I):
+            empty.append(name)
+        elif HELPER.search(name) and not HELPER.search(bare):
+            silenced = any(edit["track"] == name and edit["do"] in ("mute", "cut") for edit in edits)
+            helpers += [] if row["heard"] and silenced else [name]
+    return helpers, empty
+
+
 def left_out(song: Song, text: str, edits: Sequence[Edit], roles: Collection[str]) -> list[str]:
     """What the message asks for by a common name that no track of this song has: "mute all claps" in a song without one.
     `roles`: the parts that its tracks have by their names. The quick model leaves such a part out without a word."""

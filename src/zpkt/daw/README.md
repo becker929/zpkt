@@ -555,6 +555,12 @@ doubted a right edit. It found 99 of 112 edits that had lost their bars, which i
 and why: "Hats: Tops is muted". The first listen starts at the first changed bar that is heard. A version that nobody
 would hear is not offered.
 
+**A track that can't be played yet doesn't silence the song.** The others are heard, before and after, and the chat names
+what is left out. A bus is heard without the effect that is missing. `zpkt daw render --rest` does the same.
+
+**"All tracks" are those of the music.** A click, a monitor track and an empty track stay as they are, unless the message
+names them. The chat says which.
+
 **It says what is not done.** A part for a track that the song doesn't have is named. The other parts are made.
 
 **A message is one step.** When an answer breaks off, or `zpkt daw set` refuses an edit, nothing is changed. An edit

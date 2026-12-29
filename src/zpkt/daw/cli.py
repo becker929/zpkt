@@ -149,6 +149,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         help="render the range alone, its devices starting cold as in Live's own export of it; by default every "
         "stage is made over the whole song once and any range is cut out of that",
     )
+    c.add_argument(
+        "--rest",
+        action="store_true",
+        help="where a track can't be played yet, play the rest of the song and say what is left out",
+    )
     c.add_argument("--fresh", action="store_true", help="render everything again, taking nothing from the cache")
     c.add_argument(
         "--whole-chains",
@@ -641,6 +646,16 @@ def _render(args: argparse.Namespace) -> int:
             return project
         return substitute.edited(original, lines, _quiet) if stood_in else edits.apply(project, lines)
 
+    known = dict[tuple[str, ...], tuple[Project, lacks.Without]]()
+
+    def played(render: Render, lines: list[str]) -> tuple[Project, lacks.Without]:
+        """The song with these edits, as this render can play it (--rest)."""
+        if not args.rest or args.ableton_live:
+            return varied(lines), lacks.Without()
+        if (key := tuple(lines)) not in known:
+            known[key] = lacks.rest(render, varied(lines), targets)
+        return known[key]
+
     unchecked: list[str] = []
     if args.all_ours:
         plan.use_trust(None)
@@ -675,7 +690,9 @@ def _render(args: argparse.Namespace) -> int:
 
         def go(render: Render) -> tuple[dict[str, Any], dict[tuple[str, str], str | None]]:
             """Everything that was asked for, with this render, and the fingerprint of each variant's tracks."""
-            forks = [(label, render.fork(varied(lines))) for label, lines in wanted]
+            forks = [(label, render.fork(played(render, lines)[0])) for label, lines in wanted]
+            if args.rest and not forks:
+                render = render.fork(played(render, [])[0])
             made = {
                 (label, name): (fork.pre(fork.project.track(name)) if args.pre else fork.post(fork.project.track(name)))
                 for label, fork in forks
@@ -684,14 +701,18 @@ def _render(args: argparse.Namespace) -> int:
             extra = [fp for fp in made.values() if fp]
             return render.run([] if forks else targets, stage="pre" if args.pre else "post", extra=extra), made
 
+        edited = wanted[0][1] if wanted else []
+        song, without = played(render, edited)  # with several variants, what the first one goes without
+        for line in without.lines():
+            run.log(line)
         house = keep.house()
         heard_first = not label or args.hear is not None  # nothing is new in a version, so somebody has to say where
         if quick and house is not None and len(wanted) <= 1 and not args.pre and not args.as_json and heard_first:
-            state = render.fork(varied(wanted[0][1]) if wanted else project)
+            state = render.fork(song)
             keep.reached("to make the edit")
             waited = keep.got_ready()
             first.hear(
-                state, house, targets, run.log, at=args.hear, play=args.play, saved=project,
+                state, house, targets, run.log, at=args.hear, play=args.play, saved=played(render, [])[0],
                 tell=lambda f: run.log(
                     f"first, beats {f.begin:g} to {f.end:g} of {f.name}: {f.file} "
                     f"(in {f.seconds:.2f} s, its first piece in {f.soon:.2f} s, after {waited:.2f} s to get ready)"
@@ -717,6 +738,8 @@ def _render(args: argparse.Namespace) -> int:
             files[next(iter(files))]["exported"] = str(to)
             run.log(f"exported: {to}")
         answer = {"files": files, "counts": done["counts"], "seconds": done["seconds"], "spent": done["spent"]}
+        if args.rest:
+            answer |= {"left_out": without.tracks, "played_without": without.devices}
         if not done["counts"]["live"] and (earlier := lacks.borrowed(render, [fp for _name, fp in prints.values()])):
             answer["made_by_live_earlier"] = earlier
             run.log(lacks.borrowed_said(earlier))

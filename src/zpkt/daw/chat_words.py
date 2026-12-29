@@ -80,11 +80,11 @@ NAMES = ("do", "track", "tracks", "return", "by", "to", "from", "side", "far", "
 
 def state(project: Project) -> Row:
     """The song as `told` and `spread_out` take it. A track whose name doesn't say what it is has the part "other". "heard"
-    are the bars where a track is heard, and "hush" says why it never is (zpkt.daw.chat_ears)."""
+    are the bars where a track is heard, "hush" says why it never is, and "empty" that nothing could be (zpkt.daw.chat_ears)."""
     song = planlog.state(project)
     for t, ears in zip(song["tracks"], chat_ears.heard(project), strict=True):
         t["role"] = t.get("role") or "other"
-        t["heard"], t["hush"] = chat_ears.spans(ears["bars"]), ears["why"]
+        t["heard"], t["hush"], t["empty"] = chat_ears.spans(ears["bars"]), ears["why"], ears["empty"]
     return song
 
 
@@ -404,19 +404,21 @@ def spread_out(edit: Edit, song: Row) -> list[Edit]:
 # ---- in a person's words -------------------------------------------------------------------------------------------------
 
 
-def in_words(made: Sequence[Edit], before: Row, after: Row) -> list[str]:
+def in_words(made: Sequence[Edit], before: Row, after: Row, short: bool = False) -> list[str]:
     """What was changed, a line for each thing, told from the edits themselves and never from what the model says of them.
-    The same thing done to several tracks is one line. A new level is told as it is in the song now."""
+    The same thing done to several tracks is one line. A new level is told as it is in the song now. `short`: many tracks are only
+    counted."""
     groups = dict[str, list[Edit]]()
     for edit in made:
         groups.setdefault(json.dumps({**edit, "track": ""}, sort_keys=True), []).append(edit)
-    return [_line(some, before, after) for some in groups.values()]
+    return [_line(some, before, after, short) for some in groups.values()]
 
 
-def _line(some: Sequence[Edit], before: Row, after: Row) -> str:
+def _line(some: Sequence[Edit], before: Row, after: Row, short: bool) -> str:
     names = list(dict.fromkeys(edit["track"] for edit in some))
     if len(names) > 1:
-        return in_plain({**some[0], "track": f"{', '.join(names[:-1])} and {names[-1]}"})
+        who = chat_ears.listed(names) if len(names) <= chat_ears.FEW or not short else f"{len(names)} tracks"
+        return in_plain({**some[0], "track": who})
     edit, then = some[0], ""
     if edit["do"] == "level" and "bars" not in edit and "by" in edit:
         was, now = (
