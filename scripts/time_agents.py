@@ -516,7 +516,8 @@ def hosts_now(line: Line, agent: Agent, most: int = 4) -> tuple[str, ...]:
             float(price.get(k) or 0) * 1e6 > p * 1.001
             for k, p in (("prompt", agent.price.read), ("completion", agent.price.write))
         )
-        if shortened or dear or "tools" not in (end.get("supported_parameters") or []):
+        waiting = str(end.get("tag")).endswith(("/flex", "/spot"))  # cheaper, and served when nobody else wants to be
+        if shortened or dear or waiting or "tools" not in (end.get("supported_parameters") or []):
             continue
         first = (end.get("latency_last_30m") or {}).get("p50")
         pace = (end.get("throughput_last_30m") or {}).get("p50")
