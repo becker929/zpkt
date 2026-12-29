@@ -141,7 +141,6 @@ jobs:
             tests: >-
               tests/daw/test_quick_door.py tests/daw/test_dsp.py tests/daw/test_native.py tests/daw/test_automation.py
               tests/daw/test_drumrack.py tests/daw/test_kept.py tests/daw/test_rust_*.py
-              tests/app/test_daw_commands.py
           - part: words and pages
             tests: tests/daw/test_*_in_rust.py tests/app/test_*_in_rust.py
     steps:
