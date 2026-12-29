@@ -584,7 +584,8 @@ It downloads nothing and trains nothing. It needs two GGUF files that are on the
 
 An edit is heard in under a second, so the agent is most of the wait. This times agents that are asked by API: the
 seconds from a message to the right edit, and where they go. The messages are about invented songs of 12 to 400 tracks.
-Some ask for one edit, some for eight. Some are loose, some are sums, some are questions. Ten are vague goals.
+Some ask for one edit, some for eight. Some are loose, some are sums, some are questions. Ten are vague goals, and
+sixteen go on from the message before, like "a bit less".
 
 - **The loop.** The model gets short rules, the song and the message. It has one tool, which takes all edits in one call.
   Each edit is made as soon as it has arrived. The model is only asked again when an edit could not be made.

@@ -45,14 +45,15 @@ def asked(
 def test_every_right_answer_can_be_made_and_is_right(tmp_path: Path) -> None:
     for n, ask in enumerate(a for a in ASKS if a["kind"] not in ("vague", "none")):
         want = [made_up.each_way(entry)[0] for entry in ask["want"]]
+        song = made_up.after(SONGS[ask["song"]], ask.get("before", []))
         for m, right in enumerate((want, *ask.get("also", []))):
-            desk = ta.Desk(SONGS[ask["song"]], tmp_path / f"{n}-{m}")
+            desk = ta.Desk(song, tmp_path / f"{n}-{m}")
             assert all(desk.edit(edit) for edit in right), (ask["id"], desk.not_made)
             assert ta.verdict(desk, ask) == "right", ask["id"]
-        less = ta.Desk(SONGS[ask["song"]], tmp_path / f"{n}-less")
+        less = ta.Desk(song, tmp_path / f"{n}-less")
         assert [less.edit(edit) for edit in want[:-1]] == [True] * (len(want) - 1)
         assert ta.verdict(less, ask) == ("missing" if less.made else "nothing")
-        more = ta.Desk(SONGS[ask["song"]], tmp_path / f"{n}-more")
+        more = ta.Desk(song, tmp_path / f"{n}-more")
         assert all(more.edit(edit) for edit in [*want, {"do": "mute", "track": "Riser"}])
         assert ta.verdict(more, ask) == "WRONG"
 
@@ -175,7 +176,7 @@ def test_the_other_ways_of_asking(tmp_path: Path) -> None:
         and "Hat Closed" not in first
         and "Hat Closed" in second
     )
-    cold = [ta.request(ta.AGENTS[0], "cold", SONGS["Slate"], "x", "") for _ in range(2)]
+    cold = [ta.request(ta.AGENTS[0], "cold", SONGS["Slate"], BY_ID["clear1"], "") for _ in range(2)]
     assert cold[0].rules != cold[1].rules and not cold[0].marks
 
 
@@ -218,10 +219,27 @@ def test_a_rule_is_followed_as_soon_as_it_has_arrived(tmp_path: Path) -> None:
         row = ta.one(bench(tmp_path, stand), ta.AGENTS[0], "picks", ask, song)
         assert row["verdict"] == "right" and row["took"]["rounds"] == 1
         assert '\\"plays_in\\"' in json.dumps(stand.asked[0]["body"])
-        plain = ta.request(ta.AGENTS[0], "lines", song, "x", "")
+        plain = ta.request(ta.AGENTS[0], "lines", song, ask, "")
         assert "plays_in" not in plain.rules
     finally:
         stand.close()
+
+
+def test_a_message_may_go_on_from_the_one_before(tmp_path: Path) -> None:
+    ask, right = BY_ID["follow8"], json.dumps(BY_ID["follow8"]["want"][0])
+    row, stand = asked(tmp_path, lambda _m, _b: ("words", right), "follow8", "lines")
+    turns = stand.asked[0]["body"]["messages"]
+    assert row["verdict"] == "right" and [t["role"] for t in turns] == ["system", *["user", "assistant"] * 2, "user"]
+    assert turns[-1]["content"] == ask["ask"] and "NOW" not in json.dumps(turns)
+    assert "Lead (lead): -9 dB" in json.dumps(turns[0])  # the song that it began with, so that it stays in the cache
+
+    row, stand = asked(tmp_path, lambda _m, _b: ("words", right), "follow8, shown", "lines")
+    last = stand.asked[0]["body"]["messages"][-1]["content"]
+    assert row["verdict"] == "right" and last.startswith("NOW:\nAcid (bass): -9.5 dB") and last.endswith(ask["ask"])
+    assert "Lead (lead): -12 dB" in last and "Kick" not in last
+
+    undone = json.dumps({"do": "level", "track": "Pad", "to": -14.5})  # as good as 2 dB down
+    assert asked(tmp_path, lambda _m, _b: ("words", undone), "follow5", "lines")[0]["verdict"] == "right"
 
 
 def test_a_refused_edit_goes_back_once_with_its_reason(tmp_path: Path) -> None:

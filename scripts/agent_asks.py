@@ -42,6 +42,8 @@ def heard(edits: Sequence[Edit], mix: Row) -> Heard:
             what = ("eq", edit["band"], round(edit["hz"]), edit.get("db", 0))
         else:
             what = (do, *(str(edit.get(k)) for k in ("return", "from", "to", "goal", "bars")))
+        if (do in ("level", "send") and not what[-1]) or (do == "pan" and what[1] == round(track["pan"] * 100, 1)):
+            continue  # it is so already
         if do in ("level", "send", "pan", "mute", "cut"):
             where = played(track, edit.get("bars")) if track["kind"] == "audio" else EVERYWHERE
             if track["kind"] == "audio" and not where:
@@ -82,8 +84,27 @@ def fits(made: Sequence[Edit], ask: Row, mix: Row) -> bool:
                     left[what] = rest
                 break
         else:
-            return False
+            if ways:
+                return False
     return not left
+
+
+def after(mix: Row, before: Sequence[Row]) -> Row:
+    """The song once the edits of the messages before this one are made: its levels, sends and places. What an edit did in some
+    bars only is not in here, since a song is told without it."""
+    out = {**mix, "tracks": [{**t, "sends": [*t["sends"]]} for t in mix["tracks"]]}
+    tracks = {t["name"]: t for t in out["tracks"]}
+    returns = [t["name"] for t in mix["tracks"] if t["kind"] == "return"]
+    for edit in (edit for row in before for edit in row["made"] if "bars" not in edit):
+        track = tracks[edit["track"]]
+        if edit["do"] == "level":
+            track["db"] = edit["to"] if "to" in edit else round(track["db"] + edit["by"], 2)
+        elif edit["do"] == "send":
+            n = returns.index(edit["return"])
+            track["sends"][n] = edit["to"] if "to" in edit else round(track["sends"][n] + edit["by"], 2)
+        elif edit["do"] == "pan":
+            track["pan"] = {"left": -1, "right": 1, "center": 0}[edit["side"]] * edit.get("far", 0) / 100
+    return out
 
 
 def is_part(made: Edit, ask: Row, mix: Row) -> bool:
