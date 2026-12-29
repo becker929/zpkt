@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
 import plistlib
 import subprocess
 import sys
@@ -11,14 +12,50 @@ from pathlib import Path
 
 import pytest
 
+from zpkt import program
+
 BIN = Path(sys.executable).parent
 
 
-@pytest.mark.parametrize(("script", "says"), [("zpkt", "zpkt COMMAND")])
+@pytest.mark.parametrize(("script", "says"), [("zpkt", "zpkt COMMAND"), ("zpkt-python", "zpkt COMMAND")])
 def test_each_console_script_is_installed_and_prints_help(script: str, says: str) -> None:
     res = subprocess.run([str(BIN / script), "--help"], capture_output=True, text=True, env={"COLUMNS": "200"})
     assert res.returncode == 0, res.stderr
     assert says in res.stdout
+
+
+def test_zpkt_is_the_program_in_rust_where_that_was_built(tmp_path: Path) -> None:
+    """`uv sync` may put Python's command in the place of the program (`make rust`). It starts the program then."""
+    built = tmp_path / "bin/zpkt-rust"
+    built.parent.mkdir()
+    built.write_text('#!/bin/sh\necho "rust: $*"\n')
+    built.chmod(0o755)
+
+    def said(entry: str, **env: str) -> str:
+        code = f"import sys; from zpkt import start; sys.prefix = {str(tmp_path)!r}; sys.argv = ['zpkt', '--help']; start.{entry}()"
+        kept = {name: value for name, value in os.environ.items() if name != "ZPKT_DAW_RUST"}
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=kept | env).stdout
+
+    assert said("main") == "rust: --help\n"
+    assert "usage: zpkt COMMAND" in said("main", ZPKT_DAW_RUST="off")
+    assert "usage: zpkt COMMAND" in said("only_python")
+    built.unlink()
+    assert "usage: zpkt COMMAND" in said("main")
+
+
+def test_the_command_that_python_installs_is_not_the_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    file = tmp_path / "zpkt"
+    monkeypatch.setenv("ZPKT_PROGRAM", str(file))
+    monkeypatch.delenv("ZPKT_DAW_RUST", raising=False)
+    assert program.in_rust() is None
+    file.write_text('#!/bin/sh\nexec /there/zpkt "$@"\n')
+    file.chmod(0o755)
+    assert program.in_rust() == file
+    monkeypatch.setenv("ZPKT_DAW_RUST", "off")
+    assert program.in_rust() is None
+    monkeypatch.delenv("ZPKT_DAW_RUST")
+    file.write_text("#!/there/bin/python\nimport sys\nfrom zpkt.start import main\n")
+    assert program.in_rust() is None
 
 
 def _words(text: str) -> list[str]:

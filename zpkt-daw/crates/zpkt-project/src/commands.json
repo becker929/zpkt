@@ -1,5 +1,5 @@
 {
- "help": "usage: zpkt daw [-h]\n                {import,list,plan,render,set,say,export-set,check,trust,round,queue,lab,keep,speed,clean,fast,status} ...\n\nA DAW of our own, without a window.\n\npositional arguments:\n  {import,list,plan,render,set,say,export-set,check,trust,round,queue,lab,keep,speed,clean,fast,status}\n    import              make a project from a Live set\n    list                the projects on this rig\n    plan                what the renderer does itself in this project and what\n                        it still asks of Live\n    render              render tracks of the project to 32-bit float WAV files\n    set                 edit the project: a fader, a balance, a send, a\n                        switch, the clips (see edits.py)\n    say                 an edit in plain words, rendered and not kept (see\n                        say.py)\n    export-set          write the project back into a Live set: a new file, a\n                        copy of the set it came from\n    check               compare our sound with Live's and keep the verdicts\n    trust               which plug-ins the renderer hosts itself\n    round               a listening round of versions zpkt daw rendered, on\n                        the app's /rounds/ page\n    queue               the one line for Live: add a lab job, wait for it, or\n                        be the worker\n    lab                 ask Live how its devices sound: a track a case,\n                        against the renderer's own version\n    keep                stay between renders with the plug-ins open, so an\n                        edit costs what it changes\n    speed               how many times faster than real time each hosted plug-\n                        in renders here\n    clean               delete what runs left behind: old trip folders, old\n                        references, old cache\n    fast                keep every project's cache and trip files on a fast\n                        disk (or say where they are)\n    status              what is running, done and failed\n\noptions:\n  -h, --help            show this help message and exit\n",
+ "help": "usage: zpkt daw [-h]\n                {import,list,plan,render,set,say,chat,export-set,check,trust,round,queue,lab,keep,speed,clean,fast,status} ...\n\nA DAW of our own, without a window.\n\npositional arguments:\n  {import,list,plan,render,set,say,chat,export-set,check,trust,round,queue,lab,keep,speed,clean,fast,status}\n    import              make a project from a Live set\n    list                the projects on this rig\n    plan                what the renderer does itself in this project and what\n                        it still asks of Live\n    render              render tracks of the project to 32-bit float WAV files\n    set                 edit the project: a fader, a balance, a send, a\n                        switch, the clips (see edits.py)\n    say                 an edit in plain words, rendered and not kept (see\n                        say.py)\n    chat                say what to change in your own words: it is changed,\n                        and plays (see chat.py)\n    export-set          write the project back into a Live set: a new file, a\n                        copy of the set it came from\n    check               compare our sound with Live's and keep the verdicts\n    trust               which plug-ins the renderer hosts itself\n    round               a listening round of versions zpkt daw rendered, on\n                        the app's /rounds/ page\n    queue               the one line for Live: add a lab job, wait for it, or\n                        be the worker\n    lab                 ask Live how its devices sound: a track a case,\n                        against the renderer's own version\n    keep                stay between renders with the plug-ins open, so an\n                        edit costs what it changes\n    speed               how many times faster than real time each hosted plug-\n                        in renders here\n    clean               delete what runs left behind: old trip folders, old\n                        references, old cache\n    fast                keep every project's cache and trip files on a fast\n                        disk (or say where they are)\n    status              what is running, done and failed\n\noptions:\n  -h, --help            show this help message and exit\n",
  "commands": [
   {
    "name": "import",
@@ -395,6 +395,79 @@
      ],
      "default": ""
     }
+   ]
+  },
+  {
+   "name": "chat",
+   "help": "usage: zpkt daw chat [-h] [--undo | --keep A | --new | --show] [--quiet]\n                     [--json]\n                     project [words ...]\n\nsay what to change in your own words: it is changed, and plays (see chat.py)\n\npositional arguments:\n  project     a project's name (zpkt daw list) or its folder\n  words       one message; none: a conversation, until ctrl-D\n\noptions:\n  -h, --help  show this help message and exit\n  --undo      the song as it was before the last message that changed it\n  --keep A    make this version of the last message: A, B, C or now, before or\n              after\n  --new       forget the messages before this one\n  --show      print what the message would send away, and send nothing\n  --quiet     play nothing\n  --json      print what came of the message as JSON\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "words",
+     "does": "store",
+     "takes": "*"
+    },
+    {
+     "name": "undo",
+     "does": "yes",
+     "flags": [
+      "--undo"
+     ]
+    },
+    {
+     "name": "keep",
+     "does": "store",
+     "flags": [
+      "--keep"
+     ]
+    },
+    {
+     "name": "new",
+     "does": "yes",
+     "flags": [
+      "--new"
+     ]
+    },
+    {
+     "name": "show",
+     "does": "yes",
+     "flags": [
+      "--show"
+     ]
+    },
+    {
+     "name": "quiet",
+     "does": "yes",
+     "flags": [
+      "--quiet"
+     ]
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ],
+   "either": [
+    [
+     "undo",
+     "keep",
+     "new",
+     "show"
+    ]
    ]
   },
   {
