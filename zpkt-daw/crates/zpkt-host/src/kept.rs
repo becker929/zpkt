@@ -486,7 +486,7 @@ impl Hosted for Lent {
         self.fx.run(audio, play, way)
     }
 
-    fn did(&self) -> Map<String, Value> {
+    fn did(&mut self) -> Map<String, Value> {
         Map::from_iter([("kept".to_owned(), Value::Object(self.fx.last()))])
     }
 
