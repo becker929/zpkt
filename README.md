@@ -136,3 +136,8 @@ make test-all    # every part, contrib and prototypes included
   [opendining/ableton-mcp-server](https://github.com/opendining/ableton-mcp-server) (MIT).
 
 MIT licensed ([LICENSE](LICENSE)).
+
+One part of the Rust program is not. It stretches clips with [Rubber Band](https://breakfastquay.com/rubberband/),
+which is under the GPL. This repository holds none of its source: `cargo build` fetches it from its makers. You may
+build and use such a program as you like. If you pass it on, the GPL covers the whole program: its source has to come
+with it. `cargo build --no-default-features -p zpkt-cli` leaves Rubber Band out, and then clips cannot be stretched.

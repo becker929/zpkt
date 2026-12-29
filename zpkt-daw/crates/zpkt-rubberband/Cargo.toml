@@ -1,6 +1,6 @@
 [package]
 name = "zpkt-rubberband"
-description = "Rubber Band 3.3.0 (GPL 2 or later, in rubberband-3.3.0/), as far as zpkt daw stretches a clip with it"
+description = "Rubber Band 3.3.0 (GPL 2 or later, fetched by build.rs), as far as zpkt daw stretches a clip with it"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

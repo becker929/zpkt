@@ -18,9 +18,14 @@ sha2 = "0.10"
 zpkt-base = { path = "../zpkt-base" }
 zpkt-host = { path = "../zpkt-host" }
 zpkt-project = { path = "../zpkt-project" }
-zpkt-render = { path = "../zpkt-render" }
+zpkt-render = { path = "../zpkt-render", default-features = false }
 zpkt-words = { path = "../zpkt-words" }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+
+[features]
+default = ["rubber-band"]
+# Stretched clips. Rubber Band is GPL 2 or later: a program built with it is under the GPL when it is passed on.
+rubber-band = ["zpkt-render/rubber-band"]
 
 [lints]
 workspace = true

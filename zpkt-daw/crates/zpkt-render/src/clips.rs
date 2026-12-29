@@ -5,11 +5,14 @@ use std::path::Path;
 use zpkt_base::project::{get, number, text};
 use zpkt_base::{Result, Value, audio};
 
+use crate::pool::each;
+use crate::shelf::kept;
 use crate::{Sound, round, silence};
 
 pub const EDGE_FADE_S: f64 = 0.004; // Live's default fade at a clip's edge
 const EDGE_STEP: usize = 32; // Live works the fade out every 32 samples and draws straight lines between
 const HARD_TAIL_S: f64 = 0.001; // a clip with its fades switched off is faded out over this long after its end
+const TOGETHER: usize = 4; // clips of one track that are read at once
 const PAD: i64 = 64; // samples either side, so the resampler and the shift have settled where a span begins
 
 /// The frame a clip edge at `beats` falls on: Live starts on the first whole sample at or after the beat.
@@ -82,7 +85,8 @@ pub fn read_clip(clip: &Value, rate: u32) -> Result<Sound> {
     let first = round(from * its).max(0) as usize;
     // Up to the last sample that begins before the clip's end: an end between two samples takes the one before it.
     let last = if to > from { info.frames.min((to * its - 1e-6).ceil().max(0.0) as usize) } else { info.frames };
-    let mut sound = at_rate(file, first, last, rate)?;
+    let numbers = [first as f64, last as f64, f64::from(rate)];
+    let mut sound = Sound::clone(&*kept(file, "part", &numbers, || at_rate(file, first, last, rate))?);
     times(&mut sound, number(clip, "gain") as f32);
     Ok(sound)
 }
@@ -109,6 +113,11 @@ fn read_runup(clip: &Value, rate: u32, frames: usize) -> Result<Sound> {
 /// `frames` frames at `rate` of what the file holds from `at_s` (which may fall between two samples), run through
 /// `speed` times as fast; silence where the file has ended.
 fn file_span(file: &str, at_s: f64, frames: usize, rate: u32, speed: f64) -> Result<Sound> {
+    let numbers = [at_s, frames as f64, f64::from(rate), speed];
+    kept(file, "span", &numbers, || span_read(file, at_s, frames, rate, speed)).map(|sound| Sound::clone(&*sound))
+}
+
+fn span_read(file: &str, at_s: f64, frames: usize, rate: u32, speed: f64) -> Result<Sound> {
     let info = audio::info(Path::new(file))?;
     let (its, rate) = (f64::from(info.rate), f64::from(rate));
     let exact = at_s * its;
@@ -242,14 +251,18 @@ fn stretched(clip: &Value, at_s: f64, frames: usize, rate: u32, faster: f64) -> 
     let per_s = f64::from(rate);
     let lead = at_s.min(0.05); // a little of what comes before, so the stretcher has settled where the span begins
     let need = ((frames as f64 / per_s + 0.05) * faster * per_s).ceil() as usize + (lead * per_s) as usize;
-    let span = file_span(text(clip, "file"), at_s - lead, need, rate, 1.0)?;
-    let mut made = zpkt_rubberband::stretch(&span, rate, faster, number(clip, "pitch"));
-    let skip = round(lead / faster * per_s).max(0) as usize;
-    for side in &mut made {
-        side.drain(..skip.min(side.len()));
-        side.resize(frames, 0.0);
-    }
-    Ok(made)
+    let (file, pitch) = (text(clip, "file"), number(clip, "pitch"));
+    let made = kept(file, "stretch", &[at_s, frames as f64, per_s, faster, pitch], || {
+        let span = span_read(file, at_s - lead, need, rate, 1.0)?;
+        let mut made = zpkt_rubberband::stretch(&span, rate, faster, pitch);
+        let skip = round(lead / faster * per_s).max(0) as usize;
+        for side in &mut made {
+            side.drain(..skip.min(side.len()));
+            side.resize(frames, 0.0);
+        }
+        Ok(made)
+    })?;
+    Ok(Sound::clone(&*made))
 }
 
 #[cfg(not(feature = "rubber-band"))]
@@ -319,28 +332,52 @@ fn add(out: &mut Sound, data: &Sound, at: i64) {
 /// The clips of a job on `frames` frames of silence that begin at beat `start`.
 pub fn placed(clips: &[Value], start: f64, frames: usize, tempo: f64, rate: u32) -> Result<Sound> {
     let mut out = silence(frames);
-    for clip in clips {
-        place(&mut out, clip, start, tempo, rate)?;
+    let heard: Vec<(&Value, usize)> =
+        clips.iter().filter_map(|clip| Some((clip, heard(clip, start, frames, tempo, rate)?))).collect();
+    // Read side by side, some at a time, and laid down one after the other, as a clip can meet the one before it.
+    for some in heard.chunks(4 * TOGETHER) {
+        let read = each(TOGETHER, some.to_vec(), |(clip, room)| played(clip, room, tempo, rate));
+        for ((clip, room), data) in some.iter().zip(read) {
+            place(&mut out, clip, *room, data?, (start, tempo, rate))?;
+        }
     }
     Ok(out)
 }
 
-fn place(out: &mut Sound, clip: &Value, start: f64, tempo: f64, rate: u32) -> Result<()> {
+/// The frames between a clip's start and its end, or nothing where not even its fades are heard in these frames.
+fn heard(clip: &Value, start: f64, frames: usize, tempo: f64, rate: u32) -> Option<usize> {
+    let first = clip_frame(number(clip, "start"), tempo, rate);
+    let (at, room) = (first - clip_frame(start, tempo, rate), clip_frame(number(clip, "end"), tempo, rate) - first);
+    let out = at > frames as i64 + i64::from(rate) || at + room < -i64::from(rate);
+    (!out).then_some(room.max(0) as usize)
+}
+
+/// The fade after a clip's end, where its fades are switched off (none where another clip starts there).
+fn hard_tail(clip: &Value, rate: u32) -> Vec<f32> {
+    fade_curve(if yes(clip, "met", false) { 0 } else { (HARD_TAIL_S * f64::from(rate)) as usize })
+}
+
+/// What a clip plays, before its fades.
+fn played(clip: &Value, room: usize, tempo: f64, rate: u32) -> Result<Sound> {
+    if !yes(clip, "free", false) {
+        return read_clip(clip, rate);
+    }
+    let more = if yes(clip, "fades", true) { 0 } else { hard_tail(clip, rate).len() };
+    free_clip(clip, rate, tempo, room + more)
+}
+
+/// The clip's sound into the track's, with its fades.
+fn place(out: &mut Sound, clip: &Value, room: usize, mut data: Sound, clock: (f64, f64, u32)) -> Result<()> {
+    let (start, tempo, rate) = clock;
     let per_s = f64::from(rate);
     let (begins, ends) = (number(clip, "start"), number(clip, "end"));
     let first = clip_frame(begins, tempo, rate);
     let at = first - clip_frame(start, tempo, rate);
-    let room = clip_frame(ends, tempo, rate) - first;
-    if at > out[0].len() as i64 + i64::from(rate) || at + room < -i64::from(rate) {
-        return Ok(()); // not even its fades are heard here
-    }
-    let room = room.max(0) as usize;
     let free = yes(clip, "free", false);
     if free && !yes(clip, "fades", true) {
         // Fades switched off: it starts at once, and what the file holds next fades out after its end (unless another
         // clip starts there: then it stops at once too).
-        let tail = fade_curve(if yes(clip, "met", false) { 0 } else { (HARD_TAIL_S * per_s) as usize });
-        let mut data = free_clip(clip, rate, tempo, room + tail.len())?;
+        let tail = hard_tail(clip, rate);
         for side in &mut data {
             side[room..].iter_mut().zip(&tail).for_each(|(sample, tail)| *sample *= 1.0 - tail);
         }
@@ -349,7 +386,6 @@ fn place(out: &mut Sound, clip: &Value, start: f64, tempo: f64, rate: u32) -> Re
     }
     let fade = fade_curve((EDGE_FADE_S * per_s) as usize);
     let (edge_in, edge_out, butt) = (yes(clip, "edge_in", true), yes(clip, "edge_out", true), yes(clip, "butt", false));
-    let mut data = if free { free_clip(clip, rate, tempo, room)? } else { read_clip(clip, rate)? };
     if butt && edge_in && !data[0].is_empty() && !free {
         run_up(out, clip, [data[0][0], data[1][0]], at, (start, tempo, rate))?;
     }

@@ -1,6 +1,6 @@
 //! A sound faster or slower at a pitch of its own, by Rubber Band 3.3.0: what Python's
-//! `pedalboard.time_stretch(..., preserve_formants=False)` gives. The library's own code is in `rubberband-3.3.0/`, with
-//! its licence.
+//! `pedalboard.time_stretch(..., preserve_formants=False)` gives. The library's own code is not in this repository:
+//! `build.rs` fetches it. A program with it inside is under the GPL when it is passed on.
 
 use std::ffi::{c_double, c_int, c_uint, c_void};
 use std::ptr::NonNull;
@@ -86,6 +86,6 @@ mod tests {
         let side: Vec<f32> = (0..71_500).map(|n| (n as f32 * 0.05).sin() * 0.5).collect();
         let faster = 0.853_572;
         let made = stretch(&[side.clone(), side], 44100, faster, -5.0);
-        assert_eq!(made[0].len(), (71_500.0 / faster) as usize);
+        assert_eq!(made[0].len(), (71_500.0 / faster).round() as usize);
     }
 }

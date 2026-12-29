@@ -13,6 +13,7 @@ pub mod prover;
 pub mod rack;
 pub mod render;
 pub mod returns;
+mod shelf;
 pub mod store;
 pub mod wav;
 

@@ -4,6 +4,7 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use zpkt_base::project::{get, list, number, text, yes};
 use zpkt_base::{Error, Result, Value, audio};
@@ -75,10 +76,14 @@ fn open_pads(settings: &Value, load: &dyn Fn(&Value) -> Result<Box<dyn Hosted>>)
 /// A sample on both sides, and its rate.
 type Sample = Arc<(Stereo, u32)>;
 
-/// A sample on both sides, read once in this process.
+/// A sample on both sides, read once in this process, and again when the file has changed.
 fn sample(file: &str) -> Result<Sample> {
-    static READ: LazyLock<Mutex<HashMap<String, Sample>>> = LazyLock::new(Mutex::default);
-    if let Some(known) = READ.lock().unwrap_or_else(PoisonError::into_inner).get(file) {
+    type Read = HashMap<String, (Option<(SystemTime, u64)>, Sample)>;
+    static READ: LazyLock<Mutex<Read>> = LazyLock::new(Mutex::default);
+    let is = std::fs::metadata(file).ok().and_then(|is| Some((is.modified().ok()?, is.len())));
+    if let Some((was, known)) = READ.lock().unwrap_or_else(PoisonError::into_inner).get(file)
+        && *was == is
+    {
         return Ok(known.clone());
     }
     let (mut sides, info) = audio::read_f64(Path::new(file), 0, usize::MAX)?;
@@ -87,7 +92,7 @@ fn sample(file: &str) -> Result<Sample> {
     let left = sides.pop().unwrap_or_default();
     let right = right.unwrap_or_else(|| left.clone());
     let read = Arc::new(([left, right], info.rate));
-    READ.lock().unwrap_or_else(PoisonError::into_inner).insert(file.to_owned(), read.clone());
+    READ.lock().unwrap_or_else(PoisonError::into_inner).insert(file.to_owned(), (is, read.clone()));
     Ok(read)
 }
 

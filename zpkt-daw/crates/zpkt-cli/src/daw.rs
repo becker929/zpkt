@@ -30,7 +30,7 @@ pub fn run(argv: &[String]) -> i32 {
         eprintln!("`zpkt daw {name}` works in Ableton Live, so it runs only with --ableton-live on the line.");
         return 1;
     }
-    let here = ["import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say"];
+    let here = ["import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say", "round"];
     if !here.contains(&args.command.as_str()) || args.command == "render" && command::goes_to_live(&args) {
         return python::run(["daw".to_owned()].iter().chain(argv));
     }
@@ -47,6 +47,7 @@ pub fn run(argv: &[String]) -> i32 {
                 Ok(args) => told(render(&rig, &args, argv)),
                 Err(stop) => stop.told(),
             }),
+            "round" => zpkt_words::rounds::round(&rig, &args),
             "keep" => told(keeper::command(&rig, &args)),
             _ => told(render(&rig, &args, argv)),
         })
