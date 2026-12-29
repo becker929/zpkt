@@ -42,6 +42,8 @@ import traceback
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from functools import partial
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +61,8 @@ PACE = 130.0  # times real time: a plug-in that nobody has timed yet
 KINDS = ("vst2", "vst3")
 _later: list[Callable[[], object]] | None = None  # in `serve`: what nobody has to wait for
 _after: ThreadPoolExecutor | None = None  # who does it
+READY_S = 0.15  # an edit that takes longer to begin should say why
+_reached: list[tuple[str, float]] = []  # what the render under way here has done so far, and when
 IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so long
 
 _HOME = threading.Lock()
@@ -84,6 +88,22 @@ def say(line: str) -> None:
     """A line about what is done while nobody waits: in the terminal of `zpkt daw keep`, and nowhere in the app."""
     if _say is not None:
         _say(line)
+
+
+def reached(what: str) -> None:
+    """A render that somebody waits for has got so far."""
+    _reached.append((what, time.perf_counter()))
+
+
+def got_ready() -> float:
+    """How long it took until the first plug-in could play for this render, in seconds. Where that was long, `say` which
+    part of it was."""
+    took = _reached[-1][1] - _reached[0][1]
+    if took > READY_S:
+        parts = [(now - before, what) for (_was, before), (what, now) in pairwise(_reached)]
+        say(f"{took:.2f} s to get ready: {', '.join(f'{long:.2f} s {what}' for long, what in parts if long > 0.005)}")
+    _reached.clear()
+    return took
 
 
 def later(work: Callable[[], object]) -> None:
@@ -286,6 +306,7 @@ class House:
             return
         room = memory.unused() - SPARE * memory.total() - len(new) * (SEAT_B + 16 * frames)
         marks = min(MARKS, os.sysconf("SC_CHILD_MAX") // 3, max(0, int(room / 2 / MARK_B)))
+        say(f"room for {marks} marks of {len(new)} plug-ins: nobody uses {memory.unused() / 2**30:.1f} GB")
         slow = [pace**-0.5 for pace in self._paces(new)]
         self._most |= {name: max(LEAST, int(marks * by / sum(slow))) for name, by in zip(new, slow, strict=True)}
 
@@ -746,6 +767,7 @@ def serve(
     _later, _say = [], say
     after = _after = ThreadPoolExecutor(1, thread_name_prefix="daw-later")
     wav.later = later
+    runs.write_behind(True)
     say(f"keeping plug-ins open for zpkt daw render, {cores} cores; ctrl-C ends it")
     threading.Thread(target=_load, name="daw-load", daemon=True).start()
     try:
@@ -776,14 +798,16 @@ def serve(
                         line.sendall((json.dumps({"exit": 0}) + "\n").encode())
                         continue
                     began = time.perf_counter()
+                    _reached[:] = [("", began)]
                     os.chdir(asked["cwd"])
                     wav.quiet.clear()
                     out, err = _Wire(line, "out"), _Wire(line, "err")
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                         answer = _run(command, asked["argv"])
-                    if not answer and asked["argv"][:1] == ["render"]:
-                        _last().write_text(json.dumps({"cwd": asked["cwd"], "argv": asked["argv"]}))
                     line.sendall((json.dumps({"exit": answer}) + "\n").encode())
+                    if not answer and asked["argv"][:1] == ["render"]:
+                        said_last = json.dumps({"cwd": asked["cwd"], "argv": asked["argv"]})
+                        later(partial(_last().write_text, said_last))
                     _by_and_by()  # only now: the render has written all of its own
                     say(f"{time.perf_counter() - began:.2f} s  {' '.join(asked['argv'])}")
                 except OSError:
@@ -802,6 +826,7 @@ def serve(
         _after = _later = _house = None
         wav.later = None
         wav.finish()
+        runs.write_behind(False)
         door.close()
         with contextlib.suppress(OSError):
             os.unlink(address)
@@ -910,11 +935,14 @@ def start() -> None:
     started here and runs other code ends. It is nobody's child, and it says what it does in `keep.log`."""
     if workers.hired is not None or os.environ.get("ZPKT_DAW_KEEP", "").lower() in ("off", "0", "no", "false"):
         return
+    asks = {"code": code(), "argv": ["?"], "is": True}
+    if (_call(asks, _address()) or {}).get("exit") == 0:
+        return  # as nearly always: before anything is written
     home = runs.home()
     home.mkdir(parents=True, exist_ok=True)
     with open(home / "keep.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # of two renders at once, one starts it
-        found = _call({"code": code(), "argv": ["?"], "is": True}, _address())
+        found = _call(asks, _address())
         if found is not None and "other" not in found:
             return
         if found is not None:
@@ -930,7 +958,7 @@ def start() -> None:
             )  # fmt: skip
         until = time.monotonic() + 20
         while made.poll() is None and time.monotonic() < until:
-            if _call({"code": code(), "argv": ["?"], "is": True}, _address()) is not None:
+            if _call(asks, _address()) is not None:
                 minutes = f"{IDLE_S / 60:.0f} minutes"
                 print(f"the plug-ins stay open now, until nothing was rendered for {minutes}", file=sys.stderr)
                 return

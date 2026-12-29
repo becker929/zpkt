@@ -34,6 +34,9 @@ KEPT = "sound of plug-ins kept open is apart"  # in a cache's note: it holds non
 KEPT_SINCE = 1798484400.0  # 28 December 2026, 19:00 UTC: before then no render used plug-ins that were kept open
 
 
+_versions: dict[Path, tuple[int, str]] = {}  # as they were read, each with the time of its file
+
+
 def _file() -> Path:
     return runs.home() / "settings.json"
 
@@ -165,9 +168,16 @@ def versions(project: Project) -> dict[str, str]:
     def version(bundle: Path) -> str:
         plist = bundle / "Contents" / "Info.plist"
         try:
+            stamp = plist.stat().st_mtime_ns
+            if (known := _versions.get(plist)) is not None and known[0] == stamp:
+                return known[1]
             info = plistlib.loads(plist.read_bytes())
         except (OSError, ValueError):
             return ""
+        _versions[plist] = stamp, said(info)
+        return _versions[plist][1]
+
+    def said(info: dict[str, Any]) -> str:
         return f"{info.get('CFBundleShortVersionString', '')} ({info.get('CFBundleVersion', '')})"
 
     found = {"Live": version(Path("/Applications") / f"{config.rig().live_app}.app")}

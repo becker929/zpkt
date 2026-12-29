@@ -1610,14 +1610,24 @@ def _put(held: np.ndarray, fed: np.ndarray, known: bool, least: float = HEARD_AS
     return first, last
 
 
+_books: dict[Path, tuple[tuple[int, int, int], dict[str, Any]]] = {}  # as they were read, each with the file's stamp
+
+
 def noted(book: Path | None) -> dict[str, Any]:
     """What is known of each plug-in as it is set (`known_as`): what a Seat learned."""
+    if book is None:
+        return {}
     try:
-        held = json.loads(book.read_text()) if book else {}
+        found = book.stat()
+        stamp = found.st_mtime_ns, found.st_size, found.st_ino
+        if (read := _books.get(book)) is None or read[0] != stamp:
+            held = json.loads(book.read_text())
+            known = held.items() if isinstance(held, dict) else ()
+            read = stamp, {n: what for n, what in known if isinstance(what, dict) and what.get("rules") == RULES}
+            _books[book] = read
     except (OSError, ValueError):
         return {}
-    known = held.items() if isinstance(held, dict) else ()
-    return {name: what for name, what in known if isinstance(what, dict) and what.get("rules") == RULES}
+    return {name: dict(what) for name, what in read[1].items()}
 
 
 def alike(book: Path | None, name: str) -> dict[str, Any]:

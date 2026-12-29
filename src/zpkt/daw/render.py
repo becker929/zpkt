@@ -662,9 +662,16 @@ class Render:
         each has a `mark` of its own."""
         file = self.project.dir / "renders" / f"{_safe(name)}_first{mark and f'_{mark[:8]}'}.wav"
         file.parent.mkdir(exist_ok=True)
+        near = places.near(self.project)
+        if near is not None and not mark and wav.nearer(near, file.parent):
+            # Nobody keeps it, so it need not go to a slow disk, which may be busy with the edit before. One from another
+            # time is not left there to be taken for it.
+            old, file = file, near / "first" / file.name
+            file.parent.mkdir(exist_ok=True)
+            wav.put_off(lambda: old.unlink(missing_ok=True))
         out = min(audio.shape[1], int(0.02 * self.rate))  # it ends in the middle of the song
         audio[:, audio.shape[1] - out :] *= 1.0 - fade_curve(out)
-        wav.write(file, audio, self.rate, near=places.near(self.project))
+        wav.write(file, audio, self.rate)
         return file
 
     def pre(self, track: Track) -> str | None:
