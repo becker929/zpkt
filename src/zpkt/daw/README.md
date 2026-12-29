@@ -442,15 +442,25 @@ A model learns from pairs: an order in plain words, and the edit that it means. 
 So do your old transcripts, once `scripts/compile_transcripts.py` has compiled them. But an agent's edit can be wrong, and
 so can the model's. **Nothing goes into the data until you approve it**, on the page `/daw/examples` of the app.
 
-The page shows one order at a time, with the likeliest edit in plain words.
+The page shows one message at a time, as a whole. Under it is a list of all the edits that it asks for.
 
-- **Approve** puts the words and the edit into the data. **Fix** lets you pick another edit, or correct the words.
-- **Reject** leaves it out. **Undo** takes your last answer back. **Later** shows it again another time.
+- **The list.** Tap an edit to change it, tap × to remove it, or add one. What has no edit yet is named below the list.
+- **Your own words.** Write what should have happened, and tap **Read my words**. The list then shows what was read.
+  What zpkt can't read stays in the list as your words. They are always kept, and never stop you from going on.
+- **Approve** takes the list as the answer. **Not an edit** is for a message that asks for none. **Undo** takes your last
+  answer back. **Later** shows it again another time.
+- **None of this fits?** has three more answers. zpkt should ask how much, or what is meant, or it can't do this yet.
+
+`orders.py` takes a message apart. "Drop the hats 3 dB and mute the clap in bars 9 to 16" is two edits, and only one of
+them has bars. The model reads one sentence with one place in it. So an approved message makes one training example for
+each piece whose words say its edit in full. What you wrote makes examples of its own.
+
+Some answers make none, and are kept all the same. For "make it quieter", answered with 3 dB, there is no example: the
+model copies numbers and never makes one up. The page counts these.
 
 **What comes first.** The one whose answer teaches the most: the model and the agent did different things, then the
-model gave no edit, then an edit that was taken back. Those that agree come last. In each group, wording unlike what
-you approved comes first. The page says why it shows each one. An order that zpkt can't read, such as "in the break",
-is set aside: there is no edit in it to judge.
+model gave no edit, then an edit that was taken back. Those that agree come after these. In each group, wording unlike
+what you approved comes first. Messages that zpkt can't read at all come last. The page says why it shows each one.
 
 **What is held out.** One session in five is only for testing. Its examples come up at random, one in five, because the
 hardest ones would make an unfair test. What is worded like one of them is not trained on either.
@@ -1250,6 +1260,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `adapters` | the post hoc model adapters: rules that put right what the small model gets wrong again and again |
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `examples` | orders from the logs that a person approves as training data, the most useful first |
+| `orders` | a message taken apart into every edit that it asks for, each complete in itself |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |

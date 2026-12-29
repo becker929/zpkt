@@ -8,8 +8,8 @@ from any process and send no Command.
 
     /daw/examples             the page where a person approves examples for the edit model (zpkt.daw.examples)
     /daw/examples/next.json   the one that teaches the most, and how far this is; ?skip=ID,ID: not one of these
-    /daw/examples/read        POST {id, words}: what it could mean with other words
-    /daw/examples/answer      POST {id, answer: "approved" or "rejected", edits, words}
+    /daw/examples/read        POST {id, written}: the edits in what was typed. {id, edit}: one edit, checked and in words
+    /daw/examples/answer      POST {id, answer: "approved" or "no edit", edits, written}
     /daw/examples/undo        POST: the last answer is taken back
 
 An example has a person's own words in it, so nobody else's request gets one. An answer has to come from the page itself:
@@ -190,14 +190,24 @@ class ExamplesMount:
         try:
             asked = json.loads(request.read_body(20_000) or b"{}")
             if rest == "/undo":
-                back = examples.undo()
-                item = next((i for i in examples.queue() if i["id"] == back), None)
-                return _json({**self._next([]), **({"example": examples.shown(item)} if item else {}), "undone": back})
-            ident, text = str(asked["id"]), asked.get("words")
-            text = None if text is None else str(text)[:500]
+                back = examples.undo() or {}
+                item = next((i for i in examples.queue() if i["id"] == back.get("id")), None)
+                return _json(
+                    {
+                        **self._next([]),
+                        **({"example": examples.shown(item, back)} if item else {}),
+                        "undone": bool(back),
+                    }
+                )
+            ident, text = str(asked["id"]), str(asked.get("written") or "")[:5000]
             if rest == "/read":
-                found = next((i for i in examples.queue() if i["id"] == ident), None)
-                return _json({"example": examples.shown(found, text)} if found else {"error": "It is answered"})
+                return _json(
+                    {
+                        "edits": (
+                            examples.worded(ident, asked["edit"]) if "edit" in asked else examples.written(ident, text)
+                        )
+                    }
+                )
             examples.decide(ident, str(asked["answer"]), asked.get("edits"), text)
             return _json(self._next([str(x) for x in asked.get("skip") or []]))
         except ProjectError as why:
