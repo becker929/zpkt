@@ -62,7 +62,7 @@ header .mid{display:flex;align-items:center;gap:10px;padding:4px 12px}
 .key:disabled{border-color:var(--hair);color:var(--mute);animation:wait .6s infinite alternate}
 .key.failed:disabled{animation:none;text-decoration:line-through}
 @keyframes wait{to{opacity:.5}}
-.tells{margin:0;overflow-wrap:anywhere}
+.tells,.beeps{margin:0;overflow-wrap:anywhere}
 .key i{position:absolute;top:7px;right:7px;width:10px;height:10px;border-radius:50%;background:currentColor}
 .quiet{display:flex;align-items:center;gap:10px}
 .quiet p{margin:0;flex:1}
