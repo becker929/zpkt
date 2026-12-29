@@ -480,6 +480,29 @@ A model that has seen a song knows it. So a fair test needs whole songs that not
 - "HW003 drums", "song_HW003_drums" and "hw003 v2.als" are one song.
 - An ask that names no song is never part of the test. It isn't learned from either when its session had a locked song.
 
+### Which small model can plan? (`scripts/try_planners.py`, `sheet.py`)
+
+A planner turns "the drop feels weak" into steps. The edit model turns each step into an edit. This test asks how big the
+planner has to be. It asks four ways the same 30 invented messages, about three invented songs.
+
+| Way | What |
+|---|---|
+| small | a model of about 1B plans, the edit model follows |
+| large | one of 3B to 4B plans, the edit model follows |
+| large alone | the large one writes all edits itself |
+| no stats | as large, but nobody tells it how loud, sharp and bright each track is |
+
+- **What the program counts:** plans whose edits this song can take, changes that are too big, seconds, and memory.
+- **What a person says:** which plans they would want to hear. The page `/daw/sheet` shows them side by side, in a
+  shuffled order. It never says whose they are. It asks 12 messages at a time, those with the most different plans first.
+- **What it does to zpkt daw:** `edits` times the same edits of a real song three times. First without a planner, then
+  with one in memory, then with one that is asked all the time.
+- **What it can't say:** how good a model is once it has learned from a person. The stats are invented too, so that way is
+  only a hint.
+
+It downloads nothing and trains nothing. It needs two GGUF files that are on the machine already. It starts a
+`llama-server` of its own and ends it, and only asks the one that has the edit model.
+
 ### Examples you approve (`examples.py`)
 
 A model learns from pairs: an order in plain words, and the edit that it means. Shadow mode's log has real orders in it.
@@ -1317,6 +1340,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `asked` | the person's message that an agent is at work on, from the agent's own transcript |
 | `planlog` | the log of plans: a message, its steps, its edits and what became of them |
 | `locked` | the songs that are for testing alone, and the rule that keeps everything from learning from them |
+| `sheet` | a blind sheet: plans side by side, and a person taps the good ones |
 | `examples` | orders from the logs that a person approves as training data, the most useful first |
 | `orders` | a message taken apart into every edit that it asks for, each complete in itself |
 | `from_live` | what an agent did in Live, read as edits of zpkt daw |
