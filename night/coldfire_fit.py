@@ -263,23 +263,32 @@ class Data:
         part = name.split("_")[0]
         held = np.load(FOLDER / f"part-{name}.npz")
         self.x, self.y = held["x"], held["y"][: len(held["x"])]
+        self.held, self.part = {name: held[name] for name in held.files}, part
         self.where = [*tests()[1]]
         self.where.append(("song", self.where[-1][2] + RATE // 40, len(self.x)))
         self.fast = up(self.x)
         # Where the sound goes two ways and only one of them has this part, the other way hands its sound on, and the
         # 12 dB that were given back above made that louder too. Take it out, and give the part what it gets.
+        self.split = 20000.0 if part[-1] == "A" else float(held["split"])
         if part[:-1] in ("2", "7"):
-            low, high = (low2(20000.0), cut2(20000.0)) if part[-1] == "A" else (cut2(float(held["split"])), low2(float(held["split"])))
-            self.y = self.y - LOUDER * down(through(self.fast, high, high))
-            self.fast = through(self.fast, low, low)
+            self.apart(self.split)
         if part == "4B":
             balance = float(held["balance"])
             self.y = (self.y - LOUDER * (1 - balance) * down(self.fast)) / balance
+        self.weigh()
+        self.steer = np.ones(len(self.x))  # what counts while a fit looks for its numbers
+
+    def apart(self, split: float) -> None:
+        """Only what this part gets and gives, where the sound is split in two at this frequency."""
+        self.split, fast = split, up(self.x)
+        mine, other = (low2(split), cut2(split)) if self.part[-1] == "A" else (cut2(split), low2(split))
+        self.y = self.held["y"][: len(self.x)] - LOUDER * down(through(fast, other, other))
+        self.fast = through(fast, mine, mine)
+
+    def weigh(self) -> None:
         self.weight = np.zeros(len(self.x))
         for _name, a, b in self.where:
             self.weight[a:b] = 1 / (np.sqrt((self.y[a:b] ** 2).mean()) * np.sqrt(b - a) + 1e-9)
-
-        self.steer = np.ones(len(self.x))  # what counts while a fit looks for its numbers
 
     def only(self, *names: str) -> None:
         """Lets only some of the sounds count: those with one of these words in their name."""
@@ -384,8 +393,6 @@ def main() -> None:
         return quiet()
     if what == "spot":
         return spot(int(names[0]), int(names[1]), float(names[2]))
-    if what == "look9a":
-        return look_9a()
     if what == "staircase":
         return staircase(names[0])
     if what == "spectra":
@@ -499,12 +506,25 @@ def curved(data: Data, name: str, gain: float, first: float, before: Callable[[n
 
 
 def fold(data: Data, start: list[float]) -> None:
-    """A plain sine, from the quiet sounds up. A slow filter beside it would leave something behind when the sound ends."""
+    """A plain sine, from the quiet sounds up. The plug-in tells the split's frequency in whole Hz, so its decimals are looked for."""
+    data.only("0.03")
+    told, rows = data.split, []
+    for split in (told + np.arange(-0.6, 0.61, 0.05)).tolist():
+        data.apart(split)
+        rows.append((float(((data.off(down(sine(np.array(start), data.fast))) * data.steer) ** 2).sum()), split))
+    split = min(rows)[1]
+    data.apart(split)
     best = start
-    for more in (("0.03",), ("0.03", "0.1"), ("0.03", "0.1", "0.3")):
+    for more in (("0.03",), ("0.03", "0.1"), ("0.03", "0.1", "0.3"), ("0.03", "0.1", "0.3", "1.0", "song")):
         data.only(*more)
         best = fit(data, f"sine, up to {more[-1]}", sine, best, 20).tolist()
+    data.steer[:] = 1
     fit(data, "sine, alone", sine, best, 20)
+    kept = FOLDER / f"found-{data.name}.json"
+    book = json.loads(kept.read_text())
+    book["sine, alone"]["split"] = split
+    kept.write_text(json.dumps(book))
+    print(f"split at {split:.2f} Hz, told {told:.0f}; how far off from -0.6 on: {' '.join(f'{10 * np.log10(off):.0f}' for off, _s in rows)}", flush=True)
 
 
 def fit_2b(data: Data) -> None:
@@ -593,26 +613,36 @@ def wrap(p: np.ndarray, x: np.ndarray) -> np.ndarray:
     return np.asarray(p[0] * x - 2 * p[1] * np.round(p[0] * x / (2 * p[1])))
 
 
+def wrapped(turns: np.ndarray) -> np.ndarray:
+    """What is left of a sound less its nearest whole number: the mean of that on the way from each sample to the next."""
+    before = np.r_[0.0, turns[:-1]]
+    step, middle = turns - before, 0.5 * (turns + before)
+    flat = np.abs(step) < 1e-6
+    area = lambda t: 0.5 * (t - np.round(t)) ** 2  # noqa: E731
+    return np.where(flat, middle - np.round(middle), (area(turns) - area(before)) / np.where(flat, 1.0, step))
+
+
 def fit_9a(data: Data) -> None:
     """Where a wrap jumps, a small step tells nothing. So try each speed and each delay, and take the size that goes best."""
     rows: list[tuple[float, float, float, float]] = []
 
     def look(speeds: np.ndarray, delays: np.ndarray) -> None:
         for speed in speeds:
-            turns = speed * data.fast
-            made = turns - np.round(turns)
+            made = wrapped(speed * data.fast)
             for delay in delays:
-                a, b = down(later(made, delay)) * data.weight, data.y * data.weight
+                a, b = down(later(made, delay)) * data.weight * data.steer, data.y * data.weight * data.steer
                 size = float(a @ b / (a @ a))
                 rows.append((float(np.sqrt(((size * a - b) ** 2).sum() / len(data.where))), float(speed), float(delay), size))
 
-    look(np.arange(32.11, 32.171, 0.003), np.array([0.90]))
-    for speeds, delays in ((0.0, 0.01), (0.001, 0.0), (0.0003, 0.0), (0.0, 0.003)):
+    data.only("0.03", "0.1")
+    look(np.arange(32.05, 32.25, 0.01), np.array([0.75]))
+    for names, speeds, delays in ((("0.03", "0.1"), 0.003, 0.0), (("0.03", "0.1"), 0.0, 0.02), (("0.1", "0.3"), 0.001, 0.0), (("0.3", "1.0"), 0.0003, 0.0), (("0.3", "1.0"), 0.0, 0.004), (("1.0", "3.0"), 0.0001, 0.0)):
         _off, speed, delay, _size = min(rows)
-        look(speed + speeds * np.arange(-3, 4) if speeds else np.array([speed]), delay + delays * np.arange(-3, 4) if delays else np.array([delay]))
+        rows.clear()
+        data.only(*names)
+        look(speed + speeds * np.arange(-5, 6) if speeds else np.array([speed]), delay + delays * np.arange(-4, 5) if delays else np.array([delay]))
     off, speed, delay, size = min(rows)
-    turns = speed * data.fast
-    print(f"wrap: {data.told(size * down(later(turns - np.round(turns), delay)))} | {speed:.4f} times {size:.5f}, {delay:.3f} late", flush=True)
+    print(f"wrap: {data.told(size * down(later(wrapped(speed * data.fast), delay)))} | {speed:.5f} times {size:.5f}, {delay:.3f} late", flush=True)
     (FOLDER / f"found-{data.name}.json").write_text(json.dumps({"wrap, late": {"p": [size * speed, size / 2, delay], "off": off}}))
 
 
@@ -660,46 +690,22 @@ def rise(p: np.ndarray, x: np.ndarray, hold: int, turn: int) -> np.ndarray:
 
 
 def fit_9b(data: Data) -> None:
-    rows = []
-    for hold in (1, 2, 4, 8):
-        for turn in range(hold):
-            made = through(rise(np.array([0.0628, 0.11535]), data.fast, hold, turn), cut1(10.0))
-            for late in np.arange(0.0, 1.6, 0.125):
-                rows.append((float((data.off(down(later(made, late))) ** 2).sum()), hold, turn, float(late)))
-    rows.sort()
-    print(f"steps held, best of all: {[(round(10 * np.log10(off / len(data.where)), 1), *more) for off, *more in rows[:6]]}")
-    _off, hold, turn, late = rows[0]
-    way = f"steps, held {hold} from {turn}"
-    p = np.array([0.0628, 0.11535, 10.0, late])
+    """The lows are cut, then each value becomes a step and is held for four samples of the fast rate."""
 
     def model(p: np.ndarray, x: np.ndarray) -> np.ndarray:
-        return down(later(through(rise(p[:2], x, hold, turn), cut1(abs(p[2]))), p[3]))
+        ready = later(through(x, cut1(abs(p[2]))), abs(p[3]) / 4)
+        return down(later(rise(p[:2], ready, 4, 0), abs(p[4]) / 4))
 
     def off(p: np.ndarray) -> float:
         return float(np.log((data.off(model(p, data.fast)) ** 2).sum()))
 
     # Where a step begins, a small change tells nothing. So walk with a simplex instead of a slope.
-    size = np.array([1e-4, 1e-4, 0.3, 0.03])
-    found = optimize.minimize(off, p, method="Nelder-Mead", options={"initial_simplex": np.vstack([p, p + np.diag(size)]), "maxfev": 160})
+    p, size = np.array([0.062766, 0.115181, 10.48, 2.464, 0.959]), np.array([5e-5, 5e-5, 0.2, 0.05, 0.05])
+    found = optimize.minimize(off, p, method="Nelder-Mead", options={"initial_simplex": np.vstack([p, p + np.diag(size)]), "maxfev": 200})
     p = found.x
+    way = "steps, held 4 from 0"
     print(f"{way}: {data.told(model(p, data.fast))} | {' '.join(f'{v:.6g}' for v in p)}", flush=True)
     (FOLDER / f"found-{data.name}.json").write_text(json.dumps({way: {"p": p.tolist(), "off": float(np.exp(found.fun / 2) / np.sqrt(len(data.where)))}}))
-
-
-def look_9a() -> None:
-    """The wrap follows long sines, but not the test sounds. So: is it the same twice, and what does it do from the start?"""
-    held = np.load(FOLDER / "part-9A.npz")
-    bench = cf.alone(9, 0)
-    bench.turn({cf.LEVEL: 0.25, cf.POST: 0.0})
-    x = held["x"]
-    for turn in range(2):
-        y = bench.raw(np.r_[x, np.zeros(LATE)])[0][LATE:] * LOUDER
-        print(f"take {turn}: against the kept one {20 * np.log10((y - held['y'][: len(y)]).std() / y.std()):.1f} dB")
-    t = np.arange(4410)
-    for name, one in (("steady", 0.03 * np.sin(2 * np.pi * t / 441)), ("two tones", x[tests()[1][1][1] :][:4410])):
-        y = bench.raw(np.r_[one, np.zeros(LATE)])[0][LATE:] * LOUDER
-        print(f"{name}, from its start, in thousandths: {' '.join(str(round(v * 1000)) for v in y[:900])}")
-    bench.close()
 
 
 def mean_of(knots: np.ndarray, values: np.ndarray, x: np.ndarray) -> np.ndarray:

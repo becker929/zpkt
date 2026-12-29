@@ -46,19 +46,6 @@ def bend(knots: np.ndarray, values: np.ndarray) -> str:
     return words("shape", "bend", first, float(curve(0)), float(slope(0)), *pairs)
 
 
-def slowly(at: np.ndarray, values: np.ndarray, pull: float) -> str:
-    """A curve through points that lie anywhere, on the places that our program has."""
-    from scipy.interpolate import PchipInterpolator
-
-    curve = PchipInterpolator(at, values)
-    slope = curve.derivative()
-    first = float(min(at[at > 0][0], -at[at < 0][-1]))
-    octaves = int(np.floor(np.log2(min(at[-1], -at[0]) / first)))
-    side = np.array([first * 2.0**o * (1 + part / 4) for o in range(octaves) for part in range(4)] + [first * 2.0**octaves])
-    pairs = [v for x in (*side, *-side) for v in (float(curve(x)), float(slope(x)))]
-    return words("shape", "slow", pull, first, float(curve(0)), float(slope(0)), *pairs)
-
-
 def drawn(first: float, f: Any) -> str:
     knots = fits.knots_from(first / 1, 8.0)
     side = np.array([first * 2.0**o * (1 + part / 4) for o in range(round(np.log2(knots[-1] / first))) for part in range(4)] + [knots[-1]])
@@ -148,8 +135,8 @@ def lines_of(name: str, p: list[float], part: str) -> list[str]:
         return [curve_of(0.0002, p).replace("shape bend", "shape mean")]
     if kind == "steps" and way.startswith("held"):
         hold, turn = int(way.split()[1]), int(way.split()[3].strip(","))
-        lines = [f"wait {p[3] * 4:.6g}", words("shape", "steps", abs(p[0]), abs(p[1]), 1.0, hold, turn), words("after", "low_cut", abs(p[2]))]
-        return lines + ([words("after", "high_cut_2", abs(p[4]), Q)] if len(p) > 4 else [])
+        steps = words("shape", "steps", abs(p[0]), abs(p[1]), 1.0, hold, turn)
+        return [words("before", "low_cut", abs(p[2])), words("wait_before", abs(p[3])), steps, words("wait", abs(p[4]))]
     sat = fits.SATS.get(name.split()[-1])
     low, high = (lambda kept, hz: words("shelf", kept, 1.0, hz)), (lambda kept, hz: words("shelf", 1.0, kept, hz))
 
@@ -164,16 +151,6 @@ def lines_of(name: str, p: list[float], part: str) -> list[str]:
     if kind == "tape" and way.startswith("a shelf from"):
         sized(2)
         return [f"wait {p[2] * 4:.6g}", "before " + low(p[0], p[1]), curve(0.05, p[3:]), "after " + low(1 / p[0], p[1])]
-    if kind == "force" and way in ("dry beside it", "slow"):
-        sized(4)
-        knots, values = fits.knots_from(first), np.array(p[5:])
-        after = ["after " + low(1 / p[0], p[1]), words("after", "low_cut", p[3]), words("past", p[4]), "before " + low(p[0], p[1])]
-        if way != "slow":
-            return [bend(knots, values), words("after", "high_cut", p[2]), *after]
-        middle = len(values) // 2
-        pull = abs((values[middle + 1] - values[middle - 1]) / (2 * first) * 2 * np.pi * p[2] / fits.FAST)
-        at, out = fits.slow_curve(knots, values, pull)
-        return [slowly(at, out, pull), *after]
     if kind == "tape" and way == "a curve":
         return [f"wait {p[0] * 4:.6g}", curve(0.05, p[1:])]
     if kind == "tape":
@@ -233,7 +210,9 @@ def written(k: int, way: str, rows: dict[int, float], hz: dict[int, float]) -> s
     level = lambda n: 48 * rows[n] - 24  # noqa: E731
     lines = [words("in_db", level(cf.IN)), words("out_db", level(cf.OUT)), words("mix", rows[cf.MIX]), words("tilt", 2 * rows[cf.COLOR] - 1)]
     if way == "bands":
-        lines.append(words("bands", hz[6]))
+        # Told in whole Hz; the fit of the highs' part knows its decimals.
+        found = json.loads((FOLDER / f"found-{WIRED[k][way][1]}.json").read_text())
+        lines.append(words("bands", found.get("sine, alone", {}).get("split", hz[6])))
     elif way == "row":
         lines.append("row")
     for part in WIRED[k][way]:

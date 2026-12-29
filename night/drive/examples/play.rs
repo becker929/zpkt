@@ -41,7 +41,6 @@ fn shape(words: &[&str]) -> Result<Shape, Box<dyn error::Error>> {
         ("coil", &[small, big, power]) => Shape::Coil { small, big, power },
         ("bend", points) => Shape::Bend(curve(points)?),
         ("mean", points) => Shape::Mean(curve(points)?),
-        ("slow", [pull, points @ ..]) => Shape::Slow { pull: *pull, next: curve(points)? },
         _ => return Err(format!("no such shape: {}", words[0]).into()),
     })
 }
@@ -81,8 +80,8 @@ fn settings(text: &str) -> Result<Settings, Box<dyn error::Error>> {
                     "before" => stage.before.push(filter(&words[1..])?),
                     "after" if words[1] == "gain" => stage.level *= gain(numbers(&words[2..3])?[0]),
                     "after" => stage.after.push(filter(&words[1..])?),
+                    "wait_before" => stage.wait_before = first()?.max(0.0),
                     "wait" => stage.wait = first()?.max(0.0),
-                    "past" => stage.past = first()?,
                     "shape" => stage.shape = shape(&words[1..])?,
                     _ => return Err(format!("no such setting: {word}").into()),
                 }
