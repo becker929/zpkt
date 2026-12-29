@@ -42,10 +42,7 @@ pub fn why_not(song: &Song, text: &str) -> &'static str {
     if text.contains('?') {
         return "this is a question";
     }
-    let mut bare = message.text.clone(); // words inside a track's name don't count
-    for hit in &message.hits {
-        bare.replace_range(hit.begin..hit.end, &"#".repeat(hit.end - hit.begin));
-    }
+    let bare = checks::without_names(song, text, true); // words inside a track's name don't count
     if song.sections.is_empty() && checks::section().has(&bare) {
         return "this names a part of the song, and not its bars";
     }

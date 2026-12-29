@@ -207,7 +207,7 @@ def test_an_edit_without_sound_still_has_the_song_before_it(app: Any, monkeypatc
 
 
 def test_what_changes_nothing_says_why(app: Any) -> None:
-    said = follow(app, ask(app, "/say", {"song": SONG, "text": "how loud is the kick?"})["job"])[-1]["take"]
+    said = follow(app, ask(app, "/say", {"song": SONG, "text": "the kick is loud"})["job"])[-1]["take"]
     assert said["said"] == "The kick is at -4 dB." and said["keys"] == []
     wrong = follow(app, ask(app, "/say", {"song": SONG, "text": "cowbell up"})["job"])[-1]["take"]
     assert "Cowbell" in wrong["failed"] and wrong["keys"] == []

@@ -278,7 +278,7 @@ def converse(one: chat.Chat, talk: Talk) -> int:
     one.get_ready()
     _say(f"{one.book.id.rpartition('-')[0]}: say what to change. help shows what else there is.")
     commands: dict[str, Callable[[], Any]] = {
-        **{which: partial(talk.ab, which) for which in ("a", "b", "c", "now")}, "undo": talk.undo, "save": talk.save, "saved": talk.saved, "new": one.new, "help": lambda: _say(HELP),
+        **{which: partial(talk.ab, which) for which in (*chat.NAMES.lower(), "now")}, "undo": talk.undo, "save": talk.save, "saved": talk.saved, "new": one.new, "help": lambda: _say(HELP),
     }  # fmt: skip
     while True:
         try:
@@ -295,7 +295,7 @@ def converse(one: chat.Chat, talk: Talk) -> int:
                 commands[words.lower()]()
             elif words.startswith("show "):
                 show(one, words[5:])
-            elif found := re.fullmatch(r"keep ([a-c]|now|before|after)", words, re.I):
+            elif found := re.fullmatch(r"keep ([a-h]|now|before|after)", words, re.I):
                 talk.keep(found[1])
             elif found := re.fullmatch(r"save as (.+)", words, re.I):
                 talk.save(found[1])

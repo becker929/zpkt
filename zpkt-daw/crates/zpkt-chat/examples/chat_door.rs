@@ -1,12 +1,15 @@
 //! For `tests/daw/test_chat_in_rust.py`: what Python asks of the chat's parts here, a line of JSON for each call, and a line
 //! back.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, Write};
 
 use serde_json::{Value, json};
 use zpkt_base::project::text;
-use zpkt_chat::{Wrong, checks, ears, offline, words};
+use zpkt_chat::ears::Gone;
+use zpkt_chat::kinds::Kind;
+use zpkt_chat::sound::{cut, loud_bars};
+use zpkt_chat::{Wrong, checks, ears, hears, kinds, knobs, offline, words};
 use zpkt_words::orders::{Edit, pair_of};
 use zpkt_words::say_several::Song;
 use zpkt_words::{Project, Row};
@@ -23,17 +26,34 @@ fn no(why: &Wrong) -> Value {
     json!({"no": why.why, "never": why.never})
 }
 
+/// Edits as the conversation has them, with the switch on and off.
+fn told(edits: &[Edit]) -> Value {
+    let all = |tells: &[String]| edits.iter().map(|edit| kinds::told(edit, tells)).collect::<Vec<_>>();
+    json!([all(&[]), all(&["knobs".to_owned()])])
+}
+
 /// What an edit of the model's becomes, and what is said of it.
 fn edited(project: &Project, state: &Row, raw: &Edit, asked: &Value) -> Result<Value, Wrong> {
     let (song, said) = (checks::song_of(state), asked["text"].as_str().unwrap_or(""));
     let into: HashMap<String, String> =
         words::tracks(state).iter().map(|t| (text(t, "name").into(), text(t, "into").into())).collect();
-    let made = words::edits_of(raw, state)?;
+    let kind = kinds::of(raw);
+    let made = kind.map_or_else(|| words::edits_of(raw, state), |kind| kind.edits(raw, project, state))?;
+    let sound = asked["sound"].as_str().and_then(|file| cut(file, 0.0, None, 120.0));
+    let fits = |edit: Edit| match kind {
+        Some(kind) => kind.fits(edit, &mut |_| sound.clone()),
+        None => edit,
+    };
+    let made: Vec<Edit> = made.into_iter().map(fits).collect();
     let (after, lines) = words::tried(project, &made)?;
     let after = words::state(&after);
     let both: Vec<(Edit, Edit)> = made.iter().map(|edit| (raw.clone(), edit.clone())).collect();
     Ok(json!({
-        "made": made, "lines": lines, "words": words::in_words(&made, state, &after),
+        "made": made, "lines": lines, "words": words::in_words(&made, state, &after, false),
+        "short": words::in_words(&made, state, &after, true), "told": told(&made),
+        "doubt": made.iter().map(|edit| kind.map_or(String::new(), |kind| kind.doubt(said, raw, edit, project))).collect::<Vec<_>>(),
+        "round": words::for_a_round(&made, &after, words::place_of(&made, &after, ears::pair(&asked["last"])), 8),
+        "alone": checks::left_alone(state, said, &made),
         "plain": made.iter().map(words::in_plain).collect::<Vec<_>>(),
         "place": words::place_of(&made, &after, ears::pair(&asked["last"])),
         "hush": ears::unheard(&made, state, &after), "said": checks::as_said(&song, said, &made),
@@ -45,7 +65,13 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
     let project = || Project { dir: text(&asked["project"], "dir").into(), data: asked["project"]["data"].clone() };
     let said = asked["text"].as_str().unwrap_or("");
     let (before, edits) = (rows(&asked["before"]), rows(&asked["edits"]));
-    let state = || words::state(&project());
+    let state = || {
+        let mut state = words::state(&project());
+        if let Some(sections) = asked.get("sections") {
+            state.insert("sections".into(), sections.clone());
+        }
+        state
+    };
     Ok(match asked["call"].as_str().unwrap_or("") {
         "song" => json!([state(), words::told(&state())]),
         "read" => {
@@ -60,12 +86,39 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
             json!([
                 checks::vague(&song, said),
                 checks::left_out(&song, said, &roles),
-                words::question(said, &before, &state),
+                words::question(said, &before, &state, &texts(&asked["tells"])),
                 words::parts_of(said),
                 words::sentences(said),
-                offline::why_not(&song, said)
+                offline::why_not(&song, said),
+                words::parts_named(said, song.bars),
+                words::places_of(said, &state),
+                checks::sized(&song, said),
+                [checks::without_names(&song, said, true), checks::without_names(&song, said, false)],
+                hears::yes(said),
             ])
         }
+        "kinds" => {
+            let (project, state) = (project(), state());
+            let own = |kind: &&dyn Kind| {
+                let forms =
+                    if kind.leaves().is_empty() { kind.forms(said, &project, &state, &before) } else { String::new() };
+                json!([kind.name(), kind.wanted(said, &state, &before), kind.ways(said, &state), forms, kind.leaves()])
+            };
+            let about = knobs::about(said, &state, texts(&asked["tells"]));
+            json!([kinds::every().iter().map(own).collect::<Vec<_>>(), about])
+        }
+        "gone" => {
+            let gone = |name: &str| texts(&asked[name]).iter().filter_map(|line| ears::gone(line)).collect::<Vec<_>>();
+            let edited: HashSet<String> = texts(&asked["edited"]).into_iter().collect();
+            let hush: Vec<(String, String)> = serde_json::from_value(asked["hush"].clone()).unwrap_or_default();
+            json!([
+                gone("lines").iter().map(Gone::row).collect::<Vec<_>>(),
+                ears::missing(&gone("lines"), &gone("last"), &edited),
+                ears::hushed(&hush, edited.len())
+            ])
+        }
+        "said" => json!([hears::said_before(&texts(&asked["prompts"])), hears::left_here(&edits)]),
+        "loud" => json!(loud_bars(said.as_ref(), asked["tempo"].as_f64().unwrap_or(120.0))),
         "edits" => {
             let (project, state) = (project(), state());
             let each = edits.iter().map(|raw| edited(&project, &state, raw, asked).unwrap_or_else(|why| no(&why)));

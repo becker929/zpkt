@@ -116,6 +116,28 @@ def test_every_edit_can_be_undone_with_a_tap(app: Any, browser: Any) -> None:
     of_python.test_every_edit_can_be_undone_with_a_tap(app, browser)
 
 
+@of_the_port
+def test_versions_that_come_while_the_first_one_loads_can_be_heard_too(app: Any, browser: Any) -> None:
+    of_python.test_versions_that_come_while_the_first_one_loads_can_be_heard_too(app, browser)
+
+
+@of_the_port
+def test_the_bars_that_have_sound_are_measured(app: Any) -> None:
+    of_python.test_the_bars_that_have_sound_are_measured(app)
+
+
+@of_the_port
+@pytest.mark.browser
+def test_a_silent_part_says_so_and_a_tap_goes_to_the_next_sound(app: Any, browser: Any) -> None:
+    of_python.test_a_silent_part_says_so_and_a_tap_goes_to_the_next_sound(app, browser)
+
+
+@of_the_port
+@pytest.mark.browser
+def test_the_page_notices_that_the_phone_paused_the_sound(app: Any, browser: Any) -> None:
+    of_python.test_the_page_notices_that_the_phone_paused_the_sound(app, browser)
+
+
 # ---- what is no port: these hold whatever Python's chat has meanwhile ------------------------------------------------------
 
 
@@ -126,6 +148,14 @@ def test_a_message_becomes_an_edit_with_no_python(app: Any) -> None:
     assert take["failed"] == take["no_sound"] == take["silent"] == "" and take["used"] == "after"
     assert set(take["sounds"]) == set(take["whole"]) == {"before", "after"}
     assert [line.split(".")[0] for line in runs.find(of_python.SONG).data["edits"]] == ["Hats"]
+
+
+def test_a_question_about_the_sound_is_answered_here(app: Any) -> None:
+    """With no Python and no model: nothing leaves the machine."""
+    of_python.ask(app, "/open", {"song": of_python.SONG})
+    job = of_python.ask(app, "/say", {"song": of_python.SONG, "text": "how loud is the pad in bars 3 to 6?"})["job"]
+    take = of_python.follow(app, job)[-1]["take"]
+    assert "LUFS in bars 3 to 6" in take["said"] and not take["failed"] and not take["by"] and not app.model.asked
 
 
 REPORT = """<h2>In &amp; out</h2><table><tr><th>Project</th><th class=x>DAW</th><th>BPM</th><th>Last saved</th><th>Maturity</th>

@@ -13,6 +13,7 @@
 //! /daw/chat/news            ?job=N&from=K: what is new. It waits up to `WAIT` for something
 //! /daw/chat/now             ?song=: the whole song as it is, once it is rendered
 //! /daw/chat/sound/T.flac    a sound of an answer; ?bars=1-32 cuts these bars out of a whole song
+//! /daw/chat/sound/T.json    which bars of a whole song have sound in them; ?tempo=
 //! ```
 //!
 //! **Only the page itself can use it.** A message changes a song and costs money, so it has to be a tap on this page: no token
@@ -409,9 +410,16 @@ impl Page {
             "/versions" => self.versions(song()?)?,
             "/now" => self.song_now(song()?)?,
             _ => {
-                let Some(mark) = rest.strip_prefix("/sound/").and_then(|name| name.strip_suffix(".flac")) else {
-                    return Ok(Reply::not_found());
-                };
+                let Some(name) = rest.strip_prefix("/sound/") else { return Ok(Reply::not_found()) };
+                if let Some(mark) = name.strip_suffix(".json") {
+                    let tempo = of("tempo").and_then(py::float).filter(|tempo| *tempo > 0.0).ok_or(Bad::Form)?;
+                    let loud = self.sounds.find(mark).and_then(|file| sound::loud_bars(&file, tempo));
+                    return Ok(match loud {
+                        Some(loud) => Reply::json(200, &json!({"loud": loud})),
+                        None => error(404, "This sound is not here any more"),
+                    });
+                }
+                let Some(mark) = name.strip_suffix(".flac") else { return Ok(Reply::not_found()) };
                 let bars = match of("bars") {
                     Some(bars) => {
                         let (first, last) = bars.split_once('-').ok_or(Bad::Form)?;
