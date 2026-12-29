@@ -18,6 +18,8 @@ from zpkt.ableton_live import config
 @pytest.fixture(autouse=True)
 def a_rig_data_folder_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("ZPKT_DATA_DIR", str(tmp_path / "rig-data"))
+    for name in ("CLAUDE_CODE_SESSION_ID", "ZPKT_APP_SESSION", "GEMINI_CLI"):  # an agent may run the tests: its
+        monkeypatch.delenv(name, raising=False)  # chat is not to be read (zpkt.daw.asked)
     config.rig.cache_clear()
     yield
     config.rig.cache_clear()

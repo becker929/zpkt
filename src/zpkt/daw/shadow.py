@@ -15,6 +15,8 @@ themselves.**
   (`say.form`; without one the answer is nobody's) and what it said, the
   options, and what the agent really did. So the model can later be judged on what was really asked. In what the model
   `read`, the tempo, levels and pans are stand-ins (`say.spec`): the real ones are in `mix`.
+- **What it was for:** the person's message that led to the call is found in the agent's own transcript (zpkt.daw.asked).
+  All that came from one message goes into the log of plans together (zpkt.daw.planlog), with what became of it.
 
 It is off unless `edit_model_shadow = true` is in `rig.toml`, because no model comes with zpkt.
 """
@@ -34,10 +36,11 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import edits, runs, workers
+from zpkt.daw import asked, edits, planlog, runs, workers
 from zpkt.daw.model import Project, ProjectError
 
 WAIT_S = 4.0  # how long the options may still take once the daw is done
+FIND_S = 1.0  # and finding the message in the agent's transcript
 GIVE_UP_S = 20.0  # a model that is slower than this is not waited for by anybody
 HOW = 'what the edit should do, in plain words, one for each thing ("lower the hats by 3 dB in bars 17 to 24")'
 Row = dict[str, Any]
@@ -57,20 +60,34 @@ class Beside:
         prompts: Sequence[str],
         did: Sequence[Sequence[str]],
         project: Callable[[], Project],
+        session: str = "",
     ) -> None:
+        """`session`: the app's own, where an agent of the app made the call."""
         self.row: Row = {
             "t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": by, "command": command, "prompts": list(prompts),
             "did": [list(lines) for lines in did],
         }  # fmt: skip
         self._options: list[Row] = [{"prompt": p, "failed": "the model was not done in time"} for p in prompts]
+        self._before: Project | None = None
+        self._said: Row | None = None
+        self._finds = threading.Thread(target=self._find, args=(session,), name="daw-asked", daemon=True)
+        self._finds.start()
         self._thread = threading.Thread(target=self._work, args=(project,), name="daw-shadow", daemon=True)
         self._thread.start()
+
+    def _find(self, session: str) -> None:
+        """The message that this call came from, and what was typed since about the calls before it."""
+        with contextlib.suppress(Exception):  # then nobody knows, and the log says so
+            where = asked.place(self.row["prompts"], session)
+            self._said = asked.now(where) if where else None
+            if self._said:
+                planlog.look_up(self._said["session"])
 
     def _work(self, find: Callable[[], Project]) -> None:
         from zpkt.daw import say
 
         try:
-            project = find()
+            project = self._before = find()
             source = project.data.get("source", {})
             self.row |= {
                 "project": project.data["name"], "folder": str(project.dir), "set": source.get("sha"),
@@ -96,9 +113,22 @@ class Beside:
         self._thread.join(WAIT_S)
         options = list(self._options)
         self.row |= {"worked": worked, "kept": kept and worked, "options": options}
+        self._finds.join(FIND_S)
+        if self._said:
+            self.row["message"] = self._said["id"]
         with contextlib.suppress(OSError):  # an edit is not lost because its note is
             _write({**self.row})
+        _log(self.row, self._said, self._before)
         return [{k: v for k, v in row.items() if k not in ("read", "answer")} for row in options]
+
+
+def _log(row: Row, said: Row | None, before: Project | None) -> None:
+    """The call in the log of plans. An edit is not lost because this one fails either, but it says so."""
+    try:
+        after = Project.load(before.dir).data.get("edits", []) if before and row["kept"] else []
+        planlog.called(row, said, before, after)
+    except Exception as exc:
+        print(f"the log of plans could not take this call: {exc}", file=sys.stderr)
 
 
 def _option(project: Project, prompt: str, theirs: list[Any], first: str) -> Row:
@@ -181,11 +211,45 @@ def edits_of(args: argparse.Namespace) -> list[list[str]]:
 
 
 @contextlib.contextmanager
+def _dropped(args: argparse.Namespace) -> Iterator[None]:
+    """Around `set --clear`: it needs no prompt, but it says what became of the edits before it."""
+    before = None
+    with contextlib.suppress(Exception):
+        before = runs.find(args.project)
+    code: Any = 0
+    try:
+        yield
+    except SystemExit as end:
+        code = end.code
+        raise
+    except BaseException:
+        code = 1
+        raise
+    finally:
+        if not code and before is not None and before.data.get("edits"):
+            _log_dropped(before)
+
+
+def _log_dropped(before: Project) -> None:
+    row = {"by": "cli", "command": "set --clear", "prompts": [], "did": [], "worked": True, "kept": True,
+           "project": before.data["name"], "folder": str(before.dir), "edits_before": list(before.data["edits"])}  # fmt: skip
+    said = None
+    with contextlib.suppress(Exception):
+        where = asked.place()
+        said = asked.now(where) if where else None
+    _log(row, said, before)
+
+
+@contextlib.contextmanager
 def beside(args: argparse.Namespace, argv: Sequence[str]) -> Iterator[None]:
     """Around a `zpkt daw` command: refuse an edit that has no prompt, and print the model's options after it."""
     prompts, did = cleaned(getattr(args, "prompt", None) or []), edits_of(args)
-    if workers.hired is not None or not on() or not (prompts or did):  # `keep`: who sent it the render asks the model
+    if workers.hired is not None or not on():  # `keep`: who sent it the render asks the model
         yield
+        return
+    if not (prompts or did):
+        with _dropped(args) if getattr(args, "clear", False) else contextlib.nullcontext():
+            yield
         return
     if not prompts:
         example = shlex.join(["zpkt", "daw", *argv, "--prompt", "lower the hats by 3 dB"])
