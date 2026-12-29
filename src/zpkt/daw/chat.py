@@ -587,6 +587,9 @@ class Chat:
         turn: Turn, wrote: Sequence[tuple[Row, Row]], project: Project
     ) -> tuple[list[tuple[Row, Row]], str]:
         """What "all tracks" doesn't mean goes out again, and is told (zpkt.daw.chat_checks.left_alone)."""
+        on = {t["name"] for t in project.tracks if t["on"] and not (t.get("moves") or {}).get("on")}
+        new = [(raw, edit) for raw, edit in wrote if not (edit["do"] == "unmute" and edit["track"] in on)]
+        wrote = new or wrote  # "all tracks on" is about those that are off
         edits = [edit for _raw, edit in wrote]
         helpers, empty = chat_checks.left_alone(chat_words.state(project), turn.message, edits)
         if not helpers and not empty:

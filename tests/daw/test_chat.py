@@ -805,9 +805,10 @@ def test_unmute_all_tracks_is_heard_and_told_in_short_lines(
     assert was.shape == is_.shape and np.abs(was - is_).max() > 0.01
     assert turn.missing == [f"Rack {n}: Drum Rack" for n in range(1, 6)]
     assert turn.short["missing"] == "5 tracks can't be played yet: Rack 1, Rack 2, Rack 3 and 2 more"
-    assert turn.short["changed"].endswith("tracks on again") and "Synth 6" in turn.changed[0]
+    assert turn.short["changed"] == "11 tracks on again" and "Kick" not in turn.changed[0]  # that one was on
+    assert "Synth 6" in turn.changed[0]
     out = capsys.readouterr().out
-    assert f"\n{turn.short['missing']}\n" in out and "nothing plays on it" not in out and "15 tracks on again" not in turn.changed[0]  # fmt: skip
+    assert f"\n{turn.short['missing']}\n" in out and "nothing plays on it" not in out and "11 tracks on again" in out  # fmt: skip
 
     turn = one.say("kick down 6 dB")  # what is still missing is only counted
     assert turn.after and turn.short == {"missing": "Still left out: 5 tracks can't be played yet"} and turn.missing
