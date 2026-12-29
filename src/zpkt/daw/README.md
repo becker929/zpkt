@@ -467,7 +467,14 @@ What to know:
 - The conversation, the sounds of the last 20 steps and the cost are in `<data_dir>/daw/chat`, for you alone.
 - In shadow mode your own message is the prompt, so nothing changes there.
 
-A page calls the same thing: `Chat.say` takes a message and answers a `Turn`, which is plain data.
+**The same on a page**, for the phone and the Mac: `/daw/chat` in the app (`zpkt.app.chat_page`). It is off with the same
+switch.
+
+- The changed bars play as soon as they are there. Music that plays goes on, and the new sound comes in at the same place.
+- Before and After are named, because you asked for the edit. What A, B and C do shows only after your pick.
+- A, B and C play equally loud, since the louder one always seems better.
+- Only a tap on the page sends a message. No token does, so no agent can.
+- Your picks and why are in `<data_dir>/daw/chat/picks.jsonl`, for you alone. Nothing learns from them yet.
 
 ### Post hoc model adapters (`adapters.py`)
 
