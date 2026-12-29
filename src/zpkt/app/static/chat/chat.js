@@ -211,7 +211,7 @@
     const had = JSON.stringify([t.sounds, t.far && t.whole]), first = !Object.keys(t.sounds).length, used = t.used, hushed = mute(t);
     Object.assign(t, take, { whole: { ...t.whole, ...take.whole } });
     if (hushed && !mute(t)) t.far = false;   // it is made again, and may have a sound now
-    if (t.tapped && take.used !== used && !take.picked) t.used = used;   // your pick is on its way
+    if (t.tapped && !take.picked) { t.used = used; t.picked = true; }   // your pick is on its way, and this was sent before it
     if (S.open !== t) { if (t.el?.className === "past") t.el.replaceWith(t.el = past(t)); return; }
     grow(t);
     if (mute(t)) { if (!t.live) unheard(t); return; }
