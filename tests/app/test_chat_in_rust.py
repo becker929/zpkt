@@ -138,6 +138,11 @@ def test_the_page_notices_that_the_phone_paused_the_sound(app: Any, browser: Any
     of_python.test_the_page_notices_that_the_phone_paused_the_sound(app, browser)
 
 
+@of_the_port
+def test_a_tap_on_play_makes_a_new_connection_to_the_speaker(app: Any, browser: Any) -> None:
+    of_python.test_a_tap_on_play_makes_a_new_connection_to_the_speaker(app, browser)
+
+
 # ---- what is no port: these hold whatever Python's chat has meanwhile ------------------------------------------------------
 
 
