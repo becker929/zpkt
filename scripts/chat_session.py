@@ -45,6 +45,7 @@ from zpkt.daw.model import MAIN_ID, VERSION, Project
 
 Row = dict[str, Any]
 RATE, TEMPO = 44100, 124.0
+ROOM = 2_000_000_000  # bytes of sounds that a session keeps
 BEAT = 60 / TEMPO
 LONG = round(4 * BEAT * RATE)  # samples in a bar
 ARMS: dict[str, tuple[str, ...]] = {
@@ -266,11 +267,20 @@ def session(
             _put_right(folder, was, answer)
         if talk._ready:
             talk._ready.join()  # its render is of this song, and the next one is another
-        for old in sorted((folder / "renders").glob("*.wav"), key=lambda file: file.stat().st_mtime)[:-2]:
-            old.unlink()  # each is the whole song, 60 MB
+        _make_room(folder)
         if turn.failed.startswith("stopped"):
             raise Enough(turn.failed)
     return out, door
+
+
+def _make_room(folder: Path) -> None:
+    """Drops old sounds of this copy of the song: each is 40 MB or more, and a session would leave 8 GB of them."""
+    held = [file for part in ("renders", "cache") for file in (folder / part).rglob("*") if file.is_file()]
+    kept = 0
+    for file in sorted(held, key=lambda file: file.stat().st_mtime, reverse=True):
+        kept += file.stat().st_size
+        if kept > ROOM and file.suffix != ".sqlite":
+            file.unlink()
 
 
 def _put_right(folder: Path, was: Project, answer: str | Sequence[Row]) -> None:

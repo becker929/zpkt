@@ -105,6 +105,16 @@ def test_what_a_track_plays_is_told_from_its_sound(song: Project) -> None:
     assert said.returncode == 1 and "90 are no bars of this song" in said.stderr
 
 
+def test_what_plays_is_told_without_a_track_that_cannot_be_played(tmp_path: Path) -> None:
+    song = lacking_song(tmp_path / "song")
+    done = subprocess.run(
+        [PROGRAM, "daw", "parts", str(song.dir), "--json"], capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    names = {name for row in json.loads(done.stdout.splitlines()[-1])["parts"] for name in row["tracks"]}
+    assert "Kick" in names and "Hats" not in names
+
+
 # ---- the numbers --------------------------------------------------------------------------------------------------------
 
 
