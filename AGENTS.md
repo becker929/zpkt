@@ -25,6 +25,10 @@ shells where `uv` is not on `PATH`, use `~/.local/bin/uv` or `.venv/bin/python` 
   `zpkt ableton_live exec` call short, and measure the rendered file before saying a render worked.
 - **Read `agent/skills/listening-rounds/SKILL.md` before making versions for a person to choose between.** Start sparse,
   never guess which sound they mean, run its check script before `round.ready`, and start the wait for the verdict.
+- **An edit in `zpkt daw` says in plain words what it is for** when the rig is in shadow mode (`edit_model_shadow`): add
+  `--prompt "lower the hats by 3 dB"`, one for each thing, or `prompts` in the app's tools. A small model reads it, and its
+  own edit comes back as an option that is not applied. Use the person's own words where they gave some. Where an option
+  differs from your edit, show it to them as a choice ([how](src/zpkt/daw/README.md#shadow-mode-shadowpy)).
 - **Every measurement of the sound goes into the audio log** (Anthony, 7 December 2026: "any measurements we make
   start getting added to this observability. The goal is that the agent knows all about the audio without having
   to bounce, stream, or otherwise recreate"). Code that measures audio (a bounce, a meter, a check, an analysis

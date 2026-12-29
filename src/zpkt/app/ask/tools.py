@@ -84,6 +84,12 @@ Asker = Callable[[str, dict[str, Any], list[dict[str, Any]], float], Answer | No
 Teller = Callable[[str, dict[str, Any]], object]  # (session, event): into the transcript
 
 
+PROMPTS: dict[str, Any] = {
+    "type": "array",
+    "items": {"type": "string"},
+    "description": 'What the edit should do, in plain words, one for each thing: "lower the hats by 3 dB". '
+    "The person's own words where they fit.",
+}
 TOOLS: tuple[Tool, ...] = (
     Tool(
         "make_page",
@@ -545,7 +551,7 @@ TOOLS: tuple[Tool, ...] = (
         "`what`, `file`, `bars` and a short sheet (loudness, peaks, bands, stereo); each goes into the audio log. "
         "`made_by_live_earlier` names sound that came out of the cache and that Live made once: say so. When the "
         "song lacks something the reply is 409 with `missing`: for each track, the devices with no stand-in. Tell "
-        "the person which they are, or ask for tracks that are whole.",
+        "the person which they are, or ask for tracks that are whole. With `edits`, send `prompts` as in daw_edit.",
         {
             "type": "object",
             "properties": {
@@ -565,6 +571,7 @@ TOOLS: tuple[Tool, ...] = (
                 },
                 "project": {"type": "string", "description": "The `zpkt daw` project; omit for the open set's."},
                 "edits": {"type": "array", "items": {"type": "string"}, "description": "Edit lines, not kept."},
+                "prompts": PROMPTS,
                 "substitutes": {"type": "boolean"},
             },
         },
@@ -582,11 +589,14 @@ TOOLS: tuple[Tool, ...] = (
         '"Hats/+device utility gain=-6dB", "Hats/+device eq hp=120 bell=1000,-3,2". The whole batch is checked '
         "first: a line that is wrong keeps nothing and the reply (422) says why. To try something without keeping "
         "it, pass the lines to daw_render as `edits` instead. `project` as in daw_render. The reply lists every "
-        "edit the project now holds. Hear the result with daw_render.",
+        "edit the project now holds. Hear the result with daw_render. `prompts`: the same edit in plain words, for the "
+        "small edit model (shadow mode needs it, and says so). Its own edits come back as `edit_model`: options that "
+        "were not applied. Where one differs from yours, name it to the person as a choice.",
         {
             "type": "object",
             "properties": {
                 "lines": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                "prompts": PROMPTS,
                 "project": {"type": "string", "description": "The `zpkt daw` project; omit for the open set's."},
             },
             "required": ["lines"],

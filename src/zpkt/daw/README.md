@@ -346,6 +346,58 @@ Live's on it is refused. On the HW003 drums song a new audio track (a file, a Ut
 hats bus's transient shaper) and a new MIDI track (a copy of Serum 2 and its reverb, four notes) rendered in 3.7 s,
 no Live. Not there yet: taking a track or a device out again (`--clear` drops every edit), a new group or return.
 
+### Edits in plain words (`say.py`, `words.py`)
+
+    zpkt daw say song_HW003_drums "lower the kick by 3 dB in bars 17 to 24"
+    zpkt daw say song_HW003_drums "pan the clap 20% left" --lines     # only say what was understood
+
+A small model on this machine reads the sentence. The edit lines it stands for are printed, and the song is rendered
+with them as a variant, the edited place first (`keep`). Nothing is kept: the last line is the `zpkt daw set` that
+would. A sentence that leaves something open is turned down, with what to add.
+
+The model only says what kind of edit is meant. Plain code reads the tracks, the numbers and the bars, does every sum,
+and refuses an answer that says more or less than the sentence. The model is shown each fader at 0 dB, so it cannot do
+the sums. zpkt daw has no edit for a tempo, a compressor or a knob's new value. Those are refused by name.
+
+No model comes with zpkt. It is a GGUF file for llama.cpp (`brew install llama.cpp`). Three settings in `rig.toml` name
+it: `edit_model`, `edit_model_prompt` and `edit_model_runner`. A `llama-server` can hold it open instead: name that one
+in `edit_model_url`. There are two forms to train a model on:
+
+- **The song spec's (`say.py`).** The commands are edits to the song spec of `zpkt.engine`. `edit_model_prompt` is the
+  sentence that the model was trained with. It has levels, pans, the first two sends, a new EQ and fades.
+- **zpkt daw's own (`say_daw.py`).** It is used when `edit_model_prompt` is empty. It adds muting, and cutting, moving
+  and copying bars. The model can also say that a sentence is unclear, or asks for something there is no edit for.
+
+`scripts/score_plain_edits.py` tries the model on the sentences of `tests/daw/data/plain_asks.json`. It counts right
+answers, refusals and wrong edits. `scripts/time_plain_edits.py` times a sentence from Enter to the sound.
+
+### Shadow mode (`shadow.py`)
+
+    zpkt daw set song_HW003_drums "Hats.volume=-9dB" --prompt "drop the hats 3 dB"
+
+In shadow mode every edit of an agent goes to the small edit model too. The agent's own edit is made as always. The
+model reads the `--prompt`, and its edit is shown under the answer as an option. **An option is never applied by itself.**
+
+    song_HW003_drums: 1 edit(s)
+      Hats.volume=-9dB
+    the edit model's options (not applied):
+      1. "drop the hats 3 dB"
+         Hats.volume=-9dB
+         the same as yours
+
+- **It is off by default**, because no model comes with zpkt. `edit_model_shadow = true` in `rig.toml` turns it on.
+- **What needs a prompt:** `set` with an edit, and `render` with `--variant` or `--vary`. In the app it is an agent's
+  `daw_edit`, and `daw_render` with `edits`: there it is `prompts`. Without one the edit is refused, and the refusal shows
+  how to add it. A command that only looks needs none, and nor does a render of the song as it is.
+- **Several things at once** take a `--prompt` each. The model does one edit at a time best.
+- **The daw does not wait for the model.** The two work at the same time. The options get 4 more seconds once the daw is
+  done. Without a model the edit is made all the same, and the output says that there are no options.
+- **With `--json`** the options are in the answer, as `edit_model`. So they are in the app's reply.
+- **Each call is written down** in `<data_dir>/daw/shadow.jsonl`, on this machine only: the prompts, the project as it
+  was, the model's answers and what the agent did. It can show how good the model is on real work.
+
+A script that times the daw alone sets `ZPKT_EDIT_MODEL_SHADOW=false`.
+
 ### Back into a Live set (`liveset.py`)
 
 `zpkt daw export-set PROJECT OUT.als` writes the project back into a Live set, so that what was built here can be
@@ -1128,6 +1180,8 @@ measured; a whole song is not, and other rates are not measured at all.
 | `tidy` | what a project's folder may keep: the cache's budget, old trip folders, old references |
 | `places` | where a project's cache and trip files live: its own folder, or the rig's fast disk |
 | `edits` | edits to a project and the variants of a render |
+| `say`, `say_daw`, `words` | an edit in plain words, read by a small model and by plain code |
+| `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |
