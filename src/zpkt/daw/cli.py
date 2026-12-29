@@ -310,12 +310,19 @@ def _set(args: argparse.Namespace) -> int:
 
 def _say(args: argparse.Namespace) -> int:
     """An edit in plain words: understood by a small model, printed as edit lines, and rendered as a variant."""
-    from zpkt.daw import say
+    from zpkt.daw import say, say_several
 
     rig, project, began = config.rig(), _current(args.project), time.perf_counter()
     model = say.the_rigs(rig, args.model or "", args.device)
     first = rig.edit_model_prompt if args.model else say.form(rig, model)
-    made = say.understood(project, " ".join(args.words), model, first)
+    if first == say_several.FIRST:  # what was not understood is said, and the rest is made
+        got = say_several.understood(project, " ".join(args.words), model)
+        for one in got.refused:
+            print(f"left out: {say_several.as_said(one.edit)}. {one.why}")
+        print("".join(f"open: {part}\n" for part in got.open), end="")
+        made = got.lines or say_several.or_nothing(got)
+    else:
+        made = say.understood(project, " ".join(args.words), model, first)
     print(f"understood in {time.perf_counter() - began:.2f} s:" + "".join(f"\n  {line}" for line in made), flush=True)
     code = 0
     if not args.lines:
