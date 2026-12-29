@@ -63,6 +63,8 @@ def schema(said: Said, most: int = 3) -> dict[str, Any]:
         if "return" in fields.split() and not said.returns:
             continue
         forms = [fields.replace("by|to", one) for one in ("by", "to")] if "|" in fields else [fields]
+        if "from? " in fields:  # llama.cpp lets what may be left out come last only, and "from" stands before "to"
+            forms = [fields.replace("from?", one).replace("  ", " ") for one in ("from", "")]
         for form in forms:
             names = [field.rstrip("?") for field in form.split()]
             variants.append(

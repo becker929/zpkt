@@ -1,5 +1,5 @@
 #!/bin/bash
-# at most 15 minutes
+# at most 30 minutes
 # The end of the night's training. All runs are judged again by the same code from their kept answers to the 200 choosing
 # messages. The best one by the rule in night/choose.py, and Gemini's version beside it, then take the hidden test of 100
 # invented messages. That happens once: a second start of this script refuses. It prints counts and message numbers only.
@@ -9,7 +9,17 @@ N="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(dirname "$N")"; MAIN="$(cd "$N" && d
 export PATH="$PATH:/opt/homebrew/bin" PYTHONPATH="$ROOT/src:$ROOT"
 K=/tmp/zpkt-night-answers; DONE="$MAIN/models/night-hidden-test-was-used"
 [ -z "${ONLY_JUDGE:-}" ] && [ -e "$DONE" ] && { echo "the hidden test was used before: $(cat "$DONE")"; exit 3; }
-umask 077; PLAIN="$(mktemp /tmp/zpkt-night-set.XXXXXX)"
+umask 077
+if [ -z "${ONLY_JUDGE:-}" ]; then
+  # Our own form for the long answers kept a model from writing where a fade starts (fixed at 1:35 AM). So the three models
+  # with long answers are asked the 200 once more. Their first answers stay beside the new ones.
+  for NAME in v1 night-1 night-3-more; do
+    MODEL="$MAIN/models/$NAME.gguf"; [ "$NAME" = v1 ] && MODEL="$MAIN/models/lfm3-zpkt-steps-v1-q4_k_m.gguf"
+    [ -f "$K/$NAME-first.json" ] || cp "$K/$NAME-choose.json" "$K/$NAME-first.json"
+    bash "$N/score.sh" choose "$NAME" "$MODEL" | grep -E "^####|^all |^seconds"
+  done
+fi
+PLAIN="$(mktemp /tmp/zpkt-night-set.XXXXXX)"
 trap 'rm -f "$PLAIN"' EXIT
 trap 'exit 1' TERM INT
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -pass "file:/tmp/zpkt-night-keys/choose" -in "$N/choose.bin" -out "$PLAIN" || exit 1
