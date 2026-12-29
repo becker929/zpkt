@@ -7,13 +7,13 @@ use std::time::Instant;
 use serde_json::Value;
 use zpkt_base::rig::Rig;
 use zpkt_project::args::Args;
-use zpkt_project::commands::current;
+use zpkt_project::commands::current_as;
 
 use crate::no::No;
 use crate::say::Ask;
 use crate::shadow::{Line, joined};
 use crate::web::Server;
-use crate::{model, pages, py, say, say_several, web};
+use crate::{model, pages, py, rounds, say, say_several, web};
 
 /// The port that the pages have always been at.
 pub const PORT: u16 = 8985;
@@ -47,7 +47,7 @@ pub fn say(rig: &Rig, args: &Args, render: impl FnOnce(&[String]) -> i32) -> i32
 
 fn said(rig: &Rig, args: &Args, render: impl FnOnce(&[String]) -> i32) -> Result<i32, No> {
     let key = args.text("project").unwrap_or_default();
-    let project = current(rig, key).map_err(|why| No::Project(why.0))?;
+    let project = current_as(rig, key, &|line| println!("{line}")).map_err(|why| No::Project(why.0))?;
     let (began, words) = (Instant::now(), args.texts("words").join(" "));
     let own = args.text("model").unwrap_or_default();
     let asks = model::the_rigs(rig, own, args.text("device").unwrap_or_default(), 60.0)?;
@@ -88,8 +88,13 @@ fn said(rig: &Rig, args: &Args, render: impl FnOnce(&[String]) -> i32) -> Result
 /// Serve the pages of zpkt daw at a port of this machine, for good. `more`: pages of other crates. `app`: where zpkt's app
 /// listens, for everything that has no page here.
 pub fn serve(port: u16, app: Option<SocketAddr>, more: Vec<(&'static str, web::Mount)>) -> Result<(), No> {
-    let mounts = pages::mounts().into_iter().chain(more).collect();
     let door = web::open(port)?;
     println!("zpkt daw's pages: http://127.0.0.1:{port}/daw/examples");
-    Ok(Server::new(mounts, app).serve(&door)?)
+    Ok(Server::new(mounts(app, more), app).serve(&door)?)
+}
+
+/// Every page there is here. The app has its own page of rounds, which can also ask Live.
+pub fn mounts(app: Option<SocketAddr>, more: Vec<(&'static str, web::Mount)>) -> Vec<(&'static str, web::Mount)> {
+    let rounds = if app.is_none() { rounds::mounts() } else { vec![] };
+    pages::mounts().into_iter().chain(rounds).chain(more).collect()
 }
