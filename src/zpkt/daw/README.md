@@ -339,7 +339,8 @@ line each (`Fills 4.volume=-6dB`, `Kick bus/desk Sat.on=false`). `zpkt daw set` 
 (importing the set again makes the kept edits again; `--clear` drops them).
 
 The arrangement is edited the same way (`edits.arrange`), with beats counted from the song's start: `Hats: cut 16
-32`, `Hats: move 16 32 to 48`, `Hats: copy 16 32 to 48`, `Hats: audio 32 /path/hit.wav gain=-3dB`, `Bass: notes 32
+32`, `Hats: move 16 32 to 48`, `Hats: copy 16 32 to 48` (`... to 48 until 128`: again and
+again; `... on Hats 2`: onto another track), `Hats: audio 32 /path/hit.wav gain=-3dB`, `Bass: notes 32
 36 36@0+0.5 43@1+0.25v90`; `Hats: clips` lists what a track holds. A clip that a cut goes through is shortened or
 split (`edits.part`: an audio clip starts further into its file or its loop, a MIDI clip keeps the notes it played
 there) and gets Live's default edge. The renderer plays the edited clips itself; a track whose clips Live has to play
@@ -550,6 +551,9 @@ What to know:
 - `zpkt daw chat SONG` begins a new conversation. One message on the line goes on from the last one, for 6 hours.
 - "Down 2 dB" is 2 dB from now, whatever was said before.
 - A project doesn't know its sections. Say once which bars they have ("the drop is bars 33 to 64"), then use the name.
+  It holds for this song from then on, also in a new conversation, until you say other bars.
+- "Repeat the kick of bars 69 to 76 through the whole song" and "loop bars 17 to 24 of everything until bar 96" work
+  (`chat_arrange.py`). So does "let Kick 2 play what Kick plays", for two tracks of the same kind.
 - An EQ can be for some bars, as in "cut the mud on the bass in bars 33 to 48". Tempo and the knobs of plug-ins can't be changed here yet.
 - An EQ and a copied clip are taken back by `undo`, and not by words.
 - `daw_chat_program` names another `zpkt` that makes the edits and the sound. Without it that is the program in Rust, if you have built it.
@@ -1617,6 +1621,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `chat`, `chat_cli` | a message in plain words is made and heard, old and new; the conversation on the command line |
 | `chat_words`, `chat_checks` | what its model reads and writes; where an edit doesn't fit the message |
 | `chat_kinds` | more kinds of edits in the chat, each in a module of its own, and which of them a message needs |
+| `chat_arrange` | a part of the song over many bars at once, or on another track |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |
 | `offline` | which messages a small model on this machine takes when there is no internet, and that model's server |
 | `openrouter` | the only way out to the models: what a request holds, and who is asked when a host fails |

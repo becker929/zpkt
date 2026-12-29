@@ -33,11 +33,23 @@ SPAN = re.compile(r"\b(\d+)\s*(?:-|\u2013|to|through|until)\s*(\d+)\b")
 
 
 def song_of(state: Row, sections: dict[str, tuple[int, int]] | None = None) -> Song:
-    """The song as the checks take it, from `chat_words.state`."""
+    """The song as the checks take it, from `chat_words.state`. `sections`: else those that the person named (`Book`)."""
+    sections = sections or {name: (a, b) for name, (a, b) in (state.get("sections") or {}).items()}
     tracks = [t["name"] for t in state["tracks"] if t["kind"] not in ("return", "main")]
     main = [t["name"] for t in state["tracks"] if t["kind"] == "main"]
     returns = [t["name"] for t in state["tracks"] if t["kind"] == "return"]
     return Song([*tracks, *main], returns, state["bars"], sections or {})
+
+
+def without_names(song: Song, text: str, main: bool = True) -> str:
+    """The message with a # for each letter of a track's name, for a look at its other words: "Loop" may be a track.
+    `main`: also of the words for all of it, such as "the whole song"."""
+    message = Message(song, text)
+    bare = message.text
+    for a, b, found in message.hits:
+        if main or found != ["Main"]:
+            bare = bare[:a] + "#" * (b - a) + bare[b:]
+    return bare
 
 
 VAGUE = re.compile(  # what a person wants to hear, and not what to do
