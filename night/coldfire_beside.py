@@ -106,7 +106,7 @@ def stage(part: str) -> tuple[str, list[str], float]:
     """The best model found for a part, as lines for our program; its name; and how far off it was, in dB."""
     book = {}
     for found in [FOLDER / f"found-{part}.json", *FOLDER.glob(f"found-{part}.[0-9].json")]:
-        book |= json.loads(found.read_text())
+        book |= json.loads(found.read_text()) if found.exists() else {}
     name = min((n for n in book if ", up to" not in n), key=lambda n: book[n]["off"])
     p = [float(v) for v in book[name]["p"]]
     return name, lines_of(name, p, part), db(book[name]["off"])

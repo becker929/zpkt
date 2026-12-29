@@ -27,20 +27,24 @@ FAST = 4 * RATE
 FOLDER = Path(os.environ.get("COLDFIRE_HOME", "/tmp/zpkt-coldfire"))
 LATE = 96  # less half a sample, as the filters below answer half a sample early
 
-# The odd taps of a half-band filter: what a click through the plug-in gives when nothing in it is in use.
-TAPS = np.array(
-    [0.632664, -0.200484, 0.108259, -0.065219, 0.03924, -0.021667, 0.00921, -0.000326, -0.005846, 0.00987, -0.012172,
-     0.013107, -0.012992, 0.012113, -0.010723, 0.009045, -0.007264, 0.005525, -0.003939, 0.002567, -0.001462, 0.000598,
-     -0.000019, -0.00041, 0.000537, -0.000702, 0.000693, -0.000557, 0.000448, -0.000352, 0.00027, -0.000202, 0.000146,
-     -0.000103, 0.00007, -0.000045, 0.000028, -0.000016, 0.000008, -0.000004]
+# The step between 44.1 and 88.2 kHz: half of a filter with 112 taps that are the same from both ends, from its middle on.
+# A click through the plug-in with nothing in use goes through it twice. Only one such filter also lets nothing fold back.
+STEEP = np.array(
+    [0.43261839, 0.16567557, -0.07088495, -0.07776681, 0.02962205, 0.05204314, -0.01337289, -0.03869686, 0.00476824, 0.02993170,
+     0.00033553, -0.02342905, -0.00345164, 0.01828328, 0.00528640, -0.01408228, -0.00623485, 0.01061616, 0.00655167, -0.00776506,
+     -0.00641971, 0.00544975, 0.00597965, -0.00360875, -0.00534454, 0.00218620, 0.00460514, -0.00112726, -0.00383273, 0.00037775,
+     0.00308221, 0.00011689, -0.00239231, -0.00040925, 0.00178757, 0.00054804, -0.00128139, -0.00057862, 0.00087456, 0.00053638,
+     -0.00056561, -0.00045743, 0.00033692, 0.00035593, -0.00018769, -0.00026578, 0.00008049, 0.00016738, -0.00004201, -0.00012139,
+     -0.00000986, 0.00005228, 0.00001397, -0.00000959, 0.00000249, 0.00000055],
 )  # fmt: skip
-SIDE = np.r_[TAPS[::-1], TAPS]
+STEEP = np.r_[STEEP[::-1], STEEP]
 SHORT = signal.firwin(31, 0.5, window=("kaiser", 8.0))  # the second step: 88.2 to 176.4 kHz
 
 
 def up(x: np.ndarray) -> np.ndarray:
-    two = np.empty(2 * len(x))
-    two[0::2], two[1::2] = x, signal.fftconvolve(x, SIDE)[len(TAPS) : len(TAPS) + len(x)]
+    two = np.zeros(2 * len(x))
+    two[0::2] = 2 * x
+    two = signal.fftconvolve(two, STEEP)[56 : 56 + len(two)]
     four = np.zeros(4 * len(x))
     four[0::2] = 2 * two
     return np.asarray(signal.fftconvolve(four, SHORT)[15 : 15 + len(four)])
@@ -49,8 +53,7 @@ def up(x: np.ndarray) -> np.ndarray:
 def down(four: np.ndarray) -> np.ndarray:
     two = signal.fftconvolve(four, SHORT)[15 : 15 + len(four)][0::2]
     # Half a sample before x went in. The plug-in's is 95.5 samples after it: so take 96 off.
-    even, odd = two[0::2], two[1::2]
-    return np.asarray(0.5 * odd + 0.5 * signal.fftconvolve(even, SIDE)[len(TAPS) : len(TAPS) + len(even)])
+    return np.asarray(signal.fftconvolve(two, STEEP)[56 : 56 + len(two)][0::2])
 
 
 # ---- filters at the fast rate ---------------------------------------------------------------------------------------
@@ -362,6 +365,8 @@ def main() -> None:
     what, names = sys.argv[1], sys.argv[2:]
     if what == "quiet":
         return quiet()
+    if what == "staircase":
+        return staircase(names[0])
     if what == "spectra":
         return spectra(names)
     if what == "waves":
@@ -562,6 +567,46 @@ def wrap(p: np.ndarray, x: np.ndarray) -> np.ndarray:
     return np.asarray(p[0] * x - 2 * p[1] * np.round(p[0] * x / (2 * p[1])))
 
 
+def fit_9a(data: Data) -> None:
+    """Where a wrap jumps, a small step tells nothing. So try each speed, and take the size that goes with it best."""
+    rows: list[tuple[float, float, float, np.ndarray]] = []
+
+    def look(speeds: np.ndarray) -> None:
+        for speed in speeds:
+            turns = speed * data.fast
+            made = down(turns - np.round(turns))
+            a, b = made * data.weight, data.y * data.weight
+            size = float(a @ b / (a @ a))
+            rows.append((float(np.sqrt(((size * a - b) ** 2).sum() / len(data.where))), float(speed), size, made))
+
+    look(np.arange(32.10, 32.181, 0.002))
+    look(min(rows, key=lambda row: row[0])[1] + np.arange(-0.002, 0.0021, 0.0002))
+    off, speed, size, made = min(rows, key=lambda row: row[0])
+    p = [size * speed, size / 2, 0.0]
+    print(f"wrap: {data.told(size * made)} | {speed:.4f} times {size:.5f}; next to it {sorted(20 * np.log10(row[0]) for row in rows)[1:4]}", flush=True)
+    (FOLDER / f"found-{data.name}.json").write_text(json.dumps({"wrap, late": {"p": p, "off": off}}))
+
+
+def staircase(name: str) -> None:
+    """A slow way up through a part that makes steps: where each step begins, and how high it is."""
+    k, stage = int(name[:-1]), cf.B * (name[-1] == "B")
+    bench = cf.alone(k, stage)
+    bench.turn({cf.LEVEL + stage: 0.25, cf.POST + stage: 0.0})
+    for sign in (1.0, -1.0):
+        x = sign * np.linspace(0, 1.1, 3 * RATE)
+        y = bench.raw(np.r_[x, np.zeros(LATE)])[0][LATE:] * LOUDER
+        jumps = np.abs(y[4:] - y[:-4])
+        level = 4 * np.median(jumps) + 1e-5
+        found, i = [], 0
+        while i < len(jumps):
+            if jumps[i] > level and jumps[i] == jumps[i : i + 40].max():
+                found.append((x[i + 2], float(np.median(y[i + 10 : i + 50])) if i + 50 < len(y) else y[-1]))
+                i += 40
+            i += 1
+        print(f"{name} {sign:.0f}: {len(found)} steps: {' '.join(f'{a:.5f}/{b:.5f}' for a, b in found)}", flush=True)
+    bench.close()
+
+
 def crush(p: np.ndarray, x: np.ndarray) -> np.ndarray:
     """Steps that grow with the sound."""
     steps = np.round(np.log1p(np.minimum(np.abs(x), 1) / abs(p[0])) / abs(p[1]))
@@ -591,7 +636,7 @@ FITS: dict[str, Callable[[Data], None]] = {
     "7A.1": lambda data: force_ways(data, 0.004, "dry beside it"), "7A.2": lambda data: force_ways(data, 0.004, "slow"),
     "3A.3": lambda data: force_squared(data, 12.3, 0.05, 0.0005), "7A.3": lambda data: force_squared(data, 2.68, 0.2, 0.004),
     "3A": lambda data: force(data, 12.3, 0.05, [], 0.0005), "7A": lambda data: force(data, 2.68, 0.2, [], 0.004),
-    "9A": lambda data: every_way(data, "wrap", wrap, [14.18, 0.2205], []),
+    "9A": fit_9a,
 }  # fmt: skip
 
 if __name__ == "__main__":
