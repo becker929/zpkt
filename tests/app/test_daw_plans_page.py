@@ -73,7 +73,7 @@ def test_a_plan_is_changed_heard_and_kept_on_a_phone(app: Any, browser: Any, vie
     pg.locator("#step").fill("Turn the Ride down a little")
     pg.get_by_role("button", name="Done").click()
     pg.get_by_text("By how much?").wait_for()
-    pg.get_by_role("button", name="-2 dB?").click()
+    pg.get_by_role("button", name="2 dB quieter?").click()
     pg.get_by_text("Lower the Ride by 2 dB").wait_for()
     assert texts.all_inner_texts() == [
         "Lower the Hats by 2.5 dB in bars 33 to 64",

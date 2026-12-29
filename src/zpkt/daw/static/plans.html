@@ -62,7 +62,6 @@ async function run(work) {
 }
 
 // ---- the numbers of an edit, and what a tap adds to each
-const UNIT = { level: "dB", send: "dB", eq: "dB", fade: "dB", pan: "%" };
 function numbers(e) {
   const out = [], put = (field, value, by, unit, low, high) => out.push({ field, value, by, unit, low, high });
   if (["level", "send"].includes(e.do)) e.by !== undefined ? put("by", e.by, 0.5, "dB", -24, 24) : put("to", e.to, 0.5, "dB", -60, 6);
@@ -71,7 +70,8 @@ function numbers(e) {
   if (e.do === "fade") put("to", e.to, 1, "dB", -60, 6);
   return out;
 }
-const say = n => `${n.field === "by" && n.value > 0 ? "+" : ""}${+n.value.toFixed(2)} ${n.unit}`.trim();
+const WAY = { level: ["quieter", "louder"], send: ["less", "more"], eq: ["cut", "boost"] };
+const say = (e, n) => ["by", "db"].includes(n.field) && WAY[e.do] ? `${+Math.abs(n.value).toFixed(2)} dB ${WAY[e.do][+(n.value > 0)]}` : `${+n.value.toFixed(2)} ${n.unit}`.trim();
 function tapped(k, i, field, to) {  // the number changes at once, and the app says the step's words anew
   const s = S.steps[k], edits = s.edits.map((e, n) => n === i ? { ...e, [field]: to } : e), turn = ++S.turn;
   S.steps[k] = { ...s, edits }; draw(); sound();
@@ -88,7 +88,7 @@ function steppers(s, k, all) {
   s.edits.forEach((e, i) => {
     numbers(e).slice(0, all ? 9 : 1).forEach(n => {
       const move = way => { let v = +(n.value + way * n.by).toFixed(2); if (n.field === "by" && v === 0) v = way * n.by; return Math.max(n.low, Math.min(n.high, v)); };
-      out.push(stepper(`${n.field}, step ${k + 1}`, say(n), n.value > n.low && (() => tapped(k, i, n.field, move(-1))), n.value < n.high && (() => tapped(k, i, n.field, move(1)))));
+      out.push(stepper(`${n.field}, step ${k + 1}`, say(e, n), n.value > n.low && (() => tapped(k, i, n.field, move(-1))), n.value < n.high && (() => tapped(k, i, n.field, move(1)))));
     });
     if (!all || !e.bars) return;
     const [a, b] = e.bars, to = (x, y) => () => tapped(k, i, "bars", [x, y]);
@@ -122,7 +122,7 @@ const WHO = { agent: s => `Only the agent can do this: ${s.open}`, open: s => s.
 function face(s, k) {
   const b = button("", () => { S.open = k; S.fresh = false; draw(); }, { className: "face" });
   b.append(make("span", { className: "n", textContent: k + 1 }), make("span", {}, make("span", { className: "text", textContent: s.text }), ...(WHO[s.who] ? [make("span", { className: "who " + s.who, textContent: WHO[s.who](s) })] : [])), make("span", { className: "pen", textContent: "✎", ariaHidden: "true" }));
-  const guess = s.guess && button(`${s.guess.by > 0 ? "+" : ""}${s.guess.by} dB?`, () => run(async () => { S.steps[k] = { ...(await ask("/step", { edits: [s.guess] })).step, id: s.id }; sound(); }), { className: "guess" });
+  const guess = s.guess && button(`${say(s.guess, numbers(s.guess)[0])}?`, () => run(async () => { S.steps[k] = { ...(await ask("/step", { edits: [s.guess] })).step, id: s.id }; sound(); }), { className: "guess" });
   return make("li", { className: "step" + (s.off ? " off" : "") }, b, ...(guess ? [guess] : []), ...(s.off ? [] : steppers(s, k, false)));
 }
 function editor(s, k) {
@@ -158,6 +158,7 @@ function sound() {  // made again a moment after the last tap
   }, 250);
 }
 function listening() {
+  if (!S.plan) return;
   document.querySelectorAll("[data-v]").forEach(b => { b.setAttribute("aria-pressed", Hear.playing === b.dataset.v); b.hidden = b.dataset.v === "agent" && !S.plan.agent.length; });
   $("play").textContent = Hear.playing ? "■" : "▶"; $("play").ariaLabel = Hear.playing ? "Stop" : "Play";
 }
