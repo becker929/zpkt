@@ -131,6 +131,12 @@ pub enum Shape {
         most: f64,
     },
     Bend(Curve),
+    /// A curve that its sound follows at a pace that goes with its slope, like diodes beside a capacitor: what comes out is
+    /// the curve of what came out last and `pull` times what goes in.
+    Slow {
+        pull: f64,
+        next: Curve,
+    },
     /// A transformer's coil, whose current takes away from the sound. Its current goes by its flux, the sum of what is
     /// left: `small` times it, and `big` times its power `power`.
     Coil {
@@ -152,6 +158,11 @@ pub enum Bender {
         rate: f64,
         flux: Both,
     },
+    Slow {
+        pull: f64,
+        next: Curve,
+        last: Both,
+    },
 }
 
 impl Bender {
@@ -163,6 +174,7 @@ impl Bender {
                 let steps = (1..).map(f64::from).take_while(|n| step(n - 0.5) < most);
                 return Bender::Steps(steps.map(|n| [step(n - 0.5), step(n).min(most)]).collect());
             }
+            Shape::Slow { pull, ref next } => return Bender::Slow { pull, next: next.clone(), last: [0.0; 2] },
             _ => return Bender::Plain(shape.clone()),
         };
         // `flux + current(flux) / rate = sum`, solved for the flux.
@@ -184,7 +196,7 @@ impl Bender {
     pub fn run(&mut self, sound: &mut [Both]) {
         match self {
             Bender::Plain(shape) => match shape {
-                Shape::Straight | Shape::Coil { .. } | Shape::Steps { .. } => {}
+                Shape::Straight | Shape::Coil { .. } | Shape::Slow { .. } | Shape::Steps { .. } => {}
                 &mut Shape::Sine { size, speed } => each(sound, |x| size * sine(speed * x)),
                 &mut Shape::Turn { gain, center, slope } => {
                     each(sound, |x| gain * if x > -center { x } else { slope * (x + center) - center });
@@ -199,6 +211,14 @@ impl Bender {
                 let below = steps.partition_point(|step| step[0] <= x.abs());
                 if below == 0 { 0.0 } else { steps[below - 1][1].copysign(x) }
             }),
+            Bender::Slow { pull, next, last } => {
+                for sample in sound {
+                    for (x, last) in sample.iter_mut().zip(last.iter_mut()) {
+                        *last = next.at(*last + *pull * *x);
+                        *x = *last;
+                    }
+                }
+            }
             Bender::Coil { next, rate, flux } => {
                 let step = 1.0 / *rate;
                 for sample in sound {
@@ -216,6 +236,7 @@ impl Bender {
     pub fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
         match self {
             Bender::Coil { flux, .. } => flux.iter_mut(),
+            Bender::Slow { last, .. } => last.iter_mut(),
             Bender::Plain(_) | Bender::Steps(_) => Default::default(),
         }
     }
