@@ -573,8 +573,9 @@ class _Reader:
             return None
         if place and re.search(r"clip", name):
             begin, size = [*args, None, None][:2]
-            timed = name == "create_midi_clip" and isinstance(begin, int | float) and isinstance(size, int | float)
-            bars = by_agent.around(float(begin), float(begin + size)) if timed else None
+            bars = None
+            if name == "create_midi_clip" and isinstance(begin, int | float) and isinstance(size, int | float):
+                bars = by_agent.around(begin, begin + size)
             return {"tracks": place["tracks"], "of": "clips"} | ({"bars": bars} if bars else {})
         words = [arg for arg in args if isinstance(arg, str)]
         if re.search(r"item|browser", name) and words:
