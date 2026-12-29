@@ -1,16 +1,26 @@
-"""The DAW adapter: the progress page of zpkt.daw, under /daw.
+"""The DAW adapter: the pages of zpkt.daw, under /daw.
 
     /daw/              the page: what is running, done and failed (and why), the latest lines, coverage, verdicts
     /daw/state.json    the same, as data (strict JSON: a level of -inf dB, digital silence, is null there)
 
-It only reads the files zpkt.daw writes (zpkt.daw.runs, the validation ledger, the trust file), so it shows a run
-from any process and sends no Command.
+These only read the files zpkt.daw writes (zpkt.daw.runs, the validation ledger, the trust file), so they show a run
+from any process and send no Command.
+
+    /daw/examples             the page where a person approves examples for the edit model (zpkt.daw.examples)
+    /daw/examples/next.json   the one that teaches the most, and how far this is; ?skip=ID,ID: not one of these
+    /daw/examples/read        POST {id, words}: what it could mean with other words
+    /daw/examples/answer      POST {id, answer: "approved" or "rejected", edits, words}
+    /daw/examples/undo        POST: the last answer is taken back
+
+An example has a person's own words in it, so nobody else's request gets one. An answer has to come from the page itself:
+no token will do, so no agent can approve what a model learns.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import threading
 from importlib import resources
 from typing import Any
 
@@ -153,6 +163,56 @@ class DawMount:
         return MountReply(404, b"not found", "text/plain")
 
 
+def _json(value: Any, code: int = 200) -> MountReply:
+    return MountReply(code, json.dumps(value, ensure_ascii=False).encode())
+
+
+class ExamplesMount:
+    def handle(self, request: Request) -> MountReply:
+        from zpkt.daw import examples
+        from zpkt.daw.model import ProjectError
+
+        door, rest = request.connection, request.rest.rstrip("/")
+        if request.method in ("GET", "HEAD"):
+            if rest == "":
+                page = resources.files("zpkt.daw").joinpath("static/examples.html").read_bytes()
+                return MountReply(200, page, "text/html; charset=utf-8")
+            if rest != "/next.json":
+                return MountReply(404, b"not found", "text/plain")
+            if not door.yours():
+                return _json({"error": "Open the page of examples in the app, or reload it"}, 401)
+            threading.Thread(target=examples.ask_the_model, name="daw-examples", daemon=True).start()
+            return _json(self._next(request.query.get("skip", "").split(",")))
+        if request.method != "POST" or rest not in ("/read", "/answer", "/undo"):
+            return MountReply(404, b"not found", "text/plain")
+        if not door.person():
+            return _json({"error": "Only a tap on this page counts here. Reload it and try again"}, 401)
+        try:
+            asked = json.loads(request.read_body(20_000) or b"{}")
+            if rest == "/undo":
+                back = examples.undo()
+                item = next((i for i in examples.queue() if i["id"] == back), None)
+                return _json({**self._next([]), **({"example": examples.shown(item)} if item else {}), "undone": back})
+            ident, text = str(asked["id"]), asked.get("words")
+            text = None if text is None else str(text)[:500]
+            if rest == "/read":
+                found = next((i for i in examples.queue() if i["id"] == ident), None)
+                return _json({"example": examples.shown(found, text)} if found else {"error": "It is answered"})
+            examples.decide(ident, str(asked["answer"]), asked.get("edits"), text)
+            return _json(self._next([str(x) for x in asked.get("skip") or []]))
+        except ProjectError as why:
+            return _json({"error": str(why)}, 409)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return _json({"error": "This is no answer to an example"}, 400)
+
+    def _next(self, skip: list[str]) -> dict[str, Any]:
+        from zpkt.daw import examples
+
+        waiting = examples.queue()
+        item = next((i for i in waiting if i["id"] not in skip), waiting[0] if waiting else None)
+        return {"example": examples.shown(item) if item else None, "waiting": len(waiting), "far": examples.progress()}
+
+
 class DawAdapter:
     name = "daw"
 
@@ -161,8 +221,10 @@ class DawAdapter:
 
     def start(self) -> None:
         self.context.desk.mounts.add(PREFIX, DawMount())
+        self.context.desk.mounts.add(f"{PREFIX}/examples", ExamplesMount())
 
     def stop(self) -> None:
+        self.context.desk.mounts.remove(f"{PREFIX}/examples")
         self.context.desk.mounts.remove(PREFIX)
 
 
