@@ -20,9 +20,23 @@ def test_every_invented_plan_can_be_shown() -> None:
     for plan in plans._plans():
         shown = plans.shown(plan)
         assert [s["text"] for s in shown["steps"]] == plan["steps"]
-        assert all(s["who"] == "model" and s["edits"] for s in shown["agent"])
+        assert all(s["edits"] for s in shown["agent"])
     who = {s["who"] for plan in plans._plans() for s in plans.shown(plan)["steps"]}
     assert who == {"model", "agent", "open"}  # one of each is in there to be tried
+
+
+def test_what_an_agent_did_is_a_step_though_no_small_model_can_make_it() -> None:
+    plan = next(p for p in plans._plans() if any(e["do"] == "notes" for e in p.get("agent") or []))
+    steps = plans.shown(plan)["agent"]
+    assert [(s["text"], s["who"], s["open"]) for s in steps] == [
+        ("Mute the Kick in bars 29 to 32", "model", None),
+        ("A new track, Riser", "agent", "a new track"),
+        ("New notes on Riser in bars 25 to 32", "agent", "other notes"),
+    ]
+    plans.decide(plan["id"], "keep", steps)
+    assert plans.taught() == {"plans": 1, "steps": 1, "not_these": 1}  # the notes teach a planner, not the small model
+    gone = plans.step(edits=[{"do": "remove", "track": "Pad"}])
+    assert gone["who"] == "nobody" and gone["text"] == "The track Pad deleted"
 
 
 def test_a_step_says_who_can_make_it() -> None:

@@ -45,8 +45,8 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
+from zpkt.daw import by_agent, examples, memory, orders, say, sheet
 from zpkt.daw import edits as daw_edits
-from zpkt.daw import examples, memory, orders, say, sheet
 from zpkt.daw.model import ProjectError
 
 DATA = Path(__file__).parent / "data/planner_asks.json"
@@ -75,6 +75,9 @@ Fade the Pad out in bars 25 to 32
 Cut 3 dB at 300 Hz on the Vocal
 Boost 2 dB at 9000 Hz with a high shelf on the Vocal
 High-pass the Pad at 150 Hz
+Add a riser in bars 29 to 32
+Write other notes for the Bass in bars 33 to 64
+The last two forms are for new parts, other notes and effects: say in a few words what it should be.
 Use only tracks and bars of this song. Small changes: 1 to 4 dB is much. Write bars only if it is not for the whole song.
 If they ask for no change of the sound, answer: nothing"""
 WHOLE = f"""You edit a song for a person who makes music. They say what is wrong or what they want, often vaguely.
@@ -86,6 +89,7 @@ Answer with the edits that would do it as JSON, one object a line, the most impo
 {{"do":"send","track":"Clap","return":"Reverb","by":3,"unit":"db","bars":[33,64]}}
 {{"do":"eq","track":"Vocal","band":"bell","hz":300,"db":-3}}   band: bell, ls (low shelf), hs (high shelf)
 {{"do":"eq","track":"Pad","band":"hp","hz":150}}   hp and lp have no db
+{{"do":"agent","part":"add a riser in bars 29 to 32"}}   for new parts, other notes and effects, in a few words
 Use only tracks and bars of this song. Small changes: 1 to 4 dB is much. Leave "bars" out if it is for the whole song.
 If they ask for no change of the sound, answer: nothing"""
 
@@ -162,6 +166,8 @@ def translated(step: str, song: Row, model: Any, first: str) -> Row:
         made = say.understood(orders.song_of(song), step, model, first)
         return {"text": step, "lines": made}
     except (say.Unclear, say.CannotYet, ProjectError) as why:
+        if any(orders.for_an_agent(piece) for piece in orders.taken(orders.song_of(song), step, all_of_it=True)):
+            return {"text": step, "lines": []}  # a right step, which an agent makes
         return {"text": step, "why": str(why)}
 
 
@@ -169,6 +175,8 @@ def direct(line: str, song: Row) -> Row:
     """A line of JSON as an edit, held against the song."""
     try:
         edit = orders.checked(json.loads(line), song)
+        if by_agent.who(edit) == "agent":
+            return {"text": orders.sentence(edit), "lines": []}
         made = orders.lines(orders.song_of(song), [edit])
         if not made:
             raise ProjectError("this song can't take it")

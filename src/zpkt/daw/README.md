@@ -480,7 +480,8 @@ invented, and nothing learns from the answers.** They have the log's form, in a 
 
 - **A step** is one plain sentence. A tap on − or + changes its number, and the sentence follows. Tap the step to say it in
   other words, to change its bars, to move it or to remove it.
-- **Who can make it** is on the step where it isn't the small model. Only an agent can write a new part. A step without an
+- **Who can make it** is on the step where it isn't the small model. Only an agent can write notes, make a track, add a
+  device, turn a knob or draw a move (`by_agent.py`). These are right steps all the same. A step without an
   amount asks for one, and offers 2 dB.
 - **Listen** plays a few bars before and with the plan, and with what the agent did. They loop together and are equally loud,
   because the louder one always seems better. An invented song has a simple stand-in sound, made in the browser
@@ -572,7 +573,7 @@ that were made in Live: faders, pans, mutes and the tempo. The code is never run
 5. Nothing is read, so it takes your own words.
 
 In each group, wording unlike what you approved comes first. The page says why it shows each one. Messages that ask for a
-new part, other notes or an effect are **set aside**, since zpkt daw has no edit for them. The page counts them, and has
+new part, other notes or an effect are **set aside**, since only an agent can make these. The page counts them, and has
 a button to go through them. `examples.shape()` prints counts about all of this, and nothing that anybody wrote.
 
 **What is held out.** One session in five is only for testing, and so are the locked songs (`locked.py`). Its examples come up at random, one in five, because the
@@ -1381,6 +1382,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `examples` | orders from the logs that a person approves as training data, the most useful first |
 | `orders` | a message taken apart into every edit that it asks for, each complete in itself |
 | `from_live` | what an agent did in Live, read as edits of zpkt daw |
+| `by_agent` | the edits that an agent can make and the small edit model cannot, and who can make which |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |

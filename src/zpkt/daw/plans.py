@@ -10,8 +10,8 @@ The person never judges words against edits here. They see the steps, change a n
 words. They hear the song without the plan and with it, equally loud. Then they keep it, or neither. Nobody marks each step:
 what they changed says which were wrong.
 
-Each step says who can make it: the small model, only the agent (a new part, other notes), or nobody yet knows, because it
-lacks a number or a place.
+Each step says who can make it: the small model, only the agent (a new part, other notes, a device's knob), or nobody yet.
+One that lacks a number or a place says so. Every edit that zpkt daw has is a right step, whoever makes it.
 
 **This is a page to try, with invented messages** (zpkt.daw.plans_tryout). The answers have the form of the log of plans
 (zpkt.daw.planlog), in a book of their own, `tryout.jsonl`. Nothing learns from them. No real message is shown here, and
@@ -25,7 +25,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import orders, planlog, plans_tryout, say
+from zpkt.daw import by_agent, orders, planlog, plans_tryout, say
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.orders import Edit, Row
 
@@ -49,7 +49,8 @@ def _song() -> Project:
 def step(text: str = "", edits: Any = None, off: bool = False) -> Row:
     """A step as the page has it: {"text", "edits", "who", "open"}. With `edits`, the words are made from them.
 
-    who     "model": the small edit model can make it. "agent": only the agent can. "open": something is missing
+    who     "model": the small edit model can make it. "agent": only the agent can. "nobody": zpkt daw has no edit for it yet.
+            "open": something is missing
     open    what is missing, or what the agent has to make
     guess   an edit to begin with, where only the amount is missing"""
     project = _song()
@@ -62,7 +63,7 @@ def step(text: str = "", edits: Any = None, off: bool = False) -> Row:
         raise ProjectError("a step needs a few words")
     out: Row = {"text": text, "edits": edits or [], "who": "model", "open": None} | ({"off": True} if off else {})
     if edits:
-        return out
+        return out | _able(edits)
     pieces = orders.taken(project, text, all_of_it=True)
     left = [row for row in pieces if not row["edits"]]
     if pieces and not left:
@@ -82,6 +83,15 @@ def step(text: str = "", edits: Any = None, off: bool = False) -> Row:
     if why == orders.HOW_MUCH and len(set(names)) == 1:
         guess = {"guess": {"do": "level", "track": names[0], "by": -GUESS_DB if QUIETER.search(text) else GUESS_DB}}
     return {**out, "who": "open", "open": why, **guess}
+
+
+def _able(edits: Sequence[Edit]) -> Row:
+    """Who can make these edits, by the hardest of them."""
+    able = {by_agent.who(edit): edit for edit in edits}
+    hard = able.get("nobody") or able.get("agent")
+    if not hard:
+        return {"who": "model", "open": None}
+    return {"who": by_agent.who(hard), "open": by_agent.IS.get(hard["do"]) or hard.get("wants") or orders.plain(hard)}
 
 
 def _by_the_model(project: Project, text: str) -> list[Edit]:
@@ -122,8 +132,11 @@ def queue() -> list[Row]:
 
 
 def _first(plan: Row, ident: str = "plan") -> list[Row]:
-    texts = plan["steps"] if ident == "plan" else [orders.sentence(edit) for edit in plan.get("agent") or []]
-    return [{**step(text), "id": f"{ident[0]}{n}"} for n, text in enumerate(texts, 1)]
+    if ident == "plan":
+        steps = [step(text) for text in plan["steps"]]
+    else:
+        steps = [step(edits=[edit]) for edit in plan.get("agent") or []]
+    return [{**row, "id": f"{ident[0]}{n}"} for n, row in enumerate(steps, 1)]
 
 
 def shown(plan: Row, back: Row | None = None) -> Row:
@@ -138,7 +151,10 @@ def shown(plan: Row, back: Row | None = None) -> Row:
 
 
 def _who(row: Row) -> Row:
-    return {**step(row["text"], off=bool(row.get("off"))), **({"edits": row["edits"]} if row["edits"] else {})}
+    return {
+        **step(row["text"], off=bool(row.get("off"))),
+        **({"edits": row["edits"], **_able(row["edits"])} if row["edits"] else {}),
+    }
 
 
 def state(skip: Sequence[str] = (), back: Row | None = None) -> Row:
