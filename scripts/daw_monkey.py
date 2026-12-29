@@ -425,6 +425,9 @@ def main() -> int:
             print("ended by hand")
     counted = ", ".join(f"{count} {what}" for what, count in seen.most_common())
     print(f"seeds from {args.seed}: {states} states, {failed} failed; {counted}")
+    if states and set(seen) <= {"refused", "times corrected", "times at fault", "times no fault"}:
+        print("nothing was compared: Python and Rust refused each of these, or the song itself (`zpkt daw plan`)")
+        return 1
     return 1 if failed else 0
 
 
