@@ -64,28 +64,33 @@ def sos1(b: list[float], a: list[float]) -> np.ndarray:
     return np.r_[z, p][None, :]
 
 
+def kept(freq: float) -> float:
+    """What to ask the bilinear transform for, so that a frequency stays where it is."""
+    return float(FAST / np.pi * np.tan(np.pi * min(freq, 0.49 * FAST) / FAST))
+
+
 def shelf(low: float, high: float, freq: float) -> np.ndarray:
     """First order: a gain of `low` far below, `high` far above; `freq` lies in the middle of the two on a log scale."""
     ratio = np.sqrt(abs(high / low))
-    pole, zero = freq * ratio, freq / ratio  # H = high (s + zero) / (s + pole), and H(0) = high zero / pole = low
+    pole, zero = kept(freq * ratio), kept(freq / ratio)  # H = high (s + zero) / (s + pole), and H(0) = high zero / pole = low
     return sos1([high, high * zero], [1.0, pole])
 
 
 def low1(freq: float) -> np.ndarray:
-    return sos1([0.0, freq], [1.0, freq])
+    return sos1([0.0, kept(freq)], [1.0, kept(freq)])
 
 
 def cut1(freq: float) -> np.ndarray:
-    return sos1([1.0, 0.0], [1.0, freq])
+    return sos1([1.0, 0.0], [1.0, kept(freq)])
 
 
 def low2(freq: float, q: float = 2**-0.5) -> np.ndarray:
-    warped = FAST / np.pi * np.tan(np.pi * min(freq, 0.49 * FAST) / FAST)
+    warped = kept(freq)
     return sos1([0.0, 0.0, warped**2], [1.0, warped / q, warped**2])
 
 
 def cut2(freq: float, q: float = 2**-0.5) -> np.ndarray:
-    return sos1([1.0, 0.0, 0.0], [1.0, freq / q, freq**2])
+    return sos1([1.0, 0.0, 0.0], [1.0, kept(freq) / q, kept(freq) ** 2])
 
 
 def through(x: np.ndarray, *filters: np.ndarray) -> np.ndarray:
