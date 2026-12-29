@@ -1,0 +1,20 @@
+[package]
+name = "zpkt-render"
+description = "A song made from its project: the jobs, the cache, and what of the sound is plain arithmetic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc = "0.2"
+plist = { version = "1", default-features = false }
+realfft = "3"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+zpkt-base = { path = "../zpkt-base" }
+zpkt-dsp = { path = "../zpkt-dsp" }
+zpkt-soxr = { path = "../zpkt-soxr" }
+
+[lints]
+workspace = true

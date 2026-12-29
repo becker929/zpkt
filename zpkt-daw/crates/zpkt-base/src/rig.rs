@@ -37,6 +37,7 @@ pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rig {
+    pub live_app: String,
     pub sets_dir: PathBuf,
     pub projects_dir: Option<PathBuf>,
     pub data_dir: PathBuf,
@@ -90,6 +91,7 @@ impl Rig {
             ask_dir = old; // not set anywhere: an old folder that exists still wins
         }
         Ok(Rig {
+            live_app: value("live_app"),
             sets_dir: path("sets_dir"),
             projects_dir: maybe("projects_dir"),
             data_dir: path("data_dir"),
