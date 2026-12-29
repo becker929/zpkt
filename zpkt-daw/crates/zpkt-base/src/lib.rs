@@ -3,6 +3,7 @@
 //! A project, a track, a device and a job are plain JSON values here, as they are plain dicts in Python: a key that
 //! one crate does not know stays where it is, and a fingerprint is the one that Python makes (`json`).
 
+pub mod audio;
 pub mod json;
 pub mod project;
 pub mod rig;
