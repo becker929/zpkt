@@ -1,0 +1,29 @@
+//! Opens a project's plug-ins and runs them.
+//!
+//! `vst2` and `vst3` are the two kinds of plug-in, `plugin` is one of either with its saved settings, and `hosted` a
+//! chain of devices. `crew` has a process for each chain of a render.
+
+mod com;
+pub mod crew;
+pub mod hosted;
+mod line;
+pub mod model;
+pub mod plugin;
+pub mod steps;
+pub mod system;
+pub mod vst2;
+pub mod vst3;
+
+pub use line::use_program;
+
+/// A process that was started for plug-ins (`line::start`): `how` is what the program was called with. It answers once
+/// nobody needs it any more.
+pub fn serve(how: &str, racks: hosted::Racks) -> zpkt_base::Result<()> {
+    match how {
+        "--chain" => crew::serve(&mut line::Line::of_this_process()?, racks),
+        _ => return Err("this program is started by zpkt itself, with --seat or --chain".into()),
+    }
+    // Some plug-ins crash while a process that held them is taken down.
+    // SAFETY: nothing is left to do.
+    unsafe { libc::_exit(0) }
+}
