@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Which plan would you want to hear?</title>
+<style>
+  :root { color-scheme: dark; --bg:#101214; --card:#191c20; --line:#2a2f36; --ink:#e6e8eb; --dim:#a0a8b3; --ok:#58c08a; --bad:#ec7a71; --live:#6ea8e8; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 -apple-system, system-ui, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:10px 14px 110px; }
+  header { display:flex; align-items:center; min-height:48px; } #left { flex:1; color:var(--dim); font-size:14px; }
+  button { font:inherit; color:var(--ink); min-height:48px; min-width:48px; border-radius:12px; border:1px solid var(--line); background:var(--card); padding:8px 14px; }
+  button:disabled { opacity:.4; } :focus-visible { outline:2px solid var(--live); outline-offset:2px; }
+  #ask { font-size:21px; line-height:1.3; margin:0 0 6px; padding:12px 14px; border-left:4px solid var(--live); background:var(--card); border-radius:4px 14px 14px 4px; overflow-wrap:anywhere; }
+  #how { color:var(--dim); font-size:14px; margin:10px 2px; }
+  #plans { display:grid; gap:10px; }
+  .plan { display:block; width:100%; text-align:left; border-radius:14px; border-width:2px; padding:10px 14px; } .plan[aria-pressed=true] { border-color:var(--ok); }
+  .plan span { display:block; padding:2px 0; overflow-wrap:anywhere; } .plan .mark { color:var(--dim); font-size:14px; } .plan[aria-pressed=true] .mark { color:var(--ok); font-weight:600; }
+  #said { color:var(--bad); min-height:20px; font-size:14px; margin:8px 2px; }
+  #do { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border-top:1px solid var(--line); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  #next { display:block; width:100%; max-width:560px; margin:0 auto; background:var(--ok); border-color:var(--ok); color:#08130d; font-weight:700; min-height:52px; }
+  #rest { padding:40px 6px; text-align:center; } #rest h2 { font-size:20px; margin:0 0 8px; } #rest p { color:var(--dim); margin:0 0 16px; }
+  [hidden] { display:none !important; }
+</style>
+<main>
+  <header><span id="left" aria-live="polite"></span><button type="button" id="undo">Undo</button></header>
+  <section id="one" hidden>
+    <h1 id="ask"></h1>
+    <p id="how"></p>
+    <div id="plans"></div>
+  </section>
+  <section id="rest" hidden></section>
+  <div id="said" role="status"></div>
+</main>
+<div id="do" hidden><button type="button" id="next"></button></div>
+<script>
+const $ = id => document.getElementById(id);
+const S = { row: null, good: new Set(), busy: false, on: 0 };
+const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+async function ask(path, body) {
+  const r = await fetch("/daw/sheet" + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok || b.error) throw new Error(b.error || "The app gave no answer. Try again.");
+  return b;
+}
+async function run(work) {
+  if (S.busy) return;
+  S.busy = true; $("said").textContent = "";
+  try { show(await work()); }
+  catch (e) { $("said").textContent = e.message === "Failed to fetch" || e.message === "Load failed" ? "The app can't be reached." : e.message; }
+  S.busy = false;
+}
+function draw() {
+  document.querySelectorAll(".plan").forEach((b, n) => { b.setAttribute("aria-pressed", S.good.has(n)); b.querySelector(".mark").textContent = S.good.has(n) ? "✓ Good" : "Plan " + (n + 1); });
+  $("next").textContent = S.good.size ? (S.good.size === 1 ? "This one is good" : `These ${S.good.size} are good`) : "None of these";
+}
+function show(got, on = false) {
+  S.row = got.row; S.good = new Set();
+  const rest = !got.row || (got.rest && !on), some = got.at_a_time;
+  $("one").hidden = $("do").hidden = rest; $("rest").hidden = !rest; $("undo").hidden = !got.done;
+  $("left").textContent = rest ? "" : `${got.done % some + 1} of ${Math.min(some, got.done % some + got.left)}`;
+  if (rest) {
+    const more = make("button", { type: "button", textContent: `${Math.min(some, got.left)} more`, onclick: () => show(got, true) });
+    $("rest").replaceChildren(make("h2", { textContent: got.done ? "Thank you, that's enough for a first answer" : "No sheet is up" }),
+      make("p", { textContent: got.done ? (got.left ? "More answers would make it surer." : "That was the last one.") : "It shows here once the test has run." }), ...(got.left && got.done ? [more] : []));
+    return;
+  }
+  $("ask").textContent = "“" + got.row.ask + "”";
+  $("how").textContent = got.question + " Tap every good plan. Nobody says whose it is.";
+  $("plans").replaceChildren(...got.row.options.map((steps, n) => make("button", { type: "button", className: "plan", onclick: () => { S.good.has(n) ? S.good.delete(n) : S.good.add(n); draw(); } },
+    make("span", { className: "mark" }), ...(steps.length ? steps : ["Change nothing"]).map(text => make("span", { textContent: text })))));
+  draw(); scrollTo(0, 0);
+}
+$("next").onclick = () => run(() => ask("/answer", { id: S.row.id, good: [...S.good] }));
+$("undo").onclick = () => run(() => ask("/undo", {}));
+run(() => ask("/next.json"));
+</script>
+</html>
