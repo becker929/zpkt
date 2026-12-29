@@ -28,6 +28,7 @@ import contextlib
 import fcntl
 import gc
 import hashlib
+import importlib
 import io
 import json
 import os
@@ -62,6 +63,7 @@ IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so lon
 _HOME = threading.Lock()
 _house: House | None = None  # the one of this process
 _say: Callable[[str], None] | None = None
+END_S = 20.0  # closing the plug-ins takes no longer
 PAUSE_S = 1.0  # so long after a render nothing else has been asked for: then it is proved
 
 
@@ -710,6 +712,7 @@ def serve(
     _later, _say = [], say
     after = ThreadPoolExecutor(1, thread_name_prefix="daw-later")
     say(f"keeping plug-ins open for zpkt daw render, {cores} cores; ctrl-C ends it")
+    threading.Thread(target=_load, name="daw-load", daemon=True).start()
     try:
         if idle_s is None:
             _again(command)
@@ -729,7 +732,7 @@ def serve(
                     line.settimeout(None)
                     asked = json.loads(said.readline() or "{}")
                     if asked.get("end") and (asked["end"] == "now" or idle_s is not None):
-                        line.sendall((json.dumps({"exit": 0}) + "\n").encode())
+                        line.sendall((json.dumps({"exit": 0, "pid": os.getpid()}) + "\n").encode())
                         break
                     if asked.get("code") != mine:
                         line.sendall((json.dumps({"other": mine}) + "\n").encode())
@@ -764,6 +767,14 @@ def serve(
         with contextlib.suppress(OSError):
             os.unlink(address)
         house.close()
+
+
+def _load() -> None:
+    """What only an edit needs of this process, loaded before there is one: a second or two on a Mac that has not used
+    it for a while."""
+    for name in ("scipy.signal", "soundfile", "zpkt.audio.audiolog", "zpkt.audio.brief"):
+        with contextlib.suppress(ImportError):
+            importlib.import_module(name)
 
 
 def _last() -> Path:
@@ -840,8 +851,19 @@ def ask(argv: Sequence[str]) -> int | None:
 
 
 def end() -> bool:
-    """End the one that runs, also where somebody has it in a terminal. Answers whether there was one."""
-    return _call({"end": "now"}, _address()) is not None
+    """End the one that runs, also where somebody has it in a terminal, and wait until it is gone. Answers whether there
+    was one."""
+    found = _call({"end": "now"}, _address())
+    until = time.monotonic() + END_S
+    while found and "pid" in found and time.monotonic() < until:
+        with contextlib.suppress(OSError):
+            os.waitpid(found["pid"], os.WNOHANG)  # this process may have started it
+        try:
+            os.kill(found["pid"], 0)
+        except OSError:
+            break
+        time.sleep(0.02)
+    return found is not None
 
 
 def start() -> None:

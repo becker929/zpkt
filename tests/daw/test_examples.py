@@ -105,6 +105,12 @@ def test_an_offer_that_covers_a_part_says_what_it_leaves_out(log: Callable[..., 
     assert examples.shape()["in part"] == examples.shape()["ask for more"] == 1
 
 
+@pytest.mark.parametrize(("asked", "do"), [("drop the hats", "mute"), ("delete the hats", "cut")])
+def test_a_mute_and_a_cut_are_taught_as_the_words_say(song: Project, asked: str, do: str) -> None:
+    found = orders.readings(song, words.read(song, f"{asked} in bars 17 to 24"))
+    assert {op["do"] for row in found for op in row["edits"]} & {"mute", "cut"} == {do}
+
+
 def test_the_agents_edit_is_offered_when_the_words_can_mean_it(log: Callable[..., None], song: Project) -> None:
     """Its line has the new level: 3 dB under the old one."""
     log("hats 3 dB", did="Hats.volume=-7.5dB", model="Hats.volume=-3dB", day=day(held_out=False))

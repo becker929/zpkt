@@ -297,6 +297,27 @@ def test_the_second_form_says_more_kinds_of_edit(song: Project, asked: str, edit
     assert alike(heard_as(song, got), heard_as(song, want)), got
 
 
+@pytest.mark.parametrize("answered", ["mute", "cut"])
+@pytest.mark.parametrize(
+    ("asked", "line"),
+    [
+        ("drop the hats in bars 17 to 24", "Hats.on@ 0:on 64:off 96:on"),  # a loose word
+        ("lose the hats for bars 17 to 24", "Hats.on@ 0:on 64:off 96:on"),
+        ("mute the hats in bars 17 to 24", "Hats.on@ 0:on 64:off 96:on"),
+        ("cut the sound of the hats in bars 17 to 24, just mute them", "Hats.on@ 0:on 64:off 96:on"),
+        ("delete the hats in bars 17 to 24", "Hats: cut 64 96"),
+        ("drop the clips of the hats in bars 17 to 24", "Hats: cut 64 96"),
+    ],
+)
+def test_the_words_say_whether_bars_are_muted_or_cut(song: Project, asked: str, line: str, answered: str) -> None:
+    assert meant(song, asked, {"do": answered, "track": "Hats"}) == [line]
+
+
+def test_the_model_says_whether_bars_are_muted_or_cut_where_the_words_do_not(song: Project) -> None:
+    for answered, line in {"mute": "Hats.on@ 0:on 64:off 96:on", "cut": "Hats: cut 64 96"}.items():
+        assert meant(song, "cut the hats in bars 17 to 24", {"do": answered, "track": "Hats"}) == [line]
+
+
 @pytest.mark.parametrize(
     ("asked", "edits", "why"),
     [
@@ -305,6 +326,10 @@ def test_the_second_form_says_more_kinds_of_edit(song: Project, asked: str, edit
         ("lower the hats by 3 dB", [{"do": "level", "track": "Hats", "by": -4}], "no number for the level"),
         ("pan the hats left 0.3", [{"do": "pan", "track": "Hats", "side": "right", "far": 0.3}], "to the left or"),
         ("copy the clap to bar 25", [{"do": "copy", "track": "Clap"}], "which bars"),
+        ("fade the clap from -20 dB in bars 33 to 40", [{"do": "fade", "track": "Clap", "to": -20}], "start or end"),
+        ("fade the hats in starting at -20 dB over bars 9 to 16", [{"do": "fade_in", "track": "Hats", "to": -20}], "start or"),
+        ("fade the hats from -12 dB to -6 dB over bars 9 to 16",
+         [{"do": "fade", "track": "Hats", "from": -6, "to": -12}], "start or end"),
         ("copy the clap in bars 9 to 16 to bar 25", [{"do": "cut", "track": "Clap"}], "move or a copy"),
         ("mute the clap and drop the hats 3 dB in bars 17 to 24",
          [{"do": "mute", "track": "Clap"}, {"do": "level", "track": "Hats", "by": -3}], "only for the bars"),

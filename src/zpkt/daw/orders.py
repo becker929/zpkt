@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from zpkt.daw import edits as daw_edits
-from zpkt.daw import runs, say, say_daw, words
+from zpkt.daw import adapters, runs, say, say_daw, words
 from zpkt.daw.model import MAIN_ID, Project, ProjectError
 from zpkt.daw.say import CannotYet, Step, Unclear
 from zpkt.daw.words import BAR, Said
@@ -160,6 +160,9 @@ def of_tempo(said: Said) -> list[Op]:
 
 
 def _fits(said: Said, ops: list[Op]) -> bool:
+    kinds = [op["do"] for op in ops if said.places and op["do"] in ("mute", "cut")]
+    if any(adapters.muted_or_cut(said, do) != do for do in kinds):
+        return False  # the words say the other one, so a model should learn that one
     try:
         say_daw.meant(said, ops)
     except (Unclear, CannotYet, KeyError, ValueError):
@@ -203,6 +206,7 @@ def _slots(ops: Iterable[Op], track: str) -> int:
     return sum(isinstance(v, int | float) for op in ops if op["track"] == track for v in op.values())
 
 
+LOOSE = {"drop", "lose", "kill", "take", "pull", "ditch", "dump"}
 BANDS_OF = re.compile(
     r"\b(?:lows?|low end|bottom|highs?|top end|mids?|mud\w*|frequenc\w+|everything (?:below|above|under|over))\b", re.I
 )
@@ -215,6 +219,14 @@ def _speaks(said: Said, op: Op) -> int:
         return 0  # "take the lows out" takes no track out, and a send does not fade yet
     points = (3 if kind.startswith("fade_") else 2) * bool(kind in SAID and re.search(SAID[kind], said.text, re.I))
     points += kind == "cut" and "cut" in said.words
+    if (
+        kind == "mute"
+        and said.places
+        and not said.numbers
+        and said.words & LOOSE
+        and not said.words & {"bit", "little", "touch"}
+    ):
+        points = max(points, 2)  # "drop the hats in bars 17 to 24" (zpkt.daw.adapters)
     value = op.get("far", op.get("db", op.get("by")))
     told = [n for n in said.numbers if value is not None and n.value == abs(value)]
     way = next((n.way for n in sorted(told, key=lambda n: op["track"] not in n.about)), 0)

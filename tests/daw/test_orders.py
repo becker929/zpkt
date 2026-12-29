@@ -51,6 +51,7 @@ def test_nearly_every_order_is_read_right_and_whole(song: Project) -> None:
          ["Kick 2 dB quieter", "Ride panned 20% left", "Clap muted", "Pad high-pass at 200 Hz"]),
         ("In bars 9 to 16 lower the kick 2 dB, mute the clap and take out the pad",
          ["Kick 2 dB quieter in bars 9 to 16", "Clap muted in bars 9 to 16", "Pad muted in bars 9 to 16"]),
+        ("drop the hats in bars 17 to 24, raise the clap 1 dB", ["Hats muted in bars 17 to 24", "Clap 1 dB louder"]),
         ("drop the hats 3 dB, and the clap", ["Hats 3 dB quieter", "Clap 3 dB quieter"]),
         ("kick and bass up 1 dB, hats down 2, clap down 3 dB",
          ["Kick 1 dB louder", "Bass 1 dB louder", "Hats 2 dB quieter", "Clap 3 dB quieter"]),
