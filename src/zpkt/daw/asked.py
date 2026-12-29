@@ -20,7 +20,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import islice
@@ -205,17 +205,20 @@ class Place:
     how: str  # how we know that it is this one
 
 
-def place(prompts: Sequence[str] = (), app_session: str = "", home: Path | None = None) -> Place | None:
-    """The transcript of the agent that runs this command."""
+def place(
+    prompts: Sequence[str] = (), app_session: str = "", home: Path | None = None, env: Mapping[str, str] | None = None
+) -> Place | None:
+    """The transcript of the agent that runs this command, in the environment `env` (None: this process's own)."""
     home, plain = home or Path.home(), re.compile(r"[\w-]{8,80}")
-    if session := app_session or os.environ.get("ZPKT_APP_SESSION", ""):
+    env = os.environ if env is None else env
+    if session := app_session or env.get("ZPKT_APP_SESSION", ""):
         file = config.rig().ask_dir / "sessions" / f"{session}.jsonl"
         good = plain.fullmatch(session) and file.is_file()
         return Place("app", session, file, "the app's own session") if good else None
-    if session := os.environ.get("CLAUDE_CODE_SESSION_ID", ""):
+    if session := env.get("CLAUDE_CODE_SESSION_ID", ""):
         found = sorted((home / ".claude/projects").glob(f"*/{session}.jsonl")) if plain.fullmatch(session) else []
         return Place("claude code", session, found[0], "the session that ran the command") if len(found) == 1 else None
-    if os.environ.get("GEMINI_CLI"):
+    if env.get("GEMINI_CLI"):
         return gemini(prompts, home)
     return None
 

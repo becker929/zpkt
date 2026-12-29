@@ -69,6 +69,7 @@ class Beside:
         }  # fmt: skip
         self._options: list[Row] = [{"prompt": p, "failed": "the model was not done in time"} for p in prompts]
         self._before: Project | None = None
+        self._env = workers.asker  # of who sent the command, where it runs in the process that keeps the plug-ins
         self._said: Row | None = None
         self._finds = threading.Thread(target=self._find, args=(session,), name="daw-asked", daemon=True)
         self._finds.start()
@@ -78,7 +79,7 @@ class Beside:
     def _find(self, session: str) -> None:
         """The message that this call came from, and what was typed since about the calls before it."""
         with contextlib.suppress(Exception):  # then nobody knows, and the log says so
-            where = asked.place(self.row["prompts"], session)
+            where = asked.place(self.row["prompts"], session, env=self._env)
             self._said = asked.now(where) if where else None
             if self._said:
                 planlog.look_up(self._said["session"])
@@ -244,7 +245,8 @@ def _log_dropped(before: Project) -> None:
 def beside(args: argparse.Namespace, argv: Sequence[str]) -> Iterator[None]:
     """Around a `zpkt daw` command: refuse an edit that has no prompt, and print the model's options after it."""
     prompts, did = cleaned(getattr(args, "prompt", None) or []), edits_of(args)
-    if workers.hired is not None or not on():  # `keep`: who sent it the render asks the model
+    kept = workers.hired is not None and workers.asker is None  # `keep`, for a Python that asks the model itself
+    if kept or not on():
         yield
         return
     if not (prompts or did):
@@ -270,12 +272,18 @@ def beside(args: argparse.Namespace, argv: Sequence[str]) -> Iterator[None]:
         code = 1
         raise
     finally:
-        options = asked.done(worked=not code, kept=args.command == "set")
-        answer = None
-        if as_json:
-            with contextlib.suppress(ValueError):
-                answer = json.loads(held.getvalue())
-        if isinstance(answer, dict):
-            print(json.dumps({**answer, "edit_model": options}, indent=1))
+
+        def last() -> str:
+            options = asked.done(worked=not code, kept=args.command == "set")
+            answer = None
+            if as_json:
+                with contextlib.suppress(ValueError):
+                    answer = json.loads(held.getvalue())
+            if isinstance(answer, dict):
+                return json.dumps({**answer, "edit_model": options}, indent=1) + "\n"
+            return held.getvalue() + said(options, key) + "\n"
+
+        if workers.asker is not None:
+            workers.last_word = last  # the model is waited for apart: the plug-ins go on at once
         else:
-            print(held.getvalue() + said(options, key), flush=True)
+            print(last(), end="", flush=True)

@@ -27,6 +27,12 @@ from zpkt.daw.jobs import Job
 from zpkt.daw.model import Device
 
 hired: Callable[[int], Any] | None = None  # who renders the chains of a quick render in this process (zpkt.daw.keep)
+asker: Mapping[str, str] | None = None  # the environment of the quick door whose command runs here (zpkt.daw.keep)
+last_word: Callable[[], str] | None = None  # what that command still has to print, once this has been waited for
+
+
+class NotHere(Exception):
+    """The quick door has to have this command run in a process of its own."""
 
 
 def crew(size: int, quick: bool = False) -> Any:
