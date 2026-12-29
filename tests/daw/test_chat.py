@@ -424,18 +424,16 @@ def test_another_program_makes_the_edits(ask: Ask, song: Project, tmp_path: Path
 
 def test_zpkt_in_rust_makes_them_where_it_is_the_one_in_use(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Two programs would close each other's plug-ins."""
-    rig = config.rig()
+    rig, program = config.rig(), tmp_path / "zpkt"
+    monkeypatch.setenv("ZPKT_PROGRAM", str(program))
     monkeypatch.delenv("ZPKT_DAW_RUST", raising=False)
-    monkeypatch.delenv("ZPKT_PROGRAM", raising=False)
-    assert chat.program_of(rig) == ""
-    monkeypatch.setenv("ZPKT_DAW_RUST", "on")
-    (tmp_path / "zpkt").write_text("#!/bin/sh\n")
-    (tmp_path / "zpkt").chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
-    assert chat.program_of(rig) == str(tmp_path / "zpkt")
-    monkeypatch.setenv("ZPKT_PROGRAM", "/x/zpkt")
-    assert chat.program_of(rig) == "/x/zpkt"
+    assert chat.program_of(rig) == ""  # nobody has built it
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    assert chat.program_of(rig) == str(program)
     assert chat.program_of(dataclasses.replace(rig, daw_chat_program="mine")) == "mine"
+    monkeypatch.setenv("ZPKT_DAW_RUST", "off")
+    assert chat.program_of(rig) == ""
 
 
 # ---- several versions of a vague message ---------------------------------------------------------------------------------

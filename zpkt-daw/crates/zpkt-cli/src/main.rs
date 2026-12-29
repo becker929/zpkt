@@ -1,43 +1,54 @@
 //! The `zpkt` command.
 //!
-//! `zpkt daw render` asks the process that keeps the plug-ins open (`zpkt.daw.keep`), and starts no Python for it.
-//! Everything else is still done by the Python beside this program, and so is a render that process does not make.
+//! All of `zpkt daw` that needs no Live is done here (`daw`). The rest is done by the Python beside this program. With
+//! `ZPKT_DAW_RUST=off` that is `zpkt daw` too. Only `zpkt daw render` starts no Python then: it asks the one that keeps the
+//! plug-ins open (`zpkt.daw.keep`).
 
+mod daw;
 mod door;
+mod python;
 mod settings;
 
 use std::ffi::OsString;
-use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
-use std::process::{Command, exit};
+use std::process::exit;
 
 fn main() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let bin = beside();
-    if let (Some(bin), Some(argv)) = (&bin, for_the_door(&args))
-        && let Some(code) = door::ask(bin, &argv)
+    if let Some(how @ ("--seat" | "--chain")) = args.first().and_then(|first| first.to_str()) {
+        // This program was started for a plug-in, by itself.
+        if let Err(why) = zpkt_host::serve(how, &zpkt_render::rack::open) {
+            eprintln!("{why}");
+        }
+        exit(1);
+    }
+    if args.first().is_some_and(|first| first == "pages") {
+        exit(daw::pages(&args[1..]));
+    }
+    if daw::on()
+        && let Some(argv) = for_the_daw(&args)
+    {
+        exit(daw::run(&argv));
+    }
+    if let (Some(bin), Some(argv)) = (python::beside(), for_the_door(&args))
+        && let Some(code) = door::ask(&bin, &argv)
     {
         exit(code);
     }
-    let python = bin.map_or_else(|| PathBuf::from("python3"), |bin| bin.join("python"));
-    // -P: a file of the folder it is started in is never taken for a module.
-    let failed = Command::new(&python).args(["-P", "-m", "zpkt.cli"]).args(&args).exec();
-    eprintln!("zpkt: {} does not start: {failed}", python.display());
-    exit(1);
+    exit(python::run(&args));
 }
 
-/// The folder this program is in: the `bin` of the environment whose Python has zpkt.
-fn beside() -> Option<PathBuf> {
-    let me = std::env::current_exe().ok()?.canonicalize().ok()?;
-    Some(me.parent()?.to_path_buf())
+/// What `zpkt daw` is told.
+fn for_the_daw(args: &[OsString]) -> Option<Vec<String>> {
+    let words: Vec<String> = args.iter().map(|word| word.to_str().map(str::to_owned)).collect::<Option<_>>()?;
+    let [daw, argv @ ..] = words.as_slice() else { return None };
+    (daw == "daw").then(|| argv.to_vec())
 }
 
 /// What `zpkt daw` is told, where that is a render that may go to the door. Help is Python's to print.
 fn for_the_door(args: &[OsString]) -> Option<Vec<String>> {
-    let words: Vec<String> = args.iter().map(|word| word.to_str().map(str::to_owned)).collect::<Option<_>>()?;
-    let [daw, argv @ ..] = words.as_slice() else { return None };
-    let render = daw == "daw" && argv.first().is_some_and(|command| command == "render");
-    (render && !argv.iter().any(|word| word == "-h" || word == "--help")).then(|| argv.to_vec())
+    let argv = for_the_daw(args)?;
+    let render = argv.first().is_some_and(|command| command == "render");
+    (render && !argv.iter().any(|word| word == "-h" || word == "--help")).then_some(argv)
 }
 
 #[cfg(test)]

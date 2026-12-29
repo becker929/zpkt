@@ -45,8 +45,8 @@ default:
                                                                 Your words and the song's track list go to OpenRouter
     daw_chat_key    ZPKT_DAW_CHAT_KEY    ~/openrouter.txt       the file that holds your OpenRouter key
     daw_chat_dollars     ZPKT_DAW_CHAT_DOLLARS     2            what `zpkt daw chat` may spend in a day
-    daw_chat_program     ZPKT_DAW_CHAT_PROGRAM     (none)       another `zpkt` that makes its edits and renders, such as
-                                                                zpkt-rust; none: this one
+    daw_chat_program     ZPKT_DAW_CHAT_PROGRAM     (none)       another `zpkt` that makes its edits and renders. None: the
+                                                                program in Rust, if you have built it
 
 A front set without one of the prefixes means someone else is using Live, so the session guards
 stop rather than act on it. A key that is retired (RETIRED) is still accepted in the file, and ignored.

@@ -861,6 +861,11 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+ "zpkt-base",
+ "zpkt-host",
+ "zpkt-project",
+ "zpkt-render",
+ "zpkt-words",
 ]
 
 [[package]]

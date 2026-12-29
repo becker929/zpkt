@@ -463,7 +463,7 @@ What to know:
 - A project doesn't know its sections. Say once which bars they have ("the drop is bars 33 to 64"), then use the name.
 - An EQ is for the whole song. Tempo and the knobs of plug-ins can't be changed here yet.
 - An EQ and a copied clip are taken back by `undo`, and not by words.
-- `daw_chat_program` names another `zpkt` that makes the edits and the sound. With `ZPKT_DAW_RUST=on` it is the one in Rust.
+- `daw_chat_program` names another `zpkt` that makes the edits and the sound. Without it that is the program in Rust, if you have built it.
 - The conversation, the sounds of the last 20 steps and the cost are in `<data_dir>/daw/chat`, for you alone.
 - In shadow mode your own message is the prompt, so nothing changes there.
 
@@ -1051,18 +1051,27 @@ A render goes on without it in three cases. It may go to Live (`--ableton-live`)
 terminal. A chain with an Audio Unit, or with an envelope on a plug-in's own switch, is rendered by a process of its
 own as before.
 
-**The quick door** (`zpkt-daw/`, in Rust) is a `zpkt` command that starts no Python for such a render. `make rust`
-builds it and puts it in the place of `.venv/bin/zpkt`. It needs [cargo](https://rustup.rs). The door hands the keeper
-the arguments and the environment, and prints what comes back. That saves the start of a Python, 0.15 s of each render
-on a Linux machine with 4 cores. The keeper asks the edit model itself then, so [shadow mode](#shadow-mode-shadowpy)
-misses no edit. Every other command, and a render that needs a process of its own, goes to the Python beside the door.
-`uv sync` may put the Python command back. Everything works as before then, only later.
+**`zpkt` is a program in Rust once you have built it** (`zpkt-daw/`): `make rust`, which needs
+[cargo](https://rustup.rs). It then does `zpkt daw` itself: projects, edits, renders, the keeper, `say`, listening rounds
+and shadow mode. Songs come out as Python makes them, within -130 dB, and one cache serves both. Without it `zpkt` is
+Python, and does the same more slowly.
 
-The app does this for its own renders (`daw_render`), without `zpkt daw keep`. It closes a plug-in that nothing has
+- **`zpkt-python` is the old command**, all in Python. One keeper at a time holds the plug-ins. So a render by the other
+  command closes them and opens its own. The sound stays right, but the next edit takes longer.
+- **Some commands still start Python**: `export-set`, `check`, `lab`, `queue`, `speed`, all that goes to Live, and each
+  command that the program doesn't know. `ZPKT_PYTHON=off` makes those an error, so you see what is left.
+- **The app stays in Python, and its renders are the program's.** So a plug-in is open once and not twice
+  (`src/zpkt/app/daw_program.py`).
+- **`uv sync` doesn't undo it.** It may put Python's command in the place of `zpkt`. That one starts the program, which
+  is still there as `zpkt-rust` (`src/zpkt/start.py`). After a pull, `make rust` builds the new one.
+- **`ZPKT_DAW_RUST=off` leaves `zpkt daw` to Python.** `zpkt daw render` still asks the keeper without a Python of its
+  own then. That is how the program began.
+
+`scripts/daw_monkey.py` makes random edits and compares the two. A stretched clip needs Rubber Band, which the build
+fetches ([its licence](../../../README.md#more)).
+
+An app without the program does this for its own renders (`daw_render`), without `zpkt daw keep`. It closes a plug-in that nothing has
 asked for in 20 minutes.
-
-With `ZPKT_DAW_RUST=on` the app asks the `zpkt` program in Rust instead, if that is there (`ZPKT_PROGRAM`, or the
-command beside its Python). Then the app and the command use the same open plug-ins (`src/zpkt/app/daw_program.py`).
 
 How one plug-in works:
 
