@@ -106,7 +106,7 @@ def stage(part: str) -> tuple[str, list[str], float]:
     """The best model found for a part, as lines for our program; its name; and how far off it was, in dB."""
     book = {}
     for found in [FOLDER / f"found-{part}.json", *FOLDER.glob(f"found-{part}.[0-9].json")]:
-        book |= json.loads(found.read_text())
+        book |= json.loads(found.read_text()) if found.exists() else {}
     name = min((n for n in book if ", up to" not in n), key=lambda n: book[n]["off"])
     p = [float(v) for v in book[name]["p"]]
     return name, lines_of(name, p, part), db(book[name]["off"])
@@ -186,6 +186,9 @@ def lines_of(name: str, p: list[float], part: str) -> list[str]:
         shape = drawn(first, lambda u: np.where(u > 0, p[1] * sat(p[0] / p[1] * u), p[2] * sat(p[0] / p[2] * u)) + p[3] * u)
         q = [abs(v) for v in p]
         return [f"wait {p[8] * 4:.6g}", "before " + low(q[4], q[5]), shape, "after " + low(1 / q[4], q[5]), words("after", "high_cut", q[6]), words("after", "low_cut", q[7])]
+    if kind == "force" and way.startswith("low shelves"):
+        last = words("high_cut_2", abs(p[1]), Q) if "steep" in way else words("high_cut", abs(p[1]))
+        return [f"wait {p[2] * 4:.6g}", words("before", "low_shelf_2", 0.25, abs(p[0])), curve(first, p[3:]), words("after", "low_shelf_2", 4.0, abs(p[0])), f"after {last}"]
     if kind == "force" and way.startswith("a shelf"):
         sized(4)
         return [f"wait {p[4] * 4:.6g}", "before " + low(p[0], p[1]), curve(first, p[5:]), "after " + low(1 / p[0], p[1]), words("after", "high_cut", p[2]), words("after", "low_cut", p[3])]

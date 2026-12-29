@@ -20,7 +20,7 @@ import coldfire_fit as fits
 
 RATE, FOLDER = fits.RATE, fits.FOLDER
 PAIRS = {
-    "1-kick-group": (2, 3), "2-other-kick-group": (7,), "3-kick-pad": (0,), "4-beatbox": (12,), "5-crash": (9,),
+    "1-kick-group": (2, 3), "2-other-kick-group": (7,), "3-kick-pad": (0,), "4-kick-pad-two": (1,), "5-other-kick": (4,),
 }  # fmt: skip
 
 
