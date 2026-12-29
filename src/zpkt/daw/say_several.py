@@ -561,7 +561,7 @@ class Message:
         raw = self.text[begin:end]
         after = re.match(r"\s*(?:\d+\b(?!\s*(?:db|%|hz|k|bars?))|(?:time|section|part|bit)\b)", self.text[end:], re.I)
         if len(word) == 1 or word in ("in", "out", "end", "rest", "turn", "close", "count"):
-            if re.match(r"\s*(?:section|part|bit)\b", self.text[end:], re.I):
+            if re.match(rf"\s*(?:section|part{'|bit' if len(word) > 1 else ''})\b", self.text[end:], re.I):
                 return True
             if len(word) > 1 and raw[0].isupper() and self.text[end : end + 1] == ":":
                 return True
