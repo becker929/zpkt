@@ -210,7 +210,9 @@ def hidden() -> None:
         if data[1:400:2].count(0) > 150:
             data = data[::2]
         text = data.decode("latin-1")
-        told = {re.sub(r"\W", "", name).lower() for _n, name, _v, _s in parameters(opened(t).fx, data)[:183]}
+        fx = opened(t)
+        told = {re.sub(r"\W", "", name).lower() for _n, name, _v, _s in parameters(fx.fx, data)[:183]}
+        fx.close()
         plain = re.sub(r"[^\x20-\x7e]+", " ", text)
         pairs = re.findall(r"([A-Za-z][\w.:\-]{2,60})[ =\"'>]+([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)(?![\w.])", plain)
         found: dict[str, str] = {}
