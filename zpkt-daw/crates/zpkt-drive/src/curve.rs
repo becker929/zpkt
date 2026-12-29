@@ -164,7 +164,8 @@ pub enum Shape {
         center: f64,
         slope: f64,
     },
-    /// `size` times a saw of `x * speed`, which jumps from the top to the bottom.
+    /// `size` times a saw of `x * speed`, which jumps from the top to the bottom. It takes the mean between each sample and
+    /// the last one, so it is half a sample late.
     Wrap {
         size: f64,
         speed: f64,
@@ -182,12 +183,6 @@ pub enum Shape {
     Bend(Curve),
     /// The mean of a curve between each sample and the last one: half a sample late.
     Mean(Curve),
-    /// A curve that its sound follows at a pace that goes with its slope, like diodes beside a capacitor: what comes out is
-    /// the curve of what came out last and `pull` times what goes in.
-    Slow {
-        pull: f64,
-        next: Curve,
-    },
     /// A transformer's coil, whose current takes away from the sound. Its current goes by its flux, the sum of what is
     /// left: `small` times it, and `big` times its power `power`.
     Coil {
@@ -212,16 +207,16 @@ pub enum Bender {
         curve: Curve,
         last: Both,
     },
+    Wrap {
+        size: f64,
+        speed: f64,
+        last: Both,
+    },
     Coil {
         /// The flux after a step, by the flux before it with the whole sound added.
         next: Curve,
         rate: f64,
         flux: Both,
-    },
-    Slow {
-        pull: f64,
-        next: Curve,
-        last: Both,
     },
 }
 
@@ -236,7 +231,7 @@ impl Bender {
                 return Bender::Steps { steps, hold: hold.max(1), turn: (hold - turn) % hold.max(1), last: [0.0; 2] };
             }
             Shape::Mean(ref curve) => return Bender::Mean { curve: curve.clone(), last: [0.0; 2] },
-            Shape::Slow { pull, ref next } => return Bender::Slow { pull, next: next.clone(), last: [0.0; 2] },
+            Shape::Wrap { size, speed } => return Bender::Wrap { size, speed, last: [0.0; 2] },
             _ => return Bender::Plain(shape.clone()),
         };
         // `flux + current(flux) / rate = sum`, solved for the flux.
@@ -258,15 +253,11 @@ impl Bender {
     pub fn run(&mut self, sound: &mut [Both]) {
         match self {
             Bender::Plain(shape) => match shape {
-                Shape::Straight | Shape::Coil { .. } | Shape::Slow { .. } | Shape::Steps { .. } | Shape::Mean(_) => {}
+                Shape::Straight | Shape::Coil { .. } | Shape::Steps { .. } | Shape::Mean(_) | Shape::Wrap { .. } => {}
                 &mut Shape::Sine { size, speed } => each(sound, |x| size * sine(speed * x)),
                 &mut Shape::Turn { gain, center, slope } => {
                     each(sound, |x| gain * if x > -center { x } else { slope * (x + center) - center });
                 }
-                &mut Shape::Wrap { size, speed } => each(sound, |x| {
-                    let turns = x * speed;
-                    size * 2.0 * (turns - whole(turns))
-                }),
                 Shape::Bend(curve) => each(sound, |x| curve.at(x)),
             },
             Bender::Steps { steps, hold, turn, last } => {
@@ -288,11 +279,16 @@ impl Bender {
                     *last = to;
                 }
             }
-            Bender::Slow { pull, next, last } => {
+            Bender::Wrap { size, speed, last } => {
+                let area = |turns: f64| 0.5 * (turns - whole(turns)).powi(2);
                 for sample in sound {
                     for (x, last) in sample.iter_mut().zip(last.iter_mut()) {
-                        *last = next.at(*last + *pull * *x);
-                        *x = *last;
+                        let turns = *speed * *x;
+                        let (step, middle) = (turns - *last, 0.5 * (turns + *last));
+                        let flat = step.abs() < 1e-6;
+                        let mean = if flat { middle - whole(middle) } else { (area(turns) - area(*last)) / step };
+                        *x = 2.0 * *size * mean;
+                        *last = turns;
                     }
                 }
             }
@@ -313,7 +309,7 @@ impl Bender {
     pub fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
         match self {
             Bender::Coil { flux, .. } => flux.iter_mut(),
-            Bender::Slow { last, .. } | Bender::Steps { last, .. } | Bender::Mean { last, .. } => last.iter_mut(),
+            Bender::Steps { last, .. } | Bender::Mean { last, .. } | Bender::Wrap { last, .. } => last.iter_mut(),
             Bender::Plain(_) => Default::default(),
         }
     }
@@ -368,6 +364,16 @@ mod tests {
         }
         steps(4).run(&mut held);
         assert_eq!(held, [sound[0], sound[0], sound[0], sound[0], sound[4], sound[4]]);
+    }
+
+    #[test]
+    fn a_wrap_jumps_and_takes_the_mean() {
+        let mut sound = [0.2, 0.4, 0.6, 1.4].map(|x| [x; 2]);
+        Bender::new(&Shape::Wrap { size: 0.5, speed: 1.0 }, 176_400.0).run(&mut sound);
+        // From 0.4 to 0.6 it is above for as long as below; from 0.6 to 1.4 it goes through one whole ramp less its ends.
+        for (made, want) in sound.iter().zip([0.1, 0.3, 0.0, 0.0]) {
+            assert!((made[0] - want).abs() < 1e-12, "{} {want}", made[0]);
+        }
     }
 
     #[test]

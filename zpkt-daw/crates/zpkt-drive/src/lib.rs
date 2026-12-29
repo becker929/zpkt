@@ -21,18 +21,18 @@ const PIECE: usize = 64;
 pub struct Stage {
     pub before: Vec<Filter>,
     pub shape: Shape,
-    /// How much of the sound that the stage is given goes past `before` and the shape, and joins again before `after`.
-    pub past: f64,
     pub after: Vec<Filter>,
     /// How many times louder, after all of that.
     pub level: f64,
-    /// How many samples of the fast rate later its sound comes. It may lie between two.
+    /// How many samples of the fast rate later the shape gets its sound, and how many more its own comes. Both may lie
+    /// between two samples.
+    pub wait_before: f64,
     pub wait: f64,
 }
 
 impl Default for Stage {
     fn default() -> Self {
-        Stage { before: Vec::new(), shape: Shape::Straight, past: 0.0, after: Vec::new(), level: 1.0, wait: 0.0 }
+        Stage { before: Vec::new(), shape: Shape::Straight, after: Vec::new(), level: 1.0, wait_before: 0.0, wait: 0.0 }
     }
 }
 
@@ -117,61 +117,67 @@ fn tilt(amount: f64) -> (Vec<Filter>, f64) {
 #[derive(Clone, Debug)]
 struct Working {
     before: Row,
+    first: Wait,
     bender: Bender,
-    past: f64,
     after: Row,
+    last: Wait,
     level: f64,
     sound: Vec<Both>,
-    given: Vec<Both>,
-    /// What is still to come out, where it has to wait, and how much of each of the oldest is in what comes out.
-    waiting: Vec<Both>,
-    shares: Vec<f64>,
 }
 
 impl Working {
     fn new(stage: &Stage, rate: f64) -> Working {
-        let (waiting, shares) = between(stage.wait);
         Working {
             before: Row::new(&stage.before, rate),
+            first: Wait::new(stage.wait_before),
             bender: Bender::new(&stage.shape, rate),
-            past: stage.past,
             after: Row::new(&stage.after, rate),
+            last: Wait::new(stage.wait),
             level: stage.level,
             sound: Vec::new(),
-            given: Vec::new(),
-            waiting: vec![[0.0; 2]; waiting],
-            shares,
         }
     }
 
     fn run(&mut self) {
-        if self.past != 0.0 {
-            self.given.clone_from(&self.sound);
-        }
         self.before.run(&mut self.sound);
+        self.first.run(&mut self.sound);
         self.bender.run(&mut self.sound);
-        if self.past != 0.0 {
-            for (sample, given) in self.sound.iter_mut().zip(&self.given) {
-                *sample = [sample[0] + self.past * given[0], sample[1] + self.past * given[1]];
-            }
-        }
         self.after.run(&mut self.sound);
-        if !self.waiting.is_empty() {
-            let frames = self.sound.len();
-            self.waiting.extend_from_slice(&self.sound);
-            for (sample, held) in self.sound.iter_mut().zip(self.waiting.windows(self.shares.len())) {
-                *sample = [0.0; 2];
-                for (share, held) in self.shares.iter().zip(held) {
-                    *sample = [sample[0] + share * held[0], sample[1] + share * held[1]];
-                }
-            }
-            self.waiting.drain(..frames);
-        }
+        self.last.run(&mut self.sound);
     }
 
     fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
-        let waiting = self.waiting.iter_mut().flatten();
+        let waiting = self.first.held.iter_mut().chain(&mut self.last.held).flatten();
         self.before.memory().chain(self.bender.memory()).chain(self.after.memory()).chain(waiting)
+    }
+}
+
+/// Hands a sound on later.
+#[derive(Clone, Debug)]
+struct Wait {
+    /// What is still to come out, and how much of each of the oldest is in what comes out next.
+    held: Vec<Both>,
+    shares: Vec<f64>,
+}
+
+impl Wait {
+    fn new(samples: f64) -> Wait {
+        let (held, shares) = between(samples);
+        Wait { held: vec![[0.0; 2]; held], shares }
+    }
+
+    fn run(&mut self, sound: &mut [Both]) {
+        if self.held.is_empty() {
+            return;
+        }
+        self.held.extend_from_slice(sound);
+        for (sample, held) in sound.iter_mut().zip(self.held.windows(self.shares.len())) {
+            *sample = [0.0; 2];
+            for (share, held) in self.shares.iter().zip(held) {
+                *sample = [sample[0] + share * held[0], sample[1] + share * held[1]];
+            }
+        }
+        self.held.drain(..sound.len());
     }
 }
 
