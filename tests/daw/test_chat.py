@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from tests.daw.chat_song import KEY, OpenRouter, Says, a_song
+from tests.daw.chat_song import KEY, RATE, OpenRouter, Says, a_song
 from zpkt.ableton_live import config
 from zpkt.daw import (
     chat,
@@ -609,7 +609,8 @@ def said(message: str, bars: Any = None, **edit: Any) -> Row:
         ("hats down 2 dB in bars 13 to 16", level("Hats", -2, 13, 16), [], ""),
         ("hats down 2 dB in bars 13 to 16", level("Hats", -2), [], "you named a place, and this changes the whole song"),
         ("hats down 2 dB in the drop", level("Hats", -2), [], "you named a place, and this changes the whole song"),
-        ("thin the pad in the second verse", {"do": "eq", "track": "Pad", "band": "hp", "hz": 200}, [], "an EQ is always for the whole"),
+        ("thin the pad in the second verse", {"do": "eq", "track": "Pad", "band": "hp", "hz": 200}, [], "this changes the whole song"),
+        ("thin the pad in bars 13 to 16", {"do": "eq", "track": "Pad", "band": "hp", "hz": 200, "bars": [13, 16]}, [], ""),
         ("hats down 2 dB in bars 13 to 16", level("Hats", -2, 17, 20), [], "you didn't say bars 17 to 20"),
         ("hats down 2 dB in the drop", level("Hats", -2, 13, 24), [said("the drop is bars 13 to 24")], ""),
         ("hats down 2 dB", level("Hats", -4), [], "the message doesn't say 4 for the level of Hats"),
@@ -830,12 +831,27 @@ def test_each_edit_that_can_have_bars_is_shown_with_them() -> None:
         assert ("bars" in shown[alike.get(do, do)]) == ("bars" in must | may), do
 
 
-def test_bars_that_an_edit_cannot_have_are_not_dropped_in_silence(song: Project) -> None:
+def test_an_eq_of_all_bars_is_one_of_the_whole_song(song: Project) -> None:
     state = chat_words.state(song)
     eq = {"do": "eq", "track": "Pad", "band": "hp", "hz": 200}
-    with pytest.raises(say.ProjectError, match="an EQ is always for the whole song, and not for bars 13 to 16"):
-        chat_words.edits_of({**eq, "bars": [13, 16]}, state)
+    assert chat_words.edits_of({**eq, "bars": [13, 16]}, state) == [{**eq, "bars": [13, 16]}]
     assert chat_words.edits_of({**eq, "bars": [1, 24]}, state) == [eq]
+
+
+def test_an_eq_of_some_bars_is_heard_there_alone_and_comes_out_with_undo(ask: Ask) -> None:
+    cut = {"do": "eq", "track": "Pad", "band": "bell", "hz": 330, "db": -12, "bars": [13, 16]}
+    one, _server = ask(lambda _b: lines(cut))
+    was = (one.dir / "project.json").read_bytes()
+    turn = one.say("cut the mud on the pad in bars 13 to 16")
+    assert turn.edits == [cut] and turn.lines == ["Pad/+device eq bell=330,-12 beats=48-64"]
+    assert turn.changed == ["Pad EQ at 330 Hz, -12 dB in bars 13 to 16"] and not turn.doubts and not turn.silent
+    old, new = (sf.read(file)[0] for file in (turn.song_before, turn.song))
+    apart = np.abs(old - new).max(axis=1)
+    bar, fade = RATE * 240 / 240.0, round(0.02 * RATE)
+    assert apart[: round(12 * bar) - fade].max() == 0.0 and apart[round(16 * bar) + 1 :].max() == 0.0
+    assert apart[round(12 * bar) : round(16 * bar) - fade].max() > 0.02
+    one.undo()
+    assert (one.dir / "project.json").read_bytes() == was
 
 
 def test_a_rule_names_the_tracks(song: Project) -> None:

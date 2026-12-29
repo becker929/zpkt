@@ -215,12 +215,13 @@ def switched(
     start_beat: float,
     play: Any,
     fresh: bool = False,
+    fade_s: float | None = None,
 ) -> np.ndarray:
     """A device whose own switch has an envelope (`gate`): `play(audio, key, at)` is the device, given only the
     stretches it runs on (`at`: which frames of the render they are), so it goes on where it stopped. With `fresh`
     it starts anew each time it is switched on (Live's Compressor does: exact to -127 dB; its EQ does not)."""
     frames = audio.shape[1]
-    at, weight = gate(events, frames, rate, tempo, start_beat)
+    at, weight = gate(events, frames, rate, tempo, start_beat, fade_s)
     if len(at) == frames and float(weight.min()) == 1.0:
         return np.asarray(play(audio, key, None))
     wet = np.array(audio, dtype=np.float64)
@@ -254,7 +255,7 @@ def run_device(
 
     if device.get("switch"):
         fresh = device["native"]["device"] == "Compressor2"
-        return switched(device["switch"], audio, key, rate, tempo, start_beat, play, fresh)
+        return switched(device["switch"], audio, key, rate, tempo, start_beat, play, fresh, device.get("fade_s"))
     return play(audio, key, None)
 
 
@@ -474,11 +475,12 @@ def eases(events: list[list[Any]], tempo: float) -> bool:
 
 
 def gate(
-    events: list[list[Any]], frames: int, rate: float, tempo: float, start_beat: float
+    events: list[list[Any]], frames: int, rate: float, tempo: float, start_beat: float, fade_s: float | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
     """A device's own switch as the song goes: the frames the device runs on (it stops while it is off, a
-    crossover's length after the switch), and how much of it is heard on every frame (0 to 1)."""
-    length = max(1, round(SWITCH_S * rate))
+    crossover's length after the switch), and how much of it is heard on every frame (0 to 1).
+    `fade_s`: the crossover's own length, for a switch that isn't Live's."""
+    length = max(1, round((fade_s or SWITCH_S) * rate))
     curve = (1.0 - np.cos(np.pi * np.arange(length + 1) / length)) / 2.0
     weight = np.zeros(frames)
     runs = np.zeros(frames, dtype=bool)

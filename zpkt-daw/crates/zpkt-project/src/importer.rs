@@ -324,6 +324,9 @@ pub fn followed(out: &mut Value, dev: Elem, moves: Vec<Value>, ours: bool, tempo
         out["followed"] = true.into();
         if let Some(switch) = switch {
             out["switch"] = switch["events"].clone();
+            if let Some(fade) = switch.get("fade") {
+                out["fade_s"] = fade.clone();
+            }
         }
         if !rest.is_empty() {
             out["moves"] = rest.into();

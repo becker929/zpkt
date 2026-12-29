@@ -261,7 +261,7 @@ NUMBERS = {"by", "to", "from", "far", "hz", "db"}
 FIELDS: dict[str, tuple[set[str], set[str]]] = {  # what each edit must have, and what it may have
     "level": ({"track"}, {"by", "to", "bars"}), "pan": ({"track", "side"}, {"far", "unit", "bars"}),
     "send": ({"track", "return"}, {"by", "to", "unit", "bars"}), "send_off": ({"track", "return"}, {"bars"}),
-    "eq": ({"track", "band", "hz"}, {"db"}), "fade": ({"track", "to", "bars"}, {"from"}),
+    "eq": ({"track", "band", "hz"}, {"db", "bars"}), "fade": ({"track", "to", "bars"}, {"from"}),
     "fade_in": ({"track", "bars"}, {"to"}), "fade_out": ({"track", "bars"}, set()),
     "fade_pan": ({"track", "from", "to", "bars"}, {"unit"}), "mute": ({"track"}, {"bars"}), "unmute": ({"track"}, {"bars"}),
     "cut": ({"track", "bars"}, set()), "move": ({"track", "bars", "goal"}, set()), "copy": ({"track", "bars", "goal"}, set()),
@@ -373,7 +373,8 @@ def step_of(edit: Edit) -> Step:
         to = edit.get("to") if db else edit["to"] * share
         return Step("send", track, to=to, by=edit.get("by") if db else None, db=db, bars=bars, back=edit["return"])
     if do == "eq":
-        return Step("eq", track, band=f"{edit['band']}={edit['hz']:g}" + (f",{edit['db']:g}" if "db" in edit else ""))
+        band = f"{edit['band']}={edit['hz']:g}" + (f",{edit['db']:g}" if "db" in edit else "")
+        return Step("eq", track, band=band, bars=bars)
     if do == "fade_pan":
         return Step("fade", track, to=edit["to"] * share, begin=edit["from"] * share, bars=bars, db=False, what="pan")
     if do == "fade_out":
@@ -444,10 +445,12 @@ def of_line(line: str, mix: Row) -> Edit:
         bars, goal = _bars(float(m[3]), float(m[4])), float(m[5] or 0) / BAR + 1
         if bars and goal.is_integer():
             return {"do": m[2], "track": m[1], "bars": bars} | ({"goal": int(goal)} if m[5] else {})
-    m = re.fullmatch(r"(.+)/\+device eq (\w+)=([\d.]+)(?:,([-\d.]+))?", line)
+    m = re.fullmatch(r"(.+)/\+device eq (\w+)=([\d.]+)(?:,([-\d.]+))?(?: beats=(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?))?", line)
     if m and m[2] in BANDS and (m[2] in ("hp", "lp")) == (m[4] is None):
         size = {"db": _whole(float(m[4]))} if m[4] else {}
-        return {"do": "eq", "track": m[1], "band": m[2], "hz": _whole(float(m[3]))} | size
+        place = {"bars": _bars(float(m[5]), float(m[6]))} if m[5] else {}
+        if all(place.values()):
+            return {"do": "eq", "track": m[1], "band": m[2], "hz": _whole(float(m[3]))} | size | place
     return by_agent.of_line(line) or raw
 
 
@@ -539,7 +542,8 @@ def plain(edit: Edit) -> str:
     if do == "send_off":
         return f"{who} no longer into {edit['return']}{place}"
     if do == "eq":
-        return f"{who} {BANDS[edit['band']]} at {edit['hz']:g} Hz" + (f", {edit['db']:+g} dB" if "db" in edit else "")
+        size = f", {edit['db']:+g} dB" if "db" in edit else ""
+        return f"{who} {BANDS[edit['band']]} at {edit['hz']:g} Hz{size}{place}"
     if do == "fade":
         return f"Fade {who}" + (f" from {edit['from']:g}" if "from" in edit else "") + f" to {edit['to']:g} dB{place}"
     if do == "fade_in":
@@ -577,10 +581,12 @@ def sentence(edit: Edit) -> str:
     if do == "send_off":
         return f"No {edit['return']} on {the}{place}"
     if do == "eq" and edit["band"] in ("hp", "lp"):
-        return f"{'High' if edit['band'] == 'hp' else 'Low'}-pass {the} at {edit['hz']:g} Hz"
+        return f"{'High' if edit['band'] == 'hp' else 'Low'}-pass {the} at {edit['hz']:g} Hz{place}"
     if do == "eq":
         shelf = {"ls": " with a low shelf", "hs": " with a high shelf"}.get(edit["band"], "")
-        return f"{'Boost' if edit['db'] > 0 else 'Cut'} {abs(edit['db']):g} dB at {edit['hz']:g} Hz{shelf} on {the}"
+        return (
+            f"{'Boost' if edit['db'] > 0 else 'Cut'} {abs(edit['db']):g} dB at {edit['hz']:g} Hz{shelf} on {the}{place}"
+        )
     if do == "fade":
         begin = f" from {edit['from']:g} dB" if "from" in edit else ""
         return f"Fade {the}{begin} to {edit['to']:g} dB{place}"

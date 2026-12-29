@@ -394,7 +394,7 @@ fn fields(does: &str) -> Option<(&'static [&'static str], &'static [&'static str
         "pan" => (&["track", "side"], &["far", "unit", "bars"]),
         "send" => (&["track", "return"], &["by", "to", "unit", "bars"]),
         "send_off" => (&["track", "return"], &["bars"]),
-        "eq" => (&["track", "band", "hz"], &["db"]),
+        "eq" => (&["track", "band", "hz"], &["db", "bars"]),
         "fade" => (&["track", "to", "bars"], &["from"]),
         "fade_in" => (&["track", "bars"], &["to"]),
         "fade_out" | "cut" => (&["track", "bars"], &[]),
@@ -576,7 +576,7 @@ pub fn step_of(edit: &Edit) -> Result<Step, No> {
         "eq" => {
             let db = number(edit, "db").map(|db| format!(",{}", py::g(db))).unwrap_or_default();
             let band = format!("{}={}{db}", text(edit, "band"), py::g(need("hz")?));
-            Step { band, ..Step::new("eq", &track) }
+            Step { band, ..step("eq") }
         }
         "fade_pan" => Step {
             to: Some(need("to")? * share),
@@ -682,16 +682,24 @@ pub fn of_line(line: &str, mix: &Row) -> Edit {
             }
         }
     }
-    if let Some(m) = full!(r"(.+)/\+device eq (\w+)=([\d.]+)(?:,([-\d.]+))?").find(line) {
+    if let Some(m) =
+        full!(r"(.+)/\+device eq (\w+)=([\d.]+)(?:,([-\d.]+))?(?: beats=(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?))?").find(line)
+    {
         let (band, db) = (m.at(2), m.get(4));
         if let (true, Some(hz)) = (BANDS.iter().any(|(name, _)| *name == band), py::float(m.at(3)))
             && matches!(band, "hp" | "lp") == db.is_none()
         {
             let one = edit(json!({"do": "eq", "track": m.at(1), "band": band, "hz": whole(hz)}));
-            match db.map(py::float) {
-                None => return one,
-                Some(Some(db)) => return with(one, json!({"db": whole(db)})),
-                Some(None) => {}
+            let one = match db.map(py::float) {
+                None => Some(one),
+                Some(Some(db)) => Some(with(one, json!({"db": whole(db)}))),
+                Some(None) => None,
+            };
+            let place = m.get(5).map(|begin| bars_from(py::float(begin)?, py::float(m.at(6))?));
+            match (one, place) {
+                (Some(one), None) => return one,
+                (Some(one), Some(Some(bars))) => return with(one, json!({ "bars": bars })),
+                _ => {}
             }
         }
     }
@@ -825,7 +833,7 @@ pub fn plain(edit: &Edit) -> String {
         "eq" => {
             let band = BANDS.iter().find(|(name, _)| *name == text(edit, "band")).map_or("EQ", |(_, called)| called);
             let db = number(edit, "db").map(|db| format!(", {} dB", py::signed_g(db))).unwrap_or_default();
-            format!("{who} {band} at {} Hz{db}", sized(edit, "hz"))
+            format!("{who} {band} at {} Hz{db}{place}", sized(edit, "hz"))
         }
         "fade" => {
             let from = if edit.contains_key("from") { format!(" from {}", sized(edit, "from")) } else { String::new() };
@@ -881,15 +889,15 @@ pub fn sentence(edit: &Edit) -> String {
         ("eq", _) => {
             let hz = sized(edit, "hz");
             let shelf = match text(edit, "band") {
-                "hp" => return format!("High-pass {the} at {hz} Hz"),
-                "lp" => return format!("Low-pass {the} at {hz} Hz"),
+                "hp" => return format!("High-pass {the} at {hz} Hz{place}"),
+                "lp" => return format!("Low-pass {the} at {hz} Hz{place}"),
                 "ls" => " with a low shelf",
                 "hs" => " with a high shelf",
                 _ => "",
             };
             let db = number(edit, "db").unwrap_or(0.0);
             let way = if db > 0.0 { "Boost" } else { "Cut" };
-            format!("{way} {} dB at {hz} Hz{shelf} on {the}", py::g(db.abs()))
+            format!("{way} {} dB at {hz} Hz{shelf} on {the}{place}", py::g(db.abs()))
         }
         ("fade", _) => format!("Fade {the}{} to {} dB{place}", db_of("from", "from"), to()),
         ("fade_in", _) => format!("Fade {the} in{}{place}", db_of("to", "to")),

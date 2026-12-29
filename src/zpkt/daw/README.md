@@ -344,7 +344,9 @@ set (`liveset` lists each as left), and drawing over a part of an envelope (a li
 A new track and a new device are a line each as well (`parts.py`): `+track Hats2 audio`, `+track Lead midi
 after=Bass out=Drums bus` (as in Live, a track put behind a group's member joins the group; `out=` names the track
 it plays into, a group or any other), `Lead/+device from=Bass/2` (a copy of another track's device, by its place or
-its name), `Lead/+device utility gain=-6dB width=0.5`, `Lead/+device eq hp=80 bell=1000,-3,2 hs=8000,2`; `at=0`
+its name), `Lead/+device utility gain=-6dB width=0.5`, `Lead/+device eq hp=80 bell=1000,-3,2 hs=8000,2`,
+`Lead/+device eq bell=300,-4 beats=128-192` (heard in these beats only: it fades in and out in 20 ms just before them,
+and outside them the track's sound stays the same to the last bit); `at=0`
 puts a device at a place in the chain instead of its end. Only what the renderer can run itself is added: a hosted
 plug-in, an EQ Eight, a Utility, a Drum Rack of ours. Each new device has the XML Live loads it from, as an imported
 one has: a copy keeps its own, and a Utility or an EQ Eight is the set's own first one (or Live 12's, which comes
@@ -521,7 +523,7 @@ What to know:
 - `zpkt daw chat SONG` begins a new conversation. One message on the line goes on from the last one, for 6 hours.
 - "Down 2 dB" is 2 dB from now, whatever was said before.
 - A project doesn't know its sections. Say once which bars they have ("the drop is bars 33 to 64"), then use the name.
-- An EQ is for the whole song. Tempo and the knobs of plug-ins can't be changed here yet.
+- An EQ can be for some bars, as in "cut the mud on the bass in bars 33 to 48". Tempo and the knobs of plug-ins can't be changed here yet.
 - An EQ and a copied clip are taken back by `undo`, and not by words.
 - `daw_chat_program` names another `zpkt` that makes the edits and the sound. Without it that is the program in Rust, if you have built it.
 - The conversation, the sounds of the last 20 steps and the cost are in `<data_dir>/daw/chat`, for you alone.

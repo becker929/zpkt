@@ -91,6 +91,7 @@ class Move(TypedDict):
     path: str | None  # the parameter's place in the device's XML; None when the place is not one of a kind
     events: list[list[Any]]  # [beat, value]
     step: bool  # it only ever jumps
+    fade: NotRequired[float]  # of the device's own switch: the seconds that it comes and goes in (Live's: 1 ms)
     # A plug-in's own parameter:
     param: NotRequired[int]  # its number (VST2) or id (VST3)
     range: NotRequired[list[float]]  # the scale the values are on, as the plug-in shows it
@@ -162,6 +163,7 @@ class Device(TypedDict):
     automation: NotRequired[list[Move]]  # every envelope it has
     followed: NotRequired[bool]  # the renderer plays all of them itself (importer._followed) ...
     switch: NotRequired[list[list[Any]]]  # ... its own switch's: [beat, on]
+    fade_s: NotRequired[float]  # ... in so many seconds, where that is not Live's own time (zpkt.daw.parts)
     moves: NotRequired[list[Move]]  # ... and its other settings'
     rack: NotRequired[Rack]
     key: NotRequired[Key]
