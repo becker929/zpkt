@@ -26,6 +26,7 @@ jobs:
       harness: ${{ steps.f.outputs.harness }}
       audio_browser: ${{ steps.f.outputs.audio_browser }}
       app_browser: ${{ steps.f.outputs.app_browser }}
+      rust: ${{ steps.f.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,7 +38,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != pull_request ]; then
-            printf 'core=true\nharness=true\naudio_browser=true\napp_browser=true\n' >> "$GITHUB_OUTPUT"; exit 0
+            printf 'core=true\nharness=true\naudio_browser=true\napp_browser=true\nrust=true\n' >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(git diff --name-only "$BASE"...HEAD)
           has() { printf '%s\n' "$files" | grep -qE "$1" && echo true || echo false; }
@@ -48,6 +49,8 @@ jobs:
           # The pages run on the whole package, and the app loads the MiniLab link from contrib/mixdesk.
           echo "app_browser=$(has '^(src/|contrib/mixdesk/|tests/app/|tests/conftest\.py|pyproject\.toml|uv\.lock|\.github/)')" >> "$GITHUB_OUTPUT"
           echo "audio_browser=$(has '^(prototypes/audio-browser/|\.github/)')" >> "$GITHUB_OUTPUT"
+          # The door in Rust, and what it talks to.
+          echo "rust=$(has '^(zpkt-daw/|src/zpkt/daw/(keep|cli|shadow|workers|asked)\.py|src/zpkt/cli\.py|src/zpkt/ableton_live/config\.py|tests/daw/test_quick_door\.py|\.github/)')" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$files" | sed 's/^/  /'; cat "$GITHUB_OUTPUT"
 
   test:
@@ -129,6 +132,28 @@ jobs:
           uv run --all-extras pytest -q -p no:cacheprovider -n auto --reruns 2 --durations=15 -m browser
           --shard ${{ matrix.shard }}/4 tests
 
+  rust:
+    # The parts in Rust (zpkt-daw/), beside the others: style, tests, and the `zpkt` command against the real daw.
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Style
+        working-directory: zpkt-daw
+        run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        working-directory: zpkt-daw
+        run: cargo test --locked && cargo build --locked
+      - name: The command against the daw
+        env:
+          ZPKT_QUICK_DOOR: ${{ github.workspace }}/zpkt-daw/target/debug/zpkt
+        run: uv run --all-extras pytest -q -p no:cacheprovider tests/daw/test_quick_door.py
+
   lint-and-types:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -181,7 +206,7 @@ jobs:
   all-green:
     # The one check a branch rule needs to ask for. It always runs, and passes when every job above passed or had
     # nothing to do for the files of this change (the `changes` job says which).
-    needs: [changes, test, app-browser, lint-and-types, contrib, audio-browser]
+    needs: [changes, test, app-browser, rust, lint-and-types, contrib, audio-browser]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -196,6 +221,7 @@ jobs:
                 "changes": true, "lint-and-types": true,
                 "test": ($asked.core == "true"),
                 "app-browser": ($asked.app_browser == "true"),
+                "rust": ($asked.rust == "true"),
                 "contrib": ($asked.core == "true" or $asked.harness == "true"),
                 "audio-browser": ($asked.audio_browser == "true")
               } as $due

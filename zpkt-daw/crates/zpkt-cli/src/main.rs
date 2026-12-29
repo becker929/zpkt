@@ -1,0 +1,58 @@
+//! The `zpkt` command.
+//!
+//! `zpkt daw render` asks the process that keeps the plug-ins open (`zpkt.daw.keep`), and starts no Python for it.
+//! Everything else is still done by the Python beside this program, and so is a render that process does not make.
+
+mod door;
+mod settings;
+
+use std::ffi::OsString;
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, exit};
+
+fn main() {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let bin = beside();
+    if let (Some(bin), Some(argv)) = (&bin, for_the_door(&args))
+        && let Some(code) = door::ask(bin, &argv)
+    {
+        exit(code);
+    }
+    let python = bin.map_or_else(|| PathBuf::from("python3"), |bin| bin.join("python"));
+    // -P: a file of the folder it is started in is never taken for a module.
+    let failed = Command::new(&python).args(["-P", "-m", "zpkt.cli"]).args(&args).exec();
+    eprintln!("zpkt: {} does not start: {failed}", python.display());
+    exit(1);
+}
+
+/// The folder this program is in: the `bin` of the environment whose Python has zpkt.
+fn beside() -> Option<PathBuf> {
+    let me = std::env::current_exe().ok()?.canonicalize().ok()?;
+    Some(me.parent()?.to_path_buf())
+}
+
+/// What `zpkt daw` is told, where that is a render that may go to the door. Help is Python's to print.
+fn for_the_door(args: &[OsString]) -> Option<Vec<String>> {
+    let words: Vec<String> = args.iter().map(|word| word.to_str().map(str::to_owned)).collect::<Option<_>>()?;
+    let [daw, argv @ ..] = words.as_slice() else { return None };
+    let render = daw == "daw" && argv.first().is_some_and(|command| command == "render");
+    (render && !argv.iter().any(|word| word == "-h" || word == "--help")).then(|| argv.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::for_the_door;
+
+    fn door(line: &str) -> Option<Vec<String>> {
+        for_the_door(&line.split(' ').map(Into::into).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn only_a_render_goes_to_the_door() {
+        assert_eq!(door("daw render song --end 32").unwrap(), ["render", "song", "--end", "32"]);
+        for line in ["daw", "daw status", "audio render song", "daw render -h", "daw render song --help", "render"] {
+            assert_eq!(door(line), None, "{line}");
+        }
+    }
+}

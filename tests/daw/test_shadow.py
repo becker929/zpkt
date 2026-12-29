@@ -163,6 +163,42 @@ def test_who_keeps_the_plugins_open_does_not_ask_again(song: Project, monkeypatc
     assert not run("render", "asks", "--variant", "Hats.volume=-9dB") and noted() == []
 
 
+@pytest.mark.parametrize("more", [[], ["--json"]])
+def test_who_keeps_the_plugins_open_asks_for_the_quick_door(
+    song: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], more: list[str]
+) -> None:
+    """The model is asked beside the render, and its options are what the door gets last."""
+    answers(monkeypatch, level("Hats", by=-3))
+    env, seen = {"CLAUDE_CODE_SESSION_ID": "the-doors-own"}, []
+    monkeypatch.setattr(workers, "hired", lambda _size: None)
+    monkeypatch.setattr(workers, "asker", env)
+    monkeypatch.setattr(workers, "last_word", None)
+    monkeypatch.setattr(shadow.asked, "place", lambda *_a, env: seen.append(env))
+    monkeypatch.setattr(cli, "_rendered", lambda _args, _argv: print('{"files": {}}'))
+    edit = ["render", "asks", "--variant", "Hats.volume=-9dB"]
+    assert "needs --prompt" in run(*edit) and workers.last_word is None
+    assert not run(*edit, "--prompt", "lower the hats by 3 dB", *more)
+    now = capsys.readouterr().out
+    assert workers.last_word is not None and "edit_model" not in now and "options" not in now
+    monkeypatch.setattr(workers, "asker", None)  # the next render may be under way
+    told = workers.last_word()
+    assert "Hats.volume=" in told and seen == [env] and len(noted()) == 1
+    if more:
+        assert now == "" and json.loads(told)["files"] == {} and json.loads(told)["edit_model"]
+    else:
+        assert "the edit model's options" in told
+
+
+@pytest.mark.parametrize("argv", [["render", "asks", "--exact"], ["status"], ["render", "asks", "--on-its-own"]])
+def test_what_needs_a_process_of_its_own_goes_back_to_the_quick_door(
+    song: Project, monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    monkeypatch.setattr(workers, "hired", lambda _size: None)
+    monkeypatch.setattr(workers, "asker", {})
+    with pytest.raises(workers.NotHere):
+        cli.main(argv)
+
+
 def test_it_is_off_unless_the_rig_says_so(song: Project, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ZPKT_EDIT_MODEL_SHADOW")
     monkeypatch.setenv("ZPKT_RIG_CONFIG", "/nowhere/rig.toml")

@@ -171,6 +171,18 @@ def _command(argv: list[str]) -> None:
     Path("in-the-render").write_text(str(Path("later").exists()))
     if argv == ["bad"]:
         raise SystemExit("no such project")
+    if argv == ["alone"] and workers.asker is not None:
+        raise workers.NotHere("alone")
+    if argv == ["options"] and workers.asker is not None:
+        free, who = Path("free"), workers.asker["GEMINI_CLI"]
+        workers.last_word = lambda: f"options of {who}, {_until(free.resolve())}\n"
+
+
+def _until(file: Path) -> bool:
+    until = time.monotonic() + 10
+    while not file.exists() and time.monotonic() < until:
+        time.sleep(0.01)
+    return file.exists()
 
 
 def _serve(folder: str) -> None:
@@ -214,6 +226,42 @@ def test_a_render_is_run_by_the_process_that_keeps_the_plug_ins(
     assert keeper.exitcode == 0
     assert not Path(keep._address()).exists()
     assert keep.ask(["a"]) is None and capsys.readouterr().err == ""
+
+
+def door(argv: list[str], **other: Any) -> dict[str, Any] | None:
+    """Ask as the quick door does (zpkt-daw/crates/zpkt-cli)."""
+    env = {name: value for name, value in os.environ.items() if name.startswith("ZPKT_")}
+    asked = {"door": keep.DOOR, "bin": str(Path(sys.prefix) / "bin"), "cwd": os.getcwd(), "argv": argv, "env": env}
+    return keep._call({**asked, **other}, keep._address())
+
+
+def test_the_quick_door_asks_without_a_python(
+    keeper: BaseProcess, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert door(["a"]) == {"exit": 0}
+    assert capsys.readouterr().out.startswith("rendering a ")
+    for other in ({"door": 0}, {"bin": "/usr/bin"}):
+        assert "other" in (door(["a"], **other) or {})
+    env = {"ZPKT_DATA_DIR": os.environ["ZPKT_DATA_DIR"]}
+    assert "yours" in (door(["a"], env={**env, "ZPKT_EDIT_MODEL": "another"}) or {})
+    assert "yours" in (door(["a"], env={**env, "ZPKT_LIVE_PORT": "no port"}) or {})
+    assert capsys.readouterr().out == ""
+    assert door(["alone"]) == {"yours": "alone"}
+
+
+def test_what_the_quick_door_waits_for_last_holds_nobody_else_up(
+    keeper: BaseProcess, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    env = {"ZPKT_DATA_DIR": os.environ["ZPKT_DATA_DIR"], "GEMINI_CLI": "1"}
+    waits = threading.Thread(target=door, args=(["options"],), kwargs={"env": env})
+    waits.start()
+    assert _until(tmp_path / "later")  # it is made: only its last word is out
+    assert door(["b"]) == {"exit": 0} and waits.is_alive()
+    Path("free").touch()
+    waits.join(10)
+    assert "options of 1, True\n" in capfd.readouterr().out
 
 
 def test_a_render_starts_the_process_that_keeps_the_plug_ins(

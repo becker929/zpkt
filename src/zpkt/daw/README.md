@@ -1051,6 +1051,13 @@ A render goes on without it in three cases. It may go to Live (`--ableton-live`)
 terminal. A chain with an Audio Unit, or with an envelope on a plug-in's own switch, is rendered by a process of its
 own as before.
 
+**The quick door** (`zpkt-daw/`, in Rust) is a `zpkt` command that starts no Python for such a render. `make rust`
+builds it and puts it in the place of `.venv/bin/zpkt`. It needs [cargo](https://rustup.rs). The door hands the keeper
+the arguments and the environment, and prints what comes back. That saves the start of a Python, 0.15 s of each render
+on a Linux machine with 4 cores. The keeper asks the edit model itself then, so [shadow mode](#shadow-mode-shadowpy)
+misses no edit. Every other command, and a render that needs a process of its own, goes to the Python beside the door.
+`uv sync` may put the Python command back. Everything works as before then, only later.
+
 The app does this for its own renders (`daw_render`), without `zpkt daw keep`. It closes a plug-in that nothing has
 asked for in 20 minutes.
 

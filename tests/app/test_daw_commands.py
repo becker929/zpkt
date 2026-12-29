@@ -161,7 +161,7 @@ def test_in_shadow_mode_an_agents_edit_needs_a_prompt_and_gets_the_models_option
     assert code == 400 and "needs 'prompts'" in no["error"]
     assert Project.load(song.dir).data.get("edits", []) == []
     chats = list[str]()
-    monkeypatch.setattr("zpkt.daw.asked.place", lambda _prompts, session: chats.append(session))
+    monkeypatch.setattr("zpkt.daw.asked.place", lambda _prompts, session, env: chats.append(session))
     code, reply = call(asked, "daw_edit", {**ask, "prompts": ["lower au by 3 dB"]})
     assert len(chats) == 1 and chats[0]  # the person's words are looked for in the chat that made the call
     (option,) = reply["edit_model"]

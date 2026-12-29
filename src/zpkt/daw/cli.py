@@ -744,9 +744,14 @@ def _keep(args: argparse.Namespace) -> int:
     return 0
 
 
+def _alone(args: argparse.Namespace) -> bool:
+    """Is this a render that the process which keeps the plug-ins open does not make?"""
+    return bool(args.ableton_live or args.on_its_own or args.exact or args.whole_chains or args.fresh)
+
+
 def _rendered(args: argparse.Namespace, argv: Sequence[str]) -> int:
     """A render, by the process that keeps the plug-ins open when there is one (zpkt.daw.keep)."""
-    if not (args.ableton_live or args.on_its_own or args.exact or args.whole_chains or args.fresh):
+    if not _alone(args):
         from zpkt.daw import keep
 
         keep.start()
@@ -864,6 +869,8 @@ def main(
     args = parse_args(argv)
     if works_in_live(args) and not args.ableton_live:
         sys.exit(f"`zpkt daw {args.command}` works in Ableton Live, so it runs only with --ableton-live on the line.")
+    if workers.asker is not None and (args.command != "render" or _alone(args)):
+        raise workers.NotHere(f"zpkt daw {args.command}")
     with shadow.beside(args, argv):
         _run(args, argv, listening_round)
 

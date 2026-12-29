@@ -1,11 +1,17 @@
 # zpkt: the core (zpkt.app, zpkt.ableton_live, zpkt.audio) is one uv project at the repo root; contrib and prototypes are their own.
 PYTEST   := uv run pytest -q -p no:cacheprovider
 
-.PHONY: setup remote-script local-guidance format lint types test test-all check quick fuzz fuzz-corpus
+.PHONY: setup rust remote-script local-guidance format lint types test test-all check quick fuzz fuzz-corpus
 
 setup: remote-script  ## install the core's environment (every extra) and the Live Remote Script
 	uv sync -q --all-extras
 	@echo "Now restart Live and pick AbletonLiveMCP as a Control Surface (docs/getting-started.md)."
+
+# A copy with a new name first: a Mac ends a program whose file was written over in place.
+rust:  ## the quick `zpkt` command (zpkt-daw/, needs cargo) in the place of the Python one; `uv sync` may put that back
+	cargo build -q --release --locked --manifest-path zpkt-daw/Cargo.toml
+	cp zpkt-daw/target/release/zpkt .venv/bin/zpkt.new
+	mv -f .venv/bin/zpkt.new .venv/bin/zpkt
 
 remote-script:
 	src/zpkt/ableton_live/remote_scripts/install.sh

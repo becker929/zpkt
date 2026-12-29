@@ -9,6 +9,10 @@ Without it, each `zpkt daw render` starts Python, opens every plug-in it needs, 
 through them. With it, all of that is there already: each plug-in is kept open and renders only what an edit changed
 (zpkt.daw.kept). Everything else is the same: the same jobs, the same cache, the same files.
 
+With the quick door (`zpkt-daw/`, in Rust) in the place of the `zpkt` command, a render that finds this process starts
+no Python at all: the door sends its arguments and its environment, and all the rest is done here, the edit model's
+options of shadow mode too. What this process does not do, the door starts a Python for.
+
 `zpkt daw render` looks for it by itself and starts one where there is none (`start`), or in the place of one that runs
 other code (after a pull). It renders on its own when it is asked to (`--on-its-own`, or `ZPKT_DAW_KEEP=off` for every
 render), when the render may go to Live, and when somebody has one of other code open in a terminal.
@@ -47,6 +51,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from zpkt.ableton_live import config
 from zpkt.daw import drumrack, host, kept, memory, render, runs, wav, workers
 from zpkt.daw.jobs import Job, OursJob
 from zpkt.daw.model import Device, Move
@@ -68,6 +73,7 @@ IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so lon
 _HOME = threading.Lock()
 _house: House | None = None  # the one of this process
 _say: Callable[[str], None] | None = None
+DOOR = 1  # what the quick door says and is told (zpkt-daw/crates/zpkt-cli): another number is another door
 END_S = 20.0  # closing the plug-ins takes no longer
 PAUSE_S = 1.0  # so long after a render nothing else has been asked for: then it is proved
 
@@ -76,6 +82,24 @@ def code() -> str:
     """The code this process would render with, as one name."""
     files = sorted(Path(__file__).parent.glob("*.py"))
     return hashlib.sha256("".join(f"{f.name}{f.stat().st_mtime_ns}" for f in files).encode()).hexdigest()[:16]
+
+
+def _refused(asked: dict[str, Any], mine: str) -> dict[str, str] | None:
+    """Why who asks has to do it alone. A Python says which code it has. The quick door (zpkt-daw/) reads no Python and
+    few settings, so what a Python looks at before it asks is looked at here."""
+    if "door" not in asked:
+        return None if asked.get("code") == mine else {"other": mine}
+    if asked["door"] != DOOR or code() != mine or Path(asked["bin"]).resolve() != Path(sys.prefix, "bin").resolve():
+        return {"other": mine}  # newer code here, another door, or a door of another checkout
+    try:
+        theirs, now = config.load(asked["env"]), config.load()
+    except (ValueError, OSError) as exc:
+        return {"yours": f"{exc}"}
+    if theirs != now:
+        return {"yours": "it has other settings in its environment"}
+    if now != config.rig():  # rig.toml was changed since
+        config.rig.cache_clear()
+    return None
 
 
 def _address() -> str:
@@ -791,8 +815,10 @@ def serve(
                     if asked.get("end") and (asked["end"] == "now" or idle_s is not None):
                         line.sendall((json.dumps({"exit": 0, "pid": os.getpid()}) + "\n").encode())
                         break
-                    if asked.get("code") != mine:
-                        line.sendall((json.dumps({"other": mine}) + "\n").encode())
+                    door_env = asked["env"] if "door" in asked else None
+                    refused = _refused(asked, mine)
+                    if refused:
+                        line.sendall((json.dumps(refused) + "\n").encode())
                         continue
                     if asked.get("is"):
                         line.sendall((json.dumps({"exit": 0}) + "\n").encode())
@@ -802,9 +828,20 @@ def serve(
                     os.chdir(asked["cwd"])
                     wav.quiet.clear()
                     out, err = _Wire(line, "out"), _Wire(line, "err")
-                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                        answer = _run(command, asked["argv"])
-                    line.sendall((json.dumps({"exit": answer}) + "\n").encode())
+                    workers.asker, workers.last_word = door_env, None
+                    try:
+                        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                            answer = _run(command, asked["argv"])
+                    except workers.NotHere as no:
+                        line.sendall((json.dumps({"yours": f"{no}"}) + "\n").encode())
+                        continue
+                    finally:
+                        workers.asker = None
+                    if workers.last_word is not None:
+                        ends = threading.Thread(target=_end_with, args=(line.dup(), workers.last_word, answer))
+                        ends.start()
+                    else:
+                        line.sendall((json.dumps({"exit": answer}) + "\n").encode())
                     if not answer and asked["argv"][:1] == ["render"]:
                         said_last = json.dumps({"cwd": asked["cwd"], "argv": asked["argv"]})
                         later(partial(_last().write_text, said_last))
@@ -833,10 +870,19 @@ def serve(
         house.close()
 
 
+def _end_with(line: socket.socket, last_word: Callable[[], str], answer: int) -> None:
+    """The end of a command that somebody still waits for, while the next one may begin."""
+    with line, contextlib.suppress(OSError):  # who asked has gone
+        try:
+            line.sendall((json.dumps({"out": last_word()}) + "\n").encode())
+        finally:
+            line.sendall((json.dumps({"exit": answer}) + "\n").encode())
+
+
 def _load() -> None:
     """What only an edit needs of this process, loaded before there is one: a second or two on a Mac that has not used
     it for a while."""
-    for name in ("scipy.signal", "soundfile", "zpkt.audio.audiolog", "zpkt.audio.brief"):
+    for name in ("scipy.signal", "soundfile", "zpkt.audio.audiolog", "zpkt.audio.brief", "zpkt.daw.say"):
         with contextlib.suppress(ImportError):
             importlib.import_module(name)
 
@@ -866,6 +912,8 @@ def _again(command: Callable[[list[str]], None]) -> None:
 def _run(command: Callable[[list[str]], None], argv: list[str]) -> int:
     try:
         command(argv)
+    except workers.NotHere:
+        raise
     except SystemExit as exc:
         if isinstance(exc.code, str):
             print(exc.code, file=sys.stderr)
