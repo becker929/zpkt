@@ -417,3 +417,28 @@ def test_a_plug_in_that_has_come_to_rest_is_not_played_on(built: Path, tmp_path:
     assert kept.gone_quiet(quiet, quiet, RATE) and not kept.gone_quiet(quiet, quiet + np.float32(1e-3), RATE)
     assert kept.gone_quiet(quiet, quiet + np.float32(1e-7), RATE)
     assert not kept.gone_quiet(quiet, quiet + np.float32(1e-7), RATE, exacting=True)
+
+
+@pytest.mark.parametrize(("pace", "right"), [(1000.0, True), (0.0, False)])
+def test_a_quick_plug_in_comes_from_as_far_back_as_it_has_to(
+    built: Path, tmp_path: Path, pace: float, right: bool
+) -> None:
+    seat = kept.Seat(toy.device(built, tmp_path, feedback=0.3, delay=2000), tmp_path, RATE, 1, None)
+    try:
+        sound, asked = song(), {"events": [], "moves": [], "lag": 0}
+        total = sound.shape[1]
+        seat.shape({"total": total, "tempo": 120.0, "start": 0.0, "fed": True, "pad": 0})
+        assert seat.song is not None
+        seat.song.input[:] = sound
+        seat.run({**asked, "changed": (0, total)})
+        for at in list(seat.marks):  # as where memory has room for few
+            seat._dismiss(at)
+        seat.pace = pace
+        begin, until = 22 * RATE // 512 * 512, 26 * RATE // 512 * 512
+        other = np.array(sound)
+        other[:, 24 * RATE : 25 * RATE] = 0
+        assert seat.listen({**asked, "begin": begin, "heed": begin, "until": until, "piece": other[:, begin:until],
+                            "settle": False}) is not None  # fmt: skip
+        assert seat.is_right() == right
+    finally:
+        seat.close()

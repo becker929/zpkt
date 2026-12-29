@@ -89,7 +89,8 @@ SURE_S = 8.0  # for an instrument
 QUIET_S = 4.0  # or both have been silent for so long: a drum pad that is not hit any more never sounds the same again
 RUN_IN_S = 4.0  # a first listen without a mark near it: the plug-in as it was opened hears so much of the song first
 HOT = 6  # so many marks are kept where edits began
-FAR_S = 20.0  # a mark further back than this is not near
+FAR_S = 20.0  # a mark further back than this is not near, unless the plug-in plays that
+WAIT_S = 0.35  # in no longer than this
 JOIN_DB = -100.0  # what counts as the same there: stricter than the whole has to be, since a piece can be lucky
 WELL_DB, MORE_S = -130.0, 2.0  # and while it is not even that, it is given a little longer to get there
 EXACT_JOIN_DB = float(os.environ.get("ZPKT_JOIN_DB", -200.0))  # and before one that makes much of it (`touchy`)
@@ -744,11 +745,12 @@ class Seat:
         first = new["from"]
         marks = [at for at, (_line, good) in self.marks.items() if good and at <= first]
         start = max(marks, default=0)
-        marked = bool(marks) and first - start <= FAR_S * song.rate
+        near = first - start <= max(FAR_S, WAIT_S * self.pace) * song.rate
+        marked = bool(marks) and near
         if not marked:
             start = max(0, first - int(RUN_IN_S * song.rate)) // BLOCK * BLOCK if song.done else new["begin"]
-            if song.done and first <= FAR_S * song.rate:
-                start = 0  # before the song's first mark, which is never far: it hears all there is
+            if song.done and near and not marks:
+                start = 0  # before the song's first mark: it hears all there is
         if song.done:
             song.trial[:, start:first] = song.input[:, start:first]
         self.take += 1
