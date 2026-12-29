@@ -21,6 +21,9 @@ fn main() {
         }
         exit(1);
     }
+    if args.first().is_some_and(|first| first == "pages") {
+        exit(daw::pages(&args[1..]));
+    }
     if daw::on()
         && let Some(argv) = for_the_daw(&args)
     {

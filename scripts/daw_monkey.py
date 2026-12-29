@@ -117,7 +117,11 @@ def python(song: Any, edits: Edits, tracks: list[str], stand_ins: bool = False) 
     except Exception as exc:
         return {"refused": str(exc.args[0]) if exc.args else str(exc)}
     try:
-        files = Render(state, whole=True, merge=not stood_in).run(tracks)["files"]
+        render = Render(state, whole=True, merge=not stood_in)
+        if stand_ins:  # a variant is as long as the song that it is one of
+            song_itself = substitute.applied(Project.load(song.dir), lambda _line: None)
+            render = Render(song_itself, whole=True, merge=not stood_in).fork(state)
+        files = render.run(tracks)["files"]
         return {"data": state.data, "files": {name: str(file) for name, file in files.items()}}
     except Exception as exc:
         return {"data": state.data, "error": str(exc)}

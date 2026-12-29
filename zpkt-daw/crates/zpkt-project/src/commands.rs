@@ -107,7 +107,7 @@ fn sha_of(als: &Path) -> Result<String> {
 }
 
 /// The project, imported again first when the set it came from has changed since.
-fn current(rig: &Rig, key: &str) -> std::result::Result<Project, Failed> {
+pub fn current(rig: &Rig, key: &str) -> std::result::Result<Project, Failed> {
     current_as(rig, key, &say)
 }
 
