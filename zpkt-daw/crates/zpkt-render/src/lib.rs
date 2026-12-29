@@ -1,5 +1,6 @@
 //! A song made from its project (`zpkt.daw.render` and what is around it).
 
+pub mod audiolog;
 pub mod clips;
 pub mod lacks;
 pub mod places;
