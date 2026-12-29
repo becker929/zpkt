@@ -4,7 +4,7 @@
     python scripts/blind_test.py OLD.gguf --first "the sentence it reads first" --blind blind.json --out old.json
 
 `scripts/blind-test.bin` is the blind test, encrypted. The key is not here, so the orders stay unseen.
-No order is printed, and none is kept in the answers. The asks of tests/daw/data/plain_asks.json come after it.
+No order is printed, and none is kept in the answers. `--all` adds the asks of tests/daw/data/plain_asks.json.
 A model that fails or says nothing stops the run. It never counts as an order turned down.
 """
 
@@ -40,9 +40,12 @@ def main() -> None:
     p.add_argument("--first", default="", help="the first form's opening sentence; none for the second form")
     p.add_argument("--blind", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--all", action="store_true")
     args = p.parse_args()
     known, real = json.loads(ASKS.read_text()), say.local(args.model)
-    sets = {"blind": json.loads(args.blind.read_text())["unseen"], "asks": known["asks"], "unseen": known["unseen"]}
+    sets = {"blind": json.loads(args.blind.read_text())["unseen"]}
+    if args.all:
+        sets |= {"asks": known["asks"], "unseen": known["unseen"]}
     kept: list[dict[str, Any]] = []
     took: list[float] = []
     print(f"model {args.model}\ncode {say.__file__}")
