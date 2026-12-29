@@ -352,6 +352,17 @@ pub fn play(fx: &mut Box<dyn Hosted>, device: &Value, audio: Option<&Sound>, rat
 /// open already (`open_chain`). Answers what ran and how long each took, for the render's record.
 pub fn run_chain(job: &Value, opened: &mut [Box<dyn Hosted>]) -> Result<Value> {
     let began = std::time::Instant::now();
+    for (key, right) in [
+        ("rate", number(job, "rate") > 0.0),
+        ("frames", get(job, "frames").is_u64()),
+        ("tempo", number(job, "tempo") > 0.0),
+        ("start_beat", get(job, "start_beat").is_number()),
+        ("devices", get(job, "devices").is_array()),
+    ] {
+        if !right {
+            return no(format!("a chain's job has no {key} that can be used: {}", get(job, key)));
+        }
+    }
     let (rate, frames) = (number(job, "rate") as u32, number(job, "frames") as usize);
     let mut sound = match text(job, "input") {
         "" => None,
@@ -397,4 +408,28 @@ pub fn run_chain(job: &Value, opened: &mut [Box<dyn Hosted>]) -> Result<Value> {
 pub fn rounded(since: std::time::Instant, places: i32) -> f64 {
     let ten = 10f64.powi(places);
     (since.elapsed().as_secs_f64() * ten).round() / ten
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn what_a_job_lacks_is_said_and_not_guessed() {
+        let whole = json!({"rate": 44100, "frames": 0, "tempo": 120.0, "start_beat": -2, "devices": []});
+        for key in ["rate", "frames", "tempo", "start_beat", "devices"] {
+            for bad in [Value::Null, json!([]), json!("x"), json!({})] {
+                if key == "devices" && bad.is_array() {
+                    continue;
+                }
+                let mut job = whole.clone();
+                job[key] = bad;
+                assert!(run_chain(&job, &mut []).unwrap_err().to_string().contains(&format!("no {key} ")));
+            }
+        }
+        let device = json!({"kind": "vst2", "name": "toy", "path": "/", "state": true});
+        let said = load_device(&device, Path::new("/"), 44100, &no_racks).err().unwrap().to_string();
+        assert_eq!(said, "toy: the name of its saved state is no text");
+    }
 }
