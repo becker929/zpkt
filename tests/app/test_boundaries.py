@@ -18,12 +18,14 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "zpkt"
 # Every part of src/zpkt, top first, and the parts it may import. A new folder or file there needs a line here, so it
 # cannot escape the rule. src/zpkt/app/README.md ("How it fits") has the same picture for a reader.
 LAYERS: dict[str, frozenset[str]] = {
+    "start": frozenset({"cli", "program"}),  # `zpkt`, in Rust or in Python
     "cli": frozenset({"app", "daw", "engine", "ableton_live", "audio", "terminal"}),  # the `zpkt` command
-    "app": frozenset({"daw", "engine", "ableton_live", "audio", "terminal"}),
-    "daw": frozenset({"ableton_live", "audio", "terminal"}),
+    "app": frozenset({"daw", "engine", "ableton_live", "audio", "program", "terminal"}),
+    "daw": frozenset({"ableton_live", "audio", "program", "terminal"}),
     "engine": frozenset({"ableton_live", "audio", "terminal"}),
     "ableton_live": frozenset({"terminal"}),
     "audio": frozenset({"terminal"}),
+    "program": frozenset(),  # where `zpkt` in Rust is
     "terminal": frozenset(),  # how help text is printed
 }
 # An import that goes up, with the reason. It can only shrink.
@@ -38,6 +40,7 @@ ALLOWED = {
     "audio/cli.py": "the `zpkt audio` command line",
     "ableton_live/rig.py": "setup and doctor stay direct: the rig check and reset build a client when none is given",
     "ableton_live/rigwatch.py": "the watchdog's phone page (one ntfy POST); it runs with no app and never reaches Live",
+    "daw/rust_host.py": "a pair of ends for a child process of its own, as a pipe is; nothing else can reach it",
     "daw/keep.py": "`zpkt daw render` asks `zpkt daw keep`, over a file of the user's own; it never reaches Live or a net",
 }
 # Known debt, listed so it cannot grow: file -> how many places still build a LiveClient. None now: the reload loop's
