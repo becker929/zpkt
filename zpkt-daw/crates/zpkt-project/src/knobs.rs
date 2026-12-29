@@ -78,7 +78,8 @@ pub fn of(device: &Value, blobs: &Path) -> Result<Knobs> {
     Ok(out)
 }
 
-fn read(name: &str, held: &Value) -> Knobs {
+/// The list as it was written down.
+pub fn read(name: &str, held: &Value) -> Knobs {
     let one = |row: &Value| Knob {
         param: get(row, "param").as_i64().unwrap_or(-1),
         name: text(row, "name").to_owned(),

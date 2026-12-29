@@ -150,6 +150,10 @@ def test_a_stand_in_s_knob_is_turned_by_the_name_of_what_it_stands_in_for(made: 
     assert apart(before, song.sound()) > 0.01
     assert "Drive: 100 %" in song.zpkt("knobs", "one", "Bus/Stand")
     assert [line.split(":")[0] for line in song.zpkt("knobs").splitlines()] == ["Stand (vst3)", "Toy 1.5 (vst3)"]
+    sure = song.zpkt("knobs", "--sure", "--find", "stand")
+    assert "Toy 1.5" not in sure and "25 of 25 tries right" in sure
+    assert "Drive from 50 % to 20 %: takes what it is told" in sure
+    assert "Tone (Late) from 0 to 30: needs a whole state" in sure
 
 
 def test_python_reads_the_song_and_does_not_render_it(made: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:

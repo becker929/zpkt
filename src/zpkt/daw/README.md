@@ -347,6 +347,7 @@ program in Rust does this (`zpkt-host/src/knobs.rs`).
   is not opened.
 
 Without a song it says how many knobs each plug-in of all songs has. `--sure` also tries whether the scales hit.
+It turns three knobs of each too, in a plug-in opened for that. No song is changed. `--find "serum"` takes only such plug-ins.
 
 **A knob is turned by its name**, for the whole song, in the words that the plug-in shows (`zpkt-project/src/turns.rs`):
 
