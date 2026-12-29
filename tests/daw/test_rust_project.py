@@ -11,9 +11,12 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
+import soundfile as sf
 
 from tests.daw import made_up_sets
+from tests.daw.fuzz_rust_project import differences
 from tests.daw.rust_project import ANSWER, Rust, files, python
 from zpkt.daw import importer
 
@@ -60,3 +63,12 @@ def test_a_set_is_read_to_the_same_files(rust: Rust, tmp_path: Path, odd: float)
 @pytest.mark.parametrize("name", ["L12-automation", "example-140"])
 def test_a_set_that_live_saved_is_read_to_the_same_files(rust: Rust, tmp_path: Path, name: str) -> None:
     assert imported(rust, REPO / "audio/mlab/calibration/fixtures" / f"{name}.als", tmp_path)["tracks"]
+
+
+@pytest.mark.parametrize("first", [100, 200, 300, 400])
+def test_edits_plans_and_stand_ins_are_the_same(rust: Rust, tmp_path: Path, first: int) -> None:
+    sf.write(tmp_path / "ramp.wav", np.linspace(0.1, 0.9, 30000, dtype=np.float32), 44100, subtype="FLOAT")
+    for seed in range(first, first + 5):
+        (tmp_path / str(seed)).mkdir()
+        (tmp_path / str(seed) / "ramp.wav").symlink_to(tmp_path / "ramp.wav")
+        assert differences(rust, seed, tmp_path / str(seed)) == []

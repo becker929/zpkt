@@ -7,7 +7,9 @@ use std::path::Path;
 use serde_json::{Value, json};
 use zpkt_base::project::{list, text};
 use zpkt_base::{Project, Result};
-use zpkt_project::importer;
+use zpkt_project::plan::{self, Trust};
+use zpkt_project::py::Num;
+use zpkt_project::{edits, importer, lacks, notes, substitute};
 
 fn project(asked: &Value) -> Result<Project> {
     if asked["data"].is_object() {
@@ -17,7 +19,12 @@ fn project(asked: &Value) -> Result<Project> {
 }
 
 fn answer(asked: &Value) -> Result<Value> {
-    let _lines: Vec<String> = list(asked, "lines").iter().map(|l| l.as_str().unwrap_or("").to_owned()).collect();
+    let texts = |key: &str| -> Vec<String> {
+        list(asked, key).iter().map(|line| line.as_str().unwrap_or("").to_owned()).collect()
+    };
+    let mut said = Vec::new();
+    let mut log = |line: &str| said.push(line.to_owned());
+    let trust = Trust::default();
     Ok(match text(asked, "do") {
         "import" => {
             let name = asked["name"].as_str();
@@ -25,6 +32,40 @@ fn answer(asked: &Value) -> Result<Value> {
         }
         "save" => project(asked)?.save()?.to_string_lossy().into(),
         "stable" => importer::stable(text(asked, "xml").as_bytes()).into(),
+        "apply" => edits::apply(&project(asked)?, &texts("lines"))?.data,
+        "keep" => {
+            let mut project = project(asked)?;
+            edits::keep(&mut project, &texts("lines"))?;
+            project.data
+        }
+        "variants" => json!(edits::variants(&texts("vary"), &texts("variant"))?),
+        "applied" => {
+            let made = substitute::applied(&project(asked)?, &mut log)?;
+            json!({"data": made.map(|made| made.data), "said": said})
+        }
+        "edited" => {
+            let made = substitute::edited(&project(asked)?, &texts("lines"), &mut log)?;
+            json!({"data": made.data, "said": said})
+        }
+        "plan" => {
+            let project = project(asked)?;
+            let mut heard: Vec<i64> = plan::heard(&project).into_iter().collect();
+            heard.sort_unstable();
+            let stages: Vec<_> = project.tracks().iter().map(|track| trust.stages(track)).collect();
+            json!({"coverage": trust.coverage(&project), "heard": heard, "stages": stages})
+        }
+        "track" => {
+            // Everything that only looks at one track.
+            let project = project(asked)?;
+            let rows = project.tracks().iter().map(|track| {
+                let shown: Vec<String> = list(track, "devices").iter().map(lacks::shown).collect();
+                let clips = list(track, "clips");
+                let notes = notes::expand(clips, Num::Float(1.0), Num::Float(9.5))?;
+                let saved = importer::mixer_as_saved(&project, track).ok();
+                Ok(json!({"shown": shown, "listed": edits::listed(track), "notes": notes, "saved": saved}))
+            });
+            rows.collect::<Result<Vec<_>>>()?.into()
+        }
         other => return Err(format!("nothing is called {other}").into()),
     })
 }
