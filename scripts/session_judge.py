@@ -17,11 +17,14 @@ A step of a session (scripts/sessions.py) says it in `must`, a list of rows with
     {"any": [[...], [...]]}             one of these lists holds, where more than one answer is right
 
 WHO is a list of names, {"but": [names]} for all tracks with clips but these, {"heard": true, "bars": [1, 8]} for those that are
-heard there (or not), or {"listed": [1, 2]} for the first two of the list that the chat gave last. "bars" are both included.
-Without them it is the whole song.
+heard there (or not), {"muted": true} for those that are off, by themselves or with their bus, or {"listed": [1, 2]} for the first two
+of the list that the chat gave last. "bars" are both included, or "here": what the person heard as they typed. Without them it
+is the whole song.
 
 **Why the sound.** The chat reads mutes and buses from the project, and answers by them. A test that read them in the same way
-would make the same mistakes. So whether a track is heard is found by taking it away. **What it can't tell**: whether it is good.
+would make the same mistakes. So whether a track is heard is found by taking it away. **A sidechain is no sound.** Without the kick the
+bass is no longer ducked, so Main is another one, though the kick may be behind a muted bus. So what listens to a sidechain is
+switched off, with the track and without it. **What it can't tell**: whether it is good.
 """
 
 from __future__ import annotations
@@ -65,6 +68,7 @@ class After:
     now: Project
     run: Run
     listed: Sequence[str] = ()  # the tracks of the list that the chat gave before this message
+    here: Sequence[int] = ()  # the bars that the person heard then
     heard: dict[tuple[str, ...], np.ndarray] = field(default_factory=dict)  # Main without these tracks
     renders: int = 0
 
@@ -81,9 +85,11 @@ def who(those: Any, after: After) -> list[str]:
             return [name for name in with_clips(song) if name not in who(those["but"], after)]
         if "listed" in those:
             return [after.listed[n - 1] for n in those["listed"] if n <= len(after.listed)]
+        if "muted" in those:
+            return [name for name in with_clips(song) if muted(song, name) == those["muted"]]
         if "heard" not in those:
             raise ValueError(f"which tracks are {those}?")
-        some, bars = with_clips(song), span(those, song)
+        some, bars = with_clips(song), span(those, song, after.here)
         without(after, [(), *([name] for name in some)])
         return [name for name in some if any(differs(after, [name], bars)) == those["heard"]]
     if gone := [name for name in those if name not in names]:
@@ -91,25 +97,49 @@ def who(those: Any, after: After) -> list[str]:
     return list(those)
 
 
-def span(row: Row, song: Project) -> tuple[int, int]:
+def muted(song: Project, name: str) -> bool:
+    """Is it off as a whole, by its own switch or by one of the groups that it is in?"""
+    by, at = {t["id"]: t for t in song.tracks}, song.track(name)
+    while at:
+        if not at["on"]:
+            return True
+        out = str(at["out"])
+        at = by.get(int(out.removeprefix("track:")) if out.startswith("track:") else at["group"])
+    return False
+
+
+def span(row: Row, song: Project, here: Sequence[int] = ()) -> tuple[int, int]:
     end = max(1, -int(-song.end_beat() // BAR))
-    a, b = row.get("bars") or (1, end)
+    bars = row.get("bars")
+    a, b = (here if bars == "here" else bars) or (1, end)
     return int(a), min(int(b), end)
 
 
 # ---- the sound ---------------------------------------------------------------------------------------------------------
 
 
+def unkeyed(song: Project) -> list[str]:
+    """The lines that switch off whatever listens to a sidechain."""
+    return [
+        line
+        for t in song.tracks
+        for d in t["devices"]
+        if d.get("key") and d["on"]
+        for line in ([f"{t['name']}/{d['index']}.on@"] if d.get("switch") else [])
+        + [f"{t['name']}/{d['index']}.on=false"]
+    ]
+
+
 def without(after: After, groups: Sequence[Sequence[str]]) -> None:
     """Renders Main as it is now without each of these groups of tracks, all of them in one run."""
     import soundfile as sf
 
-    variants = dict[tuple[str, ...], str]()
+    variants, keys = dict[tuple[str, ...], str](), unkeyed(after.now)
     for key in {tuple(sorted(group)) for group in groups} - after.heard.keys():
         if any(";" in name for name in key):
             raise Unmeasured("a track has ';' in its name")
         lines = chat_words.tried(after.now, [{"do": "mute", "track": name} for name in key])[1]
-        variants[key] = "; ".join(lines) or "as is"
+        variants[key] = "; ".join([*lines, *keys]) or "as is"
     if not variants:
         return
     said, files = list[str](), dict[str, str]()
@@ -208,6 +238,22 @@ def named(text: str, names: Sequence[str]) -> list[str]:
     return list(dict.fromkeys(found[at] for at in sorted(found)))
 
 
+def counted(text: str, names: Sequence[str]) -> int | None:
+    """How many tracks an answer says there are. The numbers of its list, of bars and in names are no count."""
+    for name in sorted(names, key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "\0", text, flags=re.I)
+    text = re.sub(r"\bbars? \d+(?:\s*(?:-|\u2013|to)\s*\d+)?", "\0", text, flags=re.I)
+    text = re.sub(r"\bno edit\b", "", text, flags=re.I)
+    number = rf"\b(\d+|{'|'.join(NUMBERS)}|none|nothing)\b"
+    voices = r"(?:tracks?|voices?|of them)\b"
+    ways = (rf"{number} {voices}", rf"{number}(?: \w+){{1,2}} {voices}", number)
+    found = next((its for way in ways if (its := re.search(way, text, re.I))), None)
+    if not found:
+        return None
+    word = found[1].lower()
+    return int(word) if word.isdigit() else NUMBERS.index(word) if word in NUMBERS else 0
+
+
 def plays_bars(turn: Row) -> list[int]:
     """The first and last bar that the answer plays."""
     its = turn.get("plays") or {}
@@ -232,7 +278,7 @@ def _one(must: Row, after: After) -> str:
     kind = next((name for name in KINDS if name in must), "")
     if not kind:
         raise ValueError(f"nothing to check in {must}")
-    bars, want = span(must, now), must[kind]
+    bars, want = span(must, now, after.here), must[kind]
     if kind == "any":
         tried = ["; ".join(found for one in some if (found := _one(one, after))) for some in want]
         return "" if "" in tried else " / or ".join(tried)
@@ -283,12 +329,7 @@ def _one(must: Row, after: After) -> str:
         return "; ".join(out)
     if kind == "counts":
         n = len(who(want, after))
-        words = [str(n), *NUMBERS[n : n + 1], *(["none", "nothing"] if not n else [])]
-        return (
-            ""
-            if re.search(rf"(?<![\d.])(?:{'|'.join(words)})\b", answer(turn), re.I)
-            else f"it doesn't say that there are {n}"
-        )
+        return "" if counted(answer(turn), names) == n else f"it doesn't say that there are {n}"
     if kind == "says":
         return "" if re.search(want, answer(turn), re.I) else f"the answer doesn't say /{want}/"
     if kind == "says_not":

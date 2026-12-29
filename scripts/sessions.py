@@ -83,7 +83,7 @@ MOST_GB = 2.0  # that a copy of a song may take
 
 def made_up(folder: Path, song: Row) -> Project:
     """A song of tones, one for each track, that zpkt daw plays without any plug-in. Its faults are those of a real one: a
-    beat whose names don't say so, a muted group, and a track that is muted in some bars."""
+    beat whose names don't say so, a muted group, a track that is muted in some bars, and one that is ducked by another."""
     import soundfile as sf
 
     sounds = folder / "sounds"
@@ -102,6 +102,13 @@ def made_up(folder: Path, song: Row) -> Project:
     main = {"id": MAIN_ID, "name": "Main", "kind": "main", "group": -1, "out": "none", "volume": 1.0, "sends": []}
     project.data["tracks"].append({"pan": 0.0, "on": True, "xml": "", "flags": [], "devices": [], "clips": [], **main})
     long = 60 / song["tempo"] * BAR
+    for track, row in zip(project.data["tracks"], song["tracks"].values(), strict=False):
+        if by := row.get("ducked_by"):  # a compressor that listens to another track
+            squeeze = {"device": "Compressor2", "threshold": 0.02, "ratio": 8.0, "attack": 1.0, "release": 60.0, "knee": 6.0, "peak": True,
+                       "look": 0, "gain": 0.0, "makeup": False, "wet": 1.0, "key_cut": None, "keyed": True}  # fmt: skip
+            xml = project.put(b"<Compressor2/>")
+            track["devices"] = [{"kind": "live", "tag": "Compressor2", "name": "Duck", "on": True, "index": 0, "xml": xml, "print": xml[:40],
+                                 "automated": False, "role": "audio", "native": squeeze, "key": {"track": ids[by], "tap": "TrackOut"}}]  # fmt: skip
     for name, row in song["tracks"].items():
         for a, b in row.get("bars", []):
             at = np.arange(round((b - a + 1) * long * RATE)) / RATE
@@ -235,6 +242,7 @@ class Session:
         self.may()
         self.ready()
         was, listed, more = self.held, self.listed, {"here": here or self.here} if self._takes_here else {}
+        bars = (more.get("here") or self.here or {}).get("bars") or ()
         turn = asdict(self.talk.say(words, **more))
         if turn["versions"] and not turn["kept"]:  # nobody can say which one a person would take
             turn = asdict(self.talk.keep(turn["id"], "A"))
@@ -242,7 +250,7 @@ class Session:
         now = self.held
         if now not in self._sounds:
             self._sounds = {now: {}}
-        return turn, judge.After(turn, self.song(was), self.song(), self.talk.run, listed, self._sounds[now])
+        return turn, judge.After(turn, self.song(was), self.song(), self.talk.run, listed, bars, self._sounds[now])
 
     def listens(self, turn: Row) -> None:
         """The page plays the new card, so that is what the person hears now."""
@@ -397,7 +405,7 @@ def chats(session: Session, goal: Row, most: int = 8) -> tuple[bool, list[Row]]:
         if there:
             return True, out
         plays = judge.plays_bars(turn)
-        what = f"\nIt plays bars {plays[0]} to {plays[1]}." if plays else ""
+        what = f"\nYou now listen to bars {plays[0]} to {plays[1]} of the song." if plays else ""
         talked += [("assistant", words), ("user", f"THE CHAT: {judge.answer(turn) or '(nothing)'}{what}\nWHAT YOU HEAR NOW: {sound}\nYour next message:")]  # fmt: skip
     return False, out
 
@@ -494,8 +502,8 @@ def shown(row: Told) -> str:
     mark = {"right": "right  ", "wrong": "WRONG  ", "skipped": "left out"}[row.verdict]
     lines = [f"{mark} {row.id}: {row.say}"]
     lines += [f"          - {why}" for why in row.why]
-    if row.verdict == "wrong":
-        lines += [f"          the chat: {' | '.join(row.said.splitlines())[:300]}"]
+    if row.said:
+        lines += [f"          the chat: {' | '.join(row.said.splitlines())[: 300 if row.verdict == 'wrong' else 140]}"]
     return "\n".join(lines)
 
 

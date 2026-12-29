@@ -729,6 +729,7 @@ uv run python scripts/daw_monkey.py --walk 300                                  
 ```
 
 - **Code judges each answer** (`scripts/session_judge.py`). A track is silent when Main stays the same without it.
+- **A sidechain is no sound.** A kick behind a muted bus may still duck the bass. That doesn't count as heard.
 - **A wrong answer counts once.** The song is put right before the next message.
 - **Some messages are left out.** A person typed them only because the chat went wrong before.
 - **`--right` stands in for a model that is always right.** What fails then is the chat's own fault.

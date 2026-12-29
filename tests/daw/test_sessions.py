@@ -95,6 +95,41 @@ def test_each_check(begin: Callable[[], sessions.Session], must: Row, why: str) 
     assert judge.wrong([must], after) == ([why] if why else [])
 
 
+def test_what_only_keys_a_compressor_is_not_heard(begin: Callable[[], sessions.Session]) -> None:
+    """The trumpet is behind a muted bus, and the bass is still ducked by it. So Main is another one without the trumpet."""
+    one = begin()
+    after = judge.After({"no_sound": ""}, one.song(), one.song(), one.talk.run)
+    assert judge.unkeyed(after.now) == ["Upright/0.on=false"]
+    names, bars = judge.who({"heard": True}, after), (1, 20)
+    assert "Upright" in names and "Trumpet" not in names
+    keyed = judge.After(after.turn, after.before, after.now, after.run)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(judge, "unkeyed", lambda _song: [])
+        assert any(judge.differs(keyed, ["Trumpet"], bars))  # so the test above would find a fault
+    assert not any(judge.differs(after, ["Trumpet"], bars))
+
+
+def test_muted_is_by_a_switch_or_a_bus(begin: Callable[[], sessions.Session]) -> None:
+    song = begin().song()
+    assert [name for name in judge.with_clips(song) if judge.muted(song, name)] == [
+        "Trumpet", "Trombone", "Tuba", "Whistle", "Click",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("said", "count"),
+    [
+        ("11 tracks are heard in bars 1 to 4: 1 Pad, 2 Pad 2 and 3 Pad 3.", 11),
+        ("In bars 13 to 16 there are three tracks.", 3),
+        ("No edit. Pad 2 is one of 7 tracks.", 7),
+        ("Nothing is heard in bar 4.", 0),
+        ("Pad 2 and Pad 3.", None),
+    ],
+)
+def test_the_numbers_of_a_list_are_no_count(said: str, count: int | None) -> None:
+    assert judge.counted(said, ["Pad", "Pad 2", "Pad 3"]) == count
+
+
 def test_a_track_is_named_as_people_write_it() -> None:
     names = ["Pad", "Pad 2", "Pad 3", "Pad 4"]
     assert judge.named("Pad 2–4 are on", names) == ["Pad 2", "Pad 3", "Pad 4"]
