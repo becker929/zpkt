@@ -125,6 +125,8 @@ jobs:
               exit 0
             fi
             echo "::warning::try $try did not finish"; sudo pkill apt-get || true
+            # One that was stopped halfway leaves packages half unpacked, and then no other try gets past them.
+            sudo timeout 60 bash -c 'until dpkg --configure -a; do sleep 2; done' || true
           done
           exit 1
       - name: Browser tests
