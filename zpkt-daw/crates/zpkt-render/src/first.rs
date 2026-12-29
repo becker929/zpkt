@@ -838,6 +838,7 @@ impl Build<'_> {
             late,
             most: fx.lent.most,
             exacting: self.exacting.contains(&job.fp),
+            song: job.fp.clone(),
         };
         Ok(Arc::new(Listening::new(fx.loan.fx.clone(), stretch)?))
     }

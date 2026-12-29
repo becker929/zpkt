@@ -37,6 +37,8 @@ pub struct Stretch {
     pub late: usize,
     pub most: usize,
     pub exacting: bool,
+    /// The fingerprint of the job that the stretch is of.
+    pub song: String,
 }
 
 pub struct Listening {
@@ -240,7 +242,11 @@ impl Listening {
     pub fn accept(&self) -> Result<bool> {
         self.stop();
         self.close();
-        Ok(self.state().at.is_none() || self.fx.accept(self.total(), self.pad)?)
+        let took = self.state().at.is_none() || self.fx.accept(self.total(), self.pad)?;
+        if took {
+            self.fx.plays(&self.of.song);
+        }
+        Ok(took)
     }
 
     /// Why it is not what a render makes, but only close: the plug-in had to run in. None: it is right.
