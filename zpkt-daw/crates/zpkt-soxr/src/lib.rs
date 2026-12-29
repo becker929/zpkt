@@ -83,3 +83,21 @@ pub fn resample(sides: &[Vec<f32>], from: f64, to: f64) -> Result<Vec<Vec<f32>>,
     out.iter_mut().for_each(|side| side.truncate(done));
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::resample;
+
+    #[test]
+    fn several_threads_do_not_disturb_each_other() {
+        let sound = |n: usize| -> Vec<f32> { (0..20_000 + n * 7_000).map(|at| (at as f32 * 0.05).sin()).collect() };
+        let make = |n: usize| resample(&[sound(n)], 22_050.0 + 1_000.0 * n as f64, 44_100.0).unwrap();
+        let alone: Vec<_> = (0..6).map(make).collect();
+        for _ in 0..20 {
+            std::thread::scope(|threads| {
+                let made: Vec<_> = (0..6).map(|n| threads.spawn(move || make(n))).collect();
+                made.into_iter().zip(&alone).for_each(|(made, alone)| assert!(made.join().unwrap() == *alone));
+            });
+        }
+    }
+}

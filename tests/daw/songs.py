@@ -1,0 +1,161 @@
+"""Made-up songs for tests: every kind of clip, fader, send, bus and envelope, and Live's devices that are ours.
+
+`song(folder, seed)` answers a project that needs no plug-in. The same seed gives the same song.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import soundfile as sf
+
+from zpkt.daw.model import MAIN_ID, Project
+
+RATES = (44100, 44100, 48000, 96000, 22050)
+BEATS = 16.0
+
+
+def sounds(folder: Path, here: np.random.Generator, count: int = 5) -> list[tuple[Path, float]]:
+    """Files to play, each with its length: hits, noise and a tone, in one or two sides, at several rates."""
+    out = []
+    for n in range(count):
+        rate, sides = int(here.choice(RATES)), int(here.integers(1, 3))
+        seconds = float(here.uniform(0.3, 5.0))
+        t = np.arange(int(seconds * rate)) / rate
+        tone = np.sin(2 * np.pi * here.uniform(50, 2000) * t)
+        hits = np.exp(-((t * here.uniform(1.0, 4.0)) % 1.0) * 12) * here.standard_normal((sides, len(t)))
+        sound = 0.4 * hits + 0.2 * tone
+        kind = "WAV" if n % 3 else "AIFF"
+        file = folder / f"sound {n}.{kind.lower()}"
+        sf.write(file, sound.T, rate, format=kind, subtype=str(here.choice(["PCM_16", "PCM_24", "FLOAT"])))
+        out.append((file, seconds))
+    return out
+
+
+def clips(here: np.random.Generator, files: list[tuple[Path, float]], tempo: float) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    beat = 0.0
+    while beat < BEATS and len(out) < 12:
+        if here.random() < 0.4:
+            beat += float(here.choice([0.25, 1.0, 1 / 3]))
+        length = float(here.choice([0.02, 0.25, 0.5, 1.0, 2.0, 4.0, 1.37]))
+        file, seconds = files[here.integers(len(files))]
+        from_s = float(here.uniform(0, seconds * 0.6)) if here.random() < 0.6 else 0.0
+        kind = here.choice(["plain", "pitched", "warped", "looped", "sliced"], p=[0.6, 0.1, 0.1, 0.1, 0.1])
+        clip: dict[str, Any] = {
+            "kind": "audio", "name": file.stem, "file": str(file), "start": beat, "end": beat + length, "warped": False,
+            "mode": 0, "from_s": from_s, "to_s": min(seconds, from_s + length * 60 / tempo),
+            "gain": float(here.uniform(0.2, 1.4)), "pitch": 0.0, "fade_in": 0.0, "fade_out": 0.0, "edge_in": True,
+            "edge_out": True, "fades": True, "loop": False, "rel": 0.0, "bpm": None, "at_s": 0.0, "free": False,
+            "stretchable": False, "plain": True,
+        }  # fmt: skip
+        if here.random() < 0.3:
+            clip |= {"edge_in": False, "fade_in": float(here.uniform(0.0, 0.1))}
+        if here.random() < 0.3:
+            clip |= {"edge_out": False, "fade_out": float(here.uniform(0.0, 0.1))}
+        if kind != "plain":
+            clip |= {"free": True, "fades": bool(here.random() < 0.6)}
+        if kind == "pitched":
+            clip["pitch"] = float(here.integers(-12, 13))
+        elif kind != "plain":
+            bpm = tempo if kind != "sliced" else tempo * float(here.uniform(0.8, 1.25))
+            turn = float(here.choice([0.5, 1.0, 1.5]))
+            clip |= {"warped": True, "bpm": bpm, "from_s": 0.0, "to_s": turn if kind == "looped" else length,
+                     "loop": bool(kind == "looped"), "rel": 0.25 if kind == "looped" else 0.0,
+                     "at_s": float(here.uniform(0, 0.1)), "stretch": bool(kind == "sliced")}  # fmt: skip
+        out.append(clip)
+        beat += length
+    return out
+
+
+def eq(here: np.random.Generator) -> dict[str, Any]:
+    def bands() -> list[dict[str, Any]]:
+        return [
+            {"mode": int(mode), "freq": float(10 ** here.uniform(1.6, 4.2)), "gain": float(here.uniform(-9, 9)),
+             "q": float(10 ** here.uniform(-0.5, 0.6))}
+            for mode in here.permutation(8)[: here.integers(1, 5)]
+        ]  # fmt: skip
+
+    return {"device": "Eq8", "channels": int(here.integers(0, 3)), "scale": 1.0, "gain_db": 0.0, "adaptive": True,
+            "factor": 1.12, "shelves": False, "legacy": False, "bands": bands(), "bands_b": bands()}  # fmt: skip
+
+
+def utility(here: np.random.Generator) -> dict[str, Any]:
+    return {"device": "StereoGain", "dc": False, "invert_l": False, "invert_r": False, "channels": 1,
+            "width": float(here.uniform(0, 2)), "ms_on": False, "ms": 1.0, "mono": bool(here.random() < 0.2),
+            "bass_mono": bool(here.random() < 0.3), "bass_freq": 120.0, "balance": float(here.uniform(-1, 1)),
+            "gain": float(here.uniform(0.3, 1.5)), "mute": False}  # fmt: skip
+
+
+def compressor(here: np.random.Generator) -> dict[str, Any]:
+    return {"device": "Compressor2", "threshold": float(here.uniform(0.02, 0.5)), "ratio": float(here.uniform(1, 9)),
+            "attack": 1.0, "release": 30.0, "knee": 6.0, "peak": bool(here.random() < 0.5), "look": 0, "gain": 0.0,
+            "makeup": True, "wet": 1.0, "key_cut": None}  # fmt: skip
+
+
+def devices(here: np.random.Generator, project: Project, keys: list[int]) -> list[dict[str, Any]]:
+    out = []
+    for n in range(int(here.integers(0, 4))):
+        made = [eq, utility, compressor][here.integers(3)](here)
+        tag = made["device"]
+        xml = project.put(f"<{tag} n='{here.integers(1 << 30)}'/>".encode())
+        device: dict[str, Any] = {
+            "kind": "live", "tag": tag, "name": tag, "on": bool(here.random() < 0.9), "index": n, "xml": xml,
+            "print": xml[:40], "automated": False, "role": "audio", "native": made,
+        }  # fmt: skip
+        if tag == "Compressor2" and keys and here.random() < 0.6:
+            made["keyed"] = True
+            device["key"] = {"track": int(here.choice(keys)), "tap": str(here.choice(["PostFxOut", "TrackOut"]))}
+        if here.random() < 0.15:
+            device |= {"automated": True, "followed": True, "switch": envelope(here, lambda: bool(here.random() < 0.5))}
+        out.append(device)
+    return out
+
+
+def envelope(here: np.random.Generator, value: Any) -> list[list[Any]]:
+    beats = sorted(float(here.choice(np.arange(0, 64)) / 4) for _ in range(int(here.integers(1, 6))))
+    return [[beat, value()] for beat in beats]
+
+
+def track(here: np.random.Generator, project: Project, ident: int, name: str, kind: str, **more: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": ident, "name": name, "kind": kind, "group": -1, "out": "main",
+        "volume": float(here.choice([1.0, 0.0, here.uniform(0.1, 1.9)], p=[0.4, 0.05, 0.55])),
+        "pan": float(here.choice([0.0, here.uniform(-1, 1)])), "on": bool(here.random() < 0.95), "sends": [],
+        "clips": [], "devices": [], "xml": project.put(f"<Track n='{ident}'/>".encode()), "print": f"print {name}",
+        "flags": [], **more,
+    }  # fmt: skip
+    if here.random() < 0.3:
+        moves = {"volume": lambda: float(here.uniform(0, 1.5)), "pan": lambda: float(here.uniform(-1, 1)),
+                 "on": lambda: bool(here.random() < 0.6)}  # fmt: skip
+        out["moves"] = {what: envelope(here, how) for what, how in moves.items() if here.random() < 0.6}
+    return out
+
+
+def song(folder: Path, seed: int, tracks: int = 6) -> Project:
+    here = np.random.default_rng(seed)
+    folder.mkdir(parents=True, exist_ok=True)
+    tempo = float(here.choice([120.0, 93.7, 140.0]))
+    project = Project.new(folder / f"song {seed}", f"song {seed}", tempo)
+    files = sounds(folder, here)
+    rows: list[dict[str, Any]] = []
+    for n in range(tracks):
+        row = track(here, project, n + 1, f"Track {n + 1}", "audio", clips=clips(here, files, tempo))
+        row["out"] = str(here.choice(["main", "track:20", "group"], p=[0.5, 0.25, 0.25]))
+        row["group"] = 21 if row["out"] == "group" else -1
+        row["sends"] = [float(here.choice([0.0, here.uniform(0.1, 1)])) for _ in range(2)]
+        if here.random() < 0.3:
+            row["send_moves"] = {"0": envelope(here, lambda: float(here.uniform(0, 1)))}
+        row["devices"] = devices(here, project, [k["id"] for k in rows])
+        rows.append(row)
+    rows.append(track(here, project, 20, "Bus", "audio", sends=[0.0, 0.3], devices=devices(here, project, [1, 2])))
+    rows.append(track(here, project, 21, "Drums", "group", sends=[0.2, 0.0], devices=devices(here, project, [1])))
+    rows.append(track(here, project, 30, "Room", "return", pre=bool(here.random() < 0.5), devices=devices(here, project, [])))
+    rows.append(track(here, project, 31, "Dirt", "return", pre=False, out=str(here.choice(["main", "track:20"])),
+                      devices=devices(here, project, [])))  # fmt: skip
+    rows.append(track(here, project, MAIN_ID, "Main", "main", devices=devices(here, project, [])))
+    project.data["tracks"] = rows
+    project.save()
+    return project

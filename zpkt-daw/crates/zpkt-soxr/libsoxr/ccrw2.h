@@ -62,11 +62,16 @@ typedef struct {
 
 #else
 
-typedef int ccrw2_t;
-#define ccrw2_become_reader(x) (void)(x)
-#define ccrw2_cease_reading(x) (void)(x)
-#define ccrw2_become_writer(x) (void)(x)
-#define ccrw2_cease_writing(x) (void)(x)
+/* Changed for zpkt, December 2026: without OpenMP these did nothing, and two
+ * threads that resampled at once spoiled each other's tables. */
+
+#include <pthread.h>
+
+typedef pthread_rwlock_t ccrw2_t;
+#define ccrw2_become_reader(x) (void)pthread_rwlock_rdlock(&(x))
+#define ccrw2_cease_reading(x) (void)pthread_rwlock_unlock(&(x))
+#define ccrw2_become_writer(x) (void)pthread_rwlock_wrlock(&(x))
+#define ccrw2_cease_writing(x) (void)pthread_rwlock_unlock(&(x))
 #define ccrw2_init(x) (void)(x)
 #define ccrw2_clear(x) (void)(x)
 
