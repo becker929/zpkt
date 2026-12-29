@@ -13,6 +13,7 @@ pub mod device;
 pub mod envelope;
 pub mod eq8;
 pub mod ffi;
+pub mod hear;
 pub mod measure;
 pub mod near;
 pub mod set;

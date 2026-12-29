@@ -289,6 +289,7 @@ fn serves(keeper: &Arc<Keeper>, line: UnixStream, mine: &str, started: bool) -> 
     answer(&line, &json!({ "exit": code }));
     if code == 0
         && argv[0] == "render"
+        && !argv.iter().any(|word| word.starts_with("--into"))
         && let Ok(rig) = Rig::load(&env)
     {
         let last = json!({"cwd": asked["cwd"], "argv": argv}).to_string();
@@ -353,15 +354,26 @@ fn again(rig: &Rig, keeper: &Arc<Keeper>) {
 
 /// Ask who keeps the plug-ins, print what is printed there, and answer its last word (none: nobody is there).
 fn call(asked: &Value, address: &Path) -> Option<Value> {
+    call_for(asked, address, &mut |error, text| {
+        if error {
+            std::io::stderr().write_all(text.as_bytes())
+        } else {
+            let mut out = std::io::stdout();
+            out.write_all(text.as_bytes()).and_then(|()| out.flush())
+        }
+    })
+}
+
+/// The same, with what is printed there handed to somebody: is it an error's, and the text.
+fn call_for(asked: &Value, address: &Path, print: &mut dyn FnMut(bool, &str) -> std::io::Result<()>) -> Option<Value> {
     let mut line = UnixStream::connect(address).ok()?;
     writeln!(line, "{asked}").ok()?;
     for row in BufReader::new(line).lines() {
         let Some(word) = row.ok().and_then(|row| serde_json::from_str::<Value>(&row).ok()) else { break };
         let printed = if let Some(text) = word["out"].as_str() {
-            let mut out = std::io::stdout();
-            out.write_all(text.as_bytes()).and_then(|()| out.flush())
+            print(false, text)
         } else if let Some(text) = word["err"].as_str() {
-            std::io::stderr().write_all(text.as_bytes())
+            print(true, text)
         } else {
             return Some(word);
         };
@@ -374,6 +386,21 @@ fn call(asked: &Value, address: &Path) -> Option<Value> {
 
 /// Have the command run where the plug-ins are kept. Answers its exit code, or none: run it here.
 pub fn ask(rig: &Rig, argv: &[String]) -> Option<i32> {
+    ask_with(rig, argv, &|asked, address| call(asked, address))
+}
+
+/// The same, and what it prints goes to `print`.
+pub fn ask_for(rig: &Rig, argv: &[String], print: &mut dyn FnMut(bool, &str)) -> Option<i32> {
+    let print = std::cell::RefCell::new(print);
+    ask_with(rig, argv, &|asked, address| {
+        call_for(asked, address, &mut |error, text| {
+            (print.borrow_mut())(error, text);
+            Ok(())
+        })
+    })
+}
+
+fn ask_with(rig: &Rig, argv: &[String], call: &dyn Fn(&Value, &Path) -> Option<Value>) -> Option<i32> {
     let env: BTreeMap<String, String> = std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
         .filter(|(name, _)| name.starts_with("ZPKT_"))

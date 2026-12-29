@@ -17,6 +17,7 @@ pub mod commands;
 pub mod examples;
 pub mod files;
 pub mod flac;
+pub mod hear;
 pub mod locked;
 pub mod message;
 pub mod model;
