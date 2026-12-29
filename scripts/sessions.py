@@ -213,7 +213,14 @@ class Session:
     def end(self) -> None:
         """Closes the plug-ins that this data folder's program holds open."""
         self.talk._get_old()
+        if self.talk._measures is not None:
+            self.talk._measures.join(60)
         self.talk.run(["keep", "--stop"], lambda _line: None)
+
+    def ready(self, most: float = 60.0) -> None:
+        """What each track plays is measured before a message, as it is while a person types (zpkt.daw.chat_sees)."""
+        if not self.talk._begin_plays() and self.talk._measures is not None:
+            self.talk._measures.join(most)
 
     def song(self, data: bytes | None = None) -> Project:
         project = self.load()
@@ -226,6 +233,7 @@ class Session:
     def say(self, words: str, here: Row | None = None) -> tuple[Row, judge.After]:
         """The card, and the song before and after."""
         self.may()
+        self.ready()
         was, listed, more = self.held, self.listed, {"here": here or self.here} if self._takes_here else {}
         turn = asdict(self.talk.say(words, **more))
         if turn["versions"] and not turn["kept"]:  # nobody can say which one a person would take
@@ -430,6 +438,29 @@ def copied(name: str, folder: Path, quiet: float, most: float) -> Iterator[tuple
         print("The song itself is as it was." if same else "THE SONG ITSELF CHANGED MEANWHILE.", flush=True)
 
 
+@contextlib.contextmanager
+def a_song(args: argparse.Namespace, folder: Path, most: float) -> Iterator[tuple[Path, Callable[[], None]]]:
+    """The song that these arguments mean: a copy of a person's, or the file's made-up one."""
+    if args.project:
+        with copied(args.project, folder, args.quiet, most) as held:
+            yield held
+        return
+    settings(folder, most)
+    yield made_up(folder, json.loads(args.file.read_text())["song"]).dir, lambda: None
+
+
+@contextlib.contextmanager
+def a_folder() -> Iterator[Path]:
+    """A folder for the time of a run. The program that holds the plug-ins may still write into it while it ends."""
+    folder = Path(tempfile.mkdtemp(prefix="zpkt-sessions-"))
+    try:
+        yield folder
+    finally:
+        for _ in range(4):  # it writes its log last, and makes the folder again for that
+            time.sleep(0.5)
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 def settings(folder: Path, most: float) -> None:
     """A data folder of its own: other plug-ins, other costs, another conversation."""
     from zpkt.ableton_live import config
@@ -485,17 +516,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     held = json.loads(args.file.read_text())
     some = [row for row in held["sessions" if args.what == "replay" else "goals"] if (args.only or "") in row["name"]]
     began = time.time()
-    with tempfile.TemporaryDirectory(prefix="zpkt-sessions-") as tmp, contextlib.ExitStack() as last:
-        folder = Path(tmp)
-        if args.project:
-            try:
-                song, quiet = last.enter_context(copied(args.project, folder, args.quiet, args.most))
-            except Stopped as why:
-                print(f"Stopped: {why}")
-                return 2
-        else:
-            settings(folder, args.most)
-            song, quiet = made_up(folder, held["song"]).dir, lambda: None
+    with a_folder() as folder, contextlib.ExitStack() as last:
+        try:
+            song, quiet = last.enter_context(a_song(args, folder, args.most))
+        except Stopped as why:
+            print(f"Stopped: {why}")
+            return 2
         rows, goals = list[tuple[str, list[Told]]](), list[Row]()
 
         def may() -> None:
