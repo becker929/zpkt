@@ -12,7 +12,8 @@ command -v cargo >/dev/null || { echo "there is no cargo here"; exit 1; }
 (cd "$HERE/drive" && cargo build --release --offline --locked --examples 2>&1 | tail -3)
 sysctl -n machdep.cpu.brand_string; uptime
 export OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
-PARTS="2A 2B 3A 7A 7B 4B 12B"
+"$PY" "$HERE/coldfire_beside.py" gains 2>&1 | cut -c1-700
+PARTS="2A 2B 3A 7A 7B 4B 9A"
 "$PY" "$HERE/coldfire_fit.py" record $PARTS > "$WORK/record.txt" 2>&1 || tail -3 "$WORK/record.txt"
 for part in $PARTS; do rm -f "$WORK/found-$part.json"; nice -n 10 "$PY" "$HERE/coldfire_fit.py" fit $part > "$WORK/fit-$part.txt" 2>&1 & done
 for _ in $(seq 1 32); do [ -z "$(jobs -r)" ] && break; sleep 10; done

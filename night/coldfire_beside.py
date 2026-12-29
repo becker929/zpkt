@@ -93,7 +93,7 @@ Q = 2**-0.5
 def stage(part: str) -> tuple[str, list[str], float]:
     """The best model found for a part, as lines for our program; its name; and how far off it was, in dB."""
     book = json.loads((FOLDER / f"found-{part}.json").read_text())
-    name = min(book, key=lambda n: book[n]["off"])
+    name = min((n for n in book if ", up to" not in n), key=lambda n: book[n]["off"])
     p = [float(v) for v in book[name]["p"]]
     return name, lines_of(name, p, part), db(book[name]["off"])
 
@@ -101,6 +101,8 @@ def stage(part: str) -> tuple[str, list[str], float]:
 def lines_of(name: str, p: list[float], part: str) -> list[str]:
     first = 0.0005 if part == "3A" else 0.004  # where a force's curve begins
     kind, _, way = name.partition(", ")
+    if way.startswith("up to"):
+        way = ""
     if kind in ("rectifier", "coil", "sine", "wrap"):
         count = {"rectifier": 4, "coil": 3, "sine": 2, "wrap": 2}[kind]
         numbers = p[:count]
@@ -220,7 +222,26 @@ def moved(x: np.ndarray, by: int) -> np.ndarray:
     return np.roll(x, by, axis=1)
 
 
+def gains() -> None:
+    """What the in, out and level knobs do: how far each is from 48 dB times its value, less 24, at 51 places."""
+    at = np.linspace(0, 1, 51)
+    x = np.zeros((2, 2000))
+    x[:, 0] = 1e-3
+    for name, k, knob, more in (("in", 11, cf.IN, {}), ("out", 11, cf.OUT, {}), ("level", 1, cf.LEVEL, {}), ("mix", 11, cf.MIX, {})):
+        bench = cf.Bench(k, {**cf.PLAIN, **more})
+        found = []
+        for value in at:
+            bench.turn({knob: float(value)})
+            y = bench.raw(x)[0]
+            # The largest sample of a click that went through both rate changes, or by the dry way.
+            found.append(y[95] / 1e-3 if knob == cf.MIX else db(float(y[95]) / 1e-3 / 0.632664) - (48 * value - 24))
+        bench.close()
+        print(f"{name}: {' '.join(f'{v:.3f}' for v in found)}", flush=True)
+
+
 def main() -> None:
+    if sys.argv[1] == "gains":
+        return gains()
     play = sys.argv[1]
     for k in [int(v) for v in sys.argv[2:]]:
         rows, hz = fits.parameters(k), told_hz(k)

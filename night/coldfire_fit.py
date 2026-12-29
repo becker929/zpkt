@@ -177,6 +177,14 @@ class Data:
         for _name, a, b in self.where:
             self.weight[a:b] = 1 / (np.sqrt((self.y[a:b] ** 2).mean()) * np.sqrt(b - a) + 1e-9)
 
+        self.steer = np.ones(len(self.x))  # what counts while a fit looks for its numbers
+
+    def only(self, *names: str) -> None:
+        """Lets only some of the sounds count: those with one of these words in their name."""
+        self.steer[:] = 0
+        for name, a, b in self.where:
+            self.steer[a:b] = any(word in name.split() for word in names)
+
     def off(self, made: np.ndarray) -> np.ndarray:
         return np.asarray((made - self.y) * self.weight)
 
@@ -194,7 +202,7 @@ def fit(data: Data, name: str, model: Model, start: list[float], most: int = 25)
 
     def off(p: np.ndarray) -> np.ndarray:
         with np.errstate(all="ignore"):
-            return np.nan_to_num(data.off(down(model(p, data.fast)))[thin], nan=1e3, posinf=1e3, neginf=-1e3)
+            return np.nan_to_num((data.off(down(model(p, data.fast))) * data.steer)[thin], nan=1e3, posinf=1e3, neginf=-1e3)
 
     size = np.maximum(np.abs(start), 1e-3)
     found = optimize.least_squares(lambda q: off(q * size), np.array(start) / size, max_nfev=most, x_scale="jac", method="trf")
@@ -203,7 +211,7 @@ def fit(data: Data, name: str, model: Model, start: list[float], most: int = 25)
     print(f"{name}: {data.told(made)} | {' '.join(f'{v:.5g}' for v in p)} ({time.time() - began:.0f} s)", flush=True)
     kept = FOLDER / f"found-{data.name}.json"
     book = json.loads(kept.read_text()) if kept.exists() else {}
-    book[name] = {"p": p.tolist(), "off": float(np.sqrt((data.off(made) ** 2).sum() / len(data.where)))}
+    book[name] = {"p": p.tolist(), "off": float(np.sqrt(((data.off(made) * data.steer) ** 2).sum() / max(1, sum(data.steer[a] > 0 for _n, a, _b in data.where))))}
     kept.write_text(json.dumps(book))
     return p
 
@@ -299,12 +307,20 @@ def every_way(data: Data, name: str, shape: Callable[[np.ndarray, np.ndarray], n
         return through(made, *after, *more) if after or more else made
 
     def far(late: float) -> float:
-        return float((data.off(down(bend(np.array([*start, late]), data.fast))) ** 2).sum())
+        return float(((data.off(down(bend(np.array([*start, late]), data.fast))) * data.steer) ** 2).sum())
 
-    # A shape that folds has many wrong delays that look right from close by. So look at all of them first.
+    # A shape that folds has many wrong delays that look right from close by. So look at all of them first. And where a
+    # loud sound is folded many times, the least error comes from a sound that is too quiet, so begin with the quiet ones.
+    folds = name in ("sine", "wrap")
+    if folds:
+        data.only("0.03")
     late = min(np.arange(0, 1.8, 0.05), key=far)
     print(f"{name}: from the start the best delay is {late:.2f}", flush=True)
-    best = fit(data, f"{name}, late", bend, [*start, late + 0.001], most).tolist()
+    best = [*start, late + 0.001]
+    for more in (("0.03",), ("0.03", "0.1"), ("0.03", "0.1", "0.3")) if folds else ():
+        data.only(*more)
+        best = fit(data, f"{name}, up to {more[-1]}", bend, best, most).tolist()
+    best = fit(data, f"{name}, late", bend, best, most).tolist()
     fit(data, f"{name}, late, low pass", lambda p, x: bend(p, x, low1(abs(p[n + 1]))), [*best, 40000.0], most)
     fit(data, f"{name}, late, shelf", lambda p, x: bend(p, x, shelf(1, abs(p[n + 1]), abs(p[n + 2]))), [*best, 0.9, 12000.0], most)
 
