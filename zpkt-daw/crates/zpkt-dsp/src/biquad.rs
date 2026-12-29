@@ -22,7 +22,7 @@ pub type State = [[f64; 2]; 2];
 /// One biquad of the cookbook. The modes of 48 dB are made of several (`eq8`).
 pub fn cookbook(mode: i64, freq: f64, gain_db: f64, q: f64, rate: f64) -> Section {
     let w = 2.0 * PI * freq / rate;
-    let (cs, alpha, a) = (w.cos(), w.sin() / (2.0 * q), 10f64.powf(gain_db / 40.0));
+    let (cs, alpha, a) = (w.cos(), w.sin() / (2.0 * q), crate::pow(10.0, gain_db / 40.0));
     let (b, den) = match mode {
         LOW_CUT_12 => (
             [(1.0 + cs) / 2.0, -(1.0 + cs), (1.0 + cs) / 2.0], //

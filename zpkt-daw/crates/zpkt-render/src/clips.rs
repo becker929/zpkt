@@ -281,7 +281,7 @@ fn free_clip(clip: &Value, rate: u32, tempo: f64, frames: usize) -> Result<Sound
     let late = (clip_frame(begins, tempo, rate) as f64 - start) / per_s; // seconds of it gone at the first sample
     let gain = number(clip, "gain") as f32;
     if !yes(clip, "warped", false) {
-        let speed = 2f64.powf(number(clip, "pitch") / 12.0);
+        let speed = zpkt_dsp::pow(2.0, number(clip, "pitch") / 12.0);
         let mut sound = file_span(file, number(clip, "from_s") + late * speed, frames, rate, speed)?;
         times(&mut sound, gain);
         return Ok(sound);

@@ -718,10 +718,10 @@ impl Control {
                     step.track
                 ));
             }
-            value * 10f64.powf(by / 20.0)
+            value * zpkt_dsp::pow(10.0, by / 20.0)
         } else {
             let to = to.ok_or_else(|| No::Form("a step needs a number".into()))?;
-            if decibels { 10f64.powf(to / 20.0) } else { to }
+            if decibels { zpkt_dsp::pow(10.0, to / 20.0) } else { to }
         };
         let top = if self.field == "volume" { TOP } else { 1.0 };
         if new > top * 1.0005 {

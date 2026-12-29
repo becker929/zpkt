@@ -66,7 +66,7 @@ impl Compressor {
         for i in 0..now {
             let makeup = if self.makeup { -threshold.at(i) * slope.at(i) * MAKEUP } else { 0.0 };
             let up = self.gain.at(last_gain(i)) + makeup;
-            let by = 10f64.powf((up - reduction.get(i + skip).copied().unwrap_or(end)) / 20.0);
+            let by = crate::pow(10.0, (up - reduction.get(i + skip).copied().unwrap_or(end)) / 20.0);
             for sample in [&mut left[i], &mut right[i]] {
                 let wet = *sample * by;
                 *sample = if self.wet >= 1.0 { wet } else { *sample * (1.0 - self.wet) + wet * self.wet };
