@@ -22,8 +22,10 @@ no spec, so it is shown one with only the tracks that the sentence names (`spec`
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -35,8 +37,8 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import edits, native, substitute
-from zpkt.daw.model import Project, ProjectError, Track
+from zpkt.daw import edits, native, runs, substitute
+from zpkt.daw.model import MAIN_ID, Project, ProjectError, Track
 from zpkt.daw.words import BAR, Number, Said, Unclear, read
 
 Model = Callable[[str, dict[str, Any]], str]  # the prompt and the JSON schema of the answer; the answer
@@ -672,6 +674,59 @@ def understood(project: Project, asked: str, model: Model, first: str) -> list[s
     if tried.data["tracks"] == substitute.applied(project, lambda _line: None).data["tracks"]:
         raise Unclear("it is like that already")
     return made
+
+
+TRIED = {  # orders that a model of either form was trained on, and the last one only for the second form
+    "lower the Hats by 3 dB": "Hats.volume=-9dB",
+    "set the Clap to -7 dB": "Clap.volume=-7dB",
+    "pan the Hats 30% left": "Hats.pan=-0.3",
+    "mute the Clap": "Clap.on=false",
+}
+
+
+def _two_tracks() -> Project:
+    def track(ident: int, name: str, kind: str) -> dict[str, Any]:
+        clip = {"kind": "midi", "name": name, "start": 0.0, "end": 256.0, "loop_start": 0.0, "loop_end": 256.0,
+                "start_rel": 0.0, "loop_on": False, "notes": []}  # fmt: skip
+        return {"id": ident, "name": name, "kind": kind, "group": -1, "out": "main", "volume": 10 ** (-6 / 20), "pan": 0.0,
+                "on": True, "xml": "", "flags": [], "sends": [], "devices": [],
+                "clips": [clip] if kind == "midi" else []}  # fmt: skip
+
+    tracks = [track(1, "Hats", "midi"), track(2, "Clap", "midi"), track(MAIN_ID, "Main", "main")]
+    return Project("/nowhere", {"version": 1, "name": "tried", "tempo": 120.0, "tracks": tracks, "source": {}})
+
+
+def form(rig: config.Rig, model: Model, name: str = "") -> str:
+    """The opening sentence that the model at `edit_model_url` reads: `edit_model_prompt` for the first form, "" for the
+    second. Somebody else may load another model there at any time, and in the wrong form its answers mean nothing. So
+    each model is tried once on the orders above, in both forms, and what it reads is written down. A model that reads
+    neither is no model for `zpkt daw`, and that is said."""
+    if not rig.edit_model_url:
+        return rig.edit_model_prompt  # a file of the rig's own, set beside its sentence
+    name = name or whose(rig)
+    file, held = runs.home() / "edit-model-forms.json", dict[str, str]()
+    with contextlib.suppress(OSError):
+        stamp = Path(name).stat()
+        name = f"{name} {stamp.st_size} {stamp.st_mtime_ns}"  # trained again under the same name
+    with contextlib.suppress(OSError, ValueError):
+        held = json.loads(file.read_text())
+    if name in held and held[name] in ("", rig.edit_model_prompt):
+        return held[name]
+    song, right = _two_tracks(), dict[str, int]()
+    for first in dict.fromkeys((rig.edit_model_prompt, "")):
+        right[first] = 0
+        for asked, line in TRIED.items():
+            with contextlib.suppress(Unclear, CannotYet):
+                right[first] += understood(song, asked, model, first) == [line]
+    best = max(right, key=lambda first: right[first])  # of two that are as good, the one that is set
+    if right[best] < 2:
+        raise ProjectError(f"the model there does not read what zpkt daw writes: {name.split(' ')[0]}")
+    held[name] = best
+    file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = file.with_name(f".{file.name}.{os.getpid()}")
+    tmp.write_text(json.dumps(held, indent=1))
+    os.replace(tmp, file)
+    return best
 
 
 def the_rigs(rig: config.Rig, model: str = "", device: str = "", timeout: float = 60.0) -> Model:

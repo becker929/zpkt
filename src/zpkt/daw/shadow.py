@@ -11,7 +11,8 @@ themselves.**
 - **Nothing waits for the model** but the options themselves: they get `WAIT_S` once the daw is done. A model that is
   not there, or is late, gives no options. The edit is made all the same, and the prompt is written down.
 - **What is written down:** `<data_dir>/daw/shadow.jsonl`, a line for each call, on this machine only. It has the
-  prompts, the project as it was (its set's hash, its edits and its mix), which model answered and what it said, the
+  prompts, the project as it was (its set's hash, its edits and its mix), which model answered, in which form
+  (`say.form`; without one the answer is nobody's) and what it said, the
   options, and what the agent really did. So the model can later be judged on what was really asked. In what the model
   `read`, the tempo, levels and pans are stand-ins (`say.spec`): the real ones are in `mix`.
 
@@ -79,9 +80,16 @@ class Beside:
         except Exception as exc:  # the daw says it too, and better
             self._options = [{"prompt": row["prompt"], "failed": f"{exc}"} for row in self._options]
             return
-        self.row["model"] = say.whose(config.rig())
+        rig = config.rig()
+        self.row["model"] = name = say.whose(rig)
+        try:
+            first = say.form(rig, say.the_rigs(rig, timeout=GIVE_UP_S), name)
+        except Exception as exc:
+            self._options = [{"prompt": row["prompt"], "failed": f"{exc}"} for row in self._options]
+            return
+        self.row["form"] = "song spec" if first else "zpkt daw"
         for k, row in enumerate(self._options):
-            self._options[k] = _option(project, row["prompt"], theirs)
+            self._options[k] = _option(project, row["prompt"], theirs, first)
 
     def done(self, worked: bool, kept: bool) -> list[Row]:
         """The daw is done. Answers the options, a row for each prompt, and writes the call down."""
@@ -93,7 +101,7 @@ class Beside:
         return [{k: v for k, v in row.items() if k not in ("read", "answer")} for row in options]
 
 
-def _option(project: Project, prompt: str, theirs: list[Any]) -> Row:
+def _option(project: Project, prompt: str, theirs: list[Any], first: str) -> Row:
     """What the model makes of one prompt: `lines` (an edit), `said` (why there is none) or `failed` (no model)."""
     from zpkt.daw import say
 
@@ -105,7 +113,7 @@ def _option(project: Project, prompt: str, theirs: list[Any]) -> Row:
         return str(heard["answer"])
 
     try:
-        lines = say.understood(project, prompt, model, rig.edit_model_prompt)
+        lines = say.understood(project, prompt, model, first)
         mine = say.heard_as(project, lines)
         out: Row = {"lines": lines, "same_as_yours": any(say.alike(mine, other) for other in theirs)}
     except (say.Unclear, say.CannotYet) as no:

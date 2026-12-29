@@ -368,6 +368,10 @@ in `edit_model_url`. There are two forms to train a model on:
 - **zpkt daw's own (`say_daw.py`).** It is used when `edit_model_prompt` is empty. It adds muting, and cutting, moving
   and copying bars. The model can also say that a sentence is unclear, or asks for something there is no edit for.
 
+A server at `edit_model_url` can be given another model at any time. So zpkt daw tries each new one on four orders, in
+both forms, and keeps what it reads in `<data_dir>/daw/edit-model-forms.json`. A model that reads neither form gives no
+answer. Shadow mode then says so, and writes no answer down as the model's.
+
 `scripts/score_plain_edits.py` tries the model on the sentences of `tests/daw/data/plain_asks.json`. It counts right
 answers, refusals and wrong edits. `scripts/time_plain_edits.py` times a sentence from Enter to the sound.
 
