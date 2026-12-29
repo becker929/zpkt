@@ -22,13 +22,14 @@ from typing import Any, ClassVar
 
 import numpy as np
 
+from zpkt.ableton_live import config
 from zpkt.daw import openrouter
 from zpkt.daw.model import Project, ProjectError
 
 Row = dict[str, Any]
 Edit = dict[str, Any]
 Sound = tuple[np.ndarray, float]  # sides x samples, and the rate
-MODULES: tuple[str, ...] = ("chat_arrange", "chat_punch")  # of zpkt.daw, one for each kind
+MODULES: tuple[str, ...] = ("chat_arrange", "chat_punch", "chat_knobs")  # of zpkt.daw, one for each kind
 MORE = "For this message there are more edits than those above. The same rules hold for them."
 
 
@@ -169,5 +170,9 @@ def plain(edit: Edit) -> str | None:
 
 
 def told(edit: Edit) -> Edit:
+    """The edit as it stands in the conversation. Of a kind that isn't to be told any more, only that there was one."""
     kind = of(edit)
-    return kind.told(edit) if kind else edit
+    if kind is None:
+        return edit
+    may = not kind.leaves or kind.name in config.rig().daw_chat_tells
+    return kind.told(edit) if may else {key: edit[key] for key in ("do", "track") if key in edit}

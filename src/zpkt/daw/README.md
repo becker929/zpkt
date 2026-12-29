@@ -358,6 +358,7 @@ program in Rust does this (`zpkt-host/src/knobs.rs`).
   is not opened.
 
 Without a song it says how many knobs each plug-in of all songs has. `--sure` also tries whether the scales hit.
+It turns three knobs of each too, in a plug-in opened for that. No song is changed. `--find "serum"` takes only such plug-ins.
 
 **A knob is turned by its name**, for the whole song, in the words that the plug-in shows (`zpkt-project/src/turns.rs`):
 
@@ -552,7 +553,7 @@ OpenRouter is read from `~/openrouter.txt` (`daw_chat_key`) at the moment it is 
 - for bars that you name, which tracks are heard there,
 - your message, and up to 8 earlier ones of the same conversation with the edits that they became.
 
-Paths, devices, notes, sound and transcripts stay here. So does the project's own name, but a track's name can hold a
+Paths, devices, notes, sound and transcripts stay here (names of plug-ins and knobs too, until you say otherwise: below). So does the project's own name, but a track's name can hold a
 song's name, and then that goes. A test spells the whole request out.
 
 **Each edit can be heard against the song before it.** `a` plays the bars as they were, `b` as they are now. Both are
@@ -625,6 +626,12 @@ when a message needs it. So a plain message is asked as ever, to the letter.
 - Some kinds have to tell the model more of the song than its track list, such as notes. Those wait for your word.
 - `daw_chat_tells = "notes"` in `rig.toml` names the kinds that may tell. Until then the chat says what would leave.
 - To see it all without sending anything: `ZPKT_DAW_CHAT_TELLS=notes zpkt daw chat SONG --show "..."`.
+- **A plug-in's knob** (`chat_knobs.py`): "Decapitator's drive to 40%", then "a bit less". It turns for the whole song.
+  - With `daw_chat_tells = "knobs"` the model reads the names of the plug-ins on the tracks that the message is about. It reads up
+    to 16 knobs of each: the name, the value now, and what the knob goes from and to.
+  - A knob that shows presets, samples or wavetables is left out. No path, no saved state and no sound goes out.
+  - Without the switch no name of a plug-in or a knob leaves, also not of earlier messages.
+  - "Turn the drive down" is a knob that is there. "Drive the kick" and "more drive" add a device (`chat_punch.py`).
 - To write a kind, read the top of `chat_kinds.py`. `tests/daw/test_chat_kinds.py` has a whole example.
 
 What to know:
@@ -635,7 +642,7 @@ What to know:
   It holds for this song from then on, also in a new conversation, until you say other bars.
 - "Repeat the kick of bars 69 to 76 through the whole song" and "loop bars 17 to 24 of everything until bar 96" work
   (`chat_arrange.py`). So does "let Kick 2 play what Kick plays", for two tracks of the same kind.
-- An EQ can be for some bars, as in "cut the mud on the bass in bars 33 to 48". Tempo and the knobs of plug-ins can't be changed here yet.
+- An EQ can be for some bars, as in "cut the mud on the bass in bars 33 to 48". Tempo can't be changed here yet.
 - An EQ and a copied clip are taken back by `undo`, and not by words.
 - `daw_chat_program` names another `zpkt` that makes the edits and the sound. Without it that is the program in Rust, if you have built it.
 - The conversation, the sounds of the last 20 steps and the cost are in `<data_dir>/daw/chat`, for you alone.

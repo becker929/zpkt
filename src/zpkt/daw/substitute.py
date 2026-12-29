@@ -35,7 +35,7 @@ from typing import Any, TypedDict
 import numpy as np
 
 from zpkt.daw import turns
-from zpkt.daw.model import Device, Project, ProjectError, sha
+from zpkt.daw.model import PLUGIN_KINDS, Device, Project, ProjectError, sha
 
 FILE = "substitutes.json"
 _B64 = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
@@ -123,6 +123,18 @@ def _device(project: Project, original: Device, row: dict[str, Any], n: int, one
     }
     turns.hand_on(original, made)
     return made
+
+
+def plugs(project: Project) -> list[list[str]]:
+    """The names of each track's plug-ins. One that stands in for a device of Live's goes by both names."""
+    out = [[d["name"] for d in track["devices"] if d["kind"] in PLUGIN_KINDS] for track in project.tracks]
+    places = {track["name"]: n for n, track in enumerate(project.tracks)}
+    for row in table(project):
+        of = next((d for d in project.track(row["track"])["devices"] if d["index"] == row["index"]), None) if row["track"] in places else None  # fmt: skip
+        stands = [one["name"] for one in row["with"] if "path" in one]
+        if of is not None and stands:
+            out[places[row["track"]]] += [of["name"], *stands]
+    return out
 
 
 def applied(project: Project, log: Any = print, rows: list[dict[str, Any]] | None = None) -> Project:

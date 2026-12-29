@@ -134,28 +134,37 @@ pub fn command(rig: &Rig, args: &Args, talk: &Talk) -> std::result::Result<i32, 
     }
     let blobs = project.dir.join("blobs");
     let mut wanted: Vec<(String, Value)> = Vec::new();
+    let mut keys = Vec::new();
     for one in project.tracks().iter().filter(|one| track.is_empty() || text(one, "name") == track) {
-        let its = knobs::heard(&project, one)?.into_iter();
-        let its = its.filter(|its| device.is_empty() || its.is_called(device));
-        wanted.extend(its.map(|its| (format!("{}/{}", text(one, "name"), its.called()), its.device)));
+        let all = knobs::heard(&project, one)?;
+        for its in all.iter().filter(|its| device.is_empty() || its.is_called(device)) {
+            keys.push((text(one, "name").to_owned(), its.key(&all)));
+            wanted.push((format!("{}/{}", text(one, "name"), its.called()), its.device.clone()));
+        }
     }
     if wanted.is_empty() {
         let what = args.text("of").map_or_else(|| project.name().to_owned(), str::to_owned);
         return Err(Error(format!("no plug-in in {what}")).into());
     }
     let read = each(AT_ONCE, wanted.clone(), |(_, device)| knobs::of(&device, &blobs));
-    let find = args.text("find").unwrap_or_default();
+    let (find, about) = (args.text("find").unwrap_or_default(), args.text("about"));
     // One plug-in, or a word to look for: every knob is told. Else only how many there are.
-    let whole = wanted.len() == 1 || !find.is_empty();
+    let whole = wanted.len() == 1 || !find.is_empty() || about.is_some();
     let mut out = Vec::new();
-    for ((name, _), read) in wanted.iter().zip(read) {
+    for (((name, device), (track, key)), read) in wanted.iter().zip(keys).zip(read) {
         match read {
             Err(why) if args.yes("as_json") => out.push(json!({"device": name, "failed": why.0})),
             Err(why) => (talk.err)(&format!("{name}: {why}")),
             Ok(read) => {
-                let some: Vec<&Knob> = if find.is_empty() { read.all.iter().collect() } else { read.like(find) };
+                let turned: Vec<i64> = zpkt_host::model::knobs(device).iter().map(|knob| knob.0).collect();
+                let some: Vec<&Knob> = match about {
+                    Some(said) => read.about(said, &turned),
+                    None if find.is_empty() => read.all.iter().collect(),
+                    None => read.like(find),
+                };
                 if args.yes("as_json") {
-                    out.push(json!({"device": name, "knobs": some.iter().map(|knob| row(knob)).collect::<Vec<_>>()}));
+                    let rows: Vec<Value> = some.iter().map(|knob| row(knob)).collect();
+                    out.push(json!({"device": name, "track": track, "key": key, "knobs": rows}));
                 } else if find.is_empty() || !some.is_empty() {
                     told(talk, name, &read, if whole { &some } else { &[] });
                 }
@@ -191,8 +200,35 @@ fn told(talk: &Talk, name: &str, read: &Knobs, some: &[&Knob]) {
     }
 }
 
+/// So many knobs of a plug-in are turned to see how it takes them.
+const TRIES: usize = 3;
+
+/// Turn a few knobs of a plug-in that is opened for it, and say whether it sounds the same as with a state that has them.
+fn tries(device: &Value, blobs: &Path, made: &Value) -> Value {
+    let all = knobs::read(text(device, "name"), made);
+    let some = all.about("drive cutoff mix", &[]).into_iter().filter(|knob| knob.scale.has_numbers()).take(TRIES);
+    let said = some.map(|knob| {
+        let at = if knob.value < 0.5 { knob.value + 0.3 } else { knob.value - 0.3 };
+        let mut one = device.clone();
+        one["knobs"] = json!([{"param": knob.param, "value": at}]);
+        let what = format!("{} from {} to {}", knob.called(), knob.scale.shown(knob.value), knob.scale.shown(at));
+        match host::ask_way(&one, blobs, RATE) {
+            Err(why) => format!("{what}: {why}"),
+            Ok(way) => format!(
+                "{what}: {}, told and saved {:.0} dB apart, opened twice {:.0} dB, the turn itself {:.0} dB",
+                if yes(&way, "by_state") { "needs a whole state" } else { "takes what it is told" },
+                number(&way, "told_db"),
+                number(&way, "itself_db"),
+                number(&way, "turned_db")
+            ),
+        }
+    });
+    said.map(Value::from).collect()
+}
+
 /// Which plug-ins of all songs, stand-ins too, say what their knobs are: each once, with one of its states. Nothing of a song is named.
 fn every(rig: &Rig, args: &Args, talk: &Talk) -> i32 {
+    let words: Vec<String> = args.text("find").unwrap_or_default().split_whitespace().map(str::to_lowercase).collect();
     let mut seen = BTreeSet::new();
     let mut found: Vec<(String, Value, PathBuf)> = Vec::new();
     for name in runs::projects(rig).into_keys() {
@@ -200,7 +236,8 @@ fn every(rig: &Rig, args: &Args, talk: &Talk) -> i32 {
         // A stand-in is as much of the song as a plug-in of its own. One that cannot be looked up is no reason to stop.
         for one in project.tracks().iter().flat_map(|track| knobs::heard(&project, track).unwrap_or_default()) {
             let name = plan::key(&one.device);
-            if seen.insert(name.clone()) {
+            let asked = words.is_empty() || words.iter().any(|word| name.to_lowercase().contains(word));
+            if asked && seen.insert(name.clone()) {
                 found.push((name, one.device, project.dir.join("blobs")));
             }
         }
@@ -210,7 +247,10 @@ fn every(rig: &Rig, args: &Args, talk: &Talk) -> i32 {
     let read = each(if sure { 1 } else { AT_ONCE }, found, |(name, device, blobs)| {
         let made = match text(&device, "kind") {
             "au" => Err(Error("an Audio Unit: zpkt does not open those".into())),
-            _ if sure => host::ask(&device, &blobs, RATE, true),
+            _ if sure => host::ask(&device, &blobs, RATE, true).map(|mut made| {
+                made["turned"] = tries(&device, &blobs, &made);
+                made
+            }),
             _ => read(rig, &device, &blobs),
         };
         (name, made)
@@ -232,6 +272,9 @@ fn every(rig: &Rig, args: &Args, talk: &Talk) -> i32 {
                 );
                 if let Some(agrees) = made.get("agrees") {
                     said += &format!(", {} of {} tries right", number(agrees, "right"), number(agrees, "of"));
+                }
+                for one in list(made, "turned") {
+                    said += &format!("\n  {}", one.as_str().unwrap_or_default());
                 }
                 said
             }

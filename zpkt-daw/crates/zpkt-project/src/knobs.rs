@@ -78,7 +78,8 @@ pub fn of(device: &Value, blobs: &Path) -> Result<Knobs> {
     Ok(out)
 }
 
-fn read(name: &str, held: &Value) -> Knobs {
+/// The list as it was written down.
+pub fn read(name: &str, held: &Value) -> Knobs {
     let one = |row: &Value| Knob {
         param: get(row, "param").as_i64().unwrap_or(-1),
         name: text(row, "name").to_owned(),
@@ -97,7 +98,75 @@ fn words(text: &str) -> Vec<String> {
     split.map(str::to_lowercase).collect()
 }
 
+/// A plug-in with no more knobs than this is told whole.
+const FEW: usize = 16;
+/// A knob with more names than this to choose from shows somebody's own: presets, wavetables, samples.
+const MOST_NAMES: usize = 24;
+/// Words in the names of knobs that show such names.
+const OWN: [&str; 11] =
+    ["preset", "presets", "program", "patch", "bank", "wavetable", "table", "sample", "file", "user", "name"];
+/// What somebody says, and the beginnings of the names of knobs that it is about.
+const MEANT: [(&str, &str); 10] = [
+    ("loud louder quiet quieter volume level", "output out gain level volume master"),
+    ("bright brighter dark darker open close closed dull muffled filter", "cutoff freq filter tone high"),
+    (
+        "dirt dirty dirtier grit gritty crunch crunchy distort distortion saturate saturation hot hard harder",
+        "drive amount satur dist crush",
+    ),
+    ("punch punchy punchier snap snappy click hit", "attack punch pump transient"),
+    ("long longer short shorter tail ring tight tighter", "decay release sustain size time"),
+    ("wet wetter dry drier subtle strong stronger", "mix dry wet amount"),
+    ("wide wider narrow narrower stereo", "width spread stereo"),
+    ("wobble wobbly wobbles vibrato tremolo", "lfo rate depth"),
+    ("squash squashed compress compression pumping", "threshold ratio attack release"),
+    ("fat fatter thick thicker thin thinner", "unison detune sub voices drive"),
+];
+const COMMON: [&str; 10] =
+    ["drive", "mix", "output", "threshold", "ratio", "attack", "release", "cutoff", "tone", "amount"];
+
 impl Knobs {
+    /// The knobs that a message may be about, for who has to know them by name and may not have them all: those that it
+    /// names or means, those of `turned`, and a few that most messages are about. None shows a name that somebody gave.
+    pub fn about(&self, said: &str, turned: &[i64]) -> Vec<&Knob> {
+        let ours = |knob: &&Knob| {
+            let own = words(&knob.called()).iter().any(|word| OWN.contains(&word.as_str()));
+            !own && (knob.scale.has_numbers() || knob.scale.names().count() <= MOST_NAMES)
+        };
+        let all: Vec<&Knob> = self.all.iter().filter(ours).collect();
+        if all.len() <= FEW {
+            return all;
+        }
+        let said = words(said);
+        let meant: Vec<&str> = MEANT
+            .iter()
+            .filter(|(spoken, _)| spoken.split(' ').any(|word| said.iter().any(|said| said == word)))
+            .flat_map(|(_, names)| names.split(' '))
+            .collect();
+        let worth = |knob: &Knob| -> usize {
+            let (name, group) = (words(&knob.name), words(&knob.group));
+            let spoken = |of: &[String]| {
+                let same =
+                    |word: &&String| said.iter().any(|said| said == *word || word.len() > 3 && said.starts_with(*word));
+                of.iter().filter(same).filter(|word| word.len() > 1).count()
+            };
+            let begins = |with: &[&str]| name.iter().any(|word| with.iter().any(|with| word.starts_with(with)));
+            8 * spoken(&name)
+                + 4 * spoken(&group)
+                + 6 * usize::from(turned.contains(&knob.param))
+                + 3 * usize::from(begins(&meant))
+                + usize::from(begins(&COMMON))
+        };
+        let mut found: Vec<(usize, usize)> =
+            all.iter().enumerate().map(|(at, knob)| (worth(knob), at)).filter(|(worth, _)| *worth > 0).collect();
+        if found.is_empty() {
+            return all.into_iter().take(FEW).collect(); // names that say nothing: "al", "at"
+        }
+        found.sort_by_key(|(worth, at)| (usize::MAX - worth, *at));
+        found.truncate(FEW);
+        found.sort_by_key(|(_, at)| *at); // as the plug-in has them
+        found.into_iter().map(|(_, at)| all[at]).collect()
+    }
+
     pub fn by_number(&self, param: i64) -> Option<&Knob> {
         self.all.iter().find(|knob| knob.param == param)
     }
@@ -185,6 +254,13 @@ impl Heard {
         is(&self.device) || self.instead.as_ref().is_some_and(is)
     }
 
+    /// What it is written as in an edit's line: its name, or its place where another one on the track has that name too.
+    pub fn key(&self, all: &[Heard]) -> String {
+        let name = text(&self.device, "name");
+        let same = all.iter().filter(|one| text(&one.device, "name") == name).count();
+        if same > 1 { get(&self.device, "index").to_string() } else { name.to_owned() }
+    }
+
     /// Its name, and that of what it stands in for.
     pub fn called(&self) -> String {
         let name = text(&self.device, "name");
@@ -221,6 +297,29 @@ mod tests {
                 row(4, "", "Drive Mix"), row(5, "", "Mix +"), row(6, "", "Mix -"), row(7, "", "Out"), row(8, "", "Out"),
             ]}),
         )
+    }
+
+    #[test]
+    fn only_what_a_message_is_about_is_told_of_a_big_plug_in() {
+        let mut rows: Vec<Value> = (0..200).map(|n| json!({"param": n, "name": format!("Macro {n}")})).collect();
+        for (param, group, name) in [
+            (300, "Filter 1", "Freq"),
+            (301, "Filter 1", "Res"),
+            (302, "Env 1", "Attack"),
+            (303, "", "Preset"),
+            (304, "LFO 1", "Rate"),
+            (305, "Osc A", "Wavetable Pos"),
+        ] {
+            rows.push(json!({"param": param, "group": group, "name": name}));
+        }
+        let knobs = read("big", &json!({"knobs": rows}));
+        let about = |said: &str, turned: &[i64]| -> Vec<i64> {
+            knobs.about(said, turned).iter().map(|knob| knob.param).collect()
+        };
+        assert_eq!(about("open the filter on the lead", &[]), [300, 301, 302]);
+        assert_eq!(about("the lfo rate twice as fast", &[7]), [7, 302, 304]);
+        assert_eq!(about("load another preset with a wavetable", &[]), [302]);
+        assert_eq!(some().about("anything", &[]).len(), 9);
     }
 
     #[test]

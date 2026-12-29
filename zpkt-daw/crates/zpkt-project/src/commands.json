@@ -401,7 +401,7 @@
   },
   {
    "name": "knobs",
-   "help": "usage: zpkt daw knobs [-h] [--find WORDS] [--sure] [--json] [project] [of]\n\npositional arguments:\n  project       a project (default: how many knobs each plug-in of every\n                project has)\n  of            a track, or one plug-in on it: \"Kick bus/Decapitator\"\n\noptions:\n  -h, --help    show this help message and exit\n  --find WORDS  only knobs with these words in their names\n  --sure        without a project: also try whether each value is hit\n  --json        print them as JSON\n",
+   "help": "usage: zpkt daw knobs [-h] [--find WORDS] [--about WORDS] [--sure] [--json]\n                      [project] [of]\n\npositional arguments:\n  project        a project (default: how many knobs each plug-in of every\n                 project has)\n  of             a track, or one plug-in on it: \"Kick bus/Decapitator\"\n\noptions:\n  -h, --help     show this help message and exit\n  --find WORDS   only knobs with these words in their names (without a\n                 project: plug-ins)\n  --about WORDS  only the knobs that this message may be about\n  --sure         without a project: also try whether each value is hit, and\n                 turn a few\n  --json         print them as JSON\n",
    "options": [
     {
      "name": "help",
@@ -426,6 +426,13 @@
      "does": "store",
      "flags": [
       "--find"
+     ]
+    },
+    {
+     "name": "about",
+     "does": "store",
+     "flags": [
+      "--about"
      ]
     },
     {
