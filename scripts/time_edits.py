@@ -251,7 +251,7 @@ def main() -> None:
     print(f"\n the song   the place   both on a free computer, about   {far}")
     for k, (what, sooner, there, seconds, song) in enumerate(took):
         ahead = f"{sooner:9.2f} s" if sooner else " " * 11
-        spans = [yard.free(s, sticks[k : k + 2]) for s in (seconds, sooner) if s]
+        spans = [yard.free(s, sticks[k : k + 2], w) for s, w in ((seconds, "song"), (sooner, "place")) if s]
         free = "; ".join(f"{low:.1f} to {high:.1f}" for low, high in spans)
         far = "; ".join(x for x in (there and f"place {there}", song) if x)
         print(f"{seconds:7.2f} s {ahead}   {free:>26} s   {what}: {far}")
