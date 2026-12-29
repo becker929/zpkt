@@ -7,7 +7,7 @@ These only read the files zpkt.daw writes (zpkt.daw.runs, the validation ledger,
 from any process and send no Command.
 
     /daw/examples             the page where a person approves examples for the edit model (zpkt.daw.examples)
-    /daw/examples/next.json   the one that teaches the most, and how far this is; ?skip=ID,ID: not one of these
+    /daw/examples/next.json   the one that teaches the most, and how far this is; ?skip=ID,ID: not one of these. ?aside=1: of those set aside
     /daw/examples/read        POST {id, written}: the edits in what was typed. {id, edit}: one edit, checked and in words
     /daw/examples/answer      POST {id, answer: "approved" or "no edit", edits, written}
     /daw/examples/undo        POST: the last answer is taken back
@@ -182,7 +182,7 @@ class ExamplesMount:
             if not door.yours():
                 return _json({"error": "Open the page of examples in the app, or reload it"}, 401)
             threading.Thread(target=examples.ask_the_model, name="daw-examples", daemon=True).start()
-            return _json(self._next(request.query.get("skip", "").split(",")))
+            return _json(self._next(request.query.get("skip", "").split(","), request.query.get("aside") == "1"))
         if request.method != "POST" or rest not in ("/read", "/answer", "/undo"):
             return MountReply(404, b"not found", "text/plain")
         if not door.person():
@@ -191,7 +191,9 @@ class ExamplesMount:
             asked = json.loads(request.read_body(20_000) or b"{}")
             if rest == "/undo":
                 back = examples.undo() or {}
-                item = next((i for i in examples.queue() if i["id"] == back.get("id")), None)
+                item = next(
+                    (i for i in (*examples.queue(), *examples.queue(aside=True)) if i["id"] == back.get("id")), None
+                )
                 return _json(
                     {
                         **self._next([]),
@@ -209,16 +211,16 @@ class ExamplesMount:
                     }
                 )
             examples.decide(ident, str(asked["answer"]), asked.get("edits"), text)
-            return _json(self._next([str(x) for x in asked.get("skip") or []]))
+            return _json(self._next([str(x) for x in asked.get("skip") or []], bool(asked.get("aside"))))
         except ProjectError as why:
             return _json({"error": str(why)}, 409)
         except (ValueError, KeyError, TypeError, AttributeError):
             return _json({"error": "This is no answer to an example"}, 400)
 
-    def _next(self, skip: list[str]) -> dict[str, Any]:
+    def _next(self, skip: list[str], aside: bool = False) -> dict[str, Any]:
         from zpkt.daw import examples
 
-        waiting = examples.queue()
+        waiting = examples.queue(aside)
         item = next((i for i in waiting if i["id"] not in skip), waiting[0] if waiting else None)
         return {"example": examples.shown(item) if item else None, "waiting": len(waiting), "far": examples.progress()}
 

@@ -69,7 +69,8 @@ EFFECTS = re.compile(r"\b(?:reverb|delay|echo)\b", re.I)
 
 
 def stand_in(text: str, more: Iterable[str] = ()) -> Row:
-    """A mix with the sounds that the words name, for an order whose song is not known, and `more` tracks. The model
+    """A mix with the sounds that the words name, for an order whose song is not known, and `more` tracks, which are
+    real ones: "the hats" are then the one track of these with hats in its name. The model
     reads only those names of a song, so the example is as good. What it cannot show is how loud they were."""
 
     def once(names: Iterable[str]) -> list[str]:
@@ -78,7 +79,9 @@ def stand_in(text: str, more: Iterable[str] = ()) -> Row:
             held.setdefault("".join(words._parts(name)), name)
         return list(held.values())
 
-    named = once([*more, *(m[0].capitalize() for m in SOUNDS.finditer(text))])
+    real = [name for name in once(more) if name != "Main"]
+    said = [m[0].capitalize() for m in SOUNDS.finditer(text)]
+    named = once([*real, *(name for name in said if not any(len(f[2]) == 1 for f in words._find(name, real)))])
     back = once(m[0].capitalize() for m in EFFECTS.finditer(text))
     named = [n for n in named if n not in back and n != "Main"]
     tracks = [{"name": n, "kind": "midi", "db": -6.0, "pan": 0.0, "sends": [-24.0] * len(back)} for n in named]
@@ -621,6 +624,60 @@ def _read(project: Project, text: str) -> Row:
     return {"text": text, "said": said, "rows": rows, "edits": [], "why": asks}
 
 
+WANTS = (  # what a piece without an edit asks for, by its words: the first rule that fits
+    ("a new part", r"\b(?:add|write|create|compose|generate|make|build|try|want|need|give|have|put|insert)\b(?:\s+\w+){0,4}?\s+"
+     r"(?:an?|another|some|new|extra|different)\s+(?:[\w-]+\s+){0,3}(?:kicks?|hats?|claps?|snares?|rides?|cymbals?|crash|percs?"
+     r"|percussion|toms?|rumble|bass(?:line)?|sub|leads?|pads?|synths?|arps?|acid|vocals?|vox|risers?|stabs?|melod\w+|chords?"
+     r"|plucks?|sounds?|parts?|sections?|loops?|layers?|tracks?|patterns?|fills?|grooves?|variations?|intro|outro|break\w*"
+     r"|build\w*|transition|hook|sweep|samples?)\b"),
+    ("other notes or sounds", r"\b(?:swap|replace\w*|instead|different|notes?|melod\w+|chords?|rhythm\w*|patterns?|groov\w*"
+     r"|swing|syncopat\w*|pitch\w*|tun(?:e|ed|ing)|octaves?|semitones?|presets?|samples?|velocit\w+|humani\w+|off-?beat"
+     r"|triplets?|16ths?|8ths?|arrange\w*|longer|shorter|extend\w*|variation\w*|repetitive|boring|interesting)\b"),
+    ("an effect", r"\b(?:compress\w*|side-?chain\w*|duck\w*|saturat\w*|distort\w*|overdrive|drive|chorus|flang\w*|phas\w*"
+     r"|limiter|gat(?:e|ed|ing)|bitcrush\w*|transients?|attack|decay|release|sustain|cutoff|resonan\w*|lfo|detun\w*"
+     r"|vocoder|glitch\w*|stutter\w*|chop\w*)\b"),
+    ("how it sounds", r"\b(?:dark\w*|bright\w*|warm\w*|punch\w*|tight\w*|fat\w*|thin\w*|crisp\w*|harsh\w*|mudd?\w*|clean\w*"
+     r"|clear\w*|wid\w*|narrow\w*|dry|drier|wet\w*|hard\w*|heav\w*|full\w*|big\w*|deep\w*|boomy|dull|sharp\w*|smooth\w*"
+     r"|gritty|dirt\w*|airy|roll\w*|driv\w*|energ\w*|pump\w*|hypnotic|spac\w*|present|presence|stand out|cut through|better)\b"),
+    (HOW_MUCH, DEGREE.pattern),
+)  # fmt: skip
+NOT_FOR_ZPKT = {"a new part", "other notes or sounds", "an effect"}  # no edit line of zpkt daw makes these
+
+
+def wants(piece: Row) -> str:
+    """What a piece asks for: "an edit" when it was read, else a guess from its words, or what could not be read."""
+    if piece["edits"]:
+        return "an edit"
+    found = next((name for name, rule in WANTS if re.search(rule, piece["was"], re.I)), "")
+    if found in NOT_FOR_ZPKT:
+        return found
+    if piece["said"] is None:
+        return "a place in the song" if "does not know where" in piece["why"] else "words that fit two things"
+    return found or ("an edit that is not read" if piece["said"].numbers else "something else")
+
+
+KNOWN = re.compile(  # words of ours: which of them stand in a text can be told without telling the text
+    r"\b(?:add|make|change|fix|tweak|adjust|give|have|put|try|use|want|need|should|could|can|keep|start|stop|end|come|bring|take"
+    r"|remove|delete|cut|drop|mute|unmute|kill|lower|raise|boost|reduce|turn|push|pull|pan|send|fade|automate|move|copy|repeat"
+    r"|swap|replace|shorten|extend|slow|loud|louder|quiet|quieter|soft|softer|more|less|too|bit|little|much|up|down|left|right"
+    r"|in|out|off|on|from|to|until|before|after|between|during|over|bar|bars|beat|beats|second|seconds|minute|db|hz|khz|bpm"
+    r"|break|breakdown|build|buildup|intro|outro|chorus|verse|section|part|kick|kicks|hat|hats|clap|claps|snare|snares|ride"
+    r"|cymbal|perc|percussion|tom|toms|rumble|bass|bassline|sub|lead|leads|pad|pads|synth|synths|arp|acid|vocal|vocals|vox|riser"
+    r"|stab|stabs|drum|drums|melody|chord|chords|pluck|fx|reverb|delay|echo|eq|filter|cutoff|compressor|sidechain|saturation"
+    r"|distortion|groove|swing|note|notes|sample|volume|level|mix|master|song|track|what|why|how|is|are|not|no|it|them|this|that"
+    r"|and|then|but|also|so|because|if|when|where|than|like|sound|sounds|feel|feels|better|good|love|great|nice)\b", re.I,
+)  # fmt: skip
+
+
+def known_words(text: str) -> set[str]:
+    found = {m[0].lower() for m in KNOWN.finditer(text)}
+    return (
+        found
+        | ({"(a number)"} if re.search(r"\d", text) else set())
+        | ({"(a question mark)"} if "?" in text else set())
+    )
+
+
 def names_of(said: Said | None) -> list[str]:
     """The tracks a piece is about, those of "hats and clap" too."""
     return [*said.tracks, *itertools.chain(*said.alike.values())] if said else []
@@ -635,9 +692,10 @@ def _tells(project: Project, sentence: str) -> bool:
 
 
 def _numbered(row: Row) -> bool:
-    """Has each edit of it a number of its own? Of "drop the kick and raise the bass 2 dB" only one has."""
-    wants = sum(any(name in op for name in NUMBERS) for op in row["rows"][0]["edits"])
-    return wants <= len(row["said"].numbers)
+    """Has each edit of it a number of its own? Of "drop the kick and raise the bass 2 dB" only one has. In "make the
+    hats quieter and mute the clap" the word for the one is not said of the other."""
+    ops = row["rows"][0]["edits"]
+    return all(any(name in op for name in NUMBERS) for op in ops) and len(ops) <= len(row["said"].numbers)
 
 
 def _and_the(project: Project, sentence: str) -> list[str]:
@@ -708,7 +766,7 @@ def taken(project: Project, message: str, about: Sequence[str] = (), all_of_it: 
             continue
         before = last
         whole = add(sentence, sentence)
-        if len(parts) == 1 or (len(whole["edits"]) >= len(parts) and _numbered(whole)):
+        if len(parts) == 1:
             also = [] if whole["edits"] else _and_the(project, sentence)
             twice = [add(sentence, text) for text in also]
             out += twice if twice and all(row["edits"] for row in twice) else [whole]
@@ -721,6 +779,8 @@ def taken(project: Project, message: str, about: Sequence[str] = (), all_of_it: 
                 last = names_of(_read(project, part)["said"]) or last
                 continue
             rows.append(add(part, part if not place or part.startswith(place) else f"{place} {part}"))
+        if not all(row["edits"] for row in rows) and len(whole["edits"]) >= len(parts) and _numbered(whole):
+            rows = [whole]  # "kick up 1 dB, hats down 2" says dB once
         out += rows
     level = {e["track"] for row in out for e in row["edits"] if e["do"] == "level"}
     return [
