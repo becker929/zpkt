@@ -21,7 +21,7 @@ import math
 import re
 import shlex
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from zpkt.daw import by_agent, native
@@ -54,19 +54,35 @@ MOST_STATEMENTS = 20_000  # of one call
 DEEPEST = 4  # functions that call each other
 
 
-def read(text: str) -> Found:
-    """The edits in one call to Live, and what else it changed."""
+class _Numbered(str):
+    """A track that only its number tells. It has no name, so what was done to it is counted and not told."""
+
+
+def read(text: str, tracks: Mapping[str, str] | None = None) -> Found:
+    """The edits in one call to Live, and what else it changed. `tracks`: the names by their numbers, "0" the first, where
+    they are known."""
+    edits, left = _read(text, tracks or {})
+    known = [edit for edit in edits if not isinstance(edit.get("track"), _Numbered)]
+    left["a track by its number"] += len(edits) - len(known)
+    return known, +left
+
+
+def _track(number: str, tracks: Mapping[str, str]) -> str:
+    return tracks.get(number) or _Numbered(f"track {int(number) + 1}")
+
+
+def _read(text: str, tracks: Mapping[str, str]) -> Found:
     left = Counter[str]()
     with contextlib.suppress(ValueError):
         got = json.loads(text)
         if isinstance(got, dict):
-            return _steps(got, left)
-    command = _command(text)
+            return _steps(got, left, tracks)
+    command = _command(text, tracks)
     if command is not None:
         return command
     out, seen = list[Edit](), set[str]()
     for code in _codes(text):
-        reader = _Reader()
+        reader = _Reader(tracks)
         reader.block(code.body)
         reader.done()
         out += reader.out
@@ -74,11 +90,11 @@ def read(text: str) -> Found:
         seen |= reader.seen
     for name, rule in CALLS.items():  # it stands in the text, but not where the reading came
         if name not in seen and re.search(rf"\b(?:{rule})\b", text):
-            left[name] += 1
+            left[f"{name}, in code that is not read"] += 1
     if KNOB not in seen and re.search(r"\.parameters\b.*\.value\s*[-+]?=(?!=)", text, re.S):
-        left[KNOB] += 1
+        left[f"{KNOB}, in code that is not read"] += 1
     if CLIPS not in seen and re.search(SET_ON_A_CLIP, text):
-        left[CLIPS] += 1
+        left[f"{CLIPS}, in code that is not read"] += 1
     return last(out), left
 
 
@@ -103,7 +119,7 @@ def last(edits: Iterable[Edit]) -> list[Edit]:
     return out
 
 
-def _command(text: str) -> Found | None:
+def _command(text: str, tracks: Mapping[str, str]) -> Found | None:
     """`device load`, `device set` and `clip create` of `zpkt ableton_live`, or None for anything else."""
     try:
         words = shlex.split(text)
@@ -121,8 +137,9 @@ def _command(text: str) -> Found | None:
         else:
             plain.append(word)
     given, track = dict(named), plain[0] if plain else ""
-    if not track or track.isdigit():
+    if not track:
         return [], Counter({kind: 1})
+    track = _track(track, tracks) if track.isdigit() else track
     if kind == SOUND:
         return (
             ([{"do": "device", "track": track, "device": plain[1]}], Counter())
@@ -164,14 +181,14 @@ def _knob(track: str, device: str, knob: str, to: Any = None, by: Any = None) ->
 # ---- steps -------------------------------------------------------------------------------------------------------------
 
 
-def _steps(got: dict[str, Any], left: Counter[str]) -> Found:
+def _steps(got: dict[str, Any], left: Counter[str], tracks: Mapping[str, str]) -> Found:
     """The steps of `change_live` and `propose_live` (zpkt.app.change)."""
     out = list[Edit]()
     for step in got.get("steps") or []:
         if not isinstance(step, dict):
             continue
         if isinstance(step.get("code"), str):
-            more, rest = read(step["code"])
+            more, rest = _read(step["code"], tracks)
             out += more
             left += rest
             continue
@@ -270,7 +287,8 @@ class _Reader:
     `device`, the `knob`, the `bars` of a clip, `what` an envelope moves. `of` says which list or thing it is so far:
     "devices", "parameters" or "clips"."""
 
-    def __init__(self) -> None:
+    def __init__(self, tracks: Mapping[str, str]) -> None:
+        self.tracks = tracks
         self.names: dict[str, Any] = {}
         self.functions: dict[str, ast.FunctionDef] = {}
         self.out: list[Edit] = []
@@ -334,7 +352,7 @@ class _Reader:
         counted = isinstance(given, ast.Call) and isinstance(given.func, ast.Name) and given.func.id == "enumerate"
         held = self.value(given.args[0] if counted and isinstance(given, ast.Call) and given.args else given)
         items = held if isinstance(held, list) else [held if isinstance(held, dict) and "of" in held else None]
-        return [[n, item] for n, item in enumerate(items)] if counted else items
+        return [[n if isinstance(held, list) else None, item] for n, item in enumerate(items)] if counted else items
 
     def bind(self, target: ast.expr, item: Any) -> None:
         if isinstance(target, ast.Name):
@@ -450,7 +468,7 @@ class _Reader:
             if name.startswith("delete"):
                 self.left[kind] += 1  # by its number
             else:
-                self.new.append({"new": True})
+                self.new.append({"new": True, "at": args[0] if args and type(args[0]) is int else -1})
         elif kind == SOUND:
             self.sound(name, args, place)
         elif kind == DRAWN:
@@ -563,6 +581,8 @@ class _Reader:
                 return found
         if name == "items" and isinstance(held, dict):
             return held.get("pairs")
+        if name == "range" and args and all(type(arg) is int for arg in args) and (len(args) < 3 or args[2]):
+            return list(range(*args[:3])[:MOST_ROUNDS])
         if name in ("next", "list", "tuple", "sorted", "reversed"):
             return args[0] if args else None
         if re.fullmatch(r"create_\w+_track|duplicate_track", name):
@@ -639,6 +659,9 @@ class _Reader:
             return self.new[-1]
         if isinstance(at, str):  # by_name["Hats"]
             return {"tracks": [at]}
+        if held is None and ast.unparse(inner).endswith(".tracks") and type(at) is int and at >= 0:
+            made = next((one for one in self.new if one.get("at") == at), None)
+            return made or {"tracks": [_track(str(at), self.tracks)]}
         if isinstance(held, list) and isinstance(at, int) and -len(held) <= at < len(held):
             return held[at]
         return held if isinstance(held, dict) and at == 0 else None

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
 
 from zpkt.daw.words import Said, Unclear
 
@@ -48,3 +49,37 @@ def right_end(text: str, name: str, value: float) -> None:
         raise Unclear(
             f"does the fade start or end at {value:g}? Say both, as in: from -12 dB to -6 dB over bars 9 to 16"
         )
+
+
+# ---- a mute or a cut, in a message with several edits. The model was never told which words are which ---------------------
+
+TAKEN_OUT = re.compile(  # these speak of what is on the track, so they are a cut
+    r"\b(?:clips?|notes?|delet\w+|eras\w+)\b|\bcut\b[^,.;]{0,40}?\bout\b", re.I
+)
+MAY_BE_CUT = re.compile(r"\b(?:remov\w+|cut(?:s|ting)?|clear\w*|wip\w+|trim\w*|empt\w+)\b", re.I)
+
+
+def mute_or_cut_beside(clause: str, do: str) -> str:
+    """`muted_or_cut` for one clause of a message. "Lose the hats" is a mute, although another clause cuts 3 dB at
+    300 Hz. "Remove" and "cut" alone can be both, and there the model's answer stands."""
+    if re.search(r"\b(?:mut\w+|silen\w+)\b", clause, re.I):
+        return "mute"
+    if TAKEN_OUT.search(clause):
+        return "cut"
+    return do if MAY_BE_CUT.search(clause) else "mute"
+
+
+# ---- the master. The model was trained on songs without one --------------------------------------------------------------
+
+MASTER = re.compile(
+    r"\b(?:master(?: (?:bus|fader|out(?:put)?|track|channel))?|(?:mix|stereo|main) (?:bus|out(?:put)?|fader|channel)"
+    r"|(?:the )?(?:whole|entire|full|overall) mix)\b|\bmain (?=(?:up|down|to|at|by)\b)", re.I,
+)  # fmt: skip
+
+
+def masters_name(text: str, names: Iterable[str]) -> str | None:
+    """What the model is told the master is called, when a message speaks of it. "Master" is the word people use, and the
+    model has learned to take a track by its name. In every other message the song has no master, as in its training."""
+    if not MASTER.search(text):
+        return None
+    return "Main" if any("master" in name.lower() for name in names) else "Master"

@@ -16,7 +16,8 @@ A row of the file is one thing a person typed:
                 files of this machine show around that time (zpkt.daw.songs_at). null: nobody knows
     song_from   which of these it was
     edits       what the agent then did, up to the person's next words: {"way", "did", "failed"}. `way` is "zpkt daw"
-                (its edit lines) or "live" (the call or the Python that changed Live). `tried` instead of `did`: rendered, not kept
+                (its edit lines) or "live" (the call or the Python that changed Live). `tried` instead of `did`: rendered, not kept.
+                `tracks`: the names behind the numbers of tracks, as Live listed them to the agent before
     kept        "kept", "tried" or null (no edit); "taken back" when the next words, or `--clear`, say so
     then        their next words, which often say whether it was right
 
@@ -68,6 +69,7 @@ class Ask:
 
 # ---- the edits in a call ---------------------------------------------------------------------------------------------
 
+LIVE_MOST = 40_000  # letters of a call to Live: a list of notes is long, and what follows it counts too
 LIVE_TOOLS = ("change_live", "propose_live")
 LIVE_VERBS = {  # commands of `zpkt ableton_live` (once `zpkt live`, `zpkt hands`) that change a song
     ("exec",), ("checkpoint", "put"), ("state", "put"), ("device", "load"), ("device", "set"), ("clip", "create"),
@@ -121,7 +123,7 @@ def of_shell(text: str) -> tuple[list[Record], str | None, bool]:
     """The edits in a shell command, the song it names, and whether it drops the edits made before."""
     edits, song, cleared = list[Record](), None, False
     if IN_PYTHON.search(text) and WRITES.search(text):
-        edits.append({"way": "live", "did": [clean(text)[:MOST]]})
+        edits.append({"way": "live", "did": [clean(text)[:LIVE_MOST]]})
     if "zpkt" not in text and "hands" not in text:
         return edits, song, cleared
     for words in commands(text):
@@ -152,7 +154,7 @@ def of_shell(text: str) -> tuple[list[Record], str | None, bool]:
                 song = rest[1]
             verb = (rest[0],) if (rest[0],) in LIVE_VERBS else tuple(rest[:2])
             if verb in LIVE_VERBS and (verb != ("exec",) or WRITES.search(" ".join(rest[1:]))):
-                edits.append({"way": "live", "did": [clean(shlex.join(rest))[:MOST]]})
+                edits.append({"way": "live", "did": [clean(shlex.join(rest))[:LIVE_MOST]]})
     return edits, song, cleared
 
 
@@ -183,7 +185,7 @@ def of_call(name: str, args: Any) -> tuple[list[Record], str | None, bool]:
         lines = args["edits"] if isinstance(args["edits"], list) else [args["edits"]]
         return [{"way": "zpkt daw", "tried": ["; ".join(map(str, lines))]}], args.get("project"), False
     if tool in LIVE_TOOLS:
-        return [{"way": "live", "did": [clean(json.dumps(args, ensure_ascii=False))[:MOST]]}], None, False
+        return [{"way": "live", "did": [clean(json.dumps(args, ensure_ascii=False))[:LIVE_MOST]]}], None, False
     command = args.get("command") or args.get("CommandLine") or args.get("cmd")
     return of_shell(command) if isinstance(command, str) else ([], None, False)
 
@@ -212,6 +214,27 @@ LOOKS = {"cd", "ls", "cat", "echo", "head", "tail", "grep", "rg", "sed", "wc", "
 # ---- the places ------------------------------------------------------------------------------------------------------
 
 
+LISTS = re.compile(r"enumerate\(\s*(?:list\()?[\w.]*\btracks\b")  # code for Live that lists the tracks by number
+BY_NUMBER = re.compile(r"\btracks\[|\bdevice (?:load|set) '?\d|\bclip create '?\d")
+CHANGES_TRACKS = re.compile(r"(?:create|duplicate|delete|move|group)\w*_tracks?\b|\bopen\b")
+LISTED = (  # how such a list looks when it is printed: (0, 'Kick'), {"index": 0, "name": "Kick"}, 0: Kick
+    re.compile(r"""[(\[{]\s*(\d{1,3}),\s*(['"])(.{1,80}?)\2"""),
+    re.compile(r"""(?:i|n|idx|index|track)['"]:\s*(\d{1,3}),\s*['"]\w+['"]:\s*(['"])(.{1,80}?)\2"""),
+    re.compile(r"""['"]?\b(\d{1,3})['"]?:\s*(['"])(.{1,80}?)\2"""),
+    re.compile(r"""(?:^|\n|\\n)\s*(\d{1,3})[:.)]?(\s)\s*(\S[^\n\\|]{0,79})"""),
+)
+
+
+def numbered(text: str) -> dict[str, str]:
+    """The names of the tracks by their numbers, from what Live answered. {}: it is no such list, or not a whole one."""
+    text = text.replace('\\"', '"').replace("\\'", "'")
+    for rule in LISTED:
+        found = {int(m[1]): m[3].strip() for m in reversed([*rule.finditer(text)])}  # the first of each number
+        if len(found) > 1 and [*sorted(found)] == [*range(len(found))]:
+            return {str(n): name for n, name in sorted(found.items())}
+    return {}
+
+
 OWN, EARLIER, SESSION = "a command after it", "an earlier command", "the only song of its session"
 
 
@@ -223,6 +246,8 @@ class Reader:
         self.asks: list[Ask] = []
         self.counts: Counter[str] = Counter()
         self.calls: dict[str, list[Record]] = {}
+        self.tracks: dict[str, str] = {}  # Live's tracks by their numbers, as it listed them last
+        self.lists: set[str] = set()  # the calls that asked for such a list
         self.song: str | None = None
         self.zpkt = False
 
@@ -234,7 +259,10 @@ class Reader:
     def call(self, name: str, args: Any, ident: str, t: float, failed: bool = False) -> None:
         edits, song, cleared = of_call(name, args)
         named = song or names_a_song(args)
+        if named and locked.key(named) != locked.key(self.song):
+            self.tracks = {}
         self.song = named or self.song
+        self._numbers(args, ident, edits)
         if named and self.asks and self.asks[-1].song_from != OWN:
             self.asks[-1].song, self.asks[-1].song_from = named, OWN
         if self.asks:
@@ -253,6 +281,22 @@ class Reader:
         last.edits += edits
         self.calls[ident] = edits
 
+    def _numbers(self, args: Any, ident: str, edits: list[Record]) -> None:
+        said = json.dumps(args, ensure_ascii=False) if args else ""
+        for edit in edits:
+            if edit["way"] == "live" and self.tracks and BY_NUMBER.search(edit["did"][0]):
+                edit["tracks"] = self.tracks
+        if edits and CHANGES_TRACKS.search(said):
+            self.tracks = {}  # the numbers are others now
+        if len(re.findall(r"\benumerate\b", said)) == 1 and LISTS.search(said):
+            self.lists.add(ident)
+
+    def answered(self, ident: str, answer: Any) -> None:
+        """What a call answered: read only when it was asked for the list of tracks."""
+        if ident in self.lists:
+            text = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
+            self.tracks = numbered(text) or self.tracks
+
     def failed(self, ident: str) -> None:
         for edit in self.calls.get(ident, []):
             edit["failed"] = True
@@ -262,7 +306,8 @@ def claude_code(r: Reader, lines: Iterable[bytes]) -> None:
     for line in lines:
         r.zpkt = r.zpkt or b"zpkt" in line
         user = b'"type":"user"' in line or b"queued_command" in line
-        if user and b'"tool_result"' in line and b'"is_error":true' not in line:
+        answer = user and b'"tool_result"' in line and b'"is_error":true' not in line
+        if answer and not any(ident.encode() in line for ident in r.lists):
             continue
         if not user and not (
             b'"tool_use"' in line and any(word in line for word in (b"zpkt", b"_live", b"daw_", b".als"))
@@ -281,6 +326,8 @@ def claude_code(r: Reader, lines: Iterable[bytes]) -> None:
                 r.call(str(b.get("name")), b.get("input"), str(b.get("id")), t)
             if isinstance(b, dict) and kind == "user" and b.get("type") == "tool_result" and b.get("is_error"):
                 r.failed(str(b.get("tool_use_id")))
+            elif isinstance(b, dict) and kind == "user" and b.get("type") == "tool_result":
+                r.answered(str(b.get("tool_use_id")), b.get("content"))
         said = of_claude(row)
         if said and said.by == "program":
             r.counts["sent by a program"] += 1  # the app's chats are read from the app itself
@@ -304,6 +351,7 @@ def gemini_cli(r: Reader, lines: Iterable[bytes]) -> None:
         for call in row.get("toolCalls") or []:
             if isinstance(call, dict) and str(call.get("id")) not in r.calls:  # a turn is written again as it grows
                 r.call(str(call.get("name")), call.get("args"), str(call.get("id")), t, call.get("status") == "error")
+                r.answered(str(call.get("id")), call.get("result"))
 
 
 def app_chat(r: Reader, lines: Iterable[bytes]) -> None:
@@ -320,6 +368,8 @@ def app_chat(r: Reader, lines: Iterable[bytes]) -> None:
             r.call(str(row.get("tool_name")), row.get("parameters"), str(row.get("tool_id")), t)
         elif kind == "tool_result" and row.get("status") == "error":
             r.failed(str(row.get("tool_id")))
+        elif kind == "tool_result":
+            r.answered(str(row.get("tool_id")), row.get("output"))
 
 
 def antigravity(r: Reader, lines: Iterable[bytes]) -> None:

@@ -16,8 +16,9 @@ heard (zpkt.daw.first), with how far that sound is from the song's own there, an
 (`--pause`). By then the plug-ins have mostly heard what was joined, and the proof has not begun (it waits for
 `keep.PAUSE_S`). What they still have to hear is in the next edit's time, as for somebody who edits that quickly.
 
-`--steps 3` ends after three edits, with no render from nothing. What each edit took is said as soon as it is over,
-with the least memory that was unused meanwhile: a run that is stopped has said something too.
+`--steps 3` ends after three edits, and `--only "first edit" --only knob` makes only the ones that are named so. Then
+nothing is rendered from nothing. What each edit took is said as soon as it is over, with the least memory that was
+unused meanwhile: a run that is stopped has said something too.
 
 `--check` also plays each plug-in in one piece at the end, against what it holds (`zpkt daw keep --check`). That is for
 one that was never checked, or where the way sound is joined has changed.
@@ -47,7 +48,7 @@ from collections.abc import Callable
 
 import numpy as np
 import soundfile as sf
-from yardstick import Taken, Yard
+from yardstick import BUSY, Taken, Yard
 
 from zpkt.daw import edits, keep, render, runs
 
@@ -146,6 +147,7 @@ def main() -> None:
     p.add_argument("--times-only", action="store_true", help="wait for no proof, and compare nothing")
     p.add_argument("--pause", type=float, default=0.5, help="seconds before the next edit, with --times-only")
     p.add_argument("--steps", type=int, help="only so many edits, from the first on")
+    p.add_argument("--only", action="append", metavar="WORDS", help="only edits with these words in their name")
     p.add_argument("--check", action="store_true", help="also play each plug-in in one piece, with --kept")
     p.add_argument("--knob", help="a plug-in's parameter to turn as well: <track>/<device>.param<N> (host.PARAMS)")
     p.add_argument("--with", dest="first", default="", help="edits that every render has, split by ;")
@@ -224,6 +226,8 @@ def main() -> None:
             ("knob, one bar in the middle", lambda: [f"{args.knob}@ 0:{low:.4f} {bar}"]),
         ]
     steps.append(("fader, late in the routing", lambda: [f"{args.late}.volume=-{random.uniform(1, 3):.3f}dB"]))
+    if args.only:
+        steps = [step for step in steps if any(words in step[0] for words in args.only)]
     yard, sticks = Yard(runs.home() / "yardstick.json"), list[Taken]()
     keeper = Keeper() if args.kept else None
     quick = f"{tempfile.mkdtemp()}/quick.wav"  # the last quick render as it was answered: proving it replaces it
@@ -240,7 +244,7 @@ def main() -> None:
         if keeper and args.check:  # which plug-in's joins are the least exact
             print("== what each plug-in holds, against itself in one piece", flush=True)
             subprocess.run([*ZPKT, "keep", "--check"], check=True)
-        whole = "" if args.times_only or args.steps else hear("the last one from nothing", fresh=True)
+        whole = "" if args.times_only or args.steps or args.only else hear("the last one from nothing", fresh=True)
         sticks.append(yard.take())
     finally:
         yard.close()
@@ -248,6 +252,8 @@ def main() -> None:
             keeper.close()
 
     far = "not proved: only times" if args.times_only else "how far each was from the song once it was proved"
+    if any(stick.gpu is not None and stick.gpu >= BUSY for stick in sticks):
+        print("the graphics processor was busy: these are loaded times, and the last columns do not know of that")
     print(f"\n the song   the place   both on a free computer, about   {far}")
     for k, (what, sooner, there, seconds, song) in enumerate(took):
         ahead = f"{sooner:9.2f} s" if sooner else " " * 11
