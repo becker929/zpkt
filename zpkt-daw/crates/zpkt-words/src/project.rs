@@ -1,37 +1,26 @@
-//! A project as the words need it, and a door to whoever makes edits in it.
+//! A project as the words need it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use serde_json::Value;
 pub use zpkt_base::project::{MAIN_ID, Project, list, number};
 use zpkt_base::project::{get, text};
+use zpkt_project::{edits, substitute};
 
 use crate::no::{self, No};
 
-/// What makes edits in a project (`zpkt.daw.edits`, `zpkt.daw.substitute`). Each call answers a new project; the one that
-/// it was given stays as it is.
-pub trait Edits: Send + Sync {
-    /// The project with these edit lines made (`edits.apply`).
-    fn apply(&self, project: &Project, lines: &[String]) -> Result<Project, No>;
-
-    /// The project with the stand-ins for Live's devices in place (`substitute.applied`).
-    fn applied(&self, project: &Project) -> Result<Project, No>;
-
-    /// The edits made, and then the stand-ins put in (`substitute.edited`).
-    fn edited(&self, project: &Project, lines: &[String]) -> Result<Project, No>;
+/// The project with these edit lines made (`edits.apply`). The one that it was given stays as it is.
+pub fn apply(project: &Project, lines: &[String]) -> Result<Project, No> {
+    Ok(edits::apply(project, lines)?)
 }
 
-static EDITS: OnceLock<Box<dyn Edits>> = OnceLock::new();
-
-/// Say who makes edits. The program does this once, when it starts.
-pub fn edits_are_made_by(door: Box<dyn Edits>) {
-    let _ = EDITS.set(door);
-}
-
-pub fn edits() -> Result<&'static dyn Edits, No> {
-    EDITS.get().map_or_else(|| no::project("nobody makes edits in this program"), |door| Ok(&**door))
+/// Do these edit lines change what the song sounds like, with the stand-ins for Live's devices in place?
+pub fn changes(project: &Project, lines: &[String]) -> Result<bool, No> {
+    let edited = substitute::edited(project, lines, &mut |_| {})?;
+    let before = substitute::applied(project, &mut |_| {})?;
+    let before = before.as_ref().unwrap_or(project);
+    Ok(!crate::py::equal(&edited.data["tracks"], &before.data["tracks"]))
 }
 
 pub fn named(track: &Value) -> &str {

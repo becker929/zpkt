@@ -1,5 +1,5 @@
 """The way to zpkt-daw/crates/zpkt-words, for the tests that hold it against Python: one program that answers a line of
-JSON for each call. Edits of a project are made here, by Python's own code, when it asks for them."""
+JSON for each call."""
 
 from __future__ import annotations
 
@@ -11,23 +11,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import edits, substitute
-from zpkt.daw.model import Project, ProjectError
-
 DOOR = os.environ.get("ZPKT_WORDS_DOOR", "")
 HERE = Path(__file__).parent
 Row = dict[str, Any]
-
-
-def quiet(_line: str) -> None:
-    """Nobody reads what a stand-in says here."""
-
-
-MADE_BY: dict[str, Callable[[Project, list[str]], Project]] = {
-    "apply": edits.apply,
-    "applied": lambda project, _lines: substitute.applied(project, quiet),
-    "edited": lambda project, lines: substitute.edited(project, lines, quiet),
-}
 
 
 class Rust:
@@ -51,17 +37,7 @@ class Rust:
             got = json.loads(line)
             if "done" in got:
                 return got["done"]
-            if "model" in got:
-                self._put({"answer": self.model(got["model"], got["form"])})
-                continue
-            if "run" in got:
-                self._put(self.run())
-                continue
-            try:
-                made = MADE_BY[got["need"]](Project(got["dir"], got["data"]), got["lines"])
-                self._put({"data": made.data})
-            except (ProjectError, KeyError, ValueError) as why:
-                self._put({"no": str(why)})
+            self._put({"answer": self.model(got["model"], got["form"])} if "model" in got else self.run())
         raise AssertionError(f"the Rust program ended in {call!r}: {more}")
 
     def end(self) -> None:

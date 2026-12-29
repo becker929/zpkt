@@ -764,4 +764,5 @@ dependencies = [
  "serde_json",
  "zpkt-base",
  "zpkt-dsp",
+ "zpkt-project",
 ]

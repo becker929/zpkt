@@ -890,7 +890,7 @@ pub fn mix_of(project: &Project) -> Row {
 
 /// The project's tracks with these edits, each envelope in its shortest form.
 pub fn heard_as(project: &Project, lines: &[String]) -> Result<Vec<Value>, No> {
-    let mut tracks = project::edits()?.apply(project, lines)?.tracks().to_vec();
+    let mut tracks = project::apply(project, lines)?.tracks().to_vec();
     for track in &mut tracks {
         for name in ["moves", "send_moves"] {
             for points in
@@ -980,8 +980,7 @@ fn new_ones(project: &Project, made: Vec<String>) -> Result<Vec<String>, No> {
     if made.iter().any(|line| line.contains(';')) {
         return cannot_yet("a track with ';' in its name cannot be edited this way");
     }
-    let door = project::edits()?;
-    if py::equal(&door.edited(project, &made)?.data["tracks"], &door.applied(project)?.data["tracks"]) {
+    if !project::changes(project, &made)? {
         return unclear("it is like that already");
     }
     Ok(made)

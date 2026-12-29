@@ -1,24 +1,17 @@
 //! For `tests/daw/test_words_in_rust.py`: what Python asks here, a line of JSON for each call, and a line back.
 //!
-//! Edits in a project are made by whoever asks. A line with "need" goes back to them, and their answer is the next line.
+//! A line with "model" or "run" goes back to whoever asks, and their answer is the next line.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
-use std::sync::Mutex;
 
 use serde_json::{Value, json};
 use zpkt_words::planlog::{self, Book};
-use zpkt_words::project::{self, Edits};
 use zpkt_words::shadow::{self, Around, Line};
 use zpkt_words::{
     No, Project, Row, adapters, asked, by_agent, clock, locked, message, orders, say, say_daw, say_several, words,
 };
-
-/// One at a time: a question back, and its answer.
-static ONE: Mutex<()> = Mutex::new(());
-
-struct Asker;
 
 fn put(row: &Value) {
     let mut out = std::io::stdout().lock();
@@ -29,32 +22,6 @@ fn get() -> Option<Value> {
     let mut line = String::new();
     let read = std::io::stdin().lock().read_line(&mut line).expect("who asks is there");
     (read > 0).then(|| serde_json::from_str(&line).expect("a line of JSON"))
-}
-
-impl Asker {
-    fn need(&self, what: &str, project: &Project, lines: &[String]) -> Result<Project, No> {
-        let _one = ONE.lock().expect("nobody failed in here");
-        put(&json!({"need": what, "dir": project.dir, "data": project.data, "lines": lines}));
-        let mut answer = get().expect("an answer");
-        match answer["no"].as_str() {
-            Some(why) => Err(No::Project(why.to_owned())),
-            None => Ok(Project { dir: project.dir.clone(), data: answer["data"].take() }),
-        }
-    }
-}
-
-impl Edits for Asker {
-    fn apply(&self, project: &Project, lines: &[String]) -> Result<Project, No> {
-        self.need("apply", project, lines)
-    }
-
-    fn applied(&self, project: &Project) -> Result<Project, No> {
-        self.need("applied", project, &[])
-    }
-
-    fn edited(&self, project: &Project, lines: &[String]) -> Result<Project, No> {
-        self.need("edited", project, lines)
-    }
 }
 
 fn texts(value: &Value) -> Vec<String> {
@@ -258,7 +225,6 @@ fn answer(asked: &Value) -> Result<Value, No> {
             let env: HashMap<String, String> = serde_json::from_value(asked["env"].clone()).unwrap_or_default();
             let around = Around::before(&line, env)?;
             let ran = {
-                let _one = ONE.lock().expect("nobody failed in here");
                 put(&json!({"run": true}));
                 get().expect("an answer")
             };
@@ -275,7 +241,6 @@ fn answer(asked: &Value) -> Result<Value, No> {
 }
 
 fn main() {
-    project::edits_are_made_by(Box::new(Asker));
     while let Some(asked) = get() {
         put(&json!({"done": answer(&asked).unwrap_or_else(|no| why(&no))}));
     }

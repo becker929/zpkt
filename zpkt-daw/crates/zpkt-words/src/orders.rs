@@ -606,7 +606,7 @@ pub fn lines(project: &Project, edits: &[Edit]) -> Option<Vec<String>> {
         };
         if does(edit) != "eq" {
             // A new EQ changes no fader, and it needs the song's folder. The next edit may change the same fader.
-            song = project::edits().ok()?.apply(&song, &made).ok()?;
+            song = project::apply(&song, &made).ok()?;
         }
         out.extend(made);
     }
@@ -762,7 +762,7 @@ pub fn of_lines(project: &Project, made: &[String], mix: &Row) -> Vec<Edit> {
             }
         }
         out.push(one);
-        if let Ok(next) = project::edits().and_then(|door| door.apply(&song, own)) {
+        if let Ok(next) = project::apply(&song, own) {
             song = next;
         }
     }

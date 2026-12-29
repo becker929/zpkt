@@ -599,7 +599,7 @@ pub fn reading(project: &Project, song: &Song, asked: &str, answer: &str, knobs:
             if does(&one.edit) == "eq" {
                 Ok((made, None))
             } else {
-                project::edits()?.apply(&now, &made).map(|next| (made, Some(next)))
+                project::apply(&now, &made).map(|next| (made, Some(next)))
             }
         });
         match made {

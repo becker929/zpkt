@@ -287,9 +287,6 @@ impl Line {
     /// The edits that it makes or tries, a list for each variant. None: there is nothing to ask the model.
     fn did(&self) -> Vec<Vec<String>> {
         let arrange = rx!(r"^(.+?):\s+(cut|move|copy|audio|notes|clips)\b");
-        let trimmed = |text: &str, by: char| -> Vec<String> {
-            text.split(by).map(str::trim).filter(|part| !part.is_empty()).map(str::to_owned).collect()
-        };
         let mut did = match self.command.as_str() {
             "set" => {
                 // "Hats: clips" only lists them
@@ -297,13 +294,12 @@ impl Line {
                 vec![self.edit.iter().filter(|line| !lists(line)).cloned().collect()]
             }
             "render" => {
-                let whole = self.variant.iter().filter(|text| text.trim().to_lowercase() != "as is");
-                let mut all: Vec<Vec<String>> = whole.map(|text| trimmed(text, ';')).collect();
-                for text in &self.vary {
-                    let (left, values) = text.split_once('=').unwrap_or((text, ""));
-                    all.extend(values.split(',').map(|value| vec![format!("{}={}", left.trim(), value.trim())]));
-                }
-                all
+                // a line that is wrong: the render says so
+                let all = zpkt_project::edits::variants(&self.vary, &self.variant);
+                all.map_or_else(
+                    |_| vec![self.variant.iter().chain(&self.vary).cloned().collect()],
+                    |all| all.into_iter().map(|(_, lines)| lines).collect(),
+                )
             }
             _ => vec![],
         };

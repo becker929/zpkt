@@ -13,6 +13,7 @@ libc = "0.2"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 zpkt-base = { path = "../zpkt-base" }
 zpkt-dsp = { path = "../zpkt-dsp" }
+zpkt-project = { path = "../zpkt-project" }
 
 [lints]
 workspace = true
