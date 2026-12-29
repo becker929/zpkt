@@ -6,8 +6,8 @@ use zpkt_base::json::{PLAIN, dumps, sha};
 use zpkt_base::project::{dict, get, list, text, yes};
 use zpkt_base::{Error, Project, Result, rig};
 
-use crate::edits;
 use crate::importer::sorted;
+use crate::{edits, knobs, turns};
 
 pub const FILE: &str = "substitutes.json";
 const B64: &[u8; 64] = b".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+";
@@ -138,7 +138,41 @@ fn device(project: &Project, original: &Value, row: &Value, n: i64, one: &Value)
     out["path"] = path;
     out["state"] = project.put(&state)?.into();
     out["controller"] = project.put(&controller)?.into();
+    let index = out["index"].as_i64().unwrap_or(-1);
+    turns::keep(&mut out, turns::handed(original, index));
     Ok(out)
+}
+
+/// The plug-ins that stand in for this device of the track, also those side by side in one place. A stand-in whose file is
+/// gone is left out, as in the song.
+pub(crate) fn plugins_for(project: &Project, track: &str, original: &Value) -> Result<Vec<Value>> {
+    let mut out = Vec::new();
+    for row in table(project)? {
+        let same = |key: &str| get(&row, key) == get(original, key);
+        if text(&row, "track") != track || !same("tag") || !same("index") {
+            continue;
+        }
+        let made: std::result::Result<Vec<Value>, Bad> =
+            (0..).zip(list(&row, "with")).map(|(n, one)| device(project, original, &row, n, one)).collect();
+        match made {
+            Ok(made) => made.into_iter().for_each(|made| plugins_of(made, &mut out)),
+            Err(Bad::Other(why)) => return Err(why),
+            Err(Bad::Gone(_)) => {}
+        }
+    }
+    Ok(out)
+}
+
+fn plugins_of(mut made: Value, out: &mut Vec<Value>) {
+    match made["parallel"].take() {
+        Value::Array(chains) => chains
+            .into_iter()
+            .filter_map(|chain| if let Value::Array(chain) = chain { Some(chain) } else { None })
+            .flatten()
+            .for_each(|inner| plugins_of(inner, out)),
+        _ if knobs::is_plugin(&made) => out.push(made),
+        _ => {}
+    }
 }
 
 /// A copy of the project with its table's stand-ins in place of Live's devices, and with its stretched audio clips
@@ -187,6 +221,12 @@ pub fn applied_from(project: &Project, rows: &[Value], log: &mut dyn FnMut(&str)
                 continue;
             }
         };
+        if list(&original, "knobs").iter().any(|row| get(row, "of").is_null()) {
+            log(&format!(
+                "{name}: the knobs turned on its {} are not those of what stands in for it",
+                text(&original, "name")
+            ));
+        }
         if stands.is_empty() {
             stands.push(original);
             stands[0]["on"] = false.into();

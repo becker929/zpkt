@@ -23,6 +23,7 @@ Run every command from the repo root with `uv run`.
 1. `zpkt daw import SET` makes a project from a Live set (a name or a path). `zpkt daw list` names the projects.
 2. `zpkt daw plan PROJECT` says what it can render, and names each device that needs a stand-in.
 3. `zpkt daw set PROJECT "Kick.volume=-3dB"` edits the project. The Live set is not touched.
+   A plug-in's knob goes by its name: `"Kick bus/Decapitator.Drive+=10%"`. `zpkt daw knobs PROJECT "Kick bus/Decapitator"` lists them.
 4. `zpkt daw render PROJECT --track Kick --start 0 --end 32` renders those beats. Without `--track` it renders Main.
    `--vary "Kick.volume=-6dB,-3dB"` makes a version per value in one run.
 5. `zpkt daw save PROJECT "NAME"` keeps the song as a version. It holds no sound and is tiny, so save before a larger change.

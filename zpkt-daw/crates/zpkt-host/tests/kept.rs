@@ -122,6 +122,31 @@ fn only_what_changed_is_rendered() {
     assert!(found["apart_db"].as_f64().unwrap() < -200.0 && found["at_fault"] == false);
 }
 
+/// A sound put into a pause of the song and taken out again: the marks before it have only heard the pause.
+#[test]
+fn a_pause_that_is_silent_again_keeps_its_marks() {
+    let toy = device(false, 0.3, 0.0, 2000);
+    let (fx, mut sound) = (toy.keep(), song());
+    let way = Way::default();
+    let noise = sound.clone();
+    times(&mut sound, 3, 36, 0.0);
+    let mut filled = sound.clone();
+    for (side, noise) in filled.iter_mut().zip(&noise) {
+        side[26 * RATE..27 * RATE].copy_from_slice(&noise[26 * RATE..27 * RATE]);
+    }
+    times(&mut filled, 1, 2, 0.5);
+    times(&mut filled, 37, 38, 0.5);
+    play(&fx, Some(&filled), &[], way);
+    let back = play(&fx, Some(&sound), &[], way);
+    assert!(close(piece(&toy.fresh(Value::Null, 0, Some(&sound), &[])), piece(&back)));
+    assert!(fx.last()["rested"].as_f64().unwrap() > 0.0, "{:?}", fx.last());
+    times(&mut filled, 1, 2, 2.0);
+    let again = play(&fx, Some(&filled), &[], way);
+    let last = fx.last();
+    assert!(at(&last, "from") >= 20.0, "{last:?}"); // the mark at 24 s
+    assert!(close(piece(&toy.fresh(Value::Null, 0, Some(&filled), &[])), piece(&again)));
+}
+
 #[test]
 fn a_knob_is_turned_behind_a_delay() {
     let toy = device(false, 0.2, 0.5, 2000); // its motion runs from the start

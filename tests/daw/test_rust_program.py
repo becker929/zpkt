@@ -81,3 +81,36 @@ def test_a_rack_says_that_its_pads_hold_plug_ins_open(tmp_path: Path) -> None:
         subprocess.run([PROGRAM, "daw", "keep", "--stop"], env=env, capture_output=True)
     rack = next(line for line in ran.stdout.splitlines() if "the slowest, Drums" in line)
     assert "kept open, rendered: toy" in rack
+
+
+def test_after_an_undo_the_plug_ins_hear_the_song_as_it_is_again(tmp_path: Path) -> None:
+    """The song of before comes from the cache, so nothing plays it. The next edit then found the plug-ins with the
+    edited song, and had to wait until they had played all of this one."""
+    from tests.daw import chat_song, toy
+
+    song = chat_song.a_song(tmp_path)
+    (tmp_path / "toy").mkdir()
+    made = toy.device(toy.build(tmp_path / "toy"), song.dir / "blobs", feedback=0.3)
+    main = next(track for track in song.data["tracks"] if track["name"] == "Main")
+    on = song.put(b"<PluginDevice><On><Manual Value='true'/></On></PluginDevice>")
+    main["devices"] = [{**made, "automated": False, "role": "audio", "print": "toy", "xml": on}]
+    song.save()
+    env = {**os.environ, "ZPKT_DATA_DIR": str(tmp_path / "data"), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off", "ZPKT_DAW_KEEP": "on"}  # fmt: skip
+    keeper = subprocess.Popen([PROGRAM, "daw", "keep"], env=env, stdout=subprocess.PIPE, text=True)
+    out = keeper.stdout
+    assert out is not None
+
+    def warm(*flags: str) -> str:
+        ran = subprocess.run([PROGRAM, "daw", "render", str(song.dir), *flags], env=env, capture_output=True, text=True)
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+        return next(line for line in out if line.startswith("warm: "))
+
+    try:
+        assert out.readline().startswith("keeping plug-ins open")
+        warm()
+        warm("--variant", "Pad.volume=-5dB")
+        assert "1 once more" in warm()
+        assert "0 once more" in warm()
+    finally:
+        subprocess.run([PROGRAM, "daw", "keep", "--stop"], env=env, capture_output=True)
+        keeper.wait(timeout=20)
