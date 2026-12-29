@@ -4,7 +4,16 @@
 //! Each module is the Python one of its name (`src/zpkt/daw`). The files stay as Python writes them, to the letter.
 
 pub mod drumrack;
+pub mod edits;
 pub mod importer;
+pub mod lacks;
+pub mod lenient;
 pub mod native;
+pub mod notes;
+pub mod parts;
+pub mod places;
+pub mod plan;
 pub mod py;
+pub mod substitute;
+pub mod trust;
 pub mod xml;

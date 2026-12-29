@@ -8,8 +8,8 @@ use zpkt_base::{Error, Result, project::dict};
 use crate::py;
 use crate::xml::{Elem, setting};
 
-/// 1 / sqrt(2): a band's Q where nothing else is said.
-pub const ROOT_HALF: f64 = std::f64::consts::FRAC_1_SQRT_2;
+/// `1.0 / math.sqrt(2.0)`, a band's Q where nothing else is said. `FRAC_1_SQRT_2` is another number in its last bit.
+pub const ROOT_HALF: f64 = 1.0 / std::f64::consts::SQRT_2;
 const ALL_DRY: f64 = 1e-9;
 
 fn on(dev: Elem, path: &str) -> bool {
