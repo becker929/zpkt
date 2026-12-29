@@ -127,3 +127,10 @@ def test_an_edit_is_said_so_that_it_is_read_back_the_same(song: Project, edit: o
     text = orders.sentence(edit)
     read = [e for row in orders.taken(song, text, all_of_it=True) for e in row["edits"]]
     assert [orders.key(e) for e in read] == [orders.key(edit)], (text, read)
+
+
+def test_a_part_for_an_agent_has_no_track_and_stays_as_it_is(song: Project) -> None:
+    part: orders.Edit = {"do": "agent", "part": "a fill"}
+    mute: orders.Edit = {"do": "mute", "track": "Hats"}
+    said = words.read(song, "mute the hats in bars 9 to 16")
+    assert orders.explicit([part, mute], said) == [part, {**mute, "bars": [9, 16]}]
