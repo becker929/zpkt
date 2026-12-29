@@ -545,7 +545,9 @@ def there(line: Line, who: Sequence[Agent]) -> list[Agent]:
                     str(m.get("id")) for m in line.get("/api/v1/models").get("data") or [] if word in str(m.get("id"))
                 ]
                 print(f"{name}: {str(why)[:120]}. Names with {word!r}: {', '.join(close) or 'none'}", flush=True)
-                plain = [found for found in close if ":" not in found and found.startswith(name.split("/")[0])]
+                plain = [
+                    found for found in close if ":" not in found and found.startswith(name.split("/")[0] + "/")
+                ]  # not `~name`
                 seen[agent.model] = None
                 if len(plain) == 1 and plain[0] != name:
                     seen[agent.model] = (plain[0], hosts_now(line, replace(agent, model=plain[0])))
