@@ -15,6 +15,7 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.10"
 webpki-roots = "1"
 zpkt-base = { path = "../zpkt-base" }
+zpkt-dsp = { path = "../zpkt-dsp" }
 zpkt-host = { path = "../zpkt-host" }
 zpkt-project = { path = "../zpkt-project" }
 zpkt-words = { path = "../zpkt-words" }

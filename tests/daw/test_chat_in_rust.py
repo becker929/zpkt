@@ -9,22 +9,44 @@ import io
 import itertools
 import json
 import os
+import platform
 import re
+import struct
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
+import soundfile as sf
 
 from tests.daw.chat_ported import newer
 from tests.daw.chat_song import KEY, OpenRouter, Says, a_song
-from tests.daw.test_chat import level, lines
+from tests.daw.test_chat import big_song, level, lines
+from tests.daw.test_chat_punch import HARDER, with_one
+from tests.daw.test_drive_in_rust import with_a_saturator
 from tests.daw.test_offline import SERVER
 from tests.daw.words_door import sentences
 from zpkt.ableton_live import config
-from zpkt.daw import chat, chat_checks, chat_cli, chat_ears, chat_words, edits, offline, openrouter, runs, say_several
+from zpkt.app import chat_page
+from zpkt.daw import (
+    chat,
+    chat_checks,
+    chat_cli,
+    chat_ears,
+    chat_hears,
+    chat_kinds,
+    chat_knobs,
+    chat_punch,
+    chat_words,
+    edits,
+    offline,
+    openrouter,
+    runs,
+    say_several,
+)
 from zpkt.daw.model import Project, ProjectError
 
 Row = dict[str, Any]
@@ -61,6 +83,16 @@ def door() -> Iterator[Door]:
     one.runs.stdout.close()
 
 
+@contextlib.contextmanager
+def telling(*kinds: str) -> Iterator[None]:
+    """These kinds stand in `daw_chat_tells`, on Python's side."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setenv("ZPKT_DAW_CHAT_TELLS", ",".join(kinds))
+        config.rig.cache_clear()
+        yield
+    config.rig.cache_clear()
+
+
 def as_json(value: Any) -> Any:
     return json.loads(json.dumps(value))
 
@@ -73,8 +105,29 @@ SONGS: list[list[str]] = [
 
 @pytest.fixture
 def songs(tmp_path: Path) -> list[Project]:
+    """Some with a compressor and a Saturator, which new ones are made from, with a plug-in, and with many tracks."""
     song = a_song(tmp_path)
-    return [edits.apply(song, some) for some in SONGS]
+    out = [edits.apply(song, some) for some in SONGS]
+    for one in (out[1], out[3]):
+        add = with_devices(Project(one.dir, one.data))
+        add.track("Kick")["devices"].append(plug("Velvet Toy"))
+        add.track("Pad")["devices"].append(plug("Big Reverb"))
+    big_song(out[4])
+    song.save()
+    return out
+
+
+def with_devices(song: Project) -> Project:
+    """A compressor and a Saturator on the pad, both switched off."""
+    song.save()
+    made = with_a_saturator(with_one.__wrapped__(song))  # type: ignore[attr-defined]
+    song.data["tracks"] = made.data["tracks"]
+    return song
+
+
+def plug(name: str) -> Any:
+    return {"index": 0, "on": True, "automated": False, "kind": "vst3", "name": name, "tag": "PluginDevice", "path": "/no.vst3",
+            "xml": "", "print": "p", "state": ""}  # fmt: skip
 
 
 def of(song: Project) -> Row:
@@ -97,24 +150,106 @@ MESSAGES = [
     "Kick down 1 dB. Mute the clap in bar 9. Pad down 1 dB.", "the pad up 1 dB in the break", "all hats down 2 dB in bars 17 to 24",
     "no, only 2 dB down", "hats down 2 dB in total", "hats down 2 dB, kick down 3 dB", "pad 30% left", "tops down 2 dB",
     "make bars 9 – 12 and 13-16 warmer; then fade out from 20 to 24\nand back", "drop the hats 2 dB in the second verse",
+    "hats down 2 dB in the drop", "mute the pad in the drop, and in verse 2", "the drop is bars 9 to 12", "Verse: bars 2-9. Chorus: bars 10-14",
+    "intro 1-16, second drop: 17 – 24", "bars 17 to 22 are the build", "drop 2 is 9 to 12", "drop 2 to 4 dB off the hats", "drop 2-3 dB",
+    "repeat the kick of bars 9 to 12 through the whole song", "loop bars 1-8 of the hats until bar 24", "copy the clap from bars 9 to 12 over bars 1 to 8",
+    "let the kick play what the clap plays", "loop the pad 4 times", "the clap of bar 9 every 4 bars", "take the kick out every 8 bars",
+    "copy the clap from bars 9 to 12 to bar 1", "mute the pad until bar 9", "kick up, all the way", "loop it until the end",
+    "compress the kick", "make the kick punchier", "the kick should hit harder, give me seven ideas", "three ways to compress the kick",
+    "drive the kick harder, four versions", "saturate the kick with 6 dB of drive", "I like C, give me four more ideas like it",
+    "kick up 2 dB so that it hits harder", "the kick is too heavy", "I'm clipping, bring the master down 1.5 dB", "clip the kick, ratio 8:1",
+    "compress the kick, ratio 4 to 1", "round: 8 options for a fatter kick", "Clip it! 3 dB", "glue the drums together",
+    "velvet toy a bit warmer", "cutoff of the pad to 2 kHz", "less resonance", "turn the drive on the pad down a bit", "20% more drive on the pad",
+    "a bit less", "Too much!", "even more", "big reverb wetter", "the attack of the clap", "mix up a bit", "the reverb of the toy",
+    "unmute all tracks", "Please unmute everything", "unmute all tracks, the click too", "unmute all tracks and Spare", "unmute all tracks, also the empty ones",
+    "mute every track", "unmute the click and mon A", "all of them on", "yes", "ok do it", "yes but 2 dB", "Sounds good, please",
 ]  # fmt: skip
 BEFORE: list[list[Row]] = [
     [],
     [{"message": "hats down 2 in bars 13 to 16", "edits": [level("Hats", -2, 13, 16)], "said": "", "kept": "after"}],
+    [{"message": "make the kick punchier", "edits": [{"do": "knob", "track": "Pad", "device": "Velvet Toy", "knob": "Drive", "to": "80 %", "line": "Pad/x.param1=0.8"}],
+      "said": "", "kept": "after"},
+     {"message": "is the pad harsh?", "edits": [{"do": "eq", "track": "Pad", "band": "bell", "hz": 55, "db": -3.5, "bars": [1, 8]}], "said": "7.1 dB", "here": True, "kept": "before"},
+     {"message": "and now?", "edits": [], "said": "7.1 dB", "here": True},
+     {"message": "turn it", "edits": [{"do": "knob", "track": "Kick", "device": "Velvet Toy", "knob": "Drive", "to": "80 %", "line": "Pad/x.param1=0.8"}], "said": "", "kept": "after"}],
     [{"message": "bigger", "edits": [], "said": "", "kept": "A", "versions": [{"name": "A", "edits": [level("Kick", 2)]}]},
      {"message": "how loud is it?", "edits": [], "said": "Quite."}, {"message": "pad é up", "edits": [level("Pad", 1)], "said": "", "kept": "before"}],
 ]  # fmt: skip
 
 
+SECTIONS: list[dict[str, list[int]]] = [
+    {},
+    {"drop": [13, 24], "verse 2": [5, 8]},
+    {"drop 2": [17, 24], "drop": [9, 12], "intro": [1, 8]},
+]
+
+
 def test_a_message_is_understood_alike(door: Door, songs: list[Project]) -> None:
-    for n, text in enumerate([*MESSAGES, *sentences()]):
-        song, before = songs[n % len(songs)], BEFORE[n % 3]
-        state = chat_words.state(song)
+    for n, text in enumerate([*itertools.chain(*zip(*[MESSAGES] * 7, strict=True)), *sentences()]):
+        song, before, tells = songs[n % len(songs)], BEFORE[n % 4], ["knobs"] * (n % 3)
+        sections = SECTIONS[n % 3]
+        state = {**chat_words.state(song), "sections": {name: (a, b) for name, (a, b) in sections.items()}}
         its, roles = chat_checks.song_of(state), {t["role"] for t in state["tracks"]}
-        (*earlier, last) = chat_words.question(text, before, state)
+        with telling(*tells):
+            (*earlier, last) = chat_words.question(text, before, state)
         want = [chat_checks.vague(its, text), chat_checks.left_out(its, text, [], roles), [earlier, last[1]],
-                chat_words.parts_of(text), chat_words.sentences(text), offline.why_not(its, text)]  # fmt: skip
-        assert door.ask("text", project=of(song), text=text, before=before) == as_json(want), text
+                chat_words.parts_of(text), chat_words.sentences(text), offline.why_not(its, text), chat_words.parts_named(text, state["bars"]),
+                chat_words.places_of(text, state), chat_checks.sized(its, text), [chat_checks.without_names(its, text, main) for main in (True, False)],
+                bool(chat_hears.YES.fullmatch(text))]  # fmt: skip
+        got = door.ask("text", project=of(song), text=text, before=before, sections=sections, tells=tells)
+        assert got == as_json(want), text
+
+
+def test_which_kinds_a_message_needs(door: Door, songs: list[Project]) -> None:
+    for song, before in itertools.product(songs, BEFORE):
+        state = chat_words.state(song)
+        for text in MESSAGES:
+            want = []
+            for kind in chat_kinds.every():
+                forms = "" if kind.leaves else kind.forms(text, song, state)
+                want.append(
+                    [kind.name, kind.wanted(text, state, before), list(kind.ways(text, state)), forms, kind.leaves]
+                )
+            about = chat_knobs._about(text, state, ["Clap"])
+            got = door.ask("kinds", project=of(song), text=text, before=before, tells=["Clap"])
+            assert got == as_json([want, about]), text
+
+
+def test_what_a_sound_goes_without_is_told_alike(door: Door) -> None:
+    out, less = "left out, zpkt daw cannot play it yet", "played without what zpkt daw cannot play yet"
+    rows = [f"{out}: A: Gate", f"{out}: B: x: Rack, Gate", f"{less}: Bus: Gate, Echo", f"{less}: Main: Gate", *(f"{out}: Rack {n}: Drum Rack" for n in range(4))]  # fmt: skip
+    hush = [
+        [name, why]
+        for name, why in zip("ABCDEF", ["it is muted", "nothing plays on it", "Bus is muted"] * 2, strict=True)
+    ]
+    for picks in itertools.product([True, False], repeat=5):
+        some = [row for row, pick in zip(rows, [*picks[:4], *[picks[4]] * 4], strict=True) if pick]
+        for last, edited in itertools.product([[], some, some[1:]], [[], ["B: x"], ["Rack 3", "Main"], list("ABCDEF")]):
+            gone = [[found for line in of_them if (found := chat_ears.gone(line))] for of_them in (some, last)]
+            quiet = hush[: len(some)]
+            want = [gone[0], chat_ears.missing(*gone, edited), chat_ears.hushed([(a, b) for a, b in quiet], len(edited))]  # fmt: skip
+            got = door.ask("gone", lines=[*some, "Main: /a/b.wav"], last=last, edited=edited, hush=quiet)
+            assert got == as_json(want), (some, last, edited)
+
+
+def test_what_was_said_and_measured_before(door: Door) -> None:
+    prompts = [f"the drop is bars {n} to {n + 8}" if n % 3 else f"hats down {n} dB" for n in range(1, 80)]
+    made = [{"do": "eq", "track": "é", "hz": 55, "db": -3.5, "bars": [1, 8]}, level("Pad", 2, 1, 4)]
+    for some, edits_ in ((prompts, made), (prompts[:3], []), ([], made[:1])):
+        assert door.ask("said", prompts=some, edits=edits_) == [
+            chat_hears.said_before(some),
+            chat_hears.left_here(edits_),
+        ]
+
+
+def test_the_bars_that_have_sound_are_measured_alike(door: Door, tmp_path: Path) -> None:
+    beat = np.arange(round(20.3 * 44100)) / 44100
+    for n, tempo in enumerate((240.0, 128.0, 97.3)):
+        loud = np.where((beat // 3) % 2 == n % 2, 0.5, 0.0009) * np.sin(2 * np.pi * 200 * beat)
+        sf.write(tmp_path / "song.wav", np.stack([loud * (n > 0), loud], axis=1), 44100, subtype="FLOAT")
+        want = chat_page.loud_bars(tmp_path / "song.wav", tempo)
+        assert door.ask("loud", text=str(tmp_path / "song.wav"), tempo=tempo) == want and want
+    assert door.ask("loud", text=str(tmp_path / "none.wav"), tempo=120) is chat_page.loud_bars(tmp_path / "none.wav", 120.0) is None  # fmt: skip
 
 
 RAWS: list[Row] = [
@@ -134,6 +269,19 @@ RAWS: list[Row] = [
     {"do": "fade_out", "track": "Pad", "bars": [21, 24]}, {"do": "fade_in", "track": "Hats", "bars": [1, 4]}, {"do": "fade", "track": "Kick", "from": -10, "to": 0, "bars": [1, 8]},
     {"do": "tempo", "to": 130}, {"do": "level", "track": "Pad"}, {"do": "level", "track": "Pad", "by": "2"}, {"do": "mute", "track": "Kick", "bars": [30, 40]}, {"track": "A"},
     {"do": "level", "track": "Hats", "by": -2, "bars": "13-16"}, {"do": "level", "track": ["Hats", "Kick"], "by": -2}, {"do": "mute", "track": "Kick", "bars": 9},
+    {"do": "unmute", "tracks": {"not_role": []}}, {"do": "mute", "tracks": {"not_role": []}}, level("Click", 1), {"do": "unmute", "track": "Spare"},
+    {"do": "repeat", "track": "Hats", "bars": [1, 4], "into": [1, 30]}, {"do": "repeat", "track": "Kick", "onto": "Clap", "bars": [1, 24], "into": [1, 24]},
+    {"do": "repeat", "track": "Hats", "onto": "Clap", "bars": [1, 1], "into": [8, 24], "every": 8}, {"do": "repeat", "tracks": {}, "bars": [9, 16], "into": [25, 40]},
+    {"do": "repeat", "track": "Hats", "bars": [8, 8], "into": [8, 24], "every": 8}, {"do": "repeat", "tracks": {"role": "hats"}, "bars": [1, 8], "into": [17, 24]},
+    *({"do": "repeat", **edit} for edit in (
+        {"track": "Clap", "bars": [1, 8], "into": [9, 24]}, {"track": "Flute", "bars": [1, 8], "into": [9, 24]}, {"track": "Kick", "onto": "Tops", "bars": [1, 8], "into": [9, 24]},
+        {"track": "Kick", "bars": [1, 80], "into": [9, 24]}, {"track": "Kick", "bars": [1, 8]}, {"track": "Kick", "bars": [1, 8], "into": [9, 24], "every": 4},
+        {"track": "Kick", "bars": [1, 8], "into": [1, 8]}, {"track": "Kick", "bars": [1, 8], "into": [1.0, 8]}, {"track": "Pad", "bars": [9, 12], "into": [13, 700]},
+        {"track": "Reverb", "bars": [1, 8], "into": [9, 24]}, {"track": "Pad", "onto": "Nobody", "bars": [1, 8], "into": [9, 24]}, {"track": "Pad", "bars": [11, 14], "into": [15, 20]},
+    )),
+    HARDER, {**HARDER, "amount": 12, "mix": 40, "attack": 1}, {"do": "compress", "track": "Kick", "threshold": -20, "ratio": 4, "amount": 3}, {**HARDER, "bars": [9, 12]},
+    {"do": "compress", "track": "Pad"}, {**HARDER, "attack": 900}, {**HARDER, "ratio": "4"}, {**HARDER, "tracks": {"role": ["hats", "clap"]}, "track": None}, {**HARDER, "mix": True},
+    *({"do": do, "track": "Kick", **more} for do in ("drive", "clip") for more in ({"amount": 6}, {"amount": 20, "mix": 40}, {}, {"amount": 4, "bars": [1, 24]}, {"amount": 60})),
 ]  # fmt: skip
 
 
@@ -142,11 +290,18 @@ def of_edits(
 ) -> list[Row]:
     state, out = chat_words.state(song), list[Row]()
     its, into = chat_checks.song_of(state), {t["name"]: t.get("into") for t in state["tracks"]}
+    sound, _rate = sf.read(_alone(song), dtype="float32")
     for raw in raws:
+        kind = chat_kinds.of(raw)
         try:
-            made = chat_words.edits_of(raw, state)
+            made = kind.edits(raw, song, state) if kind else chat_words.edits_of(raw, state)
+            made = (
+                [kind.fits(edit, lambda _track: (np.ascontiguousarray(sound.T), 44100)) for edit in made]
+                if kind
+                else made
+            )
             done, written = chat_words.tried(song, made)
-        except ProjectError as why:
+        except (ProjectError, KeyError) as why:
             out.append({"no": str(why), "never": isinstance(why, chat_words.Never)})
             continue
         after = chat_words.state(done)
@@ -155,6 +310,9 @@ def of_edits(
         at = [next(n for n, edit in enumerate(made) if edit is one) for one, _why in found]
         out.append(as_json({
             "made": made, "lines": written, "words": chat_words.in_words(made, state, after),
+            "short": chat_words.in_words(made, state, after, short=True), "told": [_told(made), _told(made, "knobs")],
+            "doubt": [kind.doubt(text, raw, edit, song) if kind else "" for edit in made],
+            "round": chat_words.for_a_round(made, after, chat_words.place_of(made, after, last), 8), "alone": chat_checks.left_alone(state, text, made),
             "plain": [chat_words.in_plain(edit) for edit in made], "place": chat_words.place_of(made, after, last),
             "hush": chat_ears.unheard(made, state, after), "said": chat_checks.as_said(its, text, made),
             "doubts": [[n, why] for n, (_edit, why) in zip(at, found, strict=True)],
@@ -162,12 +320,27 @@ def of_edits(
     return out
 
 
+def _alone(song: Project) -> str:
+    """A track by itself, as a render of it is: two sides, and one of them is quieter here."""
+    file = song.dir / "alone.wav"
+    if not file.is_file():
+        kick, rate = sf.read(song.dir.parent / "private folder/Kick.wav")
+        sf.write(file, np.stack([kick, 0.6 * kick], axis=1), rate, subtype="FLOAT")
+    return str(file)
+
+
+def _told(made: list[Row], *tells: str) -> list[Row]:
+    with telling(*tells):
+        return [chat_kinds.told(edit) for edit in made]
+
+
 def test_an_edit_becomes_the_same_and_is_doubted_alike(door: Door, songs: list[Project]) -> None:
-    for n, text in enumerate([*MESSAGES, "hats down 2 dB in bars 13 to 16", "hats down 2 dB", "a bit less than that"]):
-        for song, before in itertools.product(songs[n % 2 :: 2], BEFORE):
+    more = ["hats down 2 dB in bars 13 to 16", "hats down 2 dB", "a bit less than that", "loop bars 1 to 4 of the kick until bar 20", "compress the kick, ratio 8:1"]  # fmt: skip
+    for n, text in enumerate([*MESSAGES, *more]):
+        for song, before in [(songs[n % len(songs)], BEFORE[n % 4])]:
             last = [[15, 18], None, [9, 12]][n % 3]
             want = of_edits(song, text, RAWS, before, last, one_of := n % 5 == 1)
-            got = door.ask("edits", project=of(song), text=text, edits=RAWS, before=before, last=last, one_of=one_of)
+            got = door.ask("edits", project=of(song), text=text, edits=RAWS, before=before, last=last, one_of=one_of, sound=_alone(song))  # fmt: skip
             for raw, own, other in zip(RAWS, want, got, strict=True):
                 assert other == own, (text, raw)
 
@@ -257,6 +430,8 @@ class Side:
         """What is on the disk: the song, what the chat wrote down, and its sounds."""
         home = self.folder / "rig-data" / "daw" / "chat"
         rows = [json.loads(line) for file in sorted(home.glob("*.jsonl")) for line in file.read_text().splitlines()]
+        # Python's render of the song as it is goes on in this process after a command that ended without it
+        rows = [row for row in rows if row["type"] != "sound"]
         for row in rows:
             row.pop("t")
             row["seconds"] = sorted(row.get("seconds") or {})
@@ -339,6 +514,11 @@ def both(folder: Path, says: Callable[[], Says], steps: Steps, prepared: Callabl
                     {"code": code, "out": _still(out), "asked": bodies, "keys": set(side.model.keys), **side.held()}
                 )
             for name in outs[0]:
+                if name == "rows":
+                    for one, other in zip(outs[1][name], outs[0][name], strict=True):
+                        assert {k: v for k, v in one.items() if other.get(k) != v} == {
+                            k: v for k, v in other.items() if one.get(k) != v
+                        }, step
                 assert outs[1][name] == outs[0][name], (step, name)
             told.append(outs[0]["out"])
         return {"told": told, **sides[0].held(), "asked": sides[0].model.asked}
@@ -424,6 +604,70 @@ def without_internet(side: Side) -> None:
 
 
 HATS = lines(level("Hats", -6, 13, 16), {"do": "mute", "track": "Kick", "bars": [13, 16]})
+
+
+def with_a_compressor(side: Side) -> None:
+    """And the program in Rust makes the edits and the sound for both, since only it plays a drive."""
+    side.env |= {"ZPKT_DAW_CHAT_PROGRAM": PROGRAM, "ZPKT_DAW_RUST": "on", "ZPKT_PROGRAM": PROGRAM}
+    with side.here():
+        with_devices(side.song)
+        side.song.save()
+
+
+def with_a_low_pad(side: Side) -> None:
+    """It covers the kick, so there is something to offer."""
+    with_a_compressor(side)
+    kick = side.song.track("Kick")
+    file, low = kick["clips"][0]["file"], side.song.dir / "low.wav"
+    sound, rate = sf.read(file)
+    sf.write(low, 0.4 * np.sin(2 * np.pi * 52 * np.arange(len(sound)) / rate), rate, subtype="FLOAT")
+    side.song.track("Pad")["clips"], side.song.track("Pad")["volume"] = [], 1.0
+    for bar in range(24):
+        edits.change(side.song, f"Pad: audio {4 * bar} {low}")
+    side.song.save()
+
+
+def with_many(side: Side) -> None:
+    big_song(side.song)
+
+
+def with_a_plug_in(side: Side, *tells: str) -> None:
+    with_a_compressor(side)
+    inside = side.folder / f"private folder/toy3.vst3/Contents/{platform.machine()}-linux"
+    inside.mkdir(parents=True)
+    source = Path(__file__).with_name("toy_vst3.c")
+    subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-o", inside / "toy3.so", source, "-lm"], check=True)
+    state, xml = side.song.put(struct.pack("<5d", 0.5, 1.0, 0.0, 0.0, 0.0)), side.song.put(b"<PluginDevice/>")
+    pad, kick = side.song.track("Pad"), side.song.track("Kick")
+    pad["devices"].append({**plug("Velvet Toy"), "path": str(inside.parents[1]), "xml": xml, "state": state})
+    kick["devices"].append({**plug("Gone Toy"), "path": "/usr/lib/vst3/none.vst3", "xml": xml, "on": False})
+    side.song.save()
+    side.env["ZPKT_DAW_CHAT_TELLS"] = ",".join(tells)
+
+
+def and_its_knobs_told(side: Side) -> None:
+    with_a_plug_in(side, "knobs")
+
+
+def by_punch(body: Row) -> str:
+    """An answer for each way to a harder kick."""
+    text = body["messages"][-1]["content"]
+    text = text if isinstance(text, str) else text[-1]["text"]
+    eq = {"do": "eq", "track": "Kick", "band": "bell", "hz": 60, "db": 3}
+    answers = [
+        lines({"do": "drive", "track": "Kick", "amount": 9}), lines({"do": "clip", "track": "Kick", "amount": 6}, level("Kick", 1)),
+        lines({**HARDER, "attack": 25}), lines(eq), lines(level("Pad", -3)), lines({**HARDER, "amount": 12, "mix": 40}),
+        lines({**eq, "hz": 3000}), lines(eq, {**HARDER, "attack": 15}),
+    ]  # fmt: skip
+    found = [answer for way, answer in zip(chat_punch.WAYS, answers, strict=True) if text.endswith(way)]
+    return found[0] if found else lines({**HARDER, "bars": [9, 12]} if "bars 9" in text else HARDER)
+
+
+def knob(**more: Any) -> str:
+    return lines({"do": "knob", "track": "Pad", "device": "Velvet Toy", "knob": "Drive", **more})
+
+
+ALL_ON = '{"do":"unmute","tracks":{"not_role":[]}}'
 TALKS: dict[str, tuple[Callable[[], Says], Steps, Callable[[Side], None] | None]] = {
     "an edit, its undo and its show": (in_turn(HATS, lines(level("Kick", -2)), "Fine."), [
         ["hats down 6 dB and no kick in bars 13 to 16"], ["kick", "down", "2"], ["is it good?"], ["--undo"], ["--undo"], ["--undo"],
@@ -459,6 +703,28 @@ TALKS: dict[str, tuple[Callable[[], Says], Steps, Callable[[Side], None] | None]
     "typed": (always(lines(level("Kick", -2))), [
         "help\nsaved\nsave as one\nsave\nkick down 2\na\nb\nc\nopen 1\nsaved\nopen 7\nopen the hats\nundo\nundo\nshow hats up\nnew\nnow\nquit",
         "undo\nkeep before"], None),
+    "repeated": (in_turn(lines({"do": "repeat", "track": "Hats", "bars": [1, 4], "into": [1, 30]}), lines({"do": "repeat", "tracks": {}, "bars": [9, 16], "into": [31, 40]}, {"do": "mute", "track": "Pad", "bars": [33, 40]}),
+                         lines({"do": "repeat", "track": "Kick", "onto": "Clap", "bars": [1, 4], "into": [5, 12]}), lines(level("Hats", -2, 13, 24)), lines({"do": "repeat", "track": "Clap", "bars": [1, 8], "into": [9, 24]}), "No."), [
+        ["loop bars 1 to 4 of the hats until bar 30"], ["repeat bars 9 to 16 of everything over bars 31 to 40, and mute the pad in bars 33 to 40"],
+        ["let the clap play what the kick plays in bars 1 to 4 until bar 20"], ["the drop is bars 13 to 24, hats down 2 dB in the drop"],
+        ["loop the clap through the whole song"], ["--show", "and mute the pad in the drop"], ["--undo"], ["--undo"]], None),
+    "all tracks": (in_turn(ALL_ON, lines(level("Kick", -6)), lines(level("Rack 5", -2)), '{"do":"mute","tracks":{"not_role":[]}}', lines({"do": "unmute", "track": "Click"})), [
+        ["Please unmute all tracks"], ["kick down 6 dB"], ["rack 5 down 2 dB"], ["mute every track"], ["--json", "unmute all of them"]], with_many),
+    "versions of what cannot be played": (in_turn(*[lines({"do": "unmute", "track": "Rack 1"})] * 3), [["make it bigger"]], with_many),
+    "compressed": (lambda: by_punch, [["compress the kick by 6 dB"], ["and more of it, compress the kick"], ["--undo"], ["compress the kick in bars 9 to 12"], ["compress the kick, ratio 8:1"]], with_a_compressor),
+    "no compressor to copy": (lambda: by_punch, [["compress the kick by 6 dB"]], None),
+    "a round of eight": (lambda: by_punch, [["new round: eight ways to give the kick more power"], ["--keep", "h"], ["--keep", "a"], ["--show", "I like A, give me four more ideas like it"]], with_a_compressor),
+    "a round of five": (lambda: by_punch, ["make the kick hit harder\nd\nkeep e\nkeep now\nquit"], with_a_compressor),
+    "driven": (always(lines({"do": "drive", "track": "Kick", "amount": 6}, {"do": "clip", "track": "Tops", "amount": 3, "mix": 50})), [["drive the kick a bit, and clip the tops"], ["--undo"]], with_a_compressor),
+    "a question about the sound": (always(lines(level("Hats", -1))), [
+        ["does the pad mask the kick in bars 9 to 16?"], ["yes"], ["how loud is the pad in bars 3 to 6?"], ["hats down 1 dB"], ["bring bars 9 to 16 to -14 LUFS"], ["--undo"],
+        ["is the drop louder than bars 1 to 8?"], ["9 to 16"], ["how loud is the kick in bars 40 to 48?"], ["is it good?"], ["--json", "is the pad harsh?"]], with_a_compressor),
+    "a yes to an offer": (always(lines(level("Hats", -1))), [["does the pad mask the kick in bars 9 to 16?"], ["Yes, please"], ["and the hats down 1 dB"], ["--undo"], ["--undo"], ["yes"]], with_a_low_pad),
+    "knobs": (in_turn(knob(by="+30 %"), knob(by="-10 %"), knob(to="80 %"), knob(to="80 %", bars=[1, 8]), knob(to="200 %"), knob(to="60 %"), "No.", knob(to="Hard"), "No.", "No.", lines(level("Hats", -2))), [
+        ["30% more drive on the pad"], ["a bit less"], ["drive of the pad to 60%"], ["drive of the pad to 80% in bars 1 to 8"], ["drive of the pad to the top"], ["--undo"],
+        ["--show", "velvet toy a bit warmer"], ["what does the cutoff of the pad say"], ["gone toy a bit warmer"], ["hats down 2 dB"]], and_its_knobs_told),
+    "knobs that nobody allowed": (in_turn("No.", "", lines(level("Pad", -1)), "Fine."), [
+        ["open the cutoff of the pad"], ["cutoff of the pad to 2 kHz"], ["less resonance on the pad"], ["--show", "drive of the velvet toy to 40%"], ["hats down 2 dB"]], with_a_plug_in),
 }  # fmt: skip
 
 

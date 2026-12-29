@@ -6,6 +6,11 @@ use zpkt_base::audio::{self, Sides};
 use zpkt_words::words::BAR;
 use zpkt_words::{flac, py};
 
+use crate::ears;
+
+/// A bar whose loudest sample is lower than this (-60 dB) is silent to a listener.
+const QUIET: f32 = 1e-3;
+
 #[derive(Clone)]
 pub struct Sound {
     pub sides: Sides,
@@ -82,4 +87,17 @@ pub fn cut(file: &str, begin: f64, end: Option<f64>, tempo: f64) -> Option<Sound
 pub fn packed(file: &Path, bars: Option<(i64, i64)>, tempo: f64) -> Option<Vec<u8>> {
     let (begin, end) = bars.map_or((0.0, None), |(a, b)| ((a - 1) as f64 * BAR, Some(b as f64 * BAR)));
     cut(file.to_str()?, begin, end, tempo).filter(|sound| sound.long() > 0).map(|sound| sound.packed())
+}
+
+/// The stretches of a whole song that have sound, first and last bar. It is measured: a clip or a level proves nothing.
+pub fn loud_bars(file: &Path, tempo: f64) -> Option<Vec<[i64; 2]>> {
+    let song = cut(file.to_str()?, 0.0, None, tempo)?;
+    let long = BAR * 60.0 / tempo * f64::from(song.rate);
+    let at = |bar: i64| ((bar as f64 * long).round_ties_even() as usize).min(song.long());
+    let loud = |bar: &i64| {
+        let (begin, end) = (at(bar - 1), at(*bar));
+        song.sides.iter().any(|side| side[begin..end].iter().any(|x| x.abs() >= QUIET))
+    };
+    let bars = (song.long() as f64 / long).ceil() as i64;
+    Some(ears::spans(&(1..=bars).filter(loud).collect()))
 }

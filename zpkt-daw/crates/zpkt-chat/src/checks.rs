@@ -7,10 +7,10 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
-use zpkt_base::project::text;
+use zpkt_base::project::{get, text};
 use zpkt_words::message::{Message, Number, units, whole_song};
 use zpkt_words::orders::Edit;
-use zpkt_words::rx::Rx;
+use zpkt_words::rx::{Rx, escaped};
 use zpkt_words::say_several::Song;
 use zpkt_words::{No, Row, no, planlog, py, rx};
 
@@ -26,7 +26,7 @@ pub fn section() -> &'static Rx {
     ))
 }
 
-/// The song as the checks take it, from `words::state`.
+/// The song as the checks take it, from `words::state`, with the parts that the person named (`chat::Book`).
 pub fn song_of(state: &Row) -> Song {
     let of = |fits: &dyn Fn(&str) -> bool| {
         let fit = tracks(state).iter().filter(|t| fits(text(t, "kind")));
@@ -35,7 +35,20 @@ pub fn song_of(state: &Row) -> Song {
     let mut all = of(&|kind| !matches!(kind, "return" | "main"));
     all.extend(of(&|kind| kind == "main"));
     let bars = state.get("bars").and_then(Value::as_i64).unwrap_or(1);
-    Song { tracks: all, returns: of(&|kind| kind == "return"), bars, ..Song::default() }
+    let sections = state.get("sections").and_then(Value::as_object).into_iter().flatten();
+    let sections = sections.filter_map(|(name, bars)| Some((name.clone(), pair(bars)?))).collect();
+    Song { tracks: all, returns: of(&|kind| kind == "return"), bars, sections, ..Song::default() }
+}
+
+/// The message with a # for each letter of a track's name, for a look at its other words: "Loop" may be a track. `main`: also
+/// of the words for all of it, such as "the whole song".
+pub fn without_names(song: &Song, asked: &str, main: bool) -> String {
+    let message = Message::new(song, asked);
+    let mut bare = message.text.clone();
+    for hit in message.hits.iter().filter(|hit| main || hit.names != ["Main"]) {
+        bare.replace_range(hit.begin..hit.end, &"#".repeat(hit.end - hit.begin));
+    }
+    bare
 }
 
 /// What a person wants to hear, and not what to do.
@@ -56,6 +69,15 @@ fn does() -> &'static Rx {
     ))
 }
 
+/// Does the message have a size, such as "2 dB"?
+pub fn sized(song: &Song, asked: &str) -> bool {
+    has_a_size(&Message::new(song, asked))
+}
+
+fn has_a_size(message: &Message) -> bool {
+    message.numbers.iter().any(|n| !n.unit.is_empty() || n.way != 0)
+}
+
 fn crosses(a: usize, b: usize, from: usize, to: usize) -> bool {
     a < to && from < b
 }
@@ -64,8 +86,7 @@ fn crosses(a: usize, b: usize, from: usize, to: usize) -> bool {
 /// is plain: at most one track, no size, no word that says to take something out, and no question.
 pub fn vague(song: &Song, asked: &str) -> bool {
     let message = Message::new(song, asked);
-    let sized = message.numbers.iter().any(|n| !n.unit.is_empty() || n.way != 0);
-    if message.hits.len() > 1 || sized || does().has(&message.text) {
+    if message.hits.len() > 1 || has_a_size(&message) || does().has(&message.text) {
         return false;
     }
     if rx!(r"(?i)\A\s*(?:what|which|how|why|when|where|who|is|are|does|do|did)\b").has(asked) {
@@ -116,6 +137,47 @@ pub fn as_said(song: &Song, asked: &str, edits: &[Edit]) -> Vec<Edit> {
         edit
     };
     edits.iter().map(one).collect()
+}
+
+/// Every track there is.
+fn all_of_them() -> &'static Rx {
+    rx!(concat!(
+        r"(?i)\b(?:all|every|each)\s+(?:single\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:other\s+)?(?:tracks?|channels?|stems?)\b|\beverything\b",
+        r"|\ball\s+of\s+(?:it|them)\b"
+    ))
+}
+
+fn helper() -> &'static Rx {
+    rx!(
+        r"(?i)\b(?:clicks?|click track|metro(?:nomes?)?|mon|monitors?|monitoring|ref|refs|references?|guides?|count[- ]?in)\b"
+    )
+}
+
+/// A post hoc adapter for "all tracks": a person means the music. So these tracks are no part of it: helpers such as a click or a
+/// monitor track, and empty ones. Not if the message names them, and a helper that is heard can still be muted. The helpers, and
+/// the empty ones.
+pub fn left_alone(state: &Row, asked: &str, edits: &[Edit]) -> (Vec<String>, Vec<String>) {
+    let (mut helpers, mut empty) = (Vec::new(), Vec::new());
+    let Some(said) = all_of_them().find(asked) else { return (helpers, empty) };
+    let bare = format!("{}{}", &asked[..said.start()], &asked[said.end()..]);
+    let named = |name: &str| Rx::new(format!(r"(?i)(?<!\w){}(?!\w)", escaped(name))).has(&bare);
+    let mut seen = HashSet::new();
+    for name in edits.iter().map(track_of).filter(|name| seen.insert(*name)) {
+        // the last one of a name, as Python's dict has it
+        let Some(row) = tracks(state).iter().rfind(|t| text(t, "name") == name) else { continue };
+        if matches!(text(row, "kind"), "return" | "main") || named(name) {
+            continue;
+        }
+        if py::truthy(get(row, "empty")) && !rx!(r"(?i)\bempty\b").has(&bare) {
+            empty.push(name.to_owned());
+        } else if helper().has(name) && !helper().has(&bare) {
+            let quiet = |edit: &Edit| track_of(edit) == name && matches!(py::said(edit, "do").as_str(), "mute" | "cut");
+            if !(py::truthy(get(row, "heard")) && edits.iter().any(quiet)) {
+                helpers.push(name.to_owned());
+            }
+        }
+    }
+    (helpers, empty)
 }
 
 /// What the message asks for by a common name that no track of this song has: "mute all claps" in a song without one. `roles`:

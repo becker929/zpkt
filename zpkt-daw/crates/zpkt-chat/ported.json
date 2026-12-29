@@ -1,19 +1,23 @@
 {
-  "commit": "adaa64b8d0b332430e859d55679bb12247d7d67a",
+  "commit": "7acc3a982ad4107d0906f8fa4652762b87a0506f",
   "files": {
-    "src/zpkt/daw/chat.py": "ab52f280e10716b7",
-    "src/zpkt/daw/chat_words.py": "9d1b761af7a2ce48",
-    "src/zpkt/daw/chat_checks.py": "23c4c921d5378af5",
-    "src/zpkt/daw/chat_ears.py": "ffb12bc1b9139894",
-    "src/zpkt/daw/chat_kinds.py": "b382f109e152993d",
-    "src/zpkt/daw/chat_cli.py": "00394fbacfcb9cd2",
-    "src/zpkt/daw/openrouter.py": "3a825442da8c02c5",
-    "src/zpkt/daw/offline.py": "559aa25b3b6fd1a6",
-    "src/zpkt/app/chat_page.py": "954ec02e9e04153e",
+    "src/zpkt/app/chat_page.py": "8807153ffa3af807",
+    "src/zpkt/app/static/chat/chat-api.js": "980692d81b62c951",
+    "src/zpkt/app/static/chat/chat.css": "832a911c6d5b289d",
+    "src/zpkt/app/static/chat/chat.js": "2e147c50775e1eca",
     "src/zpkt/app/static/chat/index.html": "ebe74b6e56c3f3a9",
-    "src/zpkt/app/static/chat/chat.css": "5b88b52726b3f1c7",
-    "src/zpkt/app/static/chat/chat.js": "dc7f82297dd89230",
-    "src/zpkt/app/static/chat/chat-api.js": "2df32b92292f5176",
-    "src/zpkt/app/static/chat/player.js": "33db74701caf39e8"
+    "src/zpkt/app/static/chat/player.js": "9a68b249a8c57355",
+    "src/zpkt/daw/chat.py": "7e302563ad36ed34",
+    "src/zpkt/daw/chat_arrange.py": "a3d94bbbc7ddb33c",
+    "src/zpkt/daw/chat_checks.py": "f91a8cd7e53c32c4",
+    "src/zpkt/daw/chat_cli.py": "cbc87ef0012ca046",
+    "src/zpkt/daw/chat_ears.py": "a75157120b977149",
+    "src/zpkt/daw/chat_hears.py": "cd252518abd1f9f6",
+    "src/zpkt/daw/chat_kinds.py": "808766c26e302ea3",
+    "src/zpkt/daw/chat_knobs.py": "7d5facc4655868a4",
+    "src/zpkt/daw/chat_punch.py": "b99f724134c9f8f8",
+    "src/zpkt/daw/chat_words.py": "303f514b756b8dac",
+    "src/zpkt/daw/offline.py": "f945857157a86373",
+    "src/zpkt/daw/openrouter.py": "3a825442da8c02c5"
   }
 }

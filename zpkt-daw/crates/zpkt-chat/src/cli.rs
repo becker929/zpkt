@@ -83,6 +83,11 @@ fn or<'a>(text: &'a str, other: &'a str) -> &'a str {
     if text.is_empty() { other } else { text }
 }
 
+/// The one line for a field that is long, or all of it.
+fn in_short(turn: &Turn, name: &str, whole: &str) -> String {
+    or(&py::said(&turn.short, name), whole).to_owned()
+}
+
 /// Tells what comes of a message while it happens.
 struct Talk {
     chat: Arc<Chat>,
@@ -94,7 +99,7 @@ impl Talk {
     fn tell(&self, what: &str, turn: &Turn) {
         match what {
             "edits" => {
-                say(&joined(&turn.changed, "\n"));
+                say(&in_short(turn, "changed", &joined(&turn.changed, "\n")));
                 for doubt in &turn.doubts {
                     let (edit, why) = (py::said(doubt, "edit"), py::said(doubt, "why"));
                     say(&format!("LOOK AT THIS: {edit}\n  {why}. Undo takes it back"));
@@ -104,7 +109,10 @@ impl Talk {
             "version" => self.version(turn),
             "playing" => {
                 if !turn.silent.is_empty() {
-                    say(&format!("NOT HEARD: {}", turn.silent));
+                    say(&format!("NOT HEARD: {}", in_short(turn, "silent", &turn.silent)));
+                }
+                if !turn.missing.is_empty() {
+                    say(&in_short(turn, "missing", &joined(&turn.missing, "; ")));
                 }
                 let bars = named(turn.bars);
                 if self.player.play(&turn.after) {
@@ -382,7 +390,7 @@ fn converse(chat: &Arc<Chat>, talk: &Talk) -> Result<i32, Wrong> {
 fn one(chat: &Arc<Chat>, talk: &Talk, words: &str) -> Result<(), Wrong> {
     match words.to_lowercase().as_str() {
         "" => return Ok(()),
-        which @ ("a" | "b" | "c" | "now") => {
+        which @ ("a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "now") => {
             talk.ab(which);
             return Ok(());
         }
@@ -399,7 +407,7 @@ fn one(chat: &Arc<Chat>, talk: &Talk, words: &str) -> Result<(), Wrong> {
     if let Some(message) = words.strip_prefix("show ") {
         return show(chat, message);
     }
-    if let Some(found) = rx!(r"(?i)\Akeep ([a-c]|now|before|after)\z").find(words) {
+    if let Some(found) = rx!(r"(?i)\Akeep ([a-h]|now|before|after)\z").find(words) {
         return talk.keep(found.at(1)).map(drop);
     }
     if let Some(found) = rx!(r"(?i)\Asave as (.+)\z").find(words) {
