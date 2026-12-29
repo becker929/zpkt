@@ -3,12 +3,15 @@
 //!
 //! An instrument on a track is a rack of one pad that hears every note.
 
+use std::collections::HashSet;
+
 use serde_json::{Value, json};
 use zpkt_base::project::{dict, text, yes};
 use zpkt_base::{Project, Result, plan};
-use zpkt_dsp::near::{Player, sampler, wavetable};
+use zpkt_dsp::near::{self, Player, sampler, wavetable};
 use zpkt_dsp::set::Dev;
 
+use super::{Made, Notes};
 use crate::drumrack;
 use crate::importer::{self, Automated};
 use crate::py;
@@ -16,23 +19,26 @@ use crate::xml::{Elem, Tree, setting};
 
 const NOTHING: f64 = 0.000_32; // the bottom of a send
 
-/// The device as one of ours, where it is a rack or an instrument that has one. None: it is neither, or it holds what
-/// only Live plays, or it has envelopes, which are not followed here.
-pub fn read(project: &Project, one: &Value, xml: &[u8]) -> Result<Option<Value>> {
+/// The device as one of ours, if it is a rack or an instrument, or what only Live plays of it. Envelopes are not followed
+/// here. None: it is neither. A pad that none of these `notes` reaches is left out, whatever is on it.
+pub fn read(project: &Project, one: &Value, xml: &[u8], notes: &Notes) -> Result<Option<Made<Value>>> {
     let known = ["DrumGroupDevice", "InstrumentGroupDevice", "OriginalSimpler", "MultiSampler", "InstrumentVector"];
     let effects = text(one, "tag") == "AudioEffectGroupDevice";
-    if yes(one, "automated") || !(effects || known.contains(&text(one, "tag"))) {
+    if !(effects || known.contains(&text(one, "tag"))) {
         return Ok(None);
+    }
+    if yes(one, "automated") {
+        return Ok(Some(Err("an envelope on it".into())));
     }
     let tree = Tree::parse(xml)?;
     if effects {
-        return parallel(project, one, tree.root());
+        return parallel(project, one, tree.root()).map(Some);
     }
     let pads = match text(one, "tag") {
-        "DrumGroupDevice" | "InstrumentGroupDevice" => pads(project, tree.root())?,
+        "DrumGroupDevice" | "InstrumentGroupDevice" => pads(project, tree.root(), notes)?,
         _ => player(tree.root())?.map(|plays| vec![pad([("note", Value::Null), ("volume", 1.0.into()), plays])]),
     };
-    Ok(pads.map(|pads| super::with_rack(one, json!({ "pads": pads }))))
+    Ok(Some(pads.map(|pads| super::with_rack(one, json!({ "pads": pads })))))
 }
 
 fn float(elem: Elem, path: &str, default: f64) -> f64 {
@@ -59,18 +65,20 @@ fn sounding<'a>(rack: Elem<'a>, tag: &str) -> Vec<Elem<'a>> {
     all.into_iter().filter(heard).collect()
 }
 
-/// A chain's devices from the `skip`th on, those that are on. None: one of them only Live plays.
-fn devices(project: &Project, chain: &[Elem], skip: usize) -> Result<Option<Vec<Value>>> {
+/// A chain's devices from the `skip`th on, those that are on.
+fn devices(project: &Project, chain: &[Elem], skip: usize) -> Result<Made<Vec<Value>>> {
     let mut out = Vec::new();
     for (i, elem) in chain.iter().enumerate().skip(skip) {
         let one = importer::device(project, *elem, i as i64, &Automated::default())?;
         if !plan::active(&one) {
             continue;
         }
-        let Some(one) = super::whole(project, one)? else { return Ok(None) };
-        out.push(one);
+        match super::whole(project, one)? {
+            Ok(one) => out.push(one),
+            Err(why) => return Ok(Err(why)),
+        }
     }
-    Ok(Some(out))
+    Ok(Ok(out))
 }
 
 fn chain<'a>(branch: Elem<'a>, kind: &str) -> Vec<Elem<'a>> {
@@ -86,34 +94,43 @@ fn sends(branch: Elem, many: usize) -> Vec<f64> {
 }
 
 /// The pads of a Drum Rack, or the chains of an Instrument Rack, and its return chains.
-fn pads(project: &Project, rack: Elem) -> Result<Option<Vec<Value>>> {
+fn pads(project: &Project, rack: Elem, notes: &Notes) -> Result<Made<Vec<Value>>> {
     let drums = rack.tag() == "DrumGroupDevice";
     let returns = rack.findall("ReturnBranches/ReturnBranch");
     let mut out = Vec::new();
     let mut sent: Vec<Vec<f64>> = Vec::new();
     for branch in sounding(rack, if drums { "DrumBranch" } else { "InstrumentBranch" }) {
         let chain = chain(branch, "MidiToAudioDeviceChain");
+        // Live counts the pads from the top: 128 less the number is the note; 0 hears every note.
+        let hears = float(branch, "BranchInfo/ReceivingNote", 0.0) as i64;
+        let note = (drums && hears != 0).then_some(128 - hears);
+        let plays = float(branch, "BranchInfo/SendingNote", 60.0) as i64;
+        if notes.as_ref().is_some_and(|notes| note.is_some_and(|note| !notes.contains(&note))) {
+            continue; // nobody plays it
+        }
+        let inner = if note.is_some() { Some(HashSet::from([plays])) } else { notes.clone() };
+        let place = note.map_or("a chain".to_owned(), |note| format!("the pad on note {note}"));
         let Some(first) = chain.iter().position(|elem| on(*elem, "On", true)) else { continue }; // it makes no sound
-        let plays = match chain[first].tag() {
+        let instrument = match chain[first].tag() {
             "DrumGroupDevice" | "InstrumentGroupDevice" => {
-                pads(project, chain[first])?.map(|pads| ("rack", json!({ "pads": pads })))
+                pads(project, chain[first], &inner)?.map(|pads| ("rack", json!({ "pads": pads })))
             }
-            _ => player(chain[first])?,
+            _ => player(chain[first])?.map_err(|why| super::because(&called(chain[first]), &why)),
         };
-        let Some(plays) = plays else { return Ok(None) };
-        let Some(devices) = devices(project, &chain, first + 1)? else { return Ok(None) };
+        let (instrument, devices) = match (instrument, devices(project, &chain, first + 1)?) {
+            (Ok(instrument), Ok(devices)) => (instrument, devices),
+            (Err(why), _) | (_, Err(why)) => return Ok(Err(super::because(&place, &why))),
+        };
         let mut made = pad([
             ("name", setting(branch, "Name/EffectiveName", "").into()),
             ("volume", float(branch, "MixerDevice/Volume", 1.0).into()),
             ("pan", float(branch, "MixerDevice/Panorama", 0.0).into()),
             ("devices", devices.into()),
-            plays,
+            instrument,
         ]);
         if drums {
-            // Live counts the pads from the top: 128 less the number is the note; 0 hears every note.
-            let hears = float(branch, "BranchInfo/ReceivingNote", 0.0) as i64;
-            made["note"] = if hears == 0 { Value::Null } else { (128 - hears).into() };
-            made["plays"] = (float(branch, "BranchInfo/SendingNote", 60.0) as i64).into();
+            made["note"] = note.map_or(Value::Null, Value::from);
+            made["plays"] = plays.into();
             let group = float(branch, "BranchInfo/ChokeGroup", 0.0) as i64;
             if group != 0 {
                 made["choke"] = group.into();
@@ -137,7 +154,10 @@ fn pads(project: &Project, rack: Elem) -> Result<Option<Vec<Value>>> {
         if takes.iter().all(|level| *level == 0.0) || !on(branch, "MixerDevice/Speaker", true) {
             continue; // nobody hears it
         }
-        let Some(devices) = devices(project, &chain(branch, "AudioToAudioDeviceChain"), 0)? else { return Ok(None) };
+        let devices = match devices(project, &chain(branch, "AudioToAudioDeviceChain"), 0)? {
+            Ok(devices) => devices,
+            Err(why) => return Ok(Err(super::because("a return chain", &why))),
+        };
         out.push(pad([
             ("name", setting(branch, "Name/EffectiveName", "").into()),
             ("volume", float(branch, "MixerDevice/Volume", 1.0).into()),
@@ -146,11 +166,11 @@ fn pads(project: &Project, rack: Elem) -> Result<Option<Vec<Value>>> {
             ("takes", takes.into()),
         ]));
     }
-    Ok(Some(out))
+    Ok(Ok(out))
 }
 
 /// An Audio Effect Rack: each chain is fed the same sound, and what they make is summed.
-fn parallel(project: &Project, one: &Value, rack: Elem) -> Result<Option<Value>> {
+fn parallel(project: &Project, one: &Value, rack: Elem) -> Result<Made<Value>> {
     let at = float(rack, "ChainSelector", 0.0);
     let mut chains = Vec::new();
     for branch in sounding(rack, "AudioEffectBranch") {
@@ -158,8 +178,9 @@ fn parallel(project: &Project, one: &Value, rack: Elem) -> Result<Option<Value>>
         if !(range("Min", 0.0)..=range("Max", 127.0)).contains(&at) {
             continue; // the chain selector is on another one
         }
-        let Some(mut devices) = devices(project, &chain(branch, "AudioToAudioDeviceChain"), 0)? else {
-            return Ok(None);
+        let mut devices = match devices(project, &chain(branch, "AudioToAudioDeviceChain"), 0)? {
+            Ok(devices) => devices,
+            Err(why) => return Ok(Err(super::because("a chain", &why))),
         };
         let (volume, pan) = (float(branch, "MixerDevice/Volume", 1.0), float(branch, "MixerDevice/Panorama", 0.0));
         if volume != 1.0 || pan != 0.0 {
@@ -174,7 +195,15 @@ fn parallel(project: &Project, one: &Value, rack: Elem) -> Result<Option<Value>>
     out["kind"] = "parallel".into();
     out["parallel"] = chains;
     out["substitute"] = "of our own".into();
-    Ok(Some(out))
+    Ok(Ok(out))
+}
+
+/// What a device in a chain is called.
+fn called(dev: Elem) -> String {
+    if dev.tag().ends_with("PluginDevice") {
+        return "a plug-in as its instrument".into();
+    }
+    plan::shown(&json!({"kind": "live", "tag": dev.tag()}))
 }
 
 /// A chain's fader and place, as a Utility.
@@ -189,40 +218,45 @@ fn fader(volume: f64, pan: f64) -> Value {
     })
 }
 
-/// What a pad plays for this instrument: the plain one-shot that is measured, or an instrument of ours. None: it has
-/// none, or is set to something that ours don't do.
-fn player(dev: Elem) -> Result<Option<(&'static str, Value)>> {
+/// What a pad plays for this instrument: the plain one-shot that is measured, or an instrument of ours. If not, what it is
+/// set to that ours don't do, or nothing where there is none for it.
+fn player(dev: Elem) -> Result<Made<(&'static str, Value)>> {
     Ok(match dev.tag() {
         "OriginalSimpler" | "MultiSampler" => {
             if dev.tag() == "OriginalSimpler"
                 && let Some(plain) = drumrack::simpler(dev)?
             {
-                return Ok(Some(("simpler", plain)));
+                return Ok(Ok(("simpler", plain)));
             }
             simpler(dev).map(|set| ("player", json!(Player::Sampler(set))))
         }
         "InstrumentVector" => {
             let set = Dev::parse(&String::from_utf8_lossy(&dev.to_bytes())).ok().and_then(|dev| wavetable::read(&dev));
-            set.map(|set| ("player", json!(Player::Wavetable(set))))
+            set.map(|set| ("player", json!(Player::Wavetable(set)))).ok_or_else(|| near::ODD.to_owned())
         }
-        _ => None,
+        _ => Err(String::new()),
     })
 }
 
 /// A share of a sample that an LFO moves by, below which nobody hears it.
 const STILL: f64 = 0.05;
 
-fn simpler(dev: Elem) -> Option<sampler::Sampler> {
+fn simpler(dev: Elem) -> Made<sampler::Sampler> {
     let get = |path: &str, default: f64| float(dev, path, default);
     let mode = get("Globals/PlaybackMode", 0.0) as i64;
     let moving = on(dev, "Lfo/IsOn", false)
         && ["VolumeAndPan/VolumeLfoAmount", "Pitch/PitchLfoAmount", "VolumeAndPan/PanoramaLfoAmount"]
             .into_iter()
             .any(|path| get(path, 0.0).abs() > STILL);
-    if mode == 2 || moving || on(dev, "Pitch/Envelope/IsOn", false) || on(dev, "Shaper/IsOn", false) {
-        return None;
+    let not_played = [
+        (mode == 2, "it plays slices"),
+        (moving, "its LFO moves the sound"),
+        (on(dev, "Pitch/Envelope/IsOn", false), "its pitch has an envelope"),
+        (on(dev, "Shaper/IsOn", false), "its waveshaper is on"),
+    ];
+    if let Some((_, why)) = not_played.into_iter().find(|(is, _)| *is) {
+        return Err(why.into());
     }
-    // Slices, a moving pitch and the waveshaper are not played.
     let one_shot = dev.tag() == "OriginalSimpler" && mode == 1;
     let parts = dev.findall("Player/MultiSampleMap/SampleParts/MultiSamplePart");
     let place =
@@ -263,12 +297,12 @@ fn simpler(dev: Elem) -> Option<sampler::Sampler> {
         });
     }
     if zones.is_empty() {
-        return None;
+        return Err("it has no sample".into());
     }
     let shape = |path: &str, default: f64| get(&format!("VolumeAndPan/Envelope/{path}"), default);
     let filter = if on(dev, "Filter/IsOn", false) {
         let slot = "Filter/Slot/Value/SimplerFilter";
-        let freq = dev.find(&format!("{slot}/Freq"))?;
+        let freq = dev.find(&format!("{slot}/Freq")).ok_or("its filter")?;
         let kind = get(&format!("{slot}/Type"), 0.0) as i64;
         let steep = matches!(setting(dev, &format!("{slot}/Slope"), "true"), "true" | "1");
         // Morph and the older shapes are played as the nearest of these.
@@ -276,7 +310,7 @@ fn simpler(dev: Elem) -> Option<sampler::Sampler> {
     } else {
         None
     };
-    Some(sampler::Sampler {
+    Ok(sampler::Sampler {
         zones,
         one_shot,
         fades: ["FadeInTime", "FadeOutTime"]
