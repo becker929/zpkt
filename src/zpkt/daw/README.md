@@ -367,19 +367,50 @@ to cut. "Delete the clips" is a cut, and "mute" is a mute. A loose word is a mut
 
 No model comes with zpkt. It is a GGUF file for llama.cpp (`brew install llama.cpp`). Three settings in `rig.toml` name
 it: `edit_model`, `edit_model_prompt` and `edit_model_runner`. A `llama-server` can hold it open instead: name that one
-in `edit_model_url`. There are two forms to train a model on:
+in `edit_model_url`. There are three forms to train a model on:
 
 - **The song spec's (`say.py`).** The commands are edits to the song spec of `zpkt.engine`. `edit_model_prompt` is the
   sentence that the model was trained with. It has levels, pans, the first two sends, a new EQ and fades.
 - **zpkt daw's own (`say_daw.py`).** It is used when `edit_model_prompt` is empty. It adds muting, and cutting, moving
   and copying bars. The model can also say that a sentence is unclear, or asks for something there is no edit for.
+- **Several edits at once (`say_several.py`).** The model reads a whole message and writes every edit in order, each with
+  its own bars. It needs a `llama-server`. See below.
 
-A server at `edit_model_url` can be given another model at any time. So zpkt daw tries each new one on four orders, in
-both forms, and keeps what it reads in `<data_dir>/daw/edit-model-forms.json`. A model that reads neither form gives no
+A server at `edit_model_url` can be given another model at any time. So zpkt daw tries each new one on five orders, in
+every form, and keeps what it reads in `<data_dir>/daw/edit-model-forms.json`. A model that reads no form gives no
 answer. Shadow mode then says so, and writes no answer down as the model's.
 
 `scripts/score_plain_edits.py` tries the model on the sentences of `tests/daw/data/plain_asks.json`. It counts right
 answers, refusals and wrong edits. `scripts/time_plain_edits.py` times a sentence from Enter to the sound.
+
+### Several edits from one message (`say_several.py`)
+
+    zpkt daw say SONG "hats down 3 dB, mute the bass in bars 45 to 48, and add a riser"
+
+The other two forms read one sentence with one place in it. In this one the model writes all the edits itself:
+
+    {"edits":[{"do":"level","track":"Hats","by":-3},{"do":"mute","track":"Bass","bars":[45,48]},
+              {"do":"cannot","part":"add a riser"}]}
+
+**It is off until a model for it is loaded.** No such model comes with zpkt.
+
+Code holds each edit against the message. A track, number, side or place that the message doesn't say is refused. One wrong
+edit is left out with its reason, and the others are made. The model still does no sums: `by` is a change, `to` a new value.
+
+The checks can't catch every mistake. "Hats down 3, clap down 2" with the two tracks swapped is caught. A track that is
+named in the message but not meant may pass. So the score of a model counts more than the checks.
+
+Three things are missing before all of it works:
+
+- **Sections.** A project doesn't save where its drop is. So "the drop" is refused until a caller passes the sections.
+- **Knobs.** A project doesn't save what a plug-in calls its knobs, or where they stand. A caller can pass the names. Then a
+  new value for the whole song works, for the plug-ins in `host.PARAMS`. A change, or a value for some bars, doesn't yet.
+- **Tempo.** zpkt daw can't change it.
+
+`python -m scripts.score_several scripts/data/several_asks.json --trained MODEL.gguf` scores a model. It counts messages that
+are all right, that miss something, and that have a wrong edit. It can also ask an untrained model with examples in its
+prompt, and the model for one sentence behind the sentence splitter. The checks were tuned on the messages in that file. So
+it shows that a model runs. How good it is needs messages that nobody has seen.
 
 ### Post hoc model adapters (`adapters.py`)
 
@@ -1371,6 +1402,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `places` | where a project's cache and trip files live: its own folder, or the rig's fast disk |
 | `edits` | edits to a project and the variants of a render |
 | `say`, `say_daw`, `words` | an edit in plain words, read by a small model and by plain code |
+| `say_several` | one message with several edits in it, read by a model and held against its words |
 | `adapters` | the post hoc model adapters: rules that put right what the small model gets wrong again and again |
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `asked` | the person's message that an agent is at work on, from the agent's own transcript |
