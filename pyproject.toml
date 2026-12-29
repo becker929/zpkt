@@ -55,7 +55,8 @@ align = [
 ]
 
 [project.scripts]
-zpkt = "zpkt.cli:main"                # zpkt app, zpkt ableton_live ..., zpkt audio ...
+zpkt = "zpkt.start:main"                # zpkt daw, zpkt app, zpkt ableton_live ..., zpkt audio ...: in Rust once built
+zpkt-python = "zpkt.start:only_python"  # the same, with nothing of it in Rust
 
 [build-system]
 requires = ["hatchling"]

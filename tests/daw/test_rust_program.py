@@ -4,6 +4,7 @@ Each is heard at the edited place, rendered and proved, with no Python (scripts/
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +44,22 @@ def test_what_is_still_python_says_so_when_python_is_off(tmp_path: Path) -> None
     assert (known.returncode, known.stdout) == (0, "no projects yet: zpkt daw import SET\n")
     still = subprocess.run([PROGRAM, "daw", "speed"], env=env, capture_output=True, text=True)
     assert still.returncode == 1 and "still done in Python" in still.stderr
+
+
+def test_a_command_that_it_does_not_know_goes_to_python(tmp_path: Path) -> None:
+    (tmp_path / "bin").mkdir()
+    program, python = Path(shutil.copy(PROGRAM, tmp_path / "bin/zpkt")), tmp_path / "bin/python"
+    env = {name: value for name, value in os.environ.items() if name not in ("ZPKT_DAW_RUST", "ZPKT_PYTHON")}
+
+    def said(*words: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([program, "daw", *words], env=env, capture_output=True, text=True)
+
+    alone = said("chat", "hello")
+    assert alone.returncode == 2 and "invalid choice: 'chat'" in alone.stderr
+    python.write_text('#!/bin/sh\necho "$*"\n')
+    python.chmod(0o755)
+    assert said("chat", "hello").stdout == "-P -m zpkt.cli daw chat hello\n"
+    assert "usage: zpkt daw" in said("--help").stdout
 
 
 def test_a_rack_says_that_its_pads_hold_plug_ins_open(tmp_path: Path) -> None:

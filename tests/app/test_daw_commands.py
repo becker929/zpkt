@@ -15,7 +15,7 @@ import soundfile as sf
 
 from tests.app.test_ask_tools import call
 from tests.daw.test_liveset import a_set
-from zpkt.app import daw_commands
+from zpkt.app import daw_commands, daw_program
 from zpkt.app.bus import Command
 from zpkt.audio import audiolog
 from zpkt.daw import importer, plan, runs, say, workers
@@ -44,14 +44,28 @@ RUST = pytest.param("rust", marks=pytest.mark.skipif(not PROGRAM, reason="ZPKT_R
 @pytest.fixture(params=["python", RUST])
 def renderer(request: pytest.FixtureRequest, asked: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     """Who renders for the app: itself, or the `zpkt` program with the plug-ins that it keeps open."""
+    monkeypatch.setenv("ZPKT_DAW_RUST", "on" if request.param == "rust" else "off")
     if request.param == "rust":
-        monkeypatch.setenv("ZPKT_DAW_RUST", "on")
         monkeypatch.setenv("ZPKT_PROGRAM", PROGRAM)
         monkeypatch.setenv("ZPKT_PYTHON", "off")
         monkeypatch.setenv("ZPKT_DAW_KEEP", "on")
     yield request.param
     if request.param == "rust":
         subprocess.run([PROGRAM, "daw", "keep", "--stop"], check=True, capture_output=True)
+
+
+def test_the_command_that_python_installs_is_not_the_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    file = tmp_path / "zpkt"
+    monkeypatch.setenv("ZPKT_PROGRAM", str(file))
+    monkeypatch.delenv("ZPKT_DAW_RUST", raising=False)
+    assert daw_program.program() is None
+    file.write_text('#!/bin/sh\nexec /there/zpkt "$@"\n')
+    assert daw_program.program() == file
+    monkeypatch.setenv("ZPKT_DAW_RUST", "off")
+    assert daw_program.program() is None
+    monkeypatch.delenv("ZPKT_DAW_RUST")
+    file.write_text("#!/there/bin/python\nimport sys\nfrom zpkt.start import main\n")
+    assert daw_program.program() is None
 
 
 def level(file: str) -> float:

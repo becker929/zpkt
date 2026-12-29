@@ -1,4 +1,4 @@
-"""`daw.render` by the `zpkt` program, when it runs `zpkt daw` itself (`ZPKT_DAW_RUST=on`, zpkt-daw/).
+"""`daw.render` by the `zpkt` program, when it runs `zpkt daw` itself (zpkt-daw/, not with `ZPKT_DAW_RUST=off`).
 
 The app and the command then use the same open plug-ins: those that `zpkt daw keep` has. Without it the app opens each
 of them once more, and a song's plug-ins take a gigabyte or two. The program is asked as a person asks it on the
@@ -16,18 +16,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-ON = ("on", "1", "yes", "true")
+from zpkt.start import OFF, SWITCH
 
 
 def program() -> Path | None:
-    """The program, if it does `zpkt daw` here and is there: `ZPKT_PROGRAM`, or the one beside this Python.
-    A script there that starts the program will do too."""
-    if os.environ.get("ZPKT_DAW_RUST", "").lower() not in ON:
+    """The program, if it is there and does `zpkt daw`: `ZPKT_PROGRAM`, or the one beside this Python. A script that
+    starts it will do too."""
+    if os.environ.get(SWITCH, "").lower() in OFF:
         return None
-    file = Path(os.environ.get("ZPKT_PROGRAM") or Path(sys.prefix, "bin", "zpkt"))
+    file = Path(os.environ.get("ZPKT_PROGRAM") or Path(sys.prefix, "bin", "zpkt-rust"))
     try:
-        with file.open("rb") as start:
-            return None if b"zpkt.cli" in start.read(1000) else file  # that is the command which Python installs
+        with file.open("rb") as begins:
+            return None if b"import main" in begins.read(1000) else file  # that is the command which Python installs
     except OSError:
         return None
 
