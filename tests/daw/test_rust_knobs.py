@@ -180,6 +180,23 @@ def test_a_turn_that_nobody_hears_says_nothing_of_the_next(made: tuple[Path, Pat
     assert apart(before, song.sound()) > 0.01
 
 
+def test_a_volume_in_percent_and_db_is_turned_by_either(made: tuple[Path, Path]) -> None:
+    """Serum 2's volumes had no numbers for zpkt, so "3 dB down" was none of their values (December 29, 2026)."""
+    toy = made[0] / "two/toy3.vst3"
+    build(toy, "-DTWO_UNITS")
+    song = Song(made[0], "one", toy)
+    assert "Drive: 50 % (-12.0 dB)   (0 % to 100 %, or -inf dB to 0.0 dB)" in song.zpkt("knobs", "one", "Kick/Toy 1.5")
+    device = "Kick/Toy 1.5.Drive"
+    for edit, shows in (("+=3dB", "60 % (-9.0 dB)"), ("=-6dB", "71 % (-6.0 dB)"), ("=50%", "50 % (-12.0 dB)"),
+                        ("-=10%", "40 % (-15.9 dB)"), ("=59% (-9.0 dB)", "59 % (-9.2 dB)")):  # fmt: skip
+        song.zpkt("set", "one", device + edit)
+        assert song.project.data["edits"][-1].endswith(f"(Drive: {shows})")
+    song.zpkt("save", "one", "loud")
+    song.zpkt("open", "one", "loud")  # its line is read back
+    assert song.project.data["tracks"][0]["devices"][0]["knobs"][0]["shows"] == "59 % (-9.2 dB)"
+    assert "tries right" in (sure := song.zpkt("knobs", "--sure", "--find", "toy")) and "read as names" not in sure
+
+
 def test_python_reads_the_song_and_does_not_render_it(made: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ZPKT_PROGRAM", PROGRAM)
     song = Song(made[0], "one", made[1])

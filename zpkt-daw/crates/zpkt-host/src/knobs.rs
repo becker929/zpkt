@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use zpkt_base::json::{Map, Value, json};
-use zpkt_base::project::{get, number, text, yes};
+use zpkt_base::project::{get, list, number, text, yes};
 use zpkt_base::scale::{LOOKS, Scale};
 use zpkt_base::{Error, Result, shown};
 
@@ -25,7 +25,7 @@ use crate::vst2::Vst2;
 use crate::vst3::{Vst3, asked};
 
 /// Raise it when more is read, or in another way: what was written down before is then read again.
-pub const VERSION: i64 = 2;
+pub const VERSION: i64 = 3;
 /// The main run loop's time that a plug-in gets to take its state in and to know its knobs' names.
 const TAKE_IN_S: f64 = 0.3;
 /// No longer than this is a plug-in asked what its knobs show. The ones after that are known by name and place.
@@ -215,8 +215,8 @@ impl Panel for Third {
     }
 }
 
-/// Turn a knob from one end to the other, and see what it shows.
-fn scale(panel: &mut dyn Panel, knob: &Knob) -> Scale {
+/// Turn a knob from one end to the other, and see what it shows. `closer`: once more in smaller steps where that is not enough.
+fn scale(panel: &mut dyn Panel, knob: &Knob, closer: bool) -> Scale {
     let look = |panel: &mut dyn Panel, count: usize| -> Scale {
         let places: Vec<f64> = (0..count).map(|k| k as f64 / (count - 1) as f64).collect();
         let shows: Vec<(String, Option<f64>)> = places.iter().map(|at| panel.shows(knob, *at)).collect();
@@ -229,6 +229,9 @@ fn scale(panel: &mut dyn Panel, knob: &Knob) -> Scale {
         return look(panel, steps + 1);
     }
     let found = look(panel, LOOKS);
+    if !closer {
+        return found;
+    }
     // Many names: some may have fallen between two looks. And a steep curve is no line from one look to the next.
     let many = !found.has_numbers() && found.names().count() > LOOKS / 4;
     let wrong = |panel: &mut dyn Panel, scale: &Scale| misses(panel, knob, scale, &CHECKS).len();
@@ -261,8 +264,12 @@ fn misses(panel: &mut dyn Panel, knob: &Knob, scale: &Scale, places: &[f64]) -> 
             }
         };
         let then = with_unit(&panel.shows(knob, place).0, &knob.label);
+        // "--" is how some write a zero.
+        let nothing = |text: &str| !text.chars().any(char::is_alphanumeric);
+        let first = |text: &str| shown::read(&shown::halves(text).map_or(text.to_owned(), |(own, _)| own), "");
         let same = then == shows
-            || shown::read(&then, "").zip(shown::read(&shows, "")).is_some_and(|(one, other)| near(&one, &other));
+            || first(&then).zip(first(&shows)).is_some_and(|(one, other)| near(&one, &other))
+            || nothing(&then) && first(&shows).is_some_and(|shown| shown.number.abs() <= shown.step);
         if !same {
             out.push(format!("{shows:?} at {at} is put at {place:.4}, which shows {then:?}"));
         }
@@ -270,8 +277,32 @@ fn misses(panel: &mut dyn Panel, knob: &Knob, scale: &Scale, places: &[f64]) -> 
     out
 }
 
+/// The knobs that no scale was found for, by their place in the list.
+fn rows_without(read: &Value) -> Vec<usize> {
+    let rows = list(read, "knobs").iter().enumerate();
+    rows.filter(|(_, row)| get(row, "scale").is_null()).map(|(at, _)| at).collect()
+}
+
+/// Of the knobs that show the same all the way: how many show nothing, and how many show another value a while later, once
+/// the plug-in's own loop has run.
+fn silent(panel: &mut dyn Panel, knobs: &[Knob], which: &[usize]) -> Value {
+    const WAIT_S: f64 = 0.2;
+    let mut later = |at: f64| -> Vec<String> {
+        for k in which {
+            panel.shows(&knobs[*k], at);
+        }
+        system::turn_run_loop(if which.is_empty() { 0.0 } else { WAIT_S });
+        which.iter().map(|k| panel.shows(&knobs[*k], at).0).collect()
+    };
+    let (low, high) = (later(0.0), later(1.0));
+    let blank = low.iter().filter(|text| text.trim().is_empty()).count();
+    let late = low.iter().zip(&high).filter(|(low, high)| low != high).count();
+    which.iter().for_each(|k| panel.back(&knobs[*k]));
+    json!({"count": which.len(), "blank": blank, "late": late})
+}
+
 /// Every knob of a project's device, with the state that the project holds for it. `sure`: try its scales too (`right`).
-fn read(device: &Value, blobs: &Path, rate: u32, sure: bool) -> Result<Value> {
+fn read(device: &Value, blobs: &Path, rate: u32, sure: bool, closer: bool) -> Result<Value> {
     let (path, name) = (PathBuf::from(text(device, "path")), text(device, "name"));
     let blob = |key: &str| match text(device, key) {
         "" => Ok(Vec::new()),
@@ -306,7 +337,7 @@ fn read(device: &Value, blobs: &Path, rate: u32, sure: bool) -> Result<Value> {
         .zip(first)
         .map(|(knob, shows)| {
             let known = began.elapsed().as_secs_f64() < LOOK_S;
-            let scale = if known { scale(panel.as_mut(), knob) } else { Scale::default() };
+            let scale = if known { scale(panel.as_mut(), knob, closer) } else { Scale::default() };
             if sure && !scale.is_empty() {
                 let missed = misses(panel.as_mut(), knob, &scale, &TRIES);
                 tried = (tried.0 + TRIES.len() - missed.len(), tried.1 + TRIES.len());
@@ -335,6 +366,7 @@ fn read(device: &Value, blobs: &Path, rate: u32, sure: bool) -> Result<Value> {
     let mut out = json!({"version": VERSION, "knobs": rows, "less": less, "seconds": seconds});
     if sure {
         out["agrees"] = json!({"right": tried.0, "of": tried.1, "wrong": wrong});
+        out["silent"] = silent(panel.as_mut(), &knobs, &rows_without(&out));
     }
     std::mem::forget(panel); // some plug-ins crash while they are taken down
     Ok(out)
@@ -416,7 +448,7 @@ pub(crate) fn serve(line: &mut Line) {
     let rate = number(&asked, "rate") as u32;
     let made = std::panic::catch_unwind(|| match yes(&asked, "way") {
         true => way(device, &blobs, rate),
-        false => read(device, &blobs, rate, yes(&asked, "sure")),
+        false => read(device, &blobs, rate, yes(&asked, "sure"), yes(&asked, "closer")),
     });
     let word = match made {
         Ok(Ok(knobs)) => done(knobs),
@@ -430,7 +462,10 @@ pub(crate) fn serve(line: &mut Line) {
 /// where the saved state has it, from 0 to 1, and `less` how many parameters are not for people.
 /// `sure`: every scale is tried, and "agrees" says how many tries were right, and which knobs' were not.
 pub fn ask(device: &Value, blobs: &Path, rate: u32, sure: bool) -> Result<Value> {
-    answer(json!({"device": device, "blobs": blobs, "rate": rate, "sure": sure}))
+    let asked =
+        |closer: bool| answer(json!({"device": device, "blobs": blobs, "rate": rate, "sure": sure, "closer": closer}));
+    // Some plug-ins end when a knob is turned a thousand times in a row (ZynReverb's type).
+    asked(true).or_else(|why| if why.0.contains(ENDED) { asked(false) } else { Err(why) })
 }
 
 /// Do the knobs that are turned on a device (`knobs`) sound the same when it is told them as when it gets a whole state
@@ -440,6 +475,8 @@ pub fn ask(device: &Value, blobs: &Path, rate: u32, sure: bool) -> Result<Value>
 pub fn ask_way(device: &Value, blobs: &Path, rate: u32) -> Result<Value> {
     answer(json!({"device": device, "blobs": blobs, "rate": rate, "way": true}))
 }
+
+const ENDED: &str = "ended while its knobs were read";
 
 fn answer(what: Value) -> Result<Value> {
     let name = text(get(&what, "device"), "name").to_owned();
@@ -459,7 +496,7 @@ fn answer(what: Value) -> Result<Value> {
         Err(_) if late => no(format!("{name} did not say its knobs in {} s", PATIENCE.as_secs())),
         Err(_) => {
             let how = process.wait().map_or_else(|why| why.to_string(), |how| how.to_string());
-            no(format!("{name} ended while its knobs were read ({how})"))
+            no(format!("{name} {ENDED} ({how})"))
         }
     };
     end(&mut process, Duration::from_secs(2));
@@ -518,7 +555,7 @@ mod tests {
             let mut panel = Made(show);
             let (name, group, label) = (String::new(), String::new(), String::new());
             let knob = Knob { param: 0, name, group, label, steps: None, value: 0.0 };
-            let found = scale(&mut panel, &knob);
+            let found = scale(&mut panel, &knob, true);
             for places in [CHECKS, TRIES] {
                 assert_eq!(misses(&mut panel, &knob, &found, &places), Vec::<String>::new());
             }

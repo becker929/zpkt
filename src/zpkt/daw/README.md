@@ -364,7 +364,7 @@ program in Rust does this (`zpkt-host/src/knobs.rs`).
 - **It opens the plug-in once more, in a process of its own**, which ends when it has answered. So a plug-in that is open for
   renders never hears of it. For a VST3 that process also makes the controller, the half that knows the names.
 - **The scale is found by turning each knob** from one end to the other and reading what it shows (`zpkt-base/src/scale.rs`).
-  "40 %" or "1.2 kHz" then has a place, also with the plug-in closed.
+  "40 %" or "1.2 kHz" then has a place, also with the plug-in closed. A volume that shows "75% (-5.0 dB)" takes either unit.
 - **The list is written down** in `<data_dir>/daw/knobs`. It is read again when the plug-in's file or its state is another one.
 - **Left out**: parameters that the plug-in hides, that only show something, or that stand for a MIDI controller. An Audio Unit
   is not opened.

@@ -125,6 +125,9 @@ fn turned(project: &Project, device: &Value, name: &str, ask: Ask, value: &str) 
         (None, Ask::Up) => Some(knob.scale.turned(knob.value, value, 1.0)?),
         (None, Ask::Down) => Some(knob.scale.turned(knob.value, value, -1.0)?),
     };
+    if at.is_some_and(|at| !(0.0..=1.0).contains(&at)) {
+        return Err(Error(format!("{value} is no place of {}: {}", knob.called(), knob.scale.range())));
+    }
     Ok(Turned { param: knob.param, name: knob.called(), at: at.map(six).map(|at| (at, shows(knob, at))) })
 }
 

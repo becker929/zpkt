@@ -83,7 +83,10 @@ pub fn moves(device: &Value) -> Result<Vec<Move>> {
 
 /// The knobs that are turned on a device since its state was saved: each one's parameter, and its place from 0 to 1.
 pub fn knobs(device: &Value) -> Vec<(i64, f64)> {
-    let place = |row: &Value| Some((get(row, "param").as_i64()?, get(row, "value").as_f64()?));
+    // A plug-in never gets a place that is none.
+    let real = |at: &f64| at.is_finite();
+    let place =
+        |row: &Value| Some((get(row, "param").as_i64()?, get(row, "value").as_f64().filter(real)?.clamp(0.0, 1.0)));
     list(device, "knobs").iter().filter_map(place).collect()
 }
 

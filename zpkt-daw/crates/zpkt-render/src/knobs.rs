@@ -284,7 +284,42 @@ fn missed(made: &Value) -> Vec<String> {
     if wrong.len() > MOST {
         out.push(format!("and {} more knobs missed", wrong.len() - MOST));
     }
+    // Knobs with many values that are no numbers to zpkt: nobody can ask one of them for 3 dB less. Only the form of what
+    // they show is told, since it may be somebody's preset.
+    let mut forms: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for knob in all.all.iter().filter(|knob| !knob.scale.has_numbers() && knob.scale.names().count() > 24) {
+        forms.entry(form(&knob.shows)).or_default().push(knob.called());
+    }
+    for (form, names) in forms {
+        let some = names.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
+        out.push(format!("read as names: {} knobs that show {form:?}: {some}", names.len()));
+    }
+    let silent = get(made, "silent");
+    let of = |key: &str| get(silent, key).as_u64().unwrap_or_default();
+    if of("count") > 0 {
+        let (count, blank, late) = (of("count"), of("blank"), of("late"));
+        out.push(format!(
+            "{count} knobs show the same all the way: {blank} show nothing, {late} show it a while later"
+        ));
+    }
     out
+}
+
+/// The form of a text: "75% (-5.0 dB)" is "99% (-9.9 dB)", and "My bass 2" is "aa aaaa 9".
+fn form(text: &str) -> String {
+    const UNITS: [&str; 7] = ["db", "hz", "khz", "ms", "s", "st", "inf"];
+    let (mut out, mut word) = (String::new(), String::new());
+    for ch in text.chars().chain([' ']) {
+        if ch.is_alphabetic() {
+            word.push(ch);
+            continue;
+        }
+        let unit = UNITS.contains(&word.to_lowercase().as_str());
+        out += &if unit { word.clone() } else { "a".repeat(word.chars().count()) };
+        word.clear();
+        out.push(if ch.is_numeric() { '9' } else { ch });
+    }
+    out.trim_end().to_owned()
 }
 
 /// Which plug-ins of all songs, stand-ins too, say what their knobs are: each once, with one of its states. Nothing of a song is named.
@@ -351,4 +386,13 @@ fn every(rig: &Rig, args: &Args, talk: &Talk) -> i32 {
         (talk.out)(&dumps(&json!(out), FILE));
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_form_says_no_word_but_a_unit() {
+        assert_eq!(super::form("75% (-5.0 dB)"), "99% (-9.9 dB)");
+        assert_eq!(super::form("My bass 2"), "aa aaaa 9");
+    }
 }
