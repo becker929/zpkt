@@ -143,25 +143,3 @@ def test_an_answer_in_own_words_on_a_phone(app: Any, browser: Any, viewport: Any
     pg.get_by_text("add a new riser with the clap").first.wait_for()
     pg.get_by_role("button", name="Not an edit").click()
     pg.get_by_text("All done for now").wait_for()
-
-
-def test_a_look(app: Any, browser: Any, tmp_path: Path) -> None:
-    import base64
-
-    asked = [
-        "I like where this goes. Drop the hats 3 dB and mute the clap in bars 9 to 16.\nThe pad needs less reverb, and pan the ride 20% left!",
-        "the whole kick could be so much nicer",
-    ]
-    live = """exec 'track("Pad").mixer_device.volume.value = 0.75; track("Kick").mute = True'"""
-    rows = [{"t": "2026-12-02T10:00:00-0800", "session": f"s{n}", "asked": a, "sound": True, "edits": [{"way": "live", "did": [live]}]} for n, a in enumerate(asked)]
-    (runs.home() / "transcripts.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    (runs.home() / "shadow.jsonl").write_text("")
-    pg = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
-    pg.goto(app.url + PAGE)
-    pg.get_by_text("Drop the hats").first.wait_for()
-    shots = [pg.screenshot(type="jpeg", quality=45), pg.screenshot(type="jpeg", quality=45, full_page=True)]
-    for n, shot in enumerate(shots):
-        text = base64.b64encode(shot).decode()
-        for k in range(0, len(text), 3000):
-            print(f"SHOT{n} {k // 3000:04} {text[k : k + 3000]}")
-    raise AssertionError("only a look")
