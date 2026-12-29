@@ -3,6 +3,7 @@
 Nobody has to pass the message along. An agent's program writes down what is said to it, before it runs a command:
 
     zpkt's own app     <ask_dir>/sessions/<id>.jsonl          the session is in ZPKT_APP_SESSION, or the app names it
+    zpkt daw chat      <data_dir>/daw/chat/<id>.jsonl         the session is in ZPKT_CHAT_SESSION
     Claude Code        ~/.claude/projects/*/<id>.jsonl        the session is in CLAUDE_CODE_SESSION_ID
     Gemini CLI         ~/.gemini/tmp/*/chats/session-*.jsonl  it names none: found by a prompt of the command, in it
 
@@ -159,7 +160,9 @@ def of_app(row: Row) -> Message | None:
     return Message(text, when(row.get("t")), str(row.get("seq") or ""), by) if text else None
 
 
-READS: dict[str, Callable[[Row], Message | None]] = {"claude code": of_claude, "gemini cli": of_gemini, "app": of_app}
+READS: dict[str, Callable[[Row], Message | None]] = {
+    "claude code": of_claude, "gemini cli": of_gemini, "app": of_app, "zpkt daw chat": of_app,
+}  # fmt: skip
 
 
 def _backwards(file: Path) -> Iterator[bytes]:
@@ -212,6 +215,10 @@ def place(prompts: Sequence[str] = (), app_session: str = "", home: Path | None 
         file = config.rig().ask_dir / "sessions" / f"{session}.jsonl"
         good = plain.fullmatch(session) and file.is_file()
         return Place("app", session, file, "the app's own session") if good else None
+    if session := os.environ.get("ZPKT_CHAT_SESSION", ""):  # zpkt.daw.chat
+        file = config.rig().data_dir / "daw/chat" / f"{session}.jsonl"
+        good = plain.fullmatch(session) and file.is_file()
+        return Place("zpkt daw chat", session, file, "the conversation that made the edit") if good else None
     if session := os.environ.get("CLAUDE_CODE_SESSION_ID", ""):
         found = sorted((home / ".claude/projects").glob(f"*/{session}.jsonl")) if plain.fullmatch(session) else []
         return Place("claude code", session, found[0], "the session that ran the command") if len(found) == 1 else None
@@ -281,6 +288,7 @@ def again(source: str, session: str, home: Path | None = None) -> Place | None:
     """The transcript of a message that was written down earlier."""
     home = home or Path.home()
     where = {"app": (config.rig().ask_dir / "sessions", f"{session}.jsonl"),
+             "zpkt daw chat": (config.rig().data_dir / "daw/chat", f"{session}.jsonl"),
              "claude code": (home / ".claude/projects", f"*/{session}.jsonl"),
              "gemini cli": (home / ".gemini/tmp", f"*/chats/{session}.jsonl")}  # fmt: skip
     if source not in where or not re.fullmatch(r"[\w.-]{4,120}", session):
