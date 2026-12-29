@@ -128,7 +128,7 @@ def test_which_messages_and_which_tracks(toy: Project) -> None:
 
 def test_only_the_plug_ins_that_have_the_knob_are_told(ask: Ask, toy: Project) -> None:
     other = {**toy.track("Pad")["devices"][0], "index": 1, "path": "/usr/lib/vst3/none.vst3", "name": "Gone"}
-    toy.track("Kick")["devices"] = [{**toy.track("Pad")["devices"][0], "name": "Second Toy"}]  # type: ignore[typeddict-item]
+    toy.track("Kick")["devices"] = [{**toy.track("Pad")["devices"][0], "name": "Second Toy"}]
     toy.track("Pad")["devices"].append(other)  # type: ignore[arg-type]
     toy.save()
     one, _server = ask(lambda _b: "")
