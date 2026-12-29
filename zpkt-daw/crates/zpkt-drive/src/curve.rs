@@ -164,8 +164,8 @@ pub enum Shape {
         center: f64,
         slope: f64,
     },
-    /// `size` times a saw of `x * speed`, which jumps from the top to the bottom. It takes the mean between each sample and
-    /// the last one, so it is half a sample late.
+    /// `size` times a saw of `x * speed`, which jumps from the top to the bottom. It works at twice the rate, as jumps have
+    /// many highs, and is three samples late.
     Wrap {
         size: f64,
         speed: f64,
@@ -210,7 +210,8 @@ pub enum Bender {
     Wrap {
         size: f64,
         speed: f64,
-        last: Both,
+        /// The last four samples that went in, and then what the last four between two samples became. The newest is first.
+        held: [Both; 8],
     },
     Coil {
         /// The flux after a step, by the flux before it with the whole sound added.
@@ -231,7 +232,7 @@ impl Bender {
                 return Bender::Steps { steps, hold: hold.max(1), turn: (hold - turn) % hold.max(1), last: [0.0; 2] };
             }
             Shape::Mean(ref curve) => return Bender::Mean { curve: curve.clone(), last: [0.0; 2] },
-            Shape::Wrap { size, speed } => return Bender::Wrap { size, speed, last: [0.0; 2] },
+            Shape::Wrap { size, speed } => return Bender::Wrap { size, speed, held: [[0.0; 2]; 8] },
             _ => return Bender::Plain(shape.clone()),
         };
         // `flux + current(flux) / rate = sum`, solved for the flux.
@@ -279,16 +280,22 @@ impl Bender {
                     *last = to;
                 }
             }
-            Bender::Wrap { size, speed, last } => {
-                let area = |turns: f64| 0.5 * (turns - whole(turns)).powi(2);
+            Bender::Wrap { size, speed, held } => {
+                let saw = |x: f64| {
+                    let turns = *speed * x;
+                    2.0 * *size * (turns - whole(turns))
+                };
+                // Half way between the middle two of four samples.
+                let between = |[a, b, c, d]: [f64; 4]| (9.0 * (b + c) - (a + d)) / 16.0;
                 for sample in sound {
-                    for (x, last) in sample.iter_mut().zip(last.iter_mut()) {
-                        let turns = *speed * *x;
-                        let (step, middle) = (turns - *last, 0.5 * (turns + *last));
-                        let flat = step.abs() < 1e-6;
-                        let mean = if flat { middle - whole(middle) } else { (area(turns) - area(*last)) / step };
-                        *x = 2.0 * *size * mean;
-                        *last = turns;
+                    held.copy_within(0..3, 1);
+                    held.copy_within(4..7, 5);
+                    held[0] = *sample;
+                    for (side, out) in sample.iter_mut().enumerate() {
+                        let four = |from: usize| std::array::from_fn(|i| held[from + i][side]);
+                        let new = saw(between(four(0)));
+                        held[4][side] = new;
+                        *out = 0.5 * (saw(held[3][side]) + between([new, held[5][side], held[6][side], held[7][side]]));
                     }
                 }
             }
@@ -309,7 +316,8 @@ impl Bender {
     pub fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
         match self {
             Bender::Coil { flux, .. } => flux.iter_mut(),
-            Bender::Steps { last, .. } | Bender::Mean { last, .. } | Bender::Wrap { last, .. } => last.iter_mut(),
+            Bender::Steps { last, .. } | Bender::Mean { last, .. } => last.iter_mut(),
+            Bender::Wrap { held, .. } => held.as_flattened_mut().iter_mut(),
             Bender::Plain(_) => Default::default(),
         }
     }
@@ -367,13 +375,17 @@ mod tests {
     }
 
     #[test]
-    fn a_wrap_jumps_and_takes_the_mean() {
-        let mut sound = [0.2, 0.4, 0.6, 1.4].map(|x| [x; 2]);
-        Bender::new(&Shape::Wrap { size: 0.5, speed: 1.0 }, 176_400.0).run(&mut sound);
-        // From 0.4 to 0.6 it is above for as long as below; from 0.6 to 1.4 it goes through one whole ramp less its ends.
-        for (made, want) in sound.iter().zip([0.1, 0.3, 0.0, 0.0]) {
-            assert!((made[0] - want).abs() < 1e-12, "{} {want}", made[0]);
+    fn a_wrap_jumps_and_keeps_quiet_sounds() {
+        let wrapped = |level: f64| {
+            let mut sound: Vec<Both> = (0..2000).map(|i| [level * (0.01 * f64::from(i)).sin(); 2]).collect();
+            Bender::new(&Shape::Wrap { size: 0.5, speed: 1.0 }, 176_400.0).run(&mut sound);
+            sound
+        };
+        for (i, made) in wrapped(0.4).iter().enumerate().skip(10) {
+            assert!((made[0] - 0.4 * (0.01 * (i as f64 - 3.0)).sin()).abs() < 1e-6);
         }
+        let loud = wrapped(0.7);
+        assert!((loud[160][0] - (0.7 * 1.57f64.sin() - 1.0)).abs() < 1e-6, "{}", loud[160][0]);
     }
 
     #[test]
