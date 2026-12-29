@@ -668,10 +668,11 @@ songs are still rendered on the Mac.
 ## Plug-ins kept open between edits (`keep.py`, `kept.py`)
 
 `zpkt daw keep` is a process that stays: the keeper. `zpkt daw render` starts it by itself, hands its work to it and
-prints what it says. Every plug-in stays open there, up to 64 of them and as far as memory goes. A plug-in then renders
-only the part of the song that an edit changed. The jobs, the cache and the files are the same as without it. The keeper ends after 20 minutes
-without a render, or with `zpkt daw keep --stop`. It writes what it does to `keep.log` in zpkt's data folder. After a
-pull the next render starts a new one. `zpkt daw keep` in a terminal does the same in sight, until ctrl-C.
+prints what it says. Every plug-in stays open there, up to 64 of them and as far as memory goes. A plug-in then
+renders only the part of the song that an edit changed. The jobs, the cache and the files are the same as without it.
+The keeper ends after 20 minutes without a render, or with `zpkt daw keep --stop`. It writes what it does to
+`keep.log` in zpkt's data folder. After a pull the next render starts a new one. `zpkt daw keep` in a terminal does
+the same in sight, until ctrl-C.
 
 A render goes on without it in three cases. It may go to Live (`--ableton-live`). It was asked to stay here
 (`--on-its-own`, `--fresh`, `--exact`, or `ZPKT_DAW_KEEP=off` for every render). Or a keeper with other code runs in a
@@ -754,8 +755,8 @@ On the stand-in song (132 s, 4 cores) the place is made in 0.03 to 0.3 s, and th
 quick render does, and says which way sounds different.
 
 **The plug-ins hear the song ahead of the first edit.** Once a render is proved and nobody waits, every chain that was
-not open yet is opened and plays the song (`House.warm`). `zpkt daw keep` in a terminal does so with the last render, so a day's
-first edit is like the next one. A render that is asked for meanwhile goes first.
+not open yet is opened and plays the song (`House.warm`). `zpkt daw keep` in a terminal does so with the last render,
+so a day's first edit is like the next one. A render that is asked for meanwhile goes first.
 
 **A plug-in's own knob** can be turned in two ways:
 
