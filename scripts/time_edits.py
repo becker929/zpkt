@@ -32,6 +32,7 @@ where notes play. At the end the song is rendered once from nothing and compared
 from __future__ import annotations
 
 import argparse
+import os
 import queue
 import random
 import re
@@ -55,6 +56,7 @@ try:
 except ImportError:  # a checkout from before it was looked at
     memory = None  # type: ignore[assignment]
 
+os.environ["ZPKT_EDIT_MODEL_SHADOW"] = "false"  # the daw alone is timed
 ZPKT = [".venv/bin/zpkt", "daw"]
 
 

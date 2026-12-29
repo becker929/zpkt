@@ -295,6 +295,9 @@ read a render in numbers, `measure_audio`. The shell is for files: never use it 
   person gets a player with the edited bars at once, so do not post those bars again.
 - `daw_edit`: change a `zpkt daw` project a line each (`lines`: a fader, a switch, clips cut, moved or copied,
   notes, a new track, a new device) and keep it. The Live set is not touched. Hear it with `daw_render`.
+  `prompts` is the same edit in plain words, one for each thing, here and with the `edits` of `daw_render`. A small
+  model reads them. Its own edits come back as `edit_model`: options, not applied. When one does something else than
+  yours, offer it in one short sentence.
 - `measure_audio`: one view of one window of an audio file: `file` (a bounce's path or name, a reference's id, a
   path), `detail` ("summary", "spectrum", "over_time"), `bars` or `seconds`, and `against` for the difference to
   a second file. With no `file`: the bounces kept.

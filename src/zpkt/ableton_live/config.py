@@ -34,6 +34,13 @@ default:
                                                                 path in sources.json is read under it (scratch_path)
     app_live        ZPKT_APP_LIVE        true                   false: `zpkt app` runs without Live, as with
                                                                 `--without-live` (src/zpkt/app/README.md)
+    edit_model      ZPKT_EDIT_MODEL      (none)                 the small model of `zpkt daw say`: a GGUF file
+    edit_model_prompt    ZPKT_EDIT_MODEL_PROMPT    (none)       the sentence that model was trained to read first
+    edit_model_runner    ZPKT_EDIT_MODEL_RUNNER    llama-completion   llama.cpp's program that runs it
+    edit_model_url  ZPKT_EDIT_MODEL_URL  (none)                 a llama-server that holds the model open, such as
+                                                                http://127.0.0.1:8080: asked instead of the file
+    edit_model_shadow    ZPKT_EDIT_MODEL_SHADOW    false        true: an agent's edit in `zpkt daw` needs a prompt for
+                                                                the model too (shadow mode, zpkt.daw.shadow)
 
 A front set without one of the prefixes means someone else is using Live, so the session guards
 stop rather than act on it. A key that is retired (RETIRED) is still accepted in the file, and ignored.
@@ -68,6 +75,11 @@ DEFAULTS = {
     "abilities_dir": "",
     "scratch_dir": "~/_agent_scratch",
     "app_live": True,
+    "edit_model": "",
+    "edit_model_prompt": "",
+    "edit_model_runner": "llama-completion",
+    "edit_model_url": "",
+    "edit_model_shadow": False,
 }
 # Folders an older checkout of the app used when no setting names one; kept only so an existing rig carries on.
 LEGACY_DIRS = {
@@ -96,6 +108,11 @@ class Rig:
     scratch_dir: Path = field(default_factory=lambda: Path(SCRATCH_PREFIX).expanduser())
     projects_dir: Path | None = None  # None: "projects" beside sets_dir
     app_live: bool = True  # false: the app never reaches Live
+    edit_model: str = ""  # of `zpkt daw say` (zpkt.daw.say)
+    edit_model_prompt: str = ""
+    edit_model_runner: str = "llama-completion"
+    edit_model_url: str = ""
+    edit_model_shadow: bool = False  # an agent's edit needs a prompt for the model too (zpkt.daw.shadow)
 
     @property
     def projects(self) -> Path:
@@ -181,6 +198,11 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
         scratch_dir=Path(values["scratch_dir"]).expanduser(),
         projects_dir=Path(values["projects_dir"]).expanduser() if values["projects_dir"] else None,
         app_live=_switch("app_live", values["app_live"]),
+        edit_model=str(values["edit_model"]),
+        edit_model_prompt=str(values["edit_model_prompt"]),
+        edit_model_runner=str(values["edit_model_runner"]),
+        edit_model_url=str(values["edit_model_url"]),
+        edit_model_shadow=_switch("edit_model_shadow", values["edit_model_shadow"]),
     )
 
 
