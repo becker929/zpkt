@@ -11,6 +11,7 @@
 
 pub mod adapters;
 pub mod asked;
+pub mod audible;
 pub mod by_agent;
 pub mod clock;
 pub mod commands;

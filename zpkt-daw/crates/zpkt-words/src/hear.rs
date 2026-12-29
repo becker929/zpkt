@@ -10,6 +10,9 @@
 //! it in a sentence or two. Where an edit follows from the numbers, it is offered: a "yes" makes it, and then the same is
 //! measured again. It never says more than was measured: whether something is too much is for a person's ears.
 //!
+//! Only what can be heard counts: a track whose way to the master is shut somewhere is left out (`crate::audible`). When the
+//! track that is asked about is one, the answer says what is muted, and which tracks play that part instead.
+//!
 //! Sections have no names in a song. They are what the person called them: "the drop is bars 33 to 64".
 
 use std::path::{Path, PathBuf};
@@ -21,9 +24,11 @@ use zpkt_base::{audio, rig::Rig};
 use zpkt_dsp::hear::{self, Moments, Spectrum, db};
 use zpkt_project::{args::Args, commands::current_as, logbook};
 
+use crate::audible::{self, Ways};
 use crate::message::Message;
 use crate::no::{self, No};
 use crate::orders::Edit;
+use crate::planlog;
 use crate::project::{Project, kind, list, named};
 use crate::py::{self, whole};
 use crate::rx;
@@ -535,6 +540,9 @@ struct Ears<'a> {
     asked: usize,
     /// Tracks that belong in what was measured, and can't be played yet.
     left_out: Vec<String>,
+    ways: Ways<'a>,
+    /// For each track of the project, in its order.
+    heard: Vec<audible::Heard>,
 }
 
 impl Drop for Ears<'_> {
@@ -648,11 +656,27 @@ impl Ears<'_> {
         is(MAIN)
     }
 
+    /// The first bar and the last.
+    fn span(&self, bars: Option<Bars>) -> Bars {
+        bars.unwrap_or((1, words::bars_of(self.project)))
+    }
+
+    /// Where in a track's file nobody hears it, in beats: something that it plays into is muted there.
+    fn unheard(&self, name: &str, bars: Option<Bars>) -> Vec<(f64, f64)> {
+        let known = self.project.tracks().iter().zip(&self.heard).find(|(track, _)| named(track) == name);
+        let (Some((_, heard)), (first, last)) = (known.filter(|_| name != MAIN), self.span(bars)) else {
+            return Vec::new();
+        };
+        let shut = (first..=last).filter(|bar| !heard.way.contains(bar));
+        shut.map(|bar| ((bar - first) as f64 * BAR, (bar - first + 1) as f64 * BAR)).collect()
+    }
+
     /// These tracks heard together.
     fn sound(&mut self, tracks: &[String], bars: Option<Bars>) -> Result<Sound, No> {
         let mut out: Option<Sound> = None;
-        for file in self.files(tracks, bars)? {
-            let next = read_file(&file)?;
+        for (n, file) in self.files(tracks, bars)?.into_iter().enumerate() {
+            let shut = tracks.get(n).map(|name| self.unheard(name, bars)).unwrap_or_default();
+            let next = Reads { tempo: self.project.tempo() }.read(&file, &shut)?;
             match &mut out {
                 None => out = Some(next),
                 Some((sides, _)) => sides.iter_mut().zip(next.0).for_each(|(side, more)| {
@@ -679,33 +703,80 @@ impl Ears<'_> {
         Ok(found)
     }
 
-    /// The tracks that reach the mix in these bars, but for these: what plays by itself, and the returns.
+    /// The tracks that get to the mix in these bars: what plays by itself, and the returns. Not these, nor what plays into
+    /// them, nor what they play into.
     fn others(&self, but: &[String], bars: Option<Bars>, returns: bool) -> Vec<String> {
+        let (first, last) = self.span(bars);
+        let is = |track: &Value| but.iter().any(|name| name == named(track));
         let tracks = self.project.tracks();
-        let above = |track: &Value| tracks.iter().find(|group| group["id"] == track["group"] && kind(group) == "group");
-        let on = |track: &Value| track.get("on").is_none_or(py::truthy);
-        let (from, to) = self.beats(bars).unwrap_or((0.0, f64::MAX));
-        let plays = |track: &Value| {
-            let clips = list(track, "clips");
-            kind(track) == "return"
-                || clips.iter().any(|clip| {
-                    clip["start"].as_f64().unwrap_or(0.0) < to && clip["end"].as_f64().unwrap_or(0.0) > from
-                })
+        let theirs: Vec<&Value> = tracks.iter().filter(|track| is(track)).flat_map(|t| self.ways.after(t)).collect();
+        let plays = |(track, heard): &(&Value, &audible::Heard)| {
+            let own = match kind(track) {
+                "audio" | "midi" => audible::clips(track).range(first..=last).next().is_some(),
+                "return" => returns,
+                _ => false,
+            };
+            own && heard.itself(first, last)
+                && !is(track)
+                && !theirs.iter().any(|one| one["id"] == track["id"])
+                && !self.ways.after(track).into_iter().any(is)
         };
-        let mut out = Vec::new();
-        for track in tracks.iter().filter(|track| {
-            (matches!(kind(track), "audio" | "midi") || returns && kind(track) == "return") && on(track)
-        }) {
-            let (mut group, mut heard) = (above(track), !but.contains(&named(track).to_owned()));
-            while let Some(one) = group {
-                heard &= on(one) && !but.contains(&named(one).to_owned());
-                group = above(one);
-            }
-            if heard && plays(track) {
-                out.push(named(track).to_owned());
+        tracks.iter().zip(&self.heard).filter(plays).map(|(track, _)| named(track).to_owned()).collect()
+    }
+
+    /// Those of these tracks that can be heard in these bars.
+    fn audible(&self, who: &Who) -> Who {
+        let (first, last) = self.span(who.bars);
+        let known = || self.project.tracks().iter().zip(&self.heard);
+        let heard = |name: &&String| {
+            let own = known().find(|(track, _)| named(track) == name.as_str());
+            own.is_none_or(|(_, heard)| heard.itself(first, last))
+        };
+        Who { tracks: who.tracks.iter().filter(heard).cloned().collect(), bars: who.bars }
+    }
+
+    /// Why nobody hears these tracks there: "Drum bus and Kick are muted".
+    fn why(&self, who: &Who) -> String {
+        let (first, last) = self.span(who.bars);
+        let (mut muted, mut down) = (Vec::new(), Vec::new());
+        for track in self.project.tracks().iter().filter(|track| who.tracks.iter().any(|name| name == named(track))) {
+            let (off, shut) = self.ways.stops(track, first, last);
+            for (out, some) in [(&mut muted, off), (&mut down, shut)] {
+                out.extend(some.into_iter().map(|one| named(one).to_owned()));
             }
         }
-        out
+        let told = |names: &mut Vec<String>, how: &str| {
+            let mut seen = Vec::new();
+            names.retain(|name| {
+                !seen.contains(name) && {
+                    seen.push(name.clone());
+                    true
+                }
+            });
+            match names.as_slice() {
+                [] => None,
+                [one] if who.tracks.as_slice() == [one.clone()] => Some(format!("it is {how}")),
+                [a, b, c, _, _, ..] => Some(format!("{a}, {b}, {c} and {} more are {how}", names.len() - 3)),
+                names => Some(format!("{} {} {how}", and(names), are(names))),
+            }
+        };
+        let some = [told(&mut muted, "muted"), told(&mut down, "all the way down")];
+        let some: Vec<String> = some.into_iter().flatten().collect();
+        if some.is_empty() { "nothing plays on it there".into() } else { some.join(", and ") }
+    }
+
+    /// What part these tracks play, by their names, and who plays that part there and can be heard.
+    fn part(&self, who: &Who) -> Option<(&'static str, Vec<String>)> {
+        let tracks = self.project.tracks();
+        // By its own name, and where that says nothing, by a bus that it plays into.
+        let of = |name: &String| {
+            let track = tracks.iter().find(|track| named(track) == name)?;
+            let mut names = vec![named(track)];
+            names.extend(self.ways.after(track).into_iter().map(named));
+            names.into_iter().find_map(planlog::role)
+        };
+        let part = who.tracks.iter().find_map(of)?;
+        Some((part, self.others(&[], who.bars, false).into_iter().filter(|name| of(name) == Some(part)).collect()))
     }
 
     /// Something measured of each of these tracks alone, several at a time.
@@ -719,16 +790,18 @@ impl Ears<'_> {
             return Ok(Vec::new());
         }
         let files = self.files(tracks, bars)?;
-        let next = AtomicUsize::new(0);
+        let shut: Vec<Vec<(f64, f64)>> = tracks.iter().map(|name| self.unheard(name, bars)).collect();
+        let files: Vec<(PathBuf, Vec<(f64, f64)>)> = files.into_iter().zip(shut).collect();
+        let (next, ears) = (AtomicUsize::new(0), Reads { tempo: self.project.tempo() });
         let found: Vec<Mutex<Measured<T>>> = files.iter().map(|_| Mutex::default()).collect();
         std::thread::scope(|work| {
             for _ in 0..AT_ONCE.min(files.len()) {
                 work.spawn(|| {
-                    while let Some((file, found)) = {
+                    while let Some(((file, shut), found)) = {
                         let n = next.fetch_add(1, Ordering::Relaxed);
                         files.get(n).zip(found.get(n))
                     } {
-                        let own = read_file(file).map(|(sides, rate)| measure(&sides, rate));
+                        let own = ears.read(file, shut).map(|(sides, rate)| measure(&sides, rate));
                         *found.lock().unwrap_or_else(PoisonError::into_inner) = Some(own);
                     }
                 });
@@ -742,6 +815,26 @@ impl Ears<'_> {
             }
         }
         Ok(out)
+    }
+}
+
+/// Reads the tracks' files, several at a time.
+struct Reads {
+    tempo: f64,
+}
+
+impl Reads {
+    /// A track's file, silent where nobody hears it (`Ears::unheard`).
+    fn read(&self, file: &Path, unheard: &[(f64, f64)]) -> Result<Sound, No> {
+        let (mut sides, rate) = read_file(file)?;
+        let sample = |beats: f64| (beats * 60.0 / self.tempo * rate).round() as usize;
+        for side in &mut sides {
+            for (from, to) in unheard {
+                let end = side.len();
+                side[sample(*from).min(end)..sample(*to).min(end)].fill(0.0);
+            }
+        }
+        Ok((sides, rate))
     }
 }
 
@@ -775,19 +868,19 @@ pub fn answer(rig: &Rig, project: &Project, asked: &Question, render: Renders) -
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let n = COUNT.fetch_add(1, Ordering::Relaxed);
     let folder = std::env::temp_dir().join(format!("zpkt-hear-{}-{n}", std::process::id()));
-    let mut ears = Ears { rig, project, render, folder, asked: 0, left_out: Vec::new() };
+    let mut ways = Ways::of(project);
+    let heard = ways.heard();
+    let mut ears = Ears { rig, project, render, folder, asked: 0, left_out: Vec::new(), ways, heard };
     // A question about every bar is one about the song.
     let song = words::bars_of(project);
     let trim = |who: &Who| Who { bars: who.bars.filter(|bars| *bars != (1, song)), ..who.clone() };
-    let who = trim(&asked.who);
+    let asked = Question { who: trim(&asked.who), what: asked.what.clone() };
     let mut said = match &asked.what {
-        What::Loud { beside } => loud(&mut ears, &who, *beside),
-        What::Than { other, louder } => than(&mut ears, &who, &trim(other), *louder),
-        What::Under { others } => under(&mut ears, asked, &who, others),
-        What::Tone(tone) => toned(&mut ears, &who, tone),
-        What::Ranking { loudest } => ranking(&mut ears, &who, *loudest),
-        What::Wide => wide(&mut ears, &who),
-        What::Reach { lufs } => reach(&mut ears, &who, *lufs),
+        What::Than { other, louder } => {
+            let what = What::Than { other: trim(other), louder: *louder };
+            told_of(&mut ears, &Question { what, who: asked.who.clone() })
+        }
+        _ => told_of(&mut ears, &asked),
     }?;
     if !ears.left_out.is_empty() {
         let (few, more) = ears.left_out.split_at(ears.left_out.len().min(3));
@@ -795,6 +888,82 @@ pub fn answer(rig: &Rig, project: &Project, asked: &Question, render: Renders) -
         said.text.push_str(&format!(" That is without {names}, which zpkt daw can't play yet."));
     }
     Ok(said)
+}
+
+/// The answer, of the tracks that can be heard. Where none of those asked about can, it says why, and goes on with those that
+/// play the same part there.
+fn told_of(ears: &mut Ears, asked: &Question) -> Result<Answer, No> {
+    ears.beats(asked.who.bars)?;
+    let who = ears.audible(&asked.who);
+    if who.tracks.is_empty() && !asked.who.tracks.is_empty() {
+        return instead(ears, asked);
+    }
+    let gone = |ears: &Ears, other: &Who| Answer::said(unheard(ears, other));
+    match &asked.what {
+        What::Loud { beside } => loud(ears, &who, *beside),
+        What::Than { other, louder } => {
+            ears.beats(other.bars)?;
+            let some = ears.audible(other);
+            if some.tracks.is_empty() && !other.tracks.is_empty() {
+                return Ok(gone(ears, other));
+            }
+            than(ears, &who, &some, *louder)
+        }
+        What::Under { others } => {
+            let some = ears.audible(&Who { tracks: others.clone(), bars: who.bars });
+            if some.tracks.is_empty() && !others.is_empty() {
+                return Ok(gone(ears, &Who { tracks: others.clone(), bars: who.bars }));
+            }
+            under(ears, asked, &who, &some.tracks)
+        }
+        What::Tone(tone) => toned(ears, &who, tone),
+        What::Ranking { loudest } => ranking(ears, &who, *loudest),
+        What::Wide => wide(ears, &who),
+        What::Reach { lufs } => reach(ears, &who, *lufs),
+    }
+}
+
+fn unheard(ears: &Ears, who: &Who) -> String {
+    let (first, last) = ears.span(who.bars);
+    let known = ears.project.tracks().iter().zip(&ears.heard);
+    let mut own = known.filter(|(track, _)| who.tracks.iter().any(|name| name == named(track)));
+    let sent = own.any(|(_, heard)| heard.bars.range(first..=last).next().is_some());
+    let sent = if sent { " Only what is sent to a return comes through." } else { "" };
+    format!("{} can't be heard in {}: {}.{sent}", and(&who.tracks), there(who.bars), ears.why(who))
+}
+
+/// Nobody hears what was asked about. Who plays that part there?
+fn instead(ears: &mut Ears, asked: &Question) -> Result<Answer, No> {
+    let who = &asked.who;
+    let mut text = unheard(ears, who);
+    let Some((part, some)) = ears.part(who) else { return Ok(Answer::said(text)) };
+    let changes = matches!(asked.what, What::Reach { .. });
+    if !some.is_empty() {
+        text += &format!(" The {part} there comes from {}.", and(&some));
+        if changes {
+            return Ok(Answer::said(text)); // it was asked for another track
+        }
+        let who = Who { tracks: some, bars: who.bars };
+        let next = told_of(ears, &Question { what: asked.what.clone(), who })?;
+        return Ok(Answer { text: format!("{text} {}", next.text), ..next });
+    }
+    text += &format!(" No other track that is heard there is called a {part}.");
+    if changes || !matches!(part, "kick" | "sub" | "bass") {
+        return Ok(Answer::said(text));
+    }
+    let others = ears.others(&[], who.bars, false);
+    let mut found =
+        ears.each(&others, who.bars, |sides, rate| Some(Spectrum::of(sides, rate).between(LOW.0, LOW.1)))?;
+    found.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let all = found.iter().map(|(_, own)| own).sum::<f64>().max(1e-20);
+    let low: Vec<(String, f64)> = found.into_iter().map(|(name, own)| (name, 100.0 * own / all)).collect();
+    let told: Vec<String> =
+        low.iter().take(3).filter(|(_, own)| *own >= 10.0).map(|(name, own)| format!("{name} ({own:.0}%)")).collect();
+    if !told.is_empty() {
+        ears.log(&who.tracks, who.bars, json!({"what": "low end there", "shares": low}));
+        text += &format!(" The low end there, {}, is mostly {}.", span(LOW.0, LOW.1), and(&told));
+    }
+    Ok(Answer::said(text))
 }
 
 fn silent(who: &Who) -> Answer {

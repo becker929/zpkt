@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import sqlite3
 import subprocess
@@ -24,7 +25,7 @@ from tests.daw.test_rest import lacking_song
 from tests.daw.words_door import DOOR, Rust
 from zpkt.ableton_live import config
 from zpkt.audio.meters import loudness, target
-from zpkt.daw import chat, chat_hears, chat_words, edits
+from zpkt.daw import chat, chat_ears, chat_hears, chat_words, edits
 from zpkt.daw.model import Project
 
 PROGRAM = os.environ.get("ZPKT_RUST_PROGRAM", "")
@@ -135,12 +136,10 @@ def test_a_question_leaves_the_song_and_its_renders_alone(song: Project) -> None
 def test_what_is_not_there_is_said(song: Project) -> None:
     song.track("Pad")["on"] = False
     song.save()
-    assert hear(song, "how loud is the pad in bars 1 to 4?")["text"] == "Pad is silent in bars 1 to 4."
+    said = hear(song, "how loud is the pad in bars 1 to 4?")["text"]
+    assert said == "Pad can't be heard in bars 1 to 4: it is muted. No other track that is heard there is called a pad."
     assert "has only 24 bars" in hear(song, "how loud is the kick in bars 40 to 48?")["failed"]
     assert "Pad" not in hear(song, "what is the loudest track?")["text"]
-
-
-# ---- the words ----------------------------------------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -148,6 +147,111 @@ def door() -> Iterator[Rust]:
     rust = Rust()
     yield rust
     rust.end()
+
+
+# ---- what can be heard --------------------------------------------------------------------------------------------------
+
+
+def behind(song: Project) -> None:
+    """Two kicks more: "Thud" plays into "Kick 2", which is an audio track as well, and that into the bus "Low"."""
+    like = {**song.track("Kick"), "clips": [], "group": -1, "volume": 1.0, "sends": [0.0]}
+    song.data["tracks"][4:4] = [
+        {**like, "id": 21, "name": "Thud", "out": "track:22"},
+        {**like, "id": 22, "name": "Kick 2", "out": "track:23"},
+        {**like, "id": 23, "name": "Low", "kind": "group", "out": "main"},
+    ]
+    plays(song, "Thud", tone(60, -6, 16))
+    plays(song, "Kick 2", tone(50, -8, 16))
+
+
+def switched(song: Project, **on: bool) -> None:
+    for name, value in on.items():
+        song.track(name.replace("_", " "))["on"] = value
+    song.save()
+
+
+def test_a_track_counts_only_where_all_that_it_plays_into_is_on(song: Project) -> None:
+    behind(song)
+    loudest = "what's the loudest track in bars 1 to 8?"
+    assert "Thud" in hear(song, loudest)["text"]
+    switched(song, Kick_2=False)
+    said = hear(song, loudest)["text"]
+    assert "Thud" not in said and "Kick 2" not in said and "Kick " in said
+    switched(song, Kick_2=True, Low=False)
+    for words in (loudest, "is the kick too loud in bars 1 to 8?", "what masks the pad in bars 1 to 8?"):
+        said = hear(song, words)["text"]
+        assert "Thud" not in said and "Kick 2" not in said
+    hear(song, "is it boomy in bars 1 to 8?")
+    assert {name for name, _ in measured()["shares"]} <= {"Kick", "Hats", "Pad", "Reverb"}
+    switched(song, Low=True)
+    song.track("Low")["volume"] = 1e-4
+    song.save()
+    assert "Thud" not in hear(song, loudest)["text"]
+
+
+def test_where_a_bus_is_muted_for_some_bars_only_the_rest_counts(song: Project) -> None:
+    behind(song)
+    rising = np.concatenate([tone(60, -20, 8), tone(60, -6, 8)])
+    plays(song, "Thud", rising)
+    song.track("Low")["moves"] = {"on": [[0, 1], [32, 0]]}  # off from bar 9 on
+    song.save()
+    hear(song, "how loud is the thud in bars 1 to 16?")
+    assert measured()["lufs"] < -20
+    hear(song, "what's the loudest track in bars 1 to 16?")
+    assert dict(measured()["lufs"])["Thud"] < -20
+    assert "Low is muted" in hear(song, "how loud is the thud in bars 9 to 16?")["text"]
+
+
+def test_why_nobody_hears_it_and_who_plays_that_there(song: Project) -> None:
+    behind(song)
+    plays(song, "Kick", tone(55, -12, 8))
+    switched(song, Kick_2=False, Low=False)
+    said = hear(song, "how strong is the thud in bars 1 to 8?")["text"]
+    assert said.startswith("Thud can't be heard in bars 1 to 8: Kick 2 and Low are muted. ")
+    said = hear(song, "does the pad mask kick 2 in bars 1 to 8?")["text"]
+    assert said.startswith(
+        "Kick 2 can't be heard in bars 1 to 8: Kick 2 and Low are muted. The kick there comes from Kick. When"
+    )
+    assert "than Pad" in said
+    # where nothing else is called a kick, it says what has the low end
+    plays(song, "Pad", tone(70, -12, 16))
+    said = hear(song, "how strong is the kick's low end in bars 9 to 12?")["text"]
+    assert "No other track that is heard there is called a kick." in said
+    assert "The low end there, 30 to 120 Hz, is mostly Pad (" in said
+    # an edit is never made of another track than the one that was named
+    got = hear(song, "bring kick 2 to -12 LUFS in bars 1 to 8")
+    assert got["text"].endswith("The kick there comes from Kick.") and not got["edits"]
+
+
+def test_the_chat_and_the_measuring_go_by_one_rule(song: Project) -> None:
+    behind(song)
+    names = [track["name"] for track in song.tracks if track["kind"] in ("audio", "midi")]
+    for off in ({}, {"Low": False}, {"Kick_2": False}, {"Tops": False}, {"Tops": True, "Hats": False}):
+        switched(song, **off)
+        heard = {t["name"] for t, row in zip(song.tracks, chat_ears.heard(song), strict=True) if row["bars"]}
+        hear(song, "what's the loudest track?")
+        assert {name for name, _ in measured()["lufs"]} == heard & set(names)
+
+
+def test_who_is_heard_is_the_same_in_python(door: Rust, song: Project) -> None:
+    """Tracks into tracks, into buses and round in circles, sends to returns that go into a bus, switches and faders."""
+    chance, whole = random.Random(29), json.dumps(song.data)
+    for n in range(200):
+        song.data = json.loads(whole)
+        *tracks, _main = song.data["tracks"]
+        for track in tracks:
+            into = [f"track:{other['id']}" for other in tracks if other is not track]
+            track["out"] = chance.choice(["main", "main", track["out"], *chance.sample(into, 2), "none"])
+            track["on"], track["volume"] = chance.random() < 0.8, chance.choice([1.0, 0.5, 0.5, 0.5, 1e-4])
+            track["sends"] = [chance.choice([0.0, 0.0, 0.3])]
+            if chance.random() < 0.3:
+                bar = 4 * chance.randint(1, 20)
+                track["moves"] = {"on": [[0, chance.randint(0, 1)], [bar, chance.randint(0, 1)]]}
+        want = [[chat_ears.spans(row["bars"]), row["why"], row["empty"]] for row in chat_ears.heard(song)]
+        assert door.ask("heard", project={"dir": str(song.dir), "data": song.data}) == want, n
+
+
+# ---- the words ----------------------------------------------------------------------------------------------------------
 
 
 NAMES = [("Kick", "audio"), ("Kick Top", "audio"), ("Bass", "midi"), ("Lead", "midi"), ("Hats", "audio"), ("Pad", "midi"),
