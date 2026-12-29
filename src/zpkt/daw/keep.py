@@ -429,6 +429,11 @@ class Crew:
             for fx in opened or []:
                 fx.close()
 
+    def stop(self) -> None:
+        """Somebody else is asked for: only a process of its own ends in the middle. A kept plug-in is soon done."""
+        if self._others is not None:
+            self._others.stop()
+
     def close(self) -> None:
         self._pool.shutdown()
         for chain in self._opened.values():
@@ -475,8 +480,8 @@ class Prover:
         def work() -> None:
             from zpkt.daw import first
 
-            if quick is not None:
-                _catch_up(quick, say)
+            if quick is not None and self._catch_up(quick, say):
+                return
             if enough.wait(PAUSE_S):
                 return
             exact = self._render = make()
@@ -509,26 +514,37 @@ class Prover:
         self._start(work)
 
     def catch_up(self, quick: render.Render, say: Callable[[str], None]) -> None:
-        """An edit was heard and its song joined (zpkt.daw.first): have the plug-ins hear it too, while nobody waits. The
-        next render or edit waits until they have: it goes on from there."""
+        """An edit was heard and its song joined (zpkt.daw.first): have the plug-ins hear it too, while nobody waits."""
         self.make_way()
         self._enough = threading.Event()
-        self._start(lambda: _catch_up(quick, say))
+        self._start(lambda: self._catch_up(quick, say))
 
-    def _start(self, work: Callable[[], None]) -> None:
+    def _catch_up(self, quick: render.Render, say: Callable[[str], None]) -> bool:
+        """`render.Render.catch_up`. Where the plug-ins hold the song already, it only makes the sound of each chain, for
+        the proof: that waits for `PAUSE_S`, and the next render or edit does not wait for it. Else they do: they go on
+        from there. Answers whether they came."""
+        enough = self._enough
+        quick.settle()
+        if quick.joined and quick.joined <= quick.taken:
+            if enough.wait(PAUSE_S):
+                return True
+            self._render = quick
+        try:
+            if not enough.is_set() or self._render is None:
+                quick.catch_up()
+        except Exception as exc:  # they play it when it is asked for
+            if not enough.is_set():
+                say(f"the plug-ins have not heard the last edit yet: {type(exc).__name__}: {exc}")
+        self._render = None
+        return enough.is_set()
+
+    def _start(self, work: Callable[[], object]) -> None:
         self._thread = threading.Thread(target=work, name="daw-prover", daemon=True)
         self._thread.start()
 
     def wait(self) -> None:
         if self._thread is not None:
             self._thread.join()
-
-
-def _catch_up(quick: render.Render, say: Callable[[str], None]) -> None:
-    try:
-        quick.catch_up()
-    except Exception as exc:  # they play it when it is asked for
-        say(f"the plug-ins have not heard the last edit yet: {type(exc).__name__}: {exc}")
 
 
 def told(proven: Sequence[dict[str, Any]]) -> str:

@@ -225,17 +225,14 @@ class Onward(host.Hosted):
         self.key: np.ndarray | None = None
         self._memory = native.Memory()
         self._heard = self._at = 0  # so far what it was given is the song's, and so far its sound is
-        self._made = np.zeros((2, 0), dtype=np.float32)
+        self._made = host.Grown()
 
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[host.Note] = ()
     ) -> np.ndarray:
-        fed = host._stereo(audio if audio is not None else np.zeros((2, frames)), frames)
-        key = host._stereo(self.key, frames) if self.key is not None else None
-        if self._made.shape[1] < frames:  # who has the one before keeps it
-            more = np.zeros((2, max(frames, 2 * self._made.shape[1])), dtype=np.float32)
-            more[:, : self._at] = self._made[:, : self._at]
-            self._made = more
+        fed = host.seen(audio if audio is not None else np.zeros((2, frames), dtype=np.float32), 0, frames)
+        key = host.seen(self.key, 0, frames) if self.key is not None else None
+        made = self._made.room(frames)
 
         def play(begin: int, end: int, memory: native.Memory, last: bool) -> np.ndarray:
             heard = key[:, begin:end] if key is not None else None
@@ -244,11 +241,34 @@ class Onward(host.Hosted):
         sure = max(self._heard, frames - self.late)
         if sure > self._heard:
             piece = play(self._heard, sure, self._memory, False)
-            self._made[:, self._at : self._at + piece.shape[1]] = piece
+            made[:, self._at : self._at + piece.shape[1]] = piece
             self._heard, self._at = sure, self._at + piece.shape[1]
         if frames > sure:
-            self._made[:, self._at : frames] = play(sure, frames, self._memory.copy(), True)
-        return self._made[:, :frames]
+            made[:, self._at : frames] = play(sure, frames, self._memory.copy(), True)
+        return made[:, :frames]
+
+
+class Beside(host.Hosted):
+    """Chains side by side, or the pads of a drum rack, in the same way: only what is new is summed."""
+
+    transport = True
+
+    def __init__(self, fx: host.HostedParallel | host.HostedRack, late: int) -> None:
+        self.fx, self.rate, self.name, self.is_instrument, self.late = fx, fx.rate, fx.name, fx.is_instrument, late
+        self._made, self._done = host.Grown(), 0
+        self._held: dict[Any, Any] = {}
+
+    def inner(self) -> list[host.Hosted]:
+        return self.fx.inner()
+
+    def run(
+        self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[host.Note] = ()
+    ) -> np.ndarray:
+        made, at = self._made.room(frames), min(self._done, frames)
+        new = self.fx.onward(at, self._held, audio, frames=frames, tempo=tempo, start_beat=start_beat, notes=notes)
+        made[:, at:frames] = new
+        self._done = max(self._done, frames - self.late)
+        return made[:, :frames]
 
 
 class First:
@@ -273,6 +293,7 @@ class First:
             raise NotHere("the song ends before that place")
         self.was, self.over = list(was), max(self.end, round((over - render.start) * spb * rate))
         self.joined: list[np.ndarray] = []  # each goal's sound in the whole song, once `pieces` has ended (or none)
+        self.taken = False  # the plug-ins hold the joined song
         self.why = ""  # what kept it from being joined to the song of before, where something did
         self.jobs = self._needed()
         self._exacting = house.exacting(render.jobs)
@@ -340,9 +361,11 @@ class First:
                 fx = copy.copy(fx)
                 made = [self._ahead(row, late, job, inside=True) for row in fx.opened]
                 fx.opened, late = [row for row, _late in made], max(late for _row, late in made)
+                fx = Beside(fx, late)
             elif isinstance(fx, host.HostedRack):
                 fx = copy.copy(fx)
                 fx.opened, late = self._pads(fx.opened, late, job)
+                fx = Beside(fx, late)
             else:
                 if isinstance(fx, host.HostedNative) and not (fx.device.get("moves") or fx.device.get("switch")):
                     fx = Onward(fx, late)
@@ -389,6 +412,8 @@ class First:
         notes = [[pitch, at - gone, long, velocity] for pitch, at, long, velocity in job["notes"]]
         for k, (device, fx) in enumerate(zip(job["devices"], self._chains[job["fp"]], strict=True)):
             key = job["keys"].get(str(k))
+            if device.get("switch") and isinstance(fx, Beside):  # it is given pieces then, not all of it each time
+                fx = fx.fx
             if key and isinstance(fx, host.HostedNative | Onward):
                 fx.key = load(key)
             audio = host.play(
@@ -446,6 +471,11 @@ class First:
                     self.why = f"{', '.join(new)} had to run in"
                 elif self.was:
                     self._go_on(begin, late)
+                    for listening in _listening(self._opened_as):
+                        listening.stop()  # rounds that nobody waits for any more
+                    if self.joined:
+                        took = pool.map(kept.Listening.accept, _listening(self._opened_as))
+                        self.taken = all([*took])
                     pool.shutdown(wait=False, cancel_futures=True)
         finally:
             for listening in _listening(self._opened_as):
@@ -591,6 +621,7 @@ def hear(
         for fp, song in zip(goals.values(), made.joined, strict=False):
             render.join(fp, song)
             joined.add(fp)
+            render.taken |= {fp} if made.taken else set()
     except Exception as exc:  # whatever it is, the song is still to be made
         why = exc if isinstance(exc, NotHere | host.HostError) else f"{type(exc).__name__}: {exc}"
         say(f"the edited place does not come before the song: {why}")
@@ -622,5 +653,5 @@ def _listening(chain: Iterable[host.Hosted]) -> Iterator[kept.Listening]:
     for fx in chain:
         if isinstance(fx, kept.Listening):
             yield fx
-        elif isinstance(fx, host.HostedParallel | host.HostedRack):
+        elif isinstance(fx, host.HostedParallel | host.HostedRack | Beside):
             yield from _listening(fx.inner())
