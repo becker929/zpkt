@@ -186,6 +186,17 @@ is led along the markers by Rubber Band: a click lands within 1 ms at the file's
 it. It does so only on a track that would else stop the render, and says which. `--no-substitutes` leaves it out.
 Python has none of this. Not played yet: clip envelopes.
 
+## Live's devices, played by ours
+
+Without a table, the renderer in Rust also stands in for some of Live's devices (`zpkt_dsp::near`). It reads the
+device's settings from the set and follows its automation. It sounds like Live's and is not the same samples: only
+what the table of a project says was fitted to Live. Like the clips, a stand-in is used only where the render would
+else stop, and the render names it. `--no-substitutes` leaves them all out.
+
+| device | known from Live | a guess |
+|---|---|---|
+| Saturator | Soft Sine, Sinoid Fold, and Analog Clip up to 0.3 (measured); what each control does (the manual) | how Analog Clip reaches its ceiling, Medium and Hard Curve, the Waveshaper's numbers, where Base's shelf lies |
+
 ## Automation
 
 The renderer plays the set's envelopes itself, by rules measured on Live (27 December 2026, Live 12.4, 44.1 kHz: 19
