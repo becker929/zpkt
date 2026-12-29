@@ -53,8 +53,17 @@ pub trait Hosted: Send {
     fn run(&mut self, audio: Option<&Sound>, play: &Play) -> Result<Sound>;
 
     /// More about the last `run`, for the render's record.
-    fn did(&self) -> Map<String, Value> {
-        Map::new()
+    fn did(&mut self) -> Map<String, Value> {
+        let inside: Vec<Value> = self
+            .inner()
+            .into_iter()
+            .filter_map(|fx| {
+                let did = fx.did();
+                (!did.is_empty())
+                    .then(|| Map::from_iter([("name".to_owned(), fx.name().into())]).into_iter().chain(did).collect())
+            })
+            .collect();
+        if inside.is_empty() { Map::new() } else { Map::from_iter([("inside".to_owned(), inside.into())]) }
     }
 
     /// The plug-ins it holds that are loaded and not yet run warm (`settle`).
@@ -196,20 +205,6 @@ impl Hosted for Parallel {
             }
         }
         Ok(out)
-    }
-
-    fn did(&self) -> Map<String, Value> {
-        let inside: Vec<Value> = self
-            .chains
-            .iter()
-            .flatten()
-            .filter_map(|fx| {
-                let did = fx.did();
-                (!did.is_empty())
-                    .then(|| Map::from_iter([("name".to_owned(), fx.name().into())]).into_iter().chain(did).collect())
-            })
-            .collect();
-        if inside.is_empty() { Map::new() } else { Map::from_iter([("inside".to_owned(), inside.into())]) }
     }
 
     fn plugins(&mut self) -> Vec<&mut Plugin> {
