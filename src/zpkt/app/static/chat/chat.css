@@ -33,6 +33,10 @@ header .mid{display:flex;align-items:center;gap:10px;padding:4px 12px}
 .what{display:flex;gap:10px;align-items:baseline}
 .what>div{flex:1;font-size:16px;line-height:1.25;overflow-wrap:anywhere}
 .what small{color:var(--mute);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.text{display:grid;gap:10px}
+.text.all{max-height:30dvh;overflow-y:auto;overscroll-behavior:contain}
+.clip{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.rest{justify-self:start;min-height:44px;min-width:64px;margin:-8px 0;padding:0;border:0;background:none;text-align:left;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .doubt p{margin:0}.doubt p+p{margin-top:6px}
 .doubt{border:1.5px dashed var(--line);border-radius:8px;padding:8px 10px}
 .wave{position:relative;height:68px;background:var(--well);border-radius:8px;overflow:hidden;touch-action:none;cursor:pointer}
@@ -62,6 +66,7 @@ header .mid{display:flex;align-items:center;gap:10px;padding:4px 12px}
 .keep p{margin:0;flex:1;display:flex;align-items:center;gap:7px}
 .keep p.in::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:var(--ink)}
 .use{min-height:48px;padding:0 18px;border:1.5px solid var(--line);border-radius:10px;background:var(--ink);color:var(--bg);font-weight:700}
+.use.quiet{background:var(--panel);color:var(--ink)}
 .why{display:flex;gap:8px}
 .why input{flex:1;font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px}
 .why button{min-height:44px;padding:0 14px;border:1.5px solid var(--line);border-radius:8px;background:var(--panel);font-weight:600}

@@ -7,6 +7,7 @@
   const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k !== null && k !== undefined)); return e; };
   const button = (text, onclick, props = {}) => make("button", { type: "button", textContent: text, onclick, ...props });
   const WIDE = 32, OLD = ["before", "now"];   // bars around the place; the names of the song without the edit
+  const FEW = 2;   // lines of a text, and notes, that a card shows before "More": the player and the keys stay in sight
   const S = { song: null, takes: [], open: null, busy: false, on: true };
 
   const bar = () => 240 / S.song.tempo;                             // seconds in a bar of four beats
@@ -14,6 +15,7 @@
   const around = a => Math.max(1, Math.min(Math.floor((a - 1) / 16) * 16 + 1, S.song.bars - WIDE + 1));   // where the wide part starts
   const wide = t => [t.start, Math.min(S.song.bars, t.start + WIDE - 1)];
   const stands = t => t.keys.length > 1 && !OLD.includes(t.used);
+  const mute = t => !!t.no_sound && !Object.keys(t.sounds).length;   // there is no sound of what was done
   const free = t => !S.takes.slice(S.takes.indexOf(t) + 1).some(stands);   // nothing later is in the song
 
   // ---- the sounds of a card
@@ -46,7 +48,7 @@
   const SIGN = { play: "M8 5v14l11-7z", stop: "M6 6h12v12H6z" };
   function card(t) {
     const el = t.el = make("section", { className: "take", ariaLabel: t.message || "The song" });
-    const p = t.parts = { what: make("div"), took: make("small"), doubt: make("div", { className: "doubt", hidden: true }), wave: make("div", { className: "wave" }), cv: make("canvas"), head: make("div", { className: "head" }),
+    const p = t.parts = { text: make("div", { className: "text" }), what: make("div"), took: make("small"), doubt: make("div", { className: "doubt", hidden: true }), rest: button("More", () => { t.unfolded = !t.unfolded; draw(t); if (t === S.takes.at(-1)) down(); }, { className: "rest" }), place: make("div", { className: "place" }), wave: make("div", { className: "wave" }), cv: make("canvas"), head: make("div", { className: "head" }),
       far: make("div", { className: "far", role: "group", ariaLabel: "How much plays" }), keys: make("div", { className: "keys", role: "group", ariaLabel: "Versions" }), tells: make("p", { className: "tells", hidden: true }), keep: make("div", { className: "keep" }), why: make("div", { hidden: true }) };
     p.play = button("", toggle, { className: "play" }); p.play.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="${SIGN.play}" fill="currentColor"/></svg>`;
     p.near = button("", () => far(t, false)); p.all = button("", () => far(t, true));
@@ -55,26 +57,41 @@
     const at = e => { const r = p.wave.getBoundingClientRect(), [a, b] = t.loop; Player.seek(a + (b - a) * Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))); };
     p.wave.onpointerdown = e => { if (!t.live) return; Player.wake(); p.wave.setPointerCapture(e.pointerId); at(e); };
     p.wave.onpointermove = e => { if (e.buttons && p.wave.hasPointerCapture(e.pointerId)) at(e); };
-    el.append(make("div", { className: "what" }, p.what, p.took), p.doubt, make("div", { className: "place" }, p.play, p.wave, p.far), p.keys, p.tells, p.keep, p.why);
+    p.text.append(make("div", { className: "what" }, p.what, p.took), p.doubt); p.place.append(p.play, p.wave, p.far);
+    el.append(p.text, p.rest, p.place, p.keys, p.tells, p.keep, p.why);
     return el;
   }
   const lines = t => t.id === 0 ? ["The song now"] : !t.blind ? t.what : !t.picked ? [`${t.keys.length - 1} versions. Which one fits?`]
     : t.keys.find(k => k.key === t.used)?.says || ["None of the versions, so the song is as it was"];
 
+  // What was done, and what to know about it. A long text folds, and "More" shows all of it.
+  function words(t) {
+    const p = t.parts, all = !!t.unfolded, brief = (field, whole) => !all && t.short[field] ? [t.short[field]] : whole;
+    const done = t.blind || t.id === 0 ? lines(t) : brief("changed", lines(t)), after = (head, text) => text ? [`${head}. ${text}`] : [];
+    const notes = [...(mute(t) ? [...done, ...brief("no_sound", [t.no_sound])] : []), t.said, ...after("Not heard", brief("silent", [t.silent])[0]), ...t.doubts.map(d => `Check this. ${d}`), ...t.left_out.map(d => `Not done. ${d}`),
+      ...(t.missing.length ? brief("missing", [`Left out of the sound: ${t.missing.join("; ")}`]) : []), ...(mute(t) ? [] : after("No sound", t.no_sound)), t.lost].filter(Boolean);
+    const what = mute(t) ? [stands(t) ? "Done, but it can't be played yet" : "Taken back. It can't be played yet"] : done;
+    const key = JSON.stringify([what, notes, all, innerWidth]); if (t.words === key) return;   // a tap on play builds nothing anew
+    t.words = key;
+    const fill = (box, tag, texts) => box.replaceChildren(...texts.map((w, n) => make(tag, { textContent: w, className: all ? "" : "clip", hidden: !all && n >= FEW })));
+    fill(p.what, "div", what); fill(p.doubt, "p", notes); p.doubt.hidden = !notes.length; p.text.classList.toggle("all", all);
+    const cut = [...p.text.querySelectorAll(".clip")].some(e => e.hidden || e.scrollHeight > e.clientHeight + 2) || Object.keys(t.short).length > 0;
+    p.rest.hidden = !all && !cut; p.rest.textContent = all ? "Less" : "More"; p.rest.ariaExpanded = all;
+  }
+
   function draw(t) {
     if (S.open !== t) return;
     const p = t.parts, on = Player.on, now = Player.playing || Player.wanted;
-    p.what.replaceChildren(...lines(t).map(w => make("div", { textContent: w })));
+    words(t);
     p.took.textContent = t.took ? `${(t.took / 1000).toFixed(1)} s` : ""; p.took.title = "From send to sound";
-    const notes = [t.said, t.silent && `Not heard. ${t.silent}`, ...t.doubts.map(d => `Check this. ${d}`), ...t.left_out.map(d => `Not done. ${d}`), t.no_sound && `No sound. ${t.no_sound}`, t.lost].filter(Boolean);
-    p.doubt.hidden = !notes.length; p.doubt.replaceChildren(...notes.map(n => make("p", { textContent: n })));
+    p.place.hidden = mute(t) && !Object.keys(t.whole).length;   // nothing to play: no player
     p.play.setAttribute("aria-pressed", now); p.play.ariaLabel = now ? "Stop" : "Play"; p.play.classList.toggle("busy", Player.wanted); p.play.disabled = !t.live;
     p.play.querySelector("path").setAttribute("d", now ? SIGN.stop : SIGN.play);
-    p.near.hidden = t.id === 0; p.near.textContent = t.bars.length ? inBars(t.bars) : "These bars"; p.near.setAttribute("aria-pressed", !t.far);
-    p.all.textContent = t.far ? inBars(wide(t)) : S.song.bars <= WIDE ? "Whole song" : `${WIDE} bars`; p.all.setAttribute("aria-pressed", t.far); p.all.classList.toggle("waits", t.far && t.shown !== true);
-    p.all.disabled = Object.keys(t.whole).length < Math.min(2, t.keys.length); p.less.hidden = p.more.hidden = !t.far;
+    p.near.hidden = t.id === 0 || mute(t); p.near.textContent = t.bars.length ? inBars(t.bars) : "These bars"; p.near.setAttribute("aria-pressed", !t.far);
+    p.all.textContent = t.far ? (mute(t) ? "Before, " + inBars(wide(t)).toLowerCase() : inBars(wide(t))) : S.song.bars <= WIDE ? "Whole song" : `${WIDE} bars`; p.all.setAttribute("aria-pressed", t.far); p.all.classList.toggle("waits", t.far && t.shown !== true);
+    p.all.disabled = Object.keys(t.whole).length < (mute(t) ? 1 : Math.min(2, t.keys.length)); p.less.hidden = p.more.hidden = !t.far;
     p.less.disabled = t.start <= 1; p.more.disabled = t.start + WIDE > S.song.bars;
-    p.keys.hidden = t.keys.length < 2;
+    p.keys.hidden = t.keys.length < 2 || mute(t);   // one sound is no choice
     if (p.keys.children.length !== t.keys.length) p.keys.replaceChildren(...t.keys.map(k => { const b = button("", () => choose(t, k.key), { className: "key" }); b.dataset.key = k.key; return b; }));
     [...p.keys.children].forEach((b, n) => {
       const k = t.keys[n], used = t.used === k.key;
@@ -86,13 +103,17 @@
     p.tells.hidden = !says?.length; p.tells.textContent = says?.length ? `${on}: ${says.join(". ")}` : "";
     keep(t, on); ends(t); wave(t);
   }
-  // What is in the song, and one key to put the version you hear in its place.
+  // What is in the song, a key to put the version you hear in its place, and one to take it out again.
   function keep(t, on) {
     const p = t.parts, name = key => t.keys.find(k => k.key === key)?.name || "";
     p.keep.hidden = t.keys.length < 2;
     if (p.keep.hidden) return;
-    const offer = t.live && t.versions[on] && free(t) && (on !== t.used || (t.blind && !t.picked));
-    p.keep.replaceChildren(make("p", { className: t.live ? "in" : "", textContent: t.live || t.no_sound ? `${name(t.used)} is in the song` : "Making the sound" }),
+    const offer = !mute(t) && t.live && t.versions[on] && free(t) && (on !== t.used || (t.blind && !t.picked));
+    const old = t.keys[0].key, there = t.live || mute(t), under = stands(t) && !free(t);
+    const text = !there ? "Making the sound" : under ? `${name(t.used)} is in the song. Undo what came later first` : mute(t) ? (stands(t) ? "The change is in the song" : "The song is as it was") : `${name(t.used)} is in the song`;
+    const undo = there && stands(t) && !under && !(offer && on === old), redo = mute(t) && !stands(t) && !t.blind && free(t);
+    p.keep.replaceChildren(make("p", { className: there ? "in" : "", textContent: text }),
+      ...(undo ? [button("Undo", () => back(t), { className: "use quiet" })] : []), ...(redo ? [button("Redo", () => use(t, "after"), { className: "use quiet" })] : []),
       ...(offer ? [button(on === t.used ? `Keep ${name(on)}` : `Use ${name(on)}`, () => use(t, on), { className: "use" })] : []));
   }
   function ends(t) {   // after a pick between several: a word on why
@@ -125,6 +146,7 @@
   function choose(t, key) { t.heard.add(key); Player.play(key); }
   function far(t, all) { if (t.far === all) return; Player.wake(); t.far = all; if (all && !t.start) t.start = around(t.bars[0]); draw(t); sounds(t, files(t)[Player.on] ? Player.on : t.used); }
   function step(t, way) { Player.wake(); t.start = Math.max(1, Math.min(t.start + way * 16, S.song.bars - WIDE + 1)); t.shown = null; draw(t); sounds(t, Player.on); }
+  function back(t) { const old = t.keys[0].key; if (t.live && t.versions[old] && Player.playing) choose(t, old); return use(t, old); }   // you hear what is in the song
   async function use(t, key) {
     const was = [t.used, t.picked, t.tapped]; t.used = key; t.picked = t.tapped = true; draw(t);
     let wrong = "";
@@ -149,22 +171,30 @@
     if (old) old.replaceWith(t.el); else $("list").append(t.el);
     draw(t); if (t === S.takes.at(-1)) down(); else t.el.scrollIntoView({ block: "center" });
     if (t.id === 0) return whole(t);
+    if (mute(t)) return unheard(t);
     if (Object.keys(t.sounds).length) sounds(t, t.sounds[t.used] ? t.used : Object.keys(t.sounds)[0], play);
+  }
+  function unheard(t) {   // no sound of the edit: the song before it can be played, if that is there
+    if (!Object.keys(t.whole).length) return;
+    t.far = true; t.start = t.start || around(t.bars[0] || 1); draw(t); sounds(t, Object.keys(t.whole)[0]);
   }
   async function whole(t) {   // the song as it is, some bars at a time
     try { const mark = await ChatApi.now(S.song.name); if (S.open !== t) return; if (!mark) { t.no_sound = "The song could not be rendered."; return draw(t); } t.whole = { now: mark }; draw(t); await sounds(t, "now"); }
     catch (e) { t.lost = e.message; draw(t); }
   }
-  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], silent: "", no_sound: "", blind: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, live: false });
+  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], missing: [], short: {}, silent: "", no_sound: "", blind: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, live: false });
   const taken = take => ({ ...blank(), far: false, start: 0, ...take, took: (take.seconds.playing || 0) * 1000 });
 
   // More of an answer. The card shows it at once, and a sound that is new comes in where the music is.
   function merge(t, take) {
-    const had = JSON.stringify([t.sounds, t.far && t.whole]), first = !Object.keys(t.sounds).length, used = t.used;
+    const had = JSON.stringify([t.sounds, t.far && t.whole]), first = !Object.keys(t.sounds).length, used = t.used, hushed = mute(t);
     Object.assign(t, take, { whole: { ...t.whole, ...take.whole } });
+    if (hushed && !mute(t)) t.far = false;   // it is made again, and may have a sound now
     if (t.tapped && take.used !== used && !take.picked) t.used = used;   // your pick is on its way
     if (S.open !== t) { if (t.el?.className === "past") t.el.replaceWith(t.el = past(t)); return; }
-    draw(t);
+    const list = $("thread"), low = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    draw(t); if (low) down();   // it grew, and you were at its end
+    if (mute(t)) { if (!t.live) unheard(t); return; }
     if (had === JSON.stringify([t.sounds, t.far && t.whole]) || t.far) return;
     const next = t.keys.slice(1).find(k => t.sounds[k.key])?.key;   // the first one that is new to you
     if (first && next) { t.heard.add(next); sounds(t, next, true); }
@@ -192,7 +222,7 @@
   }
   function undo() {   // the last thing that is in the song goes out again
     const t = S.takes.findLast(stands); if (!t) return say("There is nothing here to undo.");
-    open(t); use(t, t.keys[0].key);
+    open(t); back(t);
   }
   function box() { $("send").disabled = S.busy || !S.on || !$("in").value.trim(); const i = $("in"); i.style.height = "52px"; if (i.scrollHeight > 54) i.style.height = i.scrollHeight + 3 + "px"; }
   function submit() {
