@@ -83,7 +83,7 @@ def test_a_wrong_answer_is_refused_in_words(app: Any) -> None:
     for body, code in (
         ({"id": ident, "answer": "approved", "edits": loud}, 409), ({"id": ident, "answer": "maybe"}, 409),
         ({"id": "nobody's", "answer": "rejected"}, 409), ({"answer": "rejected"}, 400), ([], 400),
-        ({"id": ident, "answer": "approved", "edits": "all"}, 400),
+        ({"id": ident, "answer": "approved", "edits": "all"}, 409),
     ):  # fmt: skip
         got = raw(app, "POST", f"{PAGE}/answer", page, body)
         assert got[0] == code and json.loads(got[1])["error"], body
