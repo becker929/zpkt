@@ -23,9 +23,9 @@ use serde_json::{Value, json};
 use crate::adapters;
 use crate::by_agent::does;
 use crate::message::{HARD, Message, near, root_words};
-use crate::no::{No, cannot_yet, project as wrong, unclear};
+use crate::no::{self, No, cannot_yet, unclear};
 use crate::orders::{self, Edit, edit as made_of, pair_of};
-use crate::project::{Project, kind, named};
+use crate::project::{self, Project, kind, named};
 use crate::py::{self, Row};
 use crate::rx;
 use crate::say::{self, Ask, Model};
@@ -66,6 +66,9 @@ pub const MAIN: &str = "Main";
 /// Edits in one answer: "everything except the kick" is one for each track.
 const MOST: usize = 30;
 
+/// Devices by their names, and the knobs of each.
+pub type Devices = Vec<(String, Vec<String>)>;
+
 /// What the model is told of a song, and what an answer may name.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Song {
@@ -75,7 +78,7 @@ pub struct Song {
     pub bars: i64,
     pub sections: Vec<(String, Bars)>,
     /// A track's devices, and the knobs of each.
-    pub devices: Vec<(String, Vec<(String, Vec<String>)>)>,
+    pub devices: Vec<(String, Devices)>,
 }
 
 impl Song {
@@ -550,7 +553,7 @@ fn knob_line(project: &Project, edit: &Edit, knobs: &Knobs) -> Result<String, No
     let (track, device, knob) = (text_in(edit, "track"), text_in(edit, "device"), text_in(edit, "knob"));
     let devices = project.track(track)?["devices"].as_array().cloned().unwrap_or_default();
     let Some(found) = devices.iter().find(|d| named(d) == device) else {
-        return wrong(format!("{track} has no device {}", py::repr(device)));
+        return no::project(format!("{track} has no device {}", py::repr(device)));
     };
     let (name, told) = (format!("{device} ({})", kind(found)), py::repr(knob));
     let Some(number) = knobs.get(&name).and_then(|knobs| knobs.get(knob)) else {
@@ -593,7 +596,11 @@ pub fn reading(project: &Project, song: &Song, asked: &str, answer: &str, knobs:
                 return cannot_yet("a track with ';' in its name cannot be edited this way");
             }
             // A new EQ changes no fader, and it needs the song's folder.
-            if does(&one.edit) == "eq" { Ok((made, None)) } else { now.apply(&made).map(|next| (made, Some(next))) }
+            if does(&one.edit) == "eq" {
+                Ok((made, None))
+            } else {
+                project::apply(&now, &made).map(|next| (made, Some(next)))
+            }
         });
         match made {
             Ok((lines, next)) => {

@@ -10,19 +10,31 @@
 //! `llama-server`.
 
 pub mod adapters;
+pub mod asked;
 pub mod by_agent;
+pub mod clock;
+pub mod files;
+pub mod locked;
 pub mod message;
+pub mod model;
+pub mod net;
 pub mod no;
 pub mod orders;
+pub mod planlog;
 pub mod project;
 pub mod py;
-pub mod rig;
 pub mod rx;
 pub mod say;
 pub mod say_daw;
 pub mod say_several;
+pub mod shadow;
 pub mod words;
 
 pub use no::No;
-pub use project::Project;
 pub use py::Row;
+pub use zpkt_base::Project;
+
+/// The folder of zpkt daw's own files (`runs.home()`).
+pub fn home() -> Result<std::path::PathBuf, No> {
+    Ok(zpkt_base::rig::Rig::now()?.home())
+}

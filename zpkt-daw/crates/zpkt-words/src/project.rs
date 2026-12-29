@@ -1,132 +1,64 @@
-//! A project as the words need it: its data as project.json holds it, and a door to whoever makes edits in it.
+//! A project as the words need it.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
 
 use serde_json::Value;
+pub use zpkt_base::project::{MAIN_ID, Project, list, number};
+use zpkt_base::project::{get, text};
+use zpkt_project::{edits, substitute};
 
 use crate::no::{self, No};
-use crate::py;
 
-/// The main track's id.
-pub const MAIN_ID: i64 = -2;
-
-#[derive(Clone, Debug)]
-pub struct Project {
-    pub dir: PathBuf,
-    pub data: Arc<Value>,
+/// The project with these edit lines made (`edits.apply`). The one that it was given stays as it is.
+pub fn apply(project: &Project, lines: &[String]) -> Result<Project, No> {
+    Ok(edits::apply(project, lines)?)
 }
 
-/// What makes edits in a project (`zpkt.daw.edits`, `zpkt.daw.substitute`). Each call answers new data; the project
-/// that it was given stays as it is.
-pub trait Edits: Send + Sync {
-    /// The data with these edit lines made (`edits.apply`).
-    fn apply(&self, dir: &Path, data: &Value, lines: &[String]) -> Result<Value, No>;
-
-    /// The data with the stand-ins for Live's devices in place (`substitute.applied`).
-    fn applied(&self, dir: &Path, data: &Value) -> Result<Value, No>;
-
-    /// The edits made, and then the stand-ins put in (`substitute.edited`).
-    fn edited(&self, dir: &Path, data: &Value, lines: &[String]) -> Result<Value, No>;
-}
-
-static EDITS: OnceLock<Box<dyn Edits>> = OnceLock::new();
-
-/// Say who makes edits. The program does this once, when it starts.
-pub fn edits_are_made_by(door: Box<dyn Edits>) {
-    let _ = EDITS.set(door);
-}
-
-fn door() -> Result<&'static dyn Edits, No> {
-    EDITS.get().map(|door| &**door).ok_or_else(|| No::Project("nobody makes edits in this program".into()))
-}
-
-fn list<'a>(value: &'a Value, name: &str) -> &'a [Value] {
-    value.get(name).and_then(Value::as_array).map_or(&[], Vec::as_slice)
-}
-
-impl Project {
-    pub fn new(dir: impl Into<PathBuf>, data: Value) -> Project {
-        Project { dir: dir.into(), data: Arc::new(data) }
-    }
-
-    pub fn load(dir: &Path) -> Result<Project, No> {
-        let file = dir.join("project.json");
-        if !file.is_file() {
-            return no::project(format!("{} holds no project.json: make one with `zpkt daw import`", dir.display()));
-        }
-        let data = serde_json::from_slice(&std::fs::read(&file)?).map_err(|why| No::Form(why.to_string()))?;
-        Ok(Project::new(dir, data))
-    }
-
-    pub fn name(&self) -> &str {
-        self.data["name"].as_str().unwrap_or("")
-    }
-
-    pub fn tempo(&self) -> f64 {
-        self.data["tempo"].as_f64().unwrap_or(120.0)
-    }
-
-    pub fn tracks(&self) -> &[Value] {
-        list(&self.data, "tracks")
-    }
-
-    /// The edits that were made in it so far.
-    pub fn edits(&self) -> Vec<String> {
-        list(&self.data, "edits").iter().map(py::text_of).collect()
-    }
-
-    pub fn track(&self, name: &str) -> Result<&Value, No> {
-        let found = self.tracks().iter().find(|t| t["name"] == name || py::text_of(&t["id"]) == name);
-        found.ok_or_else(|| {
-            let names: Vec<&str> = self.tracks().iter().map(named).collect();
-            No::Project(format!("no track {}: {}", py::repr(name), names.join(", ")))
-        })
-    }
-
-    pub fn returns(&self) -> impl Iterator<Item = &Value> {
-        self.tracks().iter().filter(|t| kind(t) == "return")
-    }
-
-    pub fn end_beat(&self) -> f64 {
-        let ends = self.tracks().iter().flat_map(clips).filter_map(|c| c["end"].as_f64());
-        ends.reduce(f64::max).unwrap_or(0.0)
-    }
-
-    pub fn apply(&self, lines: &[String]) -> Result<Project, No> {
-        Ok(Project::new(self.dir.clone(), door()?.apply(&self.dir, &self.data, lines)?))
-    }
-
-    pub fn applied(&self) -> Result<Project, No> {
-        Ok(Project::new(self.dir.clone(), door()?.applied(&self.dir, &self.data)?))
-    }
-
-    pub fn edited(&self, lines: &[String]) -> Result<Project, No> {
-        Ok(Project::new(self.dir.clone(), door()?.edited(&self.dir, &self.data, lines)?))
-    }
+/// Do these edit lines change what the song sounds like, with the stand-ins for Live's devices in place?
+pub fn changes(project: &Project, lines: &[String]) -> Result<bool, No> {
+    let edited = substitute::edited(project, lines, &mut |_| {})?;
+    let before = substitute::applied(project, &mut |_| {})?;
+    let before = before.as_ref().unwrap_or(project);
+    Ok(!crate::py::equal(&edited.data["tracks"], &before.data["tracks"]))
 }
 
 pub fn named(track: &Value) -> &str {
-    track["name"].as_str().unwrap_or("")
+    text(track, "name")
 }
 
 pub fn kind(track: &Value) -> &str {
-    track["kind"].as_str().unwrap_or("")
-}
-
-pub fn clips(track: &Value) -> &[Value] {
-    list(track, "clips")
-}
-
-pub fn sends(track: &Value) -> &[Value] {
-    list(track, "sends")
+    text(track, "kind")
 }
 
 /// An envelope of the track's own: "volume", "pan" or "on".
 pub fn moves<'a>(track: &'a Value, what: &str) -> &'a [Value] {
-    track.get("moves").map_or(&[], |all| list(all, what))
+    list(get(track, "moves"), what)
 }
 
 pub fn send_moves(track: &Value, index: usize) -> &[Value] {
-    track.get("send_moves").map_or(&[], |all| list(all, &index.to_string()))
+    list(get(track, "send_moves"), &index.to_string())
+}
+
+/// The projects that can be opened now, by their names (`runs.projects`).
+pub fn projects() -> Result<BTreeMap<String, PathBuf>, No> {
+    let book = std::fs::read_to_string(crate::home()?.join("projects.json")).unwrap_or_default();
+    let book: BTreeMap<String, Value> = serde_json::from_str(&book).unwrap_or_default();
+    let named = book.into_iter().filter_map(|(name, folder)| Some((name, PathBuf::from(folder.as_str()?))));
+    Ok(named.filter(|(_, folder)| folder.join("project.json").is_file()).collect())
+}
+
+/// The project of this name, or the one in this folder (`runs.find`).
+pub fn find(key: &str) -> Result<Project, No> {
+    let known = projects()?;
+    if let Some(folder) = known.get(key) {
+        return Ok(Project::load(folder)?);
+    }
+    let folder = zpkt_base::rig::expanded(key, &zpkt_base::rig::env);
+    if Path::new(&folder).join("project.json").is_file() {
+        return Ok(Project::load(folder)?);
+    }
+    let names: Vec<String> = known.into_keys().collect();
+    let some = if names.is_empty() { "(none: zpkt daw import SET)".into() } else { names.join(", ") };
+    no::project(format!("no project {}; the projects are {some}", crate::py::repr(key)))
 }

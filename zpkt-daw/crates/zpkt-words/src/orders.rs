@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use crate::adapters;
 use crate::by_agent::{self, does, place_of, unit_of};
 use crate::no::{No, cannot_yet, project as wrong};
-use crate::project::{MAIN_ID, Project, kind, named};
+use crate::project::{self, MAIN_ID, Project, kind, named};
 use crate::py::{self, Row, whole};
 use crate::rx;
 use crate::rx::Rx;
@@ -97,7 +97,8 @@ pub fn song_of(mix: &Row) -> Project {
         })
         .collect();
     let data = json!({"version": 1, "name": "", "tempo": mix["tempo"], "tracks": tracks, "source": {}});
-    Project::new(crate::rig::home().join("examples/song"), data) // the folder is only for what a new EQ writes
+    let home = crate::home().unwrap_or_default();
+    Project { dir: home.join("examples/song"), data } // the folder is only for what a new EQ writes
 }
 
 /// A mix with the sounds that the words name, for an order whose song is not known, and `more` tracks, which are real
@@ -605,7 +606,7 @@ pub fn lines(project: &Project, edits: &[Edit]) -> Option<Vec<String>> {
         };
         if does(edit) != "eq" {
             // A new EQ changes no fader, and it needs the song's folder. The next edit may change the same fader.
-            song = song.apply(&made).ok()?;
+            song = project::apply(&song, &made).ok()?;
         }
         out.extend(made);
     }
@@ -761,7 +762,7 @@ pub fn of_lines(project: &Project, made: &[String], mix: &Row) -> Vec<Edit> {
             }
         }
         out.push(one);
-        if let Ok(next) = song.apply(own) {
+        if let Ok(next) = project::apply(&song, own) {
             song = next;
         }
     }
@@ -845,7 +846,7 @@ pub fn plain(edit: &Edit) -> String {
                 _ => "copied",
             };
             let goal = if matches!(what, "move" | "copy") {
-                format!(" to bar {}", py::said(edit, "goal"))
+                format!(" to bar {}", edit.get("goal").map(py::text_of).unwrap_or_default())
             } else {
                 String::new()
             };
@@ -895,7 +896,11 @@ pub fn sentence(edit: &Edit) -> String {
         ("fade_out", _) => format!("Fade {the} out{place}"),
         ("mute" | "unmute", _) => format!("{} {the}{place}", py::capitalized(what)),
         ("cut", _) => format!("Cut the clips of {the}{place}"),
-        ("move" | "copy", _) => format!("{} {the}{place} to bar {}", py::capitalized(what), py::said(edit, "goal")),
+        ("move" | "copy", _) => format!(
+            "{} {the}{place} to bar {}",
+            py::capitalized(what),
+            edit.get("goal").map(py::text_of).unwrap_or_default()
+        ),
         ("tempo", _) if edit.contains_key("to") => format!("Set the tempo to {} BPM", to()),
         _ => {
             let own = py::said(edit, "text");

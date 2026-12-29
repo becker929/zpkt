@@ -764,9 +764,8 @@ version = "0.1.0"
 dependencies = [
  "fancy-regex",
  "libc",
- "serde",
  "serde_json",
- "sha2",
- "toml",
+ "zpkt-base",
  "zpkt-dsp",
+ "zpkt-project",
 ]

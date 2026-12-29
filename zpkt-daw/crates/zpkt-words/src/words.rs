@@ -523,7 +523,7 @@ pub fn read(project: &Project, asked: &str) -> Result<Said, No> {
     let (text, places, goal) = places(&text, bars)?;
 
     let tracks: Vec<&str> = project.tracks().iter().filter(|t| kind(t) != "main").map(named).collect();
-    let sends: HashSet<&str> = project.returns().map(named).collect();
+    let sends: HashSet<&str> = project.returns().into_iter().map(named).collect();
     let (mut held, mut rest, mut at) = (Vec::<String>::new(), String::new(), 0);
     let names: Vec<String> = once(tracks.iter().map(|name| (*name).to_owned()));
     for found in find(&text, &names) {
