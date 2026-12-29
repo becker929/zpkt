@@ -584,15 +584,20 @@ It downloads nothing and trains nothing. It needs two GGUF files that are on the
 
 An edit is heard in under a second, so the agent is most of the wait. This times agents that are asked by API: the
 seconds from a message to the right edit, and where they go. The messages are about invented songs of 12 to 400 tracks.
-Some ask for one edit, some for eight. Some are loose, some are sums, some are questions. Ten are vague goals.
+Some ask for one edit, some for eight. Some are loose, some are sums, some are questions. Ten are vague goals, and
+sixteen go on from the message before, like "a bit less".
 
 - **The loop.** The model gets short rules, the song and the message. It has one tool, which takes all edits in one call.
   Each edit is made as soon as it has arrived. The model is only asked again when an edit could not be made.
 - **Other ways, for comparison.** Edits written as plain lines, a model that has to ask for the song, and nothing cached.
+- **A rule in place of names.** An edit may say "every clap that plays in the drop". The program then finds the tracks.
+  A quick model makes mistakes when it has to go through a long song itself.
 - **A pair.** A quick agent answers, and may hand a vague message to a smarter one.
 - **Right or wrong** is checked on the song by code. Edits that sound the same count as the same. A vague message has no
   one right answer. The program checks that its edits are possible, not too big, and go in a direction that makes sense.
   A person judges the rest on `/daw/sheet`.
+- **Hosts.** One model can run at ten companies. `--size hosts` gives each the same messages. Some are too busy, and one
+  broke the names of fields. So the program mends such a name, counts it, and goes to the next host when one is busy.
 - **It costs money.** `plan` shows what a run would cost and asks nobody. `run` needs a limit for itself and one for all
   runs together. It sends nothing that could go over either.
 - **What leaves the machine** is invented: the songs, the messages and the rules. It reads no song and no log of yours.
