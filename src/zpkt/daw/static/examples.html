@@ -78,7 +78,7 @@
 </div></div>
 <script>
 const $ = id => document.getElementById(id);
-const S = { ex: null, list: [], from: "words", missing: [], skip: [], busy: false, any: false, at: null, read: "", told: [], more: false };
+const S = { ex: null, list: [], from: "words", missing: [], skip: [], busy: false, any: false, at: null, read: "", told: [], more: false, aside: false };
 const BY = { agent: "What the agent did", model: "What the model said", words: "What the words ask for, as zpkt reads them", yours: "Your answer" };
 const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const keep = (id, text) => { try { text ? localStorage.setItem("words " + id, text) : localStorage.removeItem("words " + id); } catch (e) { /* private browsing */ } };
@@ -114,7 +114,8 @@ function draw() {
   $("by").textContent = !S.list.length ? (S.missing.length ? "zpkt can't tell the edits from these words" : "No edits yet") : (S.missing.length ? "Only a part of it: " : "") + (S.missing.length ? BY[S.from][0].toLowerCase() + BY[S.from].slice(1) : BY[S.from]);
   $("edits").replaceChildren(...S.list.map((row, n) => make("div", { className: "edit" },
     make("button", { type: "button", className: "what", ariaLabel: "Change: " + row.plain, onclick: () => form(n) }, row.plain,
-      ...(row.edit.do === "other" ? [make("small", { textContent: "kept in your words: zpkt can't read this yet" })] : [])),
+      ...(row.edit.do === "other" ? [make("small", { textContent: "kept in your words: zpkt can't read this yet" })] : []),
+      ...(row.by === "agent" ? [make("small", { textContent: "what the agent did" })] : [])),
     make("button", { type: "button", className: "gone", textContent: "×", ariaLabel: "Remove: " + row.plain, onclick: () => { S.list.splice(n, 1); mine(); } }))));
   $("missing").replaceChildren(...S.missing.map(m => make("div", { className: "open", textContent: `No edit yet for “${m.text}”: ${m.why}` })));
   ready();
@@ -215,9 +216,12 @@ function message(text, marks) {
   $("words").className = out.length ? "" : "plain";
   $("words").replaceChildren(...out, text.slice(at));
 }
+const other = far => make("button", { type: "button", textContent: S.aside ? "Back to the others" : `Go through the ${far.aside} set aside`,
+  onclick: () => { S.aside = !S.aside; S.skip = []; run(async () => show(await next())); } });
+const next = () => ask(`/next.json?skip=${S.skip.join(",")}${S.aside ? "&aside=1" : ""}`);
 function show(got) {
   const ex = got.example, far = got.far;
-  $("left").textContent = got.waiting ? got.waiting + " to go" : "";
+  $("left").textContent = got.waiting ? got.waiting + (S.aside ? " set aside" : " to go") : "";
   $("one").hidden = $("do").hidden = !ex; $("none").hidden = !!ex;
   S.any = !!(far.approved + far.no_edit); S.ex = ex;
   const n = far.train, tests = far.test_yours + far.test_agents;
@@ -230,10 +234,11 @@ function show(got) {
     line(`${tests} kept for the test: ${far.test_yours} in your words, ${far.test_agents} in an agent's.`),
     line(`${far.no_edit} that ask for no edit.`),
     ...(far.trouble ? [line("The model wasn't asked: " + far.trouble + ".")] : []),
-    ...(far.left_out ? [line(`${far.left_out} left out: they name no track.`)] : []),
+    ...(far.left_out ? [line(`${far.left_out} left out: they name no track, or are talk.`)] : []),
+    ...(far.aside ? [line(`${far.aside} set aside: they ask for a new part, other notes or an effect, and zpkt daw has no edit for these yet.`), other(far)] : []),
     ...Object.entries(far.in_a_row).map(([kind, k]) => line(`The model's ${kind} edits: ${k} right in a row, of ${far.bar}.`)));
   if (!ex) {
-    $("none").replaceChildren(make("b", { textContent: S.any ? "All done for now" : "No examples yet" }), S.any ? "New ones come when agents edit in shadow mode." : "They come from shadow mode, and from scripts/compile_transcripts.py.");
+    $("none").replaceChildren(make("b", { textContent: S.any ? "All done for now" : "No examples yet" }), S.any ? "New ones come when agents edit in shadow mode." : "They come from shadow mode, and from scripts/compile_transcripts.py.", ...(far.aside || S.aside ? [make("br"), other(far)] : []));
     return;
   }
   message(ex.asked, ex.marks);
@@ -242,9 +247,10 @@ function show(got) {
   $("meta").textContent = [ex.whose === "yours" ? "Your words" : "An agent's words", ex.song, day, ex.test ? "for the test only" : "", ...ex.others.map(o => `sent with “${o}”`)].filter(Boolean).join(" · ");
   const plain = rows => rows.map(r => r.plain).join(", "), now = plain(ex.edits), rows = [];
   for (const [name, edits, from] of [["Agent", ex.agent, "agent"], ["Model", ex.model, "model"]]) {
-    if (!edits.length) continue;
-    const row = make("div", {}, make("b", { textContent: name }), make("span", { textContent: plain(edits) }));
-    if (from !== ex.from && plain(edits) !== now) row.append(make("button", { type: "button", textContent: "Use", ariaLabel: "Use what the " + from + " did", onclick: () => use(edits, from) }));
+    const more = from === "agent" && ex.agent_left.length ? "It also changed: " + ex.agent_left.join(", ") + "." : "";
+    if (!edits.length && !more) continue;
+    const row = make("div", {}, make("b", { textContent: name }), make("span", { textContent: [plain(edits), more].filter(Boolean).join(". ") }));
+    if (edits.length && from !== ex.from && plain(edits) !== now) row.append(make("button", { type: "button", textContent: "Use", ariaLabel: "Use what the " + from + " did", onclick: () => use(edits, from) }));
     rows.push(row);
   }
   if (ex.model_said) rows.push(make("div", {}, make("b", { textContent: "Model" }), make("span", { textContent: (ex.model.length ? "For the rest: " : "No edit: ") + ex.model_said })));
@@ -257,18 +263,18 @@ function show(got) {
 }
 const answer = what => run(async () => {
   const id = S.ex.id;
-  const got = await ask("/answer", { id, answer: what, edits: S.list.map(r => r.edit), written: [...S.told.filter(t => t !== typed()), typed()].join("\n"), skip: S.skip });
+  const got = await ask("/answer", { id, answer: what, edits: S.list.map(r => r.edit), aside: S.aside, written: [...S.told.filter(t => t !== typed()), typed()].join("\n"), skip: S.skip });
   keep(id, ""); show(got);
 });
 
 $("approve").onclick = () => unread() ? readWords() : answer("approved");
 $("read").onclick = readWords;
 $("reject").onclick = () => answer("no edit");
-$("later").onclick = () => { S.skip.push(S.ex.id); run(async () => show(await ask("/next.json?skip=" + S.skip.join(",")))); };
-$("undo").onclick = () => run(async () => { S.skip = []; show(await ask("/undo", {})); });
+$("later").onclick = () => { S.skip.push(S.ex.id); run(async () => show(await next())); };
+$("undo").onclick = () => run(async () => { S.skip = []; S.aside = false; show(await ask("/undo", {})); });
 $("add").onclick = () => form(null);
 $("text").oninput = () => { keep(S.ex.id, typed()); ready(); };
 document.querySelectorAll("[data-ask]").forEach(b => { b.onclick = () => use([{ edit: b.dataset.ask ? { do: "ask", for: b.dataset.ask } : { do: "cannot" }, plain: b.textContent }], "yours"); });
-run(async () => show(await ask("/next.json")));
+run(async () => show(await next()));
 </script>
 </html>

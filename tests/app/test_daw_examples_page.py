@@ -44,6 +44,8 @@ def app(rig: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         for n, (asked, did, model) in enumerate(calls)
     ]  # fmt: skip
     file.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    typed = {"t": "2026-12-02T10:00:00-0800", "session": "s", "asked": "add a new riser with the clap", "sound": True}
+    (runs.home() / "transcripts.jsonl").write_text(json.dumps(typed) + "\n")
     return rig
 
 
@@ -133,5 +135,9 @@ def test_an_answer_in_own_words_on_a_phone(app: Any, browser: Any, viewport: Any
     pg.get_by_text("All done for now").wait_for()
     pg.get_by_role("button", name="Undo").click()
     pg.get_by_text("make the pad 2 dB softer").wait_for()
+    pg.get_by_role("button", name="Not an edit").click()
+    pg.get_by_text("All done for now").wait_for()
+    pg.locator("#none").get_by_role("button", name="Go through the 1 set aside").click()
+    pg.get_by_text("add a new riser with the clap").first.wait_for()
     pg.get_by_role("button", name="Not an edit").click()
     pg.get_by_text("All done for now").wait_for()
