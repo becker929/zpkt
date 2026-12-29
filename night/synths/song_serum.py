@@ -42,6 +42,8 @@ def notes(what: str) -> list[list[float]]:
     from zpkt.daw import speed
 
     beats = SECONDS * TEMPO / 60
+    if what == "none":  # after "mixed": its tails, and then what the effects cost by themselves
+        return []
     if what == "held":
         return [[48.0, 0.0, beats, 100.0]]
     if what == "chord":
@@ -58,7 +60,9 @@ def one() -> None:
         from zpkt.daw.vst3 import Vst3
 
         knobs = Knobs(Vst3(SERUM, rate=RATE, block=512))
-        print("\n" + json.dumps({"ids": {n: knobs.ids[n] for n in WANTED if n in knobs.ids}}), flush=True)
+        aims = {n: knobs.aim(n, v) for n, v in (task.get("aims") or {}).items() if n in knobs.ids}
+        names = [*WANTED, *(task.get("names") or [])]
+        print("\n" + json.dumps({"ids": {n: knobs.ids[n] for n in names if n in knobs.ids}, "aims": aims}), flush=True)
         return
     device, state = task["device"], base64.b64decode(task["state"])
     kind: Any = host.HostedVst2 if device["kind"] == "vst2" else host.HostedVst3

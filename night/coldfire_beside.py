@@ -9,7 +9,6 @@ made-up test sounds through both, and prints how far apart they are. All files s
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import sys
 import time
@@ -206,18 +205,6 @@ WIRED: dict[int, dict[str, list[str]]] = {
 }  # fmt: skip
 
 
-def told_hz(k: int) -> dict[int, float]:
-    """The frequencies that the plug-in tells for its settings."""
-    bench = cf.Bench(k)
-    data = (FOLDER / f"song-{bench.t['song']}" / "blobs" / bench.t["device"]["state"]).read_bytes()
-    found = {}
-    for number, _name, _value, said in cf.parameters(bench.fx.fx, data)[:183]:
-        if hz := re.match(r"\s*([\d.]+)\s*(k?)Hz", said, re.IGNORECASE):
-            found[number] = float(hz[1]) * (1000 if hz[2] else 1)
-    bench.close()
-    return found
-
-
 def written(k: int, way: str, rows: dict[int, float], hz: dict[int, float]) -> str:
     """Our settings for one of the songs' settings."""
     level = lambda n: 48 * rows[n] - 24  # noqa: E731
@@ -273,8 +260,9 @@ def chain(play: str, one: int, two: int) -> None:
     first = np.load(FOLDER / f"{one}.out.npy").astype(np.float64)
     print(f"#{one} into #{two}: what the second gets is what the first gives: {apart(first, between)}")
     ways = [min(WIRED[k], key=list(WIRED[k]).index) for k in (one, two)]
-    made, fast = ours(play, one, written(one, ways[0], fits.parameters(one), told_hz(one)), x, 3)
-    made, faster = ours(play, two, written(two, ways[1], fits.parameters(two), told_hz(two)), made, 3)
+    made, fast = ours(play, one, written(one, ways[0], fits.parameters(one), fits.told_hz(one)), x, 3)
+    # Something else stands between the two. So the second gets what it got, and what ours differed by on top.
+    made, faster = ours(play, two, written(two, ways[1], fits.parameters(two), fits.told_hz(two)), between + made - first, 3)
     print(f"#{one} into #{two}: ours, {apart(real, made)}; {1 / (1 / fast + 1 / faster):.0f} times real time for both")
     # Bar by bar: where is it furthest off?
     size = 2 * RATE
@@ -290,7 +278,7 @@ def main() -> None:
         return chain(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))
     play = sys.argv[1]
     for k in [int(v) for v in sys.argv[2:]]:
-        rows, hz = fits.parameters(k), told_hz(k)
+        rows, hz = fits.parameters(k), fits.told_hz(k)
         print(f"#{k} told: split {hz.get(6)}, low pass {hz.get(cf.LP)} {hz.get(cf.LP + cf.B)} Hz")
         for part in {p for parts in WIRED[k].values() for p in parts if p != "dry"}:
             name, _lines, off = stage(part)

@@ -1,8 +1,8 @@
 #!/bin/bash
-# at most 40 minutes
+# at most 60 minutes
 # zpkt daw as one Rust program, on HW003 with the installed plug-ins: first the same edits timed with Python and with
 # Rust, then random edits by Rust, each held against Python's render. It needs about 5 GB of memory and 8 GB of disk
-# free, and asks for both itself. It works on copies of the project, with data folders of its own, all in /tmp, and
+# free, and asks for both itself (it waits up to 20 minutes for the memory). It works on copies of the project, with data folders of its own, all in /tmp, and
 # deletes them. It plays no sound, opens no Live, and names no track.
 set -u
 MAIN="$(dirname "$(cd "$(git rev-parse --git-common-dir)" && pwd)")"
@@ -13,6 +13,7 @@ ended() {
   rm -rf "$WORK"
 }
 rust() { home="$1"; shift; ZPKT_DATA_DIR="$home" ZPKT_DAW_RUST=on "$WORK/target/release/zpkt" daw "$@"; }
+load() { echo "load $(uptime | sed "s/.*averages*: *//"), $(ls "$MAIN/.metal_bridge/running" 2>/dev/null | wc -l | tr -d " ") trainings"; }
 trap ended EXIT
 trap 'exit 1' TERM INT
 rm -rf "$WORK" && mkdir -p "$WORK/code" "$WORK/stretcher"
@@ -39,8 +40,12 @@ from pathlib import Path
 from zpkt.daw import memory, runs
 
 song, work = runs.find(sys.argv[1]), Path(sys.argv[2])
+import time
+until = time.time() + 1200
+while memory.unused() < 5 * 2**30 and time.time() < until:
+    time.sleep(20)  # something else, such as a training, may be near its end
 print(f"memory: {memory.unused() / 2**30:.1f} GB free of {memory.total() / 2**30:.0f}")
-if memory.unused() < 5 * 2**30:
+if memory.unused() < 3.5 * 2**30:
     sys.exit("too little: something else needs it now")
 for who in ("python", "rust", "monkey"):
     skip = shutil.ignore_patterns("renders", "refs", "patch", "lab", "runs", "cache")
@@ -52,7 +57,7 @@ for who in ("python", "rust", "monkey"):
             shutil.copy(runs.home() / name, home / name)
 PY
 for who in python rust; do
-  echo "######## the same edits, by $who, $(date +%T)"
+  echo "######## the same edits, by $who, $(date +%T), $(load)"
   if [ $who = rust ]; then export ZPKT_DAW_RUST=on ZPKT_PROGRAM="$WORK/target/release/zpkt"; fi
   ZPKT_DATA_DIR="$WORK/data-$who" "$PY" scripts/time_edits.py "$WORK/$who" "$TRACK" --late "$LATE" --kept --check -- --substitutes > "$WORK/$who.txt" 2>&1
   echo "ended with $?"
@@ -62,7 +67,7 @@ for who in python rust; do
 done
 unset ZPKT_DAW_RUST ZPKT_PROGRAM
 for seed in 1 2; do
-  echo "######## random edits, seed $seed, $(date +%T)"
+  echo "######## random edits, seed $seed, $(date +%T), $(load)"
   ZPKT_DATA_DIR="$WORK/data-monkey" TMPDIR="$WORK" "$PY" scripts/daw_monkey.py --kept --project "$WORK/monkey" --songs 1 \
     --edits 60 --seed $seed --seconds "${SECONDS_EACH:-540}" --program "$WORK/target/release/zpkt" 2>&1 | tail -30 | cut -c1-260
 done
