@@ -1303,6 +1303,10 @@ class KeptPlugin(host.Hosted):
             raise host.HostError(f"{self.name} failed in its process:\n{what}")
         return what
 
+    def is_open(self) -> bool:
+        """Is `wait` over at once?"""
+        return self._open or self._pipe.poll() or not self.lives()
+
     def wait(self) -> None:
         """Until the plug-in is open and warm."""
         if not self._open:
@@ -1431,6 +1435,7 @@ class KeptPlugin(host.Hosted):
 
     def stop(self) -> None:
         """End its process, whatever it is doing: who waits for it gets a `host.HostError`."""
+        self.broken = True
         self._process.terminate()
 
     def close(self) -> None:
