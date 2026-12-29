@@ -1261,7 +1261,7 @@ pub fn kept_open(ran: &[Value], rate: u32) -> String {
             let mut said = format!(
                 "{} {:.0} s of song in {:.2} s",
                 text(row, "name"),
-                (number(did, "to") - number(did, "from")) / f64::from(rate),
+                (number(did, "to") - number(did, "from") - number(did, "rested")) / f64::from(rate),
                 number(did, "seconds")
             );
             if number(did, "stretches") > 1.0 {
