@@ -196,6 +196,7 @@ def _counted(m: re.Match[str]) -> str:
 
 def plainly(text: str) -> str:
     """The message with its numbers in digits."""
+    text = re.sub(r"\s*\n\s*(?:[-*\u2022]\s+)?|\s[-\u2013\u2014]\s+(?!\d)", "; ", text.strip())  # the lines of a list
     text = " ".join(text.replace("\u2212", "-").replace("\u2019", "'").split())
     text = SPELLED.sub(_counted, text)
     for rule, digit in LOOSE:
@@ -248,6 +249,10 @@ DOWN = re.compile(
 UP = re.compile(rf"\b(?:(?:{words.UP}|loud|crank|gain|add|more|extra|another|give)(?:s|ed|ing)?)\b", re.I)
 TO = re.compile(r"\b(?:to|at|around|sit\w*|is|be|land\w*|=)\b|=", re.I)
 SIDE = re.compile(r"\b(?:(?P<left>left|l)|(?P<right>right|r)|(?P<center>cent(?:er|re)\w*|middle|mono))\b", re.I)
+OTHER_SIDE = re.compile(
+    r"\b(?:other|opposite) (?:side|way|direction|one)\b|\bopposite\b|\bmirror|\bflip|\bswap|\bsame (?:distance|amount|number)\b|\bbalance"
+    r"|\b(?:left|right)\b[^\w]*(?:no|nah|sorry|wait|i mean|actually|hang on)\b", re.I,
+)  # fmt: skip
 HARD = re.compile(r"\b(?:hard|full\w*|all the way|completely|extreme\w*|max\w*|as far as)\b", re.I)
 
 
@@ -309,6 +314,12 @@ class Message:
                 continue
             else:
                 fits = [n for n in names if _family(word) & pieces[n]]
+                if not fits and len(_root(word)) > 2:  # "glock", "ukes"
+                    fits = [
+                        n
+                        for n in names
+                        if any(len(p) > len(_root(word)) + 2 and p.startswith(_root(word)) for p in pieces[n])
+                    ]
                 if not fits and _root(word) in SOUNDS:
                     fits = [n for n in names if any(_short_for(p, _root(word)) for p in pieces[n])]
                 if not fits and len(word) > 4:
@@ -322,7 +333,7 @@ class Message:
         joined = list[tuple[int, int, list[str]]]()
         for hit in sorted(out):  # "lead vocal" is the one that is both
             both = [n for n in joined[-1][2] if n in hit[2]] if joined else []
-            if both and not self.text[joined[-1][1] : hit[0]].strip(" -_"):
+            if both and re.fullmatch(r"(?:'s)?[ \-_]*", self.text[joined[-1][1] : hit[0]]):
                 joined[-1] = (joined[-1][0], hit[1], both)
             else:
                 joined.append(hit)
@@ -469,9 +480,12 @@ class Message:
             and re.search(r"\b(?:other|opposite) (?:side|way|direction)\b|\bopposite\b|\bmirror", self.text, re.I)
         ):
             raise Unclear(f"the message doesn't say {side}")
+        if side != "center" and OTHER_SIDE.search(self.text):
+            return  # "the choir on the opposite side", "40 right, no, left"
         near = set[str | None]()
         fits = [n for n in self.numbers if n.unit in UNIT_OF["pan"] and n.value == size and not n.gone]
-        for n in [n for n in fits if track in n.about] or fits:
+        once = sum(track in names for _a, _b, names in self.hits) < 2  # "10 left in the intro, 10 right in the drop"
+        for n in fits if once else [n for n in fits if track in n.about] or fits:
             behind = CLAUSE.split(self.text[n.end :], maxsplit=1)[0]
             front = CLAUSE.split(self.text[: n.begin])[-1]
             hit = next(SIDE.finditer(behind), None) or next(reversed(list(SIDE.finditer(front))), None)
@@ -482,31 +496,85 @@ class Message:
     # -- places
 
     def _sections(self) -> list[tuple[int, int]]:
-        """The sections that the message names. Of two drops it has to say which."""
-        out, bases = list[tuple[int, int]](), dict[str, list[str]]()
+        """The sections that the message names, also in short: "ch2" and "the second chorus" for "CH2". Of two drops it has
+        to say which, else none of them is meant."""
+        out, groups = list[tuple[int, int]](), dict[tuple[str, ...], list[str]]()
         for name in self.song.sections:
-            bases.setdefault(_base(name), []).append(name)
-        for base, names in bases.items():
-            for m in re.finditer(rf"\b{re.escape(base)}(?:down|up|s|es)?\b", self.text, re.I):
-                front = self.text[: m.start()].lower().split()[-2:]
-                after = re.match(r"\s*(\d+)\b(?!\s*(?:db|%|hz|k|bars?))", self.text[m.end() :], re.I)
-                if base in VERBS and not (
-                    after
-                    or re.match(r"\s+(?:time|section|part)\b", self.text[m.end() :], re.I)
-                    or {w.strip(",.") for w in front[-1:]} & BEFORE_A_SECTION
-                    or set(front) & set(ORDINAL)
-                ):
-                    continue
-                exact = [n for n in names if n.lower() in (m[0].lower(), base)]
-                nth = next((ORDINAL[w] for w in reversed(front) if w in ORDINAL), int(after[1]) if after else None)
-                full = [n for n in names if len(n) > len(base) and n.lower() in self.text.lower()]
-                if nth is not None and not full:
-                    exact = [names[nth - 1 if nth > 0 else nth]] if -len(names) <= nth <= len(names) and nth else exact
-                every = {"both", "all", "each", "every"} & set(front) or m[0].lower() == f"{base}s"
-                picked = names if every or len(names) == 1 else full or exact
+            groups.setdefault(_base(name), []).append(name)
+        said = [(m.start(), m.end(), _called(m[0])) for m in re.finditer(r"[^\W\d_]+|\d+", self.text)]
+        told, i = [w for _a, _b, w in said], 0
+        while i < len(said):
+            long, names = self._section_at(told, i, groups)
+            if names and self._is_a_place(said, i, long):
+                begin, end = said[i][0], said[i + long - 1][1]
+                after = re.match(r"\s*(\d+|ii|iii|iv)\b(?!\s*(?:db|%|hz|k|bars?|bpm|percent))", self.text[end:], re.I)
+                front = [w for w in told[max(0, i - 2) : i]]
+                nth = next(
+                    (ORDINAL[w] for w in reversed(front) if w in ORDINAL),
+                    int(ROMAN.get(after[1].lower(), after[1])) if after else None,
+                )
+                exact = (
+                    [n for n in names if n.lower() in (self.text[begin:end].lower(), told[i])]
+                    if len(names) > 1
+                    else names
+                )
+                if nth is not None:
+                    numbered = [n for n in names if _nth(n) == nth]
+                    exact = numbered or (
+                        [names[nth - 1 if nth > 0 else nth]] if nth and -len(names) <= nth <= len(names) else exact
+                    )
+                word = self.text[begin:end].lower()
+                every = {"both", "all", "each", "every"} & set(front) or (
+                    nth is None and re.search(r"[^s]s$", word) and told[i] != word
+                )
+                all_of = re.search(
+                    rf"\b(?:both|every|each|all (?:of (?:them|those)|two|three|four|{len(names)}))\b", self.text, re.I
+                )
+                picked = names if every or (all_of and nth is None and not exact) else exact
                 out += [self.song.sections[n] for n in picked]
-                self.spots += [m.span()] if picked else []
+                named = any(
+                    a <= begin < b for a, b, _found in self.hits
+                )  # "the solo guitar", where a section is a solo
+                self.spots += [(begin, end)] if picked and not named else []
+            i += max(long, 1)
         return list(dict.fromkeys(out))
+
+    @staticmethod
+    def _section_at(told: list[str], i: int, groups: dict[tuple[str, ...], list[str]]) -> tuple[int, list[str]]:
+        """How many words from here on name a section, and the sections that fit."""
+        whole = [g for g in groups if g and _alike(told[i : i + len(g)], g)]
+        if whole:
+            best = max(whole, key=len)
+            return len(best), groups[best]
+        part = [
+            n
+            for g, names in groups.items()
+            if len(g) > 1 and told[i] not in FILLS and len(told[i]) > 2 and told[i] in g
+            for n in names
+        ]
+        return (1, part) if part else (1, [])
+
+    def _is_a_place(self, said: list[tuple[int, int, str]], i: int, long: int) -> bool:
+        """ "Drop the hats" is no drop, and "a bit" no section A."""
+        begin, end, word = said[i][0], said[i + long - 1][1], said[i][2]
+        before = {said[i - 1][2]} if i else set[str]()
+        raw = self.text[begin:end]
+        after = re.match(r"\s*(?:\d+\b(?!\s*(?:db|%|hz|k|bars?))|(?:time|section|part|bit)\b)", self.text[end:], re.I)
+        if len(word) == 1 or word in ("in", "out", "end", "rest", "turn", "close", "count"):
+            if re.match(rf"\s*(?:section|part{'|bit' if len(word) > 1 else ''})\b", self.text[end:], re.I):
+                return True
+            if len(word) > 1 and raw[0].isupper() and self.text[end : end + 1] == ":":
+                return True
+            return bool(
+                (before & BEFORE_A_SECTION and (len(word) > 1 or raw.isupper()))
+                or before & {"part", "section"}
+                or (raw.isupper() and word != "a")
+            )
+        if word in VERBS and long == 1:
+            shouted = raw.isupper() and not self.text.isupper()
+            return bool(after or shouted or before & BEFORE_A_SECTION or {w for _a, _b, w in said[max(0, i - 2) : i]} & set(ORDINAL)
+                        or re.match(r"\s*(?:[:!,]|\.\.)", self.text[end:]))  # fmt: skip
+        return True
 
     def _edges(self, counted: bool = True) -> set[int]:
         """Every bar at which a place of this message can begin (a place ends where the next one could begin)."""
@@ -522,6 +590,11 @@ class Message:
             edges |= {1, self.song.bars + 1}
         if not counted:
             return edges
+        counts = self._counts()
+        return edges | {edge + k * way for edge in edges for k in counts for way in (-1, 1)}
+
+    def _counts(self) -> set[int]:
+        """How many bars the message speaks of: "the last 4 bars", "half of the drop", "from its ninth bar on"."""
         count = r"(?:first|last|final|next|opening|previous|other|another)\s*$"
         counts = {
             int(n.value)
@@ -540,12 +613,22 @@ class Message:
                 counts |= {
                     k * (b - a + 1) // share for a, b in [*self.sections, (1, self.song.bars)] for k in range(1, share)
                 }
-        return edges | {edge + k * way for edge in edges for k in counts for way in (-1, 1)}
+        for m in re.finditer(
+            rf"\b({'|'.join(NTH_BAR)})(?:\s+(?:and|to|through)\s+(?:{'|'.join(NTH_BAR)}))?\s+bars?\b", self.text, re.I
+        ):
+            for word in re.findall(r"[a-z]+", m[0].lower()):
+                counts |= {NTH_BAR[word], NTH_BAR[word] - 1} if word in NTH_BAR else set()
+        return counts
 
-    def bars(self, first: int, last: int) -> None:
+    def bars(self, first: int, last: int, beside: Sequence[tuple[int, int]] = ()) -> None:
+        """`beside`: places of the same answer that this one can lean on: "in the new spot", "for the next 4 bars"."""
         if not 1 <= first <= last <= self.song.bars:
             raise Unclear(f"bars {first} to {last} are no stretch of this song: it has {self.song.bars} bars")
-        if (first, last) != (1, self.song.bars) and not {first, last + 1} <= self._edges():
+        if (first, last) == (1, self.song.bars) or (first, last) in beside or {first, last + 1} <= self._edges():
+            return
+        edges = {edge for a, b in beside for edge in (a, b + 1)}
+        near = edges | {edge + n * way for edge in edges for n in self._counts() for way in (-1, 1)}
+        if not (edges and FURTHER.search(self.text) and {first, last + 1} <= self._edges() | near):
             raise Unclear(f"the message doesn't say bars {first} to {last}")
 
     def goal(self, bar: int) -> None:
@@ -583,7 +666,7 @@ class Message:
 
 
 WHOLE_SONG = re.compile(
-    r"\b(?:everywhere|overall|throughout|(?:whole|entire) (?:song|track|thing|way|tune)|all the way through|not just|in general)\b",
+    r"\b(?:everywhere|overall|throughout|(?:whole|entire) (?:song|track|thing|way|tune)|across the (?:song|track)|all the way through|not just|in general)\b",
     re.I,
 )
 VERBS = {"drop", "build", "break", "end", "bridge", "hook", "fade", "peak", "main"}
@@ -592,11 +675,62 @@ BEFORE_A_SECTION = {"the", "this", "that", "each", "every", "both", "in", "into"
 ORDINAL = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "last": -1, "final": -1}
 
 
-def _base(section: str) -> str:
-    """ "Second drop", "Drop 2" and "Drop" are all a drop; "Breakdown" is a break."""
-    kept = [w for w in re.findall(r"[a-z]+", section.lower()) if w not in ORDINAL and len(w) > 1]
-    word = " ".join(kept) or section.lower()
-    return re.sub(r"(?<=\w{4})(?:[ -]?down|[ -]?up)$", "", word)
+SECTION_WORDS = [  # what a part of a song is called, and how it is shortened
+    {"chorus", "ch", "cho", "chor", "refrain", "ref"}, {"verse", "v", "vs", "vrs", "ver"}, {"pre", "prechorus", "pc"},
+    {"bridge", "br", "brdg"}, {"break", "breakdown", "brk", "brkdwn", "bkdn", "brkdown"}, {"drop", "drp"}, {"build", "buildup", "bld"},
+    {"hook", "hk"}, {"intro", "opening", "beginning"}, {"outro", "ending"}, {"middle", "mid"}, {"solo", "sol"}, {"interlude", "inter"},
+]  # fmt: skip
+NTH_BAR = {w: n for n, w in enumerate(["second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh",
+                                       "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth"], 2)}  # fmt: skip
+FURTHER = re.compile(
+    r"\b(?:next|then|after|following|new|cop(?:y|ies|ied)|it|its|them|those|there|that|rest|paste\w*|spot|until|ahead)\b",
+    re.I,
+)
+FILLS = {"in", "out", "big", "real", "again", "cold", "lol", "last", "first", "the", "dj", "loop", "one", "zone"}
+ROMAN = {"ii": "2", "iii": "3", "iv": "4"}
+
+
+def _called(word: str) -> str:
+    """One word of a section's name, or one that may stand for it, in one spelling."""
+    word = word.lower()
+    for some in (word, word[:-2] if word.endswith("es") else word, word[:-1] if word.endswith("s") else word):
+        for family in SECTION_WORDS:
+            if some in family:
+                return min(
+                    family,
+                    key=lambda w: (
+                        w not in ("chorus", "verse", "pre", "break", "build", "intro", "outro", "middle"),
+                        -len(w),
+                    ),
+                )
+    return word
+
+
+def _base(section: str) -> tuple[str, ...]:
+    """ "Second drop", "Drop 2" and "Drop" are all a drop; "CH1" is a chorus and "Breakdown" a break."""
+    said = [w for w in re.findall(r"[^\W\d_]+", section.lower()) if w not in ORDINAL and w not in ROMAN]
+    if said in (["in"], ["out"]):
+        return ({"in": "intro", "out": "outro"}[said[0]],)
+    kept = [_called(w) for w in said] or [section.lower()]
+    known = [w for w in kept if any(w in family for family in SECTION_WORDS)]
+    if known and all(w in FILLS or w in known for w in kept):  # "DROP 2 real"
+        kept = known
+    return tuple(kept[:1] if kept[0] == "pre" and kept[1:] == ["chorus"] else kept)
+
+
+def _nth(section: str) -> int | None:
+    """The number in a section's name."""
+    found = re.search(r"\d+", section)
+    said = [w for w in re.findall(r"[a-z0-9]+", section.lower()) if w in ORDINAL or w in ROMAN]
+    return int(found[0]) if found and not said else (ORDINAL.get(said[0]) or int(ROMAN[said[0]])) if said else None
+
+
+def _alike(told: list[str], name: tuple[str, ...]) -> bool:
+    """The same words, or one letter off in a long one."""
+    return len(told) == len(name) and all(
+        a == b or (len(b) > 4 and len(a) > 3 and a[0] == b[0] and _near(a, b) >= 0.8)
+        for a, b in zip(told, name, strict=True)
+    )
 
 
 def _short_for(piece: str, word: str) -> bool:
@@ -653,7 +787,7 @@ def _shaped(edit: Any, song: Song) -> Edit:
     return out
 
 
-def held(message: Message, edit: Edit, together: set[str]) -> Edit:
+def held(message: Message, edit: Edit, together: set[str], beside: Sequence[tuple[int, int]] = ()) -> Edit:
     """The edit, complete (with its units), if the message backs it up. Else `Unclear`, with what it doesn't say."""
     do, track, out = edit["do"], str(edit.get("track", "")), dict(edit)
     if do == "tempo":
@@ -671,7 +805,7 @@ def held(message: Message, edit: Edit, together: set[str]) -> Edit:
         if said and all(len(h[2]) > 1 for h in said):
             raise Unclear(f"which one: {', '.join(said[0][2])}?")
     if "bars" in edit:
-        message.bars(*edit["bars"])
+        message.bars(edit["bars"][0], edit["bars"][1], beside)
     if "goal" in edit:
         message.goal(int(edit["goal"]))
     if do in ("level", "send", "knob"):
@@ -811,6 +945,7 @@ def checked(song: Song, asked: str, answer: str) -> Reading:
             together.setdefault(json.dumps({k: v for k, v in one.items() if k != "track"}, sort_keys=True), set()).add(
                 one["track"]
             )
+    beside = _firm(message, given)
     for one in given:
         try:
             edit = _shaped(one, song)
@@ -818,10 +953,10 @@ def checked(song: Song, asked: str, answer: str) -> Reading:
                 open_.append(_question(message, edit))
                 continue
             same = json.dumps({k: v for k, v in one.items() if k != "track"}, sort_keys=True)
-            made.append(Made(held(message, edit, together.get(same, set()))))
+            made.append(Made(held(message, edit, together.get(same, set()), beside)))
         except ProjectError as why:
             made.append(Made(one if isinstance(one, dict) else {"do": str(one)}, why=str(why)))
-    _by_place(message, made)
+    _by_place(message, made, [str(one["part"]) for one in given if isinstance(one, dict) and "part" in one])
     targets = [_target(one.edit) for one in made]
     for one, target in zip(made, targets, strict=True):
         if not one.why and targets.count(target) > 1:
@@ -829,11 +964,33 @@ def checked(song: Song, asked: str, answer: str) -> Reading:
     return Reading(made, open_)
 
 
-def _by_place(message: Message, made: list[Made]) -> None:
-    """Where the message names a place and an edit has none, the edit would change the whole song."""
+def _firm(message: Message, given: Sequence[Any]) -> list[tuple[int, int]]:
+    """The places of an answer that the message says by itself, and where a copy or a move goes."""
+    out = list[tuple[int, int]]()
+    for one in given:
+        with contextlib.suppress(ProjectError, TypeError, KeyError):
+            edit = _shaped(one, message.song)
+            if "bars" not in edit:
+                continue
+            first, last = edit["bars"]
+            message.bars(first, last)
+            out.append((first, last))
+            if "goal" in edit:
+                message.goal(int(edit["goal"]))
+                out.append((edit["goal"], edit["goal"] + last - first))
+    return out
+
+
+def _by_place(message: Message, made: list[Made], open_parts: Sequence[str] = ()) -> None:
+    """Where the message names a place and an edit has none, the edit would change the whole song. Not where the place
+    is said of a part that stays open: "add a tuba in the chorus, and the kick up 1"."""
+    for part in open_parts:
+        at = message.text.lower().find(plainly(part).lower())
+        if at >= 0:
+            message.spots = [(a, b) for a, b in message.spots if not at <= a < at + len(plainly(part))]
     can = [one for one in made if not one.why and "bars?" in EDITS[one.edit["do"]].split() and "bars" not in one.edit]
     some = any("bars" in one.edit for one in made)
-    everywhere = message.spots and (not some or message.opens_with_a_place())
+    everywhere = message.spots and (not (some or WHOLE_SONG.search(message.text)) or message.opens_with_a_place())
     for one in can:
         if everywhere or message.said_in_a_place(one.edit):
             one.why = "the message names a place, and this edit would change the whole song"
