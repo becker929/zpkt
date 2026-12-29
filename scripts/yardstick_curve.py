@@ -33,7 +33,7 @@ from typing import Any
 import numpy as np
 
 os.environ["ZPKT_EDIT_MODEL_SHADOW"] = "false"  # the edits here are nobody's (zpkt.daw.shadow)
-LOADS = (0.0, 0.25, 0.5, 0.75, 1.0, 1.5)  # so many processes for each core of the computer
+LOADS = (0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5)  # so many processes for each core of the computer
 DEGREES = (1, 2, 3)
 PAUSE_S = 0.6  # after an edit: the keeper has written its files by then, and the proof has not begun (keep.PAUSE_S)
 BY: dict[str, Callable[[Any, Any], Any]] = {  # what may stand for the load: how many times longer the yardstick takes
@@ -79,15 +79,24 @@ def _basis(load: np.ndarray, most: float, degree: int) -> np.ndarray:
 
 
 def _least(rows: np.ndarray, times: np.ndarray) -> np.ndarray:
-    """The factors, none below 0, with which the columns come closest to the times, each miss counted as a share."""
-    a, b = rows / times[:, None], np.ones(len(times))
-    best, found = np.inf, np.zeros(rows.shape[1])
-    for many in range(1, rows.shape[1] + 1):
-        for some in itertools.combinations(range(rows.shape[1]), many):
+    """The factors, none below 0, with which the columns come closest to the times. Each miss is a share, and counts as
+    it is and not squared: one edit that took much longer for a reason of its own does not bend the curve."""
+    a, weight = rows / times[:, None], np.ones(len(times))
+    found = np.zeros(rows.shape[1])
+    for _ in range(12):
+        found = _squares(a * weight[:, None], weight)
+        weight = np.maximum(np.abs(a @ found - 1), 0.01) ** -0.5
+    return found
+
+
+def _squares(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    best, found = np.inf, np.zeros(a.shape[1])
+    for many in range(1, a.shape[1] + 1):
+        for some in itertools.combinations(range(a.shape[1]), many):
             got = np.linalg.lstsq(a[:, some], b, rcond=None)[0]
             left = float(np.sum((a[:, some] @ got - b) ** 2))
             if (got >= 0).all() and left < best - 1e-12:
-                best, found = left, np.zeros(rows.shape[1])
+                best, found = left, np.zeros(a.shape[1])
                 found[list(some)] = got
     return found
 
