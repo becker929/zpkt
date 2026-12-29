@@ -30,6 +30,8 @@ NAMES = (  # what a knob is called, and hardly anything else in a song
 KNOB = re.compile(rf"\b(?:{NAMES})\b|\bmix\b(?= (?:to|at|up|down)\b)", re.I)
 ON = re.compile(r"^\W*(?:and |a |an |now |even |still |just |make (?:it|that) )*(?:bit |little |lot |touch |much |way |too )*"
                 r"(?:more|less|again|further|higher|lower|up|down|back|half|twice|too much|not enough)\b", re.I)  # fmt: skip
+SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent|db|k?hz|m?s\b)", re.I)
+LOOSE = frozenset(["a", "at", "by", "in", "more", "less", "of", "off", "on", "out", "the", "to", "up"])
 GENERIC = frozenset(  # words in the names of plug-ins that people use for other things
     [
         "audio",
@@ -117,6 +119,8 @@ class Knobs(Kind):
         self._before = [edit["track"] for edit in last if edit.get("do") == "knob"]
         if self._before and ON.match(message):
             return True
+        if not any(track.get("plugs") for track in song["tracks"]):
+            return False
         known = {name for track in song["tracks"] for name in track.get("plugs", [])}
         names = {track["name"].lower() for track in song["tracks"]}
         if any(_named(message, name) and name.lower() not in names for name in known):
@@ -142,7 +146,11 @@ some bars only.
         for track in tracks:
             out += [row for row in in_rust.knobs(project.dir, track, message) if row.get("knobs")]
         named = [row for row in out if _named(message, row["key"]) or _named(message, row["device"].split("/")[-1])]
-        out = named or out
+        said = {word.lower() for word in re.findall(r"\w+", message)}
+        with_it = [r for r in out if any(said & set(re.findall(r"\w+", k["name"].lower())) - LOOSE for k in r["knobs"])]
+        out = (
+            named or with_it or out
+        )  # a plug-in without the knob that the message names is none of the model's business
         return out[:MOST_PLUGS], len(out[MOST_PLUGS:])
 
     def edits(self, raw: Edit, project: Project, song: Row) -> list[Edit]:
@@ -171,6 +179,15 @@ some bars only.
     def plain(self, edit: Edit) -> str:
         was = f" (it was {edit['from']})" if edit.get("from") else ""
         return f"{edit['knob']} of {edit['device']} on {edit['track']} at {edit['to']}{was}"
+
+    def doubt(self, message: str, raw: Edit, edit: Edit, project: Project) -> str:
+        """A plug-in that is switched off, or a value that the message has otherwise."""
+        its = [d for d in project.track(edit["track"])["devices"] if d["name"] == edit["device"]]
+        if its and not any(d["on"] for d in its):
+            return f"{edit['device']} is switched off, so nobody hears it"
+        said = {float(n) for n in SIZE.findall(message)}
+        wrote = {float(n) for n in re.findall(r"\d+(?:\.\d+)?", str(raw.get("to", raw.get("by"))))}
+        return f"you didn't say {raw.get('to', raw.get('by'))}" if said and wrote and not said & wrote else ""
 
     def told(self, edit: Edit) -> Edit:
         return {key: value for key, value in edit.items() if key != "line"}

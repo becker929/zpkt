@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import Any, ClassVar
 
+from zpkt.ableton_live import config
 from zpkt.daw import openrouter
 from zpkt.daw.model import Project, ProjectError
 
@@ -161,5 +162,9 @@ def plain(edit: Edit) -> str | None:
 
 
 def told(edit: Edit) -> Edit:
+    """The edit as it stands in the conversation. Of a kind that isn't to be told any more, only that there was one."""
     kind = of(edit)
-    return kind.told(edit) if kind else edit
+    if kind is None:
+        return edit
+    may = not kind.leaves or kind.name in config.rig().daw_chat_tells
+    return kind.told(edit) if may else {key: edit[key] for key in ("do", "track") if key in edit}
