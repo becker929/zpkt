@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import threading
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -242,6 +243,31 @@ def test_nothing_is_left_when_it_is_closed(built: Path, tmp_path: Path) -> None:
     fx.close()
     assert not [p for p in Path("/proc").glob("[0-9]*/maps") if str(mine) in _read(p)]
     assert not [name for name in names if (Path("/dev/shm") / name.lstrip("/")).exists()]
+
+
+def test_who_stops_a_plug_in_that_plays_does_not_wait_for_ever(built: Path, tmp_path: Path) -> None:
+    fx = kept.KeptPlugin(toy.device(built, tmp_path, feedback=0.5, delay=3000), tmp_path, RATE, cores=2)
+    sound, said = np.tile(song(), 12), list[Exception]()
+
+    def plays() -> None:
+        try:
+            fx.run(sound, frames=sound.shape[1], tempo=TEMPO, start_beat=0.0)
+        except host.HostError as exc:
+            said.append(exc)
+
+    fx.wait()
+    playing = threading.Thread(target=plays, daemon=True)
+    playing.start()
+    while not fx._names:
+        time.sleep(0.01)
+    folder = Path(f"/proc/{fx._process.pid}/task/{fx._process.pid}/children")
+    while len(folder.read_text().split()) < 2:  # until it has copies at work
+        time.sleep(0.001)
+    time.sleep(0.05)
+    fx.stop()
+    playing.join(5)
+    assert said and fx.broken
+    fx.close()
 
 
 def _read(path: Path) -> str:
