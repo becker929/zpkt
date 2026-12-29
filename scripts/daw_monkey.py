@@ -198,7 +198,7 @@ class Kept:
         self.folder = home / "rust"
         self.env = {
             **os.environ, "ZPKT_DATA_DIR": str(home / "kept"), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off",
-            "ZPKT_EDIT_MODEL_SHADOW": "false",
+            "ZPKT_EDIT_MODEL_SHADOW": "false", "ZPKT_DAW_KEEP": "on",
         }  # fmt: skip
         self.log = home / "kept" / "daw" / "keep.log"
         self.took = dict[str, list[float]]()
