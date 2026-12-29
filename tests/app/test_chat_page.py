@@ -185,7 +185,8 @@ def test_each_track_alone_has_a_key(app: Any, browser: Any) -> None:
     pg.get_by_role("button", name="Clap").click()
     pg.wait_for_function("Player.on === 'solo3' && Player.playing")
     pg.get_by_role("button", name="Write its name").click()
-    assert box.input_value() == "Clap " and pg.locator(".use").count() == 1  # nothing here goes into the song
+    assert box.input_value() == "Clap "
+    assert pg.locator(".use").all_inner_texts() == ["Write its name", "One after another"]  # none puts it into the song
     assert runs.find(SONG).data == was and wrong == []
 
 
