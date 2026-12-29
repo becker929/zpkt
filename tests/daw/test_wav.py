@@ -1,6 +1,8 @@
 """The finished song as a file: what an edit did not change is not written again (zpkt.daw.wav)."""
 
 import shutil
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -85,6 +87,7 @@ def slow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, l
     monkeypatch.setattr(wav, "_near", set())
     monkeypatch.setattr(wav, "_apart", lambda *_both: True)
     monkeypatch.setattr(wav, "later", left.append)
+    monkeypatch.setattr(wav, "CALM_S", 0.0)
     return folder, near, left
 
 
@@ -123,3 +126,20 @@ def test_without_links_the_file_is_written_where_it_belongs(
     wav.write(folder / "a.wav", np.full((2, RATE), 0.5, np.float32), RATE, "Main", near)
     assert not (folder / "a.wav").is_symlink() and np.all(heard(folder / "a.wav") == 0.5)
     assert not left and not list(near.iterdir())
+
+
+def test_the_slow_disk_waits_until_edits_have_stopped(
+    slow: tuple[Path, Path, list[Callable[[], object]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, near, left = slow
+    monkeypatch.setattr(wav, "CALM_S", 0.4)
+    wav.write(folder / "a.wav", np.full((2, RATE), 0.5, np.float32), RATE, "Main", near)
+    began, copies = time.monotonic(), threading.Thread(target=left[0])
+    copies.start()
+    time.sleep(0.2)
+    wav.quiet.clear()  # another edit
+    time.sleep(0.4)
+    assert (folder / "a.wav").is_symlink()
+    wav.quiet.set()
+    copies.join()
+    assert time.monotonic() - began > 1.0 and not (folder / "a.wav").is_symlink()
