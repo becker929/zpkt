@@ -308,7 +308,7 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     asked = list[Any]()
     pg.on("request", lambda r: asked.append(r.post_data_json["here"]) if r.url.endswith("/say") else None)
     pg.goto(app.url + PAGE)
-    play = pg.get_by_role("button", name="Play")
+    play = pg.get_by_role("button", name="Play", exact=True)
     pg.locator(".play:enabled").wait_for()  # the song as it is
     play.click()
     pg.wait_for_function("Player.playing")
@@ -510,24 +510,26 @@ def test_the_page_notices_that_the_phone_paused_the_sound(app: Any, browser: Any
     pg.add_init_script(HELD)
     pg.goto(app.url + PAGE)
     pg.locator(".play:enabled").wait_for()
-    pg.get_by_role("button", name="Play").click()
+    pg.get_by_role("button", name="Play", exact=True).click()
     pg.wait_for_function("Player.position() > 1 && Player.position() < 9")
     pg.evaluate("made[0].suspend()")
-    pg.get_by_role("button", name="Play").wait_for()  # and not "Stop", with nothing to hear
+    pg.get_by_role("button", name="Play", exact=True).wait_for()  # and not "Stop", with nothing to hear
     was = pg.evaluate("Player.position()")
     pg.evaluate("made[0].resume()")  # the call is over: the music goes on from there by itself
     pg.get_by_role("button", name="Stop").wait_for()
     assert -0.1 < pg.evaluate("Player.position()") - was < 2
 
     pg.evaluate("made[0].suspend()")
-    pg.get_by_role("button", name="Play").click()  # or with one tap, on a new connection
+    pg.get_by_role("button", name="Play", exact=True).click()  # or with one tap, on a new connection
     pg.wait_for_function(f"made.length === 2 && Player.playing && Player.position() > {was + 0.5}")
     pg.wait_for_function("made[0].state === 'closed'")
 
     pg.evaluate("Object.assign(AudioContext.prototype, {resume() { return this.suspend(); }}); made[1].suspend()")
-    pg.get_by_role("button", name="Play").click()  # the phone gives nothing: the key doesn't go on saying "Stop"
+    pg.get_by_role(
+        "button", name="Play", exact=True
+    ).click()  # the phone gives nothing: the key doesn't go on saying "Stop"
     pg.get_by_role("button", name="Stop").wait_for()
-    pg.get_by_role("button", name="Play").wait_for()
+    pg.get_by_role("button", name="Play", exact=True).wait_for()
 
 
 def test_a_tap_on_play_makes_a_new_connection_to_the_speaker(app: Any, browser: Any) -> None:
@@ -540,12 +542,12 @@ def test_a_tap_on_play_makes_a_new_connection_to_the_speaker(app: Any, browser: 
     pg.locator(".play:enabled").wait_for()
     assert pg.evaluate("made.length") == 0  # none before a tap: a phone keeps such a one shut
     assert pg.get_by_role("button", name="No sound?").is_hidden()
-    pg.get_by_role("button", name="Play").click()
+    pg.get_by_role("button", name="Play", exact=True).click()
     pg.wait_for_function("Player.position() > 1 && Player.position() < 9")
     pg.get_by_role("button", name="Stop").click()
     was = pg.evaluate("Player.position()")
     pg.evaluate("(now => { Date.now = () => now() + 60000; })(Date.now)")  # a minute later
-    pg.get_by_role("button", name="Play").click()
+    pg.get_by_role("button", name="Play", exact=True).click()
     pg.wait_for_function(f"made.length === 2 && made[1].state === 'running' && Player.position() > {was + 0.2}")
     assert pg.evaluate("Player.position()") - was < 5  # from the same place
 
