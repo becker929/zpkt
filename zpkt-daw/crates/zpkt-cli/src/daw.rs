@@ -7,12 +7,13 @@ use serde_json::json;
 use zpkt_base::project::{list, text};
 use zpkt_base::rig::Rig;
 use zpkt_base::{Project, Value};
+use zpkt_chat::home::{self, OnDemand, Shared};
 use zpkt_project::args::{self, Args};
 use zpkt_project::commands::{self, Failed};
 use zpkt_project::{edits, renders, runs, versions};
 use zpkt_render::command::{self, Talk};
 use zpkt_render::keeper;
-use zpkt_words::shadow;
+use zpkt_words::{No, shadow, web};
 
 use crate::python;
 
@@ -93,22 +94,36 @@ fn told(done: Result<i32, Failed>) -> i32 {
     })
 }
 
-/// The pages for a person's answers, at this port, until ctrl-C. What has no page here goes on to zpkt's app, where its
-/// port is named: `zpkt pages 8985 8986`.
+/// The pages of zpkt daw at this port, until ctrl-C: the chat, the listening rounds, the pages for a person's answers, and the
+/// homepage. The other pages are those of zpkt's app, which is Python. Where a port is named for it (`zpkt pages 8985 8988`), it
+/// is started there when a person opens one of them, and not before (`zpkt_chat::home`).
 pub fn pages(words: &[OsString]) -> i32 {
     let ports: Option<Vec<u16>> = words.iter().map(|word| word.to_str()?.parse().ok()).collect();
     let Some([port, app @ ..]) = ports.as_deref().filter(|ports| (1..=2).contains(&ports.len())) else {
-        eprintln!("usage: zpkt pages PORT [PORT_OF_THE_APP]");
+        eprintln!("usage: zpkt pages PORT [PORT_FOR_THE_APP]");
         return 2;
     };
-    let app = app.first().map(|app| std::net::SocketAddr::from(([127, 0, 0, 1], *app)));
-    match zpkt_words::commands::serve(*port, app, Vec::new()) {
-        Ok(()) => 0,
-        Err(why) => {
-            eprintln!("{why}");
-            1
-        }
-    }
+    served(*port, app.first().copied()).unwrap_or_else(|why| {
+        eprintln!("{why}");
+        1
+    })
+}
+
+fn served(port: u16, app: Option<u16>) -> Result<i32, No> {
+    let (rig, bin) = (Rig::now()?, python::beside());
+    let door = web::open(port)?;
+    let app = app.map(|port| {
+        let words = ["-P", "-m", "zpkt.cli", "app", "--with-parent", "--port"].map(str::to_owned);
+        let words = words.into_iter().chain([port.to_string()]).collect();
+        let python = bin.as_ref().map(|bin| bin.join("python")).filter(|_| python::there());
+        OnDemand::new(port, python.map(|python| (python, words)))
+    });
+    home::end_together(app.clone())?;
+    println!("zpkt's pages: http://127.0.0.1:{}/", door.local_addr()?.port());
+    let mounts = zpkt_words::commands::mounts(zpkt_chat::page::mounts(&rig));
+    let app = app.map(|app| Box::new(Shared(app)) as Box<dyn web::App>);
+    web::Server::new(mounts, Some(home::mount(&rig, bin)), app).serve(&door)?;
+    Ok(0)
 }
 
 /// Two renders, one after the other: what they share is made once, because it is in the cache.

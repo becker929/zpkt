@@ -4,7 +4,7 @@
 //! writes only from its own pages. Each page it sends carries a cookie with a secret, and a write that only the person may
 //! make has to bring that back (`Request::person`). A token of a program does not count there.
 //!
-//! What has no page here is handed on to zpkt's app, when it runs (`Server::app`): so both are at one address.
+//! What has no page here is handed on to zpkt's app, where there is one (`App`): so both are at one address.
 
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
@@ -42,12 +42,16 @@ pub struct Reply {
     pub code: u16,
     pub body: Vec<u8>,
     pub kind: &'static str,
+    /// How long a browser may keep it.
+    pub cache: &'static str,
+    /// It is for zpkt's app to answer. Where there is none, this is the answer.
+    pub for_the_app: bool,
     more: Vec<(&'static str, String)>,
 }
 
 impl Reply {
     pub fn new(code: u16, body: impl Into<Vec<u8>>, kind: &'static str) -> Reply {
-        Reply { code, body: body.into(), kind, more: vec![] }
+        Reply { code, body: body.into(), kind, cache: "no-store", for_the_app: false, more: vec![] }
     }
 
     pub fn page(body: &'static str) -> Reply {
@@ -65,6 +69,25 @@ impl Reply {
     pub fn not_found() -> Reply {
         Reply::new(404, "not found", "text/plain")
     }
+
+    /// Go to another page of this server.
+    pub fn go_to(path: &str) -> Reply {
+        Reply { more: vec![("Location", path.to_owned())], ..Reply::new(302, "", "text/plain") }
+    }
+}
+
+/// zpkt's app, which has the pages that are not here.
+pub trait App: Send + Sync {
+    /// Where it listens. `visit`: a person opens one of its pages, so it may be started for that. Err: it is not there.
+    fn at(&self, visit: bool) -> Result<SocketAddr, String>;
+    /// A question of somebody's is with it: more than 0 begin, less end.
+    fn busy(&self, _more: isize) {}
+}
+
+impl App for SocketAddr {
+    fn at(&self, _visit: bool) -> Result<SocketAddr, String> {
+        Ok(*self)
+    }
 }
 
 /// The routes under one path.
@@ -73,6 +96,11 @@ pub type Mount = Box<dyn Fn(&Request) -> Result<Reply, No> + Send + Sync>;
 impl Request {
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(own, _)| own.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
+    }
+
+    /// Does a person open a page with it? A page's own questions, and the news that an open page waits for, are none.
+    pub fn visits(&self) -> bool {
+        self.method == "GET" && self.header("Accept").is_some_and(|kinds| kinds.contains("text/html"))
     }
 
     /// Does it only look?
@@ -218,15 +246,17 @@ fn cross_site(origin: &str, host: &str, forwarded_host: Option<&str>, forwarded_
 pub struct Server {
     mounts: Vec<(&'static str, Mount)>,
     hosts: Vec<String>,
-    /// Where zpkt's app listens, for what has no page here.
-    app: Option<SocketAddr>,
+    /// What answers at "/" itself.
+    home: Option<Mount>,
+    /// For what has no page here.
+    app: Option<Box<dyn App>>,
 }
 
 impl Server {
-    pub fn new(mounts: Vec<(&'static str, Mount)>, app: Option<SocketAddr>) -> Server {
+    pub fn new(mounts: Vec<(&'static str, Mount)>, home: Option<Mount>, app: Option<Box<dyn App>>) -> Server {
         let hosts = std::env::var(HOSTS).unwrap_or_default();
         let hosts = hosts.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect();
-        Server { mounts, hosts, app }
+        Server { mounts, hosts, home, app }
     }
 
     /// Answer whoever asks, for good.
@@ -246,6 +276,9 @@ impl Server {
 
     /// The page of a path, and the path behind its prefix. The longest prefix wins.
     fn find(&self, path: &str) -> Option<(&Mount, String)> {
+        if let Some(home) = self.home.as_ref().filter(|_| path == "/") {
+            return Some((home, String::new()));
+        }
         let rest = |prefix: &str| path.strip_prefix(prefix).filter(|rest| rest.is_empty() || rest.starts_with('/'));
         let hit = self.mounts.iter().filter_map(|(prefix, mount)| Some((prefix.len(), mount, rest(prefix)?)));
         hit.max_by_key(|(long, ..)| *long).map(|(_, mount, rest)| (mount, rest.trim_end_matches('/').to_owned()))
@@ -259,36 +292,40 @@ impl Server {
         let Some(asked) = parse(&head) else {
             return send(&mut line, &Reply::error(400, "this is no request"), true);
         };
-        let looks = asked.method != "HEAD";
+        let (looks, visits) = (asked.method != "HEAD", asked.visits() && self.refused(&asked).is_none());
         let Some((mount, rest)) = self.find(&asked.path) else {
-            return match self.app {
-                Some(app) => hand_on(line, app, &head, &begun),
+            return match &self.app {
+                Some(app) => hand_on(line, app.as_ref(), visits, &head, &begun),
                 None => send(&mut line, &Reply::not_found(), looks),
             };
         };
-        let reply = self.reply(asked, mount, rest, &mut line, begun);
-        send(&mut line, &reply, looks);
+        let (reply, body) = self.reply(asked, mount, rest, &mut line, begun);
+        match self.app.as_ref().filter(|_| reply.for_the_app) {
+            Some(app) => hand_on(line, app.as_ref(), visits, &head, &body),
+            None => send(&mut line, &reply, looks),
+        }
     }
 
-    fn reply(&self, mut asked: Request, mount: &Mount, rest: String, line: &mut TcpStream, begun: Vec<u8>) -> Reply {
-        let host = asked.header("Host").unwrap_or("").to_owned();
-        if !host_allowed(&host, &self.hosts) {
-            let why = "this server answers for its own names only: localhost, its tailnet name, and the names in";
-            return Reply::error(403, &format!("{why} {HOSTS}"));
-        }
-        let forwarded = asked.header("X-Forwarded-Host").filter(|host| host_allowed(host, &self.hosts));
-        let (origin, proto) = (asked.header("Origin").unwrap_or(""), asked.header("X-Forwarded-Proto"));
-        if !asked.looks() && cross_site(origin, &host, forwarded, proto) {
-            return Reply::error(403, "this server takes writes from its own pages only");
+    /// The answer, and the body that came with the question.
+    fn reply(
+        &self,
+        mut asked: Request,
+        mount: &Mount,
+        rest: String,
+        line: &mut TcpStream,
+        begun: Vec<u8>,
+    ) -> (Reply, Vec<u8>) {
+        if let Some(no) = self.refused(&asked) {
+            return (no, vec![]);
         }
         asked.body = match read_body(&asked, line, begun) {
             Ok(body) => body,
-            Err(reply) => return reply,
+            Err(reply) => return (reply, vec![]),
         };
         asked.rest = rest;
         asked.secret = match page_secret() {
             Ok(secret) => secret,
-            Err(why) => return Reply::error(503, &why.to_string()),
+            Err(why) => return (Reply::error(503, &why.to_string()), vec![]),
         };
         // One page that fails must not end the others.
         let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| mount(&asked)));
@@ -302,7 +339,20 @@ impl Server {
             let cookie = format!("{COOKIE}={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000", asked.secret);
             reply.more.push(("Set-Cookie", cookie));
         }
-        reply
+        (reply, asked.body)
+    }
+
+    /// Why this one gets no answer from any page.
+    fn refused(&self, asked: &Request) -> Option<Reply> {
+        let host = asked.header("Host").unwrap_or("");
+        if !host_allowed(host, &self.hosts) {
+            let why = "this server answers for its own names only: localhost, its tailnet name, and the names in";
+            return Some(Reply::error(403, &format!("{why} {HOSTS}")));
+        }
+        let forwarded = asked.header("X-Forwarded-Host").filter(|host| host_allowed(host, &self.hosts));
+        let (origin, proto) = (asked.header("Origin").unwrap_or(""), asked.header("X-Forwarded-Proto"));
+        let foreign = !asked.looks() && cross_site(origin, host, forwarded, proto);
+        foreign.then(|| Reply::error(403, "this server takes writes from its own pages only"))
     }
 }
 
@@ -388,6 +438,7 @@ fn read_body(asked: &Request, line: &mut TcpStream, begun: Vec<u8>) -> Result<Ve
 fn send(line: &mut TcpStream, reply: &Reply, with_body: bool) {
     let said = match reply.code {
         200 => "OK",
+        302 => "Found",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
@@ -401,10 +452,11 @@ fn send(line: &mut TcpStream, reply: &Reply, with_body: bool) {
         _ => "Error",
     };
     let mut head = format!(
-        "HTTP/1.1 {} {said}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n",
+        "HTTP/1.1 {} {said}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nConnection: close\r\n",
         reply.code,
         reply.kind,
-        reply.body.len()
+        reply.body.len(),
+        reply.cache
     );
     for (name, value) in &reply.more {
         head += &format!("{name}: {value}\r\n");
@@ -422,10 +474,21 @@ fn send(line: &mut TcpStream, reply: &Reply, with_body: bool) {
 }
 
 /// Let zpkt's app answer: all that is said goes on as it is, but one line is for one question.
-fn hand_on(mut line: TcpStream, app: SocketAddr, head: &[u8], begun: &[u8]) {
-    let Ok(mut there) = TcpStream::connect_timeout(&app, Duration::from_secs(2)) else {
-        let why = "zpkt's app is not running, and this page is the app's";
-        return send(&mut line, &Reply::error(502, why), true);
+fn hand_on(line: TcpStream, app: &dyn App, visit: bool, head: &[u8], begun: &[u8]) {
+    app.busy(1);
+    handed_on(line, app, visit, head, begun);
+    app.busy(-1);
+}
+
+fn handed_on(mut line: TcpStream, app: &dyn App, visit: bool, head: &[u8], begun: &[u8]) {
+    let there = app.at(visit).and_then(|at| {
+        let there = TcpStream::connect_timeout(&at, Duration::from_secs(2));
+        there.map_err(|_| "zpkt's app is not running, and this page is the app's".to_owned())
+    });
+    let mut there = match there {
+        Ok(there) => there,
+        Err(why) if visit => return send(&mut line, &Reply::new(502, why, "text/plain; charset=utf-8"), true),
+        Err(why) => return send(&mut line, &Reply::error(502, &why), true),
     };
     let head = String::from_utf8_lossy(head);
     let kept = head.trim_end().split("\r\n").filter(|one| {
