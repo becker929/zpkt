@@ -1,0 +1,28 @@
+[package]
+name = "zpkt-render"
+description = "A song made from its project: the jobs, the cache, and what of the sound is plain arithmetic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc = "0.2"
+plist = { version = "1", default-features = false }
+realfft = "3"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+zpkt-base = { path = "../zpkt-base" }
+zpkt-dsp = { path = "../zpkt-dsp" }
+zpkt-host = { path = "../zpkt-host" }
+zpkt-project = { path = "../zpkt-project" }
+zpkt-rubberband = { path = "../zpkt-rubberband", optional = true }
+zpkt-soxr = { path = "../zpkt-soxr" }
+
+[features]
+default = ["rubber-band"]
+# Stretched clips. Rubber Band is under the GPL, so a program built with it is too.
+rubber-band = ["dep:zpkt-rubberband"]
+
+[lints]
+workspace = true
