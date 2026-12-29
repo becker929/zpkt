@@ -7,11 +7,12 @@ setup: remote-script  ## install the core's environment (every extra) and the Li
 	uv sync -q --all-extras
 	@echo "Now restart Live and pick AbletonLiveMCP as a Control Surface (docs/getting-started.md)."
 
-# A copy with a new name first: a Mac ends a program whose file was written over in place.
-rust:  ## the quick `zpkt` command (zpkt-daw/, needs cargo) in the place of the Python one; `uv sync` may put that back
+DSP := libzpkt_dsp.$(if $(filter Darwin,$(shell uname)),dylib,so)
+# Each copy gets a new name first: a Mac ends a program whose file was written over in place.
+rust:  ## the parts in Rust (zpkt-daw/, needs cargo): the quick `zpkt` command, and the sound code (zpkt.daw.dsp)
 	cargo build -q --release --locked --manifest-path zpkt-daw/Cargo.toml
-	cp zpkt-daw/target/release/zpkt .venv/bin/zpkt.new
-	mv -f .venv/bin/zpkt.new .venv/bin/zpkt
+	cp zpkt-daw/target/release/$(DSP) .venv/lib/$(DSP).new && mv -f .venv/lib/$(DSP).new .venv/lib/$(DSP)
+	cp zpkt-daw/target/release/zpkt .venv/bin/zpkt.new && mv -f .venv/bin/zpkt.new .venv/bin/zpkt
 
 remote-script:
 	src/zpkt/ableton_live/remote_scripts/install.sh

@@ -1438,6 +1438,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `lacks` | what a song still lacks for a render without Live, and which of its sound Live made earlier |
 | `workers` | a render's worker processes: each opens its chain's plug-ins before the chain's input is there |
 | `ranges` | after an edit, a plug-in chain runs only the changed stretch, with a run-in and a tail, proved against its old sound |
+| `dsp` | the way to the sound code in Rust (`zpkt-daw/crates/zpkt-dsp`): the same samples as `native` and `drumrack` |
 | `keep`, `kept` | the process that keeps plug-ins open between renders; one plug-in that renders only what changed |
 | `speed`, `fpu` | how fast plug-ins render; rounding the smallest numbers to zero while they do |
 | `native` | Live's EQ Eight and Utility, and a Saturator that is all dry, as measured |
