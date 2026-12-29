@@ -502,6 +502,60 @@ def shapes(which: list[tuple[int, int]]) -> None:
         bench.close()
 
 
+THIRDS = 20.0 * 2.0 ** (np.arange(0, 31) / 3)
+
+
+def click(bench: Bench, size: float = 0.25) -> tuple[np.ndarray, int]:
+    """Two seconds of what comes out for one sample of this size, for each unit of it, and where the largest is."""
+    x = np.zeros(2 * RATE)
+    x[0] = size
+    y = bench.raw(x)[0] / size
+    return y, int(np.abs(y).argmax())
+
+
+def at_freqs(y: np.ndarray, late: float, freqs: np.ndarray = THIRDS) -> np.ndarray:
+    return np.asarray(np.exp(-2j * np.pi * freqs[:, None] * (np.arange(len(y)) - late)[None, :] / RATE) @ y)
+
+
+def said(gains: np.ndarray) -> str:
+    return f"{row(db(gains), 3)}; turned {row(np.degrees(np.angle(gains)), 1)}"
+
+
+def straight() -> None:
+    """All that does not distort: the filters around its faster rate, the color, the mix, the split and the filter after."""
+    none = {**PLAIN, SLOT: 0.0, SLOT + B: 0.0}
+    for k in (3, 2):
+        bench = Bench(k, none)
+        y, late = click(bench)
+        print(f"#{k} with nothing in use, a click: the largest is {late} late; from 60 before it, in 1e-6:")
+        print(" ".join(str(round(v * 1e6)) for v in y[late - 60 : late + 61]))
+        print("plain:", said(at_freqs(y, late)))
+        for turned in ({COLOR: 0.0}, {COLOR: 1.0}, {COLOR: 0.256}, {COLOR: 1.0, MIX: 0.0}, {MIX: 0.0}, {MIX: 0.5}):
+            if k == 2 and MIX not in turned:
+                continue
+            bench.turn({**none, **turned})
+            print(f"{turned}: {said(at_freqs(click(bench)[0], late))}")
+        bench.turn({**none, IN: 0.75, MIX: 0.0})
+        print(f"in at 12 dB, mix 0: {row(db(at_freqs(click(bench)[0], late))[15:16], 3)}", end="; ")
+        bench.turn({**none, OUT: 0.75, MIX: 0.0})
+        print(f"out at 12 dB, mix 0: {row(db(at_freqs(click(bench)[0], late))[15:16], 3)}")
+        bench.close()
+    for k in (3, 0, 2, 7, 9, 10, 12):
+        # Both stages in use and distorting nothing: each one's level says which way the sound goes.
+        plain = {**PLAIN, SLOT: 1.0, SLOT + B: 1.0, USED: 0.0, USED + B: 0.0, WET: 1.0, WET + B: 1.0, POST: 0.0, POST + B: 0.0}
+        bench = Bench(k, plain)
+        for one, two in ((0.5, 0.5), (0.0, 0.5), (0.5, 0.0)):
+            bench.turn({LEVEL: one, LEVEL + B: two})
+            y, late = click(bench)
+            print(f"#{k} levels {one} {two}, late {late}: {said(at_freqs(y, late))}")
+        if k in (2, 7, 10):
+            stage = B if k != 10 else 0
+            bench.turn({LEVEL: 0.5, LEVEL + B: 0.5, POST + stage: 1.0})
+            y, late = click(bench)
+            print(f"#{k} with the filter after: {said(at_freqs(y, late))}")
+        bench.close()
+
+
 def facts() -> None:
     """The routing and the like of each, what its own rounding does, and how the clip at the end bends."""
     import re
@@ -537,5 +591,5 @@ def facts() -> None:
 
 if __name__ == "__main__":
     FOLDER.mkdir(mode=0o700, parents=True, exist_ok=True)
-    {"capture": lambda: capture(sys.argv[2:]), "settings": settings, "hidden": hidden, "parts": parts, "facts": facts,
+    {"capture": lambda: capture(sys.argv[2:]), "settings": settings, "hidden": hidden, "parts": parts, "facts": facts, "straight": straight,
      "shapes": lambda: shapes([(int(w[:-1]), B * (w[-1] == "B")) for w in sys.argv[2:]]), "probe": probe}[sys.argv[1]]()
