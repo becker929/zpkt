@@ -214,6 +214,8 @@ pub struct Shared {
     halted: AtomicBool,
     /// Whole songs that are the one of before with an edit's stretch in it.
     pub joined: Mutex<HashSet<String>>,
+    /// Those of `joined` that the plug-ins which are kept open hold as well.
+    pub taken: Mutex<HashSet<String>>,
     /// Chains made anew that a quick render had made: how far off it was.
     pub proven: Mutex<Vec<Value>>,
 }
@@ -377,6 +379,7 @@ impl Render {
                 crew: Mutex::default(),
                 halted: AtomicBool::new(false),
                 joined: Mutex::default(),
+                taken: Mutex::default(),
                 proven: Mutex::default(),
             }),
             post: HashMap::new(),
@@ -386,6 +389,10 @@ impl Render {
 
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    pub fn project_arc(&self) -> Arc<Project> {
+        self.project.clone()
     }
 
     pub fn store(&self) -> &Arc<Store> {
