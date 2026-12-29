@@ -6,14 +6,15 @@
 
 **All that it sends is invented**: the song, its sounds and names, the messages and the knobs. No project of a person's is read
 or changed. The song is hard on purpose: three tracks with other names play one kick together, and the track called Kick plays
-another one somewhere else.
+another one somewhere else. At the end the bus of that kick is
+muted, and then the person asks for it.
 
 Each message is said through the chat's own code, with what the person hears then. It is marked by the song that comes of it, and
 an answer by the names in it. **A wrong step is put right before the next message**, so each one is marked for itself. A session
 is right when all its steps are.
 
 **A session is a file**, `scripts/data/chat_session.json`: the song, and steps with what is said, what the person hears, what must hold
-after it (`wrong`), and a right answer, which `plan` gives in place of a model. So the plan tries the judge too.
+after it (`wrong`), and a right answer, which `plan` gives in place of a model. So the plan tries the judge too. `edits` are made by hand before a step.
 
 The arms: "now" is what the chat tells today. "here" adds what the person hears. "sounds" adds what every track plays and the
 clips' names. "all" adds the knobs of two plug-ins a track, and "most" of eight. "looks" has "here" and lets the model look up the rest, by lines, and "tools" the same
@@ -53,6 +54,7 @@ ARMS: dict[str, tuple[str, ...]] = {
     "most": ("here", "sounds", "names", "all"),
     "looks": ("here", "looks"), "tools": ("here", "looks"), "strong": ("here", "looks"),
 }  # fmt: skip
+ONCE = ("strong",)  # its session is run once, whatever `--times` says: it costs five times as much
 PRICES = {openrouter.QUICK.model: Price(0.90, 3.65, 0.085), openrouter.CAREFUL.model: Price(2.0, 10.0, 0.10, 2.50)}
 
 
@@ -243,6 +245,9 @@ def session(
     out, last = Marks(arm), 0
     for n, step in enumerate(told["steps"], 1):
         was = Project.load(folder)
+        for line in step.get("edits", []):
+            edits.change(was, line)
+        was.save()
         asked = "right" in step  # a model answers it
         said = f"careful: {step['say']}" if arm == "strong" and asked else step["say"]
         key, bars = step["here"]["key"], step["here"]["bars"]
@@ -337,7 +342,7 @@ def main() -> None:
             list[Marks](),
             None if asked.what == "plan" else Purse(asked.most, asked.most, home / "purse.json"),
         )
-        order = [arm for _ in range(asked.times if purse else 1) for arm in asked.only]
+        order = [arm for n in range(asked.times if purse else 1) for arm in asked.only if n == 0 or arm not in ONCE]
         worst, began = 0.0, time.time()
         try:
             for arm in order:
@@ -354,14 +359,14 @@ def main() -> None:
                     if bad := [f"{row['says']}: {row['wrong']}" for row in marks.rows if row["wrong"]]:
                         print(f"the marks don't take a right answer to: {bad}")
                     one = sum((size * price.read + 700 * price.write) / 1e6 * rounds for size in door.sizes)
-                    worst += one * asked.times
+                    worst += one * (1 if arm in ONCE else asked.times)
                     print(
                         f"{arm:7} {len(door.sizes)} questions, {statistics.median(door.sizes):.0f} tokens in the middle, about ${one:.2f} a session"
                     )
         except Enough as why:
             print(why)
         if purse is None:
-            print(f"{asked.times} sessions of each: about ${worst:.2f}")
+            print(f"{asked.times} sessions of each, and one of {ONCE[0]}: about ${worst:.2f}")
             return
         asked.out.parent.mkdir(parents=True, exist_ok=True)
         asked.out.write_text(json.dumps([dataclasses.asdict(m) for m in done], indent=1, ensure_ascii=False))

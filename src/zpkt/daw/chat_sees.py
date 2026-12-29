@@ -5,7 +5,7 @@ sees no more has to guess. Here is what it needs for that, in parts. **Each part
 stands in `daw_chat_tells`** in `rig.toml`, because it leaves this machine:
 
     here      the bars and the version that the person hears, what plays there, and what the last edit changed there
-    sounds    what each track plays, measured from its sound: "kick on every beat" (`zpkt daw parts`)
+    sounds    what each track plays, measured from its sound: "kick on every beat" (`zpkt daw parts`). Of a muted one too
     names     what the clips and samples of each track are called
     all       the knobs of all plug-ins, and the notes
     looks     the model may ask for any of it, and for a measurement, before it answers
@@ -41,6 +41,7 @@ PITCHES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 ABOUT = """What a person says is about what they hear. "This", "here" and "that bass" mean what plays in the bars of THE PERSON HEARS.
 What a track plays counts more than its name: a track called "Rim" may play the bass. When a name and what is played don't agree, go by what is played, and say so.
 Several tracks that play one thing together are layers of it: edit all of them.
+A track that is not heard now is listed too, with what is muted. "Unmute the kick" means the tracks that play it, and every bus that is muted on their way.
 When something is wanted in bars where it doesn't play, copy the bars where it plays to there, all of its layers.
 When the person says that something is gone or wrong, first see whether it plays there, and whether your last edit did it. If it did, take that back.
 If it didn't, make no edit and say what plays there and what is off."""
@@ -86,7 +87,12 @@ def song(project: Project, state: Row, parts: Sequence[Row], tells: Collection[s
     """What stands behind the song."""
     out = list[str]()
     if "sounds" in tells and parts:
-        out += ["WHAT THE TRACKS PLAY, measured from their sound:", *map(plays, parts)]
+        out += [
+            "WHAT THE TRACKS PLAY, measured from their sound:",
+            *(plays(part) for part in parts if not part.get("muted")),
+        ]
+        off = [plays(part) for part in parts if part.get("muted")]
+        out += ["AND WHAT WOULD PLAY, IF IT WERE ON:", *off] if off else []
     if "names" in tells or "all" in tells:
         out += ["CLIPS AND THEIR SOUNDS:", *(line for t in project.tracks if (line := clips(t)))]
     if "all" in tells:
@@ -104,7 +110,8 @@ def now(hears: Hears | None, state: Row, parts: Sequence[Row], tells: Collection
         return ""
     first, last = hears.bars
     names = chat_ears.at(state, first, last)
-    known = {name: part for part in parts if _in(part, hears.bars) for name in part["tracks"]}
+    there = [part for part in parts if _in(part, hears.bars)]
+    known = {name: part for part in there if not part.get("muted") for name in part["tracks"]}
     told, seen = list[str](), set[str]()
     for name in names:
         if name in seen:
@@ -117,6 +124,8 @@ def now(hears: Hears | None, state: Row, parts: Sequence[Row], tells: Collection
         f"THE PERSON HEARS: bars {first} to {last} of {hears.version}.",
         f"Heard there: {', '.join(told) or 'nothing'}.",
     ]
+    if off := [f"{' + '.join(part['muted'])} ({part['kind']} {part['beat']}{_layers(part)}; {_off(part)})" for part in there if part.get("muted")]:  # fmt: skip
+        out.append(f"Not heard there: {', '.join(off)}.")
     if hears.last:
         did = f"it brought in {chat_ears.listed(hears.came)}" if hears.came else ""
         did += f"{' and ' if did else 'it '}took out {chat_ears.listed(hears.went)}" if hears.went else ""
@@ -182,7 +191,19 @@ def plays(part: Row) -> str:
     """ "Rim + Low 2, layers of one sound: bass in eighths, bars 17 to 24"."""
     spans = ", ".join(f"{a} to {b}" if a < b else f"{a}" for a, b in part["bars"])
     many = ", layers of one sound" if len(part["tracks"]) > 1 else ""
-    return f"{' + '.join(part['tracks'])}{many}: {part['kind']} {part['beat']}, bars {spans}"
+    who = " + ".join(part.get("muted") or [])
+    off = f". {who if who != ' + '.join(part['tracks']) else 'It'} isn't heard: {_off(part)}" if who else ""
+    return f"{' + '.join(part['tracks'])}{many}: {part['kind']} {part['beat']}, bars {spans}{off}"
+
+
+def _off(part: Row) -> str:
+    return f"{chat_ears.listed(part['by'])} {'is' if len(part['by']) == 1 else 'are'} off"
+
+
+def _layers(part: Row) -> str:
+    """With whom a muted layer makes one sound, where the others are heard."""
+    others = [name for name in part["tracks"] if name not in part["muted"]]
+    return f" with {' + '.join(others)}" if others else ""
 
 
 def clips(track: Any, most: int = 6) -> str:

@@ -105,6 +105,49 @@ def test_what_a_track_plays_is_told_from_its_sound(song: Project) -> None:
     assert said.returncode == 1 and "90 are no bars of this song" in said.stderr
 
 
+def test_what_a_muted_track_would_play_is_told_too(song: Project) -> None:
+    """Three layers of one kick behind a muted bus. One of them is muted itself as well, and one in some bars only."""
+    at = np.arange(BAR // 4) / RATE
+    like = {**song.track("Kick"), "clips": [], "group": 40, "out": "group", "volume": 1.0, "sends": [0.0]}
+    song.data["tracks"][4:4] = [
+        *({**like, "id": 41 + n, "name": name} for n, name in enumerate(("Fill 9", "Air 1", "Air 2"))),
+        {**like, "id": 40, "name": "Low", "kind": "group", "group": -1, "out": "main"},
+    ]
+    for name, hz, db in (("Fill 9", 50, -6), ("Air 1", 90, -14), ("Air 2", 100, -16)):
+        plays(song, name, np.tile(10 ** (db / 20) * np.sin(2 * np.pi * hz * at) * np.exp(-25 * at), 8 * 4))
+    whole = (song.dir / "project.json").read_bytes
+
+    def layers() -> list[dict[str, Any]]:
+        argv = [PROGRAM, "daw", "parts", str(song.dir), "--json"]
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+        rows = json.loads(done.stdout.splitlines()[-1])["parts"]
+        return [row for row in rows if "Fill 9" in row["tracks"]]
+
+    names = {"Fill 9", "Air 1", "Air 2"}
+    (on,) = layers()
+    assert (set(on["tracks"]), on["kind"], on["beat"], on["muted"]) == (names, "kick", "on every beat", [])
+    switched(song, Low=False, Air_1=False)
+    was = whole()
+    (off,) = layers()
+    assert (set(off["tracks"]), off["kind"], off["beat"], off["bars"]) == (names, "kick", "on every beat", [[1, 8]])
+    assert set(off["muted"]) == names and set(off["by"]) == {"Low", "Air 1"}
+    assert whole() == was
+    # with one layer off, the others are heard as they are, and the whole kick is told behind them
+    switched(song, Low=True)
+    heard, all_ = layers()
+    assert set(heard["tracks"]) == {"Fill 9", "Air 2"} and heard["muted"] == []
+    assert set(all_["tracks"]) == names and all_["muted"] == all_["by"] == ["Air 1"]
+    # where the switch is drawn, each stretch is told by itself
+    switched(song, Air_1=True)
+    for name in names:
+        song.track(name)["moves"] = {"on": [[0, 1], [16, 0]]}
+    song.save()
+    heard, all_ = layers()
+    assert (heard["bars"], heard["muted"]) == ([[1, 4]], [])
+    assert (all_["bars"], set(all_["muted"]), all_["kind"]) == ([[5, 8]], names, "kick")
+
+
 def test_what_plays_is_told_without_a_track_that_cannot_be_played(tmp_path: Path) -> None:
     song = lacking_song(tmp_path / "song")
     done = subprocess.run(
