@@ -63,9 +63,7 @@ def why_not(song: Song, text: str) -> str:
     message = Message(song, text)
     if "?" in text:
         return "this is a question"
-    bare = message.text  # words inside a track's name don't count
-    for a, b, _found in message.hits:
-        bare = bare[:a] + "#" * (b - a) + bare[b:]
+    bare = chat_checks.without_names(song, text)
     if not song.sections and chat_checks.SECTION.search(bare):
         return "this names a part of the song, and not its bars"
     for why, words in (
