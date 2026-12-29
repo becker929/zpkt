@@ -34,6 +34,10 @@ COMMANDS: dict[str, list[tuple[list[str], int | str]]] = {
     ],
     "set": [(["song", "au.volume=-3dB", "au/Limiter.on=false"], 0)],
     "say": [(["song", "au", "down", "3", "dB"], "no model")],
+    "chat": [
+        (["song", "--show", "au", "down", "3", "dB"], 0),
+        (["song", "au", "down", "3", "dB"], "zpkt daw chat is off"),
+    ],
     "export-set": [(["song", "{tmp}/out.als", "--null"], 0)],
     "check": [(["song", flag], "only with --ableton-live") for flag in ("--song", "--warm", "--plugins")],
     "lab": [(["song", "{tmp}/cases.json"], "only with --ableton-live")],

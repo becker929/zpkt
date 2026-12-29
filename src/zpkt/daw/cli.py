@@ -12,6 +12,8 @@
                                    machine reads it, the edited place is rendered, and nothing is kept (say.py)
                                    in shadow mode `set` and `render --variant` need --prompt "...", the edit in plain
                                    words: that model's own edit is then shown beside the answer (shadow.py)
+    zpkt daw chat PROJECT ["..."]  a message in your own words becomes edits, they are kept, and the changed bars play. A
+                                   model on the network reads it: off until `daw_chat = true` in rig.toml (chat.py)
     zpkt daw export-set PROJECT OUT.als   the project written back into a Live set: a new file, a copy of the set
                                    it came from with the edits in it (--substitutes: the stand-in plug-ins too); it
                                    is read back and held against the project, --null renders both as well
@@ -166,6 +168,17 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--play", action="store_true", help="play the edited place at once, as for render")
     c.add_argument("--model", help="another model file than the rig's edit_model")
     c.add_argument("--device", default="", help="what llama.cpp runs the model on (none: only the processor)")
+    c = project_command("chat", "say what to change in your own words: it is changed, and plays (see chat.py)")
+    c.add_argument("words", nargs="*", help="one message; none: a conversation, until ctrl-D")
+    way = c.add_mutually_exclusive_group()
+    way.add_argument("--undo", action="store_true", help="the song as it was before the last message that changed it")
+    way.add_argument(
+        "--keep", metavar="A", help="make this version of the last message: A, B, C or now, before or after"
+    )
+    way.add_argument("--new", action="store_true", help="forget the messages before this one")
+    way.add_argument("--show", action="store_true", help="print what the message would send away, and send nothing")
+    c.add_argument("--quiet", action="store_true", help="play nothing")
+    c.add_argument("--json", action="store_true", dest="as_json", help="print what came of the message as JSON")
     c = project_command(
         "export-set", "write the project back into a Live set: a new file, a copy of the set it came from"
     )
@@ -347,6 +360,12 @@ def _say(args: argparse.Namespace) -> int:
         asked = ["--prompt", " ".join(args.words)] if shadow.on() else []
         print(f"not kept. To keep it: {shlex.join(['zpkt', 'daw', 'set', args.project, *made, *asked])}")
     return code
+
+
+def _chat(args: argparse.Namespace) -> int:
+    from zpkt.daw import chat_cli
+
+    return chat_cli.run(args, lambda: _current(args.project))
 
 
 def _list() -> int:
@@ -869,6 +888,7 @@ def _run(args: argparse.Namespace, argv: Sequence[str], listening_round: Callabl
             "status": lambda: _status(args),
             "set": lambda: _set(args),
             "say": lambda: _say(args),
+            "chat": lambda: _chat(args),
             "clean": lambda: _clean(args),
             "fast": lambda: _fast(args),
             "lab": lambda: _lab(args),
@@ -881,6 +901,6 @@ def _run(args: argparse.Namespace, argv: Sequence[str], listening_round: Callabl
     except KeyError as exc:
         sys.exit(str(exc.args[0]))
     except RuntimeError as exc:
-        plain = hasattr(exc, "missing") or (args.command == "say" and isinstance(exc, ProjectError))
+        plain = hasattr(exc, "missing") or (args.command in ("say", "chat") and isinstance(exc, ProjectError))
         sys.exit(str(exc) if plain else f"{type(exc).__name__}: {exc}")
     sys.exit(code)
