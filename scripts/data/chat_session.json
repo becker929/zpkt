@@ -1,14 +1,14 @@
 {
  "tempo": 124, "bars": 112,
- "buses": ["Beat", "Floor", "Bright", "Horns", "Tunes"],
+ "buses": ["Beat", "Weight", "Floor", "Bright", "Horns", "Tunes"],
  "tracks": [
   {"name": "Kick", "sound": "kick", "into": "Beat", "db": -6, "bars": [[13, 28]], "on": true, "file": "plain_kick"},
   {"name": "Zap 1", "sound": "fill", "into": "Beat", "db": -9, "bars": [[20, 20], [36, 36], [84, 84]], "on": true, "file": "zap_long"},
   {"name": "Zap 2", "sound": "fill", "into": "Beat", "db": -9, "bars": [[52, 52], [92, 92]], "on": true, "file": "zap_short"},
-  {"name": "Zap 3", "sound": "kick body", "into": "Floor", "db": -6, "bars": [[81, 92]], "on": true, "file": "thud_40"},
+  {"name": "Zap 3", "sound": "kick body", "into": "Weight", "db": -6, "bars": [[81, 92]], "on": true, "file": "thud_40"},
   {"name": "Zap 4", "sound": "fill", "into": "Beat", "db": -10, "bars": [[68, 68], [88, 88]], "on": true, "file": "zap_back"},
-  {"name": "Dust", "sound": "kick air", "into": "Floor", "db": -12, "bars": [[81, 92]], "on": true, "file": "paper_a"},
-  {"name": "Grit", "sound": "kick air", "into": "Floor", "db": -14, "bars": [[81, 92]], "on": true, "file": "paper_b"},
+  {"name": "Dust", "sound": "kick air", "into": "Weight", "db": -12, "bars": [[81, 92]], "on": true, "file": "paper_a"},
+  {"name": "Grit", "sound": "kick air", "into": "Weight", "db": -14, "bars": [[81, 92]], "on": true, "file": "paper_b"},
   {"name": "Pin", "sound": "hat", "into": "Bright", "db": -14, "bars": [[29, 92]], "on": true, "file": "small_lid"},
   {"name": "Hat Wide", "sound": "hat 16", "into": "Bright", "db": -18, "bars": [[45, 92]], "on": false, "file": "hat_wide"},
   {"name": "Snap", "sound": "clap", "into": "Beat", "db": -10, "bars": [[21, 92]], "on": true, "file": "snap_room"},
@@ -49,6 +49,9 @@
   {"say": "where did the pad go?", "here": {"bars": [85, 92], "key": "after"}, "must": {"no_edit": true, "names": ["70"]}, "right": "The pad ends at bar 70."},
   {"say": "the snap 1.5 dB louder from this part on", "here": {"bars": [85, 92], "key": "after"}, "must": {"edit": {"do": "level", "track": "Snap", "by": 1.5, "from": 85, "until": 92}, "only": ["Snap"]}, "right": [{"do": "level", "track": "Snap", "by": 1.5, "bars": [85, 112]}]},
   {"say": "keep that kick going until bar 100, same four bars again", "here": {"bars": [85, 92], "key": "after"}, "must": {"heard": [["Zap 3", 81, 100], ["Dust", 81, 100], ["Grit", 81, 100]], "only": ["Zap 3", "Dust", "Grit"]}, "right": [{"do": "copy", "track": "Zap 3", "bars": [89, 92], "goal": 93}, {"do": "copy", "track": "Dust", "bars": [89, 92], "goal": 93}, {"do": "copy", "track": "Grit", "bars": [89, 92], "goal": 93}, {"do": "copy", "track": "Zap 3", "bars": [89, 92], "goal": 97}, {"do": "copy", "track": "Dust", "bars": [89, 92], "goal": 97}, {"do": "copy", "track": "Grit", "bars": [89, 92], "goal": 97}]},
-  {"say": "leave only what makes the kick", "here": {"bars": [85, 92], "key": "after"}, "must": {"heard": [["Zap 3", 85, 92], ["Dust", 85, 92], ["Grit", 85, 92]], "nothing_but": ["Zap 3", "Dust", "Grit"], "in": [85, 92]}, "right": [{"do": "mute", "tracks": {"but_not": ["Zap 3", "Dust", "Grit"]}}]}
+  {"say": "leave only what makes the kick", "here": {"bars": [85, 92], "key": "after"}, "must": {"heard": [["Zap 3", 85, 92], ["Dust", 85, 92], ["Grit", 85, 92]], "nothing_but": ["Zap 3", "Dust", "Grit"], "in": [85, 92]}, "right": [{"do": "mute", "tracks": {"but_not": ["Zap 3", "Dust", "Grit"]}}]},
+  {"edits": ["Weight.on=false", "Dust.on=false"], "say": "unmute the 4x4 kick", "here": {"bars": [85, 92], "key": "after"}, "must": {"heard": [["Zap 3", 85, 92], ["Dust", 85, 92], ["Grit", 85, 92]], "only": ["Zap 3", "Dust", "Grit"]}, "right": [{"do": "unmute", "track": "Weight"}, {"do": "unmute", "track": "Dust"}]},
+  {"edits": ["Weight.on=false"], "say": "where did the kick go?", "here": {"bars": [85, 92], "key": "after"}, "must": {"no_edit": true, "names": ["Weight"]}, "right": "It is still there, but its bus Weight is muted."},
+  {"say": "bring the 4x4 kick here", "here": {"bars": [33, 40], "key": "after"}, "must": {"heard": [["Zap 3", 33, 40], ["Dust", 33, 40], ["Grit", 33, 40], ["Zap 3", 85, 92], ["Dust", 85, 92], ["Grit", 85, 92]], "only": ["Zap 3", "Dust", "Grit"]}, "right": [{"do": "unmute", "track": "Weight"}, {"do": "copy", "track": "Zap 3", "bars": [85, 92], "goal": 33}, {"do": "copy", "track": "Dust", "bars": [85, 92], "goal": 33}, {"do": "copy", "track": "Grit", "bars": [85, 92], "goal": 33}]}
  ]
 }

@@ -67,6 +67,34 @@ def test_what_the_person_hears_stands_behind_the_message(ask: Ask, song: Project
     assert 'the song without your edit "pad on, kick off", to compare' in last(server)
 
 
+def test_what_is_muted_is_told_apart_from_what_is_heard(song: Project) -> None:
+    off = {"tracks": ["Hats", "Clap"], "into": "Tops", "kind": "kick", "beat": "on every beat", "bars": [[13, 24]]}
+    parts = [PARTS[0], {**off, "muted": ["Hats", "Clap"], "by": ["Tops"]}]
+    song.track("Tops")["on"] = False
+    state = chat_words.state(song)
+    heard, muted = chat_sees.song(song, state, parts, {"sounds"}).split("AND WHAT WOULD PLAY, IF IT WERE ON:")
+    assert "Kick: kick on every beat" in heard and "Hats" not in heard
+    assert muted.strip() == (
+        "Hats + Clap, layers of one sound: kick on every beat, bars 13 to 24. It isn't heard: Tops is off"
+    )
+    told = chat_sees.now(chat_sees.Hears((13, 16)), state, parts, {"here"})
+    assert "Heard there: Kick (kick on every beat), Pad." in told
+    assert told.endswith("Not heard there: Hats + Clap (kick on every beat; Tops is off).")
+    one = [{**parts[1], "muted": ["Clap"], "by": ["Clap"]}]
+    assert "Clap (kick on every beat with Hats; Clap is off)" in chat_sees.now(chat_sees.Hears((13, 16)), state, one, {"here"})  # fmt: skip
+    assert "Clap isn't heard: Clap is off" in chat_sees.song(song, state, one, {"sounds"})
+
+
+def test_what_plays_is_measured_before_the_next_message(ask: Ask, song: Project) -> None:
+    """A mute changes it, so an answer that rests on the older one would be wrong."""
+    one, _server = ask(lambda _b: lines({"do": "mute", "track": "Pad"}))
+    with_eyes(one, "sounds")
+    one.say("pad off")
+    assert one._measures is not None
+    one._measures.join(5)
+    assert one._plays is not None and one._plays[0] == chat._mark((one.dir / chat.PROJECT).read_bytes())
+
+
 def test_it_looks_things_up_and_goes_on(ask: Ask) -> None:
     looks = [
         lines({"do": "look", "at": "find", "word": "pad"}, {"do": "look", "at": "track", "track": "Pad"}),

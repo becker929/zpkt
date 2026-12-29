@@ -115,6 +115,11 @@ impl<'a> Ways<'a> {
         }
     }
 
+    /// How many bars the song has.
+    pub fn bars(&self) -> i64 {
+        self.bars
+    }
+
     /// The bars in which something comes out of it.
     fn own(&mut self, track: &'a Value, seen: &[i64]) -> Bars {
         let me = id(track);

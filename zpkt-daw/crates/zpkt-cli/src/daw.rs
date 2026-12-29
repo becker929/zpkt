@@ -74,11 +74,13 @@ pub fn run(argv: &[String]) -> i32 {
             "export" => told(export(&rig, &args)),
             "hear" => {
                 let key = args.text("project").unwrap_or_default();
-                hear::command(&rig, &args, &mut |tracks, beats, into| stems(&rig, key, tracks, beats, into))
+                hear::command(&rig, &args, &mut |tracks, beats, into| stems(&rig, key, tracks, &[], beats, into))
             }
             "parts" => {
                 let key = args.text("project").unwrap_or_default();
-                parts::command(&rig, &args, &mut |tracks, beats, into| stems(&rig, key, tracks, beats, into))
+                parts::command(&rig, &args, &mut |tracks, tried, beats, into| {
+                    stems(&rig, key, tracks, tried, beats, into)
+                })
             }
             _ => told(render(&rig, &args, argv)),
         })
@@ -189,14 +191,26 @@ fn export(rig: &Rig, args: &Args) -> Result<i32, Failed> {
     args::parse(&argv).map_or_else(|stop| Ok(stop.told()), |args| command::render(rig, &args, &Talk::here(), None))
 }
 
-/// These tracks from a beat to a beat, each as a file in this folder: what a question about the sound measures.
-fn stems(rig: &Rig, key: &str, tracks: &[String], beats: (f64, f64), into: &Path) -> Result<Rendered, String> {
+/// These tracks from a beat to a beat, each as a file in this folder: what a question about the sound measures. `tried` are
+/// edits that only this render has.
+fn stems(
+    rig: &Rig,
+    key: &str,
+    tracks: &[String],
+    tried: &[String],
+    beats: (f64, f64),
+    into: &Path,
+) -> Result<Rendered, String> {
     let (start, end, folder) = (beats.0.to_string(), beats.1.to_string(), into.to_string_lossy());
     let mut argv: Vec<String> =
         ["render", key, "--into", &folder, "--start", &start, "--end", &end, "--rest", "--json"]
             .map(str::to_owned)
             .into();
     argv.extend(tracks.iter().map(|name| format!("--track={name}")));
+    let tried = tried.join("; ");
+    if !tried.is_empty() {
+        argv.push(format!("--variant={tried}"));
+    }
     let args = args::parse(&argv).map_err(|_| "a track's name can't be read".to_owned())?;
     let (mut said, mut wrong) = (String::new(), String::new());
     if let Err(why) = keeper::start(rig) {
@@ -217,8 +231,9 @@ fn stems(rig: &Rig, key: &str, tracks: &[String], beats: (f64, f64), into: &Path
         }
     };
     let answer: serde_json::Value = serde_json::from_str(&said).unwrap_or_default();
+    let file = |name: &str| if tried.is_empty() { name.to_owned() } else { format!("{name} [{tried}]") };
     let files: Option<Vec<PathBuf>> =
-        tracks.iter().map(|name| answer["files"][name]["file"].as_str().map(PathBuf::from)).collect();
+        tracks.iter().map(|name| answer["files"][file(name)]["file"].as_str().map(PathBuf::from)).collect();
     match files {
         Some(files) if code == 0 => {
             let left_out = answer["left_out"].as_object().map(|out| out.keys().cloned().collect()).unwrap_or_default();

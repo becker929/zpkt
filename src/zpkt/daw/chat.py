@@ -557,6 +557,8 @@ class Chat:
             if turn.dollars:
                 self.spent.add(turn.dollars)
             self.book.add(type="turn", **asdict(turn))
+            if (self.dir / PROJECT).is_file():
+                self._begin_plays()  # for the next message
         return turn
 
     def _play(self, turn: Turn, first: int, last: int | None, began: float) -> None:
@@ -1258,17 +1260,23 @@ class Chat:
         self._ready = None
 
     def _what_plays(self) -> list[Row]:
-        """What each track plays, measured from its sound (`zpkt daw parts`), as far as it was measured. A message waits for it
-        once, and after an edit only shortly: a level changes nothing of it."""
+        """What each track plays, measured from its sound (`zpkt daw parts`). It is begun after each answer, so mostly it is
+        there. The first time a message waits for it for long, later shortly, and goes by the older one then."""
+        until = time.monotonic() + (3.0 if self._plays else 8.0)
+        while not self._begin_plays() and (left := until - time.monotonic()) > 0 and self._measures is not None:
+            self._measures.join(left)
+        return self._plays[1] if self._plays else []
+
+    def _begin_plays(self) -> bool:
+        """Is what plays in the song as it is known, or not asked for? If not, it is being measured now."""
         if not {"here", "sounds", "looks"} & self.rig.daw_chat_tells:
-            return []
-        mark = _mark((self.dir / PROJECT).read_bytes())
-        if (self._plays is None or self._plays[0] != mark) and not (self._measures and self._measures.is_alive()):
+            return True
+        if self._plays is not None and self._plays[0] == _mark((self.dir / PROJECT).read_bytes()):
+            return True
+        if self._measures is None or not self._measures.is_alive():
             self._measures = threading.Thread(target=self._measure_plays, name="daw-chat-parts", daemon=True)
             self._measures.start()
-        if self._measures is not None and (self._plays is None or self._plays[0] != mark):
-            self._measures.join(0.5 if self._plays else 8.0)
-        return self._plays[1] if self._plays else []
+        return False
 
     def _measure_plays(self) -> None:
         self._get_old()
@@ -1320,6 +1328,7 @@ class Chat:
         threading.Thread(target=self.door.warm, name="daw-chat-warm", daemon=True).start()
         self._ready = threading.Thread(target=self._old_sound, name="daw-chat-ready", daemon=True)
         self._ready.start()
+        self._begin_plays()
 
     def now(self) -> str:
         """The file of the whole song as it is now. It is rendered first, if it wasn't yet."""
