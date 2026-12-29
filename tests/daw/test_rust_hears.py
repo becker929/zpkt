@@ -10,6 +10,7 @@ import re
 import sqlite3
 import subprocess
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -19,6 +20,7 @@ import soundfile as sf
 from tests.daw.chat_song import RATE, TEMPO, TRACKS
 from tests.daw.test_chat import Ask, ask, lines, song  # noqa: F401  (ask and song are fixtures)
 from tests.daw.test_chat_kinds import DATA
+from tests.daw.test_rest import lacking_song
 from tests.daw.words_door import DOOR, Rust
 from zpkt.ableton_live import config
 from zpkt.audio.meters import loudness, target
@@ -66,6 +68,15 @@ def plays(song: Project, track: str, sound: np.ndarray) -> None:
 
 def tone(hz: float, db: float, bars: int = 8) -> np.ndarray:
     return 10 ** (db / 20) * np.sin(2 * np.pi * hz * np.arange(bars * BAR) / RATE)
+
+
+def test_what_cannot_be_played_yet_is_named_and_the_rest_is_measured(tmp_path: Path) -> None:
+    song = lacking_song(tmp_path / "song")
+    gone = "That is without Hats, which zpkt daw can't play yet."
+    assert gone in hear(song, "how loud is the mix?")["text"]
+    assert gone in hear(song, "how loud are the tops?")["text"]  # the group that it is in
+    assert "zpkt daw" not in hear(song, "how loud is the kick?")["text"]
+    assert hear(song, "how loud are the hats?")["failed"] == "zpkt daw can't play Hats yet"
 
 
 # ---- the numbers --------------------------------------------------------------------------------------------------------

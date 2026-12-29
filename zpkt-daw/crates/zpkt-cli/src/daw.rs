@@ -14,6 +14,7 @@ use zpkt_project::commands::{self, Failed};
 use zpkt_project::{edits, renders, runs, versions};
 use zpkt_render::command::{self, Talk};
 use zpkt_render::keeper;
+use zpkt_words::hear::{self, Rendered};
 use zpkt_words::shadow;
 
 use crate::python;
@@ -70,7 +71,7 @@ pub fn run(argv: &[String]) -> i32 {
             "export" => told(export(&rig, &args)),
             "hear" => {
                 let key = args.text("project").unwrap_or_default();
-                zpkt_words::hear::command(&rig, &args, &mut |tracks, beats, into| stems(&rig, key, tracks, beats, into))
+                hear::command(&rig, &args, &mut |tracks, beats, into| stems(&rig, key, tracks, beats, into))
             }
             _ => told(render(&rig, &args, argv)),
         })
@@ -167,10 +168,12 @@ fn export(rig: &Rig, args: &Args) -> Result<i32, Failed> {
 }
 
 /// These tracks from a beat to a beat, each as a file in this folder: what a question about the sound measures.
-fn stems(rig: &Rig, key: &str, tracks: &[String], beats: (f64, f64), into: &Path) -> Result<Vec<PathBuf>, String> {
+fn stems(rig: &Rig, key: &str, tracks: &[String], beats: (f64, f64), into: &Path) -> Result<Rendered, String> {
     let (start, end, folder) = (beats.0.to_string(), beats.1.to_string(), into.to_string_lossy());
     let mut argv: Vec<String> =
-        ["render", key, "--into", &folder, "--start", &start, "--end", &end, "--json"].map(str::to_owned).into();
+        ["render", key, "--into", &folder, "--start", &start, "--end", &end, "--rest", "--json"]
+            .map(str::to_owned)
+            .into();
     argv.extend(tracks.iter().map(|name| format!("--track={name}")));
     let args = args::parse(&argv).map_err(|_| "a track's name can't be read".to_owned())?;
     let (mut said, mut wrong) = (String::new(), String::new());
@@ -195,7 +198,10 @@ fn stems(rig: &Rig, key: &str, tracks: &[String], beats: (f64, f64), into: &Path
     let files: Option<Vec<PathBuf>> =
         tracks.iter().map(|name| answer["files"][name]["file"].as_str().map(PathBuf::from)).collect();
     match files {
-        Some(files) if code == 0 => Ok(files),
+        Some(files) if code == 0 => {
+            let left_out = answer["left_out"].as_object().map(|out| out.keys().cloned().collect()).unwrap_or_default();
+            Ok(Rendered { files, left_out })
+        }
         _ if wrong.trim().is_empty() => Err("the song could not be rendered".into()),
         _ => Err(wrong.trim().to_owned()),
     }

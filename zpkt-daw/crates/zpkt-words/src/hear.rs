@@ -512,9 +512,16 @@ impl Answer {
     }
 }
 
-/// Renders these tracks from a beat to a beat into a folder, each as it is heard after its own fader, and answers each
-/// one's file.
-pub type Renders<'a> = &'a mut dyn FnMut(&[String], (f64, f64), &Path) -> Result<Vec<PathBuf>, String>;
+/// What was rendered for a question.
+pub struct Rendered {
+    /// Each track's file.
+    pub files: Vec<PathBuf>,
+    /// The tracks of the song that can't be played yet, so they are left out.
+    pub left_out: Vec<String>,
+}
+
+/// Renders these tracks from a beat to a beat into a folder, each as it is heard after its own fader.
+pub type Renders<'a> = &'a mut dyn FnMut(&[String], (f64, f64), &Path) -> Result<Rendered, String>;
 
 type Sound = (Vec<Vec<f64>>, f64);
 /// None: it was not measured. Of a silent sound there is nothing to say.
@@ -526,6 +533,8 @@ struct Ears<'a> {
     render: Renders<'a>,
     folder: PathBuf,
     asked: usize,
+    /// Tracks that belong in what was measured, and can't be played yet.
+    left_out: Vec<String>,
 }
 
 impl Drop for Ears<'_> {
@@ -615,7 +624,28 @@ impl Ears<'_> {
         let folder = self.folder.join(self.asked.to_string());
         std::fs::create_dir_all(&folder)?;
         let names = if tracks.is_empty() { vec![MAIN.to_owned()] } else { tracks.to_vec() };
-        (self.render)(&names, beats, &folder).map_err(No::Project)
+        let made = (self.render)(&names, beats, &folder).map_err(No::Project)?;
+        let gone: Vec<String> = made.left_out.into_iter().filter(|name| self.inside(name, &names)).collect();
+        if names.iter().all(|name| gone.contains(name)) {
+            return no::project(format!("zpkt daw can't play {} yet", and(&names)));
+        }
+        let new = gone.into_iter().filter(|name| !self.left_out.contains(name)).collect::<Vec<_>>();
+        self.left_out.extend(new);
+        Ok(made.files)
+    }
+
+    /// Is this track one of these, or in a group that is? The mix has them all.
+    fn inside(&self, name: &str, these: &[String]) -> bool {
+        let is = |name: &str| these.iter().any(|one| one == name);
+        let tracks = self.project.tracks();
+        let mut at = tracks.iter().find(|track| named(track) == name);
+        while let Some(track) = at {
+            if is(named(track)) {
+                return true;
+            }
+            at = tracks.iter().find(|group| kind(group) == "group" && group["id"] == track["group"]);
+        }
+        is(MAIN)
     }
 
     /// These tracks heard together.
@@ -745,12 +775,12 @@ pub fn answer(rig: &Rig, project: &Project, asked: &Question, render: Renders) -
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let n = COUNT.fetch_add(1, Ordering::Relaxed);
     let folder = std::env::temp_dir().join(format!("zpkt-hear-{}-{n}", std::process::id()));
-    let mut ears = Ears { rig, project, render, folder, asked: 0 };
+    let mut ears = Ears { rig, project, render, folder, asked: 0, left_out: Vec::new() };
     // A question about every bar is one about the song.
     let song = words::bars_of(project);
     let trim = |who: &Who| Who { bars: who.bars.filter(|bars| *bars != (1, song)), ..who.clone() };
     let who = trim(&asked.who);
-    match &asked.what {
+    let mut said = match &asked.what {
         What::Loud { beside } => loud(&mut ears, &who, *beside),
         What::Than { other, louder } => than(&mut ears, &who, &trim(other), *louder),
         What::Under { others } => under(&mut ears, asked, &who, others),
@@ -758,7 +788,13 @@ pub fn answer(rig: &Rig, project: &Project, asked: &Question, render: Renders) -
         What::Ranking { loudest } => ranking(&mut ears, &who, *loudest),
         What::Wide => wide(&mut ears, &who),
         What::Reach { lufs } => reach(&mut ears, &who, *lufs),
+    }?;
+    if !ears.left_out.is_empty() {
+        let (few, more) = ears.left_out.split_at(ears.left_out.len().min(3));
+        let names = if more.is_empty() { and(few) } else { format!("{} and {} more", few.join(", "), more.len()) };
+        said.text.push_str(&format!(" That is without {names}, which zpkt daw can't play yet."));
     }
+    Ok(said)
 }
 
 fn silent(who: &Who) -> Answer {
