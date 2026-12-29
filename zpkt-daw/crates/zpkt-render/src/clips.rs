@@ -17,11 +17,19 @@ const PAD: i64 = 64; // samples either side, so the resampler and the shift have
 
 /// The frame a clip edge at `beats` falls on: Live starts on the first whole sample at or after the beat.
 pub fn clip_frame(beats: f64, tempo: f64, rate: u32) -> i64 {
-    (beats * 60.0 / tempo * f64::from(rate) - 1e-6).ceil() as i64
+    if !beats.is_finite() || !tempo.is_finite() || tempo <= 0.0 || rate == 0 {
+        return 0;
+    }
+    let exact = beats * 60.0 / tempo * f64::from(rate) - 1e-6;
+    if exact.is_finite() { exact.ceil() as i64 } else { 0 }
 }
 
 pub fn beats_to_frames(beats: f64, tempo: f64, rate: u32) -> i64 {
-    round(beats * 60.0 / tempo * f64::from(rate))
+    if !beats.is_finite() || !tempo.is_finite() || tempo <= 0.0 || rate == 0 {
+        return 0;
+    }
+    let exact = beats * 60.0 / tempo * f64::from(rate);
+    if exact.is_finite() { round(exact) } else { 0 }
 }
 
 /// A fade-in of Live's over `length` samples: a smoothstep, exact at every 32nd sample with straight lines between.
@@ -46,6 +54,7 @@ pub fn fade_curve(length: usize) -> Vec<f32> {
 
 /// Left and right gain of Live's stereo balance at `pan` (-1 to 1): 0 dB in the middle, +3 dB at either end.
 pub fn pan_gains(pan: f64) -> (f64, f64) {
+    let pan = if pan.is_finite() { pan.clamp(-1.0, 1.0) } else { 0.0 };
     let (side, angle) = (2f64.sqrt(), (pan + 1.0) * std::f64::consts::PI / 4.0);
     (angle.cos() * side, angle.sin() * side)
 }
@@ -69,22 +78,36 @@ fn at_rate(file: &str, first: usize, last: usize, rate: u32) -> Result<Sound> {
     Ok(stereo(sides))
 }
 
-fn stereo(mut sides: Vec<Vec<f32>>) -> Sound {
-    let right = if sides.len() > 1 { sides.pop() } else { None };
-    let left = sides.pop().unwrap_or_default();
-    let right = right.unwrap_or_else(|| left.clone());
+fn stereo(sides: Vec<Vec<f32>>) -> Sound {
+    let mut channels = sides.into_iter();
+    let left = channels.next().unwrap_or_default();
+    let right = channels.next().unwrap_or_else(|| left.clone());
     [left, right]
+}
+
+/// Inclusive-exclusive frame range `[first, last)` in a file for a clip's `[from_s, to_s]` seconds.
+fn clip_frame_range(from_s: f64, to_s: f64, file_rate: u32, file_frames: usize) -> (usize, usize) {
+    if !from_s.is_finite() || file_rate == 0 {
+        return (0, file_frames);
+    }
+    let its = f64::from(file_rate);
+    let first = round(from_s * its).max(0) as usize;
+    let first = first.min(file_frames);
+    // Up to the last sample that begins before the clip's end: an end between two samples takes the one before it.
+    let last = if to_s.is_finite() && to_s > from_s {
+        let end = (to_s * its - 1e-6).ceil();
+        if end.is_finite() && end > 0.0 { file_frames.min(end as usize) } else { 0 }
+    } else {
+        file_frames
+    };
+    (first, last.clamp(first, file_frames))
 }
 
 /// The part of the file that a plain clip plays, with the clip's gain.
 pub fn read_clip(clip: &Value, rate: u32) -> Result<Sound> {
     let file = text(clip, "file");
     let info = audio::info(Path::new(file))?;
-    let its = f64::from(info.rate);
-    let (from, to) = (number(clip, "from_s"), number(clip, "to_s"));
-    let first = round(from * its).max(0) as usize;
-    // Up to the last sample that begins before the clip's end: an end between two samples takes the one before it.
-    let last = if to > from { info.frames.min((to * its - 1e-6).ceil().max(0.0) as usize) } else { info.frames };
+    let (first, last) = clip_frame_range(number(clip, "from_s"), number(clip, "to_s"), info.rate, info.frames);
     let numbers = [first as f64, last as f64, f64::from(rate)];
     let mut sound = Sound::clone(&*kept(file, "part", &numbers, || at_rate(file, first, last, rate))?);
     times(&mut sound, number(clip, "gain") as f32);
@@ -152,11 +175,14 @@ fn span_read(file: &str, at_s: f64, frames: usize, rate: u32, speed: f64) -> Res
 /// A sound earlier by a part of a sample, as a phase.
 fn moved(side: &mut [f32], part: f64) {
     let long = side.len();
+    if long < 2 || !part.is_finite() {
+        return;
+    }
     let mut planner = realfft::RealFftPlanner::<f64>::new();
     let (there, back) = (planner.plan_fft_forward(long), planner.plan_fft_inverse(long));
     let mut sound: Vec<f64> = side.iter().map(|sample| f64::from(*sample)).collect();
     let mut bins = there.make_output_vec();
-    if there.process(&mut sound, &mut bins).is_err() {
+    if there.process(&mut sound, &mut bins).is_err() || bins.is_empty() {
         return;
     }
     let last = bins.len() - 1;
@@ -176,7 +202,7 @@ fn moved(side: &mut [f32], part: f64) {
 /// closer than 50 ms to the one before.
 fn onsets(sound: &Sound, rate: u32) -> Vec<usize> {
     let hop = (rate as usize / 200).max(1);
-    let count = sound[0].len() / hop;
+    let count = sound[0].len().min(sound[1].len()) / hop;
     let mut out = vec![0];
     if count < 6 {
         return out;
@@ -277,9 +303,20 @@ type Way = Vec<(f64, f64)>;
 
 /// The file's second at a beat of the clip, by its warp markers: straight between two, and on as it was past the ends.
 fn second_at(marks: &[(f64, f64)], beat: f64) -> f64 {
+    if marks.is_empty() {
+        return 0.0;
+    }
+    if marks.len() == 1 || !beat.is_finite() {
+        return if marks[0].0.is_finite() { marks[0].0 } else { 0.0 };
+    }
     let after = marks.partition_point(|mark| mark.1 <= beat).clamp(1, marks.len() - 1);
     let ((s0, b0), (s1, b1)) = (marks[after - 1], marks[after]);
-    s0 + (beat - b0) * (s1 - s0) / (b1 - b0)
+    let db = b1 - b0;
+    if !db.is_finite() || db == 0.0 {
+        return if s0.is_finite() { s0 } else { 0.0 };
+    }
+    let out = s0 + (beat - b0) * (s1 - s0) / db;
+    if out.is_finite() { out } else if s0.is_finite() { s0 } else { 0.0 }
 }
 
 /// The beat of the clip at which the file begins, where the clip begins before it. None: it plays from its first beat on.
@@ -314,6 +351,9 @@ fn marks(clip: &Value) -> Option<Vec<(f64, f64)>> {
 
 /// What a stretch of the clip from this beat on plays of the file.
 fn way(marks: &[(f64, f64)], beat: f64, seconds: f64, tempo: f64) -> Way {
+    if marks.is_empty() || !beat.is_finite() || !seconds.is_finite() || !tempo.is_finite() || tempo <= 0.0 {
+        return vec![(0.0, 0.0), (seconds.max(0.0), 0.0)];
+    }
     let per_s = tempo / 60.0;
     let last = beat + seconds * per_s;
     let inside = marks.iter().filter(|mark| mark.1 > beat + 1e-9 && mark.1 < last - 1e-9);
@@ -476,7 +516,7 @@ fn free_clip(clip: &Value, rate: u32, tempo: f64, frames: usize) -> Result<Sound
 }
 
 fn add(out: &mut Sound, data: &Sound, at: i64) {
-    let skip = (-at).max(0) as usize;
+    let skip = if at < 0 { usize::try_from(at.unsigned_abs()).unwrap_or(usize::MAX) } else { 0 };
     let at = at.max(0) as usize;
     for (out, data) in out.iter_mut().zip(data) {
         let room = out.len().saturating_sub(at);
@@ -505,8 +545,10 @@ pub fn placed(clips: &[Value], start: f64, frames: usize, tempo: f64, rate: u32)
 /// The frames between a clip's start and its end, or nothing where not even its fades are heard in these frames.
 fn heard(clip: &Value, start: f64, frames: usize, tempo: f64, rate: u32) -> Option<usize> {
     let first = clip_frame(number(clip, "start"), tempo, rate);
-    let (at, room) = (first - clip_frame(start, tempo, rate), clip_frame(number(clip, "end"), tempo, rate) - first);
-    let out = at > frames as i64 + i64::from(rate) || at + room < -i64::from(rate);
+    let at = first.saturating_sub(clip_frame(start, tempo, rate));
+    let room = clip_frame(number(clip, "end"), tempo, rate).saturating_sub(first);
+    let limit = i64::try_from(frames).unwrap_or(i64::MAX).saturating_add(i64::from(rate));
+    let out = at > limit || at.saturating_add(room) < -i64::from(rate);
     (!out).then_some(room.max(0) as usize)
 }
 
@@ -524,6 +566,43 @@ fn played(clip: &Value, room: usize, tempo: f64, rate: u32) -> Result<Sound> {
     free_clip(clip, rate, tempo, room + more)
 }
 
+/// Apply a hard-tail fade-out starting at `room` (safe even if a channel is shorter than `room`).
+fn apply_hard_tail(data: &mut Sound, room: usize, tail: &[f32]) {
+    for side in data {
+        if let Some(after) = side.get_mut(room..) {
+            after.iter_mut().zip(tail).for_each(|(sample, t)| *sample *= 1.0 - t);
+        }
+    }
+}
+
+/// Apply a fade-out curve starting at frame `begin`, zeroing any samples past the end of `fade`.
+fn apply_fade_out(data: &mut Sound, begin: usize, fade: &[f32]) {
+    for side in data {
+        for (n, sample) in side.iter_mut().skip(begin).enumerate() {
+            *sample = fade.get(n).map_or(0.0, |f| *sample * (1.0 - f));
+        }
+    }
+}
+
+/// Synthesize the crossfade run-up buffer from pre-clip samples, ramping any missing leading samples from 0.
+fn build_runup_ramp(before: &Sound, first: [f32; 2], count: usize, fade: &[f32]) -> Sound {
+    let mut sound = silence(count);
+    for ((dst, src), fallback) in sound.iter_mut().zip(before).zip(first) {
+        let have = src.len().min(count);
+        let missing = count - have;
+        let kept = &src[src.len() - have..];
+        dst[missing..].copy_from_slice(kept);
+        let target = kept.first().copied().unwrap_or(fallback);
+        if missing > 0 {
+            for (n, sample) in dst[..missing].iter_mut().enumerate() {
+                *sample = target * (n as f32 / missing as f32);
+            }
+        }
+        dst.iter_mut().zip(fade).for_each(|(sample, f)| *sample *= f);
+    }
+    sound
+}
+
 /// The clip's sound into the track's, with its fades.
 fn place(out: &mut Sound, clip: &Value, room: usize, mut data: Sound, clock: (f64, f64, u32)) -> Result<()> {
     let (start, tempo, rate) = clock;
@@ -536,23 +615,26 @@ fn place(out: &mut Sound, clip: &Value, room: usize, mut data: Sound, clock: (f6
         // Fades switched off: it starts at once, and what the file holds next fades out after its end (unless another
         // clip starts there: then it stops at once too).
         let tail = hard_tail(clip, rate);
-        for side in &mut data {
-            side[room..].iter_mut().zip(&tail).for_each(|(sample, tail)| *sample *= 1.0 - tail);
-        }
+        apply_hard_tail(&mut data, room, &tail);
         add(out, &data, at);
         return Ok(());
     }
     let fade = fade_curve((EDGE_FADE_S * per_s) as usize);
     let (edge_in, edge_out, butt) = (yes(clip, "edge_in", true), yes(clip, "edge_out", true), yes(clip, "butt", false));
-    if butt && edge_in && !data[0].is_empty() && !free {
+    if butt && edge_in && !data[0].is_empty() && !data[1].is_empty() && !free {
         run_up(out, clip, [data[0][0], data[1][0]], at, (start, tempo, rate))?;
     }
     data.iter_mut().for_each(|side| side.truncate(room));
-    let long = data[0].len();
+    let long = data[0].len().min(data[1].len());
     let n = fade.len().min(long / 2);
-    let drawn = |key: &str| fade_curve((number(clip, key) * per_s) as usize);
+    let drawn = |key: &str| fade_curve((number(clip, key).max(0.0) * per_s) as usize);
     // The first sample at or after (the clip's exact end - the fade's length), counted from the clip's start.
-    let fades_from = |seconds: f64| (ends * 60.0 / tempo * per_s - seconds * per_s - 1e-6).ceil() as i64 - first;
+    let fades_from = |seconds: f64| {
+        if !ends.is_finite() || !tempo.is_finite() || tempo <= 0.0 || !seconds.is_finite() {
+            return 0;
+        }
+        (ends * 60.0 / tempo * per_s - seconds * per_s - 1e-6).ceil() as i64 - first
+    };
     if !edge_in {
         // A fade drawn on the clip: from nothing on the clip's first sample, inside the clip.
         let drawn = drawn("fade_in");
@@ -562,20 +644,13 @@ fn place(out: &mut Sound, clip: &Value, room: usize, mut data: Sound, clock: (f6
     }
     // A fade out belongs to the clip's end, not to the file's: a file that stops a sample short of the clip is faded
     // all the same.
-    let fade_out = |data: &mut Sound, begin: usize, fade: &[f32]| {
-        for side in data {
-            for (n, sample) in side.iter_mut().skip(begin).enumerate() {
-                *sample = fade.get(n).map_or(0.0, |fade| *sample * (1.0 - fade));
-            }
-        }
-    };
     if !edge_out {
         let drawn = drawn("fade_out");
-        fade_out(&mut data, fades_from(number(clip, "fade_out")).max(0) as usize, &drawn);
+        apply_fade_out(&mut data, fades_from(number(clip, "fade_out")).max(0) as usize, &drawn);
     } else if n > 0 {
         let begin = fades_from(EDGE_FADE_S);
         if n == fade.len() && begin >= 0 && begin as usize + n <= room {
-            fade_out(&mut data, begin as usize, &fade);
+            apply_fade_out(&mut data, begin as usize, &fade);
         } else if long == room {
             // Shorter than two fades: not measured, they meet in its middle.
             for side in &mut data {
@@ -602,19 +677,259 @@ fn run_up(out: &mut Sound, clip: &Value, first: [f32; 2], at: i64, clock: (f64, 
     }
     let count = count as usize;
     let before = read_runup(clip, rate, count)?;
-    let missing = count - before[0].len();
-    let mut sound = silence(count);
-    for ((sound, before), first) in sound.iter_mut().zip(&before).zip(first) {
-        sound[missing..].copy_from_slice(before);
-        let first = before.first().copied().unwrap_or(first);
-        for (n, sample) in sound[..missing].iter_mut().enumerate() {
-            *sample = first * (n as f32 / missing as f32);
-        }
-        sound.iter_mut().zip(&fade).for_each(|(sample, fade)| *sample *= fade);
-    }
+    let mut sound = build_runup_ramp(&before, first, count, &fade);
     // Not past the clip's own first sample.
     let last = (at.min(out[0].len() as i64) - begin).clamp(0, count as i64) as usize;
     sound.iter_mut().for_each(|side| side.truncate(last));
     add(out, &sound, begin);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn new(seed: u64) -> Self {
+            Self(seed)
+        }
+
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        }
+
+        fn usize(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+
+        fn bool(&mut self) -> bool {
+            self.next_u64() & 1 == 1
+        }
+
+        fn i64_edge(&mut self) -> i64 {
+            match self.usize(10) {
+                0 => 0,
+                1 => -1,
+                2 => 1,
+                3 => i64::MIN,
+                4 => i64::MAX,
+                5 => -100,
+                6 => 100,
+                _ => (self.next_u64() as i64) % 512,
+            }
+        }
+
+        fn f64(&mut self) -> f64 {
+            match self.usize(16) {
+                0 => 0.0,
+                1 => -0.0,
+                2 => f64::NAN,
+                3 => f64::INFINITY,
+                4 => f64::NEG_INFINITY,
+                5 => f64::MIN_POSITIVE,
+                6 => f64::MAX,
+                7 => -f64::MAX,
+                8 => -1.0,
+                9 => 1.0,
+                10 => 120.0,
+                _ => {
+                    let bits = self.next_u64();
+                    if self.bool() { f64::from_bits(bits) } else { ((bits as i64 % 20_000) as f64) / 100.0 }
+                }
+            }
+        }
+
+        fn f32(&mut self) -> f32 {
+            match self.usize(12) {
+                0 => 0.0,
+                1 => 1.0,
+                2 => -1.0,
+                3 => f32::NAN,
+                4 => f32::INFINITY,
+                5 => f32::NEG_INFINITY,
+                _ => ((self.next_u64() as i64 % 2000) as f32) / 1000.0,
+            }
+        }
+
+        fn sound(&mut self, max_len: usize) -> Sound {
+            let l_len = self.usize(max_len);
+            let r_len = if self.bool() { l_len } else { self.usize(max_len) };
+            let left = (0..l_len).map(|_| self.f32()).collect();
+            let right = (0..r_len).map(|_| self.f32()).collect();
+            [left, right]
+        }
+    }
+
+    #[test]
+    fn clip_frame_and_pan_gains_handle_normal_and_invalid_inputs() {
+        assert_eq!(clip_frame(2.0, 120.0, 48_000), 48_000);
+        assert_eq!(beats_to_frames(2.0, 120.0, 48_000), 48_000);
+        assert_eq!(clip_frame(1.0, 0.0, 48_000), 0);
+        assert_eq!(clip_frame(f64::NAN, 120.0, 48_000), 0);
+        assert_eq!(beats_to_frames(1.0, -10.0, 48_000), 0);
+
+        let (l, r) = pan_gains(0.0);
+        assert!((l - 1.0).abs() < 1e-12 && (r - 1.0).abs() < 1e-12);
+        let (l_nan, r_nan) = pan_gains(f64::NAN);
+        assert!((l_nan - 1.0).abs() < 1e-12 && (r_nan - 1.0).abs() < 1e-12);
+        let (l_hi, r_hi) = pan_gains(10.0);
+        assert!(l_hi >= 0.0 && r_hi >= 0.0 && (r_hi - 2f64.sqrt()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn stereo_takes_first_two_channels_and_duplicates_mono() {
+        assert_eq!(stereo(vec![]), [Vec::<f32>::new(), Vec::<f32>::new()]);
+        assert_eq!(stereo(vec![vec![1.0, 2.0]]), [vec![1.0, 2.0], vec![1.0, 2.0]]);
+        assert_eq!(
+            stereo(vec![vec![1.0], vec![2.0], vec![3.0]]),
+            [vec![1.0], vec![2.0]]
+        );
+    }
+
+    #[test]
+    fn clip_frame_range_always_returns_valid_bounds() {
+        assert_eq!(clip_frame_range(0.0, 1.0, 48_000, 96_000), (0, 48_000));
+        assert_eq!(clip_frame_range(5.0, 1.0, 48_000, 96_000), (96_000, 96_000));
+        assert_eq!(clip_frame_range(f64::NAN, 1.0, 48_000, 96_000), (0, 96_000));
+        assert_eq!(clip_frame_range(-1.0, 0.5, 48_000, 10_000), (0, 10_000));
+    }
+
+    #[test]
+    fn second_at_and_way_guard_empty_singleton_and_duplicate_beats() {
+        assert_eq!(second_at(&[], 1.0), 0.0);
+        assert_eq!(second_at(&[(2.5, 4.0)], 1.0), 2.5);
+        assert_eq!(second_at(&[(1.0, 2.0), (3.0, 2.0)], 2.0), 1.0);
+        assert!((second_at(&[(0.0, 0.0), (1.0, 2.0)], 1.0) - 0.5).abs() < 1e-12);
+
+        let w = way(&[(0.0, 0.0), (1.0, 2.0)], 0.0, 0.5, 120.0);
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[0], (0.0, 0.0));
+        assert!((w[1].0 - 0.5).abs() < 1e-12 && (w[1].1 - 0.5).abs() < 1e-12);
+
+        let bad = way(&[(0.0, 0.0), (1.0, 2.0)], 0.0, 1.0, 0.0);
+        assert_eq!(bad, vec![(0.0, 0.0), (1.0, 0.0)]);
+    }
+
+    #[test]
+    fn add_moved_onsets_and_runup_ramp_never_panic_on_edge_cases() {
+        let mut out = silence(4);
+        let data = [vec![1.0, 2.0], vec![3.0, 4.0]];
+        add(&mut out, &data, i64::MIN);
+        assert_eq!(out, silence(4));
+
+        add(&mut out, &data, -1);
+        assert_eq!(out, [vec![2.0, 0.0, 0.0, 0.0], vec![4.0, 0.0, 0.0, 0.0]]);
+
+        let mut empty: Vec<f32> = Vec::new();
+        moved(&mut empty, 0.5);
+        let mut one = vec![1.0];
+        moved(&mut one, f64::NAN);
+        assert_eq!(one, vec![1.0]);
+
+        // Ragged stereo channels must not panic in onsets.
+        let ragged = [vec![0.0; 512], vec![0.0; 12]];
+        assert_eq!(onsets(&ragged, 48_000), vec![0]);
+
+        // Run-up ramp when `before` is longer than `count` or ragged must not panic.
+        let fade = fade_curve(4);
+        let before = [vec![0.5; 10], vec![0.25; 2]];
+        let ramp = build_runup_ramp(&before, [1.0, 1.0], 4, &fade);
+        assert_eq!(ramp[0].len(), 4);
+        assert_eq!(ramp[1].len(), 4);
+    }
+
+    #[test]
+    fn fuzz_all_clips_pure_helpers() {
+        let mut rng = Rng::new(0x5a50_4b54_1999_0005);
+
+        // 1. clip_frame + beats_to_frames + pan_gains + fade_curve (1,000 iterations)
+        for _ in 0..1_000 {
+            let beats = rng.f64();
+            let tempo = rng.f64();
+            let rate = [0, 8_000, 44_100, 48_000, 96_000][rng.usize(5)];
+            let _ = clip_frame(beats, tempo, rate);
+            let _ = beats_to_frames(beats, tempo, rate);
+
+            let (l, r) = pan_gains(rng.f64());
+            assert!(l.is_finite() && r.is_finite());
+            assert!(l >= -1e-12 && r >= -1e-12);
+
+            let len = rng.usize(160);
+            let curve = fade_curve(len);
+            assert_eq!(curve.len(), len);
+            assert!(curve.iter().all(|v| v.is_finite() && *v >= -1e-6 && *v <= 1.0 + 1e-6));
+        }
+
+        // 2. stereo + clip_frame_range + add + apply_hard_tail + apply_fade_out + build_runup_ramp (1,000 iterations)
+        for _ in 0..1_000 {
+            let n_ch = rng.usize(5);
+            let channels: Vec<Vec<f32>> =
+                (0..n_ch).map(|_| (0..rng.usize(16)).map(|_| rng.f32()).collect()).collect();
+            let st = stereo(channels);
+            if n_ch == 1 {
+                assert_eq!(st[0].len(), st[1].len());
+            }
+
+            let file_frames = rng.usize(200_000);
+            let file_rate = [0, 44_100, 48_000][rng.usize(3)];
+            let (first, last) = clip_frame_range(rng.f64(), rng.f64(), file_rate, file_frames);
+            assert!(first <= last && last <= file_frames);
+
+            let mut out = rng.sound(64);
+            let data = rng.sound(64);
+            add(&mut out, &data, rng.i64_edge());
+
+            let tail = fade_curve(rng.usize(32));
+            let mut d1 = rng.sound(48);
+            apply_hard_tail(&mut d1, rng.usize(64), &tail);
+            apply_fade_out(&mut d1, rng.usize(64), &tail);
+
+            let count = rng.usize(64);
+            let fade = fade_curve(rng.usize(64));
+            let ramp = build_runup_ramp(&data, [rng.f32(), rng.f32()], count, &fade);
+            assert_eq!(ramp[0].len(), count);
+            assert_eq!(ramp[1].len(), count);
+        }
+
+        // 3. second_at + way + heard + hard_tail (1,000 iterations)
+        for _ in 0..1_000 {
+            let n = rng.usize(6);
+            let mut marks: Vec<(f64, f64)> = (0..n).map(|_| (rng.f64(), rng.f64())).collect();
+            marks.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let s = second_at(&marks, rng.f64());
+            assert!(s.is_finite());
+
+            let w = way(&marks, rng.f64(), rng.f64(), rng.f64());
+            assert!(w.len() >= 2);
+
+            let clip = json!({
+                "start": rng.f64(),
+                "end": rng.f64(),
+                "met": rng.bool(),
+            });
+            let _ = heard(&clip, rng.f64(), rng.usize(100_000), rng.f64(), [0, 44_100, 48_000][rng.usize(3)]);
+            let _ = hard_tail(&clip, [0, 44_100, 48_000][rng.usize(3)]);
+        }
+
+        // 4. moved + onsets + pairwise (300 iterations — FFT & DSP)
+        for _ in 0..300 {
+            let len = rng.usize(64);
+            let mut side: Vec<f32> = (0..len).map(|_| if rng.bool() { 0.5 } else { -0.5 }).collect();
+            moved(&mut side, rng.f64());
+            assert_eq!(side.len(), len);
+
+            let sound = rng.sound(1200);
+            let cuts = onsets(&sound, [0, 8_000, 44_100, 48_000][rng.usize(4)]);
+            assert_eq!(cuts[0], 0);
+            let _ = pairwise(&sound[0]);
+        }
+    }
+}
+
