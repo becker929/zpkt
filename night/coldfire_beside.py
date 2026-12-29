@@ -176,6 +176,11 @@ def lines_of(name: str, p: list[float], part: str) -> list[str]:
     if kind == "waveshaper":
         sized(1)
         return [f"wait {p[1] * 4:.6g}", curve(0.0002, p[2:]), words("after", "high_cut", p[0])]
+    if kind == "tube" and "four filters" in way:
+        p[:6] = [abs(v) for v in p[:6]]
+        return [f"wait {p[6] * 4:.6g}", curve(0.002, p[7:]), words("after", "low_cut_2", p[0], p[1]), "after " + high(p[2], p[3]), words("after", "high_cut_2", p[4], p[5])]
+    if kind == "waveshaper" and "earlier" in name:
+        return [f"wait {max(0.0, p[0] + float(way.split()[0])) * 4:.6g}", curve(0.0002, p[1:])]
     if kind == "tube":
         n = 4 if way.startswith("a cut, a curve") else 3
         sized(n)

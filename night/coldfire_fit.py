@@ -233,6 +233,23 @@ def spectra(names: list[str]) -> None:
         bench.close()
 
 
+def spot(one: int, two: int, at: float) -> None:
+    """Loudness, quarter by quarter of a second, near a place where two in a row differ: the real sounds, then ours."""
+    names = {f"{one}.in": None, f"{one}.out": None, f"{two}.in": None, f"{two}.out": None}
+    for name in names:
+        print(f"{name}: {loudness(np.load(FOLDER / f'{name}.npy').astype(np.float64), at)}")
+    for k in (one, two):
+        made = np.fromfile(FOLDER / f"ours-{k}.out.f32", dtype="<f4").reshape(2, -1)[:, 60:].astype(np.float64)
+        real = np.load(FOLDER / f"{k}.out.npy").astype(np.float64)
+        print(f"ours {k}: {loudness(made, at)}")
+        print(f"   less the real one: {loudness(made[:, : real.shape[1]] - real[:, : made.shape[1]], at)}")
+
+
+def loudness(x: np.ndarray, at: float) -> str:
+    size = RATE // 4
+    return " ".join(f"{20 * np.log10(x[:, int(i * size) : int(i * size) + size].std() + 1e-9):.0f}" for i in range(int(4 * at) - 4, int(4 * at) + 12))
+
+
 def name_of(k: int, stage: int) -> str:
     return f"{k}{'B' if stage else 'A'}"
 
@@ -365,6 +382,8 @@ def main() -> None:
     what, names = sys.argv[1], sys.argv[2:]
     if what == "quiet":
         return quiet()
+    if what == "spot":
+        return spot(int(names[0]), int(names[1]), float(names[2]))
     if what == "staircase":
         return staircase(names[0])
     if what == "spectra":
@@ -568,42 +587,55 @@ def wrap(p: np.ndarray, x: np.ndarray) -> np.ndarray:
 
 
 def fit_9a(data: Data) -> None:
-    """Where a wrap jumps, a small step tells nothing. So try each speed, and take the size that goes with it best."""
-    rows: list[tuple[float, float, float, np.ndarray]] = []
+    """Where a wrap jumps, a small step tells nothing. So try each speed and each delay, and take the size that goes best."""
+    rows: list[tuple[float, float, float, float]] = []
 
-    def look(speeds: np.ndarray) -> None:
+    def look(speeds: np.ndarray, delays: np.ndarray) -> None:
         for speed in speeds:
             turns = speed * data.fast
-            made = down(turns - np.round(turns))
-            a, b = made * data.weight, data.y * data.weight
-            size = float(a @ b / (a @ a))
-            rows.append((float(np.sqrt(((size * a - b) ** 2).sum() / len(data.where))), float(speed), size, made))
+            made = turns - np.round(turns)
+            for delay in delays:
+                a, b = down(later(made, delay)) * data.weight, data.y * data.weight
+                size = float(a @ b / (a @ a))
+                rows.append((float(np.sqrt(((size * a - b) ** 2).sum() / len(data.where))), float(speed), float(delay), size))
 
-    look(np.arange(32.10, 32.181, 0.002))
-    look(min(rows, key=lambda row: row[0])[1] + np.arange(-0.002, 0.0021, 0.0002))
-    off, speed, size, made = min(rows, key=lambda row: row[0])
-    p = [size * speed, size / 2, 0.0]
-    print(f"wrap: {data.told(size * made)} | {speed:.4f} times {size:.5f}; next to it {sorted(20 * np.log10(row[0]) for row in rows)[1:4]}", flush=True)
-    (FOLDER / f"found-{data.name}.json").write_text(json.dumps({"wrap, late": {"p": p, "off": off}}))
+    look(np.arange(32.11, 32.171, 0.003), np.array([0.90]))
+    for speeds, delays in ((0.0, 0.01), (0.001, 0.0), (0.0003, 0.0), (0.0, 0.003)):
+        _off, speed, delay, _size = min(rows)
+        look(speed + speeds * np.arange(-3, 4) if speeds else np.array([speed]), delay + delays * np.arange(-3, 4) if delays else np.array([delay]))
+    off, speed, delay, size = min(rows)
+    turns = speed * data.fast
+    print(f"wrap: {data.told(size * down(later(turns - np.round(turns), delay)))} | {speed:.4f} times {size:.5f}, {delay:.3f} late", flush=True)
+    (FOLDER / f"found-{data.name}.json").write_text(json.dumps({"wrap, late": {"p": [size * speed, size / 2, delay], "off": off}}))
 
 
 def staircase(name: str) -> None:
-    """A slow way up through a part that makes steps: where each step begins, and how high it is."""
+    """The steps of a part that makes them: up and down with soft turns, a little larger each time. And what it does to the lows."""
     k, stage = int(name[:-1]), cf.B * (name[-1] == "B")
     bench = cf.alone(k, stage)
     bench.turn({cf.LEVEL + stage: 0.25, cf.POST + stage: 0.0})
-    for sign in (1.0, -1.0):
-        x = sign * np.linspace(0, 1.1, 3 * RATE)
-        y = bench.raw(np.r_[x, np.zeros(LATE)])[0][LATE:] * LOUDER
-        jumps = np.abs(y[4:] - y[:-4])
-        level = 4 * np.median(jumps) + 1e-5
-        found, i = [], 0
-        while i < len(jumps):
-            if jumps[i] > level and jumps[i] == jumps[i : i + 40].max():
-                found.append((x[i + 2], float(np.median(y[i + 10 : i + 50])) if i + 50 < len(y) else y[-1]))
-                i += 40
-            i += 1
-        print(f"{name} {sign:.0f}: {len(found)} steps: {' '.join(f'{a:.5f}/{b:.5f}' for a, b in found)}", flush=True)
+    half, turns = 40, 3000
+    # Larger by the same share each time, as the steps grow with the sound. No filter rings, as each turn takes 12 samples.
+    sizes = 0.003 * (400.0 ** (np.arange(turns) / (turns - 1)))
+    turn = np.r_[0.5 - 0.5 * np.cos(np.pi * (np.arange(12) + 0.5) / 12), np.ones(half - 12)] * 2 - 1
+    x = np.repeat(sizes, 2 * half) * np.tile(np.r_[turn, -turn], turns)
+    y = bench.raw(np.r_[x, np.zeros(LATE)])[0][LATE:].reshape(turns, 2 * half) * LOUDER
+    # Where it stands still; and half of the way from top to bottom.
+    heights = (y[:, 24:36].mean(1) - y[:, half + 24 : half + 36].mean(1)) / 2
+    jumps = np.abs(np.diff(heights))
+    print(f"{name}: sizes and heights where it jumps", flush=True)
+    kept, last = [], -10
+    for i in np.flatnonzero(jumps > 1e-4):
+        if i - last > 2 and jumps[i : i + 3].max() > 0.3 * jumps[max(0, i - 40) : i + 40].max():
+            kept.append((sizes[i + 1], heights[min(turns - 1, i + 4)]))
+            last = i
+    print(f"   {len(kept)}: {' '.join(f'{a:.5f}/{b:.5f}' for a, b in kept)}", flush=True)
+    print(f"   heights at every 100th size: {' '.join(f'{a:.4f}/{b:.4f}' for a, b in zip(sizes[::100], heights[::100]))}", flush=True)
+    for hz, turns in ((10, 1), (20, 2), (50, 5), (100, 10), (500, 50)):
+        x = 0.9 * np.sin(2 * np.pi * turns * np.arange(4410 * 20) / 4410)
+        y = bench.raw(np.r_[x, np.zeros(LATE)])[0][LATE:][4410 * 18 : 4410 * 19] * LOUDER
+        h = np.fft.fft(y)[turns] / 4410 * 2 / 0.9 * 1j * np.exp(-1j * np.pi * hz / RATE)
+        print(f"   {hz} Hz: {20 * np.log10(abs(h)):.3f} dB, {np.degrees(np.angle(h)):.2f} degrees", flush=True)
     bench.close()
 
 
@@ -619,12 +651,20 @@ def fit_9b(data: Data) -> None:
 
 
 def fit_12a(data: Data) -> None:
+    knots = knots_from(0.0002)
+    for before in (0.0, 0.0625, 0.123, 0.1875):
+        # Where the fold's places lie between the samples matters to a sound that jumps.
+        fit(data, f"waveshaper, {before} earlier, a curve", lambda p, x, b=before: later(bent(knots, p[1:], later(x, b)), p[0]), [0.123 - before, *(0.17 * np.tanh(44 / 0.17 * knots))], 25)
     curved(data, "waveshaper, a curve", 44.0, 0.0002, None, [40000.0], lambda p: [low1(abs(p[0]))], 0.17)
     for name in ("clip", "tanh", "1-exp"):
         fit(data, f"waveshaper {name}", lambda p, x, f=SATS[name]: later(through(p[0] * f(p[1] * x), low1(abs(p[2]))), p[3]), [0.17, 250.0, 40000.0, 0.01], 30)
 
 
 def fit_12b(data: Data) -> None:
+    curved(
+        data, "tube, a curve, four filters", 7.7, 0.002, None, [11.0, 0.72, 0.737, 6384.0, 21350.0, 0.72],
+        lambda p: [cut2(abs(p[0]), abs(p[1])), shelf(1, abs(p[2]), abs(p[3])), low2(abs(p[4]), abs(p[5]))], 0.21,
+    )  # fmt: skip
     curved(data, "tube, a curve, filters", 7.7, 0.002, None, [16.0, 0.7, 6000.0], lambda p: [cut1(abs(p[0])), shelf(1, abs(p[1]), abs(p[2]))], 0.21)
     curved(data, "tube, a shelf, a curve, a cut", 7.7, 0.002, lambda p: [shelf(1, abs(p[1]), abs(p[2]))], [16.0, 0.7, 6000.0], lambda p: [cut1(abs(p[0]))], 0.21)
     curved(data, "tube, a cut, a curve, filters", 7.7, 0.002, lambda p: [cut1(abs(p[3]))], [16.0, 0.7, 6000.0, 5.0], lambda p: [cut1(abs(p[0])), shelf(1, abs(p[1]), abs(p[2]))], 0.21)
