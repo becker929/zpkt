@@ -91,7 +91,24 @@ struct Vital : Synth {
       set("delay_on", 1);
     }
     if (w.what == "warp" || w.what == "warpchord") set("osc_1_spectral_morph_type", vital::SynthOscillator::kVocode);
-    for (auto& kv : w.set) set(kv.first, kv.second);
+    if (w.what == "mixed") {  // as many parts as the patches of the songs have
+      auto want = [&](const char* k, float d) { return w.set.count(k) ? w.set.at(k) : d; };
+      int oscs = int(want("oscs", 3));
+      for (int i = 1; i <= oscs; ++i) {
+        std::string o = "osc_" + std::to_string(i);
+        if (i > 1) table(i - 1);
+        set(o + "_on", 1);
+        set(o + "_unison_voices", want("unison", 2));
+        set(o + "_destination", want("filters", 2) > 1 ? 2 : 0);  // both filters
+      }
+      set("filter_1_on", want("filters", 2) > 0);
+      set("filter_2_on", want("filters", 2) > 1);
+      set("filter_2_cutoff", 90);
+      set("env_1_release", secs(want("release", 2)));
+      set("polyphony", want("poly", 8));
+    }
+    for (auto& kv : w.set)
+      if (kv.first != "oscs" && kv.first != "unison" && kv.first != "filters" && kv.first != "release" && kv.first != "poly") set(kv.first, kv.second);
     seeded = w.seeded;
     engine.checkOversampling();
     engine.updateAllModulationSwitches();

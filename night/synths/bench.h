@@ -109,6 +109,11 @@ inline std::vector<Event> notes(const Way& w) {
   if (w.what == "plain") {  // one voice at a time, eight notes each second and a half
     static const int line[8] = {36, 36, 48, 39, 36, 43, 46, 48};
     for (int i = 0; i * 0.1875 < w.seconds; ++i) note(i * 0.1875, 0.15, line[i % 8], i % 3 ? 0.7f : 0.95f);
+  } else if (w.what == "mixed") {  // the line of `zpkt daw speed`, 160 beats a minute: one each half beat, a chord every fourth
+    const double beat = 60.0 / 160;
+    for (int k = 0; k * beat / 2 < w.seconds; ++k) note(k * beat / 2, 0.4 * beat, 36 + (7 * k) % 24, 100 / 127.f);
+    for (int k = 0; k * beat < w.seconds; k += 4)
+      for (int n : {48, 51, 55}) note(k * beat, 1.5 * beat, n, 80 / 127.f);
   } else {  // four-note chords; the tail's are short, with a long gap
     static const int chords[4][4] = {{48, 55, 60, 63}, {44, 51, 56, 60}, {51, 58, 63, 67}, {46, 53, 58, 62}};
     bool tail = w.what == "tail";

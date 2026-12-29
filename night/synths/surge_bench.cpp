@@ -22,7 +22,7 @@ struct Surge_ : Synth {
     for (Parameter* p : patch.param_ptr) if (p && name == p->get_storage_name()) return p;
     return nullptr;
   }
-  void table() {  // 64 frames of 2048, from a saw to a square
+  void table(int which = 0) {  // 64 frames of 2048, from a saw to a square
     constexpr int n = 2048;
     std::vector<char> d(sizeof(wt_header) + 64 * n * 4);
     wt_header h{};
@@ -32,7 +32,7 @@ struct Surge_ : Synth {
     float* f = (float*)(d.data() + sizeof h);
     for (int i = 0; i < 64; ++i)
       for (int k = 0; k < n; ++k) { float m = i / 63.f; f[i * n + k] = (1 - m) * (1 - 2.f * k / n) + m * (k < n / 2 ? 1.f : -1.f); }
-    if (!s->storage.load_wt_wt_mem(d.data(), d.size(), &a.osc[0].wt)) { fprintf(stderr, "no wavetable\n"); exit(2); }
+    if (!s->storage.load_wt_wt_mem(d.data(), d.size(), &a.osc[which].wt)) { fprintf(stderr, "no wavetable\n"); exit(2); }
   }
   void run(int blocks) { for (int i = 0; i < blocks; ++i) s->process(); }
   void effect(int slot, int type, std::map<std::string, float> named_) {
@@ -80,8 +80,23 @@ struct Surge_ : Synth {
       effect(0, fxt_delay, {});
       effect(1, fxt_reverb2, {{"Decay Time", 1.5f}, {"Mix", 0.25f}});
     }
+    if (w.what == "mixed") {  // as many parts as the patches of the songs have
+      auto want = [&](const char* k, float d) { return w.set.count(k) ? w.set.at(k) : d; };
+      for (int i = 0; i < int(want("oscs", 3)); ++i) {
+        if (i) s->setParameter01(s->idForParameter(&a.osc[i].type), a.osc[i].type.value_to_normalized(osc), false), run(10);
+        if (i && osc == ot_wavetable) table(i);
+        (i == 0 ? a.mute_o1 : i == 1 ? a.mute_o2 : a.mute_o3).val.b = false;
+        a.osc[i].p[unison].val.i = int(want("unison", 2));
+        a.osc[i].p[unison - 1].val.f = 0.2f;
+      }
+      if (want("filters", 2) < 1) a.filterunit[0].type.val.i = sst::filters::fut_none;
+      if (want("filters", 2) > 1) a.filterunit[1].type.val.i = sst::filters::fut_lp24, a.filterunit[1].cutoff.val.f = 20;
+      a.adsr[0].r.val.f = log2f(want("release", 2));
+      patch.polylimit.val.i = int(want("poly", 8));
+    }
     for (auto& kv : w.set) {
       if (kv.first == "osc") continue;
+      if (w.what == "mixed" && (kv.first == "oscs" || kv.first == "unison" || kv.first == "filters" || kv.first == "release" || kv.first == "poly")) continue;
       if (kv.first == "unison") { a.osc[0].p[unison].val.i = int(kv.second); continue; }
       Parameter* p = named(kv.first);
       if (!p) { fprintf(stderr, "Surge has no %s\n", kv.first.c_str()); exit(2); }
