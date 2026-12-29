@@ -24,7 +24,7 @@ def bars_of(song: Project, track: str) -> set[int]:
         ("copy the clap from bars 9 to 12 over bars 1 to 8", True), ("bring the pad back until the end", True),
         ("let the kick play what the clap plays", True), ("extend the kick to the end", True), ("loop the pad 4 times", True),
         ("use the kick instead of the clap in bars 1 to 8", True), ("repeat bars 9 to 16 of everything until bar 48", True),
-        ("the kick goes on through bars 9 to 16", True), ("the clap of bar 9 every 4 bars", True), ("copy bar 9 of the clap to every fourth bar", True),
+        ("loop bars 9 to 12 of the clap over bars 1 to 40", True), ("the kick goes on through bars 9 to 16", True), ("the clap of bar 9 every 4 bars", True), ("copy bar 9 of the clap to every fourth bar", True),
         ("take the kick out every 8 bars", False), ("mute the clap every other bar", False),
         ("copy the clap from bars 9 to 12 to bar 1", False), ("hats down 2 dB for the whole song", False), ("kick up, all the way", False),
         ("mute the pad until bar 9", False), ("bring the pad back in bars 9 to 16", False), ("move the clap to bar 9", False),

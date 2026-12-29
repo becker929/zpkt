@@ -30,7 +30,7 @@ ON_AND_ON = (
 )
 SPAN = r"(?:over|across|into|through|in|to|on|for|from|at)\s+bars?\s+\d+\s*(?:-|–|to|through)\s*\d+"
 ASKS = re.compile(
-    rf"\b(?:repeat|loop|copy|duplicate|paste|extend|spread|continue|lay)\b[^.;!?]*?(?:\b(?:{ON_AND_ON}|everywhere|\d+ (?:more )?times)\b|{SPAN}[^.;!?]*{SPAN})"
+    rf"\b(?:repeat|loop|copy|duplicate|paste|extend|spread|continue|lay)\b[^.;!?]*?(?:\b(?:{ON_AND_ON}|everywhere|\d+ (?:more )?times)\b|\bbars?\s+\d+[^.;!?]*{SPAN})"
     rf"|\b(?:play|plays|put|keep|bring|use|let|have|want|run|carry|need)\b[^.;,!?]*\b(?:{ON_AND_ON})\b"
     r"|\bgo(?:es)? on\b[^.;!?]*\b(?:through|until|till|over|into)\b|\b(?:once more|one more time)\b[^.;!?]+\b(?:until|till|after)\b"
     r"|\bplays? (?:what|the same|exactly what)\b|\bsame (?:pattern|notes|part|hits|rhythm|clips) as\b|\breplace\b[^.;!?]*\b(?:with|by)\b"
