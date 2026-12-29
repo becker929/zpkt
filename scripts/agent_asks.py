@@ -32,6 +32,8 @@ def heard(edits: Sequence[Edit], mix: Row) -> Heard:
             what = ("level", round(edit["to"] - track["db"] if "to" in edit else edit["by"], 2))
         elif do == "send":
             was = track["sends"][returns.index(edit["return"])]
+            if was <= -60 and edit.get("to", -60) <= -60 and edit.get("by", 0) <= 0:
+                continue  # less of what it doesn't have
             what = ("send", edit["return"], round(edit["to"] - was if "to" in edit else edit["by"], 2))
         elif do == "pan":
             side = {"left": -1, "right": 1, "center": 0}[edit["side"]]
