@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use zpkt_words::planlog::{self, Book};
 use zpkt_words::shadow::{self, Around, Line};
 use zpkt_words::{
-    No, Project, Row, adapters, asked, by_agent, clock, locked, message, orders, pages, say, say_daw, say_several, web,
-    words,
+    No, Project, Row, adapters, asked, by_agent, clock, commands, locked, message, orders, say, say_daw, say_several,
+    web, words,
 };
 
 fn put(row: &Value) {
@@ -235,7 +235,7 @@ fn answer(asked: &Value) -> Result<Value, No> {
             let door = web::open(asked["port"].as_u64().unwrap_or(0) as u16)?;
             let port = door.local_addr()?.port();
             let app = asked["app"].as_str().and_then(|app| app.parse().ok());
-            std::thread::spawn(move || web::Server::new(pages::mounts(), app).serve(&door));
+            std::thread::spawn(move || web::Server::new(commands::mounts(app, vec![]), app).serve(&door));
             json!(port)
         }
         "said" => json!(shadow::said(&rows(&asked["options"]), text)),
@@ -248,13 +248,16 @@ fn answer(asked: &Value) -> Result<Value, No> {
     })
 }
 
-/// `words_door say SONG WORDS`: the command itself. The render only says how it was called.
+/// `words_door say SONG WORDS`, or `words_door round ...`: the command itself. The render only says how it was called.
 fn say(argv: &[String]) -> i32 {
     let args = match zpkt_project::args::parse(argv) {
         Ok(args) => args,
         Err(stop) => return stop.told(),
     };
     let rig = zpkt_base::rig::Rig::now().expect("a rig that can be read");
+    if args.command == "round" {
+        return zpkt_words::rounds::round(&rig, &args);
+    }
     zpkt_words::commands::say(&rig, &args, |argv| {
         println!("{argv:?}");
         0

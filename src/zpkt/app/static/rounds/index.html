@@ -72,7 +72,7 @@ async function cmd(kind, args) {
 }
 function file(r, k) {
   const f = S.alone && r.focus.length ? r.focus[0].replace(/[^A-Za-z0-9._-]+/g, "-") + ".wav" : "mix.wav";
-  return `/rounds/audio/${String(r.n).padStart(3, "0")}/${k}/${f}`;
+  return `/rounds/audio/${String(r.n).padStart(3, "0")}/${k}/${f}?set=${encodeURIComponent(r.set)}`;
 }
 function tally() { if (S.playing) { S.heard[S.on] = (S.heard[S.on] || 0) + (performance.now() - S.since); } S.since = performance.now(); }
 function stop() {
@@ -121,7 +121,7 @@ async function load(r) {
     let buf;
     const b0 = document.querySelector(`.k[data-k="${k}"]`); if (b0) b0.classList.remove("failed");
     // the packed copy first (a third of the size), then the WAV, then the WAV once more
-    for (const url of [file(r, k).replace(/\.wav$/, ".flac"), file(r, k), file(r, k)]) {
+    for (const url of [file(r, k).replace(/\.wav\?/, ".flac?"), file(r, k), file(r, k)]) {
       try {
         const got = await fetch(url); if (!got.ok) throw new Error(got.status);
         const a = await got.arrayBuffer(); buf = await new Promise((ok, no) => ctx().decodeAudioData(a, ok, no)); break;
@@ -199,9 +199,9 @@ async function poll() {
     showPast(b.rounds, r ? r.n : -1);
     if (!r) { $("round").hidden = true; $("wait").hidden = false; $("wt").textContent = "No rounds yet"; $("ws").textContent = "Claude is setting one up"; return; }
     if (r.state === "building") { stop(); $("round").hidden = true; $("wait").hidden = false; $("wt").textContent = `Round ${r.n} is being made`; $("ws").textContent = r.question; S.n = r.n; S.sig = ""; return; }
-    const sig = `${r.n}|${r.state}`;
+    const sig = `${r.set}|${r.n}|${r.state}`;
     if (sig !== S.sig) {
-      const fresh = S.n !== r.n; S.sig = sig; S.n = r.n;
+      const fresh = S.n !== r.n || !S.r || S.r.set !== r.set; S.sig = sig; S.n = r.n;
       if (fresh) { stop(); S.bufs = {}; S.off = 0; S.on = "A"; S.heard = {}; S.switches = 0; S.pick = null; S.want = false; $("why").value = ""; $("head").style.transform = "translateX(0)"; }
       S.r = r; showRound(r);
       if (fresh || !Object.keys(S.bufs).length) load(r);
@@ -224,7 +224,7 @@ $("pick").onclick = () => { $("sheet").hidden = !$("sheet").hidden; if (!$("shee
 $("send").onclick = async () => {
   if (!S.pick) return; $("send").disabled = true; if (S.playing) tally();
   const stats = {heard_ms: Object.fromEntries(Object.entries(S.heard).map(([k, v]) => [k, Math.round(v)])), switches: S.switches, alone: S.alone};
-  try { await cmd("round.verdict", {n: S.n, pick: S.pick, why: $("why").value.trim(), stats}); S.sig = ""; await poll(); }
+  try { await cmd("round.verdict", {n: S.n, set: S.r.set, pick: S.pick, why: $("why").value.trim(), stats}); S.sig = ""; await poll(); }
   catch (e) { $("send").disabled = false; alert(e.message); }
 };
 poll(); setInterval(poll, 5000); tick();
