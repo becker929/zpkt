@@ -1,0 +1,247 @@
+//! The record of what zpkt daw is doing and has done (`zpkt.daw.runs`): the projects it knows, and each run's state and
+//! log lines.
+//!
+//!     <data_dir>/daw/projects.json     {name: folder} of every project imported on this rig
+//!     <project>/runs/<id>.json         one run: what, state (running, done, failed), began, ended, error, result
+//!     <project>/runs/<id>.log          its lines, as they were said
+//!
+//! The progress page and `zpkt daw status` only read these files. So they show a run from any process, and a run whose
+//! process is gone without a word reads as "stopped".
+
+use std::collections::{BTreeMap, HashSet};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::{Map, Value, json};
+use zpkt_base::json::{FILE, Style, dumps};
+use zpkt_base::project::{get, put_file, quoted};
+use zpkt_base::rig::{self, Rig};
+use zpkt_base::{Error, Project, Result};
+
+use crate::{lenient, py};
+
+type Work = Box<dyn FnOnce() + Send>;
+
+/// Who writes the records down, where nobody shall wait for it (`write_behind`).
+static BEHIND: Mutex<Option<(Sender<Work>, JoinHandle<()>)>> = Mutex::new(None);
+/// Of this process's runs.
+static IDS: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// In a process that stays: runs are written down by a thread of their own, in order. The disk they are on may be a
+/// slow one that is busy, and an edit is not heard any later for that. Off: once all of them are there.
+pub fn write_behind(on: bool) {
+    let was = held(&BEHIND).take();
+    if let Some((to, thread)) = was {
+        drop(to);
+        let _ = thread.join();
+    }
+    if on {
+        let (to, asked) = channel::<Work>();
+        let thread = std::thread::spawn(move || asked.into_iter().for_each(|work| work()));
+        *held(&BEHIND) = Some((to, thread));
+    }
+}
+
+/// A record that can't be written (a full disk) does not end the run it is about.
+fn put(work: impl FnOnce() -> std::io::Result<()> + Send + 'static) {
+    let work = move || {
+        if let Err(why) = work() {
+            eprintln!("a run's record could not be written: {why}");
+        }
+    };
+    if let Some((to, _)) = held(&BEHIND).as_ref() {
+        let _ = to.send(Box::new(work));
+        return;
+    }
+    work();
+}
+
+fn book_file(rig: &Rig) -> PathBuf {
+    rig.home().join("projects.json")
+}
+
+/// Every project written down, those whose folder is not there now included (its disk may be unplugged).
+fn book(file: &Path) -> BTreeMap<String, Value> {
+    let read: Option<Map<String, Value>> = std::fs::read(file).ok().and_then(|text| serde_json::from_slice(&text).ok());
+    read.unwrap_or_default().into_iter().collect()
+}
+
+/// The projects that can be opened now, by name.
+pub fn projects(rig: &Rig) -> BTreeMap<String, PathBuf> {
+    let known = book(&book_file(rig)).into_iter();
+    let folders = known.filter_map(|(name, folder)| Some((name, py::path(folder.as_str()?))));
+    folders.filter(|(_, folder)| folder.join("project.json").is_file()).collect()
+}
+
+/// Write the project down. The others stay, whether or not their folders are there now.
+pub fn register(rig: &Rig, project: &Project) -> Result<()> {
+    let file = book_file(rig);
+    let mut book = book(&file);
+    book.insert(project.name().to_owned(), project.dir.to_string_lossy().into());
+    std::fs::create_dir_all(rig.home())?;
+    put_file(&file, dumps(&Value::Object(book.into_iter().collect()), Style { sort_keys: true, ..FILE }).as_bytes())
+}
+
+/// The project named `key`, or the one in the folder `key`.
+pub fn find(rig: &Rig, key: &str) -> Result<Project> {
+    let known = projects(rig);
+    if let Some(folder) = known.get(key) {
+        return Project::load(folder);
+    }
+    let folder = py::path(&rig::expanded(key, &rig::env).to_string_lossy());
+    if folder.join("project.json").is_file() {
+        return Project::load(folder);
+    }
+    let names: Vec<&str> = known.keys().map(String::as_str).collect();
+    let names = if names.is_empty() { "(none: zpkt daw import SET)".to_owned() } else { names.join(", ") };
+    Err(Error(format!("no project {}; the projects are {names}", quoted(key))))
+}
+
+fn alive(pid: i64) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else { return false };
+    // SAFETY: signal 0 is sent to nobody. It only asks whether there is such a process.
+    pid > 0
+        && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH))
+}
+
+/// Seconds since 1970, as `time.time()`.
+pub fn now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64()
+}
+
+/// The date and the time here now: ("20261228", "224501").
+fn clock() -> (String, [String; 3]) {
+    // SAFETY: both are given room of their own.
+    let at = unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut at: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&raw const now, &raw mut at);
+        at
+    };
+    let two = |n: i32| format!("{n:02}");
+    let day = format!("{:04}{:02}{:02}", at.tm_year + 1900, at.tm_mon + 1, at.tm_mday);
+    (day, [two(at.tm_hour), two(at.tm_min), two(at.tm_sec)])
+}
+
+/// One run, written down as it goes. It may still be told a result once it has ended.
+pub struct Run {
+    pub dir: PathBuf,
+    pub id: String,
+    record: Mutex<Map<String, Value>>,
+    /// Does it print its lines too?
+    pub echo: AtomicBool,
+}
+
+impl Run {
+    /// Begin a run: `what` is the command, `asked` what it was asked for.
+    pub fn begin(project: &Project, what: &str, asked: Value) -> Result<Run> {
+        let dir = project.dir.join("runs");
+        std::fs::create_dir_all(&dir)?;
+        let (day, time) = clock();
+        let first = format!("{day}-{}-{what}", time.concat());
+        let mut id = first.clone();
+        let mut ids = held(&IDS);
+        let mut same = 1;
+        while ids.contains(&dir.join(&id)) || dir.join(format!("{id}.json")).exists() {
+            same += 1; // another in the same second
+            id = format!("{first}-{same}");
+        }
+        ids.insert(dir.join(&id));
+        drop(ids);
+        let record = json!({
+            "id": id, "what": what, "asked": asked, "state": "running", "began": now(), "pid": std::process::id(),
+        });
+        let Value::Object(record) = record else { unreachable!("it was made one") };
+        let run = Run { dir, id, record: Mutex::new(record), echo: AtomicBool::new(true) };
+        run.write(&held(&run.record));
+        Ok(run)
+    }
+
+    /// `work` as one run: it ends as done, or as failed with what is wrong.
+    pub fn of<T>(project: &Project, what: &str, asked: Value, work: impl FnOnce(&Run) -> Result<T>) -> Result<T> {
+        let run = Run::begin(project, what, asked)?;
+        let made = work(&run);
+        match &made {
+            Ok(_) => run.done(),
+            Err(why) => run.failed(&format!("ProjectError: {why}")),
+        }
+        made
+    }
+
+    fn write(&self, record: &Map<String, Value>) {
+        let text = lenient::written(&dumps(&Value::Object(record.clone()), FILE));
+        let (file, tmp) = (self.dir.join(format!("{}.json", self.id)), self.dir.join(format!("{}.json.tmp", self.id)));
+        put(move || {
+            std::fs::write(&tmp, text)?;
+            std::fs::rename(tmp, file)
+        });
+    }
+
+    pub fn log(&self, line: &str) {
+        if self.echo.load(Ordering::Relaxed) {
+            let mut out = std::io::stdout().lock();
+            let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+        }
+        let (file, text) = (self.dir.join(format!("{}.log", self.id)), format!("{} {line}\n", clock().1.join(":")));
+        put(move || std::fs::OpenOptions::new().append(true).create(true).open(file)?.write_all(text.as_bytes()));
+    }
+
+    /// Add to what came of it.
+    pub fn result<'a>(&self, values: impl IntoIterator<Item = (&'a str, Value)>) {
+        let mut record = held(&self.record);
+        let result = record.entry("result").or_insert_with(|| json!({}));
+        for (key, value) in values {
+            result[key] = value;
+        }
+        self.write(&record);
+    }
+
+    pub fn done(&self) {
+        let mut record = held(&self.record);
+        record.insert("ended".into(), now().into());
+        record.insert("state".into(), "done".into());
+        self.write(&record);
+    }
+
+    /// `why` as Python writes it: "NeedsLive: ...".
+    pub fn failed(&self, why: &str) {
+        let mut record = held(&self.record);
+        record.insert("ended".into(), now().into());
+        record.insert("state".into(), "failed".into());
+        record.insert("error".into(), why.into());
+        self.log(&format!("failed: {why}"));
+        self.write(&record);
+    }
+}
+
+/// The project's latest runs, newest first, each with its last log lines.
+pub fn recent(project: &Project, most: usize) -> Vec<Value> {
+    let found = std::fs::read_dir(project.dir.join("runs")).into_iter().flatten().flatten();
+    let mut names: Vec<String> = found.filter_map(|entry| entry.file_name().into_string().ok()).collect();
+    names.retain(|name| name.ends_with(".json"));
+    names.sort_unstable_by(|a, b| b.cmp(a));
+    let folder = project.dir.join("runs");
+    let read = |name: &String| {
+        let file = folder.join(name);
+        let mut record = lenient::loads(&std::fs::read(&file).ok()?).filter(Value::is_object)?;
+        if record["state"] == "running" && !alive(get(&record, "pid").as_i64().unwrap_or_default()) {
+            record["state"] = "stopped".into();
+            record["error"] = "its process is gone and it never said it finished".into();
+        }
+        let said = std::fs::read(file.with_extension("log")).unwrap_or_default();
+        let said = String::from_utf8_lossy(&said);
+        let lines = py::lines(&said);
+        record["lines"] = lines[lines.len().saturating_sub(40)..].into();
+        Some(record)
+    };
+    names.iter().take(most).filter_map(read).collect()
+}

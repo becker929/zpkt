@@ -10,10 +10,10 @@ use zpkt_base::project::{dict, get, list, number, quoted, text, yes};
 use zpkt_base::{Error, Project, Result};
 
 use crate::importer::{order, sort_notes, sorted};
-use zpkt_base::plan;
 use crate::py::{self, Num};
 use crate::xml::Tree;
 use crate::{importer, notes, parts};
+use zpkt_base::plan;
 
 pub const AS_IS: &str = "as is";
 const BEFORE: f64 = -63072000.0; // where Live puts the point that says what the value is before the first one

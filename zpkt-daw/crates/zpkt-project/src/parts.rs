@@ -11,9 +11,9 @@ use zpkt_base::{Error, Project, Result};
 
 use crate::importer::{self, Automated};
 use crate::native::{self, ROOT_HALF};
-use zpkt_base::plan;
 use crate::xml::Tree;
 use crate::{edits, py};
+use zpkt_base::plan;
 
 static TRACK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\+track\s+(?P<name>.+?)\s+(?P<kind>audio|midi)(?P<rest>(?:\s+(?:after|out)=.*)?)$").expect("ours")

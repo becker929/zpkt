@@ -7,6 +7,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use zpkt_base::project::{list, text};
 use zpkt_base::{Project, Result, plan};
+use zpkt_project::args::{self, Given, Stop};
 use zpkt_project::py::Num;
 use zpkt_project::{edits, importer, notes, substitute};
 
@@ -23,6 +24,17 @@ fn stages(track: &Value) -> Vec<Value> {
         json!({"by": by, "devices": stage.devices, "source": stage.source, "keys": stage.keys})
     };
     plan::stages(track).into_iter().map(as_said).collect()
+}
+
+fn told(given: &Given) -> Value {
+    match given {
+        Given::Nothing => Value::Null,
+        Given::Yes(yes) => json!(yes),
+        Given::Whole(number) => json!(number),
+        Given::Number(number) => json!(number.to_string()), // JSON has no infinity
+        Given::Text(text) => json!(text),
+        Given::Texts(texts) => json!(texts),
+    }
 }
 
 fn answer(asked: &Value) -> Result<Value> {
@@ -44,6 +56,14 @@ fn answer(asked: &Value) -> Result<Value> {
             edits::keep(&mut project, &texts("lines"))?;
             project.data
         }
+        "args" => match args::parse(&texts("argv")) {
+            Ok(args) => {
+                let given = args.given.iter().map(|(name, given)| (name.clone(), told(given)));
+                json!({"command": args.command, "given": given.collect::<serde_json::Map<_, _>>()})
+            }
+            Err(Stop::Help(text)) => json!({"out": text}),
+            Err(Stop::Wrong(text)) => json!({"err": text}),
+        },
         "variants" => json!(edits::variants(&texts("vary"), &texts("variant"))?),
         "applied" => {
             let made = substitute::applied(&project(asked)?, &mut log)?;
