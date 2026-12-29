@@ -31,6 +31,7 @@ from song_serum import inside
 
 RATE, BAR, BARS, LEAD = sf.RATE, 4, 4, 4.0  # beats of a bar, bars of the round, beats played before it
 FAMILIES, QUICK, MIDDLE, LONG, SERVANTS = 8, 160, 240, 960, 3
+LATE = 360.0  # seconds after which no other patch is tried
 FILTERS = ["LP 24", "LP 12", "LP ladder", "none"]
 
 
@@ -361,6 +362,9 @@ def main() -> None:
     ids = json.loads((work / "answer.npy").read_text())
     looked = []
     for k, part in enumerate(parts()):
+        if time.perf_counter() - began > LATE:
+            print("no time to try the other patches")
+            break
         print(f"patch {k + 1}, after {time.perf_counter() - began:.0f} s", flush=True)
         try:
             remake = Remake(part, k + 1, ids, work, program)
