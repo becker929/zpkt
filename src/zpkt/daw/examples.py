@@ -34,12 +34,13 @@ import os
 import re
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import orders, runs, say, words
+from zpkt.daw import from_live, orders, runs, say, words
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.orders import Edit, Row, plain, same, song_of, stand_in
 from zpkt.daw.say import CannotYet, Unclear
@@ -155,18 +156,28 @@ def of_transcript(row: Row, known: Callable[[str], Row | None]) -> list[Row]:
     good = [e for e in row.get("edits") or [] if not e.get("failed")]
     lines = [str(x) for e in good if e.get("way") == "zpkt daw" for x in e.get("did") or []]
     live = [str(x) for e in good if e.get("way") == "live" for x in e.get("did") or []]
+    if not lines:  # what was only rendered, and the last of it
+        tried = [e["tried"] for e in good if e.get("way") == "zpkt daw" and e.get("tried")]
+        lines = [line.strip() for line in str(tried[-1][-1]).split(";") if line.strip()] if tried else []
+    calls, left = [from_live.read(text) for text in live], set[str]()
+    did = from_live.last(edit for edits, _left in calls for edit in edits)
+    left.update(*(rest for _edits, rest in calls))
     mix = known(song) if song else None
     if not (mix and _pieces(mix, asked)):
-        mix = stand_in(asked, _tracks_of(lines))
+        mix = stand_in(asked, [*_tracks_of(lines), *_named_in(did)])
     return [
         _item("transcript", "yours", str(row.get("session")), asked, song, t=row.get("t"), mix=mix, model={},
-              agent=lines, live=live[:3], was=_sentences(asked, song), back=row.get("kept") == "taken back")
+              agent=lines, live=live[:3], did=did, left=sorted(left), was=_sentences(asked, song), back=row.get("kept") == "taken back")
     ]  # fmt: skip
 
 
 def _tracks_of(lines: Iterable[str]) -> list[str]:
     found = (re.match(r"([^./:=@]+?)\s*(?:\.(?:volume|pan|on|send\d+)[=@]|/|: )", line) for line in lines)
     return [m[1] for m in found if m]
+
+
+def _named_in(edits: Iterable[Edit]) -> list[str]:
+    return [str(e["track"]) for e in edits if e.get("track")]
 
 
 def _known(song: str) -> Row | None:
@@ -180,7 +191,7 @@ def _known(song: str) -> Row | None:
         return None
 
 
-_HELD: dict[str, Any] = {"key": None, "items": [], "left": 0}
+_HELD: dict[str, Any] = {"key": None, "items": [], "left": 0, "passed": []}
 
 
 def items() -> list[Row]:
@@ -197,18 +208,21 @@ def items() -> list[Row]:
                 return seen[song]
 
             found: dict[str, Row] = {}
-            calls, left = _lines(files[0]), 0
+            calls, passed = _lines(files[0]), list[str]()
             back = _taken_back(calls)
             shadow = [{**item, "back": n in back} for n, row in enumerate(calls) for item in of_shadow(row)]
             for item in [*shadow, *(item for row in _lines(files[1]) for item in of_transcript(row, known))]:
                 if item["whose"] in WHOSE and item["id"] not in found:
                     item["pieces"] = _pieces(item["mix"], item["words"])
                     item["reads"] = any(row["edits"] for row in item["pieces"])
+                    asks = {orders.wants(row) for row in item["pieces"]}
+                    item["aside"] = asks <= orders.NOT_FOR_ZPKT and not item["agent"] and not item.get("did")
                     if any(row["said"] is None or row["said"].tracks or row["edits"] for row in item["pieces"]):
                         found[item["id"]] = item
                     else:
-                        left += 1  # no order for a sound in it, or one that names no track
-            _HELD.update(key=key, items=list(found.values()), left=left)
+                        passed.append(item["words"])  # no order for a sound in it, or one that names no track
+            _WORTH.clear()
+            _HELD.update(key=key, items=list(found.values()), left=len(passed), passed=passed)
         return list(_HELD["items"])
 
 
@@ -239,13 +253,14 @@ REASONS = {
     "differ": "The model and the agent did different things.",
     "gap": "The model gave no edit, but the agent made one.",
     "back": "This edit was taken back.",
+    "miss": "The model didn't make the edit that the words ask for, as zpkt reads them.",
     "alone": "There is no agent's edit to hold the model's against.",
     "waiting": "The model wasn't asked this one yet.",
-    "agree": "The model and the agent agree.",
+    "agree": "The model has this one right, as far as anybody can tell.",
     "random": "Picked at random, for a fair test.",
     "unread": "zpkt can't read this one. Your own words would help most.",
 }
-ORDER_OF = {"differ": 0, "gap": 1, "back": 2, "alone": 3, "waiting": 4, "agree": 5, "unread": 6}
+ORDER_OF = {"differ": 0, "gap": 1, "miss": 1, "back": 2, "alone": 3, "waiting": 4, "agree": 5, "unread": 6}
 
 
 def wording(text: str, names: Iterable[str]) -> set[str]:
@@ -281,9 +296,44 @@ def _names(item: Row) -> list[str]:
     return [t["name"] for t in item["mix"]["tracks"]]
 
 
-def queue() -> list[Row]:
+def _worth(item: Row) -> tuple[int, bool]:
+    """How far down the line an example is, by what one tap on it teaches: (0 to 5, does the model have it right?)
+
+    0: all its edits are read, and the model did not make them. 1: a few words of the person's make it whole. 2: nothing
+    is read but the agent's own edit is there. 3: the model has it right already. 4: it can be answered in words only.
+    5: the words ask how something should sound, which is no edit yet."""
+    model = item["model"]
+    key = (item["id"], tuple(model.get("lines") or []), model.get("said"))
+    if key not in _WORTH:
+        project = song_of(_mix(item))
+        agent = [*orders.of_lines(project, item["agent"], item["mix"]), *(item.get("did") or [])]
+        edits, _by, missing = _offer(item, project, agent, [], {})
+        asks = [orders.wants(row) for row in item["pieces"]]
+        right = False
+        if edits and not missing and orders.examples_of(project, item["words"], edits):
+            made = orders.lines(project, edits)
+            if edits[0]["do"] == "ask":
+                right = bool(model) and "lines" not in model
+            elif model.get("lines") and made:
+                right = same(project, model["lines"], made)
+            tier = 3 if right else 0
+        elif "an edit" in asks:
+            tier = 1
+        elif edits:
+            tier = 2
+        else:
+            tier = 5 if {*asks} <= {"how it sounds", "something else", *orders.NOT_FOR_ZPKT} else 4
+        _WORTH[key] = tier, right
+    return _WORTH[key]
+
+
+_WORTH: dict[tuple[Any, ...], tuple[int, bool]] = {}
+
+
+def queue(aside: bool = False) -> list[Row]:
     """The orders that wait for an answer, the one that teaches the most first. Of the sessions that are held out for the
-    test none is picked for what it teaches, because that would make an unfair test: they come up at random instead."""
+    test none is picked for what it teaches, because that would make an unfair test: they come up at random instead.
+    `aside`: those that ask for nothing zpkt daw has an edit for, such as a new part. They wait on their own."""
     decided = _standing(_lines(home() / "decisions.jsonl"))
     asked_now = _answers()
     known = [wording(d["words"], d.get("names") or []) for d in decided.values()]
@@ -294,13 +344,17 @@ def queue() -> list[Row]:
             continue
         if item["id"] in asked_now:
             item = {**item, "model": asked_now[item["id"]]}
-        why = _reason(item)
+        if item["aside"] != aside:
+            continue
+        why, (tier, right) = _reason(item), _worth(item)
+        if why == "alone" and item["reads"]:
+            why = "agree" if right else "miss" if tier == 0 else why
         if item["held_out"]:
-            test.append(((why == "unread", _hash("turn", item["id"])), {**item, "why": "random"}))
+            test.append(((tier > 3, _hash("turn", item["id"])), {**item, "why": "random"}))
             continue
         mine = wording(item["words"], _names(item))
         close = max((len(mine & w) / max(1, len(mine | w)) for w in known), default=0.0)
-        teach.append(((ORDER_OF[why], round(close, 3), _hash(item["id"])), {**item, "why": why}))
+        teach.append(((tier, ORDER_OF[why], round(close, 3), _hash(item["id"])), {**item, "why": why}))
     first = [item for _key, item in sorted(teach, key=lambda pair: pair[0])]
     rest = [item for _key, item in sorted(test, key=lambda pair: pair[0])]
     out = list[Row]()
@@ -326,22 +380,34 @@ def shown(item: Row, answer: Row | None = None) -> Row:
     pieces = item["pieces"]
     done = _standing(_lines(home() / "decisions.jsonl"))
     was = {s: done[ident] for ident, s in (item.get("was") or {}).items() if ident in done}
-    agent = orders.of_lines(project, item["agent"], mix)
+    agent = [*orders.of_lines(project, item["agent"], mix), *(item.get("did") or [])]
     said = orders.of_lines(project, model.get("lines") or [], mix)
     edits, by, missing = _offer(item, project, agent, said, was)
+    read = [edit for row in pieces for edit in row["edits"]]
     if answer and "pairs" in answer:  # an older one left its bars to the sentence, and is offered anew
         edits, by, missing = answer["edits"], "yours", []
     return {
         "id": item["id"], "asked": item["words"], "whose": item["whose"], "song": item["song"], "t": item.get("t"),
         "why": REASONS[item.get("why", "alone")], "test": item["held_out"], "live": item.get("live") or [],
         "about": next((name for row in pieces for name in orders.names_of(row["said"])), None),
-        "marks": [row["was"] for row in pieces], "others": item.get("others") or [],
-        "edits": _rows(edits), "from": by, "missing": [{"text": row["was"], "why": row["why"], "tracks": orders.names_of(row["said"])} for row in missing],
-        "agent": _rows(agent), "model": _rows(said), "model_said": model.get("said"),
+        "parts": _parts(pieces), "others": item.get("others") or [],
+        "edits": [{**row, "by": "agent"} if by == "words" and row["edit"] in agent and row["edit"] not in read else row for row in _rows(edits)], "from": by, "missing": [{"text": row["was"], "why": row["why"], "tracks": orders.names_of(row["said"])} for row in missing],
+        "agent": _rows(agent), "agent_left": item.get("left") or [], "model": _rows(said), "model_said": model.get("said"),
         "written": (answer or {}).get("written") or "",
         "tracks": [t["name"] for t in mix["tracks"] if t["kind"] != "return"] + (SOUNDS if mix.get("stand_in") else []),
         "returns": [t["name"] for t in mix["tracks"] if t["kind"] == "return"] + (["Reverb", "Delay"] if mix.get("stand_in") else []),
     }  # fmt: skip
+
+
+def _parts(pieces: list[Row]) -> list[Row]:
+    """The parts of the message that ask for an edit, in its order: {"text", "tracks", "edits"}. The page numbers them, and
+    puts the number on each edit that belongs to it."""
+    out = dict[str, Row]()
+    for row in pieces:
+        part = out.setdefault(row["was"], {"text": row["was"], "tracks": [], "edits": []})
+        part["tracks"] += [name for name in orders.names_of(row["said"]) if name not in part["tracks"]]
+        part["edits"] += [plain(edit) for edit in row["edits"]]
+    return list(out.values())
 
 
 SOUNDS = ["Kick", "Hats", "Clap", "Snare", "Ride", "Percussion", "Bass", "Sub", "Lead", "Pad", "Synth", "Vocal"]
@@ -353,7 +419,7 @@ def _mix(item: Row, text: str = "", edits: Iterable[Edit] = ()) -> Row:
     if not mix.get("stand_in"):
         return mix
     given = [e for e in edits if isinstance(e, dict)]
-    more = [str(e["track"]) for e in given if e.get("track")] + _tracks_of(item["agent"])
+    more = [*_named_in(given), *_tracks_of(item["agent"]), *_named_in(item.get("did") or [])]
     back = " ".join(str(e["return"]) for e in given if e.get("return"))
     return stand_in(f"{item['words']}\n{text}\n{back}", more)
 
@@ -370,7 +436,7 @@ def _offer(
             hit = next((row for row in pieces[0]["rows"] if made and same(project, row["lines"], made)), None)
             if hit:
                 return hit["whole"], by, []
-    edits, missing, used = list[Edit](), list[Row](), set[str]()
+    edits, missing, used, by = list[Edit](), list[Row](), set[str](), "words"
     for row in pieces:
         whole = next((s for s in was if row["was"] in s), "")
         if whole and whole not in used and was[whole]["answer"] == "approved":
@@ -379,13 +445,21 @@ def _offer(
             edits += row["edits"]
             missing += [] if row["edits"] else [row]
         used.add(whole)
-    if missing and agent and not item.get("back") and len(agent) >= max(len(pieces), len(edits)):
-        return agent, "agent", []
+    if missing and not item.get("back"):  # what the agent did for a piece that the words leave open
+        for row in list(missing):
+            about = set(orders.names_of(row["said"])) - {e.get("track") for e in edits}
+            fill = [e for e in agent if e.get("track") in about]
+            edits += fill
+            if fill:
+                missing.remove(row)
+                by = "agent" if len(edits) == len(fill) or by == "agent" else by
+        if agent and (not edits or (missing and len(agent) >= max(len(pieces), len(edits)))):
+            return agent, "agent", missing if item.get("left") else []
     if missing and not edits and model and not item["model"].get("said"):
         return model, "model", []
     if len(pieces) == 1 and not edits and pieces[0]["why"] == orders.HOW_MUCH:
         return [orders.ASK_AMOUNT], "words", []  # "make the hats quieter": the model is right to ask
-    return edits, "words", missing
+    return edits, by, missing
 
 
 def _earlier(project: Project, decision: Row) -> list[Edit]:
@@ -418,7 +492,7 @@ def worded(ident: str, edit: Any) -> list[Row]:
 
 
 def _waiting(ident: str) -> Row:
-    item = next((i for i in queue() if i["id"] == ident), None)
+    item = next((i for i in (*queue(), *queue(aside=True)) if i["id"] == ident), None)
     if item is None:
         raise ProjectError("this example has an answer already: reload the page")
     return item
@@ -528,26 +602,40 @@ def progress() -> Row:
             row[kind] = row.get(kind, 0) + 1 if d["model_right"] else 0
     good = [d for d in standing if d["answer"] == "approved"]
     return {"approved": len(good), "no_edit": len(standing) - len(good), "kept": sum(not _pairs(d) for d in good),
-            **counts, "left_out": _HELD["left"], "trouble": next(iter(_TROUBLE), ""), "enough": ENOUGH, "in_a_row": row, "bar": IN_A_ROW}  # fmt: skip
+            **counts, "left_out": _HELD["left"], "aside": len(queue(aside=True)), "trouble": next(iter(_TROUBLE), ""), "enough": ENOUGH, "in_a_row": row, "bar": IN_A_ROW}  # fmt: skip
 
 
-def shape() -> dict[str, int]:
-    """Numbers about the waiting messages, and nothing of their words: how many ask for more than one edit, and of how
-    many the page offers every edit."""
-    out = dict.fromkeys(
-        ("waiting", "ask for one", "of these in full", "ask for more", "of those in full", "in part", "nothing read"), 0
-    )
+def shape() -> dict[str, dict[str, int]]:
+    """Counts about the waiting messages, to see from afar how good the page's offers are. It names kinds, and words of a
+    list that stands here in the code. Nothing that anybody wrote is in it."""
+    out = {name: Counter[str]() for name in (
+        "messages", "one edit", "more edits", "not in full: what is missing", "words of what is missing",
+        "messages set aside", "what agents did in Live", "messages left out: their words",
+    )}  # fmt: skip
     for item in queue():
         got = shown(item)
-        many = max(len(item["pieces"]), len(got["edits"]), len(item["agent"])) > 1
+        many = "more edits" if max(len(item["pieces"]), len(got["edits"])) > 1 else "one edit"
         full = bool(got["edits"]) and not got["missing"]
-        out["waiting"] += 1
-        out["ask for more" if many else "ask for one"] += 1
-        if full:
-            out["of those in full" if many else "of these in full"] += 1
-        else:
-            out["in part" if got["edits"] else "nothing read"] += 1
-    return out
+        out[many]["in full" if full else "in part" if got["edits"] else "nothing"] += 1
+        out["messages"][f"why: {item['why']}"] += 1
+        out["messages"][f"offered from: {got['from']}"] += bool(got["edits"])
+        out["messages"]["the agent's edits are there"] += bool(got["agent"])
+        texts = {m["text"] for m in got["missing"]}
+        for row in item["pieces"]:
+            if row["was"] in texts:
+                out["not in full: what is missing"][orders.wants(row)] += 1
+                out["words of what is missing"].update(orders.known_words(row["was"]))
+    for item in queue(aside=True):
+        out["messages set aside"].update({orders.wants(row) for row in item["pieces"]})
+    for item in items():
+        if item["source"] == "transcript" and item.get("live"):
+            did, left = item["did"], item["left"]
+            out["what agents did in Live"]["messages"] += 1
+            out["what agents did in Live"][f"read {'in part' if left else 'in full'}" if did else "nothing read"] += 1
+            out["what agents did in Live"].update({edit["do"] for edit in did} | {f"left: {name}" for name in left})
+    for text in _HELD["passed"]:
+        out["messages left out: their words"].update(orders.known_words(text))
+    return {name: dict(counts.most_common(40)) for name, counts in out.items()}
 
 
 # ---- the model's own answer, where it was not asked at the time --------------------------------------------------------

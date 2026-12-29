@@ -459,9 +459,20 @@ each piece whose words say its edit in full. What you wrote makes examples of it
 Some answers make none, and are kept all the same. For "make it quieter", answered with 3 dB, there is no example: the
 model copies numbers and never makes one up. The page counts these.
 
-**What comes first.** The one whose answer teaches the most: the model and the agent did different things, then the
-model gave no edit, then an edit that was taken back. Those that agree come after these. In each group, wording unlike
-what you approved comes first. Messages that zpkt can't read at all come last. The page says why it shows each one.
+**What the agent did.** Where your words leave an edit open, the page offers the agent's own. `from_live.py` reads those
+that were made in Live: faders, pans, mutes and the tempo. The code is never run. What else it changed is named.
+
+**What comes first.** The one where a single tap teaches the most.
+
+1. All its edits are read, and the model got them wrong or gave none.
+2. A few words of yours make it whole.
+3. Only the agent's edit is there.
+4. The model has it right already.
+5. Nothing is read, so it takes your own words.
+
+In each group, wording unlike what you approved comes first. The page says why it shows each one. Messages that ask for a
+new part, other notes or an effect are **set aside**, since zpkt daw has no edit for them. The page counts them, and has
+a button to go through them. `examples.shape()` prints counts about all of this, and nothing that anybody wrote.
 
 **What is held out.** One session in five is only for testing. Its examples come up at random, one in five, because the
 hardest ones would make an unfair test. What is worded like one of them is not trained on either.
@@ -1262,6 +1273,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `examples` | orders from the logs that a person approves as training data, the most useful first |
 | `orders` | a message taken apart into every edit that it asks for, each complete in itself |
+| `from_live` | what an agent did in Live, read as edits of zpkt daw |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |

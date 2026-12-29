@@ -76,6 +76,7 @@ def test_a_message_gives_every_edit_in_it(song: Project, message: str, plain: li
     ("message", "open_"),
     [
         ("hats 3 dB down and brighter", "Hats brighter"),
+        ("make the hats quieter, and mute the clap", "make the hats quieter"),
         ("drop the kick and raise the bass 2 dB", "drop the kick"),  # by how much? The 2 dB are the bass's
         ("kick 2 dB louder than the bass, mute the clap", "kick 2 dB louder than the bass"),
         ("The pad needs less reverb and the bass is too quiet, up 2 dB", "The pad needs less reverb"),
