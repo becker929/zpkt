@@ -1,5 +1,8 @@
 """Live's own devices, done by the renderer itself: the ones whose arithmetic was measured in Live and is repeated here.
 
+The same arithmetic is in Rust (zpkt-daw/crates/zpkt-dsp). Where that is built it does the work (zpkt.daw.dsp), and what
+is here is what the tests hold it to.
+
     settings = native.read(element)          # at import: what the device is set to, or None when the renderer has
                                              # no version of it or it is set to something that was not measured
     out = native.run(settings, audio, rate)  # float32 stereo in, float32 stereo out
@@ -53,6 +56,7 @@ from typing import Any
 
 import numpy as np
 
+from zpkt.daw import dsp
 from zpkt.daw.model import Device, Move
 
 LOW_CUT_48, LOW_CUT_12, LOW_SHELF, BELL, NOTCH, HIGH_SHELF, HIGH_CUT_12, HIGH_CUT_48 = range(8)
@@ -238,13 +242,15 @@ def run_device(
 ) -> np.ndarray:
     """A project's device in the renderer's own version: as it is set, or as its automation moves it (`moves`, with
     the device's own XML) and switches it on and off (`switch`)."""
+    if dsp.lib():
+        return dsp.run_device(device, audio, rate, tempo, start_beat, key, xml)
 
     def play(part: np.ndarray, part_key: np.ndarray | None, at: np.ndarray | None) -> np.ndarray:
         if device.get("moves"):
             if xml is None:
                 raise ValueError(f"{device.get('name')}: its settings move and its XML was not handed in")
             return run_moving(ET.fromstring(xml), device["moves"], part, rate, tempo, start_beat, part_key, at)
-        return run(device["native"], part, rate, part_key)
+        return run_here(device["native"], part, rate, part_key)
 
     if device.get("switch"):
         fresh = device["native"]["device"] == "Compressor2"
@@ -502,6 +508,8 @@ def mixer_gains(
 ) -> np.ndarray:
     """A track's fader, balance and switch as their envelopes move them: the gain of each side, sample by sample
     (2 x frames). `volume` and `pan` are what the track has where there is no envelope."""
+    if dsp.lib():
+        return dsp.mixer_gains(moves, volume, pan, frames, rate, tempo, start_beat)
     gain = np.full(frames, float(volume))
     if moves.get("volume"):
         gain = glide(moves["volume"], frames, rate, tempo, start_beat, fader_way, fader_gain)
@@ -530,6 +538,8 @@ def mixer_gains(
 
 def send_gains(events: list[list[Any]], frames: int, rate: float, tempo: float, start_beat: float) -> np.ndarray:
     """A send as its envelope moves it: its gain, sample by sample. The fader's smoothing, on the send's own curve."""
+    if dsp.lib():
+        return dsp.send_gains(events, frames, rate, tempo, start_beat)
     return glide(events, frames, rate, tempo, start_beat, send_way, send_gain)
 
 
@@ -618,7 +628,7 @@ def run_moving(
             for _path, (setting, curve) in curves.items():
                 assert setting is not None  # a Utility's or a Compressor's number: `SCALES` and `EASED` name it
                 settings[setting] = curve
-            made[name] = run(settings, audio, rate, key)
+            made[name] = run_here(settings, audio, rate, key)
         out[:, start:stop] = made[name][:, start:stop]
     return out
 
@@ -764,6 +774,7 @@ class Memory:
 
     def __init__(self, held: list[Any] | None = None) -> None:
         self.held, self.turn = held or [], 0
+        self.rust: dsp.Held | None = None  # the same, where the device runs there
 
     def recall(self, nothing: Any) -> Any:
         """What the filter or envelope whose turn it is has kept; `nothing` the first time."""
@@ -776,7 +787,9 @@ class Memory:
         self.turn += 1
 
     def copy(self) -> Memory:
-        return Memory(list(self.held))  # no state is ever written into: a new one takes its place
+        other = Memory(list(self.held))  # no state is ever written into: a new one takes its place
+        other.rust = dsp.Held(self.rust) if self.rust else None
+        return other
 
 
 def _filtered(sections: np.ndarray, audio: np.ndarray, memory: Memory | None = None) -> np.ndarray:
@@ -967,6 +980,18 @@ def run(
     Live does it; float32 out. `key` is what a keyed Compressor listens to (the same shape). With a `memory` the audio
     is a piece of a longer sound, and goes on from the piece before. What a device that looks ahead cannot say yet
     comes with the next piece, or with the `last` one."""
+    if not dsp.lib():
+        return run_here(settings, audio, rate, key, memory, last)
+    if memory is not None and memory.rust is None:
+        memory.rust = dsp.Held()
+    return dsp.run(settings, audio, rate, key, memory.rust if memory else None, last)
+
+
+def run_here(
+    settings: dict[str, Any], audio: np.ndarray, rate: float, key: np.ndarray | None = None,
+    memory: Memory | None = None, last: bool = True,
+) -> np.ndarray:  # fmt: skip
+    """`run`, in Python."""
     if memory is not None:
         memory.turn = 0
     if settings["device"] == "Compressor2":

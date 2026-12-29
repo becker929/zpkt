@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
+from zpkt.daw import dsp
 from zpkt.daw.model import Project
 
 SOURCE = "daw"
@@ -43,23 +44,27 @@ def rendered(
         from zpkt.audio import audiolog, brief
     except ImportError:
         return {}
+    span = bars(start, end)
+    first, bar_s = int(span[0]), BEATS_PER_BAR * 60.0 / project.tempo
+    blocks = blocks and state is not None and float(span[0]).is_integer()
+    heard: Any = None
     try:
-        sheet: dict[str, Any] = brief.short_sheet(path)
+        if dsp.lib():
+            x, sr = brief.read(path)
+            sheet, heard = dsp.measured(x, sr, first, bar_s if blocks else 0.0)
+        else:
+            sheet = brief.short_sheet(path)
+            if blocks:
+                heard = audiolog.bar_blocks(*brief.read(path), first, bar_s)
     except brief.BriefError:
         return {}
-    log, span = _log(file), bars(start, end)
-    name = set_name(project)
+    log, name = _log(file), set_name(project)
     log.add_reading(
         set_name=name, what=what, source=SOURCE, detail="summary", numbers=sheet, file=str(path), bars=span,
         state=state,
     )  # fmt: skip
-    if blocks and state and float(span[0]).is_integer():
-        x, sr = brief.read(path)
-        bar_s = BEATS_PER_BAR * 60.0 / project.tempo
-        log.add_blocks(
-            set_name=name, what=what, state=state, source=SOURCE,
-            bars=audiolog.bar_blocks(x, sr, int(span[0]), bar_s),
-        )  # fmt: skip
+    if blocks:
+        log.add_blocks(set_name=name, what=what, state=state, source=SOURCE, bars=heard)
     return sheet
 
 

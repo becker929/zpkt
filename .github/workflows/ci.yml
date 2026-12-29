@@ -50,7 +50,7 @@ jobs:
           echo "app_browser=$(has '^(src/|contrib/mixdesk/|tests/app/|tests/conftest\.py|pyproject\.toml|uv\.lock|\.github/)')" >> "$GITHUB_OUTPUT"
           echo "audio_browser=$(has '^(prototypes/audio-browser/|\.github/)')" >> "$GITHUB_OUTPUT"
           # The door in Rust, and what it talks to.
-          echo "rust=$(has '^(zpkt-daw/|src/zpkt/daw/(keep|cli|shadow|workers|asked)\.py|src/zpkt/cli\.py|src/zpkt/ableton_live/config\.py|tests/daw/test_quick_door\.py|\.github/)')" >> "$GITHUB_OUTPUT"
+          echo "rust=$(has '^(zpkt-daw/|src/zpkt/daw/(keep|cli|shadow|workers|asked|dsp|native|drumrack|logbook)\.py|src/zpkt/cli\.py|src/zpkt/ableton_live/config\.py|tests/daw/test_(quick_door|dsp|native|automation|drumrack)\.py|\.github/)')" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$files" | sed 's/^/  /'; cat "$GITHUB_OUTPUT"
 
   test:
@@ -125,6 +125,8 @@ jobs:
               exit 0
             fi
             echo "::warning::try $try did not finish"; sudo pkill apt-get || true
+            # One that was stopped halfway leaves packages half unpacked, and then no other try gets past them.
+            sudo timeout 60 bash -c 'until dpkg --configure -a; do sleep 2; done' || true
           done
           exit 1
       - name: Browser tests
@@ -149,10 +151,14 @@ jobs:
       - name: Tests
         working-directory: zpkt-daw
         run: cargo test --locked && cargo build --locked
-      - name: The command against the daw
+      - name: The command against the daw, and the sound against Python's and Live's
         env:
           ZPKT_QUICK_DOOR: ${{ github.workspace }}/zpkt-daw/target/debug/zpkt
-        run: uv run --all-extras pytest -q -p no:cacheprovider tests/daw/test_quick_door.py
+          ZPKT_DSP: ${{ github.workspace }}/zpkt-daw/target/debug/libzpkt_dsp.so
+        run: >
+          uv run --all-extras pytest -q -p no:cacheprovider -n auto
+          tests/daw/test_quick_door.py tests/daw/test_dsp.py tests/daw/test_native.py tests/daw/test_automation.py
+          tests/daw/test_drumrack.py
 
   lint-and-types:
     runs-on: ubuntu-latest

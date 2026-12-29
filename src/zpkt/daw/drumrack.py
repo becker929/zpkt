@@ -39,6 +39,7 @@ from typing import Any
 
 import numpy as np
 
+from zpkt.daw import dsp
 from zpkt.daw.model import Device, Pad, Played, Rack, Simpler
 
 VERSION = 1  # of the sound this makes: a change to it throws away what the cache holds from racks
@@ -232,6 +233,8 @@ def _sample(file: str) -> tuple[np.ndarray, int]:
 def simpler(settings: Simpler, notes: Sequence[Sequence[float]], frames: int, tempo: float, rate: int) -> np.ndarray:
     """The pad's sample at every note: (pitch, beat from the first frame, length, velocity)."""
     whole, its_rate = _sample(settings["file"])
+    if dsp.lib():
+        return dsp.simpler(settings, whole, its_rate, notes, frames, tempo, rate)
     end = min(settings["end"], whole.shape[1] - 1)
     if settings["snap"]:
         end = _snapped(whole, end)
