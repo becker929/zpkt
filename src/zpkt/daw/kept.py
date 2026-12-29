@@ -405,7 +405,9 @@ class Fork:
     def __init__(
         self, fx: host.Hosted, song: Song, task: dict[str, Any], events: list[host.Event], changes: list[host.Change]
     ) -> None:
-        self.fx, self.song, self.task, self.events, self.changes = fx, song, task, events, changes
+        self.fx, self.song, self.task, self.changes = fx, song, task, changes
+        self.heard = events  # the song's notes as the plug-in has heard them
+        self.events = joined(events, [], int(task["first"]))  # and what it still has to be told of them
         self.k = int(task["k"])
 
     def run(self) -> None:
@@ -468,8 +470,8 @@ class Fork:
                 self.task = word["task"]
                 self.k = int(self.task["k"])
                 self.song.enter(self.task["room"])
-                before, self.events = self.events, [(int(f), bytes(d)) for f, d in word["events"]]
-                self.events = joined(self.events, before, at)
+                before, self.heard = self.heard, [(int(f), bytes(d)) for f, d in word["events"]]
+                self.events = joined(self.heard, before, at)
                 heard, now = self.changes, [(int(f), int(p), float(v)) for f, p, v in word["changes"]]
                 self.changes = turned(now, heard, at, {int(p): v for p, v in word["saved"].items()})
                 return True
@@ -969,7 +971,7 @@ class Seat:
         try:
             first = int(task["first"])
             _come_in(self.fx, song, first, knobs)
-            fork = Fork(self.fx, song, task, joined(notes, [], first), come_in_with(knobs, first))
+            fork = Fork(self.fx, song, task, notes, come_in_with(knobs, first))
             fork.run()
         finally:  # whoever comes back here is this fork, or one of a mark it left: `fork.k` says which
             song.gone[fork.k if fork else k] = 1
