@@ -18,6 +18,13 @@ pub mod set;
 pub mod simpler;
 pub mod utility;
 
+/// `base` to the power of `to`, by the system's own `pow`, as Python has it. The compiler would make `exp2` of a power
+/// of two, and that is another number in the last bit now and then.
+#[inline]
+pub fn pow(base: f64, to: f64) -> f64 {
+    std::hint::black_box(base).powf(to)
+}
+
 /// Two sides of the same length.
 pub type Stereo = [Vec<f64>; 2];
 
@@ -67,4 +74,21 @@ pub struct Memory {
     pub(crate) mean: f32,
     pub(crate) reduction: f64,
     pub(crate) waiting: Option<(Stereo, usize)>,
+}
+
+#[cfg(test)]
+mod tests {
+    unsafe extern "C" {
+        safe fn pow(base: f64, to: f64) -> f64;
+    }
+
+    #[test]
+    fn a_power_is_the_systems_own() {
+        for cents in -4800..=4800 {
+            let to = f64::from(cents) / 1200.0;
+            for base in [2.0, 10.0] {
+                assert_eq!(super::pow(base, to), pow(std::hint::black_box(base), to), "{base} to the {to}");
+            }
+        }
+    }
 }

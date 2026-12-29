@@ -94,7 +94,7 @@ fn fader_way_at(n: usize) -> f64 {
 }
 
 fn send_top() -> f64 {
-    10f64.powf(6.0 / 20.0)
+    crate::pow(10.0, 6.0 / 20.0)
 }
 
 /// `np.interp` through `n` points.
@@ -123,7 +123,7 @@ fn fader_way(gain: f64) -> f64 {
     if level >= -18.0 {
         (level + 34.0) / 40.0
     } else if level < FADER_DB[0] {
-        FADER_STEP * gain / 10f64.powf(FADER_DB[0] / 20.0)
+        FADER_STEP * gain / crate::pow(10.0, FADER_DB[0] / 20.0)
     } else {
         between(level, 32, |i| FADER_DB[i], fader_way_at)
     }
@@ -131,11 +131,11 @@ fn fader_way(gain: f64) -> f64 {
 
 fn fader_gain(way: f64) -> f64 {
     if way >= 0.4 {
-        10f64.powf((40.0 * way - 34.0) / 20.0)
+        crate::pow(10.0, (40.0 * way - 34.0) / 20.0)
     } else if way < FADER_STEP {
-        10f64.powf(FADER_DB[0] / 20.0) * way.max(0.0) / FADER_STEP
+        crate::pow(10.0, FADER_DB[0] / 20.0) * way.max(0.0) / FADER_STEP
     } else {
-        10f64.powf(between(way, 32, fader_way_at, |i| FADER_DB[i]) / 20.0)
+        crate::pow(10.0, between(way, 32, fader_way_at, |i| FADER_DB[i]) / 20.0)
     }
 }
 
@@ -152,7 +152,7 @@ fn send_gain(way: f64) -> f64 {
     if way <= 0.0 {
         0.0
     } else if way < SEND_LOW_WAY[3] {
-        10f64.powf(between(way, 4, |i| SEND_LOW_WAY[i], |i| SEND_LOW_DB[i]) / 20.0)
+        crate::pow(10.0, between(way, 4, |i| SEND_LOW_WAY[i], |i| SEND_LOW_DB[i]) / 20.0)
     } else {
         fader_gain(way) / send_top()
     }
@@ -163,7 +163,7 @@ impl Scale {
     pub fn to(self, value: f64) -> f64 {
         match self {
             Scale::Same => value,
-            Scale::Db => 20.0 * value.max(10f64.powf(SILENT_DB / 20.0)).log10(),
+            Scale::Db => 20.0 * value.max(crate::pow(10.0, SILENT_DB / 20.0)).log10(),
             Scale::Root => value.sqrt(),
             Scale::Log => value.ln(),
             Scale::Fader => fader_way(value),
@@ -177,7 +177,7 @@ impl Scale {
         match self {
             Scale::Same => stands,
             Scale::Db if stands <= SILENT_DB => 0.0,
-            Scale::Db => 10f64.powf(stands / 20.0),
+            Scale::Db => crate::pow(10.0, stands / 20.0),
             Scale::Root => stands * stands,
             Scale::Log => stands.exp(),
             Scale::Fader => fader_gain(stands),

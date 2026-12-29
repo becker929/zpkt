@@ -87,7 +87,7 @@ impl Eq8 {
     /// bit for bit.
     fn at_last(&self, sound: &mut Stereo) {
         if self.gain_db != 0.0 {
-            let gain = 10f64.powf(self.gain_db / 20.0) as f32;
+            let gain = crate::pow(10.0, self.gain_db / 20.0) as f32;
             sound.iter_mut().flatten().for_each(|sample| *sample = f64::from(*sample as f32 * gain));
         }
     }
