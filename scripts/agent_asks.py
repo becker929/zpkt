@@ -161,12 +161,18 @@ def picked(who: Row, mix: Row) -> list[Row]:
             and all(t["sends"][returns.index(name)] <= -60 for name in many(who.get("not_sent_to")))
         ):
             out.append(t)
-    pick = {"quietest": min, "loudest": max}
-    for end in ends if len(out) > 1 else []:
-        out.remove(pick[end](out, key=lambda t: float(t["db"])))
-    if out and (end := who.get("only")):
-        out = [pick[end](out, key=lambda t: float(t["db"]))]
-    return out
+    for end in ends:
+        out = ends_of(out, end, False)
+    return ends_of(out, who["only"], True) if who.get("only") else out
+
+
+def ends_of(tracks: list[Row], what: str, these: bool) -> list[Row]:
+    """Only the "loudest" or "2 quietest" of some tracks, or all but `these`."""
+    number, _, end = what.rpartition(" ")
+    if end not in ("quietest", "loudest"):
+        raise ValueError(f"{what!r} is neither quietest nor loudest")
+    chosen = sorted(tracks, key=lambda t: float(t["db"]), reverse=end == "loudest")[: int(number or 1)]
+    return [t for t in tracks if (t in chosen) == these]
 
 
 def spread_out(edit: Edit, mix: Row) -> list[Edit]:
@@ -399,12 +405,14 @@ def fresh(mix: Row, rules: int, seed: int) -> tuple[str, list[Edit]]:
     return ". ".join(said), want
 
 
-def riddles(steps: Sequence[tuple[int, int]], each: int, new: bool = False) -> tuple[dict[str, Row], list[Row]]:
+def riddles(
+    steps: Sequence[tuple[int, int]], each: int, new: bool = False, begin: int = 0
+) -> tuple[dict[str, Row], list[Row]]:
     """Songs and messages for each step (rules in a message, tracks in the song), so many messages each. `new`: rules of `fresh`."""
     songs = {f"of {tracks} tracks": song_of_size(tracks) for tracks in dict.fromkeys(t for _r, t in steps)}
     asks = list[Row]()
     for rules, tracks in steps:
-        for seed in range(each):
+        for seed in range(begin, begin + each):
             ask, want = (fresh if new else riddle)(songs[f"of {tracks} tracks"], rules, seed)
             asks.append({"id": f"{'N' if new else 'R'}{rules}r{tracks}t-{seed + 1}", "kind": f"{rules} {'new ' * new}rules, {tracks} tracks",
                          "song": f"of {tracks} tracks", "ask": ask, "want": want})  # fmt: skip
