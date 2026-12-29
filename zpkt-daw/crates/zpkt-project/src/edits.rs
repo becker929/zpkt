@@ -40,7 +40,7 @@ pub fn gain(text: &str) -> Result<f64> {
         return Ok(0.0);
     }
     match word.strip_suffix("db") {
-        Some(level) => py::finite(level).map(|level| 10f64.powf(level / 20.0)).and_then(whole_number),
+        Some(level) => py::finite(level).map(|level| zpkt_dsp::pow(10.0, level / 20.0)).and_then(whole_number),
         None => py::finite(&word),
     }
 }
@@ -139,7 +139,7 @@ pub fn part(clip: &Value, start: Num, end: Num, tempo: f64) -> Result<Value> {
     let (first, last) = (Num::of(clip, "from_s")?, Num::of(clip, "to_s")?);
     if !yes(clip, "warped") {
         // The file's seconds, at the clip's speed.
-        let speed = Num::Float(60.0 / tempo * 2f64.powf(number(clip, "pitch") / 12.0));
+        let speed = Num::Float(60.0 / tempo * zpkt_dsp::pow(2.0, number(clip, "pitch") / 12.0));
         out["from_s"] = (first + head * speed).into();
         out["to_s"] = (last - tail * speed).into();
     } else if yes(clip, "loop") {
@@ -209,7 +209,7 @@ fn audio(line: &str, words: &[&str], tempo: f64) -> Result<Value> {
         Err(why) => return no(line, format!("{} is not a sound file ({why})", quoted(&file))),
     };
     let pitch = py::finite(pitch)?;
-    let speed = 2f64.powf(pitch / 12.0);
+    let speed = zpkt_dsp::pow(2.0, pitch / 12.0);
     let whole = info.frames as f64 / info.rate as f64 / speed * tempo / 60.0;
     let beats = length.map(py::finite).transpose()?.map_or(whole, |asked| if whole < asked { whole } else { asked });
     Ok(dict([

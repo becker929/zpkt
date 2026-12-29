@@ -237,7 +237,7 @@ fn utility(line: &str, words: &[&str]) -> Result<Value> {
             settings[key] = match key {
                 "gain" => {
                     let Ok(gain) = edits::gain(value) else { return Ok(None) };
-                    within(line, "the gain", gain, 0.0, 10f64.powf(35.0 / 20.0))?
+                    within(line, "the gain", gain, 0.0, zpkt_dsp::pow(10.0, 35.0 / 20.0))?
                 }
                 "width" | "balance" => {
                     let Ok(read) = py::finite(value) else { return Ok(None) };
