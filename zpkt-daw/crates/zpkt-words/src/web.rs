@@ -235,7 +235,11 @@ impl Server {
         for line in door.incoming() {
             let Ok(line) = line else { continue };
             let own = all.clone();
-            std::thread::Builder::new().name("page".into()).spawn(move || own.answer(line))?;
+            if let Err(why) = std::thread::Builder::new().name("page".into()).spawn(move || own.answer(line)) {
+                // The computer has no thread to spare just now. This one asks again, and the pages go on.
+                eprintln!("a page could not be answered: {why}");
+                std::thread::sleep(Duration::from_millis(100));
+            }
         }
         Ok(())
     }
