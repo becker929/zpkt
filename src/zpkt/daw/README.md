@@ -592,6 +592,8 @@ sixteen go on from the message before, like "a bit less".
 - **Other ways, for comparison.** Edits written as plain lines, a model that has to ask for the song, and nothing cached.
 - **A rule in place of names.** An edit may say "every clap that plays in the drop". The program then finds the tracks.
   A quick model makes mistakes when it has to go through a long song itself.
+- **All sentences at once.** Each sentence of a long message is a request of its own. That halves the wait, and makes a
+  few more mistakes.
 - **A pair.** A quick agent answers, and may hand a vague message to a smarter one.
 - **Right or wrong** is checked on the song by code. Edits that sound the same count as the same. A vague message has no
   one right answer. The program checks that its edits are possible, not too big, and go in a direction that makes sense.
