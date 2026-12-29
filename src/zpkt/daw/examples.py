@@ -390,13 +390,24 @@ def shown(item: Row, answer: Row | None = None) -> Row:
         "id": item["id"], "asked": item["words"], "whose": item["whose"], "song": item["song"], "t": item.get("t"),
         "why": REASONS[item.get("why", "alone")], "test": item["held_out"], "live": item.get("live") or [],
         "about": next((name for row in pieces for name in orders.names_of(row["said"])), None),
-        "marks": [row["was"] for row in pieces], "others": item.get("others") or [],
+        "parts": _parts(pieces), "others": item.get("others") or [],
         "edits": [{**row, "by": "agent"} if by == "words" and row["edit"] in agent and row["edit"] not in read else row for row in _rows(edits)], "from": by, "missing": [{"text": row["was"], "why": row["why"], "tracks": orders.names_of(row["said"])} for row in missing],
         "agent": _rows(agent), "agent_left": item.get("left") or [], "model": _rows(said), "model_said": model.get("said"),
         "written": (answer or {}).get("written") or "",
         "tracks": [t["name"] for t in mix["tracks"] if t["kind"] != "return"] + (SOUNDS if mix.get("stand_in") else []),
         "returns": [t["name"] for t in mix["tracks"] if t["kind"] == "return"] + (["Reverb", "Delay"] if mix.get("stand_in") else []),
     }  # fmt: skip
+
+
+def _parts(pieces: list[Row]) -> list[Row]:
+    """The parts of the message that ask for an edit, in its order: {"text", "tracks", "edits"}. The page numbers them, and
+    puts the number on each edit that belongs to it."""
+    out = dict[str, Row]()
+    for row in pieces:
+        part = out.setdefault(row["was"], {"text": row["was"], "tracks": [], "edits": []})
+        part["tracks"] += [name for name in orders.names_of(row["said"]) if name not in part["tracks"]]
+        part["edits"] += [plain(edit) for edit in row["edits"]]
+    return list(out.values())
 
 
 SOUNDS = ["Kick", "Hats", "Clap", "Snare", "Ride", "Percussion", "Bass", "Sub", "Lead", "Pad", "Synth", "Vocal"]

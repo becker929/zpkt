@@ -16,7 +16,9 @@
   button:disabled { opacity:.4; } button:focus-visible, textarea:focus-visible, summary:focus-visible { outline:2px solid var(--live); outline-offset:2px; }
   .why { color:var(--dim); font-size:14px; margin:14px 0 6px; }
   #words { font-size:19px; line-height:1.35; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--dim); max-height:38vh; overflow:auto; }
-  #words mark { background:none; color:var(--ink); font-weight:600; } #words.plain { color:var(--ink); font-weight:600; }
+  #words mark { background:none; color:var(--ink); font-weight:600; } #words.none { color:var(--ink); }
+  .no { display:inline-block; min-width:20px; height:20px; padding:0 5px; border-radius:10px; background:var(--live); color:#08131d; font:700 12px/20px -apple-system, system-ui, sans-serif; text-align:center; margin-right:6px; vertical-align:2px; }
+  #key { color:var(--dim); font-size:14px; margin:10px 0 0; padding:8px 0 0; border-top:1px solid var(--line); } #key b { color:var(--ink); }
   .meta { color:var(--dim); font-size:13px; margin:6px 0 14px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-bottom:12px; }
   .card small, label { color:var(--dim); font-size:13px; }
@@ -48,6 +50,7 @@
   <section id="one" hidden>
     <div class="why" id="why"></div>
     <div id="words"></div>
+    <p id="key"></p>
     <div class="meta" id="meta"></div>
     <div class="card">
       <label for="text">What should have happened? Write it here, or fix the list below</label>
@@ -113,11 +116,11 @@ function ready() {  // what can be pressed now, and what the green button does
 function draw() {
   $("by").textContent = !S.list.length ? (S.missing.length ? "zpkt can't tell the edits from these words" : "No edits yet") : (S.missing.length ? "Only a part of it: " : "") + (S.missing.length ? BY[S.from][0].toLowerCase() + BY[S.from].slice(1) : BY[S.from]);
   $("edits").replaceChildren(...S.list.map((row, n) => make("div", { className: "edit" },
-    make("button", { type: "button", className: "what", ariaLabel: "Change: " + row.plain, onclick: () => form(n) }, row.plain,
+    make("button", { type: "button", className: "what", ariaLabel: "Change: " + row.plain, onclick: () => form(n) }, ...(partOf(row) >= 0 ? [badge(partOf(row))] : []), row.plain,
       ...(row.edit.do === "other" ? [make("small", { textContent: "kept in your words: zpkt can't read this yet" })] : []),
       ...(row.by === "agent" ? [make("small", { textContent: "what the agent did" })] : [])),
     make("button", { type: "button", className: "gone", textContent: "×", ariaLabel: "Remove: " + row.plain, onclick: () => { S.list.splice(n, 1); mine(); } }))));
-  $("missing").replaceChildren(...S.missing.map(m => make("div", { className: "open", textContent: `No edit yet for “${m.text}”: ${m.why}` })));
+  $("missing").replaceChildren(...S.missing.map(m => make("div", { className: "open" }, ...[S.ex.parts.findIndex(p => p.text === m.text)].filter(n => n >= 0).map(badge), `No edit yet for “${m.text}”: ${m.why}`)));
   ready();
 }
 function mine() {
@@ -206,15 +209,24 @@ const readWords = () => run(async () => {
 });
 
 // ---- the example
-function message(text, marks) {
+const badge = n => make("span", { className: "no", textContent: n + 1, ariaLabel: `part ${n + 1}` });
+function partOf(row) {  // which numbered part of the message an edit belongs to; -1: none
+  const parts = S.ex.parts, said = parts.findIndex(p => p.edits.includes(row.plain));
+  return said >= 0 ? said : row.edit.do === "ask" && parts.length === 1 ? 0 : parts.findIndex(p => p.tracks.includes(row.edit.track));
+}
+function message(text, parts) {
   const out = []; let at = 0;
-  for (const mark of marks) {
-    const i = text.indexOf(mark, at);
-    if (i < 0) continue;
-    out.push(text.slice(at, i), make("mark", { textContent: mark })); at = i + mark.length;
-  }
-  $("words").className = out.length ? "" : "plain";
+  parts.forEach((part, n) => {
+    const i = text.indexOf(part.text, at);
+    if (i < 0) return;
+    out.push(text.slice(at, i), make("mark", {}, badge(n), part.text)); at = i + part.text.length;
+  });
+  const rest = out.length && (text.slice(at) + out.filter(x => typeof x === "string").join("")).replace(/\b(and|then|but|also|while|plus)\b/gi, "").match(/\w/);
+  $("words").className = out.length ? "" : "none";
   $("words").replaceChildren(...out, text.slice(at));
+  $("key").replaceChildren(...(out.length
+    ? [make("b", { textContent: "Bright words" }), " ask for an edit. The number shows which one. ", ...(rest ? ["Grey words are taken as talk. "] : []), "You approve the list of edits, not the words."]
+    : ["zpkt found no part here that asks for an edit. If one is needed, write it below. If not, tap Not an edit."]));
 }
 const other = far => make("button", { type: "button", textContent: S.aside ? "Back to the others" : `Go through the ${far.aside} set aside`,
   onclick: () => { S.aside = !S.aside; S.skip = []; run(async () => show(await next())); } });
@@ -241,7 +253,7 @@ function show(got) {
     $("none").replaceChildren(make("b", { textContent: S.any ? "All done for now" : "No examples yet" }), S.any ? "New ones come when agents edit in shadow mode." : "They come from shadow mode, and from scripts/compile_transcripts.py.", ...(far.aside || S.aside ? [make("br"), other(far)] : []));
     return;
   }
-  message(ex.asked, ex.marks);
+  message(ex.asked, ex.parts);
   $("why").textContent = ex.why;
   const day = ex.t ? new Date(ex.t).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
   $("meta").textContent = [ex.whose === "yours" ? "Your words" : "An agent's words", ex.song, day, ex.test ? "for the test only" : "", ...ex.others.map(o => `sent with “${o}”`)].filter(Boolean).join(" · ");

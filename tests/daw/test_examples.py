@@ -349,8 +349,11 @@ def test_a_message_is_one_example_and_talk_is_passed_over() -> None:
     (item,) = examples.items()
     assert item["whose"] == "yours" and item["session"] == "s1"
     row = examples.shown(item)
-    assert row["marks"] == ["Drop the hats 3 dB.", "The clap needs a bit less reverb!"]
-    assert offered(row) == ["Hats 3 dB quieter"] and [m["text"] for m in row["missing"]] == row["marks"][1:]
+    assert row["parts"] == [
+        {"text": "Drop the hats 3 dB.", "tracks": ["Hats"], "edits": ["Hats 3 dB quieter"]},
+        {"text": "The clap needs a bit less reverb!", "tracks": ["Clap"], "edits": []},
+    ]
+    assert offered(row) == ["Hats 3 dB quieter"] and [m["text"] for m in row["missing"]] == [row["parts"][1]["text"]]
     assert examples.progress()["left_out"] == 1
 
 

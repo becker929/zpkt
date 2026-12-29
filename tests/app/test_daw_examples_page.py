@@ -99,12 +99,14 @@ def test_an_answer_in_own_words_on_a_phone(app: Any, browser: Any, viewport: Any
     pg.get_by_text("drop the hats 3 dB").wait_for()
     edits = pg.locator("#edits .what")
     assert "did different things" in pg.locator("#why").inner_text()
-    assert edits.all_inner_texts() == ["Hats 3 dB quieter"]
+    assert edits.all_inner_texts() == ["1Hats 3 dB quieter"]  # the number of the part that it belongs to
+    assert pg.locator("#words mark").all_inner_texts() == ["1drop the hats 3 dB"]
+    assert "You approve the list of edits, not the words" in pg.locator("#key").inner_text()
 
     pg.get_by_label("What should have happened?").fill("hats 4 dB down, and mute the clap in bars 9 to 16")
     pg.locator("#approve", has_text="Read my words").click()
     pg.get_by_text("Clap muted in bars 9 to 16").wait_for()
-    assert edits.all_inner_texts() == ["Hats 4 dB quieter", "Clap muted in bars 9 to 16"]
+    assert edits.all_inner_texts() == ["1Hats 4 dB quieter", "Clap muted in bars 9 to 16"]
     pg.get_by_role("button", name="Change: Clap muted").click()
     pg.get_by_label("To bar", exact=True).fill("24")
     assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
