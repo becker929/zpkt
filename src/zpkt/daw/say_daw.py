@@ -143,10 +143,30 @@ def _place(said: Said, many: bool) -> tuple[int, int] | None:
     return said.places[0] if said.places else None
 
 
+MUTING = {"mute", "mutes", "muted", "muting", "silence", "silenced", "silent"}
+CLIPS = {"clip", "clips", "note", "notes", "delete", "deleted", "deleting", "erase", "erased"}
+CUTTING = CLIPS | {
+    "cut", "remove", "removed", "removing", "clear", "cleared", "clearing", "wipe", "strip", "chop", "trim", "slice", "rip",
+    "empty", "emptied", "part", "parts",
+}  # fmt: skip
+
+
+def muted_or_cut(said: Said, do: str) -> str:
+    """A mute and a cut both make bars silent, but an echo on the track rings on into a cut. So the words decide where
+    they can: "delete the clips" is a cut, and "mute" is a mute. A loose word ("drop the hats in bars 17 to 24") is a
+    mute, for it works on a group too. Where the words say both, the model's answer stands."""
+    muting, clips = bool(said.words & MUTING), bool(said.words & CLIPS)
+    if muting != clips:
+        return "mute" if muting else "cut"
+    return "mute" if do == "cut" and not said.words & CUTTING else do
+
+
 def meant(said: Said, ops: list[dict[str, Any]]) -> tuple[list[Step], _Asked]:
     """What these edits of the sentence are as steps, each held against its words, and the numbers that are left."""
     kinds = [str(op["do"]) for op in ops]
     asked, place, out = _Asked(said), _place(said, len({*kinds}) > 1 or len(kinds) > 1), list[Step]()
+    if place and {*kinds} <= {"mute", "cut"}:  # beside another kind of edit a word may be about that one
+        kinds = [muted_or_cut(said, do) for do in kinds]
     for op, do in zip(ops, kinds, strict=True):
         track = str(op["track"])
         if do == "level":
