@@ -1,6 +1,8 @@
 //! Numbers and texts written as Python writes them, because people, logs and the model read them.
 
 use serde_json::{Map, Number, Value};
+use zpkt_base::json::{self, PLAIN, Style};
+pub use zpkt_base::project::truthy;
 
 /// What Python holds as a dict: a row of a log, an edit, what a page is sent.
 pub type Row = Map<String, Value>;
@@ -43,29 +45,6 @@ pub fn signed_g(x: f64) -> String {
 /// `round(x, places)`.
 pub fn round(x: f64, places: usize) -> f64 {
     if x.is_finite() { format!("{x:.places$}").parse().unwrap_or(x) } else { x }
-}
-
-/// `repr` of a float: the fewest digits that give the number back.
-pub fn float(x: f64) -> String {
-    if !x.is_finite() {
-        return if x.is_nan() {
-            "nan"
-        } else if x > 0.0 {
-            "inf"
-        } else {
-            "-inf"
-        }
-        .into();
-    }
-    let told = format!("{x:e}");
-    let (digits, power) = told.split_once('e').expect("a number in this form has an e");
-    let power: i32 = power.parse().expect("and a whole number behind it");
-    if x != 0.0 && !(-4..16).contains(&power) {
-        let sign = if power < 0 { '-' } else { '+' };
-        return format!("{digits}e{sign}{:02}", power.abs());
-    }
-    let plain = format!("{x}");
-    if plain.contains('.') { plain } else { format!("{plain}.0") }
 }
 
 /// `repr` of a text.
@@ -117,24 +96,12 @@ pub fn said(row: &Row, name: &str) -> String {
     row.get(name).filter(|value| truthy(value)).map(text_of).unwrap_or_default()
 }
 
-/// Does Python take it for true?
-pub fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(yes) => *yes,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(text) => !text.is_empty(),
-        Value::Array(all) => !all.is_empty(),
-        Value::Object(row) => !row.is_empty(),
-    }
-}
-
 pub fn yes(row: &Row, name: &str) -> bool {
     row.get(name).is_some_and(truthy)
 }
 
 fn number(n: &Number) -> String {
-    if n.is_f64() { float(n.as_f64().unwrap_or(f64::NAN)) } else { n.to_string() }
+    if n.is_f64() { json::repr(n.as_f64().unwrap_or(f64::NAN)) } else { n.to_string() }
 }
 
 /// A whole number as a whole one: 3 and not 3.0, as the sentence has it.
@@ -169,54 +136,14 @@ pub fn capitalized(text: &str) -> String {
         .map_or_else(String::new, |c| c.to_uppercase().chain(letters.as_str().to_lowercase().chars()).collect())
 }
 
-struct Plainly<'a>(&'a str, &'a str);
-
-impl serde_json::ser::Formatter for Plainly<'_> {
-    fn write_f64<W: ?Sized + std::io::Write>(&mut self, to: &mut W, value: f64) -> std::io::Result<()> {
-        to.write_all(float(value).as_bytes())
-    }
-
-    fn begin_array_value<W: ?Sized + std::io::Write>(&mut self, to: &mut W, first: bool) -> std::io::Result<()> {
-        if first { Ok(()) } else { to.write_all(self.0.as_bytes()) }
-    }
-
-    fn begin_object_key<W: ?Sized + std::io::Write>(&mut self, to: &mut W, first: bool) -> std::io::Result<()> {
-        if first { Ok(()) } else { to.write_all(self.0.as_bytes()) }
-    }
-
-    fn begin_object_value<W: ?Sized + std::io::Write>(&mut self, to: &mut W) -> std::io::Result<()> {
-        to.write_all(self.1.as_bytes())
-    }
-}
-
-fn told(value: &Value, between: &str, colon: &str) -> String {
-    let mut out = Vec::new();
-    let mut into = serde_json::Serializer::with_formatter(&mut out, Plainly(between, colon));
-    serde::Serialize::serialize(value, &mut into).expect("a value of JSON can be written");
-    String::from_utf8(out).expect("JSON is text")
-}
-
 /// `json.dumps(value, ensure_ascii=False)`.
 pub fn dumps(value: &Value) -> String {
-    told(value, ", ", ": ")
+    json::dumps(value, Style { ensure_ascii: false, ..PLAIN })
 }
 
 /// `json.dumps(value, separators=(",", ":"), ensure_ascii=False)`.
 pub fn compact(value: &Value) -> String {
-    told(value, ",", ":")
-}
-
-/// The same JSON with every letter that is not plain ASCII written as `\u....`, as Python does unless it is told not to.
-pub fn ascii(json: &str) -> String {
-    let mut out = String::with_capacity(json.len());
-    for c in json.chars() {
-        if c.is_ascii() {
-            out.push(c);
-        } else {
-            c.encode_utf16(&mut [0; 2]).iter().for_each(|unit| out.push_str(&format!("\\u{unit:04x}")));
-        }
-    }
-    out
+    json::dumps(value, Style { ensure_ascii: false, separators: (",", ":"), ..PLAIN })
 }
 
 /// `==`: 1 and 1.0 are the same, wherever they stand.
@@ -262,18 +189,6 @@ mod tests {
             assert_eq!(g(x), want);
         }
         assert_eq!((signed_g(2.0), signed_g(-3.0)), ("+2".into(), "-3".into()));
-        for (x, want) in [
-            (3.0, "3.0"),
-            (0.1, "0.1"),
-            (1e16, "1e+16"),
-            (1.5e-7, "1.5e-07"),
-            (123456789012345.0, "123456789012345.0"),
-            (-0.0, "-0.0"),
-            (0.0001, "0.0001"),
-            (0.00001, "1e-05"),
-        ] {
-            assert_eq!(float(x), want);
-        }
         assert_eq!((round(2.675, 2), round(-0.125, 2), round(1.005, 2)), (2.67, -0.12, 1.0));
     }
 
@@ -282,6 +197,6 @@ mod tests {
         assert_eq!(repr("it's"), "\"it's\"");
         assert_eq!(repr("a\"b'c\n"), "'a\"b\\'c\\n'");
         assert_eq!(dumps(&json!({"a": [1, 2.0], "é": null})), "{\"a\": [1, 2.0], \"é\": null}");
-        assert_eq!(ascii(&compact(&json!({"é𝄞": 1}))), "{\"\\u00e9\\ud834\\udd1e\":1}");
+        assert_eq!(compact(&json!({"é": [1, 2]})), "{\"é\":[1,2]}");
     }
 }

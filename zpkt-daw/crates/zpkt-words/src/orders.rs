@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use crate::adapters;
 use crate::by_agent::{self, does, place_of, unit_of};
 use crate::no::{No, cannot_yet, project as wrong};
-use crate::project::{MAIN_ID, Project, kind, named};
+use crate::project::{self, MAIN_ID, Project, kind, named};
 use crate::py::{self, Row, whole};
 use crate::rx;
 use crate::rx::Rx;
@@ -97,7 +97,8 @@ pub fn song_of(mix: &Row) -> Project {
         })
         .collect();
     let data = json!({"version": 1, "name": "", "tempo": mix["tempo"], "tracks": tracks, "source": {}});
-    Project::new(crate::rig::home().join("examples/song"), data) // the folder is only for what a new EQ writes
+    let home = crate::home().unwrap_or_default();
+    Project { dir: home.join("examples/song"), data } // the folder is only for what a new EQ writes
 }
 
 /// A mix with the sounds that the words name, for an order whose song is not known, and `more` tracks, which are real
@@ -605,7 +606,7 @@ pub fn lines(project: &Project, edits: &[Edit]) -> Option<Vec<String>> {
         };
         if does(edit) != "eq" {
             // A new EQ changes no fader, and it needs the song's folder. The next edit may change the same fader.
-            song = song.apply(&made).ok()?;
+            song = project::edits().ok()?.apply(&song, &made).ok()?;
         }
         out.extend(made);
     }
@@ -761,7 +762,7 @@ pub fn of_lines(project: &Project, made: &[String], mix: &Row) -> Vec<Edit> {
             }
         }
         out.push(one);
-        if let Ok(next) = song.apply(own) {
+        if let Ok(next) = project::edits().and_then(|door| door.apply(&song, own)) {
             song = next;
         }
     }

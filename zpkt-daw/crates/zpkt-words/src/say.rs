@@ -11,6 +11,7 @@
 use std::collections::HashSet;
 
 use serde_json::{Value, json};
+use zpkt_base::json::{PLAIN, Style};
 use zpkt_dsp::envelope::Scale;
 
 use crate::no::{No, cannot_yet, unclear};
@@ -148,7 +149,8 @@ pub fn spec(said: &Said) -> String {
         .iter()
         .map(|name| json!({"name": name, "instrument": "Operator", "volume_db": 0.0, "pan": 0.0}))
         .collect();
-    py::ascii(&py::compact(&json!({"tempo": SHOWN_TEMPO, "bars": said.bars, "tracks": tracks})))
+    let song = json!({"tempo": SHOWN_TEMPO, "bars": said.bars, "tracks": tracks});
+    zpkt_base::json::dumps(&song, Style { separators: (",", ":"), ..PLAIN })
 }
 
 fn bars_said() -> &'static Rx {
@@ -169,7 +171,7 @@ pub fn prompt(project: &Project, said: &Said, first: &str) -> Result<String, No>
         text = bars_said().sub(&text, |_| over.clone()).trim_matches([' ', ',', ':']).to_owned();
     }
     for name in &said.returns {
-        let at = project.returns().position(|t| named(t) == name).unwrap_or(0);
+        let at = project.returns().iter().position(|t| named(t) == name).unwrap_or(0);
         let Some(known) = RETURNS.get(at) else {
             return cannot_yet(format!("the model knows a song's first two returns, and {name} is number {}", at + 1));
         };
@@ -678,7 +680,7 @@ impl Control {
                 text: said_pan,
             }),
             _ => {
-                let sends = project::sends(track);
+                let sends = project::list(track, "sends");
                 let Some(now) = step.send.checked_sub(1).and_then(|n| sends.get(n)) else {
                     return unclear(format!("{} has no send {}: it has {}", named(track), step.send, sends.len()));
                 };
@@ -789,7 +791,7 @@ fn line(project: &Project, step: &Step) -> Result<String, No> {
     }
     let mut step = step.clone();
     if !step.back.is_empty() {
-        let at = project.returns().position(|t| named(t) == step.back);
+        let at = project.returns().iter().position(|t| named(t) == step.back);
         step.send = 1 + at.ok_or_else(|| No::Form(format!("{} is not in list", py::repr(&step.back))))?;
     }
     let c = Control::of(track, &step)?;
@@ -874,7 +876,7 @@ pub fn mix_of(project: &Project) -> Row {
             json!({
                 "name": t["name"], "kind": t["kind"], "db": level(&t["volume"]),
                 "pan": py::round(t["pan"].as_f64().unwrap_or(0.0), 3) + 0.0,
-                "sends": project::sends(t).iter().map(level).collect::<Vec<_>>(), "moves": moves,
+                "sends": project::list(t, "sends").iter().map(level).collect::<Vec<_>>(), "moves": moves,
             })
         })
         .collect();
@@ -888,7 +890,7 @@ pub fn mix_of(project: &Project) -> Row {
 
 /// The project's tracks with these edits, each envelope in its shortest form.
 pub fn heard_as(project: &Project, lines: &[String]) -> Result<Vec<Value>, No> {
-    let mut tracks = project.apply(lines)?.tracks().to_vec();
+    let mut tracks = project::edits()?.apply(project, lines)?.tracks().to_vec();
     for track in &mut tracks {
         for name in ["moves", "send_moves"] {
             for points in
@@ -978,7 +980,8 @@ fn new_ones(project: &Project, made: Vec<String>) -> Result<Vec<String>, No> {
     if made.iter().any(|line| line.contains(';')) {
         return cannot_yet("a track with ';' in its name cannot be edited this way");
     }
-    if py::equal(&project.edited(&made)?.data["tracks"], &project.applied()?.data["tracks"]) {
+    let door = project::edits()?;
+    if py::equal(&door.edited(project, &made)?.data["tracks"], &door.applied(project)?.data["tracks"]) {
         return unclear("it is like that already");
     }
     Ok(made)

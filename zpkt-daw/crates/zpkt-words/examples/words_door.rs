@@ -3,7 +3,6 @@
 //! Edits in a project are made by whoever asks. A line with "need" goes back to them, and their answer is the next line.
 
 use std::io::{BufRead, Write};
-use std::path::Path;
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
@@ -25,28 +24,28 @@ fn get() -> Option<Value> {
 }
 
 impl Asker {
-    fn need(&self, what: &str, dir: &Path, data: &Value, lines: &[String]) -> Result<Value, No> {
+    fn need(&self, what: &str, project: &Project, lines: &[String]) -> Result<Project, No> {
         let _one = self.0.lock().expect("nobody failed in here");
-        put(&json!({"need": what, "dir": dir, "data": data, "lines": lines}));
+        put(&json!({"need": what, "dir": project.dir, "data": project.data, "lines": lines}));
         let mut answer = get().expect("an answer");
         match answer["no"].as_str() {
             Some(why) => Err(No::Project(why.to_owned())),
-            None => Ok(answer["data"].take()),
+            None => Ok(Project { dir: project.dir.clone(), data: answer["data"].take() }),
         }
     }
 }
 
 impl Edits for Asker {
-    fn apply(&self, dir: &Path, data: &Value, lines: &[String]) -> Result<Value, No> {
-        self.need("apply", dir, data, lines)
+    fn apply(&self, project: &Project, lines: &[String]) -> Result<Project, No> {
+        self.need("apply", project, lines)
     }
 
-    fn applied(&self, dir: &Path, data: &Value) -> Result<Value, No> {
-        self.need("applied", dir, data, &[])
+    fn applied(&self, project: &Project) -> Result<Project, No> {
+        self.need("applied", project, &[])
     }
 
-    fn edited(&self, dir: &Path, data: &Value, lines: &[String]) -> Result<Value, No> {
-        self.need("edited", dir, data, lines)
+    fn edited(&self, project: &Project, lines: &[String]) -> Result<Project, No> {
+        self.need("edited", project, lines)
     }
 }
 
@@ -127,7 +126,7 @@ fn knobs(row: &Value) -> say_several::Knobs {
 
 fn answer(asked: &Value) -> Result<Value, No> {
     let project = || match asked.get("project") {
-        Some(p) => Project::new(p["dir"].as_str().unwrap_or(""), p["data"].clone()),
+        Some(p) => Project { dir: p["dir"].as_str().unwrap_or("").into(), data: p["data"].clone() },
         None => orders::song_of(&asked["mix"].as_object().cloned().unwrap_or_default()),
     };
     let mix = || asked["mix"].as_object().cloned().unwrap_or_default();
@@ -142,7 +141,7 @@ fn answer(asked: &Value) -> Result<Value, No> {
         Ok(get().and_then(|answer| answer["answer"].as_str().map(str::to_owned)).unwrap_or_default())
     };
     Ok(match asked["call"].as_str().unwrap_or("") {
-        "song" => (*project().data).clone(),
+        "song" => project().data,
         "stand_in" => Value::Object(orders::stand_in(text, texts(&asked["more"]))),
         "mix_of" => Value::Object(say::mix_of(&project())),
         "read" => said(&words::read(&project(), text)?),

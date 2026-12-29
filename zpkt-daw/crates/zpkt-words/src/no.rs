@@ -47,3 +47,9 @@ impl From<std::io::Error> for No {
         No::Project(why.to_string())
     }
 }
+
+impl From<zpkt_base::Error> for No {
+    fn from(why: zpkt_base::Error) -> No {
+        No::Project(why.0)
+    }
+}
