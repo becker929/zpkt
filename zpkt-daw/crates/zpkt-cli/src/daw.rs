@@ -41,7 +41,9 @@ pub fn run(argv: &[String]) -> i32 {
         "new", "import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say", "round",
         "save", "versions", "open", "compare", "export", "renders", "knobs",
     ];
-    if !here.contains(&args.command.as_str()) || args.command == "render" && command::goes_to_live(&args) {
+    // The chat still gets new kinds of edits in Python first, so that one answers wherever it can be started.
+    let chat = args.command == "chat" && !python::there();
+    if !here.contains(&args.command.as_str()) && !chat || args.command == "render" && command::goes_to_live(&args) {
         return python::run(["daw".to_owned()].iter().chain(argv));
     }
     let rig = match Rig::now() {
@@ -58,6 +60,7 @@ pub fn run(argv: &[String]) -> i32 {
                 Ok(args) => told(render(&rig, &args, argv)),
                 Err(stop) => stop.told(),
             }),
+            "chat" => zpkt_chat::cli::run(&rig, &args),
             "round" => zpkt_words::rounds::round(&rig, &args),
             "keep" => told(keeper::command(&rig, &args)),
             "knobs" => told(zpkt_render::knobs::command(&rig, &args, &Talk::here())),

@@ -1,0 +1,246 @@
+//! When there is no internet: `zpkt daw chat` with a small model on this machine (`crate::chat`).
+//!
+//! **It is off until `daw_chat_offline` in `rig.toml` names a model's file.** Then it is asked only when openrouter.ai can't be
+//! reached. A host that is busy, a key that isn't taken or an account without money is no such case, and is said as it is.
+//!
+//! **It takes only simple messages.** The model can't tell which those are, so `why_not` looks at the words. The answer is held
+//! against the message by the checks of `zpkt_words::say_several`. If they refuse any edit, none is made: half a message is
+//! worse than none here.
+//!
+//! **The model is open only while it is needed** (`Server`): it starts with the first message that it may take, on a port of its
+//! own, and ends after `IDLE`, or when OpenRouter answers again.
+
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use zpkt_host::memory;
+use zpkt_words::message::Message;
+use zpkt_words::orders::Edit;
+use zpkt_words::say::Ask;
+use zpkt_words::say_several::{self, Song};
+use zpkt_words::{Project, model, net, rx};
+
+use crate::{Wrong, checks};
+
+/// Tracks that a message may name.
+const MOST: usize = 4;
+const IDLE: Duration = Duration::from_secs(600);
+/// It reads its file from the disk.
+const READY: Duration = Duration::from_secs(60);
+/// 9 of 10 answers took 1 to 1.5 s.
+const ANSWER_S: f64 = 5.0;
+/// Bytes that have to be free before it starts: open plug-ins hold several GB.
+const UNUSED: u64 = 3 << 30;
+
+/// Why the small model may not take this message, or "". It goes by words and names alone.
+pub fn why_not(song: &Song, text: &str) -> &'static str {
+    let message = Message::new(song, text);
+    if text.contains('?') {
+        return "this is a question";
+    }
+    let mut bare = message.text.clone(); // words inside a track's name don't count
+    for hit in &message.hits {
+        bare.replace_range(hit.begin..hit.end, &"#".repeat(hit.end - hit.begin));
+    }
+    if song.sections.is_empty() && checks::section().has(&bare) {
+        return "this names a part of the song, and not its bars";
+    }
+    let all_of_it = rx!(r"(?i)\b(?:all|every) (?:the )?(?:way|song)\b").sub(&bare, |_| String::new());
+    let compare = rx!(
+        r"(?i)\b(?:every(?:thing|where)?|all|any|each|whatever|wherever|what|which|only|except|but not|other|others|swap|same|as|than|half ?way|between|loud(?:er|est)|quiet(?:est)|panned|rest|both|time|further|opposite|instead|right after|leave|alone)\b"
+    );
+    if compare.has(&all_of_it) {
+        return "this compares or gathers tracks";
+    }
+    if rx!(r"(?i)\b(?:no|wait|hold on|actually|i mean|sorry|scrap that)\b[ ,.]").has(&bare) {
+        return "this takes something back";
+    }
+    let knob_or_fade = rx!(
+        r"(?i)\b(?:fade[sd]?|fading|swell|sweep|cutoff|resonance|drive|feedback|depth|rate|width|filter|chorus amount|dips?)\b"
+    );
+    if knob_or_fade.has(&bare) {
+        return "this is about a knob or a fade";
+    }
+    if rx!(r"(?i)\b(?:copy|repeat|move|shift|shove|paste)\b").has(&bare) {
+        return "this copies or moves something";
+    }
+    if message.hits.is_empty() {
+        return "this names no track";
+    }
+    if message.hits.iter().any(|hit| hit.names.len() != 1) {
+        return "this has a name that fits several tracks";
+    }
+    if message.hits.len() > MOST {
+        return "this names many tracks";
+    }
+    let split = rx!(r"[.;!?]\s+|,\s+(?:and\s+|then\s+)?|\s+and\s+(?:then\s+)?|\s+then\s+");
+    let more = rx!(r"(?i)\b(?:more|less|a bit|a little|a touch|some|too much|louder|quieter|softer)\b");
+    let number = rx!(
+        r"(?i)\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty|forty|fifty|half)\b"
+    );
+    let off = rx!(r"(?i)\b(?:mute[sd]?|unmute|out|off|lose|kill|drop|gone|solo|silent|no)\b");
+    let open = split.split(&message.text).into_iter().any(|part| more.has(part) && !number.has(part));
+    if open || !(number.has(text) || off.has(text)) {
+        return "this doesn't say by how much";
+    }
+    ""
+}
+
+/// `llama-server` with the model, started when it is needed.
+pub struct Server {
+    pub model: PathBuf,
+    runner: String,
+    ran: Mutex<Option<Ran>>,
+}
+
+struct Ran {
+    it: Child,
+    url: String,
+    /// When it was asked last.
+    last: Instant,
+}
+
+/// Those that run, for the end of this program.
+static RUNS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// This program ends, so its servers do.
+pub fn end_all() {
+    for id in RUNS.lock().unwrap_or_else(PoisonError::into_inner).drain(..) {
+        // SAFETY: a signal to a child of this process that was not waited for yet.
+        unsafe { libc::kill(id as i32, libc::SIGTERM) };
+    }
+}
+
+impl Drop for Ran {
+    fn drop(&mut self) {
+        let mut runs = RUNS.lock().unwrap_or_else(PoisonError::into_inner);
+        runs.retain(|id| *id != self.it.id());
+        drop(runs);
+        // SAFETY: a signal to a child of this process that was not waited for yet.
+        unsafe { libc::kill(self.it.id() as i32, libc::SIGTERM) };
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until && matches!(self.it.try_wait(), Ok(None)) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = self.it.kill();
+        let _ = self.it.wait();
+    }
+}
+
+fn on_the_path(name: &str) -> Option<PathBuf> {
+    if name.contains('/') {
+        return Some(PathBuf::from(name)).filter(|file| file.is_file());
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|folder| folder.join(name)).find(|file| file.is_file())
+}
+
+impl Server {
+    /// `runner`: the rig's program of llama.cpp. Its server stands beside it.
+    pub fn new(model: PathBuf, runner: String) -> Server {
+        Server { model, runner, ran: Mutex::default() }
+    }
+
+    fn ran(&self) -> MutexGuard<'_, Option<Ran>> {
+        self.ran.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn open(&self) -> bool {
+        self.ran().as_mut().is_some_and(|ran| matches!(ran.it.try_wait(), Ok(None)))
+    }
+
+    /// Where it answers. It is started first if it has to be.
+    fn url(self: &Arc<Server>) -> Result<String, Wrong> {
+        let mut held = self.ran();
+        if let Some(ran) = held.as_mut()
+            && matches!(ran.it.try_wait(), Ok(None))
+        {
+            ran.last = Instant::now();
+            return Ok(ran.url.clone());
+        }
+        let ran = self.start()?;
+        let url = ran.url.clone();
+        *held = Some(ran);
+        let own = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(5));
+                let Some(own) = own.upgrade() else { return };
+                let mut held = own.ran();
+                match held.as_ref() {
+                    Some(ran) if ran.last.elapsed() < IDLE => {}
+                    _ => return drop(held.take()),
+                }
+            }
+        });
+        Ok(url)
+    }
+
+    fn start(&self) -> Result<Ran, Wrong> {
+        let beside = || on_the_path(&self.runner).map(|file| file.with_file_name("llama-server"));
+        let program = on_the_path("llama-server").or_else(|| beside().filter(|file| file.is_file()));
+        let program = program.ok_or_else(|| Wrong::new("llama-server is not there: it comes with llama.cpp"))?;
+        if !self.model.is_file() {
+            let why = format!("no model at {}: daw_chat_offline in rig.toml names it", self.model.display());
+            return Err(Wrong::new(why));
+        }
+        if let Some(free) = Some(memory::unused(Duration::ZERO)).filter(|free| *free < UNUSED) {
+            let free = free as f64 / (1u64 << 30) as f64;
+            return Err(Wrong::new(format!("only {free:.1} GB of memory are free, and the small model waits for 3")));
+        }
+        let port = TcpListener::bind("127.0.0.1:0").and_then(|one| Ok(one.local_addr()?.port()));
+        let port = port.map_err(|why| Wrong::new(why.to_string()))?.to_string();
+        let it = Command::new(program)
+            .arg("-m")
+            .arg(&self.model)
+            .args(["--host", "127.0.0.1", "--port", &port, "-c", "8192", "-np", "1", "--jinja"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|why| Wrong::new(why.to_string()))?;
+        RUNS.lock().unwrap_or_else(PoisonError::into_inner).push(it.id());
+        let mut ran = Ran { it, url: format!("http://127.0.0.1:{port}"), last: Instant::now() };
+        let until = Instant::now() + READY;
+        while Instant::now() < until {
+            if !matches!(ran.it.try_wait(), Ok(None)) {
+                let name = self.model.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                return Err(Wrong::new(format!("llama-server can't open {name}")));
+            }
+            let health = net::ask(&format!("{}/health", ran.url), None, Duration::from_secs(2));
+            let health = health.ok().and_then(|held| serde_json::from_slice::<Value>(&held).ok());
+            if health.is_some_and(|health| health["status"] == "ok") {
+                return Ok(ran);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Err(Wrong::new(format!("the small model was not ready after {} s", READY.as_secs())))
+    }
+
+    pub fn close(&self) {
+        drop(self.ran().take());
+    }
+}
+
+/// The edits of a simple message, and the parts that the model left open. It says so when it isn't sure.
+pub fn edits(
+    project: &Project,
+    song: &Song,
+    text: &str,
+    server: &Arc<Server>,
+) -> Result<(Vec<Edit>, Vec<String>), Wrong> {
+    let asks = model::served(&server.url()?, ANSWER_S);
+    let asks = |ask: &Ask, form: &Value| asks(ask, form);
+    let got = say_several::understood_as(project, song, text, &asks)?;
+    let made: Vec<Edit> = got.made.iter().filter(|one| one.why.is_empty()).map(|one| one.edit.clone()).collect();
+    let refused = made.len() < got.made.len();
+    let both: Vec<(Edit, Edit)> = made.iter().map(|edit| (edit.clone(), edit.clone())).collect();
+    if refused || made.is_empty() || !checks::doubts(song, text, &both, &[], &Default::default()).is_empty() {
+        return Err(Wrong::new("I'm not sure that I read this right"));
+    }
+    Ok((made, got.open))
+}
