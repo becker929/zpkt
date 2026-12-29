@@ -362,7 +362,7 @@ no Live. Not there yet: taking a track or a device out again (`--clear` drops ev
     zpkt daw compare SONG "kick up"     # render it beside the song as it is now
     zpkt daw export SONG [FILE]         # the whole song as a file that stays
 
-**A version holds no sound.** It is the song's settings, packed: some ten kilobytes for most songs. Its sound is made
+**A version holds no sound.** It is the song's settings, packed: well under 0.1 MB for most songs. Its sound is made
 again when you open or compare it. What the cache still has is not made twice.
 
 **A version opens as it was**, to the last letter, whatever you changed since. What was in the song is saved first, if it
@@ -372,6 +372,8 @@ wasn't yet, so nothing is lost. These parts take care of that:
 - The stand-ins for Live's devices belong to the version too.
 - A Live set that was saved since doesn't mix into the version. The song stays with the version until the set changes again.
 - Sound files are not copied. When one was changed or is gone, `open` names it.
+
+In `zpkt daw chat` it is `save`, `save as kick up`, `saved` and `open 3`.
 
 `zpkt daw render SONG --version 3` renders a version and leaves the song as it is.
 
@@ -470,10 +472,12 @@ OpenRouter is read from `~/openrouter.txt` (`daw_chat_key`) at the moment it is 
 - the rules for the model, which are always the same,
 - the song's tempo, its length in bars, and the names of its tracks, returns and master,
 - for each track its part (guessed from its name), level, pan, sends, group, whether it is muted or automated, and the
-  bars where it plays,
+  bars where it is heard,
+- for bars that you name, which tracks are heard there,
 - your message, and up to 8 earlier ones of the same conversation with the edits that they became.
 
-The song's own name, paths, devices, notes, sound and transcripts stay here. A test spells the whole request out.
+Paths, devices, notes, sound and transcripts stay here. So does the project's own name, but a track's name can hold a
+song's name, and then that goes. A test spells the whole request out.
 
 **Each edit can be heard against the song before it.** `a` plays the bars as they were, `b` as they are now. Both are
 the same bars at the same moment, and it says which is louder. `undo` puts the old song back, to the last letter.
@@ -488,15 +492,23 @@ often as you like, until a later message changes it.
 `say_several.py`. Where they don't fit, the edit is made, and "LOOK AT THIS" says why. On 75 test messages it never
 doubted a right edit. It found 99 of 112 edits that had lost their bars, which is the quick model's usual mistake.
 
+**It says what you won't hear** (`chat_ears.py`). When the changed bars are silent, or sound the same as before, it says so
+and why: "Hats: Tops is muted". The first listen starts at the first changed bar that is heard. A version that nobody
+would hear is not offered.
+
+**It says what is not done.** A part for a track that the song doesn't have is named. The other parts are made.
+
 **A message is one step.** When an answer breaks off, or `zpkt daw set` refuses an edit, nothing is changed. An edit
 that can't be made is named, with why, and the others are made.
 
 **Who answers** (`openrouter.py`): DeepSeek V4.1 Flash, at three hosts one after the other. When none of them answers, or an
-edit can't be made, Claude Sonnet 5.6 is asked once. "careful: ..." asks it at once. It says who answered and what
+answer can't be read, Claude Sonnet 5.6 is asked once. "careful: ..." asks it at once. It says who answered and what
 it cost. After $2 in a day it stops (`daw_chat_dollars`).
 
 What to know:
 
+- `zpkt daw chat SONG` begins a new conversation. One message on the line goes on from the last one, for 6 hours.
+- "Down 2 dB" is 2 dB from now, whatever was said before.
 - A project doesn't know its sections. Say once which bars they have ("the drop is bars 33 to 64"), then use the name.
 - An EQ is for the whole song. Tempo and the knobs of plug-ins can't be changed here yet.
 - An EQ and a copied clip are taken back by `undo`, and not by words.
@@ -504,7 +516,14 @@ What to know:
 - The conversation, the sounds of the last 20 steps and the cost are in `<data_dir>/daw/chat`, for you alone.
 - In shadow mode your own message is the prompt, so nothing changes there.
 
-A page calls the same thing: `Chat.say` takes a message and answers a `Turn`, which is plain data.
+**The same on a page**, for the phone and the Mac: `/daw/chat` in the app (`zpkt.app.chat_page`). It is off with the same
+switch.
+
+- The changed bars play as soon as they are there. Music that plays goes on, and the new sound comes in at the same place.
+- Before and After are named, because you asked for the edit. What A, B and C do shows only after your pick.
+- A, B and C play equally loud, since the louder one always seems better.
+- Only a tap on the page sends a message. No token does, so no agent can.
+- Your picks and why are in `<data_dir>/daw/chat/picks.jsonl`, for you alone. Nothing learns from them yet.
 
 ### Post hoc model adapters (`adapters.py`)
 
@@ -1547,6 +1566,8 @@ measured; a whole song is not, and other rates are not measured at all.
 | `plan` | stages, coverage |
 | `render` | jobs, cache, parallel run, mixing |
 | `tidy` | what a project's folder may keep: the cache's budget, old trip folders, old references |
+| `versions` | a song's versions: its settings, packed, and no sound |
+| `renders` | which old renders stay, which can go, and where an export goes |
 | `places` | where a project's cache and trip files live: its own folder, or the rig's fast disk |
 | `edits` | edits to a project and the variants of a render |
 | `say`, `say_daw`, `words` | an edit in plain words, read by a small model and by plain code |
@@ -1554,6 +1575,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `adapters` | the post hoc model adapters: rules that put right what the small model gets wrong again and again |
 | `chat`, `chat_cli` | a message in plain words is made and heard, old and new; the conversation on the command line |
 | `chat_words`, `chat_checks` | what its model reads and writes; where an edit doesn't fit the message |
+| `chat_ears` | which tracks are heard in which bars, and why one is not |
 | `openrouter` | the only way out to the models: what a request holds, and who is asked when a host fails |
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `asked` | the person's message that an agent is at work on, from the agent's own transcript |

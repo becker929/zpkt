@@ -1,0 +1,344 @@
+"""The chat page's side of zpkt.daw.chat: /daw/chat. You type, the edit is made, and its card plays before and after.
+
+    /daw/chat                 the page (static/chat). Nothing is asked of a model before you send a message
+    /daw/chat/songs.json      the songs, the one changed last first, and whether the chat is on
+    /daw/chat/open            POST {song}: the song, what was said lately, and the message that is worked on, if any
+    /daw/chat/say             POST {song, text}: {job}. The work goes on when the page is closed
+    /daw/chat/keep            POST {song, id, name, heard}: {job}. Another version of a message goes into the song
+    /daw/chat/why             POST {song, id, why}: a word on a pick
+    /daw/chat/news            ?job=N&from=K: what is new. It waits up to WAIT_S for something
+    /daw/chat/now             ?song=: the whole song as it is, once it is rendered
+    /daw/chat/sound/T.flac    a sound of an answer; ?bars=1-32 cuts these bars out of a whole song
+
+**Off until `daw_chat = true`** in `rig.toml` (zpkt.daw.chat). With it off the page says so, and nothing can be sent.
+
+**Only the page itself can use it.** What you type and your songs go to nobody else. A message changes a song and costs
+money, so it has to be a tap on this page: no token will do, so no agent can send one here.
+
+**A file has a name that says nothing.** The page gets a mark for each sound, never a path. Only sounds that an answer
+named can be had.
+
+**Your picks stay on this machine**, in `<data_dir>/daw/chat/picks.jsonl`, for its owner alone: the message, the edits of
+each version, what was heard, the pick and why. One day they can teach a model, if you say so."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+from zpkt.app.mounts import MountReply, Request
+from zpkt.daw import chat, runs
+from zpkt.daw.model import ProjectError
+from zpkt.daw.words import BAR
+
+Row = dict[str, Any]
+WAIT_S = 20.0  # a request for news waits so long: under the half minute after which a phone gives up
+LATELY = 10  # messages of before that the page shows
+SOUNDS = 400  # that can be asked for: some more than the last messages have
+JOBS = 30
+FILES = {"/chat.css": "text/css; charset=utf-8", "/chat.js": "text/javascript; charset=utf-8",
+         "/chat-api.js": "text/javascript; charset=utf-8", "/player.js": "text/javascript; charset=utf-8"}  # fmt: skip
+
+
+@dataclass
+class Job:
+    """One message or pick that is worked on, and all that was told of it."""
+
+    song: str
+    text: str = ""
+    news: list[Row] = field(default_factory=list)
+    done: bool = False
+
+
+class Sounds:
+    """The files that the page may play, each by a mark. A file that is written anew gets a new mark."""
+
+    def __init__(self) -> None:
+        self._held, self._lock = dict[str, Path](), threading.Lock()
+
+    def mark(self, file: str) -> str:
+        if not file:
+            return ""
+        path = Path(file)
+        try:
+            made = path.stat()
+        except OSError:
+            return ""
+        mark = hashlib.sha256(f"{path}|{made.st_mtime_ns}|{made.st_size}".encode()).hexdigest()[:24]
+        with self._lock:
+            self._held.pop(mark, None)
+            self._held[mark] = path
+            while len(self._held) > SOUNDS:
+                self._held.pop(next(iter(self._held)))
+        return mark
+
+    def find(self, mark: str) -> Path | None:
+        with self._lock:
+            return self._held.get(mark)
+
+
+def packed(file: Path, bars: tuple[int, int] | None = None, tempo: float = 120.0) -> bytes | None:
+    """The sound as FLAC, a quarter of the file's size, so that a phone has it soon. `bars`: only these of a whole song."""
+    import soundfile as sf
+
+    begin, end = ((bars[0] - 1) * BAR, bars[1] * BAR) if bars else (0.0, None)
+    if (cut := chat._cut(str(file), begin, end, tempo)) is None or not len(cut[0]):
+        return None
+    out = io.BytesIO()
+    sf.write(out, cut[0].clip(-1.0, 1.0), cut[1], format="FLAC", subtype="PCM_16")
+    return out.getvalue()
+
+
+class ChatPage:
+    """The conversations that the page has open, one for each song."""
+
+    def __init__(self, talk: Callable[[str], chat.Chat] | None = None) -> None:
+        self._make = talk or (lambda name: chat.Chat(lambda: runs.find(name)))
+        self._talks, self._jobs, self._last = dict[str, chat.Chat](), dict[int, Job](), 0
+        self._new, self._renders = threading.Condition(), dict[str, _Render]()
+        self.sounds = Sounds()
+
+    def talk(self, song: str) -> chat.Chat:
+        if song not in runs.projects():
+            raise ProjectError("this song is not here any more")
+        with self._new:
+            if song not in self._talks:
+                self._talks[song] = self._make(song)
+            return self._talks[song]
+
+    # ---- what the page is told -----------------------------------------------------------------------------------------
+
+    def songs(self) -> Row:
+        from zpkt.ableton_live import config
+
+        def changed(item: tuple[str, Path]) -> float:
+            try:
+                return (item[1] / "project.json").stat().st_mtime
+            except OSError:
+                return 0.0
+
+        found = sorted(runs.projects().items(), key=changed, reverse=True)
+        return {"on": config.rig().daw_chat, "songs": [name for name, _folder in found]}
+
+    def open(self, song: str) -> Row:
+        talk = self.talk(song)
+        project = talk._load()
+        if talk.on:
+            talk.get_ready()
+        with self._new:
+            going = next(
+                (n for n, job in reversed(self._jobs.items()) if job.song == song and job.text and not job.done), None
+            )
+            text = self._jobs[going].text if going else ""
+        return {
+            "song": {"name": song, "tempo": project.tempo, "bars": max(1, -int(-project.end_beat() // BAR))},
+            "on": talk.on,
+            "takes": [self.take(turn) for turn in talk.history()[-LATELY:]],
+            "job": going,
+            "text": text,
+        }
+
+    def take(self, turn: Row) -> Row:
+        """A turn (zpkt.daw.chat.Turn) as the page's card. No path is in it."""
+        several = bool(turn["versions"])
+        old = "now" if several else "before"
+        files = {old: turn["before"], **({v["name"]: v["after"] for v in turn["versions"]} if several else {"after": turn["after"]})}  # fmt: skip
+        whole = {old: turn["song_before"]} if turn["song"] else {}
+        if turn["song"] and turn["kept"] not in ("", old):
+            whole[turn["kept"]] = turn["song"]
+        places = [edit["bars"] for edit in turn["edits"] if edit.get("bars")]
+        everywhere = len(places) < len(turn["edits"]) or not places
+        keys: list[Row] = [{"key": old, "name": old.capitalize()}]
+        if several:
+            keys += [{"key": v["name"], "name": v["name"], "says": v["changed"], "louder": v["louder"],
+                      "failed": bool(v["no_sound"])} for v in turn["versions"]]  # fmt: skip
+        else:
+            keys.append({"key": "after", "name": "After", "louder": turn["louder"]})
+        doubts = [*turn["doubts"], *(d for v in turn["versions"] if v["name"] == turn["kept"] for d in v["doubts"])]
+        return {
+            "id": turn["id"],
+            "message": turn["message"],
+            "what": turn["changed"],
+            "said": turn["said"],
+            "failed": turn["failed"],
+            "doubts": [f"{d['edit']}: {d['why']}" for d in {json.dumps(d): d for d in doubts}.values()],
+            "left_out": [f"{d['edit']}: {d['why']}" for d in turn["left_out"]],
+            "no_sound": turn["no_sound"],
+            "silent": turn.get("silent", ""),  # a talk from before this was told has none
+            "blind": several,
+            "used": turn["kept"] or (old if several else "after" if turn["edits"] else old),
+            "picked": bool(turn["kept"]),
+            "keys": keys if turn["edits"] or turn["lines"] or several else [],
+            "bars": turn["bars"],
+            "changed": None if everywhere else [min(a for a, _ in places), max(b for _, b in places)],
+            "sounds": {key: mark for key, file in files.items() if (mark := self.sounds.mark(file))},
+            "whole": {key: mark for key, file in whole.items() if (mark := self.sounds.mark(file))},
+            "seconds": turn["seconds"],
+            "by": turn["model"],
+        }
+
+    # ---- the work ------------------------------------------------------------------------------------------------------
+
+    def _start(self, song: str, text: str, work: Callable[[chat.Tell], chat.Turn]) -> int:
+        with self._new:
+            self._last += 1
+            ident = self._last
+            job = self._jobs[ident] = Job(song, text)
+            while len(self._jobs) > JOBS:
+                self._jobs.pop(next(iter(self._jobs)))
+
+        def told(row: Row, done: bool = False) -> None:
+            with self._new:
+                job.news.append(row)
+                job.done = done
+                self._new.notify_all()
+
+        def run() -> None:
+            try:
+                turn = work(lambda what, row: told({"what": what, "take": self.take(row)}))
+                told({"what": "done", "take": self.take(asdict(turn))}, done=True)
+            except ProjectError as why:
+                told({"what": "failed", "why": str(why)}, done=True)
+            except Exception as why:  # the page has to hear of it, whatever it is
+                told({"what": "failed", "why": f"This went wrong in zpkt: {type(why).__name__}"}, done=True)
+                raise
+
+        threading.Thread(target=run, name="chat-page", daemon=True).start()
+        return ident
+
+    def say(self, song: str, text: str) -> int:
+        talk = self.talk(song)
+        if not talk.on:
+            raise ProjectError(OFF)
+        if not text.strip():
+            raise ProjectError("say what to change")
+        return self._start(song, text, lambda tell: talk.say(text, tell))
+
+    def keep(self, song: str, ident: int, name: str, heard: list[str]) -> int:
+        talk = self.talk(song)
+
+        def work(tell: chat.Tell) -> chat.Turn:
+            turn = talk.keep(ident, name, tell)
+            edits = {str(v["name"]): v["edits"] for v in turn.versions} or {"after": turn.edits}
+            self.note(type="pick", song=talk.book.id, turn=ident, message=turn.message, versions=edits, picked=name,
+                      heard=heard)  # fmt: skip
+            return turn
+
+        return self._start(song, "", work)
+
+    def why(self, song: str, ident: int, words: str) -> None:
+        self.note(type="why", song=self.talk(song).book.id, turn=ident, why=words[:2000])
+
+    def note(self, **row: Any) -> None:
+        home = runs.home() / "chat"
+        home.mkdir(parents=True, exist_ok=True)
+        home.chmod(0o700)
+        with os.fdopen(os.open(home / "picks.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
+            f.write(json.dumps({"t": time.time(), **row}, ensure_ascii=False) + "\n")
+
+    def news(self, ident: int, since: int, wait: float = WAIT_S) -> Row:
+        with self._new:
+            job = self._jobs.get(ident)
+            if job is None:
+                raise ProjectError("zpkt was started anew meanwhile. Reload the page to see what was done")
+            self._new.wait_for(lambda: job.done or len(job.news) > since, wait)
+            return {"news": job.news[since:], "at": len(job.news), "done": job.done}
+
+    def now(self, song: str, wait: float = WAIT_S) -> Row:
+        """The mark of the whole song as it is. `ready` is False while it is rendered: the page asks again then."""
+        talk = self.talk(song)
+        with self._new:
+            work = self._renders.get(song)
+            if work is None:
+                work = self._renders[song] = _Render(talk)
+                work.start()
+        work.join(wait)
+        if work.is_alive():
+            return {"ready": False}
+        with self._new:
+            if self._renders.get(song) is work:
+                del self._renders[song]
+        return {"ready": True, "whole": self.sounds.mark(work.file)}
+
+
+class _Render(threading.Thread):
+    def __init__(self, talk: chat.Chat) -> None:
+        super().__init__(name="chat-page-song", daemon=True)
+        self.talk, self.file = talk, ""
+
+    def run(self) -> None:
+        self.file = self.talk.now()
+
+
+OFF = "The chat is off. Put daw_chat = true in ~/.config/zpkt/rig.toml and start the app again"
+
+
+def _json(value: Any, code: int = 200) -> MountReply:
+    return MountReply(code, json.dumps(value, ensure_ascii=False).encode())
+
+
+class ChatMount:
+    def __init__(self, page: ChatPage | None = None) -> None:
+        self.page = page or ChatPage()
+
+    def handle(self, request: Request) -> MountReply:
+        door, rest = request.connection, request.rest.rstrip("/")
+        static = resources.files("zpkt.app").joinpath("static/chat")
+        if request.method in ("GET", "HEAD") and rest == "":
+            return MountReply(200, static.joinpath("index.html").read_bytes(), "text/html; charset=utf-8")
+        if request.method in ("GET", "HEAD") and rest in FILES:
+            return MountReply(200, static.joinpath(rest[1:]).read_bytes(), FILES[rest])
+        try:
+            if request.method in ("GET", "HEAD"):
+                if not door.yours():
+                    return _json({"error": "Open the chat in the app, or reload it"}, 401)
+                return self._get(rest, request.query)
+            if request.method != "POST" or rest not in ("/open", "/say", "/keep", "/why"):
+                return MountReply(404, b"not found", "text/plain")
+            if not door.person():
+                return _json({"error": "Only this page can do that. Reload it and try again"}, 401)
+            return self._post(rest, json.loads(request.read_body(20_000) or b"{}"))
+        except ProjectError as why:
+            return _json({"error": str(why)}, 409)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return _json({"error": "The page asked for something that isn't there"}, 400)
+
+    def _get(self, rest: str, query: dict[str, str]) -> MountReply:
+        if rest == "/songs.json":
+            return _json(self.page.songs())
+        if rest == "/news":
+            return _json(self.page.news(int(query["job"]), max(0, int(query.get("from", "0")))))
+        if rest == "/now":
+            return _json(self.page.now(query["song"]))
+        if rest.startswith("/sound/") and rest.endswith(".flac"):
+            file = self.page.sounds.find(rest[len("/sound/") : -len(".flac")])
+            bars = None
+            if "bars" in query:
+                a, b = (int(x) for x in query["bars"].split("-"))
+                bars = (max(1, a), min(max(a, b), a + 63))
+            sound = packed(file, bars, float(query.get("tempo", "120"))) if file else None
+            if sound is None:
+                return _json({"error": "This sound is not here any more. Reload the page"}, 404)
+            return MountReply(200, sound, "audio/flac", "private, max-age=86400, immutable")
+        return MountReply(404, b"not found", "text/plain")
+
+    def _post(self, rest: str, asked: Row) -> MountReply:
+        song = str(asked["song"])
+        if rest == "/open":
+            return _json(self.page.open(song))
+        if rest == "/say":
+            return _json({"job": self.page.say(song, str(asked["text"])[:4000])})
+        if rest == "/keep":
+            heard = [str(x)[:10] for x in list(asked.get("heard") or [])[:10]]
+            return _json({"job": self.page.keep(song, int(asked["id"]), str(asked["name"])[:10], heard)})
+        self.page.why(song, int(asked["id"]), str(asked["why"]))
+        return _json({"ok": True})

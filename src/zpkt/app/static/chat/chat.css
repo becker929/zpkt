@@ -1,0 +1,83 @@
+/* The chat page: a song, asked in words. Bone and black with one accent (acid lime), like the app's other pages.
+   On a phone the newest card sits just above the text box, so a thumb reaches Before and After. */
+:root{color-scheme:light dark;--bg:#f1eee6;--panel:#fff;--ink:#111;--mute:#65645e;--line:#111;--hair:#d9d7d0;--well:#e6e3d9;--acc:#c6f432;--acc-ink:#111;--wash:#e9f8b4;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121212;--panel:#1c1c1c;--ink:#f2f2ee;--mute:#a3a29b;--line:#565656;--hair:#3d3d40;--well:#2a2a2c;--wash:#2e3a10;--bad:#ff7a70}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121212;--panel:#1c1c1c;--ink:#f2f2ee;--mute:#a3a29b;--line:#565656;--hair:#3d3d40;--well:#2a2a2c;--wash:#2e3a10;--bad:#ff7a70}
+:root[data-theme=light]{color-scheme:light}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:14px/1.35 'Helvetica Neue',Helvetica,Arial,sans-serif}
+button,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:disabled{cursor:default}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+[hidden]{display:none!important}
+#app{height:100dvh;display:flex;flex-direction:column}
+.mid{width:100%;max-width:720px;margin:0 auto}
+
+header{flex:none;background:var(--panel);border-bottom:1px solid var(--line);padding:env(safe-area-inset-top) 0 0}
+header .mid{display:flex;align-items:center;gap:10px;padding:0 12px}
+#song{-webkit-appearance:none;appearance:none;color:var(--ink);font-size:16px;font-weight:700;border:0;background:none;min-height:44px;flex:1;text-overflow:ellipsis;padding:0;margin:0}
+#about{color:var(--mute);font-size:13px;white-space:nowrap}
+
+#thread{flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+#list{min-height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:12px}
+.said{border-left:4px solid var(--acc);background:var(--panel);padding:6px 10px;font-weight:700;font-size:15px;overflow-wrap:anywhere;margin-top:8px}
+.reply{padding:2px 0;overflow-wrap:anywhere}
+.reply.thinks{animation:wait .6s infinite alternate}
+.reply.bad{color:var(--bad)}
+
+/* one answer: what was done, the bars, the versions, and what is in the song */
+.take{background:var(--panel);border:1.5px solid var(--line);border-radius:12px;padding:10px;display:grid;gap:10px}
+.what{display:flex;gap:10px;align-items:baseline}
+.what>div{flex:1;font-size:16px;line-height:1.25;overflow-wrap:anywhere}
+.what small{color:var(--mute);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.doubt p{margin:0}.doubt p+p{margin-top:6px}
+.doubt{border:1.5px dashed var(--line);border-radius:8px;padding:8px 10px}
+.wave{position:relative;height:68px;background:var(--well);border-radius:8px;overflow:hidden;touch-action:none;cursor:pointer}
+.wave canvas{display:block;width:100%;height:100%}
+.head{position:absolute;inset:0 auto 0 0;width:2px;background:var(--ink);will-change:transform}
+.place{display:grid;grid-template-columns:56px 1fr;gap:8px}
+.play{width:56px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);display:grid;place-items:center;padding:0;min-height:44px}
+.play[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.play.busy{animation:wait .6s infinite alternate}
+.far{grid-column:1/-1}
+.far{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.far button{flex:1;border:0;background:none;padding:0 12px;min-height:44px;color:var(--mute)}
+.far button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+.far .step{flex:0 0 52px;font-size:20px;color:var(--ink)}.far .step:disabled{opacity:.3}
+.far button.waits{background:repeating-linear-gradient(90deg,transparent 0 6px,var(--hair) 6px 8px);animation:slide 1s linear infinite}
+@keyframes slide{to{background-position:16px 0}}
+.keys{display:flex;gap:8px}
+.key{flex:1 1 0;min-height:64px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);font-size:18px;font-weight:700;position:relative;padding:4px}
+.key[aria-pressed=true]{background:var(--acc);color:var(--acc-ink)}
+.key:active:not(:disabled){transform:translateY(1px)}
+.key:disabled{border-color:var(--hair);color:var(--mute);animation:wait .6s infinite alternate}
+.key.failed:disabled{animation:none;text-decoration:line-through}
+@keyframes wait{to{opacity:.5}}
+.tells{margin:0;overflow-wrap:anywhere}
+.key i{position:absolute;top:7px;right:7px;width:10px;height:10px;border-radius:50%;background:currentColor}
+.keep{display:flex;align-items:center;gap:10px;min-height:48px}
+.keep p{margin:0;flex:1;display:flex;align-items:center;gap:7px}
+.keep p.in::before{content:"";flex:none;width:10px;height:10px;border-radius:50%;background:var(--ink)}
+.use{min-height:48px;padding:0 18px;border:1.5px solid var(--line);border-radius:10px;background:var(--ink);color:var(--bg);font-weight:700}
+.why{display:flex;gap:8px}
+.why input{flex:1;font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px}
+.why button{min-height:44px;padding:0 14px;border:1.5px solid var(--line);border-radius:8px;background:var(--panel);font-weight:600}
+.noted{color:var(--mute);margin:0}
+
+/* an answer from before: one line, and a tap opens it to listen again */
+.past{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;text-align:left;background:none;border:1px solid var(--hair);border-radius:10px;padding:6px 10px}
+.past span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.past b{font-weight:600;white-space:nowrap}
+
+footer{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
+#box{display:flex;gap:8px;align-items:flex-end;padding:0 12px}
+#send{flex:none;width:52px;height:52px;border:1.5px solid var(--line);display:grid;place-items:center;padding:0}
+#send{border-radius:12px;background:var(--acc);color:var(--acc-ink)}
+#send:disabled{opacity:.45}
+#in{flex:1;resize:none;border:1.5px solid var(--line);border-radius:12px;background:var(--panel);font-size:16px;line-height:1.3;padding:14px 12px;height:52px;max-height:30vh}
+#hint{display:none;color:var(--mute);font-size:13px;text-align:center;margin:6px 0 0}
+@media (hover:hover) and (min-width:700px){#hint{display:block}}
+/* the phone's keyboard is up: what is left goes to the versions */
+@media (max-height:480px){.wave{height:36px}.far{display:none}.short .wave{height:36px}.short .far,.short @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

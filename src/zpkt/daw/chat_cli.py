@@ -87,6 +87,8 @@ class Talk:
         elif what == "version":
             self._version(row)
         elif what == "playing":
+            if row["silent"]:
+                _say(f"NOT HEARD: {row['silent']}")
             if self.player.play(row["after"]):
                 _say(f"  {_bars(row)} play{'' if row['before'] else '. There is no sound of the song before'}")
                 return
@@ -97,7 +99,12 @@ class Talk:
         """The newest of the versions that can be heard. The first one plays."""
         done = [v for v in row["versions"] if v["after"] or v["no_sound"]]
         if len(done) == 1:
-            _say(f"{len(row['versions'])} versions, none of them made yet. {_bars(row).capitalize()} of each.")
+            count = (
+                "1 version, and it is not"
+                if len(row["versions"]) == 1
+                else f"{len(row['versions'])} versions, none of them"
+            )
+            _say(f"{count} made yet. {_bars(row).capitalize()} of each.")
             if not self.player.there:
                 _say(f"  now: {row['before'] or 'there is no sound of the song as it is'}")
         one = done[-1]
@@ -143,7 +150,7 @@ class Talk:
     def _told(self, turn: chat.Turn) -> None:
         self.last = turn if turn.edits or turn.versions else self.last
         for row in turn.left_out:
-            _say(f"NOT done: {row['edit']}\n  {row['why']}")
+            _say(f"NOT done: {row['edit']}, {row['why']}")
         if turn.said:
             _say(turn.said)
         if turn.failed:
@@ -263,6 +270,7 @@ def _run(args: argparse.Namespace, one: chat.Chat) -> int:
 def converse(one: chat.Chat, talk: Talk) -> int:
     with contextlib.suppress(ImportError):
         import readline  # noqa: F401  (the arrow keys work then)
+    one.new()  # words of yesterday are not meant any more. `undo` still goes back further
     one.get_ready()
     _say(f"{one.book.id.rpartition('-')[0]}: say what to change. help shows what else there is.")
     commands: dict[str, Callable[[], Any]] = {

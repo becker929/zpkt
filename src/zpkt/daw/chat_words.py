@@ -18,7 +18,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from zpkt.daw import orders, planlog, say
+from zpkt.daw import chat_ears, orders, planlog, say
 from zpkt.daw.model import Project, ProjectError
 
 Row = dict[str, Any]
@@ -49,15 +49,19 @@ finds the tracks, so never list them yourself. "tracks" holds one or more of the
 Examples: {"do":"mute","tracks":{"role":"hats","plays_in":[33,64],"leave_out":"loudest"},"bars":[33,64]}
 {"do":"pan","tracks":{"left_over":0,"silent_in":[1,16],"not_role":"vocal"},"side":"left","far":10}
 "to" may be {"halfway":["Kick","Sub"]} or {"same_as":"Kick"}. pan may have "far_by":10, for further out on its own side, and no "side"."""
-RULES = f"""You edit a song for the person who makes it. Answer with the edits alone, one JSON object on each line. Write nothing else, except your one sentence when
-there is no edit to make.
+RULES = f"""You edit a song for the person who makes it. Answer with the edits, one JSON object on each line. Write no other words, except one short sentence
+when there is no edit to make, or when a part of the message can't be made.
 Use the song's own names for tracks and returns. The song's sections have no names here. When the message names one, use the bars
 that the person gave for it earlier. When they gave none, make no edit and ask which bars it has.
-If the message says what to change, make exactly those edits, in its order, with its numbers, and no others.
+If the message says what to change, make exactly those edits, in its order, with its numbers, and no others. Make them also on a track that is not heard.
+When a part of it can't be made, for example because the song has no such track, make the others, and then name that part in your sentence. Never leave a part
+out without a word.
 If it is vague, choose 1 to 5 small edits that do what the person wants, the most important first. Small is 1 to 4 dB.
 If it is a question, or these edits can't do it, make no edit and answer in one short sentence.
 Edits that you have made stay made. The song is shown as it is now, with them in it. To take one back or to correct it, send the edit that gets from
-the song as it is now to what the person wants. "by" counts from now.
+the song as it is now to what the person wants. "by" counts from now: "down 2 dB" is "by":-2, also when an earlier message said the same.
+"bars" after a track are those where it is heard. NOT HEARD: it makes no sound now, for the reason that is given. When the message is vague, choose
+tracks that are heard in the bars that it is about, and don't switch on what is muted. When nothing is heard there, make no edit and say so.
 When a message ends with "YOUR PART:", others do the other parts of it at this moment. Make only the edits of your part. Read the
 whole message first: when another part corrects yours or takes it back, make what is right in the end, or nothing.
 When a message ends with "YOUR WAY:", the person will hear several versions. Make one, and go about it in that way.
@@ -76,10 +80,12 @@ NAMES = ("do", "track", "tracks", "return", "by", "to", "from", "side", "far", "
 
 
 def state(project: Project) -> Row:
-    """The song as `told` and `spread_out` take it. A track whose name doesn't say what it is has the part "other"."""
+    """The song as `told` and `spread_out` take it. A track whose name doesn't say what it is has the part "other". "heard"
+    are the bars where a track is heard, and "hush" says why it never is (zpkt.daw.chat_ears)."""
     song = planlog.state(project)
-    for t in song["tracks"]:
+    for t, ears in zip(song["tracks"], chat_ears.heard(project), strict=True):
         t["role"] = t.get("role") or "other"
+        t["heard"], t["hush"] = chat_ears.spans(ears["bars"]), ears["why"]
     return song
 
 
@@ -97,10 +103,11 @@ def told(song: Row) -> str:
         sent = "".join(f", {name} {db:g}" for name, db in zip(returns, t["sends"], strict=False) if _sent(db))
         part = "group of tracks" if t["kind"] == "group" else t["role"]
         into = f", in {t['into']}" if t.get("into") not in (None, "main", "none") else ""
-        off = "" if t.get("on", True) else ", muted"
         moves = "".join(f", {name}" for name in _moving(t))
-        bars = ", bars " + (" ".join(f"{a}-{b}" for a, b in t["plays"]) or "none") if "plays" in t else ""
-        out.append(f"{t['name']} ({part}): {level}{side}{sent}{into}{off}{moves}{bars}")
+        hush = f", NOT HEARD ({t['hush']})" if t["hush"] else ""
+        there = t.get("plays") if hush else t["heard"]
+        bars = ", bars " + " ".join(f"{a}-{b}" for a, b in there[: planlog.SPANS]) if there else ""
+        out.append(f"{t['name']} ({part}): {level}{side}{sent}{into}{moves}{hush}{bars}")
     return "\n".join(out)
 
 
@@ -109,7 +116,23 @@ def _moving(track: Row) -> list[str]:
     return [what[name] for name in what if name in (track.get("moves") or [])]
 
 
-def question(message: str, before: Sequence[Row]) -> list[tuple[str, str]]:
+SPAN = re.compile(r"\b(\d+)\s*(?:-|\u2013|to|through|until)\s*(\d+)\b")
+MOST_NAMES = 24
+
+
+def ears_of(message: str, song: Row) -> str:
+    """What is heard in the bars that the message names: a quick model overlooks it in a long list."""
+    out = list[str]()
+    for a, b in SPAN.findall(message):
+        first, last = int(a), int(b)
+        if 1 <= first <= last <= song["bars"]:
+            names = chat_ears.at(song, first, last)
+            more = f" and {len(names) - MOST_NAMES} more" if len(names) > MOST_NAMES else ""
+            out.append(f"Heard in bars {first} to {last}: {', '.join(names[:MOST_NAMES]) or 'nothing'}{more}.")
+    return "\n".join(dict.fromkeys(out))
+
+
+def question(message: str, before: Sequence[Row], song: Row | None = None) -> list[tuple[str, str]]:
     """The earlier messages with what came of them, and then this one. `before`: {"message", "edits", "said"} each."""
     out = list[tuple[str, str]]()
     for row in before:
@@ -117,7 +140,8 @@ def question(message: str, before: Sequence[Row]) -> list[tuple[str, str]]:
             ("user", row["message"]),
             ("assistant", _came_of(row)),
         ]
-    return [*out, ("user", message)]
+    ears = ears_of(message, song) if song else ""
+    return [*out, ("user", f"{message}\n({ears})" if ears else message)]
 
 
 def _written(edits: Sequence[Edit]) -> str:
@@ -201,13 +225,19 @@ def _mended(raw: Edit) -> Edit:
     return out
 
 
+class Never(ProjectError):
+    """This song or zpkt daw doesn't have it, so asking another model is no use."""
+
+
 def edits_of(raw: Edit, song: Row) -> list[Edit]:
     """What the model wrote as edits that are complete, one for each track that is meant. Raises `ProjectError` with what
     is wrong."""
     try:
         if raw.get("do") not in KINDS:
-            raise ProjectError(f"there is no edit {raw.get('do')!r}")
+            raise Never(f"there is no edit {raw.get('do')!r}")
         return [_complete(one, song) for one in spread_out(_mended(raw), song)]
+    except Never:
+        raise
     except (KeyError, ValueError, TypeError, IndexError, AttributeError) as why:
         raise ProjectError(f"{why}") from None
 
@@ -215,7 +245,7 @@ def edits_of(raw: Edit, song: Row) -> list[Edit]:
 def _complete(raw: Edit, song: Row) -> Edit:
     must, may = orders.FIELDS[raw["do"]]  # some models fill every field in, those of other edits too
     if raw.get("bars") and "bars" not in must | may and raw["bars"] != [1, song["bars"]]:
-        raise ProjectError(f"an {raw['do'].upper()} is always for the whole song, and not for bars {raw['bars'][0]} to {raw['bars'][1]}")  # fmt: skip
+        raise Never(f"an {raw['do'].upper()} is always for the whole song, and not for bars {raw['bars'][0]} to {raw['bars'][1]}")  # fmt: skip
     one = {k: v for k, v in raw.items() if k in {"do"} | must | may and v is not None and v not in ("", [])}
     if one["do"] == "pan" and isinstance(one.get("far"), int | float):
         one |= {"far": abs(one["far"]), "unit": "%"} if one["far"] else {"side": "center"}
@@ -257,7 +287,7 @@ def _loud(what: Any, song: Row) -> float:
 
 
 def _plays(track: Row, bars: Sequence[int]) -> bool:
-    return any(a <= bars[1] and bars[0] <= b for a, b in track.get("plays") or [])
+    return chat_ears.within(track.get("plays") or track["heard"], bars[0], bars[1])
 
 
 def picked(who: Row, song: Row) -> list[Row]:
@@ -302,20 +332,28 @@ def _ends_of(tracks: list[Row], what: str, these: bool) -> list[Row]:
     return [t for t in tracks if (t in chosen) == these]
 
 
+def _named(name: str, song: Row) -> list[Row]:
+    exact = [t for t in song["tracks"] if t["name"] == name][:1]
+    near = [t for t in song["tracks"] if t["name"].strip().lower() == name.strip().lower()]
+    return exact or (near if len(near) == 1 else [])
+
+
+def _nobody(who: Any) -> str:
+    role = who.get("role") if isinstance(who, dict) else None
+    if role and set(who) == {"role"}:
+        return f"no track is called like {' or '.join(map(str, _many(role)))}"
+    return "no track is like that"
+
+
 def spread_out(edit: Edit, song: Row) -> list[Edit]:
     """One edit for each track that is meant, with plain numbers."""
     plain = {k: v for k, v in edit.items() if k not in ("tracks", "far_by")}
     if isinstance(goal := plain.get("to"), dict):
         names = goal.get("halfway") or [goal.get("same_as")]
         plain["to"] = round(sum(_loud(name, song) for name in names) / len(names), 2)
-    who = (
-        picked(edit["tracks"], song)
-        if "tracks" in edit
-        else [t for t in song["tracks"] if t["name"] == edit.get("track")][:1]
-    )
+    who = picked(edit["tracks"], song) if "tracks" in edit else _named(str(edit.get("track")), song)
     if not who:
-        why = "no track is like that" if "tracks" in edit else f"this song has no track {edit.get('track')!r}"
-        raise ProjectError(why)
+        raise Never(_nobody(edit["tracks"]) if "tracks" in edit else f"this song has no track {edit.get('track')!r}")
     out = list[Edit]()
     for t in who:
         one = {**plain, "track": t["name"]}
@@ -350,25 +388,35 @@ def _line(some: Sequence[Edit], before: Row, after: Row) -> str:
 
 
 def place_of(made: Sequence[Edit], song: Row, last: Sequence[int] | None) -> tuple[int, int]:
-    """The bars to listen to, first and last. Those of the first edit that has some. Else where the last ones were, if the
-    track plays there, so that a person hears "a bit less" at the same place. Else where it plays for the longest."""
-    for edit in made:
-        if edit["do"] in ("copy", "move"):
-            return edit["goal"], edit["goal"] + edit["bars"][1] - edit["bars"][0]
-        if edit.get("bars"):
-            return edit["bars"][0], edit["bars"][1]
-    mine = {edit["track"] for edit in made}
-    plays = [
-        span for t in song["tracks"] if t["name"] in mine or t.get("into") in mine for span in t.get("plays") or []
-    ]
-    if last and (not plays or any(a <= last[0] <= b for a, b in plays)):
+    """The bars to listen to, first and last: from the first changed bar in which an edited track is heard. An edit of the
+    whole song is heard where the last one was, if the track is heard there, so that a person hears "a bit less" at the
+    same place. Else where it is heard for the longest."""
+    ears = {t["name"]: t["heard"] for t in song["tracks"]}
+    places = [
+        (edit["track"], *((edit["goal"], edit["goal"] + edit["bars"][1] - edit["bars"][0]) if "goal" in edit else edit["bars"]))
+        for edit in made if edit.get("bars")
+    ]  # fmt: skip
+    found = [
+        (max(a, first), min(b, end)) for name, first, end in places for a, b in ears.get(name, []) if a <= end and first <= b
+    ]  # fmt: skip
+    if found:
+        return min(found)
+    whole = [span for edit in made if not edit.get("bars") for span in ears.get(edit["track"], [])]
+    if last and any(a <= last[0] <= b for a, b in whole):
         return last[0], last[0] + 1
-    if not plays:  # the master, or a return: where the most plays
-        every = [span for t in song["tracks"] for span in t.get("plays") or []]
-        first = max(sorted({a for a, _b in every} or {1}), key=lambda bar: sum(a <= bar <= b for a, b in every))
-    else:
-        first = max(plays, key=lambda span: span[1] - span[0])[0]
-    return first, first + 1
+    if whole:
+        first = _busiest(song) if len(whole) == 1 and whole[0] == [1, song["bars"]] else 0
+        first = first or max(whole, key=lambda span: span[1] - span[0])[0]
+        return first, first + 1
+    if places:  # nobody hears it, and that is said
+        return places[0][1], places[0][2]
+    return (last[0], last[0] + 1) if last else (_busiest(song) or 1, (_busiest(song) or 1) + 1)
+
+
+def _busiest(song: Row) -> int:
+    """The bar from which the most tracks are heard."""
+    every = [span for t in song["tracks"] if t.get("plays") for span in t["heard"]]
+    return max(sorted({a for a, _b in every}), key=lambda bar: sum(a <= bar <= b for a, b in every), default=0)
 
 
 def tried(project: Project, made: Sequence[Edit]) -> tuple[Project, list[str]]:

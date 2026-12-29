@@ -1,0 +1,212 @@
+"""The chat page (/daw/chat): a message, its sound before and after, a pick. The model is invented; the sound is rendered."""
+
+from __future__ import annotations
+
+import dataclasses
+import io
+import json
+import stat
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from tests.app.test_daw_examples_page import PHONES, raw
+from tests.daw.chat_song import KEY, OpenRouter, a_song
+from zpkt.ableton_live import config
+from zpkt.app.chat_page import ChatMount, ChatPage
+from zpkt.daw import chat, edits, runs
+
+PAGE, SONG = "/daw/chat", "Secret name"
+
+
+def answer(body: dict[str, Any]) -> str:
+    text = body["messages"][-1]["content"]
+    text = text if isinstance(text, str) else text[-1]["text"]
+    if "bigger" in text:
+        by = 3 + len(text) % 7 / 10  # each way is asked in other words, so each version is another
+        return json.dumps({"do": "level", "track": "Kick", "by": round(by, 1), "bars": [9, 12]})
+    if "loud" in text:
+        return "The kick is at -4 dB."
+    if "cowbell" in str(body["messages"][-3:]):  # also when it is asked to put that right
+        return json.dumps({"do": "level", "track": "Cowbell", "by": 1})
+    return json.dumps({"do": "level", "track": "Hats", "by": -6, "bars": [17, 20]})
+
+
+@pytest.fixture
+def app(rig: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    for name, value in {"CONFIG_DIR": tmp_path / "config", "RIG_CONFIG": tmp_path / "rig.toml", "DAW_KEEP": "off",
+                        "DAW_CHAT_KEY": tmp_path / "key.txt", "DAW_CHAT": "true"}.items():  # fmt: skip
+        monkeypatch.setenv(f"ZPKT_{name}", str(value))
+    (tmp_path / "key.txt").write_text(KEY)
+    config.rig.cache_clear()
+    a_song(tmp_path)
+    model = OpenRouter(answer)
+    talks = list[chat.Chat]()
+
+    def talk(name: str) -> chat.Chat:
+        talks.append(chat.Chat(lambda: runs.find(name), door=model.door(tmp_path / "key.txt")))
+        return talks[-1]
+
+    rig.desk.settings = dataclasses.replace(rig.desk.settings, page_secret_file=tmp_path / "page-secret")
+    rig.page = ChatPage(talk)
+    rig.desk.mounts.add(PAGE, ChatMount(rig.page))
+    yield rig
+    for one in talks:
+        one._get_old()  # else its render speaks in the next test
+    model.close()
+    config.rig.cache_clear()
+
+
+def page_of(app: Any) -> dict[str, str]:
+    cookie = raw(app, "GET", PAGE, {})[2]["Set-Cookie"].split(";")[0]
+    return {"Cookie": cookie, "Origin": app.url}
+
+
+def ask(app: Any, path: str, body: Any = None, code: int = 200) -> Any:
+    got = raw(app, "POST" if body is not None else "GET", PAGE + path, page_of(app), body)
+    assert got[0] == code, got[1][:300]
+    return json.loads(got[1])
+
+
+def follow(app: Any, job: int) -> list[dict[str, Any]]:
+    news, done = list[dict[str, Any]](), False
+    while not done:
+        got = ask(app, f"/news?job={job}&from={len(news)}")
+        news, done = news + got["news"], got["done"]
+    return news
+
+
+def heard(app: Any, mark: str, more: str = "") -> tuple[np.ndarray, int]:
+    code, body, head = raw(app, "GET", f"{PAGE}/sound/{mark}.flac{more}", page_of(app))
+    assert code == 200 and head["Content-Type"] == "audio/flac"
+    return sf.read(io.BytesIO(body))
+
+
+def test_nobody_but_the_page_can_send_a_message(app: Any) -> None:
+    page = page_of(app)
+    cookie = {"Cookie": page["Cookie"]}
+    for path in ("/songs.json", "/news?job=1", "/now?song=x", "/sound/abc.flac"):
+        assert raw(app, "GET", PAGE + path, {})[0] == 401
+    for path in ("/open", "/say", "/keep", "/why"):
+        for nobody in ({}, cookie, {**page, "Authorization": "Bearer x"}):
+            assert raw(app, "POST", PAGE + path, nobody, {"song": SONG, "text": "a"})[0] == 401
+    assert ask(app, "/say", {"song": SONG, "text": " "}, 409)["error"] == "say what to change"
+    assert "not here" in ask(app, "/say", {"song": "../x", "text": "a"}, 409)["error"]
+    assert ask(app, "/say", {"text": "a"}, 400) and ask(app, "/news?job=99", None, 409)
+    assert raw(app, "GET", f"{PAGE}/sound/..%2f..%2fkey.txt.flac", page)[0] == 404
+    assert raw(app, "GET", f"{PAGE}/index.html", page)[0] == 404
+
+
+def test_it_is_off_until_you_turn_it_on(app: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ZPKT_DAW_CHAT", "false")
+    config.rig.cache_clear()
+    assert ask(app, "/songs.json") == {"on": False, "songs": [SONG]}
+    assert ask(app, "/open", {"song": SONG})["on"] is False
+    assert "off" in ask(app, "/say", {"song": SONG, "text": "hats down"}, 409)["error"]
+
+
+def test_an_edit_that_nobody_hears_says_so(app: Any) -> None:
+    song = runs.find(SONG)
+    edits.change(song, "Hats.on=false")
+    song.save()
+    ask(app, "/open", {"song": SONG})
+    take = follow(app, ask(app, "/say", {"song": SONG, "text": "hats 6 dB down in bars 17 to 20"})["job"])[-1]["take"]
+    assert take["silent"] == "Bars 17 to 21 sound the same as before. Hats: it is muted."
+
+
+def test_a_message_is_heard_before_and_after_and_either_one_is_kept(app: Any) -> None:
+    song = ask(app, "/open", {"song": SONG})
+    assert song["song"] == {"name": SONG, "tempo": 240.0, "bars": 24} and song["takes"] == []
+    news = follow(app, ask(app, "/say", {"song": SONG, "text": "hats 6 dB down in bars 17 to 20"})["job"])
+    assert news[0]["what"] == "edits" and news[-1]["what"] == "done"
+    take = news[-1]["take"]
+    assert (take["used"], take["bars"], take["changed"], take["blind"]) == ("after", [17, 21], [17, 20], False)
+    assert str(app.page.sounds.find(take["sounds"]["after"])) not in json.dumps(news) and "/" not in json.dumps(take)
+    (old, rate), (new, _) = (heard(app, take["sounds"][k]) for k in ("before", "after"))
+    assert old.shape == new.shape and len(old) == 5 * rate and np.abs(old - new).max() > 0.01  # a bar is a second here
+    wide = [heard(app, take["whole"][k], "?bars=17-21&tempo=240")[0] for k in ("before", "after")]
+    n = len(new) - rate // 40  # the short one fades at its end
+    assert np.abs(wide[0][:n] - old[:n]).max() < 1e-3 and np.abs(wide[1][:n] - new[:n]).max() < 1e-3
+
+    for name in ("before", "after", "before"):
+        job = ask(app, "/keep", {"song": SONG, "id": take["id"], "name": name, "heard": ["before", "after"]})["job"]
+        kept = follow(app, job)[-1]["take"]
+        assert kept["used"] == name and kept["sounds"]["before"] == take["sounds"]["before"]
+        gain = [t for t in runs.find(SONG).data.get("edits", []) if "Hats" in t]
+        assert bool(gain) == (name == "after")
+    assert ask(app, "/open", {"song": SONG})["takes"][-1]["used"] == "before"
+
+
+def test_a_vague_one_has_versions_and_the_pick_is_noted_on_this_machine_only(app: Any) -> None:
+    news = follow(app, ask(app, "/say", {"song": SONG, "text": "make bars 9 to 12 bigger"})["job"])
+    take = news[-1]["take"]
+    assert news[0]["what"] == "versions" and take["blind"] and not take["picked"] and take["used"] == "now"
+    names = [k["key"] for k in take["keys"]]
+    assert names[:2] == ["now", "A"] and set(take["sounds"]) == set(names)
+    kept = follow(app, ask(app, "/keep", {"song": SONG, "id": take["id"], "name": "A", "heard": ["A"]})["job"])[-1]["take"]  # fmt: skip
+    assert kept["used"] == "A" and kept["picked"] and kept["what"] and set(kept["whole"]) == {"now", "A"}
+    ask(app, "/why", {"song": SONG, "id": take["id"], "why": "it hits"})
+    file = runs.home() / "chat" / "picks.jsonl"
+    pick, why = (json.loads(line) for line in file.read_text().splitlines())
+    assert (pick["picked"], pick["message"], pick["heard"]) == ("A", "make bars 9 to 12 bigger", ["A"])
+    assert set(pick["versions"]) == set(names) - {"now"} and why["why"] == "it hits"
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+
+
+def test_what_changes_nothing_says_why(app: Any) -> None:
+    said = follow(app, ask(app, "/say", {"song": SONG, "text": "how loud is the kick?"})["job"])[-1]["take"]
+    assert said["said"] == "The kick is at -4 dB." and said["keys"] == []
+    wrong = follow(app, ask(app, "/say", {"song": SONG, "text": "cowbell up"})["job"])[-1]["take"]
+    assert "Cowbell" in wrong["failed"] and wrong["keys"] == []
+
+
+@pytest.mark.parametrize("viewport", PHONES, ids=lambda v: str(v["width"]))
+def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any, viewport: Any) -> None:
+    pg = browser.new_context(viewport=viewport).new_page()
+    wrong = list[str]()
+    pg.on("pageerror", lambda e: wrong.append(str(e)))
+    pg.goto(app.url + PAGE)
+    play = pg.get_by_role("button", name="Play")
+    pg.locator(".play:enabled").wait_for()  # the song as it is
+    play.click()
+    pg.wait_for_function("Player.playing")
+    assert pg.locator("footer button").count() == 1  # play and stop are not beside the text box
+
+    box = pg.get_by_label("What should change?")
+    box.fill("hats 6 dB down in bars 17 to 20")
+    box.press("Enter")
+    pg.locator(".key[data-key=before]:enabled").wait_for()
+    after, before = pg.locator(".key[data-key=after]"), pg.locator(".key[data-key=before]")
+    pg.wait_for_function("Player.on === 'after' && Player.playing")
+    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    small = "all => all.filter(b => b.offsetParent && (b.offsetHeight < 44 || b.offsetWidth < 44)).map(b => b.outerHTML)"  # fmt: skip
+    assert pg.locator("button").evaluate_all(small) == []
+    was = pg.evaluate("Player.position()")
+    before.click()
+    assert before.get_attribute("aria-pressed") == "true" and after.get_attribute("aria-pressed") == "false"
+    went = pg.evaluate("[Player.position(), Player.deck.loop]")
+    assert (went[0] - was) % (went[1][1] - went[1][0]) < 1.5  # the music went on, from the same place
+    pg.get_by_role("button", name="Use Before").click()
+    pg.get_by_text("Before is in the song").wait_for()
+    pg.locator(".far button", has_text="Whole song").click()
+    pg.wait_for_function("Player.deck.loop[1] - Player.deck.loop[0] > 20")
+
+    box.fill("make bars 9 to 12 bigger")
+    box.press("Enter")
+    pg.locator(".key[data-key=A]:enabled").wait_for()
+    assert pg.locator(".past").count() == 2 and pg.locator(".tells").is_hidden()
+    pg.get_by_role("button", name="Use A").click()
+    pg.get_by_text("A is in the song").wait_for()
+    assert "Kick" in pg.locator(".take .what").inner_text()  # what it does shows after the pick
+    pg.get_by_label("Why?").fill("it hits")
+    pg.get_by_role("button", name="Save").click()
+    pg.get_by_text("“it hits”").wait_for()
+
+    pg.reload()  # what was said is still there
+    pg.locator(".key[data-key=A]:enabled").wait_for()
+    assert pg.locator(".said").all_inner_texts() == ["hats 6 dB down in bars 17 to 20", "make bars 9 to 12 bigger"]
+    assert wrong == []
