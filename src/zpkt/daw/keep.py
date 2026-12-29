@@ -772,6 +772,7 @@ def serve(
     finally:
         prover.make_way()
         workers.hired = None
+        wav.ending.set()
         after.shutdown()
         _after = _later = _house = None
         wav.later = None

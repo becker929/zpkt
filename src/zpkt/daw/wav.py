@@ -31,11 +31,13 @@ FILES = 2  # so many are remembered, with their sound
 MOST = 0.5  # a change that is longer than this share of the file is written with the rest
 
 LEFT_S = 10.0  # so long after the link has gone its file stays: somebody may have looked up where it led, to open that
+CALM_S = 3.0  # nobody has asked for a render for so long: then the slow disk is given its files
 PIECE_B = 4 << 20  # so much is copied before it looks whether a render has begun
 
 later: Callable[[Callable[[], object]], None] | None = None  # in a process that stays: do this when nobody waits
 quiet = threading.Event()  # and nobody waits now
 quiet.set()
+ending = threading.Event()  # the process ends: no more waiting
 _lock = threading.RLock()
 _last: OrderedDict[str, tuple[Path, tuple[int, int], np.ndarray, int]] = OrderedDict()
 _near: set[tuple[Path, Path]] = set()  # the fast folders that were written into, each with the project's own
@@ -72,7 +74,7 @@ def _write(file: Path, audio: np.ndarray, rate: int, what: str, link: Path | Non
             sf.write(tmp, audio.T, rate, subtype="FLOAT")
         with _lock:  # `follow` sees both or none
             tmp.replace(file)
-            if link is not None:
+            if link is not None and not _linked(link, file):
                 _link(link, file)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -100,13 +102,15 @@ def _link(link: Path, file: Path) -> None:
 
 def follow(near: Path, folder: Path) -> None:
     """Put the files that are still links in `folder` there themselves. Those that have been there for `LEFT_S` are
-    deleted from `near`, but for the one that the next is cloned from. It waits while somebody else does."""
+    deleted from `near`, but for the one that the next is cloned from. It waits until edits no longer come one after
+    another: a disk that is busy with the last one holds up the next."""
     for made in near.glob("*.wav"):
         if ".tmp" in made.suffixes:
             continue
         file = folder / made.name
         with contextlib.suppress(OSError):
             if _linked(file, made):
+                _calm()
                 stamp, tmp = _stamp(made), file.with_suffix(f".{os.getpid()}.copy.tmp.wav")
                 try:
                     _copy(made, tmp)
@@ -121,13 +125,23 @@ def follow(near: Path, folder: Path) -> None:
                     made.unlink(missing_ok=True)
 
 
+def _calm() -> None:
+    since = time.monotonic()
+    while time.monotonic() - since < CALM_S and not ending.wait(0.05):
+        if not quiet.is_set():
+            quiet.wait()
+            since = time.monotonic()
+
+
 def finish() -> None:
     """The process ends: leave every file in its project's folder. What is still in the fast one goes next time."""
     _last.clear()
     quiet.set()
+    ending.set()
     for near, folder in _near:
         follow(near, folder)
     _near.clear()
+    ending.clear()
 
 
 def _left(file: Path, made: Path) -> bool:
