@@ -10,6 +10,8 @@ line says the same of the song with everything of Live's switched off (`without_
 without Live, and it is about as heavy. Every plug-in counts as ours, checked
 against Live or not, since only the time is asked. Nothing is kept in a project.
 
+`--one-track` edits only the first of them. `--steps=3` and `--times-only` go to that script.
+
 `--time` takes the song with the most plug-ins that way, and edits two of its tracks: one with Serum 2 if there is one,
 else with another plug-in instrument, and an audio track with the most plug-ins behind it.
 """
@@ -107,8 +109,11 @@ def main() -> None:
     if "--time" not in sys.argv or not weight:
         return
     print(f"\nThe heaviest is {name}, with {weight} plug-ins. Its tracks {' and '.join(tracks)} are edited", flush=True)
-    failed, passed_on = 0, [word for word in sys.argv[1:] if word in ("--times-only", "--check")]
-    for track in tracks:
+    failed, passed_on = (
+        0,
+        [word for word in sys.argv[1:] if word in ("--times-only", "--check") or word.startswith("--steps=")],
+    )
+    for track in tracks[:1] if "--one-track" in sys.argv else tracks:
         ran = subprocess.run(
             [
                 sys.executable, "scripts/time_edits.py", name, track, "--late", "Main", "--kept", "--with",
