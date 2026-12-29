@@ -22,7 +22,7 @@ import threading
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from zpkt import start as program_in_rust
+from zpkt import program
 from zpkt.app import daw_program, effects
 from zpkt.app.ask.store import Refused
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
@@ -126,7 +126,7 @@ def by_the_program(
 ) -> daw_program.Asked | None:  # fmt: skip
     """This render, begun by the program that has the plug-ins open. None: it is not the one that does `zpkt daw` here,
     or an edit cannot be said on a command line."""
-    file = program_in_rust.program()
+    file = program.in_rust()
     if file is None or any(";" in line for line in lines):
         return None
     return daw_program.render(

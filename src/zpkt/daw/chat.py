@@ -26,7 +26,7 @@ It also goes back and forth between the old song and the new one, or between ver
 **An edit that the message doesn't back up is made, and said to be doubtful** (zpkt.daw.chat_checks).
 
 **The edits and the sound are made by commands**: `zpkt daw set` and `zpkt daw render`. So another `zpkt` can make them too:
-`daw_chat_program`, or the program in Rust, if that is there (zpkt.start). And an edit goes through shadow mode like any agent's, with your own words as its
+`daw_chat_program`, or the program in Rust, if that is there (zpkt.program). And an edit goes through shadow mode like any agent's, with your own words as its
 prompts.
 
 **A page can use it as it is**: `Chat.say` takes a message and answers a `Turn`, which is plain data (`asdict`). `tell` hears of
@@ -54,7 +54,7 @@ from typing import Any
 
 import numpy as np
 
-from zpkt import start
+from zpkt import program as programs
 from zpkt.ableton_live import config
 from zpkt.daw import chat_checks, chat_words, openrouter, orders, runs
 from zpkt.daw.model import PROJECT, Project, ProjectError
@@ -150,7 +150,7 @@ def program_of(rig: config.Rig) -> str:
     is the one that the person uses."""
     if rig.daw_chat_program:
         return rig.daw_chat_program
-    return str(start.program() or "")
+    return str(programs.in_rust() or "")
 
 
 class _Ears(io.TextIOBase):

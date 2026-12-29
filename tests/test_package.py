@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from zpkt import start
+from zpkt import program
 
 BIN = Path(sys.executable).parent
 
@@ -26,10 +26,10 @@ def test_each_console_script_is_installed_and_prints_help(script: str, says: str
 
 def test_zpkt_is_the_program_in_rust_where_that_was_built(tmp_path: Path) -> None:
     """`uv sync` may put Python's command in the place of the program (`make rust`). It starts the program then."""
-    program = tmp_path / "bin/zpkt-rust"
-    program.parent.mkdir()
-    program.write_text('#!/bin/sh\necho "rust: $*"\n')
-    program.chmod(0o755)
+    built = tmp_path / "bin/zpkt-rust"
+    built.parent.mkdir()
+    built.write_text('#!/bin/sh\necho "rust: $*"\n')
+    built.chmod(0o755)
 
     def said(entry: str, **env: str) -> str:
         code = f"import sys; from zpkt import start; sys.prefix = {str(tmp_path)!r}; sys.argv = ['zpkt', '--help']; start.{entry}()"
@@ -39,7 +39,7 @@ def test_zpkt_is_the_program_in_rust_where_that_was_built(tmp_path: Path) -> Non
     assert said("main") == "rust: --help\n"
     assert "usage: zpkt COMMAND" in said("main", ZPKT_DAW_RUST="off")
     assert "usage: zpkt COMMAND" in said("only_python")
-    program.unlink()
+    built.unlink()
     assert "usage: zpkt COMMAND" in said("main")
 
 
@@ -47,14 +47,15 @@ def test_the_command_that_python_installs_is_not_the_program(tmp_path: Path, mon
     file = tmp_path / "zpkt"
     monkeypatch.setenv("ZPKT_PROGRAM", str(file))
     monkeypatch.delenv("ZPKT_DAW_RUST", raising=False)
-    assert start.program() is None
+    assert program.in_rust() is None
     file.write_text('#!/bin/sh\nexec /there/zpkt "$@"\n')
-    assert start.program() == file
+    file.chmod(0o755)
+    assert program.in_rust() == file
     monkeypatch.setenv("ZPKT_DAW_RUST", "off")
-    assert start.program() is None
+    assert program.in_rust() is None
     monkeypatch.delenv("ZPKT_DAW_RUST")
     file.write_text("#!/there/bin/python\nimport sys\nfrom zpkt.start import main\n")
-    assert start.program() is None
+    assert program.in_rust() is None
 
 
 def _words(text: str) -> list[str]:
