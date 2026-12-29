@@ -59,6 +59,6 @@ pub fn find(key: &str) -> Result<Project, No> {
         return Ok(Project::load(folder)?);
     }
     let names: Vec<String> = known.into_keys().collect();
-    let some = if names.is_empty() { "(none: zpkt daw import SET)".into() } else { names.join(", ") };
+    let some = if names.is_empty() { "(none: zpkt daw new NAME --tempo 128)".into() } else { names.join(", ") };
     no::project(format!("no project {}; the projects are {some}", crate::py::repr(key)))
 }
