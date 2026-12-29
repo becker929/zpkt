@@ -23,47 +23,66 @@ pub struct Project {
     pub data: Value,
 }
 
-/// What every track, clip and device of a project says. One that lacks a word would play, and not as the song is.
-const TRACK: [&str; 10] = ["id", "name", "kind", "volume", "pan", "on", "sends", "flags", "clips", "devices"];
+/// What every track, clip, device and pad of a project says. A song that lacks one would play, and not as it is.
+const TRACK: [&str; 12] =
+    ["id", "name", "kind", "volume", "pan", "on", "sends", "flags", "group", "out", "clips", "devices"];
 const CLIP: [&str; 3] = ["kind", "start", "end"];
-const DEVICE: [&str; 3] = ["kind", "tag", "index"];
+const AUDIO: [&str; 7] = ["from_s", "to_s", "gain", "warped", "mode", "bpm", "at_s"];
+const NOTES: [&str; 5] = ["notes", "start_rel", "loop_on", "loop_start", "loop_end"];
+const DEVICE: [&str; 3] = ["kind", "index", "automated"];
+const PAD: [&str; 3] = ["note", "volume", "devices"];
 
 /// The first thing missing from a project, in words. Python meets it as a `KeyError`.
-fn lacks(data: &Value) -> Option<String> {
-    let without = |held: &Value, keys: &[&str], whose: &dyn Fn() -> String| {
-        if !held.is_object() {
-            return Some(format!("{} is no object", whose()));
-        }
-        keys.iter().find(|key| held.get(**key).is_none()).map(|key| format!("{} has no {key:?}", whose()))
-    };
-    let song = || "the song".to_owned();
-    if let Some(what) = without(data, &["tempo", "tracks"], &song) {
-        return Some(what);
-    }
+type Whole = std::result::Result<(), String>;
+
+fn whole(data: &Value) -> Whole {
+    says(data, "the song", &["tempo", "tracks"])?;
     if data["tempo"].as_f64().is_none_or(|tempo| tempo <= 0.0) {
-        return Some("its tempo is no number above 0".into());
+        return Err("its tempo is no number above 0".into());
     }
-    let Some(tracks) = data["tracks"].as_array() else { return Some("its tracks are no list".into()) };
-    for (n, track) in tracks.iter().enumerate() {
-        let of = |kind: &str, at: usize| format!("{kind} {at} of track {n}");
-        if let Some(what) = without(track, &TRACK, &|| format!("track {n}")) {
-            return Some(what);
+    for (n, track) in held_list(data, "the song", "tracks")?.iter().enumerate() {
+        let of = format!("track {n}");
+        says(track, &of, &TRACK)?;
+        for (at, clip) in held_list(track, &of, "clips")?.iter().enumerate() {
+            let clip_of = format!("clip {at} of {of}");
+            says(clip, &clip_of, &CLIP)?;
+            says(clip, &clip_of, if clip["kind"] == "midi" { &NOTES } else { &AUDIO })?;
         }
-        for (list, kind, keys) in [("clips", "clip", &CLIP), ("devices", "device", &DEVICE)] {
-            let Some(held) = track[list].as_array() else {
-                return Some(format!("the {list} of track {n} are no list"));
-            };
-            for (at, one) in held.iter().enumerate() {
-                if let Some(what) = without(one, keys, &|| of(kind, at)) {
-                    return Some(what);
-                }
-                if one.get("rack").is_some_and(|rack| rack.is_object() && !rack["pads"].is_array()) {
-                    return Some(format!("{} has no pads", of(kind, at)));
-                }
+        devices(held_list(track, &of, "devices")?, &of)?;
+    }
+    Ok(())
+}
+
+fn devices(held: &[Value], of: &str) -> Whole {
+    for (at, device) in held.iter().enumerate() {
+        let name = format!("device {at} of {of}");
+        says(device, &name, &DEVICE)?;
+        if device.get("rack").is_some_and(Value::is_object) {
+            for (n, pad) in held_list(&device["rack"], &name, "pads")?.iter().enumerate() {
+                let pad_of = format!("pad {n} of {name}");
+                says(pad, &pad_of, &PAD)?;
+                devices(held_list(pad, &pad_of, "devices")?, &pad_of)?;
             }
         }
+        for chain in device.get("parallel").and_then(Value::as_array).into_iter().flatten() {
+            devices(chain.as_array().ok_or_else(|| format!("a chain in {name} is no list"))?, &name)?;
+        }
     }
-    None
+    Ok(())
+}
+
+fn says(held: &Value, name: &str, keys: &[&str]) -> Whole {
+    if !held.is_object() {
+        return Err(format!("{name} is no object"));
+    }
+    match keys.iter().find(|key| held.get(**key).is_none()) {
+        Some(key) => Err(format!("{name} has no {key:?}")),
+        None => Ok(()),
+    }
+}
+
+fn held_list<'a>(held: &'a Value, name: &str, key: &str) -> std::result::Result<&'a [Value], String> {
+    held[key].as_array().map(Vec::as_slice).ok_or_else(|| format!("{name} has no list of {key}"))
 }
 
 impl Project {
@@ -82,11 +101,13 @@ impl Project {
         if !file.is_file() {
             return Err(Error(format!("{} holds no project.json: make one with `zpkt daw import`", dir.display())));
         }
-        let data = serde_json::from_slice(&std::fs::read(&file)?)?;
-        match lacks(&data) {
-            Some(what) => Err(Error(format!("{} is damaged: {what}", file.display()))),
-            None => Ok(Project { data, dir }),
-        }
+        Ok(Project { data: serde_json::from_slice(&std::fs::read(file)?)?, dir })
+    }
+
+    /// Refuses a song that lacks what a render reads. It would play without that part, and not say so.
+    pub fn whole(&self) -> Result<()> {
+        whole(&self.data)
+            .map_err(|what| Error(format!("{} is damaged: {what}", self.dir.join("project.json").display())))
     }
 
     pub fn save(&self) -> Result<PathBuf> {
@@ -258,27 +279,29 @@ mod tests {
 
     #[test]
     fn a_damaged_project_is_told_and_not_played() {
-        let clip = json!({"kind": "audio", "start": 0.0, "end": 1.0});
-        let rack = json!({"kind": "live", "tag": "DrumGroupDevice", "index": 0, "rack": {"pads": []}});
-        let mut track = json!({"id": 1, "name": "a", "kind": "audio", "volume": 1.0, "pan": 0.0, "on": true});
+        let mut clip = json!({"kind": "audio", "start": 0.0, "end": 1.0});
+        AUDIO.iter().for_each(|key| clip[*key] = json!(0));
+        let rack = json!({"kind": "live", "index": 0, "automated": false, "rack": {"pads": []}});
+        let mut track = json!({"id": 1, "name": "a", "kind": "audio", "volume": 1.0, "pan": 0.0, "on": true,
+            "group": null, "out": null});
         for list in ["sends", "flags"] {
             track[list] = json!([]);
         }
         (track["clips"], track["devices"]) = (json!([clip]), json!([rack]));
         let song = json!({"tempo": 120.0, "tracks": [track]});
-        assert_eq!(lacks(&song), None);
+        assert_eq!(whole(&song), Ok(()));
         let cases = [
             ("/tempo", "tempo", "the song has no \"tempo\""),
             ("/tracks/0/pan", "pan", "track 0 has no \"pan\""),
             ("/tracks/0/clips/0/end", "end", "clip 0 of track 0 has no \"end\""),
-            ("/tracks/0/devices/0/rack/pads", "pads", "device 0 of track 0 has no pads"),
+            ("/tracks/0/devices/0/rack/pads", "pads", "device 0 of track 0 has no list of pads"),
         ];
         for (at, key, said) in cases {
             let mut bad = song.clone();
             let up = &at[..at.len() - key.len() - 1];
             bad.pointer_mut(up).unwrap().as_object_mut().unwrap().remove(key);
-            assert_eq!(lacks(&bad).as_deref(), Some(said));
+            assert_eq!(whole(&bad), Err(said.into()));
         }
-        assert_eq!(lacks(&json!({"tempo": 0, "tracks": []})).as_deref(), Some("its tempo is no number above 0"));
+        assert_eq!(whole(&json!({"tempo": 0, "tracks": []})), Err("its tempo is no number above 0".into()));
     }
 }
