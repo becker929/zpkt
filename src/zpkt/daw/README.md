@@ -5,6 +5,8 @@ itself. In the place of a device that only Live has, it uses the project's stand
 stops and names the track and the device. With `--ableton-live` on the line Live makes such a stage: it gets a small set
 made for that one job.
 
+A move from Python to Rust is planned: [the plan](../../../contrib/docs/design/rust-migration-plan.md).
+
 ```bash
 zpkt daw import song_HW003_drums          # a project from a Live set (name or path)
 zpkt daw plan song_HW003_drums            # what is ours and what is missing, of the tracks that are heard
