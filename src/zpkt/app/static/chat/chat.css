@@ -32,6 +32,7 @@ header .mid{display:flex;align-items:center;gap:10px;padding:4px 12px}
 .take{background:var(--panel);border:1.5px solid var(--line);border-radius:12px;padding:10px;display:grid;gap:10px}
 .what{display:flex;gap:10px;align-items:baseline}
 .what>div{flex:1;font-size:16px;line-height:1.25;overflow-wrap:anywhere}
+.mute{flex:none;min-height:44px;margin:-12px 0;padding:0;border:0;background:none;color:var(--mute);font-size:13px;text-decoration:underline;text-underline-offset:3px}
 .what small{color:var(--mute);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .text{display:grid;gap:10px}
 .text.all{max-height:30dvh;overflow-y:auto;overscroll-behavior:contain}

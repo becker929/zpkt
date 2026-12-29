@@ -50,7 +50,7 @@
   const SIGN = { play: "M8 5v14l11-7z", stop: "M6 6h12v12H6z" };
   function card(t) {
     const el = t.el = make("section", { className: "take", ariaLabel: t.message || "The song" });
-    const p = t.parts = { text: make("div", { className: "text" }), what: make("div"), took: make("small"), doubt: make("div", { className: "doubt", hidden: true }), rest: button("More", () => { t.unfolded = !t.unfolded; draw(t); if (t === S.takes.at(-1)) down(); }, { className: "rest" }), place: make("div", { className: "place" }), wave: make("div", { className: "wave" }), cv: make("canvas"), head: make("div", { className: "head" }),
+    const p = t.parts = { text: make("div", { className: "text" }), what: make("div"), took: make("small"), mute: button("No sound?", () => { p.beeps.hidden = false; p.beeps.textContent = "Three beeps"; Player.check(line => { p.beeps.textContent = `You should have heard three beeps. If not, send a picture of this line: ${line}`; if (t === S.takes.at(-1) || t.id === 0) down(); }); }, { className: "mute", hidden: true }), beeps: make("p", { className: "tells", hidden: true, role: "status" }), doubt: make("div", { className: "doubt", hidden: true }), rest: button("More", () => { t.unfolded = !t.unfolded; draw(t); if (t === S.takes.at(-1)) down(); }, { className: "rest" }), place: make("div", { className: "place" }), wave: make("div", { className: "wave" }), cv: make("canvas"), head: make("div", { className: "head" }),
       quiet: make("div", { className: "quiet", hidden: true, role: "status" }), far: make("div", { className: "far", role: "group", ariaLabel: "How much plays" }), keys: make("div", { className: "keys", role: "group", ariaLabel: "Versions" }), tells: make("p", { className: "tells", hidden: true }), keep: make("div", { className: "keep" }), why: make("div", { hidden: true }) };
     p.play = button("", toggle, { className: "play" }); p.play.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="${SIGN.play}" fill="currentColor"/></svg>`;
     p.near = button("", () => far(t, false)); p.all = button("", () => far(t, true));
@@ -59,8 +59,8 @@
     const at = e => { const r = p.wave.getBoundingClientRect(), [a, b] = t.loop; Player.seek(a + (b - a) * Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))); };
     p.wave.onpointerdown = e => { if (!t.live) return; Player.wake(); p.wave.setPointerCapture(e.pointerId); at(e); };
     p.wave.onpointermove = e => { if (e.buttons && p.wave.hasPointerCapture(e.pointerId)) at(e); };
-    p.text.append(make("div", { className: "what" }, p.what, p.took), p.doubt); p.place.append(p.play, p.wave, p.far);
-    el.append(p.text, p.rest, p.place, p.quiet, p.keys, p.tells, p.keep, p.why);
+    p.text.append(make("div", { className: "what" }, p.what, p.took, p.mute), p.doubt); p.place.append(p.play, p.wave, p.far);
+    el.append(p.text, p.rest, p.place, p.beeps, p.quiet, p.keys, p.tells, p.keep, p.why);
     return el;
   }
   const lines = t => t.id === 0 ? ["The song now"] : !t.blind ? t.what : !t.picked ? [`${t.keys.length - 1} versions. Which one fits?`]
@@ -87,7 +87,7 @@
     words(t);
     p.took.textContent = t.took ? `${(t.took / 1000).toFixed(1)} s` : ""; p.took.title = "From send to sound";
     p.place.hidden = mute(t) && !Object.keys(t.whole).length;   // nothing to play: no player
-    p.play.setAttribute("aria-pressed", now); p.play.ariaLabel = now ? "Stop" : "Play"; p.play.classList.toggle("busy", Player.wanted); p.play.disabled = !t.live;
+    p.play.setAttribute("aria-pressed", now); p.play.ariaLabel = now ? "Stop" : "Play"; p.play.classList.toggle("busy", Player.wanted); p.play.disabled = !t.live; if (now) p.mute.hidden = false;   // it shows once you tried to play
     p.play.querySelector("path").setAttribute("d", now ? SIGN.stop : SIGN.play);
     p.near.hidden = t.id === 0 || mute(t); p.near.textContent = t.bars.length ? inBars(t.bars) : "These bars"; p.near.setAttribute("aria-pressed", !t.far);
     p.all.textContent = t.far ? (mute(t) ? "Before, " + inBars(wide(t)).toLowerCase() : inBars(wide(t))) : S.song.bars <= WIDE ? "Whole song" : `${WIDE} bars`; p.all.setAttribute("aria-pressed", t.far); p.all.classList.toggle("waits", t.far && t.shown !== true);
@@ -223,7 +223,7 @@
 
   // ---- a message
   async function send(text, going = null) {
-    S.busy = true; box(); said(text); Player.wake();
+    S.busy = true; box(); said(text); if (!going) Player.wake();
     const sent = performance.now(), wait = say("Thinking"); wait.classList.add("thinks"); let t = null, take = null;
     const on = n => {
       if (n.what === "failed") { wait.remove(); return say(n.why, true); }
