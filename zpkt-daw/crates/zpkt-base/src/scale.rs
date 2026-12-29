@@ -40,6 +40,172 @@ fn is_middle(text: &str) -> bool {
     ["c", "center", "centre", "middle", "0"].contains(&text.trim().to_lowercase().as_str())
 }
 
+/// Safe linear interpolation on `[a0, a1] -> [b0, b1]` that never produces `NaN` when `a0 == a1` or `b1 - b0` overflows.
+fn interpolate_segment(t: f64, a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
+    let span = a1 - a0;
+    if !span.is_finite() || span == 0.0 {
+        return b0;
+    }
+    let frac = ((t - a0) / span).clamp(0.0, 1.0);
+    if !frac.is_finite() || frac <= 0.0 {
+        b0
+    } else if frac >= 1.0 {
+        b1
+    } else {
+        b0 * (1.0 - frac) + b1 * frac
+    }
+}
+
+/// Parse each observed label, normalizing center balance labels (`"C"`, `"center"`, `"0"`) when `L/R` is present.
+fn read_looks(looks: &[(f64, String)], label: &str) -> Vec<Option<Shown>> {
+    let mut read: Vec<Option<Shown>> = looks.iter().map(|(_, text)| shown::read(text, label)).collect();
+    if read.iter().flatten().any(|shown| shown.unit == SIDES) {
+        for (_, shown) in looks.iter().zip(&mut read).filter(|((_, text), _)| is_middle(text)) {
+            *shown = Some(Shown { number: 0.0, unit: SIDES.into(), step: 1.0 });
+        }
+    }
+    read
+}
+
+/// Pick the first observed unit and the smallest positive finite step across all parsed looks.
+fn dominant_unit_and_step(read: &[Option<Shown>]) -> (String, f64) {
+    let unit = read.iter().flatten().map(|shown| shown.unit.clone()).next().unwrap_or_default();
+    let step = read
+        .iter()
+        .flatten()
+        .map(|shown| shown.step)
+        .filter(|step| step.is_finite() && *step > 0.0)
+        .fold(f64::INFINITY, f64::min);
+    (unit, if step.is_finite() { step } else { 0.0 })
+}
+
+fn is_matching_number(shown: &Option<Shown>, unit: &str) -> bool {
+    shown.as_ref().is_some_and(|shown| shown.unit == unit && shown.number.is_finite())
+}
+
+/// Collect `(position, number, step)` rows for looks whose parsed value matches `unit` and is finite.
+fn extract_numeric_rows(looks: &[(f64, String)], read: &[Option<Shown>], unit: &str) -> Vec<(f64, f64, f64)> {
+    looks
+        .iter()
+        .zip(read)
+        .filter(|((at, _), shown)| (0.0..=1.0).contains(at) && is_matching_number(shown, unit))
+        .filter_map(|((at, _), shown)| shown.as_ref().map(|shown| (*at, shown.number, shown.step)))
+        .collect()
+}
+
+/// Replace displayed numbers with the plug-in's higher-precision `plain` values when every finite entry agrees.
+fn refine_with_plain(
+    looks: &[(f64, String)],
+    read: &[Option<Shown>],
+    unit: &str,
+    rows: Vec<(f64, f64, f64)>,
+    plain: Option<&[f64]>,
+) -> Vec<(f64, f64, f64)> {
+    let exact = plain.filter(|plain| {
+        let of = |k: usize| read[k].as_ref().filter(|shown| shown.unit == unit && shown.number.is_finite());
+        plain.len() == looks.len()
+            && (0..plain.len())
+                .filter_map(|k| {
+                    of(k).map(|shown| {
+                        plain[k].is_finite() && (plain[k] - shown.number).abs() <= shown.step * 0.51 + 1e-9
+                    })
+                })
+                .all(|near| near)
+    });
+    match exact {
+        Some(plain) => rows
+            .into_iter()
+            .map(|(at, shown, step)| {
+                let k = looks.iter().position(|look| look.0 == at);
+                (at, k.map_or(shown, |k| plain[k]), step.min(1e-6 * shown.abs().max(1e-3)))
+            })
+            .collect(),
+        None => rows,
+    }
+}
+
+/// Collapse contiguous runs of equal values into representative `(position, value)` points.
+fn collapse_runs(rows: &[(f64, f64, f64)]) -> Vec<(f64, f64)> {
+    let mut points = Vec::new();
+    let mut from = 0;
+    while from < rows.len() {
+        let mut end = from + 1;
+        while end < rows.len() && rows[end].1 == rows[from].1 {
+            end += 1;
+        }
+        let at = if from == 0 {
+            rows[0].0
+        } else if end == rows.len() {
+            rows[end - 1].0
+        } else {
+            f64::midpoint(rows[from].0, rows[end - 1].0)
+        };
+        points.push((short(at), short(rows[from].1)));
+        from = end;
+    }
+    points
+}
+
+/// Group contiguous stretches of non-numeric labels into `(position, name)` entries.
+fn extract_names(looks: &[(f64, String)], read: &[Option<Shown>], unit: &str, has_law: bool) -> Vec<(f64, String)> {
+    let named = |k: usize| !has_law || !is_matching_number(&read[k], unit);
+    let mut names = Vec::new();
+    let mut from = 0;
+    while from < looks.len() {
+        let mut end = from + 1;
+        while end < looks.len() && looks[end].1 == looks[from].1 && named(end) == named(from) {
+            end += 1;
+        }
+        if named(from)
+            && !looks[from].1.trim().is_empty()
+            && (0.0..=1.0).contains(&looks[from].0)
+            && (0.0..=1.0).contains(&looks[end - 1].0)
+        {
+            let at = if from == 0 {
+                looks[0].0
+            } else if end == looks.len() {
+                looks[end - 1].0
+            } else {
+                f64::midpoint(looks[from].0, looks[end - 1].0)
+            };
+            names.push((short(at).clamp(0.0, 1.0), looks[from].1.trim().to_owned()));
+        }
+        from = end;
+    }
+    // One name for the whole way says nothing.
+    if !has_law && names.len() < 2 {
+        names.clear();
+    }
+    names
+}
+
+/// Validate a deserialized or constructed `Law` so interpolation and inversion can never divide by zero or yield `NaN`.
+fn validate_law(law: Law) -> Option<Law> {
+    match &law {
+        Law::Line(low, high) => (low.is_finite() && high.is_finite() && low != high).then_some(law),
+        Law::Times(low, high) => {
+            (low.is_finite() && high.is_finite() && *low > 0.0 && *high > 0.0 && low != high).then_some(law)
+        }
+        Law::Points(points) => {
+            if points.len() < 2 {
+                return None;
+            }
+            if !points.iter().all(|(x, y)| x.is_finite() && y.is_finite()) {
+                return None;
+            }
+            let (first, last) = (points.first()?, points.last()?);
+            if first.1 == last.1 {
+                return None;
+            }
+            let up = last.1 > first.1;
+            let ordered = points
+                .windows(2)
+                .all(|two| two[1].0 >= two[0].0 && if up { two[1].1 >= two[0].1 } else { two[1].1 <= two[0].1 });
+            ordered.then_some(law)
+        }
+    }
+}
+
 impl Scale {
     /// By what the knob shows at places in order, from 0 to 1. `label`: the unit where the texts have none. `plain`: the
     /// plug-in's own numbers for the same places, which have more digits. They count where they are what it shows.
@@ -77,73 +243,20 @@ impl Scale {
     }
 
     fn of_plain(looks: &[(f64, String)], label: &str, plain: Option<&[f64]>) -> Scale {
-        let mut read: Vec<Option<Shown>> = looks.iter().map(|(_, text)| shown::read(text, label)).collect();
-        if read.iter().flatten().any(|shown| shown.unit == SIDES) {
-            for (_, shown) in looks.iter().zip(&mut read).filter(|((_, text), _)| is_middle(text)) {
-                *shown = Some(Shown { number: 0.0, unit: SIDES.into(), step: 1.0 });
-            }
-        }
-        let unit = read.iter().flatten().map(|shown| shown.unit.clone()).next().unwrap_or_default();
-        let is_number =
-            |shown: &Option<Shown>| shown.as_ref().is_some_and(|shown| shown.unit == unit && shown.number.is_finite());
-        let count = read.iter().filter(|shown| is_number(shown)).count();
+        let read = read_looks(looks, label);
+        let (unit, step) = dominant_unit_and_step(&read);
+        let count = read.iter().filter(|shown| is_matching_number(shown, &unit)).count();
         let mut out = Scale::default();
         // The numbers, where most of the way has some. The last digit may stand for less where the numbers are small.
-        let step =
-            read.iter().flatten().map(|shown| shown.step).filter(|step| *step > 0.0).fold(f64::INFINITY, f64::min);
         if count * 2 > looks.len() || (count >= 2 && count + 2 >= looks.len()) {
-            let rows: Vec<(f64, f64, f64)> = looks
-                .iter()
-                .zip(&read)
-                .filter(|(_, shown)| is_number(shown))
-                .filter_map(|((at, _), shown)| shown.as_ref().map(|shown| (*at, shown.number, shown.step)))
-                .collect();
-            let exact = plain.filter(|plain| {
-                let of = |k: usize| read[k].as_ref().filter(|shown| shown.unit == unit && shown.number.is_finite());
-                plain.len() == looks.len()
-                    && (0..plain.len())
-                        .filter_map(|k| of(k).map(|shown| (plain[k] - shown.number).abs() <= shown.step * 0.51 + 1e-9))
-                        .all(|near| near)
-            });
-            let rows: Vec<(f64, f64, f64)> = match exact {
-                Some(plain) => rows
-                    .into_iter()
-                    .map(|(at, shown, step)| {
-                        let k = looks.iter().position(|look| look.0 == at);
-                        (at, k.map_or(shown, |k| plain[k]), step.min(1e-6 * shown.abs().max(1e-3)))
-                    })
-                    .collect(),
-                None => rows,
-            };
+            let rows = extract_numeric_rows(looks, &read, &unit);
+            let rows = refine_with_plain(looks, &read, &unit, rows, plain);
             out.law = law(&rows);
             if out.law.is_some() {
-                (out.unit, out.step) = (unit.clone(), if step.is_finite() { step } else { 0.0 });
+                (out.unit, out.step) = (unit.clone(), step);
             }
         }
-        // What is left has names. A stretch with one name has its place in the middle, but for the ends of the way.
-        let named = |k: usize| out.law.is_none() || !is_number(&read[k]);
-        let mut from = 0;
-        while from < looks.len() {
-            let mut end = from + 1;
-            while end < looks.len() && looks[end].1 == looks[from].1 && named(end) == named(from) {
-                end += 1;
-            }
-            if named(from) && !looks[from].1.trim().is_empty() {
-                let at = if from == 0 {
-                    looks[0].0
-                } else if end == looks.len() {
-                    looks[end - 1].0
-                } else {
-                    f64::midpoint(looks[from].0, looks[end - 1].0)
-                };
-                out.names.push((short(at), looks[from].1.trim().to_owned()));
-            }
-            from = end;
-        }
-        // One name for the whole way says nothing.
-        if out.law.is_none() && out.names.len() < 2 {
-            out.names.clear();
-        }
+        out.names = extract_names(looks, &read, &unit, out.law.is_some());
         out
     }
 
@@ -161,20 +274,27 @@ impl Scale {
     }
 
     fn number(&self, at: f64) -> Option<f64> {
+        if at.is_nan() {
+            return None;
+        }
         let at = at.clamp(0.0, 1.0);
-        Some(match self.law.as_ref()? {
+        let value = match self.law.as_ref()? {
             Law::Line(low, high) => low + (high - low) * at,
             Law::Times(low, high) => low * (high / low).powf(at),
             Law::Points(points) => {
                 let next = points.partition_point(|point| point.0 < at).clamp(1, points.len() - 1);
                 let ((x0, y0), (x1, y1)) = (points[next - 1], points[next]);
-                y0 + (y1 - y0) * ((at - x0) / (x1 - x0)).clamp(0.0, 1.0)
+                interpolate_segment(at, x0, x1, y0, y1)
             }
-        })
+        };
+        value.is_finite().then_some(value)
     }
 
     /// The place of a number, and None where the knob does not go that far.
     fn place(&self, number: f64) -> Option<f64> {
+        if !number.is_finite() {
+            return None;
+        }
         let (one, other) = (self.number(0.0)?, self.number(1.0)?);
         let (low, high) = (one.min(other), one.max(other));
         let slack = self.step / 2.0 + 1e-9 * high.abs();
@@ -182,7 +302,7 @@ impl Scale {
             return None;
         }
         let number = number.clamp(low, high);
-        Some(match self.law.as_ref()? {
+        let at = match self.law.as_ref()? {
             Law::Line(low, high) => (number - low) / (high - low),
             Law::Times(low, high) => (number / low).ln() / (high / low).ln(),
             Law::Points(points) => {
@@ -190,15 +310,17 @@ impl Scale {
                 let next = points.partition_point(|point| if up { point.1 < number } else { point.1 > number });
                 let next = next.clamp(1, points.len() - 1);
                 let ((x0, y0), (x1, y1)) = (points[next - 1], points[next]);
-                x0 + (x1 - x0) * ((number - y0) / (y1 - y0)).clamp(0.0, 1.0)
+                interpolate_segment(number, y0, y1, x0, x1)
             }
-        })
-        .filter(|at: &f64| at.is_finite())
-        .map(|at| at.clamp(0.0, 1.0))
+        };
+        at.is_finite().then(|| at.clamp(0.0, 1.0))
     }
 
     /// The name that this place has, if it has one.
     fn name_at(&self, at: f64) -> Option<&str> {
+        if !at.is_finite() {
+            return None;
+        }
         let nearest = self.names.iter().min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs()))?;
         // Beside numbers a name is for its own place only.
         (self.law.is_none() || (nearest.0 - at).abs() < 0.5 / LOOKS as f64).then_some(nearest.1.as_str())
@@ -280,6 +402,9 @@ impl Scale {
 
     /// The place after a turn from here: "+3 dB", "-10 %". It stops at the end of its way.
     pub fn turned(&self, from: f64, by: &str, sign: f64) -> Result<f64> {
+        if !from.is_finite() || !sign.is_finite() {
+            return Err(self.not_one(by));
+        }
         if let Some(other) = self.in_other(by) {
             return other.turned(from, by, sign);
         }
@@ -358,11 +483,16 @@ impl Scale {
         let law = two(get(held, "line")).map(|(low, high)| Law::Line(low, high));
         let law = law.or_else(|| two(get(held, "times")).map(|(low, high)| Law::Times(low, high)));
         let points: Vec<(f64, f64)> = list(held, "points").iter().filter_map(two).collect();
-        let name = |row: &Value| Some((row.get(0)?.as_f64()?, row.get(1)?.as_str()?.to_owned()));
+        let law = law.or_else(|| (points.len() > 1).then_some(Law::Points(points))).and_then(validate_law);
+        let name = |row: &Value| {
+            let at = row.get(0)?.as_f64()?;
+            (0.0..=1.0).contains(&at).then_some((at, row.get(1)?.as_str()?.to_owned()))
+        };
+        let step = number_of(held, "step");
         Scale {
             unit: text(held, "unit").to_owned(),
-            step: number_of(held, "step"),
-            law: law.or_else(|| (points.len() > 1).then_some(Law::Points(points))),
+            step: if step.is_finite() && step >= 0.0 { step } else { 0.0 },
+            law,
             names: list(held, "names").iter().filter_map(name).collect(),
             other: held.get("other").map(|other| Box::new(Scale::from_json(other))),
         }
@@ -390,6 +520,9 @@ fn two_ways(looks: &[(f64, String)]) -> Option<Scale> {
 /// The law of these places, their values and what the last digit of each stands for. None: they go up and down, or
 /// nowhere.
 fn law(rows: &[(f64, f64, f64)]) -> Option<Law> {
+    if !rows.iter().all(|(at, value, step)| at.is_finite() && value.is_finite() && step.is_finite()) {
+        return None;
+    }
     // As they are written down: two that are the same then would be no way from one to the other.
     let rows: Vec<(f64, f64, f64)> = rows.iter().map(|(at, value, step)| (short(*at), short(*value), *step)).collect();
     let (first, last) = (rows.first()?, rows.last()?);
@@ -398,7 +531,7 @@ fn law(rows: &[(f64, f64, f64)]) -> Option<Law> {
         return None;
     }
     let up = high > low;
-    if rows.windows(2).any(|two| if up { two[1].1 < two[0].1 } else { two[1].1 > two[0].1 }) {
+    if rows.windows(2).any(|two| two[1].0 < two[0].0 || if up { two[1].1 < two[0].1 } else { two[1].1 > two[0].1 }) {
         return None;
     }
     let whole = first.0 == 0.0 && last.0 == 1.0;
@@ -406,35 +539,22 @@ fn law(rows: &[(f64, f64, f64)]) -> Option<Law> {
         rows.iter().all(|(at, value, step)| (of(*at) - value).abs() <= step + 1e-9 * value.abs().max(1.0))
     };
     if whole && fits(&|at| low + (high - low) * at) {
-        return Some(Law::Line(short(low), short(high)));
+        if let Some(valid) = validate_law(Law::Line(short(low), short(high))) {
+            return Some(valid);
+        }
     }
     if whole && low > 0.0 && high > 0.0 && fits(&|at| low * (high / low).powf(at)) {
-        return Some(Law::Times(short(low), short(high)));
-    }
-    // A stretch that shows one number has its place in the middle, but for the ends.
-    let mut points = Vec::new();
-    let mut from = 0;
-    while from < rows.len() {
-        let mut end = from + 1;
-        while end < rows.len() && rows[end].1 == rows[from].1 {
-            end += 1;
+        if let Some(valid) = validate_law(Law::Times(short(low), short(high))) {
+            return Some(valid);
         }
-        let at = if from == 0 {
-            rows[0].0
-        } else if end == rows.len() {
-            rows[end - 1].0
-        } else {
-            f64::midpoint(rows[from].0, rows[end - 1].0)
-        };
-        points.push((short(at), short(rows[from].1)));
-        from = end;
     }
-    Some(Law::Points(points))
+    validate_law(Law::Points(collapse_runs(&rows)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fuzz::Rng;
 
     fn looks(show: impl Fn(f64) -> String) -> Vec<(f64, String)> {
         (0..LOOKS).map(|k| k as f64 / (LOOKS - 1) as f64).map(|at| (at, show(at))).collect()
@@ -585,5 +705,98 @@ mod tests {
         assert_eq!(hold.find("off").unwrap(), 0.0);
         near(&hold, "250 ms", 0.5);
         assert_eq!(hold.shown(0.0), "Off");
+    }
+
+    #[test]
+    fn degenerate_json_and_rounded_endpoints_never_yield_nan() {
+        for bad in [
+            json!({"unit": "Hz", "step": 1.0, "line": [5.0, 5.0]}),
+            json!({"unit": "Hz", "step": 1.0, "times": [-1.0, 2.0]}),
+            json!({"unit": "Hz", "step": 1.0, "times": [0.0, 10.0]}),
+            json!({"unit": "Hz", "step": 1.0, "points": [[0.5, 1.0], [0.5, 1.0]]}),
+            json!({"unit": "Hz", "step": 1.0, "points": [[0.8, 1.0], [0.2, 2.0]]}),
+        ] {
+            let scale = Scale::from_json(&bad);
+            assert!(!scale.has_numbers(), "degenerate law should be rejected: {bad}");
+        }
+        // Endpoints that differ only beyond 6 significant digits collapse under `short()` and must not create Line(1,1).
+        let tiny = vec![(0.0, 1.00000001, 1e-6), (1.0, 1.00000002, 1e-6)];
+        assert_eq!(law(&tiny), None);
+    }
+
+    #[test]
+    fn fuzz_scale_helpers_and_public_api() {
+        let mut rng = Rng::new(0x53_43_41_4C);
+
+        // Fuzz interpolate_segment and validate_law directly
+        for _ in 0..4_000 {
+            let (t, a0, a1, b0, b1) = (rng.f64(), rng.f64(), rng.f64(), rng.f64(), rng.f64());
+            if t.is_finite() && a0.is_finite() && a1.is_finite() && b0.is_finite() && b1.is_finite() {
+                let res = interpolate_segment(t, a0, a1, b0, b1);
+                assert!(!res.is_nan(), "interpolate_segment produced NaN for {:?}", (t, a0, a1, b0, b1));
+            }
+            let _ = validate_law(Law::Line(a0, a1));
+            let _ = validate_law(Law::Times(a0, a1));
+            let pts: Vec<(f64, f64)> = (0..rng.usize(6)).map(|_| (rng.f64(), rng.f64())).collect();
+            if let Some(Law::Points(valid)) = validate_law(Law::Points(pts)) {
+                assert!(valid.len() >= 2);
+                assert!(valid.windows(2).all(|w| w[1].0 >= w[0].0));
+            }
+        }
+
+        // Fuzz Scale::of, helpers, number/place/shown/find/turned/json round-trip
+        for _ in 0..1_500 {
+            let n = rng.usize(12);
+            let mut entries: Vec<(f64, String)> = Vec::with_capacity(n);
+            for k in 0..n {
+                let at = if rng.usize(4) == 0 {
+                    rng.f64()
+                } else if n > 1 {
+                    k as f64 / (n - 1) as f64
+                } else {
+                    0.0
+                };
+                let text = match rng.usize(4) {
+                    0 => format!("{:.2} Hz", (k as f64 + 1.0) * 100.0),
+                    1 => format!("{:.1} dB", -40.0 + k as f64 * 4.0),
+                    2 => format!("Mode {}", k % 3),
+                    _ => rng.string(5),
+                };
+                entries.push((at, text));
+            }
+            let label = rng.string(3);
+            let plain_vec: Vec<f64> = (0..n).map(|_| rng.f64()).collect();
+            let plain = rng.bool().then_some(plain_vec.as_slice());
+
+            let read = read_looks(&entries, &label);
+            let (unit, step) = dominant_unit_and_step(&read);
+            assert!(step.is_finite() && step >= 0.0);
+            let rows = extract_numeric_rows(&entries, &read, &unit);
+            let rows = refine_with_plain(&entries, &read, &unit, rows, plain);
+            let _ = collapse_runs(&rows);
+            let _ = extract_names(&entries, &read, &unit, rng.bool());
+
+            let scale = Scale::of(&entries, &label, plain);
+            let query_at = rng.f64();
+            if let Some(val) = scale.number(query_at) {
+                assert!(val.is_finite());
+            }
+            if let Some(pos) = scale.place(rng.f64()) {
+                assert!((0.0..=1.0).contains(&pos));
+            }
+            let _ = scale.shown(query_at);
+            let _ = scale.range();
+
+            let q = rng.string(6);
+            if let Ok(pos) = scale.find(&q) {
+                assert!((0.0..=1.0).contains(&pos));
+            }
+            if let Ok(pos) = scale.turned(rng.f64(), &q, rng.f64()) {
+                assert!((0.0..=1.0).contains(&pos));
+            }
+            let serialized = scale.to_json();
+            let reloaded = Scale::from_json(&serialized);
+            let _ = reloaded.shown(0.5);
+        }
     }
 }

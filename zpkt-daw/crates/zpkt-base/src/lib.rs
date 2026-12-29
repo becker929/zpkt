@@ -4,6 +4,8 @@
 //! one crate does not know stays where it is, and a fingerprint is the one that Python makes (`json`).
 
 pub mod audio;
+#[cfg(test)]
+pub(crate) mod fuzz;
 pub mod json;
 mod packed;
 pub mod plan;
