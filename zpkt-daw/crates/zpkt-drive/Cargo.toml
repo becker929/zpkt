@@ -1,0 +1,14 @@
+[package]
+name = "zpkt-drive"
+description = "A distortion of zpkt's own: two stages side by side, in a row or on two bands, at four times the rate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
