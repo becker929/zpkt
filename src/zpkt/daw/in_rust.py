@@ -31,8 +31,8 @@ def run(argv: Sequence[str]) -> int:
     return subprocess.run([str(_program()), "daw", *argv], env={**os.environ, program.SWITCH: "on"}).returncode
 
 
-def edited(folder: Path, data: dict[str, Any], lines: Sequence[str]) -> dict[str, Any]:
-    """The project's data with these edits made. Nothing is saved."""
+def edited(folder: Path, data: dict[str, Any], lines: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
+    """The project's data with these edits made, and the lines as they are kept. Nothing is saved."""
     asked = json.dumps({"dir": str(folder.absolute()), "data": data, "lines": list(lines)})
     made = subprocess.run([str(_program()), "--edited"], input=asked, capture_output=True, text=True)
     try:
@@ -41,5 +41,4 @@ def edited(folder: Path, data: dict[str, Any], lines: Sequence[str]) -> dict[str
         raise ProjectError(f"zpkt ended while it made an edit: {made.stderr.strip()[-300:]}") from None
     if "failed" in answer:
         raise ProjectError(answer["failed"])
-    found: dict[str, Any] = answer["data"]
-    return found
+    return answer["data"], answer["lines"]

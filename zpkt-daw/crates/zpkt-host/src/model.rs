@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 use zpkt_base::json::{self, Value};
-use zpkt_base::project::{get, text};
+use zpkt_base::project::{get, list, text, yes};
 use zpkt_base::{Error, Result};
 
 /// Two sides of the same length.
@@ -81,10 +81,26 @@ pub fn moves(device: &Value) -> Result<Vec<Move>> {
     if found.is_null() { Ok(Vec::new()) } else { Ok(Vec::deserialize(found)?) }
 }
 
+/// The knobs that are turned on a device since its state was saved: each one's parameter, and its place from 0 to 1.
+pub fn knobs(device: &Value) -> Vec<(i64, f64)> {
+    let place = |row: &Value| Some((get(row, "param").as_i64()?, get(row, "value").as_f64()?));
+    list(device, "knobs").iter().filter_map(place).collect()
+}
+
+/// Does this plug-in take a knob only out of a whole state? (`turned`.)
+pub fn by_state(device: &Value) -> bool {
+    yes(device, "knobs_by_state")
+}
+
 /// One name for a plug-in as it is set: the same settings are the same name.
 pub fn known_as(device: &Value) -> String {
-    let said = ["path", "state", "program", "state_kind", "pdc_rate"].map(|what| get(device, what).clone());
-    let said = json::sha(json::dumps(&said.to_vec().into(), json::PLAIN).as_bytes());
+    let mut said =
+        ["path", "state", "program", "state_kind", "pdc_rate"].map(|what| get(device, what).clone()).to_vec();
+    let knobs = knobs(device);
+    if !knobs.is_empty() {
+        said.push(json::json!([knobs, by_state(device)]));
+    }
+    let said = json::sha(json::dumps(&said.into(), json::PLAIN).as_bytes());
     format!("{} ({}) {}", text(device, "name"), text(device, "kind"), &said[..12])
 }
 
@@ -100,6 +116,9 @@ mod tests {
         });
         // The first 12 of the SHA-256 of json.dumps(["/Library/Größe 😀.vst", "ab12", None, "FBCh", 48000])
         assert_eq!(known_as(&device), "Décap (vst2) 885ff82ad42f");
+        let mut turned = device.clone();
+        turned["knobs"] = json::json!([{"param": 3, "value": 0.25, "name": "Mix", "shows": "25 %"}]);
+        assert_ne!(known_as(&turned), known_as(&device));
     }
 
     #[test]
