@@ -51,3 +51,14 @@ def test_the_curve_is_used_as_far_as_it_was_measured(tmp_path: Path) -> None:
     low, high = yard.free(2 * (1 + 0.3 * 0.7 + 0.6 * 0.49), [busy])
     assert 1.8 < low < 2.0 < high < 2.2
     assert yard.free(9.0, [busier]) == pytest.approx((1.0, 9 / 1.4))  # busier than any load it has seen
+
+
+@pytest.mark.usefixtures("scripts")
+def test_a_model_that_trains_is_seen() -> None:
+    from yardstick import Taken, gpu_busy, wired
+
+    said = '"PerformanceStatistics" = {"In use system memory"=9,"Device Utilization %"=93,"Renderer Utilization %"=91}'
+    assert gpu_busy(said) == 93 and gpu_busy("") is None
+    stat = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages wired down:                  655360.\n"
+    assert wired(stat) == 10.0 and wired("") is None
+    assert "graphics processor is 93% busy" in Taken(0.004, 0.01, 0.5, "", 93.0).told()

@@ -8,12 +8,19 @@ measured on this computer (scripts/yardstick_curve.py), its curve is used instea
 
 What a free computer needs is the best that was ever seen here, kept in zpkt's data folder. For all cores together it is
 also worked out from how much of them the others use, since a computer that is never free would not show it.
+
+That work runs on the processor alone. A model that trains is on the graphics processor of a Mac, and takes from the
+memory and its speed. The yardstick does not feel that, so it says how busy the graphics processor is and how much
+memory is wired (`BUSY`). Run as a script it takes a few seconds, says what it sees, and fails if that is busy:
+
+    .venv/bin/python scripts/yardstick.py && .venv/bin/python scripts/time_edits.py ...
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -24,6 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
+BUSY = 20.0  # percent: a graphics processor that draws a screen stays under it, one that trains does not
 ROUNDS = 60  # about 0.05 s on one core of an M-series Mac
 
 
@@ -33,9 +41,11 @@ class Taken:
     all: float  # on all of them, with as much work for each
     others: float  # cores that other programs use
     memory: str
+    gpu: float | None = None  # percent of the time that it is busy, where the system says so
 
     def told(self) -> str:
         used = f"others use {self.others:.1f} of {os.cpu_count()} cores"
+        used += f", the graphics processor is {self.gpu:.0f}% busy" if self.gpu is not None else ""
         return f"yardstick: {self.one * 1000:.0f} ms on one core, {self.all * 1000:.0f} ms on all; {used}{self.memory}"
 
 
@@ -70,7 +80,36 @@ def memory() -> str:
         return ""
     free = subprocess.run(["memory_pressure", "-Q"], capture_output=True, text=True, check=False).stdout.split()
     swap = subprocess.run(["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True, check=False).stdout.split()
-    return f"; memory free {free[-1] if free else '?'}, swap used {swap[5] if len(swap) > 5 else '?'}"
+    held = wired(subprocess.run(["vm_stat"], capture_output=True, text=True, check=False).stdout)
+    left = f"; memory free {free[-1] if free else '?'}, swap used {swap[5] if len(swap) > 5 else '?'}"
+    return left + (f", {held:.1f} GB wired" if held is not None else "")
+
+
+def wired(said: str) -> float | None:
+    """The GB that are never swapped out, as `vm_stat` says it: a model that trains has its own there."""
+    page, count = re.search(r"page size of (\d+) bytes", said), re.search(r"Pages wired down:\s+(\d+)", said)
+    return int(page[1]) * int(count[1]) / 2**30 if page and count else None
+
+
+def gpu_busy(said: str) -> float | None:
+    """The same of the graphics processor, as `ioreg` says it: in percent, the busiest one's."""
+    found = re.findall(r'"Device Utilization %"\s*=\s*(\d+)', said)
+    return max(map(float, found)) if found else None
+
+
+def gpu(looks: int = 3) -> float | None:
+    """How busy is the graphics processor? The median of a few looks, since each is of a moment."""
+    if sys.platform != "darwin":
+        return None
+    found = list[float]()
+    for k in range(looks):
+        time.sleep(0.2 if k else 0)
+        ran = subprocess.run(
+            ["ioreg", "-r", "-d", "1", "-c", "IOAccelerator"], capture_output=True, text=True, check=False
+        )
+        if (busy := gpu_busy(ran.stdout)) is not None:
+            found.append(busy)
+    return float(np.median(found)) if found else None
 
 
 class Yard:
@@ -91,7 +130,7 @@ class Yard:
         every = time.perf_counter() - began
         found = {"one": one, "all": every * (1 - busy / self.cores)}
         self.best = {key: min(value, self.best.get(key, value)) for key, value in found.items()}
-        return Taken(one, every, busy, memory())
+        return Taken(one, every, busy, memory(), gpu())
 
     def free(self, seconds: float, taken: list[Taken], what: str = "song") -> tuple[float, float]:
         """Between what and what a step would have taken on a free computer, given the yardsticks around it. `what` was
@@ -119,3 +158,17 @@ class Yard:
     def close(self) -> None:
         self._pool.shutdown()
         self.book.write_text(json.dumps(self.best))
+
+
+def main() -> None:
+    busy = gpu(20)
+    print(Taken(min(work() for _ in range(5)), float("nan"), others(), memory(), busy).told().replace("nan ms", "?"))
+    ran = subprocess.run(["ps", "-A", "-o", "rss=,comm="], capture_output=True, text=True, check=False).stdout
+    rows = sorted((line.split(None, 1) for line in ran.splitlines()), key=lambda row: -int(row[0]))[:4]
+    print("most memory: " + ", ".join(f"{Path(name).name} {int(size) / 2**20:.1f} GB" for size, name in rows))
+    if busy is not None and busy >= BUSY:
+        sys.exit("something works on the graphics processor (a model that trains?): times taken now are loaded ones")
+
+
+if __name__ == "__main__":
+    main()
