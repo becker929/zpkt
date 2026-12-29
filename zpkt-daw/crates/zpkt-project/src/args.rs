@@ -117,6 +117,11 @@ impl Args {
     }
 }
 
+/// Is this a command of `zpkt daw` as this program knows it?
+pub fn knows(command: &str) -> bool {
+    COMMANDS.commands.iter().any(|one| one.name == command)
+}
+
 /// What the command line after `zpkt daw` says.
 pub fn parse(argv: &[String]) -> std::result::Result<Args, Stop> {
     let top = &*COMMANDS;

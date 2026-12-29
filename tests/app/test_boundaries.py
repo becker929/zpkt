@@ -18,12 +18,14 @@ SRC = Path(__file__).resolve().parents[2] / "src" / "zpkt"
 # Every part of src/zpkt, top first, and the parts it may import. A new folder or file there needs a line here, so it
 # cannot escape the rule. src/zpkt/app/README.md ("How it fits") has the same picture for a reader.
 LAYERS: dict[str, frozenset[str]] = {
+    "start": frozenset({"cli", "program"}),  # `zpkt`, in Rust or in Python
     "cli": frozenset({"app", "daw", "engine", "ableton_live", "audio", "terminal"}),  # the `zpkt` command
-    "app": frozenset({"daw", "engine", "ableton_live", "audio", "terminal"}),
-    "daw": frozenset({"ableton_live", "audio", "terminal"}),
+    "app": frozenset({"daw", "engine", "ableton_live", "audio", "program", "terminal"}),
+    "daw": frozenset({"ableton_live", "audio", "program", "terminal"}),
     "engine": frozenset({"ableton_live", "audio", "terminal"}),
     "ableton_live": frozenset({"terminal"}),
     "audio": frozenset({"terminal"}),
+    "program": frozenset(),  # where `zpkt` in Rust is
     "terminal": frozenset(),  # how help text is printed
 }
 # An import that goes up, with the reason. It can only shrink.
