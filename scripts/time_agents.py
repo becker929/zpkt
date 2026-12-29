@@ -132,6 +132,7 @@ STEPS = (
     (5, 400),
 )  # edits asked for, tracks in the song
 EDGE = ((30, 150), (40, 150), (60, 150), (80, 150), (5, 800), (5, 1600))  # where a second might not be enough
+NEW_RULES = ((1, 30), (2, 50), (4, 60), (5, 120), (6, 200))  # the same, with rules in other words
 RULES_OF = ((1, 30), (2, 30), (3, 50), (4, 50), (5, 60), (5, 120), (6, 200))  # rules in a message, tracks in the song
 SIZES: dict[str, Row] = {
     # how often each clear message is asked, how many of each kind, how many for a look at the hosts, and the other ways.
@@ -150,6 +151,8 @@ SIZES: dict[str, Row] = {
     "daily": {"turns": 2, "clear": 3, "several": 4, "many": 9, "loose": 9, "hard": 99, "none": 99, "vague": 10, "beside": ("lines", "picks"),
               "no_tool": 1},
     "split": {"turns": 1, "clear": 3, "many": 9, "loose": 9, "hard": 99, "riddles": 8, "edge": 5, "beside": ("picks", "split", "splitr"), "no_tool": 1},
+    "fresh": {"turns": 1, "clear": 3, "loose": 9, "hard": 99, "whole": 99, "riddles": 8, "fresh": 8, "beside": ("picks", "splitr"), "no_tool": 1},
+    "unseen": {"turns": 1, "clear": 3, "fresh": 8, "beside": ("picks",), "no_tool": 1},
     "hosts": {"turns": 1, "clear": 2, "several": 6, "many": 6, "loose": 4, "hard": 9, "none": 3, "hosts": 10},
 }  # fmt: skip
 QUICK, SMART = "DeepSeek Flash, no thinking", "Sonnet, low"  # the pair
@@ -194,11 +197,13 @@ When a message ends with "YOUR PART:", others do the other parts of it at this m
 whole message first: when another part corrects yours or takes it back, make what is right in the end, or nothing."""
 NAMES = ("do", "track", "return", "by", "to", "from", "side", "far", "hz", "db", "band", "goal", "bars")
 PICKS = """
-In place of "track" an edit may have "tracks", for all tracks that are like that. The program finds them, so never list them yourself.
-It holds one or more of these, and a track has to fit them all:
-{"role":"clap","plays_in":[33,64],"silent_in":[1,16],"side":"left","pan_over":30,"louder_than":-9.5,"quieter_than":"Sub","sends_to":"Reverb",
-"not_sent_to":"Delay","but_not":["Kick","Sub"],"leave_out":"quietest"}  louder_than and quieter_than: dB or a track. leave_out: or loudest.
-Example: {"do":"mute","tracks":{"role":"hats","plays_in":[33,64]},"bars":[33,64]}
+A track that the message names goes by "track". For a group ("all hats", "whatever is loud") write "tracks" in place of it. The program
+finds the tracks, so never list them yourself. "tracks" holds one or more of these, and a track has to fit them all:
+"role":"clap"  "not_role":"clap"  "plays_in":[33,64]  "silent_in":[1,16]  "sends_to":"Reverb"  "not_sent_to":"Reverb"
+"louder_than":-9.5  "quieter_than":"Sub"  (dB, or a track)  "left_over":30  "right_over":30  (more % to that side than this)
+"but_not":["Kick","Sub"]  (names)  "leave_out":"quietest"  "only":"quietest"  (or loudest, of those that fit the rest)
+Examples: {"do":"mute","tracks":{"role":"hats","plays_in":[33,64],"leave_out":"loudest"},"bars":[33,64]}
+{"do":"pan","tracks":{"left_over":0,"silent_in":[1,16],"not_role":"vocal"},"side":"left","far":10}
 "to" may be {"halfway":["Kick","Sub"]} or {"same_as":"Kick"}. pan may have "far_by":10, for further out on its own side, and no "side"."""
 KINDS = {
     "level",
@@ -688,6 +693,10 @@ def one(bench: Bench, agent: Agent, way: str, ask: Row, mix: Row, host: str = ""
 # ---- a whole run -------------------------------------------------------------------------------------------------------------
 
 
+def new_riddles(steps: Sequence[tuple[int, int]], each: int) -> tuple[dict[str, Row], list[Row]]:
+    return riddles(steps, each, new=True)
+
+
 def asks_of(size: Row) -> tuple[dict[str, Row], list[Row]]:
     """The songs, and the messages of a run of this size."""
     own, others = (json.loads((DATA / f"{name}.json").read_text()) for name in ("agent_asks", "planner_asks"))
@@ -695,7 +704,12 @@ def asks_of(size: Row) -> tuple[dict[str, Row], list[Row]]:
     for kind in KINDS_OF_ASK:
         some += [ask for ask in own["asks"] if ask["kind"] == kind][: size.get(kind, 0)]
     some += [{**ask, "id": f"{ask['id']}, shown", "kind": "follow, shown"} for ask in some if ask["kind"] == "follow"]
-    for name, make, steps in (("ladder", ladder, STEPS), ("edge", ladder, EDGE), ("riddles", riddles, RULES_OF)):
+    for name, make, steps in (
+        ("ladder", ladder, STEPS),
+        ("edge", ladder, EDGE),
+        ("riddles", riddles, RULES_OF),
+        ("fresh", new_riddles, NEW_RULES),
+    ):
         if size.get(name):
             more, asks = make(steps, size[name])
             songs, some = {**songs, **more}, some + asks

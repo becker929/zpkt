@@ -14,7 +14,7 @@ from scripts import time_agents as ta
 
 from zpkt.ableton_live import config
 
-SONGS, ASKS = ta.asks_of(dict.fromkeys(ta.KINDS_OF_ASK, 99))
+SONGS, ASKS = ta.asks_of({**dict.fromkeys(ta.KINDS_OF_ASK, 99), "fresh": 1})
 BY_ID = {ask["id"]: ask for ask in ASKS}
 KEY = "sk-or-v1-not-a-real-key"
 
@@ -54,7 +54,10 @@ def test_every_right_answer_can_be_made_and_is_right(tmp_path: Path) -> None:
         assert [less.edit(edit) for edit in want[:-1]] == [True] * (len(want) - 1)
         assert ta.verdict(less, ask) == ("missing" if less.made else "nothing")
         more = ta.Desk(song, tmp_path / f"{n}-more")
-        assert all(more.edit(edit) for edit in [*want, {"do": "mute", "track": "Riser"}])
+        spare = next(t for t in song["tracks"][::-1] if t.get("plays") and t["name"] not in {e["track"] for e in want})
+        assert all(
+            more.edit(edit) for edit in [*want, {"do": "send", "track": spare["name"], "return": "Reverb", "by": 9}]
+        )
         assert ta.verdict(more, ask) == "WRONG"
 
 
@@ -188,11 +191,13 @@ def test_an_edit_may_name_a_rule_and_the_program_finds_the_tracks() -> None:
 
     assert names(role="hats") == ["Hat Closed", "Hat Open", "Hat Pedal"]
     assert names(role="hats", leave_out="quietest") == ["Hat Closed", "Hat Open"]
-    assert names(role="hats", but_not="Hat Open", side="right") == ["Hat Closed", "Hat Pedal"]
+    assert names(role="hats", but_not="Hat Open", right_over=0) == ["Hat Closed", "Hat Pedal"]
     assert names(role=["pad", "bass"], plays_in=[73, 88], quieter_than="Pad Dark") == ["Strings", "Choir", "Drone"]
     assert names(role="bass", silent_in=[25, 40]) == ["Bass Mid"]
     assert names(sends_to="Crush") == ["Acid", "Glitch"]
-    assert names(pan_over=25) == ["Conga", "Woodblock"]
+    assert names(right_over=25) + names(left_over=25) == ["Conga", "Woodblock"]
+    assert names(role="hats", but_not=["quietest"]) == ["Hat Closed", "Hat Open"]  # as some models write it
+    assert names(not_role=["percussion", "effect"], only="quietest") == ["Vox Breath"]
     with pytest.raises(ValueError, match="color"):
         names(color="red")
 
@@ -203,7 +208,7 @@ def test_an_edit_may_name_a_rule_and_the_program_finds_the_tracks() -> None:
     ]
     between = {"do": "level", "track": "Lead", "to": {"halfway": ["Kick", "Kick Top"]}}
     assert made_up.spread_out(between, mix) == [{"do": "level", "track": "Lead", "to": -9.0}]
-    wider = {"do": "pan", "tracks": {"role": "hats", "side": "left"}, "far_by": 5}
+    wider = {"do": "pan", "tracks": {"role": "hats", "left_over": 0}, "far_by": 5}
     assert made_up.spread_out(wider, mix) == [{"do": "pan", "track": "Hat Open", "side": "left", "far": 15.0}]
     for nobody in ({"tracks": {"role": "tuba"}}, {"track": "Tuba"}):
         with pytest.raises(ValueError, match="no track"):
