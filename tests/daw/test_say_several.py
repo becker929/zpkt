@@ -152,6 +152,47 @@ def test_a_place_may_lean_on_another_edit() -> None:
     assert whys(asked, copied, {"do": "mute", "track": "Clap", "bars": [70, 74]})[1]
 
 
+def test_a_change_after_a_copy_needs_its_bars() -> None:
+    copy = {"do": "copy", "track": "Bass", "bars": [33, 36], "goal": 65}
+    asked = "copy the bass from bars 33 to 36 to bar 65, then pull that copy down 4 dB"
+    assert "where the copy is" in whys(asked, copy, {"do": "level", "track": "Bass", "by": -4})[1]
+    assert whys(asked, copy, {"do": "level", "track": "Bass", "by": -4, "bars": [65, 68]}) == ["", ""]
+    asked = "copy the bass from bars 33 to 36 to bar 65, and bring it down 4 dB in the whole song"
+    assert whys(asked, copy, {"do": "level", "track": "Bass", "by": -4}) == ["", ""]
+
+
+def test_bars_without_the_word_are_a_place_when_the_answer_says_so() -> None:
+    asked = "kill the clap in bars 17 and 18, bring it back for 19 and 20 three dB louder"
+    out = {"do": "mute", "track": "Clap", "bars": [17, 18]}
+    back, loud = {"do": "unmute", "track": "Clap", "bars": [19, 20]}, {"do": "level", "track": "Clap", "by": 3}
+    assert "names a place" in whys(asked, out, back, loud)[2]
+    assert whys(asked, out, back, {**loud, "bars": [19, 20]}) == ["", "", ""]
+
+
+def test_what_stays_is_not_muted() -> None:
+    asked = "bars 23 and 24: just the clap, everything else muted"
+    assert whys(asked, *({"do": "mute", "track": t, "bars": [23, 24]} for t in ("Kick", "Clap"))) == [
+        "", "Clap is what stays",
+    ]  # fmt: skip
+    assert whys("mute only the clap", {"do": "mute", "track": "Clap"}) == [""]
+    asked = "mute everything but the kick, both vox and the bass"
+    assert "leaves Bass out" in whys(asked, {"do": "mute", "track": "Bass"})[0]
+    assert "leaves Vox DBL out" in whys(asked, {"do": "mute", "track": "Vox DBL"})[0]
+
+
+def test_the_bars_between_two_sections_have_to_be_meant() -> None:
+    edit = {"do": "mute", "track": "Clap", "bars": [17, 32]}
+    assert "17 to 32" in whys("clap out in the intro and in drop 1, and muted at the key change", edit)[0]
+    assert whys("no clap from the end of the intro until drop 1", edit) == [""]
+    assert "1 to 48" in whys("clap out in the first drop", {**edit, "bars": [1, 48]})[0]
+
+
+def test_a_shelf_is_no_bell() -> None:
+    edit = {"do": "eq", "track": "Hats", "band": "bell", "hz": 9000, "db": 2}
+    assert whys("shelve 2 dB onto the hats at 9k", edit) == ["a shelf, or a bell?"]
+    assert whys("shelve 2 dB onto the hats at 9k", {**edit, "band": "hs"}) == [""]
+
+
 def test_a_place_in_an_open_part_does_not_stop_the_others() -> None:
     up, part = {"do": "level", "track": "Kick", "by": 1}, {"do": "cannot", "part": "add a tuba in the break"}
     assert whys("add a tuba in the break and turn the kick up 1", part, up) == [""]
