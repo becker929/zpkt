@@ -269,9 +269,8 @@ class Data:
         self.fast = up(self.x)
         # Where the sound goes two ways and only one of them has this part, the other way hands its sound on, and the
         # 12 dB that were given back above made that louder too. Take it out, and give the part what it gets.
-        self.split = 20000.0 if part[-1] == "A" else float(held["split"])
         if part[:-1] in ("2", "7"):
-            self.apart(self.split)
+            self.apart(20000.0 if part[-1] == "A" else float(held["split"]))
         if part == "4B":
             balance = float(held["balance"])
             self.y = (self.y - LOUDER * (1 - balance) * down(self.fast)) / balance
@@ -614,12 +613,15 @@ def wrap(p: np.ndarray, x: np.ndarray) -> np.ndarray:
 
 
 def wrapped(turns: np.ndarray) -> np.ndarray:
-    """What is left of a sound less its nearest whole number: the mean of that on the way from each sample to the next."""
-    before = np.r_[0.0, turns[:-1]]
-    step, middle = turns - before, 0.5 * (turns + before)
-    flat = np.abs(step) < 1e-6
-    area = lambda t: 0.5 * (t - np.round(t)) ** 2  # noqa: E731
-    return np.where(flat, middle - np.round(middle), (area(turns) - area(before)) / np.where(flat, 1.0, step))
+    """What is left of a sound less its nearest whole number, worked out at twice the rate, as jumps have many highs."""
+
+    def between(a: np.ndarray) -> np.ndarray:  # half way between each sample and the next
+        b = np.r_[0.0, a, 0.0, 0.0]
+        return np.asarray((9 * (b[1:-2] + b[2:-1]) - (b[:-3] + b[3:])) / 16)
+
+    saw = lambda t: t - np.round(t)  # noqa: E731
+    odd = between(np.r_[0.0, saw(between(turns))])[:-1]
+    return np.asarray(0.5 * (saw(turns) + odd))
 
 
 def fit_9a(data: Data) -> None:
@@ -634,12 +636,11 @@ def fit_9a(data: Data) -> None:
                 size = float(a @ b / (a @ a))
                 rows.append((float(np.sqrt(((size * a - b) ** 2).sum() / len(data.where))), float(speed), float(delay), size))
 
-    data.only("0.03", "0.1")
-    look(np.arange(32.05, 32.25, 0.01), np.array([0.75]))
-    for names, speeds, delays in ((("0.03", "0.1"), 0.003, 0.0), (("0.03", "0.1"), 0.0, 0.02), (("0.1", "0.3"), 0.001, 0.0), (("0.3", "1.0"), 0.0003, 0.0), (("0.3", "1.0"), 0.0, 0.004), (("1.0", "3.0"), 0.0001, 0.0)):
+    # Loud sounds jump so often that the real one is no twin of itself, so the quiet ones tell the numbers.
+    data.only("0.03", "0.1", "0.3", "song")
+    look(np.arange(32.05, 32.25, 0.01), np.array([0.9]))
+    for speeds, delays in ((0.003, 0.0), (0.0, 0.02), (0.001, 0.0), (0.0, 0.005), (0.0003, 0.0)):
         _off, speed, delay, _size = min(rows)
-        rows.clear()
-        data.only(*names)
         look(speed + speeds * np.arange(-5, 6) if speeds else np.array([speed]), delay + delays * np.arange(-4, 5) if delays else np.array([delay]))
     off, speed, delay, size = min(rows)
     print(f"wrap: {data.told(size * down(later(wrapped(speed * data.fast), delay)))} | {speed:.5f} times {size:.5f}, {delay:.3f} late", flush=True)

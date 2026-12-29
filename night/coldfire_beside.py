@@ -121,6 +121,7 @@ def lines_of(name: str, p: list[float], part: str) -> list[str]:
         elif kind == "coil":
             lines += [words("shape", "coil", abs(numbers[0]) * 2 * np.pi, abs(numbers[1]), max(1.0, numbers[2]))]
         elif kind == "wrap":
+            lines = [f"wait {max(0.0, late * 4 - 3):.6g}"]  # ours is three samples late by itself
             lines += [words("shape", "wrap", numbers[1], numbers[0] / (2 * numbers[1]))]
         else:
             if way == "alone":
