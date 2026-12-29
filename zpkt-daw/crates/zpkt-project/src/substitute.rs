@@ -59,8 +59,12 @@ pub fn states(data: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
 
 /// The rows of the project's table; none when it has no table.
 pub fn table(project: &Project) -> Result<Vec<Value>> {
-    let Ok(held) = std::fs::read(project.dir.join(FILE)) else { return Ok(Vec::new()) };
-    let rows: Vec<Value> = serde_json::from_slice(&held).map_err(|why| Error(format!("{FILE}: {why}")))?;
+    std::fs::read(project.dir.join(FILE)).map_or_else(|_| Ok(Vec::new()), |held| rows(&held))
+}
+
+/// The rows of a table.
+pub fn rows(held: &[u8]) -> Result<Vec<Value>> {
+    let rows: Vec<Value> = serde_json::from_slice(held).map_err(|why| Error(format!("{FILE}: {why}")))?;
     for key in ["track", "index", "tag"] {
         if rows.iter().any(|row| row.get(key).is_none()) {
             return Err(Error(format!("{FILE}: a row without its {key}")));
@@ -140,7 +144,11 @@ fn device(project: &Project, original: &Value, row: &Value, n: i64, one: &Value)
 /// A copy of the project with its table's stand-ins in place of Live's devices, and with its stretched audio clips
 /// played by a stretcher of ours. It shares the folder. None: it has neither, so the project itself is the one.
 pub fn applied(project: &Project, log: &mut dyn FnMut(&str)) -> Result<Option<Project>> {
-    let rows = table(project)?;
+    applied_from(project, &table(project)?, log)
+}
+
+/// The same with another table than the one in the folder: a version's own.
+pub fn applied_from(project: &Project, rows: &[Value], log: &mut dyn FnMut(&str)) -> Result<Option<Project>> {
     let stretched = |clip: &Value| yes(clip, "stretchable");
     if rows.is_empty() && !project.tracks().iter().any(|track| list(track, "clips").iter().any(stretched)) {
         return Ok(None);
@@ -153,7 +161,7 @@ pub fn applied(project: &Project, log: &mut dyn FnMut(&str)) -> Result<Option<Pr
             }
         }
     }
-    for row in &rows {
+    for row in rows {
         let (name, tag, place) = (text(row, "track"), text(row, "tag"), get(row, "index"));
         let track = edits::named(&variant, name);
         let at = track.and_then(|track| {

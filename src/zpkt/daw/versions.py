@@ -27,6 +27,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import stat
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -124,7 +125,7 @@ def _stamp(file: str) -> list[int] | None:
         found = Path(file).stat()
     except OSError:
         return None
-    return [found.st_size, found.st_mtime_ns]
+    return [found.st_size, found.st_mtime_ns] if stat.S_ISREG(found.st_mode) else None
 
 
 # ---- what is kept -----------------------------------------------------------------------------------------------------
@@ -162,7 +163,7 @@ def label(row: Row) -> str:
 
 def _name(name: str) -> str:
     name = " ".join(name.split())
-    if name.isdigit() or name.lower() == NOW:
+    if (name.isascii() and name.isdigit()) or name.lower() == NOW:
         raise ProjectError(f"a version can't be called {name!r}: that already means another one")
     if len(name) > LONGEST:
         raise ProjectError(f"a version's name has at most {LONGEST} letters")

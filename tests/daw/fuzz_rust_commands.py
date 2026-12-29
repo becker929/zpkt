@@ -9,6 +9,7 @@ code and the same files.
 from __future__ import annotations
 
 import contextlib
+import gzip
 import io
 import json
 import os
@@ -32,6 +33,22 @@ from zpkt.daw.model import Project
 
 DAW = os.environ.get("ZPKT_RUST_DAW", "")
 PLUGINS = ["Serum 2 (vst3)", "Eq8 (native)", "kHs Limiter (vst3)", "Größe (vst2)"]
+
+
+RENDERS = ["Main_0-32_{:08x}.wav", "Main_0-32_{:08x}.wav", "Kick 2_1.5-1e+06_{:08x}.wav", "Main_first_{:08x}.wav", "Main_first.wav",
+           "Main_0-32_silent.wav"]  # fmt: skip
+
+
+def timeless(found: dict[str, bytes]) -> dict[str, bytes]:
+    """The same files without when they were made: a version is unpacked, and the two pack it in ways of their own."""
+    out = dict(found)
+    for name, held in found.items():
+        if name.endswith(".gz"):
+            head, _, song = gzip.decompress(held).partition(b"\n")
+            out[name] = json.dumps({**json.loads(head), "saved": 0}).encode() + b"\n" + song
+        elif name.endswith("daw/settings.json") and b"renders_since" in held:
+            out[name] = json.dumps({**json.loads(held), "renders_since": 0}).encode()
+    return out
 
 
 class Session:
@@ -75,12 +92,14 @@ class Session:
         """What is not the same after this line. Rust's files stay."""
         held = self.root.with_name("held")
         shutil.copytree(self.root, held, symlinks=True)
-        one, ours = self.python(argv), files(self.root)
+        one, ours = self.python(argv), timeless(files(self.root))
         shutil.rmtree(self.root)
         held.rename(self.root)
-        other, theirs = self.rust(argv), files(self.root)
-        # The disk fills by itself, and each says in its own words why a file is no sound.
-        apart = re.compile(r"(?<= )\d+(?= GB free)|(?<=is not a sound file ).*")
+        other, theirs = self.rust(argv), timeless(files(self.root))
+        # The disk fills by itself, and each says in its own words why a file is no sound. A version has its time.
+        apart = re.compile(
+            r"(?<= )\d+(?= GB free)|(?<=is not a sound file ).*|\d{4}-\d\d-\d\d \d\d:\d\d|(?<=\"saved\": )[\d.]+"
+        )
         out = [f"{key}: {one[key]!r} is not {other[key]!r}" for key in ("code", "out", "err")
                if one[key] is not None and apart.sub('', str(one[key])) != apart.sub('', str(other[key]))]  # fmt: skip
         if ours != theirs:
@@ -115,6 +134,8 @@ class Session:
                     (home / name).mkdir(parents=True, exist_ok=True)
                     for _ in range(dice.randrange(4)):
                         file = home / name / f"{dice.randrange(99)}{dice.choice(['.npy', '.als', '.wav'])}"
+                        if name == "renders" and dice.random() < 0.8:
+                            file = home / name / dice.choice(RENDERS).format(dice.randrange(9))
                         file.write_bytes(
                             b"x" * dice.choice([0, 100, 60_000, 60_000_000 if dice.random() < 0.05 else 7])
                         )
@@ -131,7 +152,11 @@ class Session:
                "pid": dice.choice([os.getpid(), 0, 2**22 + 5, None])}  # fmt: skip
         if state == "failed":
             row["error"] = "NeedsLive: 1 stage — “x”"
-        if dice.random() < 0.3:
+        if dice.random() < 0.5:
+            some = [dice.choice(RENDERS).format(dice.randrange(9)) for _ in range(dice.choice([1, 1, 2]))]
+            row["result"] = {"files": {file: {"file": str(runs.with_name("renders") / file)} for file in some}}
+            row["began"] = time.time() - dice.random() * 1e6
+        elif dice.random() < 0.3:
             row["result"] = {"null": float("-inf"), "db": [1e-7, 1e22, -0.0]}
         (runs / f"{row['id']}.json").write_text(json.dumps(row, indent=1) if dice.random() < 0.95 else "{")
         if dice.random() < 0.8:
@@ -188,7 +213,27 @@ class Session:
         names = [Project.load(folder).data["name"] for folder in found]
         key = dice.choice([*names, *names, *map(str, found)] or ["none"]) if dice.random() < 0.95 else "nobody's"
         kind = dice.choice(
-            ["import", "list", "plan", "plan", "set", "set", "set", "set", "trust", "status", "clean", "fast"]
+            [
+                "import",
+                "list",
+                "plan",
+                "plan",
+                "set",
+                "set",
+                "set",
+                "set",
+                "trust",
+                "status",
+                "clean",
+                "fast",
+                "save",
+                "save",
+                "versions",
+                "open",
+                "open",
+                "renders",
+                "renders",
+            ]
         )
         if not found or kind == "import":
             return ["import", dice.choice(["zpkt_a", "zpkt_b", str(self.sets[0]), str(self.sets[1]), "none", "/no/x.als"]),
@@ -214,6 +259,23 @@ class Session:
         if kind in ("status", "clean"):
             more = {"status": ["--json"], "clean": ["--cache-gb", dice.choice(["0.0001", "0", "1e-5", "0.05"])]}[kind]
             return [kind, *dice.choice([[], [key]]), *dice.choice([[], more])]
+        if kind == "save":
+            called = dice.choice(["one", "one", " Größe  “x” ", "7", "now", "x" * 81, ""])
+            return ["save", key, *dice.choice([[], [called], [called]]), *dice.choice([[], [], ["--json"]])]
+        if kind == "versions":
+            return ["versions", key, *dice.choice([[], ["--json"]])]
+        if kind == "open":
+            return [
+                "open",
+                key,
+                dice.choice(["1", "1", "2", "3", "one", "Größe “x”", "now"]),
+                *dice.choice([[], [], ["--json"]]),
+            ]
+        if kind == "renders":
+            how = dice.choice(
+                [[], [], ["--json"], ["--clear"], ["--clear"], ["--keep", "2"], ["--keep", "all"], ["--keep", "0"]]
+            )
+            return ["renders", *dice.choice([[], [key], [key]]), *how]
         if kind == "fast":
             folder = f"{self.root}/{dice.choice(['fast', 'fast/', 'sets/../fast', 'fast'])}"
             return [

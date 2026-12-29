@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from zpkt.daw import cli, edits, places, renders, runs, substitute, tidy, versio
 from zpkt.daw.model import PROJECT, Project, ProjectError
 
 NAME = "Secret name"
+RUST = os.environ.get("ZPKT_RUST_PROGRAM", "")
 Said = pytest.CaptureFixture[str]
 
 
@@ -26,8 +28,22 @@ def song(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
     return a_song(tmp_path)
 
 
+BY = "python"  # who does the commands. What they leave is read by Python either way
+
+
 def zpkt(*argv: str) -> None:
     """A command, as somebody types it. One that fails says why and ends with that."""
+    if BY == "rust":
+        ran = subprocess.run(
+            [RUST, "daw", *argv],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off"},
+        )
+        print(ran.stdout, end="")
+        if ran.returncode:
+            raise ProjectError(ran.stderr)
+        return
     try:
         cli.main(argv)
     except SystemExit as end:
@@ -323,3 +339,53 @@ def test_a_wrong_line_deletes_nothing(song: Project, argv: list[str]) -> None:
     with pytest.raises(ProjectError):
         zpkt("renders", *argv)
     assert places.settings() == {} and len(left(song)) == 2
+
+
+# ---- while plug-ins are kept open --------------------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(not RUST, reason="ZPKT_RUST_PROGRAM names no program")
+def test_versions_are_compared_by_open_plug_ins(tmp_path: Path) -> None:
+    """The program that keeps them open renders both, says nothing of an edited place, and lets old renders go."""
+    from tests.daw import songs, toy
+
+    both = [tmp_path / "effect", tmp_path / "synth"]
+    for folder in both:
+        folder.mkdir()
+    song = songs.song(tmp_path / "song", 4, toys=(toy.build(both[0]), toy.build(both[1], instrument=True)))
+    env = {**os.environ, "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off", "ZPKT_DAW_KEEP": "on"}
+
+    def said(*argv: str) -> str:
+        ran = subprocess.run([RUST, "daw", argv[0], str(song.dir), *argv[1:]], capture_output=True, text=True, env=env)
+        assert not ran.returncode, ran.stderr
+        return ran.stdout
+
+    track = next(t["name"] for t in song.tracks if t["kind"] not in ("main", "return"))
+    try:
+        said("save", "one")
+        said("render")
+        said("set", f"{track}.volume=-20dB")
+        now = said("render")
+        assert "first, beats" in now
+        told = said("compare", "one")
+        assert "first, beats" not in told and f"only in now:\n  {track}.volume=-20dB" in told
+        files = [Path(line.partition(": ")[2]) for line in told.splitlines() if line.startswith("Main")]
+        assert len(files) == 2 and files[0] != files[1]
+        fresh = [Path(line.partition(": ")[2]) for argv in (["--version", "one"], []) for line in
+                 said("render", "--exact", "--fresh", *argv).splitlines() if line.startswith("Main")]  # fmt: skip
+        for file, alone in zip(files, fresh, strict=True):
+            one, other = (np.asarray(sf.read(f)[0]) for f in (file, alone))
+            assert np.abs(one - other).max() < 1e-5
+        subprocess.run([RUST, "daw", "renders", "--keep", "2"], check=True, env=env)
+        made = list[Path]()
+        for db in range(1, 6):
+            said("set", f"{track}.volume=-{db}dB")
+            made += [Path(line[6:]) for line in said("render").splitlines() if line.startswith("Main: ")]
+            time.sleep(1.1)
+        end = time.time() + 30
+        while any(f.is_file() for f in made[:3]) and time.time() < end:
+            time.sleep(0.5)  # it lets them go once nobody waits
+        assert [f.is_file() for f in made] == [False] * 3 + [True] * 2
+        assert all(f.is_file() for f in files)  # those are from before it was turned on
+    finally:
+        subprocess.run([RUST, "daw", "keep", "--stop"], env=env, capture_output=True)

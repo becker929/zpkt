@@ -15,10 +15,12 @@ pub mod notes;
 pub mod parts;
 pub mod places;
 pub mod py;
+pub mod renders;
 pub mod runs;
 pub mod substitute;
 pub mod tidy;
 pub mod trust;
+pub mod versions;
 pub mod xml;
 
 /// Edits as zpkt-words asks for them: a project's folder and data in, new data or a sentence out.
