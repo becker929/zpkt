@@ -12,8 +12,8 @@ from zpkt.daw.model import Project
 
 NAMES = ["Kick", "Hats", "Clap", "Pad", "Pad 2"]
 COUNTED = {
-    "The third is the one to keep, mute the first two": "Pad is the one to keep, mute Kick and Hats",
-    "the third in your earlier sequence should be unmuted": "Pad should be unmuted",
+    "Bring up the third, lose the first two": "Bring up Pad, lose Kick and Hats",
+    "the third of your list can come back": "Pad can come back",
     "mute the first and third": "mute Kick and Pad",
     "mute the first, second and third tracks": "mute Kick, Hats and Pad",
     "the last two down 2 dB": "Hats and Pad down 2 dB",
@@ -58,7 +58,7 @@ def test_no_everyday_message_is_read_otherwise(song: Project) -> None:
 
 
 def test_a_list_is_heard_in_order_and_counted_in(ask: Ask, song: Project) -> None:
-    """As on December 29, 2026: three parts in three places, one of them to keep. The song has to stay as it is until the mutes."""
+    """Three parts in different places. The song stays as it is until one of them is edited."""
     edits.change(song, "Pad.on@ 0:off 32:on")
     song.save()
     one, server = ask(lambda _b: '{"do": "mute", "tracks": ["Kick", "Clap"]}')
@@ -70,11 +70,11 @@ def test_a_list_is_heard_in_order_and_counted_in(ask: Ask, song: Project) -> Non
     assert (song.dir / "project.json").read_bytes() == was and server.asked == []
     assert [(row["name"], row["bars"]) for row in turn.solos] == [("Kick", [1, 4]), ("Clap", [9, 12]), ("Pad", [9, 12])]
     assert turn.in_order and turn.said == "1 Kick, 2 Clap and 3 Pad. Clap plays from bar 9 and Pad plays from bar 9."
-    turn = one.say("the third is the one to keep, mute the first two")
-    assert turn.typed == "the third is the one to keep, mute the first two"
-    assert "Pad is the one to keep, mute Kick and Clap" in str(server.asked[-1]["messages"][-1])
+    turn = one.say("bring up the third, mute the first two")
+    assert turn.typed == "bring up the third, mute the first two"
+    assert "bring up Pad, mute Kick and Clap" in str(server.asked[-1]["messages"][-1])
     assert {edit["track"] for edit in turn.edits} == {"Kick", "Clap"} and not turn.doubts
-    one.say("the third in your earlier sequence should be louder")
+    one.say("the third of your list should be louder")
     assert "Pad should be louder" in str(server.asked[-1]["messages"][-1])
     assert one.say("mute the fifth").failed == "That list has 3: 1 Kick, 2 Clap and 3 Pad. Nothing was changed"
 

@@ -26,6 +26,7 @@ pub mod net;
 pub mod no;
 pub mod orders;
 pub mod pages;
+pub mod parts;
 pub mod planlog;
 pub mod plans;
 pub mod project;

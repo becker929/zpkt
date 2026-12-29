@@ -15,7 +15,7 @@ from zpkt.daw.model import Project
 PLAYS = {
     "play bar 1": (1, None),
     "Play from bar 9.": (9, None),
-    "give me a player from bar 1": (1, None),
+    "let me hear it from bar 1": (1, None),
     "can you play from the start?": (1, None),
     "play the whole song": (1, None),
     "start the song at bar 5": (5, None),

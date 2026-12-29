@@ -1,7 +1,6 @@
-"""Playing, and nothing else: "play from bar 1", "loop 9 to 16", "give me a player from the drop".
+"""Playing, and nothing else: "play from bar 1", "loop 9 to 16", "let me hear the drop".
 
-It is no edit. No model is asked, nothing leaves this machine, and the song stays as it is. On December 29, 2026, the chat had
-no such thing. So a person asked for an edit that does nothing, only to be taken to bar 1, and a line for it stayed in the song.
+It is no edit. No model is asked, nothing leaves this machine, and the song stays as it is.
 
 A message is taken for this only if every word of it is about playing or a place. "Loop bars 1 to 8 four times" is an edit.
 """

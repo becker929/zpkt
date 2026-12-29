@@ -45,6 +45,7 @@ COMMANDS: dict[str, list[tuple[list[str], int | str]]] = {
     "renders": [([], 0), (["song"], 0), (["song", "--clear"], 0)],
     "say": [(["song", "au", "down", "3", "dB"], "no model")],
     "hear": [(["song", "how loud is au in bar 1?"], IN_RUST)],
+    "parts": [(["song", "1"], IN_RUST)],
     "chat": [
         (["song", "--show", "au", "down", "3", "dB"], 0),
         (["song", "au", "down", "3", "dB"], "zpkt daw chat is off"),

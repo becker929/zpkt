@@ -177,7 +177,7 @@ def test_each_track_alone_has_a_key(app: Any, browser: Any) -> None:
     pg.locator(".play:enabled").wait_for()
     was = runs.find(SONG).data
     box = pg.get_by_label("What should change?")
-    box.fill("give me every instrument soloed on its own option in bars 13 to 16")
+    box.fill("solo each track on its own key in bars 13 to 16")
     box.press("Enter")
     pg.locator(".keys.solo .key[data-key=solo4]:enabled").wait_for()
     assert pg.locator(".key").all_inner_texts() == ["All", "1 Kick", "2 Hats", "3 Clap", "4 Pad"]

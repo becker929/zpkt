@@ -19,6 +19,7 @@
                                    machine reads it, the edited place is rendered, and nothing is kept (say.py)
                                    in shadow mode `set` and `render --variant` need --prompt "...", the edit in plain
                                    words: that model's own edit is then shown beside the answer (shadow.py)
+    zpkt daw parts PROJECT 33-40   what each track plays there, measured from its sound (zpkt-words/src/parts.rs, in Rust only)
     zpkt daw hear PROJECT "..."    a question about the sound ("does the bass mask the kick in bars 33 to 64?"), answered by
                                    measuring it, on this machine and with no model (zpkt-words/src/hear.rs, in Rust only)
     zpkt daw chat PROJECT ["..."]  a message in your own words becomes edits, they are kept, and the changed bars play. A
@@ -243,6 +244,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )  # fmt: skip
     c.add_argument("--ask", metavar="JSON", help="the question as an earlier answer gave it, in place of words")
     c.add_argument("--lines", action="store_true", help="only say what was understood, and measure nothing")
+    c.add_argument("--json", action="store_true", dest="as_json", help="print the answer as JSON")
+    c = project_command(
+        "parts", "what each track plays, measured from its sound: a kick on every beat, hats between them"
+    )
+    c.add_argument("bars", nargs="?", help="only what sounds in these bars, such as 33-40")
     c.add_argument("--json", action="store_true", dest="as_json", help="print the answer as JSON")
     c = project_command("chat", "say what to change in your own words: it is changed, and plays (see chat.py)")
     c.add_argument("words", nargs="*", help="one message; none: a conversation, until ctrl-D")
@@ -1150,6 +1156,7 @@ def _run(args: argparse.Namespace, argv: Sequence[str], listening_round: Callabl
             "renders": lambda: _renders(args),
             "say": lambda: _say(args),
             "hear": lambda: in_rust.run(argv),
+            "parts": lambda: in_rust.run(argv),
             "chat": lambda: _chat(args),
             "clean": lambda: _clean(args),
             "fast": lambda: _fast(args),

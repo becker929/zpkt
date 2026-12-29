@@ -528,7 +528,7 @@ pub struct Rendered {
 /// Renders these tracks from a beat to a beat into a folder, each as it is heard after its own fader.
 pub type Renders<'a> = &'a mut dyn FnMut(&[String], (f64, f64), &Path) -> Result<Rendered, String>;
 
-type Sound = (Vec<Vec<f64>>, f64);
+pub(crate) type Sound = (Vec<Vec<f64>>, f64);
 /// None: it was not measured. Of a silent sound there is nothing to say.
 type Measured<T> = Option<Result<Option<T>, No>>;
 
@@ -585,7 +585,7 @@ fn neat(x: f64) -> f64 {
     (x / step).round() * step
 }
 
-fn and(names: &[String]) -> String {
+pub(crate) fn and(names: &[String]) -> String {
     match names {
         [] => "the mix".into(),
         [one] => one.clone(),
@@ -838,7 +838,7 @@ impl Reads {
     }
 }
 
-fn read_file(file: &Path) -> Result<Sound, No> {
+pub(crate) fn read_file(file: &Path) -> Result<Sound, No> {
     let (mut sides, info) = audio::read_f64(file, 0, usize::MAX)?;
     if sides.len() == 1 {
         sides.push(sides[0].clone()); // as it plays on two speakers

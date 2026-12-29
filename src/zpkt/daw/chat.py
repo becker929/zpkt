@@ -71,6 +71,7 @@ from zpkt.daw import (
     chat_kinds,
     chat_order,
     chat_play,
+    chat_sees,
     chat_solo,
     chat_words,  # fmt: skip
     offline,
@@ -92,6 +93,7 @@ FIRST = re.compile(r"first, beats (?P<begin>[\d.]+) to (?P<end>[\d.]+) of (?P<na
 ALONE = re.compile(r": (?P<file>[^:]+\.wav)$")  # and what `zpkt daw render --track` says
 ROUND = 8  # bars that a kind's versions play, where the edited tracks are heard for so long
 VERSION = re.compile(r"Main \[.*\]: (?P<file>.+\.wav)")  # what `zpkt daw render --variant` says
+LOOKED = r"(?:track|sounds|find|knobs|notes|measure|history)\b"  # how the head of a look's answer begins
 NAMES = "ABCDEFGH"  # of the versions, as many as a message may get
 USUAL = 3  # versions, where nothing says how many
 OLD = ("now", "before")  # the names of the song as it was, beside versions and beside a clear edit
@@ -149,6 +151,7 @@ class Turn:
     )  # the tracks that this answer counts: "the third" (zpkt.daw.chat_order)
     typed: str = ""  # the message as it was typed, where "the third" stands as a name in `message`
     plays: Row = field(default_factory=dict)  # {"from", "to"}: bars that the person asked to hear (zpkt.daw.chat_play)
+    looked: list[str] = field(default_factory=list)  # what the model looked up in the song (zpkt.daw.chat_sees)
     options: str = ""  # the small edit model's own edits (zpkt.daw.shadow)
     seconds: Row = field(default_factory=dict)  # since the message: "answer", "edits", "playing", "whole"
 
@@ -394,6 +397,9 @@ class Chat:
         self._one = threading.RLock()  # a message at a time
         self._listens: tuple[int, int] | None = None  # the bars that the person hears, where that is known
         self._alone_now = ""  # the track that the person hears alone
+        self._here_told: Any = None  # what the page said of it
+        self._plays: tuple[str, list[Row]] | None = None  # what each track plays, and the song that it was measured in
+        self._measures: threading.Thread | None = None
         small = self.rig.daw_chat_offline
         self._here = offline.Server(small, self.rig.edit_model_runner) if small else None
         self._ready: threading.Thread | None = None
@@ -426,12 +432,14 @@ class Chat:
         """What is asked: the rules, the song, and the messages of each question that this message becomes."""
         project = project or self._load()
         state = self._state(project)
-        song = chat_words.told(state)
+        tells, plays = self.rig.daw_chat_tells, self._what_plays()
+        song = chat_words.told(state) + chat_sees.song(project, state, plays, tells)
         *earlier, (_who, now) = chat_words.question(message, self.book.conversation(), state)
         parts = chat_words.parts_of(message)
+        now += chat_sees.now(self._hears(state), state, plays, tells)
         now += (needs or self._needed(message, state)).forms(message, project, state)
         asked = [now] if len(parts) == 1 else [f"{now}\n\nYOUR PART: {part}" for part in parts]
-        return chat_words.RULES, song, [[*earlier, ("user", text)] for text in asked]
+        return chat_words.RULES + chat_sees.rules(tells), song, [[*earlier, ("user", text)] for text in asked]
 
     def _state(self, project: Project) -> Row:
         """The song as the model and the checks take it, with the bars of its parts as far as the person told them."""
@@ -485,7 +493,7 @@ class Chat:
         began = time.perf_counter()
         with self._one:
             self._listens = chat_words.listened(here, -int(-self._load().end_beat() // BAR)) if here else None
-            self._alone_now = self._solo_of(here)
+            self._alone_now, self._here_told = self._solo_of(here), here
             return self._say(message, tell, versions, began)
 
     def _say(self, message: str, tell: Tell, versions: int | None, began: float) -> Turn:
@@ -695,21 +703,25 @@ class Chat:
         texts = self._ask(turn, door, minds, rules, song, each)
         turn.seconds["answer"] = round(time.perf_counter() - began, 3)
         wrote, said, wrong, seen = self._read(texts, project, needs)
-        if seen:  # the model asked something of the song, and gets the answer to go on with
-            its_own = "\n".join(texts)[:8000]
-            asked = [
-                *self._whole(each),
-                ("assistant", its_own),
-                ("user", f"THE SONG SAYS:\n{seen}\nNow answer the message."),
+        asked, rounds = self._whole(each), 0
+        while (
+            seen and rounds < chat_sees.MOST_LOOKS
+        ):  # the model asked something of the song, and gets the answer to go on with
+            rounds += 1
+            last = " Look up nothing more." if rounds == chat_sees.MOST_LOOKS else ""
+            asked += [
+                ("assistant", "\n".join(texts)[:8000]),
+                ("user", f"THE SONG SAYS:\n{seen}\nNow answer the message.{last}"),
             ]
+            turn.looked += [line.rstrip(":") for line in seen.splitlines() if re.match(rf"{LOOKED}.*:$", line)]
             texts = self._ask(turn, door, minds, rules, song, [asked])
-            wrote, said, wrong, _again = self._read(texts, project, needs)
+            wrote, said, wrong, seen = self._read(texts, project, needs)
         if (
             any(not row["never"] for row in wrong) and minds[0] is openrouter.QUICK
         ):  # the stronger one puts it right, once
             its_own = "\n".join(texts) or "(no words)"
             why = "\n".join(f"{row['edit']}: {row['why']}" for row in wrong if not row["never"])
-            again = [*self._whole(each), ("assistant", its_own[:8000]),
+            again = [*asked, ("assistant", its_own[:8000]),
                      ("user", f"These edits could not be made:\n{why}\nThe others are made. Send only what is still missing.")]  # fmt: skip
             with contextlib.suppress(openrouter.Failed):
                 more = self._ask(turn, door, (openrouter.CAREFUL,), rules, song, [again])
@@ -860,6 +872,10 @@ class Chat:
             wrong += [{"edit": piece, "why": "this could not be read", "never": False} for piece in broken]
             for raw in found:
                 kind = needs.takes(raw)
+                if raw.get("do") == "look" and "looks" in self.rig.daw_chat_tells:
+                    turns = self.book.conversation()
+                    seen.append(chat_sees.look(raw, now, song, self._what_plays(), turns, self.run))
+                    continue
                 try:
                     if kind and raw["do"] in kind.looks:
                         found_out = kind.look(raw, now, self._sound_of_now)
@@ -1240,6 +1256,52 @@ class Chat:
         if self._ready is not None:
             self._ready.join()
         self._ready = None
+
+    def _what_plays(self) -> list[Row]:
+        """What each track plays, measured from its sound (`zpkt daw parts`), as far as it was measured. A message waits for it
+        once, and after an edit only shortly: a level changes nothing of it."""
+        if not {"here", "sounds", "looks"} & self.rig.daw_chat_tells:
+            return []
+        mark = _mark((self.dir / PROJECT).read_bytes())
+        if (self._plays is None or self._plays[0] != mark) and not (self._measures and self._measures.is_alive()):
+            self._measures = threading.Thread(target=self._measure_plays, name="daw-chat-parts", daemon=True)
+            self._measures.start()
+        if self._measures is not None and (self._plays is None or self._plays[0] != mark):
+            self._measures.join(0.5 if self._plays else 8.0)
+        return self._plays[1] if self._plays else []
+
+    def _measure_plays(self) -> None:
+        self._get_old()
+        mark, lines = _mark((self.dir / PROJECT).read_bytes()), list[str]()
+        code = self.run(["parts", str(self.dir), "--json"], lines.append)
+        found = next((json.loads(line)["parts"] for line in reversed(lines) if line.startswith('{"parts"')), None)
+        self._plays = mark, [] if code or found is None else found
+
+    def _hears(self, state: Row) -> chat_sees.Hears | None:
+        """What plays for the person, as the page told it."""
+        if self._listens is None or "here" not in self.rig.daw_chat_tells:
+            return None
+        its, key = self._here_told if isinstance(self._here_told, dict) else {}, ""
+        turn = next((t for t in self.book.turns() if t["id"] == its.get("id")), None)
+        out, key = chat_sees.Hears(self._listens), str(its.get("key") or "")
+        if self._alone_now:
+            out.version = f"the song, but only {self._alone_now}, alone"
+        elif turn and key and key != (turn["kept"] or (OLD[0] if turn["versions"] else key)):
+            out.version = (
+                f'the song without your edit "{turn["message"]}", to compare'
+                if key in OLD
+                else f"your version {key}, which is not in the song"
+                if turn["versions"]
+                else f'your edit "{turn["message"]}", which was taken back'
+            )
+        last = next((t for t in reversed(self.book.conversation()) if stands(t)), None)
+        file = self.book.songs / f"{last['id']:06d}.json" if last else None
+        if last and file and file.is_file():
+            old = chat_ears.at(chat_words.state(Project(self.dir, json.loads(file.read_text()))), *out.bars)
+            new = chat_ears.at(state, *out.bars)
+            out.last = chat_words.in_words(last["edits"], state, state, short=True)
+            out.came, out.went = [n for n in new if n not in old], [n for n in old if n not in new]
+        return out
 
     def _known(self) -> str:
         """The file of the whole song as it is now, if it was rendered here already."""

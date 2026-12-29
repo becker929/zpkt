@@ -22,7 +22,7 @@ def nobody(_body: object) -> str:
     raise AssertionError("a model was asked")
 
 
-SOLOS = """Give me every instrument soloed on its own option
+SOLOS = """Solo each track on a key of its own
 solo the kick
 Solo each track please
 instead of solo, use mute and unmute
@@ -69,7 +69,7 @@ def test_no_everyday_message_is_taken_for_one() -> None:
 def test_each_track_has_a_key_and_the_song_stays_as_it_is(ask: Ask, song: Project) -> None:
     one, _server = ask(nobody)
     was = (song.dir / "project.json").read_bytes()
-    turn = one.say("Give me every instrument soloed on its own option", here={"bars": [9, 16], "at": 10})
+    turn = one.say("Solo each track on a key of its own", here={"bars": [9, 16], "at": 10})
     assert (song.dir / "project.json").read_bytes() == was and not turn.lines and not turn.versions
     assert turn.bars == [9, 16] and [row["name"] for row in turn.solos] == ["Kick", "Hats", "Clap", "Pad"]
     assert turn.changed == ["4 tracks, each alone, in bars 9 to 16. The song stays as it is"]
