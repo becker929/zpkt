@@ -79,6 +79,9 @@ impl Plugin {
     /// Load a project's device with its state. It is not ready to run (`settle`). `loaded`: it is there already.
     pub fn load(device: &Value, blobs: &Path, rate: u32, loaded: Option<Loaded>) -> Result<Plugin> {
         let name = text(device, "name");
+        if !matches!(get(device, "state"), Value::Null | Value::String(_)) {
+            return no(format!("{}: the name of its saved state is no text", text(device, "name")));
+        }
         let state = match text(device, "state") {
             "" => Vec::new(),
             file => std::fs::read(blobs.join(file))
