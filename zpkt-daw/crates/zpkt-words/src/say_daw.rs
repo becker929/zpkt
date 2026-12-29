@@ -201,13 +201,15 @@ pub fn meant<'a>(said: &'a Said, ops: &[Row]) -> Result<(Vec<Step>, Asked<'a>), 
                 agreed(n, op, step("volume"))?
             }
             "pan" => Step { to: Some(pan(&mut asked, op, track)?), ..step("pan") },
-            "send_off" => {
-                Step { to: Some(0.0), db: false, back: text_in(op, "return")?.into(), ..step("send") }
-            }
+            "send_off" => Step { to: Some(0.0), db: false, back: text_in(op, "return")?.into(), ..step("send") },
             "send" => {
                 let n = asked.take("send", by_or_to(op)?, track, false)?;
                 let step = Step { back: text_in(op, "return")?.into(), ..step("send") };
-                if n.unit == "db" { agreed(n, op, step)? } else { Step { to: Some(scaled("send", n)), db: false, ..step } }
+                if n.unit == "db" {
+                    agreed(n, op, step)?
+                } else {
+                    Step { to: Some(scaled("send", n)), db: false, ..step }
+                }
             }
             "eq" if place.is_some() => {
                 return cannot_yet("a new EQ is there for the whole song. zpkt daw cannot add one for some bars yet");
@@ -242,7 +244,11 @@ pub fn steps_of(said: &Said, ops: &[Row], tempo: f64) -> Result<Vec<Step>, No> {
     let first = |does: &str| ops.iter().find(|op| op["do"] == does);
     if let Some(ask) = first("ask") {
         let amount = ask.get("for").is_some_and(|what| what == "amount");
-        return unclear(if amount { "by how much? Say a number, as in: by 3 dB" } else { "say one change and its amount" });
+        return unclear(if amount {
+            "by how much? Say a number, as in: by 3 dB"
+        } else {
+            "say one change and its amount"
+        });
     }
     if first("cannot").is_some() {
         return cannot_yet("zpkt daw has no edit for this yet");

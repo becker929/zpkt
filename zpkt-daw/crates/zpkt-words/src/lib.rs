@@ -11,12 +11,13 @@
 
 pub mod adapters;
 pub mod by_agent;
+pub mod message;
 pub mod no;
 pub mod orders;
 pub mod project;
 pub mod py;
-pub mod rx;
 pub mod rig;
+pub mod rx;
 pub mod say;
 pub mod say_daw;
 pub mod say_several;

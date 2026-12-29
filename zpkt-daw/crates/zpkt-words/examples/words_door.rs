@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use serde_json::{Value, json};
 use zpkt_words::project::{self, Edits};
-use zpkt_words::{No, Project, Row, adapters, by_agent, orders, say, say_daw, words};
+use zpkt_words::{No, Project, Row, adapters, by_agent, message, orders, say, say_daw, say_several, words};
 
 /// One at a time: a question back, and its answer.
 struct Asker(Mutex<()>);
@@ -81,8 +81,18 @@ fn said(said: &words::Said) -> Value {
 fn step(step: &say::Step) -> Value {
     let size = |x: Option<f64>| x.map(|x| if x.is_finite() { json!(x) } else { json!("-inf") });
     json!([
-        step.does, step.track, size(step.to), size(step.by), step.bars, step.send, step.db, size(step.begin), step.what,
-        step.band, step.back, step.goal
+        step.does,
+        step.track,
+        size(step.to),
+        size(step.by),
+        step.bars,
+        step.send,
+        step.db,
+        size(step.begin),
+        step.what,
+        step.band,
+        step.back,
+        step.goal
     ])
 }
 
@@ -94,6 +104,25 @@ fn why(no: &No) -> Value {
         No::Form(_) => return json!({"no": "form"}),
     };
     json!({"no": kind, "why": no.to_string()})
+}
+
+fn several_of(row: &Value) -> say_several::Song {
+    let held = |name: &str| row[name].as_object().cloned().unwrap_or_default().into_iter();
+    let knobs = |devices: Value| {
+        let devices = devices.as_object().cloned().unwrap_or_default();
+        devices.into_iter().map(|(device, knobs)| (device, texts(&knobs))).collect()
+    };
+    say_several::Song {
+        tracks: texts(&row["tracks"]),
+        returns: texts(&row["returns"]),
+        bars: row["bars"].as_i64().unwrap_or(1),
+        sections: held("sections").filter_map(|(name, bars)| Some((name, orders::pair_of(&bars)?))).collect(),
+        devices: held("devices").map(|(track, devices)| (track, knobs(devices))).collect(),
+    }
+}
+
+fn knobs(row: &Value) -> say_several::Knobs {
+    serde_json::from_value(row.clone()).unwrap_or_default()
 }
 
 fn answer(asked: &Value) -> Result<Value, No> {
@@ -156,11 +185,37 @@ fn answer(asked: &Value) -> Result<Value, No> {
         "asked" => {
             let project = project();
             let read = words::read(&project, text)?;
-            json!([say_daw::prompt(&read), say_daw::schema(&read), say::schema(&read), say::prompt(&project, &read, "FIRST")?])
+            json!([
+                say_daw::prompt(&read),
+                say_daw::schema(&read),
+                say::schema(&read),
+                say::prompt(&project, &read, "FIRST")?
+            ])
         }
         "understood" => json!(say::understood(&project(), text, &model, asked["first"].as_str().unwrap_or(""))?),
+        "plainly" => json!(message::plainly(text)),
+        "near" => json!(message::near(text, asked["other"].as_str().unwrap_or(""))),
+        "several" => {
+            let song = several_of(&asked["song"]);
+            let answer = asked["answer"].as_str().unwrap_or("");
+            let read = match asked.get("project") {
+                Some(_) => say_several::reading(&project(), &song, text, answer, &knobs(&asked["knobs"]))?,
+                None => say_several::checked(&song, text, answer)?,
+            };
+            let made: Vec<Value> = read
+                .made
+                .iter()
+                .map(|one| json!([one.edit, one.lines, one.why, say_several::as_said(&one.edit)]))
+                .collect();
+            json!([made, read.open])
+        }
+        "several_asked" => {
+            let seen = say_several::shown(&several_of(&asked["song"]), text);
+            json!([say_several::messages(&seen, text), say_several::schema(&seen)])
+        }
         "adapters" => json!([
-            adapters::mute_or_cut_beside(text, "mute"), adapters::mute_or_cut_beside(text, "cut"),
+            adapters::mute_or_cut_beside(text, "mute"),
+            adapters::mute_or_cut_beside(text, "cut"),
             adapters::masters_name(text, &texts(&asked["names"])),
         ]),
         other => return Err(No::Form(other.to_owned())),

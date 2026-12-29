@@ -233,9 +233,36 @@ pub const PANS: [&str; 8] = ["pan", "panned", "panning", "left", "right", "cente
 const SENDS: [&str; 4] = ["send", "sends", RETURNS[0], RETURNS[1]];
 /// A number of dB beside one of these is no fader's.
 const OTHERS: [&str; 30] = [
-    "threshold", "ratio", "drive", "ceiling", "limiter", "limit", "compress", "compressor", "saturate", "saturation",
-    "saturator", "distortion", "delay", "reverb", "width", "wide", "wider", "shelf", "bell", "pass", "peak", "eq", "hz",
-    "khz", "k", "attack", "release", "feedback", "tune", "pad",
+    "threshold",
+    "ratio",
+    "drive",
+    "ceiling",
+    "limiter",
+    "limit",
+    "compress",
+    "compressor",
+    "saturate",
+    "saturation",
+    "saturator",
+    "distortion",
+    "delay",
+    "reverb",
+    "width",
+    "wide",
+    "wider",
+    "shelf",
+    "bell",
+    "pass",
+    "peak",
+    "eq",
+    "hz",
+    "khz",
+    "k",
+    "attack",
+    "release",
+    "feedback",
+    "tune",
+    "pad",
 ];
 
 fn units(what: &str) -> &'static [&'static str] {
@@ -412,8 +439,7 @@ fn eq(asked: &mut Asked, op: &Value, track: &str) -> Result<String, No> {
     Ok(format!("{kind}={hz},{}", py::g(f64::from(n.way) * n.value)))
 }
 
-const STEREO: [&str; 10] =
-    ["side", "sides", "stereo", "wide", "wider", "width", "narrow", "narrower", "mono", "hard"];
+const STEREO: [&str; 10] = ["side", "sides", "stereo", "wide", "wider", "width", "narrow", "narrower", "mono", "hard"];
 
 /// Whether the model only repeats a pan that it was shown: the sentence asks for none, the answer changes something else,
 /// and the track is panned there as it is. A pan that would move the track is still asked about.
@@ -475,7 +501,9 @@ pub fn steps(project: &Project, said: &Said, answer: &str) -> Result<Vec<Step>, 
             }
             "add_effect" => {
                 if place.is_some() {
-                    return cannot_yet("a new EQ is there for the whole song. zpkt daw cannot add one for some bars yet");
+                    return cannot_yet(
+                        "a new EQ is there for the whole song. zpkt daw cannot add one for some bars yet",
+                    );
                 }
                 out.push(Step { band: eq(&mut asked, op, track)?, ..Step::new("eq", track) });
             }
@@ -863,7 +891,9 @@ pub fn heard_as(project: &Project, lines: &[String]) -> Result<Vec<Value>, No> {
     let mut tracks = project.apply(lines)?.tracks().to_vec();
     for track in &mut tracks {
         for name in ["moves", "send_moves"] {
-            for points in track.get_mut(name).and_then(Value::as_object_mut).into_iter().flat_map(|row| row.values_mut()) {
+            for points in
+                track.get_mut(name).and_then(Value::as_object_mut).into_iter().flat_map(|row| row.values_mut())
+            {
                 if let Value::Array(all) = points {
                     *all = plainly(all);
                 }

@@ -108,8 +108,9 @@ pub fn is_plain(word: &str) -> bool {
 
 /// Orders, not names.
 fn doing() -> &'static Rx {
-    static READY: LazyLock<Rx> =
-        LazyLock::new(|| Rx::right_at(r"(?i)\b(?:ride|chop|pluck|sweep|stab|lead|loop)\s+(?:it|the|a|an|that|this|my)\b"));
+    static READY: LazyLock<Rx> = LazyLock::new(|| {
+        Rx::right_at(r"(?i)\b(?:ride|chop|pluck|sweep|stab|lead|loop)\s+(?:it|the|a|an|that|this|my)\b")
+    });
     &READY
 }
 
@@ -120,9 +121,7 @@ pub fn whole_song() -> &'static Rx {
 }
 
 fn not_sound() -> &'static Rx {
-    rx!(
-        r"(?i)\b(?:tempo|bpm|beats per minute|key|long|longer|shorter|length|minutes|minor|major|title|export)\b"
-    )
+    rx!(r"(?i)\b(?:tempo|bpm|beats per minute|key|long|longer|shorter|length|minutes|minor|major|title|export)\b")
 }
 
 pub fn root(word: &str) -> String {
@@ -184,8 +183,11 @@ fn longest(text: &str, spots: &[(usize, usize, String)], pieces: &[(&String, Vec
     for long in (1..=spots.len()).rev() {
         let run: Vec<&str> = spots[..long].iter().map(|spot| spot.2.as_str()).collect();
         let joined = run.concat();
-        let mut full: Vec<&String> =
-            pieces.iter().filter(|(_, held)| !held.is_empty() && held.concat() == joined).map(|(name, _)| *name).collect();
+        let mut full: Vec<&String> = pieces
+            .iter()
+            .filter(|(_, held)| !held.is_empty() && held.concat() == joined)
+            .map(|(name, _)| *name)
+            .collect();
         if long == 1 && is_plain(run[0]) {
             full.clear();
         }
@@ -198,7 +200,8 @@ fn longest(text: &str, spots: &[(usize, usize, String)], pieces: &[(&String, Vec
         let tells = |piece: &str| !is_plain(piece) && !digits(piece) && piece.chars().count() > 1;
         if tells(run[0]) && (tells(run[long - 1]) || digits(run[long - 1])) {
             let holds = |held: &Vec<String>| held.windows(long).any(|some| some.iter().eq(run.iter()));
-            let part: Vec<String> = pieces.iter().filter(|(_, held)| holds(held)).map(|(name, _)| (*name).clone()).collect();
+            let part: Vec<String> =
+                pieces.iter().filter(|(_, held)| holds(held)).map(|(name, _)| (*name).clone()).collect();
             if !part.is_empty() {
                 return (long, part);
             }
@@ -410,7 +413,11 @@ impl Places {
             return unclear(format!("bar {} is after the song's end: it has {} bars", py::g(first as f64), self.bars));
         }
         if !(1 <= first && first <= last) {
-            return unclear(format!("bars {} to {} are no stretch of the song", py::g(first as f64), py::g(last as f64)));
+            return unclear(format!(
+                "bars {} to {} are no stretch of the song",
+                py::g(first as f64),
+                py::g(last as f64)
+            ));
         }
         let place = (first, last.min(self.bars));
         self.found.push(place);
@@ -440,15 +447,16 @@ fn places(text: &str, bars: i64) -> Result<(String, Vec<Bars>, Option<i64>), No>
             at.put(whole(m, 2) - whole(m, 1), whole(m, 2) - 1, false)
         }),
         (rx!(r"(?i)\b(?:the\s+)?first\s+(\d+)\s+bars\b"), |at, m| at.put(1, whole(m, 1), false)),
-        (rx!(r"(?i)\b(?:the\s+)?last\s+(\d+)\s+bars\b"), |at, m| at.put((at.bars - whole(m, 1) + 1).max(1), at.bars, false)),
+        (rx!(r"(?i)\b(?:the\s+)?last\s+(\d+)\s+bars\b"), |at, m| {
+            at.put((at.bars - whole(m, 1) + 1).max(1), at.bars, false)
+        }),
         (rx!(r"(?i)\b(?:the\s+)?(first|last)\s+bar\b"), |at, m| {
             if is_first(m) { at.put(1, 1, false) } else { at.put(at.bars, at.bars, false) }
         }),
         (rx!(format!(r"(?i)\bbars?\s+(\d+){TO}(?:bar\s+)?(\d+)\b")), |at, m| at.put(whole(m, 1), whole(m, 2), false)),
-        (
-            rx!(r"(?i)\bfrom bar\s+(\d+)\s+(?:and\s+)?(?:on|onwards?|(?:to|until|till) the (?:very )?end)\b"),
-            |at, m| Ok(format!("in {}", at.put(whole(m, 1), at.bars, true)?)),
-        ),
+        (rx!(r"(?i)\bfrom bar\s+(\d+)\s+(?:and\s+)?(?:on|onwards?|(?:to|until|till) the (?:very )?end)\b"), |at, m| {
+            Ok(format!("in {}", at.put(whole(m, 1), at.bars, true)?))
+        }),
         // "Remove the hats from bar 12": that bar, or all of the rest? Taken for the rest it could cut half a song.
         (rx!(r"(?i)\bfrom bar\s+(\d+)\b"), |_, m| {
             unclear(format!(
@@ -475,13 +483,11 @@ fn places(text: &str, bars: i64) -> Result<(String, Vec<Bars>, Option<i64>), No>
         at.goal.push(whole(m, 1));
         hidden(format!("to bar {}", m.at(1)))
     });
-    text = rx!(r"(?i)\bbar\s+(\d+)\b").try_sub(&text, |m| Ok::<_, No>(hidden(at.put(whole(m, 1), whole(m, 1), true)?)))?;
+    text = rx!(r"(?i)\bbar\s+(\d+)\b")
+        .try_sub(&text, |m| Ok::<_, No>(hidden(at.put(whole(m, 1), whole(m, 1), true)?)))?;
     text = text.replace(&format!("{DONE}in "), "in ").replace(&format!("{DONE}{DONE}"), "bar").replace(DONE, "bar");
-    let alone: Vec<(Bars, i64)> = at
-        .found
-        .iter()
-        .filter_map(|place| at.lone.iter().find(|(one, _)| one == place).copied())
-        .collect();
+    let alone: Vec<(Bars, i64)> =
+        at.found.iter().filter_map(|place| at.lone.iter().find(|(one, _)| one == place).copied()).collect();
     if at.found.len() == 2 && at.goal.is_empty() && alone.len() == 1 {
         // "the same hats again at bar 33 as in bars 17 to 24"
         let (place, bar) = alone[0];
@@ -508,11 +514,11 @@ pub fn read(project: &Project, asked: &str) -> Result<Said, No> {
         return unclear("say what to change, for example: lower the hats by 3 dB");
     }
     let bars = bars_of(project);
-    let text = spelled().sub(&text, |m| {
-        py::g(counted(&m.at(1).to_lowercase()) + if m.get(2).is_some() { 0.5 } else { 0.0 })
-    });
+    let text =
+        spelled().sub(&text, |m| py::g(counted(&m.at(1).to_lowercase()) + if m.get(2).is_some() { 0.5 } else { 0.0 }));
     let text = rx!(r"(?i)\bminus\s+(?=\d)").sub(&text, |_| "-".into());
-    let text = rx!(format!(r"(?i)(\d+)(\s+(?:{UNIT}))\s+and a half\b")).sub(&text, |m| format!("{}.5{}", m.at(1), m.at(2)));
+    let text =
+        rx!(format!(r"(?i)(\d+)(\s+(?:{UNIT}))\s+and a half\b")).sub(&text, |m| format!("{}.5{}", m.at(1), m.at(2)));
     let text = rx!(r"(?i)\bbeats (?:per|a) minute\b").sub(&text, |_| "BPM".into());
     let (text, places, goal) = places(&text, bars)?;
 
@@ -546,9 +552,7 @@ pub fn read(project: &Project, asked: &str) -> Result<Said, No> {
     }
 
     let mut alike: Vec<(String, Vec<String>)> = Vec::new();
-    let list = rx!(format!(
-        r"(?i)({A})((?:\s*,\s*(?:the\s+)?{A})*\s*,?\s*(?:and|&|\+)\s+(?:the\s+)?{A})"
-    ));
+    let list = rx!(format!(r"(?i)({A})((?:\s*,\s*(?:the\s+)?{A})*\s*,?\s*(?:and|&|\+)\s+(?:the\s+)?{A})"));
     let rest = list.sub(&rest, |m| {
         let names: Vec<String> = m.all().chars().filter_map(marked).filter_map(|n| held.get(n).cloned()).collect();
         if names.iter().any(|name| sends.contains(name.as_str())) {
@@ -585,5 +589,9 @@ pub fn read(project: &Project, asked: &str) -> Result<Said, No> {
 
 /// Two places, where only one can be read at a time.
 pub fn one_place(said: &Said) -> Result<Option<Bars>, No> {
-    if said.places.len() > 1 { no::unclear("it names two places. Say one edit at a time") } else { Ok(said.places.first().copied()) }
+    if said.places.len() > 1 {
+        no::unclear("it names two places. Say one edit at a time")
+    } else {
+        Ok(said.places.first().copied())
+    }
 }

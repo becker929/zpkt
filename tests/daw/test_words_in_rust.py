@@ -19,7 +19,7 @@ import pytest
 from scripts.score_plain_edits import ASKS, made_up
 
 from tests.daw.words_door import DOOR, Rust, sentences
-from zpkt.daw import adapters, by_agent, orders, plans_tryout, say, say_daw, words
+from zpkt.daw import adapters, by_agent, orders, plans_tryout, say, say_daw, say_several, words
 from zpkt.daw.model import Project, ProjectError
 
 pytestmark = pytest.mark.skipif(not DOOR, reason="ZPKT_WORDS_DOOR names no program")
@@ -322,3 +322,97 @@ def test_what_a_page_sends_is_checked_the_same(rust: Rust, songs: list[Project])
             if "no" not in want:
                 out.append((edit, [orders.plain(want), orders.sentence(want), by_agent.who(want)], rust.ask("plain", edit=want)))
     differ(out)
+
+
+SECTIONS = {"Intro": (1, 16), "Build": (17, 32), "Drop": (33, 48), "Breakdown": (49, 56), "Drop 2": (57, 72), "Outro": (73, 80)}
+DEVICES = {"Hats": {"ValhallaSupermassive": ["Mix", "Feedback", "DelayWarp"], "EQ": []}, "Clap": {"ValhallaSupermassive": ["Mix"]},
+           "Bass": {"Decapitator": ["Drive", "Low Cut Frequency"]}}  # fmt: skip
+KNOBS = {"ValhallaSupermassive (vst2)": {"Mix": 0, "Feedback": 3, "DelayWarp": 99}, "Decapitator (vst2)": {"Drive": 1}}
+SAYS = ["in the drop", "in the second drop", "in bars 9 to 16", "in the last 4 bars of the drop", "", "", "in both drops", "from bar 33 on",
+        "everywhere", "in the first half of the breakdown", "one bar before the build", "in the last bar", "in drop 2"]  # fmt: skip
+DOES = ["hats down 3 dB", "kick up two and a half dB", "pull the bass", "pan the ride thirty left", "ride 20% right", "mute everything but the kick",
+        "lose the clap", "high-pass the pad at two hundred and fifty", "cut 3 dB at 300 Hz on the vox", "less reverb on the clap, 4 dB",
+        "master up 1", "fade the pad out", "fade the hats in from -20 dB", "hats supermassive mix to 30%", "decapitator drive to 40",
+        "tempo to 130", "bring the ride back", "3 dB, no, make that 2 off the hats", "leave the kick alone", "all the drums down 2 dB",
+        "copy the clap to bar 57", "solo the bass", "the othr hats up 1", "add a riser", "make the kik louder", "remove the pad"]  # fmt: skip
+
+
+def several_songs(songs: list[Project]) -> list[tuple[Project, say_several.Song]]:
+    out = []
+    for song in songs:
+        there = {t["name"] for t in song.data["tracks"]}
+        devices = {track: held for track, held in DEVICES.items() if track in there}
+        for track in song.data["tracks"]:
+            for device in devices.get(track["name"], {}):
+                track["devices"].append({"name": device, "kind": "vst2", "index": 5, "tag": "PluginDevice", "on": True, "xml": "",
+                                         "automated": False})  # fmt: skip
+        bars = say_several.song_of(song).bars
+        sections = {name: place for name, place in SECTIONS.items() if place[1] <= bars}
+        out += [(song, say_several.song_of(song, sections, devices)), (song, say_several.song_of(song))]
+    return out
+
+
+def of_several(song: say_several.Song, project: Project, message: str, pick: random.Random) -> str:
+    """An answer for a message: the edits that `orders` reads in it, some of them bent, and one that is made up."""
+    edits = [dict(edit) for row in orders.taken(project, message) for edit in row["edits"]][:6]
+    names = [*song.tracks, *song.returns, "Master", "Nobody"]
+    for edit in edits:
+        edit.pop("unit", None)
+        if pick.random() < 0.3:
+            edit["bars"] = pick.choice([[33, 48], [45, 48], [57, 72], [9, 16], [1, song.bars], [16, 16], [49, 52], [9, 8], [1.5, 2]])
+        if pick.random() < 0.15 and "track" in edit:
+            edit["track"] = pick.choice(names)
+        if pick.random() < 0.1:
+            edits = bent(edits, pick)
+    made_up_ones: list[Any] = [
+        {"do": pick.choice(["mute", "cut", "unmute", "fade_out"]), "track": pick.choice(names), "bars": [33, 48]},
+        {"do": pick.choice(["mute", "cut", "unmute"]), "track": pick.choice(names)},
+        {"do": "level", "track": pick.choice(names), pick.choice(["by", "to"]): pick.choice([-3, 3, 2, 1, -1, 2.5, -2])},
+        {"do": "pan", "track": pick.choice(names), "side": pick.choice(["left", "right", "center"]), "far": pick.choice([30, 20, 0.3])},
+        {"do": "pan", "track": "Ride", "side": "left"}, {"do": "tempo", "to": 130}, {"do": "fade_in", "track": "Hats", "bars": [33, 48], "to": -20},
+        {"do": "knob", "track": "Hats", "device": "ValhallaSupermassive", "knob": pick.choice(["Mix", "Feedback"]), "to": 30},
+        {"do": "knob", "track": "Bass", "device": "Decapitator", "knob": "Drive", pick.choice(["to", "by"]): 40},
+        {"do": "ask", "for": pick.choice(["amount", "meaning"]), "part": message[:12]}, {"do": "cannot", "part": "add a riser"},
+        {"do": "eq", "track": "Pad", "band": "hp", "hz": 250}, {"do": "eq", "track": "Vox chop", "band": "bell", "hz": 300, "db": -3},
+        {"do": "copy", "track": "Clap", "bars": [33, 48], "goal": 57}, {"do": "level", "track": "Hats"}, {"do": "dance"}, 3,
+        {"do": "level", "track": "Hats", "by": "3"}, {"do": "level", "track": "Hats", "by": -3, "why": "x"},
+    ]  # fmt: skip
+    edits += pick.sample(made_up_ones, pick.randint(0, 3))
+    return json.dumps({"edits": edits}) if pick.random() < 0.98 else "no JSON"
+
+
+def several(rust: Rust, project: Project, song: say_several.Song, message: str, answer: str) -> tuple[Any, Any]:
+    """What becomes of an answer, with and without a project, here and there."""
+
+    def shown(read: say_several.Reading) -> Any:
+        return plainly([[[one.edit, one.lines, one.why, say_several.as_said(one.edit)] for one in read.made], read.open])
+
+    as_row = {"song": plainly(dataclasses.asdict(song)), "text": message, "answer": answer}
+    want = [
+        held(lambda: shown(say_several.checked(song, message, answer))),
+        held(lambda: shown(say_several.reading(project, song, message, answer, KNOBS))),
+    ]
+    return want, [rust.ask("several", **as_row), rust.ask("several", **as_row, project=sent(project), knobs=KNOBS)]
+
+
+def messages_of(pick: random.Random, n: int) -> list[str]:
+    out = [text for text in SENTENCES if len(text) < 300]
+    for _ in range(n):
+        parts = [f"{pick.choice(DOES)} {pick.choice(SAYS)}".strip() for _ in range(pick.randint(1, 3))]
+        out.append((pick.choice(SAYS) + ": " if pick.random() < 0.2 else "") + pick.choice([", ", " and ", ". ", "; "]).join(parts))
+    return out
+
+
+def test_a_message_with_several_edits_is_held_to_its_words_the_same(rust: Rust, songs: list[Project]) -> None:
+    pick, out, held_songs = random.Random(7), [], several_songs(songs)
+    for n, message in enumerate(messages_of(pick, 700)):
+        project, song = held_songs[n % len(held_songs)]
+        want, got = several(rust, project, song, message, answer := of_several(song, project, message, pick))
+        out.append(((message, answer), want, got))
+        seen = say_several.shown(song, message)
+        asked = plainly([[[m["role"], m["content"]] for m in say_several.messages(seen, message)], say_several.schema(seen)])
+        out.append((message, asked, rust.ask("several_asked", song=plainly(dataclasses.asdict(song)), text=message)))
+        out.append((message, say_several.plainly(message), rust.ask("plainly", text=message)))
+    differ(out)
+
+

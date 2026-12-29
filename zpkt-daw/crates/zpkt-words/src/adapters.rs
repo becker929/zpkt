@@ -15,8 +15,8 @@ use crate::words::Said;
 const MUTING: [&str; 7] = ["mute", "mutes", "muted", "muting", "silence", "silenced", "silent"];
 const CLIPS: [&str; 9] = ["clip", "clips", "note", "notes", "delete", "deleted", "deleting", "erase", "erased"];
 const CUTTING: [&str; 17] = [
-    "cut", "remove", "removed", "removing", "clear", "cleared", "clearing", "wipe", "strip", "chop", "trim", "slice", "rip",
-    "empty", "emptied", "part", "parts",
+    "cut", "remove", "removed", "removing", "clear", "cleared", "clearing", "wipe", "strip", "chop", "trim", "slice",
+    "rip", "empty", "emptied", "part", "parts",
 ];
 
 /// A mute and a cut both make bars silent, but an echo on the track rings on into a cut. So the words decide where they
@@ -39,8 +39,7 @@ fn says(end: &Rx, text: &str, value: f64) -> bool {
 /// A fade from -20 dB is no fade to -20 dB, whatever the model says.
 pub fn right_end(text: &str, name: &str, value: f64) -> Result<(), No> {
     let text = rx!(r"\bbars? \d+ to \d+").sub(text, |_| String::new());
-    let from =
-        rx!(r"(?i)\b(?:from|start(?:s|ing)? (?:at|from))(?: about| around)? (?:minus )?[-+]?(\d+(?:\.\d+)?)");
+    let from = rx!(r"(?i)\b(?:from|start(?:s|ing)? (?:at|from))(?: about| around)? (?:minus )?[-+]?(\d+(?:\.\d+)?)");
     let to = rx!(r"(?i)\bto(?: about| around)? (?:minus )?[-+]?(\d+(?:\.\d+)?)");
     let (own, other) = if name == "from" { (from, to) } else { (to, from) };
     if says(other, &text, value) && !says(own, &text, value) {

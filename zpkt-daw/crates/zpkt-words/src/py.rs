@@ -11,7 +11,14 @@ pub fn g(x: f64) -> String {
         return if x.is_sign_negative() { "-0".into() } else { "0".into() };
     }
     if !x.is_finite() {
-        return if x.is_nan() { "nan" } else if x > 0.0 { "inf" } else { "-inf" }.into();
+        return if x.is_nan() {
+            "nan"
+        } else if x > 0.0 {
+            "inf"
+        } else {
+            "-inf"
+        }
+        .into();
     }
     let told = format!("{x:.5e}");
     let (digits, power) = told.split_once('e').expect("a number in this form has an e");
@@ -41,7 +48,14 @@ pub fn round(x: f64, places: usize) -> f64 {
 /// `repr` of a float: the fewest digits that give the number back.
 pub fn float(x: f64) -> String {
     if !x.is_finite() {
-        return if x.is_nan() { "nan" } else if x > 0.0 { "inf" } else { "-inf" }.into();
+        return if x.is_nan() {
+            "nan"
+        } else if x > 0.0 {
+            "inf"
+        } else {
+            "-inf"
+        }
+        .into();
     }
     let told = format!("{x:e}");
     let (digits, power) = told.split_once('e').expect("a number in this form has an e");
@@ -150,7 +164,9 @@ pub fn first(text: &str, n: usize) -> &str {
 
 pub fn capitalized(text: &str) -> String {
     let mut letters = text.chars();
-    letters.next().map_or_else(String::new, |c| c.to_uppercase().chain(letters.as_str().to_lowercase().chars()).collect())
+    letters
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(letters.as_str().to_lowercase().chars()).collect())
 }
 
 struct Plainly<'a>(&'a str, &'a str);
@@ -231,15 +247,31 @@ mod tests {
 
     #[test]
     fn numbers_are_written_as_python_writes_them() {
-        for (x, want) in [(3.0, "3"), (-2.5, "-2.5"), (0.1 + 0.2, "0.3"), (1234567.0, "1.23457e+06"), (0.00001, "1e-05"),
-            (-0.0, "-0"), (99999.95, "100000"), (999999.5, "1e+06"), (0.0001, "0.0001"), (12000.0, "12000")]
-        {
+        for (x, want) in [
+            (3.0, "3"),
+            (-2.5, "-2.5"),
+            (0.1 + 0.2, "0.3"),
+            (1234567.0, "1.23457e+06"),
+            (0.00001, "1e-05"),
+            (-0.0, "-0"),
+            (99999.95, "100000"),
+            (999999.5, "1e+06"),
+            (0.0001, "0.0001"),
+            (12000.0, "12000"),
+        ] {
             assert_eq!(g(x), want);
         }
         assert_eq!((signed_g(2.0), signed_g(-3.0)), ("+2".into(), "-3".into()));
-        for (x, want) in [(3.0, "3.0"), (0.1, "0.1"), (1e16, "1e+16"), (1.5e-7, "1.5e-07"), (123456789012345.0, "123456789012345.0"),
-            (-0.0, "-0.0"), (0.0001, "0.0001"), (0.00001, "1e-05")]
-        {
+        for (x, want) in [
+            (3.0, "3.0"),
+            (0.1, "0.1"),
+            (1e16, "1e+16"),
+            (1.5e-7, "1.5e-07"),
+            (123456789012345.0, "123456789012345.0"),
+            (-0.0, "-0.0"),
+            (0.0001, "0.0001"),
+            (0.00001, "1e-05"),
+        ] {
             assert_eq!(float(x), want);
         }
         assert_eq!((round(2.675, 2), round(-0.125, 2), round(1.005, 2)), (2.67, -0.12, 1.0));

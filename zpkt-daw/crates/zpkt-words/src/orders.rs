@@ -162,7 +162,11 @@ const MOST_TRIED: usize = 6000;
 fn alone(said: &Said, track: &str) -> Vec<Edit> {
     let unique = |all: Vec<f64>| {
         let mut out = Vec::<f64>::new();
-        all.into_iter().for_each(|v| if !out.contains(&v) { out.push(v) });
+        all.into_iter().for_each(|v| {
+            if !out.contains(&v) {
+                out.push(v)
+            }
+        });
         out
     };
     let of = |fits: &dyn Fn(&words::Number) -> bool| {
@@ -331,7 +335,9 @@ fn speaks(said: &Said, op: &Edit) -> i32 {
     let bands = rx!(
         r"(?i)\b(?:lows?|low end|bottom|highs?|top end|mids?|mud\w*|frequenc\w+|everything (?:below|above|under|over))\b"
     );
-    if (matches!(kind, "mute" | "cut") && bands.has(&said.text)) || (kind.starts_with("fade") && !said.returns.is_empty()) {
+    if (matches!(kind, "mute" | "cut") && bands.has(&said.text))
+        || (kind.starts_with("fade") && !said.returns.is_empty())
+    {
         return 0; // "take the lows out" takes no track out, and a send does not fade yet
     }
     let worth = if kind.starts_with("fade_") { 3 } else { 2 };
@@ -579,9 +585,7 @@ pub fn step_of(edit: &Edit) -> Result<Step, No> {
             ..step("fade")
         },
         "fade_out" => Step { to: Some(f64::NEG_INFINITY), ..step("fade") },
-        "fade_in" => {
-            Step { to, by: to.is_none().then_some(0.0), begin: Some(f64::NEG_INFINITY), ..step("fade") }
-        }
+        "fade_in" => Step { to, by: to.is_none().then_some(0.0), begin: Some(f64::NEG_INFINITY), ..step("fade") },
         "fade" => Step { to: Some(need("to")?), begin: number(edit, "from"), ..step("fade") },
         other => Step { goal: edit.get("goal").and_then(py::int), ..step(other) },
     })
@@ -731,7 +735,13 @@ fn stretch(
     let (begin, end, value) = match flat.as_slice() {
         [one, other, last] if one.2 == last.2 => *other,
         // One of the two is how it was.
-        [one, other] => if same_edit(made(one.2).as_ref(), was.as_ref()) { *other } else { *one },
+        [one, other] => {
+            if same_edit(made(one.2).as_ref(), was.as_ref()) {
+                *other
+            } else {
+                *one
+            }
+        }
         _ => return None,
     };
     let (place, edit) = (bars_from(begin, end)?, made(value)?);
@@ -834,7 +844,11 @@ pub fn plain(edit: &Edit) -> String {
                 "move" => "moved",
                 _ => "copied",
             };
-            let goal = if matches!(what, "move" | "copy") { format!(" to bar {}", py::said(edit, "goal")) } else { String::new() };
+            let goal = if matches!(what, "move" | "copy") {
+                format!(" to bar {}", py::said(edit, "goal"))
+            } else {
+                String::new()
+            };
             format!("{who} {done}{place}{goal}")
         }
     }
@@ -998,7 +1012,8 @@ pub struct Piece {
 }
 
 fn read(project: &Project, text: &str) -> Piece {
-    let piece = |said, rows, edits, why: String| Piece { text: text.into(), said, rows, edits, why, was: String::new() };
+    let piece =
+        |said, rows, edits, why: String| Piece { text: text.into(), said, rows, edits, why, was: String::new() };
     let said = match words::read(project, text) {
         Ok(said) => said,
         Err(why) => return piece(None, vec![], vec![], why.to_string()),
@@ -1025,18 +1040,30 @@ fn read(project: &Project, text: &str) -> Piece {
 /// What a piece without an edit asks for, by its words: the first rule that fits.
 fn wanted(text: &str) -> Option<&'static str> {
     let rules: [(&str, &Rx); 5] = [
-        ("a new part", rx!(
-            r"(?i)\b(?:add|write|create|compose|generate|make|build|try|want|need|give|have|put|insert)\b(?:\s+\w+){0,4}?\s+(?:an?|another|some|new|extra|different)\s+(?:[\w-]+\s+){0,3}(?:kicks?|hats?|claps?|snares?|rides?|cymbals?|crash|percs?|percussion|toms?|rumble|bass(?:line)?|sub|leads?|pads?|synths?|arps?|acid|vocals?|vox|risers?|stabs?|melod\w+|chords?|plucks?|sounds?|parts?|sections?|loops?|layers?|tracks?|patterns?|fills?|grooves?|variations?|intro|outro|break\w*|build\w*|transition|hook|sweep|samples?)\b"
-        )),
-        ("other notes or sounds", rx!(
-            r"(?i)\b(?:swap|replace\w*|instead|different|notes?|melod\w+|chords?|rhythm\w*|patterns?|groov\w*|swing|syncopat\w*|pitch\w*|tun(?:e|ed|ing)|octaves?|semitones?|presets?|samples?|velocit\w+|humani\w+|off-?beat|triplets?|16ths?|8ths?|arrange\w*|longer|shorter|extend\w*|variation\w*|repetitive|boring|interesting)\b"
-        )),
-        ("an effect", rx!(
-            r"(?i)\b(?:compress\w*|side-?chain\w*|duck\w*|saturat\w*|distort\w*|overdrive|drive|chorus|flang\w*|phas\w*|limiter|gat(?:e|ed|ing)|bitcrush\w*|transients?|attack|decay|release|sustain|cutoff|resonan\w*|lfo|detun\w*|vocoder|glitch\w*|stutter\w*|chop\w*)\b"
-        )),
-        ("how it sounds", rx!(
-            r"(?i)\b(?:dark\w*|bright\w*|warm\w*|punch\w*|tight\w*|fat\w*|thin\w*|crisp\w*|harsh\w*|mudd?\w*|clean\w*|clear\w*|wid\w*|narrow\w*|dry|drier|wet\w*|hard\w*|heav\w*|full\w*|big\w*|deep\w*|boomy|dull|sharp\w*|smooth\w*|gritty|dirt\w*|airy|roll\w*|driv\w*|energ\w*|pump\w*|hypnotic|spac\w*|present|presence|stand out|cut through|better)\b"
-        )),
+        (
+            "a new part",
+            rx!(
+                r"(?i)\b(?:add|write|create|compose|generate|make|build|try|want|need|give|have|put|insert)\b(?:\s+\w+){0,4}?\s+(?:an?|another|some|new|extra|different)\s+(?:[\w-]+\s+){0,3}(?:kicks?|hats?|claps?|snares?|rides?|cymbals?|crash|percs?|percussion|toms?|rumble|bass(?:line)?|sub|leads?|pads?|synths?|arps?|acid|vocals?|vox|risers?|stabs?|melod\w+|chords?|plucks?|sounds?|parts?|sections?|loops?|layers?|tracks?|patterns?|fills?|grooves?|variations?|intro|outro|break\w*|build\w*|transition|hook|sweep|samples?)\b"
+            ),
+        ),
+        (
+            "other notes or sounds",
+            rx!(
+                r"(?i)\b(?:swap|replace\w*|instead|different|notes?|melod\w+|chords?|rhythm\w*|patterns?|groov\w*|swing|syncopat\w*|pitch\w*|tun(?:e|ed|ing)|octaves?|semitones?|presets?|samples?|velocit\w+|humani\w+|off-?beat|triplets?|16ths?|8ths?|arrange\w*|longer|shorter|extend\w*|variation\w*|repetitive|boring|interesting)\b"
+            ),
+        ),
+        (
+            "an effect",
+            rx!(
+                r"(?i)\b(?:compress\w*|side-?chain\w*|duck\w*|saturat\w*|distort\w*|overdrive|drive|chorus|flang\w*|phas\w*|limiter|gat(?:e|ed|ing)|bitcrush\w*|transients?|attack|decay|release|sustain|cutoff|resonan\w*|lfo|detun\w*|vocoder|glitch\w*|stutter\w*|chop\w*)\b"
+            ),
+        ),
+        (
+            "how it sounds",
+            rx!(
+                r"(?i)\b(?:dark\w*|bright\w*|warm\w*|punch\w*|tight\w*|fat\w*|thin\w*|crisp\w*|harsh\w*|mudd?\w*|clean\w*|clear\w*|wid\w*|narrow\w*|dry|drier|wet\w*|hard\w*|heav\w*|full\w*|big\w*|deep\w*|boomy|dull|sharp\w*|smooth\w*|gritty|dirt\w*|airy|roll\w*|driv\w*|energ\w*|pump\w*|hypnotic|spac\w*|present|presence|stand out|cut through|better)\b"
+            ),
+        ),
         (HOW_MUCH, degree()),
     ];
     rules.into_iter().find(|(_, rule)| rule.has(text)).map(|(name, _)| name)
@@ -1057,7 +1084,9 @@ pub fn wants(piece: &Piece) -> &'static str {
     match &piece.said {
         None if piece.why.contains("does not know where") => "a place in the song",
         None => "words that fit two things",
-        Some(said) => found.unwrap_or(if said.numbers.is_empty() { "something else" } else { "an edit that is not read" }),
+        Some(said) => {
+            found.unwrap_or(if said.numbers.is_empty() { "something else" } else { "an edit that is not read" })
+        }
     }
 }
 
@@ -1102,7 +1131,8 @@ fn tells(project: &Project, sentence: &str) -> bool {
 /// quieter and mute the clap" the word for the one is not said of the other.
 fn numbered(piece: &Piece) -> bool {
     let (Some(row), Some(said)) = (piece.rows.first(), &piece.said) else { return false };
-    row.edits.iter().all(|op| NUMBERS.iter().any(|name| op.contains_key(*name))) && row.edits.len() <= said.numbers.len()
+    row.edits.iter().all(|op| NUMBERS.iter().any(|name| op.contains_key(*name)))
+        && row.edits.len() <= said.numbers.len()
 }
 
 /// Takes "drop the hats 3 dB, and the clap" as two orders that say the same of each. None when it is not like that.
@@ -1145,10 +1175,12 @@ impl Taking<'_> {
         let Some(said) = &one.said else {
             // "The ride is too loud in the break. Take it down 2 dB."
             let sounds = |t: &&Value| matches!(kind(t), "audio" | "midi" | "group");
-            let names: Vec<String> =
-                self.project.tracks().iter().filter(sounds).map(|t| named(t).to_owned()).collect();
-            let found: Vec<String> =
-                words::find(text, &names).into_iter().filter(|spot| spot.names.len() == 1).map(|spot| spot.names[0].clone()).collect();
+            let names: Vec<String> = self.project.tracks().iter().filter(sounds).map(|t| named(t).to_owned()).collect();
+            let found: Vec<String> = words::find(text, &names)
+                .into_iter()
+                .filter(|spot| spot.names.len() == 1)
+                .map(|spot| spot.names[0].clone())
+                .collect();
             if !found.is_empty() {
                 self.last = found;
             }
@@ -1268,8 +1300,7 @@ pub fn taken(project: &Project, message: &str, about: &[String], all_of_it: bool
         .map(|e| text(e, "track").to_owned())
         .collect();
     // Why, not what.
-    let too =
-        rx!(r"(?i)\btoo (?:loud|quiet|soft|low|high|much)\b|\bn[o']t loud enough\b");
+    let too = rx!(r"(?i)\btoo (?:loud|quiet|soft|low|high|much)\b|\bn[o']t loud enough\b");
     let told = |row: &Piece| row.said.is_some() && names_of(row.said.as_ref()).iter().any(|name| level.contains(name));
     out.retain(|row| !row.edits.is_empty() || !(too.has(&row.was) && told(row)));
     out
@@ -1278,7 +1309,9 @@ pub fn taken(project: &Project, message: &str, about: &[String], all_of_it: bool
 /// A pair to train on: an order in plain words, and the edits that it means.
 fn pair(names: &[String], said: &Said, ops: &[Edit]) -> Row {
     let plainly = |op: &Edit| -> Edit {
-        op.iter().map(|(k, v)| (k.clone(), if v.is_f64() { whole(v.as_f64().unwrap_or(0.0)) } else { v.clone() })).collect()
+        op.iter()
+            .map(|(k, v)| (k.clone(), if v.is_f64() { whole(v.as_f64().unwrap_or(0.0)) } else { v.clone() }))
+            .collect()
     };
     let ops: Vec<Edit> = ops.iter().map(plainly).collect();
     let mut messages: Vec<Value> =
@@ -1297,17 +1330,20 @@ pub fn examples_of(project: &Project, message: &str, edits: &[Edit], about: &[St
     if let [only] = edits
         && matches!(does(only), "ask" | "cannot")
     {
-        let asked: Vec<&Said> = all.iter().filter_map(|row| row.said.as_ref()).filter(|said| !said.tracks.is_empty()).collect();
+        let asked: Vec<&Said> =
+            all.iter().filter_map(|row| row.said.as_ref()).filter(|said| !said.tracks.is_empty()).collect();
         return if let [said] = asked.as_slice() { vec![pair(&names, said, edits)] } else { Vec::new() };
     }
     let pieces: Vec<Piece> = all.into_iter().filter(|row| !row.rows.is_empty()).collect();
     // The first of the longest: the likeliest.
     let fits = |piece: &Piece| -> Option<Reading> {
         let right = piece.rows.iter().filter(|row| row.whole.iter().all(|e| left.contains(&key(e))));
-        right.fold(None, |best: Option<&Reading>, row| match best {
-            Some(best) if best.whole.len() >= row.whole.len() => Some(best),
-            _ => Some(row),
-        }).cloned()
+        right
+            .fold(None, |best: Option<&Reading>, row| match best {
+                Some(best) if best.whole.len() >= row.whole.len() => Some(best),
+                _ => Some(row),
+            })
+            .cloned()
     };
     // The tracks that need more than what is said of them.
     let open_for = |pieces: &[Piece]| -> HashSet<String> {
@@ -1316,12 +1352,14 @@ pub fn examples_of(project: &Project, message: &str, edits: &[Edit], about: &[St
         let open = edits.iter().filter(|e| !told.contains(&key(e)));
         open.map(|e| e.get("track").map_or_else(|| "None".into(), py::text_of)).collect()
     };
-    let needs = |more: &HashSet<String>, piece: &Piece| names_of(piece.said.as_ref()).iter().any(|name| more.contains(name));
+    let needs =
+        |more: &HashSet<String>, piece: &Piece| names_of(piece.said.as_ref()).iter().any(|name| more.contains(name));
     let more = open_for(&pieces);
     let mut smaller = Vec::new();
     for piece in pieces {
         // Of "drop the hats 3 dB, and mute the clap" one half can be right by itself.
-        let parts = if fits(&piece).is_none() || needs(&more, &piece) { clauses(&piece.text, project) } else { Vec::new() };
+        let parts =
+            if fits(&piece).is_none() || needs(&more, &piece) { clauses(&piece.text, project) } else { Vec::new() };
         if parts.len() > 1 {
             smaller.extend(parts.into_iter().map(|part| read(project, part)));
         } else {
