@@ -1,0 +1,16 @@
+[package]
+name = "zpkt-base"
+description = "What the other crates share: JSON as Python writes it, fingerprints, a project's folder, the rig's settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+sha2 = "0.10"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "preserve_order"] }
+
+[lints]
+workspace = true
