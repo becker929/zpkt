@@ -61,6 +61,8 @@ struct Held {
     /// Named, and there is no process yet.
     waiting: Vec<Waiting>,
     alive: HashMap<String, Worker>,
+    /// Nobody wants any more of it (`Crew::stop`).
+    over: bool,
 }
 
 struct Worker {
@@ -83,6 +85,9 @@ impl Held {
     }
 
     fn start(&mut self, name: String, first: Value) -> Result<()> {
+        if self.over {
+            return no("the plug-in chains were told to stop");
+        }
         let (process, mut line) = line::start("--chain")?;
         let _ = line.say(first, None); // it has ended: `run` says so
         self.alive.insert(name, Worker { process: Arc::new(Mutex::new(process)), line: Some(line) });
@@ -140,9 +145,10 @@ impl Crew {
         Ok(answer)
     }
 
-    /// End every process at once, whatever it is doing: their `run`s fail.
+    /// End every process at once, whatever it is doing: their `run`s fail, and so does each one after this.
     pub fn stop(&self) {
         let mut held = locked(&self.held);
+        held.over = true;
         held.waiting.clear();
         held.alive.values().for_each(|worker| {
             let _ = locked(&worker.process).kill();
