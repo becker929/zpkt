@@ -51,6 +51,8 @@ const LONGEST_S: f64 = 8.0;
 const SHORTEST_S: f64 = 2.0;
 /// So many stretches that never met, and none that did: starting there is of no use.
 const TRIES: usize = 3;
+/// Seconds: a silence that spares no more than this is played.
+const SPARED_S: f64 = 2.0;
 pub const PROOFS: i64 = 3;
 /// So much of its first render is played once more, by the plug-in itself and not a copy.
 const PROOF_S: f64 = 10.0;
@@ -857,7 +859,7 @@ impl Seat {
             self.look_back(song, song.new[0], high);
             self.write_book();
         }
-        self.settle(song, &[Taken { by: 0, into: 0, begin: first, end: last }], first, last, afresh);
+        self.settle(song, &[Taken { by: 0, into: 0, begin: first, end: last }], first, last, afresh, &[]);
         let sure = self.proofs >= PROOFS;
         Some(did(json!({"sure": sure, "how": "listened to", "from": first, "to": last, "stretches": 1})))
     }
@@ -1018,16 +1020,32 @@ impl Seat {
         song.wipe_all();
         let exact = self.marks.iter().filter(|(at, mark)| mark.exact && **at <= low).map(|row| *row.0).max();
         let (begin, sure) = (exact.unwrap_or(0), self.proofs >= PROOFS);
-        let cuts = if sure && !self.fx.is_instrument { self.cuts(song, low, high) } else { Vec::new() };
+        let place = if song.done && sure { next_block(high).min(total) } else { total };
+        let free = sure && !self.fx.is_instrument;
+        // A stretch after a silence, and where that begins.
+        let mut falls = if free && song.done { self.rests(song, low, place) } else { BTreeMap::new() };
+        let tail = falls.remove(&total); // it need not play the silence at the song's end either
+        let parts: Vec<usize> = std::iter::once(low).chain(falls.keys().copied()).collect();
+        let mut cuts = Vec::<(usize, bool)>::new();
+        for (n, first) in parts.iter().enumerate() {
+            let last = parts.get(n + 1).map_or(tail.filter(|at| *at > 0).unwrap_or(place), |next| falls[next]);
+            let share =
+                song.cores.saturating_sub(parts.len()) * last.saturating_sub(*first) / place.saturating_sub(low).max(1);
+            cuts.extend(falls.contains_key(first).then_some((*first, true)));
+            cuts.extend(if free { self.cuts(song, *first, last, 1 + share) } else { Vec::new() });
+        }
         let mut tasks = vec![(begin, exact.is_some())];
         tasks.extend(&cuts);
-        let place = if song.done && sure { next_block(high).min(total) } else { total };
         // Where each one's own place ends.
         let ends: Vec<usize> = tasks[1..].iter().map(|task| task.0).chain([place]).collect();
+        let soon = seconds(QUIET_S + 1.0, song.rate); // by then it is mostly known that it rests
         let began = Instant::now();
         for (k, (first, from_mark)) in tasks.iter().enumerate() {
-            let next = tasks.get(k + 1);
-            let until = next.map_or(total, |next| ends[k + 1].min(next.0 + self.ahead(song)));
+            let until = match tasks.get(k + 1).map(|next| (next.0, falls.get(&next.0))) {
+                None => tail.map_or(total, |tail| total.min(tail + soon)),
+                Some((next, Some(pause))) => next.min(pause + soon),
+                Some((next, None)) => ends[k + 1].min(next + self.ahead(song)),
+            };
             self.start(song, k, *first, *from_mark, None, until, None)?;
         }
         let own = if self.proven { None } else { Some(self.own_take(song)?) };
@@ -1035,13 +1053,26 @@ impl Seat {
         let (mut on, mut since) = (0, low);
         let mut pieces = Vec::<Taken>::new();
         let into = |song: &Song, k: usize| song.into.get(k) as usize;
+        let (mut gaps, mut joins, mut rested) = (Vec::<(usize, usize)>::new(), 0, 0);
         for k in 1..tasks.len() {
             let start = tasks[k].0;
+            if let Some(pause) = falls.get(&start)
+                && let Some(rest) = self.come_to_rest(song, on, *pause, start)?
+            {
+                self.stop(song, &[on])?;
+                let end = since.max(hush(song, on, rest, start));
+                pieces.push(Taken { by: on, into: into(song, on), begin: since, end });
+                gaps.push((rest.1, start));
+                rested += start - rest.0;
+                (on, since) = (k, start);
+                continue;
+            }
             if let Some(met) = self.meet(song, on, song.new[k % 2], start, ends[k], JOIN_S, Some(k))? {
                 self.stop(song, &[on])?;
                 self.meets = self.meets.max((met - start) as f64 / rate);
                 pieces.push(Taken { by: on, into: into(song, on), begin: since, end: met });
                 (on, since) = (k, met);
+                joins += 1;
                 continue;
             }
             // It has played through all of the other's place, and goes on into the next one's: in the array that the
@@ -1052,14 +1083,24 @@ impl Seat {
             pieces.push(Taken { by: on, into: into(song, on), begin: since, end: ends[k] });
             since = ends[k];
             song.into.set(on, (k % 2) as i64);
-            if pieces.last().is_some_and(|piece| piece.by == 0) && k == TRIES {
+            if pieces.last().is_some_and(|piece| piece.by == 0) && k == TRIES && falls.is_empty() {
                 self.stop(song, &(k + 1..tasks.len()).collect::<Vec<_>>())?;
                 break;
             }
         }
-        self.learn(&tasks[1..], on > 0);
+        let tried: Vec<_> = tasks[1..].iter().filter(|task| !falls.contains_key(&task.0)).copied().collect();
+        self.learn(&tried, joins > 0);
         let mut stop = None;
-        if song.done && sure {
+        if let Some(tail) = tail
+            && let Some(rest) = self.come_to_rest(song, on, tail.max(since), total)?
+        {
+            self.stop(song, &[on])?;
+            let end = hush(song, on, rest, total);
+            gaps.push((rest.1, total));
+            rested += end - rest.0;
+            stop = Some(end);
+        }
+        if stop.is_none() && song.done && sure {
             let long = if self.fx.is_instrument { SURE_S } else { JOIN_S };
             stop = self.meet(song, on, song.old, place.max(since), total, long, None)?;
         }
@@ -1068,7 +1109,7 @@ impl Seat {
             None => {
                 song.let_go_to(on, total as i64);
                 self.wait_for(song, on, total)?;
-                if total - begin > 10 * song.rate as usize && cuts.is_empty() {
+                if total - begin > 10 * song.rate as usize && cuts.is_empty() && tail.is_none() {
                     self.pace = tenth((total - begin) as f64 / rate / began.elapsed().as_secs_f64());
                 }
                 total
@@ -1078,7 +1119,7 @@ impl Seat {
         pieces.push(Taken { by: on, into: into(song, on), begin: since, end: stop });
         let back =
             if song.done && self.fx.is_instrument { self.look_back(song, song.new[0], high) } else { Map::new() };
-        self.settle(song, &pieces, low, stop, false);
+        self.settle(song, &pieces, low, stop, false, &gaps);
         if let Some(own) = own {
             self.prove(song, &own);
         }
@@ -1087,9 +1128,82 @@ impl Seat {
         let mut answer = did(json!({
             "sure": self.proofs >= PROOFS, "how": if exact.is_some() { "from marks" } else { "from the start" },
             "from": begin, "to": stop, "stretches": stretches, "cut": cuts.len(), "seam_db": tenth(self.worst),
+            "rested": rested,
         }));
         answer.extend(back);
         Ok(answer)
+    }
+
+    /// The long silences of the song that need not be played between these frames: the mark near the end of each, and
+    /// where nothing goes into the plug-in any more. A silence that lasts until the song's end ends there and has no
+    /// mark. The mark has heard the song as it was before, but nothing for a while (`come_to_rest`).
+    fn rests(&self, song: &Song, low: usize, place: usize) -> BTreeMap<usize, usize> {
+        let (least, long, total) = (self.rest(), seconds(QUIET_S, song.rate), song.total());
+        let count = if song.shape.fed { total / song.seam } else { 0 };
+        let fed = |n: usize| song.input.part(n * song.seam, (n + 1) * song.seam);
+        let mut quiet: Vec<bool> = (0..count).map(|n| fed(n).iter().all(|side| still(side, least))).collect();
+        quiet.push(false);
+        let mut found = BTreeMap::new();
+        let mut from = None;
+        for (n, rests) in quiet.iter().enumerate() {
+            if *rests {
+                from.get_or_insert(n);
+                continue;
+            }
+            let Some(from) = from.take() else { continue };
+            let (begin, end) = (low.max(from * song.seam), n * song.seam);
+            if end + song.seam > total {
+                if place > begin + long {
+                    found.insert(total, begin);
+                }
+                continue;
+            }
+            let first = begin + long + seconds(SPARED_S, song.rate);
+            let marks = self.marks.iter().filter(|(at, mark)| mark.exact && first < **at && **at <= end);
+            if let Some(mark) = marks.map(|row| *row.0).max()
+                && end < place
+                && song.old.part(mark - long, mark).iter().all(|side| still(side, HEARD as f32))
+            {
+                found.insert(mark, begin);
+            }
+        }
+        let mut longest: Vec<usize> = found.keys().filter(|at| **at < total).copied().collect();
+        longest.sort_by_key(|at| std::cmp::Reverse(at - found[at]));
+        for at in longest.iter().skip(song.cores.saturating_sub(1)) {
+            found.remove(at);
+        }
+        found
+    }
+
+    /// What counts as nothing at all, for this plug-in.
+    fn rest(&self) -> f32 {
+        if self.exacting { 1e-9 } else { HEARD as f32 }
+    }
+
+    /// Let copy `on` play from where the song pauses until nothing sounds any more. All that follows until `end`, where
+    /// the pause is over or a mark waits, is silence then and need not be played. Answers where that was, and from where
+    /// on the marks there are good: the song as it was before may have had more sound there, which is taken out. None:
+    /// not before `end`.
+    fn come_to_rest(&mut self, song: &Song, on: usize, pause: usize, end: usize) -> Tried<Option<(usize, usize)>> {
+        let was = song.old.part(pause, end);
+        let loud = was.iter().filter_map(|side| side.iter().rposition(|x| x.abs() > HEARD as f32)).max();
+        let after = loud.map_or(0, |last| pause + last + 1);
+        let (long, mine) = (seconds(QUIET_S, song.rate), song.new[song.into.get(on) as usize]);
+        let mut at = pause + long;
+        while at < end {
+            if at as i64 > song.until.get(on) {
+                song.let_go_to(on, end.min(at + self.ahead(song)) as i64);
+            }
+            self.wait_for(song, on, at)?;
+            if at >= after && gone_quiet(song.old.part(pause, at), mine.part(pause, at), song.rate, self.exacting) {
+                return Ok(Some((at, at)));
+            }
+            if mine.part(at - long, at).iter().all(|side| still(side, self.rest())) {
+                return Ok(Some((at, at.max(after + long))));
+            }
+            at += song.seam;
+        }
+        Ok(None)
     }
 
     /// What the stretches of a render say of the plug-in, whether any of them met the one before or none.
@@ -1110,14 +1224,14 @@ impl Seat {
         block_of(seconds((2.0 * JOIN_S).max(self.meets).min(LONGEST_S), song.rate))
     }
 
-    /// Where the stretches after the first one start, and whether from a mark: evenly, a core each, but rather in a
-    /// pause of the music or shortly before one.
-    fn cuts(&self, song: &Song, first: usize, last: usize) -> Vec<(usize, bool)> {
+    /// Where the stretches after the first one start, and whether from a mark: evenly, one for each of so many
+    /// cores, but rather in a pause of the music or shortly before one.
+    fn cuts(&self, song: &Song, first: usize, last: usize, cores: usize) -> Vec<(usize, bool)> {
         if self.lost >= 2 || last <= first {
             return Vec::new();
         }
         let shortest = seconds(SHORTEST_S.max(1.25 * self.meets).min(LONGEST_S), song.rate);
-        let count = song.cores.min((last - first) / shortest);
+        let count = cores.min((last - first) / shortest);
         let near = (last - first) / count.max(1) / 2;
         let (pauses, wakes) = pauses(song);
         let mut found = Vec::<(usize, bool)>::new();
@@ -1223,8 +1337,16 @@ impl Seat {
     }
 
     /// The new sound becomes the song's, and the marks left on the way take the place of the old ones there. `anew`: to
-    /// its last bit.
-    fn settle(&mut self, song: &mut Song, pieces: &[Taken], low: usize, stop: usize, anew: bool) {
+    /// its last bit. `gaps`: what was not played, since it is silence as before. The marks there are still good.
+    fn settle(
+        &mut self,
+        song: &mut Song,
+        pieces: &[Taken],
+        low: usize,
+        stop: usize,
+        anew: bool,
+        gaps: &[(usize, usize)],
+    ) {
         let limit = TRIM_DB.min(self.join_db());
         let (begin, end) = if song.done && !anew {
             news(song.old, song.new, song.seam, pieces, low, stop, limit)
@@ -1251,7 +1373,8 @@ impl Seat {
             }
         }
         for (at, mark) in &mut self.marks {
-            if low < *at && *at < stop && mark.take != self.take {
+            let rested = gaps.iter().any(|(a, b)| a < at && at <= b);
+            if low < *at && *at < stop && mark.take != self.take && !rested {
                 mark.exact = false; // it has heard the song as it was before
             }
         }
@@ -1328,4 +1451,20 @@ fn has_ended(pid: i32) -> bool {
 fn wait_end(pid: i32) {
     // SAFETY: as above.
     unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
+}
+
+fn still(side: &[f32], least: f32) -> bool {
+    side.iter().all(|x| x.abs() <= least)
+}
+
+/// Copy `on` has come to rest and is stopped. Answers how far its sound counts: where the song had more sound before, its
+/// silence takes the place of that.
+fn hush(song: &Song, on: usize, (at, good): (usize, usize), end: usize) -> usize {
+    if good == at {
+        return at;
+    }
+    for side in song.new[song.into.get(on) as usize].part_mut(at, end) {
+        side.fill(0.0);
+    }
+    end
 }
