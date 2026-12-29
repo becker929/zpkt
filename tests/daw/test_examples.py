@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from scripts.score_plain_edits import ASKS, made_up
 
-from zpkt.daw import examples, orders, runs, say, say_daw, words
+from zpkt.daw import examples, locked, orders, runs, say, say_daw, words
 from zpkt.daw.model import Project, ProjectError
 
 GIVEN = json.loads(ASKS.read_text())
@@ -386,6 +386,22 @@ def test_what_zpkt_has_no_edit_for_waits_on_its_own() -> None:
     assert {row["who"] for i in aside for row in examples.shown(i)["edits"]} == {"agent"}
     examples.decide(aside[0]["id"], "no edit")
     assert examples.progress()["aside"] == 1
+
+
+def test_an_ask_about_a_song_that_nobody_knows_comes_last_and_counts_for_nothing_yet() -> None:
+    typed("drop the hats 3 dB")
+    typed("mute the clap", session="s2", song="ab001")
+    typed("pan the ride 20% left", session="s3", song="ab002")
+    (locked.home() / "locked.json").write_text(json.dumps({"songs": {"ab001": True, "ab002": False}}))
+    waiting = examples.queue()
+    assert waiting[-1]["words"] == "drop the hats 3 dB" and "which song" in examples.shown(waiting[-1])["why"]
+    assert not examples.shown(waiting[-1])["test"]
+    for item in waiting:
+        examples.decide(item["id"], "approved", [one["edit"] for one in examples.shown(item)["edits"]])
+    files = {name: (examples.home() / f"{name}.jsonl").read_text() for name in ("train", "test_yours")}
+    assert [text.count("\n") for text in files.values()] == [1, 1]
+    assert "pan the ride" in files["train"] and "mute the clap" in files["test_yours"]
+    assert len(examples._lines(examples.home() / "decisions.jsonl")) == 3  # the answer is there still
 
 
 def test_what_only_an_agent_can_make_is_kept_and_teaches_the_small_model_nothing() -> None:

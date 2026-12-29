@@ -155,11 +155,11 @@ def of_transcript(row: Row, known: Callable[[str], Row | None]) -> list[Row]:
         return []
     good = [e for e in row.get("edits") or [] if not e.get("failed")]
     lines = [str(x) for e in good if e.get("way") == "zpkt daw" for x in e.get("did") or []]
-    live = [str(x) for e in good if e.get("way") == "live" for x in e.get("did") or []]
+    live = [(str(x), e.get("tracks") or {}) for e in good if e.get("way") == "live" for x in e.get("did") or []]
     if not lines:  # what was only rendered, and the last of it
         tried = [e["tried"] for e in good if e.get("way") == "zpkt daw" and e.get("tried")]
         lines = [line.strip() for line in str(tried[-1][-1]).split(";") if line.strip()] if tried else []
-    calls, left = [from_live.read(text) for text in live], set[str]()
+    calls, left = [from_live.read(text, tracks) for text, tracks in live], set[str]()
     did = from_live.last(edit for edits, _left in calls for edit in edits)
     left.update(*(rest for _edits, rest in calls))
     mix = known(song) if song else None
@@ -167,7 +167,7 @@ def of_transcript(row: Row, known: Callable[[str], Row | None]) -> list[Row]:
         mix = stand_in(asked, [*_tracks_of(lines), *_named_in(did)])
     return [
         _item("transcript", "yours", str(row.get("session")), asked, song, t=row.get("t"), mix=mix, model={},
-              agent=lines, live=live[:3], did=did, left=sorted(left), was=_sentences(asked, song), back=row.get("kept") == "taken back")
+              agent=lines, live=[text[:LIVE_SHOWN] for text, _tracks in live[:3]], did=did, left=sorted(left), was=_sentences(asked, song), back=row.get("kept") == "taken back")
     ]  # fmt: skip
 
 
@@ -229,11 +229,11 @@ def items() -> list[Row]:
 
 def _lock(found: Iterable[Row]) -> None:
     """What was asked about a locked song is held out, whatever session it is from (zpkt.daw.locked). So is what was asked
-    about nobody knows which."""
+    about nobody knows which: that is `for_neither`, because it is no fair test either."""
     kept = locked._list()
     for item in found:
-        if locked.side(item["song"], kept) != "learn":
-            item["held_out"] = True
+        side = locked.side(item["song"], kept)
+        item["held_out"], item["for_neither"] = item["held_out"] or side != "learn", side == "neither"
 
 
 def _held_out(decisions: list[Row]) -> set[str]:
@@ -241,6 +241,12 @@ def _held_out(decisions: list[Row]) -> set[str]:
     now = {ident for item in items() if item["held_out"] for ident in (item["id"], *(item.get("was") or {}))}
     kept = locked._list()
     return {d["id"] for d in decisions if d["held_out"] or d["id"] in now or locked.is_locked(d.get("song"), kept)}
+
+
+def _for_neither(decisions: list[Row]) -> set[str]:
+    """The answers about a song that nobody knows. They are kept, and count as soon as somebody does."""
+    now = {ident: item["for_neither"] for item in items() for ident in (item["id"], *(item.get("was") or {}))}
+    return {d["id"] for d in decisions if now.get(d["id"], locked.side(d.get("song")) == "neither")}
 
 
 def _pieces(mix: Row, text: str) -> list[Row]:
@@ -275,9 +281,11 @@ REASONS = {
     "waiting": "The model wasn't asked this one yet.",
     "agree": "The model has this one right, as far as anybody can tell.",
     "random": "Picked at random, for a fair test.",
+    "nobody": "zpkt doesn't know which song this is about. Your answer is kept, but it can't teach or test yet.",
     "unread": "zpkt can't read this one. Your own words would help most.",
 }
-ORDER_OF = {"differ": 0, "gap": 1, "miss": 1, "back": 2, "alone": 3, "waiting": 4, "agree": 5, "unread": 6}
+LIVE_SHOWN = 2000  # letters of a call to Live on the page
+ORDER_OF = {"differ": 0, "gap": 1, "miss": 1, "back": 2, "alone": 3, "waiting": 4, "agree": 5, "unread": 6, "nobody": 7}
 
 
 def wording(text: str, names: Iterable[str]) -> set[str]:
@@ -349,12 +357,13 @@ _WORTH: dict[tuple[Any, ...], tuple[int, bool]] = {}
 
 def queue(aside: bool = False) -> list[Row]:
     """The orders that wait for an answer, the one that teaches the most first. Of the sessions that are held out for the
-    test none is picked for what it teaches, because that would make an unfair test: they come up at random instead.
+    test none is picked for what it teaches, because that would make an unfair test: they come up at random instead. Those
+    about a song that nobody knows come last.
     `aside`: those that ask only for what an agent can make, such as a new part. They wait on their own."""
     decided = _standing(_lines(home() / "decisions.jsonl"))
     asked_now = _answers()
     known = [wording(d["words"], d.get("names") or []) for d in decided.values()]
-    teach, test = list[tuple[Any, Row]](), list[tuple[Any, Row]]()
+    teach, test, last = list[tuple[Any, Row]](), list[tuple[Any, Row]](), list[tuple[Any, Row]]()
     for item in items():
         was = item.get("was") or {}
         if item["id"] in decided or (was and all(ident in decided for ident in was)):
@@ -366,6 +375,9 @@ def queue(aside: bool = False) -> list[Row]:
         why, (tier, right) = _reason(item), _worth(item)
         if why == "alone" and item["reads"]:
             why = "agree" if right else "miss" if tier == 0 else why
+        if item["for_neither"]:
+            last.append(((tier, _hash(item["id"])), {**item, "why": "nobody"}))
+            continue
         if item["held_out"]:
             test.append(((tier > 3, _hash("turn", item["id"])), {**item, "why": "random"}))
             continue
@@ -379,7 +391,7 @@ def queue(aside: bool = False) -> list[Row]:
     while first or rest:
         turn += 1
         out.append(rest.pop(0) if rest and (turn % AT_RANDOM == 0 or not first) else first.pop(0))
-    return out
+    return out + [item for _key, item in sorted(last, key=lambda pair: pair[0])]
 
 
 # ---- an example on the page --------------------------------------------------------------------------------------------
@@ -405,7 +417,7 @@ def shown(item: Row, answer: Row | None = None) -> Row:
         edits, by, missing = answer["edits"], "yours", []
     return {
         "id": item["id"], "asked": item["words"], "whose": item["whose"], "song": item["song"], "t": item.get("t"),
-        "why": REASONS[item.get("why", "alone")], "test": item["held_out"], "live": item.get("live") or [],
+        "why": REASONS[item.get("why", "alone")], "test": item["held_out"] and not item["for_neither"], "live": item.get("live") or [],
         "about": next((name for row in pieces for name in orders.names_of(row["said"])), None),
         "parts": _parts(pieces), "others": item.get("others") or [],
         "edits": [{**row, "by": "agent"} if by == "words" and row["edit"] in agent and row["edit"] not in read else row for row in _rows(edits)], "from": by, "missing": [{"text": row["was"], "why": row["why"], "tracks": orders.names_of(row["said"])} for row in missing],
@@ -595,6 +607,8 @@ def write() -> dict[str, int]:
     """The files that a training and a test read, made anew from the answers. An order that is worded like one of the
     test is not trained on, whatever session it is from."""
     good = [d for d in _standing(_lines(home() / "decisions.jsonl")).values() if d["answer"] == "approved"]
+    neither = _for_neither(good)
+    good = [d for d in good if d["id"] not in neither]
     out = _held_out(good)
 
     def pairs(held_out: bool) -> list[Row]:
@@ -644,6 +658,7 @@ def shape() -> dict[str, dict[str, int]]:
             out["in full: who can make it"][" and ".join(sorted(able))] += 1
         out["messages"][f"why: {item['why']}"] += 1
         out["messages"][f"offered from: {got['from']}"] += bool(got["edits"])
+        out["messages"]["of a song that nobody knows"] += item["for_neither"]
         out["messages"]["the agent's edits are there"] += bool(got["agent"])
         texts = {m["text"] for m in got["missing"]}
         for row in item["pieces"]:

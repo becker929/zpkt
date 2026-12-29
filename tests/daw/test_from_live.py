@@ -65,10 +65,10 @@ def test_what_is_written_twice_counts_once() -> None:
         ("song.tracks[3].mixer_device.volume.value = 0.7", "a track by its number"),
         ('t = track("Hats")\nt.mixer_device.volume.value = worked_out(t)', "a value that the code works out"),
         ('track("Hats").devices[1].parameters[3].value = 0.4', "a device's knob"),
-        ("song.tracks[2].create_midi_clip(0, 16)", "notes"),
+        ("song.tracks[2].create_midi_clip(0, 16)", "a track by its number"),
         ("song.create_midi_track(-1)", "a new track"),
         ("browser.load_item(item)", "a new device or sound"),
-        ("def write(t):\n    t.clip_slots[0].clip.add_new_notes(notes)", "notes"),
+        ("def write(t):\n    t.clip_slots[0].clip.add_new_notes(notes)", "notes, in code that is not read"),
     ],
 )
 def test_what_has_no_edit_is_counted(code: str, left: str) -> None:
@@ -134,3 +134,17 @@ def test_code_that_goes_round_and_round_comes_to_an_end() -> None:
         "def f(x):\n" + "    for a in range_of:\n        f(a)\n" * 3 + "    f(x)\nf(1)\nfind_track('Hats').mute = True"
     )
     assert told(code) == ["Hats muted"]
+
+
+def test_a_track_by_its_number_has_a_name_where_live_told_it() -> None:
+    code = "for i in range(2):\n    song.tracks[i].mute = True\nsong.tracks[5].create_midi_clip(0, 16)"
+    edits, left = from_live.read(code, {"0": "Kick", "1": "Hats"})
+    assert [orders.plain(e) for e in edits] == ["Kick muted", "Hats muted"] and left == {"a track by its number": 1}
+    edits, left = from_live.read("device load 1 Saturator", {"0": "Kick", "1": "Hats"})
+    assert [orders.plain(e) for e in edits] == ["Saturator added to Hats"] and not left
+    made = "song.create_midi_track(3)\nsong.tracks[3].name = 'Riser'"
+    assert told(made) == ["A new track, Riser"]
+
+
+def test_a_list_that_nobody_knows_gives_no_numbers() -> None:
+    assert told("for i, t in enumerate(song.tracks):\n    song.tracks[i].mute = True") == []
