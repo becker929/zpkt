@@ -106,7 +106,7 @@ BESIDE = (
 SIZES: dict[str, Row] = {
     # how often each clear message is asked, how many of each kind, how many for a look at the hosts, and the other ways
     "small": {"turns": 1, "clear": 5, "several": 5, "vague": 0, "look": 2, "ways": 0},
-    "full": {"turns": 2, "clear": 10, "several": 10, "vague": 0, "look": 3, "ways": 10},
+    "full": {"turns": 3, "clear": 10, "several": 10, "vague": 0, "look": 3, "ways": 10},
     "vague": {"turns": 0, "clear": 1, "several": 0, "vague": 10, "look": 0, "ways": 0},
 }
 
