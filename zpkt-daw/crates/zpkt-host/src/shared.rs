@@ -28,6 +28,10 @@ impl Map {
     }
 }
 
+// SAFETY: it is only an address, good in every thread of this process. Who reads and writes there takes turns by the
+// board (`Cells`) or by the answers of a plug-in's process.
+unsafe impl Send for Map {}
+
 impl Drop for Map {
     fn drop(&mut self) {
         // SAFETY: it was mapped by `new`, and who looked at it is gone (`Rows`).

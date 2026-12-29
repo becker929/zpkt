@@ -11,7 +11,10 @@ mod com;
 pub mod compare;
 pub mod crew;
 pub mod hosted;
+pub mod kept;
 mod line;
+pub mod listening;
+pub mod memory;
 
 pub mod model;
 pub mod plugin;

@@ -17,6 +17,9 @@ use zpkt_base::{Error, Result};
 
 use crate::model::Sound;
 
+/// Who waits for a message sees at least this often whether it is still wanted.
+const LOOK_UP: Duration = Duration::from_millis(250);
+
 /// One end of the line.
 pub struct Line(UnixStream);
 
@@ -62,11 +65,17 @@ impl Line {
         let mut all = vec![0; count];
         let mut at = 0;
         while at < count {
+            // A signal may come just before a read, which would then never end. So it looks up now and then.
+            if woken() {
+                return Err(Silent::Woken);
+            }
+            if !self.waits(LOOK_UP) {
+                continue;
+            }
             match self.0.read(&mut all[at..]) {
                 Ok(0) => return Err(Silent::Over),
                 Ok(n) => at += n,
-                Err(why) if why.kind() == ErrorKind::Interrupted && !woken() => {}
-                Err(why) if why.kind() == ErrorKind::Interrupted => return Err(Silent::Woken),
+                Err(why) if why.kind() == ErrorKind::Interrupted => {}
                 Err(_) => return Err(Silent::Over),
             }
         }
@@ -92,6 +101,11 @@ impl Line {
             libc::close(nothing);
             Ok(Line(OwnedFd::from_raw_fd(line).into()))
         }
+    }
+
+    /// Nothing more is said or heard here: the other end takes note of that.
+    pub fn over(&mut self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
     }
 
     /// The number of its file, for a copy of the process to let go of: then the line ends when the process does.
