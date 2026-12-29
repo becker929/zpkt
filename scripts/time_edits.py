@@ -12,7 +12,8 @@ With `--kept` each edit is given the time to be proved (zpkt.daw.keep) before th
 the quick render was, and which plug-in was at fault. Two times are taken of each edit: until the edited place can be
 heard (zpkt.daw.first), with how far that sound is from the song's own there, and until the song is done.
 
-`--times-only` proves nothing, and takes a third of the time. The next edit comes half a second after the last one. By
+`--times-only` proves nothing, and takes a third of the time. The next edit comes half a second after the last one
+(`--pause`). By
 then the plug-ins have mostly heard what was joined, and the proof has not begun (it waits for `keep.PAUSE_S`). What
 they still have to hear is in the next edit's time, as for somebody who edits that quickly.
 
@@ -143,6 +144,7 @@ def main() -> None:
     p.add_argument("--late", required=True)
     p.add_argument("--kept", action="store_true")
     p.add_argument("--times-only", action="store_true", help="wait for no proof, and compare nothing")
+    p.add_argument("--pause", type=float, default=0.5, help="seconds before the next edit, with --times-only")
     p.add_argument("--steps", type=int, help="only so many edits, from the first on")
     p.add_argument("--check", action="store_true", help="also play each plug-in in one piece, with --kept")
     p.add_argument("--knob", help="a plug-in's parameter to turn as well: <track>/<device>.param<N> (host.PARAMS)")
@@ -176,7 +178,7 @@ def main() -> None:
             sys.exit(f"{what}: it failed, so there is nothing to time")
         file, there, song = str(re.findall(r": (/.*\.wav)", said)[-1]), "", ""
         if args.times_only:
-            time.sleep(0.5)
+            time.sleep(args.pause)
         elif keeper and not fresh:
             shutil.copy(file, quick)
             keeper.wait("warm:", "the quick render could not")
