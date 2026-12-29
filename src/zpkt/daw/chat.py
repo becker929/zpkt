@@ -63,7 +63,18 @@ import numpy as np
 
 from zpkt import program as programs
 from zpkt.ableton_live import config
-from zpkt.daw import chat_checks, chat_ears, chat_hears, chat_kinds, chat_solo, chat_words, offline, openrouter, runs
+from zpkt.daw import (
+    chat_checks,
+    chat_ears,
+    chat_hears,
+    chat_kinds,
+    chat_play,
+    chat_solo,
+    chat_words,
+    offline,
+    openrouter,
+    runs,
+)
 from zpkt.daw import versions as on_the_shelf
 from zpkt.daw.model import PROJECT, Project, ProjectError
 from zpkt.daw.words import BAR
@@ -130,6 +141,7 @@ class Turn:
     offer: list[Row] = field(default_factory=list)  # edits that a "yes" to `said` makes
     again: Row = field(default_factory=dict)  # what to measure once the edits are made (zpkt.daw.chat_hears)
     solos: list[Row] = field(default_factory=list)  # {"name", "file"}: tracks alone, to listen to (zpkt.daw.chat_solo)
+    plays: Row = field(default_factory=dict)  # {"from", "to"}: bars that the person asked to hear (zpkt.daw.chat_play)
     options: str = ""  # the small edit model's own edits (zpkt.daw.shadow)
     seconds: Row = field(default_factory=dict)  # since the message: "answer", "edits", "playing", "whole"
 
@@ -324,7 +336,7 @@ class Book:
     def conversation(self) -> list[Row]:
         """What was said lately, for the next message to go on from."""
         now, out = time.time(), list[Row]()
-        for turn in reversed([t for t in self.since_new() if not t["failed"]]):
+        for turn in reversed([t for t in self.since_new() if not t["failed"] and not t.get("plays")]):
             if now - turn["t"] > REST_S or len(out) == BEFORE:
                 break
             now = turn["t"]
@@ -475,7 +487,11 @@ class Chat:
         turn = Turn(words, id=1 + max((row["id"] for row in self.book.rows() if row["type"] == "turn"), default=0))
         self.book.add(type="prompt", text=words, seq=turn.id)
         try:
-            if versions is None and chat_solo.wanted(words, state := self._state(self._load())):
+            state = self._state(self._load())
+            if (place := chat_play.wanted(words, state)) is not None:
+                self._play(turn, *place, began)
+                return turn
+            if versions is None and chat_solo.wanted(words, state):
                 self._solo(turn, state, tell, began)
                 return turn
             if versions is None and (measured := self._measured(turn)) is not None:
@@ -521,6 +537,26 @@ class Chat:
                 self.spent.add(turn.dollars)
             self.book.add(type="turn", **asdict(turn))
         return turn
+
+    def _play(self, turn: Turn, first: int, last: int | None, began: float) -> None:
+        """Bars of the song as it is. A page plays them itself, and `before` has them for who can't."""
+        project = self._load()
+        end = max(1, -int(-project.end_beat() // BAR))
+        if first < 1 or first > end or (last is not None and last < first):
+            turn.failed = f"The song has bars 1 to {end}, so I can't play that."
+            return
+        turn.plays = {"from": first, "to": last and min(last, end, first - 1 + chat_play.MOST)}
+        turn.bars = [first, turn.plays["to"] or min(end, first - 1 + chat_play.LONG)]
+        turn.said = f"{_named(turn.bars).capitalize()}, round and round." if last else f"From bar {first}."
+        self._get_old()
+        turn.song_before = self._old_sound()
+        if (now := _cut(turn.song_before, (first - 1) * BAR, turn.bars[1] * BAR, project.tempo)) is None:
+            turn.said, turn.plays = "", {}
+            turn.failed = "The song can't be rendered now, so there is nothing to play."
+            return
+        _write(self.book.sounds / f"{turn.id}-before.wav", *now)
+        turn.before = str(self.book.sounds / f"{turn.id}-before.wav")
+        turn.seconds["playing"] = round(time.perf_counter() - began, 3)
 
     def _solo(self, turn: Turn, song: Row, tell: Tell, began: float) -> None:
         """Tracks alone, each for itself, in the bars that the person hears. The song stays as it is."""
@@ -1007,9 +1043,14 @@ class Chat:
     def _make(self, turn: Turn, edits: list[Row], project: Project, tell: Tell, began: float,
               version: Row | None = None) -> None:  # fmt: skip
         """`version`: one that can be heard already, at the bars that all the versions have."""
+        edits = [edit for edit in edits if edit.get("by") != 0]  # "up 0 dB" would only leave a line in the song
         after, lines = chat_words.tried(project, edits)
         if after.data["tracks"] == project.data["tracks"]:
-            turn.said = turn.said or "It is like that already, so nothing was changed."
+            turn.said = turn.said or (
+                "It is like that already, so nothing was changed."
+                if edits
+                else "That changes nothing, so I wrote nothing."
+            )
             return
         turn.edits, turn.lines = edits, lines
         now, then = self._state(project), chat_words.state(after)

@@ -161,6 +161,8 @@ class Talk:
             _say(f"NOT done: {row['edit']}, {row['why']}")
         if turn.said:
             _say(turn.said)
+        if turn.plays and not self.player.play(turn.before):
+            _say(f"  {_bars(asdict(turn))}: {turn.before}")
         if turn.failed:
             _say(turn.failed)
         if turn.no_sound:

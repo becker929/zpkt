@@ -189,6 +189,36 @@ def test_each_track_alone_has_a_key(app: Any, browser: Any) -> None:
     assert runs.find(SONG).data == was and wrong == []
 
 
+def test_bars_that_you_ask_for_play_in_the_open_card(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    wrong = list[str]()
+    pg.on("pageerror", lambda e: wrong.append(str(e)))
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    was, box = runs.find(SONG).data, pg.get_by_label("What should change?")
+
+    def send(text: str) -> None:
+        box.fill(text)
+        pg.locator("#send:enabled").wait_for()  # the message before is done
+        box.press("Enter")
+
+    send("loop 13 to 16")
+    pg.wait_for_function("Player.playing && Player.deck.loop.join() === '12,16'")  # seconds: a bar is one here
+    send("play from bar 9")
+    pg.wait_for_function("Player.playing && Player.deck.loop.join() === '0,24' && Player.position() >= 8")
+    assert pg.locator(".take").count() == 1 and runs.find(SONG).data == was
+    send("stop")
+    pg.wait_for_function("!Player.playing")
+    send("hats 6 dB down in bars 17 to 20")
+    pg.locator(".key[data-key=after]:enabled").wait_for()
+    send("play bars 17 to 18")
+    pg.wait_for_function("Player.playing && Player.on === 'after' && Player.deck.loop.join() === '16,18'")
+    assert pg.locator(".take").count() == 1 and pg.locator("#list > :last-child.take").count() == 1  # below the answer
+    pg.get_by_role("button", name="Before").first.click()
+    pg.wait_for_function("Player.on === 'before'")
+    assert wrong == []
+
+
 def test_the_sounds_of_tracks_alone_are_the_pages(app: Any) -> None:
     take = follow(app, ask(app, "/say", {"song": SONG, "text": "solo the pad and the kick in bars 5 to 6"})["job"])[-1][
         "take"

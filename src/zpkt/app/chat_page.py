@@ -213,6 +213,8 @@ class ChatPage:
             "used": turn["kept"] or (old if several else "after" if turn["edits"] else old),
             "picked": bool(turn["kept"]),
             "solo": bool(solos),
+            "plays": turn.get("plays")
+            or None,  # {"from", "to"}: bars that you asked to hear. The page plays them itself
             "keys": keys if turn["edits"] or turn["lines"] or several or solos else [],
             "bars": turn["bars"],
             "changed": None if everywhere else [min(a for a, _ in places), max(b for _, b in places)],
