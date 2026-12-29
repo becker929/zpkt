@@ -12,6 +12,12 @@ from any process and send no Command.
     /daw/examples/answer      POST {id, answer: "approved" or "no edit", edits, written}
     /daw/examples/undo        POST: the last answer is taken back
 
+    /daw/plans                the page where a person judges a plan of steps (zpkt.daw.plans), with invented messages
+    /daw/plans/next.json      the next plan, with the edit of each step; ?skip=ID,ID: not one of these
+    /daw/plans/step           POST {text}: the edit that a step becomes
+    /daw/plans/answer         POST {id, answer: "right", "wrong idea" or "no edit", steps: [{text, was}], words}
+    /daw/plans/undo, /again   POST: the last answer is taken back; the try-out starts over
+
 An example has a person's own words in it, so nobody else's request gets one. An answer has to come from the page itself:
 no token will do, so no agent can approve what a model learns.
 """
@@ -225,6 +231,42 @@ class ExamplesMount:
         return {"example": examples.shown(item) if item else None, "waiting": len(waiting), "far": examples.progress()}
 
 
+class PlansMount:
+    def handle(self, request: Request) -> MountReply:
+        from zpkt.daw import plans
+        from zpkt.daw.model import ProjectError
+
+        door, rest = request.connection, request.rest.rstrip("/")
+        if request.method in ("GET", "HEAD"):
+            if rest == "":
+                page = resources.files("zpkt.daw").joinpath("static/plans.html").read_bytes()
+                return MountReply(200, page, "text/html; charset=utf-8")
+            if rest != "/next.json":
+                return MountReply(404, b"not found", "text/plain")
+            if not door.yours():
+                return _json({"error": "Open the page of plans in the app, or reload it"}, 401)
+            return _json(plans.state(request.query.get("skip", "").split(",")))
+        if request.method != "POST" or rest not in ("/step", "/answer", "/undo", "/again"):
+            return MountReply(404, b"not found", "text/plain")
+        if not door.person():
+            return _json({"error": "Only a tap on this page counts here. Reload it and try again"}, 401)
+        try:
+            asked = json.loads(request.read_body(20_000) or b"{}")
+            if rest == "/step":
+                return _json({"step": plans.step(str(asked["text"]))})
+            if rest == "/undo":
+                return _json(plans.state(back=plans.undo()))
+            if rest == "/again":
+                plans.again()
+                return _json(plans.state())
+            plans.decide(str(asked["id"]), str(asked["answer"]), asked.get("steps"), str(asked.get("words") or ""))
+            return _json(plans.state([str(x) for x in asked.get("skip") or []]))
+        except ProjectError as why:
+            return _json({"error": str(why)}, 409)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return _json({"error": "This is no answer to a plan"}, 400)
+
+
 class DawAdapter:
     name = "daw"
 
@@ -234,8 +276,10 @@ class DawAdapter:
     def start(self) -> None:
         self.context.desk.mounts.add(PREFIX, DawMount())
         self.context.desk.mounts.add(f"{PREFIX}/examples", ExamplesMount())
+        self.context.desk.mounts.add(f"{PREFIX}/plans", PlansMount())
 
     def stop(self) -> None:
+        self.context.desk.mounts.remove(f"{PREFIX}/plans")
         self.context.desk.mounts.remove(f"{PREFIX}/examples")
         self.context.desk.mounts.remove(PREFIX)
 

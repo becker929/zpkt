@@ -95,7 +95,7 @@ def stand_in(text: str, more: Iterable[str] = ()) -> Row:
 SAID = {  # words that speak for an edit, or for one kind of EQ
     "mute": r"\b(?:muted?|silen\w+|kill|off|no|without|(?<!poking )(?<!sticking )(?<!standing )(?<!stands )(?<!sticks )out|lose|rid|gone|(?:to|should|must|can) go)\b", "unmute": r"\b(?:unmute|back (?:in|on))\b",
     "cut": r"\b(?:cut|remove|take|delete)\b", "move": r"\bmove\b", "copy": r"\b(?:copy|repeat|duplicate)\b",
-    "fade": r"\b(?:fade|slowly|gradual\w*|automate|ramp|sweep|glide|from [-\d])", "fade_in": r"\bfade\b.*\bin\b",
+    "fade": r"\b(?:fade|slowly|gradual\w*|automate|ramp|sweep|glide|from [-\d])", "fade_in": r"\bfade\b.*\bin\b(?!\s+bars?\b)",
     "fade_out": r"\bfade\b.*\b(?:out|silence)\b", "send_off": r"\b(?:no|off|remove|without)\b",
     "fade_pan": r"\bpan\w*\b", "hp": r"\b(?:high-? ?pass|hpf?|below|under|roll off)\b",
     "lp": r"\b(?:low-? ?pass|lpf?|above|over)\b", "ls": r"\blow shelf\b", "hs": r"\bhigh shelf\b",
@@ -540,6 +540,54 @@ def plain(edit: Edit) -> str:
         return f"Move the pan of {who} from {edit['from']:g}{unit} to {edit['to']:g}{unit}{place}"
     done = {"mute": "muted", "unmute": "on again", "cut": "taken out", "move": "moved", "copy": "copied"}[do]
     return f"{who} {done}{place}" + (f" to bar {edit['goal']}" if do in ("move", "copy") else "")
+
+
+def sentence(edit: Edit) -> str:
+    """An edit as an order that the edit model can read, and that is read back as the same edit (`taken`)."""
+    do, who = edit["do"], str(edit.get("track") or "")
+    the = "the whole song" if who == "Main" else f"the {who}"
+    first, last = edit.get("bars") or (0, 0)
+    place = "" if not first else f" in bar {first}" if first == last else f" in bars {first} to {last}"
+    unit = {"%": "%", "db": " dB"}.get(edit.get("unit", ""), "")
+    if do == "level" and "by" in edit:
+        return f"{'Raise' if edit['by'] > 0 else 'Lower'} {the} by {abs(edit['by']):g} dB{place}"
+    if do == "level":
+        return f"Set {the} to {edit['to']:g} dB{place}"
+    if do == "pan" and edit["side"] == "center":
+        return f"Pan {the} to the middle{place}"
+    if do == "pan" and unit != "%" and "far" in edit:
+        return f"Pan {the} {edit['side']} to {edit['far']:g}{place}"
+    if do == "pan":
+        far = f"{edit['far']:g}%" if "far" in edit else "hard"
+        return f"Pan {the} {far} {edit['side']}{place}"
+    if do == "send" and "by" in edit:
+        return f"{abs(edit['by']):g} dB {'more' if edit['by'] > 0 else 'less'} {edit['return']} on {the}{place}"
+    if do == "send":
+        return f"Send {the} to the {edit['return']} at {edit['to']:g}{unit}{place}"
+    if do == "send_off":
+        return f"No {edit['return']} on {the}{place}"
+    if do == "eq" and edit["band"] in ("hp", "lp"):
+        return f"{'High' if edit['band'] == 'hp' else 'Low'}-pass {the} at {edit['hz']:g} Hz"
+    if do == "eq":
+        shelf = {"ls": " with a low shelf", "hs": " with a high shelf"}.get(edit["band"], "")
+        return f"{'Boost' if edit['db'] > 0 else 'Cut'} {abs(edit['db']):g} dB at {edit['hz']:g} Hz{shelf} on {the}"
+    if do == "fade":
+        begin = f" from {edit['from']:g} dB" if "from" in edit else ""
+        return f"Fade {the}{begin} to {edit['to']:g} dB{place}"
+    if do == "fade_in":
+        end = f" to {edit['to']:g} dB" if "to" in edit else ""
+        return f"Fade {the} in{end}{place}"
+    if do == "fade_out":
+        return f"Fade {the} out{place}"
+    if do in ("mute", "unmute"):
+        return f"{do.capitalize()} {the}{place}"
+    if do == "cut":
+        return f"Cut the clips of {the}{place}"
+    if do in ("move", "copy"):
+        return f"{do.capitalize()} {the}{place} to bar {edit['goal']}"
+    if do == "tempo" and "to" in edit:
+        return f"Set the tempo to {edit['to']:g} BPM"
+    return str(edit.get("text") or plain(edit))
 
 
 # ---- a message, taken apart --------------------------------------------------------------------------------------------

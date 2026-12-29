@@ -75,6 +75,10 @@ def _folder() -> None:
 
 def _add(file: Path, row: Row) -> None:
     _folder()
+    _append(file, row)
+
+
+def _append(file: Path, row: Row) -> None:
     with os.fdopen(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 

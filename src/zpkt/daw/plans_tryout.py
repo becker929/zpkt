@@ -1,0 +1,55 @@
+"""Invented messages with a plan for each, to try the page of plans (zpkt.daw.plans). Nobody ever sent these.
+
+`agent`: the edits that an invented agent made for the message, as zpkt.daw.orders has them.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+DROP, END = [33, 64], [81, 96]
+SONG: dict[str, Any] = {
+    "tempo": 132.0,
+    "bars": 96,
+    "tracks": [
+        *({"name": name, "kind": "audio", "db": db, "pan": 0.0, "sends": [-20.0, -24.0]} for name, db in (
+            ("Kick", -4.0), ("Hats", -7.0), ("Clap", -9.0), ("Ride", -12.0), ("Bass", -6.0), ("Pad", -11.0), ("Vocal", -10.0),
+        )),
+        {"name": "Reverb", "kind": "return", "db": 0.0, "pan": 0.0, "sends": []},
+        {"name": "Delay", "kind": "return", "db": 0.0, "pan": 0.0, "sends": []},
+        {"name": "Main", "kind": "main", "db": 0.0, "pan": 0.0, "sends": []},
+    ],
+}  # fmt: skip
+PLANS: list[dict[str, Any]] = [
+    {
+        "message": "The drop doesn't hit. The kick gets lost and the hats are all over it",
+        "steps": ["Lower the Hats by 2 dB in bars 33 to 64", "Lower the Pad by 3 dB in bars 33 to 64", "Raise the Kick by 1.5 dB"],
+        "agent": [{"do": "level", "track": "Hats", "by": -2, "bars": DROP}, {"do": "level", "track": "Kick", "by": 1}],
+    },
+    {
+        "message": "Vocal is buried and kinda muddy, can you sort that out",
+        "steps": ["Raise the Vocal by 2 dB", "High-pass the Vocal at 120 Hz", "Cut 3 dB at 300 Hz on the Vocal"],
+    },
+    {
+        "message": "I want people to hold their breath right before the drop",
+        "steps": ["Fade the Pad out in bars 25 to 32", "Mute the Kick in bars 31 to 32", "Add a riser in bars 29 to 32"],
+        "agent": [{"do": "mute", "track": "Kick", "bars": [29, 32]}, {"do": "mute", "track": "Bass", "bars": [31, 32]}],
+    },
+    {
+        "message": "Wider up top please, but keep the low end dead center. And the ride is a bit much",
+        "steps": ["Pan the Hats 20% left", "Pan the Ride 20% right", "Pan the Bass to the middle", "Turn the Ride down a little"],
+    },
+    {
+        "message": "Turn it down, my neighbors are asleep",
+        "steps": ["Lower the whole song by 6 dB"],
+    },
+    {
+        "message": "The ending just stops. Let it breathe",
+        "steps": ["Fade the Hats out in bars 81 to 96", "6 dB more Reverb on the Clap in bars 81 to 96", "Mute the Bass in bars 89 to 96"],
+        "agent": [{"do": "fade_out", "track": "Ride", "bars": END}, {"do": "fade_out", "track": "Hats", "bars": END}],
+    },
+    {
+        "message": "Can you send me the version from last night?",
+        "steps": [],
+    },
+]  # fmt: skip

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Is this the right plan?</title>
+<style>
+  :root { color-scheme: dark; --bg:#101214; --card:#191c20; --raised:#22262c; --line:#2a2f36; --ink:#e6e8eb; --dim:#a0a8b3;
+          --ok:#58c08a; --bad:#ec7a71; --live:#6ea8e8; --warn:#e0b25a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 -apple-system, system-ui, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:10px 14px 150px; }
+  header { display:flex; align-items:center; gap:8px; min-height:48px; } #left { flex:1; color:var(--dim); font-size:14px; }
+  button, textarea { font:inherit; color:var(--ink); }
+  button { min-height:48px; min-width:48px; border-radius:12px; border:1px solid var(--line); background:var(--card); padding:8px 14px; }
+  button:disabled { opacity:.4; } :focus-visible { outline:2px solid var(--live); outline-offset:2px; }
+  #note { color:var(--dim); font-size:13px; margin:0 0 12px; }
+  h2 { font-size:14px; font-weight:600; color:var(--dim); margin:20px 2px 8px; }
+  #message { font-size:21px; line-height:1.3; font-weight:600; white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:12px 14px; border-left:4px solid var(--live); background:var(--card); border-radius:4px 14px 14px 4px; }
+  ol { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+  .step { background:var(--card); border:1px solid var(--line); border-radius:14px; }
+  .step > .face { display:grid; grid-template-columns:28px 1fr 24px; gap:8px; align-items:start; width:100%; text-align:left; border:0; background:none; padding:12px; min-height:60px; }
+  .n { color:var(--dim); font-weight:700; } .text { font-weight:600; overflow-wrap:anywhere; } .edit { display:block; font-size:14px; color:var(--ok); margin-top:2px; overflow-wrap:anywhere; }
+  .edit.open { color:var(--warn); } .pen { color:var(--dim); text-align:right; }
+  .step.on { border-color:var(--live); padding:12px; } .step.on label { color:var(--dim); font-size:14px; }
+  textarea { width:100%; font-size:16px; background:#0b0d0f; border:1px solid var(--line); border-radius:12px; padding:10px; margin:6px 0 0; display:block; }
+  .tools { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-top:8px; } .tools button { background:var(--raised); padding:8px 4px; font-size:14px; } .tools .go { color:#08130d; background:var(--live); border-color:var(--live); font-weight:600; }
+  .none { color:var(--dim); padding:14px; border:1px dashed var(--line); border-radius:14px; }
+  #add { width:100%; margin-top:8px; border-style:dashed; background:none; }
+  #agent { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; font-size:15px; } #agent ol { display:block; } #agent li { padding:3px 0; } #use { width:100%; margin-top:10px; background:var(--raised); }
+  #sound { display:flex; gap:8px; } #sound button { flex:1; }
+  #said { color:var(--bad); min-height:20px; font-size:14px; margin:8px 2px; }
+  #do { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border-top:1px solid var(--line); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  #do > div { max-width:560px; margin:0 auto; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  #right { grid-column:1 / -1; background:var(--ok); border-color:var(--ok); color:#08130d; font-weight:700; min-height:52px; }
+  #none { padding:40px 6px; text-align:center; } #none h1 { font-size:20px; margin:0 0 8px; } #none p { color:var(--dim); margin:0 0 16px; }
+  [hidden] { display:none !important; }
+</style>
+<main>
+  <header><span id="left" aria-live="polite"></span><button type="button" id="undo">Undo</button><button type="button" id="later">Later</button></header>
+  <p id="note">These messages are invented, to try the page. Your answers train nothing.</p>
+  <section id="none" hidden></section>
+  <section id="one" hidden>
+    <h2>Someone asked</h2>
+    <p id="message"></p>
+    <h2 id="lead"></h2>
+    <ol id="steps"></ol>
+    <button type="button" id="add">+ Add a step</button>
+    <div id="did"><h2>What the agent really did then</h2><div id="agent"><ol></ol><button type="button" id="use">Use these as the plan</button></div></div>
+    <div id="hear"><h2>How it sounds</h2><div id="sound"><button type="button" data-hear="before">Before</button><button type="button" data-hear="after">After</button></div></div>
+    <h2><label for="words" id="ask">Anything off about the plan as a whole?</label></h2>
+    <textarea id="words" rows="2" maxlength="2000" placeholder="It should happen earlier, and be more subtle"></textarea>
+  </section>
+  <div id="said" role="status"></div>
+</main>
+<div id="do" hidden><div id="tap">
+  <button type="button" id="right"></button><button type="button" id="wrong">Wrong idea</button><button type="button" id="nosound">Not an ask for sound</button>
+</div><div id="meant" hidden>
+  <button type="button" id="back">Back</button><button type="button" id="save">Save: wrong idea</button>
+</div></div>
+<script>
+const $ = id => document.getElementById(id);
+const S = { plan: null, steps: [], open: null, fresh: false, skip: [], busy: false, any: false, wrong: false, audio: null };
+const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+async function ask(path, body) {
+  const r = await fetch("/daw/plans" + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok || b.error) throw new Error(b.error || "The app gave no answer. Try again.");
+  return b;
+}
+async function run(work) {
+  if (S.busy) return;
+  S.busy = true; $("said").textContent = "";
+  document.querySelectorAll("button").forEach(b => { b.disabled = true; });
+  try { await work(); }
+  catch (e) { $("said").textContent = e.message === "Failed to fetch" || e.message === "Load failed" ? "The app can't be reached." : e.message; $("said").scrollIntoView({ block: "center" }); }
+  S.busy = false; draw();
+}
+
+// ---- the plan
+function changed() {
+  const first = S.plan.first;
+  return S.steps.length !== first.length || S.steps.some((s, n) => s.was !== n || s.text !== first[n]);
+}
+function draw() {
+  document.querySelectorAll("button").forEach(b => { b.disabled = false; });
+  $("undo").disabled = !S.any;
+  if (!S.plan) return;
+  const n = S.steps.length;
+  $("lead").textContent = n ? "So the plan is this. Tap a step to change it" : "So the plan is to change nothing";
+  $("steps").replaceChildren(...S.steps.map((s, k) => k === S.open ? editor(s, k) : face(s, k)),
+    ...(n ? [] : [make("li", { className: "none", textContent: "No steps: this was taken for no ask for sound." })]));
+  $("add").hidden = S.open !== null;
+  $("right").textContent = !n ? "Right: nothing to change" : changed() ? "Right, with my changes" : n > 1 ? `Right, all ${n} steps` : "Right";
+  $("right").disabled = S.open !== null; $("nosound").hidden = !n; $("wrong").style.gridColumn = n ? "" : "1 / -1";
+  $("tap").hidden = S.wrong; $("meant").hidden = !S.wrong;
+  $("ask").textContent = S.wrong ? "What did they mean? You can leave this empty" : "Anything off about the plan as a whole?";
+}
+const became = s => make("span", { className: s.plain.length ? "edit" : "edit open", textContent: s.plain.length ? "→ " + s.plain.join(", ") : "No edit yet: " + s.why });
+function face(s, k) {
+  const b = make("button", { type: "button", className: "face", onclick: () => { S.open = k; S.fresh = false; draw(); } },
+    make("span", { className: "n", textContent: k + 1 }), make("span", {}, make("span", { className: "text", textContent: s.text }), became(s)), make("span", { className: "pen", textContent: "✎", ariaHidden: "true" }));
+  return make("li", { className: "step" }, b);
+}
+function editor(s, k) {
+  const box = make("textarea", { id: "step", rows: 2, maxLength: 300, value: s.text, placeholder: "Mute the Clap in bars 9 to 16" });
+  const move = way => { [S.steps[k], S.steps[k + way]] = [S.steps[k + way], S.steps[k]]; S.steps[k + way] = { ...S.steps[k + way] }; S.open = k + way; draw(); };
+  const tool = (text, onclick, off, className = "") => make("button", { type: "button", textContent: text, onclick, disabled: off, className });
+  const done = () => run(async () => {
+    const text = box.value.trim();
+    if (!text) { S.steps.splice(k, 1); S.open = null; return; }
+    S.steps[k] = { ...(await ask("/step", { text })).step, was: s.was }; S.open = null;
+  });
+  box.oninput = () => { S.steps[k] = { ...S.steps[k], text: box.value }; };
+  const li = make("li", { className: "step on" }, make("label", { htmlFor: "step", textContent: `Step ${k + 1}, in plain words` }), box, ...(s.plain.length || s.why ? [became(s)] : []),
+    make("div", { className: "tools" }, tool("Move up", () => move(-1), k === 0), tool("Move down", () => move(1), k === S.steps.length - 1),
+      tool("Remove", () => { S.steps.splice(k, 1); S.open = null; draw(); }), tool("Done", done, false, "go")));
+  if (S.fresh) setTimeout(() => box.focus());
+  return li;
+}
+function show(got) {
+  const plan = got.plan;
+  Object.assign(S, { plan, open: null, wrong: false, any: got.answered > 0, steps: plan ? plan.steps : [] });
+  $("left").textContent = plan ? `${got.answered + 1} of ${got.of}` : "";
+  $("one").hidden = $("do").hidden = $("later").hidden = !plan; $("none").hidden = !!plan;
+  if (!plan) {
+    const t = got.taught;
+    $("none").replaceChildren(make("h1", { textContent: "That's all of them" }),
+      make("p", { textContent: `Had they been real, your answers would teach two things: ${t.plans} plans for the agent, and ${t.steps} single steps for the small model.` }),
+      make("button", { type: "button", textContent: "Start over", onclick: () => run(async () => { S.skip = []; show(await ask("/again", {})); }) }));
+    return;
+  }
+  $("message").textContent = "“" + plan.message + "”";
+  $("did").hidden = !plan.agent.length;
+  $("agent").querySelector("ol").replaceChildren(...plan.agent.map((s, n) => make("li", { textContent: `${n + 1}. ${s.text}` })));
+  $("hear").hidden = !plan.sound;
+  $("words").value = plan.words;
+  scrollTo(0, 0);
+}
+const answer = what => run(async () => show(await ask("/answer", { id: S.plan.id, answer: what, steps: S.steps.map(s => ({ text: s.text, was: s.was })), words: $("words").value.trim(), skip: S.skip })));
+
+$("right").onclick = () => answer(S.steps.length ? "right" : "no edit");
+$("nosound").onclick = () => answer("no edit");
+$("wrong").onclick = () => { if ($("words").value.trim()) return answer("wrong idea"); S.wrong = true; S.open = null; draw(); $("words").focus(); $("words").scrollIntoView({ block: "center" }); };
+$("save").onclick = () => answer("wrong idea");
+$("back").onclick = () => { S.wrong = false; draw(); };
+$("later").onclick = () => run(async () => { S.skip.push(S.plan.id); show(await ask("/next.json?skip=" + S.skip.join(","))); });
+$("undo").onclick = () => run(async () => { S.skip = []; show(await ask("/undo", {})); });
+$("add").onclick = () => { S.steps.push({ text: "", plain: [], why: "", was: null }); S.open = S.steps.length - 1; S.fresh = true; draw(); };
+$("use").onclick = () => { S.steps = S.plan.agent.map(s => { const was = S.plan.first.indexOf(s.text); return { ...s, was: was < 0 ? null : was }; }); S.open = null; draw(); $("message").scrollIntoView(); };
+document.querySelectorAll("[data-hear]").forEach(b => { b.onclick = () => { if (S.audio) S.audio.pause(); S.audio = new Audio(S.plan.sound[b.dataset.hear]); S.audio.play(); }; });
+run(async () => show(await ask("/next.json")));
+</script>
+</html>
