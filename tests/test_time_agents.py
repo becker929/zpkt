@@ -198,6 +198,9 @@ def test_an_edit_may_name_a_rule_and_the_program_finds_the_tracks() -> None:
     assert names(right_over=25) + names(left_over=25) == ["Conga", "Woodblock"]
     assert names(role="hats", but_not=["quietest"]) == ["Hat Closed", "Hat Open"]  # as some models write it
     assert names(not_role=["percussion", "effect"], only="quietest") == ["Vox Breath"]
+    assert names(role="percussion", only="2 quietest") == ["Tambourine", "Woodblock"]
+    twice = ta.Objects().feed('{"do":"mute","tracks":{"not_role":"clap","not_role":["pad","lead"]}}')
+    assert twice[0]["tracks"]["not_role"] == ["clap", "pad", "lead"]
     with pytest.raises(ValueError, match="color"):
         names(color="red")
 

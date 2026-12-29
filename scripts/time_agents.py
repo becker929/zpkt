@@ -54,7 +54,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from scripts.agent_asks import after, fits, is_part, ladder, riddles, spread_out
+from scripts.agent_asks import after, fits, is_part, ladder, many, riddles, spread_out
 from scripts.agent_doors import DOORS, Asked, Enough, Line, Price, Purse, Refused, StandIn, key_of, tokens_in
 
 from zpkt.daw import edits as daw_edits
@@ -119,7 +119,19 @@ BESIDE = (
     "Sonnet, low",
 )  # who shows the other ways
 APART = ("split", "splitr")
-KINDS_OF_ASK = ("clear", "several", "many", "loose", "hard", "whole", "follow", "follow, shown", "none", "vague")
+KINDS_OF_ASK = (
+    "clear",
+    "several",
+    "many",
+    "loose",
+    "hard",
+    "whole",
+    "whole, new",
+    "follow",
+    "follow, shown",
+    "none",
+    "vague",
+)
 STEPS = (
     (1, 50),
     (3, 50),
@@ -152,6 +164,8 @@ SIZES: dict[str, Row] = {
               "no_tool": 1},
     "split": {"turns": 1, "clear": 3, "many": 9, "loose": 9, "hard": 99, "riddles": 8, "edge": 5, "beside": ("picks", "split", "splitr"), "no_tool": 1},
     "fresh": {"turns": 1, "clear": 3, "loose": 9, "hard": 99, "whole": 99, "riddles": 8, "fresh": 8, "beside": ("picks", "splitr"), "no_tool": 1},
+    "again": {"turns": 1, "clear": 3, "whole": 99, "whole, new": 99, "hard": 99, "riddles": 3, "fresh": 8, "from": 8, "beside": ("picks", "splitr"), "no_tool": 1},
+    "own": {"turns": 2, "clear": 3, "whole, new": 99, "beside": ("lines", "picks"), "no_tool": 1},
     "unseen": {"turns": 1, "clear": 3, "fresh": 8, "beside": ("picks",), "no_tool": 1},
     "hosts": {"turns": 1, "clear": 2, "several": 6, "many": 6, "loose": 4, "hard": 9, "none": 3, "hosts": 10},
 }  # fmt: skip
@@ -199,9 +213,9 @@ NAMES = ("do", "track", "return", "by", "to", "from", "side", "far", "hz", "db",
 PICKS = """
 A track that the message names goes by "track". For a group ("all hats", "whatever is loud") write "tracks" in place of it. The program
 finds the tracks, so never list them yourself. "tracks" holds one or more of these, and a track has to fit them all:
-"role":"clap"  "not_role":"clap"  "plays_in":[33,64]  "silent_in":[1,16]  "sends_to":"Reverb"  "not_sent_to":"Reverb"
+"role":"clap"  "not_role":["kick","bass"]  (either takes one or a list)  "plays_in":[33,64]  "silent_in":[1,16]  "sends_to":"Reverb"  "not_sent_to":"Reverb"
 "louder_than":-9.5  "quieter_than":"Sub"  (dB, or a track)  "left_over":30  "right_over":30  (more % to that side than this)
-"but_not":["Kick","Sub"]  (names)  "leave_out":"quietest"  "only":"quietest"  (or loudest, of those that fit the rest)
+"but_not":["Kick","Sub"]  (names)  "leave_out":"quietest"  "only":"2 quietest"  (or loudest, of those that fit the rest)
 Examples: {"do":"mute","tracks":{"role":"hats","plays_in":[33,64],"leave_out":"loudest"},"bars":[33,64]}
 {"do":"pan","tracks":{"left_over":0,"silent_in":[1,16],"not_role":"vocal"},"side":"left","far":10}
 "to" may be {"halfway":["Kick","Sub"]} or {"same_as":"Kick"}. pan may have "far_by":10, for further out on its own side, and no "side"."""
@@ -290,6 +304,15 @@ def request(agent: Agent, way: str, mix: Row, ask: Row, host: str) -> Asked:
 # ---- what it says ----------------------------------------------------------------------------------------------------------
 
 
+def both(pairs: list[tuple[str, Any]]) -> Row:
+    """A rule that says "not_role" twice means both of them."""
+    out = Row()
+    for key, value in pairs:
+        twice = key in out and key in ("role", "not_role", "but_not", "sends_to", "not_sent_to")
+        out[key] = [*many(out[key]), *many(value)] if twice else value
+    return out
+
+
 class Objects:
     """Finds each edit in a text that is still coming, as soon as its last bracket is there."""
 
@@ -312,7 +335,7 @@ class Objects:
             elif letter == "}" and self._starts:
                 begin = self._starts.pop()
                 try:
-                    found = json.loads(self._text[begin : n + 1])
+                    found = json.loads(self._text[begin : n + 1], object_pairs_hook=both)
                 except ValueError:
                     continue
                 if isinstance(found, dict) and "do" in found:
@@ -693,10 +716,6 @@ def one(bench: Bench, agent: Agent, way: str, ask: Row, mix: Row, host: str = ""
 # ---- a whole run -------------------------------------------------------------------------------------------------------------
 
 
-def new_riddles(steps: Sequence[tuple[int, int]], each: int) -> tuple[dict[str, Row], list[Row]]:
-    return riddles(steps, each, new=True)
-
-
 def asks_of(size: Row) -> tuple[dict[str, Row], list[Row]]:
     """The songs, and the messages of a run of this size."""
     own, others = (json.loads((DATA / f"{name}.json").read_text()) for name in ("agent_asks", "planner_asks"))
@@ -708,10 +727,12 @@ def asks_of(size: Row) -> tuple[dict[str, Row], list[Row]]:
         ("ladder", ladder, STEPS),
         ("edge", ladder, EDGE),
         ("riddles", riddles, RULES_OF),
-        ("fresh", new_riddles, NEW_RULES),
+        ("fresh", riddles, NEW_RULES),
     ):
         if size.get(name):
             more, asks = make(steps, size[name])
+            if name == "fresh":
+                more, asks = riddles(steps, size[name], True, size.get("from", 0))
             songs, some = {**songs, **more}, some + asks
     return songs, some
 
@@ -1022,7 +1043,7 @@ def table(rows: Sequence[Row]) -> str:
     for kind in kinds:
         out += ["", {"clear": "One edit", "several": "Two to five edits", "many": "Six to eight edits, in one message",
                      "loose": "Loose words: the answer is in the song", "hard": "Hard ones: arithmetic, a change of mind, typos",
-                     "none": "Questions, and what no edit can do", "whole": "About the whole song, in a person's words",
+                     "none": "Questions, and what no edit can do", "whole": "About the whole song, in a person's words", "whole, new": "Twelve more of these",
                      "follow": "It goes on from the message before", "follow, shown": "The same, and it is told what is so now"}.get(kind, kind)
                 + f". Right, right in {SOON:g} s, first right edit, all made, and that without our own work"]  # fmt: skip
         for who, way in groups:
