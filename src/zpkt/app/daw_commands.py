@@ -8,6 +8,9 @@ Both are makes (zpkt.app.effects).
 
 Every file a render makes is measured and written to the audio log (zpkt.daw.logbook), under the set the project
 came from and the fingerprint of the job that made it, so `audio.known` answers for it afterwards.
+
+In shadow mode (zpkt.daw.shadow) an agent's edit needs `prompts` too: the small edit model reads them meanwhile, and
+the reply has its own edits as `edit_model`, never applied. You on the page are no agent, and are not asked.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from zpkt.app import effects
 from zpkt.app.ask.store import Refused
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
 from zpkt.daw import cli as daw_cli
-from zpkt.daw import edits, first, keep, lacks, logbook, plan, runs, substitute, tidy
+from zpkt.daw import edits, first, keep, lacks, logbook, plan, runs, shadow, substitute, tidy
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.render import NeedsLive, Render
 
@@ -79,6 +82,8 @@ def the_lines(args: Mapping[str, Any], key: str) -> list[str]:
     if isinstance(lines, str):
         lines = [lines]
     if not isinstance(lines, list) or not all(isinstance(line, str) and line.strip() for line in lines):
+        if key == "prompts":
+            raise BadRequest(f"'prompts' is a list: {shadow.HOW}")
         raise BadRequest(f'\'{key}\' is a list of edit lines, such as "Hats.volume=-6dB" or "Hats: move 16 32 to 48"')
     return [line.strip() for line in lines]
 
@@ -226,12 +231,28 @@ def daw_edit(desk: Desk, cmd: Command) -> Reply:
     }
 
 
+def beside_the_model(desk: Desk, cmd: Command, handler: Callable[[Desk, Command], Reply], key: str) -> Reply:
+    """The command, and in shadow mode the edit model's options in its reply. `key`: where its edit lines are."""
+    lines, prompts = the_lines(cmd.args, key), shadow.cleaned(the_lines(cmd.args, "prompts"))
+    if not shadow.on() or not (prompts or (lines and cmd.who != "you")):
+        return handler(desk, cmd)
+    if not prompts:
+        raise BadRequest(f"shadow mode: an edit needs 'prompts', a list: {shadow.HOW}")
+    before = the_project(desk, cmd.args)  # as it is before the edit
+    asked = shadow.Beside("app", cmd.kind, prompts, [lines] if lines else [], lambda: before)
+    code = 500
+    try:
+        code, body = handler(desk, cmd)
+    finally:
+        options = asked.done(worked=code == 200, kept=cmd.kind == "daw.edit")
+    return code, {**body, "edit_model": options}
+
+
 def register(bus: Bus, desk: Desk) -> None:
     """Put the `zpkt daw` commands on the bus. Neither touches Live."""
-    for kind, handler in (("daw.render", daw_render), ("daw.edit", daw_edit)):
+    for kind, handler, key in (("daw.render", daw_render, "edits"), ("daw.edit", daw_edit, "lines")):
 
-        def run(cmd: Command, handler: Any = handler) -> Reply:
-            reply: Reply = handler(desk, cmd)
-            return reply
+        def run(cmd: Command, handler: Any = handler, key: str = key) -> Reply:
+            return beside_the_model(desk, cmd, handler, key)
 
         effects.register(bus, kind, run, touches_live=False)

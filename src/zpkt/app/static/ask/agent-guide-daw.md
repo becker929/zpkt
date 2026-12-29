@@ -55,8 +55,14 @@ switch, clips cut, moved or copied, notes, an envelope, a new track, a new devic
 - Edits stay in the project. The Live set that it came from is never changed.
 - Say in one sentence what you did, with the values.
 
+- `prompts` is the same edit in plain words, one for each thing. Use the person's own words where they fit. A small model
+  reads them, and its own edits come back as `edit_model`. They are options, and nothing of them was applied.
+- When an option does something else than your edit, offer it in one short sentence. Say nothing of one that is the same,
+  or of a prompt that gave none.
+
 ```json
-{"project": "song_HW003_drums", "lines": ["Hats.volume=-6dB", "Hats: cut 16 32"]}
+{"project": "song_HW003_drums", "lines": ["Hats.volume=-6dB", "Hats: cut 16 32"],
+ "prompts": ["set the hats to -6 dB", "cut the hats in bars 5 to 8"]}
 ```
 
 ## Numbers: `measure_audio`

@@ -1215,7 +1215,8 @@ the Ask tab of `/app/` (`/app/#ask`); its page and API are under `/app/ask/`.
   every file a render makes is measured into the audio log. After an edit the chat gets a player with the edited bars
   (the `heard` event; `zpkt.daw.first`): from `daw_edit` itself once the project was rendered since the app started,
   else from `daw_render`, while the song is still rendered. `src/zpkt/daw/README.md` ("From the app") has the
-  details and what is still Live's.
+  details and what is still Live's. In shadow mode (`edit_model_shadow`) an agent's edit needs `prompts` too, and the
+  reply has the small edit model's own edits as options (`edit_model`; `zpkt.daw.shadow`).
 - **Bounce and measure: how an agent hears** (Anthony, 26 November 2026: "The agent thinks it can't run a render.
   It should know how to bounce tracks and projects. And efficiently access the results without pulling them fully
   into context."; `bounce_commands.py`). `bounce_audio` (the command `render.bounce`) renders the mix, or up to
