@@ -79,6 +79,18 @@ def test_edits_are_the_same_when_they_sound_the_same() -> None:
     assert made_up.is_part({"do": "level", "track": "Organ", "by": -2}, ask, song)
 
 
+def test_less_of_a_send_that_a_track_does_not_have_is_no_mistake() -> None:
+    def track(name: str, delay: float) -> dict[str, Any]:
+        return {"name": name, "kind": "audio", "db": -6, "pan": 0, "sends": [delay], "plays": [[1, 8]]}
+
+    mix = {"tracks": [track("Clap", -12), track("Kick", -60), {"name": "Delay", "kind": "return"}]}
+    clap, kick = ({"do": "send", "track": name, "return": "Delay", "by": -4} for name in ("Clap", "Kick"))
+    ask = {"want": [clap]}
+    assert made_up.fits([clap, kick], ask, mix)
+    assert not made_up.fits([kick], ask, mix)
+    assert not made_up.fits([clap, {**kick, "by": 4}], ask, mix)
+
+
 def test_messages_of_any_size_come_with_their_answer(tmp_path: Path) -> None:
     for make, step in ((made_up.ladder, (7, 40)), (made_up.riddles, (4, 60))):
         songs, asks = make([step], 5)
