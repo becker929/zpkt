@@ -1035,6 +1035,7 @@ dependencies = [
  "sha2",
  "webpki-roots",
  "zpkt-base",
+ "zpkt-dsp",
  "zpkt-host",
  "zpkt-project",
  "zpkt-words",

@@ -45,8 +45,9 @@ pub fn run(argv: &[String]) -> i32 {
         "new", "import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say", "round",
         "save", "versions", "open", "compare", "export", "renders", "knobs", "hear",
     ];
-    // The chat still gets new kinds of edits in Python first, so that one answers wherever it can be started.
-    let chat = args.command == "chat" && !python::there();
+    // The chat gets new kinds of edits in Python first, so that one answers wherever it can be started and nobody chose.
+    let chosen = || Rig::now().is_ok_and(|rig| rig.daw_chat_rust);
+    let chat = args.command == "chat" && (!python::there() || chosen());
     if !here.contains(&args.command.as_str()) && !chat || args.command == "render" && command::goes_to_live(&args) {
         return python::run(["daw".to_owned()].iter().chain(argv));
     }
@@ -118,6 +119,7 @@ pub fn pages(words: &[OsString]) -> i32 {
 
 fn served(port: u16, app: Option<u16>) -> Result<i32, No> {
     let (rig, bin) = (Rig::now()?, python::beside());
+    zpkt_render::knobs::teach(&rig); // the chat may turn a plug-in's knob
     let door = web::open(port)?;
     let app = app.map(|port| {
         let words = ["-P", "-m", "zpkt.cli", "app", "--with-parent", "--port"].map(str::to_owned);

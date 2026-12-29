@@ -51,6 +51,8 @@ default:
                                                                 when there is no internet; none: nobody does
     daw_chat_tells  ZPKT_DAW_CHAT_TELLS  (none)                 what else the chat may tell its model, by kind of edit,
                                                                 as "notes knobs" (zpkt.daw.chat_kinds)
+    daw_chat_rust   ZPKT_DAW_CHAT_RUST   false                  true: `zpkt daw chat` is answered by the program in
+                                                                Rust, with no Python (zpkt-daw/crates/zpkt-chat)
 
 A front set without one of the prefixes means someone else is using Live, so the session guards
 stop rather than act on it. A key that is retired (RETIRED) is still accepted in the file, and ignored.
@@ -99,6 +101,7 @@ DEFAULTS = {
     "daw_chat_program": "",
     "daw_chat_offline": "",
     "daw_chat_tells": "",
+    "daw_chat_rust": False,
 }
 # Folders an older checkout of the app used when no setting names one; kept only so an existing rig carries on.
 LEGACY_DIRS = {
@@ -138,6 +141,7 @@ class Rig:
     daw_chat_program: str = ""
     daw_chat_offline: Path | None = None  # zpkt.daw.offline
     daw_chat_tells: frozenset[str] = frozenset()  # the kinds of zpkt.daw.chat_kinds whose facts may leave
+    daw_chat_rust: bool = False  # the program in Rust reads this one: `zpkt daw chat` with no Python
 
     @property
     def projects(self) -> Path:
@@ -237,6 +241,7 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
         daw_chat_program=str(values["daw_chat_program"]),
         daw_chat_offline=Path(values["daw_chat_offline"]).expanduser() if values["daw_chat_offline"] else None,
         daw_chat_tells=_names(values["daw_chat_tells"]),
+        daw_chat_rust=_switch("daw_chat_rust", values["daw_chat_rust"]),
     )
 
 

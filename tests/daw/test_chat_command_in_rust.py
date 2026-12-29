@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -12,7 +15,7 @@ import soundfile as sf
 
 from tests.daw.chat_song import KEY
 from tests.daw.test_chat import level, lines
-from tests.daw.test_chat_in_rust import PROGRAM, Rust, by_way
+from tests.daw.test_chat_in_rust import PROGRAM, Rust, and_its_knobs_told, by_way, knob
 from zpkt.daw.model import Project
 
 pytestmark = pytest.mark.skipif(not PROGRAM, reason="ZPKT_RUST_PROGRAM names no program")
@@ -56,6 +59,22 @@ def test_only_this_leaves(rust: Rust) -> None:
     assert KEY not in held
 
 
+def test_nothing_of_a_plug_in_leaves_until_you_allow_it(tmp_path: Path) -> None:
+    """Also not of a knob that an earlier message turned."""
+    rust = Rust(tmp_path / "rust", lambda body: knob(to="80 %") if "to 80%" in str(body["messages"][-1]) else "No.")
+    and_its_knobs_told(rust)
+    assert "at 80 %" in rust.run(["drive of the pad to 80%"])[1] and "Velvet Toy" in json.dumps(rust.model.asked)
+    held = json.dumps([body["messages"] for body in rust.model.asked])
+    assert not [word for word in ("vst3", "private folder", "Secret name", "param", ".wav") if word in held]
+    rust.env["ZPKT_DAW_CHAT_TELLS"] = ""
+    rust.model.asked.clear()
+    code, out = rust.run(["and open its cutoff"])
+    held = json.dumps(rust.model.asked)
+    assert '"knobs" stands in daw_chat_tells' in out and code == 0 and rust.model.asked
+    assert not [word for word in ("Velvet", "Toy", "80 %", "kHz", "Drive") if word in held]
+    rust.model.close()
+
+
 def test_it_is_off_until_you_turn_it_on_and_shows_what_it_would_send(rust: Rust) -> None:
     rust.env["ZPKT_DAW_CHAT"] = "false"
     code, out = rust.run(["hats down 2 dB"])
@@ -63,6 +82,20 @@ def test_it_is_off_until_you_turn_it_on_and_shows_what_it_would_send(rust: Rust)
     code, out = rust.run(["--show", "hats down 2 dB"])
     assert code == 0 and "Nothing was sent" in out and "Hats (hats): -12 dB" in out
     assert not rust.model.asked and not edits(rust)
+
+
+def test_it_answers_with_no_python_once_you_choose_it(rust: Rust) -> None:
+    """The program is beside a Python here, as in the environment of a checkout."""
+    bin_ = rust.folder / "bin"
+    bin_.mkdir()
+    shutil.copy(PROGRAM, bin_ / "zpkt")
+    (bin_ / "python").write_text("#!/bin/sh\necho this is Python\n")
+    (bin_ / "python").chmod(0o755)
+    env = {**os.environ, **rust.env, "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "on"}
+    asked = [bin_ / "zpkt", "daw", "chat", "Secret name", "--show", "hats down 2 dB"]
+    for chosen, there in (("false", "this is Python"), ("true", "Nothing was sent")):
+        env["ZPKT_DAW_CHAT_RUST"] = chosen
+        assert there in subprocess.run(asked, env=env, capture_output=True, text=True, timeout=60).stdout
 
 
 def test_it_stops_at_what_it_may_spend_in_a_day(rust: Rust) -> None:

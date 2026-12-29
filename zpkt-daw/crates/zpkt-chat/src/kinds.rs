@@ -14,8 +14,9 @@
 use zpkt_words::orders::Edit;
 use zpkt_words::{Project, Row, py};
 
-use crate::Wrong;
 use crate::openrouter::{CAREFUL, Mind, QUICK};
+use crate::sound::Sound;
+use crate::{Wrong, arrange, knobs, punch};
 
 const MORE: &str = "For this message there are more edits than those above. The same rules hold for them.";
 
@@ -24,6 +25,9 @@ pub struct Look {
     pub text: String,
     pub again: bool,
 }
+
+/// Gives a track by itself, before its fader and with the edits before this one. None: it can't be played.
+pub type Hear<'a> = &'a mut dyn FnMut(&str) -> Option<Sound>;
 
 /// One kind of edit.
 pub trait Kind: Sync {
@@ -46,13 +50,18 @@ pub trait Kind: Sync {
     /// Does this message need it? By words alone, and rather no. `song`: `words::state`. `before`: earlier turns.
     fn wanted(&self, message: &str, song: &Row, before: &[Row]) -> bool;
     /// How the model writes these edits, and what it has to know for that. Only this and a `Look` leave the machine.
-    fn forms(&self, message: &str, project: &Project, song: &Row) -> String;
+    /// `before`: earlier turns, for who "a bit more" is about.
+    fn forms(&self, message: &str, project: &Project, song: &Row, before: &[Row]) -> String;
     /// What the model wrote as edits that are whole.
     fn edits(&self, raw: &Edit, project: &Project, song: &Row) -> Result<Vec<Edit>, Wrong>;
     /// The lines of `zpkt daw set`, always the same ones for the same edit. No `;` is in them.
     fn lines(&self, edit: &Edit, project: &Project) -> Result<Vec<String>, Wrong>;
     /// The edit as a person would say it.
     fn plain(&self, edit: &Edit) -> String;
+    /// The edit with what only the sound can say. What comes of it stays here: `told` leaves it out.
+    fn fits(&self, edit: Edit, _hear: Hear) -> Edit {
+        edit
+    }
     /// Why the message doesn't say so, or "". Place, bars and names of tracks are held against it already.
     fn doubt(&self, _message: &str, _raw: &Edit, _edit: &Edit, _project: &Project) -> String {
         String::new()
@@ -77,7 +86,7 @@ pub trait Kind: Sync {
 
 /// All kinds there are.
 pub fn every() -> &'static [&'static dyn Kind] {
-    &[]
+    &[&arrange::Arrange, &punch::Punch, &knobs::Knobs]
 }
 
 /// The kind that an edit is of, None for the plain ones.
@@ -96,17 +105,17 @@ pub struct Needed {
 impl Needed {
     pub fn by(message: &str, song: &Row, before: &[Row], tells: &[String]) -> Needed {
         let some = every().iter().copied().filter(|kind| kind.wanted(message, song, before));
-        let may = |kind: &&dyn Kind| kind.leaves().is_empty() || tells.iter().any(|own| own == kind.name());
-        let (told, shut) = some.partition(may);
+        let (told, shut) = some.partition(|kind| may_leave(*kind, tells));
         Needed { told, shut }
     }
 
     /// What stands behind the message, "" for a plain one.
-    pub fn forms(&self, message: &str, project: &Project, song: &Row) -> String {
+    pub fn forms(&self, message: &str, project: &Project, song: &Row, before: &[Row]) -> String {
         if self.told.is_empty() {
             return String::new();
         }
-        let each: String = self.told.iter().map(|kind| format!("\n{}", kind.forms(message, project, song))).collect();
+        let own = |kind: &&dyn Kind| format!("\n{}", kind.forms(message, project, song, before));
+        let each: String = self.told.iter().map(own).collect();
         format!("\n\n{MORE}{each}")
     }
 
@@ -154,6 +163,18 @@ pub fn plain(edit: &Edit) -> Option<String> {
     of(edit).map(|kind| kind.plain(edit))
 }
 
-pub fn told(edit: &Edit) -> Edit {
-    of(edit).map_or_else(|| edit.clone(), |kind| kind.told(edit))
+fn may_leave(kind: &dyn Kind, tells: &[String]) -> bool {
+    kind.leaves().is_empty() || tells.iter().any(|own| own == kind.name())
+}
+
+/// The edit as it stands in the conversation. Of a kind that isn't to be told any more, only that there was one. `tells`:
+/// `daw_chat_tells`.
+pub fn told(edit: &Edit, tells: &[String]) -> Edit {
+    match of(edit) {
+        None => edit.clone(),
+        Some(kind) if may_leave(kind, tells) => kind.told(edit),
+        Some(_) => {
+            ["do", "track"].iter().filter_map(|name| Some(((*name).to_owned(), edit.get(*name)?.clone()))).collect()
+        }
+    }
 }

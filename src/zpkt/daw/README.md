@@ -674,8 +674,12 @@ switch.
 - Your picks and why are in `<data_dir>/daw/chat/picks.jsonl`, for you alone. Nothing learns from them yet.
 
 **The same in Rust** (`zpkt-daw/crates/zpkt-chat`) does what Python's did at the commit that its `ported.json` names. New
-kinds of edits come to Python first, and are ported in one go. So Python's chat answers wherever a Python can be started. With
-`ZPKT_PYTHON=off` the one in Rust does.
+kinds of edits come to Python first, and are ported in one go.
+
+- `zpkt pages 8985 8988` serves its page with no Python (src/zpkt/app/README.md).
+- `zpkt daw chat` starts Python's chat wherever a Python can be started. With `daw_chat_rust = true` in `rig.toml`, or with
+  `ZPKT_PYTHON=off`, the one in Rust answers.
+- Both read and write the same conversations and settings, and tell the model the same. So you can go back at any time.
 
 - `tests/daw/test_chat_in_rust.py` holds the two against each other: every sentence of the tests, the edits, and whole
   conversations with a made-up model. It steps aside while Python's files are newer than the ported ones.
