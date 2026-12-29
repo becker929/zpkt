@@ -29,8 +29,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import random
 import re
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -213,7 +215,7 @@ class Planner:
     """llama-server with one model, for as long as this is open."""
 
     def __init__(self, model: Path, port: int = PORT) -> None:
-        program = shutil.which("llama-server")
+        program = os.environ.get("ZPKT_LLAMA_SERVER") or shutil.which("llama-server")
         if program is None:
             sys.exit("llama-server is not there: it comes with llama.cpp")
         if not model.is_file():
@@ -226,7 +228,8 @@ class Planner:
         self.unused_before = memory.unused()
         # one slot and 8,192 tokens: the longest prompt here has about 1,500
         self._ran = subprocess.Popen(
-            [program, "-m", str(model), "--port", str(port), "--host", "127.0.0.1", "-c", "8192", "-np", "1", "--jinja"],
+            [program, "-m", str(model), "--port", str(port), "--host", "127.0.0.1", "-c", "8192", "-np", "1", "--jinja",
+             *shlex.split(os.environ.get("ZPKT_LLAMA_MORE", ""))],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )  # fmt: skip
         self.least_unused = self.unused_before

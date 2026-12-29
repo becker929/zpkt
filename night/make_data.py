@@ -85,7 +85,9 @@ DEVICES = {
 
 def make_song(r: random.Random) -> ss.Song:
     n = r.choice([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
-    names = r.sample(DRUMS, min(len(DRUMS), max(1, round(n * r.uniform(0.2, 0.5))))) + r.sample(LOWS, r.choice([1, 1, 2]))
+    names = r.sample(DRUMS, min(len(DRUMS), max(1, round(n * r.uniform(0.2, 0.5))))) + r.sample(
+        LOWS, r.choice([1, 1, 2])
+    )
     names += r.sample(VOICES, r.choice([0, 1, 1, 2, 3])) + r.sample(EXTRAS, r.choice([0, 0, 1, 2]))
     names += r.sample(TONES, max(1, n - len(names)))
     if r.random() < 0.12:
@@ -99,7 +101,11 @@ def make_song(r: random.Random) -> ss.Song:
     form, sections, bar = r.choice(FORMS), dict[str, tuple[int, int]](), 1
     odd = r.random() < 0.3
     for name in form:
-        size = r.choice([4, 8, 8, 8, 16, 16, 16, 24, 32]) if not odd else r.choice([3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 18, 20])
+        size = (
+            r.choice([4, 8, 8, 8, 16, 16, 16, 24, 32])
+            if not odd
+            else r.choice([3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 18, 20])
+        )
         sections[name] = (bar, bar + size - 1)
         bar += size
     bars = bar - 1 if form else r.choice([16, 32, 40, 64, 80, 96, 128])
@@ -125,7 +131,17 @@ CALLED = {
     "short verb": ["short reverb"], "supersaw": ["supersaws"], "drum loop": ["drum loop"], "stabs": ["stab"], "reverse cym": ["reverse cymbal"],
     "bs growl": ["growl"], "snare top": ["snare"], "tambourine": ["tamb"],
 }  # fmt: skip
-MASTERS = ["master", "master", "mix bus", "master bus", "whole mix", "master fader", "stereo out", "main out", "master channel"]
+MASTERS = [
+    "master",
+    "master",
+    "mix bus",
+    "master bus",
+    "whole mix",
+    "master fader",
+    "stereo out",
+    "main out",
+    "master channel",
+]
 
 
 @dataclass
@@ -173,7 +189,7 @@ class Maker:
 
     def the(self, track: str) -> str:
         name = self.name(track)
-        if track != "Main" and (self.brief and self.r.random() < 0.7 or self.r.random() < 0.08):
+        if track != "Main" and ((self.brief and self.r.random() < 0.7) or self.r.random() < 0.08):
             return name
         return f"{'my' if self.r.random() < 0.03 and track != 'Main' else 'the'} {name}"
 
@@ -182,13 +198,21 @@ class Maker:
         base, number = (m[1], int(m[2])) if (m := re.match(r"(.+?) (\d)$", name)) else (name, 0)
         alike = [s for s in self.song.sections if re.sub(r" \d$", "", s) == base]
         if m := re.match(r"(First|Second) (.+)", name):
-            return r.choice([f"the {name.lower()}", f"{m[2].lower()} {1 if m[1] == 'First' else 2}", f"the {name.lower()}"])
+            return r.choice(
+                [f"the {name.lower()}", f"{m[2].lower()} {1 if m[1] == 'First' else 2}", f"the {name.lower()}"]
+            )
         if name.startswith("Part"):
             return r.choice([name, name.lower(), f"the {name[-1]} part"])
         low = base.lower()
         if len(alike) > 1:
             number = number or 1
-            forms = [f"{low} {number}", f"{low} {number}", f"the {NTH[number]} {low}", f"the {NTH[number]} {low}", f"{low} {spelled(number)}"]
+            forms = [
+                f"{low} {number}",
+                f"{low} {number}",
+                f"the {NTH[number]} {low}",
+                f"the {NTH[number]} {low}",
+                f"{low} {spelled(number)}",
+            ]
             if name == alike[-1]:
                 forms += [f"the last {low}", f"the final {low}"]
             return r.choice(forms)
@@ -203,7 +227,11 @@ class Maker:
         r, song = self.r, self.song
         for _ in range(50):
             out = self._place()
-            if 1 <= out.bars[0] <= out.bars[1] <= song.bars and out.bars != [1, song.bars] and out.bars not in (not_these or []):
+            if (
+                1 <= out.bars[0] <= out.bars[1] <= song.bars
+                and out.bars != [1, song.bars]
+                and out.bars not in (not_these or [])
+            ):
                 self.kinds.add(out.kind)
                 return out
         b = r.randint(1, song.bars - 1)
@@ -232,7 +260,9 @@ class Maker:
         if how == "last" and k < size:
             return put(b - k + 1, b, f"the {r.choice(['last', 'last', 'final'])} {bars_of(k)} of {sec}", "worked out")
         if how == "first" and k < size:
-            return put(a, a + k - 1, f"the {r.choice(['first', 'first', 'opening'])} {bars_of(k)} of {sec}", "worked out")
+            return put(
+                a, a + k - 1, f"the {r.choice(['first', 'first', 'opening'])} {bars_of(k)} of {sec}", "worked out"
+            )
         if how == "half" and size % 2 == 0:
             late = r.random() < 0.55
             return put(a + size // 2 if late else a, b if late else a + size // 2 - 1,
@@ -242,22 +272,39 @@ class Maker:
             return put(a - k, a - 1, text, "worked out")
         if how == "onebar" and name:
             late = r.random() < 0.6
-            return put(b if late else a, b if late else a, f"the {'last' if late else 'first'} bar of {sec}", "worked out")
+            return put(
+                b if late else a, b if late else a, f"the {'last' if late else 'first'} bar of {sec}", "worked out"
+            )
         if how == "span" and len(names) > 1:
             i = r.randrange(len(names) - 1)
             j = r.randrange(i + 1, min(len(names), i + 3))
             one, two = self.section(names[i]), self.section(names[j])
             if j == i + 1 and r.random() < 0.5:
-                return put(song.sections[names[i]][0], song.sections[names[j]][1], f"{one} and {two}", "span", "[in|for|during|through|over]")
+                return put(
+                    song.sections[names[i]][0],
+                    song.sections[names[j]][1],
+                    f"{one} and {two}",
+                    "span",
+                    "[in|for|during|through|over]",
+                )
             text = f"from {one} {pick(r, '[through|to the end of|right through]')} {two}"
             return Place([song.sections[names[i]][0], song.sections[names[j]][1]], "", text, "span")
         if how == "on":
             if name and r.random() < 0.65:
-                return Place([a, song.bars], "", pick(r, f"from {sec} [on|onwards|to the end|on out|till the end of the song]"), "to the end")
+                return Place(
+                    [a, song.bars],
+                    "",
+                    pick(r, f"from {sec} [on|onwards|to the end|on out|till the end of the song]"),
+                    "to the end",
+                )
             n = r.randint(2, song.bars)
-            return Place([n, song.bars], "", pick(r, f"from bar {n} [on|onwards|to the end|till the end]"), "to the end")
+            return Place(
+                [n, song.bars], "", pick(r, f"from bar {n} [on|onwards|to the end|till the end]"), "to the end"
+            )
         if how == "after" and b < song.bars:
-            return Place([b + 1, song.bars], "", pick(r, f"[after|once we're past|everywhere after] {sec}"), "to the end")
+            return Place(
+                [b + 1, song.bars], "", pick(r, f"[after|once we're past|everywhere after] {sec}"), "to the end"
+            )
         if how == "sofar":
             if name and a > 1 and r.random() < 0.6:
                 return Place([1, a - 1], "", pick(r, f"[until|till|up to|up until|before] {sec}"), "from the start")
@@ -266,7 +313,12 @@ class Maker:
         if how == "start" and k > 1:
             return put(1, k, pick(r, f"the first {self.count(k)} bars[| of the song| of the track]"), "from the start")
         if how == "end" and k > 1:
-            return put(song.bars - k + 1, song.bars, pick(r, f"the [last|final] {self.count(k)} bars [of the song|of the track|of the tune]"), "worked out")
+            return put(
+                song.bars - k + 1,
+                song.bars,
+                pick(r, f"the [last|final] {self.count(k)} bars [of the song|of the track|of the tune]"),
+                "worked out",
+            )
         n = r.randint(1, song.bars)
         if how == "bar":
             return put(n, n, f"bar {self.count(n) if n < 100 else n}", "bars", "[in|on|for|just for|only in]")
@@ -288,7 +340,11 @@ class Maker:
         r = self.r
         if self.wordy and n == int(n) + 0.5 and r.random() < 0.6:
             whole = int(n)
-            text = "half a dB" if not whole else r.choice([f"{spelled(whole)} and a half dB", f"{spelled(whole)} and a half"])
+            text = (
+                "half a dB"
+                if not whole
+                else r.choice([f"{spelled(whole)} and a half dB", f"{spelled(whole)} and a half"])
+            )
             self.kinds.add("words")
             return text
         words = self.wordy and r.random() < 0.8
@@ -307,7 +363,17 @@ class Maker:
         if self.r.random() < 0.1 and abs(by) >= 1:
             other = self.r.choice([n for n in (1, 2, 3, 4, 5, 6) if n != abs(by)])
             self.kinds.add("correction")
-            back = self.one("no, [make that |make it |]", "sorry, ", "wait, [no, |]", "actually [make that |make it |]", "nah, ", "no wait, ", "hmm, [make it |actually ]", "I mean ", "scratch that, ")
+            back = self.one(
+                "no, [make that |make it |]",
+                "sorry, ",
+                "wait, [no, |]",
+                "actually [make that |make it |]",
+                "nah, ",
+                "no wait, ",
+                "hmm, [make it |actually ]",
+                "I mean ",
+                "scratch that, ",
+            )
             return f"{say_it(other)}, {back}{text}"
         return text
 
@@ -316,7 +382,11 @@ class Maker:
         size = self.db(abs(v), bare=True)
         if v == 0:
             return self.one("0", "zero", "0 dB", "0 dB")
-        return f"{self.one('minus ', 'minus ') if self.wordy or self.r.random() < 0.15 else '-'}{size}" if v < 0 else f"{self.one('+', '', 'plus ')}{size}"
+        return (
+            f"{self.one('minus ', 'minus ') if self.wordy or self.r.random() < 0.15 else '-'}{size}"
+            if v < 0
+            else f"{self.one('+', '', 'plus ')}{size}"
+        )
 
 
 # ---- one edit in words. ("do" sentence, "track first" sentence, what is left of it after "the bass:") -----------------------
@@ -488,10 +558,48 @@ NOTHING = [
     "is {t} [in tune|too loud|panned|muted] [in {s}|or is it me|there]?", "maybe we [should|could] try [a longer|another] {s} some day, not now", "that last change to {t} was [perfect|spot on|great], keep it", "who played {t} [on this|again]?", "I might mute {t} later, but not yet", "just listening to {s} again, [nice|it's growing on me|good stuff]",
     "ok, give me a minute, [phone|coffee|the dog]", "what do you think of {t}?", "we'll fix {t} when [Sam|the singer|the drummer] is back", "no changes [today|for now|to {s}], [it's perfect|we're good|I'm happy]", "does {t} come in before or after {t2}?",
 ]  # fmt: skip
-SAME = ["same for {t}", "same with {t}", "[and |]do the same [to|with|for] {t}", "{t} too", "{t} as well", "same thing on {t}", "and also {t}", "same again for {t}", "ditto for {t}", "{t} the same"]
-THERE = ["there", "there", "in there", "in that [bit|part|section]", "in those bars", "in the same [bars|spot|place|section]", "for that [bit|part|section]", "over the same bars", "right there"]
-OPEN = ["[ok|okay|right|alright|so|hey|yo|hi|hmm|cool|great|nice|perfect], ", "[ok so|right so|alright so|so yeah] ", "can you [please |] ", "could you [please |]", "please ", "[let's|I'd like you to|I want you to|I need you to|go ahead and|would you] ", "[quick one|few things|couple of things|two things|some tweaks|notes from last night|from my notes]: "]
-CLOSE = ["[please|thanks|thank you|cheers|ta]", "that's [it|all] [for now|]", "that should do it", "[tell me|let me know] when it's done", "and that's it", "thanks a lot", "should be better then", "I think that'll work"]
+SAME = [
+    "same for {t}",
+    "same with {t}",
+    "[and |]do the same [to|with|for] {t}",
+    "{t} too",
+    "{t} as well",
+    "same thing on {t}",
+    "and also {t}",
+    "same again for {t}",
+    "ditto for {t}",
+    "{t} the same",
+]
+THERE = [
+    "there",
+    "there",
+    "in there",
+    "in that [bit|part|section]",
+    "in those bars",
+    "in the same [bars|spot|place|section]",
+    "for that [bit|part|section]",
+    "over the same bars",
+    "right there",
+]
+OPEN = [
+    "[ok|okay|right|alright|so|hey|yo|hi|hmm|cool|great|nice|perfect], ",
+    "[ok so|right so|alright so|so yeah] ",
+    "can you [please |] ",
+    "could you [please |]",
+    "please ",
+    "[let's|I'd like you to|I want you to|I need you to|go ahead and|would you] ",
+    "[quick one|few things|couple of things|two things|some tweaks|notes from last night|from my notes]: ",
+]
+CLOSE = [
+    "[please|thanks|thank you|cheers|ta]",
+    "that's [it|all] [for now|]",
+    "that should do it",
+    "[tell me|let me know] when it's done",
+    "and that's it",
+    "thanks a lot",
+    "should be better then",
+    "I think that'll work",
+]
 
 
 class Writer(Maker):
@@ -516,7 +624,11 @@ class Writer(Maker):
 
     def words_for(self, form: dict[str, list[str]], t: str, how: str, **more: str) -> str:
         """`how`: "do", "name" (the track comes first) or "rest" (the track was said)."""
-        fits = [w for w in form[how] if "{T}" not in w and not (t in ("it", "them") and "I want {t}" in w)] if t in ("it", "them") else form[how]
+        fits = (
+            [w for w in form[how] if "{T}" not in w and not (t in ("it", "them") and "I want {t}" in w)]
+            if t in ("it", "them")
+            else form[how]
+        )
         return self.fill(self.r.choice(fits), t, **more)
 
     def level(self) -> tuple[Edit, dict[str, list[str]], dict[str, str]]:
@@ -528,21 +640,62 @@ class Writer(Maker):
         v = r.choice([1, 1, 2, 2, 3, 3, 4, 5, 6, 1.5, 2.5, 0.5, 3.5, 7, 8])
         down = r.random() < 0.55
         n = self.fixed(v, lambda x: self.db(x, True))
-        return {"do": "level", "by": -v if down else v}, DOWN if down else UP, {"n": n, "n+down": f"by {n}", "b": self.db(v, True) if not self.wordy else f"{v:g}"}
+        return (
+            {"do": "level", "by": -v if down else v},
+            DOWN if down else UP,
+            {"n": n, "n+down": f"by {n}", "b": self.db(v, True) if not self.wordy else f"{v:g}"},
+        )
 
     def pan(self) -> tuple[Edit, dict[str, list[str]], dict[str, str]]:
         r, side = self.r, self.r.choice(["left", "right"])
         how = r.random()
         if how < 0.15:
-            return {"do": "pan", "side": "center"}, PAN, {"f": self.one("[to the |dead |back to the |back to |in the |]center", "[to the |dead |back in the |]centre", "in the middle", "[back |]to the middle")}
+            return (
+                {"do": "pan", "side": "center"},
+                PAN,
+                {
+                    "f": self.one(
+                        "[to the |dead |back to the |back to |in the |]center",
+                        "[to the |dead |back in the |]centre",
+                        "in the middle",
+                        "[back |]to the middle",
+                    )
+                },
+            )
         if how < 0.4:
-            return {"do": "pan", "side": side}, PAN, {"f": self.one(f"hard {side}", f"hard {side}", f"all the way {side}", f"fully {side}", f"all the way to the {side}", f"hard to the {side}")}
+            return (
+                {"do": "pan", "side": side},
+                PAN,
+                {
+                    "f": self.one(
+                        f"hard {side}",
+                        f"hard {side}",
+                        f"all the way {side}",
+                        f"fully {side}",
+                        f"all the way to the {side}",
+                        f"hard to the {side}",
+                    )
+                },
+            )
         z = r.choice([10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 75, 80])
         if r.random() < 0.08:
-            return {"do": "pan", "side": side, "far": z / 100}, PAN, {"f": self.one(f"{z / 100:g} {side}", f"{side} 0{str(z / 100)[1:]}")}
+            return (
+                {"do": "pan", "side": side, "far": z / 100},
+                PAN,
+                {"f": self.one(f"{z / 100:g} {side}", f"{side} 0{str(z / 100)[1:]}")},
+            )
         size = spelled(z) if self.wordy else str(z)
         self.kinds |= {"words"} if self.wordy else set()
-        f = self.one(f"{size}% {side}", f"{size} {side}", f"{size}% to the {side}", f"{size} percent {side}", f"{size} to the {side}", f"{side} {size}", f"{side} by {size}", f"{size} percent to the {side}").replace("%", " percent" if self.wordy else "%")
+        f = self.one(
+            f"{size}% {side}",
+            f"{size} {side}",
+            f"{size}% to the {side}",
+            f"{size} percent {side}",
+            f"{size} to the {side}",
+            f"{side} {size}",
+            f"{side} by {size}",
+            f"{size} percent to the {side}",
+        ).replace("%", " percent" if self.wordy else "%")
         return {"do": "pan", "side": side, "far": z}, PAN, {"f": f}
 
     def back(self, name: str) -> dict[str, str]:
@@ -560,7 +713,11 @@ class Writer(Maker):
             return {"do": "send", "return": ret, "to": v}, SEND_TO, {**more, "v": self.signed(v)}
         v = r.choice([1, 2, 2, 3, 3, 4, 5, 6, 1.5])
         down = r.random() < 0.45
-        return {"do": "send", "return": ret, "by": -v if down else v}, SEND_DOWN if down else SEND_UP, {**more, "n": self.fixed(v, self.db), "b": f"{v:g} dB"}
+        return (
+            {"do": "send", "return": ret, "by": -v if down else v},
+            SEND_DOWN if down else SEND_UP,
+            {**more, "n": self.fixed(v, self.db), "b": f"{v:g} dB"},
+        )
 
     def hz(self) -> tuple[int, str]:
         r = self.r
@@ -573,7 +730,11 @@ class Writer(Maker):
             if self.wordy and k == int(k):
                 return self.one(f"{spelled(k)} k", f"{spelled(k)} kilohertz", f"{spelled(k)} thousand hertz")
             return self.one(f"{k:g}k", f"{k:g}k", f"{k:g} kHz", f"{k:g}kHz", f"{k:g} k", f"{h} Hz")
-        return self.one(f"{spelled(h)} hertz", spelled(h)) if self.wordy else self.one(f"{h} Hz", f"{h}", f"{h}Hz", f"{h} hz", f"{h} hertz")
+        return (
+            self.one(f"{spelled(h)} hertz", spelled(h))
+            if self.wordy
+            else self.one(f"{h} Hz", f"{h}", f"{h}Hz", f"{h} hz", f"{h} hertz")
+        )
 
     def eq(self) -> tuple[Edit, dict[str, list[str]], dict[str, str]]:
         r, how = self.r, self.r.random()
@@ -588,10 +749,22 @@ class Writer(Maker):
         if how < 0.55:
             low = r.random() < 0.5
             h = r.choice([80, 100, 120, 150, 200, 250] if low else [4000, 6000, 8000, 10000, 12000])
-            m = f"{'-' if down else '+'}{v:g}{self.one(' dB', 'dB', '')}" if not self.wordy else f"{'down' if down else 'up'} {self.db(v)}"
-            return {"do": "eq", "band": "ls" if low else "hs", "hz": h, "db": -v if down else v}, SHELF, {"h": self.hertz(h), "m": m, "w": "low" if low else "high"}
+            m = (
+                f"{'-' if down else '+'}{v:g}{self.one(' dB', 'dB', '')}"
+                if not self.wordy
+                else f"{'down' if down else 'up'} {self.db(v)}"
+            )
+            return (
+                {"do": "eq", "band": "ls" if low else "hs", "hz": h, "db": -v if down else v},
+                SHELF,
+                {"h": self.hertz(h), "m": m, "w": "low" if low else "high"},
+            )
         h, text = self.hz()
-        return {"do": "eq", "band": "bell", "hz": h, "db": -v if down else v}, BELL_DOWN if down else BELL_UP, {"h": text, "n": self.fixed(v, self.db), "b": f"{v:g}"}
+        return (
+            {"do": "eq", "band": "bell", "hz": h, "db": -v if down else v},
+            BELL_DOWN if down else BELL_UP,
+            {"h": text, "n": self.fixed(v, self.db), "b": f"{v:g}"},
+        )
 
     def knob(self, track: str) -> tuple[Edit, dict[str, list[str]], dict[str, str]] | None:
         held = self.song.devices.get(track)
@@ -602,7 +775,11 @@ class Writer(Maker):
         knob = r.choice(held[device])
         v = r.choice([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100])
         size = f"{spelled(v)} percent" if self.wordy else self.one(f"{v}%", f"{v}%", f"{v} percent", f"{v} %")
-        k = {"Dry/Wet": self.one("dry/wet", "dry/wet", "mix", "wet amount"), "Frequency": self.one("frequency", "cutoff", "freq"), "Resonance": self.one("resonance", "reso")}.get(knob, knob.lower())
+        k = {
+            "Dry/Wet": self.one("dry/wet", "dry/wet", "mix", "wet amount"),
+            "Frequency": self.one("frequency", "cutoff", "freq"),
+            "Resonance": self.one("resonance", "reso"),
+        }.get(knob, knob.lower())
         more = {"c": size, "k": k, "d": device if r.random() < 0.4 else device.lower()}
         edit: Edit = {"do": "knob", "device": device, "knob": knob}
         how = r.random()
@@ -629,7 +806,9 @@ class Writer(Maker):
         if how < 0.88:
             b = r.choice([-3, -6, -9, -10, -12, -15, -20, -30])
             return {"do": "fade", "to": b}, FADE_TO, {"v2": self.signed(b)}
-        a, b = r.choice([(-40, 40), (30, -30), (-50, 50), (0, 60), (0, -50), (50, -50), (-30, 0), (-20, 60), (80, -80), (25, 0)])
+        a, b = r.choice(
+            [(-40, 40), (30, -30), (-50, 50), (0, 60), (0, -50), (50, -50), (-30, 0), (-20, 60), (80, -80), (25, 0)]
+        )
         return {"do": "fade_pan", "from": a, "to": b}, FADE_PAN, {"p1": self.side_of(a), "p2": self.side_of(b)}
 
 
@@ -656,7 +835,16 @@ class Talk(Writer):
         r = self.r
         if track == "Main":
             return (*r.choice([self.level, self.level, self.eq])(), "any")
-        kinds = ["level"] * 5 + ["mute"] * 5 + ["pan"] * 3 + ["eq"] * 4 + ["unmute"] * 2 + ["cut"] + (["send"] * 5 if self.song.returns else []) + (["fade"] * 3 if places else [])
+        kinds = (
+            ["level"] * 5
+            + ["mute"] * 5
+            + ["pan"] * 3
+            + ["eq"] * 4
+            + ["unmute"] * 2
+            + ["cut"]
+            + (["send"] * 5 if self.song.returns else [])
+            + (["fade"] * 3 if places else [])
+        )
         kinds += ["knob"] * (12 if track in self.song.devices else 0)
         kind = r.choice(kinds)
         if kind == "knob" and (made := self.knob(track)):
@@ -671,9 +859,27 @@ class Talk(Writer):
 
     def whole(self, edit: Edit, track: str, bars: list[int] | None) -> Edit:
         """The edit with its fields in the order of the form."""
-        order = ["do", "track", "return", "device", "knob", "side", "far", "band", "hz", "db", "from", "by", "to", "goal", "bars"]
+        order = [
+            "do",
+            "track",
+            "return",
+            "device",
+            "knob",
+            "side",
+            "far",
+            "band",
+            "hz",
+            "db",
+            "from",
+            "by",
+            "to",
+            "goal",
+            "bars",
+        ]
         full = {**edit, "track": track, **({"bars": bars} if bars else {})}
-        self.kinds.add({"send_off": "send", "fade_in": "fade", "fade_out": "fade", "fade_pan": "fade"}.get(edit["do"], edit["do"]))
+        self.kinds.add(
+            {"send_off": "send", "fade_in": "fade", "fade_out": "fade", "fade_pan": "fade"}.get(edit["do"], edit["do"])
+        )
         return {k: full[k] for k in order if k in full}
 
     def with_place(self, text: str, place: str) -> str:
@@ -701,7 +907,9 @@ class Talk(Writer):
                 continue
             do = self.r.choice(["copy", "copy", "move"])
             form = COPY if do == "copy" else MOVE
-            text = self.words_for(form, t, "do" if t in ("it", "them") else self.r.choice(["do", "do", "name"]), w=place.whole, g=said)
+            text = self.words_for(
+                form, t, "do" if t in ("it", "them") else self.r.choice(["do", "do", "name"]), w=place.whole, g=said
+            )
             return Clause(text, [self.whole({"do": do, "goal": bar}, track, place.bars)])
         return None
 
@@ -710,35 +918,76 @@ class Talk(Writer):
         if r.random() < 0.6:
             v = r.randint(70, 175)
             n = spelled(v) if self.wordy and v < 100 else str(v)
-            return Clause(self.one(f"set the tempo to {n}[| BPM| bpm]", f"tempo [to |at |]{n}", f"[make it|take it to|run it at] {n} BPM", f"[put|bring] the [song|track|whole thing] [to|at] {n} BPM", f"{n} bpm instead"), [{"do": "tempo", "to": v}])
+            return Clause(
+                self.one(
+                    f"set the tempo to {n}[| BPM| bpm]",
+                    f"tempo [to |at |]{n}",
+                    f"[make it|take it to|run it at] {n} BPM",
+                    f"[put|bring] the [song|track|whole thing] [to|at] {n} BPM",
+                    f"{n} bpm instead",
+                ),
+                [{"do": "tempo", "to": v}],
+            )
         v = r.choice([1, 2, 3, 4, 5, 6, 8, 10])
         up = r.random() < 0.5
         n = spelled(v) if self.wordy else str(v)
         way = "faster" if up else "slower"
-        return Clause(self.one(f"{n} BPM {way}", f"tempo {'up' if up else 'down'} {n}[| BPM]", f"[make it|take the song|play it] {n} BPM {way}", f"{'speed' if up else 'slow'} it {'up' if up else 'down'} by {n} BPM", f"[bring|take] the tempo {'up' if up else 'down'} [by |]{n}[| bpm]"), [{"do": "tempo", "by": v if up else -v}])
+        return Clause(
+            self.one(
+                f"{n} BPM {way}",
+                f"tempo {'up' if up else 'down'} {n}[| BPM]",
+                f"[make it|take the song|play it] {n} BPM {way}",
+                f"{'speed' if up else 'slow'} it {'up' if up else 'down'} by {n} BPM",
+                f"[bring|take] the tempo {'up' if up else 'down'} [by |]{n}[| bpm]",
+            ),
+            [{"do": "tempo", "by": v if up else -v}],
+        )
 
     def some_section(self) -> str:
         names = list(self.song.sections)
-        return self.section(self.r.choice(names)) if names else self.r.choice(["the song", "the whole thing", "the track"])
+        return (
+            self.section(self.r.choice(names)) if names else self.r.choice(["the song", "the whole thing", "the track"])
+        )
 
     def side_words(self, text: str, track: str, other: str) -> str:
         text = pick(self.r, text)
         slots = {"s": self.some_section(), "s2": self.some_section(), "t2": self.the(other)}
         plural = bool(PLURAL.search(slots["s"]))
         if re.search(r"\{s\} (?:~is|\w+~)", text):
-            text = re.sub(r"(\{s\} )(?:~is|(\w+)~)", lambda m: m[1] + (("are" if plural else "is") if not m[2] else m[2] + ("" if plural else "s")), text)
+            text = re.sub(
+                r"(\{s\} )(?:~is|(\w+)~)",
+                lambda m: m[1] + (("are" if plural else "is") if not m[2] else m[2] + ("" if plural else "s")),
+                text,
+            )
         if re.search(r"\{t2\} (?:~is|\w+~)", text):
             many = bool(PLURAL.search(slots["t2"]))
-            text = re.sub(r"(\{t2\} )(?:~is|(\w+)~(?!~))", lambda m: m[1] + (("are" if many else "is") if not m[2] else m[2] + ("" if many else "s")), text)
+            text = re.sub(
+                r"(\{t2\} )(?:~is|(\w+)~(?!~))",
+                lambda m: m[1] + (("are" if many else "is") if not m[2] else m[2] + ("" if many else "s")),
+                text,
+            )
         return self.fill(text, self.the(track), **slots)
 
     def left_open(self, track: str) -> Clause:
         """A part that it can't do: no amount, no such track, a wish, or something zpkt has no edit for."""
         r, other = self.r, self.someone([track])
         how = r.choice(["amount"] * 5 + ["unknown"] * 2 + ["goal"] * 4 + ["cannot"] * 7 + ["two"] * 2)
-        if how == "two" and (twins := [(a, b) for a in self.tracks for b in self.tracks if a < b and a.lower().split()[-1] == b.lower().split()[-1]]):
+        if how == "two" and (
+            twins := [
+                (a, b)
+                for a in self.tracks
+                for b in self.tracks
+                if a < b and a.lower().split()[-1] == b.lower().split()[-1]
+            ]
+        ):
             word = r.choice(twins)[0].lower().split()[-1]
-            text = self.one(f"mute the {word}", f"turn the {word} down 2 dB", f"the {word} hard left", f"high-pass the {word} at 150", f"drop the {word}")
+            text = self.one(
+                f"mute the {word}",
+                f"turn the {word} down 2 dB",
+                f"the {word} hard left",
+                f"high-pass the {word} at 150",
+                f"drop the {word}",
+            )
             self.kinds.add("ask")
             return Clause(f"{A}{text}{Z}", [{"do": "ask", "for": "meaning", "part": ""}])
         if how == "unknown":
@@ -747,20 +996,43 @@ class Talk(Writer):
             return Clause(f"{A}{text}{Z}", [{"do": "ask", "for": "meaning", "part": ""}])
         if how == "goal":
             self.kinds.add("vague goal")
-            return Clause(f"{A}{self.side_words(r.choice(GOALS), track, other)}{Z}", [{"do": "ask", "for": "meaning", "part": ""}])
+            return Clause(
+                f"{A}{self.side_words(r.choice(GOALS), track, other)}{Z}", [{"do": "ask", "for": "meaning", "part": ""}]
+            )
         if how == "cannot":
             self.kinds.add("cannot")
             return Clause(f"{A}{self.side_words(r.choice(CANNOT), track, other)}{Z}", [{"do": "cannot", "part": ""}])
         self.kinds.add("ask")
         more = self.back(r.choice(self.song.returns)) if self.song.returns else {}
-        form = VAGUE_SEND if more and r.random() < 0.25 else VAGUE_EQ if r.random() < 0.2 else VAGUE[r.choice(["do", "name"])]
-        return Clause(f"{A}{self.fill(r.choice(form), self.the(track), **more)}{Z}", [{"do": "ask", "for": "amount", "part": ""}])
+        form = (
+            VAGUE_SEND
+            if more and r.random() < 0.25
+            else VAGUE_EQ
+            if r.random() < 0.2
+            else VAGUE[r.choice(["do", "name"])]
+        )
+        return Clause(
+            f"{A}{self.fill(r.choice(form), self.the(track), **more)}{Z}", [{"do": "ask", "for": "amount", "part": ""}]
+        )
 
     # -- several edits
 
     def heads(self, place: Place) -> str:
         if place.whole:
-            text = self.one("{w}:", "{w}:", "in {w},", "in {w}:", "for {w},", "{w},", "[ok|right], {w}:", "about {w}:", "{w} [needs work|is too busy|isn't there yet]:", "{w}...", "during {w}", "in {w}")
+            text = self.one(
+                "{w}:",
+                "{w}:",
+                "in {w},",
+                "in {w}:",
+                "for {w},",
+                "{w},",
+                "[ok|right], {w}:",
+                "about {w}:",
+                "{w} [needs work|is too busy|isn't there yet]:",
+                "{w}...",
+                "during {w}",
+                "in {w}",
+            )
             return text.replace("{w}", place.whole)
         return place.said + self.one(",", ":", ",")
 
@@ -773,7 +1045,12 @@ class Talk(Writer):
             seen.append(track)
             edit, form, more, _fits = self.edit_of(track)
             bars = None if edit["do"] == "eq" else place.bars
-            out.append(Clause(self.words_for(form, self.the(track), style if self.r.random() < 0.8 else "do", **more), [self.whole(edit, track, bars)]))
+            out.append(
+                Clause(
+                    self.words_for(form, self.the(track), style if self.r.random() < 0.8 else "do", **more),
+                    [self.whole(edit, track, bars)],
+                )
+            )
         out[0].text = f"{self.heads(place)} {out[0].text}"
         return out
 
@@ -805,7 +1082,12 @@ class Talk(Writer):
                     text, bars = self.with_place(text, place.said) if not listed else f"{text} {place.said}", place.bars
             out.append(Clause(text, [self.whole(edit, track, bars)]))
         if listed:
-            out[0].text = self.one("{t}: ", "{t}: ", "for {t}: ", "on {t}, ", "{t} please: ", "ok, {t}: ", "so {t}: ").replace("{t}", t) + out[0].text
+            out[0].text = (
+                self.one("{t}: ", "{t}: ", "for {t}: ", "on {t}, ", "{t} please: ", "ok, {t}: ", "so {t}: ").replace(
+                    "{t}", t
+                )
+                + out[0].text
+            )
         return out
 
     def several_tracks(self) -> list[Clause]:
@@ -816,7 +1098,11 @@ class Talk(Writer):
         names = [self.the(t) for t in tracks]
         if r.random() < 0.6:
             names = [names[0], *(re.sub(r"^(?:the|my) ", "", x) for x in names[1:])]
-        said = f"{', '.join(names[:-1])}{self.glue(' and ', ' and ', ', and ', ' & ')}{names[-1]}" if len(names) > 1 else names[0]
+        said = (
+            f"{', '.join(names[:-1])}{self.glue(' and ', ' and ', ', and ', ' & ')}{names[-1]}"
+            if len(names) > 1
+            else names[0]
+        )
         edit, form, more, fits = self.edit_of("\0")
         how = r.choice(["do", "name"])
         wordings = [w for w in form[how] if "{T}" not in w and "'s" not in w] or form["do"]
@@ -856,7 +1142,7 @@ class Talk(Writer):
         return out
 
     def two_places(self) -> list[Clause]:
-        """One track in several places: "hats out in the build and back in from the drop on". """
+        """One track in several places: "hats out in the build and back in from the drop on"."""
         r, track, self.kinds = self.r, self.someone(), self.kinds | {"two places", "pointing back"}
         t = self.the(track)
         it = "them" if PLURAL.search(t) and r.random() < 0.8 else "it"
@@ -869,16 +1155,30 @@ class Talk(Writer):
         how = r.random()
         if how < 0.45:
             first = self.words_for(MUTE, t, r.choice(["do", "name"]))
-            second = self.one(f"[then |and |]bring {it} back", f"[then |and |]bring {it} back in", f"[and |]unmute {it}", f"back in", f"[then |]{it if it == 'it' else 'they'} {'comes' if it == 'it' else 'come'} back", f"put {it} back in", f"let {it} back in")
-            return [Clause(f"{first} {one.said}", [self.whole({"do": "mute"}, track, one.bars)]), Clause(f"{second} {two.said}", [self.whole({"do": "unmute"}, track, two.bars)])]
+            second = self.one(
+                f"[then |and |]bring {it} back",
+                f"[then |and |]bring {it} back in",
+                f"[and |]unmute {it}",
+                "back in",
+                f"[then |]{it if it == 'it' else 'they'} {'comes' if it == 'it' else 'come'} back",
+                f"put {it} back in",
+                f"let {it} back in",
+            )
+            return [
+                Clause(f"{first} {one.said}", [self.whole({"do": "mute"}, track, one.bars)]),
+                Clause(f"{second} {two.said}", [self.whole({"do": "unmute"}, track, two.bars)]),
+            ]
         make = r.choice([self.level, self.level, self.pan])
         (e1, f1, m1), (e2, f2, m2) = make(), make()
         first = self.words_for(f1, t, r.choice(["do", "name"]), **m1)
         second = self.words_for(f2, it, r.choice(["do", "rest"]), **m2)
-        return [Clause(f"{first} {one.said}", [self.whole(e1, track, one.bars)]), Clause(f"{second} {two.said}", [self.whole(e2, track, two.bars)])]
+        return [
+            Clause(f"{first} {one.said}", [self.whole(e1, track, one.bars)]),
+            Clause(f"{second} {two.said}", [self.whole(e2, track, two.bars)]),
+        ]
 
     def both(self) -> list[Clause]:
-        """ "Mute the pad in both drops": one edit for each of them. """
+        """ "Mute the pad in both drops": one edit for each of them."""
         alike = dict[str, list[str]]()
         for name in self.song.sections:
             alike.setdefault(re.sub(r" \d$", "", name), []).append(name)
@@ -892,9 +1192,17 @@ class Talk(Writer):
         if fits != "any":
             return self.each()
         many = f"{base.lower()}{'es' if base.lower().endswith('s') else 's'}"
-        said = self.one(f"in both {many}", f"in both {many}", f"in each {base.lower()}") if len(names) == 2 else self.one(f"in all the {many}", f"in every {base.lower()}", f"in all three {many}", f"in each {base.lower()}")
+        said = (
+            self.one(f"in both {many}", f"in both {many}", f"in each {base.lower()}")
+            if len(names) == 2
+            else self.one(
+                f"in all the {many}", f"in every {base.lower()}", f"in all three {many}", f"in each {base.lower()}"
+            )
+        )
         text = self.words_for(form, self.the(track), self.r.choice(["do", "name"]), **more)
-        return [Clause(self.with_place(text, said), [self.whole(edit, track, list(self.song.sections[n])) for n in names])]
+        return [
+            Clause(self.with_place(text, said), [self.whole(edit, track, list(self.song.sections[n])) for n in names])
+        ]
 
     def but(self) -> list[Clause]:
         """ "Everything out except the kick" """
@@ -907,13 +1215,26 @@ class Talk(Writer):
         place = self.place() if r.random() < 0.8 else None
         end = f" {place.said}" if place else ""
         if r.random() < 0.75:
-            text = self.one(f"mute everything [except|but|except for|apart from|other than] {said}{end}", f"everything out [except|but|apart from] {said}{end}", f"only {said}{end}, [everything else|the rest|all the rest] [out|muted|off]", f"kill everything{end} [except|but|apart from] {said}",
-                            f"just {said}{end}, mute the [rest|others]", f"drop everything [except|but] {said}{end}", f"I only want {said}{end}, mute the rest", f"solo {said}{end}, everything else [muted|out]", f"take everything out{end} [except|but|other than] {said}")
+            text = self.one(
+                f"mute everything [except|but|except for|apart from|other than] {said}{end}",
+                f"everything out [except|but|apart from] {said}{end}",
+                f"only {said}{end}, [everything else|the rest|all the rest] [out|muted|off]",
+                f"kill everything{end} [except|but|apart from] {said}",
+                f"just {said}{end}, mute the [rest|others]",
+                f"drop everything [except|but] {said}{end}",
+                f"I only want {said}{end}, mute the rest",
+                f"solo {said}{end}, everything else [muted|out]",
+                f"take everything out{end} [except|but|other than] {said}",
+            )
             edit: Edit = {"do": "mute"}
         else:
             n = r.choice([1, 2, 3, 4])
             down = r.random() < 0.7
-            text = self.one(f"[turn|bring|take] everything [except|but|apart from] {said} {'down' if down else 'up'} [by |]{self.db(n)}{end}", f"everything {'down' if down else 'up'} {self.db(n)} [except|but not|apart from|except for] {said}{end}", f"all tracks {'down' if down else 'up'} {self.db(n)} [except|apart from] {said}{end}")
+            text = self.one(
+                f"[turn|bring|take] everything [except|but|apart from] {said} {'down' if down else 'up'} [by |]{self.db(n)}{end}",
+                f"everything {'down' if down else 'up'} {self.db(n)} [except|but not|apart from|except for] {said}{end}",
+                f"all tracks {'down' if down else 'up'} {self.db(n)} [except|apart from] {said}{end}",
+            )
             edit = {"do": "level", "by": -n if down else n}
         return [Clause(text, [self.whole(edit, t, place.bars if place else None) for t in rest])]
 
@@ -929,14 +1250,26 @@ class Talk(Writer):
             place = self.place()
             bars = place.bars
             if edit["do"] == "cut" and place.whole and r.random() < 0.6:
-                text = self.fill(self.one("cut {t} out of {w}", "[remove|delete|erase] {t} from {w}", "delete the {T} clips in {w}", "cut {t} out of {w}"), t, w=place.whole)
+                text = self.fill(
+                    self.one(
+                        "cut {t} out of {w}",
+                        "[remove|delete|erase] {t} from {w}",
+                        "delete the {T} clips in {w}",
+                        "cut {t} out of {w}",
+                    ),
+                    t,
+                    w=place.whole,
+                )
             else:
                 text = self.with_place(text, place.said)
         if track != "Main" and r.random() < 0.12:
             wrong = self.someone([track])
             if wrong != track and text.count(t) == 1:
                 self.kinds.add("correction")
-                text = text.replace(t, f"{self.the(wrong)}, {self.one('no', 'sorry', 'wait', 'no wait', 'I mean', 'sorry, I mean', 'er')}, {t},")
+                text = text.replace(
+                    t,
+                    f"{self.the(wrong)}, {self.one('no', 'sorry', 'wait', 'no wait', 'I mean', 'sorry, I mean', 'er')}, {t},",
+                )
         return [Clause(text, [self.whole(edit, track, bars)])]
 
     # -- the message
@@ -947,7 +1280,9 @@ class Talk(Writer):
         if how < 0.04:
             self.kinds.add("nothing")
             track = self.someone()
-            return [Clause(self.side_words(r.choice(NOTHING), track, self.someone([track])).replace("{r}", "the reverb"))]
+            return [
+                Clause(self.side_words(r.choice(NOTHING), track, self.someone([track])).replace("{r}", "the reverb"))
+            ]
         if how < 0.09:
             return [self.left_open(self.someone())]
         parts = list[list[Clause]]()
@@ -988,9 +1323,29 @@ class Talk(Writer):
                 if out:
                     if i:
                         last = i == len(part) - 1
-                        glue = self.glue(", ", ", ", ", and ", " and ", ", then ", "; ", ". ") if not last else self.glue(" and ", ", and ", ", ", " and then ", ". ", ", ")
+                        glue = (
+                            self.glue(", ", ", ", ", and ", " and ", ", then ", "; ", ". ")
+                            if not last
+                            else self.glue(" and ", ", and ", ", ", " and then ", ". ", ", ")
+                        )
                     else:
-                        glue = self.glue(". ", ". ", ". ", ", ", ", and ", ". Then ", ". Also, ", ". And ", "; ", ". Oh and ", ", also ") if not loose else self.glue(", ", " and ", " and then ", ", oh and ", ", also ", " then ")
+                        glue = (
+                            self.glue(
+                                ". ",
+                                ". ",
+                                ". ",
+                                ", ",
+                                ", and ",
+                                ". Then ",
+                                ". Also, ",
+                                ". And ",
+                                "; ",
+                                ". Oh and ",
+                                ", also ",
+                            )
+                            if not loose
+                            else self.glue(", ", " and ", " and then ", ", oh and ", ", also ", " then ")
+                        )
                     out[-1].text += glue
                 elif r.random() < 0.0:
                     pass
@@ -999,17 +1354,25 @@ class Talk(Writer):
             if first and r.random() < 0.13 and not part[-1].text.endswith(Z):
                 self.kinds.add("reason")
                 track = first.edits[0]["track"]
-                part[-1].text += self.glue(", ", ", ", " - ", ". ") + self.side_words(r.choice(BECAUSE), track, self.someone([track]))
+                part[-1].text += self.glue(", ", ", ", " - ", ". ") + self.side_words(
+                    r.choice(BECAUSE), track, self.someone([track])
+                )
             elif first and k == 0 and r.random() < 0.12:
                 self.kinds.add("reason")
                 track = first.edits[0]["track"]
                 first_clause = part[0]
-                first_clause.text = self.side_words(r.choice(WHY), track, self.someone([track])) + self.glue(". ", ", ", ", so ", ". So ", "... ") + first_clause.text
+                first_clause.text = (
+                    self.side_words(r.choice(WHY), track, self.someone([track]))
+                    + self.glue(". ", ", ", ", so ", ". So ", "... ")
+                    + first_clause.text
+                )
         if r.random() < 0.06:
             free = [t for t in self.tracks if not any(e.get("track") == t for c in out for e in c.edits)]
             if free:
                 self.kinds.add("kept")
-                out.append(Clause(self.glue(". ", ", ", ", but ") + self.side_words(r.choice(KEEP), r.choice(free), free[0])))
+                out.append(
+                    Clause(self.glue(". ", ", ", ", but ") + self.side_words(r.choice(KEEP), r.choice(free), free[0]))
+                )
         return out
 
     def example(self) -> dict[str, Any] | None:
@@ -1020,7 +1383,10 @@ class Talk(Writer):
             return None
         if edits and r.random() < 0.22:
             lead = pick(r, r.choice(OPEN)) + " "
-            if not re.match(r"(?:can|could|please|let|I|go|would)", lead) or re.match(rf"{A}?(?:mute|turn|bring|pull|take|drop|cut|set|put|pan|make|lose|kill|send|fade|copy|move|high|low|add|give|unmute|lower|raise|lift|boost|push)\b", text):
+            if not re.match(r"(?:can|could|please|let|I|go|would)", lead) or re.match(
+                rf"{A}?(?:mute|turn|bring|pull|take|drop|cut|set|put|pan|make|lose|kill|send|fade|copy|move|high|low|add|give|unmute|lower|raise|lift|boost|push)\b",
+                text,
+            ):
                 text = lead + text
         if edits and r.random() < 0.12:
             text += self.glue(". ", ", ", " ") + self.one(*CLOSE)
@@ -1047,8 +1413,31 @@ class Talk(Writer):
                 text = re.sub(r"[,;:] ", " ", text)
         if r.random() < 0.13:
             self.kinds.add("typos")
-            names = {w for t in [*self.song.tracks, *self.song.returns, *self.song.sections] for w in re.findall(r"[a-z]+", t.lower())}
-            keep = names | {"left", "right", "center", "centre", "except", "down", "up", "to", "minus", "from", "not", "no", "but"} | set(SMALL) | set(TENS)
+            names = {
+                w
+                for t in [*self.song.tracks, *self.song.returns, *self.song.sections]
+                for w in re.findall(r"[a-z]+", t.lower())
+            }
+            keep = (
+                names
+                | {
+                    "left",
+                    "right",
+                    "center",
+                    "centre",
+                    "except",
+                    "down",
+                    "up",
+                    "to",
+                    "minus",
+                    "from",
+                    "not",
+                    "no",
+                    "but",
+                }
+                | set(SMALL)
+                | set(TENS)
+            )
             tokens = list(re.finditer(r"[a-z]{4,}", text))
             for m in r.sample(tokens, min(len(tokens), r.choice([1, 1, 2]))):
                 w = m[0]
@@ -1056,7 +1445,11 @@ class Talk(Writer):
                     continue
                 i = r.randrange(1, len(w) - 1)
                 bad = r.choice([w[:i] + w[i + 1] + w[i] + w[i + 2 :], w[:i] + w[i + 1 :], w[:i] + w[i] + w[i:]])
-                text = text[: m.start()] + bad + text[m.end() :] if len(tokens) == 1 or r.random() < 0.0 else text.replace(w, bad, 1)
+                text = (
+                    text[: m.start()] + bad + text[m.end() :]
+                    if len(tokens) == 1 or r.random() < 0.0
+                    else text.replace(w, bad, 1)
+                )
         return text
 
 
@@ -1068,7 +1461,9 @@ def told(song: ss.Song, message: str, edits: list[Edit], r: random.Random) -> tu
     quarter of the examples "Main" is always the last track, so that the model can be used that way too."""
     seen = song if r.random() < 0.25 else ss.shown(song, message)
     master = seen.tracks[-1] if len(seen.tracks) > len([t for t in song.tracks if t != "Main"]) else None
-    return f"{ss.FIRST}\n{ss.told(seen)}", [{**e, "track": master} if e.get("track") == "Main" and master else e for e in edits]
+    return f"{ss.FIRST}\n{ss.told(seen)}", [
+        {**e, "track": master} if e.get("track") == "Main" and master else e for e in edits
+    ]
 
 
 def dumps(edits: list[Edit]) -> str:
@@ -1084,7 +1479,10 @@ def refusal(song: ss.Song, message: str, edits: list[Edit]) -> str:
     asked = [e for e in edits if e["do"] not in ("ask", "cannot")]
     for made, want in zip(got.made, asked, strict=True):
         plain = {k: v for k, v in made.edit.items() if k != "unit"}
-        if plain != {k: v for k, v in want.items() if k != "bars" or v != [1, song.bars]} and want.get("bars") != [1, song.bars]:
+        if plain != {k: v for k, v in want.items() if k != "bars" or v != [1, song.bars]} and want.get("bars") != [
+            1,
+            song.bars,
+        ]:
             return "it would make another edit"
     return ""
 
@@ -1114,7 +1512,7 @@ def made(count: int, seed: int, most: int, known: set[str] | None = None) -> tup
         if any("part" in e and (not e["part"] or e["part"] not in message) for e in edits):
             left["the part is not in it"] += 1
             continue
-        if (why := refusal(talk.song, message, edits)):
+        if why := refusal(talk.song, message, edits):
             left[why] += 1
             continue
         key = shape(message, talk.song)
@@ -1144,7 +1542,13 @@ def main() -> None:
     for why, n in left.most_common(14):
         print(f"  {n} x {why}", file=sys.stderr)
     print("kinds:", ", ".join(f"{k} {n}" for k, n in Counter(k for row in rows for k in row["kinds"]).most_common()))
-    print("edits:", ", ".join(f"{k} {n}" for k, n in Counter(e["do"] for row in rows for e in json.loads(row["answer"])["edits"]).most_common()))
+    print(
+        "edits:",
+        ", ".join(
+            f"{k} {n}"
+            for k, n in Counter(e["do"] for row in rows for e in json.loads(row["answer"])["edits"]).most_common()
+        ),
+    )
     print("a message:", dict(sorted(Counter(min(len(json.loads(row["answer"])["edits"]), 8) for row in rows).items())))
 
 

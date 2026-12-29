@@ -35,6 +35,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from scripts import short_form
 from scripts.try_planners import planner
 
 from zpkt.daw import adapters, orders, say, say_several, words
@@ -328,9 +329,11 @@ def times(timed: Sequence[dict[str, float]]) -> str:
     def middle(name: str) -> float:
         return statistics.median(t.get(name, 0.0) for t in some)
 
+    drafted, taken = sum(t.get("draft_n", 0) for t in some), sum(t.get("draft_n_accepted", 0) for t in some)
+    more = f". The small model guessed {drafted:.0f} tokens and {taken:.0f} were right" if drafted else ""
     return (
         f"the server's times, in the middle: {middle('prompt_n'):.0f} tokens read in {middle('prompt_ms'):.0f} ms "
-        f"({middle('cache_n'):.0f} more were kept), {middle('predicted_n'):.0f} written in {middle('predicted_ms'):.0f} ms"
+        f"({middle('cache_n'):.0f} more were kept), {middle('predicted_n'):.0f} written in {middle('predicted_ms'):.0f} ms{more}"
     )
 
 
@@ -351,6 +354,7 @@ def main() -> None:
     p.add_argument("asks", type=Path)
     for way in ("trained", "untrained", "small"):
         p.add_argument(f"--{way}", type=Path)
+    p.add_argument("--short", action="store_true", help="the trained model answers in scripts/short_form.py")
     p.add_argument("--limit", type=int, help="only the first messages, to see that it runs and how long it takes")
     p.add_argument("--out", type=Path, help="keep every answer here (it holds what the messages say)")
     p.add_argument("--again", type=Path, help="judge the answers of such a file, with no model")
@@ -373,6 +377,9 @@ def main() -> None:
                 if way == "untrained":
                     return {"answer": model(with_examples(ask, song), say_several.schema(song))}
                 seen, bare = say_several.shown(song, ask["say"]), without_master(song)
+                if args.short:
+                    form = {"grammar": short_form.grammar(seen)}
+                    return {"answer": short_form.longer(model(short_form.messages(seen, ask["say"]), form))}
                 answer = model(say_several.messages(seen, ask["say"]), say_several.schema(seen))
                 if seen == bare:
                     return {"answer": answer}

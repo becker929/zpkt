@@ -29,7 +29,9 @@ def lines(path: Path) -> list[Row]:
 
 def said_in(row: Row) -> dict[str, str]:
     """The three texts of a row with chat turns."""
-    turns = next((v for v in row.values() if isinstance(v, list) and v and isinstance(v[0], dict) and "role" in v[0]), None)
+    turns = next(
+        (v for v in row.values() if isinstance(v, list) and v and isinstance(v[0], dict) and "role" in v[0]), None
+    )
     if turns is None:
         sys.exit(f"no chat turns in a row with the fields {sorted(row)}")
     by = {t["role"]: t["content"] for t in turns}
@@ -69,7 +71,11 @@ def like(value: Any, old: dict[str, Any], new: dict[str, Any], put: Counter[str]
     if isinstance(value, str) and old["message"] in value and old["system"] in value:  # all of it as one text
         put["message"] += 1
         put["answer"] += old["answer"] in value
-        return value.replace(old["system"], new["system"]).replace(old["message"], new["message"]).replace(old["answer"], new["answer"])
+        return (
+            value.replace(old["system"], new["system"])
+            .replace(old["message"], new["message"])
+            .replace(old["answer"], new["answer"])
+        )
     if key in ("category", "kind", "source", "pattern", "family", "template"):
         return "night"
     return value
@@ -121,8 +127,12 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     for name, rows in (("train", train), ("valid", valid)):
         for ending, k in (("", 0), ("_meta", 1)):
-            (args.out / f"{name}{ending}.jsonl").write_text("".join(json.dumps(row[k], ensure_ascii=False) + "\n" for row in rows))
-    print(f"{len(train)} to train on: {args.old} of Gemini's, {args.hand} by hand, {args.made} made. {len(valid)} to look at meanwhile")
+            (args.out / f"{name}{ending}.jsonl").write_text(
+                "".join(json.dumps(row[k], ensure_ascii=False) + "\n" for row in rows)
+            )
+    print(
+        f"{len(train)} to train on: {args.old} of Gemini's, {args.hand} by hand, {args.made} made. {len(valid)} to look at meanwhile"
+    )
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@
 set -u
 NAME=$1 STEPS=$2 RATE=$3 RANK=$4 OLD=$5 HAND=$6 MADE=$7
 HERE="$(cd "$(dirname "$0")" && pwd)"
-MAIN="$(dirname "$(cd "$(git -C "$HERE" rev-parse --git-common-dir)" && pwd)")"
+MAIN="$(cd "$HERE" && dirname "$(cd "$(git rev-parse --git-common-dir)" && pwd)")"
 WORK=/tmp/zpkt-night-$NAME JOB=night-$NAME B="$MAIN/.metal_bridge" V=scripts/edit_dataset/v4
 cd "$MAIN" || exit 1
 rm -rf "$WORK"; mkdir -p "$WORK"

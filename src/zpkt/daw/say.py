@@ -770,7 +770,8 @@ def served(url: str, timeout: float = 60.0, timed: list[dict[str, float]] | None
         """Several messages: the server knows how its model is told them, and how it is told not to think first."""
         body = {"messages": said, "temperature": 0, "top_k": 1, "max_tokens": 1500, "cache_prompt": True,
                 "chat_template_kwargs": {"enable_thinking": False},
-                "response_format": {"type": "json_schema", "json_schema": {"name": "edits", "schema": form}}}  # fmt: skip
+                **(form if "grammar" in form else
+                   {"response_format": {"type": "json_schema", "json_schema": {"name": "edits", "schema": form}}})}  # fmt: skip
         head = {"Content-Type": "application/json"}
         try:
             asked = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(), head)
