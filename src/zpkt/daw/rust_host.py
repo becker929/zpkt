@@ -10,6 +10,7 @@ sockets, and on it a message's length (4 bytes), its JSON, and the sound it name
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import select
@@ -21,6 +22,7 @@ from typing import Any
 
 import numpy as np
 
+ROOM_B = 1 << 20  # on the line
 FILE = Path(sys.prefix) / "bin" / "zpkt-seat"
 
 
@@ -98,8 +100,11 @@ class Process:
         file = program()
         assert file is not None
         ours, theirs = socket.socketpair()
+        for end in (ours, theirs):  # a Mac gives 8 KB unless asked: too little for two seconds of sound
+            end.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, ROOM_B)
+            end.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, ROOM_B)
         with theirs:
-            self._ran = subprocess.Popen([str(file), how], stdin=theirs)
+            self._ran = subprocess.Popen([str(file), how], stdin=theirs.fileno())
         self.end, self.pid = ours, self._ran.pid
 
     def is_alive(self) -> bool:
@@ -116,7 +121,5 @@ class Process:
         self._ran.kill()
 
     def join(self, long_s: float | None = None) -> None:
-        try:
+        with contextlib.suppress(subprocess.TimeoutExpired):
             self._ran.wait(long_s)
-        except subprocess.TimeoutExpired:
-            pass
