@@ -68,6 +68,7 @@ def test_zpkt_finds_the_threshold_and_keeps_it_to_itself(ask: Ask, with_one: Pro
     (edit,), (line,) = turn.edits, turn.lines
     assert line.startswith(f"Kick/+device comp threshold={edit['threshold']:g}dB ratio=4 attack=5 release=80")
     assert turn.before and turn.after
+    assert not list((with_one.dir / "renders").glob("Kick_*"))  # what it listened to is no render of the song's
     one.say("and now the hats down 2 dB")
     sent = json.dumps(server.asked[-1])
     assert "compress" in sent and "threshold" not in sent and "Kick.wav" not in sent

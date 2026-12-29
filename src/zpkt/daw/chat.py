@@ -51,6 +51,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -741,9 +742,10 @@ class Chat:
             if line.startswith((f"{track}: ", f"{track} [")) and (found := ALONE.search(line)):
                 file.append(found["file"])
 
-        self.run(["render", str(self.dir), "--rest", f"--track={track}", "--pre", "--start", f"{begin:g}", "--end", f"{end:g}",
-                  *([f"--variant={'; '.join(lines)}"] if lines else [])], hears)  # fmt: skip
-        sound = _cut(file[-1] if file else "", 0.0, None, song["tempo"])
+        with tempfile.TemporaryDirectory(prefix="zpkt-alone-") as folder:  # nobody's render: it is measured and gone
+            self.run(["render", str(self.dir), "--rest", f"--track={track}", "--pre", "--start", f"{begin:g}", "--end", f"{end:g}",
+                      "--into", folder, *([f"--variant={'; '.join(lines)}"] if lines else [])], hears)  # fmt: skip
+            sound = _cut(file[-1] if file else "", 0.0, None, song["tempo"])
         self._heard_alone[what] = (np.ascontiguousarray(sound[0].T), float(sound[1])) if sound else None
         return self._heard_alone[what]
 
