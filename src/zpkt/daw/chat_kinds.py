@@ -20,12 +20,15 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import Any, ClassVar
 
+import numpy as np
+
 from zpkt.daw import openrouter
 from zpkt.daw.model import Project, ProjectError
 
 Row = dict[str, Any]
 Edit = dict[str, Any]
-MODULES: tuple[str, ...] = ("chat_arrange",)  # of zpkt.daw, one for each kind
+Sound = tuple[np.ndarray, float]  # sides x samples, and the rate
+MODULES: tuple[str, ...] = ("chat_arrange", "chat_punch")  # of zpkt.daw, one for each kind
 MORE = "For this message there are more edits than those above. The same rules hold for them."
 
 
@@ -69,6 +72,11 @@ class Kind:
         raise NotImplementedError
 
     # ---- these may be left out ---------------------------------------------------------------------------------------
+
+    def fits(self, edit: Edit, hear: Callable[[str], Sound | None]) -> Edit:
+        """The edit with what only the sound can say. `hear` gives a track by itself, before its fader and with the edits
+        before this one, None where it can't be played. What comes of it stays here: `told` leaves it out."""
+        return edit
 
     def doubt(self, message: str, raw: Edit, edit: Edit, project: Project) -> str:
         """Why the message doesn't say so, or "". Place, bars and names of tracks are held against it already."""

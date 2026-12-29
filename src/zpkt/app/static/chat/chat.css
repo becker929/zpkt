@@ -54,6 +54,7 @@ header .mid{display:flex;align-items:center;gap:10px;padding:4px 12px}
 .far button.waits{background:repeating-linear-gradient(90deg,transparent 0 6px,var(--hair) 6px 8px);animation:slide 1s linear infinite}
 @keyframes slide{to{background-position:16px 0}}
 .keys{display:flex;gap:8px}
+.keys:has(.key:nth-child(6)){display:grid;grid-template-columns:repeat(4,1fr)}.keys:has(.key:nth-child(6)) .key{min-height:52px}
 .key{flex:1 1 0;min-height:64px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);font-size:18px;font-weight:700;position:relative;padding:4px}
 .key[aria-pressed=true]{background:var(--acc);color:var(--acc-ink)}
 .key:active:not(:disabled){transform:translateY(1px)}

@@ -20,7 +20,7 @@ from zpkt.ableton_live import config
 from zpkt.app.adapters import AppContext
 from zpkt.app.adapters.studio import StudioAdapter
 from zpkt.app.chat_page import ChatMount, ChatPage
-from zpkt.daw import chat, edits, runs
+from zpkt.daw import chat, chat_punch, edits, runs
 
 PAGE, SONG = "/daw/chat", "Secret name"
 
@@ -28,6 +28,9 @@ PAGE, SONG = "/daw/chat", "Secret name"
 def answer(body: dict[str, Any]) -> str:
     text = body["messages"][-1]["content"]
     text = text if isinstance(text, str) else text[-1]["text"]
+    if "hit harder" in text:
+        by = -1 - next(n for n, way in enumerate(chat_punch.WAYS) if text.endswith(way))
+        return json.dumps({"do": "level", "track": "Kick", "by": by})
     if "bigger" in text:
         by = 3 + len(text) % 7 / 10  # each way is asked in other words, so each version is another
         return json.dumps({"do": "level", "track": "Kick", "by": round(by, 1), "bars": [9, 12]})
@@ -252,13 +255,19 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg.get_by_role("button", name="Save").click()
     pg.get_by_text("“it hits”").wait_for()
 
+    box.fill("seven ways to make the kick hit harder")
+    box.press("Enter")
+    pg.locator(".take .key[data-key=G]:enabled").wait_for()
+    assert pg.locator(".take .key").count() == 8 and pg.locator("button").evaluate_all(small) == []
+    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
     pg.set_viewport_size({"width": viewport["width"], "height": 380})  # the keyboard is up: the versions still fit
     pg.locator(".take .far").wait_for(state="hidden")
     pg.set_viewport_size(viewport)
 
     pg.reload()  # what was said is still there
     pg.locator(".key[data-key=A]:enabled").wait_for()
-    assert pg.locator(".said").all_inner_texts() == ["hats 6 dB down in bars 17 to 20", "make bars 9 to 12 bigger"]
+    assert pg.locator(".said").all_inner_texts() == ["hats 6 dB down in bars 17 to 20", "make bars 9 to 12 bigger", "seven ways to make the kick hit harder"]  # fmt: skip
     assert wrong == []
 
 
