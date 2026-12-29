@@ -288,7 +288,9 @@ fn missed(made: &Value) -> Vec<String> {
     // they show is told, since it may be somebody's preset.
     let mut forms: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for knob in all.all.iter().filter(|knob| !knob.scale.has_numbers() && knob.scale.names().count() > 24) {
-        forms.entry(form(&knob.shows)).or_default().push(knob.called());
+        let names: Vec<&str> = knob.scale.names().collect();
+        let ends = [names[0], &knob.shows, names[names.len() - 1]].map(form);
+        forms.entry(ends.join(" .. ")).or_default().push(knob.called());
     }
     for (form, names) in forms {
         let some = names.iter().take(4).cloned().collect::<Vec<_>>().join(", ");

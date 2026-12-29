@@ -116,6 +116,7 @@ def test_which_messages_and_which_tracks(toy: Project) -> None:
         "less resonance",
         "turn the drive on the pad down a bit",
         "20% more drive on the pad",
+        "pan osc A a bit left",
     ):
         assert kind.wanted(yes, state, []), yes
     for no in (
@@ -131,6 +132,9 @@ def test_which_messages_and_which_tracks(toy: Project) -> None:
         assert not kind.wanted(no, state, []), no
     knobbed: Row = {"message": "", "edits": [{"do": "knob", "track": "Pad"}]}
     assert kind.wanted("a bit less", state, [knobbed]) and kind.wanted("Too much!", state, [knobbed])
+    panned: Row = {"message": "", "edits": [{"do": "knob", "track": "Pad", "knob": "A Pan"}]}
+    assert kind.wanted("pan it 20 left", state, [panned]) and not kind.wanted("pan the pad 20 left", state, [])
+    assert not kind.wanted("hats down 2 dB", state, [panned])
     about = lambda words, before=(): chat_knobs._about(words, state, before)  # noqa: E731
     assert about("drive on the pad") == ["Pad"] and about("attack of the clap") == ["Clap", "Tops"]
     assert about("velvet toy a bit warmer") == ["Pad"] and about("a bit less", ["Clap"]) == ["Clap"]

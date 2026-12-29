@@ -29,6 +29,7 @@ use crate::{Wrong, checks, punch};
 const MOST_PLUGS: usize = 8;
 /// So many plug-ins are opened at once to be asked.
 const AT_ONCE: usize = 4;
+const PANS: &str = r#"The edit "pan" moves a whole track. A pan in this list moves only its part of the sound, such as one oscillator: that is a "knob"."#;
 const LOOSE: [&str; 17] =
     ["a", "at", "bit", "by", "in", "it", "little", "more", "less", "of", "off", "on", "out", "the", "to", "turn", "up"];
 /// Words in the names of plug-ins that people use for other things.
@@ -115,6 +116,21 @@ fn turned_last(before: &[Row]) -> Vec<String> {
     let last = before.last().map(|row| rows(row, "edits")).unwrap_or_default();
     let knob = |edit: &&Edit| edit.get("do").is_some_and(|does| does == "knob");
     last.iter().filter(knob).map(|edit| track_of(edit).to_owned()).collect()
+}
+
+/// The words that name the knobs that the last message turned.
+fn words_of_turned(before: &[Row]) -> HashSet<String> {
+    let last = before.last().map(|row| rows(row, "edits")).unwrap_or_default();
+    let knob = |edit: &&Edit| edit.get("do").is_some_and(|does| does == "knob");
+    last.iter()
+        .filter(knob)
+        .flat_map(|edit| long_words(edit.get("knob").and_then(Value::as_str).unwrap_or("")))
+        .collect()
+}
+
+fn long_words(text: &str) -> HashSet<String> {
+    let small = text.to_lowercase();
+    small.split(|ch: char| !ch.is_ascii_lowercase()).filter(|word| word.len() > 2).map(str::to_owned).collect()
 }
 
 /// A knob as the model is told of it.
@@ -260,7 +276,8 @@ impl Kind for Knobs {
             r"(?i)\A\W*(?:and |a |an |now |even |still |just |make (?:it|that) )*(?:bit |little |lot |touch |much |way |too )*",
             r"(?:more|less|again|further|higher|lower|up|down|back|half|twice|too much|not enough)\b"
         ));
-        if !turned_last(before).is_empty() && goes_on.has(message) {
+        let same_knob = || !words_of_turned(before).is_disjoint(&long_words(message));
+        if !turned_last(before).is_empty() && (goes_on.has(message) || same_knob()) {
             return true;
         }
         if !tracks(song).iter().any(|t| truthy(get(t, "plugs"))) {
@@ -282,7 +299,7 @@ impl Kind for Knobs {
         // what a knob is called, and hardly anything else in a song
         rx!(concat!(
             r"(?i)\b(?:knobs?|drive|cut-?off|resonance|threshold|ratio|attack|release time|decay|sustain|detune|unison|saturation|feedback",
-            r"|depth|lfo|dry/?wet|portamento|glide|ceiling|knee)\b|\bmix\b(?= (?:to|at|up|down)\b)"
+            r"|depth|lfo|dry/?wet|portamento|glide|ceiling|knee|osc(?:illator)?s?)\b|\bmix\b(?= (?:to|at|up|down)\b)"
         ))
         .has(&bare)
     }
@@ -290,6 +307,9 @@ impl Kind for Knobs {
     fn forms(&self, message: &str, project: &Project, song: &Row, before: &[Row]) -> String {
         let (some, more) = plugs_about(message, project, song, before);
         let mut told: Vec<String> = some.iter().map(said).collect();
+        if some.iter().flat_map(|plug| &plug.knobs).any(|knob| long_words(&knob.name).contains("pan")) {
+            told.push(PANS.into());
+        }
         if more > 0 {
             told.push(format!("(and {more} more plug-ins: say which one is meant, if it is none of these)"));
         }
