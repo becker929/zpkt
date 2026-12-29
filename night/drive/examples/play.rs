@@ -36,14 +36,18 @@ fn shape(words: &[&str]) -> Result<Shape, Box<dyn error::Error>> {
         ("wrap", &[size, speed]) => Shape::Wrap { size, speed },
         ("steps", &[size, growth, most]) => Shape::Steps { size, growth, most },
         ("coil", &[small, big, power]) => Shape::Coil { small, big, power },
-        // Where its first point lies, then a value and a slope at 0, at each point above it, and at each below.
-        ("bend", [first, y, slope, points @ ..]) => {
-            let pairs: Vec<[f64; 2]> = points.as_chunks().0.to_vec();
-            let (up, down) = pairs.split_at(pairs.len() / 2);
-            Shape::Bend(Curve::through(*first, [*y, *slope], up, down))
-        }
+        ("bend", points) => Shape::Bend(curve(points)?),
+        ("slow", [pull, points @ ..]) => Shape::Slow { pull: *pull, next: curve(points)? },
         _ => return Err(format!("no such shape: {}", words[0]).into()),
     })
+}
+
+/// Where its first point lies, then a value and a slope at 0, at each point above it, and at each below.
+fn curve(numbers: &[f64]) -> Result<Curve, Box<dyn error::Error>> {
+    let [first, y, slope, points @ ..] = numbers else { return Err("a curve has at least three numbers".into()) };
+    let pairs: Vec<[f64; 2]> = points.as_chunks().0.to_vec();
+    let (up, down) = pairs.split_at(pairs.len() / 2);
+    Ok(Curve::through(*first, [*y, *slope], up, down))
 }
 
 fn numbers(words: &[&str]) -> Result<Vec<f64>, std::num::ParseFloatError> {
@@ -74,6 +78,7 @@ fn settings(text: &str) -> Result<Settings, Box<dyn error::Error>> {
                     "after" if words[1] == "gain" => stage.level *= gain(numbers(&words[2..3])?[0]),
                     "after" => stage.after.push(filter(&words[1..])?),
                     "wait" => stage.wait = first()?.max(0.0),
+                    "past" => stage.past = first()?,
                     "shape" => stage.shape = shape(&words[1..])?,
                     _ => return Err(format!("no such setting: {word}").into()),
                 }

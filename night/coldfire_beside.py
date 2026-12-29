@@ -47,6 +47,19 @@ def bend(knots: np.ndarray, values: np.ndarray) -> str:
     return words("shape", "bend", first, float(curve(0)), float(slope(0)), *pairs)
 
 
+def slowly(at: np.ndarray, values: np.ndarray, pull: float) -> str:
+    """A curve through points that lie anywhere, on the places that our program has."""
+    from scipy.interpolate import PchipInterpolator
+
+    curve = PchipInterpolator(at, values)
+    slope = curve.derivative()
+    first = float(min(at[at > 0][0], -at[at < 0][-1]))
+    octaves = int(np.floor(np.log2(min(at[-1], -at[0]) / first)))
+    side = np.array([first * 2.0**o * (1 + part / 4) for o in range(octaves) for part in range(4)] + [first * 2.0**octaves])
+    pairs = [v for x in (*side, *-side) for v in (float(curve(x)), float(slope(x)))]
+    return words("shape", "slow", pull, first, float(curve(0)), float(slope(0)), *pairs)
+
+
 def drawn(first: float, f: Any) -> str:
     knots = fits.knots_from(first / 1, 8.0)
     side = np.array([first * 2.0**o * (1 + part / 4) for o in range(round(np.log2(knots[-1] / first))) for part in range(4)] + [knots[-1]])
@@ -92,7 +105,9 @@ Q = 2**-0.5
 
 def stage(part: str) -> tuple[str, list[str], float]:
     """The best model found for a part, as lines for our program; its name; and how far off it was, in dB."""
-    book = json.loads((FOLDER / f"found-{part}.json").read_text())
+    book = {}
+    for found in [FOLDER / f"found-{part}.json", *FOLDER.glob(f"found-{part}.[0-9].json")]:
+        book |= json.loads(found.read_text())
     name = min((n for n in book if ", up to" not in n), key=lambda n: book[n]["off"])
     p = [float(v) for v in book[name]["p"]]
     return name, lines_of(name, p, part), db(book[name]["off"])
@@ -104,7 +119,7 @@ def lines_of(name: str, p: list[float], part: str) -> list[str]:
     if way.startswith("up to"):
         way = ""
     if kind in ("rectifier", "coil", "sine", "wrap"):
-        count = {"rectifier": 4, "coil": 3, "sine": 2, "wrap": 2}[kind]
+        count = {"rectifier": 4, "coil": 3, "sine": 4, "wrap": 2}[kind]
         numbers = p[:count]
         rest, late = p[count + 1 :], p[count]
         lines = [f"wait {late * 4:.6g}"]
@@ -115,7 +130,7 @@ def lines_of(name: str, p: list[float], part: str) -> list[str]:
         elif kind == "wrap":
             lines += [words("shape", "wrap", numbers[1], numbers[0] / (2 * numbers[1]))]
         else:
-            lines += [words("shape", kind, *numbers)]
+            lines += [words("before", "low_cut", abs(numbers[2])), words("shape", "sine", *numbers[:2]), words("after", "low_cut", abs(numbers[3]))]
         if way.endswith("low pass"):
             lines += [words("after", "high_cut", abs(rest[0]))]
         if way.endswith("shelf"):
@@ -132,6 +147,19 @@ def lines_of(name: str, p: list[float], part: str) -> list[str]:
 
     if kind.startswith("tape "):
         return [f"wait {p[4] * 4:.6g}", drawn(0.05, lambda x: p[0] * sat(p[1] * x)), "after " + high(abs(p[2]), abs(p[3]))]
+    if kind == "tape" and way.startswith("a shelf from"):
+        sized(2)
+        return [f"wait {p[2] * 4:.6g}", "before " + low(p[0], p[1]), curve(0.05, p[3:]), "after " + low(1 / p[0], p[1])]
+    if kind == "force" and way in ("dry beside it", "slow"):
+        sized(4)
+        knots, values = fits.knots_from(first), np.array(p[5:])
+        after = ["after " + low(1 / p[0], p[1]), words("after", "low_cut", p[3]), words("past", p[4]), "before " + low(p[0], p[1])]
+        if way != "slow":
+            return [bend(knots, values), words("after", "high_cut", p[2]), *after]
+        middle = len(values) // 2
+        pull = abs((values[middle + 1] - values[middle - 1]) / (2 * first) * 2 * np.pi * p[2] / fits.FAST)
+        at, out = fits.slow_curve(knots, values, pull)
+        return [slowly(at, out, pull), *after]
     if kind == "tape" and way == "a curve":
         return [f"wait {p[0] * 4:.6g}", curve(0.05, p[1:])]
     if kind == "tape":

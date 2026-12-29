@@ -21,6 +21,8 @@ const PIECE: usize = 64;
 pub struct Stage {
     pub before: Vec<Filter>,
     pub shape: Shape,
+    /// How much of the sound that the stage is given goes past `before` and the shape, and joins again before `after`.
+    pub past: f64,
     pub after: Vec<Filter>,
     /// How many times louder, after all of that.
     pub level: f64,
@@ -30,7 +32,7 @@ pub struct Stage {
 
 impl Default for Stage {
     fn default() -> Self {
-        Stage { before: Vec::new(), shape: Shape::Straight, after: Vec::new(), level: 1.0, wait: 0.0 }
+        Stage { before: Vec::new(), shape: Shape::Straight, past: 0.0, after: Vec::new(), level: 1.0, wait: 0.0 }
     }
 }
 
@@ -91,29 +93,36 @@ impl Limit {
     }
 }
 
+/// How loud a tilt of 1 makes the highest highs, in dB.
+const TILT_HIGHS: f64 = 5.9995;
+
 /// The zeros and poles, in Hz, of the filters that make up a tilt of 1.
 const TILT: [[f64; 2]; 6] =
     [[32.04, 40.36], [99.39, 125.33], [325.13, 409.69], [991.39, 1241.56], [3352.99, 4178.57], [9056.83, 10647.57]];
 
-fn tilt(amount: f64) -> Vec<Filter> {
+/// The filters of a tilt, and how much louder the sound has to be with them.
+fn tilt(amount: f64) -> (Vec<Filter>, f64) {
     if amount == 0.0 {
-        return Vec::new();
+        return (Vec::new(), 1.0);
     }
-    TILT.map(|[zero, pole]| {
+    let steps: f64 = TILT.iter().map(|[zero, pole]| 10.0 * (pole / zero).log10()).sum();
+    let filters = TILT.map(|[zero, pole]| {
         // Half the tilt is half of each step in dB, round the same middle.
         let high = (pole / zero).powf(0.5 * amount);
         Filter::Shelf { low: 1.0 / high, high, hz: (zero * pole).sqrt() }
-    })
-    .to_vec()
+    });
+    (filters.to_vec(), 10f64.powf(amount * (TILT_HIGHS - steps) / 20.0))
 }
 
 #[derive(Clone, Debug)]
 struct Working {
     before: Row,
     bender: Bender,
+    past: f64,
     after: Row,
     level: f64,
     sound: Vec<Both>,
+    given: Vec<Both>,
     /// What is still to come out, where it has to wait, and how much of each of the oldest is in what comes out.
     waiting: Vec<Both>,
     shares: Vec<f64>,
@@ -125,17 +134,27 @@ impl Working {
         Working {
             before: Row::new(&stage.before, rate),
             bender: Bender::new(&stage.shape, rate),
+            past: stage.past,
             after: Row::new(&stage.after, rate),
             level: stage.level,
             sound: Vec::new(),
+            given: Vec::new(),
             waiting: vec![[0.0; 2]; waiting],
             shares,
         }
     }
 
     fn run(&mut self) {
+        if self.past != 0.0 {
+            self.given.clone_from(&self.sound);
+        }
         self.before.run(&mut self.sound);
         self.bender.run(&mut self.sound);
+        if self.past != 0.0 {
+            for (sample, given) in self.sound.iter_mut().zip(&self.given) {
+                *sample = [sample[0] + self.past * given[0], sample[1] + self.past * given[1]];
+            }
+        }
         self.after.run(&mut self.sound);
         if !self.waiting.is_empty() {
             let frames = self.sound.len();
@@ -203,15 +222,16 @@ impl Drive {
 
     pub fn new(settings: &Settings, rate: f64) -> Drive {
         let fast = rate * TIMES as f64;
+        let (tilt, louder) = tilt(settings.tilt);
         Drive {
             gain_in: settings.gain_in,
-            gain_out: settings.gain_out,
+            gain_out: settings.gain_out * louder,
             mix: settings.mix,
             limit: settings.limit,
             in_row: settings.path == Path::Row,
             split: if let Path::Bands(hz) = settings.path { Some(Split::new(hz, fast)) } else { None },
             stages: settings.stages.iter().map(|stage| Working::new(stage, fast)).collect(),
-            tilt: Row::new(&tilt(settings.tilt), rate),
+            tilt: Row::new(&tilt, rate),
             faster: Default::default(),
             slower: Default::default(),
             dry: [vec![0.0; LATE], vec![0.0; LATE]],
@@ -388,6 +408,21 @@ mod tests {
         let settings = Settings { mix: 0.0, ..all_of_it() };
         let made = play(&mut Drive::new(&settings, 44_100.0), &sound, 512);
         assert_eq!(made[1][Drive::LATE..], sound[1][..2000 - Drive::LATE]);
+    }
+
+    #[test]
+    fn a_tilt_turns_the_spectrum_round_its_middle() {
+        let loud = |hz: f64, tilt: f64| {
+            let settings = Settings { tilt, stages: vec![Stage::default()], ..Settings::default() };
+            let tone: Vec<f32> = (0..44_100)
+                .map(|i| (0.2 * (std::f64::consts::TAU * hz * f64::from(i) / 44_100.0).sin()) as f32)
+                .collect();
+            let made = play(&mut Drive::new(&settings, 44_100.0), &[tone.clone(), tone], 512);
+            20.0 * (made[0][22_050..].iter().fold(0.0f32, |most, x| most.max(x.abs())) / 0.2).log10()
+        };
+        for (hz, tilt, want) in [(640.0, 1.0, 0.02), (40.0, 1.0, -4.63), (2560.0, 1.0, 2.36), (160.0, -0.5, 1.18)] {
+            assert!((f64::from(loud(hz, tilt)) - want).abs() < 0.03, "{hz} {tilt}: {}", loud(hz, tilt));
+        }
     }
 
     #[test]

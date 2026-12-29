@@ -158,7 +158,7 @@ def name_of(k: int, stage: int) -> str:
 
 class Data:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name, name = name, name.split(".")[0]
         held = np.load(FOLDER / f"part-{name}.npz")
         self.x, self.y = held["x"], held["y"][: len(held["x"])]
         self.where = [*tests()[1]]
@@ -334,8 +334,11 @@ def fit_1a(data: Data) -> None:
 
 
 def fit_2a(data: Data) -> None:
-    for name in ("tanh", "atan", "x/sqrt(1+x2)", "1-exp", "cubic", "sin"):
+    for name in ("tanh", "atan"):
         fit(data, f"tape {name}", lambda p, x, f=SATS[name]: later(through(p[0] * f(p[1] * x), shelf(1, abs(p[2]), abs(p[3]))), p[4]), [1.2, 0.8, 0.9, 9000.0, 0.01], 30)
+    for less in (0.4, 2.5):
+        curved(data, f"tape, a shelf from {less}, a curve, the shelf undone", 1.0, 0.05, lambda p: [shelf(abs(p[0]), 1, abs(p[1]))], [less, 1500.0],
+               lambda p: [shelf(1 / abs(p[0]), 1, abs(p[1]))])  # fmt: skip
     curved(data, "tape, a curve", 1.0, 0.05, None, [], lambda p: [])
     curved(data, "tape, a curve, a shelf", 1.0, 0.05, None, [0.9, 9000.0], lambda p: [shelf(1, abs(p[0]), abs(p[1]))])
     curved(data, "tape, a shelf, a curve", 1.0, 0.05, lambda p: [shelf(1, abs(p[0]), abs(p[1]))], [0.9, 9000.0], lambda p: [])
@@ -355,7 +358,7 @@ def curved(data: Data, name: str, gain: float, first: float, before: Callable[[n
 
 
 def fold(data: Data, start: list[float]) -> None:
-    every_way(data, "sine", sine, start, [])
+    every_way(data, "sine", lambda p, x: through(sine(p[:2], through(x, cut1(abs(p[2])))), cut1(abs(p[3]))), [*start, 3.0, 1.0], [])
 
 
 def fit_2b(data: Data) -> None:
@@ -364,6 +367,59 @@ def fit_2b(data: Data) -> None:
 
 def fit_7b(data: Data) -> None:
     fold(data, [0.186, 103.4])
+
+
+def slow(u: np.ndarray, knots: np.ndarray, values: np.ndarray, k: float) -> np.ndarray:
+    """A curve that its output follows at a pace that goes with its slope, like diodes beside a capacitor. For a quiet
+    sound it is a low pass of the first order; the more it bends, the quicker it follows. What comes out next is a
+    curve of what came out last and `k` times what goes in, through the points `value + k * knot`."""
+    from numba import njit
+
+    global _slow
+    if _slow is None:
+
+        @njit(cache=False)
+        def run(u: np.ndarray, k: float, at: np.ndarray, c: np.ndarray) -> np.ndarray:
+            v, out, last = 0.0, np.empty_like(u), len(at) - 2
+            for i in range(len(u)):
+                s = v + k * u[i]
+                j = min(max(np.searchsorted(at, s) - 1, 0), last)
+                d = s - at[j]
+                v = ((c[0, j] * d + c[1, j]) * d + c[2, j]) * d + c[3, j]
+                out[i] = v
+            return out
+
+        _slow = run
+    curve = interpolate.PchipInterpolator(*slow_curve(knots, values, k))
+    return np.asarray(_slow(u, k, curve.x, curve.c))
+
+
+def slow_curve(knots: np.ndarray, values: np.ndarray, k: float) -> tuple[np.ndarray, np.ndarray]:
+    values = values - values[len(values) // 2]
+    values = np.maximum.accumulate(values + 1e-9 * np.arange(len(values)))
+    return values + k * knots, values
+
+
+_slow: Any = None
+
+
+def force_ways(data: Data, first: float, way: str) -> None:
+    """From the best static curve on: the dry sound beside the curve, a curve that is slow, or both."""
+    start = json.loads((FOLDER / f"found-{data.name.split('.')[0]}.json").read_text())["force, a shelf, a curve, the shelf undone"]["p"]
+    knots, middle = knots_from(first), len(start[5:]) // 2
+    pre, post = (lambda p: shelf(abs(p[0]), 1, abs(p[1]))), (lambda p: shelf(1 / abs(p[0]), 1, abs(p[1])))
+
+    def beside(p: np.ndarray, x: np.ndarray) -> np.ndarray:
+        made = bent(knots, p[5:], through(x, pre(p))) + p[4] * x
+        return through(made, post(p), low1(abs(p[2])), cut1(abs(p[3])))
+
+    def slowly(p: np.ndarray, x: np.ndarray) -> np.ndarray:
+        gain = (p[5 + middle + 1] - p[5 + middle - 1]) / (2 * first)
+        made = slow(through(x, pre(p)), knots, p[5:], abs(gain * 2 * np.pi * p[2] / FAST)) + p[4] * x
+        return through(made, post(p), cut1(abs(p[3])))
+
+    begin = [*start[:3], 1.0, 0.01, *start[5:]]
+    fit(data, f"force, {way}", beside if way == "dry beside it" else slowly, begin, 22)
 
 
 def force(data: Data, gain: float, top: float, extra: list[np.ndarray], first: float) -> None:
@@ -408,6 +464,8 @@ def fit_12b(data: Data) -> None:
 
 FITS: dict[str, Callable[[Data], None]] = {
     "0A": fit_0a, "1A": fit_1a, "2A": fit_2a, "2B": fit_2b, "7B": fit_7b, "4B": fit_4b, "9B": fit_9b, "12A": fit_12a, "12B": fit_12b,
+    "3A.1": lambda data: force_ways(data, 0.0005, "dry beside it"), "3A.2": lambda data: force_ways(data, 0.0005, "slow"),
+    "7A.1": lambda data: force_ways(data, 0.004, "dry beside it"), "7A.2": lambda data: force_ways(data, 0.004, "slow"),
     "3A": lambda data: force(data, 12.3, 0.05, [], 0.0005), "7A": lambda data: force(data, 2.68, 0.2, [], 0.004),
     "9A": lambda data: every_way(data, "wrap", wrap, [14.18, 0.2205], []),
 }  # fmt: skip
