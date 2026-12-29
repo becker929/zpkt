@@ -615,11 +615,9 @@ def _read(project: Project, text: str) -> Row:
     beside = len(said.tracks) > 1 and re.search(r"\b(?:than|as)\b", said.text)
     if rows and rows[0]["sure"] and not beside:
         return {"text": text, "said": said, "rows": rows, "edits": rows[0]["whole"], "why": ""}
-    asks = (
-        "which track?"
-        if not said.tracks
-        else HOW_MUCH if not said.numbers and DEGREE.search(text) else "what is meant?"
-    )
+    asks = "which track?" if not said.tracks else "what is meant?"
+    if said.tracks and not said.numbers and DEGREE.search(text):
+        asks = HOW_MUCH
     return {"text": text, "said": said, "rows": rows, "edits": [], "why": asks}
 
 
