@@ -165,6 +165,14 @@ def test_what_is_worded_like_a_test_is_not_trained_on(log: Callable[..., None]) 
     assert messages("train") == [] and len(messages("test_agents")) == 1
 
 
+def test_an_order_that_cannot_be_read_is_set_aside_and_counted(log: Callable[..., None]) -> None:
+    log("drop the hats 3 dB in the break", day=day(held_out=False))
+    log("drop the ride 3 dB in the break", day=day(held_out=True))
+    log("drop the clap 3 dB", day=day(held_out=False))
+    assert [item["words"] for item in examples.queue()] == ["drop the clap 3 dB"]
+    assert examples.progress()["unclear"] == 2
+
+
 # ---- the answers
 
 
@@ -178,6 +186,7 @@ def test_an_approved_example_is_what_the_model_reads_and_should_say(log: Callabl
     assert example[:2] == say_daw.messages(said)
     assert example[2] == {"role": "assistant", "content": '{"edits":[{"do":"level","track":"Hats","by":-3}]}'}
     assert say_daw.steps(said, example[2]["content"], 132)  # and the code takes it
+    assert stat.S_IMODE(examples.home().stat().st_mode) == 0o700
     for name in ("decisions", "train"):
         assert stat.S_IMODE((examples.home() / f"{name}.jsonl").stat().st_mode) == 0o600
 

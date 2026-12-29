@@ -30,6 +30,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import time
 from collections import Counter
 from collections.abc import Iterable, Iterator
@@ -95,14 +96,33 @@ def commands(text: str) -> Iterator[list[str]]:
     yield out
 
 
+def _program(words: list[str]) -> list[str]:
+    """A command from its program on: without the settings before it, `uv run` and the folder."""
+    words = [w for w in words if w]
+    while words and re.match(r"\w+=", words[0]):
+        words = words[1:]
+    if words[:2] == ["uv", "run"]:
+        words = words[2:]
+        while words and words[0].startswith("-"):
+            words = words[1:]
+    return [words[0].rsplit("/", 1)[-1], *words[1:]] if words else []
+
+
+def _with_zpkt(words: list[str]) -> list[str]:
+    """`hands exec ...`, a program of its own until November 2026, as the `zpkt hands exec ...` that it became."""
+    own = _program(words)
+    return ["zpkt", *own] if own and own[0] == "hands" else words
+
+
 def of_shell(text: str) -> tuple[list[Record], str | None, bool]:
     """The edits in a shell command, the song it names, and whether it drops the edits made before."""
     edits, song, cleared = list[Record](), None, False
     if IN_PYTHON.search(text) and WRITES.search(text):
         edits.append({"way": "live", "did": [clean(text)[:MOST]]})
-    if "zpkt" not in text:
+    if "zpkt" not in text and "hands" not in text:
         return edits, song, cleared
     for words in commands(text):
+        words = _with_zpkt(words)
         at = next((i for i, w in enumerate(words) if w.rsplit("/", 1)[-1] in ("zpkt", "zpkt.cli")), None)
         if at is None or len(words) < at + 3:
             continue
@@ -150,22 +170,21 @@ def of_call(name: str, args: Any) -> tuple[list[Record], str | None, bool]:
 
 
 def used(name: str, args: Any) -> list[str]:
-    """What a call ran, by name alone: the tool, or each program of a shell command with its first plain word."""
+    """What a call ran: the tool's name, or the programs of a shell command. Nothing else, because the rest of a command
+    can hold somebody's words, and so can a line that was read wrong. So only a program that is known, or is there."""
     args = args if isinstance(args, dict) else {}
     command = args.get("command") or args.get("CommandLine") or args.get("cmd")
     if not isinstance(command, str):
-        return [name[:60]]
+        return [name if re.fullmatch(r"[\w:.-]{1,60}", name) else "a tool"]
     out = []
     for words in commands(command.split("<<", 1)[0]):
-        words = [w for w in words if not re.match(r"\w+=", w)]
-        words = words[2:] if words[:2] == ["uv", "run"] else words
-        words = [w.rsplit("/", 1)[-1] for w in words if not w.startswith("-")][:3]
-        if words and re.fullmatch(r"[a-z][\w.]*", words[0]) and words[0] not in LOOKS:
-            told = 3 if words[0] == "zpkt" else 2 if words[0].startswith("python") else 1
-            out.append(" ".join(w for w in words[:told] if re.fullmatch(r"[\w.-]{1,40}", w)))
+        own = _program(words)[:1]
+        if own and own[0] not in LOOKS and re.fullmatch(r"[a-z][\w.-]*", own[0]):
+            out.append(own[0] if own[0] in KNOWN or shutil.which(own[0]) else "something else")
     return out
 
 
+KNOWN = {"zpkt", "hands", "ears", "python", "python3", "uv", "node", "npx", "make"}
 LOOKS = {"cd", "ls", "cat", "echo", "head", "tail", "grep", "rg", "sed", "wc", "sleep", "find", "git", "export", "done",
          "for", "do", "if", "then", "fi", "true", "jq", "sort", "mkdir", "pwd", "which", "test"}  # fmt: skip
 
