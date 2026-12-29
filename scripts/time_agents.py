@@ -122,6 +122,7 @@ STEPS = (
     (5, 150),
     (5, 400),
 )  # edits asked for, tracks in the song
+EDGE = ((30, 150), (40, 150), (60, 150), (80, 150), (5, 800), (5, 1600))  # where a second might not be enough
 RULES_OF = ((1, 30), (2, 30), (3, 50), (4, 50), (5, 60), (5, 120), (6, 200))  # rules in a message, tracks in the song
 SIZES: dict[str, Row] = {
     # how often each clear message is asked, how many of each kind, how many for a look at the hosts, and the other ways.
@@ -133,7 +134,8 @@ SIZES: dict[str, Row] = {
     "hard": {"turns": 2, "clear": 4, "several": 4, "many": 9, "loose": 9, "hard": 99, "none": 99, "vague": 10, "look": 2, "pair": 1},
     "lines": {"turns": 2, "clear": 3, "several": 4, "many": 9, "loose": 9, "hard": 99, "none": 99, "look": 2, "pair": 1, "lines": 1},
     "ladder": {"turns": 1, "clear": 3, "ladder": 6, "look": 2},
-    "climb": {"turns": 1, "clear": 3, "riddles": 8, "look": 2, "again": 2},
+    "edge": {"turns": 1, "clear": 3, "edge": 5, "look": 2, "lines": 1},
+    "climb": {"turns": 1, "clear": 3, "riddles": 8, "look": 2, "again": 2, "lines": 1},
     "hosts": {"turns": 1, "clear": 2, "several": 6, "many": 6, "loose": 4, "hard": 9, "none": 3, "hosts": 10},
 }  # fmt: skip
 QUICK, SMART = "DeepSeek Flash, no thinking", "Sonnet, low"  # the pair
@@ -531,7 +533,7 @@ def asks_of(size: Row) -> tuple[dict[str, Row], list[Row]]:
     songs, some = {**others["songs"], **own["songs"]}, list[Row]()
     for kind in KINDS_OF_ASK:
         some += [ask for ask in own["asks"] if ask["kind"] == kind][: size.get(kind, 0)]
-    for name, make, steps in (("ladder", ladder, STEPS), ("riddles", riddles, RULES_OF)):
+    for name, make, steps in (("ladder", ladder, STEPS), ("edge", ladder, EDGE), ("riddles", riddles, RULES_OF)):
         if size.get(name):
             more, asks = make(steps, size[name])
             songs, some = {**songs, **more}, some + asks
@@ -743,7 +745,7 @@ def run(bench: Bench, who: Sequence[Agent], size: Row, out: Path, minutes: float
                 if n % 200 == 0:
                     print(f"  {n} of {len(left)}, ${bench.purse.spent:.2f}", flush=True)
             if size.get("again") and smart:
-                quick = [row for row in rows if row["who"].startswith("DeepSeek") and row["way"] == "tool"]
+                quick = [row for row in rows if row["who"].startswith("DeepSeek") and row["way"] in ("tool", "lines")]
                 solved = {row["ask"] for row in quick if row["verdict"] == "right"}
                 hard = [ask for ask in asks if ask["id"] in {row["ask"] for row in quick} - solved]
                 for ask in hard * size["again"]:
@@ -825,12 +827,12 @@ def table(rows: Sequence[Row]) -> str:
         out += ["", {"clear": "One edit", "several": "Two to five edits", "many": "Six to eight edits, in one message",
                      "loose": "Loose words: the answer is in the song", "hard": "Hard ones: arithmetic, a change of mind, typos",
                      "none": "Questions, and what no edit can do"}.get(kind, kind)
-                + f". Right, right in {SOON:g} s, first right edit, all made"]  # fmt: skip
+                + f". Right, right in {SOON:g} s, first right edit, all made, and that without our own work"]  # fmt: skip
         for who, way in groups:
             some = [row for row in some_of(who, way) if row["kind"] == kind]
             if some and way in ("tool", "pair", "lines"):
                 good = [row for row in some if row["verdict"] == "right"]
-                out.append(f"{who:29}{way:6}{len(good):>4} of {len(some):<3}{soon(some):>8}  {spread(of(some, 'right'))}  {spread(of(good, 'made'))}")  # fmt: skip
+                out.append(f"{who:29}{way:6}{len(good):>4} of {len(some):<3}{soon(some):>8}  {spread(of(some, 'right'))}  {spread(of(good, 'made'))}  {spread([row['took']['made'] - row['took']['ours'] for row in good])}")  # fmt: skip
     out += ["", "Where the time goes until all is made, on average, and what a request costs",
             f"{'':29}{'way':6}{'waiting':>8}{'thinking':>9}{'writing':>8}{'ours':>6}   {'read':>6}{'cached':>7}{'written':>8}"
             f"{'thought':>8}   $ for 100"]  # fmt: skip

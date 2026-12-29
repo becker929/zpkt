@@ -150,7 +150,7 @@ class Asked:
     tools: list[Row] = field(default_factory=list)  # {"name", "description", "parameters"}
     host: str = ""  # who runs the model, at the router
     marks: bool = False  # Claude keeps in its cache what is marked. The others do it by themselves
-    most_tokens: int = 4000
+    most_tokens: int = 6000
 
 
 @dataclass
