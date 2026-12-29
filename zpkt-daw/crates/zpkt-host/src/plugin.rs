@@ -40,6 +40,8 @@ const NAME_BYTES: usize = 28;
 pub enum Loaded {
     Vst2(Vst2),
     Vst3(Vst3),
+    /// Not any more (`Plugin::close`).
+    Closed,
 }
 
 impl Loaded {
@@ -97,6 +99,7 @@ impl Plugin {
                 }
                 fx.is_instrument
             }
+            Loaded::Closed => return no(format!("{name} is closed")),
         };
         let mut made = Plugin {
             name: name.to_owned(),
@@ -141,7 +144,7 @@ impl Plugin {
     pub fn saved(&self, param: i64) -> Option<f64> {
         match &self.fx {
             Loaded::Vst2(fx) => Some(f64::from(fx.get(param as usize))),
-            Loaded::Vst3(_) => None,
+            Loaded::Vst3(_) | Loaded::Closed => None,
         }
     }
 
@@ -154,6 +157,7 @@ impl Plugin {
         match &self.fx {
             Loaded::Vst2(fx) => fx.latency(),
             Loaded::Vst3(fx) => fx.latency(),
+            Loaded::Closed => 0,
         }
     }
 
@@ -162,7 +166,13 @@ impl Plugin {
         match &mut self.fx {
             Loaded::Vst2(fx) => fx.reset(),
             Loaded::Vst3(fx) => fx.reset(),
+            Loaded::Closed => {}
         }
+    }
+
+    /// Take the plug-in down.
+    pub fn close(&mut self) {
+        self.fx = Loaded::Closed;
     }
 
     /// What a plug-in still does after the main run loop has turned, before it can be run.
@@ -170,6 +180,7 @@ impl Plugin {
         self.delay = match &mut self.fx {
             Loaded::Vst2(fx) => fx.latency_at(self.pdc_rate),
             Loaded::Vst3(fx) => fx.latency(),
+            Loaded::Closed => 0,
         };
         let frames = (WARM_S * f64::from(self.rate)) as usize;
         let mut out = crate::model::silence(frames);
@@ -201,6 +212,7 @@ impl Plugin {
             match &mut self.fx {
                 Loaded::Vst2(fx) => fx.process(fed, out, frames, events, changes, first, clock),
                 Loaded::Vst3(fx) => fx.process(fed, out, frames, events, changes, first, clock)?,
+                Loaded::Closed => return no(format!("{} is closed", self.name)),
             }
         }
         Ok(())

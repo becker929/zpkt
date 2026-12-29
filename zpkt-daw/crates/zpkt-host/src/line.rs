@@ -94,10 +94,9 @@ impl Line {
         }
     }
 
-    /// A copy of a process lets go of the line, so that it ends when the process does.
-    pub fn leave(&self) {
-        // SAFETY: only in a copy that never uses it again, and that ends without taking anything down.
-        unsafe { libc::close(self.0.as_raw_fd()) };
+    /// The number of its file, for a copy of the process to let go of: then the line ends when the process does.
+    pub fn end(&self) -> i32 {
+        self.0.as_raw_fd()
     }
 }
 
