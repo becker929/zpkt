@@ -239,7 +239,8 @@ def beside_the_model(desk: Desk, cmd: Command, handler: Callable[[Desk, Command]
     if not prompts:
         raise BadRequest(f"shadow mode: an edit needs 'prompts', a list: {shadow.HOW}")
     before = the_project(desk, cmd.args)  # as it is before the edit
-    asked = shadow.Beside("app", cmd.kind, prompts, [lines] if lines else [], lambda: before)
+    chat = (cmd.group or "").removeprefix("ask-") if (cmd.group or "").startswith("ask-") else ""
+    asked = shadow.Beside("app", cmd.kind, prompts, [lines] if lines else [], lambda: before, chat)
     code = 500
     try:
         code, body = handler(desk, cmd)

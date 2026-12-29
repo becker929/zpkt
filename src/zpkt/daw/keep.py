@@ -43,6 +43,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -60,7 +61,8 @@ PACE = 130.0  # times real time: a plug-in that nobody has timed yet
 KINDS = ("vst2", "vst3")
 _later: list[Callable[[], object]] | None = None  # in `serve`: what nobody has to wait for
 _after: ThreadPoolExecutor | None = None  # who does it
-asked_at = 0.0  # when somebody asked for the render that is under way here (time.perf_counter)
+READY_S = 0.15  # an edit that takes longer to begin should say why
+_reached: list[tuple[str, float]] = [("", 0.0)]  # what the render under way here has done so far, and when
 IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so long
 
 _HOME = threading.Lock()
@@ -86,6 +88,21 @@ def say(line: str) -> None:
     """A line about what is done while nobody waits: in the terminal of `zpkt daw keep`, and nowhere in the app."""
     if _say is not None:
         _say(line)
+
+
+def reached(what: str) -> None:
+    """A render that somebody waits for has got so far."""
+    _reached.append((what, time.perf_counter()))
+
+
+def got_ready() -> float:
+    """How long it took until the first plug-in could play for this render, in seconds. Where that was long, `say` which
+    part of it was."""
+    took = _reached[-1][1] - _reached[0][1]
+    if took > READY_S:
+        parts = [(now - before, what) for (_was, before), (what, now) in pairwise(_reached)]
+        say(f"{took:.2f} s to get ready: {', '.join(f'{long:.2f} s {what}' for long, what in parts if long > 0.005)}")
+    return took
 
 
 def later(work: Callable[[], object]) -> None:
@@ -268,6 +285,7 @@ class House:
             return
         room = memory.unused() - SPARE * memory.total() - len(new) * (SEAT_B + 16 * frames)
         marks = min(MARKS, os.sysconf("SC_CHILD_MAX") // 3, max(0, int(room / 2 / MARK_B)))
+        say(f"room for {marks} marks of {len(new)} plug-ins: nobody uses {memory.unused() / 2**30:.1f} GB")
         slow = [pace**-0.5 for pace in self._paces(new)]
         self._most |= {name: max(LEAST, int(marks * by / sum(slow))) for name, by in zip(new, slow, strict=True)}
 
@@ -704,7 +722,7 @@ def serve(
 ) -> None:
     """Take renders until ctrl-C: `command` is run with each one's arguments, one at a time. With `idle_s` it was
     started for a render that waits already (`start`), and ends once nobody has asked for one for so long."""
-    global _after, _later, _house, _say, asked_at
+    global _after, _later, _house, _say
     address = _address()
     if _call({"code": "?"}, address) is not None:
         raise RuntimeError("zpkt daw keep is running already")
@@ -753,7 +771,8 @@ def serve(
                     if asked.get("is"):
                         line.sendall((json.dumps({"exit": 0}) + "\n").encode())
                         continue
-                    began = asked_at = time.perf_counter()
+                    began = time.perf_counter()
+                    _reached[:] = [("", began)]
                     os.chdir(asked["cwd"])
                     wav.quiet.clear()
                     out, err = _Wire(line, "out"), _Wire(line, "err")

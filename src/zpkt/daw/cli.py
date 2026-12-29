@@ -398,6 +398,7 @@ def _render(args: argparse.Namespace) -> int:
     if args.substitutes or not (args.no_substitutes or args.ableton_live):
         project = substitute.applied(project, _aside)
     stood_in = project is not original
+    keep.reached("to read the song")
 
     def varied(lines: list[str]) -> Project:
         return substitute.edited(original, lines, _quiet) if stood_in else edits.apply(project, lines)
@@ -426,8 +427,10 @@ def _render(args: argparse.Namespace) -> int:
             run.log(f"hosted, though no check has compared them with Live yet: {', '.join(unchecked)}")
         quick = workers.hired is not None  # this is `zpkt daw keep`
         whole = args.whole_chains or args.exact or args.ableton_live  # what goes to Live is exact too
+        keep.reached("to begin its record")
         if quick:
             keep.prover.make_way()
+            keep.reached("until the plug-ins were free")
         render = Render(
             project, args.start, args.end, rate=args.rate, workers=args.workers, live=_door(args), log=run.log,
             salt=str(time.time()) if args.fresh else "", whole=not args.cold, merge=not stood_in, ranges=not whole,
@@ -448,7 +451,8 @@ def _render(args: argparse.Namespace) -> int:
         house = keep.house()
         if quick and house is not None and len(wanted) <= 1 and not args.pre and not args.as_json:
             state = render.fork(varied(wanted[0][1]) if wanted else project)
-            waited = time.perf_counter() - keep.asked_at
+            keep.reached("to make the edit")
+            waited = keep.got_ready()
             first.hear(
                 state, house, targets, run.log, at=args.hear, play=args.play, saved=project,
                 tell=lambda f: run.log(
