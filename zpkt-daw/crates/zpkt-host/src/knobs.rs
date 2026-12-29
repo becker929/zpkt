@@ -25,7 +25,7 @@ use crate::vst2::Vst2;
 use crate::vst3::{Vst3, asked};
 
 /// Raise it when more is read, or in another way: what was written down before is then read again.
-pub const VERSION: i64 = 1;
+pub const VERSION: i64 = 2;
 /// The main run loop's time that a plug-in gets to take its state in and to know its knobs' names.
 const TAKE_IN_S: f64 = 0.3;
 /// No longer than this is a plug-in asked what its knobs show. The ones after that are known by name and place.
@@ -217,7 +217,7 @@ impl Panel for Third {
 
 /// Turn a knob from one end to the other, and see what it shows.
 fn scale(panel: &mut dyn Panel, knob: &Knob) -> Scale {
-    let mut look = |count: usize| -> Scale {
+    let look = |panel: &mut dyn Panel, count: usize| -> Scale {
         let places: Vec<f64> = (0..count).map(|k| k as f64 / (count - 1) as f64).collect();
         let shows: Vec<(String, Option<f64>)> = places.iter().map(|at| panel.shows(knob, *at)).collect();
         // Some plug-ins say their numbers in the unit's other size ("1.2 kHz" and 1200): what counts is the same number.
@@ -226,28 +226,48 @@ fn scale(panel: &mut dyn Panel, knob: &Knob) -> Scale {
         Scale::of(&looks, &knob.label, plain.as_deref())
     };
     if let Some(steps) = knob.steps.filter(|steps| *steps < MOST_STEPS) {
-        return look(steps + 1);
+        return look(panel, steps + 1);
     }
-    let found = look(LOOKS);
-    // Many names: some may have fallen between two looks.
-    if !found.has_numbers() && found.names().count() > LOOKS / 4 { look(MOST_STEPS + 1) } else { found }
+    let found = look(panel, LOOKS);
+    // Many names: some may have fallen between two looks. And a steep curve is no line from one look to the next.
+    let many = !found.has_numbers() && found.names().count() > LOOKS / 4;
+    let wrong = |panel: &mut dyn Panel, scale: &Scale| misses(panel, knob, scale, &CHECKS).len();
+    let missed = if found.is_empty() { 0 } else { wrong(panel, &found) };
+    if !many && missed == 0 {
+        return found;
+    }
+    let finer = look(panel, MOST_STEPS + 1);
+    if many || wrong(panel, &finer) < missed { finer } else { found }
 }
 
-/// Is a knob put where its scale has "1.2 kHz" when it shows 1.2 kHz? Answers how often it is, of so many tries at places
-/// that the scale was not made from.
-fn right(panel: &mut dyn Panel, knob: &Knob, scale: &Scale) -> (usize, usize) {
-    let tries = [0.111, 0.303, 0.502, 0.697, 0.913];
-    let agrees = |at: &&f64| -> bool {
-        let shows = with_unit(&panel.shows(knob, **at).0, &knob.label);
-        let Ok(place) = scale.find(&shows) else { return false };
-        let then = with_unit(&panel.shows(knob, place).0, &knob.label);
-        let near = |one: &shown::Shown, other: &shown::Shown| {
-            (one.number - other.number).abs() <= 1.01 * one.step.max(0.005 * one.number.abs())
-        };
-        then == shows
-            || shown::read(&then, "").zip(shown::read(&shows, "")).is_some_and(|(one, other)| near(&one, &other))
+/// Places of a knob's way that its scale is not made from: to see whether it needs more looks,
+const CHECKS: [f64; 5] = [0.0137, 0.0893, 0.219, 0.611, 0.989];
+/// and to say in the end how good it is.
+const TRIES: [f64; 5] = [0.111, 0.303, 0.502, 0.697, 0.913];
+
+/// Is a knob put where its scale has "1.2 kHz" when it shows 1.2 kHz? Answers where it is not, in words.
+fn misses(panel: &mut dyn Panel, knob: &Knob, scale: &Scale, places: &[f64]) -> Vec<String> {
+    let near = |one: &shown::Shown, other: &shown::Shown| {
+        (one.number - other.number).abs() <= 1.01 * one.step.max(0.005 * one.number.abs())
     };
-    (tries.iter().filter(agrees).count(), tries.len())
+    let mut out = Vec::new();
+    for &at in places {
+        let shows = with_unit(&panel.shows(knob, at).0, &knob.label);
+        let place = match scale.find(&shows) {
+            Ok(place) => place,
+            Err(_) => {
+                out.push(format!("{shows:?} at {at} is not found"));
+                continue;
+            }
+        };
+        let then = with_unit(&panel.shows(knob, place).0, &knob.label);
+        let same = then == shows
+            || shown::read(&then, "").zip(shown::read(&shows, "")).is_some_and(|(one, other)| near(&one, &other));
+        if !same {
+            out.push(format!("{shows:?} at {at} is put at {place:.4}, which shows {then:?}"));
+        }
+    }
+    out
 }
 
 /// Every knob of a project's device, with the state that the project holds for it. `sure`: try its scales too (`right`).
@@ -288,10 +308,10 @@ fn read(device: &Value, blobs: &Path, rate: u32, sure: bool) -> Result<Value> {
             let known = began.elapsed().as_secs_f64() < LOOK_S;
             let scale = if known { scale(panel.as_mut(), knob) } else { Scale::default() };
             if sure && !scale.is_empty() {
-                let (agrees, of) = right(panel.as_mut(), knob, &scale);
-                tried = (tried.0 + agrees, tried.1 + of);
-                if agrees < of {
-                    wrong.push(Value::from(knob.param));
+                let missed = misses(panel.as_mut(), knob, &scale, &TRIES);
+                tried = (tried.0 + TRIES.len() - missed.len(), tried.1 + TRIES.len());
+                if !missed.is_empty() {
+                    wrong.push(json!({"param": knob.param, "missed": missed}));
                 }
             }
             panel.back(knob);
@@ -370,10 +390,17 @@ fn way(device: &Value, blobs: &Path, rate: u32) -> Result<Value> {
         sounds.push(out);
     }
     let apart = |a: usize, b: usize| apart_db(piece(&sounds[a]), piece(&sounds[b])).unwrap_or(-300.0);
-    let (told, itself, turned) = (apart(2, 1), apart(2, 3), apart(2, 0));
+    let (told, itself) = (apart(2, 1), apart(2, 3));
+    let (turned_told, turned_state) = (apart(1, 0), apart(2, 0));
     std::mem::forget(all); // some plug-ins crash while they are taken down
-    let by_state = told > ONE_DB.max(itself + 6.0);
-    Ok(json!({"by_state": by_state, "told_db": told, "itself_db": itself, "turned_db": turned}))
+    let same = ONE_DB.max(itself + 6.0);
+    // Some plug-ins hand out a state without the knob that they were told (COLDFIRE's VST3), so that state changes nothing.
+    let by_state = told > same && turned_state > same;
+    let turned = if by_state { turned_state } else { turned_told };
+    Ok(json!({
+        "by_state": by_state, "heard": turned > same,
+        "told_db": told, "itself_db": itself, "turned_db": turned,
+    }))
 }
 
 /// What a knob shows, with its unit where only the label has it.
@@ -408,7 +435,8 @@ pub fn ask(device: &Value, blobs: &Path, rate: u32, sure: bool) -> Result<Value>
 
 /// Do the knobs that are turned on a device (`knobs`) sound the same when it is told them as when it gets a whole state
 /// that has them? `{"by_state"}`: they do not, so it has to get them by a state. Most plug-ins take what they are told.
-/// "turned_db": how far they are from the sound that the set saved, on a test sound.
+/// "turned_db": how far they are from the sound that the set saved, on a test sound. Not "heard": the knob does nothing to
+/// it in this state (a filter that is off), so nobody knows yet how the plug-in takes it.
 pub fn ask_way(device: &Value, blobs: &Path, rate: u32) -> Result<Value> {
     answer(json!({"device": device, "blobs": blobs, "rate": rate, "way": true}))
 }
@@ -463,3 +491,37 @@ fn named(device: &Value, what: &[&str]) -> String {
 }
 
 const _: () = assert!(size_of::<ParameterInfo>() == 792);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Made(fn(f64) -> String);
+
+    impl Panel for Made {
+        fn knobs(&mut self) -> (Vec<Knob>, usize) {
+            (Vec::new(), 0)
+        }
+        fn shows(&mut self, _knob: &Knob, at: f64) -> (String, Option<f64>) {
+            (self.0(at), None)
+        }
+    }
+
+    #[test]
+    fn a_knob_that_a_few_looks_miss_is_looked_at_more_closely() {
+        let shows: [fn(f64) -> String; 3] = [
+            |at| format!("{:.1} Hz", 0.1 + 2e5 * at.powi(9)), // steep
+            |at| if at < 0.09 { format!("1/{}", (at * 300.0) as usize) } else { "Free".into() },
+            |at| format!("{:.0} %", at * 100.0),
+        ];
+        for show in shows {
+            let mut panel = Made(show);
+            let (name, group, label) = (String::new(), String::new(), String::new());
+            let knob = Knob { param: 0, name, group, label, steps: None, value: 0.0 };
+            let found = scale(&mut panel, &knob);
+            for places in [CHECKS, TRIES] {
+                assert_eq!(misses(&mut panel, &knob, &found, &places), Vec::<String>::new());
+            }
+        }
+    }
+}

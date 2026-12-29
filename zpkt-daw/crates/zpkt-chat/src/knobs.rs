@@ -29,7 +29,8 @@ use crate::{Wrong, checks, punch};
 const MOST_PLUGS: usize = 8;
 /// So many plug-ins are opened at once to be asked.
 const AT_ONCE: usize = 4;
-const LOOSE: [&str; 13] = ["a", "at", "by", "in", "more", "less", "of", "off", "on", "out", "the", "to", "up"];
+const LOOSE: [&str; 17] =
+    ["a", "at", "bit", "by", "in", "it", "little", "more", "less", "of", "off", "on", "out", "the", "to", "turn", "up"];
 /// Words in the names of plug-ins that people use for other things.
 const GENERIC: [&str; 55] = [
     "audio",
