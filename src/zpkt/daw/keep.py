@@ -60,6 +60,7 @@ PACE = 130.0  # times real time: a plug-in that nobody has timed yet
 KINDS = ("vst2", "vst3")
 _later: list[Callable[[], object]] | None = None  # in `serve`: what nobody has to wait for
 _after: ThreadPoolExecutor | None = None  # who does it
+asked_at = 0.0  # when somebody asked for the render that is under way here (time.perf_counter)
 IDLE_S = 20 * 60.0  # the app closes a plug-in that nothing has asked for so long
 
 _HOME = threading.Lock()
@@ -703,7 +704,7 @@ def serve(
 ) -> None:
     """Take renders until ctrl-C: `command` is run with each one's arguments, one at a time. With `idle_s` it was
     started for a render that waits already (`start`), and ends once nobody has asked for one for so long."""
-    global _after, _later, _house, _say
+    global _after, _later, _house, _say, asked_at
     address = _address()
     if _call({"code": "?"}, address) is not None:
         raise RuntimeError("zpkt daw keep is running already")
@@ -752,7 +753,7 @@ def serve(
                     if asked.get("is"):
                         line.sendall((json.dumps({"exit": 0}) + "\n").encode())
                         continue
-                    began = time.perf_counter()
+                    began = asked_at = time.perf_counter()
                     os.chdir(asked["cwd"])
                     wav.quiet.clear()
                     out, err = _Wire(line, "out"), _Wire(line, "err")

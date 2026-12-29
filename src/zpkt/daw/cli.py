@@ -448,11 +448,12 @@ def _render(args: argparse.Namespace) -> int:
         house = keep.house()
         if quick and house is not None and len(wanted) <= 1 and not args.pre and not args.as_json:
             state = render.fork(varied(wanted[0][1]) if wanted else project)
+            waited = time.perf_counter() - keep.asked_at
             first.hear(
                 state, house, targets, run.log, at=args.hear, play=args.play, saved=project,
                 tell=lambda f: run.log(
                     f"first, beats {f.begin:g} to {f.end:g} of {f.name}: {f.file} "
-                    f"(in {f.seconds:.2f} s, its first piece in {f.soon:.2f} s)"
+                    f"(in {f.seconds:.2f} s, its first piece in {f.soon:.2f} s, after {waited:.2f} s to get ready)"
                 ),
             )  # fmt: skip
         try:
