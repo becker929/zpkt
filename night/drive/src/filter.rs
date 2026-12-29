@@ -25,6 +25,11 @@ pub enum Filter {
         hz: f64,
         q: f64,
     },
+    /// Second order: `low` times below the frequency, as it was above. The one with 1 / `low` undoes it.
+    LowShelf2 {
+        low: f64,
+        hz: f64,
+    },
 }
 
 /// b0 b1 b2 a1 a2 (a0 is 1).
@@ -48,6 +53,13 @@ impl Filter {
             }
             Filter::LowCut2 { hz, q } => second([1.0, -2.0, 1.0], at(hz), q),
             Filter::HighCut2 { hz, q } => second([1.0, 2.0, 1.0].map(|b| b * at(hz) * at(hz)), at(hz), q),
+            Filter::LowShelf2 { low, hz } => {
+                // The zeros lie at one frequency and the poles at another, both with a q of the root of a half.
+                let (above, below, root) = (at(hz) * low.powf(0.25), at(hz) / low.powf(0.25), 2f64.sqrt());
+                let b = [1.0 + root * above, 2.0 * above * above - 2.0, 1.0 - root * above];
+                let a = above * above;
+                second([b[0] + a, b[1], b[2] + a], below, 0.5f64.sqrt())
+            }
         }
     }
 }
@@ -195,6 +207,9 @@ mod tests {
             (Filter::HighCut2 { hz: 300.0, q }, 3000.0, 0.01),
             (Filter::Shelf { low: 0.25, high: 4.0, hz: 1000.0 }, 1000.0, 1.0),
             (Filter::Shelf { low: 0.25, high: 4.0, hz: 1000.0 }, 5.0, 0.25),
+            (Filter::LowShelf2 { low: 0.25, hz: 300.0 }, 5.0, 0.25),
+            (Filter::LowShelf2 { low: 0.25, hz: 300.0 }, 300.0, 0.5),
+            (Filter::LowShelf2 { low: 0.25, hz: 300.0 }, 9000.0, 1.0),
         ] {
             let got = gain(&[filter], hz);
             assert!((got / want - 1.0).abs() < 0.01, "{filter:?} at {hz}: {got}");
@@ -208,6 +223,14 @@ mod tests {
         for hz in [40.0, 1500.0] {
             let apart = gain(&two[..1], hz) * gain(&two[1..], hz);
             assert!((gain(&two, hz) / apart - 1.0).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_low_shelf_undoes_its_opposite() {
+        let pair = [Filter::LowShelf2 { low: 0.25, hz: 300.0 }, Filter::LowShelf2 { low: 4.0, hz: 300.0 }];
+        for hz in [40.0, 300.0, 700.0] {
+            assert!((gain(&pair, hz) - 1.0).abs() < 1e-4);
         }
     }
 
