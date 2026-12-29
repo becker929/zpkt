@@ -400,7 +400,8 @@ def test_an_ask_about_a_song_that_nobody_knows_comes_last_and_counts_for_nothing
         examples.decide(item["id"], "approved", [one["edit"] for one in examples.shown(item)["edits"]])
     files = {name: (examples.home() / f"{name}.jsonl").read_text() for name in ("train", "test_yours")}
     assert [text.count("\n") for text in files.values()] == [1, 1]
-    assert "pan the ride" in files["train"] and "mute the clap" in files["test_yours"]
+    done = {name: json.loads(json.loads(text)["messages"][-1]["content"])["edits"] for name, text in files.items()}
+    assert done["train"][0]["track"] == "Ride" and done["test_yours"] == [{"do": "mute", "track": "Clap"}]
     assert len(examples._lines(examples.home() / "decisions.jsonl")) == 3  # the answer is there still
 
 
