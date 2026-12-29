@@ -13,12 +13,11 @@ the quick render was, and which plug-in was at fault. Two times are taken of eac
 heard (zpkt.daw.first), with how far that sound is from the song's own there, and until the song is done.
 
 `--times-only` proves nothing, and takes a third of the time. The next edit comes half a second after the last one
-(`--pause`). By
-then the plug-ins have mostly heard what was joined, and the proof has not begun (it waits for `keep.PAUSE_S`). What
-they still have to hear is in the next edit's time, as for somebody who edits that quickly.
+(`--pause`). By then the plug-ins have mostly heard what was joined, and the proof has not begun (it waits for
+`keep.PAUSE_S`). What they still have to hear is in the next edit's time, as for somebody who edits that quickly.
 
-`--steps 3` ends after three edits, with no render from nothing. What each edit took is said as soon as it is over, with the least memory that was
-unused meanwhile: a run that is stopped has said something too.
+`--steps 3` ends after three edits, with no render from nothing. What each edit took is said as soon as it is over,
+with the least memory that was unused meanwhile: a run that is stopped has said something too.
 
 `--check` also plays each plug-in in one piece at the end, against what it holds (`zpkt daw keep --check`). That is for
 one that was never checked, or where the way sound is joined has changed.
@@ -26,10 +25,9 @@ one that was never checked, or where the way sound is joined has changed.
 Other work on the computer slows an edit down. So a yardstick is taken before each step (scripts/yardstick.py), and the
 table has what the song would have taken on a free computer: a rough span.
 
-With `--kept` the song is rendered as it is first, so that its plug-ins are open. The first edit moves the track's clip by a hair and copies it to the middle of the song. So no edit after it can be
-in the cache. The cuts are made where notes play. At the end the song is rendered once from nothing and compared, but not
-with `--times-only`.
-"""
+With `--kept` the song is rendered as it is first, so that its plug-ins are open. The first edit moves the track's
+clip by a hair and copies it to the middle of the song. So no edit after it can be in the cache. The cuts are made
+where notes play. At the end the song is rendered once from nothing and compared, but not with `--times-only`."""
 
 from __future__ import annotations
 
