@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-VERSION = 1  # of the functions (ffi.rs)
+VERSION = 2  # of the functions (ffi.rs)
 FILE = Path(sys.prefix) / "lib" / ("libzpkt_dsp.dylib" if sys.platform == "darwin" else "libzpkt_dsp.so")
 AT, SIZE, REAL = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_double
 TEXT = [ctypes.c_char_p, SIZE]
@@ -36,6 +36,7 @@ FUNCTIONS: dict[str, tuple[Any, list[Any]]] = {
     "zpkt_mixer_gains": (ctypes.c_int64, [*TEXT, REAL, REAL, SIZE, REAL, REAL, REAL, AT]),
     "zpkt_send_gains": (ctypes.c_int64, [*TEXT, SIZE, REAL, REAL, REAL, AT]),
     "zpkt_simpler": (ctypes.c_int64, [*TEXT, AT, SIZE, REAL, AT, SIZE, SIZE, REAL, AT]),
+    "zpkt_measure": (ctypes.c_int64, [AT, SIZE, SIZE, REAL, ctypes.c_int64, REAL, AT, SIZE]),
 }
 
 
@@ -179,3 +180,18 @@ def simpler(
         )
     )
     return out
+
+
+def measured(
+    x: np.ndarray, rate: int, first_bar: int = 1, bar_s: float = 0.0
+) -> tuple[dict[str, Any], dict[int, tuple[list[float], float]]]:
+    """`brief.short_sheet` and `audiolog.bar_blocks` (no bars without a `bar_s`) of a sound, a row for each frame."""
+    fed, room = np.ascontiguousarray(x, dtype=np.float64), 1 << 20
+    while True:
+        out = ctypes.create_string_buffer(room)
+        long = _made(lib().zpkt_measure(fed.ctypes.data, *fed.shape, float(rate), first_bar, bar_s, out, room))
+        if long <= room:
+            break
+        room = long
+    made = json.loads(out.raw[:long])
+    return made["sheet"], {bar: (powers, peak) for bar, powers, peak in made["bars"]}

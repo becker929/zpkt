@@ -8,11 +8,12 @@ use std::slice;
 
 use crate::device::{Device, Settings};
 use crate::envelope::{Clock, MixerMoves, Scale, glide, mixer_gains};
+use crate::measure;
 use crate::simpler::{Hit, Simpler};
 use crate::{Memory, Stereo};
 
 /// Raised when a function here changes: Python then does without a library of another version.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 thread_local! {
     static WHY: RefCell<String> = const { RefCell::new(String::new()) };
@@ -238,5 +239,42 @@ pub unsafe extern "C" fn zpkt_simpler(
         let made = settings.play([&sample[..long], &sample[long..]], its_rate, &mut hits, frames, rate);
         put_whole(&made, out, frames);
         Ok(frames)
+    })
+}
+
+/// `brief.short_sheet` and, where `bar_s` is not 0, `audiolog.bar_blocks`: a text in JSON, `{"sheet": ..., "bars": [...]}`,
+/// or the length that it needs where that is more than `room`. The sound is a sample of each side after the other.
+///
+/// # Safety
+/// `sound` has `frames` samples for each of `sides` sides. `out` has `room` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zpkt_measure(
+    sound: *const f64,
+    frames: usize,
+    sides: usize,
+    rate: f64,
+    first_bar: i64,
+    bar_s: f64,
+    out: *mut u8,
+    room: usize,
+) -> i64 {
+    told(|| unsafe {
+        if frames == 0 || sides == 0 {
+            return Err("no sound".into());
+        }
+        let all = slice::from_raw_parts(sound, frames * sides);
+        let sound: Vec<Vec<f64>> =
+            (0..sides).map(|side| all.iter().skip(side).step_by(sides).copied().collect()).collect();
+        let (sheet, bars) = std::thread::scope(|work| {
+            let bars =
+                work.spawn(|| if bar_s > 0.0 { measure::bars(&sound, rate, first_bar, bar_s) } else { Vec::new() });
+            (measure::sheet(&sound, rate), bars.join())
+        });
+        let bars = bars.map_err(|_| "a bar could not be measured")?;
+        let made = serde_json::json!({"sheet": sheet, "bars": bars}).to_string();
+        if made.len() <= room {
+            slice::from_raw_parts_mut(out, made.len()).copy_from_slice(made.as_bytes());
+        }
+        Ok(made.len())
     })
 }

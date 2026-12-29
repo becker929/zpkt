@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from zpkt.audio import audiolog, brief, checks
 from zpkt.daw import drumrack, dsp, native
 
 RATE, FRAMES = 44100, 30000
@@ -200,6 +201,26 @@ def test_a_pad_plays_its_sample_the_same(tmp_path: Path, python: Callable[..., A
         args = ({**pad, **more}, notes, FRAMES, 100.0, RATE)
         alike(drumrack.simpler(*args), python(drumrack.simpler, *args), str(more))
     assert not drumrack.simpler(pad, [], 100, 100.0, RATE).any()
+
+
+def test_a_file_is_measured_the_same() -> None:
+    time = np.arange(5 * RATE) / RATE
+    beat = np.sin(2 * np.pi * 55 * time) * np.exp(-(time % 0.5) * 8)
+    song = np.stack([beat + 0.1 * here.standard_normal(len(time)), beat + 0.05 * here.standard_normal(len(time))], 1)
+    sounds = {"song": song * 0.5, "clipped": np.clip(song * 3, -0.8, 0.8), "one side": song[:, :1] * 0.5,
+              "quiet": song * 1e-4, "nothing": np.zeros((9000, 2)), "short": song[:9000] * 0.3,
+              "clipped left": np.clip(song * [4.0, 0.2], -0.7, 0.7)}  # fmt: skip
+    for name, x in sounds.items():
+        crushed = checks.crush(x, RATE)
+        python = {**brief._brief(x, RATE), "crush": {k: v for k, v in crushed.items() if k != "by_channel"}}
+        python |= {"notes": [note]} if (note := checks.crush_note(crushed)) else {}
+        sheet, bars = dsp.measured(x, RATE, 5, 1.7)
+        assert sheet == python, name
+        blocks = audiolog.bar_blocks(x, RATE, 5, 1.7)
+        assert list(bars) == list(blocks)
+        for bar, (powers, peak) in blocks.items():
+            assert bars[bar][1] == peak and bars[bar][0] == pytest.approx(powers, rel=1e-9, abs=1e-20)
+    assert dsp.measured(sounds["song"], RATE)[1] == {}
 
 
 def test_what_rust_cannot_do_is_said(python: Callable[..., Any]) -> None:
