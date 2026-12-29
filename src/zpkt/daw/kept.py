@@ -27,6 +27,11 @@ the other's place, as in a render in one piece, and tries the next one. Some plu
 the music (Dist COLDFIRE), so stretches start in one where there is one near. What was learned is noted for the next
 time (`plugins.json`).
 
+**Silence.** A plug-in that is given nothing and has sounded no more for `QUIET_S` stays silent until it is given
+something again. So the rest of a long pause is not played: a stretch goes on from a mark near its end. That mark has
+heard the song as it was before, but nothing sounded of it any more either (`Seat._come_to_rest`). One that makes a
+sound by itself, or whose echo lasts, is played through the pause.
+
 An output that is the old one again to within `TRIM_DB` keeps the old samples, and an input that differs from the
 last one by less than `HEARD_AS_ONE` is the last one. So a rounding of the last bit is not a change for every plug-in
 after it.
@@ -1033,12 +1038,13 @@ class Seat:
         own = None if self.proven else self._own_take(song)
         # The first is right: it goes on from what was right. Each next one takes over where it sounds the same.
         on, since, pieces = 0, low, list[Piece]()
-        gaps, joins = list[tuple[int, int]](), 0
+        gaps, joins, rested = list[tuple[int, int]](), 0, 0
         for k in range(1, len(tasks)):
-            if starts[k] in falls and (met := self._come_to_rest(song, on, falls[starts[k]], starts[k])) is not None:
+            if starts[k] in falls and (rest := self._come_to_rest(song, on, falls[starts[k]], starts[k])):
                 self._stop(song, [on])
-                pieces.append((on, int(song.into[on]), since, max(since, met)))
-                gaps.append((met, starts[k]))
+                pieces.append((on, int(song.into[on]), since, max(since, self._hush(song, on, rest, starts[k]))))
+                gaps.append((rest[1], starts[k]))
+                rested += starts[k] - rest[0]
                 on, since = k, starts[k]
                 continue
             met = self._meet(song, on, song.new[k % 2], starts[k], ends[k], JOIN_S, k)
@@ -1060,8 +1066,11 @@ class Seat:
                 break
         self._learn([task for task in tasks[1:] if task["first"] not in falls], joins > 0)
         stop = None
-        if tail is not None and (stop := self._come_to_rest(song, on, max(tail, since), song.total)) is not None:
-            gaps.append((stop, song.total))
+        if tail is not None and (rest := self._come_to_rest(song, on, max(tail, since), song.total)):
+            self._stop(song, [on])
+            stop = self._hush(song, on, rest, song.total)
+            gaps.append((rest[1], song.total))
+            rested += stop - rest[0]
         if stop is None and song.done and sure:
             at = max(place, since)
             stop = self._meet(song, on, song.old, at, song.total, SURE_S if self.fx.is_instrument else JOIN_S)
@@ -1079,7 +1088,7 @@ class Seat:
         self._write_book()
         return {"sure": self.proofs >= PROOFS, "how": "from marks" if exact else "from the start", "from": begin, "to": stop,
                 "stretches": len({piece[0] for piece in pieces}), "cut": len(cuts), "seam_db": round(self.worst, 1),
-                "rested": sum(b - a for a, b in gaps if b <= stop),
+                "rested": rested,
                 **back}  # fmt: skip
 
     def _rests(self, song: Song, low: int, place: int) -> dict[int, int]:
@@ -1108,21 +1117,33 @@ class Seat:
         longest = sorted((at for at in found if at < song.total), key=lambda at: found[at] - at)
         return {at: pause for at, pause in found.items() if at not in longest[song.cores - 1 :]}
 
-    def _come_to_rest(self, song: Song, on: int, pause: int, end: int) -> int | None:
-        """Let fork `on` play from where the song pauses until nothing sounds any more, and nothing did in the song as it
-        was before. All that follows until `end`, where the pause is over or a mark waits, is silence then and need not
-        be played. Answers where that was. None: not before `end`."""
+    def _come_to_rest(self, song: Song, on: int, pause: int, end: int) -> tuple[int, int] | None:
+        """Let fork `on` play from where the song pauses until nothing sounds any more. All that follows until `end`,
+        where the pause is over or a mark waits, is silence then and need not be played. Answers where that was, and
+        from where on the marks there are good: the song as it was before may have had more sound there, which is taken
+        out. None: not before `end`."""
         loud = np.flatnonzero(np.abs(song.old[:, pause:end]).max(axis=0) > HEARD)
-        at, mine = pause + int(QUIET_S * song.rate), song.new[int(song.into[on])]
-        after = pause + int(loud[-1]) + 1 if len(loud) else pause
+        long, into = int(QUIET_S * song.rate), song.new[int(song.into[on])]
+        at, after, least = pause + long, pause + int(loud[-1]) + 1 if len(loud) else 0, 1e-9 if self.exacting else HEARD
         while at < end:
             if at > song.until[on]:
                 song.until[on] = min(end, at + self._ahead(song))
             self._await(song, on, at)
-            if at >= after and gone_quiet(song.old[:, pause:at], mine[:, pause:at], song.rate, self.exacting):
-                return at
+            if at >= after and gone_quiet(song.old[:, pause:at], into[:, pause:at], song.rate, self.exacting):
+                return at, at
+            if np.abs(into[:, at - long : at]).max() <= least:
+                return at, max(at, after + long)
             at += song.seam
         return None
+
+    def _hush(self, song: Song, on: int, rest: tuple[int, int], end: int) -> int:
+        """Fork `on` has come to rest and is stopped. Answers how far its sound counts: where the song had more sound
+        before, its silence takes the place of that."""
+        at, good = rest
+        if good == at:
+            return at
+        song.new[int(song.into[on])][:, at:end] = 0
+        return end
 
     def _learn(self, tried: list[dict[str, Any]], met: bool) -> None:
         """What the stretches of a render say of the plug-in, whether any of them met the one before or none."""

@@ -119,7 +119,7 @@ def test_a_long_silence_is_not_played(built: Path, tmp_path: Path, keep: Keep, m
     louder = sound * np.float32(0.5)
     assert apart(fx, device, tmp_path, louder) < -90
     # One stretch plays the first part and one the second, from a mark in the silence; the song's end is silent too.
-    assert fx.last["rested"] > 12 * RATE and fx.last["to"] <= 37 * RATE
+    assert fx.last["to"] - fx.last["from"] - fx.last["rested"] < 24 * RATE  # 40 s long, of which 11 s sound
     edited = louder.copy()
     edited[:, 28 * RATE : 29 * RATE] = 0
     assert apart(fx, device, tmp_path, edited) < -90
@@ -129,6 +129,12 @@ def test_a_long_silence_is_not_played(built: Path, tmp_path: Path, keep: Keep, m
     assert apart(fx, device, tmp_path, filled) < -90
     assert apart(fx, device, tmp_path, filled * np.float32(0.7)) < -90
     assert apart(fx, device, tmp_path, louder) < -90  # what sounds in the old song there is not left in it
+    shorter = louder.copy()
+    shorter[:, 7 * RATE :] = 0  # the second part is gone, and so is its sound
+    assert apart(fx, device, tmp_path, shorter * np.float32(0.7)) < -90
+    assert fx.last["rested"] > 25 * RATE and not play(fx, shorter * np.float32(0.7))[:, 12 * RATE :].any()
+    assert apart(fx, device, tmp_path, sound) < -90
+    assert apart(fx, device, tmp_path, louder) < -90
 
 
 @pytest.mark.parametrize("exacting", [False, True])
@@ -145,7 +151,7 @@ def test_a_knob_for_the_whole_song_spares_the_silence_too(
         with host.open_device({**device, "moves": moves}, tmp_path, RATE) as fresh:
             fresh.moves, fx.moves = moves, moves
             assert (kept.apart_db(play(fresh, sound), play(fx, sound)) or 0) < -90
-    assert fx.last["rested"] > 12 * RATE and fx.last["to"] <= 37 * RATE
+    assert fx.last["to"] - fx.last["from"] - fx.last["rested"] < 24 * RATE  # 40 s long, of which 11 s sound
 
 
 def test_a_silence_with_an_echo_in_it_is_played(built: Path, tmp_path: Path, keep: Keep) -> None:
