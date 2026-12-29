@@ -219,6 +219,26 @@ def test_bars_that_you_ask_for_play_in_the_open_card(app: Any, browser: Any) -> 
     assert wrong == []
 
 
+def test_tracks_alone_go_one_after_another(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    box = pg.get_by_label("What should change?")
+    box.fill("play each track one at a time in order in bars 13 to 14")
+    box.press("Enter")
+    for key in ("solo1", "solo2", "solo3", "solo4"):
+        pg.wait_for_function(f"Player.playing && Player.on === '{key}'")
+    pg.wait_for_function("!Player.playing")
+    assert "1 Kick, 2 Hats, 3 Clap and 4 Pad." in pg.locator(".take .doubt").inner_text()
+    pg.get_by_role("button", name="One after another").click()
+    pg.wait_for_function("Player.playing && Player.on === 'solo4'")
+    pg.get_by_role("button", name="Stay on this one").click()
+    box.fill("mute this one")
+    with pg.expect_request("**/daw/chat/say") as asked:
+        box.press("Enter")
+    assert asked.value.post_data_json["here"]["key"] == "solo4"
+
+
 def test_the_sounds_of_tracks_alone_are_the_pages(app: Any) -> None:
     take = follow(app, ask(app, "/say", {"song": SONG, "text": "solo the pad and the kick in bars 5 to 6"})["job"])[-1][
         "take"
