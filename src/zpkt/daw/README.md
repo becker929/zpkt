@@ -992,6 +992,9 @@ own as before.
 The app does this for its own renders (`daw_render`), without `zpkt daw keep`. It closes a plug-in that nothing has
 asked for in 20 minutes.
 
+With `ZPKT_DAW_RUST=on` the app asks the `zpkt` program in Rust instead, if that is there (`ZPKT_PROGRAM`, or the
+command beside its Python). Then the app and the command use the same open plug-ins (`src/zpkt/app/daw_program.py`).
+
 How one plug-in works:
 
 - **It is never run itself.** A copy of its whole process is (`fork`), made in milliseconds. So each render starts

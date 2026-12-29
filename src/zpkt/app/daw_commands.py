@@ -22,7 +22,7 @@ import threading
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from zpkt.app import effects
+from zpkt.app import daw_program, effects
 from zpkt.app.ask.store import Refused
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
 from zpkt.daw import cli as daw_cli
@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 MOST_TRACKS = 4  # files a call, as a bounce
 BEATS_PER_BAR = logbook.BEATS_PER_BAR
+BY = "the renderer (zpkt.daw); Live was not used"
+FIRST_S = 15.0  # so long an edit waits for its sound at most, before it answers
 stood_in: dict[str, bool] = {}  # by its folder, whether the last render of a project had stand-ins for Live's devices
 ONE = threading.Lock()  # one `zpkt daw` job of the app's at a time: a render uses every core, an edit saves the project
 
@@ -103,13 +105,60 @@ def play_edited(
         return
 
     def tell(heard: first.Heard) -> None:
-        assert cmd.tell is not None
-        bars = f"bars {int(heard.begin // BEATS_PER_BAR) + 1} to {math.ceil(heard.end / BEATS_PER_BAR)}"
-        of = "" if heard.name == "Main" else f"{heard.name}, "
-        with contextlib.suppress(OSError, Refused):  # a chat that is gone does not stop the render
-            cmd.tell({"type": "heard", "file": str(heard.file), "name": f"The edited place: {of}{bars}"})
+        player(cmd, str(heard.file), heard.name, heard.begin, heard.end)
 
     first.hear(render, house, [name], say, saved=saved, before=before, apart=True, tell=tell)
+
+
+def player(cmd: Command, file: str, name: str, begin: float, end: float) -> None:
+    if cmd.tell is None:
+        return
+    bars = f"bars {int(begin // BEATS_PER_BAR) + 1} to {math.ceil(end / BEATS_PER_BAR)}"
+    of = "" if name == "Main" else f"{name}, "
+    with contextlib.suppress(OSError, Refused):  # a chat that is gone does not stop the render
+        cmd.tell({"type": "heard", "file": file, "name": f"The edited place: {of}{bars}"})
+
+
+def by_the_program(
+    cmd: Command, project: Project, names: list[str], lines: list[str], start: float, end: float | None,
+    *, exact: bool = False,
+) -> daw_program.Asked | None:  # fmt: skip
+    """This render, begun by the program that has the plug-ins open. None: it is not the one that does `zpkt daw` here,
+    or an edit cannot be said on a command line."""
+    file = daw_program.program()
+    if file is None or any(";" in line for line in lines):
+        return None
+    return daw_program.render(
+        file, project.dir, names, lines, start, end, substitutes=stood_in.get(str(project.dir), True), exact=exact,
+        tell=lambda heard: player(cmd, heard["file"], heard["name"], heard["begin"], heard["end"]),
+    )  # fmt: skip
+
+
+def answer_of(asked: daw_program.Asked, project: Project, lines: list[str], start: float, end: float) -> Reply:
+    """What the program says of its render, as `daw_render` says it."""
+    made, name = asked.done(), project.data["name"]
+    if made.missing is not None:
+        return 409, {"ok": False, "project": name, "missing": made.missing, "error": made.error}
+    if made.code:
+        return 422, {"ok": False, "project": name, "error": made.error or "the render ended early"}
+    did, unchecked = made.answer, plan.alone(project)
+    files = [
+        {"what": what.partition(" [")[0] if "variant" in row else what, "bars": logbook.bars(start, end)}
+        | {k: v for k, v in row.items() if k != "variant"}
+        for what, row in did["files"].items()
+    ]
+    return 200, {
+        "ok": True,
+        "project": name,
+        "by": BY,
+        "files": files,
+        "seconds": did["seconds"],
+        "jobs": did["counts"]["jobs"],
+        "from_cache": did["counts"]["cached"],
+        **({"made_by_live_earlier": did["made_by_live_earlier"]} if did.get("made_by_live_earlier") else {}),
+        **({"unchecked_plugins": unchecked} if unchecked else {}),
+        **({"edits": lines, "kept": False} if lines else {}),
+    }
 
 
 def daw_render(desk: Desk, cmd: Command) -> Reply:
@@ -137,12 +186,17 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
         except (ProjectError, KeyError, ValueError) as exc:
             return 422, {"ok": False, "error": str(exc.args[0] if exc.args else exc)}
         start, end = the_span(args, project)
+        exact = bool(args.get("exact"))
+        stood_in[str(project.dir)] = bool(args.get("substitutes", True))
+        if asked_it := by_the_program(cmd, original, names, lines, start, end, exact=exact):
+            code, reply = answer_of(asked_it, project, lines, start, project.end_beat() if end is None else end)
+            return code, reply | ({"exact": exact} if reply["ok"] else {})
         unchecked = plan.alone(project)
         asked = {"tracks": names, "start": start, "end": end, "live": False, "by": "app", "edits": lines}
         with runs.Run(project, "render", asked) as run:
             run.echo = False
             keep.at_home()  # the app stays, and so do the plug-ins: an edit renders only what it changed
-            quick = not args.get("exact")
+            quick = not exact
             keep.prover.make_way()
             merge = not stands_in
             render = Render(variant, start, end, log=run.log, whole=True, merge=merge, quick=quick)
@@ -185,7 +239,7 @@ def daw_render(desk: Desk, cmd: Command) -> Reply:
     return 200, {
         "ok": True,
         "project": project.data["name"],
-        "by": "the renderer (zpkt.daw); Live was not used",
+        "by": BY,
         "files": files,
         "seconds": done["seconds"],
         "jobs": counts["jobs"],
@@ -210,7 +264,11 @@ def daw_edit(desk: Desk, cmd: Command) -> Reply:
         except (ProjectError, KeyError, ValueError) as exc:
             return 422, {"ok": False, "error": str(exc.args[0] if exc.args else exc), "kept": 0}
         stands_in = stood_in.get(str(project.dir))
-        if stands_in is not None:  # it was rendered since the app started, so its plug-ins are open: heard at once
+        if stands_in is not None and (asked := by_the_program(cmd, project, ["Main"], [], 0.0, None)):
+            # It plays the edited place, and goes on with the song: the next `daw_render` finds it made.
+            asked.heard.wait(FIRST_S)
+            threading.Thread(target=asked.done, daemon=True).start()
+        elif stands_in is not None:  # it was rendered since the app started, so its plug-ins are open: heard at once
             try:
                 keep.prover.make_way()
                 plan.alone(project)
