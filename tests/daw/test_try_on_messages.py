@@ -54,7 +54,7 @@ def test_a_message_that_the_log_missed_comes_from_the_transcript(day: Project) -
         "type": "tool_use",
         "id": "c1",
         "name": "Bash",
-        "input": {"command": "zpkt daw set asks 'Clap.volume=+2dB'"},
+        "input": {"command": "zpkt-rust daw set asks 'Clap.volume=+2dB'"},
     }
     row = {"type": "assistant", "timestamp": T0 + 61, "message": {"content": [call]}}
     with file.open("a") as f:
