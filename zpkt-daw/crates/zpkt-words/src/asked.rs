@@ -4,6 +4,7 @@
 //!
 //! ```text
 //! zpkt's own app     <ask_dir>/sessions/<id>.jsonl          the session is in ZPKT_APP_SESSION, or the app names it
+//! zpkt daw chat      <data_dir>/daw/chat/<id>.jsonl         the session is in ZPKT_CHAT_SESSION
 //! Claude Code        ~/.claude/projects/*/<id>.jsonl        the session is in CLAUDE_CODE_SESSION_ID
 //! Gemini CLI         ~/.gemini/tmp/*/chats/session-*.jsonl  it names none: found by a prompt of the command, in it
 //! ```
@@ -165,7 +166,7 @@ fn of_app(row: &Value) -> Option<Message> {
 
 fn message_of(source: Source, row: &Value) -> Option<Message> {
     match source {
-        Source::App => of_app(row),
+        Source::App | Source::Chat => of_app(row),
         Source::ClaudeCode => of_claude(row),
         Source::Gemini => of_gemini(row),
     }
@@ -246,6 +247,7 @@ fn messages(place: &Place) -> Option<impl Iterator<Item = Message> + use<>> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     App,
+    Chat,
     ClaudeCode,
     Gemini,
 }
@@ -254,6 +256,7 @@ impl Source {
     pub fn name(self) -> &'static str {
         match self {
             Source::App => "app",
+            Source::Chat => "zpkt daw chat",
             Source::ClaudeCode => "claude code",
             Source::Gemini => "gemini cli",
         }
@@ -293,6 +296,10 @@ fn session_file(session: &str) -> Result<PathBuf, No> {
     Ok(zpkt_base::rig::Rig::now()?.ask_dir.join("sessions").join(format!("{session}.jsonl")))
 }
 
+fn chat_file(session: &str) -> Result<PathBuf, No> {
+    Ok(crate::home()?.join("chat").join(format!("{session}.jsonl")))
+}
+
 /// The transcript of the agent that runs this command, in the environment `env`.
 pub fn place(prompts: &[String], app_session: &str, env: Env) -> Option<Place> {
     let said = |name: &str| env(name).filter(|value| !value.is_empty());
@@ -302,6 +309,11 @@ pub fn place(prompts: &[String], app_session: &str, env: Env) -> Option<Place> {
         let file = session_file(&session).ok()?;
         let good = plain(&session) && file.is_file();
         return good.then_some(Place { source: Source::App, session, file, how: "the app's own session" });
+    }
+    if let Some(session) = said("ZPKT_CHAT_SESSION") {
+        let file = chat_file(&session).ok()?;
+        let how = "the conversation that made the edit";
+        return (plain(&session) && file.is_file()).then_some(Place { source: Source::Chat, session, file, how });
     }
     if let Some(session) = said("CLAUDE_CODE_SESSION_ID") {
         if !plain(&session) {
@@ -400,6 +412,7 @@ pub fn again(source: &str, session: &str, home: &Path) -> Option<Place> {
     let file = format!("{session}.jsonl");
     let (source, found) = match source {
         "app" => (Source::App, session_file(session).ok().filter(|file| file.exists()).into_iter().collect()),
+        "zpkt daw chat" => (Source::Chat, chat_file(session).ok().filter(|file| file.exists()).into_iter().collect()),
         "claude code" => (Source::ClaudeCode, under(&home.join(".claude/projects"), &file)),
         "gemini cli" => (Source::Gemini, under(&home.join(".gemini/tmp"), &format!("chats/{file}"))),
         _ => return None,
