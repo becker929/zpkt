@@ -177,8 +177,14 @@ A warped clip that is really stretched, or warped and moved in pitch, is still L
 project). With `--substitutes` it gets a stand-in: Beats mode is cut where its sounds start and each piece plays as
 it is on the song's grid (`render._sliced`; a crash at 122 in a song at 160: same decay and level as Live's), every
 other mode goes through Rubber Band (`render._stretched`; a beatbox clip in Tones mode, 2.1 times slower and 18
-semitones down: bands within 2 dB below 10 kHz). Not played yet: markers that are not on one line, clip envelopes,
-bent fades.
+semitones down: bands within 2 dB below 10 kHz).
+
+The renderer in Rust stands in for every other clip by itself, without a table (`zpkt_project::near`): a stretched
+clip, one whose markers make it faster and slower on the way, and one with a bent fade, whose fade is then played as
+the plain one. Re-Pitch runs the file faster and slower. Beats moves each sound in it to its place. Every other mode
+is led along the markers by Rubber Band: a click lands within 1 ms at the file's own speed, and within 10 ms at half of
+it. It does so only on a track that would else stop the render, and says which. `--no-substitutes` leaves it out.
+Python has none of this. Not played yet: clip envelopes.
 
 ## Automation
 
@@ -360,7 +366,7 @@ again; `... on Hats 2`: onto another track), `Hats: audio 32 /path/hit.wav gain=
 36 36@0+0.5 43@1+0.25v90`; `Hats: clips` lists what a track holds. A clip that a cut goes through is shortened or
 split (`edits.part`: an audio clip starts further into its file or its loop, a MIDI clip keeps the notes it played
 there) and gets Live's default edge. The renderer plays the edited clips itself; a track whose clips Live has to play
-(an instrument of Live's, a clip only Live can stretch) stops the render with that said, since Live would play the
+(an instrument of Live's) stops the render with that said, since Live would play the
 set's own clips.
 
 An envelope is a line too (`edits.draw`): the target, `@`, and its points as beat:value. `Hats.volume@ 16:-6dB
