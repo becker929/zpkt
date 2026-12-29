@@ -5,6 +5,7 @@
 
 pub mod audio;
 pub mod json;
+mod packed;
 pub mod plan;
 pub mod project;
 pub mod rig;

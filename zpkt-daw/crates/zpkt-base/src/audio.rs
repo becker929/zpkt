@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use crate::{Error, Result};
+use crate::{Error, Result, packed};
 
 pub type Sides = Vec<Vec<f32>>;
 
@@ -29,7 +29,7 @@ struct Layout {
     data: u64,
 }
 
-fn unreadable(path: &Path, why: &str) -> Error {
+pub(crate) fn unreadable(path: &Path, why: &str) -> Error {
     Error(format!("{}: {why}", path.display()))
 }
 
@@ -37,17 +37,15 @@ fn layout(path: &Path, file: &mut File) -> Result<Layout> {
     let long = file.metadata()?.len();
     let mut head = [0; 12];
     file.read_exact(&mut head).map_err(|_| unreadable(path, "not a sound file"))?;
-    let aiff = &head[..4] == b"FORM" && (&head[8..] == b"AIFF" || &head[8..] == b"AIFC");
-    if !aiff && !((&head[..4] == b"RIFF" || &head[..4] == b"RF64") && &head[8..] == b"WAVE") {
-        return Err(unreadable(path, "neither WAV nor AIFF, the two kinds that are read here"));
-    }
+    let aiff = &head[..4] == b"FORM";
+    let big = aiff || &head[..4] == b"RIFX"; // a WAV with the first byte of a number first
     let (mut at, mut told, mut wide) = (12, None, None);
     while at + 8 <= long {
         let mut chunk = [0; 8];
         file.seek(SeekFrom::Start(at))?;
         file.read_exact(&mut chunk)?;
         let four = [chunk[4], chunk[5], chunk[6], chunk[7]];
-        let mut size = u64::from(if aiff { u32::from_be_bytes(four) } else { u32::from_le_bytes(four) });
+        let mut size = u64::from(if big { u32::from_be_bytes(four) } else { u32::from_le_bytes(four) });
         let mut body = |most: u64| -> Result<Vec<u8>> {
             let mut body = vec![0; size.min(most) as usize];
             file.read_exact(&mut body)?;
@@ -59,7 +57,7 @@ fn layout(path: &Path, file: &mut File) -> Result<Layout> {
                 wide = body.get(8..16).and_then(|eight| Some(u64::from_le_bytes(eight.try_into().ok()?)));
             }
             b"fmt " => {
-                told = Some(wave_format(&body(64)?).ok_or_else(|| unreadable(path, "a WAV of an unknown kind"))?)
+                told = Some(wave_format(&body(64)?, big).ok_or_else(|| unreadable(path, "a WAV of an unknown kind"))?)
             }
             b"COMM" => {
                 told = Some(aiff_format(&body(64)?).ok_or_else(|| unreadable(path, "an AIFF of an unknown kind"))?)
@@ -112,9 +110,13 @@ fn frame_bytes(info: Info, kind: Kind) -> usize {
     bytes * info.channels.max(1)
 }
 
-fn wave_format(body: &[u8]) -> Option<(Info, Kind, bool)> {
-    let two = |at: usize| Some(u16::from_le_bytes(body.get(at..at + 2)?.try_into().ok()?));
-    let rate = u32::from_le_bytes(body.get(4..8)?.try_into().ok()?);
+fn wave_format(body: &[u8], big: bool) -> Option<(Info, Kind, bool)> {
+    let two = |at: usize| {
+        let bytes = body.get(at..at + 2)?.try_into().ok()?;
+        Some(if big { u16::from_be_bytes(bytes) } else { u16::from_le_bytes(bytes) })
+    };
+    let rate = body.get(4..8)?.try_into().ok()?;
+    let rate = if big { u32::from_be_bytes(rate) } else { u32::from_le_bytes(rate) };
     let (mut tag, channels, bytes) = (two(0)?, usize::from(two(2)?), usize::from(two(14)?.div_ceil(8)));
     if tag == 0xfffe {
         tag = two(24)?;
@@ -124,7 +126,7 @@ fn wave_format(body: &[u8]) -> Option<(Info, Kind, bool)> {
         (3, 4 | 8) => Kind::Float { bytes },
         _ => return None,
     };
-    (channels > 0).then_some((Info { frames: 0, rate, channels }, kind, false))
+    (channels > 0).then_some((Info { frames: 0, rate, channels }, kind, big))
 }
 
 fn aiff_format(body: &[u8]) -> Option<(Info, Kind, bool)> {
@@ -136,10 +138,15 @@ fn aiff_format(body: &[u8]) -> Option<(Info, Kind, bool)> {
     let power = i32::from(two(8)? & 0x7fff) - 16383 - 63;
     let rate = u64::from_be_bytes(body.get(10..18)?.try_into().ok()?) as f64 * 2f64.powi(power);
     let info = Info { frames, rate: rate.round() as u32, channels };
-    let whole = Kind::Whole { bytes, unsigned: false };
+    let whole = |bytes: usize| Kind::Whole { bytes, unsigned: false };
     let (kind, big) = match body.get(18..22) {
-        None | Some(b"NONE" | b"twos") => (whole, true),
-        Some(b"sowt") => (whole, false),
+        None | Some(b"NONE" | b"twos") => (whole(bytes), true),
+        Some(b"sowt") => (whole(bytes), false),
+        Some(b"in24") => (whole(3), true),
+        Some(b"in32") => (whole(4), true),
+        Some(b"42ni") => (whole(3), false),
+        Some(b"23ni") => (whole(4), false),
+        Some(b"raw ") if bytes == 1 => (Kind::Whole { bytes, unsigned: true }, true),
         Some(b"fl32" | b"FL32") => (Kind::Float { bytes: 4 }, true),
         Some(b"fl64" | b"FL64") => (Kind::Float { bytes: 8 }, true),
         _ => return None,
@@ -147,16 +154,39 @@ fn aiff_format(body: &[u8]) -> Option<(Info, Kind, bool)> {
     (channels > 0 && (1..=8).contains(&bytes)).then_some((info, kind, big))
 }
 
+/// The file, and whether its samples stand in it as they are: WAV or AIFF. Any other kind is for `packed`.
+fn opened(path: &Path) -> Result<(File, bool)> {
+    let mut file = File::open(path).map_err(|why| unreadable(path, &why.to_string()))?;
+    let mut head = [0; 12];
+    let whole = file.read_exact(&mut head).is_ok();
+    file.rewind()?;
+    let plain = match &head[..4] {
+        b"FORM" => &head[8..] == b"AIFF" || &head[8..] == b"AIFC",
+        b"RIFF" | b"RF64" | b"RIFX" => &head[8..] == b"WAVE",
+        _ => false,
+    };
+    Ok((file, plain || !whole))
+}
+
 /// `soundfile.info`: how long the file is, its rate and its channels.
 pub fn info(path: &Path) -> Result<Info> {
-    let mut file = File::open(path).map_err(|why| unreadable(path, &why.to_string()))?;
+    let (mut file, plain) = opened(path)?;
+    if !plain {
+        return Ok(packed::read(path)?.1);
+    }
     Ok(layout(path, &mut file)?.info)
 }
 
 /// Frames `start` to `stop` of the file (at most to its end), in double precision. A whole number of 24 bits or fewer is
 /// the same in single precision.
 pub fn read_f64(path: &Path, start: usize, stop: usize) -> Result<(Vec<Vec<f64>>, Info)> {
-    let mut file = File::open(path).map_err(|why| unreadable(path, &why.to_string()))?;
+    let (mut file, plain) = opened(path)?;
+    if !plain {
+        let whole = packed::read(path)?;
+        let part = start.min(whole.1.frames)..stop.clamp(start.min(whole.1.frames), whole.1.frames);
+        let side = |side: &Vec<f32>| side[part.clone()].iter().map(|sample| f64::from(*sample)).collect();
+        return Ok((whole.0.iter().map(side).collect(), whole.1));
+    }
     let Layout { info, kind, big, data } = layout(path, &mut file)?;
     let stop = stop.min(info.frames);
     let frames = stop.saturating_sub(start);

@@ -184,7 +184,7 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
     let run = Arc::new(Run::begin(&asked.project, "render", said)?);
     run.echo.store(false, Ordering::Relaxed); // the lines go where this command's go
     let log: Say = {
-        let (run, out, quiet) = (run.clone(), talk.out.clone(), args.yes("json"));
+        let (run, out, quiet) = (run.clone(), talk.out.clone(), args.yes("as_json"));
         Arc::new(move |line: &str| {
             if !quiet {
                 out(line);
@@ -200,7 +200,7 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
     match done {
         Ok(answer) => {
             run.done();
-            if args.yes("json") {
+            if args.yes("as_json") {
                 (talk.out)(&dumps(&answer, FILE));
             }
             Ok(0)
@@ -214,7 +214,7 @@ pub fn render(rig: &Rig, args: &Args, talk: &Talk, keeper: Option<&Arc<Keeper>>)
             };
             let failed = format!("{kind}: {why}");
             run.failed(&failed);
-            if !args.yes("json") {
+            if !args.yes("as_json") {
                 (talk.out)(&format!("failed: {failed}"));
             }
             Err(told(why))
@@ -246,7 +246,7 @@ fn made(
     if let Some(keeper) = keeper
         && asked.wanted.len() <= 1
         && !asked.pre
-        && !args.yes("json")
+        && !args.yes("as_json")
     {
         let mut state = match asked.wanted.first() {
             Some((_, lines)) => render.fork(asked.varied(lines)?),
@@ -312,7 +312,7 @@ fn made(
     });
     match keeper {
         // A second or two that nobody waits for.
-        Some(keeper) if !args.yes("json") => {
+        Some(keeper) if !args.yes("as_json") => {
             let measured = measured.clone();
             keeper.later(move || measured.measure());
         }
