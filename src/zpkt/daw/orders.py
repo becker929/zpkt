@@ -328,7 +328,7 @@ def explicit(ops: Sequence[Op], said: Said) -> list[Edit]:
     out = list[Edit]()
     for op in ops:
         edit = dict(op)
-        if op["do"] in ("ask", "cannot", "tempo"):
+        if "track" not in op:  # a tempo, a question, a part for an agent
             out.append(edit)
             continue
         if said.places and op["do"] != "eq":
