@@ -213,7 +213,7 @@ impl Hosted for Borrowed {
         made
     }
 
-    fn did(&self) -> Map<String, Value> {
+    fn did(&mut self) -> Map<String, Value> {
         self.lent.did()
     }
 

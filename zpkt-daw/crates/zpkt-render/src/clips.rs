@@ -29,7 +29,7 @@ pub fn fade_curve(length: usize) -> Vec<f32> {
     let whole = length.max(1) as f64;
     let curve = |at: usize| {
         let u = at as f64 / whole;
-        3.0 * (u * u) - 2.0 * (u * u * u)
+        3.0 * (u * u) - 2.0 * u.powf(3.0)
     };
     (0..length)
         .map(|n| {
@@ -39,7 +39,7 @@ pub fn fade_curve(length: usize) -> Vec<f32> {
                 return curve(from) as f32;
             }
             let slope = (curve(to) - curve(from)) / (to - from) as f64;
-            (slope * (n - from) as f64 + curve(from)) as f32
+            zpkt_dsp::envelope::along(slope, (n - from) as f64, curve(from)) as f32
         })
         .collect()
 }
