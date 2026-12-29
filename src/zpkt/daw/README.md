@@ -363,7 +363,8 @@ and refuses an answer that says more or less than the sentence. The model is sho
 the sums. zpkt daw has no edit for a tempo, a compressor or a knob's new value. Those are refused by name.
 
 Bars can be muted or cut. A mute is silent at once. After a cut an echo on the track rings on, and a group has no clips
-to cut. "Delete the clips" is a cut, and "mute" is a mute. A loose word is a mute: "drop the hats in bars 17 to 24".
+to cut. "Delete the clips" is a cut, and "mute" is a mute. A loose word is a mute: "drop the hats in bars 17 to 24". A track can be
+muted in several places, and come back in some of them.
 
 No model comes with zpkt. It is a GGUF file for llama.cpp (`brew install llama.cpp`). Three settings in `rig.toml` name
 it: `edit_model`, `edit_model_prompt` and `edit_model_runner`. A `llama-server` can hold it open instead: name that one
@@ -592,6 +593,8 @@ sixteen go on from the message before, like "a bit less".
 - **Other ways, for comparison.** Edits written as plain lines, a model that has to ask for the song, and nothing cached.
 - **A rule in place of names.** An edit may say "every clap that plays in the drop". The program then finds the tracks.
   A quick model makes mistakes when it has to go through a long song itself.
+- **All sentences at once.** Each sentence of a long message is a request of its own. That halves the wait, and makes a
+  few more mistakes.
 - **A pair.** A quick agent answers, and may hand a vague message to a smarter one.
 - **Right or wrong** is checked on the song by code. Edits that sound the same count as the same. A vague message has no
   one right answer. The program checks that its edits are possible, not too big, and go in a direction that makes sense.
