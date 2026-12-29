@@ -1,0 +1,12 @@
+{
+  "report": {"file": "~/music-inventory/report.html", "link": "/inventory/report.html"},
+  "sites": [
+    {"prefix": "/inventory", "title": "Music inventory", "about": "every project, maturity estimates", "file": "~/music-inventory/server.py"},
+    {"prefix": "/hw003", "title": "HW003 progress", "about": "steps, diary, log", "file": "~/hw003/server.py"},
+    {"prefix": "/hw003/triage", "title": "HW003 triage", "about": "keep / maybe / drop, halving", "file": "~/hw003/triage_server.py"},
+    {"prefix": "/klang", "title": "Klangkuenstler wiki", "about": "10 tutorials, the lab", "file": "~/bookmark-top10/wiki/server.py"},
+    {"prefix": "/hazard-cut", "title": "Hazard Cut", "about": "HW002's film, mixes", "file": "~/Desktop/hazard-cut/serve.py"},
+    {"prefix": "/monkey", "title": "zpkt monkey", "about": "GUI testing while away", "file": "contrib/monkey/monkey.py"},
+    {"prefix": "/walkthrough", "title": "Walkthrough", "about": "a cold user's journal", "file": "contrib/walkthrough/serve.py"}
+  ]
+}

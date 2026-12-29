@@ -7,15 +7,27 @@ pub fn now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |t| t.as_secs_f64())
 }
 
-/// `time.strftime("%Y-%m-%dT%H:%M:%S%z")`: now, on this machine's clock.
-pub fn stamp() -> String {
-    let t = now() as libc::time_t;
+/// A time on this machine's clock.
+fn local(at: f64) -> libc::tm {
+    let t = at as libc::time_t;
     // SAFETY: `tm` is plain numbers and a pointer that nobody reads here, and both pointers are good for the call.
-    let at = unsafe {
+    unsafe {
         let mut at: libc::tm = std::mem::zeroed();
         libc::localtime_r(&t, &mut at);
         at
-    };
+    }
+}
+
+/// `time.strftime("%d %b %Y")` of a time on this machine's clock: "29 Dec 2026".
+pub fn day(at: f64) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let at = local(at);
+    format!("{:02} {} {}", at.tm_mday, MONTHS[at.tm_mon.clamp(0, 11) as usize], at.tm_year + 1900)
+}
+
+/// `time.strftime("%Y-%m-%dT%H:%M:%S%z")`: now, on this machine's clock.
+pub fn stamp() -> String {
+    let at = local(now());
     let (away, sign) = (at.tm_gmtoff.abs() / 60, if at.tm_gmtoff < 0 { '-' } else { '+' });
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{sign}{:02}{:02}",

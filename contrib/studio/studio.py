@@ -37,7 +37,8 @@ from zpkt.app.legacy import LegacyMount
 from zpkt.app.mounts import MountReply, Mounts, Request
 
 HOME = Path.home()
-REPO = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
 INVENTORY = HOME / "music-inventory"
 
 
@@ -47,30 +48,26 @@ class Site:
     title: str
     about: str
     file: Path
-    handler: str
-    old_port: int
+    handler: str = "H"
     path: list[Path] = field(default_factory=list)  # folders its imports need on sys.path
 
 
-SITES = [
-    Site("/inventory", "Music inventory", "every project, maturity estimates", INVENTORY / "server.py", "H", 8915),
-    Site("/hw003", "HW003 progress", "steps, diary, log", HOME / "hw003/server.py", "H", 8916),
-    Site(
-        "/hw003/triage",
-        "HW003 triage",
-        "keep / maybe / drop, halving",
-        HOME / "hw003/triage_server.py",
-        "H",
-        8917,
-        [HOME / "hw003"],
-    ),
-    Site("/klang", "Klangkuenstler wiki", "10 tutorials, the lab", HOME / "bookmark-top10/wiki/server.py", "H", 8971),
-    Site(
-        "/hazard-cut", "Hazard Cut", "HW002's film, mixes", HOME / "Desktop/hazard-cut/serve.py", "RangeHandler", 8930
-    ),
-    Site("/monkey", "zpkt monkey", "GUI testing while away", REPO / "contrib/monkey/monkey.py", "Handler", 8932),
-    Site("/walkthrough", "Walkthrough", "a cold user's journal", REPO / "contrib/walkthrough/serve.py", "H", 8996),
-]
+# How each page is run. What the homepage says of it is in studio.json, which `zpkt pages` in Rust reads too.
+RUNS: dict[str, dict[str, Any]] = {
+    "/hw003/triage": {"path": [HOME / "hw003"]},
+    "/hazard-cut": {"handler": "RangeHandler"},
+    "/monkey": {"handler": "Handler"},
+}
+
+
+def listed() -> list[Site]:
+    rows = json.loads((HERE / "studio.json").read_text())["sites"]
+    return [
+        Site(**{**row, "file": REPO / Path(row["file"]).expanduser()}, **RUNS.get(row["prefix"], {})) for row in rows
+    ]
+
+
+SITES = listed()
 
 
 class AnyOrigin:
@@ -184,35 +181,7 @@ def projects(report: str) -> list[tuple[str, list[Project]]]:
     return out
 
 
-CSS = """
-:root{--bg:#f1eee6;--panel:#fff;--ink:#111;--mute:#6a6963;--hair:#d9d7d0;--acc:#c6f432;--accd:#8aa31b;--tint:#f7f5ef}
-@media(prefers-color-scheme:dark){:root{--bg:#121212;--panel:#1c1c1c;--ink:#f2f2ee;--mute:#9c9b95;--hair:#3d3d40;
---tint:#232323}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
-font:15px/1.35 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
-main{max-width:760px;margin:0 auto;padding:12px 12px 40px}
-h1{font-size:20px;margin:4px 2px 10px;letter-spacing:-.01em}h1 small{font-weight:400;color:var(--mute);font-size:13px}
-h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:18px 2px 6px}
-a{color:inherit}.go{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.go a{display:block;text-decoration:none;background:var(--acc);color:#111;border-radius:10px;padding:12px;font-weight:650}
-.go a span{display:block;font-weight:400;font-size:12px;opacity:.7}
-.go .chat{grid-column:1/-1;padding:18px 14px;font-size:20px}.go .chat span{font-size:14px;margin-top:2px}
-.go a:not(.chat){background:var(--panel);color:var(--ink);border:1px solid var(--hair)}
-.pages{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.pages a{display:block;text-decoration:none;background:var(--panel);border:1px solid var(--hair);border-radius:9px;
-padding:8px 10px;font-weight:600;font-size:14px}.pages a span{display:block;color:var(--mute);font-weight:400;font-size:12px}
-.list{background:var(--panel);border:1px solid var(--hair);border-radius:10px;overflow:hidden}
-details{border-top:1px solid var(--hair)}details:first-child{border-top:0}
-summary{list-style:none;display:grid;grid-template-columns:1fr 92px;gap:8px;padding:8px 10px;cursor:pointer;
-align-items:center}summary::-webkit-details-marker{display:none}
-.nm{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mt{color:var(--mute);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.m{font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
-.bar{height:6px;border-radius:3px;background:var(--hair);margin-top:3px;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--accd)}.done .bar i{background:var(--acc)}
-.more{padding:0 10px 10px;font-size:13px;color:var(--mute)}.more b{color:var(--ink);font-weight:600}
-footer{color:var(--mute);font-size:12px;margin:16px 2px}
-"""
+CSS = (HERE / "home.css").read_text()
 
 
 class Home:
