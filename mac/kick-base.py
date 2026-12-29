@@ -24,7 +24,7 @@ import numpy as np
 import soundfile as sf
 
 from zpkt.daw import edits, importer, runs, substitute, versions
-from zpkt.daw.model import PROJECT, Project, sha
+from zpkt.daw.model import PROJECT, Project, ProjectError, sha
 
 WORK = Path("/tmp/zpkt-kick-base")
 BANDS = (30, 60, 120, 250, 500, 1000, 2000, 4000, 8000, 16000)
@@ -128,6 +128,13 @@ print("the edits:", *(line.replace(str(Path.home()), "~") for line in lines), se
 print("not taken over:", *(rest or ["nothing"]), sep="\n   ")
 edits.keep(base, lines)
 print("heard:", ", ".join(t["name"] for t in base.data["tracks"] if t["on"]))
+
+for line in ("Kick bus/+device comp threshold=-18dB", "Kick bus/+device drive drive=6dB"):  # can a round use them?
+    try:
+        edits.apply(base, [line])
+        print("this song can take:", line.partition("/")[2])
+    except ProjectError as why:
+        print("this song can't take:", why)
 
 # 3. its sound, with nothing of the song's written
 began, out = time.time(), WORK / "base.wav"
