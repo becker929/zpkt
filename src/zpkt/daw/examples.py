@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import runs, say, say_daw, words
+from zpkt.daw import adapters, runs, say, say_daw, words
 from zpkt.daw.model import MAIN_ID, Project, ProjectError
 from zpkt.daw.say import CannotYet, Unclear
 from zpkt.daw.words import BAR, Said
@@ -338,7 +338,7 @@ def _tempo(said: Said) -> list[Op]:
 
 def _fits(said: Said, ops: list[Op]) -> bool:
     kinds = [op["do"] for op in ops if said.places and op["do"] in ("mute", "cut")]
-    if any(say_daw.muted_or_cut(said, do) != do for do in kinds):
+    if any(adapters.muted_or_cut(said, do) != do for do in kinds):
         return False  # the words say the other one, so a model should learn that one
     try:
         say_daw.meant(said, ops)
