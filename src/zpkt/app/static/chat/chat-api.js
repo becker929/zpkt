@@ -24,7 +24,7 @@ const ChatApi = (() => {
   return {
     songs: () => ask("/songs.json"),
     open: song => ask("/open", { song }),
-    say: async (song, text, on) => follow((await ask("/say", { song, text })).job, on),
+    say: async (song, text, here, on) => follow((await ask("/say", { song, text, here })).job, on),
     keep: async (song, id, name, heard, on) => follow((await ask("/keep", { song, id, name, heard })).job, on),
     why: (song, id, why) => ask("/why", { song, id, why }),
     versions: async song => (await ask(`/versions?song=${encodeURIComponent(song)}`)).versions,

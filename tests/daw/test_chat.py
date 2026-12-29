@@ -1007,6 +1007,56 @@ def test_a_track_whose_name_looks_like_an_option(ask: Ask, song: Project) -> Non
     assert turn.lines == ["--clear.volume=-5dB"] and Project.load(song.dir).data["edits"] == turn.lines
 
 
+HEARS: dict[str, Any] = {"bars": [13, 20], "at": 14}
+
+
+def test_an_answer_plays_where_the_person_listens(ask: Ask, song: Project) -> None:
+    """On December 29, 2026, "bring in the hats" took a person from bar 69 to bar 1, where the kick doesn't play."""
+    edits.change(song, "Hats.on=false")
+    song.save()
+    answers = iter(
+        [{"do": "unmute", "track": "Hats"}, level("Pad", -2), level("Clap", 2, 15, 16), level("Hats", -2, 1, 4)]
+    )
+    one, _server = ask(lambda _b: lines(next(answers)))
+    turn = one.say("bring in the hats", here=HEARS)
+    assert (turn.bars, turn.said, turn.failed) == ([13, 20], "", "")  # just those bars, all eight
+    assert [len(sf.read(file)[0]) for file in (turn.before, turn.after)] == [8 * RATE] * 2  # a bar is a second here
+    assert one.say("pad down 2 dB", here={"bars": [1, 24], "at": 11}).bars == [9, 12]  # of a long stretch, what plays
+    assert one.say("clap up 2 dB in bars 15 and 16", here=HEARS).bars == [13, 20]
+    moved = one.say("hats down 2 dB in bars 1 to 4", here=HEARS)
+    assert moved.bars == [1, 5] and not moved.said  # the person said where
+
+
+def test_it_says_so_when_the_answer_plays_elsewhere(ask: Ask) -> None:
+    one, _server = ask(lambda _b: lines(level("Clap", 3)))
+    turn = one.say("clap up 3 dB", here={"bars": [1, 4], "at": 2})
+    assert turn.bars[0] == 9 and turn.said == "Clap doesn't sound in bars 1 to 4, so this plays from bar 9."
+    assert one.keep(turn.id, "before").bars == one.keep(turn.id, "after").bars == turn.bars
+
+
+def test_versions_play_where_the_person_listens(ask: Ask) -> None:
+    by = iter(range(1, 9))
+    one, _server = ask(lambda _b: lines(level("Kick", next(by))))
+    turn = one.say("make it bigger", here=HEARS)
+    assert turn.bars == [13, 20] and len(turn.versions) == 3
+    assert one.keep(turn.id, "B").bars == [13, 20]
+
+
+def test_what_the_page_says_of_the_place_is_checked() -> None:
+    for wrong in (
+        None,
+        {},
+        {"bars": [0, 4]},
+        {"bars": [5, 2]},
+        {"bars": "ab"},
+        {"bars": [1, 32]},
+        {"bars": [30, 34]},
+        [1],
+    ):
+        assert chat_words.listened(wrong, 24) is None
+    assert chat_words.listened({"bars": [21, 28]}, 24) == (21, 24)
+
+
 def test_the_same_place_is_heard_again(song: Project) -> None:
     state = chat_words.state(song)
     whole = [level("Hats", -1)]

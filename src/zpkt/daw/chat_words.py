@@ -471,6 +471,36 @@ def place_of(made: Sequence[Edit], song: Row, last: Sequence[int] | None) -> tup
     return (last[0], last[0] + 1) if last else (_busiest(song) or 1, (_busiest(song) or 1) + 1)
 
 
+MOST_LISTENED = 8  # bars that a card plays at most, where the person listens to so many
+
+
+def listened(here: Any, song_bars: int) -> tuple[int, int] | None:
+    """The bars that the person hears, as the page tells them: {"bars": [first, last] that go round, "at": the bar that plays}.
+    Of a long stretch it is the four bars around the one that plays. None: nothing is played yet."""
+    try:
+        first, last = (int(bar) for bar in here["bars"])
+        if last - first >= MOST_LISTENED:
+            first = (int(here["at"]) - 1) // 4 * 4 + 1
+            last = first + 3
+    except (KeyError, TypeError, ValueError):
+        return None
+    last = min(last, song_bars)
+    return (first, last) if 1 <= first <= last else None
+
+
+def heard_in(made: Sequence[Edit], songs: Sequence[Row], here: tuple[int, int]) -> bool:
+    """Does one of these edits change a track that is heard in these bars, in one of these songs (before and after)?"""
+    for edit in made:
+        first, last = edit.get("bars") or here
+        if "goal" in edit:
+            first, last = edit["goal"], edit["goal"] + last - first
+        first, last = max(first, here[0]), min(last, here[1])
+        its = [t["heard"] for song in songs for t in song["tracks"] if t["name"] == edit["track"]]
+        if first <= last and any(chat_ears.within(heard, first, last) for heard in its):
+            return True
+    return False
+
+
 def for_a_round(made: Sequence[Edit], song: Row, place: tuple[int, int], most: int) -> tuple[int, int]:
     """`place` for several versions. An edit of the whole song is heard for longer, as far as its track goes on."""
     whole = {edit["track"] for edit in made if not edit.get("bars")}

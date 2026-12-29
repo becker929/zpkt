@@ -3,7 +3,8 @@
     /daw/chat                 the page (static/chat). Nothing is asked of a model before you send a message
     /daw/chat/songs.json      the songs, the one changed last first, and whether the chat is on
     /daw/chat/open            POST {song}: the song, what was said lately, and the message that is worked on, if any
-    /daw/chat/say             POST {song, text}: {job}. The work goes on when the page is closed
+    /daw/chat/say             POST {song, text, here}: {job}. The work goes on when the page is closed. `here` is what you
+                              listen to: {bars: [first, last], at: the bar that plays}. So the answer plays there
     /daw/chat/keep            POST {song, id, name, heard}: {job}. Another version of a message goes into the song
     /daw/chat/why             POST {song, id, why}: a word on a pick
     /daw/chat/versions        ?song=: the saved versions of a song, the newest first (zpkt.daw.versions)
@@ -240,13 +241,13 @@ class ChatPage:
         threading.Thread(target=run, name="chat-page", daemon=True).start()
         return ident
 
-    def say(self, song: str, text: str) -> int:
+    def say(self, song: str, text: str, here: Any = None) -> int:
         talk = self.talk(song)
         if not talk.on:
             raise ProjectError(OFF)
         if not text.strip():
             raise ProjectError("say what to change")
-        return self._start(song, text, lambda tell: talk.say(text, tell))
+        return self._start(song, text, lambda tell: talk.say(text, tell, here=here))
 
     def keep(self, song: str, ident: int, name: str, heard: list[str]) -> int:
         talk = self.talk(song)
@@ -381,7 +382,7 @@ class ChatMount:
         if rest == "/open":
             return _json(self.page.open(song))
         if rest == "/say":
-            return _json({"job": self.page.say(song, str(asked["text"])[:4000])})
+            return _json({"job": self.page.say(song, str(asked["text"])[:4000], asked.get("here"))})
         if rest == "/save":
             return _json(self.page.talk(song).save(str(asked.get("name") or "")))
         if rest == "/put-back":

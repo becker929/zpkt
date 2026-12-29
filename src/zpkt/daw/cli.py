@@ -186,6 +186,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument(
         "--hear", type=float, metavar="BEAT", help="while `zpkt daw keep` runs: the bars around this beat first"
     )
+    c.add_argument("--until", type=float, metavar="BEAT", help="with --hear: at least until this beat, 8 bars at most")
     c.add_argument(
         "--play", action="store_true", help="while `zpkt daw keep` runs: play the edited place at once (a Mac)"
     )
@@ -732,7 +733,7 @@ def _render(args: argparse.Namespace) -> int:
             keep.reached("to make the edit")
             waited = keep.got_ready()
             first.hear(
-                state, house, targets, run.log, at=args.hear, play=args.play, saved=played(render, [])[0],
+                state, house, targets, run.log, at=args.hear, until=args.until, play=args.play, saved=played(render, [])[0],
                 tell=lambda f: run.log(
                     f"first, beats {f.begin:g} to {f.end:g} of {f.name}: {f.file} "
                     f"(in {f.seconds:.2f} s, its first piece in {f.soon:.2f} s, after {waited:.2f} s to get ready)"

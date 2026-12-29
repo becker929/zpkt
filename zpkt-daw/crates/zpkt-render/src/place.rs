@@ -12,6 +12,7 @@ use crate::render::expand_notes;
 
 pub const BAR: f64 = 4.0; // beats
 const MOST_BARS: f64 = 4.0; // of an edit are listened to, and one after it
+const MOST_HEARD: f64 = 8.0; // and so many where somebody asks for more
 const SAME: f64 = 1e-6; // beats, or anything else that is a number
 
 /// The beats that an edit changed.
@@ -271,11 +272,12 @@ pub fn place(before: &Project, after: &Project) -> Result<Option<Place>> {
 }
 
 /// What of the song to listen to: from which beat, where in it the edit begins, and until which beat. It starts one to
-/// two bars before the edit, on a bar.
-pub fn stretch(place: &Place, hear: Option<f64>) -> (f64, f64, f64) {
+/// two bars before the edit, on a bar. `until`: somebody listens to more than the edit, and has all of it.
+pub fn stretch(place: &Place, hear: Option<f64>, until: Option<f64>) -> (f64, f64, f64) {
     let begin = hear.unwrap_or(place.begin);
     let long = if place.everywhere { 2.0 * BAR } else { (place.end - begin).max(0.0) }.min(MOST_BARS * BAR);
-    (((begin / BAR).floor() - 1.0).max(0.0) * BAR, begin, begin + long + BAR)
+    let first = ((begin / BAR).floor() - 1.0).max(0.0) * BAR;
+    (first, begin, (begin + long + BAR).max(until.unwrap_or(0.0).min(first + MOST_HEARD * BAR)))
 }
 
 /// Is there anything drawn on it?

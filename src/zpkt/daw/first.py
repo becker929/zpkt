@@ -56,6 +56,7 @@ PIECEWISE = {"mix": 0.0, "clips": 1.0, "fader": 1.0, "send": 1.0, "refader": 0.0
 PIECE_S = 0.5  # of the first round, after the edit begins; each next one is twice as long
 BAR = 4.0  # beats
 MOST_BARS = 4  # of an edit are listened to, and one after it
+MOST_HEARD = 8  # and so many where somebody asks for more
 AHEAD = 512  # frames: more than any device of Live's looks ahead (its Compressor: 10 ms)
 HOLD_S = 2.0  # the stretch is the song of before again once it has been that for so long: longer than an echo takes
 ROUNDS = 3  # so many are under way at once while it goes on, a plug-in in one and the next plug-in in the one before
@@ -234,12 +235,13 @@ def place(before: Project, after: Project) -> Place | None:
     return Place(min(a for a, _b in spans), max(b for _a, b in spans), spans=spans) if spans else None
 
 
-def stretch(where: Place, hear: float | None = None) -> tuple[float, float, float]:
+def stretch(where: Place, hear: float | None = None, until: float | None = None) -> tuple[float, float, float]:
     """What of the song to listen to: from which beat, where in it the edit begins, and until which beat. It starts one
-    to two bars before the edit, on a bar."""
+    to two bars before the edit, on a bar. `until`: somebody listens to more than the edit, and has all of it."""
     begin = where.begin if hear is None else hear
     long = min(max(where.end - begin, 0.0) if not where.everywhere else 2 * BAR, MOST_BARS * BAR)
-    return max(0.0, (begin // BAR - 1) * BAR), begin, begin + long + BAR
+    first = max(0.0, (begin // BAR - 1) * BAR)
+    return first, begin, max(begin + long + BAR, min(until or 0.0, first + MOST_HEARD * BAR))
 
 
 # ---- the sound --------------------------------------------------------------------------------------------------------
@@ -623,7 +625,7 @@ class Heard:
 
 def hear(
     render: Render, house: House, names: Sequence[str], say: Callable[[str], None], *, at: float | None = None,
-    play: bool = False, saved: Project | None = None, before: Project | None = None, apart: bool = False,
+    until: float | None = None, play: bool = False, saved: Project | None = None, before: Project | None = None, apart: bool = False,
     tell: Callable[[Heard], object] = lambda _heard: None,
 ) -> list[Heard]:  # fmt: skip
     """Before `render` makes the song: a file with the edited place for each of these tracks, in the beats that were
@@ -647,7 +649,7 @@ def hear(
     parts = [where or Place(at, at, everywhere=True)]
     if not parts[0].everywhere and at == parts[0].begin:
         parts = parts[0].parts(APART_S * project.tempo / 60.0)
-    begin, at, end = stretch(parts[0], at)
+    begin, at, end = stretch(parts[0], at, until)
     begin, end = max(begin, render.asked_start), min(end, render.asked_end)
     try:
         was, over = [], end

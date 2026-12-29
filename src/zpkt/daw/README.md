@@ -593,6 +593,9 @@ doubted a right edit. It found 99 of 112 edits that had lost their bars, which i
 and why: "Hats: Tops is muted". The first listen starts at the first changed bar that is heard. A version that nobody
 would hear is not offered.
 
+**The answer plays where you listen.** The page tells the chat which bars go round, and an edit that is heard there plays there,
+up to eight bars. If it isn't heard there, the chat says so and names the bar that it plays from. This stays on your machine.
+
 **A track that can't be played yet doesn't silence the song.** The others are heard, before and after, and the chat names
 what is left out. A bus is heard without the effect that is missing. `zpkt daw render --rest` does the same.
 

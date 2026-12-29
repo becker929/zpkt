@@ -223,6 +223,12 @@
     else if (t.begun && t.sounds[t.begun[0]]) sounds(t, ...t.begun);   // the first one is still on its way, and these come along
   }
 
+  // The bars that you listen to, for the answer to play the same ones. Nothing, as long as nothing was played.
+  function here() {
+    const t = S.open; if (!S.listened || !t || !t.live) return null;
+    return { bars: t.far ? wide(t) : t.bars, at: Math.floor(Player.position() / bar() + 0.001) + 1 };
+  }
+
   // ---- a message
   async function send(text, going = null) {
     S.busy = true; box(); said(text); if (!going) Player.wake();
@@ -236,7 +242,7 @@
       if (!t) { t = { ...taken(take), sounds: {}, took: 0, sent: going ? 0 : sent }; S.takes.push(t); open(t); }
       merge(t, take);
     };
-    try { await (going ? ChatApi.follow(going, on) : ChatApi.say(S.song.name, text, on)); } catch (e) { say(e.message, true); }
+    try { await (going ? ChatApi.follow(going, on) : ChatApi.say(S.song.name, text, here(), on)); } catch (e) { say(e.message, true); }
     wait.remove();
     if (take && !t) { if (take.failed) say(take.failed, true); else say([take.said, ...take.left_out.map(d => `Not done. ${d}`)].filter(Boolean).join(" ") || "Nothing was changed."); }
     else if (take?.failed) say(take.failed, true);
@@ -255,7 +261,7 @@
   $("in").oninput = box; $("send").onclick = submit;
   $("in").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
 
-  Player.changed = () => S.open && draw(S.open);
+  Player.changed = () => { if (Player.playing) S.listened = true; if (S.open) draw(S.open); };
   addEventListener("keydown", e => {   // with nothing typed: space plays, the arrows switch
     if (e.metaKey || e.ctrlKey || e.altKey || $("versions").open || e.target.closest("input,select") || (e.target.closest("button") && e.key === " ") || $("in").value) return;
     const t = S.open; if (!t || !t.live) return;
@@ -305,7 +311,7 @@
 
   // ---- a song
   async function begin(name) {
-    Player.stop(); Object.assign(S, { takes: [], open: null, busy: false }); $("list").replaceChildren();
+    Player.stop(); Object.assign(S, { takes: [], open: null, busy: false, listened: false }); $("list").replaceChildren();
     try {
       const got = await ChatApi.open(name); S.song = got.song; S.on = got.on; $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
       try { localStorage.setItem("zpkt.chat.song", name); } catch { /* it opens the newest one then */ }
