@@ -420,7 +420,7 @@ it shows that a model runs. How good it is needs messages that nobody has seen.
     zpkt daw chat SONG                                  # a conversation. ctrl-D ends it
     zpkt daw chat SONG "hats down 2 dB in bars 17 to 32" # one message. The next one goes on from it
     zpkt daw chat SONG --undo                           # the song as it was before the last message
-    zpkt daw chat SONG --keep C                         # one of the versions that a vague message got
+    zpkt daw chat SONG --keep B                         # one of the versions that a vague message got
     zpkt daw chat SONG --show "make the drop bigger"    # all that would leave this machine. Nothing is sent
 
 You type what to change. A quick model answers with edits. They are made, and the changed bars play.
@@ -441,8 +441,11 @@ The song's own name, paths, devices, notes, sound and transcripts stay here. A t
 **Each edit can be heard against the song before it.** `a` plays the bars as they were, `b` as they are now. Both are
 the same bars at the same moment, and it says which is louder. `undo` puts the old song back, to the last letter.
 
-**A vague message gets up to three versions**, as in "make the drop bigger". `a` is the song as it is, `b`, `c` and `d`
-are the versions. The song stays as it is until you say `keep c`. "versions: ..." asks for them with any message.
+**A vague message gets up to three versions**, as in "make the drop bigger". `now` is the song as it is. `a`, `b` and
+`c` are the versions. The song stays as it is until you say `keep b`. "versions: ..." asks for them with any message.
+
+**You can change your mind.** `keep a`, `keep now`, `keep before` and `keep after` put another version into the song, as
+often as you like, until a later message changes it.
 
 **It says what is doubtful** (`chat_checks.py`). The edits are held against your words by the checks of
 `say_several.py`. Where they don't fit, the edit is made, and "LOOK AT THIS" says why. On 75 test messages it never

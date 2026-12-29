@@ -115,7 +115,7 @@ def question(message: str, before: Sequence[Row]) -> list[tuple[str, str]]:
     for row in before:
         out += [
             ("user", row["message"]),
-            ("assistant", _written(row["edits"]) or _offered(row) or row["said"] or "(nothing was changed)"),
+            ("assistant", _came_of(row)),
         ]
     return [*out, ("user", message)]
 
@@ -124,12 +124,16 @@ def _written(edits: Sequence[Edit]) -> str:
     return "\n".join(json.dumps(plainly(edit), ensure_ascii=False) for edit in edits)
 
 
-def _offered(row: Row) -> str:
-    """Versions that nobody has kept, so that "like C, but less" is understood."""
-    if not (versions := row.get("versions")):
-        return ""
-    each = "\n".join(f"Version {v['name']}:\n{_written(v['edits'])}" for v in versions)
-    return f"(Offered to choose from. None of them is made yet.)\n{each}"
+def _came_of(row: Row) -> str:
+    """The answer to an earlier message, and which of it is in the song, so that "like C, but less" is understood."""
+    kept = row.get("kept")
+    if versions := row.get("versions"):
+        each = "\n".join(f"Version {v['name']}:\n{_written(v['edits'])}" for v in versions)
+        made = f"The person took {kept}, and it is made." if kept not in ("", "now") else "None of them is made."
+        return f"(Offered to choose from. {made})\n{each}"
+    if row["edits"] and kept == "before":
+        return f"{_written(row['edits'])}\n(The person took this back. The song is as it was before.)"
+    return _written(row["edits"]) or row["said"] or "(nothing was changed)"
 
 
 def plainly(edit: Edit) -> Edit:

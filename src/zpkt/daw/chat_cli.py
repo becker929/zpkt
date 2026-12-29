@@ -20,10 +20,10 @@ from zpkt.daw.model import Project, ProjectError
 
 MANY = re.compile(r"\s*versions?\s*:\s*", re.I)
 HELP = """  say what to change, as in: hats down 2 dB in bars 17 to 32
-  a, b      hear the same bars before the last edit, and with it
+  a, b      hear the same bars before the last edit (a), and with it (b)
   undo      keep the song as it was before it
-  a, b, c, d      after a vague message: the song as it is, and each version of it
-  keep c    make that version
+  now, a, b, c    after a vague message: the song as it is, and each version of it
+  keep c    make that version. keep before, keep after, keep now: another one after all
   versions: ...   offers several versions of any message
   careful: ...   a slower and stronger model reads this message
   show ...  what this message would send away. Nothing is sent
@@ -97,7 +97,7 @@ class Talk:
         if len(done) == 1:
             _say(f"{len(row['versions'])} versions, none of them made yet. {_bars(row).capitalize()} of each.")
             if not self.player.there:
-                _say(f"  A: {row['before'] or 'there is no sound of the song as it is'}")
+                _say(f"  now: {row['before'] or 'there is no sound of the song as it is'}")
         one = done[-1]
         _say(f"{one['name']}: {'; '.join(one['changed'])}")
         for doubt in one["doubts"]:
@@ -117,12 +117,25 @@ class Talk:
     def keep(self, name: str, ident: int | None = None) -> chat.Turn:
         self.player.stop()
         if ident is None:
-            offered = [t["id"] for t in self.chat.history() if t["versions"]]
+            offered = [t["id"] for t in self.chat.history() if t["versions"] or t["lines"]]
             if not offered:
-                raise ProjectError("no versions were offered in this conversation")
+                raise ProjectError("there is nothing to choose from in this conversation")
             ident = offered[-1]
-        turn = self.chat.keep(ident, name, self.tell)
-        self._told(turn)
+        heard = list[str]()
+
+        def tell(what: str, row: chat.Row) -> None:
+            heard.append(what)
+            self.tell(what, row)
+
+        turn = self.chat.keep(ident, name, tell)
+        if "edits" in heard:
+            self._told(turn)
+        else:  # it was made before, or it is the old song
+            self.last = turn
+            old = turn.kept in chat.OLD
+            _say("the song is as it was before that message" if old else "\n".join(turn.changed))
+            if self.player.play(turn.before if old else turn.after):
+                _say(f"  {_bars(asdict(turn))} play")
         return turn
 
     def _told(self, turn: chat.Turn) -> None:
@@ -152,16 +165,14 @@ class Talk:
         self.last = None
 
     def ab(self, which: str) -> None:
-        """Plays the last edit's bars, old (a) or new (b). Or the versions that were offered, while none of them is kept."""
+        """Plays the last edit's bars, old (a) or new (b). Or the song and the versions that were offered."""
         last = self.last
         if last is None:
             _say("there is no edit to compare yet")
             return
-        files = {"a": last.before}
-        if last.versions and not last.kept:
-            files |= {v["name"].lower(): v["after"] for v in last.versions}
-        else:
-            files["b"] = last.after
+        files = {"a": last.before, "b": last.after}
+        if last.versions:
+            files = {"now": last.before, **{v["name"].lower(): v["after"] for v in last.versions}}
         if which not in files:
             _say(f"there is no {which} here")
         elif not files[which]:
@@ -184,8 +195,18 @@ def show(one: chat.Chat, message: str) -> None:
 
 
 def run(args: argparse.Namespace, load: Callable[[], Project]) -> int:
-    one, words = chat.Chat(load), " ".join(args.words)
+    one, was = chat.Chat(load), os.environ.get(chat.SESSION)
     os.environ[chat.SESSION] = one.book.id  # so that shadow mode finds the message behind an edit
+    try:
+        return _run(args, one)
+    finally:
+        os.environ.pop(chat.SESSION)
+        if was is not None:
+            os.environ[chat.SESSION] = was
+
+
+def _run(args: argparse.Namespace, one: chat.Chat) -> int:
+    words = " ".join(args.words)
     talk = Talk(one, Player(not args.quiet and not args.as_json))
     if args.show:
         show(one, words or "hats down 2 dB")
@@ -211,7 +232,7 @@ def run(args: argparse.Namespace, load: Callable[[], Project]) -> int:
                 _say(f"  before: {turn.before or 'no sound'}\n  after:  {turn.after or 'no sound'}")
             _say(f"  to keep the old one: zpkt daw chat {args.project} --undo")
         elif turn.versions:
-            _say(f"  to make one of them: zpkt daw chat {args.project} --keep B")
+            _say(f"  to make one of them: zpkt daw chat {args.project} --keep A")
         return 0 if turn.ok else 1
     return converse(one, talk)
 
@@ -222,7 +243,7 @@ def converse(one: chat.Chat, talk: Talk) -> int:
     one.get_ready()
     _say(f"{one.book.id.rpartition('-')[0]}: say what to change. help shows what else there is.")
     commands: dict[str, Callable[[], Any]] = {
-        **{which: partial(talk.ab, which) for which in "abcd"}, "undo": talk.undo, "new": one.new, "help": lambda: _say(HELP),
+        **{which: partial(talk.ab, which) for which in ("a", "b", "c", "now")}, "undo": talk.undo, "new": one.new, "help": lambda: _say(HELP),
     }  # fmt: skip
     while True:
         try:
@@ -239,14 +260,14 @@ def converse(one: chat.Chat, talk: Talk) -> int:
                 commands[words.lower()]()
             elif words.startswith("show "):
                 show(one, words[5:])
-            elif found := re.fullmatch(r"keep ([b-d])", words, re.I):
+            elif found := re.fullmatch(r"keep ([a-c]|now|before|after)", words, re.I):
                 talk.keep(found[1])
             elif words:
                 turn = talk.say(words)
                 if turn.edits:
                     _say("  a: before, b: after, undo: keep the old one")
                 elif turn.versions:
-                    _say("  a: as it is, b, c, d: the versions, keep b: make that one")
+                    _say("  now: as it is, a, b, c: the versions, keep a: make that one")
         except ProjectError as why:
             print(why, file=sys.stderr, flush=True)
         except KeyboardInterrupt:
