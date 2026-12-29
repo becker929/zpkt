@@ -8,6 +8,10 @@
                                    too ("Hats: move 16 32 to 48", "Bass: notes 32 36 36@0+0.5"; edits.py); --clear
                                    and new tracks and devices ("+track Lead midi", "Lead/+device from=Bass/2",
                                    "Lead/+device utility gain=-6dB"; parts.py)
+    zpkt daw say PROJECT "..."     an edit in plain words ("drop the hats 3 dB in bars 17 to 24"): a small model on this
+                                   machine reads it, the edited place is rendered, and nothing is kept (say.py)
+                                   in shadow mode `set` and `render --variant` need --prompt "...", the edit in plain
+                                   words: that model's own edit is then shown beside the answer (shadow.py)
     zpkt daw export-set PROJECT OUT.als   the project written back into a Live set: a new file, a copy of the set
                                    it came from with the edits in it (--substitutes: the stand-in plug-ins too); it
                                    is read back and held against the project, --null renders both as well
@@ -32,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import shutil
 import signal
 import sys
@@ -41,13 +46,22 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import edits, importer, lacks, logbook, places, plan, runs, substitute, tidy, trust, workers
-from zpkt.daw.model import VERSION, Project, sha
+from zpkt.daw import edits, importer, lacks, logbook, places, plan, runs, shadow, substitute, tidy, trust, workers
+from zpkt.daw.model import VERSION, Project, ProjectError, sha
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="zpkt daw", description="A DAW of our own, without a window.")
     sub = p.add_subparsers(dest="command", required=True)
+
+    def prompted(c: argparse.ArgumentParser) -> None:
+        c.add_argument(
+            "--prompt",
+            action="append",
+            metavar="WORDS",
+            help=f"{shadow.HOW}; repeatable. In shadow mode an edit needs one: the small edit model reads it, and what "
+            "it would have done is shown beside the answer, not applied (shadow.py)",
+        )
 
     def project_command(name: str, about: str) -> argparse.ArgumentParser:
         c = sub.add_parser(name, help=about, description=about)
@@ -133,6 +147,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument(
         "--play", action="store_true", help="while `zpkt daw keep` runs: play the edited place at once (a Mac)"
     )
+    prompted(c)
     span(c)
     c = project_command("set", "edit the project: a fader, a balance, a send, a switch, the clips (see edits.py)")
     c.add_argument(
@@ -142,6 +157,15 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         'or "<track>/+device utility gain=-6dB"',
     )
     c.add_argument("--clear", action="store_true", help="drop every edit: import the set again as it is")
+    prompted(c)
+    c = project_command("say", "an edit in plain words, rendered and not kept (see say.py)")
+    c.add_argument("words", nargs="+", help='what to change: "drop the hats 3 dB in bars 17 to 24"')
+    c.add_argument("--lines", action="store_true", help="only say which edit was understood, and render nothing")
+    c.add_argument("--track", action="append", help="a track to render (repeat; default Main)")
+    c.add_argument("--hear", type=float, metavar="BEAT", help="the bars around this beat first, as for render")
+    c.add_argument("--play", action="store_true", help="play the edited place at once, as for render")
+    c.add_argument("--model", help="another model file than the rig's edit_model")
+    c.add_argument("--device", default="", help="what llama.cpp runs the model on (none: only the processor)")
     c = project_command(
         "export-set", "write the project back into a Live set: a new file, a copy of the set it came from"
     )
@@ -282,6 +306,27 @@ def _set(args: argparse.Namespace) -> int:
     made = project.data.get("edits", [])
     print(f"{project.data['name']}: {len(made)} edit(s)" + "".join(f"\n  {line}" for line in made))
     return 0
+
+
+def _say(args: argparse.Namespace) -> int:
+    """An edit in plain words: understood by a small model, printed as edit lines, and rendered as a variant."""
+    from zpkt.daw import say
+
+    rig, project, began = config.rig(), _current(args.project), time.perf_counter()
+    model = say.the_rigs(rig, args.model or "", args.device)
+    made = say.understood(project, " ".join(args.words), model, rig.edit_model_prompt)
+    print(f"understood in {time.perf_counter() - began:.2f} s:" + "".join(f"\n  {line}" for line in made), flush=True)
+    code = 0
+    if not args.lines:
+        argv = ["render", args.project, "--variant", "; ".join(made)]
+        argv += [word for name in args.track or [] for word in ("--track", name)]
+        argv += ["--hear", f"{args.hear:g}"] if args.hear is not None else []
+        argv += ["--play"] if args.play else []
+        code = _rendered(parse_args(argv), argv)
+    if not code:
+        asked = ["--prompt", " ".join(args.words)] if shadow.on() else []
+        print(f"not kept. To keep it: {shlex.join(['zpkt', 'daw', 'set', args.project, *made, *asked])}")
+    return code
 
 
 def _list() -> int:
@@ -771,20 +816,27 @@ def main(
 ) -> None:
     """`listening_round` runs `zpkt daw round`. The app keeps the rounds and sits above this package, so the `zpkt`
     command hands it in (zpkt.cli)."""
-    args = parse_args(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    args = parse_args(argv)
     if works_in_live(args) and not args.ableton_live:
         sys.exit(f"`zpkt daw {args.command}` works in Ableton Live, so it runs only with --ableton-live on the line.")
+    with shadow.beside(args, argv):
+        _run(args, argv, listening_round)
+
+
+def _run(args: argparse.Namespace, argv: Sequence[str], listening_round: Callable[[argparse.Namespace], int]) -> None:
     try:
         commands: dict[str, Callable[[], int]] = {
             "import": lambda: _import(args),
             "list": _list,
             "plan": lambda: _plan(args),
-            "render": lambda: _rendered(args, sys.argv[1:] if argv is None else argv),
+            "render": lambda: _rendered(args, argv),
             "export-set": lambda: _export_set(args),
             "check": lambda: _check(args),
             "trust": lambda: _trust(args),
             "status": lambda: _status(args),
             "set": lambda: _set(args),
+            "say": lambda: _say(args),
             "clean": lambda: _clean(args),
             "fast": lambda: _fast(args),
             "lab": lambda: _lab(args),
@@ -797,5 +849,6 @@ def main(
     except KeyError as exc:
         sys.exit(str(exc.args[0]))
     except RuntimeError as exc:
-        sys.exit(str(exc) if hasattr(exc, "missing") else f"{type(exc).__name__}: {exc}")
+        plain = hasattr(exc, "missing") or (args.command == "say" and isinstance(exc, ProjectError))
+        sys.exit(str(exc) if plain else f"{type(exc).__name__}: {exc}")
     sys.exit(code)

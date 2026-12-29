@@ -27,6 +27,10 @@ Run every command from the repo root with `uv run`.
    `--vary "Kick.volume=-6dB,-3dB"` makes a version per value in one run.
 5. `zpkt daw export-set PROJECT FILE.als` writes the edited project as a new Live set.
 
+On a rig in shadow mode, steps 3 and 4 also need the edit in plain words: `--prompt "lower the kick by 3 dB"`, one for
+each thing. Use the person's own words where you have them. A small model reads each prompt, and its own edit is shown
+under yours as an option. It is not applied. Where it differs from yours, tell the person, so that they can choose.
+
 A device that only Live has, with no stand-in, stops the render. The answer names the track and the device. Tell the
 person, or add a stand-in to the project's `substitutes.json`. The answer also says when it used sound that Live made
 earlier (`made_by_live_earlier`). `src/zpkt/daw/README.md` has the rest.
