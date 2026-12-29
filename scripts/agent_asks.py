@@ -1,0 +1,260 @@
+"""Which answers to a message are right, and messages of any size that come with their right answer (scripts/time_agents.py).
+
+Two edits are the same when they sound the same. "-2 dB in the second drop" and "-2 dB in the whole song" are one thing for a
+track that only plays in the second drop. So an edit counts in the bars where its track plays.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Sequence
+from typing import Any
+
+Row = dict[str, Any]
+Edit = dict[str, Any]
+Heard = dict[tuple[Any, ...], frozenset[int]]
+EVERYWHERE = frozenset[int]()  # of an edit whose bars are part of what it is
+
+
+def played(track: Row, bars: Sequence[int] | None) -> frozenset[int]:
+    first, last = bars or (1, 9999)
+    return frozenset(n for a, b in track["plays"] for n in range(max(a, first), min(b, last) + 1))
+
+
+def heard(edits: Sequence[Edit], mix: Row) -> Heard:
+    """What these edits do, and in which bars it is heard. Two that do the same in different bars are one here."""
+    tracks, out = {t["name"]: t for t in mix["tracks"]}, Heard()
+    returns = [t["name"] for t in mix["tracks"] if t["kind"] == "return"]
+    for edit in edits:
+        track, do, where = tracks[edit["track"]], edit["do"], EVERYWHERE
+        what: tuple[Any, ...]
+        if do == "level":
+            what = ("level", round(edit["to"] - track["db"] if "to" in edit else edit["by"], 2))
+        elif do == "send":
+            was = track["sends"][returns.index(edit["return"])]
+            what = ("send", edit["return"], round(edit["to"] - was if "to" in edit else edit["by"], 2))
+        elif do == "pan":
+            side = {"left": -1, "right": 1, "center": 0}[edit["side"]]
+            what = ("pan", round(side * edit.get("far", 0), 1))
+        elif do in ("mute", "cut"):
+            what = ("silent",)
+        elif do == "eq":
+            what = ("eq", edit["band"], round(edit["hz"]), edit.get("db", 0))
+        else:
+            what = (do, *(str(edit.get(k)) for k in ("return", "from", "to", "goal", "bars")))
+        if do in ("level", "send", "pan", "mute", "cut"):
+            where = played(track, edit.get("bars")) if track["kind"] == "audio" else EVERYWHERE
+            if track["kind"] == "audio" and not where:
+                continue  # nobody hears it
+        out[(track["name"], *what)] = out.get((track["name"], *what), EVERYWHERE) | where
+    return out
+
+
+def each_way(entry: Edit | list[Edit]) -> list[Edit]:
+    """An entry of `want` is one edit, or a list of edits that are all right."""
+    return entry if isinstance(entry, list) else [entry]
+
+
+def after_copies(mix: Row, ask: Row) -> Row:
+    """The song as it is once the parts are copied that the message wants copied: they play there too."""
+    copies = [edit for entry in ask["want"] for edit in each_way(entry) if edit["do"] in ("copy", "move")]
+    if not copies:
+        return mix
+    tracks = list[Row]()
+    for track in mix["tracks"]:
+        new = [[c["goal"], c["goal"] + c["bars"][1] - c["bars"][0]] for c in copies if c["track"] == track["name"]]
+        tracks.append({**track, "plays": [*track.get("plays", []), *new]})
+    return {**mix, "tracks": tracks}
+
+
+def fits(made: Sequence[Edit], ask: Row, mix: Row) -> bool:
+    """Do these edits sound like what was asked for, nothing less and nothing more?"""
+    mix = after_copies(mix, ask)
+    left = heard(made, mix)
+    for entry in ask["want"]:
+        for right in each_way(entry):
+            ((what, where),) = heard([right], mix).items()
+            if what in left and where <= left[what]:
+                rest = left.pop(what) - where
+                if rest:
+                    left[what] = rest
+                break
+        else:
+            return False
+    return not left
+
+
+def is_part(made: Edit, ask: Row, mix: Row) -> bool:
+    """Is this edit by itself one of those that were asked for?"""
+    mix = after_copies(mix, ask)
+    mine = heard([made], mix)
+    for entry in (entry for answer in (ask["want"], *ask.get("also", [])) for entry in answer):
+        for right in each_way(entry):
+            theirs = heard([right], mix)
+            if mine and all(what in theirs and where <= theirs[what] for what, where in mine.items()):
+                return True
+    return False
+
+
+# ---- songs and messages of any size --------------------------------------------------------------------------------------------
+
+SECTIONS = ("Intro", "Verse 1", "Build 1", "Drop 1", "Break 1", "Verse 2", "Build 2", "Drop 2", "Break 2", "Build 3", "Drop 3", "Outro")  # fmt: skip
+GROUPS = {
+    "kick": ("Kick", "Kick Top", "Kick Sub"),
+    "bass": ("Bass", "Bass Mid", "Bass Growl", "Acid"),
+    "clap": ("Clap", "Snare", "Rim"),
+    "hats": ("Hat Closed", "Hat Open", "Ride", "Shaker"),
+    "percussion": ("Conga", "Tom", "Woodblock", "Tambourine"),
+    "lead": ("Lead", "Pluck", "Arp", "Stab", "Bell"),
+    "pad": ("Pad", "Strings", "Choir", "Drone"),
+    "vocal": ("Vox", "Vox Double", "Adlib"),
+    "effect": ("Riser", "Impact", "Noise", "Vinyl"),
+}
+
+
+def song_of_size(tracks: int) -> Row:
+    """An invented song with so many tracks. Always the same one for a number."""
+    dice, rows = random.Random(tracks), list[Row]()
+    names = [(role, name) for role, group in GROUPS.items() for name in group]
+    names = dice.sample(names, len(names)) if tracks <= len(names) else names  # a small song has some of each
+    sections = {name: [1 + 16 * n, 16 + 16 * n] for n, name in enumerate(SECTIONS)}
+    for n in range(tracks):
+        role, name = names[n % len(names)]
+        more = n // len(names)
+        plays = [part for part in sections.values() if dice.random() < 0.6] or [sections["Drop 1"]]
+        joined = [list(plays[0])]
+        for a, b in plays[1:]:
+            if a == joined[-1][1] + 1:
+                joined[-1][1] = b
+            else:
+                joined.append([a, b])
+        rows.append({"name": f"{name} {more + 1}" if tracks > len(names) else name, "kind": "audio", "role": role,
+                     "db": -dice.randrange(10, 44) / 2, "pan": dice.choice([0.0, 0.0, 0.0, 0.2, -0.2, 0.4, -0.4]),
+                     "sends": [dice.choice([-60.0, -60.0, -24.0, -18.0, -12.0]) for _ in range(2)], "plays": joined})  # fmt: skip
+    for name in ("Reverb", "Delay"):
+        rows.append({"name": name, "kind": "return", "role": "effect", "db": 0.0, "pan": 0.0, "sends": [], "plays": []})
+    rows.append({"name": "Main", "kind": "main", "role": "main", "db": 0.0, "pan": 0.0, "sends": [], "plays": []})
+    return {"tempo": 128.0, "bars": 16 * len(SECTIONS), "sections": sections, "tracks": rows}
+
+
+def message(mix: Row, edits: int, seed: int) -> tuple[str, list[Edit]]:
+    """A message that asks for so many edits, one for a track, and what is right."""
+    dice, said, want = random.Random(f"{len(mix['tracks'])} {edits} {seed}"), list[str](), list[Edit]()
+    sections = mix["sections"]
+    for track in dice.sample([t for t in mix["tracks"] if t["kind"] == "audio"], edits):
+        name, much = track["name"], dice.choice([1, 1.5, 2, 2.5, 3])
+        where = dice.choice([s for s, (a, b) in sections.items() if any(x <= a and b <= y for x, y in track["plays"])])
+        here, kind = {"bars": list(sections[where])}, dice.randrange(8)
+        low = name.lower()
+        if kind == 0:
+            said.append(f"{low} down {much:g} dB")
+            want.append({"do": "level", "track": name, "by": -much})
+        elif kind == 1:
+            said.append(f"bring {low} up {much:g} dB in {where.lower()}")
+            want.append({"do": "level", "track": name, "by": much, **here})
+        elif kind == 2:
+            said.append(f"mute {low} in {where.lower()}")
+            want.append({"do": "mute", "track": name, **here})
+        elif kind == 3:
+            side, far = dice.choice(["left", "right"]), dice.choice([15, 25, 35])
+            said.append(f"{low} {far}% {side}")
+            want.append({"do": "pan", "track": name, "side": side, "far": far})
+        elif kind == 4:
+            hz = dice.choice([80, 120, 200, 300])
+            said.append(f"high-pass {low} at {hz} Hz")
+            want.append({"do": "eq", "track": name, "band": "hp", "hz": hz})
+        elif kind == 5:
+            said.append(f"set {low} to {-2 * much - 8:g} dB")
+            want.append({"do": "level", "track": name, "to": -2 * much - 8})
+        elif kind == 6 and max(track["sends"]) > -60:
+            n = track["sends"].index(max(track["sends"]))
+            back = [t["name"] for t in mix["tracks"] if t["kind"] == "return"][n]
+            said.append(f"{much:g} dB more {back.lower()} on {low}")
+            want.append({"do": "send", "track": name, "return": back, "by": much})
+        else:
+            said.append(f"fade {low} out over {where.lower()}")
+            want.append({"do": "fade_out", "track": name, **here})
+    whole = "; ".join(said)
+    return whole[0].upper() + whole[1:], want
+
+
+def ladder(steps: Sequence[tuple[int, int]], each: int) -> tuple[dict[str, Row], list[Row]]:
+    """Songs and messages for each step (edits in a message, tracks in the song), so many messages each."""
+    songs = {f"of {tracks} tracks": song_of_size(tracks) for tracks in dict.fromkeys(t for _e, t in steps)}
+    asks = list[Row]()
+    for edits, tracks in steps:
+        for seed in range(each):
+            ask, want = message(songs[f"of {tracks} tracks"], edits, seed)
+            asks.append({"id": f"L{edits}e{tracks}t-{seed + 1}", "kind": f"{edits} edits, {tracks} tracks",
+                         "song": f"of {tracks} tracks", "ask": ask, "want": want})  # fmt: skip
+    return songs, asks
+
+
+def riddle(mix: Row, rules: int, seed: int) -> tuple[str, list[Edit]]:
+    """A message of rules, each about all tracks that something is true of. Who that is stands in the song, not in the message."""
+    dice = random.Random(f"{len(mix['tracks'])} {rules} {seed} rules")
+    tracks = [t for t in mix["tracks"] if t["kind"] == "audio"]
+    names, here = [t["name"] for t in mix["tracks"] if t["kind"] == "return"], dict[str, list[int]](mix["sections"])
+    one, two, three = dice.sample(list(GROUPS), 3)
+    where, other = dice.sample(list(here), 2)
+    of = {role: [t for t in tracks if t["role"] == role] for role in GROUPS}
+
+    def level() -> tuple[str, list[Edit]]:
+        by = dice.choice([1, 1.5, 2])
+        who = [t for t in of[one] if played(t, here[where])]
+        return (f"Every {one} track that plays in {where} goes {by:g} dB down there",
+                [{"do": "level", "track": t["name"], "by": -by, "bars": here[where]} for t in who])  # fmt: skip
+
+    def pan() -> tuple[str, list[Edit]]:
+        side = dice.choice(["left", "right"])
+        who = [t for t in tracks if (t["pan"] < 0) == (side == "left") and abs(t["pan"]) > 0.3]
+        return (f"Whatever is more than 30% {side} comes in to 25% {side}",
+                [{"do": "pan", "track": t["name"], "side": side, "far": 25} for t in who])  # fmt: skip
+
+    def thin() -> tuple[str, list[Edit]]:
+        hz, low = dice.choice([100, 150, 250]), min((t["db"] for t in of[two]), default=0)
+        if sum(t["db"] == low for t in of[two]) != 1:
+            return "", []
+        return (f"High-pass all {two} tracks at {hz} Hz, but not the quietest of them",
+                [{"do": "eq", "track": t["name"], "band": "hp", "hz": hz} for t in of[two] if t["db"] > low])  # fmt: skip
+
+    def wetter() -> tuple[str, list[Edit]]:
+        by, n = dice.choice([2, 3]), dice.randrange(len(names))
+        dry, wet = names[n], names[1 - n]
+        who = [t for t in of[three] if t["sends"][n] > -60 and t["sends"][1 - n] <= -60]
+        return (f"{by} dB more {dry.lower()} on the {three} tracks that have {dry.lower()} but no {wet.lower()}",
+                [{"do": "send", "track": t["name"], "return": dry, "by": by} for t in who])  # fmt: skip
+
+    def silent() -> tuple[str, list[Edit]]:
+        rest = [t for t in tracks if t["role"] != one and played(t, here[other]) and not played(t, here[where])]
+        limit = sorted(t["db"] for t in tracks)[len(tracks) // 5]
+        return (f"Mute in {other} what is quieter than {limit:g} dB and doesn't play in {where}, {one} tracks aside",
+                [{"do": "mute", "track": t["name"], "bars": here[other]} for t in rest if t["db"] < limit])  # fmt: skip
+
+    def between() -> tuple[str, list[Edit]]:
+        mine = [t for t in of[one] if not played(t, here[where])]  # no other rule here goes by how loud this one is
+        if not mine:
+            return "", []
+        a, (b, c) = dice.choice(mine), dice.sample([t for t in tracks if t["role"] != one], 2)
+        return (f"Set {a['name']} exactly halfway between {b['name']} and {c['name']}",
+                [{"do": "level", "track": a["name"], "to": (b["db"] + c["db"]) / 2}])  # fmt: skip
+
+    said, want = list[str](), list[Edit]()
+    for rule in dice.sample([level, pan, thin, wetter, silent, between], 6):
+        text, edits = rule()
+        if edits and len(said) < rules:
+            said.append(text)
+            want += edits
+    return ". ".join(said), want
+
+
+def riddles(steps: Sequence[tuple[int, int]], each: int) -> tuple[dict[str, Row], list[Row]]:
+    """Songs and messages for each step (rules in a message, tracks in the song), so many messages each."""
+    songs = {f"of {tracks} tracks": song_of_size(tracks) for tracks in dict.fromkeys(t for _r, t in steps)}
+    asks = list[Row]()
+    for rules, tracks in steps:
+        for seed in range(each):
+            ask, want = riddle(songs[f"of {tracks} tracks"], rules, seed)
+            asks.append({"id": f"R{rules}r{tracks}t-{seed + 1}", "kind": f"{rules} rules, {tracks} tracks",
+                         "song": f"of {tracks} tracks", "ask": ask, "want": want})  # fmt: skip
+    return songs, asks
