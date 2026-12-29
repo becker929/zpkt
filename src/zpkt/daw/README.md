@@ -403,6 +403,33 @@ model reads the `--prompt`, and its edit is shown under the answer as an option.
 
 A script that times the daw alone sets `ZPKT_EDIT_MODEL_SHADOW=false`.
 
+### Examples you approve (`examples.py`)
+
+A model learns from pairs: an order in plain words, and the edit that it means. Shadow mode's log has real orders in it.
+So do your old transcripts, once `scripts/compile_transcripts.py` has compiled them. But an agent's edit can be wrong, and
+so can the model's. **Nothing goes into the data until you approve it**, on the page `/daw/examples` of the app.
+
+The page shows one order at a time, with the likeliest edit in plain words.
+
+- **Approve** puts the words and the edit into the data. **Fix** lets you pick another edit, or correct the words.
+- **Reject** leaves it out. **Undo** takes your last answer back. **Later** shows it again another time.
+
+**What comes first.** The one whose answer teaches the most: the model and the agent did different things, then the
+model gave no edit, then an edit that was taken back. Those that agree come last. In each group, wording unlike what
+you approved comes first. The page says why it shows each one.
+
+**What is held out.** One session in five is only for testing. Its examples come up at random, one in five, because the
+hardest ones would make an unfair test. What is worded like one of them is not trained on either.
+
+**Where it is.** `<data_dir>/daw/examples`, on this machine only. `decisions.jsonl` has every answer. `train.jsonl`,
+`test_yours.jsonl` and `test_agents.jsonl` are made from it, in the form of `say_daw.py`. Nothing here starts a training.
+
+**Who can approve.** Only a tap on the page itself. No token will do, so an agent can't. It cannot stop a program that
+runs as you and writes the files itself.
+
+The choices are at the top of `examples.py`: how much is held out, how many come up at random, when there is enough to
+train on, whose words count, and how many right edits in a row a kind of edit needs before it could do without an agent.
+
 ### Back into a Live set (`liveset.py`)
 
 `zpkt daw export-set PROJECT OUT.als` writes the project back into a Live set, so that what was built here can be
@@ -1187,6 +1214,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `edits` | edits to a project and the variants of a render |
 | `say`, `say_daw`, `words` | an edit in plain words, read by a small model and by plain code |
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
+| `examples` | orders from the logs that a person approves as training data, the most useful first |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |

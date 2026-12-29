@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Examples for the edit model</title>
+<style>
+  :root { color-scheme: dark; --bg:#101214; --card:#191c20; --line:#2a2f36; --ink:#e6e8eb; --dim:#98a0ab;
+          --ok:#58c08a; --bad:#e2675e; --live:#6ea8e8; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 -apple-system, system-ui, sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:12px 14px 150px; }
+  header { display:flex; align-items:center; gap:10px; min-height:44px; }
+  h1 { font-size:18px; margin:0; } #left { color:var(--dim); font-size:13px; flex:1; text-align:right; }
+  button, textarea { font:inherit; color:var(--ink); }
+  button { min-height:48px; border-radius:12px; border:1px solid var(--line); background:var(--card); padding:8px 14px; }
+  button:disabled { opacity:.4; } button:focus-visible, textarea:focus-visible, summary:focus-visible { outline:2px solid var(--live); outline-offset:2px; }
+  .why { color:var(--dim); font-size:14px; margin:14px 0 6px; }
+  #words { font-size:24px; line-height:1.25; font-weight:600; overflow-wrap:anywhere; }
+  .meta { color:var(--dim); font-size:13px; margin:6px 0 14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+  .card small, label { color:var(--dim); font-size:13px; } #edit { font-size:19px; font-weight:600; margin:2px 0; overflow-wrap:anywhere; }
+  .rows { margin:12px 2px; font-size:14px; } .rows div { padding:6px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+  .rows b { display:inline-block; min-width:62px; color:var(--dim); font-weight:500; }
+  details { margin:10px 2px; font-size:14px; } summary { cursor:pointer; color:var(--dim); padding:10px 0; }
+  pre { margin:0; padding:10px; background:#0b0d0f; border-radius:8px; font:12px/1.45 ui-monospace, Menlo, monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:200px; overflow:auto; }
+  #do { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border-top:1px solid var(--line); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  #do > div { max-width:560px; margin:0 auto; display:flex; gap:10px; } #do button { flex:1; font-weight:600; }
+  #approve { background:var(--ok); border-color:var(--ok); color:#08130d; flex:1.6 !important; } #reject { color:var(--bad); }
+  textarea { width:100%; min-height:72px; background:#0b0d0f; border:1px solid var(--line); border-radius:12px; padding:10px; margin:4px 0 8px; }
+  #choices { display:grid; gap:8px; margin-top:12px; } #choices button { text-align:left; overflow-wrap:anywhere; }
+  #said { color:var(--bad); min-height:22px; font-size:14px; margin:8px 2px; } #none { padding:60px 10px; text-align:center; color:var(--dim); }
+  #none b { display:block; color:var(--ink); font-size:18px; margin-bottom:6px; }
+  .bar { height:8px; border-radius:4px; background:var(--line); overflow:hidden; margin:6px 0; } .bar i { display:block; height:100%; background:var(--ok); }
+  [hidden] { display:none !important; }
+</style>
+<main>
+  <header><h1>Examples</h1><span id="left" aria-live="polite"></span><button type="button" id="undo" disabled>Undo</button></header>
+  <section id="none" hidden></section>
+  <section id="one" hidden>
+    <div class="why" id="why"></div>
+    <div id="words"></div>
+    <div class="meta" id="meta"></div>
+    <div id="look">
+      <div class="card"><small id="by"></small><div id="edit"></div></div>
+      <div class="rows" id="rows"></div>
+      <details id="all"><summary>The whole message</summary><pre></pre></details>
+      <details id="live"><summary>What the agent did in Live</summary><pre></pre></details>
+    </div>
+    <div id="fix" hidden>
+      <label for="text">The words</label>
+      <textarea id="text" autocomplete="off" spellcheck="false" maxlength="500"></textarea>
+      <button type="button" id="again" disabled>Read the new words</button>
+      <div id="choices"></div>
+    </div>
+  </section>
+  <div id="said" role="status"></div>
+  <details id="far" hidden><summary>How far this is</summary><div id="counts"></div></details>
+</main>
+<div id="do" hidden><div id="tap">
+  <button type="button" id="reject">Reject</button><button type="button" id="open">Fix</button><button type="button" id="later">Later</button><button type="button" id="approve">Approve</button>
+</div><div id="fixing" hidden><button type="button" id="close">Back</button></div></div>
+<script>
+const $ = id => document.getElementById(id);
+const S = { ex: null, own: null, skip: [], busy: false, any: false };
+const BY = { agent: "What the agent did", model: "What the model said", words: "What the words say, as zpkt reads them" };
+
+async function ask(path, body) {
+  const r = await fetch("/daw/examples" + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok || b.error) throw new Error(b.error || "The app gave no answer. Try again.");
+  return b;
+}
+async function run(work) {
+  if (S.busy) return;
+  S.busy = true; $("said").textContent = "";
+  document.querySelectorAll("button").forEach(b => { b.dataset.was = b.disabled ? "1" : ""; b.disabled = true; });
+  let shown = false;
+  try { shown = await work(); }
+  catch (e) { $("said").textContent = e.message === "Failed to fetch" || e.message === "Load failed" ? "The app can't be reached." : e.message; }
+  if (!shown) document.querySelectorAll("button").forEach(b => { b.disabled = b.dataset.was === "1"; });
+  S.busy = false;
+}
+const line = (name, text) => { const d = document.createElement("div"), b = document.createElement("b"); b.textContent = name; if (name) d.append(b, " "); d.append(text); return d; };
+const open = on => { $("fix").hidden = !on; $("look").hidden = on; $("tap").hidden = on; $("fixing").hidden = !on; };
+
+function ready() {  // what can be pressed now
+  document.querySelectorAll("button").forEach(b => { b.disabled = false; });
+  $("undo").disabled = !S.any; $("again").disabled = true; $("approve").disabled = !S.ex || S.ex.first === null;
+}
+function example(ex) {
+  S.ex = ex;
+  $("words").textContent = "“" + ex.words + "”";
+  $("choices").replaceChildren(...ex.choices.map(c => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = c.plain;
+    b.onclick = () => answer("approved", c.edits); return b;
+  }));
+  const first = ex.first === null ? null : ex.choices[ex.first];
+  $("by").textContent = first ? BY[ex.from] : "zpkt can't read this yet";
+  $("edit").textContent = first ? first.plain : ex.problem;
+}
+function show(got) {
+  const ex = got.example, far = got.far;
+  $("left").textContent = got.waiting ? got.waiting + " to go" : "";
+  $("one").hidden = $("do").hidden = !ex; $("none").hidden = !!ex;
+  S.any = !!(far.approved + far.rejected);
+  const n = far.train, tests = far.test_yours + far.test_agents;
+  $("far").hidden = !(ex || far.approved + far.rejected);
+  $("counts").replaceChildren(
+    line("", `${n} of ${far.enough} examples to train on. Nothing trains until you say so.`),
+    Object.assign(document.createElement("div"), { className: "bar", innerHTML: `<i style="width:${Math.min(100, 100 * n / far.enough)}%"></i>` }),
+    line("", `${tests} kept for the test: ${far.test_yours} in your words, ${far.test_agents} in an agent's.`),
+    line("", `${far.rejected} rejected.`),
+    ...(far.trouble ? [line("", "The model wasn't asked: " + far.trouble + ".")] : []),
+    ...(far.left_out ? [line("", `${far.left_out} left out: they name no track, so the model never reads them.`)] : []),
+    ...Object.entries(far.in_a_row).map(([kind, k]) => line("", `The model's ${kind} edits: ${k} right in a row, of ${far.bar}.`)));
+  if (!ex) {
+    S.ex = null; ready();
+    const some = far.approved + far.rejected, b = document.createElement("b");
+    b.textContent = some ? "All done for now" : "No examples yet";
+    $("none").replaceChildren(b, some ? "New ones come when agents edit in shadow mode." : "They come from shadow mode, and from scripts/compile_transcripts.py.");
+    return true;
+  }
+  S.own = ex.words; example(ex); open(false);
+  $("why").textContent = ex.why;
+  const day = ex.t ? new Date(ex.t).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+  $("meta").textContent = [ex.whose === "yours" ? "Your words" : "An agent's words", ex.song, day, ex.test ? "for the test only" : ""].filter(Boolean).join(" · ");
+  const rows = [];
+  if (ex.agent.length) rows.push(line("Agent", ex.agent.join(", and ")));
+  if (ex.model.length) rows.push(line("Model", ex.model.join(", and ")));
+  else if (ex.model_said) rows.push(line("Model", "No edit: " + ex.model_said));
+  $("rows").replaceChildren(...rows);
+  $("all").hidden = !ex.all; $("all").open = false; $("all").querySelector("pre").textContent = ex.all;
+  $("live").hidden = !ex.live.length; $("live").open = false; $("live").querySelector("pre").textContent = ex.live.join("\n\n");
+  ready(); scrollTo(0, 0);
+  return true;
+}
+const answer = (what, edits) => run(async () => show(await ask("/answer", { id: S.ex.id, answer: what, edits, words: S.ex.words, skip: S.skip })));
+
+$("approve").onclick = () => answer("approved", S.ex.choices[S.ex.first].edits);
+$("reject").onclick = () => answer("rejected");
+$("later").onclick = () => { S.skip.push(S.ex.id); run(async () => show(await ask("/next.json?skip=" + S.skip.join(",")))); };
+$("undo").onclick = () => run(async () => { S.skip = []; return show(await ask("/undo", {})); });
+$("open").onclick = () => { $("text").value = S.ex.words; $("again").disabled = true; open(true); scrollTo(0, 0); };
+$("close").onclick = () => run(async () => { if (S.ex.words !== S.own) example((await ask("/read", { id: S.ex.id })).example); open(false); ready(); return true; });
+$("text").oninput = () => { $("again").disabled = $("text").value.trim() === S.ex.words || !$("text").value.trim(); $("choices").hidden = !$("again").disabled; };
+$("again").onclick = () => run(async () => {
+  example((await ask("/read", { id: S.ex.id, words: $("text").value })).example);
+  $("choices").hidden = false;
+  if (S.ex.problem) $("said").textContent = S.ex.problem;
+  ready(); return true;
+});
+run(async () => show(await ask("/next.json")));
+</script>
+</html>

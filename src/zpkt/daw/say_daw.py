@@ -143,20 +143,9 @@ def _place(said: Said, many: bool) -> tuple[int, int] | None:
     return said.places[0] if said.places else None
 
 
-def steps(said: Said, answer: str, tempo: float) -> list[Step]:
-    """The model's answer, held against the sentence."""
-    try:
-        ops = json.loads(answer)["edits"]
-        kinds = [str(op["do"]) for op in ops]
-    except (ValueError, KeyError, TypeError):
-        raise Unclear("the model gave no edit for this. Say it in other words") from None
-    if "ask" in kinds:
-        amount = ops[kinds.index("ask")].get("for") == "amount"
-        raise Unclear("by how much? Say a number, as in: by 3 dB" if amount else "say one change and its amount")
-    if "cannot" in kinds:
-        raise CannotYet("zpkt daw has no edit for this yet")
-    if "tempo" in kinds:
-        raise CannotYet(f"zpkt daw cannot change a song's tempo yet{_tempo(said, tempo)}")
+def meant(said: Said, ops: list[dict[str, Any]]) -> tuple[list[Step], _Asked]:
+    """What these edits of the sentence are as steps, each held against its words, and the numbers that are left."""
+    kinds = [str(op["do"]) for op in ops]
     asked, place, out = _Asked(said), _place(said, len({*kinds}) > 1 or len(kinds) > 1), list[Step]()
     for op, do in zip(ops, kinds, strict=True):
         track = str(op["track"])
@@ -184,6 +173,24 @@ def steps(said: Said, answer: str, tempo: float) -> list[Step]:
                 raise Unclear("which bars, and where to? As in: copy the clap in bars 9 to 16 to bar 25")
             out.append(Step(do, track, bars=place, goal=said.goal if do != "cut" else None))
     out += [Step(**{**step.__dict__, "track": name}) for step in list(out) for name in said.alike.get(step.track, [])]
+    return out, asked
+
+
+def steps(said: Said, answer: str, tempo: float) -> list[Step]:
+    """The model's answer, held against the sentence."""
+    try:
+        ops = json.loads(answer)["edits"]
+        kinds = [str(op["do"]) for op in ops]
+    except (ValueError, KeyError, TypeError):
+        raise Unclear("the model gave no edit for this. Say it in other words") from None
+    if "ask" in kinds:
+        amount = ops[kinds.index("ask")].get("for") == "amount"
+        raise Unclear("by how much? Say a number, as in: by 3 dB" if amount else "say one change and its amount")
+    if "cannot" in kinds:
+        raise CannotYet("zpkt daw has no edit for this yet")
+    if "tempo" in kinds:
+        raise CannotYet(f"zpkt daw cannot change a song's tempo yet{_tempo(said, tempo)}")
+    out, asked = meant(said, ops)
     _whole(said, asked, out, negated=False)
     return out
 
