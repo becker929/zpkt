@@ -171,15 +171,13 @@ def test_a_midi_lane_draws_its_notes_drags_and_splits_them_with_no_gain_or_fades
 def test_a_lane_the_app_will_not_open_says_why_in_the_middle(page):
     page.route(
         "http://zpkt.test/api/command",
-        lambda r: (
-            r.fulfill(
-                status=400,
-                content_type="application/json",
-                body=json.dumps({"error": "Pad at beat 0 is trimmed in Live"}),
-            )
-            if "lane.read" in (r.request.post_data or "")
-            else r.fallback()
-        ),
+        lambda r: r.fulfill(
+            status=400,
+            content_type="application/json",
+            body=json.dumps({"error": "Pad at beat 0 is trimmed in Live"}),
+        )
+        if "lane.read" in (r.request.post_data or "")
+        else r.fallback(),
     )
     page.click('.ln[data-lane="5"]')
     page.wait_for_selector("#tllane .cerr")

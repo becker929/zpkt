@@ -545,10 +545,8 @@ def test_a_kit_of_sixteen_sounds_shows_a_part_at_a_time_and_every_sound_is_a_ste
     assert pg.locator("#st-ov .st-row.sel:visible .n").inner_text() == f"Sound {nth}"
     pg.locator("#steps .st-pad").nth(2).click()
     wait_for(
-        lambda: (
-            [(n.pitch, n.start_time) for c in rig.track("Big").arrangement_clips for n in c._notes]
-            == [(36 + nth - 1, 0.5)]
-        )
+        lambda: [(n.pitch, n.start_time) for c in rig.track("Big").arrangement_clips for n in c._notes]
+        == [(36 + nth - 1, 0.5)]
     )
     for _ in range(16 - nth):
         after.click()
