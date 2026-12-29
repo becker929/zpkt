@@ -30,6 +30,7 @@ import argparse
 import contextlib
 import functools
 import json
+import math
 import os
 import re
 import shutil
@@ -361,7 +362,7 @@ def alone(song: Any) -> set[str]:
     return {t["name"] for t in song.tracks if t["kind"] in ("audio", "midi") and str(t["id"]) not in keys}
 
 
-def walk(folder: Path, steps: int, here: np.random.Generator, keep: Path, own: bool, may: Callable[[], object]) -> tuple[int, Counter[str]]:  # fmt: skip
+def walk(folder: Path, steps: int, here: np.random.Generator, keep: Path, own: bool, may: Callable[[], object], end: float = math.inf) -> tuple[int, Counter[str]]:  # fmt: skip
     """How many steps went wrong, and what was done. `own`: a project of this rig, whose plug-ins may not play twice the same."""
     from scripts import session_judge as judge
     from scripts import sessions
@@ -399,6 +400,9 @@ def walk(folder: Path, steps: int, here: np.random.Generator, keep: Path, own: b
     heard()
     for n in range(1, steps + 1):
         may()
+        if time.time() > end:
+            print(f"The time is up after {n - 1} steps.")
+            break
         before, song = state(), chat_words.state(one.song())
         last = next((row for row in reversed(talk.book.turns()) if row["lines"] and row["id"] in was), None)
         what, found = str(here.choice(["edit", "undo", "keep", "save", "open"], p=[0.55, 0.2, 0.15, 0.05, 0.05])), ""
@@ -470,7 +474,8 @@ def walks(args: argparse.Namespace) -> int:
                 sessions.settings(folder, 0.01)
                 song = songs.song(folder / "made up", args.seed).dir
             (folder / "sounds").mkdir()
-            failed, did = walk(song, args.walk, here, folder / "sounds", bool(args.project), may)
+            end = time.time() + args.minutes * 60
+            failed, did = walk(song, args.walk, here, folder / "sounds", bool(args.project), may, end)
         except sessions.Stopped as why:
             print(f"Stopped: {why}")
             return 2
@@ -510,6 +515,7 @@ def main() -> int:
     p.add_argument(
         "--walk", type=int, default=0, metavar="STEPS", help="a long row of steps by the chat, undo among them"
     )
+    p.add_argument("--minutes", type=float, default=15.0, help="with --walk: when it takes no further step")
     p.add_argument("--names", action="store_true", help="print the edits too: they have a song's names in them")
     args = p.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: signal.raise_signal(signal.SIGINT))  # the plug-ins are closed all the same

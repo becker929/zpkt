@@ -443,12 +443,16 @@ def settings(folder: Path, most: float) -> None:
 # ---- the command -------------------------------------------------------------------------------------------------------
 
 
-def report(rows: Sequence[tuple[str, list[Told]]]) -> str:
+def report(rows: Sequence[tuple[str, list[Told]]], cut: int = 0) -> str:
+    """`cut`: sessions that a limit ended before their last message, which are not counted as whole."""
     every = [row for _name, some in rows for row in some if row.verdict != "skipped"]
     right = sum(row.verdict == "right" for row in every)
     whole = sum(all(row.verdict != "wrong" for row in some) for _name, some in rows)
     first = sorted(row.seconds["playing"] for row in every if row.seconds.get("playing"))
-    out = f"{right} of {len(every)} messages right, {whole} of {len(rows)} sessions right from the first message to the last"
+    if cut and all(row.verdict != "wrong" for row in rows[-1][1]):
+        whole -= 1
+    out = f"{right} of {len(every)} messages right, {whole} of {len(rows) - cut} sessions right from the first message to the last"
+    out += ". 1 was cut short" if cut else ""
     left = sum(len(some) for _name, some in rows) - len(every)
     out += f". {left} left out: they were typed only because of a wrong answer" if left else ""
     out += f"\n${sum(row.dollars for row in every):.4f}"
@@ -501,7 +505,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if time.time() - began > args.minutes * 60:
                 raise Stopped(f"{args.minutes:g} minutes are up")
 
-        first = (song / PROJECT).read_bytes()
+        first, cut = (song / PROJECT).read_bytes(), 0
         try:
             for row in some * args.times:
                 session = Session(lambda: Project.load(song), None if args.ask else Recorded(), may)
@@ -524,11 +528,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"  {'THERE' if there else 'NOT THERE'} after {len(talked)} messages", flush=True)
         except Stopped as why:
             print(f"\nStopped: {why}")
+            cut = int(bool(rows))
         finally:
             spent = chat.Spent().today()
             session.end()
         if args.what == "replay":
-            print(f"\n{report(rows)}, {time.time() - began:.0f} s in all")
+            print(f"\n{report(rows, cut)}, {time.time() - began:.0f} s in all")
         else:
             there = [row for row in goals if row["there"]]
             many = sorted(len(row["talked"]) for row in there)
