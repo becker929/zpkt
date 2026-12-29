@@ -20,6 +20,7 @@ import os
 import struct
 import sys
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
@@ -29,6 +30,7 @@ import numpy as np
 FILES = 2  # so many are remembered, with their sound
 MOST = 0.5  # a change that is longer than this share of the file is written with the rest
 
+LEFT_S = 10.0  # so long after the link has gone its file stays: somebody may have looked up where it led, to open that
 PIECE_B = 4 << 20  # so much is copied before it looks whether a render has begun
 
 later: Callable[[Callable[[], object]], None] | None = None  # in a process that stays: do this when nobody waits
@@ -97,8 +99,8 @@ def _link(link: Path, file: Path) -> None:
 
 
 def follow(near: Path, folder: Path) -> None:
-    """Put the files that are still links in `folder` there themselves. Those that have been are deleted from `near`,
-    but for the one that the next is cloned from. It waits while somebody else does."""
+    """Put the files that are still links in `folder` there themselves. Those that have been there for `LEFT_S` are
+    deleted from `near`, but for the one that the next is cloned from. It waits while somebody else does."""
     for made in near.glob("*.wav"):
         if ".tmp" in made.suffixes:
             continue
@@ -115,17 +117,24 @@ def follow(near: Path, folder: Path) -> None:
                 finally:
                     tmp.unlink(missing_ok=True)
             with _lock:
-                if not _linked(file, made) and made not in [held[0] for held in _last.values()]:
+                if _left(file, made) and made not in [held[0] for held in _last.values()]:
                     made.unlink(missing_ok=True)
 
 
 def finish() -> None:
-    """The process ends: leave every file in its project's folder, and nothing beside it."""
+    """The process ends: leave every file in its project's folder. What is still in the fast one goes next time."""
     _last.clear()
     quiet.set()
     for near, folder in _near:
         follow(near, folder)
     _near.clear()
+
+
+def _left(file: Path, made: Path) -> bool:
+    """Has the link been gone for a while?"""
+    if not file.exists(follow_symlinks=False):
+        return True
+    return not _linked(file, made) and time.time() - file.lstat().st_mtime >= LEFT_S
 
 
 def _linked(file: Path, made: Path) -> bool:

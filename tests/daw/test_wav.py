@@ -88,7 +88,9 @@ def slow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, l
     return folder, near, left
 
 
-def test_the_slow_disk_gets_the_file_when_nobody_waits(slow: tuple[Path, Path, list[Callable[[], object]]]) -> None:
+def test_the_slow_disk_gets_the_file_when_nobody_waits(
+    slow: tuple[Path, Path, list[Callable[[], object]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
     folder, near, left = slow
     song = np.random.default_rng(1).uniform(-0.5, 0.5, (2, 4 * RATE)).astype(np.float32)
     first, second, place = folder / "a_0.5-1.wav", folder / "b.wav", folder / "first.wav"
@@ -100,6 +102,9 @@ def test_the_slow_disk_gets_the_file_when_nobody_waits(slow: tuple[Path, Path, l
         work()
     assert not first.is_symlink() and np.array_equal(heard(first), song)
     assert not place.is_symlink() and np.array_equal(heard(place), song[:, RATE : 2 * RATE])
+    assert {file.name for file in near.iterdir()} == {first.name, place.name}  # who followed the link finds it still
+    monkeypatch.setattr(wav, "LEFT_S", 0.0)
+    wav.follow(near, folder)
     assert [file.name for file in near.iterdir()] == [first.name]  # the next one is cloned from it
     wav.write(second, 0.5 * song, RATE, "Main", near)
     wav.finish()  # the process ends before its turn came
