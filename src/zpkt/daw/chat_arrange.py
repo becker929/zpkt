@@ -114,17 +114,18 @@ and gets longer when "into" goes on."""
         return f"{edit['track']}: {source} repeated over {goal}"
 
     def doubt(self, message: str, raw: Edit, edit: Edit, project: Project) -> str:
-        """The bars that it goes over, where the message has bars of its own."""
+        """The bars that it goes over, where the message has bars of its own. And what a copy leaves behind."""
         said = {int(n) for n in re.findall(r"\d+", message)}
+        stays = _stays(project, edit)
         if len(said) < 2:
-            return ""
+            return stays
         (first, last), (begin, end) = edit["bars"], edit["into"]
         song = -int(-project.end_beat() // BAR)
         ends = {song, last}
         if (begin in said or begin in (1, first, last + 1, song + 1)) and (
             end in said or end in ends or end + 1 in said
         ):
-            return ""
+            return stays
         return f"you didn't say {_said(edit['into'])}"
 
 
@@ -139,6 +140,20 @@ def _plays(project: Project, name: str, first: int, last: int) -> bool:
     track = next(t for t in project.tracks if t["name"] == name)
     begin, end = (first - 1) * BAR, last * BAR
     return any(c["start"] < end and c["end"] > begin and not c.get("off") for c in track["clips"])
+
+
+def _stays(project: Project, edit: Edit) -> str:
+    """A copy takes the clips. A mute or a level that is drawn over time stays where it is, and is told."""
+    name = edit.get("of", edit["track"])
+    track = next(t for t in project.tracks if t["name"] == name)
+    begin, end = (edit["bars"][0] - 1) * BAR, edit["bars"][1] * BAR
+    here = {"on": "mutes", "volume": "level moves", "pan": "pan moves"}
+    some = [
+        here[what]
+        for what, points in (track.get("moves") or {}).items()
+        if what in here and any(begin <= at < end for at, _value in points)
+    ]
+    return f"the {' and '.join(some)} of {name} in {_said(edit['bars'])} stay there, and aren't copied" if some else ""
 
 
 def _said(bars: Sequence[int]) -> str:

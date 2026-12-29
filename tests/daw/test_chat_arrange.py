@@ -108,6 +108,16 @@ def test_bars_that_nobody_said_are_doubted(ask: Ask) -> None:
     assert "you didn't say bars 5 to 12" in one.say("loop bars 1 to 4 of the kick until bar 20").doubts[0]["why"]
 
 
+def test_what_a_copy_leaves_behind_is_told(ask: Ask, song: Project) -> None:
+    one, _server = ask(lambda b: lines({"do": "repeat", "track": "Pad", "bars": [1, 4], "into": [5, 24]})
+                       if "loop" in b["messages"][-1]["content"] else lines({"do": "mute", "track": "Pad", "bars": [3, 4]}))  # fmt: skip
+    one.say("mute the pad in bars 3 to 4")
+    assert (
+        "the mutes of Pad in bars 1 to 4 stay there"
+        in one.say("loop bars 1 to 4 of the pad to the end").doubts[0]["why"]
+    )
+
+
 def test_it_adds_to_what_is_there(song: Project) -> None:
     """A copy is heard only in its bars."""
     before = [dict(c) for c in song.tracks[0]["clips"]]
