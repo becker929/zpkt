@@ -7,7 +7,7 @@ use crate::{Error, Result};
 
 const CONFIG_FILE: &str = "~/.config/zpkt/rig.toml";
 /// Every key that the file may hold, with its default. The ones that nothing here reads only say that they are known.
-const DEFAULTS: [(&str, &str); 26] = [
+const DEFAULTS: [(&str, &str); 27] = [
     ("live_app", "Ableton Live 12 Suite"),
     ("live_port", "16619"),
     ("sets_dir", "~/Music/zpkt/sets"),
@@ -34,6 +34,7 @@ const DEFAULTS: [(&str, &str); 26] = [
     ("daw_chat_dollars", "2.0"),
     ("daw_chat_program", ""),
     ("daw_chat_offline", ""),
+    ("daw_chat_tells", ""),
 ];
 const OLD_ASK_DIR: &str = "~/_agent_scratch/zpkt-app/ask";
 

@@ -18,7 +18,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from zpkt.daw import chat_ears, orders, planlog, say
+from zpkt.daw import chat_ears, chat_kinds, orders, planlog, say
 from zpkt.daw.model import Project, ProjectError
 
 Row = dict[str, Any]
@@ -144,7 +144,7 @@ def question(message: str, before: Sequence[Row], song: Row | None = None) -> li
 
 
 def _written(edits: Sequence[Edit]) -> str:
-    return "\n".join(json.dumps(plainly(edit), ensure_ascii=False) for edit in edits)
+    return "\n".join(json.dumps(plainly(chat_kinds.told(edit)), ensure_ascii=False) for edit in edits)
 
 
 def _came_of(row: Row) -> str:
@@ -377,13 +377,19 @@ def in_words(made: Sequence[Edit], before: Row, after: Row) -> list[str]:
 def _line(some: Sequence[Edit], before: Row, after: Row) -> str:
     names = list(dict.fromkeys(edit["track"] for edit in some))
     if len(names) > 1:
-        return orders.plain({**some[0], "track": f"{', '.join(names[:-1])} and {names[-1]}"})
+        return in_plain({**some[0], "track": f"{', '.join(names[:-1])} and {names[-1]}"})
     edit, then = some[0], ""
     if edit["do"] == "level" and "bars" not in edit and "by" in edit:
-        was, now = (next(t for t in song["tracks"] if t["name"] == names[0]) for song in (before, after))
+        was, now = (
+            next((t for t in song["tracks"] if t["name"] == names[0]), {"db": None}) for song in (before, after)
+        )
         if None not in (was["db"], now["db"]) and "volume" not in (now.get("moves") or []):
             then = f" ({was['db']:g} to {now['db']:g} dB)"
-    return orders.plain(edit) + then
+    return in_plain(edit) + then
+
+
+def in_plain(edit: Edit) -> str:
+    return chat_kinds.plain(edit) or orders.plain(edit)
 
 
 def whole(edit: Edit, project: Project) -> Edit:
@@ -431,7 +437,8 @@ def tried(project: Project, made: Sequence[Edit]) -> tuple[Project, list[str]]:
 
     lines = list[str]()
     for edit in made:
-        some = say.lines(project, [orders.step_of(edit)])
+        some = chat_kinds.lines(project, edit)
+        some = say.lines(project, [orders.step_of(edit)]) if some is None else some
         project = edits.apply(project, some)
         lines += some
     return project, lines
