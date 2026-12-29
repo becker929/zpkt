@@ -71,7 +71,14 @@ class Lines:
             one = d.choice(track["devices"])
             device = d.choice([str(one["index"]), one["name"], edits.SHOWN.get(one["tag"], one["name"])])
         b = self.beat
-        kind = d.randrange(16)
+        kind = d.randrange(18)
+        if kind >= 16:  # a plug-in's knob, by its number: only who can open the plug-in knows its name
+            at = d.choice(["0.4", "0.123456789", "1", "0", ".5", "1e-05", "saved", "saved (Mix)", "0.25 (Mix: 25 %)", "0.5 (Mix)",
+                           "0.75 (A: b (c): 3 dB)", "1.5", "-1", "40%", "", "on"])  # fmt: skip
+            knob = d.choice(
+                ["param0", "param0", "param1", "param48", " param1 ", "param0+", "Mix", "Mix.param1", "param"]
+            )
+            return f"{name}/{d.choice([device, device, 'kHs Limiter', 'Other', 'Nothing'])}.{knob}={at}"
         if kind == 0:
             return f"{name}.volume={self.level()}"
         if kind == 1:
@@ -231,7 +238,7 @@ def differences(rust: Rust, seed: int, folder: Path, odd: float = 0.0, lines: in
             return {"data": variant.data if variant is not song else None, "said": said}
 
         ask("substitutes", "applied", lambda: stood_in(lambda log: substitute.applied(song, log)))
-        for _ in range(4):
+        for _ in range(8):
             some = [made.one()]
             ask(
                 ("with substitutes", some),

@@ -48,6 +48,7 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
     };
+    zpkt_render::knobs::teach(&rig); // an edit may name a plug-in's knob
     shadow::beside(&shadow::Line::of(&args, argv), || {
         commands::run(&rig, &args).unwrap_or_else(|| match args.command.as_str() {
             "say" => zpkt_words::commands::say(&rig, &args, |argv| match args::parse(argv) {

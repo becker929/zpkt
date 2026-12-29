@@ -163,6 +163,7 @@ class Device(TypedDict):
     followed: NotRequired[bool]  # the renderer plays all of them itself (importer._followed) ...
     switch: NotRequired[list[list[Any]]]  # ... its own switch's: [beat, on]
     moves: NotRequired[list[Move]]  # ... and its other settings'
+    knobs: NotRequired[list[dict[str, Any]]]  # a plug-in's knobs that are turned in the project (zpkt.daw.turns)
     rack: NotRequired[Rack]
     key: NotRequired[Key]
     parallel: NotRequired[list[list[Device]]]

@@ -303,6 +303,18 @@ impl Vst2 {
         Ok(())
     }
 
+    /// Its whole state as it is now, given back to it.
+    pub fn renew(&mut self) -> Result<()> {
+        if self.has_chunks {
+            let state = self.chunk(false)?;
+            if state.is_empty() {
+                return no(format!("{} says no state", self.name));
+            }
+            self.set_chunk(&state, false)?;
+        }
+        Ok(())
+    }
+
     /// The delay the plug-in reports when it runs at `rate`. It is left at its own rate afterwards.
     pub fn latency_at(&mut self, rate: u32) -> usize {
         if rate == self.rate {

@@ -9,7 +9,9 @@ use std::sync::OnceLock;
 use zpkt_base::plan::rack_devices;
 use zpkt_base::project::{PLUGIN_KINDS, get, list, number, text};
 use zpkt_base::scale::Scale;
-use zpkt_base::{Error, Result, Value};
+use zpkt_base::{Error, Project, Result, Value};
+
+use crate::substitute;
 
 type Reader = Box<dyn Fn(&Value, &Path) -> Result<Value> + Send + Sync>;
 
@@ -18,6 +20,11 @@ static READER: OnceLock<Reader> = OnceLock::new();
 /// Say who reads the knobs of a device, given it and the folder of the song's blobs.
 pub fn read_by(reader: impl Fn(&Value, &Path) -> Result<Value> + Send + Sync + 'static) {
     let _ = READER.set(Box::new(reader));
+}
+
+/// Can anybody here open a plug-in?
+pub fn readable() -> bool {
+    READER.get().is_some()
 }
 
 /// One knob of a plug-in, as the song's saved state has it.
@@ -51,7 +58,7 @@ pub struct Knobs {
     pub less: usize,
 }
 
-/// Ask for a device's knobs.
+/// Ask for a device's knobs, where the song has them now: its saved state, and what is turned since.
 pub fn of(device: &Value, blobs: &Path) -> Result<Knobs> {
     let name = text(device, "name");
     if text(device, "kind") == "au" {
@@ -61,7 +68,14 @@ pub fn of(device: &Value, blobs: &Path) -> Result<Knobs> {
         return Err(Error(format!("{name} is no plug-in, so it has no knobs here")));
     }
     let reader = READER.get().ok_or_else(|| Error("nobody here can open a plug-in to read its knobs".into()))?;
-    Ok(read(name, &reader(device, blobs)?))
+    let mut out = read(name, &reader(device, blobs)?);
+    for turned in list(device, "knobs") {
+        let param = get(turned, "param").as_i64();
+        if let Some(knob) = out.all.iter_mut().find(|knob| Some(knob.param) == param) {
+            (knob.value, knob.shows) = (number(turned, "value"), text(turned, "shows").to_owned());
+        }
+    }
+    Ok(out)
 }
 
 fn read(name: &str, held: &Value) -> Knobs {
@@ -154,6 +168,42 @@ pub fn param_of(field: &str) -> Option<i64> {
 
 pub fn is_plugin(device: &Value) -> bool {
     PLUGIN_KINDS.contains(&text(device, "kind"))
+}
+
+/// A plug-in that is heard on a track, and what it stands in for, if it does.
+pub struct Heard {
+    pub device: Value,
+    pub instead: Option<Value>,
+}
+
+impl Heard {
+    /// Does somebody mean it with this name or place?
+    pub fn is_called(&self, key: &str) -> bool {
+        let is = |device: &Value| {
+            text(device, "name") == key || get(device, "index").as_i64().is_some_and(|index| index.to_string() == key)
+        };
+        is(&self.device) || self.instead.as_ref().is_some_and(is)
+    }
+
+    /// Its name, and that of what it stands in for.
+    pub fn called(&self) -> String {
+        let name = text(&self.device, "name");
+        self.instead.as_ref().map_or_else(|| name.to_owned(), |of| format!("{name} (for {})", text(of, "name")))
+    }
+}
+
+/// The plug-ins that are heard on a track: its own, also those on the pads of its Drum Racks, and the stand-ins.
+pub fn heard(project: &Project, track: &Value) -> Result<Vec<Heard>> {
+    let mut out = Vec::new();
+    for device in list(track, "devices") {
+        let stands = substitute::plugins_for(project, text(track, "name"), device)?;
+        if stands.is_empty() {
+            let its = std::iter::once(device).chain(rack_devices(get(device, "rack")));
+            out.extend(its.filter(|one| is_plugin(one)).map(|one| Heard { device: one.clone(), instead: None }));
+        }
+        out.extend(stands.into_iter().map(|made| Heard { device: made, instead: Some(device.clone()) }));
+    }
+    Ok(out)
 }
 
 /// A track's plug-ins, also those on the pads of its Drum Racks.

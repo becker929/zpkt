@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use zpkt_base::json::{FILE, PLAIN, dumps, json};
-use zpkt_base::project::{get, list, number, put_file, text};
+use zpkt_base::project::{get, list, number, put_file, text, yes};
 use zpkt_base::rig::Rig;
 use zpkt_base::{Error, Project, Result, Value, plan};
 use zpkt_host::knobs as host;
@@ -43,6 +43,86 @@ pub fn teach(rig: &Rig) {
     knobs::read_by(move |device, blobs| read(&rig, device, blobs));
 }
 
+/// The devices inside of one: on the pads of a Drum Rack, or side by side in one place.
+fn inside(device: &Value) -> Vec<&Value> {
+    let side_by_side = list(device, "parallel").iter().filter_map(Value::as_array).flatten();
+    side_by_side.chain(plan::rack_devices(get(device, "rack"))).collect()
+}
+
+/// The knobs that are turned on a device and on those inside of it, for a fingerprint. None: as the set saved it.
+pub fn turned(device: &Value) -> Vec<Value> {
+    let own = zpkt_host::model::knobs(device);
+    let mut out: Vec<Value> = own.iter().map(|(param, at)| json!([param, at])).collect();
+    if !own.is_empty() && zpkt_host::model::by_state(device) {
+        out.push("by state".into());
+    }
+    for (k, one) in inside(device).into_iter().enumerate() {
+        let its = turned(one);
+        if !its.is_empty() {
+            out.push(json!([k, its]));
+        }
+    }
+    out
+}
+
+/// The project with a note at every plug-in with a turned knob that takes such a knob only out of a whole state.
+pub fn ready(rig: &Rig, mut project: Project, log: &dyn Fn(&str)) -> Project {
+    let blobs = project.dir.join("blobs");
+    for track in project.tracks_mut() {
+        let name = text(track, "name").to_owned();
+        for device in track["devices"].as_array_mut().into_iter().flatten() {
+            mark(device, &|device| {
+                let its = format!("{name}/{}", text(device, "name"));
+                zpkt_host::model::knobs(device).iter().any(|knob| way(rig, device, *knob, &blobs, &its, log))
+            });
+        }
+    }
+    project
+}
+
+fn mark(device: &mut Value, by_state: &dyn Fn(&Value) -> bool) {
+    if !turned(device).is_empty() {
+        for pads in device.pointer_mut("/rack/pads").and_then(Value::as_array_mut).into_iter().flatten() {
+            marked(pads, by_state);
+        }
+        let chains = device.get_mut("parallel").and_then(Value::as_array_mut).into_iter().flatten();
+        chains.filter_map(Value::as_array_mut).flatten().for_each(|one| mark(one, by_state));
+        if !list(device, "knobs").is_empty() && by_state(device) {
+            device["knobs_by_state"] = true.into();
+        }
+    }
+}
+
+fn marked(pad: &mut Value, by_state: &dyn Fn(&Value) -> bool) {
+    pad["devices"].as_array_mut().into_iter().flatten().for_each(|one| mark(one, by_state));
+    for inner in pad.pointer_mut("/rack/pads").and_then(Value::as_array_mut).into_iter().flatten() {
+        marked(inner, by_state);
+    }
+}
+
+/// Does this plug-in take this knob only out of a whole state? It is tried once, and written down.
+fn way(rig: &Rig, device: &Value, (param, at): (i64, f64), blobs: &Path, its: &str, log: &dyn Fn(&str)) -> bool {
+    let file = folder(rig).join(format!("{}.json", host::way_known_as(device, param)));
+    if let Some(held) = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok()) {
+        return yes(&held, "by_state");
+    }
+    let mut one = device.clone();
+    one["knobs"] = json!([{"param": param, "value": at}]);
+    match host::ask_way(&one, blobs, RATE) {
+        Ok(made) => {
+            let kept = std::fs::create_dir_all(folder(rig)).map_err(Error::from);
+            if let Err(why) = kept.and_then(|()| put_file(&file, dumps(&made, PLAIN).as_bytes())) {
+                log(&format!("{its}: how it takes a knob could not be written down ({why})"));
+            }
+            yes(&made, "by_state")
+        }
+        Err(why) => {
+            log(&format!("{its}: it could not be tried how it takes a knob ({why}). It is told"));
+            false
+        }
+    }
+}
+
 /// What the command was asked for.
 pub fn command(rig: &Rig, args: &Args, talk: &Talk) -> std::result::Result<i32, Failed> {
     teach(rig);
@@ -53,17 +133,17 @@ pub fn command(rig: &Rig, args: &Args, talk: &Talk) -> std::result::Result<i32, 
         project.find(track)?;
     }
     let blobs = project.dir.join("blobs");
-    let mut wanted: Vec<(String, &Value)> = Vec::new();
+    let mut wanted: Vec<(String, Value)> = Vec::new();
     for one in project.tracks().iter().filter(|one| track.is_empty() || text(one, "name") == track) {
-        let its = knobs::plugins(one).into_iter();
-        let its = its.filter(|its| device.is_empty() || is_called(its, device));
-        wanted.extend(its.map(|its| (format!("{}/{}", text(one, "name"), text(its, "name")), its)));
+        let its = knobs::heard(&project, one)?.into_iter();
+        let its = its.filter(|its| device.is_empty() || its.is_called(device));
+        wanted.extend(its.map(|its| (format!("{}/{}", text(one, "name"), its.called()), its.device)));
     }
     if wanted.is_empty() {
         let what = args.text("of").map_or_else(|| project.name().to_owned(), str::to_owned);
         return Err(Error(format!("no plug-in in {what}")).into());
     }
-    let read = each(AT_ONCE, wanted.clone(), |(_, device)| knobs::of(device, &blobs));
+    let read = each(AT_ONCE, wanted.clone(), |(_, device)| knobs::of(&device, &blobs));
     let find = args.text("find").unwrap_or_default();
     // One plug-in, or a word to look for: every knob is told. Else only how many there are.
     let whole = wanted.len() == 1 || !find.is_empty();
@@ -95,10 +175,6 @@ fn split<'a>(project: &Project, of: &'a str) -> (&'a str, &'a str) {
     }
     let places = of.match_indices('/').map(|(at, _)| (&of[..at], &of[at + 1..]));
     places.into_iter().find(|(track, _)| project.find(track).is_ok()).unwrap_or((of, ""))
-}
-
-fn is_called(device: &Value, key: &str) -> bool {
-    text(device, "name") == key || get(device, "index").as_i64().is_some_and(|index| index.to_string() == key)
 }
 
 fn row(knob: &Knob) -> Value {

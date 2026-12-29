@@ -46,7 +46,7 @@ def main() -> None:
     notes = [[36, float(beat), 0.5, 100] for beat in range(16) if beat % 5 != 3]
     kick = {"kind": "midi", "start": 0.0, "end": 16.0, "loop_start": 0.0, "loop_end": 16.0, "start_rel": 0.0}
     hats = {"kind": "audio", "file": str(hit), "from_s": 0.0, "to_s": 1.5, "gain": 1.0, "pitch": 0, "fade_in": 0}
-    hats |= {"fade_out": 0, "plain": True, "warped": False, "loop": False}
+    hats |= {"fade_out": 0, "plain": True, "warped": False, "loop": False, "mode": 0, "bpm": None, "at_s": 0.0}
     end = int(SECONDS * TEMPO / 60)
     voice = plugin(0, "nekobi", DPF / "Nekobi-vst.so", role="instrument")
     plate = plugin(1, "plate", DRAGONFLY / "DragonflyPlateReverb-vst.so")
