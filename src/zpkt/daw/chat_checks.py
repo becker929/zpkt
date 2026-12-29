@@ -67,6 +67,11 @@ DOES = re.compile(  # what to do, plainly
 )  # fmt: skip
 
 
+def sized(song: Song, text: str) -> bool:
+    """Does the message have a size, such as "2 dB"?"""
+    return any(n.unit or n.way for n in Message(song, text).numbers)
+
+
 def vague(song: Song, text: str) -> bool:
     """Does the message say what it should be like, and not what to do? Then there is more than one good answer to it.
     Only when it is plain: at most one track, no size, no word that says to take something out, and no question."""

@@ -43,6 +43,7 @@ The conversation, what it cost and the songs of before are in `<data_dir>/daw/ch
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import io
 import json
@@ -50,6 +51,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -74,8 +76,11 @@ UNDOS = 20  # songs of before that are kept
 SESSION = "ZPKT_CHAT_SESSION"  # names the conversation for shadow mode's log (zpkt.daw.asked)
 CAREFUL = re.compile(r"\s*careful(?:ly)?\s*[:,]\s*", re.I)
 FIRST = re.compile(r"first, beats (?P<begin>[\d.]+) to (?P<end>[\d.]+) of (?P<name>.+?): (?P<file>.+) \(in [\d.]+ s")
+ALONE = re.compile(r": (?P<file>[^:]+\.wav)$")  # and what `zpkt daw render --track` says
+ROUND = 8  # bars that a kind's versions play, where the edited tracks are heard for so long
 VERSION = re.compile(r"Main \[.*\]: (?P<file>.+\.wav)")  # what `zpkt daw render --variant` says
-NAMES = "ABC"  # of the versions
+NAMES = "ABCDEFGH"  # of the versions, as many as a message may get
+USUAL = 3  # versions, where nothing says how many
 OLD = ("now", "before")  # the names of the song as it was, beside versions and beside a clear edit
 MADE = re.compile(r".*: \d+ edit\(s\)")  # what `zpkt daw set` says once the song is saved
 RATE = 44100
@@ -370,6 +375,7 @@ class Chat:
         small = self.rig.daw_chat_offline
         self._here = offline.Server(small, self.rig.edit_model_runner) if small else None
         self._ready: threading.Thread | None = None
+        self._heard_alone = dict[tuple[str, str, tuple[str, ...]], chat_kinds.Sound | None]()  # what `_alone` gave
 
     @property
     def on(self) -> bool:
@@ -418,7 +424,7 @@ class Chat:
     def _ways_for(message: str, state: Row, needs: chat_kinds.Needed, versions: int | None) -> tuple[str, ...]:
         """How each version that this message gets should go about it. One is none: the message is just done."""
         ways = needs.ways(message, state)
-        many = versions or len(ways) or (chat_checks.vague(chat_checks.song_of(state), message) and len(NAMES)) or 1
+        many = versions or len(ways) or (chat_checks.vague(chat_checks.song_of(state), message) and USUAL) or 1
         return (ways if len(ways) >= many else chat_words.WAYS)[: min(many, len(NAMES))] if many > 1 else ()
 
     def shown(self, message: str, versions: int | None = None) -> list[Row]:
@@ -491,7 +497,7 @@ class Chat:
                 turn.asked_before, turn.dollars = turn.asked_before + why.tried, turn.dollars + why.dollars
                 edits = self._offline(turn, project, tell, began)
             if offered:
-                self._offer(turn, offered, project, tell, began)
+                self._offer(turn, offered, project, tell, began, ROUND if needs.ways(words, state) else 4)
             elif edits:
                 self._make(turn, edits, project, tell, began)
         except openrouter.Failed as why:
@@ -554,8 +560,8 @@ class Chat:
                      ("user", f"These edits could not be made:\n{why}\nThe others are made. Send only what is still missing.")]  # fmt: skip
             with contextlib.suppress(openrouter.Failed):
                 more = self._ask(turn, door, (openrouter.CAREFUL,), rules, song, [again])
-                now = chat_words.tried(project, [edit for _raw, edit in wrote])[0]
-                new, its_words, still, _seen = self._read(more, now, needs)
+                now, ahead = chat_words.tried(project, [edit for _raw, edit in wrote])
+                new, its_words, still, _seen = self._read(more, now, needs, ahead)
                 wrote, said = [*wrote, *new], its_words or said
                 wrong = [
                     *(row for row in wrong if row["never"]),
@@ -683,13 +689,13 @@ class Chat:
         return [{"edit": chat_words.in_plain(edit), "why": why} for edit, why in found]
 
     def _read(
-        self, texts: Sequence[str], project: Project, needs: chat_kinds.Needed
+        self, texts: Sequence[str], project: Project, needs: chat_kinds.Needed, ahead: Sequence[str] = ()
     ) -> tuple[list[tuple[Row, Row]], str, list[Row], str]:
         """The answers as edits that can be made one after the other, their other words, what can't be made, and what the song
         said to questions that the model has to go on with. Each edit has what the model wrote before it: a rule is one, and
-        becomes an edit for each track."""
+        becomes an edit for each track. `ahead`: the lines of edits that `project` has already, and the song doesn't."""
         out, words, wrong, seen = list[tuple[Row, Row]](), list[str](), list[Row](), list[str]()
-        song, now = self._state(project), project
+        song, now, lines = self._state(project), project, list(ahead)
         for text in texts:
             found, said, broken = chat_words.read(text)
             words += [said] if said else []
@@ -709,7 +715,10 @@ class Chat:
                 was = now
                 for edit in some:
                     try:
-                        now = chat_words.tried(now, [edit])[0]
+                        if kind:
+                            edit = kind.fits(edit, functools.partial(self._alone, lines=tuple(lines), song=song))
+                        now, its = chat_words.tried(now, [edit])
+                        lines += its
                         out.append((raw, edit))
                     except (ProjectError, KeyError, ValueError, TypeError, IndexError) as why:
                         plain = json.dumps(chat_words.plainly(edit), ensure_ascii=False)[:300]
@@ -717,6 +726,28 @@ class Chat:
                 if kind or now.end_beat() != was.end_beat():  # there may be a new track now, or more bars
                     song = self._state(now)
         return out, " ".join(words), wrong, "\n".join(seen)
+
+    def _alone(self, track: str, lines: tuple[str, ...], song: Row) -> chat_kinds.Sound | None:
+        """A track by itself before its fader, where it is heard the longest, with edits that aren't made yet."""
+        self._get_old()
+        what = (_mark((self.dir / PROJECT).read_bytes()), track, lines)
+        if what in self._heard_alone or any(";" in line for line in lines):
+            return self._heard_alone.get(what)
+        spans = [span for t in song["tracks"] if t["name"] == track for span in t["heard"]] or [[1, song["bars"]]]
+        first, last = max(spans, key=lambda span: span[1] - span[0])
+        begin, end = (first - 1) * BAR, min(last, first - 1 + ROUND) * BAR
+        file = list[str]()
+
+        def hears(line: str) -> None:
+            if line.startswith((f"{track}: ", f"{track} [")) and (found := ALONE.search(line)):
+                file.append(found["file"])
+
+        with tempfile.TemporaryDirectory(prefix="zpkt-alone-") as folder:  # nobody's render: it is measured and gone
+            self.run(["render", str(self.dir), "--rest", f"--track={track}", "--pre", "--start", f"{begin:g}", "--end", f"{end:g}",
+                      "--into", folder, *([f"--variant={'; '.join(lines)}"] if lines else [])], hears)  # fmt: skip
+            sound = _cut(file[-1] if file else "", 0.0, None, song["tempo"])
+        self._heard_alone[what] = (np.ascontiguousarray(sound[0].T), float(sound[1])) if sound else None
+        return self._heard_alone[what]
 
     def _sound_of_now(self) -> str:
         self._get_old()
@@ -727,7 +758,7 @@ class Chat:
         some = [
             (kind.choices(edit, project, turn.message) if (kind := chat_kinds.of(edit)) else [edit]) for edit in edits
         ]
-        many = min(max(map(len, some), default=1), len(NAMES))
+        many = min(max(map(len, some), default=1), USUAL)
         if many < 2:
             return []
         then, out = self._state(project), list[Row]()
@@ -780,8 +811,8 @@ class Chat:
             turn.said = f"{turn.said} {needs.notice}".strip()
         return out
 
-    def _offer(self, turn: Turn, versions: list[Row], project: Project, tell: Tell, began: float) -> None:
-        """Each version's sound at the same bars, and the song's own as A."""
+    def _offer(self, turn: Turn, versions: list[Row], project: Project, tell: Tell, began: float, most: int) -> None:
+        """Each version's sound at the same bars, `most` of them, and the song's own as A."""
         if not versions:
             return
         turn.versions = versions
@@ -790,7 +821,9 @@ class Chat:
         was = turn.song_before = self._old_sound()
         last = next((t["bars"] for t in reversed(self.book.turns()) if t["bars"]), None)
         every = [edit for row in versions for edit in row["edits"]]
-        begin, end, beat = self._span(chat_words.place_of(every, self._state(project), last), project)
+        place = chat_words.place_of(every, then := self._state(project), last)
+        place = chat_words.for_a_round(every, then, place, most) if most > 4 else place
+        begin, end, beat = self._span(place, project, most)
         turn.bars = _bars(begin, end)
         old, before = _cut(was, begin, end, project.tempo), self.book.sounds / f"{turn.id}-before.wav"
         if old is not None:
@@ -1043,10 +1076,11 @@ class Chat:
             return self._old_sound()
 
     @staticmethod
-    def _span(bars: tuple[int, int], project: Project) -> tuple[float, float, float]:
+    def _span(bars: tuple[int, int], project: Project, most: int = 4) -> tuple[float, float, float]:
         """The beats to hear, from the place's first bar to a bar after it, and what `--hear` takes for that: a first
         listen begins a bar before the beat that it is told (zpkt.daw.first.stretch)."""
-        begin, long = (bars[0] - 1) * BAR, min(max(bars[1] - bars[0] + 1, 2), 4) + 1
+        long = min(max(bars[1] - bars[0] + 1, 2), most)
+        begin, long = (bars[0] - 1) * BAR, long + (long <= 4)  # a longer stretch goes round without the bar after it
         return begin, max(begin + BAR, min(begin + long * BAR, project.end_beat())), begin + BAR
 
     def _whole_song(self, turn: Turn, bars: tuple[int, int], tell: Tell, began: float) -> None:
