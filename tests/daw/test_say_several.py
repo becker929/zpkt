@@ -412,6 +412,24 @@ def test_the_schema_holds_every_kind_of_edit_and_only_names_of_the_song() -> Non
     assert {"send", "send_off", "knob"}.isdisjoint(v["properties"]["do"]["const"] for v in bare)
 
 
+def test_what_may_be_left_out_comes_last_in_every_form() -> None:
+    """llama.cpp writes the needed fields first. With "from" as a field that may be left out, a model could only say where a
+    fade starts after its bars, and it said nothing."""
+    forms = say_several.schema(SONG)["properties"]["edits"]["items"]["anyOf"]
+    for form in forms:
+        needed = [name in form["required"] for name in form["properties"]]
+        assert needed == sorted(needed, reverse=True), form["properties"]["do"]
+    fades = [list(f["properties"]) for f in forms if f["properties"]["do"]["const"] == "fade"]
+    assert fades == [["do", "track", "from", "to", "bars"], ["do", "track", "to", "bars"]]
+
+
+def test_there_points_back_to_a_place() -> None:
+    asked = "in the first 2 bars of drop 2 no clap, and there delete also the clips of the hats"
+    out = {"do": "mute", "track": "Clap", "bars": [65, 66]}
+    assert "names a place" in whys(asked, out, {"do": "cut", "track": "Hats"})[1]
+    assert whys(asked, out, {"do": "cut", "track": "Hats", "bars": [65, 66]}) == ["", ""]
+
+
 def test_the_scorer_tells_a_missing_edit_from_a_wrong_one() -> None:
     hats, clap = {"do": "level", "track": "Hats", "by": -3}, {"do": "mute", "track": "Clap", "bars": [1, 96]}
     ask = {"want": [hats, {"do": "mute", "track": "Clap"}]}
