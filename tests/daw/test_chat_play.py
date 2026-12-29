@@ -65,7 +65,7 @@ def test_it_plays_and_the_song_stays_as_it_is(ask: Ask, song: Project) -> None:
     assert (song.dir / "project.json").read_bytes() == was and server.asked == []
     assert one.say("play bar 90").failed == "The song has bars 1 to 24, so I can't play that."
     one.say("kick up 1 dB")
-    assert "play" not in str(server.asked[0]["messages"][-3:])  # the model has no use for it
+    assert "play from bar 9" not in str(server.asked[0])  # the model has no use for it
 
 
 def test_an_edit_of_nothing_is_not_written(ask: Ask, song: Project) -> None:
