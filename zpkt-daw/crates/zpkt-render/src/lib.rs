@@ -1,9 +1,10 @@
 //! A song made from its project (`zpkt.daw.render` and what is around it).
 
-pub mod audiolog;
 pub mod clips;
+pub mod command;
 pub mod first;
 pub mod house;
+pub mod keeper;
 pub mod lacks;
 pub mod place;
 pub mod places;
