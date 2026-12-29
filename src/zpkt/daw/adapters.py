@@ -62,9 +62,12 @@ MAY_BE_CUT = re.compile(r"\b(?:remov\w+|cut(?:s|ting)?|clear\w*|wip\w+|trim\w*|e
 def mute_or_cut_beside(clause: str, do: str) -> str:
     """`muted_or_cut` for one clause of a message. "Lose the hats" is a mute, although another clause cuts 3 dB at
     300 Hz. "Remove" and "cut" alone can be both, and there the model's answer stands."""
-    if re.search(r"\b(?:mut\w+|silen\w+)\b", clause, re.I):
+    muting, clips = bool(re.search(r"\b(?:mut\w+|silen\w+)\b", clause, re.I)), bool(TAKEN_OUT.search(clause))
+    if muting and clips:  # "muted in the break, and delete its clips in the build"
+        return do
+    if muting:
         return "mute"
-    if TAKEN_OUT.search(clause):
+    if clips:
         return "cut"
     return do if MAY_BE_CUT.search(clause) else "mute"
 
