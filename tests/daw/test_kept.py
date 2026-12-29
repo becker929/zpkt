@@ -475,3 +475,36 @@ def test_a_quick_plug_in_comes_from_as_far_back_as_it_has_to(
         assert seat.is_right() == right
     finally:
         seat.close()
+
+
+def test_a_plug_in_that_is_as_before_again_rests(
+    built: Path, tmp_path: Path, keep: Keep, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    device = toy.device(built, tmp_path, feedback=0.5, delay=2000)
+    fx, sound, played = keep(device), song(), list[int]()
+    was = play(fx, sound)
+    edited = sound.copy()
+    edited[:, 5 * RATE : 6 * RATE] = 0
+    edited[:, 25 * RATE : 26 * RATE] = 0  # after it rests: it has to go on after all
+    listen = kept.KeptPlugin.listen
+    monkeypatch.setattr(kept.KeptPlugin, "listen", lambda fx, a: (listen(fx, a), played.append(a["until"]))[0])
+    one = kept.Listening(
+        fx, (), 0, (), begin=4 * RATE, heed=4 * RATE, frames=SONG_S * RATE, start_beat=0.0, late=0
+    )  # fmt: skip
+    one.over, one.settles = 6 * RATE, True
+
+    def heard(seconds: int) -> np.ndarray:
+        frames = (seconds - 4) * RATE
+        return one.run(edited[:, 4 * RATE : 4 * RATE + frames], frames=frames, tempo=TEMPO, start_beat=0.0)
+
+    made = heard(20)[:, : 15 * RATE]
+    assert played[-1] <= 11 * RATE and one.goes_on(2.0)
+    with host.open_device(device, tmp_path, RATE) as fresh:
+        right = play(fresh, edited)[:, 4 * RATE :]
+    assert (kept.apart_db(right[:, RATE : 15 * RATE], made[:, RATE:]) or 0) < -120
+    assert np.array_equal(made[:, 8 * RATE :], was[:, 12 * RATE : 19 * RATE])  # to the last bit
+    del played[:]
+    made = heard(28)[:, : 23 * RATE]
+    assert len(played) > 6 and not one.goes_on(20.0)
+    assert (kept.apart_db(right[:, RATE : 23 * RATE], made[:, RATE:]) or 0) < -120
+    one.close()
