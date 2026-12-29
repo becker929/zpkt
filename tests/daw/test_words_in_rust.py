@@ -486,7 +486,8 @@ def placed(pick: random.Random) -> tuple[say_several.Song, str, str]:
             "and the lead's vox 2 dB up", "pan the kick 20 right, no, left", "the hats the same on the other side", "add a tuba",
             "just the kick, everything else muted", "only the hats and also the glock, the rest out", "mute everything but the kick, both the hats and my lead vox",
             "shelve 2 dB onto the hats at 9k", "then pull that copy down 4 dB", "kill the hats in bars 17 and 18, bring them back for 19 and 20 three dB louder",
-            "the hats muted in the break, and delete their clips", "and that down 4 dB in the whole song"]  # fmt: skip
+            "the hats muted in the break, and delete their clips", "and that down 4 dB in the whole song",
+            "and there delete also the clips of the hats", "is there a kick", "in that part the hats down 3", "over those bars, kick up 1 dB", "hats down 3 there"]  # fmt: skip
     parts = [
         f"{pick.choice(does)} {pick.choice(['in ', 'for ', '', 'from ', 'to '])}{place()}"
         for _ in range(pick.randint(1, 3))
