@@ -59,7 +59,7 @@ fn spots(project: &Project, track: &Value, key: &str) -> Result<Vec<Spot>> {
         out.extend(track.pointer(&place).cloned().map(|device| Spot { place, of: None, device }));
     }
     for at in 0..devices.len() {
-        out.extend(stands(at)?.into_iter().filter(|spot| text(&spot.device, "name") == key));
+        out.extend(stands(at)?.into_iter().filter(|spot| placed(&spot.device, key)));
     }
     Ok(out)
 }

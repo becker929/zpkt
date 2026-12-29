@@ -194,6 +194,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("project", nargs="?", help="a project (default: how many knobs each plug-in of every project has)")
     c.add_argument("of", nargs="?", help='a track, or one plug-in on it: "Kick bus/Decapitator"')
     c.add_argument("--find", metavar="WORDS", help="only knobs with these words in their names")
+    c.add_argument("--about", metavar="WORDS", help="only the knobs that this message may be about")
     c.add_argument("--sure", action="store_true", help="without a project: also try whether each value is hit")
     c.add_argument("--json", action="store_true", dest="as_json", help="print them as JSON")
     c = project_command("save", "keep the song as it is as a version: its settings, and no sound")

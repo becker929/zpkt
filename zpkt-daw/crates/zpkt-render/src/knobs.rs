@@ -134,28 +134,37 @@ pub fn command(rig: &Rig, args: &Args, talk: &Talk) -> std::result::Result<i32, 
     }
     let blobs = project.dir.join("blobs");
     let mut wanted: Vec<(String, Value)> = Vec::new();
+    let mut keys = Vec::new();
     for one in project.tracks().iter().filter(|one| track.is_empty() || text(one, "name") == track) {
-        let its = knobs::heard(&project, one)?.into_iter();
-        let its = its.filter(|its| device.is_empty() || its.is_called(device));
-        wanted.extend(its.map(|its| (format!("{}/{}", text(one, "name"), its.called()), its.device)));
+        let all = knobs::heard(&project, one)?;
+        for its in all.iter().filter(|its| device.is_empty() || its.is_called(device)) {
+            keys.push((text(one, "name").to_owned(), its.key(&all)));
+            wanted.push((format!("{}/{}", text(one, "name"), its.called()), its.device.clone()));
+        }
     }
     if wanted.is_empty() {
         let what = args.text("of").map_or_else(|| project.name().to_owned(), str::to_owned);
         return Err(Error(format!("no plug-in in {what}")).into());
     }
     let read = each(AT_ONCE, wanted.clone(), |(_, device)| knobs::of(&device, &blobs));
-    let find = args.text("find").unwrap_or_default();
+    let (find, about) = (args.text("find").unwrap_or_default(), args.text("about"));
     // One plug-in, or a word to look for: every knob is told. Else only how many there are.
-    let whole = wanted.len() == 1 || !find.is_empty();
+    let whole = wanted.len() == 1 || !find.is_empty() || about.is_some();
     let mut out = Vec::new();
-    for ((name, _), read) in wanted.iter().zip(read) {
+    for (((name, device), (track, key)), read) in wanted.iter().zip(keys).zip(read) {
         match read {
             Err(why) if args.yes("as_json") => out.push(json!({"device": name, "failed": why.0})),
             Err(why) => (talk.err)(&format!("{name}: {why}")),
             Ok(read) => {
-                let some: Vec<&Knob> = if find.is_empty() { read.all.iter().collect() } else { read.like(find) };
+                let turned: Vec<i64> = zpkt_host::model::knobs(device).iter().map(|knob| knob.0).collect();
+                let some: Vec<&Knob> = match about {
+                    Some(said) => read.about(said, &turned),
+                    None if find.is_empty() => read.all.iter().collect(),
+                    None => read.like(find),
+                };
                 if args.yes("as_json") {
-                    out.push(json!({"device": name, "knobs": some.iter().map(|knob| row(knob)).collect::<Vec<_>>()}));
+                    let rows: Vec<Value> = some.iter().map(|knob| row(knob)).collect();
+                    out.push(json!({"device": name, "track": track, "key": key, "knobs": rows}));
                 } else if find.is_empty() || !some.is_empty() {
                     told(talk, name, &read, if whole { &some } else { &[] });
                 }

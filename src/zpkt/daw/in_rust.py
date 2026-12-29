@@ -31,6 +31,16 @@ def run(argv: Sequence[str]) -> int:
     return subprocess.run([str(_program()), "daw", *argv], env={**os.environ, program.SWITCH: "on"}).returncode
 
 
+def knobs(folder: Path, of: str, about: str) -> list[dict[str, Any]]:
+    """The knobs of the plug-ins of a track, or of one of them, that a message may be about."""
+    asked = [str(_program()), "daw", "knobs", str(folder.absolute()), of, "--about", about, "--json"]
+    made = subprocess.run(asked, capture_output=True, text=True, env={**os.environ, program.SWITCH: "on"})
+    if made.returncode != 0:
+        return []  # no plug-in there
+    found: list[dict[str, Any]] = json.loads(made.stdout)
+    return found
+
+
 def edited(folder: Path, data: dict[str, Any], lines: Sequence[str]) -> tuple[dict[str, Any], list[str]]:
     """The project's data with these edits made, and the lines as they are kept. Nothing is saved."""
     asked = json.dumps({"dir": str(folder.absolute()), "data": data, "lines": list(lines)})

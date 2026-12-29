@@ -18,7 +18,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from zpkt.daw import chat_ears, chat_kinds, orders, planlog, say
+from zpkt.daw import chat_ears, chat_kinds, orders, planlog, say, substitute
 from zpkt.daw.model import Project, ProjectError
 
 Row = dict[str, Any]
@@ -85,6 +85,8 @@ def state(project: Project) -> Row:
     for t, ears in zip(song["tracks"], chat_ears.heard(project), strict=True):
         t["role"] = t.get("role") or "other"
         t["heard"], t["hush"] = chat_ears.spans(ears["bars"]), ears["why"]
+    for t, names in zip(song["tracks"], substitute.plugs(project), strict=True):
+        t["plugs"] = names  # for zpkt.daw.chat_knobs. `told` leaves them out: they stay on this machine
     return song
 
 
