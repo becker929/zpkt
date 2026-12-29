@@ -27,6 +27,11 @@ the other's place, as in a render in one piece, and tries the next one. Some plu
 the music (Dist COLDFIRE), so stretches start in one where there is one near. What was learned is noted for the next
 time (`plugins.json`).
 
+**Silence.** A plug-in that is given nothing and has sounded no more for `QUIET_S` stays silent until it is given
+something again. So the rest of a long pause is not played: a stretch goes on from a mark near its end. That mark has
+heard the song as it was before, but nothing sounded of it any more either (`Seat._come_to_rest`). One that makes a
+sound by itself, or whose echo lasts, is played through the pause.
+
 An output that is the old one again to within `TRIM_DB` keeps the old samples, and an input that differs from the
 last one by less than `HEARD_AS_ONE` is the last one. So a rounding of the last bit is not a change for every plug-in
 after it.
@@ -87,6 +92,7 @@ SLOW, FAST = 60.0, 400.0  # times real time
 SEAM_S = 0.5  # two takes are compared in pieces of this length
 JOIN_S = 1.0  # so much has to be the same before one takes over from the other
 SURE_S = 8.0  # for an instrument
+SPARED_S = 2.0  # a silence that spares no more than this is played
 QUIET_S = 4.0  # or both have been silent for so long: a drum pad that is not hit any more never sounds the same again
 RUN_IN_S = 4.0  # a first listen without a mark near it: the plug-in as it was opened hears so much of the song first
 HOT = 6  # so many marks are kept where edits began
@@ -1018,25 +1024,48 @@ class Seat:
         song.board[:] = 0
         exact = [at for at, (_line, good) in self.marks.items() if good and at <= low]
         begin, sure = max(exact, default=0), self.proofs >= PROOFS
-        cuts = self._cuts(song, low, high) if sure and not self.fx.is_instrument else []
+        place = min(-(-high // BLOCK) * BLOCK, song.total) if song.done and sure else song.total
+        free = sure and not self.fx.is_instrument
+        rests = self._rests(song, low, place) if free and song.done else {}
+        tail = rests.pop(song.total, None)  # it need not play the silence at the song's end either
+        falls = {at: pause for at, pause in rests.items()}  # a stretch after a silence, and where that begins
+        cuts = list[tuple[int, bool]]()
+        parts = sorted({low, *falls})
+        for first, last in zip(parts, [*(falls[at] for at in parts[1:]), tail or place], strict=True):
+            share = 1 + (song.cores - len(parts)) * (last - first) // max(1, place - low)
+            cuts += [(first, True)] if first in falls else []
+            cuts += self._cuts(song, first, last, share) if free else []
         starts = [begin, *(at for at, _marked in cuts)]
         tasks = [{"first": begin, "from_mark": bool(exact)}, *({"first": a, "from_mark": m} for a, m in cuts)]
-        place = min(-(-high // BLOCK) * BLOCK, song.total) if song.done and sure else song.total
         ends = [*starts[1:], place]  # where each one's own place ends
+        soon = int((QUIET_S + 1) * song.rate)  # by then it is mostly known that it rests
         began = time.monotonic()
         for k, task in enumerate(tasks):
-            until = min(ends[k + 1], starts[k + 1] + self._ahead(song)) if k + 1 < len(tasks) else song.total
+            if k + 1 == len(tasks):
+                until = song.total if tail is None else min(song.total, tail + soon)
+            elif starts[k + 1] in falls:
+                until = min(starts[k + 1], falls[starts[k + 1]] + soon)
+            else:
+                until = min(ends[k + 1], starts[k + 1] + self._ahead(song))
             self._start(song, k, task, until)
         own = None if self.proven else self._own_take(song)
         # The first is right: it goes on from what was right. Each next one takes over where it sounds the same.
         on, since, pieces = 0, low, list[Piece]()
+        gaps, joins, rested = list[tuple[int, int]](), 0, 0
         for k in range(1, len(tasks)):
+            if starts[k] in falls and (rest := self._come_to_rest(song, on, falls[starts[k]], starts[k])):
+                self._stop(song, [on])
+                pieces.append((on, int(song.into[on]), since, max(since, self._hush(song, on, rest, starts[k]))))
+                gaps.append((rest[1], starts[k]))
+                rested += starts[k] - rest[0]
+                on, since = k, starts[k]
+                continue
             met = self._meet(song, on, song.new[k % 2], starts[k], ends[k], JOIN_S, k)
             if met is not None:
                 self._stop(song, [on])
                 self.meets = max(self.meets, (met - starts[k]) / song.rate)
                 pieces.append((on, int(song.into[on]), since, met))
-                on, since = k, met
+                on, since, joins = k, met, joins + 1
                 continue
             # It has played through all of the other's place, and goes on into the next one's: in the array that the
             # other has left, since the next one writes into its own.
@@ -1045,29 +1074,89 @@ class Seat:
             self._stop(song, [k])
             pieces.append((on, int(song.into[on]), since, ends[k]))
             since, song.into[on] = ends[k], k % 2
-            if not pieces[-1][0] and k == TRIES:
+            if not pieces[-1][0] and k == TRIES and not falls:
                 self._stop(song, range(k + 1, len(tasks)))
                 break
-        self._learn(tasks[1:], on > 0)
+        self._learn([task for task in tasks[1:] if task["first"] not in falls], joins > 0)
         stop = None
-        if song.done and sure:
+        if tail is not None and (rest := self._come_to_rest(song, on, max(tail, since), song.total)):
+            self._stop(song, [on])
+            stop = self._hush(song, on, rest, song.total)
+            gaps.append((rest[1], song.total))
+            rested += stop - rest[0]
+        if stop is None and song.done and sure:
             at = max(place, since)
             stop = self._meet(song, on, song.old, at, song.total, SURE_S if self.fx.is_instrument else JOIN_S)
         if stop is None:
             stop = song.until[on] = song.total
             self._await(song, on, stop)
-            if stop - begin > 10 * song.rate and not cuts:
+            if stop - begin > 10 * song.rate and not cuts and tail is None:
                 self.pace = round((stop - begin) / song.rate / (time.monotonic() - began), 1)
         self._stop(song, [on])
         pieces.append((on, int(song.into[on]), since, stop))
         back = self._look_back(song, song.new[0], high) if song.done and self.fx.is_instrument else {}
-        self._settle(song, pieces, low, stop)
+        self._settle(song, pieces, low, stop, gaps=gaps)
         if own is not None:
             self._prove(song, own)
         self._write_book()
         return {"sure": self.proofs >= PROOFS, "how": "from marks" if exact else "from the start", "from": begin, "to": stop,
                 "stretches": len({piece[0] for piece in pieces}), "cut": len(cuts), "seam_db": round(self.worst, 1),
+                "rested": rested,
                 **back}  # fmt: skip
+
+    def _rests(self, song: Song, low: int, place: int) -> dict[int, int]:
+        """The long silences of the song that need not be played between these frames: the mark near the end of each, and
+        where nothing goes into the plug-in any more. A silence that lasts until `song.total` ends there and has no mark.
+        The mark has heard the song as it was before, but nothing for a while (`_come_to_rest`)."""
+        least, long = 1e-9 if self.exacting else HEARD, int(QUIET_S * song.rate)
+        quiet = np.append(self._level(song) <= least, False)
+        if not len(quiet) > 1:
+            return {}
+        edges = np.flatnonzero(np.diff(np.concatenate([[False], quiet]).astype(np.int8)))
+        found = dict[int, int]()
+        for a, b in zip(edges[::2] * song.seam, edges[1::2] * song.seam, strict=True):
+            begin, end = max(int(a), low), int(b)
+            if end + song.seam > song.total:
+                if place > begin + long:
+                    found[song.total] = begin
+                continue
+            marks = [
+                at
+                for at, (_line, good) in self.marks.items()
+                if good and begin + long + SPARED_S * song.rate < at <= end
+            ]
+            if marks and end < place and np.abs(song.old[:, max(marks) - long : max(marks)]).max() <= HEARD:
+                found[max(marks)] = begin
+        longest = sorted((at for at in found if at < song.total), key=lambda at: found[at] - at)
+        return {at: pause for at, pause in found.items() if at not in longest[song.cores - 1 :]}
+
+    def _come_to_rest(self, song: Song, on: int, pause: int, end: int) -> tuple[int, int] | None:
+        """Let fork `on` play from where the song pauses until nothing sounds any more. All that follows until `end`,
+        where the pause is over or a mark waits, is silence then and need not be played. Answers where that was, and
+        from where on the marks there are good: the song as it was before may have had more sound there, which is taken
+        out. None: not before `end`."""
+        loud = np.flatnonzero(np.abs(song.old[:, pause:end]).max(axis=0) > HEARD)
+        long, into = int(QUIET_S * song.rate), song.new[int(song.into[on])]
+        at, after, least = pause + long, pause + int(loud[-1]) + 1 if len(loud) else 0, 1e-9 if self.exacting else HEARD
+        while at < end:
+            if at > song.until[on]:
+                song.until[on] = min(end, at + self._ahead(song))
+            self._await(song, on, at)
+            if at >= after and gone_quiet(song.old[:, pause:at], into[:, pause:at], song.rate, self.exacting):
+                return at, at
+            if np.abs(into[:, at - long : at]).max() <= least:
+                return at, max(at, after + long)
+            at += song.seam
+        return None
+
+    def _hush(self, song: Song, on: int, rest: tuple[int, int], end: int) -> int:
+        """Fork `on` has come to rest and is stopped. Answers how far its sound counts: where the song had more sound
+        before, its silence takes the place of that."""
+        at, good = rest
+        if good == at:
+            return at
+        song.new[int(song.into[on])][:, at:end] = 0
+        return end
 
     def _learn(self, tried: list[dict[str, Any]], met: bool) -> None:
         """What the stretches of a render say of the plug-in, whether any of them met the one before or none."""
@@ -1083,13 +1172,13 @@ class Seat:
         """How far a stretch is sent into the next one's place without being asked."""
         return int(min(max(2 * JOIN_S, self.meets), LONGEST_S) * song.rate) // BLOCK * BLOCK
 
-    def _cuts(self, song: Song, first: int, last: int) -> list[tuple[int, bool]]:
-        """Where the stretches after the first one start, and whether from a mark: evenly, a core each, but rather in
-        a pause of the music or shortly before one."""
+    def _cuts(self, song: Song, first: int, last: int, cores: int) -> list[tuple[int, bool]]:
+        """Where the stretches after the first one start, and whether from a mark: evenly, one for each of so many cores,
+        but rather in a pause of the music or shortly before one."""
         if self.lost >= 2:
             return []
         shortest = int(min(max(SHORTEST_S, 1.25 * self.meets), LONGEST_S) * song.rate)
-        count, found = min(song.cores, (last - first) // shortest), list[tuple[int, bool]]()
+        count, found = min(cores, (last - first) // shortest), list[tuple[int, bool]]()
         near = (last - first) // max(count, 1) // 2
         pauses, wakes = self._pauses(song)
         for k in range(1, count):
@@ -1112,13 +1201,16 @@ class Seat:
         return found
 
     @staticmethod
+    def _level(song: Song) -> np.ndarray:
+        """The loudest sample that goes into the plug-in in each `SEAM_S` (none, if it is not fed)."""
+        count = song.total // song.seam if song.fed else 0
+        fed = np.abs(song.input[:, : count * song.seam])
+        return np.asarray(fed.reshape(2, count, song.seam).max(axis=(0, 2), initial=0))
+
+    @staticmethod
     def _pauses(song: Song) -> tuple[np.ndarray, np.ndarray]:
         """The pieces of the song in which nothing goes into the plug-in, and where sound comes back after them."""
-        count = song.total // song.seam
-        if not song.fed or not count:
-            return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
-        level = np.abs(song.input[:, : count * song.seam]).reshape(2, count, song.seam).max(axis=(0, 2))
-        quiet = level < HEARD
+        quiet = Seat._level(song) < HEARD
         return np.flatnonzero(quiet) * song.seam, (np.flatnonzero(quiet[:-1] & ~quiet[1:]) + 1) * song.seam
 
     def _meet(
@@ -1174,9 +1266,12 @@ class Seat:
             self.proofs += 1
         return {"met_s": round((met - high) / song.rate, 1), "kept_to_it": True} if met >= 0 else {"met_s": None}
 
-    def _settle(self, song: Song, pieces: list[Piece], low: int, stop: int, anew: bool = False) -> None:
+    def _settle(
+        self, song: Song, pieces: list[Piece], low: int, stop: int, anew: bool = False,
+        gaps: Sequence[tuple[int, int]] = (),
+    ) -> None:  # fmt: skip
         """The new sound becomes the song's, and the marks left on the way take the place of the old ones there. `anew`:
-        to its last bit."""
+        to its last bit. `gaps`: what was not played, since it is silence as before. The marks there are still good."""
         begin, end = (
             self._news(song, pieces, low, stop, min(TRIM_DB, self.join_db)) if song.done and not anew else (low, stop)
         )
@@ -1197,6 +1292,8 @@ class Seat:
                     with contextlib.suppress(OSError):
                         _tell(line, {})
         for at, (line, exact) in list(self.marks.items()):
+            if any(a < at <= b for a, b in gaps):
+                continue
             if exact and low < at < stop and not line.startswith(str(song.folder / f"{self.take}-")):
                 self.marks[at] = (line, False)  # it has heard the song as it was before
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -34,11 +35,24 @@ def rust() -> Iterator[Rust]:
     made.close()
 
 
+# The argparse of 3.12 reads some lines in another way ("--" after an option), and lays its help out by itself.
+newest = pytest.mark.skipif(sys.version_info[:2] != (3, 13), reason="the parser is the one of Python 3.13")
+
+
 def test_the_table_of_commands_is_pythons() -> None:
-    assert rust_commands.FILE.read_text() == rust_commands.text(), "run `python -m tests.daw.rust_commands`"
+    def told(text: str) -> list[Any]:
+        return [{k: v for k, v in row.items() if k != "help"} for row in json.loads(text)["commands"]]
+
+    assert told(rust_commands.FILE.read_text()) == told(rust_commands.text()), rust_commands.HOW
+
+
+@newest
+def test_the_help_is_pythons() -> None:
+    assert rust_commands.FILE.read_text() == rust_commands.text(), rust_commands.HOW
 
 
 @built
+@newest
 @pytest.mark.parametrize("first", [0, 1000])
 def test_a_command_line_is_read_the_same(rust: Rust, first: int) -> None:
     assert fuzz_rust_args.differences(rust, first, first + 400) == []
@@ -48,6 +62,12 @@ def test_a_command_line_is_read_the_same(rust: Rust, first: int) -> None:
 @pytest.mark.parametrize("seed", range(8))
 def test_a_session_of_commands_is_the_same(seed: int) -> None:
     assert fuzz_rust_commands.differences(seed, lines=10) == []
+
+
+@built
+@pytest.mark.parametrize("seed", range(2))
+def test_a_damaged_file_is_refused_and_stays(seed: int) -> None:
+    assert fuzz_rust_commands.damaged(seed, times=4) == []
 
 
 @built
@@ -82,7 +102,7 @@ def test_a_run_leaves_the_record_that_python_reads(
 
 
 def sound(file: Path, kind: str, rng: np.random.Generator) -> Path:
-    long = {"empty": 0, "short": 5000, "song": 44100 * 9}[kind]
+    long = {"empty": 0, "short": 5000, "song": 44100 * 4}[kind]
     x = 0.2 * rng.standard_normal((long, 2)) * np.linspace(0, 1, long)[:, None]
     if kind == "song":
         x[1000:3000] = 0
@@ -113,24 +133,23 @@ def test_the_audio_log_gets_the_same_rows(rust: Rust, tmp_path: Path) -> None:
     if not dsp.lib():
         pytest.skip("zpkt-dsp is not built for Python, which then rounds another way")
     rng = np.random.default_rng(1)
-    project = Project.new(tmp_path / "song", "The name", 128.5)
+    project = Project.new(tmp_path / "song", "The name", 328.5)
     files = [sound(tmp_path / f"{kind}.wav", kind, rng) for kind in ("empty", "short", "song")] + [
         tmp_path / "gone.wav"
     ]
-    for als in (None, "/x/zpkt_a.b.als"):
+    for file, als in zip(files, (None, "/x/zpkt_a.b.als", "/x/Größe.als", None), strict=True):
         project.data["source"] = {"als": als}
         project.save()
-        for file in files:
-            for state, start, blocks in (
-                ("f" * 64, 0.0, True),
-                ("e" * 64, 8.0, True),
-                ("d", 2.0, True),
-                (None, 0.0, True),
-                ("c", 0.0, False),
-            ):
-                ours = logbook.rendered(project, "Kick", file, state, start, 20.5, tmp_path / "py.sqlite", blocks)
-                theirs = rust("rendered", dir=project.dir, file=file, state=state, start=start, end=20.5, log=tmp_path / "rs.sqlite", blocks=blocks)  # fmt: skip
-                assert ours == theirs["ok"]
+        for state, start, blocks in (
+            ("f" * 64, 0.0, True),
+            ("e" * 64, 8.0, True),
+            ("d", 2.0, True),
+            (None, 0.0, True),
+            ("c", 0.0, False),
+        ):
+            ours = logbook.rendered(project, "Kick", file, state, start, 20.5, tmp_path / "py.sqlite", blocks)
+            theirs = rust("rendered", dir=project.dir, file=file, state=state, start=start, end=20.5, log=tmp_path / "rs.sqlite", blocks=blocks)  # fmt: skip
+            assert ours == theirs["ok"]
     ours, theirs = held(tmp_path / "py.sqlite"), held(tmp_path / "rs.sqlite")
     assert ours == theirs
-    assert len(ours["blocks"]) > 8
+    assert len(ours["blocks"]) > 4

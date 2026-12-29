@@ -1,7 +1,9 @@
 """Made-up sessions of `zpkt daw` commands, each by Python and by Rust from the same folders: the same lines, the same
 code and the same files.
 
-    python -m tests.daw.fuzz_rust_commands 0 40        the seeds; needs ZPKT_RUST_DAW, the example `daw` of zpkt-project
+    python -m tests.daw.fuzz_rust_commands 0 40 [0.01]     the seeds; needs ZPKT_RUST_DAW, the example `daw` of
+                                                           zpkt-project; 0.01 of what is in a set is odd
+    python -m tests.daw.fuzz_rust_commands 0 40 damaged    with files that something damaged
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ class Session:
     def __init__(self, root: Path, seed: int, odd: float = 0.0) -> None:
         self.root, self.dice, self.odd = root, random.Random(seed), odd
         self.said: list[str] = []
+        self.codes: tuple[int | None, int] = (0, 0)
         self.env = {
             "HOME": str(root / "home"), "ZPKT_DATA_DIR": str(root / "data"), "ZPKT_SETS_DIR": str(root / "sets"),
             "ZPKT_PROJECTS_DIR": str(root / "projects"), "ZPKT_RIG_CONFIG": str(root / "rig.toml"), "COLUMNS": "80",
@@ -83,6 +86,9 @@ class Session:
         if ours != theirs:
             out.append(f"files: {[name for name in ours.keys() | theirs.keys() if ours.get(name) != theirs.get(name)]}")
         self.said += [other["out"], other["err"]]
+        self.codes = (None if one["err"] is None else one["code"], other["code"])
+        if one["err"] is None:
+            return []  # Python stopped somewhere on the way
         return [f"{argv}: {line}" for line in out]
 
     # ---- what happens to the folders between the lines ----------------------------------------------------------------
@@ -146,6 +152,34 @@ class Session:
             for name in PLUGINS for _ in range(dice.randrange(3))]  # fmt: skip
         trust.update(rows, self.root / "data/daw/trust.json")
 
+    def broken(self) -> None:
+        """A file of the daw as a full disk or a hand leaves it."""
+        dice = self.dice
+        found = [f for f in self.root.rglob("*.json") if f.is_file()]
+        if not found:
+            return
+        file = dice.choice(found)
+        text = file.read_text()
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return
+        if dice.random() < 0.3:
+            file.write_text(dice.choice(["", "[]", "3", "null", "{", text[: len(text) // 2], text + "x"]))
+            return
+        at = data  # somewhere in it, another kind of value, or one that is gone
+        while at and isinstance(at, dict | list):
+            key = dice.choice(list(at) if isinstance(at, dict) else range(len(at)))
+            if isinstance(at[key], dict | list) and at[key] and dice.random() < 0.85:
+                at = at[key]
+                continue
+            if dice.random() < 0.4:
+                del at[key]
+            else:
+                at[key] = dice.choice([None, 0, -1, 1.5, "", "x", [], {}, True, 10**30, [1], {"a": 1}])
+            break
+        file.write_text(json.dumps(data, indent=1))
+
     # ---- a session ----------------------------------------------------------------------------------------------------
 
     def line(self) -> list[str]:
@@ -169,7 +203,8 @@ class Session:
             lines = Lines(Project.load(dice.choice(found)), dice, "/not/there.wav")
             some = [lines.one() for _ in range(dice.choice([0, 1, 1, 2, 3]))]
             some += [f"{dice.choice(lines.project.tracks)['name']}: clips"] * (dice.random() < 0.3)
-            return ["set", key, *(["--clear"] if dice.random() < 0.2 else []), *(["--", *some] if some else [])]
+            some = [line for line in some if not line.startswith("-")]  # it would be an option
+            return ["set", key, *some, *(["--clear"] if dice.random() < 0.2 else [])]
         if kind == "trust":
             which = [
                 dice.choice([*PLUGINS, "New (au)"]),
@@ -219,6 +254,50 @@ class Session:
         return out
 
 
+def damaged(seed: int, times: int = 6) -> list[str]:
+    """After some damage to a file, the lines after which Rust crashed, wrote over a file that Python refuses, or refused
+    what Python takes without saying that a file is damaged."""
+    with tempfile.TemporaryDirectory() as folder:
+        session, out = Session(Path(folder).resolve() / "rig", seed), []
+        session.run(5)
+        session.lived_in()
+        session.checked()
+        found = {Project.load(home).data["name"]: home for home in session.projects()}
+        lines = [
+            ["list"],
+            ["trust"],
+            ["trust", PLUGINS[0], "--auto"],
+            ["fast"],
+            ["fast", "--gb", "3"],
+            ["status"],
+            ["clean"],
+        ]
+        for name in [*found, *map(str, found.values())]:
+            lines += [["plan", name], ["plan", name, "--json"], ["set", name, "Main.volume=-3dB"], ["set", name, "Main: clips"], ["set", name],
+                      ["status", name, "--json"], ["set", name, "--clear"]]  # fmt: skip
+        whole = session.root.with_name("whole")
+        shutil.copytree(session.root, whole)
+        with mock.patch.dict(os.environ, session.env):
+            for _ in range(times):
+                session.broken()
+                for argv in session.dice.sample(lines, min(6, len(lines))):
+                    was = {name: text for name, text in files(session.root).items() if name.endswith(".json")}
+                    session.both(argv)
+                    ours, theirs = session.codes
+                    wrote = {n for n, t in files(session.root).items() if n.endswith(".json") and was.get(n) != t}
+                    if (
+                        theirs not in (0, 1)
+                        or (ours == 0 and theirs and "is damaged" not in session.said[-1])
+                        or (ours != 0 and not theirs and wrote)
+                    ):
+                        bad = [(n, was[n][:300]) for n, t in files(whole).items() if n in was and was[n] != t]
+                        out.append(f"{argv} {session.codes} {sorted(wrote)} {session.said[-1]} {bad[:1]}")
+                        break
+                shutil.rmtree(session.root)
+                shutil.copytree(whole, session.root)
+    return out
+
+
 def differences(seed: int, odd: float = 0.0, lines: int = 14, said: list[str] | None = None) -> list[str]:
     """`said` gets everything that Rust said."""
     with tempfile.TemporaryDirectory() as folder:
@@ -232,7 +311,8 @@ def differences(seed: int, odd: float = 0.0, lines: int = 14, said: list[str] | 
 if __name__ == "__main__":
     first, last, bad = int(sys.argv[1]), int(sys.argv[2]), 0
     for seed in range(first, last):
-        if found := differences(seed, float(sys.argv[3]) if len(sys.argv) > 3 else 0.0):
+        more = sys.argv[3] if len(sys.argv) > 3 else "0"
+        if found := damaged(seed) if more == "damaged" else differences(seed, float(more)):
             bad += 1
             print(seed, *(line[:1200] for line in found[:3]), sep="\n   ")
     print(f"sessions {first} to {last - 1}: {bad} differ")

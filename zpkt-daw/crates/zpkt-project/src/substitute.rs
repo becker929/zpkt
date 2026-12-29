@@ -60,7 +60,13 @@ pub fn states(data: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
 /// The rows of the project's table; none when it has no table.
 pub fn table(project: &Project) -> Result<Vec<Value>> {
     let Ok(held) = std::fs::read(project.dir.join(FILE)) else { return Ok(Vec::new()) };
-    serde_json::from_slice(&held).map_err(|why| Error(format!("{FILE}: {why}")))
+    let rows: Vec<Value> = serde_json::from_slice(&held).map_err(|why| Error(format!("{FILE}: {why}")))?;
+    for key in ["track", "index", "tag"] {
+        if rows.iter().any(|row| row.get(key).is_none()) {
+            return Err(Error(format!("{FILE}: a row without its {key}")));
+        }
+    }
+    Ok(rows)
 }
 
 /// Why a stand-in could not be made: its file is not there, or something else.

@@ -1,6 +1,8 @@
 //! `zpkt daw` in this program, with no Python (`ZPKT_DAW_RUST=on`). What works in Ableton Live, and what is not here yet,
 //! is still Python's: `python::run` is the one way to it.
 
+use std::ffi::OsString;
+
 use zpkt_base::rig::Rig;
 use zpkt_project::args::{self, Args};
 use zpkt_project::commands::{self, Failed};
@@ -28,7 +30,7 @@ pub fn run(argv: &[String]) -> i32 {
         eprintln!("`zpkt daw {name}` works in Ableton Live, so it runs only with --ableton-live on the line.");
         return 1;
     }
-    let here = ["import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render"];
+    let here = ["import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say"];
     if !here.contains(&args.command.as_str()) || args.command == "render" && command::goes_to_live(&args) {
         return python::run(["daw".to_owned()].iter().chain(argv));
     }
@@ -39,26 +41,41 @@ pub fn run(argv: &[String]) -> i32 {
             return 1;
         }
     };
-    let line = shadow::Line {
-        command: args.command.clone(),
-        project: args.text("project").unwrap_or_default().to_owned(),
-        edit: args.texts("edit").to_vec(),
-        vary: args.texts("vary").to_vec(),
-        variant: args.texts("variant").to_vec(),
-        prompt: args.texts("prompt").to_vec(),
-        clear: args.yes("clear"),
-        as_json: args.yes("json"),
-        argv: argv.to_vec(),
-    };
-    shadow::beside(&line, || {
-        commands::run(&rig, &args).unwrap_or_else(|| {
-            let done = if args.command == "keep" { keeper::command(&rig, &args) } else { render(&rig, &args, argv) };
-            done.unwrap_or_else(|why| {
-                eprintln!("{}", why.0);
-                1
-            })
+    shadow::beside(&shadow::Line::of(&args, argv), || {
+        commands::run(&rig, &args).unwrap_or_else(|| match args.command.as_str() {
+            "say" => zpkt_words::commands::say(&rig, &args, |argv| match args::parse(argv) {
+                Ok(args) => told(render(&rig, &args, argv)),
+                Err(stop) => stop.told(),
+            }),
+            "keep" => told(keeper::command(&rig, &args)),
+            _ => told(render(&rig, &args, argv)),
         })
     })
+}
+
+fn told(done: Result<i32, Failed>) -> i32 {
+    done.unwrap_or_else(|why| {
+        eprintln!("{}", why.0);
+        1
+    })
+}
+
+/// The pages for a person's answers, at this port, until ctrl-C. What has no page here goes on to zpkt's app, where its
+/// port is named: `zpkt pages 8985 8986`.
+pub fn pages(words: &[OsString]) -> i32 {
+    let ports: Option<Vec<u16>> = words.iter().map(|word| word.to_str()?.parse().ok()).collect();
+    let Some([port, app @ ..]) = ports.as_deref().filter(|ports| (1..=2).contains(&ports.len())) else {
+        eprintln!("usage: zpkt pages PORT [PORT_OF_THE_APP]");
+        return 2;
+    };
+    let app = app.first().map(|app| std::net::SocketAddr::from(([127, 0, 0, 1], *app)));
+    match zpkt_words::commands::serve(*port, app, Vec::new()) {
+        Ok(()) => 0,
+        Err(why) => {
+            eprintln!("{why}");
+            1
+        }
+    }
 }
 
 /// A render, by the process that keeps the plug-ins open when there is one.

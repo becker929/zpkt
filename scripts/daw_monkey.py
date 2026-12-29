@@ -3,10 +3,15 @@
     uv run python scripts/daw_monkey.py --seconds 60                  # made-up songs, from the seed of the clock
     uv run python scripts/daw_monkey.py --seed 7 --songs 1            # the same songs and edits again
     uv run python scripts/daw_monkey.py --project NAME --seconds 600  # a project of this rig, in a copy
+    uv run python scripts/daw_monkey.py --kept                        # by `zpkt daw render`, its plug-ins kept open
 
 An edit is one that somebody could type (`zpkt.daw.edits`), and now and then one that has to be refused. Where the two
 differ, the row of edits is cut down to the few that still do it, and printed with its seed. The project itself is
 never written: the script works in a folder of its own and deletes it. Ctrl-C ends it after the state it is at.
+
+With `--kept`, each edit is made by the program as a person would: heard at the edited place first, rendered quickly, and
+proved a moment later. Each of the three is held to Python's render of the whole song: the first two may be -90 dB off.
+The next edit comes at once, soon, or after the proof.
 
 It needs the render in Rust: `cargo build --release -p zpkt-render --examples` in zpkt-daw/. It prints numbers and
 seeds; `--names` adds the edits' own text, which has a song's names in it.
@@ -15,9 +20,12 @@ seeds; `--names` adds the edits' own text, which has a song's names in it.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -32,7 +40,9 @@ import numpy as np
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 PROGRAM = HERE / "zpkt-daw/target/release/examples/render"
+ZPKT = HERE / "zpkt-daw/target/release/zpkt"
 CLOSE_DB = -130.0
+QUICK_DB = -90.0  # `zpkt.daw.kept.SAME_DB`: so far a quick render may be off until it is proved
 Edits = list[str]
 
 
@@ -95,18 +105,25 @@ def edit(here: np.random.Generator, song: Any, files: Sequence[str]) -> str:
     return kinds[str(here.choice(sorted(kinds)))]()
 
 
-def python(song: Any, edits: Edits, tracks: list[str]) -> dict[str, Any]:
+def python(song: Any, edits: Edits, tracks: list[str], stand_ins: bool = False, salt: str = "") -> dict[str, Any]:
+    """`stand_ins`: as `zpkt daw render` has it, with stand-ins for what only Live plays."""
     from zpkt.daw import edits as made
+    from zpkt.daw import substitute
     from zpkt.daw.model import Project
     from zpkt.daw.render import Render
 
     fresh = Project.load(song.dir)
     try:
-        state = made.apply(fresh, edits)
+        stood_in = stand_ins and substitute.applied(fresh, lambda _line: None) is not fresh
+        state = substitute.edited(fresh, edits, lambda _line: None) if stood_in else made.apply(fresh, edits)
     except Exception as exc:
         return {"refused": str(exc.args[0]) if exc.args else str(exc)}
     try:
-        files = Render(state, whole=True).run(tracks)["files"]
+        render = Render(state, whole=True, merge=not stood_in, salt=salt)
+        if stand_ins:  # a variant is as long as the song that it is one of
+            song_itself = substitute.applied(Project.load(song.dir), lambda _line: None)
+            render = Render(song_itself, whole=True, merge=not stood_in, salt=salt).fork(state)
+        files = render.run(tracks)["files"]
         return {"data": state.data, "files": {name: str(file) for name, file in files.items()}}
     except Exception as exc:
         return {"data": state.data, "error": str(exc)}
@@ -172,6 +189,146 @@ def first_apart(one: Any, other: Any, at: str = "") -> str:
     return next((found for key, a, b in pairs if (found := first_apart(a, b, f"{at}/{key}"))), "")
 
 
+class Kept:
+    """`zpkt daw` in Rust with a data folder of its own, on a copy of the song."""
+
+    def __init__(self, song: Any, home: Path, program: Path, here: np.random.Generator, seen: Counter[str], own: bool) -> None:  # fmt: skip
+        """`own`: a project of this rig, with plug-ins that may play a song a little differently each time."""
+        self.song, self.home, self.program, self.here, self.seen, self.own = song, home, program, here, seen, own
+        self.folder = home / "rust"
+        self.env = {
+            **os.environ, "ZPKT_DATA_DIR": str(home / "kept"), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off",
+            "ZPKT_EDIT_MODEL_SHADOW": "false", "ZPKT_DAW_KEEP": "on",
+        }  # fmt: skip
+        self.log = home / "kept" / "daw" / "keep.log"
+        self.took = dict[str, list[float]]()
+        self.worst = dict[str, float]()
+        # The day's first render. A place that is heard before the plug-ins know the song may start a little off.
+        self.run("render", str(self.folder))
+        self.proved(0, 300.0 if own else 60.0)
+
+    def run(self, *words: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([self.program, "daw", *words], env=self.env, capture_output=True, text=True, timeout=300)
+
+    def proved(self, before: int, long: float) -> bool:
+        """Wait so long for one more proof than there were `before`."""
+        until = time.time() + long
+        while time.time() < until and self.said().count("warm:") <= before:
+            time.sleep(0.02)
+        return self.said().count("warm:") > before
+
+    def said(self) -> str:
+        return self.log.read_text() if self.log.exists() else ""
+
+    def differs(self, edits: Edits, tracks: list[str]) -> str:
+        theirs = python(self.song, edits, tracks, stand_ins=True)
+        if "" in edits:
+            return ""  # on a command line that is no edit at all
+        before = self.said().count("warm:")
+        words = ["render", str(self.folder), *(word for name in tracks for word in ("--track", name))]
+        ran = self.run(*words, "--variant", "; ".join(edits) or "as is")
+        wrong = theirs.get("refused") or theirs.get("error")
+        if wrong or ran.returncode:
+            self.seen["refused"] += 1
+            if not wrong or not ran.returncode or str(wrong) not in ran.stderr:
+                return f"one of them refuses: Python says {wrong!r}, Rust {ran.returncode} {ran.stderr[-300:]!r}"
+            return ""
+        for what, pattern in (("s to the first sound", r"its first piece in ([\d.]+) s"), ("s to the edited place", r" \(in ([\d.]+) s"), ("s to the song", r"^([\d.]+) s: ")):  # fmt: skip
+            self.took.setdefault(what, []).extend(float(at) for at in re.findall(pattern, ran.stdout, re.MULTILINE))
+        files = dict[str, str](re.findall(r"^(.*?) \[.*\]: (/.*\.wav)$", ran.stdout, re.MULTILINE))
+        again = functools.cache(
+            lambda: python(self.song, edits, tracks, stand_ins=True, salt=str(time.time()))["files"]
+        )
+        quick = -60.0 if self.own else QUICK_DB
+        heard = r"^first, beats ([\d.]+) to .*? of (.*?): (/.*?\.wav) \(in"
+        for beats, name, file in re.findall(heard, ran.stdout, re.MULTILINE):
+            begin, song = float(beats), theirs["files"][name]
+            far = place(file, song, begin, self.song.tempo)
+
+            def itself() -> float:
+                return place(again()[name], song, begin, self.song.tempo, like=file)  # noqa: B023
+
+            if found := self.far("the edited place", far, quick, itself):
+                return found
+        for name, file in theirs["files"].items():
+            if Path(file).name != Path(files.get(name, "")).name:
+                return (
+                    f"{tracks.index(name)}: the files' names, {Path(file).name[-13:]} and {files.get(name, '')[-13:]}"
+                )
+            if found := self.far("quick", apart(files[name], file), quick, lambda: apart(again()[name], file)):  # noqa: B023
+                return f"{tracks.index(name)}, {found}"
+        pause = float(self.here.choice([0.0, 0.0, 0.5, 60.0])) * (5 if self.own else 1)
+        proved = self.proved(before, pause)
+        if pause > 5:
+            if not proved:
+                return f"it was not proved in {pause:.0f} s"
+            for name, file in theirs["files"].items():
+                if found := self.far("proved", apart(files[name], file), CLOSE_DB, lambda: apart(again()[name], file)):  # noqa: B023
+                    return f"{tracks.index(name)}, {found}"
+        said = [line for line in self.said().splitlines() if "could not" in line or "not heard the last" in line]
+        return f"the keeper: {said[0]}" if said else ""
+
+    def far(self, what: str, db: float, most: float, again: Callable[[], float]) -> str:
+        """`again`: how far Python is from itself there, when it renders the song a second time."""
+        close = next((f"within {limit} dB" for limit in (-200, -130, -90, -60) if db <= limit), "further off")
+        self.seen[f"{what} {close}"] += 1
+        self.worst[what] = max(self.worst.get(what, -999.0), db)
+        if db <= most:
+            return ""
+        itself = again()
+        if itself > db - 6:
+            self.seen[f"{what} as far as Python from itself"] += 1
+            return ""
+        return f"{what}: {db:.0f} dB apart, and Python {itself:.0f} dB from itself"
+
+    def slim(self, most: float = 1.5e9) -> None:
+        """Only the newest of what Python has in its cache. The one in Rust looks after its own."""
+        files = sorted((self.song.dir / "cache").glob("*.npy"), key=lambda file: -file.stat().st_mtime)
+        held = 0
+        for file in files:
+            held += file.stat().st_size
+            if held > most:
+                file.unlink()
+
+    def end(self) -> str:
+        checked = self.run("keep", "--check")
+        self.run("keep", "--stop")
+        said = self.said().splitlines()
+        for word in ("corrected", "at fault", "no fault"):
+            self.seen[f"times {word}"] += sum(line.startswith(word) for line in said)
+        if self.own:
+            for what, took in self.took.items():
+                print(f"{what}: {', '.join(f'{at:g}' for at in sorted(took))}")
+            print("worst:", ", ".join(f"{what} {db:.0f} dB" for what, db in self.worst.items()))
+            print("\n".join(checked.stdout.splitlines()[:12]))
+        left = subprocess.run(["pgrep", "-f", str(self.home)], capture_output=True, text=True).stdout.split()
+        self.log.unlink(missing_ok=True)
+        if checked.returncode:
+            return f"keep --check: {checked.stderr[-300:]}"
+        return f"{len(left)} processes are left" if left else ""
+
+
+def place(file: str, song: str, beat: float, tempo: float, like: str = "") -> float:
+    """How far a file with the edited place is from the same beats of the song, or, where `file` is a song too, that
+    song's from there on for as long as `like`."""
+    import soundfile as sf
+
+    rate = sf.info(song).samplerate
+    begin, long = round(beat * 60 / tempo * rate), sf.info(like or file).frames
+    made = sf.read(file, start=begin if like else 0, frames=long)[0]
+    right = sf.read(song, start=begin, frames=long)[0]
+    long = min(len(made), len(right)) - int(0.021 * rate)  # it fades out
+    left = float(np.abs(made[:long] - right[:long]).max(initial=0.0))
+    loud = max(0.1, float(np.abs(right).max(initial=0.0)))
+    return 20 * float(np.log10(max(left, 1e-15) / loud))
+
+
+def nameless(found: str) -> str:
+    """What was found, without what could name something in the song."""
+    known = re.match(r"(\d+, )?(quick|proved|the edited place): .* dB from itself$", found)
+    return found if known else found.split(":")[0]
+
+
 def shrunk(edits: Edits, fails: Callable[[Edits], str], until: float) -> tuple[Edits, str]:
     """The fewest of these edits that still fail, found by leaving out one after another."""
     said, at = fails(edits), 0
@@ -192,9 +349,12 @@ def main() -> int:
     p.add_argument("--songs", type=int, default=10**6, help="so many made-up songs at most")
     p.add_argument("--edits", type=int, default=6, help="edits in a row on one song")
     p.add_argument("--project", help="a project of this rig instead of made-up songs")
-    p.add_argument("--program", type=Path, default=PROGRAM)
+    p.add_argument("--kept", action="store_true", help="by `zpkt daw render`, with the plug-ins kept open")
+    p.add_argument("--program", type=Path, help="the render in Rust, or with --kept the zpkt command")
     p.add_argument("--names", action="store_true", help="print the edits too: they have a song's names in them")
     args = p.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: signal.raise_signal(signal.SIGINT))  # the plug-ins are closed all the same
+    program = args.program or (ZPKT if args.kept else PROGRAM)
     from tests.daw import songs, toy
 
     from zpkt.daw import edits as made
@@ -225,27 +385,42 @@ def main() -> int:
                 shutil.copytree(song.dir, twin)
                 row: Edits = []
                 state = song
-                while len(row) < args.edits and time.time() < until:
-                    row.append(edit(here, state, files))
-                    others = [t["name"] for t in state.tracks if t["kind"] != "main"]
-                    tracks = ["Main", str(here.choice(others))] if given is None else ["Main"]
-                    tracks = [t for t in tracks if t in {x["name"] for x in song.tracks}]
-                    states += 1
-                    found = differs(song, twin, row, tracks, args.program, seen)
-                    if found:
+                kept = Kept(song, home, program, here, seen, given is not None) if args.kept else None
+                try:
+                    while len(row) < args.edits and time.time() < until:
+                        row.append(edit(here, state, files))
+                        others = [t["name"] for t in state.tracks if t["kind"] != "main"]
+                        tracks = ["Main", str(here.choice(others))] if given is None else ["Main"]
+                        tracks = [t for t in tracks if t in {x["name"] for x in song.tracks}]
+                        states += 1
+                        if kept is not None:
+                            # What went before matters here, so nothing is left out: the seed makes all of it again.
+                            found = kept.differs(row, tracks)
+                            kept.slim()
+                            if found:
+                                failed += 1
+                                said = found if args.names or given is None else nameless(found)
+                                print(f"seed {seed}, edit {states}: {said}", flush=True)
+                                print("".join(f"    {line}\n" for line in row) if args.names or given is None else "", end="", flush=True)  # fmt: skip
+                                break
+                        elif found := differs(song, twin, row, tracks, program, seen):
+                            failed += 1
+                            few, said = shrunk(row, lambda some: differs(song, twin, some, tracks, program, Counter()), until + 60)  # noqa: B023  # fmt: skip
+                            print(f"seed {seed}, after {len(row)} edits, {len(few)} are enough: {said if args.names or given is None else said[:60]}", flush=True)  # fmt: skip
+                            if args.names or given is None:
+                                print("".join(f"    {line}\n" for line in few), end="", flush=True)
+                            if not few:
+                                break  # the song itself is what fails
+                            row.pop()
+                        try:
+                            state = made.apply(Project.load(song.dir), row)
+                        except Exception:
+                            row.pop()  # it was refused, by both
+                finally:
+                    if kept is not None and (found := kept.end()):
                         failed += 1
-                        few, said = shrunk(row, lambda some: differs(song, twin, some, tracks, args.program, Counter()), until + 60)  # noqa: B023  # fmt: skip
-                        print(f"seed {seed}, after {len(row)} edits, {len(few)} are enough: {said if args.names or given is None else said[:60]}", flush=True)  # fmt: skip
-                        if args.names or given is None:
-                            print("".join(f"    {line}\n" for line in few), end="", flush=True)
-                        if not few:
-                            break  # the song itself is what fails
-                        row.pop()
-                    try:
-                        state = made.apply(Project.load(song.dir), row)
-                    except Exception:
-                        row.pop()  # it was refused, by both
-                shutil.rmtree(home)
+                        print(f"seed {seed}: {nameless(found)}", flush=True)
+                shutil.rmtree(home, ignore_errors=True)
         except KeyboardInterrupt:
             print("ended by hand")
     counted = ", ".join(f"{count} {what}" for what, count in seen.most_common())
