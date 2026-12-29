@@ -767,6 +767,12 @@ class Chat:
         self._ready = threading.Thread(target=self._old_sound, name="daw-chat-ready", daemon=True)
         self._ready.start()
 
+    def now(self) -> str:
+        """The file of the whole song as it is now. It is rendered first, if it wasn't yet."""
+        with self._one:
+            self._get_old()
+            return self._old_sound()
+
     @staticmethod
     def _span(bars: tuple[int, int], project: Project) -> tuple[float, float, float]:
         """The beats to hear, from a bar before the place to a bar after it, and the place's own first beat."""
