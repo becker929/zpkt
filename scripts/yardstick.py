@@ -3,7 +3,8 @@
 Other work can take most of a computer while an edit is timed (a model that trains, say). Nobody waits for it to end.
 A small piece of work that is always the same is timed instead, right before each step (`Yard.take`): on one core, and
 on all of them at once. How much longer it takes than on a free computer says how much longer the step took. A step is
-partly the one and partly the other, so the answer is a span (`Yard.free`), and a rough one.
+partly the one and partly the other, so the answer is a span (`Yard.free`), and a rough one. Where the relation was
+measured on this computer (scripts/yardstick_curve.py), its curve is used instead, up to the load it was measured at.
 
 What a free computer needs is the best that was ever seen here, kept in zpkt's data folder. For all cores together it is
 also worked out from how much of them the others use, since a computer that is never free would not show it.
@@ -92,13 +93,28 @@ class Yard:
         self.best = {key: min(value, self.best.get(key, value)) for key, value in found.items()}
         return Taken(one, every, busy, memory())
 
-    def free(self, seconds: float, taken: list[Taken]) -> tuple[float, float]:
-        """Between what and what a step would have taken on a free computer, given the yardsticks around it."""
+    def free(self, seconds: float, taken: list[Taken], what: str = "song") -> tuple[float, float]:
+        """Between what and what a step would have taken on a free computer, given the yardsticks around it. `what` was
+        timed: the "song", or the edited "place"."""
         slower = [
             float(np.mean([t.one for t in taken])) / self.best["one"],
             float(np.mean([t.all for t in taken])) / self.best["all"],
         ]
+        if (found := self._curve(what, *slower)) is not None:
+            slow, miss = found
+            return seconds / max(1.0, slow * (1 + miss)), seconds / max(1.0, slow * (1 - miss))
         return seconds / max(1.0, *slower), seconds / max(1.0, min(slower))
+
+    def _curve(self, what: str, one: float, every: float) -> tuple[float, float] | None:
+        """How many times longer a step takes at this load, and how far that may be off, where it was measured."""
+        from yardstick_curve import BY, Curve
+
+        try:
+            curve = Curve(**json.loads(self.book.with_name("yardstick-curve.json").read_text())["curves"][what])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        load = max(1.0, float(BY[curve.by](one, every)))
+        return (float(curve.slower(load)), curve.miss) if load <= curve.most else None
 
     def close(self) -> None:
         self._pool.shutdown()
