@@ -35,7 +35,9 @@ THERE = re.compile(  # it is there already. "Drive the kick" and "more drive" ad
 ON = re.compile(r"^\W*(?:and |a |an |now |even |still |just |make (?:it|that) )*(?:bit |little |lot |touch |much |way |too )*"
                 r"(?:more|less|again|further|higher|lower|up|down|back|half|twice|too much|not enough)\b", re.I)  # fmt: skip
 SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent|db|k?hz|m?s\b)", re.I)
-LOOSE = frozenset(["a", "at", "by", "in", "more", "less", "of", "off", "on", "out", "the", "to", "up"])
+LOOSE = frozenset(
+    ["a", "at", "bit", "by", "in", "it", "little", "more", "less", "of", "off", "on", "out", "the", "to", "turn", "up"]
+)
 GENERIC = frozenset(  # words in the names of plug-ins that people use for other things
     [
         "audio",

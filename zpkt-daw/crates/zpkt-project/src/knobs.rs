@@ -42,6 +42,12 @@ pub struct Knob {
 }
 
 impl Knob {
+    /// May its name and what it shows be told? Not of a knob that shows a name that somebody gave.
+    pub fn is_told(&self) -> bool {
+        let own = words(&self.called()).iter().any(|word| OWN.contains(&word.as_str()));
+        !own && (self.scale.has_numbers() || self.scale.names().count() <= MOST_NAMES)
+    }
+
     /// Its name, and its part of the plug-in.
     pub fn called(&self) -> String {
         if self.group.is_empty() { self.name.clone() } else { format!("{} ({})", self.name, self.group) }
@@ -105,6 +111,11 @@ const MOST_NAMES: usize = 24;
 /// Words in the names of knobs that show such names.
 const OWN: [&str; 11] =
     ["preset", "presets", "program", "patch", "bank", "wavetable", "table", "sample", "file", "user", "name"];
+/// Words of a message that name no knob: "a bit less drive on it" is not about a Bit or an On.
+const SMALL: [&str; 22] = [
+    "a", "an", "and", "at", "bit", "by", "down", "in", "it", "its", "less", "little", "more", "of", "off", "on", "out",
+    "the", "to", "too", "turn", "up",
+];
 /// What somebody says, and the beginnings of the names of knobs that it is about.
 const MEANT: [(&str, &str); 10] = [
     ("loud louder quiet quieter volume level", "output out gain level volume master"),
@@ -126,17 +137,13 @@ const COMMON: [&str; 10] =
 
 impl Knobs {
     /// The knobs that a message may be about, for who has to know them by name and may not have them all: those that it
-    /// names or means, those of `turned`, and a few that most messages are about. None shows a name that somebody gave.
+    /// names or means, those of `turned`, and a few that most messages are about, the likeliest first. None shows a name that somebody gave.
     pub fn about(&self, said: &str, turned: &[i64]) -> Vec<&Knob> {
-        let ours = |knob: &&Knob| {
-            let own = words(&knob.called()).iter().any(|word| OWN.contains(&word.as_str()));
-            !own && (knob.scale.has_numbers() || knob.scale.names().count() <= MOST_NAMES)
-        };
-        let all: Vec<&Knob> = self.all.iter().filter(ours).collect();
+        let all: Vec<&Knob> = self.all.iter().filter(|knob| knob.is_told()).collect();
         if all.len() <= FEW {
             return all;
         }
-        let said = words(said);
+        let said: Vec<String> = words(said).into_iter().filter(|word| !SMALL.contains(&word.as_str())).collect();
         let meant: Vec<&str> = MEANT
             .iter()
             .filter(|(spoken, _)| spoken.split(' ').any(|word| said.iter().any(|said| said == word)))
@@ -163,7 +170,6 @@ impl Knobs {
         }
         found.sort_by_key(|(worth, at)| (usize::MAX - worth, *at));
         found.truncate(FEW);
-        found.sort_by_key(|(_, at)| *at); // as the plug-in has them
         found.into_iter().map(|(_, at)| all[at]).collect()
     }
 
@@ -302,6 +308,7 @@ mod tests {
     #[test]
     fn only_what_a_message_is_about_is_told_of_a_big_plug_in() {
         let mut rows: Vec<Value> = (0..200).map(|n| json!({"param": n, "name": format!("Macro {n}")})).collect();
+        rows.extend((200..204).map(|n| json!({"param": n, "name": format!("Bit Inverter Bit {n}"), "group": "On"})));
         for (param, group, name) in [
             (300, "Filter 1", "Freq"),
             (301, "Filter 1", "Res"),
@@ -317,7 +324,8 @@ mod tests {
             knobs.about(said, turned).iter().map(|knob| knob.param).collect()
         };
         assert_eq!(about("open the filter on the lead", &[]), [300, 301, 302]);
-        assert_eq!(about("the lfo rate twice as fast", &[7]), [7, 302, 304]);
+        assert_eq!(about("a bit less attack on it", &[]), [302]);
+        assert_eq!(about("the lfo rate twice as fast", &[7]), [304, 7, 302]);
         assert_eq!(about("load another preset with a wavetable", &[]), [302]);
         assert_eq!(some().about("anything", &[]).len(), 9);
     }

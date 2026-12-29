@@ -370,7 +370,8 @@ program in Rust does this (`zpkt-host/src/knobs.rs`).
   is not opened.
 
 Without a song it says how many knobs each plug-in of all songs has. `--sure` also tries whether the scales hit.
-It turns three knobs of each too, in a plug-in opened for that. No song is changed. `--find "serum"` takes only such plug-ins.
+Then it turns knobs until three of each are heard, in a plug-in opened for that. A knob that nobody hears proves nothing, so
+the next is turned. It names the scales that missed. No song is changed. `--find "serum"` takes only such plug-ins.
 
 **A knob is turned by its name**, for the whole song, in the words that the plug-in shows (`zpkt-project/src/turns.rs`):
 
@@ -387,6 +388,8 @@ It turns three knobs of each too, in a plug-in opened for that. No song is chang
 - **Some plug-ins take a knob only out of a whole state.** The first time that a knob of a plug-in is turned, it is opened four
   times side by side: told the knob, and given its own new state that has it. If the two do not sound the same, it always gets
   the state. The answer is written down beside the list of knobs.
+- **Some hand out a state without the turn** (COLDFIRE as a VST3), so that state would change nothing. Those are told.
+- A turn that isn't heard in the test says nothing. That answer is kept for this state and value alone.
 - A knob that an envelope moves is refused. Python reads such a song, but does not render it.
 
 ## Rounds of our own renders

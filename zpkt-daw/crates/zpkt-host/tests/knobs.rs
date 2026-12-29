@@ -15,9 +15,13 @@ fn folder() -> PathBuf {
 }
 
 fn built(source: &str, to: &Path) -> String {
+    built_with(source, to, "-DAS_IT_IS")
+}
+
+fn built_with(source: &str, to: &Path, flag: &str) -> String {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/daw").join(source);
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-    let made = Command::new("cc").args(["-O2", "-shared", "-fPIC", "-o"]).arg(to).arg(source).arg("-lm").status();
+    let made = Command::new("cc").args(["-O2", "-shared", "-fPIC", flag, "-o"]).arg(to).arg(source).arg("-lm").status();
     assert!(made.unwrap().success());
     to.to_str().unwrap().to_owned()
 }
@@ -81,19 +85,26 @@ fn a_vst3_says_them_once_its_halves_have_met() {
 #[test]
 fn a_knob_that_is_told_is_checked_against_a_state_that_has_it() {
     let folder = folder().join("knobs-way");
-    let bundle = folder.join("toy3.vst3");
-    built("toy_vst3.c", &bundle.join(format!("Contents/{}-linux/toy3.so", std::env::consts::ARCH)));
+    let toy = |name: &str, flag: &str| {
+        let bundle = folder.join(name);
+        built_with("toy_vst3.c", &bundle.join(format!("Contents/{}-linux/toy3.so", std::env::consts::ARCH)), flag);
+        bundle
+    };
+    let (plain, forgets) = (toy("plain/toy3.vst3", "-DAS_IT_IS"), toy("forgets/toy3.vst3", "-DFORGETS"));
     let state: Vec<u8> = [0.5f64, 1.0, 0.0, 0.0, 0.0].iter().flat_map(|value| value.to_le_bytes()).collect();
     std::fs::write(folder.join("state"), state).unwrap();
-    let way = |param: i64, at: f64| {
+    let way = |bundle: &Path, param: i64, at: f64| {
         let knobs = json!([{"param": param, "value": at}]);
         let device = json!({"kind": "vst3", "name": "toy3", "path": bundle, "state": "state", "knobs": knobs});
         let said = ask_way(&device, &folder, 44100).unwrap();
-        (said["by_state"].as_bool().unwrap(), said["turned_db"].as_f64().unwrap() > -40.0)
+        let heard = said["heard"].as_bool().unwrap();
+        assert_eq!(heard, said["turned_db"].as_f64().unwrap() > -40.0, "{said}");
+        (said["by_state"].as_bool().unwrap(), heard)
     };
-    assert_eq!(way(100, 0.9), (false, true)); // Drive is heard at once
-    assert_eq!(way(103, 0.9), (true, true)); // Tone, only out of a state
-    assert_eq!(way(100, 0.5), (false, false)); // where it was
+    assert_eq!(way(&plain, 100, 0.9), (false, true)); // Drive is heard at once
+    assert_eq!(way(&plain, 103, 0.9), (true, true)); // Tone, only out of a state
+    assert_eq!(way(&plain, 102, 0.1), (false, false)); // Type is still off: that says nothing of how it is taken
+    assert_eq!(way(&forgets, 100, 0.9), (false, true)); // its state would take the turn back
 }
 
 #[test]

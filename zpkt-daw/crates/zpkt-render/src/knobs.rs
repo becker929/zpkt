@@ -102,16 +102,21 @@ fn marked(pad: &mut Value, by_state: &dyn Fn(&Value) -> bool) {
 
 /// Does this plug-in take this knob only out of a whole state? It is tried once, and written down.
 fn way(rig: &Rig, device: &Value, (param, at): (i64, f64), blobs: &Path, its: &str, log: &dyn Fn(&str)) -> bool {
-    let file = folder(rig).join(format!("{}.json", host::way_known_as(device, param)));
-    if let Some(held) = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok()) {
-        return yes(&held, "by_state");
+    // A knob that does nothing in this state may do something in the next: that answer is for this state alone.
+    let known = [host::way_known_as(device, param), format!("{}-{param}-{at}", host::known_as(device))];
+    let [file, idle] = known.map(|name| folder(rig).join(format!("{name}.json")));
+    for file in [&file, &idle] {
+        if let Some(held) = std::fs::read(file).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok()) {
+            return yes(&held, "by_state");
+        }
     }
     let mut one = device.clone();
     one["knobs"] = json!([{"param": param, "value": at}]);
     match host::ask_way(&one, blobs, RATE) {
         Ok(made) => {
             let kept = std::fs::create_dir_all(folder(rig)).map_err(Error::from);
-            if let Err(why) = kept.and_then(|()| put_file(&file, dumps(&made, PLAIN).as_bytes())) {
+            let file = if yes(&made, "heard") { &file } else { &idle };
+            if let Err(why) = kept.and_then(|()| put_file(file, dumps(&made, PLAIN).as_bytes())) {
                 log(&format!("{its}: how it takes a knob could not be written down ({why})"));
             }
             yes(&made, "by_state")
@@ -200,30 +205,86 @@ fn told(talk: &Talk, name: &str, read: &Knobs, some: &[&Knob]) {
     }
 }
 
-/// So many knobs of a plug-in are turned to see how it takes them.
-const TRIES: usize = 3;
+/// So many knobs of a plug-in have to be heard when they are turned, and no more than so many are turned for it.
+const HEARD: usize = 3;
+const MOST_TURNS: usize = 12;
+/// The beginnings of the names of knobs that are heard in most states, the surest first.
+const SURE: [&[&str]; 5] = [
+    &["main", "master", "output", "volume", "vol"],
+    &["level", "gain", "out"],
+    &["mix", "dry", "wet", "drive", "amount"],
+    &["cutoff", "freq", "frequency"],
+    &["tone", "resonance", "res", "attack", "threshold", "pan"],
+];
 
-/// Turn a few knobs of a plug-in that is opened for it, and say whether it sounds the same as with a state that has them.
-fn tries(device: &Value, blobs: &Path, made: &Value) -> Value {
+/// The knobs that are most likely heard, one of each sort before the next of the same.
+fn likely(all: &Knobs) -> Vec<&Knob> {
+    let mut of: Vec<Vec<&Knob>> = vec![Vec::new(); SURE.len() + 1];
+    for knob in all.all.iter().filter(|knob| knob.scale.has_numbers()) {
+        let name = knob.name.to_lowercase();
+        let words: Vec<&str> = name.split(|ch: char| !ch.is_alphanumeric()).collect();
+        let sort = SURE.iter().position(|some| words.iter().any(|word| some.contains(word)));
+        of[sort.unwrap_or(SURE.len())].push(knob);
+    }
+    let rest = of.pop().unwrap_or_default();
+    let most = of.iter().map(Vec::len).max().unwrap_or_default();
+    let turns = (0..most).flat_map(|k| of.iter().filter_map(move |some| some.get(k).copied()));
+    turns.chain(rest).collect()
+}
+
+/// Turn a few knobs of a plug-in that is opened for it, and say how it takes them. One that nobody hears proves nothing, so
+/// the next is turned.
+fn tries(device: &Value, blobs: &Path, made: &Value) -> Vec<String> {
     let all = knobs::read(text(device, "name"), made);
-    let some = all.about("drive cutoff mix", &[]).into_iter().filter(|knob| knob.scale.has_numbers()).take(TRIES);
-    let said = some.map(|knob| {
+    let (mut heard, mut said) = (0, Vec::new());
+    for knob in likely(&all).into_iter().take(MOST_TURNS) {
+        if heard == HEARD {
+            break;
+        }
         let at = if knob.value < 0.5 { knob.value + 0.3 } else { knob.value - 0.3 };
         let mut one = device.clone();
         one["knobs"] = json!([{"param": knob.param, "value": at}]);
         let what = format!("{} from {} to {}", knob.called(), knob.scale.shown(knob.value), knob.scale.shown(at));
-        match host::ask_way(&one, blobs, RATE) {
+        said.push(match host::ask_way(&one, blobs, RATE) {
             Err(why) => format!("{what}: {why}"),
-            Ok(way) => format!(
-                "{what}: {}, told and saved {:.0} dB apart, opened twice {:.0} dB, the turn itself {:.0} dB",
-                if yes(&way, "by_state") { "needs a whole state" } else { "takes what it is told" },
-                number(&way, "told_db"),
-                number(&way, "itself_db"),
-                number(&way, "turned_db")
-            ),
-        }
+            Ok(way) if !yes(&way, "heard") => format!("{what}: not heard with this state, so it proves nothing"),
+            Ok(way) => {
+                heard += 1;
+                format!(
+                    "{what}: heard, {:.0} dB. It {}",
+                    number(&way, "turned_db"),
+                    if yes(&way, "by_state") { "needs a whole state" } else { "takes what it is told" },
+                )
+            }
+        });
+    }
+    said.push(match heard {
+        0 => "NOT PROVEN: no knob was heard".into(),
+        many => format!("proven: {many} of {} knobs heard", said.len()),
     });
-    said.map(Value::from).collect()
+    said
+}
+
+/// The knobs whose scale missed, and how. A knob with names of its own is told by its number of misses only: they may be
+/// somebody's.
+fn missed(made: &Value) -> Vec<String> {
+    const MOST: usize = 24;
+    let all = knobs::read("", made);
+    let wrong = list(get(made, "agrees"), "wrong");
+    let mut out: Vec<String> = wrong
+        .iter()
+        .take(MOST)
+        .filter_map(|one| {
+            let (knob, how) = (all.by_number(get(one, "param").as_i64()?)?, list(one, "missed"));
+            let first = how.first().and_then(Value::as_str).filter(|_| knob.is_told()).unwrap_or("not said");
+            let goes = if knob.is_told() { knob.scale.range() } else { "names".into() };
+            Some(format!("missed {} times: {} ({goes}): {first}", how.len(), knob.called()))
+        })
+        .collect();
+    if wrong.len() > MOST {
+        out.push(format!("and {} more knobs missed", wrong.len() - MOST));
+    }
+    out
 }
 
 /// Which plug-ins of all songs, stand-ins too, say what their knobs are: each once, with one of its states. Nothing of a song is named.
@@ -248,7 +309,9 @@ fn every(rig: &Rig, args: &Args, talk: &Talk) -> i32 {
         let made = match text(&device, "kind") {
             "au" => Err(Error("an Audio Unit: zpkt does not open those".into())),
             _ if sure => host::ask(&device, &blobs, RATE, true).map(|mut made| {
-                made["turned"] = tries(&device, &blobs, &made);
+                let mut said = missed(&made);
+                said.extend(tries(&device, &blobs, &made));
+                made["turned"] = said.into();
                 made
             }),
             _ => read(rig, &device, &blobs),

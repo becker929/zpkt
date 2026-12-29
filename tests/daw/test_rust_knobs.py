@@ -97,13 +97,17 @@ class Song:
         return np.asarray(sf.read(file.removeprefix("Main: "))[0])
 
 
+def build(bundle: Path, *flags: str) -> None:
+    inside = bundle / f"Contents/{platform.machine()}-linux"
+    inside.mkdir(parents=True)
+    source = Path(__file__).with_name("toy_vst3.c")
+    subprocess.run(["cc", "-shared", "-fPIC", "-O2", *flags, "-o", inside / "toy3.so", source, "-lm"], check=True)
+
+
 @pytest.fixture
 def made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Path, Path]]:
     monkeypatch.setenv("ZPKT_DATA_DIR", str(tmp_path))
-    inside = tmp_path / f"toy3.vst3/Contents/{platform.machine()}-linux"
-    inside.mkdir(parents=True)
-    source = Path(__file__).with_name("toy_vst3.c")
-    subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-o", inside / "toy3.so", source, "-lm"], check=True)
+    build(tmp_path / "toy3.vst3")
     yield tmp_path, tmp_path / "toy3.vst3"
     env = {**os.environ, "ZPKT_DATA_DIR": str(tmp_path)}
     subprocess.run([PROGRAM, "daw", "keep", "--stop"], env=env, capture_output=True)
@@ -152,8 +156,28 @@ def test_a_stand_in_s_knob_is_turned_by_the_name_of_what_it_stands_in_for(made: 
     assert [line.split(":")[0] for line in song.zpkt("knobs").splitlines()] == ["Stand (vst3)", "Toy 1.5 (vst3)"]
     sure = song.zpkt("knobs", "--sure", "--find", "stand")
     assert "Toy 1.5" not in sure and "25 of 25 tries right" in sure
-    assert "Drive from 50 % to 20 %: takes what it is told" in sure
-    assert "Tone (Late) from 0 to 30: needs a whole state" in sure
+    assert "Drive from 50 % to 20 %: heard, -12 dB. It takes what it is told" in sure
+    assert "Tone (Late) from 0 to 30: heard, -15 dB. It needs a whole state" in sure
+    assert "proven: 3 of 3 knobs heard" in sure and "missed" not in sure
+
+
+def test_a_state_that_lacks_the_turn_is_not_used(made: tuple[Path, Path]) -> None:
+    """COLDFIRE's VST3 hands out the state that it was given, so a turn by a whole state was no turn (December 29, 2026)."""
+    toy = made[0] / "forgets/toy3.vst3"
+    build(toy, "-DFORGETS")
+    song = Song(made[0], "one", toy)
+    before = song.sound()
+    song.zpkt("set", "one", "Kick/Toy 1.5.Drive=100%")
+    assert apart(before, song.sound()) > 0.01
+
+
+def test_a_turn_that_nobody_hears_says_nothing_of_the_next(made: tuple[Path, Path]) -> None:
+    song = Song(made[0], "one", made[1])
+    before = song.sound()
+    song.zpkt("set", "one", "Kick/Toy 1.5.Tone=0.01")
+    assert apart(before, song.sound()) < 0.001
+    song.zpkt("set", "one", "Kick/Toy 1.5.Tone=100")  # it takes this one only out of a whole state
+    assert apart(before, song.sound()) > 0.01
 
 
 def test_python_reads_the_song_and_does_not_render_it(made: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
