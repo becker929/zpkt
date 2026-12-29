@@ -78,6 +78,30 @@ def _stereo(audio: np.ndarray, frames: int) -> np.ndarray:
     return np.ascontiguousarray(audio[:, :frames])
 
 
+def seen(audio: np.ndarray, begin: int, end: int) -> np.ndarray:
+    """These frames of a sound in stereo, with silence after its end: not a copy where that can be."""
+    piece = audio[:, begin:end] if audio.ndim == 2 else audio[None, begin:end]
+    if piece.shape == (2, end - begin) and piece.dtype == np.float32:
+        return piece
+    return _stereo(piece, end - begin)
+
+
+class Grown:
+    """A sound that gets longer. Who was given less of it keeps what it has."""
+
+    def __init__(self) -> None:
+        self.sound = np.zeros((2, 0), dtype=np.float32)
+
+    def room(self, frames: int) -> np.ndarray:
+        """All of it, with silence up to there at least."""
+        held = self.sound.shape[1]
+        if held < frames:
+            more = np.zeros((2, max(frames, 2 * held)), dtype=np.float32)
+            more[:, :held] = self.sound
+            self.sound = more
+        return self.sound
+
+
 def _events(notes: Sequence[Note], tempo: float, rate: int) -> list[tuple[int, bytes]]:
     per_beat = 60.0 / tempo * rate
     out = []
@@ -512,6 +536,13 @@ class HostedRack(Hosted):
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
     ) -> np.ndarray:
+        return self.onward(0, {}, audio, frames=frames, tempo=tempo, start_beat=start_beat, notes=notes)
+
+    def onward(
+        self, since: int, held: dict[Any, Any], _audio: np.ndarray | None, *, frames: int, tempo: float,
+        start_beat: float, notes: Sequence[Note] = (),
+    ) -> np.ndarray:  # fmt: skip
+        """The same from frame `since` on. What was played before is in `held`, for the next time."""
         from zpkt.daw import drumrack
 
         made = drumrack.render(
@@ -523,8 +554,10 @@ class HostedRack(Hosted):
             rate=self.rate,
             blobs=self.blobs,
             opened=self.opened,
+            since=since,
+            held=held,
         )
-        return _stereo(made, frames)
+        return _stereo(made, frames - since)
 
 
 class HostedParallel(Hosted):
@@ -554,15 +587,22 @@ class HostedParallel(Hosted):
     def run(
         self, audio: np.ndarray | None, *, frames: int, tempo: float, start_beat: float, notes: Sequence[Note] = ()
     ) -> np.ndarray:
-        fed = _stereo(audio if audio is not None else np.zeros((2, frames)), frames)
+        return self.onward(0, {}, audio, frames=frames, tempo=tempo, start_beat=start_beat)
+
+    def onward(
+        self, since: int, _held: dict[Any, Any], audio: np.ndarray | None, *, frames: int, tempo: float,
+        start_beat: float, notes: Sequence[Note] = (),
+    ) -> np.ndarray:  # fmt: skip
+        """The same from frame `since` on."""
+        fed = seen(audio if audio is not None else np.zeros((2, frames), dtype=np.float32), 0, frames)
 
         def one(chain: list[Hosted]) -> np.ndarray:
             sound = fed
             for fx in chain:
                 sound = fx.run(sound, frames=frames, tempo=tempo, start_beat=start_beat)
-            return _stereo(sound, frames)
+            return seen(sound, since, frames)
 
-        out = np.zeros((2, frames), dtype=np.float32)
+        out = np.zeros((2, frames - since), dtype=np.float32)
         for sound in together(one, self.opened):  # summed in the chains' own order, whichever was done first
             out += sound
         return out

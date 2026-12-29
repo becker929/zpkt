@@ -97,6 +97,7 @@ WELL_DB, MORE_S = -130.0, 2.0  # and while it is not even that, it is given a li
 EXACT_JOIN_DB = float(os.environ.get("ZPKT_JOIN_DB", -200.0))  # and before one that makes much of it (`touchy`)
 TRIM_DB = -120.0
 HEARD_AS_ONE = 1e-7  # -140 dB of full scale: the last bit or two
+LISTEN_S = 2.0  # who listens to an edit looks up from it this often: perhaps nobody wants more of it (`Listening.stop`)
 HEAR_S = 4.0  # who hears the song while nobody waits looks up from it this often (`KeptPlugin._hear`)
 LONGEST_S = 8.0  # nor is a stretch ever made longer than this for a plug-in that forgets slowly
 TRIES = 3  # so many stretches that never met, and none that did: starting there is of no use
@@ -109,6 +110,7 @@ HEARD = 1e-5  # -100 dB: below it a seam is silent and proves nothing (host.SILE
 STEP = 32 * BLOCK  # a fork looks up from its work this often
 STALL_S = 15.0  # a fork that gets nowhere for so long is given up, and forks with it
 STOP = -1
+NOTHING = {"how": "nothing changed", "from": 0, "to": 0, "stretches": 0}
 
 
 Piece = tuple[int, int, int, int]  # of a new sound: the fork that made it, the array it is in, from where, to where
@@ -270,15 +272,21 @@ def _span(
     fx.span(fed, out[:, pad:], begin - pad, end - pad, rows[0], song.tempo, song.start_beat, rows[1], first)
 
 
-def _pass_on(made: np.ndarray, quiet: np.ndarray, first: int, last: int, delay: int) -> np.ndarray:
-    """A plug-in's raw output as the next device gets it: Live's silence in it (`host.live_silence`), its delay taken
-    out. Only frames `first` to `last` are new, and `quiet` knows of each block of the others that it is quiet."""
+def _listen_for_quiet(made: np.ndarray, quiet: np.ndarray, first: int, last: int) -> None:
+    """Which blocks of these frames of a plug-in's raw output are quiet?"""
     size = host.SILENCE_BLOCK
     a, b = first // size, min(-(-last // size), len(quiet))
     if a < b:
         piece = made[:, a * size : b * size]
         peaks = np.maximum.reduceat(np.abs(piece).max(axis=0), np.arange(0, piece.shape[1], size))
         quiet[a:b] = peaks < host.SILENCE_PEAK
+
+
+def _pass_on(made: np.ndarray, quiet: np.ndarray, first: int, last: int, delay: int) -> np.ndarray:
+    """A plug-in's raw output as the next device gets it: Live's silence in it (`host.live_silence`), its delay taken
+    out. Only frames `first` to `last` are new, and `quiet` knows of each block of the others that it is quiet."""
+    size = host.SILENCE_BLOCK
+    _listen_for_quiet(made, quiet, first, last)
     before = np.concatenate([[True, True], quiet])
     silent = quiet & before[1:-1] & before[:-2]
     out = np.array(made[:, delay:])
@@ -500,6 +508,7 @@ class Seat:
         self.exacting = False  # is there a plug-in after it that makes much of the last bit? Then nothing is rounded
         self.used = False  # `fx` has played and is not fresh any more
         self.trying: dict[str, Any] | None = None  # the first listen that goes on (`listen`)
+        self.unmoved = False  # that one was the song that is held all along
         self.tried: dict[str, Any] | None = None  # the last one, until something else is played (`_adopt`)
         self.hot: list[int] = []  # the marks that first listens left where an edit began, the latest last
         self.saved: dict[int, float | None] = {}  # each parameter that was ever moved, as the saved state has it
@@ -573,11 +582,11 @@ class Seat:
         if asked.get("afresh") and (found := self._adopt(song, 0, song.total)):
             return found
         if song.done and not spans:
-            return {"how": "nothing changed", "from": 0, "to": 0, "stretches": 0}
+            return dict(NOTHING)
         low = min(s[0] for s in spans) // BLOCK * BLOCK if song.done else 0
         high = max(s[1] for s in spans) if song.done else song.total
         if low >= song.total:
-            return {"how": "nothing changed", "from": 0, "to": 0, "stretches": 0}
+            return dict(NOTHING)
         if found := self._adopt(song, low, high):
             return found
         self._let_go()
@@ -825,6 +834,8 @@ class Seat:
     def hush(self, _asked: None = None) -> None:
         """End a first listen."""
         new, self.trying, song = self.trying, None, self.song
+        if new is not None:
+            self.unmoved = new["from"] is None
         if new is None or new["from"] is None or song is None:
             return
         try:
@@ -841,6 +852,31 @@ class Seat:
         self.hot = [*(m for m in self.hot if m in self.marks and m != at), at]
         if len(self.hot) > HOT:
             self._dismiss(self.hot.pop(0))
+
+    def accept(self, _asked: None = None) -> dict[str, Any] | None:
+        """What was listened to last is the song now, and what comes after it is as before. Answers what `run` would
+        have for that song, or None where it has to be asked: then nothing has changed here."""
+        new, song = self.tried, self.song
+        if song is None or not song.done:
+            return None
+        if new is None:
+            return dict(NOTHING) if self.unmoved else None
+        first, last = int(new["from"]), int(new["at"])
+        spans = [changed(new["events"], song.events), moved(new["changes"], song.changes, song.total)]
+        if song.fed:
+            other = np.flatnonzero((song.trial[:, first:last] != song.input[:, first:last]).any(axis=0))
+            spans += [(first + int(other[0]), first + int(other[-1]) + 1)] if len(other) else []
+        found = [span for span in spans if span]
+        if not found:
+            self._let_go()
+            return dict(NOTHING)
+        held, events, changes = np.array(song.input[:, first:last]), song.events, song.changes
+        song.input[:, first:last] = song.trial[:, first:last]
+        song.events, song.changes = new["events"], new["changes"]
+        did = self._adopt(song, min(a for a, _b in found) // BLOCK * BLOCK, max(b for _a, b in found))
+        if did is None:
+            song.input[:, first:last], song.events, song.changes = held, events, changes
+        return did
 
     def _adopt(self, song: Song, low: int, high: int) -> dict[str, Any] | None:
         """The song has changed between these frames. Is that what was listened to last? Then it has been played."""
@@ -1189,7 +1225,7 @@ def _serve(pipe: Connection, device: Device, rate: int, cores: int) -> None:
             word, what = pipe.recv()
             asks: dict[str, Callable[[Any], Any]] = {
                 "shape": seat.shape, "run": seat.run, "check": seat.check, "listen": seat.listen, "hush": seat.hush,
-                "right": seat.is_right, "thin": seat.thin,
+                "right": seat.is_right, "thin": seat.thin, "accept": seat.accept,
             }  # fmt: skip
             pipe.send(("done", asks[word](what)))
             seat.tidy()  # who asked has gone on by now
@@ -1337,6 +1373,19 @@ class KeptPlugin(host.Hosted):
             first = {}
         return True
 
+    def accept(self, total: int, pad: int) -> bool:
+        """What was listened to last is the song now (`Seat.accept`). Answers whether the seat holds it."""
+        with self._lock:
+            answer = self._ask("accept", None)
+            if answer is None:
+                return False
+            self.sure = bool(answer.pop("sure", self.sure))
+            self.exact = answer["stretches"] <= 1 and self.exact
+            made = _stereo_in(self._blocks[1], total)[:, pad:]
+            _listen_for_quiet(made, self._quiet, max(0, answer["from"] - pad), max(0, answer["to"] - pad))
+            self.last = {**answer, "seconds": 0.0}
+            return True
+
     def did(self) -> dict[str, Any]:
         return {"kept": self.last}
 
@@ -1401,7 +1450,9 @@ class Listening(host.Hosted):
         self.begin, self.heed, self.frames, self.start_beat = begin, heed, frames, start_beat
         self.pad = lag % BLOCK if moves else 0
         self.at = -1  # in the frames of the seat's arrays
-        self._made = np.zeros((2, 0), dtype=np.float32)
+        self._raw, self._out = host.Grown(), host.Grown()  # its sound as it makes it, and as the next device gets it
+        self._same = True  # so far that is what the seat holds of the song, to the last bit
+        self._over = False  # nobody wants any more of it (`stop`)
         self._turn = threading.Lock()  # `goes_on` is asked while a later round is under way
 
     def run(
@@ -1422,19 +1473,44 @@ class Listening(host.Hosted):
             events = [[at + self.pad, list(data)] for at, data in host._events(self.notes, tempo, self.rate)]
             asked |= {"begin": self.at, "heed": self.heed + self.pad, "events": events}
             asked |= {"moves": list(self.moves), "lag": self.lag}
-        if until > self.at:
+        while self.at < until:
+            if self._over:
+                raise host.HostError(f"{self.name} is not listened to any more")
+            to = min(until, self.at + int(LISTEN_S * self.rate) // BLOCK * BLOCK)
             if audio is not None:
-                asked["piece"] = host._stereo(audio, max(frames, until - shift))[:, self.at - shift : until - shift]
-            piece = self.fx.listen(asked)
+                asked["piece"] = np.ascontiguousarray(host.seen(audio, self.at - shift, to - shift))
+            piece = self.fx.listen({**asked, "until": to})
             if piece is None:
                 raise host.HostError(f"{self.name} cannot be copied")
-            self._made = np.pad(self._made, ((0, 0), (0, until - shift - self._made.shape[1])))
-            self._made[:, self.at - shift :] = piece
-            self.at = until
-        out = np.zeros((2, frames), dtype=np.float32)
-        heard = host.live_silence(self._made)[:, self.delay :][:, :frames]
-        out[:, : heard.shape[1]] = heard
-        return out
+            asked = {"settle": self.settles, "exacting": self.fx.exacting}
+            self._same = self._same and np.array_equal(self._old(total)[:, self.at : to], piece)
+            self._raw.room(to - shift)[:, self.at - shift : to - shift] = piece
+            self._pass_on(self.at - shift, to - shift)
+            self.at = to
+        return self._out.room(frames)[:, :frames]
+
+    def _old(self, total: int) -> np.ndarray:
+        """What the seat holds of the song."""
+        return _stereo_in(self.fx._blocks[1], total)
+
+    def _pass_on(self, begin: int, end: int) -> None:
+        """These frames are new: what is Live's silence in them (it looks two blocks back) and the delay taken out."""
+        begin = begin // host.SILENCE_BLOCK * host.SILENCE_BLOCK
+        back = max(0, begin - 2 * host.SILENCE_BLOCK)
+        piece = host.live_silence(self._raw.sound[:, back:end])[:, begin - back :]
+        begin, end = begin - self.delay, end - self.delay
+        if end > 0:
+            self._out.room(end)[:, max(0, begin) : end] = piece[:, max(0, -begin) :]
+
+    def stop(self) -> None:
+        """Whoever is still at a later round of it need not finish."""
+        self._over = True
+
+    def accept(self) -> bool:
+        """The song goes on as before after this: have the plug-in hold it as it is now."""
+        self.stop()
+        self.close()
+        return self.at < 0 or self.fx.accept(self.frames + self.delay + self.pad, self.pad)
 
     def right(self) -> bool:
         with self.fx._lock:
@@ -1447,10 +1523,10 @@ class Listening(host.Hosted):
         with self._turn:
             if self.at < 0:
                 return True  # a drum pad that is not hit is not played either
-            old = _stereo_in(self.fx._blocks[1], self.frames + self.delay + self.pad)[:, shift : self.at]
-            made = self._made[:, : self.at - shift]
-        if old.shape == made.shape and np.array_equal(old, made):
-            return True
+            if self._same:
+                return True
+            old = self._old(self.frames + self.delay + self.pad)[:, shift : self.at]
+            made = self._raw.sound[:, : self.at - shift]
         if self.is_instrument and not self.fx.sure:
             return False
         long = int((SURE_S if self.is_instrument else long_s) * self.rate)

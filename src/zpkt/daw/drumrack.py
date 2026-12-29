@@ -297,19 +297,33 @@ def render(
     rate: int,
     blobs: Path,
     opened: list[dict[str, Any]] | None = None,
+    since: int = 0,
+    held: dict[Any, Any] | None = None,
 ) -> np.ndarray:
     """The rack's sound for these notes: every pad that hears one, through its devices and fader, summed. The pads
     run at once, a thread each. `opened` is the pads' devices open already (`open_pads`); without it they are
-    opened and closed here."""
+    opened and closed here. Only what comes from frame `since` on is answered, and what the samples made of the frames
+    before is in `held` for the next time, when the same notes are asked for a little further (zpkt.daw.first)."""
     from zpkt.daw import host
 
-    own = opened is None
+    own, held = opened is None, {} if held is None else held
     if opened is None:
         opened = open_pads(settings, blobs, rate)
         host.settle(hosted(opened))
 
-    def sound(both: tuple[Pad, dict[str, Any]]) -> np.ndarray | None:
-        pad, its = both
+    def played(k: int, pad: Pad, mine: Sequence[Sequence[float]]) -> np.ndarray:
+        made, done = held.get(k) or (np.zeros((2, 0)), 0)
+        if made.shape[1] < frames:
+            made = np.concatenate([made[:, :done], np.zeros((2, max(frames, 2 * done) - done))], axis=1)
+        if done < frames:
+            gone = done / rate * tempo / 60.0
+            later = [(pitch, start - gone, length, vel) for pitch, start, length, vel in mine]
+            made[:, done:frames] = simpler(pad["simpler"], later, frames - done, tempo, rate)
+        held[k] = made, max(done, frames)
+        return made[:, :frames]
+
+    def sound(both: tuple[int, Pad, dict[str, Any]]) -> np.ndarray | None:
+        k, pad, its = both
         if pad["note"] is None:
             mine = list(notes)
         else:
@@ -319,22 +333,22 @@ def render(
         if pad.get("rack"):
             audio = render(
                 pad["rack"], mine, frames=frames, tempo=tempo, start_beat=start_beat, rate=rate, blobs=blobs,
-                opened=its["rack"],
+                opened=its["rack"], held=held.setdefault(k, {}),
             )  # fmt: skip
         else:
-            audio = simpler(pad["simpler"], mine, frames, tempo, rate)
+            audio = played(k, pad, mine)
         for device, fx in zip(pad["devices"], its["devices"], strict=True):
             audio = host.play(fx, device, audio, frames=frames, rate=rate, tempo=tempo, start_beat=start_beat)
         if pad.get("switch"):  # the pad's own switch with an envelope: faded as a track's is (native.mixer_gains)
             from zpkt.daw import native
 
             gains = native.mixer_gains({"on": pad["switch"]}, pad["volume"], 0.0, frames, rate, tempo, start_beat)
-            return np.asarray(np.asarray(audio, dtype=np.float64) * gains)
-        return np.asarray(np.asarray(audio, dtype=np.float64) * pad["volume"])
+            return np.asarray(np.asarray(audio[:, since:], dtype=np.float64) * gains[:, since:])
+        return np.asarray(np.asarray(audio[:, since:], dtype=np.float64) * pad["volume"])
 
-    out = np.zeros((2, frames))
+    out = np.zeros((2, frames - since))
     try:
-        for made in host.together(sound, list(zip(settings["pads"], opened, strict=True))):
+        for made in host.together(sound, list(zip(range(len(opened)), settings["pads"], opened, strict=True))):
             if made is not None:  # summed in the pads' own order, whichever was done first
                 out += made
     finally:

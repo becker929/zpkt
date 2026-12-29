@@ -268,8 +268,35 @@ def test_the_song_goes_on_as_before_after_a_cut(
     with monkeypatch.context() as patch:
         patch.setattr(kept.KeptPlugin, "run", lambda fx, *a, **k: (seat_run(fx, *a, **k), ran.append(fx.last))[0])
         other.catch_up()
-    assert {one["how"] for one in ran} == {"listened to"}  # what was played is not played again
+    assert {one["how"] for one in ran} == {"nothing changed"}  # what was played is held, and not played again
     assert (kept.apart_db(whole(third), got) or 0) < -100
+
+
+def test_the_next_edit_does_not_wait_until_the_one_before_is_proved(
+    song: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(first, "_last", {})
+    monkeypatch.setattr(first, "off", set())
+    quick(song).run()
+    said, ran, prover, before, lines = list[str](), list[str](), keep.Prover(), song, list[str]()
+    seat_run = kept.KeptPlugin.run
+    for cut in ("noise: cut 33 34", "keys: cut 40 41", "noise: cut 34.5 35", "keys: cut 40 43"):
+        lines.append(cut)
+        after = edits.apply(song, lines)
+        one = quick(after)
+        first.hear(one, house, ["Main"], said.append, before=before)
+        assert "is there too" in said[-1]
+        assert one.joined and one.joined == one.taken
+        done = one.run()
+        got = np.array(one.load(done["fingerprints"]["Main"]))
+        with monkeypatch.context() as patch:
+            patch.setattr(kept.KeptPlugin, "run", lambda fx, *a, **k: (ran.append(fx.name), seat_run(fx, *a, **k))[1])
+            prover.prove(lambda state=after: render.Render(state, rate=RATE, whole=True), lambda r: r.run(), said.append,
+                         quick=one)  # fmt: skip
+            prover.make_way()
+        assert not ran and (kept.apart_db(whole(after), got) or 0) < -100
+        before = after
+    assert all(fx.check(who=False).get("apart_db", -400) < -100 for fx in house._free)
 
 
 def test_a_song_that_was_joined_wrongly_is_the_last_one(

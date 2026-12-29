@@ -411,6 +411,7 @@ class Render:
         self.kept = quick
         self.quick = quick or ranges
         self._near: set[str] = set()  # made in this run and not exact
+        self.taken: set[str] = set()  # those of `joined` that the plug-ins which are kept open hold as well
         self.joined: set[str] = set()  # whole songs that are the one of before with an edit's stretch in it (`join`)
         self.proven: list[dict[str, Any]] = []  # chains made anew that a quick render had made: how far off it was
         self.crew: Any = None
@@ -1429,7 +1430,8 @@ class Render:
             self._prove(self.jobs[fp], was)
         t0 = time.time()
         files = {name: self.write(name, made) for name, made in wanted.items()}
-        self.settle()
+        if not self.joined:  # else whoever proves it waits for the cache, and who asked need not (`keep.Prover`)
+            self.settle()
         spent["files"] = time.time() - t0
         return {
             "files": files,
