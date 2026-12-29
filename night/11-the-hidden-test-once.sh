@@ -11,7 +11,7 @@ K=/tmp/zpkt-night-answers; DONE="$MAIN/models/night-hidden-test-was-used"
 [ -z "${ONLY_JUDGE:-}" ] && [ -e "$DONE" ] && { echo "the hidden test was used before: $(cat "$DONE")"; exit 3; }
 umask 077
 if [ -z "${ONLY_JUDGE:-}" ]; then
-  # Our own form for the long answers kept a model from writing where a fade starts (fixed at 1:35 AM). So the three models
+  # Our own form for the long answers kept a model from writing where a fade starts (fixed at 1:25 AM). So the three models
   # with long answers are asked the 200 once more. Their first answers stay beside the new ones.
   for NAME in v1 night-1 night-3-more; do
     MODEL="$MAIN/models/$NAME.gguf"; [ "$NAME" = v1 ] && MODEL="$MAIN/models/lfm3-zpkt-steps-v1-q4_k_m.gguf"
