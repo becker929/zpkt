@@ -112,6 +112,7 @@ function show(got) {
     line("", `${far.rejected} rejected.`),
     ...(far.trouble ? [line("", "The model wasn't asked: " + far.trouble + ".")] : []),
     ...(far.left_out ? [line("", `${far.left_out} left out: they name no track, so the model never reads them.`)] : []),
+    ...(far.unclear ? [line("", `${far.unclear} set aside: zpkt can't tell which track or bars they mean.`)] : []),
     ...Object.entries(far.in_a_row).map(([kind, k]) => line("", `The model's ${kind} edits: ${k} right in a row, of ${far.bar}.`)));
   if (!ex) {
     S.ex = null; ready();

@@ -67,14 +67,20 @@ def _lines(file: Path) -> list[Row]:
     return [row for row in out if isinstance(row, dict)]
 
 
+def _folder() -> None:
+    """Its folder, which nobody else may look into either."""
+    home().mkdir(parents=True, exist_ok=True, mode=0o700)
+    home().chmod(0o700)
+
+
 def _add(file: Path, row: Row) -> None:
-    file.parent.mkdir(parents=True, exist_ok=True)
+    _folder()
     with os.fdopen(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 def _put(file: Path, rows: Iterable[Row]) -> None:
-    file.parent.mkdir(parents=True, exist_ok=True)
+    _folder()
     tmp = file.with_name(f".{file.name}.tmp")
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         f.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
@@ -211,7 +217,7 @@ def _known(song: str) -> Row | None:
         return None
 
 
-_HELD: dict[str, Any] = {"key": None, "items": [], "left": 0}
+_HELD: dict[str, Any] = {"key": None, "items": [], "left": 0, "unclear": 0}
 
 
 def items() -> list[Row]:
@@ -238,7 +244,8 @@ def items() -> list[Row]:
                         left += 1  # it names no track, so the code asks before the model does
                     else:
                         found[item["id"]] = item
-            _HELD.update(key=key, items=list(found.values()), left=left)
+            unclear = sum(not item["reads"] for item in found.values())
+            _HELD.update(key=key, items=list(found.values()), left=left, unclear=unclear)
         return list(_HELD["items"])
 
 
@@ -520,8 +527,8 @@ def queue() -> list[Row]:
     known = [wording(d["words"], d.get("names") or []) for d in decided.values()]
     teach, test = list[tuple[Any, Row]](), list[tuple[Any, Row]]()
     for item in items():
-        if item["id"] in decided:
-            continue
+        if item["id"] in decided or not item["reads"]:
+            continue  # what zpkt cannot read ("in the break") has no edit that a person could judge
         if item["id"] in asked_now:
             item = {**item, "model": asked_now[item["id"]]}
         why = _reason(item)
@@ -530,7 +537,7 @@ def queue() -> list[Row]:
             continue
         mine = wording(item["words"], _names(item))
         close = max((len(mine & w) / max(1, len(mine | w)) for w in known), default=0.0)
-        teach.append(((not item["reads"], ORDER_OF[why], round(close, 3), _hash(item["id"])), {**item, "why": why}))
+        teach.append(((ORDER_OF[why], round(close, 3), _hash(item["id"])), {**item, "why": why}))
     first = [item for _key, item in sorted(teach, key=lambda pair: pair[0])]
     rest = [item for _key, item in sorted(test, key=lambda pair: pair[0])]
     out = list[Row]()
@@ -689,7 +696,7 @@ def progress() -> Row:
             kind = d["model_kind"]
             row[kind] = row.get(kind, 0) + 1 if d["model_right"] else 0
     return {"approved": sum(d["answer"] == "approved" for d in standing), "rejected": sum(d["answer"] == "rejected" for d in standing),
-            **counts, "left_out": _HELD["left"], "trouble": next(iter(_TROUBLE), ""), "enough": ENOUGH, "in_a_row": row, "bar": IN_A_ROW}  # fmt: skip
+            **counts, "left_out": _HELD["left"], "unclear": _HELD["unclear"], "trouble": next(iter(_TROUBLE), ""), "enough": ENOUGH, "in_a_row": row, "bar": IN_A_ROW}  # fmt: skip
 
 
 # ---- the model's own answer, where it was not asked at the time --------------------------------------------------------
@@ -714,6 +721,7 @@ def ask_the_model() -> int:
     if not (rig.edit_model_url or rig.edit_model) or not _ASKING.acquire(blocking=False):
         return 0
     _TROUBLE.clear()
+    _folder()
     try:
         name = _MODEL[rig.edit_model_url or rig.edit_model] = say.whose(rig)
         model = say.the_rigs(rig)

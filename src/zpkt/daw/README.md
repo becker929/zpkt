@@ -416,7 +416,8 @@ The page shows one order at a time, with the likeliest edit in plain words.
 
 **What comes first.** The one whose answer teaches the most: the model and the agent did different things, then the
 model gave no edit, then an edit that was taken back. Those that agree come last. In each group, wording unlike what
-you approved comes first. The page says why it shows each one.
+you approved comes first. The page says why it shows each one. An order that zpkt can't read, such as "in the break",
+is set aside: there is no edit in it to judge.
 
 **What is held out.** One session in five is only for testing. Its examples come up at random, one in five, because the
 hardest ones would make an unfair test. What is worded like one of them is not trained on either.

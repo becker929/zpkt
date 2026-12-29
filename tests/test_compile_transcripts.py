@@ -41,6 +41,9 @@ def write(file: Path, *rows: dict[str, Any]) -> None:
         ("python -m zpkt.cli daw set songB a.pan=0.1", [{"way": "zpkt daw", "did": ["a.pan=0.1"]}], "songB"),
         ("zpkt daw list\nzpkt daw set songB a.pan=0.2\necho 'done'", [{"way": "zpkt daw", "did": ["a.pan=0.2"]}],
          "songB"),
+        ("cd x && .venv/bin/hands set 'Hats/volume' 0.5", [{"way": "live", "did": ["set Hats/volume 0.5"]}], None),
+        ("X=1 uv run hands open song_a", [], "song_a"),
+        ("echo hands set 'Hats/volume' 0.5", [], None),
         ('zpkt ableton_live exec "result = song.tempo"', [], None),
         ("git commit -m 'zpkt daw set: faster'", [], None),
     ],
@@ -142,5 +145,8 @@ def test_what_ran_is_told_by_name_alone() -> None:
     command = (
         "cd /x && uv run zpkt daw render secret_song --json | tail -3; A=1 .venv/bin/python scripts/a.py 'my words'"
     )
-    assert ct.used("Bash", {"command": command}) == ["zpkt daw render", "python a.py"]
+    assert ct.used("Bash", {"command": command}) == ["zpkt", "python"]
+    broken = """python3 -c 'print("my song')"' ; make the hats quieter; My-Topic: hats"""
+    assert set(ct.used("Bash", {"command": broken})) <= {"python3", "make", "something else"}
+    assert ct.used("a tool called: my words", {}) == ["a tool"]
     assert ct.used("mcp__live__run", {"code": "x"}) == ["mcp__live__run"]
