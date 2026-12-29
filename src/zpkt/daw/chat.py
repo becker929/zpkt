@@ -63,7 +63,20 @@ import numpy as np
 
 from zpkt import program as programs
 from zpkt.ableton_live import config
-from zpkt.daw import chat_checks, chat_ears, chat_hears, chat_kinds, chat_solo, chat_words, offline, openrouter, runs
+from zpkt.daw import (
+    chat_checks,
+    chat_ears,
+    chat_heard,
+    chat_hears,
+    chat_kinds,
+    chat_order,
+    chat_play,
+    chat_solo,
+    chat_words,  # fmt: skip
+    offline,
+    openrouter,
+    runs,
+)
 from zpkt.daw import versions as on_the_shelf
 from zpkt.daw.model import PROJECT, Project, ProjectError
 from zpkt.daw.words import BAR
@@ -129,7 +142,13 @@ class Turn:
     here: bool = False  # answered by measuring, on this machine: `said` and the edits' sizes go to no model later
     offer: list[Row] = field(default_factory=list)  # edits that a "yes" to `said` makes
     again: Row = field(default_factory=dict)  # what to measure once the edits are made (zpkt.daw.chat_hears)
-    solos: list[Row] = field(default_factory=list)  # {"name", "file"}: tracks alone, to listen to (zpkt.daw.chat_solo)
+    solos: list[Row] = field(default_factory=list)  # {"name", "file", "bars"}: tracks alone (zpkt.daw.chat_solo)
+    in_order: bool = False  # the person wants to hear them one after another
+    listed: list[str] = field(
+        default_factory=list
+    )  # the tracks that this answer counts: "the third" (zpkt.daw.chat_order)
+    typed: str = ""  # the message as it was typed, where "the third" stands as a name in `message`
+    plays: Row = field(default_factory=dict)  # {"from", "to"}: bars that the person asked to hear (zpkt.daw.chat_play)
     options: str = ""  # the small edit model's own edits (zpkt.daw.shadow)
     seconds: Row = field(default_factory=dict)  # since the message: "answer", "edits", "playing", "whole"
 
@@ -324,7 +343,7 @@ class Book:
     def conversation(self) -> list[Row]:
         """What was said lately, for the next message to go on from."""
         now, out = time.time(), list[Row]()
-        for turn in reversed([t for t in self.since_new() if not t["failed"]]):
+        for turn in reversed([t for t in self.since_new() if not t["failed"] and not t.get("plays")]):
             if now - turn["t"] > REST_S or len(out) == BEFORE:
                 break
             now = turn["t"]
@@ -374,6 +393,7 @@ class Chat:
         self._door = door
         self._one = threading.RLock()  # a message at a time
         self._listens: tuple[int, int] | None = None  # the bars that the person hears, where that is known
+        self._alone_now = ""  # the track that the person hears alone
         small = self.rig.daw_chat_offline
         self._here = offline.Server(small, self.rig.edit_model_runner) if small else None
         self._ready: threading.Thread | None = None
@@ -465,6 +485,7 @@ class Chat:
         began = time.perf_counter()
         with self._one:
             self._listens = chat_words.listened(here, -int(-self._load().end_beat() // BAR)) if here else None
+            self._alone_now = self._solo_of(here)
             return self._say(message, tell, versions, began)
 
     def _say(self, message: str, tell: Tell, versions: int | None, began: float) -> Turn:
@@ -475,7 +496,15 @@ class Chat:
         turn = Turn(words, id=1 + max((row["id"] for row in self.book.rows() if row["type"] == "turn"), default=0))
         self.book.add(type="prompt", text=words, seq=turn.id)
         try:
-            if versions is None and chat_solo.wanted(words, state := self._state(self._load())):
+            state = self._state(self._load())
+            words = self._in_names(turn, state)
+            if what := chat_heard.wanted(words, state):
+                self._who(turn, what, state, began)
+                return turn
+            if (place := chat_play.wanted(words, state)) is not None:
+                self._play(turn, *place, began)
+                return turn
+            if versions is None and chat_solo.wanted(words, state):
                 self._solo(turn, state, tell, began)
                 return turn
             if versions is None and (measured := self._measured(turn)) is not None:
@@ -522,18 +551,73 @@ class Chat:
             self.book.add(type="turn", **asdict(turn))
         return turn
 
+    def _play(self, turn: Turn, first: int, last: int | None, began: float) -> None:
+        """Bars of the song as it is. A page plays them itself, and `before` has them for who can't."""
+        project = self._load()
+        end = max(1, -int(-project.end_beat() // BAR))
+        if first < 1 or first > end or (last is not None and last < first):
+            turn.failed = f"The song has bars 1 to {end}, so I can't play that."
+            return
+        turn.plays = {"from": first, "to": last and min(last, end, first - 1 + chat_play.MOST)}
+        turn.bars = [first, turn.plays["to"] or min(end, first - 1 + chat_play.LONG)]
+        turn.said = f"{_named(turn.bars).capitalize()}, round and round." if last else f"From bar {first}."
+        self._get_old()
+        turn.song_before = self._old_sound()
+        if (now := _cut(turn.song_before, (first - 1) * BAR, turn.bars[1] * BAR, project.tempo)) is None:
+            turn.said, turn.plays = "", {}
+            turn.failed = "The song can't be rendered now, so there is nothing to play."
+            return
+        _write(self.book.sounds / f"{turn.id}-before.wav", *now)
+        turn.before = str(self.book.sounds / f"{turn.id}-before.wav")
+        turn.seconds["playing"] = round(time.perf_counter() - began, 3)
+
+    def _where(self, message: str, song: Row) -> tuple[int, int]:
+        """The bars that a message is about when nothing is edited: its own, those that are heard, or the last ones."""
+        last = next((t["bars"] for t in reversed(self.book.turns()) if t["bars"]), None)
+        bars = chat_solo.bars_of(message, song, chat_words.MOST_LISTENED) or self._listens or tuple(last or ())
+        first = chat_words.busiest(song) or 1
+        return (bars[0], bars[1]) if bars else (first, min(first + 3, song["bars"]))
+
+    def _solo_of(self, here: Any) -> str:
+        """The track whose key plays on the page, "" when none does."""
+        if not isinstance(here, dict) or not (key := re.fullmatch(r"solo(\d+)", str(here.get("key")))):
+            return ""
+        turn = next((t for t in self.book.turns() if t["id"] == here.get("id")), {})
+        some = turn.get("solos", [])
+        return str(some[int(key[1]) - 1]["name"]) if 0 < int(key[1]) <= len(some) else ""
+
+    def _in_names(self, turn: Turn, song: Row) -> str:
+        """The message with names where it counts in a list, such as "the third" (zpkt.daw.chat_order)."""
+        names = [t["name"] for t in song["tracks"]]
+        listed = chat_order.given(self.book.conversation(), names)
+        try:
+            words = chat_order.in_names(turn.message, listed, self._alone_now, names)
+        except chat_order.NotThere as why:
+            raise ProjectError(str(why)) from None
+        if words != turn.message:
+            turn.typed, turn.message = turn.message, words
+        return words
+
+    def _who(self, turn: Turn, what: str, song: Row, began: float) -> None:
+        """Which tracks are heard, or are not, without a model."""
+        whole = re.search(r"\bsong\b", turn.message, re.I) and not chat_words.SPAN.search(turn.message)
+        bars = (
+            (1, song["bars"]) if whole or not (self._listens or self.book.turns()) else self._where(turn.message, song)
+        )
+        turn.here, (turn.listed, turn.said) = True, chat_heard.answer(what, song, bars)
+        turn.seconds["answer"] = round(time.perf_counter() - began, 3)
+
     def _solo(self, turn: Turn, song: Row, tell: Tell, began: float) -> None:
         """Tracks alone, each for itself, in the bars that the person hears. The song stays as it is."""
         project, before = self._load(), self.book.conversation()
-        last = next((t["bars"] for t in reversed(self.book.turns()) if t["bars"]), None)
-        bars = chat_solo.bars_of(turn.message, song, chat_words.MOST_LISTENED) or self._listens or tuple(last or ())
-        first = chat_words.busiest(song) or 1
-        edited = [edit["track"] for edit in (before[-1]["edits"] if before else [])]
-        here = (bars[0], bars[1]) if bars else (first, min(first + 3, song["bars"]))
-        names, here, turn.said = chat_solo.tracks_of(turn.message, song, here, edited)
-        if not names:
+        edited = list(dict.fromkeys(edit["track"] for edit in (before[-1]["edits"] if before else [])))
+        meant = edited or chat_order.given(before, [t["name"] for t in song["tracks"]])
+        here = self._where(turn.message, song)
+        each, turn.said = chat_solo.tracks_of(turn.message, song, here, meant)
+        if not each:
             turn.said = turn.said or f"Nothing plays in {_named(here)}."
             return
+        names, here = [name for name, _place in each], here if any(at == here for _n, at in each) else each[0][1]
         begin, end, _beat = self._span(here, project, stays=True)
         self._get_old()
         was = turn.song_before = self._old_sound()
@@ -548,8 +632,11 @@ class Chat:
                 found[name] = file["file"]
 
         with tempfile.TemporaryDirectory(prefix="zpkt-solo-") as folder:
-            code = self.run(["render", str(self.dir), "--rest", *(f"--track={name}" for name in names), "--start", f"{begin:g}",
-                             "--end", f"{end:g}", "--into", folder], hears)  # fmt: skip
+            code = 0
+            for at in dict.fromkeys(place for _name, place in each):
+                a, b, _beat = self._span(at, project, stays=True)
+                code |= self.run(["render", str(self.dir), "--rest", *(f"--track={n}" for n, place in each if place == at),
+                                  "--start", f"{a:g}", "--end", f"{b:g}", "--into", folder], hears)  # fmt: skip
             sounds = {name: _cut(found.get(name, ""), 0.0, None, project.tempo) for name in names}
         heard = {n: s for n, s in sounds.items() if s and len(s[0]) and float(np.abs(s[0]).max()) >= chat_ears.FAINT}
         self._goes_without(turn, without, set(names))
@@ -564,12 +651,16 @@ class Chat:
         for n, (name, (part, rate)) in enumerate(heard.items(), 1):
             file = self.book.sounds / f"{turn.id}-solo{n}.wav"
             _write(file, part / loudest, rate)
-            turn.solos.append({"name": name, "file": str(file)})
+            turn.solos.append({"name": name, "file": str(file), "bars": list(dict(each)[name])})
+        turn.listed, turn.in_order = list(heard), len(heard) > 1 and bool(chat_solo.IN_ORDER.search(turn.message))
+        if turn.in_order:
+            turn.said = f"{chat_order.numbered(turn.listed)}. {turn.said}".strip()
         if (now := _cut(was, begin, end, project.tempo)) is not None:
             _write(self.book.sounds / f"{turn.id}-before.wav", *now)
             turn.before = str(self.book.sounds / f"{turn.id}-before.wav")
         many = f"{len(heard)} tracks, each alone" if len(heard) > 1 else f"{next(iter(heard))} alone"
-        turn.changed = [f"{many}, in {_named(turn.bars)}. The song stays as it is"]
+        where = f", in {_named(turn.bars)}" if len({at for _name, at in each}) == 1 else ""
+        turn.changed = [f"{many}{where}. The song stays as it is"]
         turn.seconds["playing"] = turn.seconds["whole"] = round(time.perf_counter() - began, 3)
         tell("whole", asdict(turn))
 
@@ -630,6 +721,8 @@ class Chat:
                     *(still or ([] if new else [r for r in wrong if not r["never"]])),
                 ]
         wrote = self._as_said(turn.message, wrote, project)
+        if off := chat_checks.all_on(turn.message, project, [edit for _raw, edit in wrote]):
+            wrote, said = [*wrote, *(({"do": "unmute", "tracks": "all"}, edit) for edit in off)], ""
         wrote, alone = self._left_alone(turn, wrote, project)
         edits = [edit for _raw, edit in wrote]
         turn.said, turn.doubts = said, self._doubts(turn.message, wrote, project)
@@ -1007,9 +1100,14 @@ class Chat:
     def _make(self, turn: Turn, edits: list[Row], project: Project, tell: Tell, began: float,
               version: Row | None = None) -> None:  # fmt: skip
         """`version`: one that can be heard already, at the bars that all the versions have."""
+        edits = [edit for edit in edits if edit.get("by") != 0]  # "up 0 dB" would only leave a line in the song
         after, lines = chat_words.tried(project, edits)
         if after.data["tracks"] == project.data["tracks"]:
-            turn.said = turn.said or "It is like that already, so nothing was changed."
+            turn.said = turn.said or (
+                "It is like that already, so nothing was changed."
+                if edits
+                else "That changes nothing, so I wrote nothing."
+            )
             return
         turn.edits, turn.lines = edits, lines
         now, then = self._state(project), chat_words.state(after)

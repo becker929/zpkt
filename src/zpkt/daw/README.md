@@ -600,13 +600,23 @@ up to eight bars. If it isn't heard there, the chat says so and names the bar th
 hear a key of its own. No model is asked, and nothing goes into the song. You hear a track as it leaves its own fader, before its
 bus. "Write its name" on the page puts the track into your next message.
 
+**It counts in its own lists** (`chat_order.py`). The keys of tracks alone have numbers, and "one at a time, in order" plays them one
+after another. "Mute the first two" then means the tracks with these numbers. This is worked out by code, before a model
+reads the message. While a track plays alone, "mute this one" means that track.
+
+**It says who is heard** (`chat_heard.py`). "Which tracks are audible?" is answered with names and bars, and "which are muted?" too.
+Buses don't count, and a track into a muted bus isn't heard. No model is asked.
+
+**It plays what you ask to hear** (`chat_play.py`). "Play from bar 9", "loop 1 to 8" and "play the drop" play these bars, with
+no model and no edit. On the page the open card plays them, with its versions. An edit that would change nothing isn't written.
+
 **Options are offered, and none is made.** "Two options for the hats" gives two versions, and "each on its own button" too.
 
 **A track that can't be played yet doesn't silence the song.** The others are heard, before and after, and the chat names
 what is left out. A bus is heard without the effect that is missing. `zpkt daw render --rest` does the same.
 
 **"All tracks" are those of the music.** A click, a monitor track and an empty track stay as they are, unless the message
-names them. The chat says which.
+names them. The chat says which. "Unmute all tracks" also opens those that are muted in some bars only.
 
 **It says what is not done.** A part for a track that the song doesn't have is named. The other parts are made.
 
@@ -1746,6 +1756,9 @@ measured; a whole song is not, and other rates are not measured at all.
 | `chat_arrange` | a part of the song over many bars at once, or on another track |
 | `chat_punch` | a track compressed, driven or clipped, and a round of ways to give a kick more power |
 | `chat_solo` | tracks alone, to listen to |
+| `chat_order` | "the third", counted in the list that was given |
+| `chat_heard` | which tracks are heard or muted, with their bars |
+| `chat_play` | a message that only wants to hear some bars |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |
 | `offline` | which messages a small model on this machine takes when there is no internet, and that model's server |
 | `openrouter` | the only way out to the models: what a request holds, and who is asked when a host fails |

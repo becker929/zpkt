@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from zpkt.daw import planlog, say_several
-from zpkt.daw.model import ProjectError
+from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.say_several import WHOLE_SONG, Message, Song, Unclear
 
 Row = dict[str, Any]
@@ -150,6 +150,20 @@ HELPER = re.compile(
     r"\b(?:clicks?|click track|metro(?:nomes?)?|mon|monitors?|monitoring|ref|refs|references?|guides?|count[- ]?in)\b",
     re.I,
 )
+
+
+ALL_ON = re.compile(rf"\b(?:un-?mute|turn on|switch on|bring back)\s+(?:{ALL.pattern})", re.I)
+BUT = re.compile(r"\b(?:except|but|besides|apart|other|others|rest|not|bars?|until|from|\d+)\b", re.I)
+
+
+def all_on(text: str, project: Project, edits: Sequence[Edit]) -> list[Edit]:
+    """A post hoc adapter for "unmute all tracks": all means all. The model left out those that are muted in some bars only,
+    since the message gave no bars. The edits that are still missing."""
+    if not ALL_ON.search(text) or BUT.search(ALL_ON.sub(" ", text)) or any(edit["do"] == "mute" for edit in edits):
+        return []
+    done = {edit["track"] for edit in edits if edit["do"] == "unmute" and not edit.get("bars")}
+    off = [t["name"] for t in project.tracks if not t.get("on", True) or any(not on for _at, on in (t.get("moves") or {}).get("on") or [])]  # fmt: skip
+    return [{"do": "unmute", "track": name} for name in off if name not in done]
 
 
 def left_alone(state: Row, text: str, edits: Sequence[Edit]) -> tuple[list[str], list[str]]:

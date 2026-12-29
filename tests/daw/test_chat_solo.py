@@ -32,6 +32,8 @@ play them one by one
 make the hats solo
 I want to listen to each track one at a time
 solo everything except the pad
+play the hats
+let me hear the kick and the pad again
 solo it""".splitlines()
 NO_SOLOS = """solo the kick and turn it up 2 dB
 mute the kick and solo the pad
@@ -40,6 +42,7 @@ bring the pad up during the guitar solo
 solo section is bars 9 to 16
 mute the hats
 leave the pad alone
+play the hats in bars 1 to 8
 the kick is alone in the intro, add the hats
 mute everything except the kick""".splitlines()
 
@@ -91,7 +94,8 @@ def test_a_track_that_is_silent_there_is_played_where_it_sounds(ask: Ask) -> Non
     )
     assert one.say("solo the pad in bars 5 to 6").bars == [5, 6]
     some = one.say("solo the clap and the pad", here={"bars": [1, 4], "at": 1})
-    assert [row["name"] for row in some.solos] == ["Pad"] and some.said == "Not here. Clap: it plays in bars 9 to 24."
+    assert [(row["name"], row["bars"]) for row in some.solos] == [("Clap", [9, 12]), ("Pad", [1, 4])]
+    assert some.said == "Clap plays from bar 9." and some.bars == [1, 4]
 
 
 def test_a_track_that_cannot_be_played_is_named(ask: Ask, song: Project) -> None:
@@ -142,4 +146,4 @@ def test_a_muted_track_is_not_soloed_with_the_others(ask: Ask, song: Project) ->
     one, _server = ask(nobody)
     assert "Pad" not in [row["name"] for row in one.say("solo every track").solos]
     said = one.say("solo the pad")
-    assert not said.solos and said.said == "Not here. Pad: it is muted."
+    assert not said.solos and said.said == "Not heard. Pad: it is muted."

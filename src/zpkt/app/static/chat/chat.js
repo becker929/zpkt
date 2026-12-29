@@ -14,7 +14,7 @@
   const bar = () => 240 / S.song.tempo;                             // seconds in a bar of four beats
   const inBars = ([a, b]) => a === b ? `Bar ${a}` : `Bars ${a} to ${b}`;
   const around = a => Math.max(1, Math.min(Math.floor((a - 1) / 16) * 16 + 1, S.song.bars - WIDE + 1));   // where the wide part starts
-  const wide = t => [t.start, Math.min(S.song.bars, t.start + WIDE - 1)];
+  const wide = t => [t.start, Math.min(S.song.bars, t.end || t.start + WIDE - 1)];   // `end`: you asked for these bars
   const stands = t => t.keys.length > 1 && !OLD.includes(t.used);
   const mute = t => !!t.no_sound && !Object.keys(t.sounds).length;   // there is no sound of what was done
   const free = t => !S.takes.slice(S.takes.indexOf(t) + 1).some(stands);   // nothing later is in the song
@@ -30,14 +30,14 @@
   async function sounds(t, first, play = false) {
     t.begun = [first, play];
     const turn = t.turn = (t.turn || 0) + 1, want = files(t), hold = Object.values(want).map(f => f.url), far = t.far;
-    const same = t.live && Object.values(want)[0] && t.loopOf === `${Object.values(want)[0].from} ${far}`, here = same ? { ...t.versions } : {};
+    const same = t.live && Object.values(want)[0] && t.loopOf === `${Object.values(want)[0].from} ${far} ${t.end}`, here = same ? { ...t.versions } : {};
     const one = async key => {
       const f = want[key];
       try { await Player.load(f.url); } catch (e) { if (t.turn === turn) { t.lost = e.message; draw(t); } return; }
       if (t.turn !== turn || S.open !== t) return;
       here[key] = [f]; const long = Player.long(f.url);
       if (key !== first && !here[first]) return;
-      t.versions = { ...here }; t.loop = t.loopOf === `${f.from} ${far}` ? t.loop : [f.from, f.from + long]; t.loopOf = `${f.from} ${far}`; t.shown = far; t.lost = "";
+      t.versions = { ...here }; t.loop = t.loopOf === `${f.from} ${far} ${t.end}` ? t.loop : [f.from, f.from + long]; t.loopOf = `${f.from} ${far} ${t.end}`; t.shown = far; t.lost = "";
       Player.show({ versions: t.versions, loop: t.loop, beat: bar() / 4, hold }, here[Player.on] && Player.deck && t.live ? Player.on : first);
       if (key === first && t.from) { Player.seek((t.from - 1) * bar()); t.from = 0; }
       if (key === first) { t.live = true; if (play) Player.go(first); if (t.sent && !t.took) t.took = performance.now() - t.sent; }
@@ -93,13 +93,13 @@
     p.near.hidden = t.id === 0 || mute(t); p.near.textContent = t.bars.length ? inBars(t.bars) : "These bars"; p.near.setAttribute("aria-pressed", !t.far);
     p.all.textContent = t.far ? (mute(t) ? "Before, " + inBars(wide(t)).toLowerCase() : inBars(wide(t))) : S.song.bars <= WIDE ? "Whole song" : `${WIDE} bars`; p.all.setAttribute("aria-pressed", t.far); p.all.classList.toggle("waits", t.far && t.shown !== true);
     p.all.disabled = Object.keys(t.whole).length < (mute(t) ? 1 : Math.min(2, t.keys.length)); p.less.hidden = p.more.hidden = !t.far;
-    p.less.disabled = t.start <= 1; p.more.disabled = t.start + WIDE > S.song.bars;
+    p.less.disabled = t.start <= 1; p.more.disabled = wide(t)[1] >= S.song.bars;
     p.far.hidden = t.solo; p.keys.classList.toggle("solo", t.solo);
     p.keys.hidden = t.keys.length < 2 || mute(t);   // one sound is no choice
     if (p.keys.children.length !== t.keys.length) p.keys.replaceChildren(...t.keys.map(k => { const b = button("", () => choose(t, k.key), { className: "key" }); b.dataset.key = k.key; return b; }));
     [...p.keys.children].forEach((b, n) => {
       const k = t.keys[n], used = t.used === k.key;
-      b.replaceChildren(k.name, ...(used ? [make("i")] : []));
+      b.replaceChildren(k.n ? `${k.n} ${k.name}` : k.name, ...(used ? [make("i")] : []));
       b.setAttribute("aria-pressed", !!t.live && on === k.key); b.disabled = !t.versions[k.key]; b.classList.toggle("failed", !!k.failed);
       b.ariaLabel = k.name + (used ? ", in the song" : "");
     });
@@ -111,7 +111,7 @@
   function quiet(t, on) {
     const box = t.parts.quiet, mark = t.far && t.live && t.shown === true && t.whole[on], [a, b] = t.far && t.start ? wide(t) : [1, 0];
     if (mark && !LOUD.has(mark)) { LOUD.set(mark, null); ChatApi.loud(mark, S.song.tempo).then(l => { LOUD.set(mark, l); if (S.open === t) grow(t); }, () => LOUD.delete(mark)); }
-    const loud = mark && LOUD.get(mark), key = loud ? `${mark} ${a}` : "";
+    const loud = mark && LOUD.get(mark), key = loud ? `${mark} ${a} ${b}` : "";
     if (box.of === key) return;
     box.of = key; box.replaceChildren(); box.hidden = true; if (!loud) return;
     const here = loud.map(([x, y]) => [Math.max(x, a), Math.min(y, b)]).filter(([x, y]) => x <= y), sum = here.reduce((n, [x, y]) => n + y - x + 1, 0);
@@ -122,14 +122,25 @@
     box.hidden = false;
   }
   function jump(t, to) {   // plays from that bar
-    Player.wake(); t.start = Math.max(1, Math.min(to, S.song.bars - WIDE + 1)); t.shown = null; t.from = to; draw(t); sounds(t, Player.on, true);
+    Player.wake(); t.start = Math.max(1, Math.min(to, S.song.bars - WIDE + 1)); t.end = 0; t.shown = null; t.from = to; draw(t); sounds(t, Player.on, true);
   }
+  // "Play from bar 9", "loop 1 to 8": the open card plays it, with its versions. One without the whole song makes room.
+  function listen({ from, to }) {
+    let t = S.open; const on = t && t.live && (t.whole[Player.on] ? Player.on : Object.keys(t.whole)[0]);
+    if (!on) { t = { ...blank(), start: 1 }; open(t); }
+    t.far = true; t.from = from; t.shown = null;
+    t.end = to || 0; t.start = to ? from : Math.max(1, Math.min(from, S.song.bars - WIDE + 1));
+    if (on) { stay(); draw(t); sounds(t, on, true); }
+    else t.begun = ["now", true];   // its sound is on its way
+  }
+  const stay = () => { const e = S.open?.el; if (e?.isConnected && e !== $("list").lastElementChild) { $("list").append(e); down(); } };   // the player comes along
   // What is in the song, a key to put the version you hear in its place, and one to take it out again.
   function keep(t, on) {
     const p = t.parts, name = key => t.keys.find(k => k.key === key)?.name || "";
     p.keep.hidden = t.keys.length < 2;
     if (p.keep.hidden) return;
-    if (t.solo) return p.keep.replaceChildren(make("p", { textContent: "To listen only" }), ...(OLD.includes(on) ? [] : [button("Write its name", () => write(name(on)), { className: "use quiet" })]));
+    if (t.solo) return p.keep.replaceChildren(make("p", { textContent: "To listen only" }), ...(OLD.includes(on) ? [] : [button("Write its name", () => write(name(on)), { className: "use quiet" })]),
+      ...(t.keys.length > 2 ? [button(t.goes ? "Stay on this one" : "One after another", () => { t.goes = !t.goes; if (t.goes) { t.at = null; choose(t, OLD.includes(on) ? "solo1" : on, true); } draw(t); }, { className: "use quiet" })] : []));
     const offer = !mute(t) && t.live && t.versions[on] && free(t) && (on !== t.used || (t.blind && !t.picked));
     const old = t.keys[0].key, there = t.live || mute(t), under = stands(t) && !free(t);
     const text = !there ? "Making the sound" : under ? `${name(t.used)} is in the song. Undo what came later first` : mute(t) ? (stands(t) ? "The change is in the song" : "The song is as it was") : `${name(t.used)} is in the song`;
@@ -168,9 +179,17 @@
 
   // ---- what a tap does
   const toggle = () => Player.playing || Player.wanted ? Player.stop() : Player.play();
-  function choose(t, key) { t.heard.add(key); Player.play(key); }
-  function far(t, all) { if (t.far === all) return; Player.wake(); t.far = all; if (all && !t.start) t.start = around(t.bars[0]); draw(t); sounds(t, files(t)[Player.on] ? Player.on : t.used); }
-  function step(t, way) { Player.wake(); t.start = Math.max(1, Math.min(t.start + way * 16, S.song.bars - WIDE + 1)); t.shown = null; draw(t); sounds(t, Player.on); }
+  function choose(t, key, goes = false) { if (!goes) t.goes = false; t.heard.add(key); Player.play(key); }
+  // Tracks alone, one after another: each plays through once. A tap on a key ends that.
+  function next(t) {
+    const [a, b] = t.loop, at = Player.position(), was = t.at; t.at = at;
+    if (!t.goes || !Player.playing || was === null || was < b - 1 || at > a + 1) return;
+    const all = t.keys.filter(k => k.n && t.versions[k.key]), k = all[all.findIndex(k => k.key === Player.on) + 1];
+    if (k) return choose(t, k.key, true);
+    t.goes = false; Player.stop(); Player.seek(a);
+  }
+  function far(t, all) { if (t.far === all) return; Player.wake(); t.far = all; t.end = 0; if (all && !t.start) t.start = around(t.bars[0]); draw(t); sounds(t, files(t)[Player.on] ? Player.on : t.used); }
+  function step(t, way) { Player.wake(); t.start = Math.max(1, Math.min(t.start + way * 16, S.song.bars - WIDE + 1)); t.end = 0; t.shown = null; draw(t); sounds(t, Player.on); }
   function back(t) { const old = t.keys[0].key; if (t.live && t.versions[old] && Player.playing) choose(t, old); return use(t, old); }   // you hear what is in the song
   async function use(t, key) {
     const was = [t.used, t.picked, t.tapped]; t.used = key; t.picked = t.tapped = true; draw(t);
@@ -204,11 +223,11 @@
     t.far = true; t.start = t.start || around(t.bars[0] || 1); draw(t); sounds(t, Object.keys(t.whole)[0]);
   }
   async function whole(t) {   // the song as it is, some bars at a time
-    try { const mark = await ChatApi.now(S.song.name); if (S.open !== t) return; if (!mark) { t.no_sound = "The song could not be rendered."; return draw(t); } t.whole = { now: mark }; draw(t); await sounds(t, "now"); }
+    try { const mark = await ChatApi.now(S.song.name); if (S.open !== t) return; if (!mark) { t.no_sound = "The song could not be rendered."; return draw(t); } t.whole = { now: mark }; draw(t); await sounds(t, "now", !!t.begun?.[1]); }
     catch (e) { t.lost = e.message; draw(t); }
   }
-  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], missing: [], short: {}, silent: "", no_sound: "", blind: false, solo: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, live: false });
-  const taken = take => ({ ...blank(), far: false, start: 0, ...take, took: (take.seconds.playing || 0) * 1000 });
+  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], missing: [], short: {}, silent: "", no_sound: "", blind: false, solo: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, end: 0, live: false });
+  const taken = take => ({ ...blank(), far: false, start: 0, end: 0, ...take, took: (take.seconds.playing || 0) * 1000 });
 
   function grow(t) { const list = $("thread"), low = list.scrollHeight - list.scrollTop - list.clientHeight < 40; draw(t); if (low) down(); }   // you were at its end, and stay there
 
@@ -223,7 +242,7 @@
     if (mute(t)) { if (!t.live) unheard(t); return; }
     if (had === JSON.stringify([t.sounds, t.far && t.whole]) || t.far) return;
     const next = t.keys.slice(1).find(k => t.sounds[k.key])?.key;   // the first one that is new to you
-    if (first && next) { t.heard.add(next); sounds(t, next, true); }
+    if (first && next) { t.heard.add(next); t.goes = !!take.in_order; t.at = null; sounds(t, next, true); }
     else if (t.live) sounds(t, t.sounds[Player.on] ? Player.on : t.used);
     else if (t.begun && t.sounds[t.begun[0]]) sounds(t, ...t.begun);   // the first one is still on its way, and these come along
   }
@@ -231,7 +250,7 @@
   // The bars that you listen to, for the answer to play the same ones. Nothing, as long as nothing was played.
   function here() {
     const t = S.open; if (!S.listened || !t || !t.live) return null;
-    return { bars: t.far ? wide(t) : t.bars, at: Math.floor(Player.position() / bar() + 0.001) + 1 };
+    return { bars: t.far ? wide(t) : t.keys.find(k => k.key === Player.on)?.bars || t.bars, id: t.id, key: Player.on, at: Math.floor(Player.position() / bar() + 0.001) + 1 };
   }
 
   // ---- a message
@@ -249,7 +268,7 @@
     };
     try { await (going ? ChatApi.follow(going, on) : ChatApi.say(S.song.name, text, here(), on)); } catch (e) { say(e.message, true); }
     wait.remove();
-    if (take && !t) { if (take.failed) say(take.failed, true); else say([take.said, ...take.left_out.map(d => `Not done. ${d}`)].filter(Boolean).join(" ") || "Nothing was changed."); }
+    if (take && !t) { if (take.failed) say(take.failed, true); else say([take.said, ...take.left_out.map(d => `Not done. ${d}`)].filter(Boolean).join(" ") || "Nothing was changed."); if (take.plays) listen(take.plays); else stay(); }
     else if (take?.failed) say(take.failed, true);
     S.busy = false; box();
   }
@@ -261,7 +280,9 @@
   function submit() {
     const v = $("in").value.trim(); if (!v || S.busy || !S.on) return;
     $("in").value = ""; box(); if (matchMedia("(pointer: coarse)").matches) $("in").blur();
-    if (/^undo[.!]?$/i.test(v)) { said(v); undo(); } else send(v);
+    if (/^undo[.!]?$/i.test(v)) { said(v); undo(); }
+    else if (/^(?:play|stop|pause)(?: it| this| that)?(?: again)?[.!]?$/i.test(v)) { if ((v[0].toLowerCase() === "p" && v[1].toLowerCase() === "l") !== (Player.playing || Player.wanted)) toggle(); }
+    else send(v);
   }
   $("in").oninput = box; $("send").onclick = submit;
   $("in").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
@@ -277,7 +298,7 @@
     }
   });
   (function tick() {
-    const t = S.open; if (t && t.live) { const [a, b] = t.loop, x = (Player.position() - a) / (b - a); t.parts.head.style.transform = `translateX(${Math.max(0, Math.min(1, x)) * t.parts.wave.clientWidth}px)`; }
+    const t = S.open; if (t && t.live) { next(t); const [a, b] = t.loop, x = (Player.position() - a) / (b - a); t.parts.head.style.transform = `translateX(${Math.max(0, Math.min(1, x)) * t.parts.wave.clientWidth}px)`; }
     requestAnimationFrame(tick);
   })();
   addEventListener("resize", () => S.open && wave(S.open));

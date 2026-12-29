@@ -180,13 +180,64 @@ def test_each_track_alone_has_a_key(app: Any, browser: Any) -> None:
     box.fill("give me every instrument soloed on its own option in bars 13 to 16")
     box.press("Enter")
     pg.locator(".keys.solo .key[data-key=solo4]:enabled").wait_for()
-    assert pg.locator(".key").all_inner_texts() == ["All", "Kick", "Hats", "Clap", "Pad"]
+    assert pg.locator(".key").all_inner_texts() == ["All", "1 Kick", "2 Hats", "3 Clap", "4 Pad"]
     assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
     pg.get_by_role("button", name="Clap").click()
     pg.wait_for_function("Player.on === 'solo3' && Player.playing")
     pg.get_by_role("button", name="Write its name").click()
-    assert box.input_value() == "Clap " and pg.locator(".use").count() == 1  # nothing here goes into the song
+    assert box.input_value() == "Clap "
+    assert pg.locator(".use").all_inner_texts() == ["Write its name", "One after another"]  # none puts it into the song
     assert runs.find(SONG).data == was and wrong == []
+
+
+def test_bars_that_you_ask_for_play_in_the_open_card(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    wrong = list[str]()
+    pg.on("pageerror", lambda e: wrong.append(str(e)))
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    was, box = runs.find(SONG).data, pg.get_by_label("What should change?")
+
+    def send(text: str) -> None:
+        box.fill(text)
+        pg.locator("#send:enabled").wait_for()  # the message before is done
+        box.press("Enter")
+
+    send("loop 13 to 16")
+    pg.wait_for_function("Player.playing && Player.deck.loop.join() === '12,16'")  # seconds: a bar is one here
+    send("play from bar 9")
+    pg.wait_for_function("Player.playing && Player.deck.loop.join() === '0,24' && Player.position() >= 8")
+    assert pg.locator(".take").count() == 1 and runs.find(SONG).data == was
+    send("stop")
+    pg.wait_for_function("!Player.playing")
+    send("hats 6 dB down in bars 17 to 20")
+    pg.locator(".key[data-key=after]:enabled").wait_for()
+    send("play bars 17 to 18")
+    pg.wait_for_function("Player.playing && Player.on === 'after' && Player.deck.loop.join() === '16,18'")
+    assert pg.locator(".take").count() == 1 and pg.locator("#list > :last-child.take").count() == 1  # below the answer
+    pg.get_by_role("button", name="Before").first.click()
+    pg.wait_for_function("Player.on === 'before'")
+    assert wrong == []
+
+
+def test_tracks_alone_go_one_after_another(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    box = pg.get_by_label("What should change?")
+    box.fill("play each track one at a time in order in bars 13 to 14")
+    box.press("Enter")
+    for key in ("solo1", "solo2", "solo3", "solo4"):
+        pg.wait_for_function(f"Player.playing && Player.on === '{key}'")
+    pg.wait_for_function("!Player.playing")
+    assert "1 Kick, 2 Hats, 3 Clap and 4 Pad." in pg.locator(".take .doubt").inner_text()
+    pg.get_by_role("button", name="One after another").click()
+    pg.wait_for_function("Player.playing && Player.on === 'solo4'")
+    pg.get_by_role("button", name="Stay on this one").click()
+    box.fill("mute this one")
+    with pg.expect_request("**/daw/chat/say") as asked:
+        box.press("Enter")
+    assert asked.value.post_data_json["here"]["key"] == "solo4"
 
 
 def test_the_sounds_of_tracks_alone_are_the_pages(app: Any) -> None:

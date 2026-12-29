@@ -4,7 +4,8 @@
     /daw/chat/songs.json      the songs, the one changed last first, and whether the chat is on
     /daw/chat/open            POST {song}: the song, what was said lately, and the message that is worked on, if any
     /daw/chat/say             POST {song, text, here}: {job}. The work goes on when the page is closed. `here` is what you
-                              listen to: {bars: [first, last], at: the bar that plays}. So the answer plays there
+                              listen to: {bars: [first, last], at: the bar that plays, id and key: the card and its key that
+                              plays}. So the answer plays there, and "this" is the track that you hear alone
     /daw/chat/keep            POST {song, id, name, heard}: {job}. Another version of a message goes into the song
     /daw/chat/why             POST {song, id, why}: a word on a pick
     /daw/chat/versions        ?song=: the saved versions of a song, the newest first (zpkt.daw.versions)
@@ -194,12 +195,15 @@ class ChatPage:
             files = {old: turn["before"], **{f"solo{n}": one["file"] for n, one in enumerate(solos, 1)}}
             keys = [
                 {"key": old, "name": "All"},
-                *({"key": f"solo{n}", "name": one["name"]} for n, one in enumerate(solos, 1)),
+                *(
+                    {"key": f"solo{n}", "name": one["name"], "n": n, "bars": one.get("bars")}
+                    for n, one in enumerate(solos, 1)
+                ),
             ]
         doubts = [*turn["doubts"], *(d for v in turn["versions"] if v["name"] == turn["kept"] for d in v["doubts"])]
         return {
             "id": turn["id"],
-            "message": turn["message"],
+            "message": turn.get("typed") or turn["message"],
             "what": turn["changed"],
             "said": turn["said"],
             "failed": turn["failed"],
@@ -213,6 +217,9 @@ class ChatPage:
             "used": turn["kept"] or (old if several else "after" if turn["edits"] else old),
             "picked": bool(turn["kept"]),
             "solo": bool(solos),
+            "in_order": bool(turn.get("in_order")),  # the solos go one after another
+            "plays": turn.get("plays")
+            or None,  # {"from", "to"}: bars that you asked to hear. The page plays them itself
             "keys": keys if turn["edits"] or turn["lines"] or several or solos else [],
             "bars": turn["bars"],
             "changed": None if everywhere else [min(a for a, _ in places), max(b for _, b in places)],

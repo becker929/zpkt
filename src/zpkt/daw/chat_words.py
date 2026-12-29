@@ -283,6 +283,9 @@ def edits_of(raw: Edit, song: Row) -> list[Edit]:
     try:
         if raw.get("do") not in KINDS:
             raise Never(f"there is no edit {raw.get('do')!r}")
+        if isinstance(names := raw.get("tracks"), list) and all(isinstance(name, str) for name in names):
+            one = {k: v for k, v in raw.items() if k != "tracks"}  # it lists them, though it was told to give a rule
+            return [edit for name in dict.fromkeys(names) for edit in edits_of({**one, "track": name}, song)]
         return [_complete(one, song) for one in spread_out(_mended(raw), song)]
     except Never:
         raise
