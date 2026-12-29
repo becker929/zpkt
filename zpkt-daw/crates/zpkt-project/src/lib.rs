@@ -6,13 +6,11 @@
 pub mod drumrack;
 pub mod edits;
 pub mod importer;
-pub mod lacks;
 pub mod lenient;
 pub mod native;
 pub mod notes;
 pub mod parts;
 pub mod places;
-pub mod plan;
 pub mod py;
 pub mod substitute;
 pub mod trust;

@@ -11,7 +11,7 @@ use zpkt_base::{Error, Project, Result};
 
 use crate::importer::{self, Automated};
 use crate::native::{self, ROOT_HALF};
-use crate::plan::Trust;
+use zpkt_base::plan;
 use crate::xml::Tree;
 use crate::{edits, py};
 
@@ -368,7 +368,7 @@ pub fn add_device(project: &mut Project, line: &str) -> Result<()> {
         return no(line, format!("{name} has no instrument in front of that place: no sound to work on"));
     }
     let mut device = importer::device(project, tree.root(), index, &Automated::new())?;
-    if !Trust::default().hosted(&device) {
+    if !plan::hosted(&device) {
         let (name, tag) = (text(&device, "name"), text(&device, "tag"));
         let why = format!(
             "{name} ({tag}) is a device only Live can run: the renderer cannot add it yet (a hosted plug-in, an EQ \

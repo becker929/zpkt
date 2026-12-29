@@ -19,7 +19,7 @@ import soundfile as sf
 
 from tests.daw import made_up_sets
 from tests.daw.rust_project import Rust, files, python
-from zpkt.daw import edits, importer, lacks, plan, substitute
+from zpkt.daw import edits, importer, plan, substitute
 from zpkt.daw.model import Project
 from zpkt.daw.render import expand_notes
 
@@ -165,7 +165,7 @@ def looked(project: Project) -> list[dict[str, Any]]:
         return python(lambda: importer.mixer_as_saved(project, track)).get("ok")
 
     return [
-        {"shown": [lacks.shown(d) for d in t["devices"]], "listed": edits.listed(t), "notes": expand_notes(t["clips"], 1.0, 9.5),
+        {"listed": edits.listed(t), "notes": expand_notes(t["clips"], 1.0, 9.5),
          "saved": saved(t)}
         for t in project.tracks
     ]  # fmt: skip
