@@ -107,7 +107,12 @@ fn sha_of(als: &Path) -> Result<String> {
 }
 
 /// The project, imported again first when the set it came from has changed since.
-pub fn current(rig: &Rig, key: &str) -> std::result::Result<Project, Failed> {
+fn current(rig: &Rig, key: &str) -> std::result::Result<Project, Failed> {
+    current_as(rig, key, &say)
+}
+
+/// `current`, for who has a `say` of its own.
+pub fn current_as(rig: &Rig, key: &str, say: &dyn Fn(&str)) -> std::result::Result<Project, Failed> {
     let project = find(rig, key)?;
     let Some(als) = source(&project).map(PathBuf::from).filter(|als| als.is_file()) else { return Ok(project) };
     let name = als.file_name().unwrap_or_default().to_string_lossy();
