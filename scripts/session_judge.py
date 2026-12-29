@@ -1,0 +1,315 @@
+"""What has to hold after a message to `zpkt daw chat`, checked by code: the song's state, and its sound, which is measured.
+
+A step of a session (scripts/sessions.py) says it in `must`, a list of rows with one of these in each:
+
+    {"silent": WHO, "bars": [1, 8]}     nobody hears what these tracks have there. Measured: without it, Main is still the same
+    {"plays": WHO, "bars": [1, 8]}      each of them is heard there. Measured: with it muted, Main is another. "every": true, in each bar
+    {"only": WHO}                       no other track was changed (its clips, switches, levels and devices)
+    {"changed": WHO}                    each of these was
+    {"no_edit": true}                   nothing was written into the song, not even a line that does nothing
+    {"as": [EDIT, ...]}                 the song sounds as with these edits: the same bars, levels, pans and sends
+    {"hears": [1, 8]}                   what the answer plays begins in these bars
+    {"solos": WHO}                      these tracks have a key of their own, and each of them has a sound
+    {"names": WHO}                      the answer names these tracks. "no_others": true, and no other one
+    {"counts": WHO}                     it says how many these are, as a digit or a word
+    {"says": PATTERN}                   the answer's words, as a regular expression. Also "says_not"
+    {"no_doubts": true}                 it is said without a doubt
+    {"any": [[...], [...]]}             one of these lists holds, where more than one answer is right
+
+WHO is a list of names, {"but": [names]} for all tracks with clips but these, {"heard": true, "bars": [1, 8]} for those that are
+heard there (or not), or {"listed": [1, 2]} for the first two of the list that the chat gave last. "bars" are both included.
+Without them it is the whole song.
+
+**Why the sound.** The chat reads mutes and buses from the project, and answers by them. A test that read them in the same way
+would make the same mistakes. So whether a track is heard is found by taking it away. **What it can't tell**: whether it is good.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import tempfile
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from zpkt.daw import chat_words
+from zpkt.daw.model import Project
+from zpkt.daw.words import BAR
+
+Row = dict[str, Any]
+Run = Callable[[Sequence[str], Callable[[str], object]], int]
+HEARD = 10 ** (-60 / 20)  # a difference with a peak below this is taken for none
+FADE_S = 0.05  # at the begin of a bar, where a mute that begins there still fades
+FILE = re.compile(r"Main \[(?P<what>.*)\]: (?P<file>/.+\.wav)")
+RANGE = re.compile(
+    r"(?P<name>[^\W\d][^,.;:()\n]*?\s)(?P<a>\d+)\s*(?:-|\u2013|to)\s*(?P<b>\d+)\b(?!\s*(?:db|hz|%))", re.I
+)
+NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+KINDS = ("silent", "plays", "only", "changed", "no_edit", "as", "hears", "solos", "names", "counts", "says", "says_not", "no_doubts", "any")  # fmt: skip
+
+
+class Unmeasured(RuntimeError):
+    """The sound that a check needs could not be made."""
+
+
+@dataclass
+class After:
+    """A message, what came of it, and the song before and after."""
+
+    turn: Row
+    before: Project
+    now: Project
+    run: Run
+    listed: Sequence[str] = ()  # the tracks of the list that the chat gave before this message
+    heard: dict[tuple[str, ...], np.ndarray] = field(default_factory=dict)  # Main without these tracks
+    renders: int = 0
+
+
+def with_clips(song: Project) -> list[str]:
+    return [t["name"] for t in song.tracks if t["kind"] in ("audio", "midi") and t["clips"]]
+
+
+def who(those: Any, after: After) -> list[str]:
+    song = after.now
+    names = [t["name"] for t in song.tracks]
+    if isinstance(those, dict):
+        if "but" in those:
+            return [name for name in with_clips(song) if name not in who(those["but"], after)]
+        if "listed" in those:
+            return [after.listed[n - 1] for n in those["listed"] if n <= len(after.listed)]
+        if "heard" not in those:
+            raise ValueError(f"which tracks are {those}?")
+        some, bars = with_clips(song), span(those, song)
+        without(after, [(), *([name] for name in some)])
+        return [name for name in some if any(differs(after, [name], bars)) == those["heard"]]
+    if gone := [name for name in those if name not in names]:
+        raise ValueError(f"this song has no track {gone[0]!r}")
+    return list(those)
+
+
+def span(row: Row, song: Project) -> tuple[int, int]:
+    end = max(1, -int(-song.end_beat() // BAR))
+    a, b = row.get("bars") or (1, end)
+    return int(a), min(int(b), end)
+
+
+# ---- the sound ---------------------------------------------------------------------------------------------------------
+
+
+def without(after: After, groups: Sequence[Sequence[str]]) -> None:
+    """Renders Main as it is now without each of these groups of tracks, all of them in one run."""
+    import soundfile as sf
+
+    variants = dict[tuple[str, ...], str]()
+    for key in {tuple(sorted(group)) for group in groups} - after.heard.keys():
+        if any(";" in name for name in key):
+            raise Unmeasured("a track has ';' in its name")
+        lines = chat_words.tried(after.now, [{"do": "mute", "track": name} for name in key])[1]
+        variants[key] = "; ".join(lines) or "as is"
+    if not variants:
+        return
+    said, files = list[str](), dict[str, str]()
+    with tempfile.TemporaryDirectory(prefix="zpkt-judge-") as folder:  # nobody's render: it is measured and gone
+        after.run(["render", str(after.now.dir), "--rest", "--into", folder, *(f"--variant={one}" for one in sorted(set(variants.values())))], said.append)  # fmt: skip
+        for line in said:
+            if found := FILE.fullmatch(line):
+                files[found["what"]] = found["file"]
+        if set(files) != set(variants.values()):
+            raise Unmeasured("no sound to measure: " + (said[-1] if said else "the render said nothing")[:200])
+        for key, variant in variants.items():
+            after.heard[key] = sf.read(files[variant], dtype="float32", always_2d=True)[0]
+    after.renders += len(variants)
+
+
+def rests(after: After, name: str, bars: tuple[int, int]) -> bool:
+    """Does nothing leave this track in these bars? What a return or a later effect still rings with is no fault of it, nor is the
+    short fade with which a mute begins, so the first beat doesn't count."""
+    import soundfile as sf
+
+    said, found = list[str](), ""
+    with tempfile.TemporaryDirectory(prefix="zpkt-judge-") as folder:
+        after.run(["render", str(after.now.dir), "--rest", "--into", folder, f"--track={name}"], said.append)
+        for line in said:
+            if line.startswith((f"{name}: ", f"{name} [")) and line.endswith(".wav"):
+                found = line[line.index(": /") + 2 :]
+        if not found:
+            return False
+        sound, rate = sf.read(found, dtype="float32", always_2d=True)
+    after.renders += 1
+    beat = rate * 60 / after.now.tempo
+    part = sound[round(((bars[0] - 1) * BAR + 1) * beat) : round(bars[1] * BAR * beat)]
+    return float(np.abs(part).max(initial=0.0)) <= HEARD
+
+
+def apart(after: After, names: Sequence[str], bars: tuple[int, int]) -> list[float]:
+    """For each of these bars: how far is Main from itself without these tracks? The peak of the difference."""
+    without(after, [(), names])
+    one, other = after.heard[()], after.heard[tuple(sorted(names))]
+    long, out = 44100 * 60 / after.now.tempo * BAR, list[float]()
+    for bar in range(bars[0], bars[1] + 1):
+        x, y = (sound[round((bar - 1) * long + 44100 * FADE_S) : round(bar * long)] for sound in (one, other))
+        n = max(len(x), len(y))
+        x, y = (np.pad(z, ((0, n - len(z)), (0, 0))) for z in (x, y))
+        out.append(float(np.abs(x - y).max(initial=0.0)))
+    return out
+
+
+def differs(after: After, names: Sequence[str], bars: tuple[int, int]) -> list[bool]:
+    return [peak > HEARD for peak in apart(after, names, bars)]
+
+
+def _loud(after: After, names: Sequence[str], bars: tuple[int, int]) -> str:
+    """Tracks with the level at which each is heard."""
+    return _some([f"{name} ({20 * np.log10(max(1e-6, *apart(after, [name], bars))):.0f} dB)" for name in names])
+
+
+# ---- the song's state --------------------------------------------------------------------------------------------------
+
+
+def look(song: Project) -> list[Row]:
+    """What a person would call the same song: for each track the bars where it is heard, its level, side, sends and effects."""
+    rows = chat_words.state(song)["tracks"]
+    return [
+        {"name": t["name"], "heard": t["heard"], "db": t["db"], "pan": t["pan"], "sends": t["sends"], "devices": len(its["devices"])}
+        for t, its in zip(rows, song.tracks, strict=True)
+    ]  # fmt: skip
+
+
+def changed(before: Project, now: Project) -> list[str]:
+    """The tracks that are not as they were, new ones too."""
+    was = {t["name"]: json.dumps(t, sort_keys=True) for t in before.tracks}
+    return [t["name"] for t in now.tracks if was.get(t["name"]) != json.dumps(t, sort_keys=True)]
+
+
+# ---- the answer --------------------------------------------------------------------------------------------------------
+
+
+def answer(turn: Row) -> str:
+    """All that the card says, in the order of the page."""
+    keys = [row["name"] for row in turn.get("solos") or []]
+    left = [f"{row['edit']}: {row['why']}" for row in turn["left_out"]]
+    return "\n".join(
+        [*turn["changed"], turn["said"], turn["failed"], turn.get("silent") or "", *left, ", ".join(keys)]
+    ).strip()
+
+
+def named(text: str, names: Sequence[str]) -> list[str]:
+    """The tracks that a text names. "Pad 1-3" names three, and "Pad 2" doesn't name "Pad"."""
+    text = RANGE.sub(lambda m: ", ".join(f"{m['name']}{n}" for n in range(int(m["a"]), min(int(m["b"]), int(m["a"]) + 20) + 1)), text)  # fmt: skip
+    found = dict[int, str]()
+    for name in sorted(names, key=len, reverse=True):
+        for m in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.I):
+            found[m.start()] = name
+            text = text[: m.start()] + "\0" * len(m[0]) + text[m.end() :]
+    return list(dict.fromkeys(found[at] for at in sorted(found)))
+
+
+def plays_bars(turn: Row) -> list[int]:
+    """The first and last bar that the answer plays."""
+    its = turn.get("plays") or {}
+    if its:
+        return [its["from"], its["to"] or its["from"] + 31]
+    return list(turn["bars"]) if turn["before"] or turn["after"] or turn["versions"] or turn.get("solos") else []
+
+
+# ---- the verdict -------------------------------------------------------------------------------------------------------
+
+
+def _some(names: Sequence[str]) -> str:
+    return ", ".join(names[:6]) + (f" and {len(names) - 6} more" if len(names) > 6 else "")
+
+
+def _bars(bars: Sequence[int]) -> str:
+    return f"bars {bars[0]} to {bars[1]}"
+
+
+def _one(must: Row, after: After) -> str:
+    turn, now = after.turn, after.now
+    kind = next((name for name in KINDS if name in must), "")
+    if not kind:
+        raise ValueError(f"nothing to check in {must}")
+    bars, want = span(must, now), must[kind]
+    if kind == "any":
+        tried = ["; ".join(found for one in some if (found := _one(one, after))) for some in want]
+        return "" if "" in tried else " / or ".join(tried)
+    if kind == "silent":
+        names = who(want, after)
+        if not any(differs(after, names, bars)):
+            return ""
+        loud = [name for name in names if any(differs(after, [name], bars))]
+        if bars != span({}, now) and loud and all(rests(after, name, bars) for name in loud):
+            return ""
+        return f"still heard in {_bars(bars)}: {_loud(after, loud, bars) or _some(names)}"
+    if kind == "plays":
+        names = who(want, after)
+        without(after, [(), *([name] for name in names)])
+        test = all if must.get("every") else any
+        quiet = [name for name in names if not test(differs(after, [name], bars))]
+        return f"not heard in {_bars(bars)}: {_loud(after, quiet, bars)}" if quiet else ""
+    if kind == "only":
+        more = [name for name in changed(after.before, now) if name not in who(want, after)]
+        return f"changed too: {_some(more)}" if more else ""
+    if kind == "changed":
+        same = [name for name in who(want, after) if name not in changed(after.before, now)]
+        return f"not changed: {_some(same)}" if same else ""
+    if kind == "no_edit":
+        wrote = [line for line in now.data.get("edits", []) if line not in after.before.data.get("edits", [])]
+        if now.data == after.before.data:
+            return ""
+        return f"it wrote into the song: {_some(wrote or changed(after.before, now))}"
+    if kind == "as":
+        right = look(chat_words.tried(after.before, whole(want, after.before))[0])
+        off = [one["name"] for one, other in zip(look(now), right, strict=False) if one != other]
+        return f"not as it should be: {_some(off)}" if off else ""
+    if kind == "hears":
+        its = plays_bars(turn)
+        if its and want[0] <= its[0] <= want[1]:
+            return ""
+        return f"it plays {_bars(its)}, not {_bars(want)}" if its else f"nothing plays {_bars(want)}"
+    if kind == "solos":
+        its_own = {row["name"]: row["file"] for row in turn.get("solos") or []}
+        none = [name for name in who(want, after) if not _sounds(its_own.get(name, ""))]
+        return f"can't be heard alone: {_some(none)}" if none else ""
+    names = [t["name"] for t in now.tracks]
+    if kind == "names":
+        said, wanted = named(answer(turn), names), who(want, after)
+        less, more = [n for n in wanted if n not in said], [n for n in said if n not in wanted]
+        out = [f"the answer leaves out {_some(less)}"] if less else []
+        out += [f"it names {_some(more)} too"] if more and must.get("no_others") else []
+        return "; ".join(out)
+    if kind == "counts":
+        n = len(who(want, after))
+        words = [str(n), *NUMBERS[n : n + 1], *(["none", "nothing"] if not n else [])]
+        return (
+            ""
+            if re.search(rf"(?<![\d.])(?:{'|'.join(words)})\b", answer(turn), re.I)
+            else f"it doesn't say that there are {n}"
+        )
+    if kind == "says":
+        return "" if re.search(want, answer(turn), re.I) else f"the answer doesn't say /{want}/"
+    if kind == "says_not":
+        return f"the answer says /{want}/" if re.search(want, answer(turn), re.I) else ""
+    doubts = turn["doubts"]
+    return f"{len(doubts)} doubts, such as: {doubts[0]['edit']}, {doubts[0]['why']}" if doubts else ""
+
+
+def _sounds(file: str) -> bool:
+    import soundfile as sf
+
+    return bool(file) and Path(file).is_file() and float(np.abs(sf.read(file)[0]).max(initial=0.0)) > HEARD
+
+
+def whole(edits: Sequence[Row], song: Project) -> list[Row]:
+    """Edits as the model writes them, complete."""
+    state = {**chat_words.state(song), "sections": {}}
+    return [one for raw in edits for one in chat_words.edits_of(raw, state)]
+
+
+def wrong(musts: Sequence[Row], after: After) -> list[str]:
+    """What doesn't hold, in words. An edit that is written and can't be heard for a fault is always wrong."""
+    out = [f"no sound: {after.turn['no_sound']}"] if after.turn["no_sound"] else []
+    return out + [found for must in musts if (found := _one(must, after))]
