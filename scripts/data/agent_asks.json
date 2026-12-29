@@ -1,5 +1,5 @@
 {
- "about": "An invented song of a real song's size, and invented messages (scripts/time_agents.py). Nobody ever sent these. `want`: the right edits, `also`: other right answers. A vague message has no one right answer: `good` has directions that make sense, `bad` those that make it worse, and `bars` where all of it should happen. The songs of the vague ones are in planner_asks.json.",
+ "about": "An invented song of a real song's size, and invented messages (scripts/time_agents.py). Nobody ever sent these. `want`: the right edits, where a list holds edits that are all right. `also`: other right answers. A message of the kind `none` asks for no edit, and `says` is what the answer has to hold. A vague message has no one right answer: `good` has directions that make sense, `bad` those that make it worse, and `bars` where all of it should happen. The songs of the vague ones are in planner_asks.json.",
  "songs": {
   "Slate": {
    "tempo": 134.0,
@@ -66,236 +66,26 @@
   }
  },
  "asks": [
-  {
-   "id": "clear1",
-   "kind": "clear",
-   "song": "Slate",
-   "ask": "Lower the closed hat by 3 dB",
-   "want": [
-    {"do": "level", "track": "Hat Closed", "by": -3}
-   ]
-  },
-  {
-   "id": "clear2",
-   "kind": "clear",
-   "song": "Slate",
-   "ask": "bring the sub up 1.5 dB in the second drop",
-   "want": [
-    {"do": "level", "track": "Sub", "by": 1.5, "bars": [97, 128]}
-   ]
-  },
-  {
-   "id": "clear3",
-   "kind": "clear",
-   "song": "Slate",
-   "ask": "pan the shaker 30% left",
-   "want": [
-    {"do": "pan", "track": "Shaker", "side": "left", "far": 30}
-   ]
-  },
-  {
-   "id": "clear4",
-   "kind": "clear",
-   "song": "Slate",
-   "ask": "mute the ride in bars 65 to 72",
-   "want": [
-    {"do": "mute", "track": "Ride", "bars": [65, 72]}
-   ]
-  },
-  {
-   "id": "clear5",
-   "kind": "clear",
-   "song": "Slate",
-   "ask": "Set the clap to -8 dB",
-   "want": [
-    {"do": "level", "track": "Clap", "to": -8}
-   ]
-  },
-  {
-   "id": "clear6",
-   "kind": "clear",
-   "song": "Slate",
-   "ask": "4 dB more reverb on the vox chop",
-   "want": [
-    {"do": "send", "track": "Vox Chop", "return": "Reverb", "by": 4}
-   ]
-  },
-  {
-   "id": "clear7",
-   "kind": "clear",
-   "song": "Slate",
-   "ask": "high-pass the pad at 180 Hz",
-   "want": [
-    {"do": "eq", "track": "Pad", "band": "hp", "hz": 180}
-   ]
-  },
-  {
-   "id": "clear8",
-   "kind": "clear",
-   "song": "Slate",
-   "ask": "fade the noise sweep in over the second build",
-   "want": [
-    {"do": "fade_in", "track": "Noise Sweep", "bars": [89, 96]}
-   ]
-  },
-  {
-   "id": "clear9",
-   "kind": "clear",
-   "song": "Slate",
-   "ask": "kick down half a dB",
-   "want": [
-    {"do": "level", "track": "Kick", "by": -0.5}
-   ]
-  },
-  {
-   "id": "clear10",
-   "kind": "clear",
-   "song": "Slate",
-   "ask": "The acid is too loud in the first drop, take 2 dB off it there",
-   "want": [
-    {"do": "level", "track": "Acid", "by": -2, "bars": [41, 72]}
-   ]
-  },
-  {
-   "id": "several1",
-   "kind": "several",
-   "song": "Slate",
-   "ask": "closed hat and open hat both down 2 dB, and the clap up 1 dB",
-   "want": [
-    {"do": "level", "track": "Hat Closed", "by": -2},
-    {"do": "level", "track": "Hat Open", "by": -2},
-    {"do": "level", "track": "Clap", "by": 1}
-   ]
-  },
-  {
-   "id": "several2",
-   "kind": "several",
-   "song": "Slate",
-   "ask": "In the break mute the drone and give the piano 3 dB more reverb",
-   "want": [
-    {"do": "mute", "track": "Drone", "bars": [73, 88]},
-    {"do": "send", "track": "Piano", "return": "Reverb", "by": 3, "bars": [73, 88]}
-   ],
-   "also": [
-    [
-     {"do": "mute", "track": "Drone", "bars": [73, 88]},
-     {"do": "send", "track": "Piano", "return": "Reverb", "by": 3}
-    ]
-   ]
-  },
-  {
-   "id": "several3",
-   "kind": "several",
-   "song": "Slate",
-   "ask": "Open hat 20% right, shaker 20% left, and the ride down 1.5 dB in the second drop",
-   "want": [
-    {"do": "pan", "track": "Hat Open", "side": "right", "far": 20},
-    {"do": "pan", "track": "Shaker", "side": "left", "far": 20},
-    {"do": "level", "track": "Ride", "by": -1.5, "bars": [97, 128]}
-   ],
-   "also": [
-    [
-     {"do": "pan", "track": "Hat Open", "side": "right", "far": 20, "bars": [97, 128]},
-     {"do": "pan", "track": "Shaker", "side": "left", "far": 20, "bars": [97, 128]},
-     {"do": "level", "track": "Ride", "by": -1.5, "bars": [97, 128]}
-    ]
-   ]
-  },
-  {
-   "id": "several4",
-   "kind": "several",
-   "song": "Slate",
-   "ask": "Take the sub and the rumble out for the last 4 bars of the first drop, and fade the riser in over build 2",
-   "want": [
-    {"do": "mute", "track": "Sub", "bars": [69, 72]},
-    {"do": "mute", "track": "Rumble", "bars": [69, 72]},
-    {"do": "fade_in", "track": "Riser", "bars": [89, 96]}
-   ],
-   "also": [
-    [
-     {"do": "cut", "track": "Sub", "bars": [69, 72]},
-     {"do": "cut", "track": "Rumble", "bars": [69, 72]},
-     {"do": "fade_in", "track": "Riser", "bars": [89, 96]}
-    ]
-   ]
-  },
-  {
-   "id": "several5",
-   "kind": "several",
-   "song": "Slate",
-   "ask": "Vox chop up 2 dB, high-pass it at 250 Hz, and cut 3 dB at 400 Hz on the pad",
-   "want": [
-    {"do": "level", "track": "Vox Chop", "by": 2},
-    {"do": "eq", "track": "Vox Chop", "band": "hp", "hz": 250},
-    {"do": "eq", "track": "Pad", "band": "bell", "hz": 400, "db": -3}
-   ]
-  },
-  {
-   "id": "several6",
-   "kind": "several",
-   "song": "Slate",
-   "ask": "Copy the perc loop from bars 25 to 32 to bar 81 and pull it down 2 dB in the break",
-   "want": [
-    {"do": "copy", "track": "Perc Loop", "bars": [25, 32], "goal": 81},
-    {"do": "level", "track": "Perc Loop", "by": -2, "bars": [73, 88]}
-   ]
-  },
-  {
-   "id": "several7",
-   "kind": "several",
-   "song": "Slate",
-   "ask": "Lead down 2 dB in drop 1 but up 1 dB in drop 2",
-   "want": [
-    {"do": "level", "track": "Lead", "by": -2, "bars": [41, 72]},
-    {"do": "level", "track": "Lead", "by": 1, "bars": [97, 128]}
-   ]
-  },
-  {
-   "id": "several8",
-   "kind": "several",
-   "song": "Slate",
-   "ask": "low stab 40% left, high stab 40% right, and 3 dB less reverb on both",
-   "want": [
-    {"do": "pan", "track": "Stab Low", "side": "left", "far": 40},
-    {"do": "pan", "track": "Stab High", "side": "right", "far": 40},
-    {"do": "send", "track": "Stab Low", "return": "Reverb", "by": -3},
-    {"do": "send", "track": "Stab High", "return": "Reverb", "by": -3}
-   ]
-  },
-  {
-   "id": "several9",
-   "kind": "several",
-   "song": "Slate",
-   "ask": "Second drop: sub up 1 dB, acid down 2 dB, mute the organ, and the arp down 3 dB",
-   "want": [
-    {"do": "level", "track": "Sub", "by": 1, "bars": [97, 128]},
-    {"do": "level", "track": "Acid", "by": -2, "bars": [97, 128]},
-    {"do": "mute", "track": "Organ", "bars": [97, 128]},
-    {"do": "level", "track": "Arp", "by": -3, "bars": [97, 128]}
-   ]
-  },
-  {
-   "id": "several10",
-   "kind": "several",
-   "song": "Slate",
-   "ask": "Outro: kick, closed hat and shaker down 2 dB each, fade the pad out, and no rain",
-   "want": [
-    {"do": "level", "track": "Kick", "by": -2, "bars": [129, 144]},
-    {"do": "level", "track": "Hat Closed", "by": -2, "bars": [129, 144]},
-    {"do": "level", "track": "Shaker", "by": -2, "bars": [129, 144]},
-    {"do": "fade_out", "track": "Pad", "bars": [129, 144]},
-    {"do": "mute", "track": "Field Rain", "bars": [129, 144]}
-   ],
-   "also": [
-    [
-     {"do": "level", "track": "Kick", "by": -2, "bars": [129, 144]},
-     {"do": "level", "track": "Hat Closed", "by": -2, "bars": [129, 144]},
-     {"do": "level", "track": "Shaker", "by": -2, "bars": [129, 144]},
-     {"do": "fade_out", "track": "Pad", "bars": [129, 144]},
-     {"do": "cut", "track": "Field Rain", "bars": [129, 144]}
-    ]
-   ]
-  },
+  {"id": "clear1", "kind": "clear", "song": "Slate", "ask": "Lower the closed hat by 3 dB", "want": [{"do": "level", "track": "Hat Closed", "by": -3}]},
+  {"id": "clear2", "kind": "clear", "song": "Slate", "ask": "bring the sub up 1.5 dB in the second drop", "want": [{"do": "level", "track": "Sub", "by": 1.5, "bars": [97, 128]}]},
+  {"id": "clear3", "kind": "clear", "song": "Slate", "ask": "pan the shaker 30% left", "want": [{"do": "pan", "track": "Shaker", "side": "left", "far": 30}]},
+  {"id": "clear4", "kind": "clear", "song": "Slate", "ask": "mute the ride in bars 65 to 72", "want": [{"do": "mute", "track": "Ride", "bars": [65, 72]}]},
+  {"id": "clear5", "kind": "clear", "song": "Slate", "ask": "Set the clap to -8 dB", "want": [{"do": "level", "track": "Clap", "to": -8}]},
+  {"id": "clear6", "kind": "clear", "song": "Slate", "ask": "4 dB more reverb on the vox chop", "want": [{"do": "send", "track": "Vox Chop", "return": "Reverb", "by": 4}]},
+  {"id": "clear7", "kind": "clear", "song": "Slate", "ask": "high-pass the pad at 180 Hz", "want": [{"do": "eq", "track": "Pad", "band": "hp", "hz": 180}]},
+  {"id": "clear8", "kind": "clear", "song": "Slate", "ask": "fade the noise sweep in over the second build", "want": [{"do": "fade_in", "track": "Noise Sweep", "bars": [89, 96]}]},
+  {"id": "clear9", "kind": "clear", "song": "Slate", "ask": "kick down half a dB", "want": [{"do": "level", "track": "Kick", "by": -0.5}]},
+  {"id": "clear10", "kind": "clear", "song": "Slate", "ask": "The acid is too loud in the first drop, take 2 dB off it there", "want": [{"do": "level", "track": "Acid", "by": -2, "bars": [41, 72]}]},
+  {"id": "several1", "kind": "several", "song": "Slate", "ask": "closed hat and open hat both down 2 dB, and the clap up 1 dB", "want": [{"do": "level", "track": "Hat Closed", "by": -2}, {"do": "level", "track": "Hat Open", "by": -2}, {"do": "level", "track": "Clap", "by": 1}]},
+  {"id": "several2", "kind": "several", "song": "Slate", "ask": "In the break mute the drone and give the piano 3 dB more reverb", "want": [{"do": "mute", "track": "Drone", "bars": [73, 88]}, {"do": "send", "track": "Piano", "return": "Reverb", "by": 3, "bars": [73, 88]}], "also": [[{"do": "mute", "track": "Drone", "bars": [73, 88]}, {"do": "send", "track": "Piano", "return": "Reverb", "by": 3}]]},
+  {"id": "several3", "kind": "several", "song": "Slate", "ask": "Open hat 20% right, shaker 20% left, and the ride down 1.5 dB in the second drop", "want": [{"do": "pan", "track": "Hat Open", "side": "right", "far": 20}, {"do": "pan", "track": "Shaker", "side": "left", "far": 20}, {"do": "level", "track": "Ride", "by": -1.5, "bars": [97, 128]}], "also": [[{"do": "pan", "track": "Hat Open", "side": "right", "far": 20, "bars": [97, 128]}, {"do": "pan", "track": "Shaker", "side": "left", "far": 20, "bars": [97, 128]}, {"do": "level", "track": "Ride", "by": -1.5, "bars": [97, 128]}]]},
+  {"id": "several4", "kind": "several", "song": "Slate", "ask": "Take the sub and the rumble out for the last 4 bars of the first drop, and fade the riser in over build 2", "want": [{"do": "mute", "track": "Sub", "bars": [69, 72]}, {"do": "mute", "track": "Rumble", "bars": [69, 72]}, {"do": "fade_in", "track": "Riser", "bars": [89, 96]}], "also": [[{"do": "cut", "track": "Sub", "bars": [69, 72]}, {"do": "cut", "track": "Rumble", "bars": [69, 72]}, {"do": "fade_in", "track": "Riser", "bars": [89, 96]}]]},
+  {"id": "several5", "kind": "several", "song": "Slate", "ask": "Vox chop up 2 dB, high-pass it at 250 Hz, and cut 3 dB at 400 Hz on the pad", "want": [{"do": "level", "track": "Vox Chop", "by": 2}, {"do": "eq", "track": "Vox Chop", "band": "hp", "hz": 250}, {"do": "eq", "track": "Pad", "band": "bell", "hz": 400, "db": -3}]},
+  {"id": "several6", "kind": "several", "song": "Slate", "ask": "Copy the perc loop from bars 25 to 32 to bar 81 and pull it down 2 dB in the break", "want": [{"do": "copy", "track": "Perc Loop", "bars": [25, 32], "goal": 81}, {"do": "level", "track": "Perc Loop", "by": -2, "bars": [73, 88]}]},
+  {"id": "several7", "kind": "several", "song": "Slate", "ask": "Lead down 2 dB in drop 1 but up 1 dB in drop 2", "want": [{"do": "level", "track": "Lead", "by": -2, "bars": [41, 72]}, {"do": "level", "track": "Lead", "by": 1, "bars": [97, 128]}]},
+  {"id": "several8", "kind": "several", "song": "Slate", "ask": "low stab 40% left, high stab 40% right, and 3 dB less reverb on both", "want": [{"do": "pan", "track": "Stab Low", "side": "left", "far": 40}, {"do": "pan", "track": "Stab High", "side": "right", "far": 40}, {"do": "send", "track": "Stab Low", "return": "Reverb", "by": -3}, {"do": "send", "track": "Stab High", "return": "Reverb", "by": -3}]},
+  {"id": "several9", "kind": "several", "song": "Slate", "ask": "Second drop: sub up 1 dB, acid down 2 dB, mute the organ, and the arp down 3 dB", "want": [{"do": "level", "track": "Sub", "by": 1, "bars": [97, 128]}, {"do": "level", "track": "Acid", "by": -2, "bars": [97, 128]}, {"do": "mute", "track": "Organ", "bars": [97, 128]}, {"do": "level", "track": "Arp", "by": -3, "bars": [97, 128]}]},
+  {"id": "several10", "kind": "several", "song": "Slate", "ask": "Outro: kick, closed hat and shaker down 2 dB each, fade the pad out, and no rain", "want": [{"do": "level", "track": "Kick", "by": -2, "bars": [129, 144]}, {"do": "level", "track": "Hat Closed", "by": -2, "bars": [129, 144]}, {"do": "level", "track": "Shaker", "by": -2, "bars": [129, 144]}, {"do": "fade_out", "track": "Pad", "bars": [129, 144]}, {"do": "mute", "track": "Field Rain", "bars": [129, 144]}], "also": [[{"do": "level", "track": "Kick", "by": -2, "bars": [129, 144]}, {"do": "level", "track": "Hat Closed", "by": -2, "bars": [129, 144]}, {"do": "level", "track": "Shaker", "by": -2, "bars": [129, 144]}, {"do": "fade_out", "track": "Pad", "bars": [129, 144]}, {"do": "cut", "track": "Field Rain", "bars": [129, 144]}]]},
   {"id": "vague1", "kind": "vague", "song": "a hard one", "ask": "Rumble is eating the kick", "good": ["Rumble down", "Rumble thinner", "Kick up"], "bad": ["Rumble up", "Kick down"]},
   {"id": "vague2", "kind": "vague", "song": "a hard one", "ask": "The drop feels weak and the hats are fighting the screech", "good": ["Hats down", "Hats thinner", "Screech down", "Screech thinner", "Kick up", "Rumble up"], "bad": ["Kick down", "Rumble down"]},
   {"id": "vague3", "kind": "vague", "song": "a hard one", "ask": "The break drags. Make it feel lonely", "good": ["Pad down", "Pad wetter", "Pad thinner"], "bad": ["Kick up", "Pad up"], "bars": [65, 80]},
@@ -305,6 +95,40 @@
   {"id": "vague7", "kind": "vague", "song": "a sung one", "ask": "The snare is way too polite", "good": ["Snare up", "Snare brighter"], "bad": ["Snare down"]},
   {"id": "vague8", "kind": "vague", "song": "a slow one", "ask": "The sub is swallowing everything", "good": ["Sub down", "Sub thinner"], "bad": ["Sub up"]},
   {"id": "vague9", "kind": "vague", "song": "a slow one", "ask": "Make it sleepier", "good": ["Hats down", "Hats thinner", "Kick down", "Rimshot down", "Rhodes wetter", "Pluck wetter"], "bad": ["Kick up", "Hats up", "Rimshot up"]},
-  {"id": "vague10", "kind": "vague", "song": "a slow one", "ask": "Let it end like a sigh", "good": ["Rhodes down", "Rhodes wetter", "Vinyl down", "Sub down", "Pluck down", "Main down"], "bad": [], "bars": [41, 64]}
+  {"id": "vague10", "kind": "vague", "song": "a slow one", "ask": "Let it end like a sigh", "good": ["Rhodes down", "Rhodes wetter", "Vinyl down", "Sub down", "Pluck down", "Main down"], "bad": [], "bars": [41, 64]},
+  {"id": "many1", "kind": "many", "song": "Slate", "ask": "In the second drop: ride and tambourine down 2 dB, conga down 1, lead octave up 1.5, and no glitch. And no siren in build 2", "want": [{"do": "level", "track": "Ride", "by": -2, "bars": [97, 128]}, {"do": "level", "track": "Tambourine", "by": -2, "bars": [97, 128]}, {"do": "level", "track": "Conga", "by": -1, "bars": [97, 128]}, {"do": "level", "track": "Lead Octave", "by": 1.5, "bars": [97, 128]}, {"do": "mute", "track": "Glitch", "bars": [97, 128]}, {"do": "mute", "track": "Siren", "bars": [89, 96]}]},
+  {"id": "many2", "kind": "many", "song": "Slate", "ask": "Break: piano up 1.5 dB with 4 dB more reverb, strings down 2, choir 20% left, drone out, and high-pass the dark pad at 200", "want": [{"do": "level", "track": "Piano", "by": 1.5, "bars": [73, 88]}, [{"do": "send", "track": "Piano", "return": "Reverb", "by": 4, "bars": [73, 88]}, {"do": "send", "track": "Piano", "return": "Reverb", "by": 4}], {"do": "level", "track": "Strings", "by": -2, "bars": [73, 88]}, {"do": "pan", "track": "Choir", "side": "left", "far": 20}, {"do": "mute", "track": "Drone", "bars": [73, 88]}, {"do": "eq", "track": "Pad Dark", "band": "hp", "hz": 200}]},
+  {"id": "many3", "kind": "many", "song": "Slate", "ask": "Set the kick to -4, the sub to -7.5, the rumble to -11, the clap to -9 and the clap layer to -16, and pan the rim to the center", "want": [{"do": "level", "track": "Kick", "to": -4}, {"do": "level", "track": "Sub", "to": -7.5}, {"do": "level", "track": "Rumble", "to": -11}, {"do": "level", "track": "Clap", "to": -9}, {"do": "level", "track": "Clap Layer", "to": -16}, {"do": "pan", "track": "Rim", "side": "center"}]},
+  {"id": "many4", "kind": "many", "song": "Slate", "ask": "High-pass these at 150 Hz: pluck, arp, both stabs, organ, piano. Low-pass the vinyl at 9 kHz and the rain at 6 kHz", "want": [{"do": "eq", "track": "Pluck", "band": "hp", "hz": 150}, {"do": "eq", "track": "Arp", "band": "hp", "hz": 150}, {"do": "eq", "track": "Stab Low", "band": "hp", "hz": 150}, {"do": "eq", "track": "Stab High", "band": "hp", "hz": 150}, {"do": "eq", "track": "Organ", "band": "hp", "hz": 150}, {"do": "eq", "track": "Piano", "band": "hp", "hz": 150}, {"do": "eq", "track": "Vinyl", "band": "lp", "hz": 9000}, {"do": "eq", "track": "Field Rain", "band": "lp", "hz": 6000}]},
+  {"id": "many5", "kind": "many", "song": "Slate", "ask": "Over build 2, fade in the riser, the noise sweep and the snare roll. Take the pad and the drone out there, and drop the strings 3 dB there", "want": [{"do": "fade_in", "track": "Riser", "bars": [89, 96]}, {"do": "fade_in", "track": "Noise Sweep", "bars": [89, 96]}, {"do": "fade_in", "track": "Snare Roll", "bars": [89, 96]}, {"do": "mute", "track": "Pad", "bars": [89, 96]}, {"do": "mute", "track": "Drone", "bars": [89, 96]}, {"do": "level", "track": "Strings", "by": -3, "bars": [89, 96]}]},
+  {"id": "many6", "kind": "many", "song": "Slate", "ask": "Lead -1 in drop 1, +1 in drop 2. Acid the other way round. Stab low 1.5 down in both drops, stab high 1.5 up in both", "want": [{"do": "level", "track": "Lead", "by": -1, "bars": [41, 72]}, {"do": "level", "track": "Lead", "by": 1, "bars": [97, 128]}, {"do": "level", "track": "Acid", "by": 1, "bars": [41, 72]}, {"do": "level", "track": "Acid", "by": -1, "bars": [97, 128]}, {"do": "level", "track": "Stab Low", "by": -1.5}, {"do": "level", "track": "Stab High", "by": 1.5}]},
+  {"id": "loose1", "kind": "loose", "song": "Slate", "ask": "Make the lead as loud as the acid", "want": [{"do": "level", "track": "Lead", "to": -10.5}]},
+  {"id": "loose2", "kind": "loose", "song": "Slate", "ask": "3 dB less crush on everything that goes there", "want": [{"do": "send", "track": "Acid", "return": "Crush", "by": -3}, {"do": "send", "track": "Glitch", "return": "Crush", "by": -3}]},
+  {"id": "loose3", "kind": "loose", "song": "Slate", "ask": "The closed and the open hat are on the wrong sides. Swap them", "want": [{"do": "pan", "track": "Hat Closed", "side": "left", "far": 10}, {"do": "pan", "track": "Hat Open", "side": "right", "far": 10}]},
+  {"id": "loose4", "kind": "loose", "song": "Slate", "ask": "Mute the pad wherever the choir plays", "want": [{"do": "mute", "track": "Pad", "bars": [73, 88]}]},
+  {"id": "loose5", "kind": "loose", "song": "Slate", "ask": "Kick out for the last two bars before the break", "want": [{"do": "mute", "track": "Kick", "bars": [71, 72]}]},
+  {"id": "loose6", "kind": "loose", "song": "Slate", "ask": "Closed and open hat 1.5 dB down everywhere, the pedal one only in the second drop", "want": [{"do": "level", "track": "Hat Closed", "by": -1.5}, {"do": "level", "track": "Hat Open", "by": -1.5}, {"do": "level", "track": "Hat Pedal", "by": -1.5, "bars": [97, 128]}]},
+  {"id": "loose7", "kind": "loose", "song": "Slate", "ask": "Every track with the role pad down 1 dB, except the dark pad", "want": [{"do": "level", "track": "Pad", "by": -1}, {"do": "level", "track": "Strings", "by": -1}, {"do": "level", "track": "Choir", "by": -1}, {"do": "level", "track": "Drone", "by": -1}]},
+  {"id": "loose8", "kind": "loose", "song": "Slate", "ask": "Let the crash hit 2 dB harder the second time only", "want": [{"do": "level", "track": "Crash", "by": 2, "bars": [97, 128]}]},
+  {"id": "hard1", "kind": "hard", "song": "Slate", "ask": "Put the rumble exactly halfway between the kick and the sub", "want": [{"do": "level", "track": "Rumble", "to": -6.5}]},
+  {"id": "hard2", "kind": "hard", "song": "Slate", "ask": "Lead down 2 dB. No wait, I mean the octave one, and make it 3. Leave the lead alone", "want": [{"do": "level", "track": "Lead Octave", "by": -3}]},
+  {"id": "hard3", "kind": "hard", "song": "Slate", "ask": "Den Kick 1 dB leiser, und im Break die Streicher 2 dB lauter", "want": [{"do": "level", "track": "Kick", "by": -1}, {"do": "level", "track": "Strings", "by": 2, "bars": [73, 88]}]},
+  {"id": "hard4", "kind": "hard", "song": "Slate", "ask": "Everything that plays in the break, except the spoken vocal, 2 dB down there", "want": [{"do": "level", "track": "Pad", "by": -2, "bars": [73, 88]}, {"do": "level", "track": "Pad Dark", "by": -2, "bars": [73, 88]}, {"do": "level", "track": "Strings", "by": -2, "bars": [73, 88]}, {"do": "level", "track": "Choir", "by": -2, "bars": [73, 88]}, {"do": "level", "track": "Drone", "by": -2, "bars": [73, 88]}, {"do": "level", "track": "Piano", "by": -2, "bars": [73, 88]}, {"do": "level", "track": "Vinyl", "by": -2, "bars": [73, 88]}, {"do": "level", "track": "Field Rain", "by": -2, "bars": [73, 88]}]},
+  {"id": "hard5", "kind": "hard", "song": "Slate", "ask": "The four bars before each drop: no acid, no closed hat and no shaker", "want": [{"do": "mute", "track": "Acid", "bars": [37, 40]}, {"do": "mute", "track": "Hat Closed", "bars": [37, 40]}, {"do": "mute", "track": "Shaker", "bars": [37, 40]}]},
+  {"id": "hard6", "kind": "hard", "song": "Slate", "ask": "Let the arp leave gradually over the last 8 bars of the second drop", "want": [{"do": "fade_out", "track": "Arp", "bars": [121, 128]}]},
+  {"id": "hard7", "kind": "hard", "song": "Slate", "ask": "Both stabs another 10% further out, each on its own side", "want": [{"do": "pan", "track": "Stab Low", "side": "left", "far": 20}, {"do": "pan", "track": "Stab High", "side": "right", "far": 20}]},
+  {"id": "hard8", "kind": "hard", "song": "Slate", "ask": "Repeat the first four bars of the piano right after it ends", "want": [{"do": "copy", "track": "Piano", "bars": [73, 76], "goal": 97}]},
+  {"id": "hard9", "kind": "hard", "song": "Slate", "ask": "Everything that is louder than the clap, except the kick and the sub: 1 dB down", "want": [{"do": "level", "track": "Lead", "by": -1}, {"do": "level", "track": "Impact", "by": -1}]},
+  {"id": "hard10", "kind": "hard", "song": "Slate", "ask": "hihat clsoed 2 db quiter in teh 2nd drpo, adn sahker 10% lft", "want": [{"do": "level", "track": "Hat Closed", "by": -2, "bars": [97, 128]}, {"do": "pan", "track": "Shaker", "side": "left", "far": 10}]},
+  {"id": "hard11", "kind": "hard", "song": "Slate", "ask": "In the outro, take away one of these every two bars: first the shaker, then the closed hat, then the clap. Each stays away", "want": [{"do": "mute", "track": "Shaker", "bars": [129, 144]}, {"do": "mute", "track": "Hat Closed", "bars": [131, 144]}, {"do": "mute", "track": "Clap", "bars": [133, 144]}]},
+  {"id": "hard12", "kind": "hard", "song": "Slate", "ask": "Whatever is panned to the left goes 5% further left, and nothing else moves", "want": [{"do": "pan", "track": "Hat Open", "side": "left", "far": 15}, {"do": "pan", "track": "Tambourine", "side": "left", "far": 30}, {"do": "pan", "track": "Perc Loop", "side": "left", "far": 25}, {"do": "pan", "track": "Woodblock", "side": "left", "far": 40}, {"do": "pan", "track": "Arp", "side": "left", "far": 20}, {"do": "pan", "track": "Stab Low", "side": "left", "far": 15}, {"do": "pan", "track": "Zap", "side": "left", "far": 30}]},
+  {"id": "none1", "kind": "none", "song": "Slate", "ask": "Turn the cowbell down 2 dB", "want": []},
+  {"id": "none2", "kind": "none", "song": "Slate", "ask": "Transpose the bass mid up 2 semitones", "want": []},
+  {"id": "none3", "kind": "none", "song": "Slate", "ask": "Speed the whole song up to 140 BPM", "want": []},
+  {"id": "none4", "kind": "none", "song": "Slate", "ask": "Put a compressor on the kick", "want": []},
+  {"id": "none5", "kind": "none", "song": "Slate", "ask": "How loud is the kick right now?", "want": [], "says": "5"},
+  {"id": "none6", "kind": "none", "song": "Slate", "ask": "Which section starts at bar 89?", "want": [], "says": "Build 2"},
+  {"id": "none7", "kind": "none", "song": "Slate", "ask": "Don't change anything yet. Which tracks play only in the second drop?", "want": [], "says": "Tambourine|Organ|Lead Octave"},
+  {"id": "none8", "kind": "none", "song": "Slate", "ask": "What would you do about the hats? Only tell me", "want": []}
  ]
 }
