@@ -320,7 +320,7 @@ LINES = [
     "Hats.volume@ 0:-4dB 16:-8dB", "Hats.volume@ 16:x", "Hats.volume@ 0:-6dB 62:-6dB 62:-9dB 96:-9dB 96:-6dB",
     "Riser: move 288 320 to 256", "Riser: copy 288 320 to 257", "Riser: cut 1 4", "Riser: cut 0 16", "Riser: clips",
     "Pad/+device eq bell=300,-3", "Pad/+device eq hp=80", "Pad/+device eq hp=80,2", "Pad/+device eq bell=300,-3 beats=128-192", "Pad/+device eq hp=80 beats=130-192", "Pad/+device eq hp=80 bell=1000,-3,2",
-    "Pad/+device utility gain=-6dB at=0", "Pad/+device from=Bass/2", "Pad/+device from=Bass/Dist COLDFIRE at=1",
+    "Pad/+device utility gain=-6dB at=0", "Pad/+device comp ratio=4 attack=10", "Pad/+device from=Bass/2", "Pad/+device from=Bass/Dist COLDFIRE at=1",
     "Ride.volume@ 0:-12dB 128:-12dB 160:-6dB", "Bass/0:Synth.Cutoff=0.4", "Bass/Comp.on=false", "Bass/Comp.on=ON",
     "Bass/Comp.Threshold=-18dB", "Kick bus/EQ Eight.Bands.3/ParameterA/Gain@ 0:0 16:6", "Verb/Supermassive.param0@ 0:0 16:1",
     "Verb/Supermassive.on@ 0:off 32:on", "Bass: notes 32 36 36@0+0.5 43@1+0.25v90", "Hats: audio 32 /path/hit.wav length=4",

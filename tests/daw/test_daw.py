@@ -1269,7 +1269,7 @@ def test_a_compressor_is_added_with_its_own_settings_and_none_of_its_models(proj
         levels.append(float(sf.read(done["files"]["Main"], dtype="float32")[0][RATE - 2000, 0]))
     assert levels[1] < 0.85 * levels[0]
     for bad in ("ratio=0.5", "wet=2", "attack=0", "threshold=loud", "look=1", "ratio"):
-        with pytest.raises(ProjectError, match="a/.device comp"):
+        with pytest.raises(ProjectError, match=r"a/.device comp"):
             edits.change(project, f"a/+device comp {bad}")
 
 

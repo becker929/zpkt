@@ -251,7 +251,9 @@ def _comp(line: str, words: Sequence[str]) -> dict[str, Any]:
         key, eq, value = word.partition("=")
         try:
             if key == "threshold" and eq:
-                settings[key] = _within(line, "the threshold", _gain(value), 10.0 ** (-70.0 / 20.0), 10.0 ** (6.0 / 20.0))
+                settings[key] = _within(
+                    line, "the threshold", _gain(value), 10.0 ** (-70.0 / 20.0), 10.0 ** (6.0 / 20.0)
+                )
             elif key == "gain" and eq:
                 settings[key] = _within(line, "the gain", float(value.strip().lower().removesuffix("db")), -36.0, 36.0)
             elif key in ranges and eq:
