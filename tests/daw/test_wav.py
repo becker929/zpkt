@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from zpkt.daw import wav
+from zpkt.daw import places, render, runs, wav
+from zpkt.daw.model import MAIN_ID, Project
 
 RATE = 44100
 
@@ -143,3 +144,40 @@ def test_the_slow_disk_waits_until_edits_have_stopped(
     wav.quiet.set()
     copies.join()
     assert time.monotonic() - began > 1.0 and not (folder / "a.wav").is_symlink()
+
+
+def test_the_edited_place_is_not_written_to_the_slow_disk(
+    slow: tuple[Path, Path, list[Callable[[], object]]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _folder, near, left = slow
+    monkeypatch.setattr(places, "near", lambda _project: near)
+    project = Project.new(tmp_path / "song", "song", 120.0)
+    project.data["tracks"] = [{"id": MAIN_ID, "name": "Main", "kind": "main", "clips": [], "devices": []}]
+    old = project.dir / "renders" / "Main_first.wav"
+    old.parent.mkdir(exist_ok=True)
+    old.write_bytes(b"of another time")
+    one = render.Render(project, 0, 8, rate=RATE)
+    file = one.write_first("Main", np.full((2, RATE), 0.5, np.float32))
+    assert file == near / "first" / "Main_first.wav" and heard(file)[0, 0] == 0.5
+    for work in left:
+        work()
+    assert not old.exists() and file.exists()
+    assert one.write_first("Main", np.zeros((2, RATE), np.float32), "abcdefghij").parent == old.parent  # one to keep
+
+
+def test_a_run_is_written_down_behind_and_in_order(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    project = Project.new(tmp_path / "song", "song", 120.0)
+    runs.write_behind(True)
+    try:
+        assert runs._behind is not None
+        busy = threading.Event()
+        runs._behind.submit(busy.wait)  # a slow disk
+        with runs.Run(project, "render") as one, runs.Run(project, "render") as other:
+            one.log("first")
+            one.log("second")
+        assert "second" in capsys.readouterr().out and not list(one.dir.iterdir()) and one.id != other.id
+        busy.set()
+    finally:
+        runs.write_behind(False)
+    found = next(run for run in runs.recent(project) if run["id"] == one.id)
+    assert found["state"] == "done" and [line[9:] for line in found["lines"]] == ["first", "second"]
