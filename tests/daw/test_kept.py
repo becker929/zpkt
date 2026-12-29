@@ -508,3 +508,21 @@ def test_a_plug_in_that_is_as_before_again_rests(
     assert len(played) > 6 and not one.goes_on(20.0)
     assert (kept.apart_db(right[:, RATE : 23 * RATE], made[:, RATE:]) or 0) < -120
     one.close()
+
+
+def test_a_plug_in_rests_only_where_it_can_take_the_song_as_it_is(built: Path, tmp_path: Path, keep: Keep) -> None:
+    device = toy.device(built, tmp_path, feedback=0.3, delay=2000)
+    fx, sound = keep(device), song()
+    sound[:, 12 * RATE :] = 0  # soon after the edit: what comes then is silent, now as before
+    play(fx, sound)
+    edited = sound.copy()
+    edited[:, 10 * RATE : 11 * RATE] = 0
+    one = kept.Listening(
+        fx, (), 0, (), begin=9 * RATE, heed=9 * RATE, frames=SONG_S * RATE, start_beat=0.0, late=0
+    )  # fmt: skip
+    one.over, one.settles = 11 * RATE, True
+    for until in (11, 12, 13, 13.7, 15, 17, 20, 25):  # as `first.First` asks for it
+        frames = int((until - 9) * RATE)
+        one.run(edited[:, 9 * RATE : 9 * RATE + frames], frames=frames, tempo=TEMPO, start_beat=0.0)
+    assert one.goes_on(2.0) and one.accept()
+    assert np.array_equal(kept._stereo_in(fx._blocks[0], SONG_S * RATE)[:, : 20 * RATE], edited[:, : 20 * RATE])
