@@ -3,8 +3,10 @@
 
 static int * LSX_FFT_BR;
 static DFT_FLOAT * LSX_FFT_SC;
-static int FFT_LEN = -1;
-static ccrw2_t FFT_CACHE_CCRW;
+/* Changed for zpkt, December 2026: ready from the start, since two threads
+ * could both have made it so. */
+static int FFT_LEN = 0;
+static ccrw2_t FFT_CACHE_CCRW = PTHREAD_RWLOCK_INITIALIZER;
 
 void LSX_INIT_FFT_CACHE(void)
 {
