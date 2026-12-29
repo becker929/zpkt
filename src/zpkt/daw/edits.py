@@ -11,6 +11,8 @@ The arrangement is edited the same way, a line each, with the beats counted from
     Hats: cut 16 32                       nothing plays in beats 16 to 32: clips are shortened, split or dropped
     Hats: move 16 32 to 48                what plays in 16 to 32 goes to beat 48 (whatever was there makes room)
     Hats: copy 16 32 to 48                the same, and it stays where it was too
+    Hats: copy 16 32 to 48 until 128      again and again, as far as beat 128. The last one is cut there
+    Kick: copy 0 128 to 0 on Kick 2       onto another track of its kind: its notes, or its audio
     Hats: audio 32 /path/hit.wav          a file from beat 32, as long as it is; length=4 gain=-3dB pitch=-2
     Bass: notes 32 36 36@0+0.5 43@1+0.25v90   a MIDI clip over beats 32 to 36: pitch@beat+length, v for velocity
     Hats: clips                           (with `zpkt daw set`: nothing changes, the track's clips are listed)
@@ -94,6 +96,8 @@ def _device(track: Track, key: str) -> Device:
 
 
 ARRANGE = re.compile(r"^(?P<track>.+?):\s+(?P<verb>cut|move|copy|audio|notes|clips)\b\s*(?P<rest>.*)$")
+COPIES = re.compile(r"^(?P<begin>\S+) (?P<end>\S+) to (?P<to>\S+)(?: until (?P<until>\S+))?(?: on (?P<on>.+))?$")
+MOST_COPIES = 4000
 NOTE = re.compile(r"^(\d+)@([\d.]+)\+([\d.]+)(?:v([\d.]+))?$")
 
 
@@ -168,6 +172,38 @@ def _audio(line: str, words: Sequence[str], tempo: float) -> AudioClip:
     }  # fmt: skip
 
 
+def _copies(project: Project, track: Track, line: str, rest: str) -> None:
+    """What plays in some beats, again and again, or onto another track."""
+    hit = COPIES.match(rest)
+    if hit is None:
+        raise ProjectError(f"{line!r}: write copy <from> <until> to <beat> until <beat> on <track>")
+    start, end, to = _numbers(line, [hit["begin"], hit["end"], hit["to"]], 3)
+    until = _numbers(line, [hit["until"]], 1)[0] if hit["until"] else to + end - start
+    goal = next((t for t in project.data["tracks"] if t["name"] == (hit["on"] or track["name"])), None)
+    if goal is None:
+        raise ProjectError(f"{line!r}: no track {hit['on']!r}")
+    if goal["kind"] != track["kind"]:
+        raise ProjectError(f"{line!r}: {goal['name']} is a {goal['kind']} track")
+    if end <= start or until <= to:
+        raise ProjectError(f"{line!r}: it would have no length")
+    if (until - to) / (end - start) > MOST_COPIES:
+        raise ProjectError(f"{line!r}: more than {MOST_COPIES} copies")
+    tempo = project.tempo
+    taken = [part(c, start, end, tempo) for c in track["clips"] if c["end"] > start and c["start"] < end]
+    _clear(goal, to, until, tempo)
+    place, count = to, 0
+    while place < until:
+        for one in taken:
+            clip = copy.deepcopy(one)
+            clip["start"], clip["end"] = clip["start"] + place - start, clip["end"] + place - start
+            if clip["start"] < until:
+                goal["clips"].append(part(clip, clip["start"], until, tempo) if clip["end"] > until else clip)
+        count += 1
+        place = to + count * (end - start)
+    goal["clips"].sort(key=lambda c: c["start"])
+    goal["clips_edited"] = True
+
+
 def _notes(line: str, words: Sequence[str]) -> MidiClip:
     start, end = _numbers(line, words, 2)
     notes = []
@@ -199,6 +235,9 @@ def arrange(project: Project, track: Track, line: str, verb: str, rest: str) -> 
         return
     if track["kind"] not in ("audio", "midi"):
         raise ProjectError(f"{line!r}: {track['name']} is a {track['kind']} track: it has no clips")
+    if verb == "copy" and len(words) > 4:
+        _copies(project, track, line, " ".join(words))
+        return
     if verb == "cut":
         start, end = _numbers(line, words, 2)
         _clear(track, start, end, tempo)

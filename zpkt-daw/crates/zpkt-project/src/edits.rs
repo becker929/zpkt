@@ -26,6 +26,10 @@ fn regex(pattern: &str) -> Regex {
 
 static ARRANGE: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^(?P<track>.+?):\s+(?P<verb>cut|move|copy|audio|notes|clips)\b\s*(?P<rest>.*)$"));
+static COPIES: LazyLock<Regex> = LazyLock::new(|| {
+    regex(r"^(?P<begin>\S+) (?P<end>\S+) to (?P<to>\S+)(?: until (?P<until>\S+))?(?: on (?P<on>.+))?$")
+});
+const MOST_COPIES: f64 = 4000.0;
 static NOTE: LazyLock<Regex> = LazyLock::new(|| regex(r"^(\d+)@([\d.]+)\+([\d.]+)(?:v([\d.]+))?$"));
 static DRAW: LazyLock<Regex> = LazyLock::new(|| regex(r"^(?P<target>[^:=@]+)@(?P<points>(?:\s+\S+:\S+)*)\s*$"));
 
@@ -238,6 +242,66 @@ fn audio(line: &str, words: &[&str], tempo: f64) -> Result<Value> {
         ("stretchable", false.into()),
         ("plain", true.into()),
     ]))
+}
+
+/// What plays in some beats of a track, again and again, or onto another track.
+fn copies(project: &mut Project, from: usize, line: &str, rest: &str) -> Result<()> {
+    let Some(hit) = COPIES.captures(rest) else {
+        return no(line, "write copy <from> <until> to <beat> until <beat> on <track>");
+    };
+    let [start, end, to] = numbers(line, &[&hit["begin"], &hit["end"], &hit["to"]])?;
+    let until = match hit.name("until") {
+        Some(said) => numbers::<1>(line, &[said.as_str()])?[0],
+        None => to + end - start,
+    };
+    let goal = match hit.name("on") {
+        Some(name) => named(project, name.as_str()),
+        None => named(project, text(&project.tracks()[from], "name")),
+    };
+    let Some(goal) = goal else { return no(line, format!("no track {}", quoted(&hit["on"]))) };
+    let kind = text(&project.tracks()[goal], "kind");
+    if kind != text(&project.tracks()[from], "kind") {
+        return no(line, format!("{} is a {kind} track", text(&project.tracks()[goal], "name")));
+    }
+    if end <= start || until <= to {
+        return no(line, "it would have no length");
+    }
+    if (until - to) / (end - start) > MOST_COPIES {
+        return no(line, format!("more than {MOST_COPIES} copies"));
+    }
+    let tempo = project.tempo();
+    let mut taken = Vec::new();
+    for clip in list(&project.tracks()[from], "clips") {
+        if number(clip, "end") > start && number(clip, "start") < end {
+            taken.push(part(clip, start.into(), end.into(), tempo)?);
+        }
+    }
+    let goal = &mut project.tracks_mut()[goal];
+    clear(goal, to.into(), until.into(), tempo)?;
+    let (mut place, mut count, mut made) = (to, 0.0, Vec::new());
+    while place < until {
+        for one in &taken {
+            let mut clip = one.clone();
+            for side in ["start", "end"] {
+                clip[side] = (number(one, side) + place - start).into();
+            }
+            if number(&clip, "start") >= until {
+                continue;
+            }
+            if number(&clip, "end") > until {
+                clip = part(&clip, Num::of(&clip, "start")?, until.into(), tempo)?;
+            }
+            made.push(clip);
+        }
+        count += 1.0;
+        place = to + count * (end - start);
+    }
+    if let Some(clips) = goal["clips"].as_array_mut() {
+        clips.extend(made);
+        clips.sort_by(|a, b| order(number(a, "start"), number(b, "start")));
+    }
+    goal["clips_edited"] = true.into();
+    Ok(())
 }
 
 fn midi(line: &str, words: &[&str]) -> Result<Value> {
@@ -668,6 +732,11 @@ pub fn change(project: &mut Project, line: &str) -> Result<()> {
         let Some(at) = named(project, &hit["track"]) else {
             return no(line, format!("no track {}", quoted(&hit["track"])));
         };
+        let words = py::words(&hit["rest"]);
+        let takes = matches!(text(&project.tracks()[at], "kind"), "audio" | "midi");
+        if &hit["verb"] == "copy" && words.len() > 4 && takes {
+            return copies(project, at, line, &words.join(" "));
+        }
         let tempo = project.tempo();
         return arrange(&mut project.tracks_mut()[at], tempo, line, &hit["verb"], &hit["rest"]);
     }
