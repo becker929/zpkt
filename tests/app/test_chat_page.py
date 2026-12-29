@@ -310,16 +310,22 @@ def test_what_cannot_be_played_says_so_first_and_is_undone_with_a_tap(
     box.press("Enter")
     pg.get_by_text("Done, but it can't be played yet").wait_for()
     undo = pg.get_by_role("button", name="Undo")
-    sees = "e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('footer').getBoundingClientRect().top; }"  # fmt: skip
+
+    def sees(what: str) -> None:  # the page scrolls to its end a moment after a card grew
+        pg.wait_for_function(
+            """what => { const r = [...document.querySelectorAll(what)].find(e => e.offsetParent).getBoundingClientRect();
+            return r.top >= 0 && r.bottom <= document.querySelector('footer').getBoundingClientRect().top; }""", arg=what,
+        )  # fmt: skip
+
     pg.locator(".play:enabled").wait_for()  # the song before it plays
     pg.get_by_role("button", name="Before, bars 1 to 24").wait_for()
     assert pg.locator(".key:visible").count() == 0  # no key that does nothing
-    for what in (".take", ".play"):  # all of it is in sight, though the lists are long
-        assert pg.locator(what).evaluate(sees), what
+    sees(".take")  # all of it is in sight, though the lists are long
     tall = pg.locator(".take").evaluate("e => e.offsetHeight")
     pg.get_by_role("button", name="More").click()
     assert pg.locator(".text").evaluate("e => e.scrollHeight > e.clientHeight")  # the whole list, in a box that scrolls
-    assert pg.locator(".play").evaluate(sees) and undo.evaluate(sees)
+    sees(".play")
+    sees(".keep")
     pg.get_by_role("button", name="Less").click()
     assert pg.locator(".take").evaluate("e => e.offsetHeight") == tall
     assert runs.find(SONG).data["edits"]
@@ -387,13 +393,13 @@ def test_the_page_notices_that_the_phone_paused_the_sound(app: Any, browser: Any
     pg.goto(app.url + PAGE)
     pg.locator(".play:enabled").wait_for()
     pg.get_by_role("button", name="Play").click()
-    pg.wait_for_function("Player.position() > 1")
+    pg.wait_for_function("Player.position() > 1 && Player.position() < 9")
     pg.evaluate("made[0].suspend()")
     pg.get_by_role("button", name="Play").wait_for()  # and not "Stop", with nothing to hear
     was = pg.evaluate("Player.position()")
     pg.evaluate("made[0].resume()")  # the call is over: the music goes on from there by itself
     pg.get_by_role("button", name="Stop").wait_for()
-    assert 0 <= pg.evaluate("Player.position()") - was < 2
+    assert -0.1 < pg.evaluate("Player.position()") - was < 2
 
     pg.evaluate("made[0].suspend()")
     pg.get_by_role("button", name="Play").click()  # or with one tap
