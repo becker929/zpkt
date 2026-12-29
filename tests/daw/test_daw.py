@@ -14,7 +14,7 @@ import soundfile as sf
 from zpkt.app.adapters import daw as daw_adapter
 from zpkt.app.mounts import Request
 from zpkt.daw import cli, edits, lacks, parts, plan, runs, trust, validate
-from zpkt.daw.model import MAIN_ID, Project, fingerprint
+from zpkt.daw.model import MAIN_ID, Project, ProjectError, fingerprint
 from zpkt.daw.render import NeedsLive, Render, clip_frame, edge_fade, expand_notes, pan_gains
 
 RATE = 44100
@@ -1238,6 +1238,41 @@ def test_the_arrangement_is_edited_a_line_each(project: Project, tmp_path: Path)
             edits.change(project, bad)
 
 
+def test_a_compressor_is_added_with_its_own_settings_and_none_of_its_models(project: Project) -> None:
+    """The song's first Compressor is the model. Here it ducks to another track, which the new one must not."""
+    import xml.etree.ElementTree as ET
+
+    from zpkt.daw import native
+
+    knobs = {"Threshold": 0.1, "Ratio": 3, "Attack": 1, "Release": 80, "AutoReleaseControlOnOff": "false", "Gain": 0,
+             "GainCompensation": "true", "DryWet": 1, "Model": 1, "Knee": 6, "LookAhead": 2, "LogEnvelope": "true",
+             "SideChainEq_On": "true", "SideChainEq_Mode": 5, "SideChainEq_Freq": 80, "SideChainEq_Q": 0.7}  # fmt: skip
+    side = (
+        '<SideChain><OnOff><Manual Value="true"/></OnOff><RoutedInput><Routable><Target Value="AudioIn/Track.1/PostFxOut"/>'
+        "</Routable></RoutedInput></SideChain>"
+    )
+    xml = "".join(f'<{k}><Manual Value="{v}"/></{k}>' for k, v in knobs.items())
+    dev = f'<Compressor2 Id="1"><On><Manual Value="true"/></On>{xml}{side}</Compressor2>'.encode()
+    was = native.read(ET.fromstring(dev))
+    assert was and was["keyed"]
+    project.track("b")["devices"] = [device(0, "live", "Compressor2", xml=project.put(dev), native=was)]
+    line = "a/+device comp threshold=-20dB ratio=8 attack=0.5 release=60 knee=0 gain=6dB wet=0.5"
+    made = edits.apply(project, [line]).track("a")["devices"][-1]
+    assert made["native"] == {
+        "device": "Compressor2", "threshold": pytest.approx(0.1), "ratio": 8.0, "attack": 0.5, "release": 60.0, "knee": 0.0,
+        "peak": False, "look": 0, "gain": 6.0, "makeup": False, "wet": 0.5, "key_cut": None,
+    } and "key" not in made and plan.hosted(made)  # fmt: skip
+    project.track("b")["on"] = False
+    levels = []
+    for some in ([], [line.replace(" gain=6dB", "")]):
+        done = Render(edits.apply(project, some), 0.0, 2.0, rate=RATE).run(["Main"])
+        levels.append(float(sf.read(done["files"]["Main"], dtype="float32")[0][RATE - 2000, 0]))
+    assert levels[1] < 0.85 * levels[0]
+    for bad in ("ratio=0.5", "wet=2", "attack=0", "threshold=loud", "look=1", "ratio"):
+        with pytest.raises(ProjectError, match="a/.device comp"):
+            edits.change(project, f"a/+device comp {bad}")
+
+
 def test_a_track_and_a_device_are_added_a_line_each_and_the_engine_plays_them(project: Project, tmp_path: Path) -> None:
     import xml.etree.ElementTree as ET
 
@@ -1299,6 +1334,7 @@ def test_a_track_and_a_device_are_added_a_line_each_and_the_engine_plays_them(pr
         "a/+device utility at=9",
         "Lead/+device utility",  # a MIDI track with no instrument: no sound to work on
         "a/+device chorus",
+        "a/+device comp ratio=4",  # no Compressor in this song to take as a model
     ):
         with pytest.raises(RuntimeError):
             edits.change(again, bad)
