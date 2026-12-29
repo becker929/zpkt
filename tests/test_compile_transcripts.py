@@ -38,6 +38,7 @@ def write(file: Path, *rows: dict[str, Any]) -> None:
         ('cd x && .venv/bin/zpkt daw render songA --hear 8 --variant "a.on=false; b.pan=0" --play | tail -3',
          [{"way": "zpkt daw", "tried": ["a.on=false; b.pan=0"]}], "songA"),
         ("zpkt daw render songA --variant 'as is'; zpkt daw set songA 'Hats: clips'", [], "songA"),
+        ("python -m zpkt.cli daw set songB a.pan=0.1", [{"way": "zpkt daw", "did": ["a.pan=0.1"]}], "songB"),
         ("zpkt daw list\nzpkt daw set songB a.pan=0.2\necho 'done'", [{"way": "zpkt daw", "did": ["a.pan=0.2"]}],
          "songB"),
         ('zpkt ableton_live exec "result = song.tempo"', [], None),
@@ -128,3 +129,18 @@ def test_the_file_and_what_is_printed(tmp_path: Path) -> None:
     assert stat.S_IMODE(out.stat().st_mode) == 0o600
     for words in (*rows, "songA", "parser"):  # counts only
         assert words not in done.stdout
+
+
+def test_a_script_in_the_command_that_changes_live_is_an_edit() -> None:
+    writes = "python - <<'EOF'\nfrom zpkt.ableton_live import transport\nlive.exec('t.mute = True')\nEOF"
+    (edit,) = ct.of_shell(writes)[0]
+    assert edit["way"] == "live" and "t.mute = True" in edit["did"][0]
+    assert ct.of_shell("python - <<'EOF'\nfrom zpkt.ableton_live import mix\nprint(mix)\nEOF")[0] == []
+
+
+def test_what_ran_is_told_by_name_alone() -> None:
+    command = (
+        "cd /x && uv run zpkt daw render secret_song --json | tail -3; A=1 .venv/bin/python scripts/a.py 'my words'"
+    )
+    assert ct.used("Bash", {"command": command}) == ["zpkt daw render", "python a.py"]
+    assert ct.used("mcp__live__run", {"code": "x"}) == ["mcp__live__run"]

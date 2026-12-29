@@ -2,6 +2,7 @@
 
     .venv/bin/python scripts/compile_transcripts.py            # writes <data_dir>/daw/transcripts.jsonl, prints counts
     .venv/bin/python scripts/compile_transcripts.py --dry-run  # only the counts
+    .venv/bin/python scripts/compile_transcripts.py --missed   # also which programs ran after an ask with no edit found
 
 It reads the transcripts of Claude Code, of Gemini CLI, of zpkt's own app and its forerunner, and of Antigravity. It
 changes none of them. What it writes stays on this machine and is readable by its owner alone. **It prints counts and
@@ -13,7 +14,7 @@ A row of the file is one thing a person typed:
     sound       true: the words ask for a change of the sound. false: they do not, but edits of a song followed
     song        the project or set that the agent worked on, when a command names it
     edits       what the agent then did, up to the person's next words: {"way", "did", "failed"}. `way` is "zpkt daw"
-                (its edit lines) or "live" (the call that changed Live). `tried` instead of `did`: rendered, not kept
+                (its edit lines) or "live" (the call or the Python that changed Live). `tried` instead of `did`: rendered, not kept
     kept        "kept", "tried" or null (no edit); "taken back" when the next words, or `--clear`, say so
     then        their next words, which often say whether it was right
 
@@ -57,6 +58,7 @@ class Ask:
     edits: list[Record] = field(default_factory=list)
     cleared: bool = False
     then: str = ""
+    ran: Counter[str] = field(default_factory=Counter)  # the tools and programs that were used, by name
 
 
 # ---- the edits in a call ---------------------------------------------------------------------------------------------
@@ -67,6 +69,10 @@ LIVE_VERBS = {  # commands of `zpkt ableton_live` (once `zpkt live`, `zpkt hands
     ("surface", "apply"), ("als", "automate"), ("set",), ("mix",), ("sweep",),
 }  # fmt: skip
 WRITES = re.compile(r"\.\w+\s*=(?!=)|\b(?:delete|duplicate|create|insert|move|load|set|add|remove|replace)_?\w*\s*\(")
+IN_PYTHON = re.compile(  # a script in the command itself that talks to Live
+    r"\bpython[\d.]*\b.*(?:zpkt\.ableton_live|zpkt\.live|LiveConnection|transport|\b16619\b|\blive\.exec|song\.tracks)",
+    re.S,
+)
 FLAGS_ALONE = {"--clear", "--json", "--pre", "--cold", "--fresh", "--exact", "--play", "--stay", "--ableton-live",
                "--no-live", "--substitutes", "--no-substitutes", "--on-its-own", "--all-ours", "--whole-chains"}  # fmt: skip
 
@@ -91,10 +97,12 @@ def commands(text: str) -> Iterator[list[str]]:
 def of_shell(text: str) -> tuple[list[Record], str | None, bool]:
     """The edits in a shell command, the song it names, and whether it drops the edits made before."""
     edits, song, cleared = list[Record](), None, False
+    if IN_PYTHON.search(text) and WRITES.search(text):
+        edits.append({"way": "live", "did": [clean(text)[:MOST]]})
     if "zpkt" not in text:
         return edits, song, cleared
     for words in commands(text):
-        at = next((i for i, w in enumerate(words) if w.rsplit("/", 1)[-1] == "zpkt"), None)
+        at = next((i for i, w in enumerate(words) if w.rsplit("/", 1)[-1] in ("zpkt", "zpkt.cli")), None)
         if at is None or len(words) < at + 3:
             continue
         part, rest = words[at + 1], words[at + 2 :]
@@ -138,6 +146,27 @@ def of_call(name: str, args: Any) -> tuple[list[Record], str | None, bool]:
         return [{"way": "live", "did": [clean(json.dumps(args, ensure_ascii=False))[:MOST]]}], None, False
     command = args.get("command") or args.get("CommandLine") or args.get("cmd")
     return of_shell(command) if isinstance(command, str) else ([], None, False)
+
+
+def used(name: str, args: Any) -> list[str]:
+    """What a call ran, by name alone: the tool, or each program of a shell command with its first plain word."""
+    args = args if isinstance(args, dict) else {}
+    command = args.get("command") or args.get("CommandLine") or args.get("cmd")
+    if not isinstance(command, str):
+        return [name[:60]]
+    out = []
+    for words in commands(command.split("<<", 1)[0]):
+        words = [w for w in words if not re.match(r"\w+=", w)]
+        words = words[2:] if words[:2] == ["uv", "run"] else words
+        words = [w.rsplit("/", 1)[-1] for w in words if not w.startswith("-")][:3]
+        if words and re.fullmatch(r"[a-z][\w.]*", words[0]) and words[0] not in LOOKS:
+            told = 3 if words[0] == "zpkt" else 2 if words[0].startswith("python") else 1
+            out.append(" ".join(w for w in words[:told] if re.fullmatch(r"[\w.-]{1,40}", w)))
+    return out
+
+
+LOOKS = {"cd", "ls", "cat", "echo", "head", "tail", "grep", "rg", "sed", "wc", "sleep", "find", "git", "export", "done",
+         "for", "do", "if", "then", "fi", "true", "jq", "sort", "mkdir", "pwd", "which", "test"}  # fmt: skip
 
 
 # ---- a person's words ------------------------------------------------------------------------------------------------
@@ -236,6 +265,8 @@ class Reader:
     def call(self, name: str, args: Any, ident: str, t: float, failed: bool = False) -> None:
         edits, song, cleared = of_call(name, args)
         self.song = song or self.song
+        if self.asks:
+            self.asks[-1].ran.update(used(name, args))
         if not edits and not cleared:
             return
         if not self.asks:  # a subagent, or a transcript that begins in the middle
@@ -452,6 +483,7 @@ def main() -> None:
     p.add_argument("--home", type=Path, default=Path.home())
     p.add_argument("--out", type=Path, help="default: <data_dir>/daw/transcripts.jsonl")
     p.add_argument("--dry-run", action="store_true", help="write nothing")
+    p.add_argument("--missed", action="store_true", help="count what ran after the asks that have no edit")
     p.add_argument("--workers", type=int, default=4)
     args = p.parse_args()
     began, todo = time.perf_counter(), places(args.home)
@@ -460,9 +492,11 @@ def main() -> None:
         for source, some, n in pool.map(read, todo, chunksize=4):
             asks += some
             counts.setdefault(source, Counter()).update(n)
-    rows = list[Record]()
+    rows, missed = list[Record](), Counter[str]()
     for ask in joined(asks):
         sound = asks_for_sound(ask.text)
+        if sound and not ask.edits:
+            missed.update(set(ask.ran) or {"nothing"})
         if sound or ask.edits:
             rows.append(row_of(ask, sound))
     rows.sort(key=lambda row: row["t"] or "")
@@ -471,18 +505,21 @@ def main() -> None:
         print(f"{source}: " + ", ".join(f"{v} {k}" for k, v in sorted(n.items())))
     ways = [{e["way"] for e in row["edits"]} for row in rows]
     print(f"\n{len(rows)} rows")
-    for what, some in {
+    for what, those in {
         "ask for a sound, and edits followed": [r for r in rows if r["sound"] and r["edits"]],
         "ask for a sound, no edit found": [r for r in rows if r["sound"] and not r["edits"]],
         "edits followed, the words are no order for a sound": [r for r in rows if not r["sound"]],
     }.items():
-        by = Counter(r["from"] for r in some)
-        print(f"  {len(some):5}  {what}   ({', '.join(f'{k} {v}' for k, v in by.most_common())})")
+        by = Counter(r["from"] for r in those)
+        print(f"  {len(those):5}  {what}   ({', '.join(f'{k} {v}' for k, v in by.most_common())})")
     print(f"  {sum('zpkt daw' in w for w in ways):5}  with edits by zpkt daw")
     print(f"  {sum('live' in w for w in ways):5}  with edits in Live")
     print(f"  {len({r['song'] for r in rows if r['song']}):5}  songs are named")
     print("  " + ", ".join(f"{v} {k or 'no edit'}" for k, v in Counter(r["kept"] for r in rows).most_common()))
     print("  " + ", ".join(f"{k}: {v}" for k, v in sorted(Counter((r["t"] or "?")[:7] for r in rows).items())))
+    if args.missed:
+        print("asks with no edit found, by what ran after them:")
+        print("\n".join(f"  {v:4}  {k}" for k, v in missed.most_common(40)))
     own = ", ".join(f"{v} {k}" for k, v in renders().items())
     print(f"renders with edits that zpkt daw wrote down: {own or 0}")
     if not args.dry_run:
