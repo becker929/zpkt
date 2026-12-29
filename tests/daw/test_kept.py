@@ -109,6 +109,37 @@ def test_a_plug_in_that_forgets_only_in_a_pause_is_started_in_one(built: Path, t
     assert fx.last["to"] < 27 * RATE  # the next pause ends at 23 s
 
 
+@pytest.mark.parametrize("motion", [0.0, 0.5])
+def test_a_long_silence_is_not_played(built: Path, tmp_path: Path, keep: Keep, motion: float) -> None:
+    device = toy.device(built, tmp_path, feedback=0.3, motion=motion, delay=2000)
+    fx, sound = keep(device), song()
+    sound[:, 6 * RATE : 26 * RATE] = 0
+    sound[:, 31 * RATE :] = 0
+    assert apart(fx, device, tmp_path, sound) < -90
+    louder = sound * np.float32(0.5)
+    assert apart(fx, device, tmp_path, louder) < -90
+    # One stretch plays the first part and one the second, from a mark in the silence; the song's end is silent too.
+    assert fx.last["rested"] > 12 * RATE and fx.last["to"] <= 37 * RATE
+    edited = louder.copy()
+    edited[:, 28 * RATE : 29 * RATE] = 0
+    assert apart(fx, device, tmp_path, edited) < -90
+    assert fx.last["from"] > 15 * RATE  # the marks in the silence are still good
+    filled = edited.copy()
+    filled[:, 14 * RATE : 15 * RATE] = song()[:, 14 * RATE : 15 * RATE]
+    assert apart(fx, device, tmp_path, filled) < -90
+    assert apart(fx, device, tmp_path, filled * np.float32(0.7)) < -90
+    assert apart(fx, device, tmp_path, louder) < -90  # what sounds in the old song there is not left in it
+
+
+def test_a_silence_with_an_echo_in_it_is_played(built: Path, tmp_path: Path, keep: Keep) -> None:
+    device = toy.device(built, tmp_path, feedback=0.97, delay=30000)
+    fx, sound = keep(device), song()
+    sound[:, 6 * RATE : 26 * RATE] = 0
+    assert apart(fx, device, tmp_path, sound) < -90
+    assert apart(fx, device, tmp_path, sound * np.float32(0.5)) < -90
+    assert not fx.last["rested"]
+
+
 def test_a_change_of_the_last_bit_is_none(built: Path, tmp_path: Path, keep: Keep) -> None:
     fx, sound = keep(toy.device(built, tmp_path, feedback=0.3, delay=2000)), song()
     first = play(fx, sound)

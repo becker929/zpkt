@@ -115,7 +115,7 @@ def kept_open(ran: Sequence[dict[str, Any]], rate: int) -> str:
             yield from each(row.get("inside") or [])
 
     parts = [
-        f"{row['name']} {(did['to'] - did['from']) / rate:.0f} s of song in {did['seconds']:.2f} s"
+        f"{row['name']} {(did['to'] - did['from'] - did.get('rested', 0)) / rate:.0f} s of song in {did['seconds']:.2f} s"
         + (f", {did['stretches']} stretches" if did["stretches"] > 1 else "")
         + (f" ({did['forks']})" if did.get("forks") else "")
         + (f", joined at {did['seam_db']:.0f} dB" if did.get("seam_db", -400) > -400 else "")
