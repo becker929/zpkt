@@ -337,6 +337,9 @@ def _tempo(said: Said) -> list[Op]:
 
 
 def _fits(said: Said, ops: list[Op]) -> bool:
+    kinds = [op["do"] for op in ops if said.places and op["do"] in ("mute", "cut")]
+    if any(say_daw.muted_or_cut(said, do) != do for do in kinds):
+        return False  # the words say the other one, so a model should learn that one
     try:
         say_daw.meant(said, ops)
     except (Unclear, CannotYet, KeyError, ValueError):

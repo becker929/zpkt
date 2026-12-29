@@ -359,6 +359,9 @@ The model only says what kind of edit is meant. Plain code reads the tracks, the
 and refuses an answer that says more or less than the sentence. The model is shown each fader at 0 dB, so it cannot do
 the sums. zpkt daw has no edit for a tempo, a compressor or a knob's new value. Those are refused by name.
 
+Bars can be muted or cut. A mute is silent at once. After a cut an echo on the track rings on, and a group has no clips
+to cut. "Delete the clips" is a cut, and "mute" is a mute. A loose word is a mute: "drop the hats in bars 17 to 24".
+
 No model comes with zpkt. It is a GGUF file for llama.cpp (`brew install llama.cpp`). Three settings in `rig.toml` name
 it: `edit_model`, `edit_model_prompt` and `edit_model_runner`. A `llama-server` can hold it open instead: name that one
 in `edit_model_url`. There are two forms to train a model on:
