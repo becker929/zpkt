@@ -336,7 +336,7 @@ def shown(item: Row, answer: Row | None = None) -> Row:
         "why": REASONS[item.get("why", "alone")], "test": item["held_out"], "live": item.get("live") or [],
         "about": next((name for row in pieces for name in orders.names_of(row["said"])), None),
         "marks": [row["was"] for row in pieces], "others": item.get("others") or [],
-        "edits": _rows(edits), "from": by, "missing": [{"text": row["was"], "why": row["why"]} for row in missing],
+        "edits": _rows(edits), "from": by, "missing": [{"text": row["was"], "why": row["why"], "tracks": orders.names_of(row["said"])} for row in missing],
         "agent": _rows(agent), "model": _rows(said), "model_said": model.get("said"),
         "written": (answer or {}).get("written") or "",
         "tracks": [t["name"] for t in mix["tracks"] if t["kind"] != "return"] + (SOUNDS if mix.get("stand_in") else []),

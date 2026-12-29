@@ -23,10 +23,10 @@
   .edit { display:flex; gap:8px; margin-top:8px; } .edit button { background:#22262c; } .edit .what { flex:1; text-align:left; font-weight:600; overflow-wrap:anywhere; }
   .edit .gone { flex:none; width:48px; padding:0; color:var(--bad); font-size:20px; }
   .open { color:var(--warn); font-size:14px; margin:10px 2px 0; overflow-wrap:anywhere; }
-  #add { width:100%; margin-top:8px; border-style:dashed; background:none; } #hint { color:var(--dim); font-size:13px; margin:0 2px; }
+  #add { width:100%; margin-top:8px; border-style:dashed; background:none; } #hint { color:var(--dim); font-size:13px; margin:8px 2px 0; } .edit small { display:block; font-weight:400; }
   #form { border-top:1px solid var(--line); margin-top:12px; padding-top:10px; display:grid; gap:10px; }
   #form .two { display:grid; grid-template-columns:1fr 1fr; gap:10px; } #form label { display:grid; gap:4px; min-width:0; }
-  select, input { font:inherit; color:var(--ink); width:100%; min-width:0; min-height:48px; background:#0b0d0f; border:1px solid var(--line); border-radius:12px; padding:8px 10px; }
+  select, input { font:inherit; font-size:16px; color:var(--ink); width:100%; min-width:0; min-height:48px; background:#0b0d0f; border:1px solid var(--line); border-radius:12px; padding:8px 10px; }
   select:focus-visible, input:focus-visible { outline:2px solid var(--live); outline-offset:2px; }
   .rows { margin:12px 2px; font-size:14px; } .rows > div { padding:8px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; display:flex; gap:10px; align-items:center; }
   .rows b { flex:none; min-width:46px; color:var(--dim); font-weight:500; } .rows span { flex:1; min-width:0; } .rows button { flex:none; min-height:44px; }
@@ -35,7 +35,7 @@
   #do { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border-top:1px solid var(--line); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
   #do > div { max-width:560px; margin:0 auto; display:flex; gap:10px; } #do button { flex:1; font-weight:600; }
   #approve { background:var(--ok); border-color:var(--ok); color:#08130d; flex:1.6 !important; } #reject { color:var(--bad); }
-  textarea { width:100%; min-height:72px; background:#0b0d0f; border:1px solid var(--line); border-radius:12px; padding:10px; margin:4px 0 8px; display:block; }
+  textarea { width:100%; min-height:68px; font-size:16px; background:#0b0d0f; border:1px solid var(--line); border-radius:12px; padding:10px; margin:6px 0 0; display:block; } #read { width:100%; margin-top:8px; }
   #none button { margin-top:12px; } #asks { display:grid; gap:8px; }
   #said { color:var(--bad); min-height:22px; font-size:14px; margin:8px 2px; } #none { padding:60px 10px; text-align:center; color:var(--dim); }
   #none b { display:block; color:var(--ink); font-size:18px; margin-bottom:6px; }
@@ -50,17 +50,17 @@
     <div id="words"></div>
     <div class="meta" id="meta"></div>
     <div class="card">
+      <label for="text">What should have happened? Write it here, or fix the list below</label>
+      <textarea id="text" rows="2" autocomplete="off" maxlength="1500" placeholder="Hats down 2 dB, and mute the clap in bars 9 to 16"></textarea>
+      <button type="button" id="read">Read my words</button>
+      <p id="hint" hidden>Your words are always kept. Start with “also” to add to the list.</p>
+    </div>
+    <div class="card">
       <small id="by"></small>
       <div id="edits"></div>
       <div id="missing"></div>
       <button type="button" id="add">+ Add an edit</button>
       <form id="form" hidden></form>
-    </div>
-    <div class="card">
-      <label for="text">Or say in your own words what should have happened</label>
-      <textarea id="text" autocomplete="off" maxlength="1500" placeholder="Hats down 2 dB, and mute the clap in bars 9 to 16"></textarea>
-      <button type="button" id="read">Read my words</button>
-      <p id="hint">Your words are always kept. Start with “also” to add to the list.</p>
     </div>
     <div class="rows" id="rows"></div>
     <details id="nofit"><summary>None of this fits?</summary><div id="asks">
@@ -106,19 +106,22 @@ const unread = () => typed() && typed() !== S.read;
 function ready() {  // what can be pressed now, and what the green button does
   document.querySelectorAll("button").forEach(b => { b.disabled = false; });
   const n = S.list.length;
-  $("undo").disabled = !S.any; $("read").hidden = !unread(); $("add").hidden = !$("form").hidden;
-  $("approve").textContent = unread() ? "Read my words" : S.missing.length && n ? "Approve only this" : n > 1 ? `Approve all ${n}` : "Approve";
+  $("undo").disabled = !S.any; $("read").hidden = !unread(); $("hint").hidden = !typed(); $("add").hidden = !$("form").hidden;
+  $("approve").textContent = unread() ? "Read my words" : S.missing.length && n ? "Approve this part" : n > 1 ? `Approve all ${n}` : "Approve";
   $("approve").disabled = !S.ex || !$("form").hidden || (!n && !unread());
 }
 function draw() {
-  $("by").textContent = !S.list.length ? (S.missing.length ? "zpkt can't tell the edits from these words" : "No edits yet") : S.missing.length ? "Only a part of it: " + BY[S.from].replace("What", "what") : BY[S.from];
+  $("by").textContent = !S.list.length ? (S.missing.length ? "zpkt can't tell the edits from these words" : "No edits yet") : (S.missing.length ? "Only a part of it: " : "") + (S.missing.length ? BY[S.from][0].toLowerCase() + BY[S.from].slice(1) : BY[S.from]);
   $("edits").replaceChildren(...S.list.map((row, n) => make("div", { className: "edit" },
-    make("button", { type: "button", className: "what", textContent: row.plain, ariaLabel: "Change: " + row.plain, onclick: () => form(n) }),
+    make("button", { type: "button", className: "what", ariaLabel: "Change: " + row.plain, onclick: () => form(n) }, row.plain,
+      ...(row.edit.do === "other" ? [make("small", { textContent: "kept in your words: zpkt can't read this yet" })] : [])),
     make("button", { type: "button", className: "gone", textContent: "×", ariaLabel: "Remove: " + row.plain, onclick: () => { S.list.splice(n, 1); mine(); } }))));
   $("missing").replaceChildren(...S.missing.map(m => make("div", { className: "open", textContent: `No edit yet for “${m.text}”: ${m.why}` })));
   ready();
 }
-function mine() { S.from = "yours"; $("form").hidden = true; draw(); }
+function mine() {
+  S.from = "yours"; S.missing = S.missing.filter(m => !S.list.some(r => (r.hand || r.words) && m.tracks.includes(r.edit.track)));
+  $("form").hidden = true; draw(); }
 const use = (rows, from) => { S.list = rows.map(r => ({ ...r })); S.from = from; S.missing = []; $("form").hidden = true; draw(); scrollTo(0, 0); };
 
 // ---- one edit, put together by hand. [label, the edit, its fields]; * is a field that must be filled
@@ -147,8 +150,8 @@ function form(at) {
   const old = at === null ? null : S.list[at].edit, start = kindOf(old), f = $("form");
   const values = old ? { ...old, ...(old.unit !== "%" && old.far !== undefined ? { far: Math.round(old.far * 100) } : {}) } : { track: (S.list.findLast(r => r.edit.track) || { edit: {} }).edit.track || S.ex.about || S.ex.tracks[0] };
   if (old && KINDS[start][1].do === "other" && old.do !== "other") values.text = S.list[at].plain;
-  const pick = (name, label, all, now) => make("label", { textContent: label }, make("select", { name }, ...all.map(([v, t]) => make("option", { value: v, textContent: t, selected: String(v) === String(now) }))));
-  const field = (name, label, now, words) => make("label", { textContent: label }, make("input", { name, value: now ?? "", autocomplete: "off", inputMode: words || name === "to" || name === "db" ? "text" : "decimal" }));
+  const pick = (name, label, all, now) => make("label", { textContent: label }, make("select", { name, ariaLabel: label }, ...all.map(([v, t]) => make("option", { value: v, textContent: t, selected: String(v) === String(now) }))));
+  const field = (name, label, now, words) => make("label", { textContent: label }, make("input", { name, ariaLabel: label, value: now ?? "", autocomplete: "off", inputMode: words || name === "to" || name === "db" ? "text" : "decimal" }));
   const fields = () => {
     f.querySelectorAll("[name]").forEach(i => { if (i.name !== "kind") values[i.name] = i.value; });
     const [, edit, asks] = KINDS[f.elements.kind.value], out = [];
@@ -193,7 +196,7 @@ $("form").onsubmit = ev => {
 const readWords = () => run(async () => {
   const text = typed(), got = (await ask("/read", { id: S.ex.id, written: text })).edits, also = /^\W*(also|and|plus)\b/i.test(text);
   const again = also && S.more;  // "also ..." read a second time: only that part is read anew
-  S.list = [...S.list.filter(r => r.hand || (also && !(again && r.last))).map(r => ({ ...r, last: false })), ...got.map(r => ({ ...r, last: true }))];
+  S.list = [...S.list.filter(r => r.hand || (also && !(again && r.last))).map(r => ({ ...r, last: false })), ...got.map(r => ({ ...r, last: true, words: true }))];
   if (!also) { S.missing = []; S.told = []; }
   if (again) S.told.pop();
   S.told.push(text); S.more = also;

@@ -55,6 +55,7 @@ def test_nearly_every_order_is_read_right_and_whole(song: Project) -> None:
         ("drop the hats 3 dB, and the clap", ["Hats 3 dB quieter", "Clap 3 dB quieter"]),
         ("kick and bass up 1 dB, hats down 2, clap down 3 dB",
          ["Kick 1 dB louder", "Bass 1 dB louder", "Hats 2 dB quieter", "Clap 3 dB quieter"]),
+        ("less reverb on the clap by 2 dB, ride up 1", ["Clap into A-Reverb: 2 dB less", "Ride 1 dB louder"]),
         ("can you turn the hats down a bit, like 2 dB", ["Hats 2 dB quieter"]),
         ("set the tempo to 128 and drop the bass 1 dB", ["Tempo to 128 BPM", "Bass 1 dB quieter"]),
         ("The ride is too loud. Take it down 2 dB", ["Ride 2 dB quieter"]),

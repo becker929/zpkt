@@ -21,8 +21,8 @@ import re
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-from zpkt.daw import edits as daw_edits
 from zpkt.daw import adapters, runs, say, say_daw, words
+from zpkt.daw import edits as daw_edits
 from zpkt.daw.model import MAIN_ID, Project, ProjectError
 from zpkt.daw.say import CannotYet, Step, Unclear
 from zpkt.daw.words import BAR, Said
@@ -113,7 +113,7 @@ def _alone(said: Said, track: str) -> list[Op]:
     passes = any(re.search(SAID[band], said.text, re.I) for band in ("hp", "lp"))  # "high-pass the pad at 200"
     hz = list(
         dict.fromkeys(
-            _whole(n.value) for n in said.numbers if n.unit == "hz" or passes and not n.unit and n.value >= 20
+            _whole(n.value) for n in said.numbers if n.unit == "hz" or (passes and not n.unit and n.value >= 20)
         )
     )
     out: list[Op] = []
@@ -170,16 +170,9 @@ def _fits(said: Said, ops: list[Op]) -> bool:
     return True
 
 
-def lines_of(project: Project, said: Said, ops: list[Op]) -> list[str] | None:
-    """The edit lines of an answer, or None: the code would not take it."""
-    try:
-        return say.lines(project, say_daw.steps(said, json.dumps({"edits": ops}), project.tempo))
-    except (ProjectError, KeyError, ValueError):
-        return None
-
-
 def readings(project: Project, said: Said) -> list[Row]:
-    """What the sentence can mean, as answers that the model may give and that the code takes: {"edits", "lines"}."""
+    """What the sentence can mean, as answers that the model may give and that the code takes: {"edits", "lines"}.
+    No lines: this song cannot have that edit, as when less of a send is asked for that is off already."""
     tracks = say_daw._shown(said) or (["Main"] if "Main" in said.tracks else [])
     single = [op for track in tracks for op in _alone(said, track) if _fits(said, [op])]
     parts = max(1, len(tracks))
@@ -189,9 +182,17 @@ def readings(project: Project, said: Said) -> list[Row]:
     for ops in itertools.islice(tries, MOST_TRIED):
         if any(_slots(ops, track) > max(1, len(said.numbers)) for track in tracks):
             continue  # one number, twice for the same track: "pan it left 20%" goes from nowhere to nowhere
-        made = lines_of(project, said, list(ops))
-        if made is not None and tuple(made) not in seen:
-            seen.add(tuple(made))
+        try:
+            steps = say_daw.steps(said, json.dumps({"edits": list(ops)}), project.tempo)
+        except (ProjectError, KeyError, ValueError):
+            continue
+        try:
+            made = say.lines(project, steps)
+        except (ProjectError, KeyError, ValueError):  # the words are right, but this song has nothing to change there
+            made = []
+        same_as = tuple(made) or (repr(ops),)
+        if same_as not in seen:
+            seen.add(same_as)
             out.append({"edits": list(ops), "lines": made})
 
     for row in out:
@@ -433,11 +434,10 @@ def of_line(line: str, mix: Row) -> Edit:
         bars, goal = _bars(float(m[3]), float(m[4])), float(m[5] or 0) / BAR + 1
         if bars and goal.is_integer():
             return {"do": m[2], "track": m[1], "bars": bars} | ({"goal": int(goal)} if m[5] else {})
-    if m := re.fullmatch(r"(.+)/\+device eq (\w+)=([\d.]+)(?:,([-\d.]+))?", line):
-        if m[2] in BANDS and (m[2] in ("hp", "lp")) == (m[4] is None):
-            return {"do": "eq", "track": m[1], "band": m[2], "hz": _whole(float(m[3]))} | (
-                {"db": _whole(float(m[4]))} if m[4] else {}
-            )
+    m = re.fullmatch(r"(.+)/\+device eq (\w+)=([\d.]+)(?:,([-\d.]+))?", line)
+    if m and m[2] in BANDS and (m[2] in ("hp", "lp")) == (m[4] is None):
+        size = {"db": _whole(float(m[4]))} if m[4] else {}
+        return {"do": "eq", "track": m[1], "band": m[2], "hz": _whole(float(m[3]))} | size
     return raw
 
 
@@ -477,12 +477,8 @@ def of_lines(project: Project, made: Sequence[str], mix: Row) -> list[Edit]:
     out, song = list[Edit](), project
     for line in made:
         edit = of_line(line, mix)
-        if (
-            edit["do"] != "line"
-            and not (again := lines(song, [edit]))
-            or edit["do"] != "line"
-            and not same(song, again or [], [line])
-        ):
+        again = lines(song, [edit])
+        if edit["do"] != "line" and not (again and same(song, again, [line])):
             edit = {"do": "line", "line": line}
         out.append(edit)
         try:
@@ -660,6 +656,15 @@ def _and_the(project: Project, sentence: str) -> list[str]:
     return [first, first[:begin] + tail[other[0][0] : other[0][1]] + first[end:]]
 
 
+def _in_db(one: Row) -> str:
+    """ "The clap up 1" as "the clap up 1 dB". The code takes a lone 1 for a pan, too. "" when that is not it."""
+    said, text = one["said"], str(one["text"])
+    bare = [n for n in said.numbers if not n.unit and 0 < n.value <= 24]
+    if len(bare) != 1 or len(said.numbers) != 1 or said.returns or said.words & (say.PANS | {"pass", "hz"}):
+        return ""
+    return re.sub(rf"(?<![\w.]){bare[0].value:g}(?![\w.%])(?!.*\d)", lambda m: f"{m[0]} dB", text, count=1)
+
+
 def taken(project: Project, message: str, about: Sequence[str] = (), all_of_it: bool = False) -> list[Row]:
     """A message as the pieces that each ask for an edit, in its order, with the edits that each one means (`_read`).
     `was` is the piece as it stands in the message: "pan them left 20%" is read as "pan Hats left 20%". `about`: the
@@ -677,6 +682,9 @@ def taken(project: Project, message: str, about: Sequence[str] = (), all_of_it: 
             who = " and ".join(last)
             named = IT.sub(lambda _m: who, text, count=1) if IT.search(text) else f"{who} {text}"
             one = _read(project, named)
+        if not one["edits"] and (in_db := _in_db(one)):
+            again = _read(project, in_db)
+            one = again if again["edits"] else one
         last = [name for name in names_of(one["said"]) if name != "Main"] or last
         return {**one, "was": was}
 

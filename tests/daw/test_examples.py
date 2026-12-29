@@ -101,7 +101,7 @@ def test_an_offer_that_covers_a_part_says_what_it_leaves_out(log: Callable[..., 
     log("drop the hats 3 dB and make the clap brighter", day=day(held_out=False))
     row = examples.shown(examples.queue()[0])
     assert offered(row) == ["Hats 3 dB quieter"]
-    assert row["missing"] == [{"text": "make the clap brighter", "why": "by how much?"}]
+    assert row["missing"] == [{"text": "make the clap brighter", "why": "by how much?", "tracks": ["Clap"]}]
     assert examples.shape()["in part"] == examples.shape()["ask for more"] == 1
 
 

@@ -99,18 +99,18 @@ def test_an_answer_in_own_words_on_a_phone(app: Any, browser: Any, viewport: Any
     assert "did different things" in pg.locator("#why").inner_text()
     assert edits.all_inner_texts() == ["Hats 3 dB quieter"]
 
-    pg.get_by_label("Or say in your own words").fill("hats 4 dB down, and mute the clap in bars 9 to 16")
+    pg.get_by_label("What should have happened?").fill("hats 4 dB down, and mute the clap in bars 9 to 16")
     pg.locator("#approve", has_text="Read my words").click()
     pg.get_by_text("Clap muted in bars 9 to 16").wait_for()
     assert edits.all_inner_texts() == ["Hats 4 dB quieter", "Clap muted in bars 9 to 16"]
     pg.get_by_role("button", name="Change: Clap muted").click()
-    pg.get_by_label("To bar").fill("24")
+    pg.get_by_label("To bar", exact=True).fill("24")
     assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
     pg.get_by_role("button", name="Change it").click()
     pg.get_by_text("Clap muted in bars 9 to 24").wait_for()
     pg.get_by_role("button", name="Add an edit").click()
     pg.get_by_label("What", exact=True).select_option(label="Panned left")
-    pg.get_by_label("Track").select_option("Ride")
+    pg.get_by_label("Track", exact=True).select_option("Ride")
     pg.get_by_label("How far").fill("20")
     pg.get_by_role("button", name="Add it").click()
     pg.get_by_text("Ride panned 20% left").wait_for()
