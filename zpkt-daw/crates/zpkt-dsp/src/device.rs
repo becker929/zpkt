@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::compressor::Compressor;
 use crate::envelope::{Clock, EQ_LATE_S, Scale, eased, gate, glide, held};
 use crate::eq8::{Eq8, Moving};
+use crate::near::{self, Near};
 use crate::set::Dev;
 use crate::utility::Utility;
 use crate::{Memory, Num, Stereo};
@@ -25,6 +26,11 @@ pub enum Settings {
     Saturator {
         wet: f64,
     },
+    /// One that is not measured to the last bits: it sounds like Live's.
+    #[serde(rename = "near")]
+    Near {
+        set: Near,
+    },
 }
 
 impl Settings {
@@ -37,6 +43,7 @@ impl Settings {
             Settings::StereoGain(utility) => utility.run(sound, rate, memory),
             Settings::Compressor2(compressor) => compressor.run(sound, key, rate, memory, last),
             Settings::Saturator { .. } => sound,
+            Settings::Near { set } => set.run(sound, key, rate, memory, last),
         }
     }
 }
@@ -74,6 +81,9 @@ impl Device {
             _ => None,
         };
         let play = |sound: Stereo, key: Option<Stereo>, at: &At| match &moving {
+            Some((dev, moves)) if matches!(self.native, Settings::Near { .. }) => {
+                near_moving(dev, moves, sound, key, clock, at)
+            }
             Some((dev, moves)) => run_moving(dev, moves, sound, key, clock, at),
             None => Ok(self.native.run(sound, key, clock.rate, &mut Memory::default(), true)),
         };
@@ -265,6 +275,61 @@ fn run_moving(
         for (side, new) in out.iter_mut().zip(&made[which].1) {
             side[start..stop].copy_from_slice(&new[start..stop]);
         }
+    }
+    Ok(out)
+}
+
+/// A stand-in as its settings move: it is told of them every `near::STEP` samples of the song.
+fn near_moving(
+    dev: &Dev,
+    moves: &[Move],
+    sound: Stereo,
+    key: Option<Stereo>,
+    clock: Clock,
+    at: &At,
+) -> Result<Stereo, String> {
+    let frames = sound[0].len();
+    let total = at.0.last().map_or(0, |last| last.end);
+    let place = at.frames();
+    let (mut flips, mut curves) = (Vec::new(), Vec::new());
+    for (path, one) in moves.iter().filter_map(|one| Some((one.path.as_deref()?, one))) {
+        if one.step {
+            flips.push((path, held(&one.events, total, clock)));
+        } else {
+            curves.push((path, glide(&one.events, total, clock, near::scale(path), 0.0)));
+        }
+    }
+    let mut dev = dev.clone();
+    let mut memory = Memory::default();
+    let mut out: Stereo = Stereo::default();
+    let (mut start, mut set, mut last) = (0, None::<Near>, Vec::new());
+    while start < frames {
+        // A stretch ends with the step, and where the next one of the device's own begins.
+        let grid = place[start] / near::STEP * near::STEP + near::STEP;
+        let stop = start + place[start..frames.min(start + near::STEP)].partition_point(|frame| *frame < grid);
+        let frame = place[start];
+        let now: Vec<Value> = flips
+            .iter()
+            .map(|(_, flips)| flips.iter().rev().find(|(at, _)| *at <= frame).map_or(Value::Null, |(_, v)| v.clone()))
+            .chain(curves.iter().map(|(_, curve)| Value::from(curve[frame])))
+            .collect();
+        if set.is_none() || now != last {
+            for (path, value) in flips.iter().map(|(path, _)| path).chain(curves.iter().map(|(path, _)| path)).zip(&now)
+            {
+                if !value.is_null() {
+                    dev.put(path, value);
+                }
+            }
+            set = Some(
+                near::read(&dev).ok_or_else(|| format!("{} is moved to something that has no stand-in", dev.tag))?,
+            );
+            last = now;
+        }
+        let Some(set) = &set else { break };
+        let piece = |of: &Stereo| of.each_ref().map(|side| side[start..stop].to_vec());
+        let made = set.run(piece(&sound), key.as_ref().map(piece), clock.rate, &mut memory, stop == frames);
+        out.iter_mut().zip(made).for_each(|(out, made)| out.extend(made));
+        start = stop;
     }
     Ok(out)
 }

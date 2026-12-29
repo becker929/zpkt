@@ -38,20 +38,20 @@ impl Dev {
         self.values.insert(path.to_owned(), text);
     }
 
-    fn text(&self, path: &str) -> Option<&str> {
+    pub(crate) fn text(&self, path: &str) -> Option<&str> {
         self.values.get(path).map(String::as_str)
     }
 
-    fn on(&self, path: &str) -> bool {
+    pub(crate) fn on(&self, path: &str) -> bool {
         self.text(path) == Some("true")
     }
 
     /// None: it does not read as a number, and Live knows what it means.
-    fn number(&self, path: &str, default: f64) -> Option<f64> {
+    pub(crate) fn number(&self, path: &str, default: f64) -> Option<f64> {
         self.text(path).map_or(Some(default), |text| text.trim().parse().ok())
     }
 
-    fn choice(&self, path: &str, default: i64) -> Option<i64> {
+    pub(crate) fn choice(&self, path: &str, default: i64) -> Option<i64> {
         self.text(path).map_or(Some(default), |text| text.trim().parse().ok())
     }
 
