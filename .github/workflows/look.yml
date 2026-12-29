@@ -1,0 +1,25 @@
+name: look
+on:
+  push:
+    branches: [chat-page-look]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/webkit-debs
+          key: webkit-debs-${{ hashFiles('uv.lock') }}
+          restore-keys: webkit-debs-
+      - run: |
+          echo 'Dir::Cache::Archives "/tmp/webkit-debs";' | sudo tee /etc/apt/apt.conf.d/99webkit-debs > /dev/null
+          mkdir -p /tmp/webkit-debs
+          uv run --all-extras playwright install --with-deps webkit
+      - run: ZPKT_REQUIRE_BROWSER=1 uv run --all-extras pytest -q -s -n 3 -p no:cacheprovider tests/app/test_chat_page.py -m browser
