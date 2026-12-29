@@ -44,6 +44,7 @@ default:
 
 A front set without one of the prefixes means someone else is using Live, so the session guards
 stop rather than act on it. A key that is retired (RETIRED) is still accepted in the file, and ignored.
+A key that this zpkt does not know is told and passed over, unless it is nearly one of the names above.
 """
 
 from __future__ import annotations
@@ -51,9 +52,11 @@ from __future__ import annotations
 import functools
 import os
 import re
+import sys
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Any
 
@@ -161,9 +164,12 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
     if file.exists():
         loaded = tomllib.loads(file.read_text())
         unknown = loaded.keys() - DEFAULTS.keys() - RETIRED.keys()
-        if unknown:
-            raise ValueError(f"{file}: unknown keys {sorted(unknown)}; known: {sorted(DEFAULTS)}")
-        values.update({k: v for k, v in loaded.items() if k not in RETIRED})
+        meant = {key: near[0] for key in unknown if (near := get_close_matches(key, DEFAULTS, 1, cutoff=0.85))}
+        if meant:  # a slip of the pen in a setting that guards something must not go by
+            raise ValueError(f"{file}: unknown keys {sorted(meant)}; known: {sorted(DEFAULTS)}")
+        if unknown:  # another checkout may be newer, and read the same file
+            print(f"{file}: this zpkt does not know {', '.join(sorted(unknown))}, and goes on without", file=sys.stderr)
+        values.update({k: v for k, v in loaded.items() if k in DEFAULTS})
     if env.get("ARRANGER_DATA"):  # the arranger's own name for its folder
         values["arranger_dir"] = env["ARRANGER_DATA"]
     for key in DEFAULTS:
@@ -186,9 +192,9 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
         data_dir=Path(values["data_dir"]).expanduser(),
         renders_dir=Path(values["renders_dir"]).expanduser(),
         set_prefixes=prefixes,
-        live_prefs_dir=Path(values["live_prefs_dir"]).expanduser()
-        if values["live_prefs_dir"]
-        else _newest_live_prefs(),
+        live_prefs_dir=(
+            Path(values["live_prefs_dir"]).expanduser() if values["live_prefs_dir"] else _newest_live_prefs()
+        ),
         library_dir=Path(values["library_dir"]).expanduser(),
         records_file=Path(values["records_file"] or Path(values["library_dir"]) / "records.toml").expanduser(),
         mixdesk_dir=Path(values["mixdesk_dir"]).expanduser() if values["mixdesk_dir"] else None,

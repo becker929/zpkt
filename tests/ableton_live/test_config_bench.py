@@ -55,6 +55,15 @@ def test_unknown_keys_and_empty_prefixes_are_refused(tmp_path):
         config.load(env={"ZPKT_SET_PREFIXES": " , "}, path=tmp_path / "none.toml")
 
 
+def test_a_setting_of_a_newer_zpkt_is_passed_over_and_told(tmp_path, capsys):
+    """Several checkouts read one file. A setting that only the newest knows must not stop the others."""
+    file = tmp_path / "rig.toml"
+    file.write_text('invented_someday = true\nsets_dir = "/sets"\n')
+    assert config.load(env={}, path=file).sets_dir == Path("/sets")
+    told = capsys.readouterr()
+    assert "does not know invented_someday" in told.err and told.out == ""
+
+
 def test_a_retired_key_in_the_file_is_still_read_and_ignored(tmp_path):
     file = tmp_path / "rig.toml"
     file.write_text('plans_dir = "~/plans"\nsets_dir = "/sets"\n')

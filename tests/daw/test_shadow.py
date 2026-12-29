@@ -201,3 +201,53 @@ def test_a_server_that_holds_the_model_is_asked() -> None:
     with pytest.raises(say.ProjectError, match="no answer from the edit model"):
         say.served(f"http://127.0.0.1:{server.server_port}", 1)("words", {})
     assert say.whose(rig) == rig.edit_model_url  # nobody there to say more
+
+
+def in_song_spec(text: str) -> str:
+    """A model of the first form. Asked in the other one it answers with a command of its own all the same."""
+    ops = {
+        "lower the Hats by 3 dB": {"track": "Hats", "volume_db": -3, "pan": 0.0},
+        "set the Clap to -7 dB": {"track": "Clap", "volume_db": -7},
+        "pan the Hats 30% left": {"track": "Hats", "pan": -0.3},
+    }
+    return json.dumps({"ops": [{"op": "set_mix", **next((v for k, v in ops.items() if k in text), {"track": "Hats"})}]})
+
+
+def in_daws_own(text: str) -> str:
+    edits = {
+        "lower the Hats by 3 dB": {"do": "level", "track": "Hats", "by": -3},
+        "set the Clap to -7 dB": {"do": "level", "track": "Clap", "to": -7},
+        "mute the Clap": {"do": "mute", "track": "Clap"},
+    }
+    return json.dumps({"edits": [next((v for k, v in edits.items() if k in text), {"do": "cannot"})]})
+
+
+@pytest.mark.parametrize(
+    ("model", "form"), [(in_song_spec, "song spec"), (in_daws_own, "zpkt daw"), (lambda _text: '{"ops":[]}', None)]
+)
+def test_the_form_follows_the_model_that_answers(
+    song: Project, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], model: Any, form: str | None
+) -> None:
+    """The setting is for the first form, and somebody loaded another model on the server since."""
+    monkeypatch.setenv("ZPKT_EDIT_MODEL_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("ZPKT_EDIT_MODEL_PROMPT", "Convert the edit.")
+    config.rig.cache_clear()
+    asked: list[str] = []
+
+    def answered(text: str, _form: dict[str, Any]) -> str:
+        asked.append(text)
+        return str(model(text))
+
+    monkeypatch.setattr(say, "whose", lambda _rig: "loaded.gguf")
+    monkeypatch.setattr(say, "the_rigs", lambda *_a, **_k: answered)
+    edit = ["set", "asks", "Kick.volume=-9dB", "--prompt", "lower the hats by 3 dB"]
+    assert not run(*edit) and not run(*edit)
+    told, (row, again) = capsys.readouterr().out, noted()
+    (option,) = row["options"]
+    if form is None:  # its words are not taken for an answer
+        assert "does not read what zpkt daw writes" in option["failed"] and "form" not in row
+        assert "the edit model gave no options" in told and "answer" not in option
+        return
+    assert row["form"] == form and option["lines"] == ["Hats.volume=-7.5dB"]
+    assert again["options"][0]["lines"] == option["lines"]
+    assert sum("mute the Clap" in text for text in asked) == 2  # each form once, and not again for this model

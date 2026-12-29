@@ -297,6 +297,27 @@ def test_the_second_form_says_more_kinds_of_edit(song: Project, asked: str, edit
     assert alike(heard_as(song, got), heard_as(song, want)), got
 
 
+@pytest.mark.parametrize("answered", ["mute", "cut"])
+@pytest.mark.parametrize(
+    ("asked", "line"),
+    [
+        ("drop the hats in bars 17 to 24", "Hats.on@ 0:on 64:off 96:on"),  # a loose word
+        ("lose the hats for bars 17 to 24", "Hats.on@ 0:on 64:off 96:on"),
+        ("mute the hats in bars 17 to 24", "Hats.on@ 0:on 64:off 96:on"),
+        ("cut the sound of the hats in bars 17 to 24, just mute them", "Hats.on@ 0:on 64:off 96:on"),
+        ("delete the hats in bars 17 to 24", "Hats: cut 64 96"),
+        ("drop the clips of the hats in bars 17 to 24", "Hats: cut 64 96"),
+    ],
+)
+def test_the_words_say_whether_bars_are_muted_or_cut(song: Project, asked: str, line: str, answered: str) -> None:
+    assert meant(song, asked, {"do": answered, "track": "Hats"}) == [line]
+
+
+def test_the_model_says_whether_bars_are_muted_or_cut_where_the_words_do_not(song: Project) -> None:
+    for answered, line in {"mute": "Hats.on@ 0:on 64:off 96:on", "cut": "Hats: cut 64 96"}.items():
+        assert meant(song, "cut the hats in bars 17 to 24", {"do": answered, "track": "Hats"}) == [line]
+
+
 @pytest.mark.parametrize(
     ("asked", "edits", "why"),
     [
