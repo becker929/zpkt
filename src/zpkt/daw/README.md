@@ -516,6 +516,14 @@ it cost. After $2 in a day it stops (`daw_chat_dollars`).
 - It starts with the first such message, if 3 GB of memory are free. It ends after 10 minutes, or when the internet is back.
 - On 66 made-up messages of this kind 54 were right and 1 to 3 wrong. The word check was written on 38 of them.
 
+**More kinds of edits** (`chat_kinds.py`) join as modules of their own, one for each kind. The model hears of a kind only
+when a message needs it. So a plain message is asked as ever, to the letter.
+
+- Some kinds have to tell the model more of the song than its track list, such as notes. Those wait for your word.
+- `daw_chat_tells = "notes"` in `rig.toml` names the kinds that may tell. Until then the chat says what would leave.
+- To see it all without sending anything: `ZPKT_DAW_CHAT_TELLS=notes zpkt daw chat SONG --show "..."`.
+- To write a kind, read the top of `chat_kinds.py`. `tests/daw/test_chat_kinds.py` has a whole example.
+
 What to know:
 
 - `zpkt daw chat SONG` begins a new conversation. One message on the line goes on from the last one, for 6 hours.
@@ -1587,6 +1595,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `adapters` | the post hoc model adapters: rules that put right what the small model gets wrong again and again |
 | `chat`, `chat_cli` | a message in plain words is made and heard, old and new; the conversation on the command line |
 | `chat_words`, `chat_checks` | what its model reads and writes; where an edit doesn't fit the message |
+| `chat_kinds` | more kinds of edits in the chat, each in a module of its own, and which of them a message needs |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |
 | `offline` | which messages a small model on this machine takes when there is no internet, and that model's server |
 | `openrouter` | the only way out to the models: what a request holds, and who is asked when a host fails |

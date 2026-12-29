@@ -49,6 +49,8 @@ default:
                                                                 program in Rust, if you have built it
     daw_chat_offline     ZPKT_DAW_CHAT_OFFLINE     (none)       a small model's file (GGUF) that takes simple messages
                                                                 when there is no internet; none: nobody does
+    daw_chat_tells  ZPKT_DAW_CHAT_TELLS  (none)                 what else the chat may tell its model, by kind of edit,
+                                                                as "notes knobs" (zpkt.daw.chat_kinds)
 
 A front set without one of the prefixes means someone else is using Live, so the session guards
 stop rather than act on it. A key that is retired (RETIRED) is still accepted in the file, and ignored.
@@ -96,6 +98,7 @@ DEFAULTS = {
     "daw_chat_dollars": 2.0,
     "daw_chat_program": "",
     "daw_chat_offline": "",
+    "daw_chat_tells": "",
 }
 # Folders an older checkout of the app used when no setting names one; kept only so an existing rig carries on.
 LEGACY_DIRS = {
@@ -134,6 +137,7 @@ class Rig:
     daw_chat_dollars: float = 2.0  # a day
     daw_chat_program: str = ""
     daw_chat_offline: Path | None = None  # zpkt.daw.offline
+    daw_chat_tells: frozenset[str] = frozenset()  # the kinds of zpkt.daw.chat_kinds whose facts may leave
 
     @property
     def projects(self) -> Path:
@@ -232,6 +236,7 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
         daw_chat_dollars=float(values["daw_chat_dollars"]),
         daw_chat_program=str(values["daw_chat_program"]),
         daw_chat_offline=Path(values["daw_chat_offline"]).expanduser() if values["daw_chat_offline"] else None,
+        daw_chat_tells=_names(values["daw_chat_tells"]),
     )
 
 
@@ -243,6 +248,13 @@ def _switch(key: str, value: Any) -> bool:
     if str(value).strip().lower() in said:
         return said[str(value).strip().lower()]
     raise ValueError(f"{key} is true or false, not {value!r}")
+
+
+def _names(value: Any) -> frozenset[str]:
+    """Names from a list in the file, or from a text with commas or spaces."""
+    return frozenset(
+        str(name).lower() for name in (value if isinstance(value, list) else str(value).replace(",", " ").split())
+    )
 
 
 def _port(value: Any) -> int:
