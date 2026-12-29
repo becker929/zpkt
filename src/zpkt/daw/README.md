@@ -437,6 +437,49 @@ model reads the `--prompt`, and its edit is shown under the answer as an option.
 
 A script that times the daw alone sets `ZPKT_EDIT_MODEL_SHADOW=false`.
 
+### The log of plans (`planlog.py`, `asked.py`)
+
+"The drop doesn't hit" asks for several edits, and names none of them. Somebody has to plan. Today that is the agent.
+Later it can be a small model, once it has learned from what happened here. This log is what it will learn from.
+
+There is one record for each message a person typed.
+
+| In it | What |
+|---|---|
+| the message | the person's words, and up to three messages before it |
+| the song | tempo, bars and tracks: each one's part, level, pan, sends, and the bars where it plays |
+| the last three edits | because "less than that" is about one of them |
+| the plans | their steps, who made them, whether the person saw them. One that was turned down stays |
+| the changes | what the person did to the steps, with what was there before |
+| the calls | each command that came of it, with its prompts and edits |
+| the picks | versions compared by ear, and the gain that matched their loudness |
+| the fate | kept, undone or replaced, by whom, and how that is known |
+| the unknown | what nobody knows. It is never guessed |
+
+- **Nobody retypes a message.** The agent's program writes down what is said to it. `asked.py` finds the message there,
+  for Claude Code, Gemini CLI and the app's own chat. A message that a program sent is marked, and its words are left out.
+- **An agent's prompts are the steps of its plan.** Shadow mode asks for them already. All that came from one message
+  shares that message's id.
+- **What became of an edit** is read from the song. A later command may set the same thing again, or drop it. That is no
+  word from the person, so the record says so. A tap on a page counts for more.
+- **What it can't see:** a message that led to no edit in zpkt daw, and an edit that was made while shadow mode was off.
+- **Where it is:** `<data_dir>/daw/plans/log.jsonl`, on this machine only, readable by its owner alone. Lines are only ever
+  added. Each has the format's version.
+
+`python -m zpkt.daw.planlog` prints how much there is, in numbers alone.
+
+### The locked songs (`locked.py`)
+
+A model that has seen a song knows it. So a fair test needs whole songs that nothing has learned from.
+
+- `python -m zpkt.daw.locked --pick` chooses them once. It locks songs until 50 asks are behind the lock. The song with the
+  most asks stays open, and so does at least half of all asks.
+- A song that comes up later is locked when a hash of its name says so. That is one song in five.
+- **Whatever learns has to go through it.** `planlog.to_learn_from()` leaves locked songs out. `locked.guard(rows)` raises
+  when a row is about one. The examples page keeps them out of `train.jsonl`, also those that were approved before.
+- "HW003 drums", "song_HW003_drums" and "hw003 v2.als" are one song.
+- An ask that names no song is never part of the test. It isn't learned from either when its session had a locked song.
+
 ### Examples you approve (`examples.py`)
 
 A model learns from pairs: an order in plain words, and the edit that it means. Shadow mode's log has real orders in it.
@@ -474,7 +517,7 @@ In each group, wording unlike what you approved comes first. The page says why i
 new part, other notes or an effect are **set aside**, since zpkt daw has no edit for them. The page counts them, and has
 a button to go through them. `examples.shape()` prints counts about all of this, and nothing that anybody wrote.
 
-**What is held out.** One session in five is only for testing. Its examples come up at random, one in five, because the
+**What is held out.** One session in five is only for testing, and so are the locked songs (`locked.py`). Its examples come up at random, one in five, because the
 hardest ones would make an unfair test. What is worded like one of them is not trained on either.
 
 **Where it is.** `<data_dir>/daw/examples`, on this machine only. `decisions.jsonl` has every answer. `train.jsonl`,
@@ -1271,6 +1314,9 @@ measured; a whole song is not, and other rates are not measured at all.
 | `say`, `say_daw`, `words` | an edit in plain words, read by a small model and by plain code |
 | `adapters` | the post hoc model adapters: rules that put right what the small model gets wrong again and again |
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
+| `asked` | the person's message that an agent is at work on, from the agent's own transcript |
+| `planlog` | the log of plans: a message, its steps, its edits and what became of them |
+| `locked` | the songs that are for testing alone, and the rule that keeps everything from learning from them |
 | `examples` | orders from the logs that a person approves as training data, the most useful first |
 | `orders` | a message taken apart into every edit that it asks for, each complete in itself |
 | `from_live` | what an agent did in Live, read as edits of zpkt daw |

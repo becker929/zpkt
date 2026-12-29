@@ -40,12 +40,12 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import from_live, orders, runs, say, words
+from zpkt.daw import from_live, locked, orders, runs, say, words
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.orders import Edit, Row, plain, same, song_of, stand_in
 from zpkt.daw.say import CannotYet, Unclear
 
-HOLD_OUT = 5  # one session in so many is for testing, and is never trained on
+HOLD_OUT = 5  # one session in so many is for testing, and is never trained on. So are the locked songs (locked.py)
 AT_RANDOM = 5  # one example in so many is picked at random, from those sessions, and not for what it teaches
 ENOUGH = 100  # so many new examples to train on, and it is time to ask whether to train
 IN_A_ROW = 100  # so many right edits one after the other, of one kind: the bar to apply that kind without an agent
@@ -196,7 +196,7 @@ _HELD: dict[str, Any] = {"key": None, "items": [], "left": 0, "passed": []}
 
 def items() -> list[Row]:
     """Every order once, the oldest first. Read again only when one of the files has changed."""
-    files = [runs.home() / "shadow.jsonl", runs.home() / "transcripts.jsonl"]
+    files = [runs.home() / "shadow.jsonl", runs.home() / "transcripts.jsonl", locked.home() / "locked.json"]
     key = tuple((str(f), f.stat().st_mtime_ns, f.stat().st_size) if f.exists() else (str(f),) for f in files)
     with _LOCK:
         if _HELD["key"] != key:
@@ -221,9 +221,27 @@ def items() -> list[Row]:
                         found[item["id"]] = item
                     else:
                         passed.append(item["words"])  # no order for a sound in it, or one that names no track
+            _lock(found.values())
             _WORTH.clear()
             _HELD.update(key=key, items=list(found.values()), left=len(passed), passed=passed)
         return list(_HELD["items"])
+
+
+def _lock(found: Iterable[Row]) -> None:
+    """What was asked about a locked song is held out, whatever session it is from (zpkt.daw.locked)."""
+    kept, found, songs = locked._list(), list(found), dict[str, set[str]]()
+    for item in found:
+        songs.setdefault(item["session"], set()).add(item["song"])
+    for item in found:
+        if locked.side(item["song"], songs[item["session"]], kept) != "learn":
+            item["held_out"] = True
+
+
+def _held_out(decisions: list[Row]) -> set[str]:
+    """The answers that are for testing alone: as they were picked then, or because their song is locked since."""
+    now = {ident for item in items() if item["held_out"] for ident in (item["id"], *(item.get("was") or {}))}
+    kept = locked._list()
+    return {d["id"] for d in decisions if d["held_out"] or d["id"] in now or locked.is_locked(d.get("song"), kept)}
 
 
 def _pieces(mix: Row, text: str) -> list[Row]:
@@ -520,7 +538,7 @@ def decide(ident: str, answer: str, edits: list[Edit] | None = None, text: str =
         text = _tidy(text)
         row: Row = {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "id": ident, "answer": answer, "whose": item["whose"],
                     "source": item["source"], "session": item["session"], "held_out": item["held_out"],
-                    "picked": item["why"], "words": item["words"], "names": _names(item), "written": text}  # fmt: skip
+                    "picked": item["why"], "song": item["song"], "words": item["words"], "names": _names(item), "written": text}  # fmt: skip
         if answer == "approved":
             mix = _mix(item, text, edits or [])
             edits = [orders.checked(edit, mix) for edit in edits or []]
@@ -574,9 +592,10 @@ def write() -> dict[str, int]:
     """The files that a training and a test read, made anew from the answers. An order that is worded like one of the
     test is not trained on, whatever session it is from."""
     good = [d for d in _standing(_lines(home() / "decisions.jsonl")).values() if d["answer"] == "approved"]
+    out = _held_out(good)
 
     def pairs(held_out: bool) -> list[Row]:
-        found = (pair for d in good if d["held_out"] == held_out for pair in _pairs(d))
+        found = (pair for d in good if (d["id"] in out) == held_out for pair in _pairs(d))
         return list({json.dumps(pair["messages"][:2]): pair for pair in found}.values())  # the newest answer counts
 
     def worded_like(pair: Row) -> tuple[Any, ...]:

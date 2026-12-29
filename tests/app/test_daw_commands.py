@@ -125,7 +125,10 @@ def test_in_shadow_mode_an_agents_edit_needs_a_prompt_and_gets_the_models_option
     code, no = call(asked, "daw_render", {"project": "song", "what": "au", "edits": ["au.volume=-6dB"]})
     assert code == 400 and "needs 'prompts'" in no["error"]
     assert Project.load(song.dir).data.get("edits", []) == []
+    chats = list[str]()
+    monkeypatch.setattr("zpkt.daw.asked.place", lambda _prompts, session: chats.append(session))
     code, reply = call(asked, "daw_edit", {**ask, "prompts": ["lower au by 3 dB"]})
+    assert len(chats) == 1 and chats[0]  # the person's words are looked for in the chat that made the call
     (option,) = reply["edit_model"]
     assert code == 200 and option["lines"][0].startswith("au.volume=") and not option["same_as_yours"]
     assert Project.load(song.dir).data["edits"] == ["au.volume=-6dB"]  # the option was not applied

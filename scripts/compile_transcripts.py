@@ -41,8 +41,8 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
+from zpkt.daw.asked import MOST, clean, of_app, of_claude, of_gemini, typed, when
 
-MOST = 2000  # letters of a person's words that are kept
 Record = dict[str, Any]
 
 
@@ -191,42 +191,6 @@ LOOKS = {"cd", "ls", "cat", "echo", "head", "tail", "grep", "rg", "sed", "wc", "
 
 # ---- a person's words ------------------------------------------------------------------------------------------------
 
-BLOCK = re.compile(r"<([a-zA-Z][\w-]*)(?:\s[^<>]*)?>.*?</\1>", re.S)  # what a program wrapped into a message
-NOT_TYPED = re.compile(
-    r"\s*(?:Caveat:|\[Request interrupted|This session is being continued|Base directory for this skill|API Error"
-    r"|\[SYSTEM NOTIFICATION|\[Image|/[a-z][\w:-]*\s*$|<)"
-)
-SECRETS = re.compile(
-    r"""-----BEGIN[ ][^-]+-----.*?(?:-----END[ ][^-]+-----|\Z)        # a private key
-    | \b(?:sk|pk|rk|xox[a-z]|gh[pousr]|github_pat|glpat|hf|npm|AIza|AKIA|ya29)[-_.]?[A-Za-z0-9_\-.]{12,}
-    | \beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?                              # a signed token
-    | \b[\w.+-]+@[\w-]+\.[\w.]+                                     # a mail address
-    | https?://\S+[?\#]\S+                                          # a link with something in it
-    | \b(?=\w*\d)(?=\w*[A-Za-z])[A-Za-z0-9_]{28,}\b                 # long letters and digits: some key
-    | \+?\d[\d\s().-]{8,}\d                                         # a phone or card number
-    """,
-    re.S | re.X,
-)
-NAMED = re.compile(r"\b(pass(?:word|code|phrase)|secret|token|api[ _-]?key|bearer)\b(\s*(?:is|=|:)?\s*)\S+", re.I)
-
-
-def clean(text: str) -> str:
-    return NAMED.sub(r"\1\2[removed]", SECRETS.sub("[removed]", text))
-
-
-def typed(content: Any) -> str:
-    """What a person typed of a message, without what programs put around it."""
-    if isinstance(content, list):
-        if any(isinstance(b, dict) and ("functionResponse" in b or b.get("type") == "tool_result") for b in content):
-            return ""
-        content = "\n".join(str(b.get("text") or "") if isinstance(b, dict) else str(b) for b in content)
-    text = str(content or "")
-    if "<USER_REQUEST>" in text:  # Antigravity's wrapping
-        text = text.split("<USER_REQUEST>", 1)[1].split("</USER_REQUEST>", 1)[0]
-    text = BLOCK.sub(" ", text[:100_000]).strip()
-    return "" if NOT_TYPED.match(text) else text
-
-
 THING = re.compile(
     r"\b(?:kicks?|(?:hi-?)?hats?|claps?|snares?|rides?|crash(?:es)?|cymbals?|perc\w*|toms?|rumble|bass(?:line)?|sub|leads?"
     r"|pads?|synths?|arps?|acid|vocals?|vox|voice|chops?|risers?|stabs?|drums?|melody|chords?|mix|master|reverb|delay"
@@ -255,15 +219,6 @@ def asks_for_sound(text: str) -> bool:
 
 
 # ---- the places ------------------------------------------------------------------------------------------------------
-
-
-def when(value: Any) -> float:
-    if isinstance(value, int | float):
-        return float(value) / 1000 if value > 1e11 else float(value)
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return 0.0
 
 
 class Reader:
@@ -319,33 +274,20 @@ def claude_code(r: Reader, lines: Iterable[bytes]) -> None:
         except ValueError:
             continue
         kind, t, message = row.get("type"), when(row.get("timestamp")), row.get("message") or {}
-        side = bool(row.get("isSidechain"))
-        if side:
+        if row.get("isSidechain"):
             r.session = str(row.get("sessionId") or r.session)
-        if kind == "assistant":
-            for b in message.get("content") or []:
-                if isinstance(b, dict) and b.get("type") == "tool_use":
-                    r.call(str(b.get("name")), b.get("input"), str(b.get("id")), t)
-            continue
-        if kind == "attachment" and (more := row.get("attachment") or {}).get("type") == "queued_command":
-            message = {"content": more.get("prompt")}
-        elif kind != "user":
-            continue
         content = message.get("content")
-        for b in content if isinstance(content, list) else []:
-            if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error"):
+        for b in content if isinstance(content, list) and kind in ("assistant", "user") else []:
+            if isinstance(b, dict) and kind == "assistant" and b.get("type") == "tool_use":
+                r.call(str(b.get("name")), b.get("input"), str(b.get("id")), t)
+            if isinstance(b, dict) and kind == "user" and b.get("type") == "tool_result" and b.get("is_error"):
                 r.failed(str(b.get("tool_use_id")))
-        words = typed(content)
-        door = str(row.get("entrypoint") or "not said")
-        origin = row.get("origin")
-        origin = str(origin.get("kind")) if isinstance(origin, dict) else str(origin or "")
-        if not words or side or row.get("isMeta") or row.get("isCompactSummary"):
-            continue
-        if door.startswith("sdk") or (origin and origin not in ("human", "user")):
+        said = of_claude(row)
+        if said and said.by == "program":
             r.counts["sent by a program"] += 1  # the app's chats are read from the app itself
-            continue
-        r.counts[f"door: {door}"] += 1
-        r.ask(words, t, str(row.get("uuid") or ""))
+        elif said:
+            r.counts[f"door: {row.get('entrypoint') or 'not said'}"] += 1
+            r.ask(said.text, said.t, said.ident)
 
 
 def gemini_cli(r: Reader, lines: Iterable[bytes]) -> None:
@@ -358,8 +300,8 @@ def gemini_cli(r: Reader, lines: Iterable[bytes]) -> None:
         if not isinstance(row, dict):
             continue
         t = when(row.get("timestamp"))
-        if row.get("type") == "user":
-            r.ask(typed(row.get("content")), t, str(row.get("id") or ""))
+        if said := of_gemini(row):
+            r.ask(said.text, said.t, said.ident)
         for call in row.get("toolCalls") or []:
             if isinstance(call, dict) and str(call.get("id")) not in r.calls:  # a turn is written again as it grows
                 r.call(str(call.get("name")), call.get("args"), str(call.get("id")), t, call.get("status") == "error")
@@ -373,8 +315,8 @@ def app_chat(r: Reader, lines: Iterable[bytes]) -> None:
         except ValueError:
             continue
         kind, t = row.get("type"), when(row.get("t"))
-        if kind == "prompt" and not row.get("auto"):
-            r.ask(typed(row.get("text")), t)
+        if (said := of_app(row)) and said.by == "person":
+            r.ask(said.text, said.t)
         elif kind == "tool_use":
             r.call(str(row.get("tool_name")), row.get("parameters"), str(row.get("tool_id")), t)
         elif kind == "tool_result" and row.get("status") == "error":
