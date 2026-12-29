@@ -407,15 +407,86 @@ def fresh(mix: Row, rules: int, seed: int) -> tuple[str, list[Edit]]:
     return ". ".join(said), want
 
 
+def harder(mix: Row, rules: int, seed: int) -> tuple[str, list[Edit]]:
+    """Like `riddle`, with things that a rule for picking tracks can't say in one go: sums with the levels of other tracks, two
+    places at once, either of two effects. Each track gets a new level from one sentence at most, so the order doesn't matter."""
+    dice = random.Random(f"{len(mix['tracks'])} {rules} {seed} harder")
+    tracks = [t for t in mix["tracks"] if t["kind"] == "audio"]
+    names, here = [t["name"] for t in mix["tracks"] if t["kind"] == "return"], dict[str, list[int]](mix["sections"])
+    of = {role: [t for t in tracks if t["role"] == role] for role in GROUPS}
+    one, two, three, four = dice.sample([role for role in GROUPS if len(of[role]) > 1], 4)
+    first, last = sorted(dice.sample(range(1, len(here)), 2))
+    where, other = list(here)[first], list(here)[last]
+    n = dice.randrange(len(names))
+
+    def swap() -> tuple[str, list[Edit]]:
+        a, b = dice.sample(of[one], 2)
+        edits = [{"do": "level", "track": t["name"], "to": u["db"]} for t, u in ((a, b), (b, a)) if a["db"] != b["db"]]
+        return f"Swap the levels of {a['name']} and {b['name']}", edits
+
+    def gap() -> tuple[str, list[Edit]]:
+        a, b = dice.sample(of[two], 2)
+        d, c = sorted(
+            dice.sample([t for t in tracks if t["role"] not in (one, two, three)], 2), key=lambda t: float(t["db"])
+        )
+        to = b["db"] - (c["db"] - d["db"])
+        if c["db"] == d["db"] or to == a["db"] or to < -40:
+            return "", []
+        return (f"Set {a['name']} as far below {b['name']} as {d['name']} is below {c['name']}",
+                [{"do": "level", "track": a["name"], "to": to}])  # fmt: skip
+
+    def even() -> tuple[str, list[Edit]]:
+        most = max(t["db"] for t in of[three])
+        return (f"Bring all {three} tracks up to the level of the loudest of them",
+                [{"do": "level", "track": t["name"], "to": most} for t in of[three] if t["db"] < most])  # fmt: skip
+
+    def fan() -> tuple[str, list[Edit]]:
+        count = next((k for k in (11, 9, 6, 5, 3) if k <= len(of[four])), 0)
+        if not count:
+            return "", []
+        step = 80 // (count - 1)
+        far = [-40 + step * k for k in range(count)]
+        sides = [("left" if x < 0 else "right" if x else "center", abs(x)) for x in far]
+        return (f"Spread the first {count} {four} tracks evenly from 40% left to 40% right, in the order of the song",
+                [{"do": "pan", "track": t["name"], "side": side, **({"far": x} if x else {})}
+                 for (t, (side, x)), goal in zip(zip(of[four], sides, strict=False), far, strict=False) if t["pan"] * 100 != goal])  # fmt: skip
+
+    def comes_in() -> tuple[str, list[Edit]]:
+        who = [t for t in tracks if played(t, here[where]) and not played(t, [1, here[where][0] - 1])]
+        return (f"Low-pass at 9000 Hz on every track that comes in for the first time in {where}",
+                [{"do": "eq", "track": t["name"], "band": "lp", "hz": 9000} for t in who])  # fmt: skip
+
+    def either() -> tuple[str, list[Edit]]:
+        who = [t for t in tracks if (t["sends"][0] > -60) != (t["sends"][1] > -60)]
+        return (f"High-pass at 90 Hz on every track that has {names[0].lower()} or {names[1].lower()}, but not both",
+                [{"do": "eq", "track": t["name"], "band": "hp", "hz": 90} for t in who])  # fmt: skip
+
+    def both_places() -> tuple[str, list[Edit]]:
+        who = [t for t in tracks if played(t, here[where]) and played(t, here[other]) and t["sends"][n] > -60]
+        return (f"2 dB more {names[n].lower()} on the tracks that have {names[n].lower()} and play in both {where} and {other}",
+                [{"do": "send", "track": t["name"], "return": names[n], "by": 2} for t in who])  # fmt: skip
+
+    said, want = list[str](), list[Edit]()
+    for rule in dice.sample([swap, gap, even, fan, comes_in, either, both_places], 7):
+        text, edits = rule()
+        if edits and len(said) < rules:
+            said.append(text)
+            want += edits
+    return ". ".join(said), want
+
+
+KINDS_OF_RULE = {"R": (riddle, "rules"), "N": (fresh, "new rules"), "H": (harder, "harder rules")}
+
+
 def riddles(
-    steps: Sequence[tuple[int, int]], each: int, new: bool = False, begin: int = 0
+    steps: Sequence[tuple[int, int]], each: int, kind: str = "R", begin: int = 0
 ) -> tuple[dict[str, Row], list[Row]]:
-    """Songs and messages for each step (rules in a message, tracks in the song), so many messages each. `new`: rules of `fresh`."""
+    """Songs and messages for each step (rules in a message, tracks in the song), so many messages each."""
     songs = {f"of {tracks} tracks": song_of_size(tracks) for tracks in dict.fromkeys(t for _r, t in steps)}
-    asks = list[Row]()
+    (make, name), asks = KINDS_OF_RULE[kind], list[Row]()
     for rules, tracks in steps:
         for seed in range(begin, begin + each):
-            ask, want = (fresh if new else riddle)(songs[f"of {tracks} tracks"], rules, seed)
-            asks.append({"id": f"{'N' if new else 'R'}{rules}r{tracks}t-{seed + 1}", "kind": f"{rules} {'new ' * new}rules, {tracks} tracks",
+            ask, want = make(songs[f"of {tracks} tracks"], rules, seed)
+            asks.append({"id": f"{kind}{rules}r{tracks}t-{seed + 1}", "kind": f"{rules} {name}, {tracks} tracks",
                          "song": f"of {tracks} tracks", "ask": ask, "want": want})  # fmt: skip
     return songs, asks

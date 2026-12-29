@@ -14,7 +14,7 @@ from scripts import time_agents as ta
 
 from zpkt.ableton_live import config
 
-SONGS, ASKS = ta.asks_of({**dict.fromkeys(ta.KINDS_OF_ASK, 99), "fresh": 1})
+SONGS, ASKS = ta.asks_of({**dict.fromkeys(ta.KINDS_OF_ASK, 99), "fresh": 1, "harder": 2})
 BY_ID = {ask["id"]: ask for ask in ASKS}
 KEY = "sk-or-v1-not-a-real-key"
 
