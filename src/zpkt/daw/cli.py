@@ -172,7 +172,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("words", nargs="*", help="one message; none: a conversation, until ctrl-D")
     way = c.add_mutually_exclusive_group()
     way.add_argument("--undo", action="store_true", help="the song as it was before the last message that changed it")
-    way.add_argument("--keep", metavar="B", help="make this one of the versions that a vague message was answered with")
+    way.add_argument(
+        "--keep", metavar="A", help="make this version of the last message: A, B, C or now, before or after"
+    )
     way.add_argument("--new", action="store_true", help="forget the messages before this one")
     way.add_argument("--show", action="store_true", help="print what the message would send away, and send nothing")
     c.add_argument("--quiet", action="store_true", help="play nothing")

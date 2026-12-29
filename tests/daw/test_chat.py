@@ -450,33 +450,67 @@ def test_a_vague_message_gets_versions_and_the_song_stays(ask: Ask, song: Projec
     turn = one.say("make the drop bigger", lambda what, row: heard.append((what, row)))
     assert len(server.asked) == 3 and [what for what, _row in heard] == ["versions", "version", "version", "whole"]
     assert (song.dir / "project.json").read_bytes() == before and turn.ok and not turn.edits and not turn.after
-    assert [v["name"] for v in turn.versions] == ["B", "C"]  # the one without an edit is none
+    assert [v["name"] for v in turn.versions] == ["A", "B"]  # the one without an edit is none
     assert turn.doubts == [] and [len(v["doubts"]) for v in turn.versions] == [2, 1]  # nobody said where the drop is
     sounds = [sf.read(file)[0] for file in (turn.before, *(v["after"] for v in turn.versions))]
     assert len({sound.shape for sound in sounds}) == 1 and all(np.abs(sounds[0] - s).max() > 0.01 for s in sounds[1:])
     assert not heard[0][1]["before"] and heard[1][1]["before"]  # what is said early is no more than what is there
 
-    kept = one.keep(turn.id, "c")
-    assert kept.kept == "C" and kept.changed == ["Pad muted in bar 13"] and kept.before and kept.after
+    kept = one.keep(turn.id, "b")
+    assert kept.kept == "B" and kept.changed == ["Pad muted in bar 13"] and kept.bars == turn.bars
+    assert (kept.before, kept.after) == (turn.before, turn.versions[1]["after"])  # all versions keep the same bars
     assert Project.load(song.dir).data["edits"] == kept.lines == turn.versions[1]["lines"]
-    new = sf.read(kept.after)[0][:-1000]  # its end is faded out, and it is shorter: one bar was changed
-    np.testing.assert_allclose(new, sounds[2][: len(new)], atol=1e-4)
-    with pytest.raises(chat.ProjectError, match="C is kept already"):
-        one.keep(turn.id, "B")
-    with pytest.raises(chat.ProjectError, match="no version D"):
+    whole, rate = sf.read(kept.song)
+    at = (kept.bars[0] - 1) * rate
+    np.testing.assert_allclose(sounds[2][:-1000], whole[at : at + len(sounds[2]) - 1000], atol=1e-4)
+    with pytest.raises(chat.ProjectError, match="no version D, only now, A, B"):
         one.keep(turn.id, "D")
-    assert [t["kept"] for t in one.history()] == ["C"]
+    assert [t["kept"] for t in one.history()] == ["B"]
     one.undo()
     assert (song.dir / "project.json").read_bytes() == before and one.history() == []
+
+
+def test_any_version_as_often_as_the_person_likes(ask: Ask, song: Project) -> None:
+    one, server = ask(lambda b: three(b) if "YOUR WAY" in b["messages"][-1]["content"] else lines(level("Hats", -2)))
+    file, done = song.dir / "project.json", list[str]()
+    run = one.run
+    one.run = lambda argv, hears: done.append(argv[0]) or run(argv, hears)  # type: ignore[func-returns-value]
+    turn = one.say("make it bigger")
+    seen = {"now": file.read_bytes()}
+    for name in ("A", "B"):
+        assert one.keep(turn.id, name).kept == name
+        seen[name] = file.read_bytes()
+    assert len(set(seen.values())) == 3
+    done.clear()
+    for name in ("A", "now", "B", "B", "now", "A"):
+        got = one.keep(turn.id, name)
+        assert file.read_bytes() == seen[name] and got.kept == name and Path(got.song).is_file()
+        assert got.after == next((v["after"] for v in turn.versions if v["name"] == name), "")
+    assert not done  # what was made once needs no command, so shadow mode hears of it once
+
+    clear = one.say("hats down 2 dB")
+    told = server.asked[-1]["messages"][2]["content"]
+    assert "The person took A, and it is made." in told
+    after = file.read_bytes()
+    assert clear.kept == "after" and Path(clear.song_before).is_file() and clear.song_before != clear.song
+    with pytest.raises(chat.ProjectError, match="a later message changed the song"):
+        one.keep(turn.id, "B")
+    assert one.keep(clear.id, "before").song == clear.song_before and file.read_bytes() == seen["A"]
+    assert "The person took this back" in one.question("and now?")[2][0][3][1]
+    one.keep(clear.id, "after")
+    assert file.read_bytes() == after
+    one.keep(clear.id, "before")
+    one.undo()  # the step before it: the other one is not in the song
+    assert file.read_bytes() == seen["now"]
 
 
 def test_the_next_message_knows_the_versions(ask: Ask) -> None:
     one, server = ask(lambda b: three(b) if "YOUR WAY" in b["messages"][-1]["content"] else lines(level("Kick", 1)))
     one.say("make it bigger")
-    turn = one.say("like B, but only the kick and only 1 dB")
+    turn = one.say("like A, but only the kick and only 1 dB")
     assert turn.lines == ["Kick.volume=-3dB"]
     told = server.asked[3]["messages"][2]["content"]
-    assert "None of them is made yet" in told and "Version C:" in told
+    assert "None of them is made" in told and "Version B:" in told
 
 
 def test_versions_that_all_fail_change_nothing(ask: Ask, song: Project) -> None:
@@ -505,14 +539,14 @@ def test_versions_on_the_command_line(ask: Ask, capsys: pytest.CaptureFixture[st
     talk = chat_cli.Talk(one, chat_cli.Player(False))
     talk.say("versions: hats up 1 dB in bars 13 to 16")
     out = capsys.readouterr().out
-    assert "2 versions, none of them made yet. Bars 12 to 17 of each." in out and "\nC: Pad muted in bar 13" in out
-    talk.ab("c")
-    talk.ab("d")
-    out = capsys.readouterr().out
-    assert "-C.wav" in out and "there is no d here" in out
-    assert talk.keep("b").kept == "B"
+    assert "2 versions, none of them made yet. Bars 12 to 17 of each." in out and "\nB: Pad muted in bar 13" in out
     talk.ab("b")
-    assert "-after.wav" in capsys.readouterr().out
+    talk.ab("c")
+    out = capsys.readouterr().out
+    assert "-B.wav" in out and "there is no c here" in out
+    assert talk.keep("a").kept == "A"
+    assert talk.keep("now").kept == "now"
+    assert "the song is as it was before that message" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
