@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import stat
 from collections.abc import Callable, Iterator
 from dataclasses import asdict
@@ -58,13 +59,16 @@ def song(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
 @pytest.fixture
 def ask(song: Project, tmp_path: Path) -> Iterator[Callable[[Says], tuple[chat.Chat, OpenRouter]]]:
     """A conversation whose model answers with what this says."""
-    made = list[OpenRouter]()
+    made, talks = list[OpenRouter](), list[chat.Chat]()
 
     def one(says: Says) -> tuple[chat.Chat, OpenRouter]:
         made.append(OpenRouter(says))
-        return chat.Chat(lambda: Project.load(song.dir), door=made[-1].door(tmp_path / "key.txt")), made[-1]
+        talks.append(chat.Chat(lambda: Project.load(song.dir), door=made[-1].door(tmp_path / "key.txt")))
+        return talks[-1], made[-1]
 
     yield one
+    for talk in talks:
+        talk._get_old()  # else its render speaks in the next test
     for server in made:
         server.close()
 
@@ -397,6 +401,7 @@ def test_the_command_line(
     code, out = run()
     assert not code and "is taken back" in out and not Project.load(song.dir).data.get("edits")
     assert stat.S_IMODE(one.book.file.stat().st_mode) == 0o600 and stat.S_IMODE(one.book.home.stat().st_mode) == 0o700
+    assert chat.SESSION not in os.environ  # else the next command here would take its edit for one of the chat's
 
 
 def test_another_program_makes_the_edits(ask: Ask, song: Project, tmp_path: Path) -> None:

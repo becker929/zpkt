@@ -195,8 +195,18 @@ def show(one: chat.Chat, message: str) -> None:
 
 
 def run(args: argparse.Namespace, load: Callable[[], Project]) -> int:
-    one, words = chat.Chat(load), " ".join(args.words)
+    one, was = chat.Chat(load), os.environ.get(chat.SESSION)
     os.environ[chat.SESSION] = one.book.id  # so that shadow mode finds the message behind an edit
+    try:
+        return _run(args, one)
+    finally:
+        os.environ.pop(chat.SESSION)
+        if was is not None:
+            os.environ[chat.SESSION] = was
+
+
+def _run(args: argparse.Namespace, one: chat.Chat) -> int:
+    words = " ".join(args.words)
     talk = Talk(one, Player(not args.quiet and not args.as_json))
     if args.show:
         show(one, words or "hats down 2 dB")
