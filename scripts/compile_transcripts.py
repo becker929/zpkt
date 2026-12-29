@@ -12,7 +12,9 @@ A row of the file is one thing a person typed:
 
     asked       their words; keys, tokens and addresses are taken out
     sound       true: the words ask for a change of the sound. false: they do not, but edits of a song followed
-    song        the project or set that the agent worked on, when a command names it
+    song        the project or set that the agent worked on: named by a command of this session, or the only one that the
+                files of this machine show around that time (zpkt.daw.songs_at). null: nobody knows
+    song_from   which of these it was
     edits       what the agent then did, up to the person's next words: {"way", "did", "failed"}. `way` is "zpkt daw"
                 (its edit lines) or "live" (the call or the Python that changed Live). `tried` instead of `did`: rendered, not kept
     kept        "kept", "tried" or null (no edit); "taken back" when the next words, or `--clear`, say so
@@ -32,7 +34,7 @@ import re
 import shlex
 import time
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -41,7 +43,8 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw.asked import MOST, clean, of_app, of_claude, of_gemini, typed, when
+from zpkt.daw import locked, songs_at
+from zpkt.daw.asked import MOST, asks_for_sound, clean, of_app, of_claude, of_gemini, typed, when
 
 Record = dict[str, Any]
 
@@ -56,6 +59,7 @@ class Ask:
     text: str
     ident: str = ""
     song: str | None = None
+    song_from: str = ""
     edits: list[Record] = field(default_factory=list)
     cleared: bool = False
     then: str = ""
@@ -152,6 +156,22 @@ def of_shell(text: str) -> tuple[list[Record], str | None, bool]:
     return edits, song, cleared
 
 
+SET = re.compile(r"([^/\"'\n=:]+)\.als\b")
+
+
+def names_a_song(args: Any) -> str | None:
+    """The one song that a call is about, by the set or the project that it names. None: it names none, or several."""
+    if not isinstance(args, dict):
+        return None
+    said = " ".join(str(v) for v in args.values() if isinstance(v, str))
+    sets = [
+        name.strip().rsplit(" ", 1)[-1] if name.strip().startswith("-") else name.strip() for name in SET.findall(said)
+    ]
+    named = [*sets, *(str(args[k]) for k in ("project", "set", "set_name", "song") if isinstance(args.get(k), str))]
+    songs = {locked.key(name): name for name in named if locked.key(name)}
+    return next(iter(songs.values())) if len(songs) == 1 else None
+
+
 def of_call(name: str, args: Any) -> tuple[list[Record], str | None, bool]:
     """The same of any tool's call: a shell, or one of the app's own tools."""
     args = args if isinstance(args, dict) else {}
@@ -189,36 +209,10 @@ LOOKS = {"cd", "ls", "cat", "echo", "head", "tail", "grep", "rg", "sed", "wc", "
          "for", "do", "if", "then", "fi", "true", "jq", "sort", "mkdir", "pwd", "which", "test"}  # fmt: skip
 
 
-# ---- a person's words ------------------------------------------------------------------------------------------------
-
-THING = re.compile(
-    r"\b(?:kicks?|(?:hi-?)?hats?|claps?|snares?|rides?|crash(?:es)?|cymbals?|perc\w*|toms?|rumble|bass(?:line)?|sub|leads?"
-    r"|pads?|synths?|arps?|acid|vocals?|vox|voice|chops?|risers?|stabs?|drums?|melody|chords?|mix|master|reverb|delay"
-    r"|echo|eq|compress\w*|saturat\w*|distort\w*|sidechain\w*|volume|faders?|db|hz|khz|groove|swing|filter|cutoff"
-    r"|transients?|low end|high end|highs|mids|lows|breakdown|intro|outro|stereo|bars?|drop)\b", re.I,
-)  # fmt: skip
-CHANGE = re.compile(
-    r"\b(?:lower|raise|drop|cut|boost|loud(?:er)?|quiet(?:er)?|soft(?:er)?|mute|unmute|solo|add|remove|take|bring|push"
-    r"|pull|pan|send|high-?pass|low-?pass|fade|automate|copy|move|repeat|duplicate|shorten|tighten|warmer|bright(?:er)?"
-    r"|dark(?:er)?|punch(?:y|ier)|clean(?:er)?|wet(?:ter)?|dr(?:y|ier)|harsh|muddy|thin|more|less|too|turn|swap|replace"
-    r"|change|make|give|put|start|stop|extend|widen|wider|narrow(?:er)?|louder|heavier|tame|duck)\b", re.I,
-)  # fmt: skip
-CODE = re.compile(
-    r"\b(?:prs?|pull requests?|commits?|branch(?:es)?|merge\w*|refactor\w*|tests?|ci|lint\w*|repo\w*|functions?|modules?"
-    r"|readme|docs?|apis?|bugs?|endpoints?|css|html|buttons?|pages?|servers?|scripts?|install\w*|codebase|deploy\w*"
-    r"|python|json|ui|ux|screens?|agents?|claude|gemini|sessions?|plugins? host\w*|training|datasets?|models?)\b"
-    r"|\.(?:py|js|ts|md|toml|json)\b|```", re.I,
-)  # fmt: skip
-
-
-def asks_for_sound(text: str) -> bool:
-    """A rule of thumb: a part of a song and a change are named, and nothing of the work on code is."""
-    if not (THING.search(text) and CHANGE.search(text)) or len(text) > 1200:
-        return False
-    return not CODE.search(text) or bool(re.search(r"\d\s*(?:db|hz|khz|bpm)\b", text, re.I) and len(text) < 300)
-
-
 # ---- the places ------------------------------------------------------------------------------------------------------
+
+
+OWN, EARLIER, SESSION = "a command after it", "an earlier command", "the only song of its session"
 
 
 class Reader:
@@ -235,11 +229,14 @@ class Reader:
     def ask(self, text: str, t: float, ident: str = "") -> None:
         if text:
             self.counts["typed"] += 1
-            self.asks.append(Ask(self.source, self.session, t, text, ident, self.song))
+            self.asks.append(Ask(self.source, self.session, t, text, ident, self.song, EARLIER if self.song else ""))
 
     def call(self, name: str, args: Any, ident: str, t: float, failed: bool = False) -> None:
         edits, song, cleared = of_call(name, args)
-        self.song = song or self.song
+        named = song or names_a_song(args)
+        self.song = named or self.song
+        if named and self.asks and self.asks[-1].song_from != OWN:
+            self.asks[-1].song, self.asks[-1].song_from = named, OWN
         if self.asks:
             self.asks[-1].ran.update(used(name, args))
         if not edits and not cleared:
@@ -250,7 +247,7 @@ class Reader:
         if not last.text:
             last = Ask(self.source, self.session, t, "")
             self.asks.append(last)
-        last.song, last.cleared = self.song or last.song, last.cleared or cleared
+        last.song, last.cleared = last.song or self.song, last.cleared or cleared
         for edit in edits:
             edit |= {"failed": True} if failed else {}
         last.edits += edits
@@ -267,7 +264,9 @@ def claude_code(r: Reader, lines: Iterable[bytes]) -> None:
         user = b'"type":"user"' in line or b"queued_command" in line
         if user and b'"tool_result"' in line and b'"is_error":true' not in line:
             continue
-        if not user and not (b'"tool_use"' in line and (b"zpkt" in line or b"_live" in line or b"daw_" in line)):
+        if not user and not (
+            b'"tool_use"' in line and any(word in line for word in (b"zpkt", b"_live", b"daw_", b".als"))
+        ):
             continue  # most of a transcript is what tools answered: not worth reading as JSON
         try:
             row = json.loads(line)
@@ -390,7 +389,8 @@ def joined(asks: Iterable[Ask]) -> list[Ask]:
             before = [a for a in sessions.get(f"{ask.source}/{ask.session}", []) if a.t <= ask.t]
             if before:
                 before[-1].edits += ask.edits
-                before[-1].song = before[-1].song or ask.song
+                if ask.song and before[-1].song_from != OWN:
+                    before[-1].song, before[-1].song_from = ask.song, OWN
                 before[-1].cleared |= ask.cleared
     # A session that was taken up again is written once more, and an app's chat is in Claude Code's too: one is enough,
     # the one that has the edits.
@@ -407,6 +407,29 @@ def joined(asks: Iterable[Ask]) -> list[Ask]:
     return [ask for alike in by_words.values() for ask in alike]
 
 
+def find_songs(asks: Iterable[Ask], known: Sequence[songs_at.At]) -> None:
+    """The song of each ask, where it can be known. A command after it says it for certain. A command before it may be
+    about the song before: where the machine's files show another one at that time, nobody knows."""
+    asks = list(asks)
+    of: dict[str, dict[str, str]] = {}
+    for ask in asks:
+        if ask.song:
+            of.setdefault(f"{ask.source}/{ask.session}", {}).setdefault(locked.key(ask.song), ask.song)
+    for ask in asks:
+        if ask.song_from == OWN:
+            continue
+        there, how = songs_at.near(known, ask.t)
+        if ask.song and there and there != locked.key(ask.song):
+            ask.song, ask.song_from = None, ""
+        elif not ask.song:
+            own = of.get(f"{ask.source}/{ask.session}", {})
+            only = next(iter(own.items())) if len(own) == 1 else ("", "")
+            if only[0] and there in ("", only[0]):
+                ask.song, ask.song_from = only[1], SESSION
+            elif there and not own.keys() - {there}:
+                ask.song, ask.song_from = there, how
+
+
 def row_of(ask: Ask, sound: bool) -> Record:
     good = [e for e in ask.edits if not e.get("failed")]
     kept = "kept" if any("did" in e for e in good) else "tried" if good else None
@@ -416,7 +439,7 @@ def row_of(ask: Ask, sound: bool) -> Record:
     day = datetime.fromtimestamp(ask.t).astimezone().isoformat(timespec="seconds") if ask.t else None
     return {
         "t": day, "from": ask.source, "session": ask.session, "asked": clean(ask.text[: 2 * MOST])[:MOST], "sound": sound,
-        "song": ask.song, "edits": edits, "kept": kept, "then": clean(ask.then[:600])[:300],
+        "song": ask.song, "song_from": ask.song_from or None, "edits": edits, "kept": kept, "then": clean(ask.then[:600])[:300],
     }  # fmt: skip
 
 
@@ -455,7 +478,10 @@ def main() -> None:
             asks += some
             counts.setdefault(source, Counter()).update(n)
     rows, missed = list[Record](), Counter[str]()
-    for ask in joined(asks):
+    asks = joined(asks)
+    known = songs_at.all_of_them()
+    find_songs(asks, known)
+    for ask in asks:
         sound = asks_for_sound(ask.text)
         if sound and not ask.edits:
             missed.update(set(ask.ran) or {"nothing"})
@@ -476,14 +502,23 @@ def main() -> None:
         print(f"  {len(those):5}  {what}   ({', '.join(f'{k} {v}' for k, v in by.most_common())})")
     print(f"  {sum('zpkt daw' in w for w in ways):5}  with edits by zpkt daw")
     print(f"  {sum('live' in w for w in ways):5}  with edits in Live")
-    print(f"  {len({r['song'] for r in rows if r['song']}):5}  songs are named")
+    own = [r for r in rows if r["sound"]]
+    print(
+        f"  {len({locked.key(r['song']) for r in own if r['song']}):5}  songs, for {sum(bool(r['song']) for r in own)} of the {len(own)} asks for a sound. By:"
+    )
+    print("\n".join(f"  {v:8}  {k or 'nobody knows'}" for k, v in Counter(r["song_from"] for r in own).most_common()))
+    print(
+        f"         ({len(known)} times in the machine's files say which song it was: "
+        + ", ".join(f"{k} {v}" for k, v in Counter(how for _t, _song, how in known).most_common())
+        + ")"
+    )
     print("  " + ", ".join(f"{v} {k or 'no edit'}" for k, v in Counter(r["kept"] for r in rows).most_common()))
     print("  " + ", ".join(f"{k}: {v}" for k, v in sorted(Counter((r["t"] or "?")[:7] for r in rows).items())))
     if args.missed:
         print("asks with no edit found, by what ran after them:")
         print("\n".join(f"  {v:4}  {k}" for k, v in missed.most_common(40)))
-    own = ", ".join(f"{v} {k}" for k, v in renders().items())
-    print(f"renders with edits that zpkt daw wrote down: {own or 0}")
+    ours = ", ".join(f"{v} {k}" for k, v in renders().items())
+    print(f"renders with edits that zpkt daw wrote down: {ours or 0}")
     if not args.dry_run:
         out = args.out or config.rig().data_dir / "daw/transcripts.jsonl"
         out.parent.mkdir(parents=True, exist_ok=True)

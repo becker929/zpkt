@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import from_live, locked, orders, runs, say, words
+from zpkt.daw import by_agent, from_live, locked, orders, runs, say, words
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.orders import Edit, Row, plain, same, song_of, stand_in
 from zpkt.daw.say import CannotYet, Unclear
@@ -216,7 +216,7 @@ def items() -> list[Row]:
                     item["pieces"] = _pieces(item["mix"], item["words"])
                     item["reads"] = any(row["edits"] for row in item["pieces"])
                     asks = {orders.wants(row) for row in item["pieces"]}
-                    item["aside"] = asks <= orders.NOT_FOR_ZPKT and not item["agent"] and not item.get("did")
+                    item["aside"] = asks <= orders.FOR_AN_AGENT and not item["agent"] and not item.get("did")
                     if any(row["said"] is None or row["said"].tracks or row["edits"] for row in item["pieces"]):
                         found[item["id"]] = item
                     else:
@@ -228,12 +228,11 @@ def items() -> list[Row]:
 
 
 def _lock(found: Iterable[Row]) -> None:
-    """What was asked about a locked song is held out, whatever session it is from (zpkt.daw.locked)."""
-    kept, found, songs = locked._list(), list(found), dict[str, set[str]]()
+    """What was asked about a locked song is held out, whatever session it is from (zpkt.daw.locked). So is what was asked
+    about nobody knows which."""
+    kept = locked._list()
     for item in found:
-        songs.setdefault(item["session"], set()).add(item["song"])
-    for item in found:
-        if locked.side(item["song"], songs[item["session"]], kept) != "learn":
+        if locked.side(item["song"], kept) != "learn":
             item["held_out"] = True
 
 
@@ -337,10 +336,10 @@ def _worth(item: Row) -> tuple[int, bool]:
             tier = 3 if right else 0
         elif "an edit" in asks:
             tier = 1
-        elif edits:
+        elif any(by_agent.who(edit) == "model" for edit in edits):
             tier = 2
         else:
-            tier = 5 if {*asks} <= {"how it sounds", "something else", *orders.NOT_FOR_ZPKT} else 4
+            tier = 5 if {*asks} <= {"how it sounds", "something else", *orders.FOR_AN_AGENT} else 4
         _WORTH[key] = tier, right
     return _WORTH[key]
 
@@ -351,7 +350,7 @@ _WORTH: dict[tuple[Any, ...], tuple[int, bool]] = {}
 def queue(aside: bool = False) -> list[Row]:
     """The orders that wait for an answer, the one that teaches the most first. Of the sessions that are held out for the
     test none is picked for what it teaches, because that would make an unfair test: they come up at random instead.
-    `aside`: those that ask for nothing zpkt daw has an edit for, such as a new part. They wait on their own."""
+    `aside`: those that ask only for what an agent can make, such as a new part. They wait on their own."""
     decided = _standing(_lines(home() / "decisions.jsonl"))
     asked_now = _answers()
     known = [wording(d["words"], d.get("names") or []) for d in decided.values()]
@@ -387,7 +386,7 @@ def queue(aside: bool = False) -> list[Row]:
 
 
 def _rows(edits: Iterable[Edit]) -> list[Row]:
-    return [{"edit": edit, "plain": plain(edit)} for edit in edits]
+    return [{"edit": edit, "plain": plain(edit), "who": by_agent.who(edit)} for edit in edits]
 
 
 def shown(item: Row, answer: Row | None = None) -> Row:
@@ -475,6 +474,10 @@ def _offer(
             return agent, "agent", missing if item.get("left") else []
     if missing and not edits and model and not item["model"].get("said"):
         return model, "model", []
+    for row in list(missing):  # "add a riser" is a right step, though the small model cannot take it
+        if step := orders.for_an_agent(row):
+            edits.append(step)
+            missing.remove(row)
     if len(pieces) == 1 and not edits and pieces[0]["why"] == orders.HOW_MUCH:
         return [orders.ASK_AMOUNT], "words", []  # "make the hats quieter": the model is right to ask
     return edits, by, missing
@@ -500,7 +503,7 @@ def written(ident: str, text: str) -> list[Row]:
     about = [name for row in item["pieces"] for name in orders.names_of(row["said"])]
     out = list[Edit]()
     for row in orders.taken(project, text, list(dict.fromkeys(about)), all_of_it=True):
-        out += row["edits"] or [{"do": "other", "text": row["was"]}]
+        out += row["edits"] or [orders.for_an_agent(row) or {"do": "other", "text": row["was"]}]
     return _rows(out or [{"do": "other", "text": text}])
 
 
@@ -550,7 +553,7 @@ def decide(ident: str, answer: str, edits: list[Edit] | None = None, text: str =
             about = [name for piece in item["pieces"] for name in orders.names_of(piece["said"])]
             if text:
                 pairs += [{**pair, "whose": "yours"} for pair in orders.examples_of(project, text, edits, about)]
-            unread = any(edit["do"] == "other" for edit in edits)  # nobody can say what the model should have done
+            unread = any(by_agent.who(edit) != "model" for edit in edits)  # not all of it was the model's to do
             row |= {
                 "edits": edits, "lines": made, "pairs": pairs,
                 "model_right": bool(made and same(project, model, made)) if model and not unread else None,
@@ -628,7 +631,7 @@ def shape() -> dict[str, dict[str, int]]:
     """Counts about the waiting messages, to see from afar how good the page's offers are. It names kinds, and words of a
     list that stands here in the code. Nothing that anybody wrote is in it."""
     out = {name: Counter[str]() for name in (
-        "messages", "one edit", "more edits", "not in full: what is missing", "words of what is missing",
+        "messages", "one edit", "more edits", "in full: who can make it", "not in full: what is missing", "words of what is missing",
         "messages set aside", "what agents did in Live", "messages left out: their words",
     )}  # fmt: skip
     for item in queue():
@@ -636,6 +639,9 @@ def shape() -> dict[str, dict[str, int]]:
         many = "more edits" if max(len(item["pieces"]), len(got["edits"])) > 1 else "one edit"
         full = bool(got["edits"]) and not got["missing"]
         out[many]["in full" if full else "in part" if got["edits"] else "nothing"] += 1
+        if full:
+            able = {row["who"] for row in got["edits"]}
+            out["in full: who can make it"][" and ".join(sorted(able))] += 1
         out["messages"][f"why: {item['why']}"] += 1
         out["messages"][f"offered from: {got['from']}"] += bool(got["edits"])
         out["messages"]["the agent's edits are there"] += bool(got["agent"])
@@ -651,7 +657,9 @@ def shape() -> dict[str, dict[str, int]]:
             did, left = item["did"], item["left"]
             out["what agents did in Live"]["messages"] += 1
             out["what agents did in Live"][f"read {'in part' if left else 'in full'}" if did else "nothing read"] += 1
-            out["what agents did in Live"].update({edit["do"] for edit in did} | {f"left: {name}" for name in left})
+            out["what agents did in Live"].update(
+                {f"{by_agent.who(e)}: {e['do']}" for e in did} | {f"left: {name}" for name in left}
+            )
     for text in _HELD["passed"]:
         out["messages left out: their words"].update(orders.known_words(text))
     return {name: dict(counts.most_common(40)) for name, counts in out.items()}

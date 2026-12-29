@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Is this the right plan?</title>
+<link rel="stylesheet" href="/daw/plans/judge.css">
+<style>
+  .step { background:var(--card); border:1px solid var(--line); border-radius:14px; } .step.off .text { text-decoration:line-through; color:var(--dim); }
+  .face { display:grid; grid-template-columns:22px 1fr 24px; gap:8px; width:100%; text-align:left; border:0; background:none; padding:12px 12px 8px; min-height:52px; }
+  .n { color:var(--dim); font-weight:700; } .text { font-weight:600; overflow-wrap:anywhere; } .who { display:block; font-size:14px; margin-top:2px; color:var(--warn); } .who.agent { color:var(--live); } .pen { color:var(--dim); text-align:right; }
+  .tap { display:grid; grid-template-columns:48px 1fr 48px; align-items:center; text-align:center; gap:6px; padding:0 12px 10px; } .tap button { background:var(--raised); padding:0; font-size:22px; } .tap b { font-size:17px; } .guess { margin:0 12px 10px; width:calc(100% - 24px); background:var(--raised); }
+  .step.on { border-color:var(--live); padding:10px 0; } .step.on label { color:var(--dim); font-size:14px; padding:0 12px; } .step.on textarea { width:calc(100% - 24px); margin:6px 12px 10px; }
+  .tools { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; padding:0 12px; } .tools button { background:var(--raised); padding:8px 4px; font-size:14px; } .tools .go { grid-column:1 / -1; color:#08130d; background:var(--live); border-color:var(--live); font-weight:600; font-size:16px; }
+  .empty { color:var(--dim); padding:14px; border:1px dashed var(--line); border-radius:14px; } #add { width:100%; margin-top:8px; border-style:dashed; background:none; }
+  #agent li { padding:2px 0; font-size:15px; } #agent ol { gap:0; } #use { width:100%; margin-top:10px; background:var(--raised); }
+  #versions { display:flex; gap:6px; } #versions button { flex:1; padding:8px 4px; } #versions button[aria-pressed=true] { border-color:var(--ok); color:var(--ok); font-weight:700; } #play { flex:0 0 56px !important; font-size:18px; } #where { color:var(--dim); font-size:13px; margin:6px 2px 0; }
+</style>
+<main>
+  <nav><a href="/daw/plans" aria-current="page">Fix a plan</a><a href="/daw/sheet">Pick a plan</a></nav>
+  <header><span id="left" aria-live="polite"></span><button type="button" id="undo">Undo</button><button type="button" id="later">Later</button></header>
+  <p id="note">These messages are invented, to try the page. Nothing learns from your answers.</p>
+  <section id="none" hidden></section>
+  <section id="one" hidden>
+    <h2>Someone asked</h2>
+    <p id="message"></p>
+    <div id="hear"><h2>Listen: each one is equally loud</h2><div id="versions"><button type="button" id="play" aria-label="Play">▶</button><button type="button" data-v="before">Before</button><button type="button" data-v="plan">With plan</button><button type="button" data-v="agent">Agent's</button></div><p id="where"></p></div>
+    <h2 id="lead"></h2>
+    <ol id="steps"></ol>
+    <button type="button" id="add">+ Add a step</button>
+    <div id="did"><h2>What the agent really did then</h2><div id="agent" class="card"><ol></ol><button type="button" id="use">Use these steps instead</button></div></div>
+    <h2><label for="words" id="ask">Anything else, in your own words?</label></h2>
+    <textarea id="words" rows="2" maxlength="2000" placeholder="It should happen earlier, and be more subtle"></textarea>
+  </section>
+  <div id="said" role="status"></div>
+</main>
+<div id="do" hidden><div id="tap">
+  <button type="button" id="keep" class="main"></button><button type="button" id="neither">Wrong idea</button><button type="button" id="nothing">Nothing to do</button>
+</div><div id="meant" hidden>
+  <button type="button" id="back">Back</button><button type="button" id="save">Save: wrong idea</button>
+</div></div>
+<script src="/daw/plans/hear.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const S = { plan: null, steps: [], open: null, fresh: false, skip: [], busy: false, any: false, wrong: false, heard: new Set(), gains: {}, sounds: 0, turn: 0 };
+const make = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const button = (text, onclick, more = {}) => make("button", { type: "button", textContent: text, onclick, ...more });
+
+async function ask(path, body) {
+  const r = await fetch("/daw/plans" + path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const b = await r.json().catch(() => ({}));
+  if (!r.ok || b.error) throw new Error(b.error || "The app gave no answer. Try again.");
+  return b;
+}
+function failed(e) { $("said").textContent = e.message === "Failed to fetch" || e.message === "Load failed" ? "The app can't be reached." : e.message; $("said").scrollIntoView({ block: "center" }); }
+async function run(work) {
+  if (S.busy) return;
+  S.busy = true; $("said").textContent = "";
+  document.querySelectorAll("button").forEach(b => { b.disabled = true; });
+  try { await work(); } catch (e) { failed(e); }
+  S.busy = false; draw();
+}
+
+// ---- the numbers of an edit, and what a tap adds to each
+function numbers(e) {
+  const out = [], put = (field, value, by, unit, low, high) => out.push({ field, value, by, unit, low, high });
+  if (["level", "send"].includes(e.do)) e.by !== undefined ? put("by", e.by, 0.5, "dB", -24, 24) : put("to", e.to, 0.5, "dB", -60, 6);
+  if (e.do === "eq") { if (e.db !== undefined) put("db", e.db, 0.5, "dB", -15, 15); put("hz", e.hz, e.hz >= 1000 ? 500 : e.hz >= 200 ? 50 : 10, "Hz", 20, 18000); }
+  if (e.do === "pan" && e.far !== undefined) e.unit === "%" ? put("far", e.far, 5, "%", 5, 100) : put("far", e.far, 0.05, "", 0.05, 1);
+  if (e.do === "fade") put("to", e.to, 1, "dB", -60, 6);
+  return out;
+}
+const WAY = { level: ["quieter", "louder"], send: ["less", "more"], eq: ["cut", "boost"] };
+const say = (e, n) => ["by", "db"].includes(n.field) && WAY[e.do] ? `${+Math.abs(n.value).toFixed(2)} dB ${WAY[e.do][+(n.value > 0)]}` : `${+n.value.toFixed(2)} ${n.unit}`.trim().replace(" %", "%");
+function tapped(k, i, field, to) {  // the number changes at once, and the app says the step's words anew
+  const s = S.steps[k], edits = s.edits.map((e, n) => n === i ? { ...e, [field]: to } : e), turn = ++S.turn;
+  S.steps[k] = { ...s, edits }; draw(); sound();
+  clearTimeout(s.wait);
+  S.steps[k].wait = setTimeout(async () => {
+    try { const got = (await ask("/step", { text: s.text, edits })).step; const now = S.steps.findIndex(x => x.id === s.id && x.edits === edits); if (now >= 0) { S.steps[now] = { ...S.steps[now], text: got.text }; if (turn === S.turn) draw(); } } catch (e) { failed(e); }
+  }, 200);
+}
+function stepper(label, value, less, more) {
+  return make("div", { className: "tap" }, button("−", less, { ariaLabel: `Less: ${label}`, disabled: !less }), make("b", { textContent: value }), button("+", more, { ariaLabel: `More: ${label}`, disabled: !more }));
+}
+function steppers(s, k, all) {
+  const out = [];
+  s.edits.forEach((e, i) => {
+    numbers(e).slice(0, all ? 9 : 1).forEach(n => {
+      const move = way => { let v = +(n.value + way * n.by).toFixed(2); if (n.field === "by" && v === 0) v = way * n.by; return Math.max(n.low, Math.min(n.high, v)); };
+      out.push(stepper(`${n.field}, step ${k + 1}`, say(e, n), n.value > n.low && (() => tapped(k, i, n.field, move(-1))), n.value < n.high && (() => tapped(k, i, n.field, move(1)))));
+    });
+    if (!all || !e.bars) return;
+    const [a, b] = e.bars, to = (x, y) => () => tapped(k, i, "bars", [x, y]);
+    out.push(stepper(`first bar, step ${k + 1}`, `from bar ${a}`, a > 1 && to(a - 1, b), a < b && to(a + 1, b)), stepper(`last bar, step ${k + 1}`, `to bar ${b}`, b > a && to(a, b - 1), b < S.plan.song.bars && to(a, b + 1)));
+  });
+  return out;
+}
+
+// ---- the plan
+const live = () => S.steps.filter(s => !s.off);
+function changed() {
+  const first = S.plan.first, plain = s => JSON.stringify([s.id, s.edits, s.edits.length ? "" : s.text, !!s.off]);
+  return S.steps.length !== first.length || S.steps.some((s, n) => plain(s) !== plain(first[n]));
+}
+function draw() {
+  document.querySelectorAll("button").forEach(b => { b.disabled = false; });
+  $("undo").disabled = !S.any;
+  if (!S.plan) return;
+  const n = S.steps.length;
+  $("lead").textContent = n ? "So the plan is this. Tap a step to change it" : "So the plan is to change nothing";
+  $("steps").replaceChildren(...S.steps.map((s, k) => k === S.open ? editor(s, k) : face(s, k)),
+    ...(n ? [] : [make("li", { className: "empty", textContent: "No steps: this doesn't ask for a change of the sound." })]));
+  $("add").hidden = S.open !== null;
+  $("keep").textContent = !live().length ? "Right: nothing to do" : changed() ? "Keep, with my changes" : "Keep this plan";
+  $("nothing").hidden = !n; $("neither").style.gridColumn = n ? "" : "1 / -1";
+  $("do").hidden = S.open !== null;  // Done is the only button then
+  $("tap").hidden = S.wrong; $("meant").hidden = !S.wrong;
+  $("ask").textContent = S.wrong ? "What did they mean? You can leave this empty" : "Anything else, in your own words?";
+  listening();
+}
+const WHO = { agent: s => `Only the agent can do this: ${s.open}`, nobody: () => "zpkt can't do this yet", open: s => s.open === "by how much?" ? "By how much?" : `Not clear yet: ${s.open}` };
+function face(s, k) {
+  const b = button("", () => { S.open = k; S.fresh = false; draw(); }, { className: "face" });
+  b.append(make("span", { className: "n", textContent: k + 1 }), make("span", {}, make("span", { className: "text", textContent: s.text }), ...(WHO[s.who] ? [make("span", { className: "who " + s.who, textContent: WHO[s.who](s) })] : [])), make("span", { className: "pen", textContent: "✎", ariaHidden: "true" }));
+  const guess = s.guess && button(`${say(s.guess, numbers(s.guess)[0])}?`, () => run(async () => { S.steps[k] = { ...(await ask("/step", { edits: [s.guess] })).step, id: s.id }; sound(); }), { className: "guess" });
+  return make("li", { className: "step" + (s.off ? " off" : "") }, b, ...(guess ? [guess] : []), ...(s.off ? [] : steppers(s, k, false)));
+}
+function editor(s, k) {
+  const box = make("textarea", { id: "step", rows: 2, maxLength: 300, value: s.text, placeholder: "Mute the Clap in bars 9 to 16" });
+  const move = way => { [S.steps[k], S.steps[k + way]] = [S.steps[k + way], S.steps[k]]; S.open = k + way; draw(); };
+  const done = () => run(async () => {
+    const text = box.value.trim();
+    if (!text) S.steps.splice(k, 1);
+    else if (text !== s.text) S.steps[k] = { ...(await ask("/step", { text })).step, id: s.id, ...(s.off ? { off: true } : {}) };
+    S.open = null; sound();
+  });
+  const li = make("li", { className: "step on" }, make("label", { htmlFor: "step", textContent: `Step ${k + 1}, in your own words` }), box, ...steppers(s, k, true),
+    make("div", { className: "tools" }, button("Move up", () => move(-1), { disabled: k === 0 }), button("Move down", () => move(1), { disabled: k === S.steps.length - 1 }), button("Remove", () => { S.steps.splice(k, 1); S.open = null; draw(); sound(); }), button("Done", done, { className: "go" })));
+  if (S.fresh) setTimeout(() => box.focus());
+  return li;
+}
+
+// ---- the sound
+const editsOf = steps => steps.filter(s => !s.off).flatMap(s => s.edits);
+function sound() {  // made again a moment after the last tap
+  clearTimeout(S.waits); S.waits = setTimeout(async () => {
+    const plan = S.plan, song = plan.song, lists = { before: [], plan: editsOf(S.steps), ...(plan.agent.length ? { agent: editsOf(plan.agent) } : {}) };
+    const bars = Hear.place(song, [lists.plan, lists.agent || []]), mine = ++S.sounds;
+    const lacks = S.steps.map((s, k) => !s.off && (!s.edits.length || !s.edits.every(Hear.shows)) ? k + 1 : 0).filter(Boolean);
+    try {
+      const gains = await Hear.make(plan.sound ? Object.fromEntries(Object.entries(plan.sound).map(([n, url]) => [n, { url }])) : Object.fromEntries(Object.entries(lists).map(([n, edits]) => [n, { song, edits, bars }])));
+      if (mine !== S.sounds) return;
+      S.gains = gains;
+      $("where").textContent = (plan.sound ? "" : `A simple stand-in sound, bars ${bars[0]} to ${bars[1]}.`) + (lacks.length ? ` Step ${lacks.join(" and ")} can't be heard in it.` : "");
+      $("hear").dataset.ready = mine;
+    } catch (e) { $("where").textContent = "The sound could not be made in this browser."; }
+    listening();
+  }, 250);
+}
+function listening() {
+  if (!S.plan) return;
+  document.querySelectorAll("[data-v]").forEach(b => { b.setAttribute("aria-pressed", Hear.playing === b.dataset.v); b.hidden = b.dataset.v === "agent" && !S.plan.agent.length; });
+  $("play").textContent = Hear.playing ? "■" : "▶"; $("play").ariaLabel = Hear.playing ? "Stop" : "Play";
+}
+Hear.changed = listening;
+const hear = v => { S.heard.add(v); Hear.play(v); };
+document.querySelectorAll("[data-v]").forEach(b => { b.onclick = () => hear(b.dataset.v); });
+$("play").onclick = () => Hear.playing ? Hear.stop() : hear("plan");
+
+// ---- the answers
+function show(got) {
+  const plan = got.plan;
+  Hear.stop();
+  clearTimeout(S.waits); S.sounds++; delete $("hear").dataset.ready;  // no sound of the last one comes up now
+  Object.assign(S, { plan, open: null, wrong: false, any: got.done > 0, steps: plan ? plan.steps : [], heard: new Set() });
+  $("left").textContent = plan ? `${got.done + 1} of ${got.of}` : "";
+  $("one").hidden = $("do").hidden = $("later").hidden = !plan; $("none").hidden = !!plan;
+  if (!plan) {
+    const t = got.taught;
+    $("none").replaceChildren(make("h1", { textContent: "That's all of them" }),
+      make("p", { textContent: `Had they been real, your answers would teach ${t.plans} plans and ${t.steps} single steps. ${t.not_these} show what not to do.` }),
+      button("Start over", () => run(async () => { S.skip = []; show(await ask("/again", {})); })));
+    return;
+  }
+  $("message").textContent = "“" + plan.message + "”";
+  $("did").hidden = !plan.agent.length; $("hear").hidden = !plan.steps.length && !plan.agent.length;
+  $("agent").querySelector("ol").replaceChildren(...plan.agent.map((s, n) => make("li", { textContent: `${n + 1}. ${s.text}` })));
+  $("words").value = plan.words;
+  if (!$("hear").hidden) sound();
+  scrollTo(0, 0);
+}
+const answer = what => run(async () => show(await ask("/answer", { id: S.plan.id, answer: what, steps: S.steps.map(({ id, text, edits, off }) => ({ id, text, edits, off })), words: $("words").value.trim(), heard: Object.fromEntries([...S.heard].map(v => [v, S.gains[v] ?? 0])), skip: S.skip })));
+$("keep").onclick = () => answer(live().length ? "keep" : "no edit");
+$("nothing").onclick = () => answer("no edit");
+$("neither").onclick = () => { if ($("words").value.trim()) return answer("neither"); S.wrong = true; S.open = null; draw(); $("words").focus(); $("words").scrollIntoView({ block: "center" }); };
+$("save").onclick = () => answer("neither");
+$("back").onclick = () => { S.wrong = false; draw(); };
+$("later").onclick = () => run(async () => { S.skip.push(S.plan.id); show(await ask("/next.json?skip=" + S.skip.join(","))); });
+$("undo").onclick = () => run(async () => { S.skip = []; show(await ask("/undo", {})); });
+$("add").onclick = () => { S.steps.push({ id: "x" + ++S.turn, text: "", edits: [], who: "model" }); S.open = S.steps.length - 1; S.fresh = true; draw(); };
+$("use").onclick = () => { S.steps = S.plan.agent.map(s => ({ ...s, id: (S.plan.first.find(f => f.text === s.text) || s).id })); S.open = null; draw(); sound(); $("message").scrollIntoView(); };
+run(async () => show(await ask("/next.json")));
+</script>
+</html>

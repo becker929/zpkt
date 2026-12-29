@@ -129,6 +129,8 @@ def test_the_file_and_what_is_printed(tmp_path: Path) -> None:
     assert rows["raise the clap by 2 dB"]["edits"] == [{"way": "zpkt daw", "did": ["Clap.volume=-4dB"]}]
     assert rows["mute the ride"]["edits"][0]["failed"] and rows["mute the ride"]["kept"] is None
     assert rows["pan the bass left"]["kept"] == "tried" and rows["pan the bass left"]["song"] == "songB"
+    assert {asked: row["song_from"] for asked, row in rows.items()} == dict.fromkeys(rows, ct.OWN)
+    assert "songs, for 4 of the 4 asks" in done.stdout
     assert stat.S_IMODE(out.stat().st_mode) == 0o600
     for words in (*rows, "songA", "parser"):  # counts only
         assert words not in done.stdout
@@ -150,3 +152,33 @@ def test_what_ran_is_told_by_name_alone() -> None:
     assert set(ct.used("Bash", {"command": broken})) <= {"python3", "make", "something else"}
     assert ct.used("a tool called: my words", {}) == ["a tool"]
     assert ct.used("mcp__live__run", {"code": "x"}) == ["mcp__live__run"]
+
+
+@pytest.mark.parametrize(
+    ("args", "song"),
+    [({"command": 'open "/Users/me/Music/sets/AB003 v2.als"'}, "AB003 v2"), ({"command": "ls 'a one.als' 'b two.als'"}, None),
+     ({"command": "cp /x/AB003.als /y/AB003_copy.als"}, "AB003_copy"), ({"project": "AB003"}, "AB003"),
+     ({"command": "ls"}, None), ("x", None)],
+)  # fmt: skip
+def test_the_song_that_a_call_names(args: Any, song: str | None) -> None:
+    assert ct.names_a_song(args) == song
+
+
+def test_the_song_of_an_ask_is_found_or_nobody_knows() -> None:
+    def ask(t: float, session: str = "s", song: str | None = None, how: str = "") -> ct.Ask:
+        return ct.Ask("app", session, t, f"ask {t}", song=song, song_from=how)
+
+    day = 86400.0
+    known = [
+        (1 * day, "ab001", "a render"),
+        (2 * day, "ab002", "a save in Live"),
+        (3 * day, "ab001", "x"),
+        (3 * day, "ab002", "x"),
+    ]
+    before, own = ask(1 * day + 60, song="AB001 v2", how=ct.EARLIER), ask(5 * day, song="AB001", how=ct.OWN)
+    stale = ask(2 * day + 60, "t", song="AB001", how=ct.EARLIER)  # the files show another song by then
+    silent, alone, both = ask(5 * day + 9), ask(2 * day + 60, "u"), ask(3 * day, "v")
+    ct.find_songs([before, own, stale, silent, alone, both], known)
+    assert (before.song, before.song_from) == ("AB001 v2", ct.EARLIER) and own.song == "AB001"
+    assert stale.song is None and (silent.song, silent.song_from) == ("AB001 v2", ct.SESSION)
+    assert (alone.song, alone.song_from) == ("ab002", "a save in Live near that time") and both.song is None

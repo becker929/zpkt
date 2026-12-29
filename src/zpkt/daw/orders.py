@@ -8,8 +8,9 @@ a list of edits. An edit here says everything itself, its bars too:
     {"do": "level", "track": "Hats", "by": -3, "bars": [17, 24]}
 
 The model's own answers do not (zpkt.daw.say_daw): they leave the bars to the sentence. `explicit` turns one into the
-other, `lines` gives the edit lines of zpkt daw, and `plain` says an edit as a person would. Two kinds of edit are only
-kept, not understood: `line`, an edit line that has no plain form, and `other`, a person's words that zpkt cannot read.
+other, `lines` gives the edit lines of zpkt daw, and `plain` says an edit as a person would. Edits that only an agent can
+make, such as new notes, are there too (zpkt.daw.by_agent). Two kinds are only kept, not understood: `line`, an edit line
+that has no plain form, and `other`, a person's words that zpkt cannot read.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ import re
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-from zpkt.daw import adapters, runs, say, say_daw, words
+from zpkt.daw import adapters, by_agent, runs, say, say_daw, words
 from zpkt.daw import edits as daw_edits
 from zpkt.daw.model import MAIN_ID, Project, ProjectError
 from zpkt.daw.say import CannotYet, Step, Unclear
@@ -95,7 +96,7 @@ def stand_in(text: str, more: Iterable[str] = ()) -> Row:
 SAID = {  # words that speak for an edit, or for one kind of EQ
     "mute": r"\b(?:muted?|silen\w+|kill|off|no|without|(?<!poking )(?<!sticking )(?<!standing )(?<!stands )(?<!sticks )out|lose|rid|gone|(?:to|should|must|can) go)\b", "unmute": r"\b(?:unmute|back (?:in|on))\b",
     "cut": r"\b(?:cut|remove|take|delete)\b", "move": r"\bmove\b", "copy": r"\b(?:copy|repeat|duplicate)\b",
-    "fade": r"\b(?:fade|slowly|gradual\w*|automate|ramp|sweep|glide|from [-\d])", "fade_in": r"\bfade\b.*\bin\b",
+    "fade": r"\b(?:fade|slowly|gradual\w*|automate|ramp|sweep|glide|from [-\d])", "fade_in": r"\bfade\b.*\bin\b(?!\s+bars?\b)",
     "fade_out": r"\bfade\b.*\b(?:out|silence)\b", "send_off": r"\b(?:no|off|remove|without)\b",
     "fade_pan": r"\bpan\w*\b", "hp": r"\b(?:high-? ?pass|hpf?|below|under|roll off)\b",
     "lp": r"\b(?:low-? ?pass|lpf?|above|over)\b", "ls": r"\blow shelf\b", "hs": r"\bhigh shelf\b",
@@ -264,8 +265,8 @@ FIELDS: dict[str, tuple[set[str], set[str]]] = {  # what each edit must have, an
     "fade_in": ({"track", "bars"}, {"to"}), "fade_out": ({"track", "bars"}, set()),
     "fade_pan": ({"track", "from", "to", "bars"}, {"unit"}), "mute": ({"track"}, {"bars"}), "unmute": ({"track"}, {"bars"}),
     "cut": ({"track", "bars"}, set()), "move": ({"track", "bars", "goal"}, set()), "copy": ({"track", "bars", "goal"}, set()),
-    "tempo": (set(), {"by", "to"}), "ask": ({"for"}, set()), "cannot": (set(), set()),
-    "line": ({"line"}, set()), "other": ({"text"}, set()),
+    "tempo": (set(), {"by", "to"}), "ask": ({"for"}, {"part"}), "cannot": (set(), {"part"}),
+    "line": ({"line"}, set()), "other": ({"text"}, set()), **by_agent.FIELDS,
 }  # fmt: skip
 CHOICES = {"side": ("left", "right", "center"), "band": tuple(BANDS), "unit": ("%", "db"), "for": ("amount", "meaning")}
 
@@ -287,8 +288,9 @@ def checked(edit: Any, mix: Row) -> Edit:
             out[name] = _whole(value)
         elif name == "bars":
             first, last = value if isinstance(value, list) and len(value) == 2 else (0, 0)
-            if type(first) is not int or type(last) is not int or not 1 <= first <= last <= mix["bars"]:
-                raise ProjectError(f"the bars go from a first to a last one, up to {mix['bars']}")
+            most = 9999 if out["do"] in by_agent.FIELDS else mix["bars"]  # a new part can make a song longer
+            if type(first) is not int or type(last) is not int or not 1 <= first <= last <= most:
+                raise ProjectError(f"the bars go from a first to a last one, up to {most}")
             out[name] = [first, last]
         elif name == "goal":
             if type(value) is not int or not 1 <= value <= 9999:
@@ -314,7 +316,7 @@ def checked(edit: Any, mix: Row) -> Edit:
     if out.get("band") in ("bell", "ls", "hs") and "db" not in out:
         raise ProjectError("it still needs the dB")
     known = {t["name"]: t["kind"] for t in mix["tracks"]}
-    if "track" in out and out["track"] not in known and not mix.get("stand_in"):
+    if "track" in out and out["track"] not in known and not mix.get("stand_in") and out["do"] not in by_agent.FIELDS:
         raise ProjectError(f"this song has no track {out['track']!r}")
     if "return" in out and out["return"] not in known and not mix.get("stand_in"):
         raise ProjectError(f"this song has no return {out['return']!r}")
@@ -350,7 +352,8 @@ def key(edit: Edit) -> tuple[Any, ...]:
             return round(float(edit[name]) * (share if name != "hz" else 1.0), 6)
         return tuple(edit[name]) if isinstance(edit[name], list) else edit[name]
 
-    return tuple((name, value(name)) for name in sorted(edit) if name != "unit")
+    same_as = {"unit"} | ({"line"} if edit["do"] != "line" else set())
+    return tuple((name, value(name)) for name in sorted(edit) if name not in same_as)
 
 
 def step_of(edit: Edit) -> Step:
@@ -387,7 +390,9 @@ def lines(project: Project, edits: Sequence[Edit]) -> list[str] | None:
     out, song = list[str](), project
     try:
         for edit in edits:
-            made = [str(edit["line"])] if edit["do"] == "line" else say.lines(song, [step_of(edit)])
+            if "line" not in edit and by_agent.who(edit) != "model":
+                return None  # an agent has to work out how
+            made = [str(edit["line"])] if "line" in edit else say.lines(song, [step_of(edit)])
             if edit["do"] != "eq":  # a new EQ changes no fader, and it needs the song's folder
                 song = daw_edits.apply(song, made)  # the next one may change the same fader
             out += made
@@ -422,16 +427,18 @@ def of_line(line: str, mix: Row) -> Edit:
             return {"do": "send_off", "track": track, "return": back}
         return {"do": "send", "track": track, "return": back, "to": _whole(size), "unit": "db"} if number[2] else None
 
-    if m := re.fullmatch(r"(.+)\.(volume|pan|on|send\d+)=(.+)", line):
+    if m := re.fullmatch(r"([^/]+)\.(volume|pan|on|send\d+)=(.+)", line):
         return switched(m[1], m[2], m[3].strip()) or raw
-    if m := re.fullmatch(r"(.+)\.(volume|pan|on|send\d+)@\s*(.+)", line):
+    if m := re.fullmatch(r"([^/]+)\.(volume|pan|on|send\d+)@\s*(.+)", line):
         name, field = m[1], m[2]
         points = [(float(at), value) for at, _colon, value in (p.partition(":") for p in m[3].split())]
         if field == "on":  # a switch jumps where a fader would glide
             before = [points[0][1], *(value for _at, value in points)]
             points = [p for (at, value), old in zip(points, before, strict=False) for p in ((at, old), (at, value))]
         return (
-            _stretch(points, lambda value: switched(name, field, value), _before(name, field, mix), mix["bars"]) or raw
+            _stretch(points, lambda value: switched(name, field, value), _before(name, field, mix), mix["bars"])
+            or by_agent.of_line(line)
+            or raw
         )
     if m := re.fullmatch(r"(.+): (cut|move|copy) ([\d.]+) ([\d.]+)(?: to ([\d.]+))?", line):
         bars, goal = _bars(float(m[3]), float(m[4])), float(m[5] or 0) / BAR + 1
@@ -441,7 +448,7 @@ def of_line(line: str, mix: Row) -> Edit:
     if m and m[2] in BANDS and (m[2] in ("hp", "lp")) == (m[4] is None):
         size = {"db": _whole(float(m[4]))} if m[4] else {}
         return {"do": "eq", "track": m[1], "band": m[2], "hz": _whole(float(m[3]))} | size
-    return raw
+    return by_agent.of_line(line) or raw
 
 
 def _bars(begin: float, end: float) -> list[int] | None:
@@ -480,9 +487,10 @@ def of_lines(project: Project, made: Sequence[str], mix: Row) -> list[Edit]:
     out, song = list[Edit](), project
     for line in made:
         edit = of_line(line, mix)
-        again = lines(song, [edit])
-        if edit["do"] != "line" and not (again and same(song, again, [line])):
-            edit = {"do": "line", "line": line}
+        if "line" not in edit:
+            again = lines(song, [edit])
+            if not (again and same(song, again, [line])):
+                edit = by_agent.of_line(line) or {"do": "line", "line": line}
         out.append(edit)
         try:
             song = daw_edits.apply(song, [line])
@@ -494,6 +502,8 @@ def of_lines(project: Project, made: Sequence[str], mix: Row) -> list[Edit]:
 def plain(edit: Edit) -> str:
     """An edit as a person would say it."""
     do, first_last = edit["do"], edit.get("bars")
+    if special := by_agent.plain(edit):
+        return special
     place = ""
     if first_last:
         first, last = first_last
@@ -540,6 +550,54 @@ def plain(edit: Edit) -> str:
         return f"Move the pan of {who} from {edit['from']:g}{unit} to {edit['to']:g}{unit}{place}"
     done = {"mute": "muted", "unmute": "on again", "cut": "taken out", "move": "moved", "copy": "copied"}[do]
     return f"{who} {done}{place}" + (f" to bar {edit['goal']}" if do in ("move", "copy") else "")
+
+
+def sentence(edit: Edit) -> str:
+    """An edit as an order that the edit model can read, and that is read back as the same edit (`taken`)."""
+    do, who = edit["do"], str(edit.get("track") or "")
+    the = "the whole song" if who == "Main" else f"the {who}"
+    first, last = edit.get("bars") or (0, 0)
+    place = "" if not first else f" in bar {first}" if first == last else f" in bars {first} to {last}"
+    unit = {"%": "%", "db": " dB"}.get(edit.get("unit", ""), "")
+    if do == "level" and "by" in edit:
+        return f"{'Raise' if edit['by'] > 0 else 'Lower'} {the} by {abs(edit['by']):g} dB{place}"
+    if do == "level":
+        return f"Set {the} to {edit['to']:g} dB{place}"
+    if do == "pan" and edit["side"] == "center":
+        return f"Pan {the} to the middle{place}"
+    if do == "pan" and unit != "%" and "far" in edit:
+        return f"Pan {the} {edit['side']} to {edit['far']:g}{place}"
+    if do == "pan":
+        far = f"{edit['far']:g}%" if "far" in edit else "hard"
+        return f"Pan {the} {far} {edit['side']}{place}"
+    if do == "send" and "by" in edit:
+        return f"{abs(edit['by']):g} dB {'more' if edit['by'] > 0 else 'less'} {edit['return']} on {the}{place}"
+    if do == "send":
+        return f"Send {the} to the {edit['return']} at {edit['to']:g}{unit}{place}"
+    if do == "send_off":
+        return f"No {edit['return']} on {the}{place}"
+    if do == "eq" and edit["band"] in ("hp", "lp"):
+        return f"{'High' if edit['band'] == 'hp' else 'Low'}-pass {the} at {edit['hz']:g} Hz"
+    if do == "eq":
+        shelf = {"ls": " with a low shelf", "hs": " with a high shelf"}.get(edit["band"], "")
+        return f"{'Boost' if edit['db'] > 0 else 'Cut'} {abs(edit['db']):g} dB at {edit['hz']:g} Hz{shelf} on {the}"
+    if do == "fade":
+        begin = f" from {edit['from']:g} dB" if "from" in edit else ""
+        return f"Fade {the}{begin} to {edit['to']:g} dB{place}"
+    if do == "fade_in":
+        end = f" to {edit['to']:g} dB" if "to" in edit else ""
+        return f"Fade {the} in{end}{place}"
+    if do == "fade_out":
+        return f"Fade {the} out{place}"
+    if do in ("mute", "unmute"):
+        return f"{do.capitalize()} {the}{place}"
+    if do == "cut":
+        return f"Cut the clips of {the}{place}"
+    if do in ("move", "copy"):
+        return f"{do.capitalize()} {the}{place} to bar {edit['goal']}"
+    if do == "tempo" and "to" in edit:
+        return f"Set the tempo to {edit['to']:g} BPM"
+    return str(edit.get("text") or (edit["part"] if do == "agent" else plain(edit)))
 
 
 # ---- a message, taken apart --------------------------------------------------------------------------------------------
@@ -641,7 +699,7 @@ WANTS = (  # what a piece without an edit asks for, by its words: the first rule
      r"|gritty|dirt\w*|airy|roll\w*|driv\w*|energ\w*|pump\w*|hypnotic|spac\w*|present|presence|stand out|cut through|better)\b"),
     (HOW_MUCH, DEGREE.pattern),
 )  # fmt: skip
-NOT_FOR_ZPKT = {"a new part", "other notes or sounds", "an effect"}  # no edit line of zpkt daw makes these
+FOR_AN_AGENT = {"a new part", "other notes or sounds", "an effect"}  # no small model makes these, but an agent can
 
 
 def wants(piece: Row) -> str:
@@ -649,11 +707,17 @@ def wants(piece: Row) -> str:
     if piece["edits"]:
         return "an edit"
     found = next((name for name, rule in WANTS if re.search(rule, piece["was"], re.I)), "")
-    if found in NOT_FOR_ZPKT:
+    if found in FOR_AN_AGENT:
         return found
     if piece["said"] is None:
         return "a place in the song" if "does not know where" in piece["why"] else "words that fit two things"
     return found or ("an edit that is not read" if piece["said"].numbers else "something else")
+
+
+def for_an_agent(piece: Row) -> Edit | None:
+    """A piece that only an agent can do, as an edit in the person's own words. None for any other."""
+    want = wants(piece)
+    return {"do": "agent", "wants": want, "part": piece["was"]} if want in FOR_AN_AGENT else None
 
 
 KNOWN = re.compile(  # words of ours: which of them stand in a text can be told without telling the text

@@ -46,8 +46,11 @@ def test_the_steps_of_the_app_are_told_as_edits() -> None:
         {"add": "Saturator", "track": "Kick bus"}, {"code": "find_track('Hats').mute = True", "does": "mutes the hats"},
     ]  # fmt: skip
     edits, left = from_live.read(json.dumps({"why": "x", "steps": steps}))
-    assert [orders.plain(e) for e in edits] == ["Kick bus level at -2 dB", "Pad panned 0.5 right", "Hats muted"]
-    assert left == {"a device's knob": 1, "a new device or sound": 1}
+    assert [orders.plain(e) for e in edits] == [
+        "Kick bus level at -2 dB", "Drive of Saturator on Kick bus at 6", "Pad panned 0.5 right", "Saturator added to Kick bus",
+        "Hats muted",
+    ]  # fmt: skip
+    assert not left
 
 
 def test_what_is_written_twice_counts_once() -> None:
@@ -62,7 +65,10 @@ def test_what_is_written_twice_counts_once() -> None:
         ("song.tracks[3].mixer_device.volume.value = 0.7", "a track by its number"),
         ('t = track("Hats")\nt.mixer_device.volume.value = worked_out(t)', "a value that the code works out"),
         ('track("Hats").devices[1].parameters[3].value = 0.4', "a device's knob"),
-        ('track("Hats").create_midi_clip(0, 16)', "notes"),
+        ("song.tracks[2].create_midi_clip(0, 16)", "notes"),
+        ("song.create_midi_track(-1)", "a new track"),
+        ("browser.load_item(item)", "a new device or sound"),
+        ("def write(t):\n    t.clip_slots[0].clip.add_new_notes(notes)", "notes"),
     ],
 )
 def test_what_has_no_edit_is_counted(code: str, left: str) -> None:
@@ -73,3 +79,58 @@ def test_what_has_no_edit_is_counted(code: str, left: str) -> None:
 def test_code_that_was_cut_short_is_read_as_far_as_it_goes() -> None:
     assert told('track("Hats").mute = True\nfor t in song.tracks:\n    if t.name ==') == ["Hats muted"]
     assert told("no code at all (") == []
+
+
+@pytest.mark.parametrize(
+    ("code", "plain"),
+    [
+        ('t = find_track("Bass")\nclip = t.create_midi_clip(16.0, 32.0)\nclip.add_new_notes(notes)', ["New notes on Bass in bars 5 to 12"]),
+        ('for at in (0, 16, 32):\n    find_track("Bass").create_midi_clip(at, 16)', ["New notes on Bass in bars 1 to 12"]),
+        ('t = find_track("Hats")\nfor c in t.arrangement_clips:\n    c.gain = 0.4', ["Audio of Hats changed"]),
+        ('song.create_midi_track(-1)\nt = song.tracks[-1]\nt.name = "Riser"\nt.create_midi_clip(0, 4)',
+         ["A new track, Riser", "New notes on Riser in bar 1"]),
+        ('load_to(find_track("Kick"), browser.audio_effects, "Saturator")', ["Saturator added to Kick"]),
+        ('song.view.selected_track = find_track("Kick")\nitem = find_item(browser.audio_effects, "Compressor")\nbrowser.load_item(item)',
+         ["Compressor added to Kick"]),
+        ('t = find_track("Kick")\nd = next(d for d in t.devices if d.name == "Comp")\nfor p in d.parameters:\n    if p.name == "Threshold":\n'
+         "        p.value = -18", ["Threshold of Comp on Kick at -18"]),
+        ('d = find_track("Kick").devices[1]\nps = {p.name: p for p in d.parameters}\nps["Drive"].value += 0.1',
+         ["Drive of device 2 on Kick up by 0.1"]),
+        ('find_track("Kick").devices[0].parameters[0].value = 0', ["device 1 on Kick switched off"]),
+        ('d = find_track("Lead").devices[0]\np = next(p for p in d.parameters if p.name == "Cutoff")\n'
+         'env = find_track("Lead").create_midi_clip(0, 32).create_automation_envelope(p)\nenv.insert_step(0, 0, 0.2)',
+         ["New notes on Lead in bars 1 to 8", "Lead: Cutoff of device 1 drawn over time in bars 1 to 8"]),
+        ('def track(name):\n    for t in song.tracks:\n        if t.name == name:\n            return t\ndef turn(name, by):\n'
+         '    track(name).mixer_device.volume.value += by\nturn("Hats", -0.05)\nturn("Clap", 0.025)',
+         ["Hats 2 dB quieter", "Clap 1 dB louder"]),
+        ('for t in song.tracks:\n    if t.name == "Hats":\n        hats = t\nhats.mute = True', ["Hats muted"]),
+    ],
+)  # fmt: skip
+def test_what_only_an_agent_can_make_is_told_too(code: str, plain: list[str]) -> None:
+    edits, left = from_live.read("exec " + shlex.quote(code))
+    assert [orders.plain(edit) for edit in edits] == plain and not left
+
+
+@pytest.mark.parametrize(
+    ("command", "plain"),
+    [
+        ("device load Kick Saturator --category audio_effects", ["Saturator added to Kick"]),
+        ("device set Kick --device Comp --param Threshold=-18 --param Ratio=4",
+         ["Threshold of Comp on Kick at -18", "Ratio of Comp on Kick at 4"]),
+        ("clip create Bass --chords Dm9 --start 16 --beats 16", ["New notes on Bass in bars 5 to 8"]),
+    ],
+)  # fmt: skip
+def test_commands_are_told_as_edits(command: str, plain: list[str]) -> None:
+    edits, left = from_live.read(command)
+    assert [orders.plain(edit) for edit in edits] == plain and not left
+
+
+def test_a_knob_by_its_number_tells_a_person_nothing() -> None:
+    assert from_live.read('find_track("Hats").devices[1].parameters[3].value = 0.4') == ([], {"a device's knob": 1})
+
+
+def test_code_that_goes_round_and_round_comes_to_an_end() -> None:
+    code = (
+        "def f(x):\n" + "    for a in range_of:\n        f(a)\n" * 3 + "    f(x)\nf(1)\nfind_track('Hats').mute = True"
+    )
+    assert told(code) == ["Hats muted"]

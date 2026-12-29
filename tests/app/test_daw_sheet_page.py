@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from tests.app.test_daw_examples_page import PHONES, raw
-from zpkt.app.adapters.daw import SheetMount
+from zpkt.app.adapters.daw import PlansMount, SheetMount
 from zpkt.daw import sheet
 
 PAGE = "/daw/sheet"
@@ -26,6 +26,7 @@ def app(rig: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("ZPKT_CONFIG_DIR", str(tmp_path / "config"))
     rig.desk.settings = dataclasses.replace(rig.desk.settings, page_secret_file=tmp_path / "page-secret")
     rig.desk.mounts.add(PAGE, SheetMount())
+    rig.desk.mounts.add("/daw/plans", PlansMount())  # it has the look of both
     sheet.make("invented", "Which of these would you want to hear?", ROWS, 2)
     return rig
 
@@ -57,6 +58,7 @@ def test_a_few_taps_on_a_phone(app: Any, browser: Any, viewport: Any) -> None:
     assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
     small = "all => all.filter(b => b.offsetParent && (b.offsetHeight < 44 || b.offsetWidth < 44)).map(b => b.id)"
     assert pg.locator("button").evaluate_all(small) == []
+    pg.get_by_label("Anything else").fill("but gentler")
     pg.get_by_text("Raise the Kick by 1 dB").click()
     pg.get_by_text("Change nothing").click()
     pg.get_by_role("button", name="These 2 are good").click()

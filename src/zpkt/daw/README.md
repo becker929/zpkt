@@ -5,6 +5,8 @@ itself. In the place of a device that only Live has, it uses the project's stand
 stops and names the track and the device. With `--ableton-live` on the line Live makes such a stage: it gets a small set
 made for that one job.
 
+A move from Python to Rust is planned: [the plan](../../../contrib/docs/design/rust-migration-plan.md).
+
 ```bash
 zpkt daw import song_HW003_drums          # a project from a Live set (name or path)
 zpkt daw plan song_HW003_drums            # what is ours and what is missing, of the tracks that are heard
@@ -462,11 +464,34 @@ There is one record for each message a person typed.
   shares that message's id.
 - **What became of an edit** is read from the song. A later command may set the same thing again, or drop it. That is no
   word from the person, so the record says so. A tap on a page counts for more.
-- **What it can't see:** a message that led to no edit in zpkt daw, and an edit that was made while shadow mode was off.
+- **A message that led to no edit counts too.** "Nothing to do" and "zpkt can't do this" are answers that a model has to
+  learn. Such a message is written down when it came after one that led to an edit, in the same session, and is about
+  music. Why there was no edit, only the person can say. Until then nothing learns from it.
+- **What it can't see:** a session without any edit in zpkt daw, and an edit that was made while shadow mode was off.
 - **Where it is:** `<data_dir>/daw/plans/log.jsonl`, on this machine only, readable by its owner alone. Lines are only ever
   added. Each has the format's version.
 
 `python -m zpkt.daw.planlog` prints how much there is, in numbers alone.
+
+### The page of plans (`plans.py`)
+
+`/daw/plans` in the app shows a message and the steps that were made of it. It is there to be tried: **its messages are
+invented, and nothing learns from the answers.** They have the log's form, in a file of their own, `tryout.jsonl`.
+
+- **A step** is one plain sentence. A tap on − or + changes its number, and the sentence follows. Tap the step to say it in
+  other words, to change its bars, to move it or to remove it.
+- **Who can make it** is on the step where it isn't the small model. Only an agent can write notes, make a track, add a
+  device, turn a knob or draw a move (`by_agent.py`). These are right steps all the same. A step without an
+  amount asks for one, and offers 2 dB.
+- **Listen** plays a few bars before and with the plan, and with what the agent did. They loop together and are equally loud,
+  because the louder one always seems better. An invented song has a simple stand-in sound, made in the browser
+  (`static/hear.js`). It leaves out what it can't play, and says so. Real renders can take its place as files.
+- **Keep**, **Wrong idea** and **Nothing to do** are the answers. There is one box for the person's own words. Undo brings
+  the last answer back, with its changes.
+- **One answer teaches two things** (`plans.teaches`): the message with its right steps, and each step with its edit. It also
+  says which steps were not right.
+
+The blind page `/daw/sheet` looks and works the same way (`static/judge.css`).
 
 ### The locked songs (`locked.py`)
 
@@ -475,10 +500,21 @@ A model that has seen a song knows it. So a fair test needs whole songs that not
 - `python -m zpkt.daw.locked --pick` chooses them once. It locks songs until 50 asks are behind the lock. The song with the
   most asks stays open, and so does at least half of all asks.
 - A song that comes up later is locked when a hash of its name says so. That is one song in five.
-- **Whatever learns has to go through it.** `planlog.to_learn_from()` leaves locked songs out. `locked.guard(rows)` raises
-  when a row is about one. The examples page keeps them out of `train.jsonl`, also those that were approved before.
+- **Whatever learns has to go through it.** `planlog.to_learn_from()` leaves locked songs out. `locked.guard(rows, by)` raises
+  when a row is about one, and writes down that something learned. The examples page keeps them out of `train.jsonl`, also
+  those that were approved before.
+- `--pick --again` chooses anew, as when the songs of more asks are known. It refuses once anything has learned.
 - "HW003 drums", "song_HW003_drums" and "hw003 v2.als" are one song.
-- An ask that names no song is never part of the test. It isn't learned from either when its session had a locked song.
+- **An ask whose song nobody knows is for neither.** It may be about a locked one, so nothing learns from it.
+
+A person rarely names the song. `scripts/compile_transcripts.py` finds it in three places, and says which it was:
+
+1. A command of the same session names a set or a project.
+2. It is the only song of that session.
+3. The machine's own files show only one song around that time (`songs_at.py`): changes in the mix, saves in Live and their
+   backups, measurements, renders, and Live's log.
+
+Where these disagree, nobody knows.
 
 ### Which small model can plan? (`scripts/try_planners.py`, `sheet.py`)
 
@@ -537,7 +573,7 @@ that were made in Live: faders, pans, mutes and the tempo. The code is never run
 5. Nothing is read, so it takes your own words.
 
 In each group, wording unlike what you approved comes first. The page says why it shows each one. Messages that ask for a
-new part, other notes or an effect are **set aside**, since zpkt daw has no edit for them. The page counts them, and has
+new part, other notes or an effect are **set aside**, since only an agent can make these. The page counts them, and has
 a button to go through them. `examples.shape()` prints counts about all of this, and nothing that anybody wrote.
 
 **What is held out.** One session in five is only for testing, and so are the locked songs (`locked.py`). Its examples come up at random, one in five, because the
@@ -1339,11 +1375,14 @@ measured; a whole song is not, and other rates are not measured at all.
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `asked` | the person's message that an agent is at work on, from the agent's own transcript |
 | `planlog` | the log of plans: a message, its steps, its edits and what became of them |
+| `plans`, `plans_tryout` | the page where a person judges a plan of steps, and the invented messages on it |
+| `songs_at` | which song was worked on at a time, from what the machine wrote down by itself |
 | `locked` | the songs that are for testing alone, and the rule that keeps everything from learning from them |
 | `sheet` | a blind sheet: plans side by side, and a person taps the good ones |
 | `examples` | orders from the logs that a person approves as training data, the most useful first |
 | `orders` | a message taken apart into every edit that it asks for, each complete in itself |
 | `from_live` | what an agent did in Live, read as edits of zpkt daw |
+| `by_agent` | the edits that an agent can make and the small edit model cannot, and who can make which |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |

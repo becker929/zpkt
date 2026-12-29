@@ -75,15 +75,15 @@ def state() -> Row:
             "rest": bool(done) and len(done) % some == 0}  # fmt: skip
 
 
-def answer(ident: str, good: Sequence[int]) -> None:
-    """Which plans are good, by their places. None of them is an answer too."""
+def answer(ident: str, good: Sequence[int], words: str = "") -> None:
+    """Which plans are good, by their places, and what the person wrote. None of them is an answer too."""
     sheet = _sheet()
     row = next((r for r in sheet["rows"] if r["id"] == ident), None)
     if row is None or ident in _given(sheet):
         raise ProjectError("this one has an answer already: reload the page")
     if len(set(good)) != len(good) or any(type(n) is not int or not 0 <= n < len(row["options"]) for n in good):
         raise ProjectError("there is no such plan on this page")
-    _add({"made": sheet["made"], "id": ident, "good": list(good)})
+    _add({"made": sheet["made"], "id": ident, "good": list(good), "words": words[:5000]})
 
 
 def undo() -> None:

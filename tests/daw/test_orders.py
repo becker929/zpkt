@@ -97,10 +97,33 @@ def test_what_is_left_open_is_named(song: Project, message: str, open_: str) -> 
         ("Clap.send1=-12dB", "Clap into A-Reverb at -12 dB"),
         ("Riser: move 288 320 to 256", "Riser moved in bars 73 to 80 to bar 65"),
         ("Pad/+device eq bell=300,-3", "Pad EQ at 300 Hz, -3 dB"),
-        ("Ride.volume@ 0:-12dB 128:-12dB 160:-6dB", "Ride level drawn over the song"),
-        ("Bass/0:Synth.Cutoff=0.4", "Bass/0:Synth.Cutoff=0.4"),
+        ("Ride.volume@ 0:-12dB 128:-12dB 160:-6dB", "Ride: level drawn over time in bars 1 to 40"),
+        ("Bass/0:Synth.Cutoff=0.4", "Cutoff of 0:Synth on Bass at 0.4"),
     ],
 )
 def test_an_edit_line_is_told_in_plain_words(song: Project, line: str, plain: str) -> None:
     (edit,) = orders.of_lines(song, [line], say.mix_of(song))
     assert orders.plain(edit) == plain
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"do": "level", "track": "Hats", "by": -3, "bars": [17, 24]}, {"do": "level", "track": "Main", "by": 1},
+        {"do": "level", "track": "Vox chop", "to": -9.5}, {"do": "pan", "track": "Hats", "side": "left", "far": 20, "unit": "%"},
+        {"do": "pan", "track": "Hats", "side": "right", "far": 0.3}, {"do": "pan", "track": "Hats", "side": "left"},
+        {"do": "pan", "track": "Vox chop", "side": "center"}, {"do": "send", "track": "Clap", "return": "A-Reverb", "to": -12, "unit": "db"},
+        {"do": "send", "track": "Clap", "return": "A-Reverb", "by": 3, "unit": "db", "bars": [9, 16]},
+        {"do": "send_off", "track": "Kick", "return": "A-Reverb"}, {"do": "eq", "track": "Pad", "band": "hp", "hz": 200},
+        {"do": "eq", "track": "Pad", "band": "bell", "hz": 300, "db": -3}, {"do": "eq", "track": "Ride", "band": "hs", "hz": 8000, "db": 2},
+        {"do": "fade_out", "track": "Pad", "bars": [25, 32]}, {"do": "fade_in", "track": "Pad", "bars": [25, 32]},
+        {"do": "fade", "track": "Pad", "from": -12, "to": -6, "bars": [25, 32]}, {"do": "mute", "track": "Hats", "bars": [9, 9]},
+        {"do": "unmute", "track": "Hats"}, {"do": "cut", "track": "Hats", "bars": [9, 16]},
+        {"do": "copy", "track": "Clap", "bars": [9, 16], "goal": 25}, {"do": "move", "track": "Riser", "bars": [73, 80], "goal": 65},
+        {"do": "tempo", "to": 128},
+    ],
+)  # fmt: skip
+def test_an_edit_is_said_so_that_it_is_read_back_the_same(song: Project, edit: orders.Edit) -> None:
+    text = orders.sentence(edit)
+    read = [e for row in orders.taken(song, text, all_of_it=True) for e in row["edits"]]
+    assert [orders.key(e) for e in read] == [orders.key(edit)], (text, read)

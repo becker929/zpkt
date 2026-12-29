@@ -3,14 +3,15 @@
 A planner that has seen a song once knows it. So a fair test needs whole songs that were never in a prompt as an example,
 never made into invented data, and never trained on. One rule decides, in one place, and whatever learns has to ask it:
 
-    side(song, session)    "test"      the song is locked
-                           "neither"   nobody knows the song, and a locked one was worked on in the same session
+    side(song)             "test"      the song is locked
+                           "neither"   nobody knows the song, so it may be a locked one
                            "learn"     everything else
-    guard(rows)            the rows that may be learned from; it raises when one of them is of a locked song
+    guard(rows, by)        the rows, for something that learns. It raises when one is not to be learned from, and writes
+                           down that `by` learned
 
 `pick` chooses once among the songs that were asked about so far, in an order that nobody chose (a hash of the name). It
 locks songs until FIRST asks are behind the lock, never the one with the most asks, and never more than half of them all.
-What it chose is in <data_dir>/daw/plans/locked.json, and is not chosen again. A song that comes up later is locked when
+What it chose is in <data_dir>/daw/plans/locked.json. It can be chosen again only while nothing has learned yet. A song that comes up later is locked when
 its hash says so: one in ONE_IN. So the test grows with the rest, and nobody has to remember to lock anything.
 
 A song has many names: "HW003 drums", "song_HW003_drums", "hw003 v2.als". `key` makes them one. `also` in the file adds
@@ -98,22 +99,31 @@ def is_locked(song: str | None, kept: Row | None = None) -> bool:
     return bool(one) and _turn(one) % ONE_IN == 0
 
 
-def side(song: str | None, session_songs: Iterable[str | None] = (), kept: Row | None = None) -> str:
-    """Where something that was said about this song belongs. `session_songs`: the others of the same session."""
-    kept = kept or _list()
-    if is_locked(song, kept):
-        return "test"
-    if not key(song) and any(is_locked(other, kept) for other in session_songs):
+def side(song: str | None, kept: Row | None = None) -> str:
+    """Where something that was said about this song belongs: "test", "learn", or "neither" when nobody knows the song."""
+    if not key(song):
         return "neither"
-    return "learn"
+    return "test" if is_locked(song, kept) else "learn"
 
 
-def guard(rows: Iterable[Row]) -> list[Row]:
-    """These rows, each with its `song`, for something that learns: a training, invented data, examples in a prompt."""
+def _learned() -> Path:
+    return runs.home() / "plans" / "learned.jsonl"
+
+
+def guard(rows: Iterable[Row], by: str) -> list[Row]:
+    """These rows, each with its `song`, for something that learns: a training, invented data, examples in a prompt. `by`:
+    what it is. From then on the songs can't be picked again."""
     rows, kept = list(rows), _list()
-    wrong = sum(is_locked(row.get("song"), kept) for row in rows)
+    wrong = sum(side(row.get("song"), kept) != "learn" for row in rows)
     if wrong:
-        raise Locked(f"{wrong} of these {len(rows)} are about a locked song: nothing may learn from them")
+        raise Locked(
+            f"{wrong} of these {len(rows)} are about a locked song, or nobody knows which: nothing may learn from them"
+        )
+    if rows:
+        home()
+        line = json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": by, "rows": len(rows)})
+        with os.fdopen(os.open(_learned(), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
+            f.write(line + "\n")
     return rows
 
 
@@ -130,58 +140,52 @@ def chosen(asks: Mapping[str, int]) -> dict[str, bool]:
     return out
 
 
-def pick(asks: Mapping[str, int]) -> dict[str, bool]:
-    """Choose once. What was chosen before stays, and a song that is new since then goes by its hash."""
-    file = _file()
+def pick(asks: Mapping[str, int], again: bool = False) -> dict[str, bool]:
+    """Choose once. What was chosen before stays, and a song that is new since then goes by its hash. `again`: choose anew,
+    as when the songs of more asks are known. Never once something has learned: a song that it knows can't be a test."""
+    file, before = _file(), Row()
     if file.exists():
         songs: dict[str, bool] = _list()["songs"]
-        return songs
+        if not again:
+            return songs
+        if _learned().exists():
+            raise Locked("something has learned already (learned.jsonl), so the songs stay as they are")
+        before = json.loads(file.read_text())
     home()
     out = chosen({key(song): n for song, n in asks.items() if key(song)})
-    row = {"v": 1, "t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "songs": out, "also": {}}
-    with os.fdopen(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+    row = {"v": 1, "t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "songs": out, "also": before.get("also") or {}}
+    if before:
+        row["before"] = [*(before.get("before") or []), {"t": before.get("t"), "songs": before["songs"]}]
+    tmp = file.with_name(f".{file.name}.tmp")
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         json.dump(row, f, indent=1)
+    os.replace(tmp, file)
     return out
 
 
 # ---- what there is -----------------------------------------------------------------------------------------------------
 
 
-def with_songs(rows: Iterable[Row]) -> list[Row]:
-    """The compiled asks (scripts/compile_transcripts.py) with their song. One that names none gets its session's, when
-    that session worked on one song only."""
-    rows = [row for row in rows if row.get("sound")]
-    of = dict[str, set[str]]()
-    for row in rows:
-        of.setdefault(str(row.get("session")), set()).update({key(row.get("song"))} - {""})
-    out = []
-    for row in rows:
-        others = of[str(row.get("session"))]
-        only = next(iter(others)) if len(others) == 1 else ""
-        out.append({**row, "song": key(row.get("song")) or only, "session_songs": sorted(others)})
-    return out
-
-
 def counts(rows: Iterable[Row]) -> Row:
-    """What the lock leaves for a test and for learning, in numbers alone."""
-    rows, kept = with_songs(rows), _list()
-    by_song = Counter(row["song"] for row in rows if row["song"])
-    sides = Counter(side(row["song"], row["session_songs"], kept) for row in rows)
-    songs = Counter("locked" if is_locked(song, kept) else "open" for song in by_song)
+    """What the lock leaves for a test and for learning, in numbers alone. `rows`: the compiled asks
+    (scripts/compile_transcripts.py)."""
+    kept = _list()
+    songs = [key(row.get("song")) for row in rows if row.get("sound")]
+    by_song = Counter(song for song in songs if song)
+    sides = Counter(side(song, kept) for song in songs)
+    shut = {song for song in by_song if is_locked(song, kept)}
     return {
-        "asks": len(rows), "asks whose song is known": sum(by_song.values()), "songs": len(by_song),
-        "songs locked": songs["locked"], "asks to test with": sides["test"], "asks to learn from": sides["learn"],
-        "of those, asks whose song nobody knows": sum(
-            not row["song"] and side("", row["session_songs"], kept) == "learn" for row in rows),
-        "asks for neither": sides["neither"],
-        "asks per locked song": sorted((n for song, n in by_song.items() if is_locked(song, kept)), reverse=True),
-        "asks per open song": sorted((n for song, n in by_song.items() if not is_locked(song, kept)), reverse=True),
+        "asks": len(songs), "asks whose song is known": sum(by_song.values()), "songs": len(by_song), "songs locked": len(shut),
+        "asks to test with": sides["test"], "asks to learn from": sides["learn"], "asks for neither": sides["neither"],
+        "asks per locked song": sorted((n for song, n in by_song.items() if song in shut), reverse=True),
+        "asks per open song": sorted((n for song, n in by_song.items() if song not in shut), reverse=True),
     }  # fmt: skip
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description="The locked songs: which asks are for testing alone. Prints numbers only.")
     p.add_argument("--pick", action="store_true", help="choose the songs, if that was not done yet")
+    p.add_argument("--again", action="store_true", help="with --pick: choose anew, while nothing has learned yet")
     args = p.parse_args()
     rows = list[Row]()
     with contextlib.suppress(OSError):
@@ -189,7 +193,7 @@ def main() -> None:
     if args.pick:
         from zpkt.daw import examples
 
-        pick(Counter(row["song"] for row in with_songs(rows) if row["song"]))
+        pick(Counter(key(row.get("song")) for row in rows if row.get("sound") and key(row.get("song"))), args.again)
         if (examples.home() / "decisions.jsonl").exists():
             examples.write()  # what was approved about a locked song leaves the training file
     print("chosen" if _file().exists() else "not chosen yet: only the hash decides (--pick chooses)")
