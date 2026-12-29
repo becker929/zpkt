@@ -1,0 +1,128 @@
+//! The line between a plug-in's process and who asks it: a pair of sockets. The process has its end as its standard
+//! input.
+//!
+//! A message is the length of a JSON text (4 bytes, the lowest first), the text, and then what it says of sound:
+//! `"sound": N` for a number of frames of two sides, one after the other, in single precision.
+
+use std::io::{ErrorKind, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use zpkt_base::json::{Value, json};
+use zpkt_base::{Error, Result};
+
+use crate::model::Sound;
+
+/// One end of the line.
+pub struct Line(UnixStream);
+
+/// Why nothing came.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Silent {
+    /// The other end is gone.
+    Over,
+    /// A signal came meanwhile.
+    Woken,
+}
+
+impl Line {
+    pub fn say(&mut self, mut what: Value, sound: Option<&Sound>) -> std::io::Result<()> {
+        if let (Some(sound), Some(row)) = (sound, what.as_object_mut()) {
+            row.insert("sound".into(), sound[0].len().into());
+        }
+        let text = serde_json::to_vec(&what)?;
+        let mut all = Vec::with_capacity(4 + text.len());
+        all.extend((text.len() as u32).to_le_bytes());
+        all.extend(text);
+        for side in sound.into_iter().flatten() {
+            side.iter().for_each(|sample| all.extend(sample.to_le_bytes()));
+        }
+        self.0.write_all(&all)
+    }
+
+    /// The next message. `woken`: did a signal come that ends the wait?
+    pub fn hear(&mut self, woken: impl Fn() -> bool) -> std::result::Result<(Value, Option<Sound>), Silent> {
+        let long = self.read(4, &woken)?;
+        let text = self.read(u32::from_le_bytes(long.try_into().unwrap_or_default()) as usize, &woken)?;
+        let what: Value = serde_json::from_slice(&text).map_err(|_| Silent::Over)?;
+        let Some(frames) = what["sound"].as_u64() else { return Ok((what, None)) };
+        let mut side = || -> std::result::Result<Vec<f32>, Silent> {
+            let raw = self.read(4 * frames as usize, &woken)?;
+            Ok(raw.as_chunks::<4>().0.iter().map(|four| f32::from_le_bytes(*four)).collect())
+        };
+        let sound = [side()?, side()?];
+        Ok((what, Some(sound)))
+    }
+
+    fn read(&mut self, count: usize, woken: &impl Fn() -> bool) -> std::result::Result<Vec<u8>, Silent> {
+        let mut all = vec![0; count];
+        let mut at = 0;
+        while at < count {
+            match self.0.read(&mut all[at..]) {
+                Ok(0) => return Err(Silent::Over),
+                Ok(n) => at += n,
+                Err(why) if why.kind() == ErrorKind::Interrupted && !woken() => {}
+                Err(why) if why.kind() == ErrorKind::Interrupted => return Err(Silent::Woken),
+                Err(_) => return Err(Silent::Over),
+            }
+        }
+        Ok(all)
+    }
+
+    /// Is there something to hear (or is the line over) within this time?
+    pub fn waits(&self, long: Duration) -> bool {
+        let mut asked = libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        // SAFETY: one of them, and it is there for the call.
+        unsafe { libc::poll(&raw mut asked, 1, long.as_millis() as i32) > 0 }
+    }
+
+    /// The end that this process was started with. Its standard input is nothing from then on.
+    pub fn of_this_process() -> Result<Line> {
+        // SAFETY: both numbers are this process's own files, and nobody reads the first one as input.
+        unsafe {
+            let line = libc::fcntl(0, libc::F_DUPFD_CLOEXEC, 3);
+            let nothing = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY);
+            if line < 0 || nothing < 0 || libc::dup2(nothing, 0) < 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            libc::close(nothing);
+            Ok(Line(OwnedFd::from_raw_fd(line).into()))
+        }
+    }
+
+    /// A copy of a process lets go of the line, so that it ends when the process does.
+    pub fn leave(&self) {
+        // SAFETY: only in a copy that never uses it again, and that ends without taking anything down.
+        unsafe { libc::close(self.0.as_raw_fd()) };
+    }
+}
+
+/// The program that is a plug-in's process, and what it is told first.
+static PROGRAM: OnceLock<(PathBuf, Vec<String>)> = OnceLock::new();
+
+/// Say which program that is. Without this it is the one that runs here.
+pub fn use_program(file: PathBuf, args: Vec<String>) {
+    let _ = PROGRAM.set((file, args));
+}
+
+/// Start a process, `how` being `--seat` or `--chain`, and answer its end of the line.
+pub fn start(how: &str) -> Result<(Child, Line)> {
+    let (ours, theirs) = UnixStream::pair()?;
+    let itself = std::env::current_exe()?;
+    let (file, args) = PROGRAM.get().map_or((&itself, [].as_slice()), |(file, args)| (file, args.as_slice()));
+    let started = Command::new(file).args(args).arg(how).stdin(Stdio::from(OwnedFd::from(theirs))).spawn();
+    let child = started.map_err(|why| Error(format!("{} does not start: {why}", file.display())))?;
+    Ok((child, Line(ours)))
+}
+
+pub fn done(what: impl Into<Value>) -> Value {
+    json!({"done": what.into()})
+}
+
+pub fn failed(why: impl Into<String>) -> Value {
+    json!({"failed": why.into()})
+}
