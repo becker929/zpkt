@@ -5,7 +5,8 @@
     renders.trim(project)             the same after a render, where the rig asks for it: `zpkt daw renders --keep 5`
 
 Every edit that is heard leaves a file of the whole song, 46 MB for two minutes, and an A/B leaves two or more. They are
-made while somebody works, and can be made again. A file that is meant to stay is an export (`zpkt daw export`): those have
+made while somebody works. One can only be made again where its song was saved as a version (zpkt.daw.versions), or is still
+what it was. A file that is meant to stay is an export (`zpkt daw export`): those have
 a folder of their own, and nothing here touches it.
 
 **What stays:**

@@ -377,7 +377,8 @@ In `zpkt daw chat` it is `save`, `save as kick up`, `saved` and `open 3`.
 
 `zpkt daw render SONG --version 3` renders a version and leaves the song as it is.
 
-**Renders** pile up while you work: each edit that you hear leaves a file of the whole song. They can all be made again.
+**Renders** pile up while you work: each edit that you hear leaves a file of the whole song. A render can only be
+made again where its song was saved as a version, or hasn't changed since. So save what you may want back.
 
     zpkt daw renders SONG               # how many there are, and what can go. Deletes nothing
     zpkt daw renders SONG --clear       # delete all but the latest 5
