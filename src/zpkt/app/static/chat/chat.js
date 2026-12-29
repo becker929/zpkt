@@ -58,7 +58,8 @@
     el.append(make("div", { className: "what" }, p.what, p.took), p.doubt, make("div", { className: "place" }, p.play, p.wave, p.far), p.keys, p.tells, p.keep, p.why);
     return el;
   }
-  const lines = t => t.id === 0 ? ["The song now"] : t.blind ? (t.picked && t.what.length ? t.what : [`${t.keys.length - 1} versions. Which one fits?`]) : t.what;
+  const lines = t => t.id === 0 ? ["The song now"] : !t.blind ? t.what : !t.picked ? [`${t.keys.length - 1} versions. Which one fits?`]
+    : t.keys.find(k => k.key === t.used)?.says || ["None of the versions, so the song is as it was"];
 
   function draw(t) {
     if (S.open !== t) return;
