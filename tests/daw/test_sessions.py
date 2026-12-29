@@ -95,6 +95,67 @@ def test_each_check(begin: Callable[[], sessions.Session], must: Row, why: str) 
     assert judge.wrong([must], after) == ([why] if why else [])
 
 
+def test_what_only_keys_a_compressor_is_not_heard(begin: Callable[[], sessions.Session]) -> None:
+    """The trumpet is behind a muted bus, and the bass is still ducked by it. So Main is another one without the trumpet."""
+    one = begin()
+    after = judge.After({"no_sound": ""}, one.song(), one.song(), one.talk.run)
+    assert judge.unkeyed(after.now) == ["Upright/0.on=false"]
+    names, bars = judge.who({"heard": True}, after), (1, 20)
+    assert "Upright" in names and "Trumpet" not in names
+    keyed = judge.After(after.turn, after.before, after.now, after.run)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(judge, "unkeyed", lambda _song: [])
+        assert any(judge.differs(keyed, ["Trumpet"], bars))  # so the test above would find a fault
+    assert not any(judge.differs(after, ["Trumpet"], bars))
+
+
+def test_muted_is_by_a_switch_or_a_bus(begin: Callable[[], sessions.Session]) -> None:
+    song = begin().song()
+    assert [name for name in judge.with_clips(song) if judge.muted(song, name)] == [
+        "Trumpet", "Trombone", "Tuba", "Whistle", "Click",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("said", "count"),
+    [
+        ("11 tracks are heard in bars 1 to 4: 1 Pad, 2 Pad 2 and 3 Pad 3.", 11),
+        ("In bars 13 to 16 there are three tracks.", 3),
+        ("No edit. Pad 2 is one of 7 tracks.", 7),
+        ("Nothing is heard in bar 4.", 0),
+        ("Pad 2 and Pad 3.", None),
+    ],
+)
+def test_the_numbers_of_a_list_are_no_count(said: str, count: int | None) -> None:
+    assert judge.counted(said, ["Pad", "Pad 2", "Pad 3"]) == count
+
+
+def test_the_sizes_stand_side_by_side(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
+    """Each size once, then all again. The model gets what the size says and what the rig allows besides."""
+    (tmp_path / "rig.toml").write_text('daw_chat_tells = "knobs here"\n')
+    for name in ("ZPKT_DATA_DIR", "ZPKT_DAW_CHAT_TELLS", "ZPKT_DAW_CHAT", "ZPKT_DAW_CHAT_DOLLARS", "ZPKT_DAW_CHAT_OFFLINE",
+                 "ZPKT_DAW_CHAT_PROGRAM", "ZPKT_EDIT_MODEL_SHADOW"):  # fmt: skip
+        monkeypatch.setenv(name, "")  # main() sets them, and they are put back after the test
+    monkeypatch.setenv("ZPKT_RIG_CONFIG", str(tmp_path / "rig.toml"))
+    monkeypatch.setenv("ZPKT_DAW_RUST", "off")
+    config.rig.cache_clear()
+    seen = list[frozenset[str]]()
+
+    def run(session: sessions.Session, _kind: str, _row: Row, ran: sessions.Ran) -> None:
+        seen.append(session.talk.rig.daw_chat_tells)
+        verdict = "wrong" if ran.size == "now" else "right"
+        ran.told, ran.whole = [sessions.Told("1", "hats up", verdict)], True
+
+    monkeypatch.setattr(sessions, "_run", run)
+    assert not sessions.main(["replay", "--only", "stays", "--sizes", "now", "here+looks", "--times", "2"])
+    assert seen == [frozenset({"knobs"}), frozenset({"knobs", "here", "looks"})] * 2
+    told = capsys.readouterr().out
+    assert "0 of 2 (0%)" in told and "2 of 2 (100%)" in told and "1: hats up  0/2  2/2" in told
+    with pytest.raises(ValueError, match="no size"):
+        sessions.size("heer")
+    config.rig.cache_clear()
+
+
 def test_a_track_is_named_as_people_write_it() -> None:
     names = ["Pad", "Pad 2", "Pad 3", "Pad 4"]
     assert judge.named("Pad 2–4 are on", names) == ["Pad 2", "Pad 3", "Pad 4"]

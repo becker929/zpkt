@@ -3,7 +3,7 @@
   "Band": {"kind": "group"},
   "Brushes": {"in": "Band", "hz": 6000, "db": -10, "bars": [[1, 20]]},
   "Snare wire": {"in": "Band", "hz": 3500, "db": -12, "bars": [[5, 20]]},
-  "Upright": {"hz": 98, "db": -6, "bars": [[1, 20]]},
+  "Upright": {"ducked_by": "Trumpet", "hz": 98, "db": -6, "bars": [[1, 20]]},
   "Thud": {"hz": 50, "db": -4, "bars": [[13, 20]]},
   "Paper bag": {"hz": 1800, "db": -12, "bars": [[13, 20]]},
   "Guitar left": {"hz": 330, "db": -9, "bars": [[1, 12]]},

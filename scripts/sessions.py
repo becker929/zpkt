@@ -4,6 +4,7 @@
     uv run python -m scripts.sessions replay --ask --most 0.10            # the same, and the real model answers
     uv run python -m scripts.sessions replay --project NAME --file FILE --ask --most 0.10     # a person's own, on this machine
     uv run python -m scripts.sessions goals --ask --most 0.10             # a second model has a goal, and chats until it is there
+    uv run python -m scripts.sessions both --sizes now here looks --times 3 --ask --most 1    # how much should the model see? A table
 
 A single message on a tidy song passes where a conversation fails: each answer rests on the one before, and a mistake leads to the
 next. So these are conversations, on a song whose names don't say what everything is.
@@ -83,7 +84,7 @@ MOST_GB = 2.0  # that a copy of a song may take
 
 def made_up(folder: Path, song: Row) -> Project:
     """A song of tones, one for each track, that zpkt daw plays without any plug-in. Its faults are those of a real one: a
-    beat whose names don't say so, a muted group, and a track that is muted in some bars."""
+    beat whose names don't say so, a muted group, a track that is muted in some bars, and one that is ducked by another."""
     import soundfile as sf
 
     sounds = folder / "sounds"
@@ -102,6 +103,13 @@ def made_up(folder: Path, song: Row) -> Project:
     main = {"id": MAIN_ID, "name": "Main", "kind": "main", "group": -1, "out": "none", "volume": 1.0, "sends": []}
     project.data["tracks"].append({"pan": 0.0, "on": True, "xml": "", "flags": [], "devices": [], "clips": [], **main})
     long = 60 / song["tempo"] * BAR
+    for track, row in zip(project.data["tracks"], song["tracks"].values(), strict=False):
+        if by := row.get("ducked_by"):  # a compressor that listens to another track
+            squeeze = {"device": "Compressor2", "threshold": 0.02, "ratio": 8.0, "attack": 1.0, "release": 60.0, "knee": 6.0, "peak": True,
+                       "look": 0, "gain": 0.0, "makeup": False, "wet": 1.0, "key_cut": None, "keyed": True}  # fmt: skip
+            xml = project.put(b"<Compressor2/>")
+            track["devices"] = [{"kind": "live", "tag": "Compressor2", "name": "Duck", "on": True, "index": 0, "xml": xml, "print": xml[:40],
+                                 "automated": False, "role": "audio", "native": squeeze, "key": {"track": ids[by], "tap": "TrackOut"}}]  # fmt: skip
     for name, row in song["tracks"].items():
         for a, b in row.get("bars", []):
             at = np.arange(round((b - a + 1) * long * RATE)) / RATE
@@ -227,6 +235,7 @@ class Session:
         """The card, and the song before and after."""
         self.may()
         was, listed, more = self.held, self.listed, {"here": here or self.here} if self._takes_here else {}
+        bars = (more.get("here") or self.here or {}).get("bars") or ()
         turn = asdict(self.talk.say(words, **more))
         if turn["versions"] and not turn["kept"]:  # nobody can say which one a person would take
             turn = asdict(self.talk.keep(turn["id"], "A"))
@@ -234,7 +243,7 @@ class Session:
         now = self.held
         if now not in self._sounds:
             self._sounds = {now: {}}
-        return turn, judge.After(turn, self.song(was), self.song(), self.talk.run, listed, self._sounds[now])
+        return turn, judge.After(turn, self.song(was), self.song(), self.talk.run, listed, bars, self._sounds[now])
 
     def listens(self, turn: Row) -> None:
         """The page plays the new card, so that is what the person hears now."""
@@ -362,23 +371,25 @@ def hears(goal: Row, after: judge.After) -> tuple[bool, str]:
     return all_, " ".join(told)
 
 
-def chats(session: Session, goal: Row, most: int = 8) -> tuple[bool, list[Row]]:
-    """A second model chats until the goal is there. How it ended, and the messages."""
+def chats(session: Session, goal: Row, most: int = 8, talked: list[Row] | None = None) -> tuple[bool, list[Row]]:
+    """A second model chats until the goal is there. How it ended, and the messages, which `talked` gets as they come."""
     begin, spent = session.song(session.held), session.talk.spent
     nothing = asdict(chat.Turn(""))
     _there, sound = hears(goal, judge.After(nothing, begin, begin, session.talk.run))
-    talked, out = [("user", f"WHAT YOU HEAR NOW: {sound}\nYour first message:")], list[Row]()
+    out = [] if talked is None else talked
+    talk = [("user", f"WHAT YOU HEAR NOW: {sound}\nYour first message:")]
     want = f"YOUR GOAL: {goal['goal']}"
     for n in range(most):
         session.may()
         if isinstance(session.door, Recorded):
             words = goal["messages"][n] if n < len(goal.get("messages", [])) else "GIVE UP"
         else:
-            got = session.talk.door.ask((openrouter.QUICK,), PERSON, want, talked)
+            got = session.talk.door.ask((openrouter.QUICK,), PERSON, want, talk)
             spent.add(got.dollars)
             words = got.text.strip().strip('"')
         if re.match(r"\W*(done|give up)\b", words, re.I):
             out.append({"say": words, "said": "", "hears": sound})
+            _tell(out[-1])
             break
         if isinstance(session.door, Recorded):
             session.door.begin(words, goal["answers"][n])
@@ -386,12 +397,17 @@ def chats(session: Session, goal: Row, most: int = 8) -> tuple[bool, list[Row]]:
         after.before = begin  # what was changed on the way counts as well
         there, sound = hears(goal, after)
         out.append({"say": words, "said": judge.answer(turn), "hears": sound, "seconds": turn["seconds"], "model": turn["model"]})  # fmt: skip
+        _tell(out[-1])
         if there:
             return True, out
         plays = judge.plays_bars(turn)
-        what = f"\nIt plays bars {plays[0]} to {plays[1]}." if plays else ""
-        talked += [("assistant", words), ("user", f"THE CHAT: {judge.answer(turn) or '(nothing)'}{what}\nWHAT YOU HEAR NOW: {sound}\nYour next message:")]  # fmt: skip
+        what = f"\nYou now listen to bars {plays[0]} to {plays[1]} of the song." if plays else ""
+        talk += [("assistant", words), ("user", f"THE CHAT: {judge.answer(turn) or '(nothing)'}{what}\nWHAT YOU HEAR NOW: {sound}\nYour next message:")]  # fmt: skip
     return False, out
+
+
+def _tell(one: Row) -> None:
+    print(f"  > {one['say']}\n    {' | '.join(one['said'].splitlines())[:300]}\n    [{one['hears']}]", flush=True)
 
 
 # ---- a person's song, in a copy ----------------------------------------------------------------------------------------
@@ -430,61 +446,154 @@ def copied(name: str, folder: Path, quiet: float, most: float) -> Iterator[tuple
         print("The song itself is as it was." if same else "THE SONG ITSELF CHANGED MEANWHILE.", flush=True)
 
 
-def settings(folder: Path, most: float) -> None:
-    """A data folder of its own: other plug-ins, other costs, another conversation."""
+def settings(folder: Path, most: float, tells: frozenset[str] | None = None) -> None:
+    """A data folder of its own: other plug-ins, other costs, another conversation. `tells`: how much of the song the model sees."""
     from zpkt.ableton_live import config
 
     os.environ |= {"ZPKT_DATA_DIR": str(folder / "data"), "ZPKT_DAW_CHAT": "true", "ZPKT_EDIT_MODEL_SHADOW": "false",
                    "ZPKT_DAW_CHAT_DOLLARS": f"{most:g}", "ZPKT_DAW_CHAT_OFFLINE": "",
                    "ZPKT_DAW_CHAT_PROGRAM": os.environ.get("ZPKT_PROGRAM", "")}  # fmt: skip
+    if tells is not None:  # an empty value would be the rig's own
+        os.environ["ZPKT_DAW_CHAT_TELLS"] = ",".join(sorted(tells)) or "nothing"
     config.rig.cache_clear()
+
+
+# ---- how much of the song the model sees ---------------------------------------------------------------------------------
+
+SIZES = {
+    "now": "",
+    "here": "here",
+    "sounds": "here+sounds+names",
+    "all": "here+sounds+names+all",
+    "looks": "here+looks",
+}
+
+
+def size(name: str) -> frozenset[str]:
+    """What the chat tells its model at this size, by the names of `daw_chat_tells`. "here+looks" is a size too."""
+    from zpkt.daw.chat_sees import TELLS
+
+    parts = frozenset(part for part in SIZES.get(name, name).split("+") if part)
+    if unknown := parts - set(TELLS):
+        raise ValueError(f"no size {name!r}: {', '.join(sorted(unknown))}. Known: {', '.join([*SIZES, *TELLS])}")
+    return parts
+
+
+@dataclass
+class Ran:
+    """One session or goal, at one size."""
+
+    size: str
+    name: str
+    told: list[Told] = field(default_factory=list)
+    there: bool | None = None  # a goal: was it reached
+    talked: list[Row] = field(default_factory=list)
+    dollars: float = 0.0
+    whole: bool = False  # it came to its end, before any limit
+
+    @property
+    def asked(self) -> list[Told]:
+        return [row for row in self.told if row.verdict != "skipped"]
 
 
 # ---- the command -------------------------------------------------------------------------------------------------------
 
 
-def report(rows: Sequence[tuple[str, list[Told]]], cut: int = 0) -> str:
-    """`cut`: sessions that a limit ended before their last message, which are not counted as whole."""
-    every = [row for _name, some in rows for row in some if row.verdict != "skipped"]
+def report(rows: Sequence[Ran]) -> str:
+    """The replays, in words."""
+    every, ended = [row for ran in rows for row in ran.asked], [ran for ran in rows if ran.whole]
     right = sum(row.verdict == "right" for row in every)
-    whole = sum(all(row.verdict != "wrong" for row in some) for _name, some in rows)
-    first = sorted(row.seconds["playing"] for row in every if row.seconds.get("playing"))
-    if cut and all(row.verdict != "wrong" for row in rows[-1][1]):
-        whole -= 1
-    out = f"{right} of {len(every)} messages right, {whole} of {len(rows) - cut} sessions right from the first message to the last"
-    out += ". 1 was cut short" if cut else ""
-    left = sum(len(some) for _name, some in rows) - len(every)
+    fine = sum(all(row.verdict == "right" for row in ran.asked) for ran in ended)
+    out = f"{right} of {len(every)} messages right, {fine} of {len(ended)} sessions right from the first message to the last"
+    out += f". {len(rows) - len(ended)} cut short" if len(ended) < len(rows) else ""
+    left = sum(len(ran.told) for ran in rows) - len(every)
     out += f". {left} left out: they were typed only because of a wrong answer" if left else ""
-    out += f"\n${sum(row.dollars for row in every):.4f}"
-    return out + (f", heard after {first[len(first) // 2]:.1f} s (median), {first[-1]:.1f} s at most" if first else "")
+    first = _heard_after(rows)
+    return out + (f"\nheard after {first[len(first) // 2]:.1f} s (median), {first[-1]:.1f} s at most" if first else "")
+
+
+def _heard_after(rows: Sequence[Ran]) -> list[float]:
+    some = [row.seconds for ran in rows for row in ran.told] + [
+        row.get("seconds") or {} for ran in rows for row in ran.talked
+    ]
+    return sorted(row["playing"] for row in some if row.get("playing"))
+
+
+def goals(rows: Sequence[Ran]) -> str:
+    ended = [ran for ran in rows if ran.whole]
+    many = sorted(len(ran.talked) for ran in ended if ran.there)
+    return f"{len(many)} of {len(ended)} goals reached" + (f", in {', '.join(map(str, many))} messages" if many else "")
+
+
+def table(rows: Sequence[Ran]) -> str:
+    """The sizes side by side, and below it the messages that they answer differently."""
+    sizes, made = list(dict.fromkeys(ran.size for ran in rows)), [["size", "messages right", "sessions right", "goals reached", "heard after", "cost a message"]]  # fmt: skip
+    for one in sizes:
+        its = [ran for ran in rows if ran.size == one]
+        said, aims = [ran for ran in its if ran.there is None], [ran for ran in its if ran.there is not None]
+        every, ended = [row for ran in said for row in ran.asked], [ran for ran in said if ran.whole]
+        right, first = sum(row.verdict == "right" for row in every), _heard_after(its)
+        talked = len(every) + sum(len(ran.talked) for ran in aims)
+        made.append([
+            one,
+            f"{right} of {len(every)} ({100 * right / len(every):.0f}%)" if every else "",
+            f"{sum(all(row.verdict == 'right' for row in ran.asked) for ran in ended)} of {len(ended)}" if ended else "",
+            f"{sum(bool(ran.there) for ran in aims if ran.whole)} of {sum(ran.whole for ran in aims)}" if aims else "",
+            f"{first[len(first) // 2]:.1f} s" if first else "",
+            f"{100 * sum(ran.dollars for ran in its) / talked:.2f} cents" if talked else "",
+        ])  # fmt: skip
+    marks = dict[str, dict[str, list[bool]]]()
+    for ran in rows:
+        for row in ran.asked:
+            marks.setdefault(f"{row.id}: {row.say}", {}).setdefault(ran.size, []).append(row.verdict == "right")
+    apart = [[what[:60], *(f"{sum(its[one])}/{len(its[one])}" if one in its else "" for one in sizes)] for what, its in marks.items()
+             if len({sum(some) / len(some) for some in its.values()}) > 1 or not all(all(some) for some in its.values())]  # fmt: skip
+    return _lined(made) + (
+        ("\n\nMessages that went wrong somewhere, right/asked:\n" + _lined([["", *sizes], *apart])) if apart else ""
+    )
+
+
+def _lined(rows: Sequence[Sequence[str]]) -> str:
+    wide = [max(len(row[n]) for row in rows) for n in range(len(rows[0]))]
+    return "\n".join("  ".join(cell.ljust(w) for cell, w in zip(row, wide, strict=True)).rstrip() for row in rows)
 
 
 def shown(row: Told) -> str:
     mark = {"right": "right  ", "wrong": "WRONG  ", "skipped": "left out"}[row.verdict]
     lines = [f"{mark} {row.id}: {row.say}"]
     lines += [f"          - {why}" for why in row.why]
-    if row.verdict == "wrong":
-        lines += [f"          the chat: {' | '.join(row.said.splitlines())[:300]}"]
+    if row.said:
+        lines += [f"          the chat: {' | '.join(row.said.splitlines())[: 300 if row.verdict == 'wrong' else 140]}"]
     return "\n".join(lines)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=("replay", "goals"))
+    p.add_argument("what", choices=("replay", "goals", "both"))
     p.add_argument("--file", type=Path, default=FILE, help="the sessions and the goals")
     p.add_argument("--project", help="a project of this rig, in a copy. Without it: the file's made-up song")
     p.add_argument("--only", help="sessions and goals with this in their name")
     p.add_argument("--ask", action="store_true", help="ask the real model, which costs money")
     p.add_argument("--right", action="store_true", help="without --ask: a model that always answers right")
-    p.add_argument("--most", type=float, default=0.10, help="dollars, at which it stops")
+    p.add_argument("--sizes", nargs="+", metavar="SIZE", help="how much of the song the model sees, side by side: "
+                   + ", ".join(SIZES) + ', or names of daw_chat_tells such as "here+looks". Left out: as the rig has it')  # fmt: skip
+    p.add_argument("--times", type=int, default=1, help="each of it so often. All sizes once, then all of them again")
+    p.add_argument("--most", type=float, default=0.10, help="dollars in all, at which it stops")
     p.add_argument("--minutes", type=float, default=15.0, help="after which it asks nothing more")
-    p.add_argument("--times", type=int, default=1)
     p.add_argument("--quiet", type=float, default=5.0, help="minutes without a change by the person before it begins")
     p.add_argument("--json", type=Path, help="write all of it into this file")
     args = p.parse_args(argv)
+    from zpkt.ableton_live import config
+    from zpkt.daw.chat_sees import TELLS
+
+    more = config.rig().daw_chat_tells - set(
+        TELLS
+    )  # what the person allowed besides, such as "knobs", stays at every size
+    sizes = {name: size(name) | more for name in args.sizes or []} or {"as it is": None}
     held = json.loads(args.file.read_text())
-    some = [row for row in held["sessions" if args.what == "replay" else "goals"] if (args.only or "") in row["name"]]
-    began = time.time()
+    some = [(kind, row) for kind, key in (("replay", "sessions"), ("goals", "goals")) if args.what in (kind, "both")
+            for row in held[key] if (args.only or "") in row["name"]]  # fmt: skip
+    began, rows = time.time(), list[Ran]()
     with tempfile.TemporaryDirectory(prefix="zpkt-sessions-") as tmp, contextlib.ExitStack() as last:
         folder = Path(tmp)
         if args.project:
@@ -496,7 +605,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             settings(folder, args.most)
             song, quiet = made_up(folder, held["song"]).dir, lambda: None
-        rows, goals = list[tuple[str, list[Told]]](), list[Row]()
 
         def may() -> None:
             quiet()
@@ -505,44 +613,56 @@ def main(argv: Sequence[str] | None = None) -> int:
             if time.time() - began > args.minutes * 60:
                 raise Stopped(f"{args.minutes:g} minutes are up")
 
-        first, cut = (song / PROJECT).read_bytes(), 0
+        first, session = (song / PROJECT).read_bytes(), None
         try:
-            for row in some * args.times:
-                session = Session(lambda: Project.load(song), None if args.ask else Recorded(), may)
-                session.right, session.first = args.right, first
-                session.talk._get_old()
-                session.talk._put_back(first)
-                session.talk.new()
-                print(f"\n# {row['name']}", flush=True)
-                if args.what == "replay":
-                    done = list[Told]()
-                    rows.append((row["name"], done))
-                    session.replay(row["steps"], lambda one, done=done: (done.append(one), print(shown(one), flush=True)))  # fmt: skip
-                    continue
-                for step in row.get("steps", []):
-                    session._by_hand(step)
-                there, talked = chats(session, row)
-                goals.append({"name": row["name"], "there": there, "talked": talked})
-                for one in talked:
-                    print(f"  > {one['say']}\n    {' | '.join(one['said'].splitlines())[:300]}\n    [{one['hears']}]")
-                print(f"  {'THERE' if there else 'NOT THERE'} after {len(talked)} messages", flush=True)
+            for _time in range(args.times):
+                for name, tells in sizes.items():
+                    settings(folder, args.most, tells)
+                    for kind, row in some:
+                        may()
+                        session = Session(lambda: Project.load(song), None if args.ask else Recorded(), may)
+                        session.right, session.first = args.right, first
+                        print(f"\n# {row['name']}" + (f", seen: {name}" if args.sizes else ""), flush=True)
+                        rows.append(Ran(name, row["name"]))
+                        _run(session, kind, row, rows[-1])
         except Stopped as why:
             print(f"\nStopped: {why}")
-            cut = int(bool(rows))
         finally:
             spent = chat.Spent().today()
-            session.end()
-        if args.what == "replay":
-            print(f"\n{report(rows, cut)}, {time.time() - began:.0f} s in all")
-        else:
-            there = [row for row in goals if row["there"]]
-            many = sorted(len(row["talked"]) for row in there)
-            print(f"\n{len(there)} of {len(goals)} goals reached" + (f", in {', '.join(map(str, many))} messages" if many else ""))  # fmt: skip
-            print(f"${spent:.4f}, {time.time() - began:.0f} s in all")
+            if session:
+                session.end()
+        print()
+        if said := [ran for ran in rows if ran.there is None and ran.told]:
+            print(report(said))
+        if aims := [ran for ran in rows if ran.there is not None]:
+            print(goals(aims))
+        if args.sizes and rows:
+            print(f"\n{table(rows)}\n")
+        print(f"${spent:.4f}, {time.time() - began:.0f} s in all")
         if args.json:
-            told = [{"name": name, "steps": [asdict(one) for one in some]} for name, some in rows] or goals
-            args.json.write_text(json.dumps(told, ensure_ascii=False, indent=1))
+            args.json.write_text(json.dumps([asdict(ran) for ran in rows], ensure_ascii=False, indent=1))
     return 0
+
+
+def _run(session: Session, kind: str, row: Row, ran: Ran) -> None:
+    """A session or a goal, from the song as it was at first."""
+    talk = session.talk
+    talk._get_old()
+    talk._put_back(session.first)
+    talk.new()
+    before = chat.Spent().today()
+    try:
+        if kind == "replay":
+            session.replay(row["steps"], lambda one: (ran.told.append(one), print(shown(one), flush=True)))
+        else:
+            ran.there = False
+            for step in row.get("steps", []):
+                session._by_hand(step)
+            ran.there, _all = chats(session, row, talked=ran.talked)
+            print(f"  {'THERE' if ran.there else 'NOT THERE'} after {len(ran.talked)} messages", flush=True)
+        ran.whole = True
+    finally:
+        ran.dollars = chat.Spent().today() - before
 
 
 if __name__ == "__main__":
