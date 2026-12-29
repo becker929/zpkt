@@ -15,9 +15,10 @@ use zpkt_base::rig::Rig;
 use zpkt_dsp::hits::{self, Plays};
 use zpkt_project::{args::Args, commands::current_as};
 
-use crate::hear::{Renders, and, read_file, sounding};
+use crate::audible;
+use crate::hear::{Renders, and, read_file};
 use crate::no::No;
-use crate::project::{Project, list, named};
+use crate::project::{Project, kind, list, named};
 use crate::rx;
 use crate::words::{self, BAR, Bars};
 
@@ -102,7 +103,19 @@ fn places(spans: &[Bars], end: i64) -> Vec<Bars> {
 pub fn parts(project: &Project, bars: Option<Bars>, render: Renders, folder: &Path) -> Result<Vec<Part>, No> {
     let end = words::bars_of(project);
     let beats = |(a, b): Bars| ((a - 1) as f64 * BAR, (b as f64 * BAR).min(project.end_beat()));
-    let all = sounding(project, &[], beats(bars.unwrap_or((1, end))), false);
+    let (first, last) = bars.unwrap_or((1, end));
+    let sounds = |(track, heard): &(&Value, audible::Heard)| {
+        matches!(kind(track), "audio" | "midi")
+            && audible::clips(track).range(first..=last).next().is_some()
+            && heard.itself(first, last)
+    };
+    let all: Vec<String> = project
+        .tracks()
+        .iter()
+        .zip(audible::heard(project))
+        .filter(sounds)
+        .map(|(track, _)| named(track).to_owned())
+        .collect();
     let own = |name: &str| project.tracks().iter().find(|track| named(track) == name);
     let spans = |name: &str| {
         let mut spans = own(name).map(|track| stretches(track, end)).unwrap_or_default();

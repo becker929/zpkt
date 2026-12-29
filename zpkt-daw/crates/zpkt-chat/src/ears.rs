@@ -1,37 +1,24 @@
 //! Which tracks of a song are heard, and in which bars, as `zpkt daw chat` tells it to its model and to the person.
 //!
-//! A track with clips can be silent: it is muted, or the bus that it plays into is. And a bus has no clips, and is heard where
-//! its members are. This goes by the project alone: clips, switches, faders and where each track plays into. What a plug-in
-//! makes of it nobody knows before the render, so the last word is the sound's own (`compared`).
+//! Which they are, by the project alone, `zpkt_words::audible` says, for this chat and for `zpkt daw hear` alike. What a
+//! plug-in makes of it nobody knows before the render, so the last word is the sound's own (`compared`).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::HashSet;
 
 use serde_json::{Value, json};
 use zpkt_base::audio::Sides;
-use zpkt_base::project::{get, id, list, number, text, truthy};
+use zpkt_base::project::{get, text, truthy};
+pub use zpkt_words::audible::{heard, spans};
 use zpkt_words::orders::Edit;
-use zpkt_words::words::BAR;
-use zpkt_words::{Project, Row, py, rx};
+use zpkt_words::{Row, py, rx};
 
-/// A fader or a send this low (-60 dB) is as good as shut.
-const FAINT: f64 = 1e-3;
 /// The loudest sample of a sound that nobody hears: -80 dB.
 const SILENT: f32 = 1e-4;
 /// Of the difference between two sounds that nobody can tell apart: -90 dB.
 const ALIKE: f32 = 3.162_277_7e-5;
 
-type Bars = BTreeSet<i64>;
-
 /// Tracks that a sentence names. Of more it gives the count, and their names are behind it.
 pub const FEW: usize = 4;
-
-/// Where a track is heard, and why it never is, or "".
-pub struct Heard {
-    pub bars: Bars,
-    pub why: String,
-    /// Has it no clip, and nothing that plays into it one, switched on or not?
-    pub empty: bool,
-}
 
 pub fn listed<S: AsRef<str>>(names: &[S]) -> String {
     let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
@@ -48,175 +35,6 @@ pub fn some<S: AsRef<str>>(names: &[S]) -> String {
     }
     let first: Vec<&str> = names[..3].iter().map(AsRef::as_ref).collect();
     format!("{} and {} more", first.join(", "), names.len() - 3)
-}
-
-/// Bars as stretches, first and last.
-pub fn spans(bars: &Bars) -> Vec<[i64; 2]> {
-    let mut out: Vec<[i64; 2]> = Vec::new();
-    for bar in bars {
-        match out.last_mut() {
-            Some(last) if *bar == last[1] + 1 => last[1] = *bar,
-            _ => out.push([*bar, *bar]),
-        }
-    }
-    out
-}
-
-fn clips(track: &Value) -> Bars {
-    let on = list(track, "clips").iter().filter(|clip| !truthy(get(clip, "off")));
-    on.flat_map(|clip| {
-        let first = (number(clip, "start") / BAR).floor() as i64 + 1;
-        first..=first.max((number(clip, "end") / BAR).ceil() as i64)
-    })
-    .collect()
-}
-
-/// The bars in which it is switched on, also where that is drawn.
-fn open(track: &Value, bars: i64) -> Bars {
-    let drawn = list(get(track, "moves"), "on");
-    let Some(first) = drawn.first() else {
-        let on = track.get("on").is_none_or(truthy);
-        return if on { (1..=bars).collect() } else { Bars::new() };
-    };
-    let (at, on) = (|point: &Value| point[0].as_f64().unwrap_or(0.0), |point: &Value| truthy(&point[1]));
-    let first = on(first);
-    let is_on = |bar: &i64| {
-        let (from, to) = ((*bar - 1) as f64 * BAR, *bar as f64 * BAR);
-        let begins = drawn.iter().rfind(|point| at(point) <= from).map_or(first, on);
-        begins || drawn.iter().any(|point| from < at(point) && at(point) < to && on(point))
-    };
-    (1..=bars).filter(is_on).collect()
-}
-
-fn both(one: &Bars, other: &Bars) -> Bars {
-    one.intersection(other).copied().collect()
-}
-
-/// The song's tracks, and who plays into whom.
-struct Ways<'a> {
-    project: &'a Project,
-    bars: i64,
-    open: HashMap<i64, Bars>,
-    shut: HashSet<i64>,
-    returns: Vec<&'a Value>,
-    feeds: HashMap<i64, Vec<&'a Value>>,
-    into: HashMap<i64, &'a Value>,
-    made: HashMap<i64, Bars>,
-    out: HashMap<i64, (Bars, String)>,
-}
-
-fn sent(track: &Value, at: usize) -> bool {
-    list(track, "sends").get(at).and_then(Value::as_f64).is_some_and(|size| size >= FAINT)
-}
-
-impl<'a> Ways<'a> {
-    fn of(project: &'a Project) -> Ways<'a> {
-        let (tracks, bars) = (project.tracks(), ((project.end_beat() / BAR).ceil() as i64).max(1));
-        let feeds: HashMap<i64, Vec<&Value>> = tracks.iter().map(|t| (id(t), project.feeders(t))).collect();
-        let faint = |t: &&Value| number(t, "volume") < FAINT && get(t, "moves").get("volume").is_none();
-        Ways {
-            project,
-            bars,
-            open: tracks.iter().map(|t| (id(t), open(t, bars))).collect(),
-            shut: tracks.iter().filter(faint).map(id).collect(),
-            returns: project.returns(),
-            into: tracks.iter().flat_map(|t| feeds[&id(t)].iter().map(move |f| (id(f), t))).collect(),
-            feeds,
-            made: HashMap::new(),
-            out: HashMap::new(),
-        }
-    }
-
-    /// The bars in which something comes out of it.
-    fn own(&mut self, track: &'a Value, seen: &[i64]) -> Bars {
-        let me = id(track);
-        if self.made.contains_key(&me) || seen.contains(&me) {
-            return self.made.get(&me).cloned().unwrap_or_default();
-        }
-        let further = [seen, &[me]].concat();
-        let mut comes = if matches!(text(track, "kind"), "audio" | "midi") { clips(track) } else { Bars::new() };
-        for one in self.feeds[&me].clone() {
-            comes.extend(self.own(one, &further));
-        }
-        if text(track, "kind") == "return"
-            && let Some(at) = self.returns.iter().position(|one| id(one) == me)
-        {
-            for one in self.project.tracks().iter().filter(|one| text(one, "kind") != "return" && sent(one, at)) {
-                comes.extend(self.own(one, &further));
-            }
-        }
-        let comes = if self.shut.contains(&me) { Bars::new() } else { both(&comes, &self.open[&me]) };
-        self.made.insert(me, comes.clone());
-        comes
-    }
-
-    /// The bars in which what comes out of it reaches the end, and what stands in its way.
-    fn onward(&mut self, track: &Value, seen: &[i64]) -> (Bars, String) {
-        let me = id(track);
-        if self.out.contains_key(&me) || text(track, "kind") == "main" || seen.contains(&me) {
-            return self.out.get(&me).cloned().unwrap_or_else(|| ((1..=self.bars).collect(), String::new()));
-        }
-        let (mut found, mut why) = (Bars::new(), "it goes nowhere".to_owned());
-        if let Some(to) = self.into.get(&me).copied() {
-            let (its, shut) = (id(to), self.shut.contains(&id(to)));
-            (found, why) = self.onward(to, &[seen, &[me]].concat());
-            found = if shut { Bars::new() } else { both(&found, &self.open[&its]) };
-            if found.is_empty() && why.is_empty() {
-                why = format!("{} is {}", text(to, "name"), if shut { "all the way down" } else { "muted" });
-            }
-        }
-        for (at, back) in self.returns.iter().enumerate() {
-            if id(back) != me && sent(track, at) && !self.shut.contains(&id(back)) {
-                found.extend(&self.open[&id(back)]);
-            }
-        }
-        let why = if found.is_empty() { why } else { String::new() };
-        self.out.insert(me, (found.clone(), why.clone()));
-        (found, why)
-    }
-
-    /// The tracks with a clip, and those that they play into, on and on.
-    fn full(&self) -> HashSet<i64> {
-        let own = |t: &&Value| matches!(text(t, "kind"), "audio" | "midi") && !clips(t).is_empty();
-        let mut full: HashSet<i64> = self.project.tracks().iter().filter(own).map(id).collect();
-        let mut more = full.clone();
-        while !more.is_empty() {
-            let mut next: HashSet<i64> = more.iter().filter_map(|one| self.into.get(one)).map(|to| id(to)).collect();
-            let play = self.project.tracks().iter().filter(|t| more.contains(&id(t)) && text(t, "kind") != "return");
-            for track in play {
-                let sent = self.returns.iter().enumerate().filter(|(at, _)| sent(track, *at));
-                next.extend(sent.map(|(_, back)| id(back)));
-            }
-            more = next.difference(&full).copied().collect();
-            full.extend(&more);
-        }
-        full
-    }
-}
-
-/// For each track of the project, in its order: where it is heard, and why it never is.
-pub fn heard(project: &Project) -> Vec<Heard> {
-    let (mut ways, mut out) = (Ways::of(project), Vec::new());
-    let full = ways.full();
-    for track in project.tracks() {
-        let (me, comes, (reach, way)) = (id(track), ways.own(track, &[]), ways.onward(track, &[]));
-        let bars = both(&comes, &reach);
-        let why = if !bars.is_empty() {
-            String::new()
-        } else if ways.shut.contains(&me) {
-            "it is all the way down".into()
-        } else if ways.open[&me].is_empty() {
-            "it is muted".into()
-        } else if comes.is_empty() {
-            "nothing plays on it".into()
-        } else if way.is_empty() {
-            "nothing of it comes through".into()
-        } else {
-            way
-        };
-        out.push(Heard { bars, why, empty: !full.contains(&me) });
-    }
-    out
 }
 
 /// The names of a song's tracks (`words::state`) that have clips and are heard in these bars.

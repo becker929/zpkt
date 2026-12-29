@@ -19,7 +19,7 @@ typedef struct Object {
 #define KNOBS 5
 typedef struct Half {
   Object faces[3];
-  double told[KNOBS], tone;
+  double told[KNOBS], tone, given[KNOBS];
   void *host, *other;
   int knows;
 } Half;
@@ -80,10 +80,16 @@ static int32_t set_state(Object *o, void *stream) {
   CALL(stream, 3, int32_t, (void *, void *, int32_t, int32_t *), held, sizeof held, &done);
   if (done != sizeof held) return 1;
   memcpy(o->half->told, held, sizeof held);
+  memcpy(o->half->given, held, sizeof held);
   return o->half->tone = held[3], 0;
 }
 static int32_t get_state(Object *o, void *stream) {
-  return CALL(stream, 4, int32_t, (void *, void *, int32_t, int32_t *), o->half->told, sizeof o->half->told, NULL);
+#ifdef FORGETS /* it hands out the state that it was given, without what it was told since */
+  double *mine = o->half->given;
+#else
+  double *mine = o->half->told;
+#endif
+  return CALL(stream, 4, int32_t, (void *, void *, int32_t, int32_t *), mine, sizeof o->half->told, NULL);
 }
 
 /* The processor. */
