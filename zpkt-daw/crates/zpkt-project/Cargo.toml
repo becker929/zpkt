@@ -1,0 +1,19 @@
+[package]
+name = "zpkt-project"
+description = "What zpkt daw knows of a song: a Live set read, edits, stand-ins, the plan, the records and the commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+flate2 = "1"
+libc = "0.2"
+regex = "1"
+roxmltree = { version = "0.21", default-features = false, features = ["std"] }
+serde_json = "1"
+zpkt-base = { path = "../zpkt-base" }
+
+[lints]
+workspace = true
