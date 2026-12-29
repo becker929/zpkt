@@ -1,0 +1,21 @@
+[package]
+name = "zpkt-cli"
+description = "The zpkt command: a render goes straight to the process that keeps the plug-ins open"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "zpkt"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+sha2 = "0.10"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
+
+[lints]
+workspace = true
