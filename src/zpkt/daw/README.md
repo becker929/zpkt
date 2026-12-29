@@ -462,11 +462,33 @@ There is one record for each message a person typed.
   shares that message's id.
 - **What became of an edit** is read from the song. A later command may set the same thing again, or drop it. That is no
   word from the person, so the record says so. A tap on a page counts for more.
-- **What it can't see:** a message that led to no edit in zpkt daw, and an edit that was made while shadow mode was off.
+- **A message that led to no edit counts too.** "Nothing to do" and "zpkt can't do this" are answers that a model has to
+  learn. Such a message is written down when it came after one that led to an edit, in the same session, and is about
+  music. Why there was no edit, only the person can say. Until then nothing learns from it.
+- **What it can't see:** a session without any edit in zpkt daw, and an edit that was made while shadow mode was off.
 - **Where it is:** `<data_dir>/daw/plans/log.jsonl`, on this machine only, readable by its owner alone. Lines are only ever
   added. Each has the format's version.
 
 `python -m zpkt.daw.planlog` prints how much there is, in numbers alone.
+
+### The page of plans (`plans.py`)
+
+`/daw/plans` in the app shows a message and the steps that were made of it. It is there to be tried: **its messages are
+invented, and nothing learns from the answers.** They have the log's form, in a file of their own, `tryout.jsonl`.
+
+- **A step** is one plain sentence. A tap on − or + changes its number, and the sentence follows. Tap the step to say it in
+  other words, to change its bars, to move it or to remove it.
+- **Who can make it** is on the step where it isn't the small model. Only an agent can write a new part. A step without an
+  amount asks for one, and offers 2 dB.
+- **Listen** plays a few bars before and with the plan, and with what the agent did. They loop together and are equally loud,
+  because the louder one always seems better. An invented song has a simple stand-in sound, made in the browser
+  (`static/hear.js`). It leaves out what it can't play, and says so. Real renders can take its place as files.
+- **Keep**, **Wrong idea** and **Nothing to do here** are the answers. There is one box for the person's own words. Undo brings
+  the last answer back, with its changes.
+- **One answer teaches two things** (`plans.teaches`): the message with its right steps, and each step with its edit. It also
+  says which steps were not right.
+
+The blind page `/daw/sheet` looks and works the same way (`static/judge.css`).
 
 ### The locked songs (`locked.py`)
 
@@ -1339,6 +1361,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
 | `asked` | the person's message that an agent is at work on, from the agent's own transcript |
 | `planlog` | the log of plans: a message, its steps, its edits and what became of them |
+| `plans`, `plans_tryout` | the page where a person judges a plan of steps, and the invented messages on it |
 | `locked` | the songs that are for testing alone, and the rule that keeps everything from learning from them |
 | `sheet` | a blind sheet: plans side by side, and a person taps the good ones |
 | `examples` | orders from the logs that a person approves as training data, the most useful first |

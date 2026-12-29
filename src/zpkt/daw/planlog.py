@@ -9,7 +9,9 @@ today an agent makes them, and its steps are the `--prompt`s that shadow mode as
 It stays on this machine, readable by its owner alone. Each line has `v` (the format's version), `e` (what happened) and
 `t`. A message's id is on all that came from it, so ten commands for one message stay together.
 
-    message   the person's words (zpkt.daw.asked), the messages before it, and how we know that it was this one
+    message   the person's words (zpkt.daw.asked), the messages before it, and how we know that it was this one. Also one
+              that led to no edit, when it came after one that did and is about music: "nothing to do" and "zpkt can't do
+              this" are answers that a planner has to learn too. Which of them it is, only the person can say
     song      the song as it was before the first edit for that message (`state`), and the last three edits before that
     call      a command of the agent's: its prompts, its edits, the small model's own, kept or only rendered
     plan      steps that were offered, and by whom. One that is turned down stays here: it says what not to do
@@ -18,6 +20,7 @@ It stays on this machine, readable by its owner alone. Each line has `v` (the fo
     verdict   what became of a call or a plan: kept, undone, replaced, wrong idea or neither; who says so, and how it is known
     next      the person's next words
     link      a call whose message was found later
+    back      an answer of the person's that was taken back
 
 `records()` puts them together, one record for each message. **What nobody knows is in `unknown`, and is not guessed.**
 `to_learn_from()` and `to_test_with()` part them by song (zpkt.daw.locked).
@@ -39,42 +42,48 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
-from zpkt.daw import asked, locked, runs, say
+from zpkt.daw import asked, locked, orders, runs, say
 from zpkt.daw.model import Project, ProjectError
 from zpkt.daw.words import BAR
 
 VERSION = 1
+LOG, TRYOUT = "log", "tryout"  # the log itself, and what was answered to invented messages: never one with the other
 LAST = 3  # edits before a message that go with it: "less" is about the one before
 SPANS = 12  # stretches of bars that a track's playing is told in
-FATES = ("kept", "undone", "replaced", "wrong idea", "neither")
+FATES = ("kept", "undone", "replaced", "wrong idea", "neither", "nothing to do", "not possible yet")
+TAPPED = ("by", "to", "from", "far", "hz", "db", "goal", "bars")  # what a tap on - or + changes about an edit
 Row = dict[str, Any]
 
 
-def _file() -> Path:
-    return runs.home() / "plans" / "log.jsonl"
+def _file(book: str = LOG) -> Path:
+    return runs.home() / "plans" / f"{book}.jsonl"
 
 
 def _new() -> str:
     return uuid.uuid4().hex[:12]
 
 
-def _add(*events: Row) -> None:
+def _add(*events: Row, book: str = LOG) -> None:
     locked.home()
     t = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     text = "".join(json.dumps({"v": VERSION, "t": t, **e}, ensure_ascii=False, allow_nan=False) + "\n" for e in events)
-    with os.fdopen(os.open(_file(), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
+    with os.fdopen(os.open(_file(book), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
         f.write(text)  # in one piece, so two commands at once don't mix their lines
 
 
-def events() -> list[Row]:
+def events(book: str = LOG, all_of_it: bool = False) -> list[Row]:
+    """What happened, without the answers that were taken back (`all_of_it`: with them)."""
     out = list[Row]()
     with contextlib.suppress(OSError):
-        for line in _file().read_text().splitlines():
+        for line in _file(book).read_text().splitlines():
             with contextlib.suppress(ValueError):  # the last line of a file that is being written
                 row = json.loads(line)
                 if isinstance(row, dict) and row.get("v", 0) <= VERSION:  # a newer zpkt's lines are not for this one
                     out.append(row)
-    return out
+    if all_of_it:
+        return out
+    back = {row["answer"] for row in out if row["e"] == "back"}
+    return [row for row in out if row["e"] != "back" and row.get("answer") not in back]
 
 
 # ---- the song, small enough for a small model --------------------------------------------------------------------------
@@ -206,30 +215,29 @@ def _steps(steps: Iterable[Row]) -> list[Row]:
     return out
 
 
-def plan(message: str | None, by: str, steps: Iterable[Row], shown: bool, name: str = "", **more: Any) -> str:
+def plan(
+    message: str | None, by: str, steps: Iterable[Row], shown: bool, name: str = "", book: str = LOG, **more: Any
+) -> str:
     """A plan that was made for a message. `by`: "planner", "agent" or "person"; `name`: which model. `shown`: the person
     saw it. `more`: what made it (`examples`: the ids of those in its prompt; `sure`: how sure it was)."""
-    ident = _new()
-    _add(
-        {
-            "e": "plan",
-            "id": ident,
-            "message": message,
-            "by": by,
-            "name": name,
-            "shown": shown,
-            "steps": _steps(steps),
-            **more,
-        }
-    )
+    ident = str(more.pop("ident", "") or _new())
+    _add({"e": "plan", "id": ident, "message": message, "by": by, "name": name, "shown": shown, "steps": _steps(steps), **more},
+         book=book)  # fmt: skip
     return ident
+
+
+def _number_like(was: Any, to: Any) -> bool:
+    """Is it a number, or for bars two whole ones in their order?"""
+    if isinstance(was, list):
+        return isinstance(to, list) and len(to) == 2 and all(type(n) is int for n in to) and 1 <= to[0] <= to[1]
+    return type(was) in (int, float) and type(to) in (int, float) and math.isfinite(to)
 
 
 def changed(steps: Sequence[Row], ops: Iterable[Row]) -> tuple[list[Row], list[Row]]:
     """The steps after what a person did to them, and what they did, with what was there before (`was`).
 
     {"do": "word", "step", "to"}                       other words; its edits are read anew by whoever calls this (`edits`)
-    {"do": "number", "step", "edit", "field", "to"}    a tap on - or +: the third edit's "by" is now -2
+    {"do": "number", "step", "edit", "field", "to"}    a tap on - or +: the third edit's "by" is now -2. Its words follow
     {"do": "off" or "on", "step"}                      switched off without taking it out
     {"do": "remove", "step"}, {"do": "add", "step": {...}, "at"}, {"do": "move", "step", "at"}      places from 0"""
     now, done = [{**s, "edits": [dict(e) for e in s["edits"]]} for s in _steps(steps)], list[Row]()
@@ -261,86 +269,178 @@ def changed(steps: Sequence[Row], ops: Iterable[Row]) -> tuple[list[Row], list[R
             done.append({"do": what, "step": one["id"], "was": was, "to": now[k]["text"], "edits": now[k]["edits"]})
         elif what == "number":
             edit, field, to = one["edits"][int(op["edit"])], str(op["field"]), op["to"]
-            if type(edit.get(field)) not in (int, float) or type(to) not in (int, float) or not math.isfinite(to):
-                raise ProjectError(f"{field!r} is no number of this step")
+            if field not in TAPPED or field not in edit or not _number_like(edit[field], to):
+                raise ProjectError(f"{field!r} is no number of this step, or {to!r} is none")
             done.append(
                 {"do": what, "step": one["id"], "edit": int(op["edit"]), "field": field, "was": edit[field], "to": to}
             )
             edit[field] = to
+            if len(one["edits"]) == 1:  # so its words say the same again
+                one["text"] = orders.sentence(edit)
         else:
             raise ProjectError(f"nobody can do {what!r} to a step")
     return now, done
 
 
-def change(of: str, ops: Iterable[Row], words: str = "", by: str = "person") -> list[Row]:
-    """What somebody did to a plan's steps. Answers the steps as they are now. `words`: what they said of it as a whole."""
-    kept = events()
+def done_to(first: Sequence[Row], now: Iterable[Row]) -> list[Row]:
+    """What a person did to get from the one list of steps to the other, as `changed` takes it. A step without an id of the
+    first list is a new one."""
+    ids = {s["id"] for s in first}
+    goal = [{**s, "id": s["id"] if s.get("id") in ids else f"n{_new()[:6]}"} for s in now]
+    if len({s["id"] for s in goal}) != len(goal):
+        raise ProjectError("a step is in this plan twice")
+    goal = _steps(goal)
+    ops: list[Row] = [{"do": "remove", "step": s["id"]} for s in first if s["id"] not in {g["id"] for g in goal}]
+    for at, want in enumerate(goal):
+        have = changed(first, ops)[0]
+        old = next((s for s in have if s["id"] == want["id"]), None)
+        if old is None:
+            ops.append({"do": "add", "step": want, "at": at})
+            continue
+        if have[at]["id"] != want["id"]:
+            ops.append({"do": "move", "step": want["id"], "at": at})
+        if len(old["edits"]) == len(want["edits"]) and all(
+            {k: v for k, v in a.items() if k not in TAPPED} == {k: v for k, v in b.items() if k not in TAPPED}
+            and a.keys() == b.keys()
+            for a, b in zip(old["edits"], want["edits"], strict=True)
+        ):
+            ops += [{"do": "number", "step": want["id"], "edit": k, "field": field, "to": b[field]}
+                    for k, (a, b) in enumerate(zip(old["edits"], want["edits"], strict=True)) for field in b if a[field] != b[field]]  # fmt: skip
+        old = next(s for s in changed(first, ops)[0] if s["id"] == want["id"])
+        if (old["text"], old["edits"]) != (want["text"], want["edits"]):
+            ops.append(
+                {"do": "word", "step": want["id"], "to": want["text"], "edits": want["edits"], "open": want["open"]}
+            )
+        if bool(old.get("off")) != bool(want.get("off")):
+            ops.append({"do": "off" if want.get("off") else "on", "step": want["id"]})
+    return ops
+
+
+def _change(kept: Sequence[Row], of: str, ops: Iterable[Row], words: str, by: str) -> Row:
     first = next((e for e in kept if e["e"] == "plan" and e["id"] == of), None)
     if first is None:
         raise ProjectError(f"there is no plan {of!r}")
     last = next((e for e in reversed(kept) if e["e"] == "change" and e["plan"] == of), None)
     now, done = changed((last or first)["steps"], ops)
-    _add(
-        {
-            "e": "change",
-            "plan": of,
-            "message": first["message"],
-            "by": by,
-            "ops": done,
-            "steps": now,
-            "words": asked.clean(words),
-        }
-    )
-    return now
+    return {
+        "e": "change",
+        "plan": of,
+        "message": first["message"],
+        "by": by,
+        "ops": done,
+        "steps": now,
+        "words": asked.clean(words),
+    }
 
 
-def pick(
-    message: str | None, among: Sequence[Row], picked: str | None, by: str = "person", how: str = "by ear"
-) -> None:
-    """Versions that were heard side by side: {"id": a plan's or a call's, or "as it was", "gain_db": what was taken off or put
-    on to match their loudness, "file"}. `picked`: one of the ids; None: neither of them."""
+def change(of: str, ops: Iterable[Row], words: str = "", by: str = "person", book: str = LOG) -> list[Row]:
+    """What somebody did to a plan's steps. Answers the steps as they are now. `words`: what they said of it as a whole."""
+    event = _change(events(book), of, ops, words, by)
+    _add(event, book=book)
+    steps: list[Row] = event["steps"]
+    return steps
+
+
+def _pick(message: str | None, among: Sequence[Row], picked: str | None, by: str, how: str) -> Row:
     ids = [str(row["id"]) for row in among]
     if len(set(ids)) < 2 or len(set(ids)) != len(ids) or (picked is not None and picked not in ids):
         raise ProjectError("a pick is between two versions or more, and names one of them or none")
     rows = [{"id": str(row["id"]), "gain_db": row.get("gain_db"), "file": row.get("file")} for row in among]
-    _add({"e": "pick", "message": message, "among": rows, "picked": picked, "by": by, "how": how})
+    return {"e": "pick", "message": message, "among": rows, "picked": picked, "by": by, "how": how}
 
 
-def verdict(about: str, what: str, by: str, how: str, words: str = "") -> None:
-    """What became of a call or a plan. `how`: how it is known, as in "a tap on Keep"."""
+def pick(
+    message: str | None,
+    among: Sequence[Row],
+    picked: str | None,
+    by: str = "person",
+    how: str = "by ear",
+    book: str = LOG,
+) -> None:
+    """Versions that were heard side by side: {"id": a plan's or a call's, or "as it was", "gain_db": what was taken off or put
+    on to match their loudness, "file"}. `picked`: one of the ids; None: neither of them."""
+    _add(_pick(message, among, picked, by, how), book=book)
+
+
+def _verdict(kept: Sequence[Row], about: str, what: str, by: str, how: str, words: str) -> Row:
     if what not in FATES or not how:
         raise ProjectError(f"a verdict is one of {', '.join(FATES)}, and says how it is known")
-    of = next((e for e in events() if e.get("id") == about and e["e"] in ("call", "plan")), None)
+    of = next((e for e in kept if e.get("id") == about and e["e"] in ("call", "plan", "message")), None)
     if of is None:
-        raise ProjectError(f"there is no call and no plan {about!r}")
-    _add(
-        {
-            "e": "verdict",
-            "about": about,
-            "message": of.get("message"),
-            "what": what,
-            "by": by,
-            "how": how,
-            "words": asked.clean(words),
-        }
-    )
+        raise ProjectError(f"there is no message, no call and no plan {about!r}")
+    message = about if of["e"] == "message" else of.get("message")
+    return {
+        "e": "verdict",
+        "about": about,
+        "message": message,
+        "what": what,
+        "by": by,
+        "how": how,
+        "words": asked.clean(words),
+    }
+
+
+def verdict(about: str, what: str, by: str, how: str, words: str = "", book: str = LOG) -> None:
+    """What became of a call or a plan, or what a message really asks for. `how`: how it is known, as in "a tap on Keep"."""
+    _add(_verdict(events(book), about, what, by, how, words), book=book)
+
+
+def answer(
+    plan_id: str, steps: Iterable[Row], what: str, how: str, words: str = "", heard: Sequence[Row] = (),
+    picked: str | None = None, book: str = LOG,
+) -> Row:  # fmt: skip
+    """All that a person said to a plan at once, as one answer that can be taken back: what they changed, which version they
+    picked by ear (`heard`: as `among` of `pick`), and the verdict. Answers what they changed."""
+    kept, ident = events(book), _new()
+    own = next((e for e in kept if e["e"] == "plan" and e["id"] == plan_id), None)
+    if own is None:
+        raise ProjectError(f"there is no plan {plan_id!r}")
+    ops = done_to(own["steps"], steps)
+    change_ = _change([own], plan_id, ops, words, "person")
+    new = [change_] if ops or words else []
+    if len(heard) > 1:
+        new.append(_pick(own["message"], heard, picked, "person", "by ear"))
+    new.append(_verdict(kept, plan_id, what, "person", how, words))
+    _add(*({**e, "answer": ident} for e in new), book=book)
+    return {"answer": ident, "steps": change_["steps"], "ops": change_["ops"]}
+
+
+def take_back(book: str = LOG) -> Row | None:
+    """The last answer no longer counts. Its lines stay in the file. Answers its verdict."""
+    last = next((e for e in reversed(events(book)) if e.get("answer")), None)
+    if last:
+        _add({"e": "back", "answer": last["answer"]}, book=book)
+    return last
 
 
 # ---- what can be looked up later ---------------------------------------------------------------------------------------
 
 
 def look_up(session: str = "", home: Path | None = None) -> int:
-    """Find what was not known when it happened: the person's next words, and the message of a call that had none. With a
-    `session`, only what was said there. Answers how much it found."""
+    """Find what was not known when it happened: the person's next words, the messages that led to no edit, and the message
+    of a call that had none. With a `session`, only what was said there. Answers how much it found."""
     kept, new = events(), list[Row]()
     told = {e["message"] for e in kept if e["e"] == "next"}
     known = {e["id"] for e in kept if e["e"] == "message"}
+    of = {e["message"]: e["project"] for e in kept if e["e"] == "call" and e["message"]}
     for e in kept:
-        if e["e"] == "message" and e["id"] not in told and session in ("", e["session"]):
-            where = asked.again(e["source"], e["session"], home)
-            words = asked.after(where, e["id"]) if where else None
-            if words:
-                new.append({"e": "next", "message": e["id"], "words": words})
+        if e["e"] != "message" or e["id"] in told or session not in ("", e["session"]):
+            continue
+        where = asked.again(e["source"], e["session"], home)
+        later = asked.since(where, e["id"]) if where else []
+        if not where or not later:
+            continue
+        new.append({"e": "next", "message": e["id"], "words": asked.short(later[0])})
+        # the last one may still lead to an edit. What is about no music at all is not written down
+        for n, message in enumerate(later[:-1]):
+            row = asked.kept(where, message, later[max(0, n - 3) : n])
+            if row["id"] not in known and asked.about_music(message.text):
+                known.add(row["id"])
+                asks = asked.asks_for_sound(message.text)
+                new.append(
+                    {"e": "message", **row, "asks_for_sound": asks, "project": of.get(e["id"]) or e.get("project")}
+                )
+                new.append({"e": "next", "message": row["id"], "words": asked.short(later[n + 1])})
     linked = {e["call"] for e in kept if e["e"] == "link"}
     for e in kept:
         if session or e["e"] != "call" or e["message"] or e["id"] in linked or e["way"] != "cli":
@@ -391,9 +491,9 @@ def _fate(call: Row, verdicts: list[Row]) -> Row:
     return {"what": "only rendered" if call["worked"] else "failed", "by": "agent", "how": "it was never kept"}
 
 
-def records() -> list[Row]:
+def records(book: str = LOG) -> list[Row]:
     """One record for each message, the oldest first, and one for each call whose message nobody knows."""
-    out, moved = dict[str, Row](), {e["call"]: e["message"] for e in events() if e["e"] == "link"}
+    out, moved = dict[str, Row](), {e["call"]: e["message"] for e in events(book) if e["e"] == "link"}
 
     def of(message: str | None, call: str = "") -> Row:
         ident = message or moved.get(call) or f"unknown/{call}"
@@ -401,8 +501,8 @@ def records() -> list[Row]:
                  "calls": [], "verdicts": [], "next_words": None}  # fmt: skip
         return out.setdefault(ident, fresh)
 
-    plain = ("words", "earlier", "source", "session", "by", "said_at", "how")
-    for e in events():
+    plain = ("words", "earlier", "source", "session", "by", "said_at", "how", "project", "asks_for_sound")
+    for e in events(book):
         body = {k: v for k, v in e.items() if k not in ("v", "e", "message")}
         if e["e"] == "message":
             of(e["id"]).update({k: e.get(k) for k in plain})
@@ -423,22 +523,27 @@ def records() -> list[Row]:
         row["plans"] = [*([made] if made else []), *row["plans"]]
         for call in row["calls"]:
             call["fate"] = _fate(call, row["verdicts"])
-        lacks = {"the message": row["words"] is None, "the next words": row["next_words"] is None,
-                 "the song": not row["songs"], "whether the person kept it": not any(v["by"] == "person" for v in row["verdicts"])}  # fmt: skip
+        row["led_to"] = "edits" if row["calls"] else "no edit"
+        said = any(v["by"] == "person" for v in row["verdicts"])
+        lacks = {"why there was no edit": not row["calls"] and not said, "the message": row["words"] is None, "the next words": row["next_words"] is None,
+                 "the song": not row["songs"], "whether the person kept it": not said}  # fmt: skip
         row["unknown"] = [what for what, so in lacks.items() if so]
     return list(out.values())
 
 
 def _side(record: Row, kept: Row) -> str:
     """A message about two songs, one of them locked, is for testing alone."""
-    sides = {locked.side(s["project"], (), kept) for s in [*record["songs"], *record["calls"]]} or {"neither"}
+    songs = [s["project"] for s in [*record["songs"], *record["calls"]]] or [record.get("project")]
+    sides = {locked.side(song, (), kept) if song else "neither" for song in songs}
     return "test" if "test" in sides else "learn" if sides == {"learn"} else "neither"
 
 
 def to_learn_from() -> list[Row]:
-    """The records that a planner may learn from, or see as an example: a person's own words, about no locked song."""
+    """The records that a planner may learn from, or see as an example: a person's own words, about no locked song. One that
+    led to no edit teaches something only once the person said what it asks for."""
     kept = locked._list()
-    return [r for r in records() if r.get("words") and r.get("by") == "person" and _side(r, kept) == "learn"]
+    told = (r for r in records() if r["led_to"] == "edits" or "why there was no edit" not in r["unknown"])
+    return [r for r in told if r.get("words") and r.get("by") == "person" and _side(r, kept) == "learn"]
 
 
 def to_test_with() -> list[Row]:
@@ -454,6 +559,8 @@ def shape() -> Row:
     steps = Counter(len(plan["steps"]) for row in rows for plan in row["plans"][:1])
     return {
         "messages": sum(r["words"] is not None for r in rows), "by a person": sum(r.get("by") == "person" for r in rows),
+        "messages that led to no edit": sum(r["led_to"] == "no edit" for r in rows),
+        "of those, asks for a sound": sum(r["led_to"] == "no edit" and bool(r.get("asks_for_sound")) for r in rows),
         "calls": sum(len(r["calls"]) for r in rows), "calls whose message nobody knows": sum(r["words"] is None for r in rows),
         "what became of the calls": dict(fates.most_common()), "messages by their number of steps": dict(sorted(steps.items())),
         "plans a person saw": sum(p["shown"] for r in rows for p in r["plans"]), "changes": sum(len(r["changes"]) for r in rows),

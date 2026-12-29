@@ -73,6 +73,43 @@ def typed(content: Any) -> str:
     return "" if NOT_TYPED.match(text) else text
 
 
+THING = re.compile(
+    r"\b(?:kicks?|(?:hi-?)?hats?|claps?|snares?|rides?|crash(?:es)?|cymbals?|perc\w*|toms?|rumble|bass(?:line)?|sub|leads?"
+    r"|pads?|synths?|arps?|acid|vocals?|vox|voice|chops?|risers?|stabs?|drums?|melody|chords?|mix|master|reverb|delay"
+    r"|echo|eq|compress\w*|saturat\w*|distort\w*|sidechain\w*|volume|faders?|db|hz|khz|groove|swing|filter|cutoff"
+    r"|transients?|low end|high end|highs|mids|lows|breakdown|intro|outro|stereo|bars?|drop)\b", re.I,
+)  # fmt: skip
+CHANGE = re.compile(
+    r"\b(?:lower|raise|drop|cut|boost|loud(?:er)?|quiet(?:er)?|soft(?:er)?|mute|unmute|solo|add|remove|take|bring|push"
+    r"|pull|pan|send|high-?pass|low-?pass|fade|automate|copy|move|repeat|duplicate|shorten|tighten|warmer|bright(?:er)?"
+    r"|dark(?:er)?|punch(?:y|ier)|clean(?:er)?|wet(?:ter)?|dr(?:y|ier)|harsh|muddy|thin|more|less|too|turn|swap|replace"
+    r"|change|make|give|put|start|stop|extend|widen|wider|narrow(?:er)?|louder|heavier|tame|duck)\b", re.I,
+)  # fmt: skip
+CODE = re.compile(
+    r"\b(?:prs?|pull requests?|commits?|branch(?:es)?|merge\w*|refactor\w*|tests?|ci|lint\w*|repo\w*|functions?|modules?"
+    r"|readme|docs?|apis?|bugs?|endpoints?|css|html|buttons?|pages?|servers?|scripts?|install\w*|codebase|deploy\w*"
+    r"|python|json|ui|ux|screens?|agents?|claude|gemini|sessions?|plugins? host\w*|training|datasets?|models?)\b"
+    r"|\.(?:py|js|ts|md|toml|json)\b|```", re.I,
+)  # fmt: skip
+
+
+def asks_for_sound(text: str) -> bool:
+    """A rule of thumb: a part of a song and a change are named, and nothing of the work on code is."""
+    if not (THING.search(text) and CHANGE.search(text)) or len(text) > 1200:
+        return False
+    return not CODE.search(text) or bool(re.search(r"\d\s*(?:db|hz|khz|bpm)\b", text, re.I) and len(text) < 300)
+
+
+def about_music(text: str) -> bool:
+    """A looser rule: a part of a song is named, and nothing of the work on code is. "Does the kick need a layer?" """
+    return bool(len(text) <= 1200 and not CODE.search(text) and (THING.search(text) or MUSIC.search(text)))
+
+
+MUSIC = re.compile(
+    r"\b(?:songs?|tracks?|tunes?|versions?|bounces?|renders?|sounds?|beats?|build(?:up)?|play it|hear)\b", re.I
+)
+
+
 def when(value: Any) -> float:
     if isinstance(value, int | float):
         return float(value) / 1000 if value > 1e11 else float(value)
@@ -206,25 +243,38 @@ def now(where: Place, before: float = 0.0, earlier: int = 3) -> Row | None:
         those = (m for m in _messages(where.source, where.file) if not before or m.t <= before)
         some = list(islice(those, earlier + 1))
         if some:
-            last, *rest = some
-            return {
-                "id": f"{where.source}/{where.session}/{last.ident or round(last.t * 1000)}", "by": last.by, "said_at": last.t,
-                "words": clean(last.text[: 2 * MOST])[:MOST] if last.by == "person" else "",
-                "earlier": [clean(m.text[:600])[:300] for m in reversed(rest) if m.by == "person"],
-                "source": where.source, "session": where.session, "how": where.how,
-            }  # fmt: skip
+            return kept(where, some[0], some[:0:-1])
     return None
 
 
-def after(where: Place, ident: str) -> str | None:
-    """What the person typed next, after the message with this id. None: nothing yet, or that message is not found."""
-    then = None
+def _ident(where: Place, message: Message) -> str:
+    """The id that everything which came from a message shares."""
+    return f"{where.source}/{where.session}/{message.ident or round(message.t * 1000)}"
+
+
+def short(message: Message) -> str:
+    return clean(message.text[:600])[:300]
+
+
+def kept(where: Place, message: Message, earlier: Sequence[Message] = ()) -> Row:
+    """A message as the log keeps it. `earlier`: the ones before it, the oldest first."""
+    return {
+        "id": _ident(where, message), "by": message.by, "said_at": message.t,
+        "words": clean(message.text[: 2 * MOST])[:MOST] if message.by == "person" else "",
+        "earlier": [short(m) for m in earlier if m.by == "person"],
+        "source": where.source, "session": where.session, "how": where.how,
+    }  # fmt: skip
+
+
+def since(where: Place, ident: str) -> list[Message]:
+    """What the person typed after the message with this id, the oldest first. []: that message is not found either."""
+    out = list[Message]()
     with contextlib.suppress(OSError):
         for message in _messages(where.source, where.file):
-            if f"{where.source}/{where.session}/{message.ident or round(message.t * 1000)}" == ident:
-                return clean(then.text[:600])[:300] if then else None
-            then = message if message.by == "person" else then
-    return None
+            if _ident(where, message) == ident:
+                return [m for m in reversed(out) if m.by == "person"]
+            out.append(message)
+    return []
 
 
 def again(source: str, session: str, home: Path | None = None) -> Place | None:
