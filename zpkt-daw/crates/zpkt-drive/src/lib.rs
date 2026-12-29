@@ -24,11 +24,13 @@ pub struct Stage {
     pub after: Vec<Filter>,
     /// How many times louder, after all of that.
     pub level: f64,
+    /// How many samples of the fast rate later its sound comes. It may lie between two.
+    pub wait: f64,
 }
 
 impl Default for Stage {
     fn default() -> Self {
-        Stage { before: Vec::new(), shape: Shape::Straight, after: Vec::new(), level: 1.0 }
+        Stage { before: Vec::new(), shape: Shape::Straight, after: Vec::new(), level: 1.0, wait: 0.0 }
     }
 }
 
@@ -112,16 +114,22 @@ struct Working {
     after: Row,
     level: f64,
     sound: Vec<Both>,
+    /// What is still to come out, where it has to wait, and how much of each of the oldest is in what comes out.
+    waiting: Vec<Both>,
+    shares: Vec<f64>,
 }
 
 impl Working {
     fn new(stage: &Stage, rate: f64) -> Working {
+        let (waiting, shares) = between(stage.wait);
         Working {
             before: Row::new(&stage.before, rate),
             bender: Bender::new(&stage.shape, rate),
             after: Row::new(&stage.after, rate),
             level: stage.level,
             sound: Vec::new(),
+            waiting: vec![[0.0; 2]; waiting],
+            shares,
         }
     }
 
@@ -129,11 +137,39 @@ impl Working {
         self.before.run(&mut self.sound);
         self.bender.run(&mut self.sound);
         self.after.run(&mut self.sound);
+        if !self.waiting.is_empty() {
+            let frames = self.sound.len();
+            self.waiting.extend_from_slice(&self.sound);
+            for (sample, held) in self.sound.iter_mut().zip(self.waiting.windows(self.shares.len())) {
+                *sample = [0.0; 2];
+                for (share, held) in self.shares.iter().zip(held) {
+                    *sample = [sample[0] + share * held[0], sample[1] + share * held[1]];
+                }
+            }
+            self.waiting.drain(..frames);
+        }
     }
 
     fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
-        self.before.memory().chain(self.bender.memory()).chain(self.after.memory())
+        let waiting = self.waiting.iter_mut().flatten();
+        self.before.memory().chain(self.bender.memory()).chain(self.after.memory()).chain(waiting)
     }
+}
+
+/// For a sound that comes `wait` samples later: how many samples to hold, and how much to take of the oldest ones. It
+/// draws a curve of the fifth order through the six samples around that place.
+fn between(wait: f64) -> (usize, Vec<f64>) {
+    let whole = wait.round();
+    if (wait - whole).abs() < 0.01 {
+        return (whole as usize, vec![1.0]);
+    }
+    let first = (wait.floor() - 2.0).max(0.0);
+    let places: Vec<f64> = (0..6).rev().map(|i| first + f64::from(i)).collect();
+    let share = |place: f64| {
+        let others = places.iter().filter(|other| **other != place);
+        others.map(|other| (wait - other) / (place - other)).product()
+    };
+    (first as usize + 5, places.iter().map(|place| share(*place)).collect())
 }
 
 /// The distortion at work on a stereo sound.
@@ -302,7 +338,7 @@ mod tests {
     fn all_of_it() -> Settings {
         let bend = curve::Curve::new(0.01, 8, |x| [x.tanh(), 1.0 - x.tanh().powi(2)]);
         let lows = Stage { shape: Shape::Bend(bend), after: vec![Filter::HighCut(9000.0)], ..Stage::default() };
-        let highs = Stage { shape: Shape::Sine { size: 0.2, speed: 27.0 }, level: 2.0, ..Stage::default() };
+        let highs = Stage { shape: Shape::Sine { size: 0.2, speed: 27.0 }, level: 2.0, wait: 3.4, ..Stage::default() };
         Settings { path: Path::Bands(300.0), stages: vec![lows, highs], tilt: -0.4, mix: 0.7, ..Settings::default() }
     }
 
@@ -320,6 +356,20 @@ mod tests {
         let once = play(&mut Drive::new(&all_of_it(), 44_100.0), &sound, 5000);
         for cut in [1, 63, 512, 777] {
             assert_eq!(once, play(&mut Drive::new(&all_of_it(), 44_100.0), &sound, cut));
+        }
+    }
+
+    #[test]
+    fn a_stage_can_wait_for_part_of_a_sample() {
+        for wait in [0.0, 0.3, 2.0, 3.6, 7.5] {
+            let stage = Stage { wait, ..Stage::default() };
+            let turn = |i: usize, late: f64| (0.7 * (i as f64 - late)).sin();
+            let mut working = Working::new(&stage, 176_400.0);
+            working.sound = (0..200).map(|i| [turn(i, 0.0); 2]).collect();
+            working.run();
+            for (i, sample) in working.sound.iter().enumerate().skip(50) {
+                assert!((sample[0] - turn(i, wait)).abs() < 0.003, "{wait}");
+            }
         }
     }
 

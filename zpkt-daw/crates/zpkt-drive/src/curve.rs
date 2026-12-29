@@ -121,9 +121,12 @@ pub enum Shape {
         size: f64,
         speed: f64,
     },
-    /// Rounds to steps of this size.
+    /// Rounds to steps that are wider the louder the sound is, up to `most`: step `n` lies at
+    /// `size * (exp(growth * n) - 1)`.
     Steps {
-        step: f64,
+        size: f64,
+        growth: f64,
+        most: f64,
     },
     Bend(Curve),
     /// A transformer's coil, whose current takes away from the sound. Its current goes by its flux, the sum of what is
@@ -139,6 +142,8 @@ pub enum Shape {
 #[derive(Clone, Debug)]
 pub enum Bender {
     Plain(Shape),
+    /// From which size on a sound goes to the next step, and where that step lies.
+    Steps(Vec<[f64; 2]>),
     Coil {
         /// The flux after a step, by the flux before it with the whole sound added.
         next: Curve,
@@ -149,8 +154,14 @@ pub enum Bender {
 
 impl Bender {
     pub fn new(shape: &Shape, rate: f64) -> Bender {
-        let Shape::Coil { small, big, power } = *shape else {
-            return Bender::Plain(shape.clone());
+        let (small, big, power) = match *shape {
+            Shape::Coil { small, big, power } => (small, big, power),
+            Shape::Steps { size, growth, most } => {
+                let step = |n: f64| size * (growth * n).exp_m1();
+                let steps = (1..).map(f64::from).take_while(|n| step(n - 0.5) < most);
+                return Bender::Steps(steps.map(|n| [step(n - 0.5), step(n).min(most)]).collect());
+            }
+            _ => return Bender::Plain(shape.clone()),
         };
         // `flux + current(flux) / rate = sum`, solved for the flux.
         let solved = |sum: f64| {
@@ -171,7 +182,7 @@ impl Bender {
     pub fn run(&mut self, sound: &mut [Both]) {
         match self {
             Bender::Plain(shape) => match shape {
-                Shape::Straight | Shape::Coil { .. } => {}
+                Shape::Straight | Shape::Coil { .. } | Shape::Steps { .. } => {}
                 &mut Shape::Sine { size, speed } => each(sound, |x| size * sine(speed * x)),
                 &mut Shape::Turn { gain, center, slope } => {
                     each(sound, |x| gain * if x > -center { x } else { slope * (x + center) - center });
@@ -180,9 +191,12 @@ impl Bender {
                     let turns = x * speed;
                     size * 2.0 * (turns - whole(turns))
                 }),
-                &mut Shape::Steps { step } => each(sound, |x| step * whole(x / step)),
                 Shape::Bend(curve) => each(sound, |x| curve.at(x)),
             },
+            Bender::Steps(steps) => each(sound, |x| {
+                let below = steps.partition_point(|step| step[0] <= x.abs());
+                if below == 0 { 0.0 } else { steps[below - 1][1].copysign(x) }
+            }),
             Bender::Coil { next, rate, flux } => {
                 let step = 1.0 / *rate;
                 for sample in sound {
@@ -200,7 +214,7 @@ impl Bender {
     pub fn memory(&mut self) -> impl Iterator<Item = &mut f64> {
         match self {
             Bender::Coil { flux, .. } => flux.iter_mut(),
-            Bender::Plain(_) => Default::default(),
+            Bender::Plain(_) | Bender::Steps(_) => Default::default(),
         }
     }
 }
@@ -239,6 +253,16 @@ mod tests {
         for i in -20_000..20_000 {
             let x = f64::from(i) * 0.0137;
             assert!((sine(x) - x.sin()).abs() < 7e-10, "{x}");
+        }
+    }
+
+    #[test]
+    fn steps_grow_with_the_sound() {
+        let mut sound = [0.004, 0.0052, -0.03, 0.5, 5.0].map(|x| [x; 2]);
+        Bender::new(&Shape::Steps { size: 0.1, growth: 0.1, most: 1.0 }, 176_400.0).run(&mut sound);
+        let step = |n: f64| 0.1 * (0.1 * n).exp_m1();
+        for (made, want) in sound.iter().zip([0.0, step(1.0), -step(3.0), step(18.0), 1.0]) {
+            assert!((made[0] - want).abs() < 1e-12, "{} {want}", made[0]);
         }
     }
 

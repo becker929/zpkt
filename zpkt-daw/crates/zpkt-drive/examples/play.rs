@@ -34,6 +34,7 @@ fn shape(words: &[&str]) -> Result<Shape, Box<dyn error::Error>> {
         ("sine", &[size, speed]) => Shape::Sine { size, speed },
         ("turn", &[gain, center, slope]) => Shape::Turn { gain, center, slope },
         ("wrap", &[size, speed]) => Shape::Wrap { size, speed },
+        ("steps", &[size, growth, most]) => Shape::Steps { size, growth, most },
         ("coil", &[small, big, power]) => Shape::Coil { small, big, power },
         // Where its first point lies, then a value and a slope at 0, at each point above it, and at each below.
         ("bend", [first, y, slope, points @ ..]) => {
@@ -70,7 +71,9 @@ fn settings(text: &str) -> Result<Settings, Box<dyn error::Error>> {
                 let stage = all.stages.last_mut().ok_or(format!("no stage yet for {word}"))?;
                 match word {
                     "before" => stage.before.push(filter(&words[1..])?),
+                    "after" if words[1] == "gain" => stage.level *= gain(numbers(&words[2..3])?[0]),
                     "after" => stage.after.push(filter(&words[1..])?),
+                    "wait" => stage.wait = first()?.max(0.0),
                     "shape" => stage.shape = shape(&words[1..])?,
                     _ => return Err(format!("no such setting: {word}").into()),
                 }
