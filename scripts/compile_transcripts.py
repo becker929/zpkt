@@ -36,6 +36,7 @@ from collections.abc import Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -421,7 +422,7 @@ def joined(asks: Iterable[Ask]) -> list[Ask]:
             sessions.setdefault(f"{ask.source}/{ask.session}", []).append(ask)
     for own in sessions.values():
         own.sort(key=lambda a: a.t)
-        for one, after in zip(own, own[1:], strict=False):
+        for one, after in pairwise(own):
             one.then = after.text
     for ask in asks:
         if not ask.text:
