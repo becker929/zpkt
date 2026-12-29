@@ -5,6 +5,8 @@ its members are. On December 29, 2026, the first try on a real song edited silen
 
 This goes by the project alone: clips, switches, faders and where each track plays into. What a plug-in makes of it nobody
 knows before the render, so the last word is the sound's own (`compared`).
+
+`heard` is the same rule as zpkt_words::audible, which the chat in Rust and `zpkt daw hear` go by. Change both together.
 """
 
 from __future__ import annotations
@@ -102,21 +104,28 @@ def heard(project: Project) -> list[Row]:
         return made[me]
 
     def onward(track: Track, seen: frozenset[int] = frozenset()) -> tuple[set[int], str]:
-        """The bars in which what comes out of it reaches the end, and what stands in its way."""
+        """The bars in which what comes out of it reaches the end by where it plays into, and what stands in its way."""
         me = track["id"]
-        if me in out or track["kind"] == "main" or me in seen:
-            return out.get(me, (set(range(1, bars + 1)), ""))
+        if track["kind"] == "main":
+            return set(range(1, bars + 1)), ""
+        if me in out or me in seen:
+            return out.get(me, (set[int](), "it goes nowhere"))
         found, why = set[int](), "it goes nowhere"
         if (to := into.get(me)) is not None:
             found, why = onward(to, seen | {me})
             found = found & open_[to["id"]] if to["id"] not in shut else set()
             if not found and not why:
                 why = f"{to['name']} is {'all the way down' if to['id'] in shut else 'muted'}"
-        for at, back in enumerate(returns):
-            if track is not back and at < len(track["sends"]) and track["sends"][at] >= FAINT:
-                found = found | (open_[back["id"]] if back["id"] not in shut else set())
-        out[me] = found, "" if found else why
+        out[me] = found, why
         return out[me]
+
+    def by_returns(track: Track) -> set[int]:
+        """The bars in which what it sends to a return reaches the end. A return sends nothing on."""
+        found = set[int]()
+        for at, back in enumerate(returns):
+            if track["kind"] != "return" and at < len(track["sends"]) and track["sends"][at] >= FAINT:
+                found |= onward(back)[0] & open_[back["id"]] if back["id"] not in shut else set()
+        return found
 
     full = {t["id"] for t in tracks if t["kind"] in ("audio", "midi") and _clips(t)}
     more = full
@@ -135,6 +144,7 @@ def heard(project: Project) -> list[Row]:
     rows = list[Row]()
     for track in tracks:
         comes, (reach, way) = own(track), onward(track)
+        reach = reach | by_returns(track)
         why = ""
         if not comes & reach:
             me = track["id"]
