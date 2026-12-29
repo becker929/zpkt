@@ -17,6 +17,24 @@ use zpkt_base::{Error, Result};
 
 use crate::model::Sound;
 
+/// Room for this many bytes on their way: two seconds of sound and more. A Mac gives 8 KB unless asked, and then the two
+/// ends wake each other for every 8 KB.
+static ROOM: libc::c_int = 1 << 20;
+
+#[cfg(target_endian = "big")]
+compile_error!("the sound on the line has the lowest byte first");
+
+/// A sound's samples as they are on the line.
+fn raw(side: &[f32]) -> &[u8] {
+    // SAFETY: the same memory. Every byte of it is a number.
+    unsafe { std::slice::from_raw_parts(side.as_ptr().cast(), size_of_val(side)) }
+}
+
+fn raw_mut(side: &mut [f32]) -> &mut [u8] {
+    // SAFETY: as above, and any four bytes are a sample.
+    unsafe { std::slice::from_raw_parts_mut(side.as_mut_ptr().cast(), size_of_val(side)) }
+}
+
 /// Who waits for a message sees at least this often whether it is still wanted.
 const LOOK_UP: Duration = Duration::from_millis(250);
 
@@ -41,10 +59,8 @@ impl Line {
         let mut all = Vec::with_capacity(4 + text.len());
         all.extend((text.len() as u32).to_le_bytes());
         all.extend(text);
-        for side in sound.into_iter().flatten() {
-            side.iter().for_each(|sample| all.extend(sample.to_le_bytes()));
-        }
-        self.0.write_all(&all)
+        self.0.write_all(&all)?;
+        sound.into_iter().flatten().try_for_each(|side| self.0.write_all(raw(side)))
     }
 
     /// The next message. `woken`: did a signal come that ends the wait?
@@ -54,8 +70,9 @@ impl Line {
         let what: Value = serde_json::from_slice(&text).map_err(|_| Silent::Over)?;
         let Some(frames) = what["sound"].as_u64() else { return Ok((what, None)) };
         let mut side = || -> std::result::Result<Vec<f32>, Silent> {
-            let raw = self.read(4 * frames as usize, &woken)?;
-            Ok(raw.as_chunks::<4>().0.iter().map(|four| f32::from_le_bytes(*four)).collect())
+            let mut side = vec![0f32; frames as usize];
+            self.fill(raw_mut(&mut side), &woken)?;
+            Ok(side)
         };
         let sound = [side()?, side()?];
         Ok((what, Some(sound)))
@@ -63,8 +80,13 @@ impl Line {
 
     fn read(&mut self, count: usize, woken: &impl Fn() -> bool) -> std::result::Result<Vec<u8>, Silent> {
         let mut all = vec![0; count];
+        self.fill(&mut all, woken)?;
+        Ok(all)
+    }
+
+    fn fill(&mut self, all: &mut [u8], woken: &impl Fn() -> bool) -> std::result::Result<(), Silent> {
         let mut at = 0;
-        while at < count {
+        while at < all.len() {
             // A signal may come just before a read, which would then never end. So it looks up now and then.
             if woken() {
                 return Err(Silent::Woken);
@@ -79,7 +101,7 @@ impl Line {
                 Err(_) => return Err(Silent::Over),
             }
         }
-        Ok(all)
+        Ok(())
     }
 
     /// Is there something to hear (or is the line over) within this time?
@@ -125,6 +147,15 @@ pub fn use_program(file: PathBuf, args: Vec<String>) {
 /// Start a process, `how` being `--seat` or `--chain`, and answer its end of the line.
 pub fn start(how: &str) -> Result<(Child, Line)> {
     let (ours, theirs) = UnixStream::pair()?;
+    for end in [&ours, &theirs] {
+        for what in [libc::SO_SNDBUF, libc::SO_RCVBUF] {
+            // SAFETY: a number of that size. Where it is refused, the line is only slower.
+            unsafe {
+                let room = (&raw const ROOM).cast();
+                libc::setsockopt(end.as_raw_fd(), libc::SOL_SOCKET, what, room, size_of_val(&ROOM) as libc::socklen_t);
+            }
+        }
+    }
     let itself = std::env::current_exe()?;
     let (file, args) = PROGRAM.get().map_or((&itself, [].as_slice()), |(file, args)| (file, args.as_slice()));
     let started = Command::new(file).args(args).arg(how).stdin(Stdio::from(OwnedFd::from(theirs))).spawn();

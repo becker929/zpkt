@@ -16,14 +16,14 @@ use zpkt_base::{Error, Result};
 
 use crate::book::{self, SAME_DB};
 use crate::compare::{
-    HEARD, HEARD_AS_ONE, JOIN_DB, QUIET_S, SEAM_S, alike_for, apart_db, compared, differ, gone_quiet, is_silent, part,
-    piece, seconds, tenth,
+    HEARD, HEARD_AS_ONE, JOIN_DB, Piece, QUIET_S, SEAM_S, alike_for, apart_db, compared, differ, gone_quiet, is_silent,
+    part, piece, seconds, tenth,
 };
 use crate::model::{Change, Event, Move, Sound, known_as};
 use crate::plugin::{Loaded, Plugin, settle};
 use crate::score::{Saved, changed, come_in_with, moved};
 use crate::shared::Rows;
-use crate::song::{Fork, STEP, STOP, Shape, Song, Task, Word, come_in, go_home, span, tell};
+use crate::song::{Fork, LOOK, STEP, STOP, Shape, Song, Task, Word, come_in, go_home, span, tell};
 use crate::steps::{self, BLOCK};
 
 /// A mark every so many seconds of song. Half of it for a slow plug-in, twice for a fast one.
@@ -212,20 +212,29 @@ fn first_and_last(
 }
 
 /// Write `fed` over `held` and answer the first and last frame where they differed (None: nowhere).
-pub fn put(held: Rows, fed: &Sound, known: bool, least: f32) -> Option<(usize, usize)> {
+/// `fed` may be shorter: silence follows.
+pub fn put(held: Rows, fed: Piece, known: bool, least: f32) -> Option<(usize, usize)> {
     let long = held.len();
+    let over = fed[0].len().min(long);
+    let write = |from: usize, to: usize| {
+        held.put(from, part(fed, from, to));
+        held.part_mut(over.max(from), to).into_iter().for_each(|side| side.fill(0.0));
+    };
     if !known {
-        held.put(0, piece(fed));
+        write(0, long);
         return Some((0, long));
     }
     let old = held.whole();
     let other = |k: usize| {
         let (a, b) = (k * BLOCK, ((k + 1) * BLOCK).min(long));
-        old.iter().zip(fed).any(|(old, new)| differ(&old[a..b], &new[a..b], least))
+        let c = over.clamp(a, b);
+        old.iter()
+            .zip(fed)
+            .any(|(old, new)| differ(&old[a..c], &new[a.min(c)..c], least) || old[c..b].iter().any(|x| x.abs() > least))
     };
     let (first, last) = first_and_last(0..long.div_ceil(BLOCK), other)?;
     let (first, last) = (first * BLOCK, ((last + 1) * BLOCK).min(long));
-    held.put(first, part(piece(fed), first, last));
+    write(first, last);
     Some((first, last))
 }
 
@@ -648,11 +657,11 @@ impl Seat {
     ) -> Tried<Option<Sound>> {
         let until = asked.until.min(song.total());
         let at = std::mem::replace(&mut new.at, until);
-        let owned = |of: crate::compare::Piece| of.map(<[f32]>::to_vec);
+        let owned = |of: Piece| of.map(<[f32]>::to_vec);
         song.room()?;
         if let (true, Some(fed)) = (song.shape.fed, fed) {
             song.trial.put(at, song.input.part(at, until));
-            put(song.trial.window(at, until), fed, asked.settle && song.done, self.least());
+            put(song.trial.window(at, until), piece(fed), asked.settle && song.done, self.least());
         }
         let from = match new.from {
             Some(from) => from,
@@ -666,7 +675,7 @@ impl Seat {
         if from >= at {
             self.go_from(song, new, from, until)?;
         }
-        song.until.set(0, until as i64);
+        song.let_go_to(0, until as i64);
         self.wait_for(song, 0, until)?;
         let mut out = owned(song.new[0].part(at, until));
         if from > at {
@@ -927,7 +936,7 @@ impl Seat {
             eprintln!("{}: a copy failed: {why}", self.name);
         }
         // Whoever comes here is this copy, or one of a mark it left: its task says which.
-        song.gone.set(fork.task.k, 1);
+        song.has_gone(fork.task.k);
         go_home()
     }
 
@@ -959,12 +968,12 @@ impl Seat {
                 self.pids.remove(&k);
                 return stuck("ended", seen);
             }
-            std::thread::sleep(Duration::from_micros(300));
+            song.news.wait(LOOK);
         }
     }
 
     fn stop(&mut self, song: &Song, ks: &[usize]) -> Tried<()> {
-        ks.iter().for_each(|k| song.until.set(*k, STOP));
+        ks.iter().for_each(|k| song.let_go_to(*k, STOP));
         let began = Instant::now();
         while ks.iter().any(|k| song.gone.get(*k) == 0) {
             if ENDED.load(Relaxed) {
@@ -973,7 +982,7 @@ impl Seat {
             if began.elapsed() > STALL {
                 return Err(Trouble::Stuck(format!("a copy of {} does not stop", self.name)));
             }
-            std::thread::sleep(Duration::from_micros(200));
+            song.news.wait(LOOK);
         }
         for k in ks {
             if let Some(pid) = self.pids.remove(k) {
@@ -984,7 +993,7 @@ impl Seat {
     }
 
     fn send_home(&mut self, song: &Song) {
-        song.until.fill(STOP);
+        (0..song.cores).for_each(|k| song.let_go_to(k, STOP));
         for (_k, pid) in self.pids.drain() {
             // SAFETY: a copy of this process that has not been waited for: the number is still its own.
             unsafe { libc::kill(pid, libc::SIGKILL) };
@@ -1037,7 +1046,7 @@ impl Seat {
             }
             // It has played through all of the other's place, and goes on into the next one's: in the array that the
             // other has left, since the next one writes into its own.
-            song.until.set(on, ends[k] as i64);
+            song.let_go_to(on, ends[k] as i64);
             self.wait_for(song, on, ends[k])?;
             self.stop(song, &[k])?;
             pieces.push(Taken { by: on, into: into(song, on), begin: since, end: ends[k] });
@@ -1057,7 +1066,7 @@ impl Seat {
         let stop = match stop {
             Some(stop) => stop,
             None => {
-                song.until.set(on, total as i64);
+                song.let_go_to(on, total as i64);
                 self.wait_for(song, on, total)?;
                 if total - begin > 10 * song.rate as usize && cuts.is_empty() {
                     self.pace = tenth((total - begin) as f64 / rate / began.elapsed().as_secs_f64());
@@ -1156,7 +1165,7 @@ impl Seat {
         while at + song.seam <= end {
             let stop = at + song.seam;
             if stop as i64 > song.until.get(on) {
-                song.until.set(on, end.min(at + self.ahead(song)).max(stop) as i64);
+                song.let_go_to(on, end.min(at + self.ahead(song)).max(stop) as i64);
             }
             for k in [Some(on), by].into_iter().flatten() {
                 self.wait_for(song, k, stop)?;

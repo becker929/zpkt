@@ -12,11 +12,11 @@ use zpkt_base::Result;
 use zpkt_base::json::{Map, Value, json};
 use zpkt_base::project::{get, number, text, yes};
 
-use crate::compare::{HEARD_AS_ONE, is_silent, seconds};
+use crate::compare::{HEARD_AS_ONE, is_silent, piece, seconds};
 use crate::crew::end;
 use crate::hosted::{Hosted, Play};
 use crate::line::{self, Line};
-use crate::model::{Event, Move, Sound, moves, no, seen, silence};
+use crate::model::{Event, Move, Sound, moves, no, silence};
 use crate::seat::{Asked, Listen, put};
 use crate::shared::{Block, Rows, unlink};
 use crate::song::{Shape, slate_of};
@@ -241,17 +241,17 @@ impl KeptPlugin {
         let shape = Shape { total, tempo: play.tempo, start: play.start_beat, fed: audio.is_some(), pad };
         let known = self.attach(inner, &shape, way.most)?;
         let [into, made] = [0, 1].map(|k| inner.blocks[k].rows(0, total).window(pad, total));
-        let fed = audio.map(|audio| seen(audio, 0, total - pad));
+        let fed = audio.map(piece);
         let events: Vec<Event> = steps::events(play.notes, play.tempo, self.rate)
             .into_iter()
             .map(|(at, data)| (at + pad as i64, data))
             .collect();
         let heard = match way.afresh {
-            Some(enough) => self.hear(inner, &events, way, fed.as_ref(), (total, pad), enough)?,
+            Some(enough) => self.hear(inner, &events, way, audio, (total, pad), enough)?,
             None => false,
         };
         let least = if way.exacting { 0.0 } else { HEARD_AS_ONE };
-        let changed = fed.as_ref().and_then(|fed| put(into, fed, known && !heard, least));
+        let changed = fed.and_then(|fed| put(into, fed, known && !heard, least));
         let asked = Asked {
             events,
             moves: way.moves.to_vec(),
@@ -318,11 +318,13 @@ impl KeptPlugin {
                 self.ask(inner, "hush", Value::Null, None)?;
                 return no(format!("{}: somebody waits for another render", self.name));
             }
-            let mut piece = silence(asked.until - at);
-            if let Some(fed) = fed {
-                for (side, fed) in piece.iter_mut().zip(fed) {
-                    side[pad.saturating_sub(at)..].copy_from_slice(&fed[at.saturating_sub(pad)..asked.until - pad]);
-                }
+            let before = pad.saturating_sub(at);
+            let mut piece = silence(before);
+            for (k, side) in piece.iter_mut().enumerate() {
+                let fed = fed.map_or(&[][..], |fed| &fed[k]);
+                let (from, to) = (at.saturating_sub(pad), asked.until - pad);
+                side.extend(&fed[from.min(fed.len())..to.min(fed.len())]);
+                side.resize(asked.until - at, 0.0);
             }
             if self.ask(inner, "listen", serde_json::to_value(&asked)?, Some(&piece))?.1.is_none() {
                 return Ok(false);

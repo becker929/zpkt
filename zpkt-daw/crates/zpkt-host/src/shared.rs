@@ -4,6 +4,7 @@ use std::ffi::CString;
 use std::io::Error as Io;
 use std::ptr;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::Duration;
 
 use zpkt_base::{Error, Result};
 
@@ -199,5 +200,51 @@ impl Cells {
     /// Which of these cells are not zero, counted from `from`.
     pub fn marked(&self, from: usize, count: usize) -> Vec<usize> {
         (0..count).filter(|k| self.get(from + k) != 0).collect()
+    }
+}
+
+/// Wakes who waits in another process: a pipe that both have since before one was copied from the other.
+pub struct Bell {
+    ends: [i32; 2],
+}
+
+impl Bell {
+    pub fn new() -> Result<Bell> {
+        let mut ends = [0; 2];
+        // SAFETY: room for two numbers. Neither end ever waits by itself, nor goes on into another program.
+        let made = unsafe {
+            libc::pipe(ends.as_mut_ptr()) == 0
+                && ends.iter().all(|end| {
+                    libc::fcntl(*end, libc::F_SETFL, libc::O_NONBLOCK) == 0
+                        && libc::fcntl(*end, libc::F_SETFD, libc::FD_CLOEXEC) == 0
+                })
+        };
+        if made { Ok(Bell { ends }) } else { Err(Io::last_os_error().into()) }
+    }
+
+    pub fn ring(&self) {
+        // SAFETY: one byte. A pipe that is full has rung.
+        unsafe { libc::write(self.ends[1], [1u8].as_ptr().cast(), 1) };
+    }
+
+    /// Until it rings, or this long. Who waits looks at the board then: it may have rung for something else.
+    pub fn wait(&self, long: Duration) {
+        let mut asked = libc::pollfd { fd: self.ends[0], events: libc::POLLIN, revents: 0 };
+        let mut heard = [0u8; 256];
+        // SAFETY: one of them and room for so many bytes, there for the calls.
+        unsafe {
+            if libc::poll(&raw mut asked, 1, long.as_millis() as i32) > 0 {
+                libc::read(self.ends[0], heard.as_mut_ptr().cast(), heard.len());
+            }
+        }
+    }
+}
+
+impl Drop for Bell {
+    fn drop(&mut self) {
+        // SAFETY: both are ours.
+        self.ends.iter().for_each(|end| unsafe {
+            libc::close(*end);
+        });
     }
 }
