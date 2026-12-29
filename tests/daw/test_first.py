@@ -14,7 +14,7 @@ import soundfile as sf
 
 from tests.daw import toy
 from zpkt.daw import drumrack, edits, first, host, keep, kept, memory, plan, render, workers
-from zpkt.daw.model import MAIN_ID, Project, Simpler
+from zpkt.daw.model import MAIN_ID, Project, ProjectError, Simpler
 
 RATE = 44100
 LIKE = {"group": -1, "volume": 1.0, "pan": 0.0, "on": True, "sends": [], "flags": []}
@@ -393,29 +393,52 @@ def test_every_plug_in_hears_the_song_while_nobody_waits(song: Project, house: k
     assert house.warm(exact, enough) == 0 and not house._free
 
 
-def test_a_drum_pad_that_is_never_hit_does_not_stop_the_song(
-    song: Project, house: keep.House, built: tuple[Path, Path], tmp_path: Path
-) -> None:
+@pytest.fixture
+def rack(song: Project, built: tuple[Path, Path], tmp_path: Path) -> Project:
+    """The song with a Drum Rack of two pads for its notes. One of them is never hit."""
     file = tmp_path / "hit.wav"
     sf.write(file, np.random.default_rng(2).standard_normal((RATE // 2, 2)) * 0.1, RATE, subtype="FLOAT")
     pads = [
         {"name": str(note), "note": note, "plays": 60, "volume": 0.8, "simpler": {
             "file": str(file), "start": 0, "end": RATE // 2 - 1, "snap": False, "fade_out_ms": 1.0, "transpose": 0,
             "root": 60, "volume_db": 0.0, "velocity": 0.5,
-        }, "devices": [{**toy.device(built[0], song.dir / "blobs", feedback=0.3, delay=300), "index": 0, "automated": False}]}
+        }, "devices": [{**toy.device(built[0], song.dir / "blobs", feedback=0.3, delay=300), "index": 0, "automated": False,
+                       "print": "toy", "xml": song.put(b"<PluginDevice />")}]}
         for note in (60, 99)
     ]  # fmt: skip
     keys = song.track("keys")
     keys["devices"] = cast(Any, [{"kind": "live", "tag": "DrumGroupDevice", "name": "rack", "on": True, "index": 0,
                                   "xml": "4", "automated": False, "rack": {"pads": pads}, "print": "rack",
                                   "role": "instrument"}])  # fmt: skip
+    return song
+
+
+def test_a_drum_pad_that_is_never_hit_does_not_stop_the_song(rack: Project, house: keep.House) -> None:
     said = list[str]()
-    quick(song).run()
-    after = edits.apply(song, ["keys: cut 40 41"])
-    first.hear(one := quick(after), house, ["Main"], said.append, before=song)
+    quick(rack).run()
+    after = edits.apply(rack, ["keys: cut 40 41"])
+    first.hear(one := quick(after), house, ["Main"], said.append, before=rack)
     assert "goes on as before" in said[-1], said
     sound = one.load(one.post(after.track("Main")) or "")
     assert np.abs(sound - whole(after)).max() < 1e-4
+
+
+def test_a_knob_on_a_drum_pad_is_turned(rack: Project, house: keep.House, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(host.PARAMS, "toy (vst2)", (0,))
+    said, steady = list[str](), edits.apply(rack, ["keys/60/toy.param0@ 0:0.3"])
+    quick(steady).run()
+    after = edits.apply(rack, ["keys/60/toy.param0@ 0:0.3 40:0.3 40:0.8 44:0.8 44:0.3"])
+    assert first.place(steady, after) == first.Place(40.0, 44.0)
+    was = first.place(rack, steady)
+    assert was is not None and was.everywhere
+    first.hear(one := quick(after), house, ["Main"], said.append, before=steady)
+    assert "goes on as before" in said[-1], said
+    sound = one.load(one.post(after.track("Main")) or "")
+    assert np.abs(sound - whole(after)).max() < 1e-4 < np.abs(sound - whole(steady)).max()
+    assert after.track("keys")["devices"][0]["drawn"] == ["60/toy param0"]
+    assert rack.track("keys")["devices"][0]["print"] == "rack"
+    with pytest.raises(ProjectError, match="0 rack, 60/toy, 99/toy"):  # which of the two pads?
+        edits.apply(rack, ["keys/toy.param0@ 0:0.3"])
 
 
 def test_only_what_memory_is_there_for_is_opened_ahead(
