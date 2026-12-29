@@ -233,8 +233,13 @@ NOT_THESE = re.compile(
     r"|\bnot|n't touch|\bdont touch)\s+(?:the\s+|my\s+)?$", re.I,
 )  # fmt: skip
 ALSO_NOT = re.compile(r"^\s*(?:,|and|or|&|,\s*and)\s+(?:(?:both|all|also|even)\s+)?(?:of\s+)?(?:the\s+|my\s+)?$", re.I)
-REST = re.compile(r"\b(?:every(?:thing|one|body) else|all else|(?:all )?the rest|(?:all )?(?:the )?others?|no(?:thing|body| one) else|every other)\b", re.I)
-ALONE = re.compile(r"(?<!mute )(?<!cut )(?<!lose )(?<!kill )(?<!drop )\b(?:just|only|nothing but)\s+(?:the\s+|my\s+)?$", re.I)
+REST = re.compile(
+    r"\b(?:every(?:thing|one|body) else|all else|(?:all )?the rest|(?:all )?(?:the )?others?|no(?:thing|body| one) else|every other)\b",
+    re.I,
+)
+ALONE = re.compile(
+    r"(?<!mute )(?<!cut )(?<!lose )(?<!kill )(?<!drop )\b(?:just|only|nothing but)\s+(?:the\s+|my\s+)?$", re.I
+)
 SAME = re.compile(r"\b(?:same|also|too|likewise|as well|both|each|respectively|ditto|match\w*)\b", re.I)
 TAKEN_BACK = re.compile(
     r"\b(?:no|nah|wait|actually|sorry|scratch that|i mean|make (?:that|it)|rather|or rather|hmm|on second thought)\b",
@@ -623,7 +628,9 @@ class Message:
     def _between(self, first: int, last: int) -> bool:
         """These bars lie between two sections that the message names, and it names nothing there."""
         after, before = {b + 1 for _a, b in self.sections}, {a for a, _b in self.sections}
-        said = {int(n.value) + more for n in self.numbers if n.value.is_integer() and n.value < 10_000 for more in (0, 1)}
+        said = {
+            int(n.value) + more for n in self.numbers if n.value.is_integer() and n.value < 10_000 for more in (0, 1)
+        }
         joined = r"\b(?:until|till?|between|after|before|from(?!\s*-?\d)|onwards?|up to|through\w*|rest|then on|leading|into|starts?|ends?|gap|middle)\b"
         return (
             first in after
@@ -1036,7 +1043,9 @@ def _by_place(message: Message, made: list[Made], open_parts: Sequence[str] = ()
         at = message.text.lower().find(plainly(part).lower())
         if at >= 0:
             message.spots = [(a, b) for a, b in message.spots if not at <= a < at + len(plainly(part))]
-    for first, last in {tuple(one.edit["bars"]) for one in made if "bars" in one.edit and not one.why}:  # "for 19 and 20"
+    for first, last in {
+        tuple(one.edit["bars"]) for one in made if "bars" in one.edit and not one.why
+    }:  # "for 19 and 20"
         message.spots += [
             m.span() for m in re.finditer(rf"\b{first}\s*(?:-|to|and|through|thru|till|until)\s*{last}\b", message.text)
         ]
@@ -1047,7 +1056,12 @@ def _by_place(message: Message, made: list[Made], open_parts: Sequence[str] = ()
         if everywhere or message.said_in_a_place(one.edit):
             one.why = "the message names a place, and this edit would change the whole song"
     for k, one in enumerate(made):  # "copy it to bar 63, then pull that copy down 4 dB"
-        if any(one is c for c in can) and one.edit["do"] != "knob" and not one.why and not WHOLE_SONG.search(message.text):
+        if (
+            any(one is c for c in can)
+            and one.edit["do"] != "knob"
+            and not one.why
+            and not WHOLE_SONG.search(message.text)
+        ):
             before = [m.edit for m in made[:k] if m.edit.get("track") == one.edit.get("track")]
             if any(e.get("do") in ("move", "copy") for e in before):
                 one.why = f"only where the {before[-1]['do']} is, or the whole song?"
