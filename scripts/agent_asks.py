@@ -98,6 +98,68 @@ def is_part(made: Edit, ask: Row, mix: Row) -> bool:
     return False
 
 
+# ---- edits that say which tracks, and not their names ----------------------------------------------------------------------------
+
+
+def loud(what: Any, mix: Row) -> float:
+    """A loudness: a number, or the name of the track that has it."""
+    return next(float(t["db"]) for t in mix["tracks"] if t["name"] == what) if isinstance(what, str) else float(what)
+
+
+def picked(who: Row, mix: Row) -> list[Row]:
+    """The tracks that fit all that `who` says. Whoever writes it doesn't have to go through the song."""
+    if wrong := who.keys() - {"role", "plays_in", "silent_in", "side", "pan_over", "louder_than", "quieter_than", "sends_to",
+                              "not_sent_to", "but_not", "leave_out"}:  # fmt: skip
+        raise ValueError(f"tracks can't be picked by {', '.join(sorted(wrong))}")
+    returns = [t["name"] for t in mix["tracks"] if t["kind"] == "return"]
+    roles, out = who.get("role"), list[Row]()
+    for t in mix["tracks"]:
+        side = "left" if t["pan"] < 0 else "right" if t["pan"] > 0 else "center"
+        if (
+            t["kind"] == "audio"
+            and (not roles or t["role"] in ([roles] if isinstance(roles, str) else roles))
+            and ("plays_in" not in who or played(t, who["plays_in"]))
+            and ("silent_in" not in who or not played(t, who["silent_in"]))
+            and who.get("side", side) == side
+            and abs(t["pan"]) * 100 > who.get("pan_over", -1)
+            and ("louder_than" not in who or t["db"] > loud(who["louder_than"], mix))
+            and ("quieter_than" not in who or t["db"] < loud(who["quieter_than"], mix))
+            and ("sends_to" not in who or t["sends"][returns.index(who["sends_to"])] > -60)
+            and ("not_sent_to" not in who or t["sends"][returns.index(who["not_sent_to"])] <= -60)
+        ):
+            out.append(t)
+    if out and (end := who.get("leave_out")):
+        out.remove((min if end == "quietest" else max)(out, key=lambda t: float(t["db"])))
+    but = who.get("but_not") or []
+    return [t for t in out if not {t["name"], t["role"]} & set([but] if isinstance(but, str) else but)]
+
+
+def spread_out(edit: Edit, mix: Row) -> list[Edit]:
+    """One edit for each track that is meant, with plain numbers."""
+    plain = {k: v for k, v in edit.items() if k not in ("tracks", "far_by")}
+    if isinstance(goal := plain.get("to"), dict):
+        names = goal.get("halfway") or [goal.get("same_as")]
+        plain["to"] = sum(loud(name, mix) for name in names) / len(names)
+    who = (
+        picked(edit["tracks"], mix)
+        if "tracks" in edit
+        else [t for t in mix["tracks"] if t["name"] == edit.get("track")]
+    )
+    if not who:
+        raise ValueError(
+            "no track is like that" if "tracks" in edit else f"this song has no track {edit.get('track')!r}"
+        )
+    out = list[Edit]()
+    for t in who:
+        far = (
+            {"side": "left" if t["pan"] < 0 else "right", "far": round(abs(t["pan"]) * 100 + edit["far_by"], 1)}
+            if "far_by" in edit
+            else {}
+        )
+        out.append({**plain, "track": t["name"], **far})
+    return out
+
+
 # ---- songs and messages of any size --------------------------------------------------------------------------------------------
 
 SECTIONS = ("Intro", "Verse 1", "Build 1", "Drop 1", "Break 1", "Verse 2", "Build 2", "Drop 2", "Break 2", "Build 3", "Drop 3", "Outro")  # fmt: skip
