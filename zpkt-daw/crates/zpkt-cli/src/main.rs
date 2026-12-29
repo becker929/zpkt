@@ -1,8 +1,8 @@
 //! The `zpkt` command.
 //!
-//! `zpkt daw render` asks the process that keeps the plug-ins open (`zpkt.daw.keep`), and starts no Python for it.
-//! Everything else is still done by the Python beside this program, and so is a render that process does not make. With
-//! `ZPKT_DAW_RUST=on`, all of `zpkt daw` that needs no Live is done here instead (`daw`).
+//! All of `zpkt daw` that needs no Live is done here (`daw`). The rest is done by the Python beside this program. With
+//! `ZPKT_DAW_RUST=off` that is `zpkt daw` too. Only `zpkt daw render` starts no Python then: it asks the one that keeps the
+//! plug-ins open (`zpkt.daw.keep`).
 
 mod daw;
 mod door;

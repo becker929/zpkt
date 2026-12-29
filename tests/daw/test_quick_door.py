@@ -33,6 +33,7 @@ def zpkt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     shutil.copy(ours / "pyvenv.cfg", venv)
     (venv / "bin/python").symlink_to((ours / "bin/python").resolve())
     shutil.copy(DOOR, venv / "bin/zpkt")
+    monkeypatch.setenv("ZPKT_DAW_RUST", "off")  # what is tried here is the way to a Python that keeps the plug-ins
     monkeypatch.setenv("ZPKT_DAW_KEEP", "on")
     monkeypatch.setenv("ZPKT_EDIT_MODEL_SHADOW", "false")
     monkeypatch.delenv("PYTHONPATH", raising=False)

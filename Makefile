@@ -9,10 +9,12 @@ setup: remote-script  ## install the core's environment (every extra) and the Li
 
 DSP := libzpkt_dsp.$(if $(filter Darwin,$(shell uname)),dylib,so)
 # Each copy gets a new name first: a Mac ends a program whose file was written over in place.
-rust:  ## the parts in Rust (zpkt-daw/, needs cargo): the quick `zpkt` command, and the sound code (zpkt.daw.dsp)
+# `zpkt` starts without a Python then. Should `uv sync` put its own back there, that one starts zpkt-rust (zpkt.start).
+rust:  ## `zpkt` in Rust (zpkt-daw/, needs cargo), and its sound code for Python (zpkt.daw.dsp). The old one is zpkt-python
 	cargo build -q --release --locked --manifest-path zpkt-daw/Cargo.toml
 	cp zpkt-daw/target/release/$(DSP) .venv/lib/$(DSP).new && mv -f .venv/lib/$(DSP).new .venv/lib/$(DSP)
-	cp zpkt-daw/target/release/zpkt .venv/bin/zpkt.new && mv -f .venv/bin/zpkt.new .venv/bin/zpkt
+	cp zpkt-daw/target/release/zpkt .venv/bin/zpkt-rust.new && mv -f .venv/bin/zpkt-rust.new .venv/bin/zpkt-rust
+	ln -s zpkt-rust .venv/bin/zpkt.new && mv -f .venv/bin/zpkt.new .venv/bin/zpkt
 
 remote-script:
 	src/zpkt/ableton_live/remote_scripts/install.sh

@@ -1,5 +1,5 @@
-//! `zpkt daw` in this program, with no Python (`ZPKT_DAW_RUST=on`). What works in Ableton Live, and what is not here yet,
-//! is still Python's: `python::run` is the one way to it.
+//! `zpkt daw` in this program, with no Python. What works in Ableton Live, and what is not here yet, is still Python's:
+//! `python::run` is the one way to it. `ZPKT_DAW_RUST=off` leaves all of it to Python.
 
 use std::ffi::OsString;
 
@@ -12,14 +12,17 @@ use zpkt_words::shadow;
 
 use crate::python;
 
-/// Is `zpkt daw` done here? Until each part was tried on a Mac, somebody has to say so.
+/// Is `zpkt daw` done here?
 pub fn on() -> bool {
     let said = std::env::var("ZPKT_DAW_RUST").unwrap_or_default().to_lowercase();
-    ["on", "1", "yes", "true"].contains(&said.as_str())
+    !["off", "0", "no", "false"].contains(&said.as_str())
 }
 
 /// Do what was asked. Answers the code to end with.
 pub fn run(argv: &[String]) -> i32 {
+    if argv.first().is_some_and(|name| !name.starts_with('-') && !args::knows(name)) && python::there() {
+        return python::run(["daw".to_owned()].iter().chain(argv)); // a newer command, or a slip: Python says which
+    }
     let args = match args::parse(argv) {
         Ok(args) => args,
         Err(stop) => return stop.told(),

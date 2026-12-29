@@ -11,9 +11,18 @@ pub fn beside() -> Option<PathBuf> {
     Some(me.parent()?.to_path_buf())
 }
 
+fn off() -> bool {
+    std::env::var("ZPKT_PYTHON").is_ok_and(|said| said.to_lowercase() == "off")
+}
+
+/// Is there a Python beside this program that may be started?
+pub fn there() -> bool {
+    !off() && beside().is_some_and(|bin| bin.join("python").exists())
+}
+
 /// Python takes the place of this process. Answers only where it cannot: the code to end with.
 pub fn run(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> i32 {
-    if std::env::var("ZPKT_PYTHON").is_ok_and(|said| said.to_lowercase() == "off") {
+    if off() {
         eprintln!("zpkt: this is still done in Python, which ZPKT_PYTHON=off keeps from starting");
         return 1;
     }

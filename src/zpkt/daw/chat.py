@@ -1,0 +1,948 @@
+"""`zpkt daw chat`: a message in plain words becomes edits in the song, and the changed bars play.
+
+    zpkt daw chat SONG                                 a conversation: type, and hear it. ctrl-D ends it
+    zpkt daw chat SONG "hats down 2 dB in the drop"    one message. The next one goes on from it
+    zpkt daw chat SONG --undo                          the song as it was before the last message
+    zpkt daw chat SONG --show "hats down 2 dB"         what would leave this machine, and nothing is sent
+
+**It is off until `daw_chat = true` is in `rig.toml`**, because it sends words of yours away. A quick model answers
+(zpkt.daw.openrouter: which one, and who runs it). A slower and stronger one is asked in three cases: nobody else answers, an
+edit of the quick one can't be made, or the message begins with "careful:".
+
+**What leaves this machine** is `openrouter.body_of`, and nothing else: rules that are always the same, the song in one line a
+track (`chat_words.told`), up to `BEFORE` earlier messages of this conversation with their edits, and the message. `--show`
+prints it. No path, no sound and not the song's name is in it.
+
+**A message is one step.** The model's edits are tried on a copy of the song first. They are kept all at once by `zpkt daw
+set`, or none is. An edit that can't be made is named, with why. An answer that breaks off changes nothing.
+
+**Each step can be heard against the one before.** `Turn.before` and `Turn.after` are two files with the same bars, old and new.
+`undo` keeps the old one: the project's file is put back as it was, to the last letter.
+
+**A vague message gets several versions** (`chat_checks.vague`: "make the drop bigger"). They are asked for side by side, each
+to go about it in its own way, and rendered with `zpkt daw render --variant`, so the song stays as it is. `keep` makes one.
+It also goes back and forth between the old song and the new one, or between versions, as often as the person likes.
+
+**An edit that the message doesn't back up is made, and said to be doubtful** (zpkt.daw.chat_checks).
+
+**The edits and the sound are made by commands**: `zpkt daw set` and `zpkt daw render`. So another `zpkt` can make them too:
+`daw_chat_program`, or the program in Rust, if that is there (zpkt.program). And an edit goes through shadow mode like any agent's, with your own words as its
+prompts.
+
+**A page can use it as it is**: `Chat.say` takes a message and answers a `Turn`, which is plain data (`asdict`). `tell` hears of
+each thing as soon as it is there: "edits", "playing", "whole", "options", and for versions "versions" and "version".
+
+The conversation, what it cost and the songs of before are in `<data_dir>/daw/chat`, on this machine only, for its owner alone.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from zpkt import program as programs
+from zpkt.ableton_live import config
+from zpkt.daw import chat_checks, chat_words, openrouter, orders, runs
+from zpkt.daw.model import PROJECT, Project, ProjectError
+from zpkt.daw.words import BAR
+
+Row = dict[str, Any]
+Tell = Callable[[str, Row], object]
+BEFORE = 8  # earlier messages that go along
+REST_S = 6 * 3600.0  # after so long a conversation is another one
+UNDOS = 20  # songs of before that are kept
+SESSION = "ZPKT_CHAT_SESSION"  # names the conversation for shadow mode's log (zpkt.daw.asked)
+CAREFUL = re.compile(r"\s*careful(?:ly)?\s*[:,]\s*", re.I)
+FIRST = re.compile(r"first, beats (?P<begin>[\d.]+) to (?P<end>[\d.]+) of (?P<name>.+?): (?P<file>.+) \(in [\d.]+ s")
+VERSION = re.compile(r"Main \[.*\]: (?P<file>.+\.wav)")  # what `zpkt daw render --variant` says
+NAMES = "ABC"  # of the versions
+OLD = ("now", "before")  # the names of the song as it was, beside versions and beside a clear edit
+MADE = re.compile(r".*: \d+ edit\(s\)")  # what `zpkt daw set` says once the song is saved
+RATE = 44100
+
+
+def _nobody(_what: str, _row: Row) -> None:
+    """Nobody listens."""
+
+
+class Off(ProjectError):
+    """The switch is off."""
+
+
+@dataclass
+class Turn:
+    """What came of one message."""
+
+    message: str
+    id: int = 0
+    edits: list[Row] = field(default_factory=list)  # those that were made, complete (zpkt.daw.orders)
+    lines: list[str] = field(default_factory=list)  # and as lines of `zpkt daw set`
+    changed: list[str] = field(default_factory=list)  # in words, a line for each thing
+    left_out: list[Row] = field(default_factory=list)  # {"edit", "why"}: what could not be made
+    doubts: list[Row] = field(default_factory=list)  # {"edit", "why"}: made, but the message doesn't say so
+    said: str = ""  # the model's own words: an answer, or a question back
+    failed: str = ""  # why nothing was changed, where that is a fault
+    model: str = ""
+    host: str = ""
+    asked_before: list[Row] = field(default_factory=list)  # hosts that did not do: {"model", "host", "why"}
+    dollars: float = 0.0
+    bars: list[int] = field(default_factory=list)  # that `before` and `after` play, first and last
+    before: str = ""  # two sound files with the same bars
+    after: str = ""
+    louder: float | None = None  # dB that `after` is louder: the louder one always seems better
+    song: str = ""  # the whole song's file
+    song_before: str = ""  # and as it was
+    versions: list[Row] = field(default_factory=list)  # several to choose from, and none is made: see `Chat._offer`
+    kept: str = ""  # which is in the song: "after" or "before", and with versions "A", "now" ... See `Chat.keep`
+    no_sound: str = ""  # why there is nothing to hear, though the edits are made
+    options: str = ""  # the small edit model's own edits (zpkt.daw.shadow)
+    seconds: Row = field(default_factory=dict)  # since the message: "answer", "edits", "playing", "whole"
+
+    @property
+    def ok(self) -> bool:
+        return not self.failed
+
+
+def stands(turn: Row) -> bool:
+    """Is what this message did in the song now?"""
+    return bool(turn["lines"]) and turn["kept"] not in OLD
+
+
+# ---- the commands --------------------------------------------------------------------------------------------------------
+
+Hears = Callable[[str], object]
+
+
+def another(program: str) -> Callable[[Sequence[str], Hears], int]:
+    """Runs `PROGRAM daw ...`, and gives each line that it prints to who listens, as it comes."""
+
+    def run(argv: Sequence[str], hears: Hears) -> int:
+        try:
+            made = subprocess.Popen([program, "daw", *argv], env={**os.environ, "PYTHONUNBUFFERED": "1"}, text=True,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)  # fmt: skip
+        except OSError as why:
+            hears(f"{program} does not start: {why.strerror}")
+            return 1
+        assert made.stdout is not None
+        for line in made.stdout:
+            hears(line.rstrip("\n"))
+        return made.wait()
+
+    return run
+
+
+def program_of(rig: config.Rig) -> str:
+    """The `zpkt` that makes the edits and the sound, "" for this process. Two of them would close each other's plug-ins, so it
+    is the one that the person uses."""
+    if rig.daw_chat_program:
+        return rig.daw_chat_program
+    return str(programs.in_rust() or "")
+
+
+class _Ears(io.TextIOBase):
+    """Standard output while commands run in this process, several at once: each thread's words go to who listens to it."""
+
+    def __init__(self, was: Any) -> None:
+        self.was, self.to = was, dict[int, Hears]()
+        self._rest = dict[int, str]()
+
+    def writable(self) -> bool:
+        return True
+
+    def flush(self) -> None:
+        with contextlib.suppress(ValueError):  # it is closed already
+            self.was.flush()
+
+    def isatty(self) -> bool:
+        return bool(self.was.isatty())
+
+    def fileno(self) -> int:
+        return int(self.was.fileno())
+
+    def write(self, text: str) -> int:
+        me = threading.get_ident()
+        if me not in self.to:
+            self.was.write(text)
+            return len(text)
+        *lines, self._rest[me] = (self._rest.get(me, "") + text).split("\n")
+        for line in lines:
+            self._give(me, line)
+        return len(text)
+
+    def _give(self, me: int, line: str) -> None:
+        """Who listens may print too, and that is for the person."""
+        hears = self.to.pop(me)
+        try:
+            hears(line)
+        finally:
+            self.to[me] = hears
+
+    def end(self) -> None:
+        me = threading.get_ident()
+        if rest := self._rest.pop(me, ""):
+            self._give(me, rest)
+        self.to.pop(me, None)
+
+
+_lock = threading.Lock()
+
+
+def _ears(name: str) -> _Ears:
+    with _lock:
+        now = getattr(sys, name)
+        if not isinstance(now, _Ears):
+            now = _Ears(now)
+            setattr(sys, name, now)
+        return now
+
+
+def _deaf() -> None:
+    """Puts the real outputs back once nobody listens."""
+    with _lock:
+        for name in ("stdout", "stderr"):
+            now = getattr(sys, name)
+            if isinstance(now, _Ears) and not now.to:
+                setattr(sys, name, now.was)
+
+
+def here(argv: Sequence[str], hears: Hears) -> int:
+    """The same in this process, which saves starting a Python for each command."""
+    from zpkt.daw import cli
+
+    ears = [_ears("stdout"), _ears("stderr")]
+    for ear in ears:
+        ear.to[threading.get_ident()] = hears
+    try:
+        cli.main(argv)
+    except SystemExit as end:
+        if isinstance(end.code, str):
+            hears(end.code)
+            return 1
+        return int(end.code or 0)
+    except Exception as why:
+        hears(f"{type(why).__name__}: {why}")
+        return 1
+    finally:
+        for ear in ears:
+            ear.end()
+        _deaf()
+    return 0
+
+
+# ---- what is kept ----------------------------------------------------------------------------------------------------------
+
+
+class Book:
+    """A song's conversation on this machine: `<data_dir>/daw/chat/<name>.jsonl`, a line for each thing that happened."""
+
+    def __init__(self, project: Project) -> None:
+        name = re.sub(r"[^\w-]+", "-", str(project.data["name"]))[:40]
+        self.id = f"{name}-{hashlib.sha256(str(project.dir.resolve()).encode()).hexdigest()[:8]}"
+        self.home = runs.home() / "chat"
+        self.home.mkdir(parents=True, exist_ok=True)
+        self.home.chmod(0o700)
+        self.file, self.sounds = self.home / f"{self.id}.jsonl", self.home / f"{self.id}.sounds"
+        self.songs = self.home / f"{self.id}.before"
+        for folder in (self.sounds, self.songs):
+            folder.mkdir(exist_ok=True)
+
+    def rows(self) -> list[Row]:
+        out = list[Row]()
+        with contextlib.suppress(OSError):
+            for line in self.file.read_text().splitlines():
+                with contextlib.suppress(ValueError):  # the last line of a file that is being written
+                    out.append(json.loads(line))
+        return out
+
+    def add(self, **row: Any) -> None:
+        with os.fdopen(os.open(self.file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
+            f.write(json.dumps({"t": time.time(), **row}, ensure_ascii=False) + "\n")
+
+    def turns(self) -> list[Row]:
+        """The steps that stand, the oldest first: those that were undone are gone."""
+        out = list[Row]()
+        for row in self.rows():
+            if row["type"] == "turn":  # once more when one of its versions is kept
+                out = [*(turn for turn in out if turn["id"] != row["id"]), row]
+            elif row["type"] == "undo":
+                out = [turn for turn in out if turn["id"] != row["of"]]
+        return out
+
+    def since_new(self) -> list[Row]:
+        since = max((row["t"] for row in self.rows() if row["type"] == "new"), default=0.0)
+        return [turn for turn in self.turns() if turn["t"] > since]
+
+    def conversation(self) -> list[Row]:
+        """What was said lately, for the next message to go on from."""
+        now, out = time.time(), list[Row]()
+        for turn in reversed([t for t in self.since_new() if not t["failed"]]):
+            if now - turn["t"] > REST_S or len(out) == BEFORE:
+                break
+            now = turn["t"]
+            out.insert(0, turn)
+        return out
+
+
+class Spent:
+    """What the chat has cost today, all songs together. It stops at `daw_chat_dollars`."""
+
+    def __init__(self) -> None:
+        self.file = runs.home() / "chat" / "spent.json"
+
+    def today(self) -> float:
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            held = json.loads(self.file.read_text())
+            if held["day"] == time.strftime("%Y-%m-%d"):
+                return float(held["dollars"])
+        return 0.0
+
+    def add(self, dollars: float) -> None:
+        tmp = self.file.with_name(f".{self.file.name}.{os.getpid()}")
+        tmp.write_text(json.dumps({"day": time.strftime("%Y-%m-%d"), "dollars": round(self.today() + dollars, 6)}))
+        os.replace(tmp, self.file)
+
+
+def _mark(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+# ---- the conversation --------------------------------------------------------------------------------------------------------
+
+
+class Chat:
+    """A conversation about one song."""
+
+    def __init__(
+        self, load: Callable[[], Project], run: Callable[[Sequence[str], Hears], int] | None = None,
+        door: openrouter.Door | None = None, rig: config.Rig | None = None,
+    ) -> None:  # fmt: skip
+        """`load` reads the project as it is now. `run` runs a command of `zpkt daw`, and says each line that it prints."""
+        self.rig = rig or config.rig()
+        self._load, project = load, load()
+        self.dir, self.book, self.spent = project.dir, Book(project), Spent()
+        program = program_of(self.rig)
+        self.run = run or (another(program) if program else here)
+        self._door = door
+        self._one = threading.RLock()  # a message at a time
+        self._ready: threading.Thread | None = None
+
+    @property
+    def on(self) -> bool:
+        return self.rig.daw_chat
+
+    def history(self) -> list[Row]:
+        """The turns of this conversation that stand, the oldest first."""
+        return self.book.since_new()
+
+    @property
+    def door(self) -> openrouter.Door:
+        """The only way out, and only with the switch on."""
+        if not self.rig.daw_chat:
+            raise Off(
+                "zpkt daw chat is off. It sends your words and the song's track list to OpenRouter, and from there to the "
+                'company that runs the model.\nTo see exactly what: zpkt daw chat SONG --show "hats down 2 dB"\n'
+                "To turn it on: put daw_chat = true in ~/.config/zpkt/rig.toml"
+            )
+        if self._door is None:
+            self._door = openrouter.Door(self.rig.daw_chat_key)
+        return self._door
+
+    def question(self, message: str, project: Project | None = None) -> tuple[str, str, list[list[tuple[str, str]]]]:
+        """What is asked: the rules, the song, and the messages of each question that this message becomes."""
+        song = chat_words.told(chat_words.state(project or self._load()))
+        *earlier, (_who, now) = chat_words.question(message, self.book.conversation())
+        parts = chat_words.parts_of(now)
+        asked = [now] if len(parts) == 1 else [f"{now}\n\nYOUR PART: {part}" for part in parts]
+        return chat_words.RULES, song, [[*earlier, ("user", text)] for text in asked]
+
+    def _many(self, message: str, project: Project, versions: int | None) -> int:
+        """How many versions this message gets."""
+        many = versions or (
+            len(NAMES) if chat_checks.vague(chat_checks.song_of(chat_words.state(project)), message) else 1
+        )
+        return max(1, min(many, len(NAMES)))
+
+    def shown(self, message: str, versions: int | None = None) -> list[Row]:
+        """The bodies of the requests that this message would send. It sends nothing, and works with the switch off."""
+        message, minds = _minds(message)
+        project = self._load()
+        rules, song, each = self.question(message, project)
+        if (many := self._many(message, project, versions)) > 1:
+            each = self._ways_of(each, many)
+        elif minds[0] is not openrouter.QUICK:
+            each = [self._whole(each)]
+        return [openrouter.body_of(minds[0], minds[0].hosts[0], rules, song, turns) for turns in each]
+
+    @staticmethod
+    def _whole(each: Sequence[list[tuple[str, str]]]) -> list[tuple[str, str]]:
+        """The message in one question."""
+        return [*each[0][:-1], ("user", each[0][-1][1].partition("\n\nYOUR PART:")[0])]
+
+    def _ways_of(self, each: Sequence[list[tuple[str, str]]], many: int) -> list[list[tuple[str, str]]]:
+        *earlier, (_who, now) = self._whole(each)
+        return [[*earlier, ("user", f"{now}\n\nYOUR WAY: {way}")] for way in chat_words.WAYS[:many]]
+
+    # ---- one message ---------------------------------------------------------------------------------------------------
+
+    def say(self, message: str, tell: Tell = _nobody, versions: int | None = None) -> Turn:
+        """Asks for the edits, makes them, and has the changed bars rendered. It comes back when the song is whole.
+
+        `versions`: how many to choose from. None: three for a vague message, and one for any other, which is made."""
+        began = time.perf_counter()
+        with self._one:
+            return self._say(message, tell, versions, began)
+
+    def _say(self, message: str, tell: Tell, versions: int | None, began: float) -> Turn:
+        door, words = self.door, " ".join(message.split())
+        if not words:
+            raise ProjectError("say what to change")
+        words, minds = _minds(words)
+        turn = Turn(words, id=1 + max((row["id"] for row in self.book.rows() if row["type"] == "turn"), default=0))
+        self.book.add(type="prompt", text=words, seq=turn.id)
+        try:
+            if self.spent.today() >= self.rig.daw_chat_dollars:
+                raise openrouter.Failed(
+                    f"it has spent ${self.spent.today():.2f} today, and may spend ${self.rig.daw_chat_dollars:g} "
+                    "(daw_chat_dollars in rig.toml)"
+                )
+            if self._ready is None:  # the song as it is now is rendered while the model thinks: mostly it is there
+                self._ready = threading.Thread(target=self._old_sound, name="daw-chat-ready", daemon=True)
+                self._ready.start()
+            project = self._load()
+            if (many := self._many(words, project, versions)) > 1:
+                self._offer(turn, self._ways(turn, door, minds, project, many, began), project, tell, began)
+            elif edits := self._answer(turn, door, minds, project, began):
+                self._make(turn, edits, project, tell, began)
+        except openrouter.Failed as why:
+            turn.failed, turn.asked_before = f"{why}. Nothing was changed", turn.asked_before + why.tried
+            turn.dollars += why.dollars
+        except ProjectError as why:
+            turn.failed = f"{why}. Nothing was changed"
+        finally:
+            if turn.dollars:
+                self.spent.add(turn.dollars)
+            self.book.add(type="turn", **asdict(turn))
+        return turn
+
+    def _answer(
+        self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], project: Project, began: float
+    ) -> list[Row]:
+        """The edits that can be made, all of them, and in `turn` why the others can't."""
+        rules, song, each = self.question(turn.message, project)
+        each = each if minds[0] is openrouter.QUICK else [self._whole(each)]
+        texts = self._ask(turn, door, minds, rules, song, each)
+        turn.seconds["answer"] = round(time.perf_counter() - began, 3)
+        wrote, said, wrong = self._read(texts, project)
+        if wrong and minds[0] is openrouter.QUICK:  # the stronger one gets to put it right, once
+            its_own = "\n".join(texts) or "(no words)"
+            why = "\n".join(f"{row['edit']}: {row['why']}" for row in wrong)
+            again = [*self._whole(each), ("assistant", its_own[:8000]),
+                     ("user", f"These edits could not be made:\n{why}\nThe others are made. Send only what is still missing.")]  # fmt: skip
+            with contextlib.suppress(openrouter.Failed):
+                more = self._ask(turn, door, (openrouter.CAREFUL,), rules, song, [again])
+                now = chat_words.tried(project, [edit for _raw, edit in wrote])[0]
+                new, its_words, still = self._read(more, now)
+                wrote, said = [*wrote, *new], its_words or said
+                wrong = still or ([] if new else wrong)
+        turn.left_out, turn.said = wrong, said
+        turn.doubts = self._doubts(turn.message, wrote, project)
+        edits = [edit for _raw, edit in wrote]
+        if wrong and not edits and not said:
+            turn.failed = "Nothing was changed: " + "; ".join(row["why"] for row in wrong)
+        elif not edits and not said:
+            turn.failed = "Nothing was changed: the model gave no edit and no answer. Say it in other words"
+        return edits
+
+    def _ask(self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], rules: str, song: str,
+             each: Sequence[Sequence[tuple[str, str]]]) -> list[str]:  # fmt: skip
+        """An answer to each question. When one has none, all are thrown away: the message is one step."""
+        texts, failed = list[str](), list[openrouter.Failed]()
+        for got in door.ask_all(minds, rules, song, each):
+            turn.dollars += got.dollars
+            if isinstance(got, openrouter.Failed):
+                failed.append(got)
+                continue
+            turn.asked_before += got.tried
+            if got.mind not in turn.model:
+                turn.model += f"{', ' * bool(turn.model)}{got.mind}"
+                turn.host += f"{', ' * bool(turn.host)}{got.host}"
+            texts.append(got.text)
+        if failed:
+            failed[0].dollars = 0.0  # it is counted above
+            raise failed[0]
+        return texts
+
+    def _doubts(self, message: str, wrote: Sequence[tuple[Row, Row]], project: Project) -> list[Row]:
+        song = chat_checks.song_of(chat_words.state(project))
+        found = chat_checks.doubts(song, message, wrote, self.book.conversation())
+        return [{"edit": orders.plain(edit), "why": why} for edit, why in found]
+
+    def _read(self, texts: Sequence[str], project: Project) -> tuple[list[tuple[Row, Row]], str, list[Row]]:
+        """The answers as edits that can be made one after the other, their other words, and what can't be made. Each edit
+        has what the model wrote before it: a rule is one, and becomes an edit for each track."""
+        out, words, wrong = list[tuple[Row, Row]](), list[str](), list[Row]()
+        song, now = chat_words.state(project), project
+        for text in texts:
+            found, said, broken = chat_words.read(text)
+            words += [said] if said else []
+            wrong += [{"edit": piece, "why": "this could not be read"} for piece in broken]
+            for raw in found:
+                try:
+                    some = chat_words.edits_of(raw, song)
+                except ProjectError as why:
+                    wrong.append({"edit": json.dumps(raw, ensure_ascii=False)[:300], "why": f"{why}"})
+                    continue
+                for edit in some:
+                    try:
+                        now = chat_words.tried(now, [edit])[0]
+                        out.append((raw, edit))
+                    except (ProjectError, KeyError, ValueError, TypeError, IndexError) as why:
+                        plain = json.dumps(chat_words.plainly(edit), ensure_ascii=False)
+                        wrong.append({"edit": plain, "why": f"{why}"})
+        return out, " ".join(words), wrong
+
+    # ---- several versions -----------------------------------------------------------------------------------------------
+
+    def _ways(self, turn: Turn, door: openrouter.Door, minds: Sequence[openrouter.Mind], project: Project, many: int,
+              began: float) -> list[Row]:  # fmt: skip
+        """The versions, thought out side by side. One that can't be made whole is none. The song stays as it is."""
+        rules, song, each = self.question(turn.message, project)
+        texts = self._ask(turn, door, minds, rules, song, self._ways_of(each, many))
+        turn.seconds["answer"] = round(time.perf_counter() - began, 3)
+        out, then = list[Row](), chat_words.state(project)
+        for text in texts:
+            wrote, said, wrong = self._read([text], project)
+            edits = [edit for _raw, edit in wrote]
+            turn.said = turn.said or ("" if edits else said)
+            if not edits or wrong or any(row["edits"] == edits for row in out):
+                turn.left_out += wrong
+                continue
+            after, lines = chat_words.tried(project, edits)
+            if after.data["tracks"] != project.data["tracks"]:
+                out.append({"name": NAMES[len(out)], "edits": edits, "lines": lines,
+                            "changed": chat_words.in_words(edits, then, chat_words.state(after)),
+                            "doubts": self._doubts(turn.message, wrote, project),
+                            "after": "", "louder": None, "no_sound": ""})  # fmt: skip
+        if out:
+            turn.said, turn.left_out = "", []  # of a version that isn't offered nobody has to hear
+        elif not turn.said:
+            why = (
+                "; ".join(dict.fromkeys(row["why"] for row in turn.left_out)) or "the model gave no edit and no answer"
+            )
+            turn.failed = f"Nothing was changed: {why}"
+        return out
+
+    def _offer(self, turn: Turn, versions: list[Row], project: Project, tell: Tell, began: float) -> None:
+        """Each version's sound at the same bars, and the song's own as A."""
+        if not versions:
+            return
+        turn.versions = versions
+        tell("versions", asdict(turn))
+        self._get_old()
+        was = turn.song_before = self._old_sound()
+        last = next((t["bars"] for t in reversed(self.book.turns()) if t["bars"]), None)
+        every = [edit for row in versions for edit in row["edits"]]
+        begin, end, beat = self._span(chat_words.place_of(every, chat_words.state(project), last), project)
+        turn.bars = _bars(begin, end)
+        old, before = _cut(was, begin, end, project.tempo), self.book.sounds / f"{turn.id}-before.wav"
+        if old is not None:
+            _write(before, *old)
+            turn.before = str(before)
+        for row in versions:
+            file = self.book.sounds / f"{turn.id}-{row['name']}.wav"
+            row["no_sound"] = self._variant(row["lines"], beat, turn.message, (begin, end, project.tempo), file)
+            if not row["no_sound"]:
+                row["after"] = str(file)
+                new = _cut(str(file), 0.0, None, project.tempo)
+                row["louder"] = _louder(old[0], new[0]) if old and new else None
+                turn.seconds.setdefault("playing", round(time.perf_counter() - began, 3))
+            tell("version", asdict(turn))
+        turn.seconds["whole"] = round(time.perf_counter() - began, 3)
+        tell("whole", asdict(turn))
+
+    def _variant(
+        self, lines: Sequence[str], beat: float, message: str, span: tuple[float, float, float], to: Path
+    ) -> str:
+        """Renders the song with these edits, without making them, and writes the bars of `span`. Or says why it can't."""
+        if any(";" in line for line in lines):
+            return "a track with ';' in its name can't be rendered with an edit that isn't made"
+        heard, there, file = list[str](), threading.Event(), list[str]()
+
+        def hears(line: str) -> None:
+            heard.append(line)
+            if found := VERSION.fullmatch(line):
+                file.append(found["file"])
+                there.set()
+
+        def work() -> None:  # in shadow mode it waits for the small model after the sound is there
+            self.run(["render", str(self.dir), f"--variant={'; '.join(lines)}", "--hear", f"{beat:g}", *self._prompts(message)], hears)  # fmt: skip
+            there.set()
+
+        threading.Thread(target=work, name="daw-chat-version", daemon=True).start()
+        there.wait()
+        if (sound := _cut(file[0] if file else "", *span)) is None:
+            return " ".join(line.strip() for line in heard if line.strip())[-600:] or "the render said nothing"
+        _write(to, *sound)
+        return ""
+
+    def keep(self, ident: int, name: str, tell: Tell = _nobody) -> Turn:
+        """Puts another version of a message into the song, as often as the person likes: "before" or "after" its edit, or
+        "now", "A", "B" or "C" where versions were offered. Only while no later message has changed the song."""
+        began = time.perf_counter()
+        with self._one:
+            turns = self.book.turns()
+            at = next((n for n, row in enumerate(turns) if row["id"] == ident), None)
+            row = turns[at] if at is not None else None
+            if row is None or not (row["versions"] or row["lines"]):
+                raise ProjectError("this message changed nothing")
+            name = name.upper() if len(name) == 1 else name.lower()
+            held = {v["name"]: v for v in row["versions"]}
+            names = [OLD[0], *held] if held else [OLD[1], "after"]
+            if name not in names:
+                raise ProjectError(f"there is no version {name}, only {', '.join(names)}")
+            turn = _turn(row)
+            if name == (row["kept"] or OLD[0]):
+                return turn
+            if any(stands(later) for later in turns[at:] if later["id"] != ident):
+                raise ProjectError("a later message changed the song. undo takes that one back first")
+            if stands(row):
+                self._take_out(row)
+            version, made = held.get(name), False
+            if name in OLD:
+                turn.song = self._known() or turn.song_before
+                if held:
+                    turn.edits, turn.lines, turn.changed, turn.after, turn.doubts = [], [], [], "", []
+            elif not self._again(turn, name, version):
+                self._make(turn, version["edits"] if version else row["edits"], self._load(), tell, began, version)
+                made = True
+            turn.kept = name
+            if not made:
+                turn.seconds["edits"] = turn.seconds["whole"] = round(time.perf_counter() - began, 3)
+                tell("whole", asdict(turn))
+            self.book.add(type="turn", **asdict(turn))
+            return turn
+
+    def _again(self, turn: Turn, name: str, version: Row | None) -> bool:
+        """What was made once is put back as it was, without a word to anybody, if the song before it is the same."""
+        base, made = self.book.songs / f"{turn.id:06d}.json", self.book.songs / f"{turn.id:06d}-{name}.json"
+        if not (made.is_file() and base.is_file() and base.read_bytes() == (self.dir / PROJECT).read_bytes()):
+            return False
+        self._put_back(made.read_bytes())
+        if not (song := self._known()):
+            self._put_back(base.read_bytes())
+            return False
+        turn.song = song
+        if version:
+            self._take_from(turn, version)
+        return True
+
+    @staticmethod
+    def _take_from(turn: Turn, version: Row) -> None:
+        turn.edits, turn.lines, turn.changed = version["edits"], version["lines"], version["changed"]
+        turn.after, turn.louder, turn.doubts = version["after"], version["louder"], version["doubts"]
+
+    # ---- the edits, and their sound ------------------------------------------------------------------------------------
+
+    def _make(self, turn: Turn, edits: list[Row], project: Project, tell: Tell, began: float,
+              version: Row | None = None) -> None:  # fmt: skip
+        """`version`: one that can be heard already, at the bars that all the versions have."""
+        after, lines = chat_words.tried(project, edits)
+        if after.data["tracks"] == project.data["tracks"]:
+            turn.said = turn.said or "It is like that already, so nothing was changed."
+            return
+        turn.edits, turn.lines = edits, lines
+        now, then = chat_words.state(project), chat_words.state(after)
+        turn.changed = chat_words.in_words(edits, now, then)
+        turn.kept, turn.no_sound = version["name"] if version else "after", ""
+        self._get_old()
+        was = turn.song_before = self._old_sound()
+        old = (self.dir / PROJECT).read_bytes()
+        self._remember(turn.id, old)
+        saved, heard = threading.Event(), list[str]()
+
+        def hears(line: str) -> None:
+            heard.append(line)
+            if MADE.match(line):
+                saved.set()
+
+        # In shadow mode the command waits for the small model after the song is saved. Nobody else has to.
+        code = list[int]()
+
+        def work() -> None:
+            code.append(self.run(self._set(lines, turn.message), hears))
+            saved.set()
+
+        setting = threading.Thread(target=work, name="daw-chat-set", daemon=True)
+        setting.start()
+        saved.wait()
+        new = (self.dir / PROJECT).read_bytes()
+        if (code and code[0]) or json.loads(new).get("edits", [])[-len(lines) :] != lines:
+            setting.join()
+            turn.edits, turn.lines, turn.changed, turn.kept = [], [], [], ""
+            if new != old:  # never half of a message
+                self._put_back(old)
+            raise ProjectError("zpkt daw set did not make the edits: " + (" ".join(heard[-3:]) or "it said nothing"))
+        (self.book.songs / f"{turn.id:06d}-{turn.kept}.json").write_bytes(new)
+        turn.seconds["edits"] = round(time.perf_counter() - began, 3)
+        if version:
+            self._take_from(turn, {**version, "edits": edits, "lines": lines, "changed": turn.changed})
+        tell("edits", asdict(turn))
+        last = next((t["bars"] for t in reversed(self.book.turns()) if t["bars"]), None)
+        place = chat_words.place_of(edits, then, last)
+        if version and version["after"]:
+            self._whole_song(turn, place, tell, began)
+        else:
+            self._sound(turn, place, after, was, tell, began)
+        setting.join()
+        turn.options = "\n".join(_after(heard, "the edit model"))
+        if turn.options:
+            tell("options", asdict(turn))
+
+    def _prompts(self, message: str) -> list[str]:
+        """An edit of an agent needs the words behind it in shadow mode (zpkt.daw.shadow)."""
+        return [f"--prompt={part}" for part in chat_words.sentences(message)] if self.rig.edit_model_shadow else []
+
+    def _set(self, lines: Sequence[str], message: str) -> list[str]:
+        prompts = self._prompts(message)
+        if any(line.startswith("-") for line in lines):  # a track's name that looks like an option
+            return ["set", *prompts, "--", str(self.dir), *lines]
+        return ["set", str(self.dir), *lines, *prompts]
+
+    def _render(self, beat: float | None, hears: Hears) -> tuple[str, str]:
+        """The whole song's file, or why there is none. `beat`: the bars around it are heard first."""
+        said, file = list[str](), ""
+
+        def hears_too(line: str) -> None:
+            nonlocal file
+            said.append(line)
+            if (found := re.fullmatch(r"Main: (.+\.wav)", line)) is not None:
+                file = found[1]
+            hears(line)
+
+        code = self.run(["render", str(self.dir), *(["--hear", f"{beat:g}"] if beat is not None else [])], hears_too)
+        if code or not file:
+            return "", " ".join(line.strip() for line in said if line.strip())[-600:] or "the render said nothing"
+        return file, ""
+
+    def _get_old(self) -> None:
+        """Waits for the render of the old song, which began with the message."""
+        if self._ready is not None:
+            self._ready.join()
+        self._ready = None
+
+    def _known(self) -> str:
+        """The file of the whole song as it is now, if it was rendered here already."""
+        mark = _mark((self.dir / PROJECT).read_bytes())
+        found = (row["file"] for row in reversed(self.book.rows()) if row["type"] == "sound" and row["of"] == mark)
+        return next((file for file in found if Path(file).is_file()), "")
+
+    def _old_sound(self) -> str:
+        """The whole song as it is now, to be heard against the next one: the last render's, if the song is still that one."""
+        if known := self._known():
+            return known
+        file, _why = self._render(None, lambda _line: None)
+        if file:
+            self.book.add(type="sound", of=_mark((self.dir / PROJECT).read_bytes()), file=file)
+        return file
+
+    def get_ready(self) -> None:
+        """Before the first message: the connection is opened and the song rendered, so its plug-ins are open too."""
+        threading.Thread(target=self.door.warm, name="daw-chat-warm", daemon=True).start()
+        self._ready = threading.Thread(target=self._old_sound, name="daw-chat-ready", daemon=True)
+        self._ready.start()
+
+    @staticmethod
+    def _span(bars: tuple[int, int], project: Project) -> tuple[float, float, float]:
+        """The beats to hear, from a bar before the place to a bar after it, and the place's own first beat."""
+        beat = (bars[0] - 1) * BAR
+        return max(0.0, beat - BAR), min(beat + min(bars[1] - bars[0] + 1, 4) * BAR + BAR, project.end_beat()), beat
+
+    def _whole_song(self, turn: Turn, bars: tuple[int, int], tell: Tell, began: float) -> None:
+        """The whole song, where the changed bars are heard already."""
+        turn.seconds["playing"] = round(time.perf_counter() - began, 3)
+        tell("playing", asdict(turn))
+        turn.song, turn.no_sound = self._render((bars[0] - 1) * BAR, lambda _line: None)
+        if turn.song:
+            turn.seconds["whole"] = round(time.perf_counter() - began, 3)
+            self.book.add(type="sound", of=_mark((self.dir / PROJECT).read_bytes()), file=turn.song)
+        tell("whole", asdict(turn))
+
+    def _sound(self, turn: Turn, bars: tuple[int, int], project: Project, was: str, tell: Tell, began: float) -> None:
+        tempo, (begin, end, beat) = project.tempo, self._span(bars, project)
+        turn.bars = _bars(begin, end)
+        before, after = (self.book.sounds / f"{turn.id}-{name}.wav" for name in ("before", "after"))
+
+        def there(part: np.ndarray, rate: int) -> None:
+            _write(after, part, rate)
+            turn.after = str(after)
+            turn.seconds["playing"] = round(time.perf_counter() - began, 3)
+            if old is not None and old[0].shape == part.shape:
+                _write(before, *old)
+                turn.before, turn.louder = str(before), _louder(old[0], part)
+            tell("playing", asdict(turn))
+
+        old = _cut(was, begin, end, tempo)
+
+        def hears(line: str) -> None:
+            nonlocal begin, end, old
+            if not turn.after and (first := FIRST.match(line)) and first["name"] == "Main":
+                begin, end = float(first["begin"]), float(first["end"])
+                turn.bars = _bars(begin, end)
+                part = _cut(first["file"], 0.0, None, tempo)
+                old = _cut(was, begin, end, tempo)
+                if part is not None:
+                    there(*_as_long(part, old))
+
+        song, why = self._render(beat, hears)
+        if not song:
+            turn.no_sound = why
+            return
+        turn.song, turn.seconds["whole"] = song, round(time.perf_counter() - began, 3)
+        self.book.add(type="sound", of=_mark((self.dir / PROJECT).read_bytes()), file=song)
+        whole = _cut(song, begin, end, tempo)
+        if whole is not None and not turn.after:
+            there(*whole)
+        elif whole is not None:  # the whole song's is the one that counts: the first bars were joined in a hurry
+            _write(after, *whole)
+            turn.louder = _louder(old[0], whole[0]) if old and turn.before else None
+        tell("whole", asdict(turn))
+
+    # ---- back ----------------------------------------------------------------------------------------------------------
+
+    def _remember(self, ident: int, data: bytes) -> None:
+        file = self.book.songs / f"{ident:06d}.json"
+        with os.fdopen(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(data)
+        for old in [*self.book.songs.glob("*.json"), *self.book.sounds.glob("*.wav")]:
+            if int(re.split(r"[-.]", old.name)[0]) <= ident - UNDOS:
+                old.unlink(missing_ok=True)
+
+    def _put_back(self, data: bytes) -> None:
+        file = self.dir / PROJECT
+        tmp = file.with_suffix(".chat.tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, file)
+
+    def undo(self) -> Turn:
+        """The song as it was before the last step that changed it. What was edited since by anything else stays."""
+        with self._one:
+            return self._undo()
+
+    def _undo(self) -> Turn:
+        done = [turn for turn in self.book.turns() if stands(turn)]
+        if not done:
+            raise ProjectError("there is nothing to take back in this conversation")
+        last = done[-1]
+        self._take_out(last)
+        self.book.add(type="undo", of=last["id"])
+        turn = _turn(last)
+        turn.before, turn.after, turn.song = last["after"], last["before"], last["song_before"]
+        turn.song_before = last["song"]
+        return turn
+
+    def _take_out(self, last: Row) -> None:
+        """The song as it was before this step, and with what was changed since by anything else."""
+        file = self.book.songs / f"{last['id']:06d}.json"
+        if not file.is_file():
+            raise ProjectError(f"only the last {UNDOS} steps can be taken back")
+        data, now = file.read_bytes(), self._load().data
+        old = json.loads(data)
+        held, mine = list(old.get("edits", [])), list(last["lines"])
+        edits = list(now.get("edits", []))
+        same_set = all(old.get(k) == now.get(k) for k in ("source", "version"))
+        if not same_set or edits[: len(held) + len(mine)] != held + mine:
+            raise ProjectError(
+                "the song was changed in another way since, so this step can't be taken out alone. "
+                "Say in words what should be as before"
+            )
+        since = edits[len(held) + len(mine) :]
+        before = (self.dir / PROJECT).read_bytes()
+        self._put_back(data)
+        if since:  # what came after it, by another way, is made again
+            heard = list[str]()
+            if self.run(self._set(since, "make again what was changed since"), heard.append):
+                self._put_back(before)
+                raise ProjectError("a later edit needs this step, so it stays: " + " ".join(heard[-2:]))
+
+    def new(self) -> None:
+        """The next message begins a conversation of its own. What was changed can still be undone."""
+        self.book.add(type="new")
+
+
+def _minds(message: str) -> tuple[str, tuple[openrouter.Mind, ...]]:
+    """The message, and who gets it, the first one first."""
+    found = CAREFUL.match(message)
+    if found and message[found.end() :]:
+        return message[found.end() :], (openrouter.CAREFUL,)
+    return message, (openrouter.QUICK, openrouter.CAREFUL)
+
+
+def _after(lines: Sequence[str], start: str) -> Iterator[str]:
+    at = next((n for n, line in enumerate(lines) if line.startswith(start)), len(lines))
+    yield from (line for line in lines[at:] if line.strip())
+
+
+# ---- sound -------------------------------------------------------------------------------------------------------------------
+
+
+def _turn(row: Row) -> Turn:
+    return Turn(**{k: v for k, v in row.items() if k not in ("t", "type")})
+
+
+def _bars(begin: float, end: float) -> list[int]:
+    first = int(begin // BAR) + 1
+    return [first, max(first, int(-(-end // BAR)))]
+
+
+def _cut(file: str, begin: float, end: float | None, tempo: float) -> tuple[np.ndarray, int] | None:
+    """These beats of a sound file, which begins at the song's start. None where there is no such file."""
+    import soundfile as sf
+
+    if not file:
+        return None
+    try:
+        with sf.SoundFile(file) as held:
+            rate = int(held.samplerate)
+            first, last = (None if b is None else min(round(b * 60.0 / tempo * rate), len(held)) for b in (begin, end))
+            held.seek(first or 0)
+            return held.read(-1 if last is None else last - (first or 0), dtype="float32", always_2d=True), rate
+    except (OSError, RuntimeError):
+        return None
+
+
+def _as_long(part: tuple[np.ndarray, int], old: tuple[np.ndarray, int] | None) -> tuple[np.ndarray, int]:
+    """The two are to be switched between, so they have the same length: a sample more or less comes from rounding."""
+    if old is not None and 0 < abs(len(part[0]) - len(old[0])) <= 2:
+        n = len(old[0])
+        return np.pad(part[0][:n], ((0, max(0, n - len(part[0]))), (0, 0))), part[1]
+    return part
+
+
+def _write(file: Path, sound: np.ndarray, rate: int) -> None:
+    import soundfile as sf
+
+    sound, n = np.array(sound), min(len(sound), int(0.02 * rate))
+    if n:  # it ends in the middle of the song
+        sound[-n:] *= np.linspace(1.0, 0.0, n, dtype=sound.dtype)[:, None]
+    tmp = file.with_name(f".{file.name}.{os.getpid()}.wav")
+    sf.write(tmp, sound, rate, subtype="FLOAT")
+    os.replace(tmp, file)
+
+
+def _louder(old: np.ndarray, new: np.ndarray) -> float | None:
+    one, other = (float(np.sqrt(np.mean(np.square(x, dtype=np.float64)))) for x in (old, new))
+    return round(20.0 * float(np.log10(other / one)), 2) if one > 1e-6 and other > 1e-6 else None

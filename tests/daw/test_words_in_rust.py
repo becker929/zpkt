@@ -20,6 +20,7 @@ from scripts.score_plain_edits import ASKS, made_up
 
 from tests.daw.words_door import DOOR, Rust, sentences
 from zpkt.daw import adapters, by_agent, orders, plans_tryout, say, say_daw, say_several, words
+from zpkt.daw import edits as daw_edits
 from zpkt.daw.model import Project, ProjectError
 
 pytestmark = pytest.mark.skipif(not DOOR, reason="ZPKT_WORDS_DOOR names no program")
@@ -173,6 +174,22 @@ def test_an_edit_has_the_same_words_and_lines(rust: Rust, songs: list[Project]) 
             if made:
                 want = held(lambda: plainly(orders.of_lines(song, made, mix)))
                 out.append((made, want, rust.ask("of_lines", project=sent(song), lines=made, mix=mix)))
+    differ(out)
+
+
+def test_mutes_one_after_the_other_are_the_same(rust: Rust, songs: list[Project]) -> None:
+    """Each mute, or its end, is made in the song as the ones before it left it."""
+    pick, out = random.Random(7), []
+    for song in songs:
+        now, bars = song, max(2, int(song.end_beat() // 4) + 2)
+        for _ in range(40):
+            where = sorted(pick.sample(range(1, bars + 1), 2))
+            edit = {"do": pick.choice(["mute", "mute", "unmute"]), "track": pick.choice(song.data["tracks"])["name"]}
+            edit |= {"bars": where} if pick.random() < 0.9 else {}
+            made = held(lambda now=now, edit=edit: orders.lines(now, [edit]))
+            out.append((edit, made, rust.ask("lines", project=sent(now), edits=[edit])))
+            if isinstance(made, list):
+                now = daw_edits.apply(now, made)
     differ(out)
 
 

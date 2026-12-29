@@ -104,7 +104,7 @@ projects and says where each track is in those steps.
 | [`lib/rig/`](lib/rig/) | Brings Live up on a headless Mac (virtual display, audio clock check). | Supported; written for my Mac mini. |
 | [`lib/contracts/`](lib/contracts/) | The JSON schemas the parts exchange. | Supported. |
 | [`contrib/`](contrib/) | My own setup around the core: phone pages for Gemini and the HW002 lab, the HW002 mix desk and arranger. | Works on my Mac. Read it for ideas; expect to adapt it. |
-| [`zpkt-daw/`](zpkt-daw/) | `zpkt daw` in Rust, a part at a time. First: a `zpkt` command that starts no Python for a render. | New; optional (`make rust`). |
+| [`zpkt-daw/`](zpkt-daw/) | `zpkt daw` in Rust. `make rust` makes it the `zpkt` command, and `zpkt-python` is the old one. | New; optional. |
 | [`prototypes/`](prototypes/) | Experiments beside the main path: a sound-library browser. | Runs; it says what state it is in. |
 | [`docs/`](docs/) | The getting-started guide, [how clients reach the app](docs/app-clients.md) and a [hand-run walkthrough](docs/walkthrough.md). My workflow, design notes and dated journal are in [`contrib/docs/`](contrib/docs/). | |
 

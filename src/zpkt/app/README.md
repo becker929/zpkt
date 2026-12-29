@@ -62,6 +62,7 @@ asks a service, and the service calls a `zpkt.ableton_live` function with the ap
 | `zpkt.app` | `daw`, `engine`, `ableton_live`, `audio` |
 | `zpkt.daw`, `zpkt.engine` | `ableton_live`, `audio`; not each other |
 | `zpkt.ableton_live`, `zpkt.audio` | nothing above them; not each other |
+| `zpkt.program`, where `zpkt` in Rust is | nothing |
 | `zpkt.terminal`, how help text prints | nothing |
 
 What two packages share goes in a layer below both. What a lower layer needs from above is handed to it:

@@ -44,8 +44,8 @@ RUST = pytest.param("rust", marks=pytest.mark.skipif(not PROGRAM, reason="ZPKT_R
 @pytest.fixture(params=["python", RUST])
 def renderer(request: pytest.FixtureRequest, asked: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     """Who renders for the app: itself, or the `zpkt` program with the plug-ins that it keeps open."""
+    monkeypatch.setenv("ZPKT_DAW_RUST", "on" if request.param == "rust" else "off")
     if request.param == "rust":
-        monkeypatch.setenv("ZPKT_DAW_RUST", "on")
         monkeypatch.setenv("ZPKT_PROGRAM", PROGRAM)
         monkeypatch.setenv("ZPKT_PYTHON", "off")
         monkeypatch.setenv("ZPKT_DAW_KEEP", "on")

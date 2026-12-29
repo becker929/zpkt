@@ -21,6 +21,8 @@ from hypothesis import settings
 
 # A test's render starts no process that stays (zpkt.daw.keep.start); the test of that asks for it.
 os.environ["ZPKT_DAW_KEEP"] = "off"
+# Python does `zpkt daw` in the tests, also where somebody has built the program. A test of that switches it on.
+os.environ["ZPKT_DAW_RUST"] = "off"
 
 # One profile for every property test: few examples and no per-example deadline (the machine is shared and busy).
 settings.register_profile("zpkt", max_examples=50, deadline=None)
