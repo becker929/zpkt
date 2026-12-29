@@ -72,8 +72,10 @@ def fits(made: Sequence[Edit], ask: Row, mix: Row) -> bool:
     mix = after_copies(mix, ask)
     left = heard(made, mix)
     for entry in ask["want"]:
-        for right in each_way(entry):
-            ((what, where),) = heard([right], mix).items()
+        ways = [item for right in each_way(entry) for item in heard([right], mix).items()]
+        for what, where in sorted(
+            ways, key=lambda way: -len(way[1])
+        ):  # the one that explains the most of what was made
             if what in left and where <= left[what]:
                 rest = left.pop(what) - where
                 if rest:
