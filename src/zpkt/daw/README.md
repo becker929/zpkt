@@ -359,6 +359,9 @@ The model only says what kind of edit is meant. Plain code reads the tracks, the
 and refuses an answer that says more or less than the sentence. The model is shown each fader at 0 dB, so it cannot do
 the sums. zpkt daw has no edit for a tempo, a compressor or a knob's new value. Those are refused by name.
 
+Bars can be muted or cut. A mute is silent at once. After a cut an echo on the track rings on, and a group has no clips
+to cut. "Delete the clips" is a cut, and "mute" is a mute. A loose word is a mute: "drop the hats in bars 17 to 24".
+
 No model comes with zpkt. It is a GGUF file for llama.cpp (`brew install llama.cpp`). Three settings in `rig.toml` name
 it: `edit_model`, `edit_model_prompt` and `edit_model_runner`. A `llama-server` can hold it open instead: name that one
 in `edit_model_url`. There are two forms to train a model on:
@@ -367,6 +370,10 @@ in `edit_model_url`. There are two forms to train a model on:
   sentence that the model was trained with. It has levels, pans, the first two sends, a new EQ and fades.
 - **zpkt daw's own (`say_daw.py`).** It is used when `edit_model_prompt` is empty. It adds muting, and cutting, moving
   and copying bars. The model can also say that a sentence is unclear, or asks for something there is no edit for.
+
+A server at `edit_model_url` can be given another model at any time. So zpkt daw tries each new one on four orders, in
+both forms, and keeps what it reads in `<data_dir>/daw/edit-model-forms.json`. A model that reads neither form gives no
+answer. Shadow mode then says so, and writes no answer down as the model's.
 
 `scripts/score_plain_edits.py` tries the model on the sentences of `tests/daw/data/plain_asks.json`. It counts right
 answers, refusals and wrong edits. `scripts/time_plain_edits.py` times a sentence from Enter to the sound.
@@ -398,6 +405,34 @@ model reads the `--prompt`, and its edit is shown under the answer as an option.
   real work. What the model `read` has stand-ins: it is shown 120 BPM, and each fader at 0 dB.
 
 A script that times the daw alone sets `ZPKT_EDIT_MODEL_SHADOW=false`.
+
+### Examples you approve (`examples.py`)
+
+A model learns from pairs: an order in plain words, and the edit that it means. Shadow mode's log has real orders in it.
+So do your old transcripts, once `scripts/compile_transcripts.py` has compiled them. But an agent's edit can be wrong, and
+so can the model's. **Nothing goes into the data until you approve it**, on the page `/daw/examples` of the app.
+
+The page shows one order at a time, with the likeliest edit in plain words.
+
+- **Approve** puts the words and the edit into the data. **Fix** lets you pick another edit, or correct the words.
+- **Reject** leaves it out. **Undo** takes your last answer back. **Later** shows it again another time.
+
+**What comes first.** The one whose answer teaches the most: the model and the agent did different things, then the
+model gave no edit, then an edit that was taken back. Those that agree come last. In each group, wording unlike what
+you approved comes first. The page says why it shows each one. An order that zpkt can't read, such as "in the break",
+is set aside: there is no edit in it to judge.
+
+**What is held out.** One session in five is only for testing. Its examples come up at random, one in five, because the
+hardest ones would make an unfair test. What is worded like one of them is not trained on either.
+
+**Where it is.** `<data_dir>/daw/examples`, on this machine only. `decisions.jsonl` has every answer. `train.jsonl`,
+`test_yours.jsonl` and `test_agents.jsonl` are made from it, in the form of `say_daw.py`. Nothing here starts a training.
+
+**Who can approve.** Only a tap on the page itself. No token will do, so an agent can't. It cannot stop a program that
+runs as you and writes the files itself.
+
+The choices are at the top of `examples.py`: how much is held out, how many come up at random, when there is enough to
+train on, whose words count, and how many right edits in a row a kind of edit needs before it could do without an agent.
 
 ### Back into a Live set (`liveset.py`)
 
@@ -1183,6 +1218,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `edits` | edits to a project and the variants of a render |
 | `say`, `say_daw`, `words` | an edit in plain words, read by a small model and by plain code |
 | `shadow` | shadow mode: the edit model's own edits as options beside an agent's |
+| `examples` | orders from the logs that a person approves as training data, the most useful first |
 | `parts` | new tracks and new devices of a project, each with the XML Live loads it from |
 | `liveset` | the project written back into a Live set (a new file), and read back without Live |
 | `host`, `vst2`, `vst3` | plug-in hosting |

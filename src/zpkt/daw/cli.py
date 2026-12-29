@@ -314,7 +314,8 @@ def _say(args: argparse.Namespace) -> int:
 
     rig, project, began = config.rig(), _current(args.project), time.perf_counter()
     model = say.the_rigs(rig, args.model or "", args.device)
-    made = say.understood(project, " ".join(args.words), model, rig.edit_model_prompt)
+    first = rig.edit_model_prompt if args.model else say.form(rig, model)
+    made = say.understood(project, " ".join(args.words), model, first)
     print(f"understood in {time.perf_counter() - began:.2f} s:" + "".join(f"\n  {line}" for line in made), flush=True)
     code = 0
     if not args.lines:

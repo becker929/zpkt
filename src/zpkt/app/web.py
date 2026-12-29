@@ -241,7 +241,8 @@ APP_GET_ROUTES: dict[str, Callable[[Desk, dict[str, str]], Response]] = {
 
 def post_command(desk: Desk, body: dict[str, Any], who: Who = "you") -> Reply:
     """Any command by kind: {"kind": "mix.set", "args": {...}, "group": "..."}. The web is "you", or whose token came
-    with it; the agents' route (POST /api/agent/command) is "agent". The body can never say who, and never carries an approval."""
+    with it; the agents' route (POST /api/agent/command) is "agent". The body can never say who, and never carries an approval.
+    """
     kind = body.get("kind")
     if not isinstance(kind, str):
         raise BadRequest("the body needs 'kind', the command's name")
@@ -388,6 +389,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, code: int, body: bytes, ctype: str) -> None:
         self.send_response(code)
+        self._typed(ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):  # the page went (a reload mid-answer)
+            self.wfile.write(body)
+
+    def _typed(self, ctype: str) -> None:
+        """The Content-Type header, and for a page the cookie that its writes carry."""
         self.send_header("Content-Type", ctype)
         if ctype.startswith("text/html"):
             secret = page_secret(self.desk.settings.page_secret_file)
@@ -395,11 +405,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header(
                     "Set-Cookie", f"{PAGE_COOKIE}={secret}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000"
                 )
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        with contextlib.suppress(BrokenPipeError, ConnectionResetError):  # the page went (a reload mid-answer)
-            self.wfile.write(body)
 
     def _redirect(self, location: str) -> None:
         self.send_response(302)
@@ -483,7 +488,7 @@ class Handler(BaseHTTPRequestHandler):
         if reply is None:  # the mount answered on the connection itself (a stream)
             return True
         self.send_response(reply.code)
-        self.send_header("Content-Type", reply.ctype)
+        self._typed(reply.ctype)
         self.send_header("Content-Length", str(len(reply.body)))
         self.send_header("Cache-Control", reply.cache)
         self.end_headers()
@@ -588,6 +593,12 @@ class Handler(BaseHTTPRequestHandler):
         token is not. A mount that acts for you asks this (Ask does)."""
         caller = caller_of(self.headers.get("Authorization"))
         return self._from_our_page() if caller is None else caller != "agent"
+
+    def person(self) -> bool:
+        """Is this write a tap on a page this server served? No program's token will do, not even one of yours. A mount
+        asks this for an answer that only the person can give. A program that runs as you can still pass for a page."""
+        sent = self.headers.get("Origin") and not self.headers.get("Authorization")
+        return bool(sent) and self._from_our_page()
 
     def _refuse_host(self) -> bool:
         """Answer 403 to a request for a name this server does not answer for (DNS rebinding); True when it did."""
