@@ -239,9 +239,27 @@ def gains() -> None:
         print(f"{name}: {' '.join(f'{v:.3f}' for v in found)}", flush=True)
 
 
+def chain(play: str, one: int, two: int) -> None:
+    """Two in a row, as in a kick group: ours after ours, beside the real one after the real one."""
+    x, between, real = (np.load(FOLDER / f"{name}.npy").astype(np.float64) for name in (f"{one}.in", f"{two}.in", f"{two}.out"))
+    first = np.load(FOLDER / f"{one}.out.npy").astype(np.float64)
+    print(f"#{one} into #{two}: what the second gets is what the first gives: {apart(first, between)}")
+    ways = [min(WIRED[k], key=list(WIRED[k]).index) for k in (one, two)]
+    made, fast = ours(play, one, written(one, ways[0], fits.parameters(one), told_hz(one)), x, 3)
+    made, faster = ours(play, two, written(two, ways[1], fits.parameters(two), told_hz(two)), made, 3)
+    print(f"#{one} into #{two}: ours, {apart(real, made)}; {1 / (1 / fast + 1 / faster):.0f} times real time for both")
+    # Bar by bar: where is it furthest off?
+    size = 2 * RATE
+    rows = [(db(float((real - made)[:, i : i + size].std() / (real[:, i : i + size].std() + 1e-9))), i // RATE) for i in range(0, real.shape[1] - size, size) if real[:, i : i + size].std() > 0.01]
+    rows.sort()
+    print(f"   each two seconds with sound: best {rows[0][0]:.1f} dB, middle {rows[len(rows) // 2][0]:.1f}, worst {rows[-1][0]:.1f} at {rows[-1][1]} s")
+
+
 def main() -> None:
     if sys.argv[1] == "gains":
         return gains()
+    if sys.argv[1] == "chain":
+        return chain(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))
     play = sys.argv[1]
     for k in [int(v) for v in sys.argv[2:]]:
         rows, hz = fits.parameters(k), told_hz(k)

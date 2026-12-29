@@ -19,4 +19,5 @@ for part in $PARTS; do rm -f "$WORK/found-$part.json"; nice -n 10 "$PY" "$HERE/c
 for _ in $(seq 1 32); do [ -z "$(jobs -r)" ] && break; sleep 10; done
 for part in $PARTS; do cut -c1-500 "$WORK/fit-$part.txt" | head -c 3000; done
 for k in 0 1 2 3 7 4 11 9 12; do "$PY" "$HERE/coldfire_beside.py" "$WORK/target/release/examples/play" $k 2>&1 | cut -c1-700 | tail -12; done | head -c 12000
+"$PY" "$HERE/coldfire_beside.py" chain "$WORK/target/release/examples/play" 2 3 2>&1 | tail -4
 echo "done"
