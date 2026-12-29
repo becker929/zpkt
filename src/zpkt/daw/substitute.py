@@ -122,10 +122,10 @@ def _device(project: Project, original: Device, row: dict[str, Any], n: int, one
     }
 
 
-def applied(project: Project, log: Any = print) -> Project:
+def applied(project: Project, log: Any = print, rows: list[dict[str, Any]] | None = None) -> Project:
     """A copy of the project with its table's substitutes in place of Live's devices, and with its stretched audio
-    clips played by a stretcher of ours instead of Live's warping. It shares the folder."""
-    rows = table(project)
+    clips played by a stretcher of ours instead of Live's warping. It shares the folder. `rows`: another table than the one in the folder (a version's own)."""
+    rows = table(project) if rows is None else rows
     stretched = [c for t in project.data["tracks"] for c in t["clips"] if c.get("stretchable")]
     if not rows and not stretched:
         return project

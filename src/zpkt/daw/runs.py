@@ -158,6 +158,12 @@ class Run:
         self._write()
 
 
+def order(ident: str) -> tuple[str, int]:
+    """Sorts the ids of runs of one kind by time: the tenth of a second comes after the second."""
+    first, _, last = ident.rpartition("-")
+    return (first, int(last)) if last.isdigit() and not first.isdigit() else (ident, 1)
+
+
 def recent(project: Project, most: int = 20) -> list[dict[str, Any]]:
     """The project's latest runs, newest first, each with its last log lines."""
     out = []

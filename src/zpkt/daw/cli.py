@@ -8,6 +8,12 @@
                                    too ("Hats: move 16 32 to 48", "Bass: notes 32 36 36@0+0.5"; edits.py); --clear
                                    and new tracks and devices ("+track Lead midi", "Lead/+device from=Bass/2",
                                    "Lead/+device utility gain=-6dB"; parts.py)
+    zpkt daw save PROJECT [NAME]   keep the song as it is as a version: its settings, and no sound (versions.py)
+    zpkt daw versions PROJECT      the versions of a song
+    zpkt daw open PROJECT VERSION  put a version into the song. What was there is saved first
+    zpkt daw compare PROJECT VERSION [VERSION]   render a version, and another one or the song as it is now
+    zpkt daw export PROJECT [FILE] the whole song as a file that stays until you delete it
+    zpkt daw renders [PROJECT]     the renders on the disk; --clear deletes all but the latest ones (renders.py)
     zpkt daw say PROJECT "..."     an edit in plain words ("drop the hats 3 dB in bars 17 to 24"): a small model on this
                                    machine reads it, the edited place is rendered, and nothing is kept (say.py)
                                    in shadow mode `set` and `render --variant` need --prompt "...", the edit in plain
@@ -48,7 +54,22 @@ from pathlib import Path
 from typing import Any
 
 from zpkt.ableton_live import config
-from zpkt.daw import edits, importer, lacks, logbook, places, plan, runs, shadow, substitute, tidy, trust, workers
+from zpkt.daw import (
+    edits,
+    importer,
+    lacks,
+    logbook,
+    places,
+    plan,
+    renders,
+    runs,
+    shadow,
+    substitute,
+    tidy,
+    trust,
+    versions,
+    workers,
+)
 from zpkt.daw.model import VERSION, Project, ProjectError, sha
 
 
@@ -136,6 +157,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument(
         "--vary", action="append", default=[], metavar="EDIT", help='a variant per value: "a.volume=-6dB,-3dB,0dB"'
     )
+    c.add_argument("--version", metavar="VERSION", help="render this version of the song (its number or its name)")
+    c.add_argument("--to", metavar="FILE", help="put the finished file here as well. zpkt never deletes it there")
     c.add_argument("--workers", type=int, help="plug-in chains rendered at once (default: the cores, less two)")
     c.add_argument("--on-its-own", action="store_true", help="render here even while `zpkt daw keep` runs")
     c.add_argument(
@@ -160,6 +183,21 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     c.add_argument("--clear", action="store_true", help="drop every edit: import the set again as it is")
     prompted(c)
+    c = project_command("save", "keep the song as it is as a version: its settings, and no sound")
+    c.add_argument("name", nargs="?", default="", help="what to call it")
+    c.add_argument("--json", action="store_true", dest="as_json", help="print the version as JSON")
+    c = project_command("versions", "the versions of a song, the oldest first")
+    c.add_argument("--json", action="store_true", dest="as_json", help="print them as JSON")
+    c = project_command("open", "put a version into the song; what was there is saved first, if it wasn't yet")
+    c.add_argument("version", help="its number or its name")
+    c.add_argument("--json", action="store_true", dest="as_json", help="print what was done as JSON")
+    c = project_command("compare", "render two versions, and say which edits only one of them has")
+    c.add_argument("version", help="a version's number or name, or `now` for the song as it is")
+    c.add_argument("other", nargs="?", default=versions.NOW, help="another one (default: the song as it is)")
+    c = project_command("export", "render the whole song into a file that stays until you delete it")
+    c.add_argument("file", nargs="?", help="the file, or a folder for it (default: exports/ in the project's folder)")
+    c.add_argument("--version", metavar="VERSION", help="this version of the song, and not the song as it is")
+    c.add_argument("--rate", type=int, default=44100, help="the sample rate (default 44100)")
     c = project_command("say", "an edit in plain words, rendered and not kept (see say.py)")
     c.add_argument("words", nargs="+", help='what to change: "drop the hats 3 dB in bars 17 to 24"')
     c.add_argument("--lines", action="store_true", help="only say which edit was understood, and render nothing")
@@ -250,6 +288,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     c.add_argument("--no-profile", action="store_true", help="leave out where each plug-in spends its time")
     c.add_argument("--rate", type=int, default=44100)
     c.add_argument("--json", action="store_true", dest="as_json")
+    c = sub.add_parser("renders", help="the renders of a song that are on the disk, and which of them can go")
+    c.add_argument("project", nargs="?", help="a project (default: all)")
+    c.add_argument("--clear", action="store_true", help=f"delete all but the latest {renders.KEEP}")
+    c.add_argument("--keep", metavar="N", help="from now on, keep so many of each song and delete older ones, or `all`")
+    c.add_argument("--json", action="store_true", dest="as_json", help="print each file as JSON")
     c = sub.add_parser("clean", help="delete what runs left behind: old trip folders, old references, old cache")
     c.add_argument("project", nargs="?", help="one project (default: all)")
     c.add_argument("--cache-gb", type=float, default=tidy.CACHE_GB, help="what the cache of a project may keep")
@@ -331,6 +374,123 @@ def _set(args: argparse.Namespace) -> int:
     made = project.data.get("edits", [])
     print(f"{project.data['name']}: {len(made)} edit(s)" + "".join(f"\n  {line}" for line in made))
     return 0
+
+
+def _when(at: float) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
+
+
+def _version(row: dict[str, Any]) -> str:
+    now = ", as the song is now" if row["now"] else ""
+    return f"{versions.label(row)}: {_when(row['saved'])}, {row['edits']} edit(s){now}"
+
+
+def _save(args: argparse.Namespace) -> int:
+    project = _current(args.project)
+    row = versions.save(project, args.name)
+    if args.as_json:
+        print(json.dumps(row, indent=1))
+    elif row["new"]:
+        print(f"saved as version {versions.label(row)}. To go back to it: zpkt daw open {args.project} {row['n']}")
+    else:
+        print(f"the song is version {versions.label(row)} already, so nothing was saved")
+    return 0
+
+
+def _versions(args: argparse.Namespace) -> int:
+    rows = versions.listed(runs.find(args.project))
+    if args.as_json:
+        print(json.dumps(rows, indent=1))
+    else:
+        print("\n".join(map(_version, rows)) or f"no versions yet: zpkt daw save {args.project}")
+    return 0
+
+
+def _open(args: argparse.Namespace) -> int:
+    done = versions.put_back(runs.find(args.project), args.version)
+    if args.as_json:
+        print(json.dumps(done, indent=1))
+        return 0
+    print(f"the song is version {versions.label(done['opened'])} now")
+    if done["saved"]:
+        print(f"what was there is version {versions.label(done['saved'])}")
+    for line in done["notes"]:
+        print(f"note: {line}")
+    return 0
+
+
+def _compare(args: argparse.Namespace) -> int:
+    """Two renders, one after the other: what they share is made once, because it is in the cache."""
+    song, both = runs.find(args.project), [args.version, args.other]
+    made = [_current(args.project) if key == versions.NOW else versions.taken(song, key)[1] for key in both]
+    for key, lines in zip(both, versions.differs(*made), strict=True):
+        print(f"only in {key}:" + ("".join(f"\n  {line}" for line in lines) or " nothing"), flush=True)
+    for key in both:
+        argv = ["render", args.project, *(["--version", key] if key != versions.NOW else [])]
+        if code := _rendered(parse_args(argv), argv):
+            return code
+    return 0
+
+
+def _export(args: argparse.Namespace) -> int:
+    song, name = runs.find(args.project), ""
+    if args.version and args.version != versions.NOW:
+        name = versions.taken(song, args.version)[0]["name"] or f"version {args.version}"
+    to = renders.export_to(song, args.file, name)
+    argv = ["render", args.project, "--to", str(to), "--rate", str(args.rate)]
+    argv += ["--version", args.version] if args.version else []
+    return _render(parse_args(argv))
+
+
+def _renders(args: argparse.Namespace) -> int:
+    if args.keep is not None:
+        if args.keep != "all" and not (args.keep.isdigit() and int(args.keep)):
+            raise ProjectError("--keep takes a number from 1, or `all`")
+        places.set_renders(0 if args.keep == "all" else int(args.keep))
+        if args.keep == "all":
+            print("every render stays from now on")
+        else:
+            print(
+                f"from now on the latest {args.keep} renders of each song stay, and older ones are deleted after a render."
+            )
+            print("What was made before now is only deleted with --clear.")
+        if not args.project:
+            return 0
+    if args.clear and not args.project:
+        raise ProjectError("name the song whose old renders are to be deleted: zpkt daw renders SONG --clear")
+    keep = places.renders()[0] or renders.KEEP
+    out = {}
+    for name in [args.project] if args.project else sorted(runs.projects()):
+        project = runs.find(name)
+        rows = out[name] = renders.clear(project, keep) if args.clear else renders.found(project, keep)
+        if not args.as_json:
+            print("\n".join(_renders_said(name, rows, keep, args.clear)))
+    if args.as_json:
+        print(json.dumps(out, indent=1))
+    return 0
+
+
+def _renders_said(name: str, rows: list[dict[str, Any]], keep: int, cleared: bool) -> list[str]:
+    def files(some: list[dict[str, Any]]) -> str:
+        return f"{len(some)} file(s), {sum(row['bytes'] for row in some) / 1e9:.1f} GB"
+
+    if cleared:
+        return [f"{name}: deleted {files(rows)}"]
+    if not rows:
+        return [f"{name}: no renders"]
+    goes, why = [row for row in rows if not row["stays"]], dict[str, int]()
+    for row in rows:
+        if row["stays"]:
+            why[row["stays"]] = why.get(row["stays"], 0) + 1
+    out = [f"{name}: {files(rows)}, from {_when(rows[0]['made'])} to {_when(rows[-1]['made'])}"]
+    said = ", ".join(
+        f"{n} {'of the latest ' + str(keep) + ' renders' if w == 'latest' else 'because ' + w}" for w, n in why.items()
+    )
+    out.append(f"  stay: {files([row for row in rows if row['stays']])} ({said})")
+    if goes:
+        out.append(f"  can go: {files(goes)}, the newest from {_when(goes[-1]['made'])}")
+        out.append(f"  to delete them: zpkt daw renders {name} --clear")
+    return out
 
 
 def _say(args: argparse.Namespace) -> int:
@@ -432,13 +592,29 @@ def _render(args: argparse.Namespace) -> int:
     from zpkt.daw import first, keep
     from zpkt.daw.render import NeedsLive, Render
 
-    original = project = _current(args.project)
+    label, table = "", None
+    if args.version and args.version != versions.NOW:
+        if args.vary or args.variant:
+            raise ProjectError("a version is rendered as it is: open it to try edits on it")
+        row, project, table, changed = versions.taken(runs.find(args.project), args.version)
+        label = f"version {row['n']}"
+        for line in changed:
+            _aside(f"{label}: {line}")
+    else:
+        project = _current(args.project)
+    original, targets = project, args.track or ["Main"]
+    wanted = [(label, [])] if label else edits.variants(args.vary, args.variant)
+    if args.to and len(targets) * max(1, len(wanted)) != 1:
+        raise ProjectError("--to takes one file: name one track and one version")
+    to = renders.place(project, args.to) if args.to else None
     if args.substitutes or not (args.no_substitutes or args.ableton_live):
-        project = substitute.applied(project, _aside)
+        project = substitute.applied(project, _aside, table)
     stood_in = project is not original
     keep.reached("to read the song")
 
     def varied(lines: list[str]) -> Project:
+        if not lines:
+            return project
         return substitute.edited(original, lines, _quiet) if stood_in else edits.apply(project, lines)
 
     unchecked: list[str] = []
@@ -448,7 +624,6 @@ def _render(args: argparse.Namespace) -> int:
         plan.use_trust(trust.trusted())
     else:
         unchecked = plan.alone(project)
-    targets = args.track or ["Main"]
     asked = {
         "tracks": targets,
         "start": args.start,
@@ -456,7 +631,6 @@ def _render(args: argparse.Namespace) -> int:
         "rate": args.rate,
         "live": args.ableton_live and not args.no_live,
     }
-    wanted = edits.variants(args.vary, args.variant)
     if wanted:
         asked["variants"] = [label for label, _lines in wanted]
     with runs.Run(project, "render", asked) as run:
@@ -464,7 +638,7 @@ def _render(args: argparse.Namespace) -> int:
         if unchecked:
             run.log(f"hosted, though no check has compared them with Live yet: {', '.join(unchecked)}")
         quick = workers.hired is not None  # this is `zpkt daw keep`
-        whole = args.whole_chains or args.exact or args.ableton_live  # what goes to Live is exact too
+        whole = args.whole_chains or args.exact or args.to or args.ableton_live  # what goes to Live is exact too
         keep.reached("to begin its record")
         if quick:
             keep.prover.make_way()
@@ -487,7 +661,8 @@ def _render(args: argparse.Namespace) -> int:
             return render.run([] if forks else targets, stage="pre" if args.pre else "post", extra=extra), made
 
         house = keep.house()
-        if quick and house is not None and len(wanted) <= 1 and not args.pre and not args.as_json:
+        heard_first = not label or args.hear is not None  # nothing is new in a version, so somebody has to say where
+        if quick and house is not None and len(wanted) <= 1 and not args.pre and not args.as_json and heard_first:
             state = render.fork(varied(wanted[0][1]) if wanted else project)
             keep.reached("to make the edit")
             waited = keep.got_ready()
@@ -512,6 +687,11 @@ def _render(args: argparse.Namespace) -> int:
             what = f"{name} [{label}]"
             files[what], prints[what] = {"file": str(render.write(name, fp)), "variant": label}, (name, fp)
             run.log(f"{what}: {files[what]['file']}")
+        if to is not None:
+            [made_file] = [Path(row["file"]) for row in files.values()]
+            renders.put(made_file, to)
+            files[next(iter(files))]["exported"] = str(to)
+            run.log(f"exported: {to}")
         answer = {"files": files, "counts": done["counts"], "seconds": done["seconds"], "spent": done["spent"]}
         if not done["counts"]["live"] and (earlier := lacks.borrowed(render, [fp for _name, fp in prints.values()])):
             answer["made_by_live_earlier"] = earlier
@@ -887,6 +1067,12 @@ def _run(args: argparse.Namespace, argv: Sequence[str], listening_round: Callabl
             "trust": lambda: _trust(args),
             "status": lambda: _status(args),
             "set": lambda: _set(args),
+            "save": lambda: _save(args),
+            "versions": lambda: _versions(args),
+            "open": lambda: _open(args),
+            "compare": lambda: _compare(args),
+            "export": lambda: _export(args),
+            "renders": lambda: _renders(args),
             "say": lambda: _say(args),
             "chat": lambda: _chat(args),
             "clean": lambda: _clean(args),

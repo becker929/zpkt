@@ -1,7 +1,7 @@
 """Keeping a project's folder from growing without end.
 
     tidy.tidy(project)            # what runs left behind: old patch folders, old references, the oldest of the cache
-    tidy.trim(project)            # only the caches, down to their budgets; done after every render
+    tidy.trim(project)            # only the caches, down to their budgets, and old renders; done after every render
 
 A song-length array is 46 MB and a cold render makes thirty of them, so a night of renders is tens of GB. What goes:
 
@@ -11,7 +11,8 @@ A song-length array is 46 MB and a cold render makes thirty of them, so a night 
 - `lab/<stamp>/`: Live's exports of a device lab (zpkt.daw.lab). The newest stays.
 - `cache/`: until the cache is under its budget, the file not used for the longest first, Live's or ours.
 
-`renders/` is never touched: those are the files somebody asked for.
+`renders/` is not touched here. Where the rig says how many renders of a song stay, `trim` sees to that
+(zpkt.daw.renders). `exports/` and `versions/` are never touched: those are what somebody meant to keep.
 """
 
 from __future__ import annotations
@@ -32,10 +33,13 @@ def size(folder: Path) -> int:
 
 
 def trim(project: Project) -> None:
-    """Bring the project's cache and the fast folder under their budgets. That takes a while where a cache is large or
+    """Bring the project's cache and the fast folder under their budgets, and let old renders go (zpkt.daw.renders). That takes a while where a cache is large or
     its disk is slow: while plug-ins are kept open it waits until nobody does (`keep.Prover`)."""
+    from zpkt.daw import renders
+
     trim_cache(project)
     trim_fast()
+    renders.trim(project)
 
 
 def trim_cache(project: Project, budget_gb: float = CACHE_GB) -> int:

@@ -11,7 +11,8 @@ on the USB disk and 8.5 s with the cache and the trip's files on the internal di
 from the cache and writes a file a track (25 MB each), the renderer reads the inputs of its own sums (2.5 s for eight
 of them) and moves Live's files into the cache, which is a rename only when both are on one disk.
 
-The setting is the rig's, not a project's: `<data_dir>/daw/settings.json`, `{"fast_dir": ..., "fast_gb": ...}`.
+The setting is the rig's, not a project's: `<data_dir>/daw/settings.json`, `{"fast_dir": ..., "fast_gb": ...}`. How many
+renders of a song stay is there as well (`renders`).
 Everything in the fast folder can be made again, so it has one budget for all projects (`fast_gb`, 10 if not
 named): `tidy.trim_fast` deletes the files not used for the longest time, whichever project they belong to.
 """
@@ -22,6 +23,7 @@ import contextlib
 import json
 import os
 import shutil
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -69,6 +71,27 @@ def set_fast(folder: Path | None, gb: float | None = None) -> None:
         held["fast_dir"] = str(folder)
     if gb is not None:
         held["fast_gb"] = gb
+    _file().parent.mkdir(parents=True, exist_ok=True)
+    _file().write_text(json.dumps(held, indent=1, sort_keys=True))
+
+
+def renders() -> tuple[int, float]:
+    """How many renders of a song stay by themselves (0: all of them), and since when that holds (zpkt.daw.renders)."""
+    held = settings()
+    try:
+        return max(0, int(held.get("renders_kept") or 0)), float(held.get("renders_since") or 0.0)
+    except (TypeError, ValueError):
+        return 0, 0.0
+
+
+def set_renders(keep: int) -> None:
+    """From now on so many renders of a song stay. 0: all of them. What is there already is not touched by itself."""
+    held = settings()
+    if not keep:
+        held.pop("renders_kept", None), held.pop("renders_since", None)
+    else:
+        held["renders_since"] = held.get("renders_since") or time.time()
+        held["renders_kept"] = keep
     _file().parent.mkdir(parents=True, exist_ok=True)
     _file().write_text(json.dumps(held, indent=1, sort_keys=True))
 

@@ -15,7 +15,7 @@ from dataclasses import asdict
 from functools import partial
 from typing import Any
 
-from zpkt.daw import chat
+from zpkt.daw import chat, versions
 from zpkt.daw.model import Project, ProjectError
 
 MANY = re.compile(r"\s*versions?\s*:\s*", re.I)
@@ -27,6 +27,8 @@ HELP = """  say what to change, as in: hats down 2 dB in bars 17 to 32
   versions: ...   offers several versions of any message
   careful: ...   a slower and stronger model reads this message
   show ...  what this message would send away. Nothing is sent
+  save, save as ...   keep the song as it is now, under a name if you like
+  saved     what you saved. open 3 puts number 3 into the song
   new       forget the messages so far
   ctrl-D    the end"""
 
@@ -164,6 +166,27 @@ class Talk:
         _say("as before: " + "; ".join(turn.changed) + " is taken back")
         self.last = None
 
+    def save(self, name: str = "") -> None:
+        row = self.chat.save(name)
+        _say(f"{'saved as' if row['new'] else 'it is saved already, as'} {versions.label(row)}")
+
+    def saved(self) -> None:
+        rows = self.chat.saved()
+        _say(
+            "\n".join(f"  {versions.label(row)}{', the song now' * row['now']}" for row in rows)
+            or "nothing is saved yet"
+        )
+
+    def open(self, key: str) -> None:
+        self.player.stop()
+        done = self.chat.open(key)
+        self.last = None
+        _say(f"the song is {versions.label(done['opened'])} now")
+        if done["saved"]:
+            _say(f"  what was there is {versions.label(done['saved'])}")
+        for note in done["notes"]:
+            _say(f"  {note}")
+
     def ab(self, which: str) -> None:
         """Plays the last edit's bars, old (a) or new (b). Or the song and the versions that were offered."""
         last = self.last
@@ -243,7 +266,7 @@ def converse(one: chat.Chat, talk: Talk) -> int:
     one.get_ready()
     _say(f"{one.book.id.rpartition('-')[0]}: say what to change. help shows what else there is.")
     commands: dict[str, Callable[[], Any]] = {
-        **{which: partial(talk.ab, which) for which in ("a", "b", "c", "now")}, "undo": talk.undo, "new": one.new, "help": lambda: _say(HELP),
+        **{which: partial(talk.ab, which) for which in ("a", "b", "c", "now")}, "undo": talk.undo, "save": talk.save, "saved": talk.saved, "new": one.new, "help": lambda: _say(HELP),
     }  # fmt: skip
     while True:
         try:
@@ -262,6 +285,10 @@ def converse(one: chat.Chat, talk: Talk) -> int:
                 show(one, words[5:])
             elif found := re.fullmatch(r"keep ([a-c]|now|before|after)", words, re.I):
                 talk.keep(found[1])
+            elif found := re.fullmatch(r"save as (.+)", words, re.I):
+                talk.save(found[1])
+            elif found := re.fullmatch(r"open (\d+)", words, re.I):  # "open the filter" is a message
+                talk.open(found[1])
             elif words:
                 turn = talk.say(words)
                 if turn.edits:

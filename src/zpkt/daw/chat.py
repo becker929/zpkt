@@ -57,6 +57,7 @@ import numpy as np
 from zpkt import program as programs
 from zpkt.ableton_live import config
 from zpkt.daw import chat_checks, chat_words, openrouter, orders, runs
+from zpkt.daw import versions as on_the_shelf
 from zpkt.daw.model import PROJECT, Project, ProjectError
 from zpkt.daw.words import BAR
 
@@ -877,6 +878,24 @@ class Chat:
             if self.run(self._set(since, "make again what was changed since"), heard.append):
                 self._put_back(before)
                 raise ProjectError("a later edit needs this step, so it stays: " + " ".join(heard[-2:]))
+
+    # ---- saved versions ------------------------------------------------------------------------------------------
+
+    def saved(self) -> list[Row]:
+        """The saved versions of the song, the oldest first (zpkt.daw.versions)."""
+        return on_the_shelf.listed(self._load())
+
+    def save(self, name: str = "") -> Row:
+        """The song as it is, as a version."""
+        with self._one:
+            return on_the_shelf.save(self._load(), name)
+
+    def open(self, key: str | int) -> Row:
+        """A saved version into the song. It waits for a message that is worked on. An earlier message can still be taken
+        back where the version has it."""
+        with self._one:
+            self._get_old()
+            return on_the_shelf.put_back(self._load(), key)
 
     def new(self) -> None:
         """The next message begins a conversation of its own. What was changed can still be undone."""
