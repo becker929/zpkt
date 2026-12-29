@@ -312,6 +312,39 @@ fn a_drum_rack_has_places_chokes_effects_and_returns() {
 }
 
 #[test]
+fn only_a_pad_that_is_played_has_to_play() {
+    let song = |struck: f64| {
+        Song::new("struck", |project, folder| {
+            let clip = tone(folder, 300.0, 0.5);
+            let file = clip["file"].as_str().unwrap().to_owned();
+            let slices = simpler(&file, 2, "");
+            let chain = format!(
+                "<InstrumentGroupDevice><Branches><InstrumentBranch><DeviceChain><MidiToAudioDeviceChain><Devices>\
+                 {slices}</Devices></MidiToAudioDeviceChain></DeviceChain></InstrumentBranch></Branches>\
+                 </InstrumentGroupDevice>"
+            );
+            let foreign = "<Operator><On><Manual Value='true'/></On></Operator>";
+            let mixed = format!("{}<Corpus><On><Manual Value='true'/></On></Corpus>", simpler(&file, 0, ""));
+            let pads = [(36, simpler(&file, 0, "")), (38, foreign.into()), (40, mixed), (42, chain)]
+                .map(|(note, devices)| pad(note, &devices, 0.0, 0.0, 0));
+            let devices = rack(project, "DrumGroupDevice", &format!("<Branches>{}</Branches>", pads.concat()));
+            vec![track(project, 1, "Kit", "midi", notes(&[[struck, 0.0, 1.0, 70.0]], 8.0), devices)]
+        })
+        .render(&[])
+        .0
+    };
+    assert!(level(&song(36.0).unwrap(), 0.05, 0.4) > 0.3);
+    for (struck, why) in [
+        (38.0, "Kit: Drum Rack (the pad on note 38: Operator)"),
+        (40.0, "Kit: Drum Rack (the pad on note 40: Corpus)"),
+        (42.0, "Kit: Drum Rack (the pad on note 42: a chain: Simpler: it plays slices)"),
+    ] {
+        let said = song(struck).unwrap_err();
+        assert!(said.contains(why), "{said}");
+    }
+}
+
+#[test]
 fn a_rack_of_effects_sums_its_chains() {
     let song = Song::new("chains", |project, folder| {
         let chain = |devices: &str, volume: f64| {
