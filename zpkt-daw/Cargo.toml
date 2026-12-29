@@ -15,3 +15,10 @@ all = "warn"
 [profile.release]
 lto = "thin"
 strip = "debuginfo"
+
+# For the checks on GitHub: nearly as fast as a release, and built in half the time.
+[profile.checks]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16

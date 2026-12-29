@@ -1,0 +1,1052 @@
+{
+ "help": "usage: zpkt daw [-h]\n                {import,list,plan,render,set,say,chat,export-set,check,trust,round,queue,lab,keep,speed,clean,fast,status} ...\n\nA DAW of our own, without a window.\n\npositional arguments:\n  {import,list,plan,render,set,say,chat,export-set,check,trust,round,queue,lab,keep,speed,clean,fast,status}\n    import              make a project from a Live set\n    list                the projects on this rig\n    plan                what the renderer does itself in this project and what\n                        it still asks of Live\n    render              render tracks of the project to 32-bit float WAV files\n    set                 edit the project: a fader, a balance, a send, a\n                        switch, the clips (see edits.py)\n    say                 an edit in plain words, rendered and not kept (see\n                        say.py)\n    chat                say what to change in your own words: it is changed,\n                        and plays (see chat.py)\n    export-set          write the project back into a Live set: a new file, a\n                        copy of the set it came from\n    check               compare our sound with Live's and keep the verdicts\n    trust               which plug-ins the renderer hosts itself\n    round               a listening round of versions zpkt daw rendered, on\n                        the app's /rounds/ page\n    queue               the one line for Live: add a lab job, wait for it, or\n                        be the worker\n    lab                 ask Live how its devices sound: a track a case,\n                        against the renderer's own version\n    keep                stay between renders with the plug-ins open, so an\n                        edit costs what it changes\n    speed               how many times faster than real time each hosted plug-\n                        in renders here\n    clean               delete what runs left behind: old trip folders, old\n                        references, old cache\n    fast                keep every project's cache and trip files on a fast\n                        disk (or say where they are)\n    status              what is running, done and failed\n\noptions:\n  -h, --help            show this help message and exit\n",
+ "commands": [
+  {
+   "name": "import",
+   "help": "usage: zpkt daw import [-h] [--to TO] [--name NAME] set\n\npositional arguments:\n  set          a set's name (found as zpkt ableton_live finds it) or a path to\n               an .als\n\noptions:\n  -h, --help   show this help message and exit\n  --to TO      the project's folder (default: daw/<set name> beside the set)\n  --name NAME  the project's name (default: the set's)\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "set",
+     "does": "store"
+    },
+    {
+     "name": "to",
+     "does": "store",
+     "flags": [
+      "--to"
+     ]
+    },
+    {
+     "name": "name",
+     "does": "store",
+     "flags": [
+      "--name"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "list",
+   "help": "usage: zpkt daw list [-h]\n\noptions:\n  -h, --help  show this help message and exit\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "plan",
+   "help": "usage: zpkt daw plan [-h] [--json] [--all] [--substitutes | --no-substitutes]\n                     project\n\nwhat the renderer does itself in this project and what it still asks of Live\n\npositional arguments:\n  project           a project's name (zpkt daw list) or its folder\n\noptions:\n  -h, --help        show this help message and exit\n  --json\n  --all             host every plug-in, checked or not\n  --substitutes     with the project's stand-ins for Live's devices\n                    (substitutes.json): the default without --ableton-live\n  --no-substitutes  without them\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    },
+    {
+     "name": "all",
+     "does": "yes",
+     "flags": [
+      "--all"
+     ]
+    },
+    {
+     "name": "substitutes",
+     "does": "yes",
+     "flags": [
+      "--substitutes"
+     ]
+    },
+    {
+     "name": "no_substitutes",
+     "does": "yes",
+     "flags": [
+      "--no-substitutes"
+     ]
+    }
+   ],
+   "either": [
+    [
+     "substitutes",
+     "no_substitutes"
+    ]
+   ]
+  },
+  {
+   "name": "render",
+   "help": "usage: zpkt daw render [-h] [--track TRACK] [--pre] [--ableton-live]\n                       [--substitutes | --no-substitutes] [--no-live] [--stay]\n                       [--all-ours] [--cold] [--fresh] [--whole-chains]\n                       [--variant EDITS] [--vary EDIT] [--workers WORKERS]\n                       [--on-its-own] [--exact] [--hear BEAT] [--play]\n                       [--prompt WORDS] [--start START] [--end END]\n                       [--rate RATE] [--json]\n                       project\n\nrender tracks of the project to 32-bit float WAV files\n\npositional arguments:\n  project            a project's name (zpkt daw list) or its folder\n\noptions:\n  -h, --help         show this help message and exit\n  --track TRACK      a track to render (repeat; default Main)\n  --pre              before the track's fader instead of after it\n  --ableton-live     render with Live's own devices and let Live make what is\n                     not in the cache (add --substitutes to keep the stand-\n                     ins)\n  --substitutes      with the project's stand-ins for Live's devices\n                     (substitutes.json): the default without --ableton-live\n  --no-substitutes   without them\n  --no-live          the default since 27 Dec 2026; kept so old commands run\n  --stay             leave the patch set in front in Live instead of opening\n                     the song again (10 to 14 s less); the next render without\n                     --stay brings the song back\n  --all-ours         host every plug-in, checked or not\n  --cold             render the range alone, its devices starting cold as in\n                     Live's own export of it; by default every stage is made\n                     over the whole song once and any range is cut out of that\n  --fresh            render everything again, taking nothing from the cache\n  --whole-chains     run a plug-in chain over the whole song also where only a\n                     stretch of its input changed (by default only that\n                     stretch is run again and set into the sound the chain\n                     made before)\n  --variant EDITS    render the project with these edits made (\"a.volume=-6dB;\n                     b.on=false\", or \"as is\"); repeatable: all variants are\n                     made in one run and share one trip to Live\n  --vary EDIT        a variant per value: \"a.volume=-6dB,-3dB,0dB\"\n  --workers WORKERS  plug-in chains rendered at once (default: the cores, less\n                     two)\n  --on-its-own       render here even while `zpkt daw keep` runs\n  --exact            whole chains by new plug-ins, and nothing that was joined\n                     to the sound of before\n  --hear BEAT        while `zpkt daw keep` runs: the bars around this beat\n                     first\n  --play             while `zpkt daw keep` runs: play the edited place at once\n                     (a Mac)\n  --prompt WORDS     what the edit should do, in plain words, one for each\n                     thing (\"lower the hats by 3 dB in bars 17 to 24\");\n                     repeatable. In shadow mode an edit needs one: the small\n                     edit model reads it, and what it would have done is shown\n                     beside the answer, not applied (shadow.py)\n  --start START      the first beat (default 0)\n  --end END          the beat to stop before (default: the end of the last\n                     clip)\n  --rate RATE        the sample rate (default 44100)\n  --json             print the answer as JSON\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "track",
+     "does": "append",
+     "flags": [
+      "--track"
+     ]
+    },
+    {
+     "name": "pre",
+     "does": "yes",
+     "flags": [
+      "--pre"
+     ]
+    },
+    {
+     "name": "ableton_live",
+     "does": "yes",
+     "flags": [
+      "--ableton-live"
+     ]
+    },
+    {
+     "name": "substitutes",
+     "does": "yes",
+     "flags": [
+      "--substitutes"
+     ]
+    },
+    {
+     "name": "no_substitutes",
+     "does": "yes",
+     "flags": [
+      "--no-substitutes"
+     ]
+    },
+    {
+     "name": "no_live",
+     "does": "yes",
+     "flags": [
+      "--no-live"
+     ]
+    },
+    {
+     "name": "stay",
+     "does": "yes",
+     "flags": [
+      "--stay"
+     ]
+    },
+    {
+     "name": "all_ours",
+     "does": "yes",
+     "flags": [
+      "--all-ours"
+     ]
+    },
+    {
+     "name": "cold",
+     "does": "yes",
+     "flags": [
+      "--cold"
+     ]
+    },
+    {
+     "name": "fresh",
+     "does": "yes",
+     "flags": [
+      "--fresh"
+     ]
+    },
+    {
+     "name": "whole_chains",
+     "does": "yes",
+     "flags": [
+      "--whole-chains"
+     ]
+    },
+    {
+     "name": "variant",
+     "does": "append",
+     "flags": [
+      "--variant"
+     ],
+     "default": []
+    },
+    {
+     "name": "vary",
+     "does": "append",
+     "flags": [
+      "--vary"
+     ],
+     "default": []
+    },
+    {
+     "name": "workers",
+     "does": "store",
+     "flags": [
+      "--workers"
+     ],
+     "type": "int"
+    },
+    {
+     "name": "on_its_own",
+     "does": "yes",
+     "flags": [
+      "--on-its-own"
+     ]
+    },
+    {
+     "name": "exact",
+     "does": "yes",
+     "flags": [
+      "--exact"
+     ]
+    },
+    {
+     "name": "hear",
+     "does": "store",
+     "flags": [
+      "--hear"
+     ],
+     "type": "float"
+    },
+    {
+     "name": "play",
+     "does": "yes",
+     "flags": [
+      "--play"
+     ]
+    },
+    {
+     "name": "prompt",
+     "does": "append",
+     "flags": [
+      "--prompt"
+     ]
+    },
+    {
+     "name": "start",
+     "does": "store",
+     "flags": [
+      "--start"
+     ],
+     "type": "float",
+     "default": 0.0
+    },
+    {
+     "name": "end",
+     "does": "store",
+     "flags": [
+      "--end"
+     ],
+     "type": "float"
+    },
+    {
+     "name": "rate",
+     "does": "store",
+     "flags": [
+      "--rate"
+     ],
+     "type": "int",
+     "default": 44100
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ],
+   "either": [
+    [
+     "substitutes",
+     "no_substitutes"
+    ]
+   ]
+  },
+  {
+   "name": "set",
+   "help": "usage: zpkt daw set [-h] [--clear] [--prompt WORDS] project [edit ...]\n\nedit the project: a fader, a balance, a send, a switch, the clips (see\nedits.py)\n\npositional arguments:\n  project         a project's name (zpkt daw list) or its folder\n  edit            \"<track>.<field>=<value>\", \"<track>/<device>.on=false\",\n                  \"<track>: cut 16 32\", \"+track <name> audio|midi\" or\n                  \"<track>/+device utility gain=-6dB\"\n\noptions:\n  -h, --help      show this help message and exit\n  --clear         drop every edit: import the set again as it is\n  --prompt WORDS  what the edit should do, in plain words, one for each thing\n                  (\"lower the hats by 3 dB in bars 17 to 24\"); repeatable. In\n                  shadow mode an edit needs one: the small edit model reads\n                  it, and what it would have done is shown beside the answer,\n                  not applied (shadow.py)\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "edit",
+     "does": "store",
+     "takes": "*"
+    },
+    {
+     "name": "clear",
+     "does": "yes",
+     "flags": [
+      "--clear"
+     ]
+    },
+    {
+     "name": "prompt",
+     "does": "append",
+     "flags": [
+      "--prompt"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "say",
+   "help": "usage: zpkt daw say [-h] [--lines] [--track TRACK] [--hear BEAT] [--play]\n                    [--model MODEL] [--device DEVICE]\n                    project words [words ...]\n\nan edit in plain words, rendered and not kept (see say.py)\n\npositional arguments:\n  project          a project's name (zpkt daw list) or its folder\n  words            what to change: \"drop the hats 3 dB in bars 17 to 24\"\n\noptions:\n  -h, --help       show this help message and exit\n  --lines          only say which edit was understood, and render nothing\n  --track TRACK    a track to render (repeat; default Main)\n  --hear BEAT      the bars around this beat first, as for render\n  --play           play the edited place at once, as for render\n  --model MODEL    another model file than the rig's edit_model\n  --device DEVICE  what llama.cpp runs the model on (none: only the processor)\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "words",
+     "does": "store",
+     "takes": "+"
+    },
+    {
+     "name": "lines",
+     "does": "yes",
+     "flags": [
+      "--lines"
+     ]
+    },
+    {
+     "name": "track",
+     "does": "append",
+     "flags": [
+      "--track"
+     ]
+    },
+    {
+     "name": "hear",
+     "does": "store",
+     "flags": [
+      "--hear"
+     ],
+     "type": "float"
+    },
+    {
+     "name": "play",
+     "does": "yes",
+     "flags": [
+      "--play"
+     ]
+    },
+    {
+     "name": "model",
+     "does": "store",
+     "flags": [
+      "--model"
+     ]
+    },
+    {
+     "name": "device",
+     "does": "store",
+     "flags": [
+      "--device"
+     ],
+     "default": ""
+    }
+   ]
+  },
+  {
+   "name": "chat",
+   "help": "usage: zpkt daw chat [-h] [--undo | --keep A | --new | --show] [--quiet]\n                     [--json]\n                     project [words ...]\n\nsay what to change in your own words: it is changed, and plays (see chat.py)\n\npositional arguments:\n  project     a project's name (zpkt daw list) or its folder\n  words       one message; none: a conversation, until ctrl-D\n\noptions:\n  -h, --help  show this help message and exit\n  --undo      the song as it was before the last message that changed it\n  --keep A    make this version of the last message: A, B, C or now, before or\n              after\n  --new       forget the messages before this one\n  --show      print what the message would send away, and send nothing\n  --quiet     play nothing\n  --json      print what came of the message as JSON\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "words",
+     "does": "store",
+     "takes": "*"
+    },
+    {
+     "name": "undo",
+     "does": "yes",
+     "flags": [
+      "--undo"
+     ]
+    },
+    {
+     "name": "keep",
+     "does": "store",
+     "flags": [
+      "--keep"
+     ]
+    },
+    {
+     "name": "new",
+     "does": "yes",
+     "flags": [
+      "--new"
+     ]
+    },
+    {
+     "name": "show",
+     "does": "yes",
+     "flags": [
+      "--show"
+     ]
+    },
+    {
+     "name": "quiet",
+     "does": "yes",
+     "flags": [
+      "--quiet"
+     ]
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ],
+   "either": [
+    [
+     "undo",
+     "keep",
+     "new",
+     "show"
+    ]
+   ]
+  },
+  {
+   "name": "export-set",
+   "help": "usage: zpkt daw export-set [-h] [--substitutes] [--null] [--keep KEEP]\n                           [--start START] [--end END] [--rate RATE] [--json]\n                           project out\n\nwrite the project back into a Live set: a new file, a copy of the set it came\nfrom\n\npositional arguments:\n  project        a project's name (zpkt daw list) or its folder\n  out            the new set's file (.als); it must not be there yet\n\noptions:\n  -h, --help     show this help message and exit\n  --substitutes  put the project's stand-in plug-ins in the place of Live's\n                 devices\n  --null         also render the project and the set read back with the\n                 renderer and compare the audio (no Live)\n  --keep KEEP    keep the project made from the written set in this folder\n  --start START  the first beat (default 0)\n  --end END      the beat to stop before (default: the end of the last clip)\n  --rate RATE    the sample rate (default 44100)\n  --json         print the answer as JSON\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "out",
+     "does": "store"
+    },
+    {
+     "name": "substitutes",
+     "does": "yes",
+     "flags": [
+      "--substitutes"
+     ]
+    },
+    {
+     "name": "null",
+     "does": "yes",
+     "flags": [
+      "--null"
+     ]
+    },
+    {
+     "name": "keep",
+     "does": "store",
+     "flags": [
+      "--keep"
+     ]
+    },
+    {
+     "name": "start",
+     "does": "store",
+     "flags": [
+      "--start"
+     ],
+     "type": "float",
+     "default": 0.0
+    },
+    {
+     "name": "end",
+     "does": "store",
+     "flags": [
+      "--end"
+     ],
+     "type": "float"
+    },
+    {
+     "name": "rate",
+     "does": "store",
+     "flags": [
+      "--rate"
+     ],
+     "type": "int",
+     "default": 44100
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "check",
+   "help": "usage: zpkt daw check [-h] [--song] [--no-stems] [--warm] [--plugins]\n                      [--takes TAKES] [--track TRACK] [--ableton-live]\n                      [--start START] [--end END] [--rate RATE] [--json]\n                      project\n\ncompare our sound with Live's and keep the verdicts\n\npositional arguments:\n  project         a project's name (zpkt daw list) or its folder\n\noptions:\n  -h, --help      show this help message and exit\n  --song          Main and every stem against Live's own export of the set\n  --no-stems      with --song: Main only\n  --warm          each stage of Live's again, hearing its inputs from files,\n                  as after an edit\n  --plugins       check each hosted plug-in on the tracks named (or all)\n  --takes TAKES   with --plugins: how often Live renders each (default 3)\n  --track TRACK   a track to check (repeat)\n  --ableton-live  needed: this command works in Ableton Live\n  --start START   the first beat (default 0)\n  --end END       the beat to stop before (default: the end of the last clip)\n  --rate RATE     the sample rate (default 44100)\n  --json          print the answer as JSON\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "song",
+     "does": "yes",
+     "flags": [
+      "--song"
+     ]
+    },
+    {
+     "name": "no_stems",
+     "does": "yes",
+     "flags": [
+      "--no-stems"
+     ]
+    },
+    {
+     "name": "warm",
+     "does": "yes",
+     "flags": [
+      "--warm"
+     ]
+    },
+    {
+     "name": "plugins",
+     "does": "yes",
+     "flags": [
+      "--plugins"
+     ]
+    },
+    {
+     "name": "takes",
+     "does": "store",
+     "flags": [
+      "--takes"
+     ],
+     "type": "int",
+     "default": 3
+    },
+    {
+     "name": "track",
+     "does": "append",
+     "flags": [
+      "--track"
+     ]
+    },
+    {
+     "name": "ableton_live",
+     "does": "yes",
+     "flags": [
+      "--ableton-live"
+     ]
+    },
+    {
+     "name": "start",
+     "does": "store",
+     "flags": [
+      "--start"
+     ],
+     "type": "float",
+     "default": 0.0
+    },
+    {
+     "name": "end",
+     "does": "store",
+     "flags": [
+      "--end"
+     ],
+     "type": "float"
+    },
+    {
+     "name": "rate",
+     "does": "store",
+     "flags": [
+      "--rate"
+     ],
+     "type": "int",
+     "default": 44100
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "trust",
+   "help": "usage: zpkt daw trust [-h] [--ours | --ableton-live | --auto] [name]\n\npositional arguments:\n  name            a plug-in as the list names it, e.g. \"Serum 2 (vst3)\"\n\noptions:\n  -h, --help      show this help message and exit\n  --ours          host it, whatever the checks say\n  --ableton-live  always send it to Live\n  --auto          go by the checks again\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "name",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "ours",
+     "does": "yes",
+     "flags": [
+      "--ours"
+     ]
+    },
+    {
+     "name": "ableton_live",
+     "does": "yes",
+     "flags": [
+      "--ableton-live"
+     ]
+    },
+    {
+     "name": "auto",
+     "does": "yes",
+     "flags": [
+      "--auto"
+     ]
+    }
+   ],
+   "either": [
+    [
+     "ours",
+     "ableton_live",
+     "auto"
+    ]
+   ]
+  },
+  {
+   "name": "round",
+   "help": "usage: zpkt daw round [-h] [--note NOTE] [--url URL] [--wait]\n                      {new,take,ready,read} set [rest ...]\n\npositional arguments:\n  {new,take,ready,read}\n  set                   the set the round is about (the app shows the rounds\n                        of the set it is on)\n  rest                  new: SPEC.json {question, bars, versions}; take: N KEY\n                        MIX.wav; ready, read: N\n\noptions:\n  -h, --help            show this help message and exit\n  --note NOTE           take: a JSON file saying how the version was made,\n                        kept with it\n  --url URL             ready: the page's link, for the phone notification\n  --wait                read: wait for the pick\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "verb",
+     "does": "store",
+     "choices": [
+      "new",
+      "take",
+      "ready",
+      "read"
+     ]
+    },
+    {
+     "name": "set",
+     "does": "store"
+    },
+    {
+     "name": "rest",
+     "does": "store",
+     "takes": "*"
+    },
+    {
+     "name": "note",
+     "does": "store",
+     "flags": [
+      "--note"
+     ]
+    },
+    {
+     "name": "url",
+     "does": "store",
+     "flags": [
+      "--url"
+     ]
+    },
+    {
+     "name": "wait",
+     "does": "yes",
+     "flags": [
+      "--wait"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "queue",
+   "help": "usage: zpkt daw queue [-h] [--rate RATE] [--who WHO] [--wait] [--ableton-live]\n                      {add,wait,work,ls} [target] [cases]\n\npositional arguments:\n  {add,wait,work,ls}\n  target              add: the project; wait: the job's id\n  cases               add: a JSON file {\"cases\": {name: [devices]}, \"inputs\":\n                      {name: \"in.wav\"}}\n\noptions:\n  -h, --help          show this help message and exit\n  --rate RATE\n  --who WHO           who asks, for the progress page\n  --wait              add: wait for the answer and print it\n  --ableton-live      needed: this command works in Ableton Live\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "verb",
+     "does": "store",
+     "choices": [
+      "add",
+      "wait",
+      "work",
+      "ls"
+     ]
+    },
+    {
+     "name": "target",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "cases",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "rate",
+     "does": "store",
+     "flags": [
+      "--rate"
+     ],
+     "type": "int",
+     "default": 44100
+    },
+    {
+     "name": "who",
+     "does": "store",
+     "flags": [
+      "--who"
+     ],
+     "default": ""
+    },
+    {
+     "name": "wait",
+     "does": "yes",
+     "flags": [
+      "--wait"
+     ]
+    },
+    {
+     "name": "ableton_live",
+     "does": "yes",
+     "flags": [
+      "--ableton-live"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lab",
+   "help": "usage: zpkt daw lab [-h] [--rate RATE] [--json] [--ableton-live] project cases\n\npositional arguments:\n  project         a project whose set has the devices to copy\n  cases           a JSON file: {\"name\": [{\"device\": \"Eq8\", \"set\": {\"XML path\":\n                  value}}, ...]}\n\noptions:\n  -h, --help      show this help message and exit\n  --rate RATE\n  --json\n  --ableton-live  needed: this command works in Ableton Live\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store"
+    },
+    {
+     "name": "cases",
+     "does": "store"
+    },
+    {
+     "name": "rate",
+     "does": "store",
+     "flags": [
+      "--rate"
+     ],
+     "type": "int",
+     "default": 44100
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    },
+    {
+     "name": "ableton_live",
+     "does": "yes",
+     "flags": [
+      "--ableton-live"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "keep",
+   "help": "usage: zpkt daw keep [-h] [--cores CORES] [--check] [--stop] [--idle MINUTES]\n\noptions:\n  -h, --help      show this help message and exit\n  --cores CORES   how many one plug-in may use at once (default: the cores,\n                  less two)\n  --check         have the one that runs compare what each plug-in holds with\n                  a whole render\n  --stop          end the one that runs\n  --idle MINUTES  end after so long without a render\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "cores",
+     "does": "store",
+     "flags": [
+      "--cores"
+     ],
+     "type": "int"
+    },
+    {
+     "name": "check",
+     "does": "yes",
+     "flags": [
+      "--check"
+     ]
+    },
+    {
+     "name": "stop",
+     "does": "yes",
+     "flags": [
+      "--stop"
+     ]
+    },
+    {
+     "name": "idle",
+     "does": "store",
+     "flags": [
+      "--idle"
+     ],
+     "type": "float"
+    }
+   ]
+  },
+  {
+   "name": "speed",
+   "help": "usage: zpkt daw speed [-h] [--plugin PATH] [--only TEXT] [--no-profile]\n                      [--rate RATE] [--json]\n                      [project]\n\npositional arguments:\n  project        only this project's plug-ins (default: those of every\n                 project)\n\noptions:\n  -h, --help     show this help message and exit\n  --plugin PATH  time this .vst or .vst3, as it opens\n  --only TEXT    only plug-ins with this in their name\n  --no-profile   leave out where each plug-in spends its time\n  --rate RATE\n  --json\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "plugin",
+     "does": "append",
+     "flags": [
+      "--plugin"
+     ],
+     "default": []
+    },
+    {
+     "name": "only",
+     "does": "store",
+     "flags": [
+      "--only"
+     ]
+    },
+    {
+     "name": "no_profile",
+     "does": "yes",
+     "flags": [
+      "--no-profile"
+     ]
+    },
+    {
+     "name": "rate",
+     "does": "store",
+     "flags": [
+      "--rate"
+     ],
+     "type": "int",
+     "default": 44100
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "clean",
+   "help": "usage: zpkt daw clean [-h] [--cache-gb CACHE_GB] [project]\n\npositional arguments:\n  project              one project (default: all)\n\noptions:\n  -h, --help           show this help message and exit\n  --cache-gb CACHE_GB  what the cache of a project may keep\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "cache_gb",
+     "does": "store",
+     "flags": [
+      "--cache-gb"
+     ],
+     "type": "float",
+     "default": 12.0
+    }
+   ]
+  },
+  {
+   "name": "fast",
+   "help": "usage: zpkt daw fast [-h] [--gb GB] [--off] [folder]\n\npositional arguments:\n  folder      a folder on the fast disk; none: say what is set\n\noptions:\n  -h, --help  show this help message and exit\n  --gb GB     what all the caches there may keep together (default 10)\n  --off       back to each project's own folder; the fast caches are deleted\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "folder",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "gb",
+     "does": "store",
+     "flags": [
+      "--gb"
+     ],
+     "type": "float"
+    },
+    {
+     "name": "off",
+     "does": "yes",
+     "flags": [
+      "--off"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "status",
+   "help": "usage: zpkt daw status [-h] [--json] [project]\n\npositional arguments:\n  project\n\noptions:\n  -h, --help  show this help message and exit\n  --json\n",
+   "options": [
+    {
+     "name": "help",
+     "does": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ]
+    },
+    {
+     "name": "project",
+     "does": "store",
+     "takes": "?"
+    },
+    {
+     "name": "as_json",
+     "does": "yes",
+     "flags": [
+      "--json"
+     ]
+    }
+   ]
+  }
+ ]
+}
