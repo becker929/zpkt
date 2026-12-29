@@ -130,32 +130,6 @@ def test_the_numbers_of_a_list_are_no_count(said: str, count: int | None) -> Non
     assert judge.counted(said, ["Pad", "Pad 2", "Pad 3"]) == count
 
 
-def test_the_sizes_stand_side_by_side(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
-    """Each size once, then all again. The model gets what the size says and what the rig allows besides."""
-    (tmp_path / "rig.toml").write_text('daw_chat_tells = "knobs here"\n')
-    for name in ("ZPKT_DATA_DIR", "ZPKT_DAW_CHAT_TELLS", "ZPKT_DAW_CHAT", "ZPKT_DAW_CHAT_DOLLARS", "ZPKT_DAW_CHAT_OFFLINE",
-                 "ZPKT_DAW_CHAT_PROGRAM", "ZPKT_EDIT_MODEL_SHADOW"):  # fmt: skip
-        monkeypatch.setenv(name, "")  # main() sets them, and they are put back after the test
-    monkeypatch.setenv("ZPKT_RIG_CONFIG", str(tmp_path / "rig.toml"))
-    monkeypatch.setenv("ZPKT_DAW_RUST", "off")
-    config.rig.cache_clear()
-    seen = list[frozenset[str]]()
-
-    def run(session: sessions.Session, _kind: str, _row: Row, ran: sessions.Ran) -> None:
-        seen.append(session.talk.rig.daw_chat_tells)
-        verdict = "wrong" if ran.size == "now" else "right"
-        ran.told, ran.whole = [sessions.Told("1", "hats up", verdict)], True
-
-    monkeypatch.setattr(sessions, "_run", run)
-    assert not sessions.main(["replay", "--only", "stays", "--sizes", "now", "here+looks", "--times", "2"])
-    assert seen == [frozenset({"knobs"}), frozenset({"knobs", "here", "looks"})] * 2
-    told = capsys.readouterr().out
-    assert "0 of 2 (0%)" in told and "2 of 2 (100%)" in told and "1: hats up  0/2  2/2" in told
-    with pytest.raises(ValueError, match="no size"):
-        sessions.size("heer")
-    config.rig.cache_clear()
-
-
 def test_a_track_is_named_as_people_write_it() -> None:
     names = ["Pad", "Pad 2", "Pad 3", "Pad 4"]
     assert judge.named("Pad 2–4 are on", names) == ["Pad 2", "Pad 3", "Pad 4"]

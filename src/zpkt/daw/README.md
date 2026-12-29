@@ -724,13 +724,12 @@ uv run python -m scripts.sessions replay                                        
 uv run python -m scripts.sessions replay --file scripts/data/hw003-dec29.json    # a real session of 34 messages. Also free
 uv run python -m scripts.sessions replay --file FILE --project NAME --ask        # on a copy of the song itself, with the real model
 uv run python -m scripts.sessions goals --file FILE --project NAME --ask         # a second model chats until it has what it wants
-uv run python -m scripts.sessions both --sizes now here looks --times 3 --ask --most 1    # how much should the model see?
+uv run python -m scripts.session_sizes --file FILE --project NAME --ask --most 1  # the same with more and more of the song in each question
 uv run python scripts/daw_monkey.py --walk 300                                   # random edits, undo and versions, by the chat
 ```
 
 - **Code judges each answer** (`scripts/session_judge.py`). A track is silent when Main stays the same without it.
 - **A sidechain is no sound.** A kick behind a muted bus may still duck the bass. That doesn't count as heard.
-- **`--sizes` compares how much of the song the model sees.** It ends with a table, and the messages that differ.
 - **A wrong answer counts once.** The song is put right before the next message.
 - **Some messages are left out.** A person typed them only because the chat went wrong before.
 - **`--right` stands in for a model that is always right.** What fails then is the chat's own fault.
