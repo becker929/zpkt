@@ -161,14 +161,16 @@ def main() -> None:
         began = time.perf_counter()
         asked = [*ZPKT, "render", args.song, *args.flags, *more, "--variant", "; ".join(made)]
         ran = subprocess.Popen(asked, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-        said, sooner = "", None
+        said, sooner, at = "", None, list[float]()
         for line in ran.stdout or []:
+            at.append(time.perf_counter() - began)
             if " first, beats" in line or line.startswith("first, beats"):
                 sooner = sooner or time.perf_counter() - began
             said += line
         ran.wait()
         seconds = time.perf_counter() - began
-        shown = "\n".join(line.replace("; ".join(made[:base]) or "\0", "...")[:900] for line in said.splitlines())
+        rows = [line.replace("; ".join(made[:base]) or "\0", "...")[:900] for line in said.splitlines()]
+        shown = "\n".join(f"{second:6.2f} s  {line}" for second, line in zip(at, rows, strict=True))
         print(f"== {what}: {seconds:.2f} s\n{shown}", flush=True)
         if ran.returncode:
             sys.exit(f"{what}: it failed, so there is nothing to time")
