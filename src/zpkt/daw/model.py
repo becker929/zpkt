@@ -166,6 +166,7 @@ class Device(TypedDict):
     switch: NotRequired[list[list[Any]]]  # ... its own switch's: [beat, on]
     fade_s: NotRequired[float]  # ... in so many seconds, where that is not Live's own time (zpkt.daw.parts)
     moves: NotRequired[list[Move]]  # ... and its other settings'
+    knobs: NotRequired[list[dict[str, Any]]]  # a plug-in's knobs that are turned in the project (zpkt.daw.turns)
     rack: NotRequired[Rack]
     key: NotRequired[Key]
     parallel: NotRequired[list[list[Device]]]

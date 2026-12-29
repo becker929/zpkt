@@ -589,14 +589,18 @@ impl House {
         Ok(Warmed { chains: played.into_iter().filter(|done| *done).count(), left_out })
     }
 
-    /// Have the plug-ins hear this song once more, each in one piece: all that hold a sound made of stretches, those of
-    /// the chains that were `off`, and all that come after them. A stretch is as good as exact where it is joined, but a
+    /// Have the plug-ins hear this song once more, each in one piece: all that hold a sound made of stretches or another
+    /// song, those of the chains that were `off`, and all that come after them. They hold another one where a song came
+    /// from the cache, as after an undo: the next edit would find their marks to be of no use. A stretch is as good as exact where it is joined, but a
     /// distortion further on can lift what is left of a difference by 50 dB, and every edit that goes on from there would
     /// have it too. Answers how many chains did.
     pub fn hear_again(self: &Arc<Self>, made: &Render, off: &HashSet<String>, enough: &Arc<Enough>) -> usize {
-        let mut inexact: HashMap<Place, bool> = HashMap::new(); // where plug-ins hold something, and is any not exact?
+        // Where plug-ins hold something: is any not exact, and whose songs are they?
+        let mut held: HashMap<Place, (bool, HashSet<String>)> = HashMap::new();
         for one in lock(&self.held).free.iter().filter(|one| one.fx.holds() > 0) {
-            *inexact.entry(one.place.clone()).or_default() |= !one.fx.is_exact();
+            let (inexact, songs) = held.entry(one.place.clone()).or_default();
+            *inexact |= !one.fx.is_exact();
+            songs.insert(one.fx.song());
         }
         let mut fps: Vec<String> = made.jobs().into_keys().collect();
         fps.sort();
@@ -606,8 +610,8 @@ impl House {
             let mut fed = job.deps.iter().any(|fp| again.contains(fp));
             if job.heavy()
                 && job.deps.iter().all(|fp| made.store().have(fp))
-                && let Some(inexact) = inexact.get(&place(list(&job.more, "devices")))
-                && (fed || off.contains(&fp) || *inexact)
+                && let Some((inexact, songs)) = held.get(&place(list(&job.more, "devices")))
+                && (fed || off.contains(&fp) || *inexact || !songs.contains(&fp))
             {
                 chains.push(job);
                 fed = true;
@@ -648,7 +652,9 @@ fn heard(made: &Render, job: &Job, chain: &mut Chain) -> Result<()> {
     let folder = Scratch::new("heard")?;
     let mut asked = made.asks(job);
     asked["output"] = folder.0.join("heard.npy").to_string_lossy().into();
-    hosted::run_chain(&asked, chain).map(|_| ())
+    hosted::run_chain(&asked, chain)?;
+    borrowed(chain, &mut |one| one.loan.fx.plays(&job.fp));
+    Ok(())
 }
 
 /// What renders a render's chains in this process: threads that borrow the house's plug-ins.
@@ -762,7 +768,9 @@ impl Keepers {
             *lock(&one.loan.enough) = Some(self.enough.clone());
         });
         // Each plug-in finds what changed in its own input, and has the song's marks to start from.
-        hosted::run_chain(job, &mut chain)
+        let made = hosted::run_chain(job, &mut chain);
+        borrowed(&mut chain, &mut |one| one.loan.fx.plays(if made.is_ok() { name } else { "" }));
+        made
     }
 }
 

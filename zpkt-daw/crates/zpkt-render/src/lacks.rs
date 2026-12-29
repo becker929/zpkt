@@ -6,45 +6,12 @@ use zpkt_base::project::{get, id, list, text, yes};
 use zpkt_base::{Project, Result, Value};
 
 use crate::plan;
+pub use crate::plan::shown;
 use crate::render::{Job, Kind, Render};
 use zpkt_base::plan::Source;
 
-/// The names Live shows, where the tag in its files is another word.
-const SHOWN: [(&str, &str); 11] = [
-    ("AudioEffectGroupDevice", "Audio Effect Rack"),
-    ("DrumGroupDevice", "Drum Rack"),
-    ("Eq8", "EQ Eight"),
-    ("FilterEQ3", "EQ Three"),
-    ("InstrumentGroupDevice", "Instrument Rack"),
-    ("InstrumentVector", "Wavetable"),
-    ("MidiEffectGroupDevice", "MIDI Effect Rack"),
-    ("MultiSampler", "Sampler"),
-    ("OriginalSimpler", "Simpler"),
-    ("StereoGain", "Utility"),
-    ("UltraAnalog", "Analog"),
-];
-
 /// Names by track, in the order they were found.
 pub type ByTrack = Vec<(String, Vec<String>)>;
-
-/// A device by the name a person knows it by: "GlueCompressor" is "Glue Compressor".
-pub fn shown(device: &Value) -> String {
-    let tag = text(device, "tag");
-    if text(device, "kind") != "live" || tag.starts_with("MxDevice") {
-        return text(device, "name").to_owned(); // a plug-in, or a Max for Live device
-    }
-    if let Some((_, name)) = SHOWN.iter().find(|(known, _)| *known == tag) {
-        return (*name).to_owned();
-    }
-    let mut spaced = String::new();
-    for ch in tag.trim_end_matches(|ch: char| ch.is_ascii_digit()).chars() {
-        if ch.is_ascii_uppercase() && spaced.ends_with(|last: char| last.is_ascii_lowercase()) {
-            spaced.push(' ');
-        }
-        spaced.push(ch);
-    }
-    spaced
-}
 
 /// What about this stage the renderer cannot run.
 fn reasons(project: &Project, job: &Job) -> Vec<String> {

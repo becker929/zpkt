@@ -152,3 +152,60 @@ fn without_stand_ins_it_still_says_what_is_missing() {
     let why = song.render(&["--no-substitutes"]).0.unwrap_err();
     assert!(why.contains("Voice: a stretched audio clip"), "{why}");
 }
+
+/// A device as the importer describes it.
+fn device(project: &Project, index: i64, tag: &str, settings: &[(&str, &str)]) -> Value {
+    let inside: String =
+        settings.iter().map(|(name, value)| format!("<{name}><Manual Value='{value}'/></{name}>")).collect();
+    json!({
+        "kind": "live", "tag": tag, "name": tag, "on": true, "index": index, "role": "effect", "print": tag,
+        "automated": false, "xml": project.put(format!("<{tag}>{inside}</{tag}>").as_bytes()).unwrap(),
+    })
+}
+
+/// A file with a tone, and a clip of 8 beats that plays it as it is.
+fn tone(folder: &Path, freq: f64, level: f64) -> Value {
+    let side: Vec<f32> = (0..4 * RATE as usize)
+        .map(|n| (level * (2.0 * std::f64::consts::PI * freq * n as f64 / RATE).sin()) as f32)
+        .collect();
+    let file = folder.join(format!("tone {freq}.wav"));
+    audio::write_wav(&file, &[&side, &side], RATE as u32).unwrap();
+    json!({
+        "kind": "audio", "name": "tone", "file": file.to_string_lossy(), "start": 0.0, "end": 8.0, "warped": false,
+        "mode": 0, "from_s": 0.0, "to_s": 4.0, "gain": 1.0, "pitch": 0.0, "fade_in": 0.0, "fade_out": 0.0,
+        "edge_in": true, "edge_out": true, "fades": true, "loop": false, "rel": 0.0, "bpm": null, "at_s": 0.0,
+        "free": false, "stretchable": false, "plain": true,
+    })
+}
+
+/// How loud it is between two seconds.
+fn level(sound: &[f32], from: f64, to: f64) -> f64 {
+    let part = &sound[(from * RATE) as usize..(to * RATE) as usize];
+    (part.iter().map(|sample| f64::from(*sample).powi(2)).sum::<f64>() / part.len() as f64).sqrt()
+}
+
+#[test]
+fn a_saturator_plays_and_its_drive_moves() {
+    let song = |moving: bool| {
+        Song::new("saturator", |project, folder| {
+            let set =
+                [("PreDrive", "12"), ("PostDrive", "-6"), ("Type", "0"), ("PostClip", "1"), ("Oversampling", "true")];
+            let mut one = device(project, 0, "Saturator", &set);
+            if moving {
+                one["automated"] = true.into();
+                one["automation"] = json!([
+                    {"path": "PreDrive", "step": false, "events": [[-63072000.0, 0.0], [4.0, 0.0], [4.0, 12.0]]},
+                ]);
+            }
+            vec![track(project, 1, "Synth", "audio", json!([tone(folder, 200.0, 0.2)]), json!([one]))]
+        })
+    };
+    let (sound, said) = song(false).render(&[]);
+    let still = level(&sound.unwrap(), 0.5, 3.5);
+    assert!((0.2..0.4).contains(&still), "{still}"); // 0.8 of the way up, bent, and 6 dB down
+    assert!(said.contains("Synth: Saturator"), "{said}");
+    let moves = song(true).render(&[]).0.unwrap();
+    let (before, after) = (level(&moves, 0.5, 1.9), level(&moves, 2.1, 3.5));
+    assert!((before - 0.2 / 2f64.sqrt() / 2.0).abs() < 0.002, "{before}");
+    assert!((after - still).abs() < 0.002, "{after}, not {still}");
+}
