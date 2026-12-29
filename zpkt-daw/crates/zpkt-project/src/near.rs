@@ -1,5 +1,5 @@
-//! Stand-ins that every song has without a table: a clip that Live stretches, played by what zpkt has of its own for it.
-//! They sound like Live's, and are not the same samples.
+//! Stand-ins that every song has without a table: a device of Live's, or a clip that Live stretches, played by what zpkt
+//! has of its own for it. They sound like Live's, and are not the same samples (`zpkt_dsp::near`).
 //!
 //! The project's own table (`substitute`) comes first: what is here only takes what would else stop the song. It is made
 //! anew for each render and never saved, so the project stays what Python reads too.
@@ -7,10 +7,14 @@
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
+use zpkt_base::json::sha;
 use zpkt_base::plan;
 use zpkt_base::project::{get, id, list, number, text, yes};
 use zpkt_base::{Project, Result};
+use zpkt_dsp::near;
+use zpkt_dsp::set::Dev;
 
+use crate::importer::sorted;
 use crate::xml::{Tree, value};
 
 /// A copy of the song with these stand-ins on the tracks that `on` names by their id. None: they need none, or there is
@@ -22,6 +26,12 @@ pub fn added(project: &Project, on: impl Fn(i64) -> bool) -> Option<Project> {
         for (place, clip) in clips(project, track).unwrap_or_default() {
             new.get_or_insert_with(|| track.clone())["clips"][place] = clip;
         }
+        for (place, one) in list(track, "devices").iter().enumerate() {
+            // What cannot be read has no stand-in.
+            if let Some(stand) = device(project, one).ok().flatten() {
+                new.get_or_insert_with(|| track.clone())["devices"][place] = stand;
+            }
+        }
         if let Some(new) = new {
             out.get_or_insert_with(|| project.clone()).tracks_mut()[at] = new;
         }
@@ -29,7 +39,7 @@ pub fn added(project: &Project, on: impl Fn(i64) -> bool) -> Option<Project> {
     out
 }
 
-/// What `added` put in, for a person: "Vocal: a stretched clip".
+/// What `added` put in, for a person: "Synth: Saturator; Vocal: a stretched clip".
 pub fn said(before: &Project, after: &Project) -> String {
     let mut out = Vec::new();
     for (was, is) in before.tracks().iter().zip(after.tracks()) {
@@ -37,11 +47,85 @@ pub fn said(before: &Project, after: &Project) -> String {
         if list(was, "clips").iter().zip(list(is, "clips")).any(|(was, is)| yes(was, "plain") != yes(is, "plain")) {
             names.push("a stretched clip".into());
         }
+        for (was, is) in list(was, "devices").iter().zip(list(is, "devices")) {
+            let name = plan::shown(is);
+            if text(was, "print") != text(is, "print") && !names.contains(&name) {
+                names.push(name);
+            }
+        }
         if !names.is_empty() {
             out.push(format!("{}: {}", text(is, "name"), names.join(", ")));
         }
     }
     out.join("; ")
+}
+
+/// Does the renderer play it already? (Whom a person trusts with it is another question.)
+fn plays(device: &Value) -> bool {
+    let moving = yes(device, "automated") && !yes(device, "followed");
+    !yes(device, "on") || text(device, "kind") != "live" || (!get(device, "native").is_null() && !moving)
+}
+
+/// What stands in for a device. None: it needs nothing, or nothing can.
+fn device(project: &Project, one: &Value) -> Result<Option<Value>> {
+    if plays(one) || yes(one, "missing") {
+        return Ok(None);
+    }
+    let rack = get(one, "rack");
+    if !rack.is_null() {
+        let Some(rack) = pads(project, rack)? else { return Ok(None) };
+        let mut out = one.clone();
+        out["print"] = marked(one, &rack);
+        out["rack"] = rack;
+        return Ok(Some(out));
+    }
+    let xml = String::from_utf8_lossy(&project.blob(text(one, "xml"))?).into_owned();
+    let Some(set) = Dev::parse(&xml).ok().and_then(|dev| near::read(&dev)) else { return Ok(None) };
+    let native = json!({"device": "near", "set": set});
+    let mut out = one.clone();
+    out["print"] = marked(one, &native);
+    out["native"] = native;
+    out["substitute"] = "of our own".into();
+    if yes(one, "automated") {
+        let moves = list(one, "automation");
+        // An envelope without a place in the device moves something that nobody can name.
+        if moves.iter().any(|one| get(one, "path").is_null()) {
+            return Ok(None);
+        }
+        let of = |own: bool| moves.iter().filter(move |one| (text(one, "path") == "On") == own);
+        out["followed"] = true.into();
+        if let Some(switch) = of(true).next() {
+            out["switch"] = switch["events"].clone();
+        }
+        let rest: Vec<Value> = of(false).cloned().collect();
+        if !rest.is_empty() {
+            out["moves"] = rest.into();
+        }
+    }
+    Ok(Some(out))
+}
+
+/// What the sound of a device with a stand-in is known by.
+fn marked(one: &Value, set: &Value) -> Value {
+    sha(format!("{}{}{}", text(one, "print"), near::VERSION, sorted(set)).as_bytes()).into()
+}
+
+/// The pads of a Drum Rack, with stand-ins for the devices on them.
+fn pads(project: &Project, rack: &Value) -> Result<Option<Value>> {
+    let mut out = None::<Value>;
+    for (at, pad) in list(rack, "pads").iter().enumerate() {
+        for (place, one) in list(pad, "devices").iter().enumerate() {
+            if let Some(stand) = device(project, one)? {
+                out.get_or_insert_with(|| rack.clone())["pads"][at]["devices"][place] = stand;
+            }
+        }
+        if yes(pad, "rack")
+            && let Some(inside) = pads(project, get(pad, "rack"))?
+        {
+            out.get_or_insert_with(|| rack.clone())["pads"][at]["rack"] = inside;
+        }
+    }
+    Ok(out)
 }
 
 /// The track's audio clips that only Live would play, by their place, as zpkt plays them.

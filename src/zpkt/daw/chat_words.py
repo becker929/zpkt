@@ -18,7 +18,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from zpkt.daw import chat_ears, chat_kinds, orders, planlog, say, say_several, substitute
+from zpkt.daw import chat_ears, chat_hears, chat_kinds, orders, planlog, say, say_several, substitute
 from zpkt.daw.model import Project, ProjectError
 
 Row = dict[str, Any]
@@ -191,6 +191,9 @@ def _written(edits: Sequence[Edit]) -> str:
 def _came_of(row: Row) -> str:
     """The answer to an earlier message, and which of it is in the song, so that "like C, but less" is understood."""
     kept = row.get("kept")
+    if row.get("here"):  # what was measured stays here
+        back = "\n(The person took this back.)" if row["edits"] and kept == "before" else ""
+        return chat_hears.left_here(row["edits"]) + back
     if versions := row.get("versions"):
         each = "\n".join(f"Version {v['name']}:\n{_written(v['edits'])}" for v in versions)
         made = f"The person took {kept}, and it is made." if kept not in ("", "now") else "None of them is made."

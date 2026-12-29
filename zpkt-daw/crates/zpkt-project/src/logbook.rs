@@ -98,6 +98,23 @@ pub fn rendered(
     Ok(sheet)
 }
 
+/// What was measured for a question (`zpkt daw hear`) goes there too, with the numbers that it needed.
+pub fn heard(log: &Path, project: &Project, what: &str, (start, end): (f64, f64), numbers: &Value) -> Result<()> {
+    let span = bars(start, end);
+    let write = || -> rusqlite::Result<()> {
+        open(log)?.execute(
+            "INSERT INTO readings (at, set_name, what, source, file, first_bar, last_bar, state, detail, numbers)
+             VALUES (?, ?, ?, ?, NULL, ?, ?, NULL, 'question', ?)",
+            params![runs::now(), set_name(project), what, SOURCE, span[0], span[1], dumps(numbers, PLAIN)],
+        )?;
+        Ok(())
+    };
+    if let Some(folder) = log.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    write().map_err(|why| Error(format!("{}: {why}", log.display())))
+}
+
 struct Row<'a> {
     set: &'a str,
     what: &'a str,

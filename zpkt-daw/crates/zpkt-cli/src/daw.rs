@@ -2,6 +2,8 @@
 //! `python::run` is the one way to it. `ZPKT_DAW_RUST=off` leaves all of it to Python.
 
 use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::json;
 use zpkt_base::project::{list, text};
@@ -39,7 +41,7 @@ pub fn run(argv: &[String]) -> i32 {
     }
     let here = [
         "new", "import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say", "round",
-        "save", "versions", "open", "compare", "export", "renders", "knobs",
+        "save", "versions", "open", "compare", "export", "renders", "knobs", "hear",
     ];
     if !here.contains(&args.command.as_str()) || args.command == "render" && command::goes_to_live(&args) {
         return python::run(["daw".to_owned()].iter().chain(argv));
@@ -63,6 +65,10 @@ pub fn run(argv: &[String]) -> i32 {
             "knobs" => told(zpkt_render::knobs::command(&rig, &args, &Talk::here())),
             "compare" => told(compare(&rig, &args)),
             "export" => told(export(&rig, &args)),
+            "hear" => {
+                let key = args.text("project").unwrap_or_default();
+                zpkt_words::hear::command(&rig, &args, &mut |tracks, beats, into| stems(&rig, key, tracks, beats, into))
+            }
             _ => told(render(&rig, &args, argv)),
         })
     })
@@ -155,6 +161,41 @@ fn export(rig: &Rig, args: &Args) -> Result<i32, Failed> {
         argv.extend(["--version".to_owned(), version.to_owned()]);
     }
     args::parse(&argv).map_or_else(|stop| Ok(stop.told()), |args| command::render(rig, &args, &Talk::here(), None))
+}
+
+/// These tracks from a beat to a beat, each as a file in this folder: what a question about the sound measures.
+fn stems(rig: &Rig, key: &str, tracks: &[String], beats: (f64, f64), into: &Path) -> Result<Vec<PathBuf>, String> {
+    let (start, end, folder) = (beats.0.to_string(), beats.1.to_string(), into.to_string_lossy());
+    let mut argv: Vec<String> =
+        ["render", key, "--into", &folder, "--start", &start, "--end", &end, "--json"].map(str::to_owned).into();
+    argv.extend(tracks.iter().map(|name| format!("--track={name}")));
+    let args = args::parse(&argv).map_err(|_| "a track's name can't be read".to_owned())?;
+    let (mut said, mut wrong) = (String::new(), String::new());
+    if let Err(why) = keeper::start(rig) {
+        eprintln!("{why}. Rendering without it.");
+    }
+    let kept =
+        keeper::ask_for(rig, &argv, &mut |error, text| if error { &mut wrong } else { &mut said }.push_str(text));
+    let code = match kept {
+        Some(code) => code,
+        None => {
+            let lines = Arc::new(Mutex::new(String::new()));
+            let heard = lines.clone();
+            let out = move |line: &str| heard.lock().unwrap_or_else(PoisonError::into_inner).push_str(line);
+            let talk = Talk { out: Arc::new(out), err: Arc::new(|_| ()), events: false };
+            let code = command::render(rig, &args, &talk, None).map_err(|why| why.0)?;
+            said = std::mem::take(&mut *lines.lock().unwrap_or_else(PoisonError::into_inner));
+            code
+        }
+    };
+    let answer: serde_json::Value = serde_json::from_str(&said).unwrap_or_default();
+    let files: Option<Vec<PathBuf>> =
+        tracks.iter().map(|name| answer["files"][name]["file"].as_str().map(PathBuf::from)).collect();
+    match files {
+        Some(files) if code == 0 => Ok(files),
+        _ if wrong.trim().is_empty() => Err("the song could not be rendered".into()),
+        _ => Err(wrong.trim().to_owned()),
+    }
 }
 
 /// A render, by the process that keeps the plug-ins open when there is one.
