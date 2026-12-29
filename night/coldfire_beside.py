@@ -107,9 +107,15 @@ def stage(part: str) -> tuple[str, list[str], float]:
     book = {}
     for found in [FOLDER / f"found-{part}.json", *FOLDER.glob(f"found-{part}.[0-9].json")]:
         book |= json.loads(found.read_text()) if found.exists() else {}
-    name = min((n for n in book if ", up to" not in n), key=lambda n: book[n]["off"])
+    # A filter that helps by less than 1 dB is not worth its work.
+    more = {n: 1.12 if n.endswith((", late, shelf", ", late, low pass")) else 1.0 for n in book}
+    name = min((n for n in book if ", up to" not in n), key=lambda n: book[n]["off"] * more[n])
     p = [float(v) for v in book[name]["p"]]
     return name, lines_of(name, p, part), db(book[name]["off"])
+
+
+def curve_of(first: float, values: list[float]) -> str:
+    return bend(fits.knots_from(first), np.array(values))
 
 
 def lines_of(name: str, p: list[float], part: str) -> list[str]:
@@ -120,8 +126,9 @@ def lines_of(name: str, p: list[float], part: str) -> list[str]:
     if kind in ("rectifier", "coil", "sine", "wrap"):
         count = {"rectifier": 4, "coil": 3, "sine": 4, "wrap": 2}[kind]
         numbers = p[:count]
-        rest, late = p[count + 1 :], p[count]
-        lines = [f"wait {late * 4:.6g}"]
+        if way != "alone":
+            rest, late = p[count + 1 :], p[count]
+            lines = [f"wait {late * 4:.6g}"]
         if kind == "rectifier":
             lines += [words("shape", "turn", *numbers[:3]), f"after low_cut_2 {abs(numbers[3]):.8g} {Q:.10f}"]
         elif kind == "coil":
@@ -129,12 +136,20 @@ def lines_of(name: str, p: list[float], part: str) -> list[str]:
         elif kind == "wrap":
             lines += [words("shape", "wrap", numbers[1], numbers[0] / (2 * numbers[1]))]
         else:
+            if way == "alone":
+                return [words("shape", "sine", *numbers[:2])]
             lines += [words("before", "low_cut", abs(numbers[2])), words("shape", "sine", *numbers[:2]), words("after", "low_cut", abs(numbers[3]))]
         if way.endswith("low pass"):
             lines += [words("after", "high_cut", abs(rest[0]))]
         if way.endswith("shelf"):
             lines += [words("after", "shelf", 1.0, abs(rest[0]), abs(rest[1]))]
         return lines
+    if kind.startswith("waveshaper") and way == "the mean of a curve":
+        return [curve_of(0.0002, p).replace("shape bend", "shape mean")]
+    if kind == "steps" and way.startswith("held"):
+        hold, turn = int(way.split()[1]), int(way.split()[3].strip(","))
+        lines = [f"wait {p[3] * 4:.6g}", words("shape", "steps", abs(p[0]), abs(p[1]), 1.0, hold, turn), words("after", "low_cut", abs(p[2]))]
+        return lines + ([words("after", "high_cut_2", abs(p[4]), Q)] if len(p) > 4 else [])
     sat = fits.SATS.get(name.split()[-1])
     low, high = (lambda kept, hz: words("shelf", kept, 1.0, hz)), (lambda kept, hz: words("shelf", 1.0, kept, hz))
 

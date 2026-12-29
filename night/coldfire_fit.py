@@ -384,6 +384,8 @@ def main() -> None:
         return quiet()
     if what == "spot":
         return spot(int(names[0]), int(names[1]), float(names[2]))
+    if what == "look9a":
+        return look_9a()
     if what == "staircase":
         return staircase(names[0])
     if what == "spectra":
@@ -497,7 +499,12 @@ def curved(data: Data, name: str, gain: float, first: float, before: Callable[[n
 
 
 def fold(data: Data, start: list[float]) -> None:
-    every_way(data, "sine", lambda p, x: through(sine(p[:2], through(x, cut1(abs(p[2])))), cut1(abs(p[3]))), [*start, 2.0, 1.0], [])
+    """A plain sine, from the quiet sounds up. A slow filter beside it would leave something behind when the sound ends."""
+    best = start
+    for more in (("0.03",), ("0.03", "0.1"), ("0.03", "0.1", "0.3")):
+        data.only(*more)
+        best = fit(data, f"sine, up to {more[-1]}", sine, best, 20).tolist()
+    fit(data, "sine, alone", sine, best, 20)
 
 
 def fit_2b(data: Data) -> None:
@@ -645,16 +652,75 @@ def crush(p: np.ndarray, x: np.ndarray) -> np.ndarray:
     return np.asarray(np.sign(x) * np.minimum(abs(p[0]) * np.expm1(abs(p[1]) * steps), 1.0))
 
 
+def rise(p: np.ndarray, x: np.ndarray, hold: int, turn: int) -> np.ndarray:
+    """Steps that grow with the sound and that has none at 0, each held for some samples."""
+    step = np.floor(np.log1p(np.minimum(np.abs(x), 1) / abs(p[0])) / abs(p[1]))
+    y = np.sign(x) * abs(p[0]) * np.expm1(abs(p[1]) * (step + 0.5))
+    return np.asarray(y[np.maximum(0, (np.arange(len(y)) - turn) // hold * hold + turn)])
+
+
 def fit_9b(data: Data) -> None:
-    for a, b in ((0.08, 0.12), (0.12, 0.09), (0.2, 0.06)):
-        fit(data, f"steps from {a} {b}", lambda p, x: later(through(crush(p, x), low2(abs(p[2]))), p[3]), [a, b, 14000.0, 0.01], 30)
+    rows = []
+    for hold in (1, 2, 4, 8):
+        for turn in range(hold):
+            made = through(rise(np.array([0.0628, 0.11535]), data.fast, hold, turn), cut1(10.0))
+            for late in np.arange(0.0, 1.6, 0.125):
+                rows.append((float((data.off(down(later(made, late))) ** 2).sum()), hold, turn, float(late)))
+    rows.sort()
+    print(f"steps held, best of all: {[(round(10 * np.log10(off / len(data.where)), 1), *more) for off, *more in rows[:6]]}")
+    _off, hold, turn, late = rows[0]
+    way = f"steps, held {hold} from {turn}"
+    p = np.array([0.0628, 0.11535, 10.0, late])
+
+    def model(p: np.ndarray, x: np.ndarray) -> np.ndarray:
+        return down(later(through(rise(p[:2], x, hold, turn), cut1(abs(p[2]))), p[3]))
+
+    def off(p: np.ndarray) -> float:
+        return float(np.log((data.off(model(p, data.fast)) ** 2).sum()))
+
+    # Where a step begins, a small change tells nothing. So walk with a simplex instead of a slope.
+    size = np.array([1e-4, 1e-4, 0.3, 0.03])
+    found = optimize.minimize(off, p, method="Nelder-Mead", options={"initial_simplex": np.vstack([p, p + np.diag(size)]), "maxfev": 160})
+    p = found.x
+    print(f"{way}: {data.told(model(p, data.fast))} | {' '.join(f'{v:.6g}' for v in p)}", flush=True)
+    (FOLDER / f"found-{data.name}.json").write_text(json.dumps({way: {"p": p.tolist(), "off": float(np.exp(found.fun / 2) / np.sqrt(len(data.where)))}}))
+
+
+def look_9a() -> None:
+    """The wrap follows long sines, but not the test sounds. So: is it the same twice, and what does it do from the start?"""
+    held = np.load(FOLDER / "part-9A.npz")
+    bench = cf.alone(9, 0)
+    bench.turn({cf.LEVEL: 0.25, cf.POST: 0.0})
+    x = held["x"]
+    for turn in range(2):
+        y = bench.raw(np.r_[x, np.zeros(LATE)])[0][LATE:] * LOUDER
+        print(f"take {turn}: against the kept one {20 * np.log10((y - held['y'][: len(y)]).std() / y.std()):.1f} dB")
+    t = np.arange(4410)
+    for name, one in (("steady", 0.03 * np.sin(2 * np.pi * t / 441)), ("two tones", x[tests()[1][1][1] :][:4410])):
+        y = bench.raw(np.r_[one, np.zeros(LATE)])[0][LATE:] * LOUDER
+        print(f"{name}, from its start, in thousandths: {' '.join(str(round(v * 1000)) for v in y[:900])}")
+    bench.close()
+
+
+def mean_of(knots: np.ndarray, values: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """The curve's mean on the way from each sample to the next."""
+    curve = interpolate.PchipInterpolator(knots, values)
+    area, slope = curve.antiderivative(), curve.derivative()
+
+    def under(x: np.ndarray) -> np.ndarray:
+        inside = np.clip(x, knots[0], knots[-1])
+        past = x - inside
+        return np.asarray(area(inside) + past * (curve(inside) + 0.5 * slope(inside) * past))
+
+    before = np.r_[0.0, x[:-1]]
+    step = x - before
+    flat = np.abs(step) < 1e-6
+    return np.where(flat, bent(knots, values, 0.5 * (x + before)), (under(x) - under(before)) / np.where(flat, 1.0, step))
 
 
 def fit_12a(data: Data) -> None:
-    knots = knots_from(0.0002)
-    for before in (0.0, 0.0625, 0.123, 0.1875):
-        # Where the fold's places lie between the samples matters to a sound that jumps.
-        fit(data, f"waveshaper, {before} earlier, a curve", lambda p, x, b=before: later(bent(knots, p[1:], later(x, b)), p[0]), [0.123 - before, *(0.17 * np.tanh(44 / 0.17 * knots))], 25)
+    first = knots_from(0.0002)
+    fit(data, "waveshaper, the mean of a curve", lambda p, x: mean_of(first, p, x), list(0.17 * np.tanh(44 / 0.17 * first)), 25)
     curved(data, "waveshaper, a curve", 44.0, 0.0002, None, [40000.0], lambda p: [low1(abs(p[0]))], 0.17)
     for name in ("clip", "tanh", "1-exp"):
         fit(data, f"waveshaper {name}", lambda p, x, f=SATS[name]: later(through(p[0] * f(p[1] * x), low1(abs(p[2]))), p[3]), [0.17, 250.0, 40000.0, 0.01], 30)
