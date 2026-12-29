@@ -83,7 +83,18 @@ class Lines:
         if kind == 4:
             return f"{name}: cut {b()} {b()}"
         if kind in (5, 6):
-            return f"{name}: {d.choice(['move', 'copy'])} {b()} {b()} {d.choice(['to', 'to', 'to', 'at'])} {b()}"
+            more = d.choice(
+                [
+                    "",
+                    "",
+                    f" until {b()}",
+                    f" until {b()} on {d.choice(tracks)['name']}",
+                    f" on {name}",
+                    " until",
+                    " on Nobody",
+                ]
+            )
+            return f"{name}: {d.choice(['move', 'copy'])} {b()} {b()} {d.choice(['to', 'to', 'to', 'at'])} {b()}{more}"
         if kind == 7:
             more = d.choice(["", " length=2", " gain=-3dB pitch=-2", " length=99", " pitch=x"])
             return f"{name}: audio {b()} {d.choice([self.wav, self.wav, '/not/there.wav'])}{more}"

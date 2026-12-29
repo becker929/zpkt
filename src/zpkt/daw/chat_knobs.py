@@ -19,7 +19,7 @@ from typing import Any
 from zpkt.daw import chat_checks, chat_words, in_rust
 from zpkt.daw.chat_kinds import Edit, Kind
 from zpkt.daw.model import Project, ProjectError
-from zpkt.daw.words import Message
+from zpkt.daw.say_several import Message
 
 Row = dict[str, Any]
 MOST_PLUGS = 8  # plug-ins whose knobs are told for one message
@@ -31,9 +31,63 @@ KNOB = re.compile(rf"\b(?:{NAMES})\b|\bmix\b(?= (?:to|at|up|down)\b)", re.I)
 ON = re.compile(r"^\W*(?:and |a |an |now |even |still |just |make (?:it|that) )*(?:bit |little |lot |touch |much |way |too )*"
                 r"(?:more|less|again|further|higher|lower|up|down|back|half|twice|too much|not enough)\b", re.I)  # fmt: skip
 GENERIC = frozenset(  # words in the names of plug-ins that people use for other things
-    "audio band bass bit bus chorus clip clipper compressor crush delay desk dist distortion drum drums dynamics effect eq filter"
-    " flanger free gain gate glue kick lead limiter master mix multi multiband native pad phaser plate pro reverb room sat"
-    " saturator shaper sound stereo synth tape the transient tremolo tube utility verb vintage vocal wide".split()
+    [
+        "audio",
+        "band",
+        "bass",
+        "bit",
+        "bus",
+        "chorus",
+        "clip",
+        "clipper",
+        "compressor",
+        "crush",
+        "delay",
+        "desk",
+        "dist",
+        "distortion",
+        "drum",
+        "drums",
+        "dynamics",
+        "effect",
+        "eq",
+        "filter",
+        "flanger",
+        "free",
+        "gain",
+        "gate",
+        "glue",
+        "kick",
+        "lead",
+        "limiter",
+        "master",
+        "mix",
+        "multi",
+        "multiband",
+        "native",
+        "pad",
+        "phaser",
+        "plate",
+        "pro",
+        "reverb",
+        "room",
+        "sat",
+        "saturator",
+        "shaper",
+        "sound",
+        "stereo",
+        "synth",
+        "tape",
+        "the",
+        "transient",
+        "tremolo",
+        "tube",
+        "utility",
+        "verb",
+        "vintage",
+        "vocal",
+        "wide",
+    ]
 )
 
 
@@ -51,7 +105,9 @@ def _named(message: str, name: str) -> bool:
 class Knobs(Kind):
     name = "knobs"
     does = frozenset({"knob"})
-    leaves = "the names of the plug-ins on the tracks you talk about, and the names and values of up to 16 knobs of each"
+    leaves = (
+        "the names of the plug-ins on the tracks you talk about, and the names and values of up to 16 knobs of each"
+    )
 
     def __init__(self) -> None:
         self._before: list[str] = []  # tracks whose knobs the last message turned
@@ -147,7 +203,9 @@ def _place(project: Project, track: str, device: str, knob: str) -> str:
 
 
 def _said(row: Row) -> str:
-    knobs = (f"{k['name']}{' (' + k['group'] + ')' if k['group'] else ''} {k['shows']} [{k['goes']}]" for k in row["knobs"])
+    knobs = (
+        f"{k['name']}{' (' + k['group'] + ')' if k['group'] else ''} {k['shows']} [{k['goes']}]" for k in row["knobs"]
+    )
     return f"{row['track']}, {row['key']}: {'; '.join(knobs)}"
 
 
