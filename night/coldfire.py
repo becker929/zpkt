@@ -317,6 +317,130 @@ def probe_one(t: dict[str, Any]) -> None:
     fx.close()
 
 
+# ---- one part at a time ---------------------------------------------------------------------------------------------
+
+IN, OUT, MIX, COLOR = 1, 2, 3, 4
+LEVEL, WET, SLOT, PRE, POST, HP, LP, USED, KIND, DRIVE = 7, 8, 9, 10, 14, 15, 16, 17, 18, 19  # of stage A
+B = 26  # so much further on is the same of stage B
+PLAIN = {IN: 0.5, OUT: 0.5, MIX: 1.0, COLOR: 0.5}  # in and out at 0 dB, all wet, no color
+
+
+class Bench:
+    """One of the song's COLDFIREs with some of its settings turned, for this process only."""
+
+    def __init__(self, k: int, turned: dict[int, float] | None = None) -> None:
+        self.t = next(t for t in kinds() if t["k"] == k)
+        self.fx = opened(self.t)
+        self.turn(turned or {})
+
+    def turn(self, turned: dict[int, float]) -> None:
+        if hasattr(self.fx.fx, "params"):
+            for number, value in turned.items():
+                self.fx.fx.set(number, value)
+            self.fx.fx.idle(0.1)
+            self.fx.fx.process(frames=RATE // 2)
+        else:
+            self.fx.fx.process(frames=RATE // 2, changes=[(0, n, v) for n, v in turned.items()])
+
+    def play(self, x: np.ndarray) -> np.ndarray:
+        """What comes out of it, from a rest of half a second."""
+        rest = np.zeros((2, RATE // 2), dtype=np.float32)
+        x = np.atleast_2d(np.asarray(x, dtype=np.float32))
+        fed = np.concatenate([rest, x if len(x) == 2 else np.repeat(x, 2, axis=0)], axis=1)
+        out = self.fx.run(fed, frames=fed.shape[1], tempo=self.t["tempo"], start_beat=0.0)
+        return np.asarray(out[:, RATE // 2 :], dtype=np.float64)
+
+    def close(self) -> None:
+        self.fx.close()
+
+
+def response(bench: Bench, freqs: np.ndarray, level: float = -80.0) -> tuple[np.ndarray, float]:
+    """The gain in dB at these frequencies for a quiet click, and how late the sound comes, in samples."""
+    x = np.zeros(RATE)
+    x[4410] = 10 ** (level / 20)
+    y = bench.play(x)[0] / 10 ** (level / 20)
+    turn = np.exp(-2j * np.pi * freqs[:, None] * (np.arange(len(y)) - 4410)[None, :] / RATE)
+    found = turn @ y
+    near = np.exp(-2j * np.pi * np.array([[4000.0], [4100.0]]) * (np.arange(len(y)) - 4410)[None, :] / RATE) @ y
+    late = -float(np.angle(near[1] / near[0])) / (2 * np.pi * 100.0) * RATE
+    return np.asarray(db(np.abs(found))), late
+
+
+HALVES = 20.0 * 2.0 ** (np.arange(0, 21) / 2)
+
+
+def curve(bench: Bench, freq: float, most: float, at: np.ndarray, late: float) -> tuple[np.ndarray, np.ndarray]:
+    """What comes out where a sine of `most` passes `at` on its way up, and on its way down."""
+    turns = 6 if freq < 100 else 40
+    t = np.arange(int(turns * RATE / freq)) / RATE
+    y = bench.play(most * np.sin(2 * np.pi * freq * t))[0]
+    phase = np.arcsin(np.clip(at / most, -1, 1)) / (2 * np.pi)
+    up = (turns - 2 + phase) / freq * RATE + late
+    down = (turns - 2 + 0.5 - phase) / freq * RATE + late
+    where = np.arange(len(y))
+    return np.interp(up, where, y), np.interp(down, where, y)
+
+
+def folded(bench: Bench, freq: float = 5000.0, level: float = 0.0) -> str:
+    """Harmonics of a high tone, those above half the rate where they would fold to."""
+    y = bench.play(tone(freq, level, 1.0))[0][-RATE // 2 :]
+    window = np.hanning(len(y) + 1)[:-1]
+    out = []
+    for k in range(1, 24):
+        there = (k * freq) % RATE
+        there = min(there, RATE - there)
+        out.append(db(2 * abs(np.exp(-2j * np.pi * there * np.arange(len(y)) / RATE) * window @ y) / window.sum()))
+    return row(out, 0)
+
+
+STAGES = [(0, 0), (1, 0), (2, 0), (2, B), (3, 0), (3, B), (4, B), (7, 0), (7, B), (9, 0), (9, B), (10, 0), (10, B),
+          (12, 0), (12, B)]  # fmt: skip
+
+
+def alone(k: int, stage: int) -> Bench:
+    """With only this stage in use, at 0 dB in and out of it."""
+    other = B - stage
+    return Bench(k, {**PLAIN, SLOT + stage: 1.0, SLOT + other: 0.0, LEVEL + stage: 0.5, WET + stage: 1.0})
+
+
+def parts() -> None:
+    print("which way round are the switches? The harmonics 0 to 5 of 200 Hz at -12 dB, with a slot's switch at 0 and 1")
+    for k, slot, used in ((0, SLOT, USED), (3, SLOT, USED), (3, SLOT + B, USED + B)):
+        for one, two in ((0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)):
+            bench = Bench(k, {**PLAIN, SLOT: 0.0, SLOT + B: 0.0, slot: one, used: two})
+            print(f"#{k} setting {slot}={one:.0f} {used}={two:.0f}: {row(harmonics(bench.play(tone(200, -12))[0], 200, 5))}")
+            bench.close()
+    print("color alone, gain at 20 Hz and up, two an octave, for a click at -80 dB; how late the sound is in samples")
+    for value in (0.5, 0.0, 0.072, 0.16, 0.256, 0.528, 0.7, 0.752, 1.0):
+        bench = Bench(3, {**PLAIN, SLOT: 0.0, SLOT + B: 0.0, COLOR: value})
+        gains, late = response(bench, HALVES)
+        print(f"{value}: {row(gains, 2)}; {late:.2f}")
+        bench.close()
+    at = np.array([0.1, 0.5, 0.7, 0.8, 0.9, 1.0, 1.05, 1.1, 1.15, 1.2, 1.3, 1.5, 2.0, 3.0, 4.0])
+    for k in (3, 2):
+        bench = Bench(k, {**PLAIN, SLOT: 0.0, SLOT + B: 0.0})
+        late = response(bench, HALVES)[1]
+        for freq in (50.0, 1000.0):
+            print(f"#{k}, no stage: what goes in {row(at, 2)}; out at {freq:.0f} Hz {row(curve(bench, freq, 4.2, at, late)[0], 3)}")
+        bench.close()
+    u = np.linspace(-1, 1, 49)
+    for k, stage in STAGES:
+        bench = alone(k, stage)
+        print(f"== #{k} stage {'B' if stage else 'A'}, setting {KIND + stage}, alone", flush=True)
+        gains, late = response(bench, HALVES)
+        print(f"quiet gains {row(gains, 1)}; late {late:.2f}")
+        at = 4.0 * np.sign(u) * u**2
+        up, down = curve(bench, 40.0, 4.0, at, late)
+        up2, down2 = curve(bench, 400.0, 4.0, at, late)
+        print(f"40 Hz up: {row(up, 3)}")
+        if np.abs(up - down).max() > 0.02:
+            print(f"   down: {row(down, 3)}")
+        if max(np.abs(up - up2).max(), np.abs(down - down2).max()) > 0.03:
+            print(f"400 Hz up: {row(up2, 3)}\n   down: {row(down2, 3)}")
+        print(f"5 kHz at 0 dB, its harmonics folded: {folded(bench)}")
+        bench.close()
+
+
 if __name__ == "__main__":
     FOLDER.mkdir(mode=0o700, parents=True, exist_ok=True)
-    {"capture": lambda: capture(sys.argv[2:]), "settings": settings, "hidden": hidden, "probe": probe}[sys.argv[1]]()
+    {"capture": lambda: capture(sys.argv[2:]), "settings": settings, "hidden": hidden, "parts": parts, "probe": probe}[sys.argv[1]]()
