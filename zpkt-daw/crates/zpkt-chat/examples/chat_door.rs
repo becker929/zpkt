@@ -1,0 +1,98 @@
+//! For `tests/daw/test_chat_in_rust.py`: what Python asks of the chat's parts here, a line of JSON for each call, and a line
+//! back.
+
+use std::collections::{BTreeSet, HashMap};
+use std::io::{BufRead, Write};
+
+use serde_json::{Value, json};
+use zpkt_base::project::text;
+use zpkt_chat::{Wrong, checks, ears, offline, words};
+use zpkt_words::orders::{Edit, pair_of};
+use zpkt_words::say_several::Song;
+use zpkt_words::{Project, Row};
+
+fn rows(value: &Value) -> Vec<Row> {
+    value.as_array().into_iter().flatten().filter_map(Value::as_object).cloned().collect()
+}
+
+fn texts(value: &Value) -> Vec<String> {
+    value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+fn no(why: &Wrong) -> Value {
+    json!({"no": why.why, "never": why.never})
+}
+
+/// What an edit of the model's becomes, and what is said of it.
+fn edited(project: &Project, state: &Row, raw: &Edit, asked: &Value) -> Result<Value, Wrong> {
+    let (song, said) = (checks::song_of(state), asked["text"].as_str().unwrap_or(""));
+    let into: HashMap<String, String> =
+        words::tracks(state).iter().map(|t| (text(t, "name").into(), text(t, "into").into())).collect();
+    let made = words::edits_of(raw, state)?;
+    let (after, lines) = words::tried(project, &made)?;
+    let after = words::state(&after);
+    let both: Vec<(Edit, Edit)> = made.iter().map(|edit| (raw.clone(), edit.clone())).collect();
+    Ok(json!({
+        "made": made, "lines": lines, "words": words::in_words(&made, state, &after),
+        "plain": made.iter().map(words::in_plain).collect::<Vec<_>>(),
+        "place": words::place_of(&made, &after, ears::pair(&asked["last"])),
+        "hush": ears::unheard(&made, state, &after), "said": checks::as_said(&song, said, &made),
+        "doubts": checks::doubts(&song, said, &both, &rows(&asked["before"]), &into),
+    }))
+}
+
+fn answer(asked: &Value) -> Result<Value, Wrong> {
+    let project = || Project { dir: text(&asked["project"], "dir").into(), data: asked["project"]["data"].clone() };
+    let said = asked["text"].as_str().unwrap_or("");
+    let (before, edits) = (rows(&asked["before"]), rows(&asked["edits"]));
+    let state = || words::state(&project());
+    Ok(match asked["call"].as_str().unwrap_or("") {
+        "song" => json!([state(), words::told(&state())]),
+        "read" => {
+            let (edits, words, broken) = words::read(said);
+            json!([edits, words, broken])
+        }
+        "short" => json!(ears::short(said)),
+        "text" => {
+            let state = state();
+            let song = checks::song_of(&state);
+            let roles: BTreeSet<&str> = words::tracks(&state).iter().map(|t| text(t, "role")).collect();
+            json!([
+                checks::vague(&song, said),
+                checks::left_out(&song, said, &roles),
+                words::question(said, &before, &state),
+                words::parts_of(said),
+                words::sentences(said),
+                offline::why_not(&song, said)
+            ])
+        }
+        "edits" => {
+            let (project, state) = (project(), state());
+            let each = edits.iter().map(|raw| edited(&project, &state, raw, asked).unwrap_or_else(|why| no(&why)));
+            json!(each.collect::<Vec<_>>())
+        }
+        "doubts" => {
+            let row = &asked["song"];
+            let sections = row["sections"].as_object().cloned().unwrap_or_default();
+            let song = Song {
+                tracks: texts(&row["tracks"]),
+                returns: texts(&row["returns"]),
+                bars: row["bars"].as_i64().unwrap_or(1),
+                sections: sections.into_iter().filter_map(|(name, bars)| Some((name, pair_of(&bars)?))).collect(),
+                ..Song::default()
+            };
+            let twice: Vec<(Edit, Edit)> = edits.iter().map(|edit| (edit.clone(), edit.clone())).collect();
+            json!(checks::doubts(&song, said, &twice, &before, &HashMap::new()))
+        }
+        other => return Err(Wrong::new(format!("there is no call {other}"))),
+    })
+}
+
+fn main() {
+    for line in std::io::stdin().lock().lines() {
+        let asked: Value = serde_json::from_str(&line.expect("who asks is there")).expect("a line of JSON");
+        let mut out = std::io::stdout().lock();
+        let told = json!({"done": answer(&asked).unwrap_or_else(|why| no(&why))});
+        writeln!(out, "{told}").and_then(|()| out.flush()).expect("who asks is there");
+    }
+}

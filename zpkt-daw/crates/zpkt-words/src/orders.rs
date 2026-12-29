@@ -388,7 +388,7 @@ pub const BANDS: [(&str, &str); 5] =
 const NUMBERS: [&str; 6] = ["by", "to", "from", "far", "hz", "db"];
 
 /// What each edit must have, and what it may have.
-fn fields(does: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
+pub fn fields(does: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
     Some(match does {
         "level" => (&["track"], &["by", "to", "bars"]),
         "pan" => (&["track", "side"], &["far", "unit", "bars"]),

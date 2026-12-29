@@ -41,7 +41,7 @@ const OLD_ASK_DIR: &str = "~/_agent_scratch/zpkt-app/ask";
 /// Reads a variable of the environment.
 pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Rig {
     pub live_app: String,
     pub sets_dir: PathBuf,
@@ -54,6 +54,18 @@ pub struct Rig {
     pub edit_model_runner: String,
     pub edit_model_url: String,
     pub edit_model_shadow: bool,
+    /// `zpkt daw chat` may go over the network.
+    pub daw_chat: bool,
+    /// The file that holds the OpenRouter key.
+    pub daw_chat_key: PathBuf,
+    /// What the chat may spend in a day.
+    pub daw_chat_dollars: f64,
+    /// Another `zpkt` that makes its edits and renders. "": this one.
+    pub daw_chat_program: String,
+    /// The small model that takes simple messages without internet.
+    pub daw_chat_offline: Option<PathBuf>,
+    /// The kinds of edits whose facts may leave this machine, too.
+    pub daw_chat_tells: Vec<String>,
 }
 
 /// A variable of this process's environment.
@@ -84,13 +96,24 @@ impl Rig {
                 Some(toml::Value::String(text)) => text.clone(),
                 Some(toml::Value::Boolean(yes)) => yes.to_string(),
                 Some(toml::Value::Integer(number)) => number.to_string(),
+                Some(toml::Value::Float(number)) => number.to_string(),
+                Some(toml::Value::Array(names)) => {
+                    names.iter().map(|name| name.as_str().unwrap_or_default()).collect::<Vec<_>>().join(" ")
+                }
                 Some(other) => format!("{other:?}"),
                 None => DEFAULTS.iter().find(|(known, _)| *known == key).map_or("", |(_, value)| value).to_owned(),
             })
         };
         let path = |key: &str| expanded(&value(key), env);
         let maybe = |key: &str| Some(value(key)).filter(|text| !text.is_empty()).map(|text| expanded(&text, env));
-        let shadow = value("edit_model_shadow").trim().to_lowercase();
+        let switch = |key: &str| match value(key).trim().to_lowercase().as_str() {
+            "true" | "1" | "on" => Ok(true),
+            "false" | "0" | "off" => Ok(false),
+            other => Err(Error(format!("{key} is true or false, not {other:?}"))),
+        };
+        let dollars = value("daw_chat_dollars");
+        let dollars =
+            dollars.trim().parse().map_err(|_| Error(format!("daw_chat_dollars is a number, not {dollars:?}")))?;
         let mut ask_dir = path("ask_dir");
         let old = expanded(OLD_ASK_DIR, env);
         if value("ask_dir") == "~/Music/zpkt/ask" && old.is_dir() && !ask_dir.is_dir() {
@@ -107,11 +130,18 @@ impl Rig {
             edit_model_prompt: value("edit_model_prompt"),
             edit_model_runner: value("edit_model_runner"),
             edit_model_url: value("edit_model_url"),
-            edit_model_shadow: match shadow.as_str() {
-                "true" | "1" | "on" => true,
-                "false" | "0" | "off" => false,
-                _ => return Err(Error(format!("edit_model_shadow is true or false, not {shadow:?}"))),
-            },
+            edit_model_shadow: switch("edit_model_shadow")?,
+            daw_chat: switch("daw_chat")?,
+            daw_chat_key: path("daw_chat_key"),
+            daw_chat_dollars: dollars,
+            daw_chat_program: value("daw_chat_program"),
+            daw_chat_offline: maybe("daw_chat_offline"),
+            daw_chat_tells: value("daw_chat_tells")
+                .replace(',', " ")
+                .to_lowercase()
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect(),
         })
     }
 

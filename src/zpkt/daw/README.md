@@ -651,6 +651,14 @@ switch.
 - **Versions** at the top saves the song and opens an earlier version. What was there is saved first.
 - Your picks and why are in `<data_dir>/daw/chat/picks.jsonl`, for you alone. Nothing learns from them yet.
 
+**The same in Rust** (`zpkt-daw/crates/zpkt-chat`) does what Python's did at the commit that its `ported.json` names. New
+kinds of edits come to Python first, and are ported in one go. So Python's chat answers wherever a Python can be started. With
+`ZPKT_PYTHON=off` the one in Rust does.
+
+- `tests/daw/test_chat_in_rust.py` holds the two against each other: every sentence of the tests, the edits, and whole
+  conversations with a made-up model. It steps aside while Python's files are newer than the ported ones.
+- `uv run python -m tests.daw.chat_ported COMMIT` writes their marks down anew, after a port.
+
 ### Post hoc model adapters (`adapters.py`)
 
 A post hoc model adapter is a small rule in plain code that runs after the model. The trained model stays as it is. The
