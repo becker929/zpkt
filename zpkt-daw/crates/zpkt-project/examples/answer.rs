@@ -5,11 +5,11 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 use serde_json::{Value, json};
-use zpkt_base::project::{list, text};
+use zpkt_base::project::{list, number, text};
 use zpkt_base::{Project, Result, plan};
 use zpkt_project::args::{self, Given, Stop};
 use zpkt_project::py::Num;
-use zpkt_project::{edits, importer, notes, substitute};
+use zpkt_project::{edits, importer, lenient, logbook, notes, runs, substitute};
 
 fn project(asked: &Value) -> Result<Project> {
     if asked["data"].is_object() {
@@ -64,6 +64,24 @@ fn answer(asked: &Value) -> Result<Value> {
             Err(Stop::Help(text)) => json!({"out": text}),
             Err(Stop::Wrong(text)) => json!({"err": text}),
         },
+        "rendered" => {
+            let state = asked["state"].as_str();
+            let span = (number(asked, "start"), number(asked, "end"));
+            let (log, file) = (Path::new(text(asked, "log")), Path::new(text(asked, "file")));
+            logbook::rendered(log, &project(asked)?, "Kick", file, state, span, asked["blocks"] == true)?
+        }
+        "run" => {
+            // A run that says two lines, has a result, and ends well or not.
+            runs::write_behind(asked["behind"] == true);
+            let run = runs::Run::begin(&project(asked)?, "render", asked["asked"].clone())?;
+            run.echo.store(false, std::sync::atomic::Ordering::Relaxed);
+            texts("lines").iter().for_each(|line| run.log(line));
+            run.result([("files", asked["asked"].clone()), ("none", lenient::number(f64::NEG_INFINITY))]);
+            asked["failed"].as_str().map_or_else(|| run.done(), |why| run.failed(why));
+            run.result([("measured", json!(0.25))]);
+            runs::write_behind(false);
+            run.id.clone().into()
+        }
         "variants" => json!(edits::variants(&texts("vary"), &texts("variant"))?),
         "applied" => {
             let made = substitute::applied(&project(asked)?, &mut log)?;
