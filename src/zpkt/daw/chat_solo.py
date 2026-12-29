@@ -1,8 +1,7 @@
-"""Tracks alone, to listen to: "give me every instrument soloed on its own option".
+"""Tracks alone, to listen to: "solo each track on a key of its own".
 
 It is no edit, and the song stays as it is. No model is asked, and nothing leaves this machine. Each track of the message that
-sounds in the bars that the person hears gets a key of its own, as many as there are. On December 29, 2026, the chat had no such
-thing. So a person asked for mutes instead, and ten of them stayed in the song.
+sounds in the bars that the person hears gets a key of its own, as many as there are.
 
 What plays is a track as it leaves its own fader, before the bus that it goes into.
 """

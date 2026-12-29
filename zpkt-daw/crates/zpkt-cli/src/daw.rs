@@ -16,6 +16,7 @@ use zpkt_project::{edits, renders, runs, versions};
 use zpkt_render::command::{self, Talk};
 use zpkt_render::keeper;
 use zpkt_words::hear::{self, Rendered};
+use zpkt_words::parts;
 use zpkt_words::{No, shadow, web};
 
 use crate::python;
@@ -43,7 +44,7 @@ pub fn run(argv: &[String]) -> i32 {
     }
     let here = [
         "new", "import", "list", "plan", "set", "trust", "status", "clean", "fast", "keep", "render", "say", "round",
-        "save", "versions", "open", "compare", "export", "renders", "knobs", "hear",
+        "save", "versions", "open", "compare", "export", "renders", "knobs", "hear", "parts",
     ];
     // The chat gets new kinds of edits in Python first, so that one answers wherever it can be started and nobody chose.
     let chosen = || Rig::now().is_ok_and(|rig| rig.daw_chat_rust);
@@ -74,6 +75,10 @@ pub fn run(argv: &[String]) -> i32 {
             "hear" => {
                 let key = args.text("project").unwrap_or_default();
                 hear::command(&rig, &args, &mut |tracks, beats, into| stems(&rig, key, tracks, beats, into))
+            }
+            "parts" => {
+                let key = args.text("project").unwrap_or_default();
+                parts::command(&rig, &args, &mut |tracks, beats, into| stems(&rig, key, tracks, beats, into))
             }
             _ => told(render(&rig, &args, argv)),
         })

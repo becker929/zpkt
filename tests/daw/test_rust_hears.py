@@ -80,6 +80,31 @@ def test_what_cannot_be_played_yet_is_named_and_the_rest_is_measured(tmp_path: P
     assert hear(song, "how loud are the hats?")["failed"] == "zpkt daw can't play Hats yet"
 
 
+def test_what_a_track_plays_is_told_from_its_sound(song: Project) -> None:
+    """Three layers of one kick on tracks with other names, and an old kick on the track of that name."""
+    beat, at = BAR // 4, np.arange(BAR // 4) / RATE
+    for name, hz, db in (("Hats", 50, -6), ("Clap", 90, -14)):  # both play into Tops
+        plays(song, name, np.tile(10 ** (db / 20) * np.sin(2 * np.pi * hz * at) * np.exp(-25 * at), 8 * 4))
+    noise = np.random.default_rng(1).normal(0, 0.1, beat) * np.exp(-90 * at)
+    noise = np.diff(noise, prepend=0.0)
+    plays(song, "Pad", np.tile(np.roll(noise, beat // 2), 8 * 4))
+    done = subprocess.run(
+        [PROGRAM, "daw", "parts", str(song.dir), "--json"], capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    told = {" + ".join(row["tracks"]): row for row in json.loads(done.stdout.splitlines()[-1])["parts"]}
+    layers = told["Hats + Clap"]
+    assert (layers["kind"], layers["beat"], layers["into"], layers["bars"]) == (
+        "kick",
+        "on every beat",
+        "Tops",
+        [[1, 8]],
+    )
+    assert (told["Pad"]["kind"], told["Pad"]["beat"]) == ("hats", "between the beats")
+    said = subprocess.run([PROGRAM, "daw", "parts", str(song.dir), "90"], capture_output=True, text=True, timeout=60)
+    assert said.returncode == 1 and "90 are no bars of this song" in said.stderr
+
+
 # ---- the numbers --------------------------------------------------------------------------------------------------------
 
 

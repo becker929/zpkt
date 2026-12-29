@@ -74,7 +74,9 @@ class Answer:
     tried: list[Row] = field(default_factory=list)  # those that were asked before, and why they did not do
 
 
-def body_of(mind: Mind, host: str, rules: str, song: str, turns: Sequence[tuple[str, str]]) -> Row:
+def body_of(
+    mind: Mind, host: str, rules: str, song: str, turns: Sequence[tuple[str, str]], tools: Sequence[Row] = ()
+) -> Row:
     """All that leaves this machine for one question, but the key. `turns`: ("user" or "assistant", what was said)."""
     first: list[Row] = [{"type": "text", "text": rules}, {"type": "text", "text": song}]
     if mind.marks:
@@ -83,6 +85,7 @@ def body_of(mind: Mind, host: str, rules: str, song: str, turns: Sequence[tuple[
         "model": mind.model, "stream": True, "max_tokens": MOST_TOKENS, "reasoning": {"effort": "low"},
         "messages": [{"role": "system", "content": first}, *({"role": who, "content": said} for who, said in turns)],
         "provider": {"only": [host], "allow_fallbacks": False, "require_parameters": True},
+        **({"tools": list(tools)} if tools else {}),
     }  # fmt: skip
 
 
@@ -128,6 +131,7 @@ class Line:
         """The answer's words, what it cost, and the seconds until it began and until it ended."""
         began, heard, dollars, ended, whole = time.monotonic(), "", UNTOLD, "", False
         first: float | None = None
+        calls = dict[int, str]()
         try:
             line = self.warm()
         except OSError as why:  # every host is behind this one address, so asking another is no use
@@ -151,12 +155,17 @@ class Line:
                         first = time.monotonic() - began
                         sock.settimeout(whole_s)
                     heard += words
+                    for call in delta.get("tool_calls") or []:
+                        at = int(call.get("index") or 0)
+                        calls[at] = calls.get(at, "") + str((call.get("function") or {}).get("arguments") or "")
                     ended = str(choice.get("finish_reason") or ended)
                 if data.get("usage"):
                     told = data["usage"].get("cost")
                     dollars = UNTOLD if told is None else float(told)
                 if first is None and time.monotonic() - began > first_s:
                     raise Failed(f"nothing came for {first_s:g} s", dollars=UNTOLD)
+            if calls and ended in ("stop", "tool_calls"):  # as lines, like those that a model writes by itself
+                heard, ended = "\n".join([heard, *(_as_line(call) for call in calls.values())]).strip(), "stop"
             if ended != "stop":
                 raise Failed(f"its answer is not whole ({ended or 'it broke off'})", dollars=dollars)
             whole = True
@@ -171,6 +180,13 @@ class Line:
             if not whole:
                 self.close()  # the rest of that answer must not be taken for the next one
         return heard, dollars, first or 0.0, time.monotonic() - began
+
+
+def _as_line(call: str) -> str:
+    try:
+        return json.dumps({"do": "look", **json.loads(call or "{}")}, ensure_ascii=False)
+    except (ValueError, TypeError):
+        return json.dumps({"do": "look", "at": call[:80]})
 
 
 def _events(reply: http.client.HTTPResponse, began: float, first_s: float, whole_s: float) -> Iterator[Row]:
@@ -210,6 +226,7 @@ class Door:
         """`plain`: http and not https, for a stand-in on this machine."""
         self._file, self._to = key_file, (host, port, plain)
         self._key = ""
+        self.tools: Sequence[Row] = ()  # what a model may call (zpkt.daw.chat_sees.CALL), to compare it with lines
         self._idle: list[Line] = []
         self._lock = threading.Lock()
 
@@ -235,7 +252,7 @@ class Door:
         try:
             for mind, host in [(one, host) for one in minds for host in one.hosts]:
                 try:
-                    body = body_of(mind, host, rules, song, turns)
+                    body = body_of(mind, host, rules, song, turns, self.tools)
                     text, cost, first, whole = line.ask(body, mind.first_s, mind.whole_s)
                     return Answer(text, mind.name, host, dollars + cost, first, whole, tried)
                 except Failed as why:

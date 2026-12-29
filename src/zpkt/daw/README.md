@@ -599,7 +599,7 @@ would hear is not offered.
 **The answer plays where you listen.** The page tells the chat which bars go round, and an edit that is heard there plays there,
 up to eight bars. If it isn't heard there, the chat says so and names the bar that it plays from. This stays on your machine.
 
-**It plays tracks alone** (`chat_solo.py`). "Give me every instrument soloed" gives each track that sounds in the bars you
+**It plays tracks alone** (`chat_solo.py`). "Solo each track on its own key" gives each track that sounds in the bars you
 hear a key of its own. No model is asked, and nothing goes into the song. You hear a track as it leaves its own fader, before its
 bus. "Write its name" on the page puts the track into your next message.
 
@@ -668,6 +668,13 @@ when a message needs it. So a plain message is asked as ever, to the letter.
   - A knob that shows presets, samples or wavetables is left out. No path, no saved state and no sound goes out.
   - Without the switch no name of a plug-in or a knob leaves, also not of earlier messages.
   - "Turn the drive down" is a knob that is there. "Drive the kick" and "more drive" add a device (`chat_punch.py`).
+- **More of the song** (`chat_sees.py`). These names in `daw_chat_tells` each let the model have one part. All are off at first.
+  - `here`: the bars and the version you hear, what plays there, and what the last edit did there. So "this" has a meaning.
+  - `sounds`: what each track plays, measured on this machine: "kick on every beat". It finds a kick that isn't called one.
+  - `names`: what clips and samples are called. A sample goes by its file's name, never by its path.
+  - `all`: the knobs of every plug-in, and the notes.
+  - `looks`: the model may look any of this up by itself before it answers, or have something measured. A clear message needs no look.
+  - No sound, no path, no key and nothing of another song goes. `scripts/chat_session.py` compares how right the model is with each.
 - To write a kind, read the top of `chat_kinds.py`. `tests/daw/test_chat_kinds.py` has a whole example.
 
 What to know:
@@ -1762,6 +1769,7 @@ measured; a whole song is not, and other rates are not measured at all.
 | `chat_punch` | a track compressed, driven or clipped, and a round of ways to give a kick more power |
 | `chat_solo` | tracks alone, to listen to |
 | `chat_order` | "the third", counted in the list that was given |
+| `chat_sees` | what the model sees beside the track list, and what it can look up |
 | `chat_heard` | which tracks are heard or muted, with their bars |
 | `chat_play` | a message that only wants to hear some bars |
 | `chat_ears` | which tracks are heard in which bars, and why one is not |

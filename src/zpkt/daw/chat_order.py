@@ -1,7 +1,6 @@
-"""Counting in a list. "The third is the one to keep, mute the first two": which tracks that means, said by code and not by the model.
+"""Counting in a list. "Bring up the second, mute the last two": which tracks that means, said by code and not by the model.
 
-The chat gives a list: tracks alone, numbered on their keys, or an answer that names some. A person then counts in it. On
-December 29, 2026, the model counted, took another list, and kept the wrong synth. So the words that count become names before
+The chat gives a list: tracks alone, numbered on their keys, or an answer that names some. A person then counts in it. So the words that count become names before
 anything else reads the message. "This" is the track whose key plays, where one is heard alone.
 """
 
