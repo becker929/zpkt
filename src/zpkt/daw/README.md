@@ -394,7 +394,8 @@ model reads the `--prompt`, and its edit is shown under the answer as an option.
   done. Without a model the edit is made all the same, and the output says that there are no options.
 - **With `--json`** the options are in the answer, as `edit_model`. So they are in the app's reply.
 - **Each call is written down** in `<data_dir>/daw/shadow.jsonl`, on this machine only: the prompts, the project as it
-  was, the model's answers and what the agent did. It can show how good the model is on real work.
+  was with its real mix, which model answered, its answers and what the agent did. It can show how good the model is on
+  real work. What the model `read` has stand-ins: it is shown 120 BPM, and each fader at 0 dB.
 
 A script that times the daw alone sets `ZPKT_EDIT_MODEL_SHADOW=false`.
 

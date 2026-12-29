@@ -7,6 +7,7 @@ import shlex
 import stat
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -90,6 +91,9 @@ def test_the_models_edit_is_an_option_and_is_not_applied(
     assert kept.data["edits"] == ["Clap.volume=-1dB"] and kept.track("Hats")["volume"] == was
     (row,) = noted()
     assert row["did"] == [["Clap.volume=-1dB"]] and row["kept"] and row["worked"] and row["edits_before"] == []
+    hats = next(t for t in row["mix"]["tracks"] if t["name"] == "Hats")
+    assert 10 ** (hats["db"] / 20) == pytest.approx(was, rel=2e-3)  # as it was before the edit
+    assert row["mix"]["tempo"] == song.tempo and row["mix"]["bars"] == 96 and "model" in row
     assert "lower the Hats by 3 dB" in row["options"][0]["read"] and json.loads(row["options"][0]["answer"])
     assert stat.S_IMODE((runs.home() / "shadow.jsonl").stat().st_mode) == 0o600
 
@@ -170,6 +174,11 @@ def test_a_server_that_holds_the_model_is_asked() -> None:
     got: list[dict[str, Any]] = []
 
     class Door(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps({"model_path": "/models/small.gguf"}).encode())
+
         def do_POST(self) -> None:
             got.append({"path": self.path, **json.loads(self.rfile.read(int(self.headers["Content-Length"])))})
             self.send_response(200)
@@ -183,9 +192,12 @@ def test_a_server_that_holds_the_model_is_asked() -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         assert say.served(f"http://127.0.0.1:{server.server_port}")("words", {"type": "object"}) == '{"edits": []}'
+        rig = replace(config.rig(), edit_model_url=f"http://127.0.0.1:{server.server_port}/")
+        assert say.whose(rig) == "/models/small.gguf"
     finally:
         server.shutdown()
         server.server_close()
     assert got[0]["path"] == "/completion" and got[0]["prompt"] == "words" and got[0]["json_schema"]
     with pytest.raises(say.ProjectError, match="no answer from the edit model"):
         say.served(f"http://127.0.0.1:{server.server_port}", 1)("words", {})
+    assert say.whose(rig) == rig.edit_model_url  # nobody there to say more

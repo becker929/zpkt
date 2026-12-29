@@ -11,8 +11,9 @@ themselves.**
 - **Nothing waits for the model** but the options themselves: they get `WAIT_S` once the daw is done. A model that is
   not there, or is late, gives no options. The edit is made all the same, and the prompt is written down.
 - **What is written down:** `<data_dir>/daw/shadow.jsonl`, a line for each call, on this machine only. It has the
-  prompts, the project as it was (its set's hash and its edits), the model's own answers, the options, and what the
-  agent really did. So the model can later be judged on what was really asked.
+  prompts, the project as it was (its set's hash, its edits and its mix), which model answered and what it said, the
+  options, and what the agent really did. So the model can later be judged on what was really asked. In what the model
+  `read`, the tempo, levels and pans are stand-ins (`say.spec`): the real ones are in `mix`.
 
 It is off unless `edit_model_shadow = true` is in `rig.toml`, because no model comes with zpkt.
 """
@@ -65,17 +66,20 @@ class Beside:
         self._thread.start()
 
     def _work(self, find: Callable[[], Project]) -> None:
+        from zpkt.daw import say
+
         try:
             project = find()
             source = project.data.get("source", {})
             self.row |= {
                 "project": project.data["name"], "folder": str(project.dir), "set": source.get("sha"),
-                "edits_before": list(project.data.get("edits", [])),
+                "edits_before": list(project.data.get("edits", [])), "mix": say.mix_of(project),
             }  # fmt: skip
             theirs = [t for lines in self.row["did"] if (t := _tracks(project, lines)) is not None]
         except Exception as exc:  # the daw says it too, and better
             self._options = [{"prompt": row["prompt"], "failed": f"{exc}"} for row in self._options]
             return
+        self.row["model"] = say.whose(config.rig())
         for k, row in enumerate(self._options):
             self._options[k] = _option(project, row["prompt"], theirs)
 

@@ -337,7 +337,21 @@ def _eq(asked: _Asked, op: dict[str, Any], track: str) -> str:
     return f"{kind}={hz:g},{n.way * n.value:g}"
 
 
-def steps(said: Said, answer: str, tempo: float) -> list[Step]:
+STEREO = {"side", "sides", "stereo", "wide", "wider", "width", "narrow", "narrower", "mono", "hard"}
+
+
+def _pan_is_nobodys(project: Project, said: Said, op: dict[str, Any]) -> bool:
+    """Whether the model only repeats a pan that it was shown: the sentence asks for none, the answer changes something
+    else, and the track is panned there as it is. A pan that would move the track is still asked about."""
+    asks = said.words & (PANS | STEREO)
+    if asks or len(op.keys() - {"op", "track", "pan"}) == 0:
+        return False
+    track = project.track(str(op["track"]))
+    still = not (track.get("moves") or {}).get("pan")
+    return still and math.isclose(float(op["pan"]), float(track["pan"]), abs_tol=5e-4)
+
+
+def steps(project: Project, said: Said, answer: str) -> list[Step]:
     """The model's answer, held against the sentence. Raises `Unclear` where it says more than the sentence does, or
     less, and `CannotYet` for a command that zpkt daw has no edit for."""
     try:
@@ -348,7 +362,7 @@ def steps(said: Said, answer: str, tempo: float) -> list[Step]:
     asked, place, out = _Asked(said), _place(said), list[Step]()
     for op, name in zip(ops, names, strict=True):
         if name == "set_tempo":
-            raise CannotYet(f"zpkt daw cannot change a song's tempo yet{_tempo(said, tempo)}")
+            raise CannotYet(f"zpkt daw cannot change a song's tempo yet{_tempo(said, project.tempo)}")
         if name == "add_effect" and op["kind"] != "eq":
             raise CannotYet(f"zpkt daw cannot add a {op['kind']} device from words yet, only an EQ")
         if name in _WHY_NOT:
@@ -359,7 +373,7 @@ def steps(said: Said, answer: str, tempo: float) -> list[Step]:
                 raise Unclear("the model took this for a jump. Say it as in: fade the pad to -20 dB over bars 9 to 16")
             if "volume_db" in op:
                 out.append(Step("volume", track, bars=place, **_level(asked, float(op["volume_db"]), track)))
-            if "pan" in op:
+            if "pan" in op and not _pan_is_nobodys(project, said, op):
                 out.append(Step("pan", track, to=_pan(asked, float(op["pan"]), track), bars=place))
             for number, field in enumerate(("send_space", "send_echo"), 1):
                 if field in op:
@@ -593,6 +607,24 @@ def plainly(points: list[list[Any]]) -> list[list[Any]]:
     return out
 
 
+def mix_of(project: Project) -> dict[str, Any]:
+    """The song's real mix, to be written down beside what the model read, which has stand-ins for it (`spec`)."""
+
+    def db(gain: float) -> float | None:
+        return round(_db(gain), 2) + 0.0 if gain > 0 else None  # None: silent
+
+    return {
+        "tempo": project.tempo,
+        "bars": math.ceil(project.end_beat() / BAR),
+        "tracks": [
+            {"name": t["name"], "kind": t["kind"], "db": db(t["volume"]), "pan": round(t["pan"], 3) + 0.0,
+             "sends": [db(gain) for gain in t["sends"]],
+             "moves": sorted([*(t.get("moves") or {}), *(f"send{int(k) + 1}" for k in t.get("send_moves") or {})])}
+            for t in project.tracks
+        ],
+    }  # fmt: skip
+
+
 def heard_as(project: Project, lines: list[str]) -> list[Track]:
     """The project's tracks with these edits, each envelope in its shortest form."""
     tracks = edits.apply(project, lines).tracks
@@ -630,7 +662,7 @@ def understood(project: Project, asked: str, model: Model, first: str) -> list[s
         raise Unclear(f"which track? This song has {', '.join(names[:12])}{more}")
     _place(said)  # two places are asked about before the model is
     if first:
-        meant = steps(said, model(prompt(project, said, first), schema(said)), project.tempo)
+        meant = steps(project, said, model(prompt(project, said, first), schema(said)))
     else:
         meant = say_daw.steps(said, model(say_daw.prompt(project, said), say_daw.schema(said)), project.tempo)
     made = lines(project, meant)
@@ -648,6 +680,18 @@ def the_rigs(rig: config.Rig, model: str = "", device: str = "", timeout: float 
     if rig.edit_model_url and not model:
         return served(rig.edit_model_url, timeout)
     return local(model or rig.edit_model, rig.edit_model_runner, device, timeout)
+
+
+def whose(rig: config.Rig) -> str:
+    """Which model answers: the file that the server at `edit_model_url` holds, else `edit_model`."""
+    if not rig.edit_model_url:
+        return rig.edit_model
+    door = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with door.open(rig.edit_model_url.rstrip("/") + "/props", timeout=2) as answer:
+            return str(json.loads(answer.read())["model_path"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return rig.edit_model_url
 
 
 def served(url: str, timeout: float = 60.0) -> Model:

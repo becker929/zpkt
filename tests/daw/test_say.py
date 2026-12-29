@@ -114,6 +114,24 @@ def test_what_the_words_do_not_say_is_asked(song: Project, asked: str, ops: list
         told(song, asked, *ops)
 
 
+def test_a_pan_that_the_model_only_repeats_is_no_edit(song: Project) -> None:
+    """It is shown each pan as 0. When nobody asked for one, and the track stands there, the rest is still right."""
+    track = song.track("Hats")
+    track["pan"] = 0.0
+    alone = told(song, "lower the hats by 3 dB", mix("Hats", volume_db=-3))
+    assert told(song, "lower the hats by 3 dB", mix("Hats", volume_db=-3, pan=0.0)) == alone
+    for asked, ops in {
+        "lower the hats by 3 dB": mix("Hats", volume_db=-3, pan=0.2),  # nobody said 0.2
+        "lower the hats by 3 dB and pan them a little left": mix("Hats", volume_db=-3, pan=0.0),  # they did ask
+        "make the hats nicer": mix("Hats", pan=0.0),  # and here nothing is left
+    }.items():
+        with pytest.raises(say.Unclear, match="no number for the pan"):
+            told(song, asked, ops)
+    track["pan"] = -0.3
+    with pytest.raises(say.Unclear, match="no number for the pan"):  # it would move the hats to the middle
+        told(song, "lower the hats by 3 dB", mix("Hats", volume_db=-3, pan=0.0))
+
+
 @pytest.mark.parametrize(
     ("asked", "why"),
     [
