@@ -13,7 +13,6 @@ const Player = (() => {
   // still says "running" with its clock going on. Nothing tells the page. On December 29, 2026 an iPhone stayed silent until
   // the page was opened anew. So a tap that starts the music makes a new connection, if the last one is some seconds old.
   const OLD = 5000, SLOW = 4000;   // ms. Bluetooth takes a second or two to open, and that is not a fault
-  const tapped = () => navigator.userActivation?.isActive ?? true;
   function connect() {
     const old = ctx;
     if (navigator.audioSession) navigator.audioSession.type = "playback";
@@ -22,14 +21,12 @@ const Player = (() => {
     c.onstatechange = () => told(c); stale = false; born = Date.now();
     try { localStorage.setItem("zpkt.chat.rate", c.sampleRate); } catch { /* the next page guesses it */ }
   }
-  // Only from a tap or a key press: a connection made without one stays shut. Is there one that can play?
+  // Only from a tap or a key press: a connection made without one stays shut.
   function wake(anew = false) {
-    if (!tapped()) return ctx?.state === "running";
     if (!ctx || anew || stale || (!playing && !wanted && Date.now() - born > OLD)) connect();
-    const c = ctx; if (c.state === "running") return true;
+    const c = ctx; if (c.state === "running") return;
     const from = c.currentTime; c.resume().catch(() => {});
     setTimeout(() => { if (c === ctx && c.currentTime === from) { stale = true; if (playing) paused(); } }, SLOW);
-    return true;
   }
   // A phone pauses the sound for a call, a lock or another app, and its clock stands still then. The keys have to say so.
   function told(c) {
@@ -130,8 +127,12 @@ const Player = (() => {
     changed();
   }
   function play(key = on) {
-    const can = wake(); if (!deck) return;
-    pick(key); if (!can) return changed();   // no tap yet, so the phone lets nothing play if (!playing) begin(); changed();
+    wake(); if (!deck) return;
+    pick(key); if (!playing) begin(); changed();
+  }
+  function go(key) {   // the same without a tap, when an answer arrives: only on a connection that is open or opens now
+    if (ctx && deck && ctx.state !== "closed") { pick(key); if (!playing) begin(); }
+    changed();
   }
   function pick(key) {
     if (key === on || !deck.versions[key]) return;
@@ -162,7 +163,7 @@ const Player = (() => {
     }
     return out;
   }
-  return { wake, check, load, show, arrived, ready, play, stop, seek, loop, position, levels,
+  return { wake, check, load, show, arrived, ready, play, go, stop, seek, loop, position, levels,
     long: url => here(url) ? buffers.get(url).duration : 0,
     get playing() { return playing; }, get wanted() { return wanted; }, get on() { return on; }, get deck() { return deck; }, set changed(f) { changed = f; } };
 })();

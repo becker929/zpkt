@@ -39,7 +39,7 @@
       t.versions = { ...here }; t.loop = t.loopOf === `${f.from} ${far}` ? t.loop : [f.from, f.from + long]; t.loopOf = `${f.from} ${far}`; t.shown = far; t.lost = "";
       Player.show({ versions: t.versions, loop: t.loop, beat: bar() / 4, hold }, here[Player.on] && Player.deck && t.live ? Player.on : first);
       if (key === first && t.from) { Player.seek((t.from - 1) * bar()); t.from = 0; }
-      if (key === first) { t.live = true; if (play) Player.play(first); if (t.sent && !t.took) t.took = performance.now() - t.sent; }
+      if (key === first) { t.live = true; if (play) Player.go(first); if (t.sent && !t.took) t.took = performance.now() - t.sent; }
       draw(t);
     };
     if (!want[first]) return;
@@ -57,7 +57,7 @@
     p.less = button("‹", () => step(t, -1), { className: "step", ariaLabel: "Earlier" }); p.more = button("›", () => step(t, 1), { className: "step", ariaLabel: "Later" });
     p.far.append(p.near, p.less, p.all, p.more); p.wave.append(p.cv, p.head);
     const at = e => { const r = p.wave.getBoundingClientRect(), [a, b] = t.loop; Player.seek(a + (b - a) * Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))); };
-    p.wave.onpointerdown = e => { if (!t.live) return; Player.wake(); p.wave.setPointerCapture(e.pointerId); at(e); };
+    p.wave.onpointerdown = e => { if (!t.live) return; p.wave.setPointerCapture(e.pointerId); at(e); };
     p.wave.onpointermove = e => { if (e.buttons && p.wave.hasPointerCapture(e.pointerId)) at(e); };
     p.text.append(make("div", { className: "what" }, p.what, p.took, p.mute), p.doubt); p.place.append(p.play, p.wave, p.far);
     el.append(p.text, p.rest, p.place, p.beeps, p.quiet, p.keys, p.tells, p.keep, p.why);
