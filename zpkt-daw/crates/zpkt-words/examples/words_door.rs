@@ -1,0 +1,175 @@
+//! For `tests/daw/test_words_in_rust.py`: what Python asks here, a line of JSON for each call, and a line back.
+//!
+//! Edits in a project are made by whoever asks. A line with "need" goes back to them, and their answer is the next line.
+
+use std::io::{BufRead, Write};
+use std::path::Path;
+use std::sync::Mutex;
+
+use serde_json::{Value, json};
+use zpkt_words::project::{self, Edits};
+use zpkt_words::{No, Project, Row, adapters, by_agent, orders, say, say_daw, words};
+
+/// One at a time: a question back, and its answer.
+struct Asker(Mutex<()>);
+
+fn put(row: &Value) {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{row}").and_then(|()| out.flush()).expect("who asks is there");
+}
+
+fn get() -> Option<Value> {
+    let mut line = String::new();
+    let read = std::io::stdin().lock().read_line(&mut line).expect("who asks is there");
+    (read > 0).then(|| serde_json::from_str(&line).expect("a line of JSON"))
+}
+
+impl Asker {
+    fn need(&self, what: &str, dir: &Path, data: &Value, lines: &[String]) -> Result<Value, No> {
+        let _one = self.0.lock().expect("nobody failed in here");
+        put(&json!({"need": what, "dir": dir, "data": data, "lines": lines}));
+        let mut answer = get().expect("an answer");
+        match answer["no"].as_str() {
+            Some(why) => Err(No::Project(why.to_owned())),
+            None => Ok(answer["data"].take()),
+        }
+    }
+}
+
+impl Edits for Asker {
+    fn apply(&self, dir: &Path, data: &Value, lines: &[String]) -> Result<Value, No> {
+        self.need("apply", dir, data, lines)
+    }
+
+    fn applied(&self, dir: &Path, data: &Value) -> Result<Value, No> {
+        self.need("applied", dir, data, &[])
+    }
+
+    fn edited(&self, dir: &Path, data: &Value, lines: &[String]) -> Result<Value, No> {
+        self.need("edited", dir, data, lines)
+    }
+}
+
+fn texts(value: &Value) -> Vec<String> {
+    value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+fn rows(value: &Value) -> Vec<Row> {
+    value.as_array().into_iter().flatten().filter_map(Value::as_object).cloned().collect()
+}
+
+fn sorted(all: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut all: Vec<String> = all.into_iter().collect();
+    all.sort();
+    all
+}
+
+fn said(said: &words::Said) -> Value {
+    let numbers: Vec<Value> = said
+        .numbers
+        .iter()
+        .map(|n| json!([n.value, n.unit, n.way, n.step, n.signed, sorted(n.near.clone()), sorted(n.about.clone())]))
+        .collect();
+    json!({
+        "asked": said.asked, "text": said.text, "tracks": said.tracks,
+        "alike": said.alike.iter().cloned().collect::<std::collections::BTreeMap<_, _>>(),
+        "returns": said.returns, "numbers": numbers, "places": said.places, "goal": said.goal, "bars": said.bars,
+        "words": sorted(said.words.clone()),
+    })
+}
+
+fn step(step: &say::Step) -> Value {
+    let size = |x: Option<f64>| x.map(|x| if x.is_finite() { json!(x) } else { json!("-inf") });
+    json!([
+        step.does, step.track, size(step.to), size(step.by), step.bars, step.send, step.db, size(step.begin), step.what,
+        step.band, step.back, step.goal
+    ])
+}
+
+fn why(no: &No) -> Value {
+    let kind = match no {
+        No::Unclear(_) => "unclear",
+        No::CannotYet(_) => "cannot",
+        No::Project(_) => "project",
+        No::Form(_) => return json!({"no": "form"}),
+    };
+    json!({"no": kind, "why": no.to_string()})
+}
+
+fn answer(asked: &Value) -> Result<Value, No> {
+    let project = || match asked.get("project") {
+        Some(p) => Project::new(p["dir"].as_str().unwrap_or(""), p["data"].clone()),
+        None => orders::song_of(&asked["mix"].as_object().cloned().unwrap_or_default()),
+    };
+    let mix = || asked["mix"].as_object().cloned().unwrap_or_default();
+    let text = asked["text"].as_str().unwrap_or("");
+    let edit = || orders::edit(asked["edit"].clone());
+    let yes = |name: &str| asked[name].as_bool() == Some(true);
+    let model = |ask: &say::Ask, form: &Value| -> Result<String, No> {
+        put(&json!({"model": match ask {
+            say::Ask::Text(text) => json!(text),
+            say::Ask::Messages(all) => json!(all.iter().map(|(role, text)| json!({"role": role, "content": text})).collect::<Vec<_>>()),
+        }, "form": form}));
+        Ok(get().and_then(|answer| answer["answer"].as_str().map(str::to_owned)).unwrap_or_default())
+    };
+    Ok(match asked["call"].as_str().unwrap_or("") {
+        "song" => (*project().data).clone(),
+        "stand_in" => Value::Object(orders::stand_in(text, texts(&asked["more"]))),
+        "mix_of" => Value::Object(say::mix_of(&project())),
+        "read" => said(&words::read(&project(), text)?),
+        "find" => json!(words::find(text, &texts(&asked["names"])).iter().map(|s| &s.names).collect::<Vec<_>>()),
+        "readings" => {
+            let project = project();
+            let rows = orders::readings(&project, &words::read(&project, text)?);
+            json!(rows.iter().map(|r| json!([r.edits, r.lines, r.speaks, r.sure])).collect::<Vec<_>>())
+        }
+        "taken" => {
+            let pieces = orders::taken(&project(), text, &texts(&asked["about"]), yes("all_of_it"));
+            let told = |p: &orders::Piece| {
+                json!({"text": p.text, "was": p.was, "why": p.why, "edits": p.edits, "wants": orders::wants(p),
+                       "names": orders::names_of(p.said.as_ref()), "rows": p.rows.iter().map(|r| &r.whole).collect::<Vec<_>>()})
+            };
+            json!(pieces.iter().map(told).collect::<Vec<_>>())
+        }
+        "clauses" => json!(orders::clauses(text, &project())),
+        "known_words" => json!(orders::known_words(text)),
+        "examples_of" => {
+            json!(orders::examples_of(&project(), text, &rows(&asked["edits"]), &texts(&asked["about"])))
+        }
+        "of_lines" => json!(orders::of_lines(&project(), &texts(&asked["lines"]), &mix())),
+        "of_line" => Value::Object(orders::of_line(text, &mix())),
+        "lines" => json!(orders::lines(&project(), &rows(&asked["edits"]))),
+        "same" => json!(orders::same(&project(), &texts(&asked["one"]), &texts(&asked["other"]))),
+        "checked" => Value::Object(orders::checked(&asked["edit"], &mix())?),
+        "plain" => json!([orders::plain(&edit()), orders::sentence(&edit()), by_agent::who(&edit())]),
+        "steps" => {
+            let project = project();
+            let read = words::read(&project, text)?;
+            let answer = asked["answer"].as_str().unwrap_or("");
+            let steps = if yes("first") {
+                say::steps(&project, &read, answer)?
+            } else {
+                say_daw::steps(&read, answer, project.tempo())?
+            };
+            json!(steps.iter().map(step).collect::<Vec<_>>())
+        }
+        "asked" => {
+            let project = project();
+            let read = words::read(&project, text)?;
+            json!([say_daw::prompt(&read), say_daw::schema(&read), say::schema(&read), say::prompt(&project, &read, "FIRST")?])
+        }
+        "understood" => json!(say::understood(&project(), text, &model, asked["first"].as_str().unwrap_or(""))?),
+        "adapters" => json!([
+            adapters::mute_or_cut_beside(text, "mute"), adapters::mute_or_cut_beside(text, "cut"),
+            adapters::masters_name(text, &texts(&asked["names"])),
+        ]),
+        other => return Err(No::Form(other.to_owned())),
+    })
+}
+
+fn main() {
+    project::edits_are_made_by(Box::new(Asker(Mutex::new(()))));
+    while let Some(asked) = get() {
+        put(&json!({"done": answer(&asked).unwrap_or_else(|no| why(&no))}));
+    }
+}
