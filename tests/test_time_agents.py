@@ -14,7 +14,7 @@ from scripts import time_agents as ta
 
 from zpkt.ableton_live import config
 
-SONGS, ASKS = ta.asks_of(dict.fromkeys(ta.KINDS_OF_ASK, 99))
+SONGS, ASKS = ta.asks_of({**dict.fromkeys(ta.KINDS_OF_ASK, 99), "fresh": 1, "harder": 2})
 BY_ID = {ask["id"]: ask for ask in ASKS}
 KEY = "sk-or-v1-not-a-real-key"
 
@@ -54,7 +54,10 @@ def test_every_right_answer_can_be_made_and_is_right(tmp_path: Path) -> None:
         assert [less.edit(edit) for edit in want[:-1]] == [True] * (len(want) - 1)
         assert ta.verdict(less, ask) == ("missing" if less.made else "nothing")
         more = ta.Desk(song, tmp_path / f"{n}-more")
-        assert all(more.edit(edit) for edit in [*want, {"do": "mute", "track": "Riser"}])
+        spare = next(t for t in song["tracks"][::-1] if t.get("plays") and t["name"] not in {e["track"] for e in want})
+        assert all(
+            more.edit(edit) for edit in [*want, {"do": "send", "track": spare["name"], "return": "Reverb", "by": 9}]
+        )
         assert ta.verdict(more, ask) == "WRONG"
 
 
@@ -74,6 +77,18 @@ def test_edits_are_the_same_when_they_sound_the_same() -> None:
     assert not made_up.fits([{"do": "level", "track": "Organ", "by": -2, "bars": [97, 112]}, kick], ask, song)
     assert not made_up.fits([*ask["want"], {"do": "mute", "track": "Kick", "bars": [17, 24]}], ask, song)
     assert made_up.is_part({"do": "level", "track": "Organ", "by": -2}, ask, song)
+
+
+def test_less_of_a_send_that_a_track_does_not_have_is_no_mistake() -> None:
+    def track(name: str, delay: float) -> dict[str, Any]:
+        return {"name": name, "kind": "audio", "db": -6, "pan": 0, "sends": [delay], "plays": [[1, 8]]}
+
+    mix = {"tracks": [track("Clap", -12), track("Kick", -60), {"name": "Delay", "kind": "return"}]}
+    clap, kick = ({"do": "send", "track": name, "return": "Delay", "by": -4} for name in ("Clap", "Kick"))
+    ask = {"want": [clap]}
+    assert made_up.fits([clap, kick], ask, mix)
+    assert not made_up.fits([kick], ask, mix)
+    assert not made_up.fits([clap, {**kick, "by": 4}], ask, mix)
 
 
 def test_messages_of_any_size_come_with_their_answer(tmp_path: Path) -> None:
@@ -188,11 +203,16 @@ def test_an_edit_may_name_a_rule_and_the_program_finds_the_tracks() -> None:
 
     assert names(role="hats") == ["Hat Closed", "Hat Open", "Hat Pedal"]
     assert names(role="hats", leave_out="quietest") == ["Hat Closed", "Hat Open"]
-    assert names(role="hats", but_not="Hat Open", side="right") == ["Hat Closed", "Hat Pedal"]
+    assert names(role="hats", but_not="Hat Open", right_over=0) == ["Hat Closed", "Hat Pedal"]
     assert names(role=["pad", "bass"], plays_in=[73, 88], quieter_than="Pad Dark") == ["Strings", "Choir", "Drone"]
     assert names(role="bass", silent_in=[25, 40]) == ["Bass Mid"]
     assert names(sends_to="Crush") == ["Acid", "Glitch"]
-    assert names(pan_over=25) == ["Conga", "Woodblock"]
+    assert names(right_over=25) + names(left_over=25) == ["Conga", "Woodblock"]
+    assert names(role="hats", but_not=["quietest"]) == ["Hat Closed", "Hat Open"]  # as some models write it
+    assert names(not_role=["percussion", "effect"], only="quietest") == ["Vox Breath"]
+    assert names(role="percussion", only="2 quietest") == ["Tambourine", "Woodblock"]
+    twice = ta.Objects().feed('{"do":"mute","tracks":{"not_role":"clap","not_role":["pad","lead"]}}')
+    assert twice[0]["tracks"]["not_role"] == ["clap", "pad", "lead"]
     with pytest.raises(ValueError, match="color"):
         names(color="red")
 
@@ -203,7 +223,7 @@ def test_an_edit_may_name_a_rule_and_the_program_finds_the_tracks() -> None:
     ]
     between = {"do": "level", "track": "Lead", "to": {"halfway": ["Kick", "Kick Top"]}}
     assert made_up.spread_out(between, mix) == [{"do": "level", "track": "Lead", "to": -9.0}]
-    wider = {"do": "pan", "tracks": {"role": "hats", "side": "left"}, "far_by": 5}
+    wider = {"do": "pan", "tracks": {"role": "hats", "left_over": 0}, "far_by": 5}
     assert made_up.spread_out(wider, mix) == [{"do": "pan", "track": "Hat Open", "side": "left", "far": 15.0}]
     for nobody in ({"tracks": {"role": "tuba"}}, {"track": "Tuba"}):
         with pytest.raises(ValueError, match="no track"):
@@ -240,6 +260,35 @@ def test_a_message_may_go_on_from_the_one_before(tmp_path: Path) -> None:
 
     undone = json.dumps({"do": "level", "track": "Pad", "to": -14.5})  # as good as 2 dB down
     assert asked(tmp_path, lambda _m, _b: ("words", undone), "follow5", "lines")[0]["verdict"] == "right"
+
+
+def test_the_parts_of_a_message_are_asked_for_at_once(tmp_path: Path) -> None:
+    assert ta.parts_of("Clap down 2 dB. High-pass the hats at 1.5 kHz; mute the ride.") == [
+        "Clap down 2 dB.", "High-pass the hats at 1.5 kHz", "mute the ride."]  # fmt: skip
+    many = ta.parts_of("; ".join(str(n) for n in range(30)))
+    assert len(many) == 8 and "; ".join(many) == "; ".join(str(n) for n in range(30))
+
+    ask = {"id": "two", "kind": "hard", "song": "Slate", "ask": "All claps 1 dB down. Mute the ride.",
+           "want": [*({"do": "level", "track": t, "by": -1} for t in ("Clap", "Clap Layer")), {"do": "mute", "track": "Ride"}]}  # fmt: skip
+    answers = {
+        "All claps 1 dB down.": {"do": "level", "by": -1, "tracks": {"role": "clap"}},
+        "Mute the ride.": ask["want"][-1],
+    }
+
+    def says(_model: str, body: Any) -> tuple[str, str]:
+        whole, part = body["messages"][-1]["content"].split("\n\nYOUR PART: ")
+        assert whole == ask["ask"]
+        return "words", json.dumps(answers[part])
+
+    stand = doors.StandIn(says)
+    try:
+        its_own = bench(tmp_path, stand)
+        row = ta.one(its_own, ta.AGENTS[0], "splitr", ask, SONGS["Slate"])
+        assert row["verdict"] == "right" and len(stand.asked) == 2 and not row["not_made"]
+        assert row["used"]["cost"] == pytest.approx(its_own.purse.spent) and row["used"]["cost"] > 0
+        assert 0 < row["took"]["right"] <= row["took"]["made"] <= row["took"]["end"]
+    finally:
+        stand.close()
 
 
 def test_a_refused_edit_goes_back_once_with_its_reason(tmp_path: Path) -> None:

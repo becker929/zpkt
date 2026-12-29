@@ -245,6 +245,10 @@ class Line:
         self._last, self._used = 0.0, False
         self.opening: list[float] = []  # seconds each opening took
 
+    def another(self) -> Line:
+        """One more connection to the same door, for requests that go out side by side."""
+        return Line(self.door, self._key)
+
     def _headers(self) -> dict[str, str]:
         held = {"x-goog-api-key": self._key} if self.door.name == "google" else {"Authorization": f"Bearer {self._key}"}
         return {**held, "Content-Type": "application/json"}
