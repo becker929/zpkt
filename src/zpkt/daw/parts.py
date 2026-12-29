@@ -6,6 +6,7 @@
     Lead/+device utility gain=-6dB width=0.5   a Utility of Live's, in the renderer's own version (zpkt.daw.native)
     Lead/+device eq hp=80 bell=1000,-3,2       an EQ Eight: hp, hp48, ls, bell, notch, hs, lp, lp48 = Hz[,dB[,Q]]
     Lead/+device eq bell=300,-4 beats=128-192  the same, heard in these beats only
+    Lead/+device comp threshold=-18dB ratio=4  a Compressor: also attack=10 release=80 (ms) knee=6 gain=3dB wet=0.5 peak=on
     Lead/+device ... at=0                      at a place in the chain (0 is the top) instead of its end
 
 `after=` works as in Live: the new track joins the group of the track it stands behind. `out=` names the track it
@@ -36,6 +37,8 @@ BEATS = re.compile(r"(?:^|\s)beats=(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)(?=\s|$)")
 FADE_S = 0.02  # an EQ for some beats comes and goes in this time, so that nothing clicks
 ADDED_FROM = 5000  # the first number of a device made here: no chain of a set is that long
 BANDS = {"hp48": 0, "hp": 1, "ls": 2, "bell": 3, "notch": 4, "hs": 5, "lp": 6, "lp48": 7}
+COMP_OFF = ("AutoReleaseControlOnOff", "SideListen", "Live8LegacyMode", "SideChain/OnOff", "SideChainEq_On")
+COMP_KEY = "SideChain/RoutedInput/Routable/Target"
 MODELS = Path(__file__).with_name("static") / "devices.xml"
 
 
@@ -153,7 +156,8 @@ def _model(project: Project, tag: str) -> ET.Element:
                 except (ProjectError, ET.ParseError):
                     continue
     found = ET.parse(MODELS).getroot().find(tag)
-    assert found is not None
+    if found is None:
+        raise ProjectError(f"no track of this song has a {tag} to take as a model, and none comes with zpkt")
     return copy.deepcopy(found)
 
 
@@ -170,6 +174,20 @@ def _write(dev: ET.Element, settings: dict[str, Any]) -> None:
             _put(dev, path, settings[key])
         if dev.find("LegacyMode") is not None:
             _put(dev, "LegacyMode", False)
+        return
+    if dev.tag == "Compressor2":
+        for path, key in (
+            ("Threshold", "threshold"), ("Ratio", "ratio"), ("Attack", "attack"), ("Release", "release"), ("Knee", "knee"),
+            ("LookAhead", "look"), ("Gain", "gain"), ("GainCompensation", "makeup"), ("DryWet", "wet"),
+        ):  # fmt: skip
+            _put(dev, path, settings[key])
+        _put(dev, "Model", 0 if settings["peak"] else 1)
+        _put(dev, "LogEnvelope", True)
+        for path in COMP_OFF:  # the model may listen to another track, or to a part of the sound
+            if dev.find(path) is not None:
+                _put(dev, path, False)
+        if dev.find(COMP_KEY) is not None:
+            _put(dev, COMP_KEY, "AudioIn/None")
         return
     for path, key in (
         ("Mode", "channels"), ("Scale", "scale"), ("GlobalGain", "gain_db"), ("AdaptiveQ", "adaptive"),
@@ -217,6 +235,37 @@ def _utility(line: str, words: Sequence[str]) -> dict[str, Any]:
             raise ProjectError(
                 f"{line!r}: {word!r} is not a setting of a Utility here: gain=-6dB width=0.5 balance=-0.3 mono=on "
                 "mute=on dc=on"
+            ) from None
+    return settings
+
+
+def _comp(line: str, words: Sequence[str]) -> dict[str, Any]:
+    from zpkt.daw.edits import _gain, _switch
+
+    settings: dict[str, Any] = {
+        "device": "Compressor2", "threshold": 1.0, "ratio": 4.0, "attack": 1.0, "release": 30.0, "knee": 6.0, "peak": False,
+        "look": 0, "gain": 0.0, "makeup": False, "wet": 1.0, "key_cut": None,
+    }  # fmt: skip
+    ranges = {"ratio": (1.0, 100.0), "attack": (0.01, 1000.0), "release": (1.0, 3000.0), "knee": (0.0, 18.0), "wet": (0.0, 1.0)}  # fmt: skip
+    for word in words:
+        key, eq, value = word.partition("=")
+        try:
+            if key == "threshold" and eq:
+                settings[key] = _within(
+                    line, "the threshold", _gain(value), 10.0 ** (-70.0 / 20.0), 10.0 ** (6.0 / 20.0)
+                )
+            elif key == "gain" and eq:
+                settings[key] = _within(line, "the gain", float(value.strip().lower().removesuffix("db")), -36.0, 36.0)
+            elif key in ranges and eq:
+                settings[key] = _within(line, f"the {key}", float(value), *ranges[key])
+            elif key in ("peak", "makeup") and eq:
+                settings[key] = _switch(value)
+            else:
+                raise ValueError
+        except ValueError:
+            raise ProjectError(
+                f"{line!r}: {word!r} is not a setting of a Compressor here: threshold=-18dB ratio=4 attack=10 release=80 (ms) "
+                "knee=6 gain=3dB wet=0.5 peak=on makeup=on"
             ) from None
     return settings
 
@@ -278,6 +327,9 @@ def _some_beats(project: Project, device: Device, line: str, begin: float, end: 
     device["drawn"] = ["on"]
 
 
+SETTINGS = {"utility": _utility, "eq": _eq, "eq8": _eq, "comp": _comp}
+
+
 def _hostable(device: Device) -> bool:
     """Can the renderer run it itself (whether the rig trusts it yet or not)?"""
     was = plan._trusted, plan._refused
@@ -294,7 +346,7 @@ def add_device(project: Project, line: str) -> Device:
 
     hit = DEVICE.match(line)
     if not hit:
-        raise ProjectError(f"{line!r}: write <track>/+device from=<track>/<device>, or utility ..., or eq ...")
+        raise ProjectError(f"{line!r}: write <track>/+device from=<track>/<device>, or utility ..., eq ... or comp ...")
     track = _named(project, line, hit["track"].strip())
     rest = hit["rest"].strip()
     place = re.search(r"(?:^|\s)at=(\d+)\s*$", rest)
@@ -314,8 +366,8 @@ def add_device(project: Project, line: str) -> Device:
         original = _device(_named(project, line, source.strip()), key.strip())
         elem = ET.fromstring(project.blob(original["xml"]))
         _put(elem, "On", bool(original["on"]))
-    elif what in ("utility", "eq", "eq8"):
-        settings = _utility(line, words[1:]) if what == "utility" else _eq(line, words[1:])
+    elif what in SETTINGS:
+        settings = SETTINGS[what](line, words[1:])
         elem = _model(project, settings["device"])
         _write(elem, settings)
         for name in elem.iter("UserName"):
@@ -324,7 +376,7 @@ def add_device(project: Project, line: str) -> Device:
         if got is None or any(got[key] != value for key, value in settings.items()):
             raise ProjectError(f"{line!r}: the device's XML does not read back as it was written: {got}")
     else:
-        raise ProjectError(f"{line!r}: write from=<track>/<device>, or utility ..., or eq ...")
+        raise ProjectError(f"{line!r}: write from=<track>/<device>, or utility ..., eq ... or comp ...")
     before = [d.get("role") for d in track["devices"][:at] if d["kind"] != "pass"]
     if importer.role(elem) != "audio":  # an instrument or a MIDI effect
         if track["kind"] != "midi" or any(r != "midi" for r in before):
@@ -335,7 +387,7 @@ def add_device(project: Project, line: str) -> Device:
     if not _hostable(device):
         raise ProjectError(
             f"{line!r}: {device['name']} ({device['tag']}) is a device only Live can run: the renderer cannot add it "
-            "yet (a hosted plug-in, an EQ Eight or a Utility can be added)"
+            "yet (a hosted plug-in, an EQ Eight, a Utility or a Compressor can be added)"
         )
     device["added"] = True
     if beats:
