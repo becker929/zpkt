@@ -4,7 +4,9 @@
 //! /daw/chat                 the page (src/zpkt/app/static/chat). Nothing is asked of a model before you send a message
 //! /daw/chat/songs.json      the songs, the one changed last first, and whether the chat is on
 //! /daw/chat/open            POST {song}: the song, what was said lately, and the message that is worked on, if any
-//! /daw/chat/say             POST {song, text}: {job}. The work goes on when the page is closed
+//! /daw/chat/say             POST {song, text, here}: {job}. The work goes on when the page is closed. `here` is what you
+//!                           listen to: {bars: [first, last], at: the bar that plays, id and key: the card and its key that
+//!                           plays}. So the answer plays there, and "this" is the track that you hear alone
 //! /daw/chat/keep            POST {song, id, name, heard}: {job}. Another version of a message goes into the song
 //! /daw/chat/why             POST {song, id, why}: a word on a pick
 //! /daw/chat/versions        ?song=: the saved versions of a song, the newest first
@@ -12,6 +14,9 @@
 //! /daw/chat/put-back        POST {song, n}: a version into the song. What was there is saved first
 //! /daw/chat/news            ?job=N&from=K: what is new. It waits up to `WAIT` for something
 //! /daw/chat/now             ?song=: the whole song as it is, once it is rendered
+//! /daw/chat/whole           ?song=&had=: every track and clip as the Song tab draws them (`crate::timeline`). `rev` names
+//!                           this state of the song. With `had` the same as before: {"same": true}
+//! /daw/chat/outline/T.json  the outline of a file that a clip of the song plays
 //! /daw/chat/sound/T.flac    a sound of an answer; ?bars=1-32 cuts these bars out of a whole song
 //! /daw/chat/sound/T.json    which bars of a whole song have sound in them; ?tempo=
 //! ```
@@ -41,7 +46,7 @@ use zpkt_words::{No, Row, clock, files, py, rx};
 
 use crate::chat::{Chat, Tell, Turn};
 use crate::words::rows;
-use crate::{Wrong, sound};
+use crate::{Wrong, sound, timeline};
 
 /// A request for news waits so long: under the half minute after which a phone gives up.
 const WAIT: Duration = Duration::from_secs(20);
@@ -50,6 +55,8 @@ const LATELY: usize = 10;
 /// That can be asked for: some more than the last messages have.
 const SOUNDS: usize = 400;
 const JOBS: usize = 30;
+/// Values for a second of a file: more than a phone has pixels for, down to two bars.
+const OUTLINE: u32 = 50;
 const HTML: &str = include_str!("../../../../src/zpkt/app/static/chat/index.html");
 const JS: &str = "text/javascript; charset=utf-8";
 const FILES: [(&str, &str, &str); 7] = [
@@ -118,11 +125,19 @@ pub struct Page {
     now: Mutex<Now>,
     new: Condvar,
     sounds: Sounds,
+    /// What the clips play. Only their outlines can be had.
+    files: Sounds,
 }
 
 impl Page {
     pub fn new(rig: Rig) -> Arc<Page> {
-        Arc::new(Page { rig, now: Mutex::default(), new: Condvar::new(), sounds: Sounds::default() })
+        Arc::new(Page {
+            rig,
+            now: Mutex::default(),
+            new: Condvar::new(),
+            sounds: Sounds::default(),
+            files: Sounds::default(),
+        })
     }
 
     fn talk(&self, song: &str) -> Result<Arc<Chat>, Wrong> {
@@ -200,11 +215,22 @@ impl Page {
         if several {
             keys.extend(versions.iter().map(|version| {
                 json!({"key": version["name"], "name": version["name"], "says": version["changed"],
-                       "louder": version["louder"], "failed": py::yes(version, "no_sound")})
+                       "means": py::said(version, "says"), "louder": version["louder"], "failed": py::yes(version, "no_sound")})
             }));
         } else {
             keys.push(json!({"key": "after", "name": "After", "louder": held("louder", Value::Null)}));
         }
+        let solos = rows(turn, "solos");
+        if !solos.is_empty() {
+            // tracks alone. The page writes the name of one into a message, and nothing is kept
+            files.truncate(1);
+            keys = vec![json!({"key": old, "name": "All"})];
+            for (n, one) in (1..).zip(&solos) {
+                files.push((format!("solo{n}"), py::said(one, "file")));
+                keys.push(json!({"key": format!("solo{n}"), "name": one["name"], "n": n, "bars": one.get("bars")}));
+            }
+        }
+        let typed = said("typed");
         let mut doubts = Vec::new();
         let own = versions.iter().filter(|version| py::said(version, "name") == kept);
         for doubt in rows(turn, "doubts").into_iter().chain(own.flat_map(|version| rows(version, "doubts"))) {
@@ -224,14 +250,19 @@ impl Page {
             "" => "after",
             kept => kept,
         };
-        let some = !edits.is_empty() || py::yes(turn, "lines") || several;
+        let some = !edits.is_empty() || py::yes(turn, "lines") || several || !solos.is_empty();
         json!({
-            "id": held("id", json!(0)), "message": said("message"), "what": held("changed", json!([])),
+            "id": held("id", json!(0)), "message": if typed.is_empty() { said("message") } else { typed }, "what": held("changed", json!([])),
             "said": said("said"), "failed": said("failed"), "doubts": lines(&doubts),
             "left_out": lines(&rows(turn, "left_out")), "no_sound": said("no_sound"), "silent": said("silent"),
             // the tracks that a sound leaves out, and one line for a field that is long: {field: line}
             "missing": held("missing", json!([])), "short": held("short", json!({})),
-            "blind": several, "used": used, "picked": !kept.is_empty(), "keys": if some { keys } else { vec![] },
+            "blind": several, "used": used, "picked": !kept.is_empty(),
+            // they are what the message can mean, so each has its name
+            "meant": versions.iter().any(|version| py::yes(version, "says")),
+            "solo": !solos.is_empty(), "in_order": py::yes(turn, "in_order"), // the solos go one after another
+            // {"from", "to"}: bars that you asked to hear. The page plays them itself
+            "plays": turn.get("plays").filter(|plays| zpkt_base::project::truthy(plays)), "keys": if some { keys } else { vec![] },
             "bars": held("bars", json!([])), "changed": changed.map(|(first, last)| [first, last]),
             "sounds": marks(&files), "whole": marks(&whole), "seconds": held("seconds", json!({})), "by": said("model"),
         })
@@ -277,7 +308,7 @@ impl Page {
         self.new.notify_all();
     }
 
-    fn say(self: &Arc<Page>, song: &str, text: &str) -> Result<i64, Wrong> {
+    fn say(self: &Arc<Page>, song: &str, text: &str, here: Value) -> Result<i64, Wrong> {
         let talk = self.talk(song)?;
         if !talk.on() {
             return Err(Wrong::new(OFF));
@@ -286,7 +317,7 @@ impl Page {
             return Err(Wrong::new("say what to change"));
         }
         let words = text.to_owned();
-        Ok(self.begin(song, text, move |tell| talk.say(&words, tell, None)))
+        Ok(self.begin(song, text, move |tell| talk.say(&words, tell, None, &here)))
     }
 
     fn keep(self: &Arc<Page>, song: &str, id: i64, name: String, heard: Vec<String>) -> Result<i64, Wrong> {
@@ -319,6 +350,28 @@ impl Page {
             *note = rx!(r"\A/.*/").sub(&py::text_of(note), |_| String::new()).into(); // a file's name, and not where it is
         }
         Ok(done)
+    }
+
+    /// The song as the Song tab draws it. It is asked for every few seconds, so without a change nothing is read.
+    fn whole(&self, song: &str, had: &str) -> Result<Value, Wrong> {
+        let known = runs::projects(&self.rig);
+        let folder = known.get(song).ok_or_else(|| Wrong::new("this song is not here any more"))?;
+        let made = std::fs::metadata(folder.join("project.json"))?;
+        let at = i128::from(made.mtime()) * 1_000_000_000 + i128::from(made.mtime_nsec());
+        let rev = format!("{at}-{}", made.len());
+        if rev == had {
+            return Ok(json!({"same": true}));
+        }
+        let mut found = timeline::view(&runs::find(&self.rig, song)?);
+        let files = found.shift_remove("files");
+        let files = files.iter().filter_map(Value::as_array).flatten().filter_map(Value::as_str);
+        let marks: HashMap<String, String> = files.map(|file| (file.to_owned(), self.files.mark(file))).collect();
+        let clips = found.get_mut("clips").and_then(Value::as_object_mut);
+        for file in clips.into_iter().flatten().filter_map(|(_, clip)| clip.get_mut("file")) {
+            *file = file.as_str().and_then(|own| marks.get(own)).cloned().unwrap_or_default().into();
+        }
+        found.insert("rev".into(), rev.into());
+        Ok(found.into())
     }
 
     fn note(&self, row: Value) -> Result<(), Wrong> {
@@ -412,7 +465,16 @@ impl Page {
             }
             "/versions" => self.versions(song()?)?,
             "/now" => self.song_now(song()?)?,
+            "/whole" => self.whole(song()?, of("had").unwrap_or_default())?,
             _ => {
+                if let Some(mark) = rest.strip_prefix("/outline/").and_then(|name| name.strip_suffix(".json")) {
+                    // it may have gone away, or be no sound
+                    let drawn = self.files.find(mark).and_then(|file| timeline::outline(&file, OUTLINE).ok());
+                    let Some(drawn) = drawn else { return Ok(error(404, "This file is not here any more")) };
+                    let mut reply = Reply::json(200, &drawn);
+                    reply.cache = "private, max-age=86400, immutable";
+                    return Ok(reply);
+                }
                 let Some(name) = rest.strip_prefix("/sound/") else { return Ok(Reply::not_found()) };
                 if let Some(mark) = name.strip_suffix(".json") {
                     let tempo = of("tempo").and_then(py::float).filter(|tempo| *tempo > 0.0).ok_or(Bad::Form)?;
@@ -451,7 +513,10 @@ impl Page {
         let song = &said("song", usize::MAX)?;
         let told = match rest {
             "/open" => self.open(song)?,
-            "/say" => json!({"job": self.say(song, &said("text", 4000)?)?}),
+            "/say" => {
+                let here = asked.get("here").cloned().unwrap_or_default();
+                json!({"job": self.say(song, &said("text", 4000)?, here)?})
+            }
             "/save" => {
                 let name = asked.get("name").filter(|name| zpkt_base::project::truthy(name));
                 self.talk(song)?.save(&name.map(py::text_of).unwrap_or_default())?

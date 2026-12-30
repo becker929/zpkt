@@ -7,12 +7,12 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::Value;
-use zpkt_base::project::{get, text};
+use zpkt_base::project::{get, list, text};
 use zpkt_words::message::{Message, Number, units, whole_song};
 use zpkt_words::orders::Edit;
-use zpkt_words::rx::{Rx, escaped};
+use zpkt_words::rx::{Hit, Rx, escaped};
 use zpkt_words::say_several::Song;
-use zpkt_words::{No, Row, no, planlog, py, rx};
+use zpkt_words::{No, Project, Row, no, planlog, py, rx};
 
 use crate::ears::pair;
 use crate::words::{alike, places, rows, track_of, tracks};
@@ -64,7 +64,8 @@ fn wished() -> &'static Rx {
 /// What to do, plainly.
 fn does() -> &'static Rx {
     rx!(concat!(
-        r"(?i)\b(?:un)?mut(?:e|es|ed|ing)\b|\b(?:kill|remove|delete|solo|copy|paste|fade|pan|panned|swell|hp|lp|high-?pass|low-?pass|shelf|cut (?!through)",
+        r"(?i)\bre-?name\b|\bempty (?:tracks?|bus(?:es)?|groups?|channels?|ones)\b",
+        r"|\b(?:un)?mut(?:e|es|ed|ing)\b|\b(?:kill|remove|delete|solo|copy|paste|fade|pan|panned|swell|hp|lp|high-?pass|low-?pass|shelf|cut (?!through)",
         r"|take .{1,40}\bout|bring .{1,40}\bback)\b"
     ))
 }
@@ -94,6 +95,33 @@ pub fn vague(song: &Song, asked: &str) -> bool {
     }
     let in_a_name = |a: usize, b: usize| message.hits.iter().any(|hit| crosses(hit.begin, hit.end, a, b));
     wished().all(&message.text).iter().any(|m| !in_a_name(m.start(), m.end()))
+}
+
+const COUNT: [&str; 7] = ["two", "three", "four", "five", "six", "seven", "eight"];
+
+/// "three" is 3.
+pub fn count(word: &str) -> Option<i64> {
+    let word = word.to_lowercase();
+    COUNT.iter().position(|own| *own == word).map(|at| at as i64 + 2)
+}
+
+/// How many versions the message asks for, to choose from, so that none of them is made: 3 where it gives no number, and 0 if it
+/// asks for none. The saved versions of the song are none of these.
+pub fn options(asked: &str) -> usize {
+    let some = rx!(concat!(
+        r"(?i)(?<!saved )(?<!old )(?<!my )(?<!the )(?<!which )(?<!what )\b(?:options|versions|alternatives|variations|variants|choices)\b",
+        r"|\b(?:each|every|all)\b[^.;!?]*\b(?:as|on|in|with|for) (?:its|their|an?|separate) (?:own )?(?:options?|versions?|buttons?|keys?)\b",
+        r"|\b(?:[2-8]|two|three|four|five|six|seven|eight) (?:\w+ )?(?:ways|ideas|takes)\b"
+    ));
+    let asks = rx!(r"(?i)\A\s*(?:what|which|how|why|when|where|who|is|are|does|do|did|open|save|delete)\b");
+    if !some.has(asked) || asks.has(asked) {
+        return 0;
+    }
+    let many = rx!(
+        r"(?i)\b([2-8]|two|three|four|five|six|seven|eight)\s+(?:\w+\s+){0,2}?(?:options|versions|alternatives|variations|variants|choices|ways|ideas|takes)\b"
+    );
+    let number = |m: Hit| count(m.at(1)).or_else(|| m.at(1).parse().ok()).unwrap_or(3) as usize;
+    many.find(asked).map_or(3, number)
 }
 
 fn with_sections<'a>(song: &'a Song, asked: &str) -> Message<'a> {
@@ -140,11 +168,100 @@ pub fn as_said(song: &Song, asked: &str, edits: &[Edit]) -> Vec<Edit> {
 }
 
 /// Every track there is.
+const ALL: &str = concat!(
+    r"\b(?:all|every|each)\s+(?:single\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:other\s+)?(?:tracks?|channels?|stems?)\b|\beverything\b",
+    r"|\ball\s+of\s+(?:it|them)\b"
+);
+
 fn all_of_them() -> &'static Rx {
-    rx!(concat!(
-        r"(?i)\b(?:all|every|each)\s+(?:single\s+)?(?:of\s+)?(?:the\s+|my\s+)?(?:other\s+)?(?:tracks?|channels?|stems?)\b|\beverything\b",
-        r"|\ball\s+of\s+(?:it|them)\b"
+    rx!(format!("(?i){ALL}"))
+}
+
+fn all_are_on() -> &'static Rx {
+    rx!(format!(r"(?i)\b(?:un-?mute|turn on|switch on|bring back)\s+(?:{ALL})"))
+}
+
+fn all_but() -> &'static Rx {
+    rx!(format!(r"(?i)\bmute\s+(?:{ALL}|all|everyone)\s+(?:but|except(?:\s+for)?|besides|apart from|other than)\b"))
+}
+
+fn all_are_muted() -> &'static Rx {
+    rx!(format!(
+        r"(?i)\A\W*(?:(?:please|now|ok(?:ay)?|just|can you|could you)\W+)*mute\s+(?:{ALL}|all)(?:\W+(?:please|now))*\W*\z"
     ))
+}
+
+fn does_so(edit: &Edit, does: &str) -> bool {
+    edit.get("do").is_some_and(|own| own == does)
+}
+
+fn does_to(does: &str, track: &str) -> Edit {
+    Edit::from_iter([("do".to_owned(), does.into()), ("track".to_owned(), track.into())])
+}
+
+/// A post hoc adapter for "unmute all tracks": all means all. The model left out those that are muted in some bars only, since the
+/// message gave no bars. The edits that are still missing.
+pub fn all_on(asked: &str, project: &Project, edits: &[Edit]) -> Vec<Edit> {
+    let but = rx!(r"(?i)\b(?:except|but|besides|apart|other|others|rest|not|bars?|until|from|\d+)\b");
+    if !all_are_on().has(asked)
+        || but.has(&all_are_on().sub(asked, |_| " ".into()))
+        || edits.iter().any(|edit| does_so(edit, "mute"))
+    {
+        return vec![];
+    }
+    let done = |name: &str| {
+        edits.iter().any(|edit| track_of(edit) == name && does_so(edit, "unmute") && !py::yes(edit, "bars"))
+    };
+    let off = |t: &&Value| {
+        t.get("on").is_some_and(|on| !py::truthy(on))
+            || list(get(t, "moves"), "on").iter().any(|point| !py::truthy(&point[1]))
+    };
+    let names = project.tracks().iter().filter(off).map(|t| text(t, "name"));
+    names.filter(|name| !done(name)).map(|name| does_to("unmute", name)).collect()
+}
+
+/// Is it about all tracks at once? Then it has one meaning.
+pub fn of_all(asked: &str) -> bool {
+    all_are_on().has(asked) || mutes_all(asked)
+}
+
+/// Is it "mute all tracks", or all but some?
+pub fn mutes_all(asked: &str) -> bool {
+    all_but().has(asked) || all_are_muted().has(asked)
+}
+
+/// A post hoc adapter for "mute all tracks", which a model once called impossible, and "mute all but the three saw tracks", where
+/// one left the kick on. The mutes that are still missing. `now`: the song with these edits. Only where it is certain what stays:
+/// nothing, as many as the message counts, or names in full.
+pub fn all_off(asked: &str, state: &Row, now: &Row, edits: &[Edit]) -> Vec<Edit> {
+    let sounds = |t: &&Value| py::truthy(get(t, "plays")) && py::truthy(get(t, "heard"));
+    if all_are_muted().has(asked) {
+        return tracks(now).iter().filter(sounds).map(|t| does_to("mute", text(t, "name"))).collect();
+    }
+    let song = song_of(state);
+    let message = Message::new(&song, asked);
+    let Some(said) = all_but().find(&message.text) else { return vec![] };
+    let plain = |edit: &Edit| does_so(edit, "mute") && !py::yes(edit, "bars");
+    if rx!(r"(?i)\bbars?\b").has(asked) || edits.is_empty() || !edits.iter().all(plain) {
+        return vec![];
+    }
+    let mut on: Vec<&str> = Vec::new(); // each name once, the last one of it
+    for t in tracks(now) {
+        on.retain(|name| *name != text(t, "name"));
+        on.extend(Some(t).filter(sounds).map(|t| text(t, "name")));
+    }
+    let hits: Vec<_> = message.hits.iter().filter(|hit| hit.begin >= said.end()).collect();
+    let stays = |name: &str| hits.iter().any(|hit| hit.names.iter().any(|own| own == name));
+    let many = rx!(r"(?i)\b(\d+|two|three|four|five|six|seven|eight)\b").find(&message.text[said.end()..]);
+    let many = many.and_then(|m| count(m.at(1)).or_else(|| py::digits(m.at(1)).parse().ok()));
+    let counted = many.is_some_and(|many| many == on.iter().filter(|name| stays(name)).count() as i64);
+    let full = |hit: &&zpkt_words::words::Spot| matches!(&hit.names[..], [one] if message.text[hit.begin..hit.end].to_lowercase() == one.to_lowercase());
+    let in_full = !hits.is_empty() && hits.iter().all(full);
+    let a_group = tracks(now).iter().any(|t| text(t, "kind") == "group" && stays(text(t, "name")));
+    if !(counted || in_full) || a_group {
+        return vec![];
+    }
+    on.into_iter().filter(|name| !stays(name)).map(|name| does_to("mute", name)).collect()
 }
 
 fn helper() -> &'static Rx {
@@ -162,7 +279,10 @@ pub fn left_alone(state: &Row, asked: &str, edits: &[Edit]) -> (Vec<String>, Vec
     let bare = format!("{}{}", &asked[..said.start()], &asked[said.end()..]);
     let named = |name: &str| Rx::new(format!(r"(?i)(?<!\w){}(?!\w)", escaped(name))).has(&bare);
     let mut seen = HashSet::new();
-    for name in edits.iter().map(track_of).filter(|name| seen.insert(*name)) {
+    // edits of `crate::tracks` are about the empty ones too
+    let whole =
+        |edit: &&Edit| edit.get("do").and_then(Value::as_str).is_some_and(|does| crate::tracks::WHOLE.contains(&does));
+    for name in edits.iter().filter(|edit| !whole(edit)).map(track_of).filter(|name| seen.insert(*name)) {
         // the last one of a name, as Python's dict has it
         let Some(row) = tracks(state).iter().rfind(|t| text(t, "name") == name) else { continue };
         if matches!(text(row, "kind"), "return" | "main") || named(name) {

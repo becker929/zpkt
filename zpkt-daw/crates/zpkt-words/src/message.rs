@@ -440,7 +440,8 @@ pub struct Message<'a> {
     pub text: String,
     words: HashSet<String>,
     pub hits: Vec<Spot>,
-    unwanted: HashSet<String>,
+    /// Tracks that it names to leave them out.
+    pub unwanted: HashSet<String>,
     pub numbers: Vec<Number>,
     /// Where the message names a place.
     pub spots: Vec<Range<usize>>,

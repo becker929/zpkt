@@ -107,6 +107,12 @@ impl Talk {
             }
             "starting" => say("no internet. The small model on this Mac starts"),
             "version" => self.version(turn),
+            "whole" if !turn.solos.is_empty() => {
+                say(&turn.changed[0]);
+                for one in &turn.solos {
+                    say(&format!("  {}: {}", py::said(one, "name"), py::said(one, "file")));
+                }
+            }
             "playing" => {
                 if !turn.silent.is_empty() {
                     say(&format!("NOT HEARD: {}", in_short(turn, "silent", &turn.silent)));
@@ -143,7 +149,9 @@ impl Talk {
             }
         }
         let changed: Vec<String> = one["changed"].as_array().into_iter().flatten().map(py::text_of).collect();
-        say(&format!("{}: {}", py::said(one, "name"), joined(&changed, "; ")));
+        let says = Some(py::said(one, "says")).filter(|says| !says.is_empty());
+        let says = says.map_or_else(String::new, |says| format!("{says}. "));
+        say(&format!("{}: {says}{}", py::said(one, "name"), joined(&changed, "; ")));
         for doubt in rows(one, "doubts") {
             say(&format!("  look at this: {}, {}", py::said(&doubt, "edit"), py::said(&doubt, "why")));
         }
@@ -158,7 +166,7 @@ impl Talk {
     fn say(&self, message: &str) -> Result<Turn, Wrong> {
         self.player.stop();
         let (words, versions) = wanted(message);
-        let turn = self.chat.say(words, &|what, turn| self.tell(what, turn), versions)?;
+        let turn = self.chat.say(words, &|what, turn| self.tell(what, turn), versions, &Value::Null)?;
         self.told(&turn);
         Ok(turn)
     }
@@ -196,8 +204,14 @@ impl Talk {
         for row in &turn.left_out {
             say(&format!("NOT done: {}, {}", py::said(row, "edit"), py::said(row, "why")));
         }
-        for line in [&turn.said, &turn.failed].into_iter().filter(|line| !line.is_empty()) {
-            say(line);
+        if !turn.said.is_empty() {
+            say(&turn.said);
+        }
+        if !turn.plays.is_empty() && !self.player.play(&turn.before) {
+            say(&format!("  {}: {}", named(turn.bars), turn.before));
+        }
+        if !turn.failed.is_empty() {
+            say(&turn.failed);
         }
         if !turn.no_sound.is_empty() {
             say(&format!("the edit is made, but there is no sound of it: {}", turn.no_sound));
@@ -342,7 +356,7 @@ fn ran(rig: &Rig, args: &Args) -> Result<i32, Wrong> {
     }
     if args.yes("as_json") {
         let (words, versions) = wanted(&words);
-        let turn = chat.say(words, &|_, _| {}, versions)?;
+        let turn = chat.say(words, &|_, _| {}, versions, &Value::Null)?;
         say(&serde_json::to_string_pretty(&turn.row()).unwrap_or_default());
         return Ok(code(&turn));
     }

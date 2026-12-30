@@ -7,14 +7,15 @@
 //! of a track ("every clap that plays in bars 33 to 64"): then `spread_out` finds the tracks. A quick model makes mistakes when
 //! it has to go through a long song itself.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::LazyLock;
 
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
+use zpkt_base::json::{PLAIN, dumps};
 use zpkt_base::project::{get, list, text};
 use zpkt_project::knobs::is_plugin;
-use zpkt_project::substitute;
+use zpkt_project::{names, substitute};
 use zpkt_words::message::Message;
 use zpkt_words::orders::{self, Edit};
 use zpkt_words::rx::Rx;
@@ -32,6 +33,12 @@ const APART_FROM: usize = 3;
 /// Stretches of bars that are told of a track (`planlog`).
 const SPANS: usize = 12;
 const MOST_NAMES: usize = 24;
+/// Meanings of one message that are offered.
+const MOST_READINGS: usize = 4;
+/// Letters of the name of one.
+const LONGEST: usize = 80;
+/// Bars that a card plays at most, where the person listens to so many.
+pub const MOST_LISTENED: i64 = 8;
 
 pub const RULES: &str = include_str!("rules.txt");
 /// How the versions of a vague message differ: each goes about it in another way.
@@ -48,14 +55,22 @@ const NAMES: [&str; 15] = [
 
 // ---- the song ---------------------------------------------------------------------------------------------------------
 
+/// How each version goes about it that a message asks for by itself ("three options").
+pub fn option(n: usize, many: usize) -> String {
+    format!(
+        "make only option {n} of the {many} that the message asks for. Each option is another one, and others make those"
+    )
+}
+
 /// The song as `told` and `spread_out` take it. A track whose name doesn't say what it is has the part "other". "heard" are
 /// the bars where a track is heard, "hush" says why it never is, and "empty" that nothing could be (`crate::ears`). "plugs" are
-/// the names of its plug-ins, for `crate::knobs`: `told` leaves them out, so they stay on this machine.
+/// the names of its plug-ins, for `crate::knobs`: `told` leaves them out, so they stay on this machine. "was" is the name that a track had before, for
+/// `crate::tracks`.
 pub fn state(project: &Project) -> Row {
     let mut song = planlog::state(project);
     let rows = song.get_mut("tracks").and_then(Value::as_array_mut);
-    let known = ears::heard(project).into_iter().zip(plugs(project));
-    for (t, (ears, plugs)) in rows.into_iter().flatten().filter_map(Value::as_object_mut).zip(known) {
+    let known = ears::heard(project).into_iter().zip(plugs(project)).zip(project.tracks());
+    for (t, ((ears, plugs), own)) in rows.into_iter().flatten().filter_map(Value::as_object_mut).zip(known) {
         if !py::yes(t, "role") {
             t.insert("role".into(), "other".into());
         }
@@ -63,6 +78,9 @@ pub fn state(project: &Project) -> Row {
         t.insert("hush".into(), ears.why.into());
         t.insert("empty".into(), ears.empty.into());
         t.insert("plugs".into(), plugs.into());
+        if let Some(was) = own.get("was") {
+            t.insert("was".into(), was.clone());
+        }
     }
     song
 }
@@ -73,7 +91,7 @@ fn plugs(project: &Project) -> Vec<Vec<String>> {
     let own = |t: &Value| list(t, "devices").iter().filter(|device| is_plugin(device)).map(name).collect();
     let mut out: Vec<Vec<String>> = project.tracks().iter().map(own).collect();
     for row in substitute::table(project).unwrap_or_default() {
-        let Some(at) = project.tracks().iter().position(|t| t["name"] == row["track"]) else { continue };
+        let Some(at) = names::in_set(project, text(&row, "track")) else { continue };
         let of = list(&project.tracks()[at], "devices").iter().find(|device| device["index"] == row["index"]);
         let stands: Vec<String> = list(&row, "with").iter().filter(|one| one.get("path").is_some()).map(name).collect();
         if let Some(of) = of.filter(|_| !stands.is_empty()) {
@@ -135,9 +153,14 @@ pub fn told(song: &Row) -> String {
     out.join("\n")
 }
 
+/// "17 to 32".
+pub fn span() -> &'static Rx {
+    rx!(r"\b(\d+)\s*(?:-|\x{2013}|to|through|until)\s*(\d+)\b")
+}
+
 /// The places "17 to 32" of a text.
 pub fn places(text: &str) -> Vec<(i64, i64)> {
-    let found = rx!(r"\b(\d+)\s*(?:-|\x{2013}|to|through|until)\s*(\d+)\b").all(text);
+    let found = span().all(text);
     let bar = |digits: &str| py::digits(digits).parse().ok();
     found.iter().filter_map(|m| Some((bar(m.at(1))?, bar(m.at(2))?))).collect()
 }
@@ -240,6 +263,9 @@ pub fn rows(row: &Row, name: &str) -> Vec<Row> {
 /// The answer to an earlier message, and which of it is in the song, so that "like C, but less" is understood.
 fn came_of(row: &Row, tells: &[String]) -> String {
     let (kept, versions, edits) = (py::said(row, "kept"), rows(row, "versions"), rows(row, "edits"));
+    if py::yes(row, "solos") {
+        return "(The person listened to tracks alone. Nothing was changed.)".into();
+    }
     if py::yes(row, "here") {
         // what was measured stays here
         let back = !edits.is_empty() && kept == "before";
@@ -247,7 +273,11 @@ fn came_of(row: &Row, tells: &[String]) -> String {
     }
     let written = |edits: &[Edit]| written(edits, tells);
     if !versions.is_empty() {
-        let each = versions.iter().map(|v| format!("Version {}:\n{}", py::said(v, "name"), written(&rows(v, "edits"))));
+        let each = versions.iter().map(|v| {
+            let says = Some(py::said(v, "says")).filter(|says| !says.is_empty());
+            let says = says.map_or_else(String::new, |says| format!(" ({says})"));
+            format!("Version {}{says}:\n{}", py::said(v, "name"), written(&rows(v, "edits")))
+        });
         let made = match kept.as_str() {
             "" | "now" => "None of them is made.".to_owned(),
             kept => format!("The person took {kept}, and it is made."),
@@ -257,7 +287,16 @@ fn came_of(row: &Row, tells: &[String]) -> String {
     if !edits.is_empty() && kept == "before" {
         return format!("{}\n(The person took this back. The song is as it was before.)", written(&edits));
     }
-    let said = [written(&edits), py::said(row, "said"), "(nothing was changed)".to_owned()];
+    if !edits.is_empty() {
+        // what the sound said of an edit stays here
+        let measured =
+            rx!(r"(?i)Bars? \d+(?: to \d+)? (?:(?:is|are) silent, before and after|sounds? the same as before)\.");
+        let why = measured.sub(&py::said(row, "silent"), |_| String::new());
+        let why = Some(why.trim()).filter(|why| !why.is_empty());
+        let why = why.map_or_else(String::new, |why| format!("\n(Nobody hears that. {why})"));
+        return written(&edits) + &why;
+    }
+    let said = [py::said(row, "said"), "(nothing was changed)".to_owned()];
     said.into_iter().find(|text| !text.is_empty()).unwrap_or_default()
 }
 
@@ -365,6 +404,43 @@ pub fn read(answer: &str) -> (Vec<Edit>, String, Vec<String>) {
     (found, py::spaced(&words), broken)
 }
 
+/// A meaning of a message: what it does, in the model's words, and the answers with its edits alone.
+pub type Meaning = (String, Vec<String>);
+
+/// What a message can mean, the best guess first. Mostly there is one, and it has no words. What stands before the first belongs to
+/// each. Where a long message was asked about in parts, only one part is taken in several ways.
+pub fn readings(texts: &[String]) -> Vec<Meaning> {
+    let each: Vec<Vec<(String, String)>> = texts.iter().map(|text| apart(text)).collect();
+    let at = each.iter().position(|some| some.len() > 1).unwrap_or(0);
+    let Some(some) = each.get(at) else { return vec![(String::new(), vec![])] };
+    let with = |(says, text): &(String, String)| {
+        let mut all: Vec<String> = each.iter().map(|some| some[0].1.clone()).collect();
+        all[at].clone_from(text);
+        (says.clone(), all)
+    };
+    some.iter().map(with).collect()
+}
+
+fn apart(text: &str) -> Vec<(String, String)> {
+    let mut marks: Vec<(usize, usize, String, String)> = Vec::new();
+    for found in rx!(r#"\{\s*"do"\s*:\s*"reading""#).all(text) {
+        let mut some = serde_json::Deserializer::from_str(&text[found.start()..]).into_iter::<Value>();
+        let Some(Ok(value)) = some.next() else { continue };
+        // some put the edits into it
+        let own = value.get("edits").filter(|own| py::truthy(own));
+        let own: Vec<String> = many(own).into_iter().map(|edit| dumps(edit, PLAIN)).collect();
+        let says = value.get("says").filter(|says| py::truthy(says)).map(py::text_of).unwrap_or_default();
+        let says = py::first(&py::spaced(&says), LONGEST).trim_end_matches([' ', '.']).to_owned();
+        marks.push((found.start(), found.start() + some.byte_offset(), says, own.join("\n")));
+    }
+    let Some(begin) = marks.first().map(|mark| mark.0) else { return vec![(String::new(), text.to_owned())] };
+    let ends: Vec<usize> = marks[1..].iter().map(|mark| mark.0).chain([text.len()]).collect();
+    let one = |((_, end, says, own), until): ((usize, usize, String, String), usize)| {
+        (says, format!("{}{own}\n{}", &text[..begin], text.get(end..until).unwrap_or_default()))
+    };
+    marks.into_iter().zip(ends).map(one).take(MOST_READINGS).collect()
+}
+
 /// Some hosts break the names of fields: "hz drum" for "hz", "goal:" for "goal". A name that only begins with that of a field
 /// is taken for it, when that field isn't there.
 fn mended(raw: &Edit) -> Edit {
@@ -384,7 +460,58 @@ pub fn edits_of(raw: &Edit, song: &Row) -> Result<Vec<Edit>, Wrong> {
     if !does.as_str().is_some_and(|does| KINDS.contains(&does)) {
         return Err(Wrong::never(format!("there is no edit {}", py::repr_of(does))));
     }
-    spread_out(&mended(raw), song)?.iter().map(|one| complete(one, song)).collect()
+    let mut out = Vec::new();
+    if let Some(names) = raw.get("tracks").and_then(Value::as_array).filter(|all| all.iter().all(Value::is_string)) {
+        // it lists them, though it was told to give a rule
+        let mut seen = HashSet::new();
+        for name in names.iter().filter(|name| seen.insert(name.as_str())) {
+            let mut one = raw.clone();
+            one.shift_remove("tracks");
+            one.insert("track".into(), name.clone());
+            out.extend(edits_of(&one, song)?);
+        }
+        return Ok(out);
+    }
+    for one in spread_out(&mended(raw), song)? {
+        out.extend(of_a_bus(complete(&one, song)?, song));
+    }
+    Ok(out)
+}
+
+/// A bus has no clips. So where one is to be copied, moved or cut, it is done with each track that plays into it there.
+fn of_a_bus(edit: Edit, song: &Row) -> Vec<Edit> {
+    let row = |name: &str| tracks(song).iter().rfind(|t| text(t, "name") == name);
+    let bus = track_of(&edit);
+    if !matches!(edit.get("do").and_then(Value::as_str), Some("copy" | "move" | "cut"))
+        || row(bus).is_none_or(|t| text(t, "kind") != "group")
+    {
+        return vec![edit];
+    }
+    let inside = |name: &str| {
+        let (mut name, mut seen) = (name, HashSet::new());
+        while let Some(t) = row(name).filter(|_| seen.insert(name)) {
+            name = text(t, "into");
+            if name == bus {
+                return true;
+            }
+        }
+        false
+    };
+    let (first, last) = edit.get("bars").and_then(pair).unwrap_or((1, bars_of(song)));
+    let mut names: Vec<&str> = Vec::new();
+    for name in tracks(song).iter().map(|t| text(t, "name")) {
+        let there = row(name).is_some_and(|t| ears::within(get(t, "plays"), first, last));
+        if there && inside(name) && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let one = |name: &&str| {
+        let mut one = edit.clone();
+        one.insert("track".into(), (*name).into());
+        one
+    };
+    let some: Vec<Edit> = names.iter().map(one).collect();
+    if some.is_empty() { vec![edit] } else { some }
 }
 
 fn complete(raw: &Edit, song: &Row) -> Result<Edit, Wrong> {
@@ -761,6 +888,58 @@ pub fn place_of(made: &[Edit], song: &Row, last: Option<(i64, i64)>) -> (i64, i6
     (first, first + 1)
 }
 
+/// The bars that the person hears, as the page tells them: {"bars": [first, last] that go round, "at": the bar that plays}. Of a
+/// long stretch it is the four bars around the one that plays. None: nothing is played yet.
+pub fn listened(here: &Value, song_bars: i64) -> Option<(i64, i64)> {
+    let whole = |value: &Value| match value {
+        Value::String(text) => text.trim().parse().ok(),
+        value => value.as_i64().or_else(|| value.as_f64().map(|x| x as i64)),
+    };
+    let [first, last] = get(here, "bars").as_array()?.as_slice() else { return None };
+    let (mut first, mut last) = (whole(first)?, whole(last)?);
+    if last.saturating_sub(first) >= MOST_LISTENED {
+        first = (whole(here.get("at")?)? - 1).div_euclid(4) * 4 + 1;
+        last = first + 3;
+    }
+    last = last.min(song_bars);
+    (1 <= first && first <= last).then_some((first, last))
+}
+
+/// Does one of these edits change a track that is heard in these bars, in one of these songs (before and after)?
+pub fn heard_in(made: &[Edit], songs: &[&Row], here: (i64, i64)) -> bool {
+    made.iter().any(|edit| {
+        let (mut first, mut last) = edit.get("bars").and_then(pair).unwrap_or(here);
+        if let Some(goal) = edit.get("goal").and_then(Value::as_i64) {
+            (first, last) = (goal, goal + last - first);
+        }
+        (first, last) = (first.max(here.0), last.min(here.1));
+        let mut its = songs.iter().flat_map(|song| tracks(song)).filter(|t| text(t, "name") == track_of(edit));
+        first <= last && its.any(|t| ears::within(get(t, "heard"), first, last))
+    })
+}
+
+/// The bars in which each of these meanings is heard: those that the person hears, or else the four or eight in which each has the
+/// most. None: there are no such bars. `songs`: before, and after each.
+pub fn for_all(some: &[Vec<Edit>], songs: &[&Row], here: Option<(i64, i64)>) -> Option<(i64, i64)> {
+    if let Some(here) = here.filter(|here| some.iter().all(|edits| heard_in(edits, songs, *here))) {
+        return Some(here);
+    }
+    let last = songs.iter().map(|song| bars_of(song)).max().unwrap_or(1);
+    let heard = |edits: &Vec<Edit>| (1..=last).map(|bar| heard_in(edits, songs, (bar, bar))).collect();
+    let each: Vec<Vec<bool>> = some.iter().map(heard).collect();
+    for long in [4usize, 8] {
+        let there = |bars: &Vec<bool>, at: usize| bars.iter().skip(at).take(long).filter(|heard| **heard).count();
+        let begins = 0..(last as usize + 1).saturating_sub(long).max(1);
+        let least: Vec<usize> = begins.map(|at| each.iter().map(|bars| there(bars, at)).min().unwrap_or(0)).collect();
+        let most = least.iter().copied().max().unwrap_or(0);
+        if most >= long / 4 {
+            let first = least.iter().position(|own| *own == most)? as i64 + 1;
+            return Some((first, last.min(first + long as i64 - 1)));
+        }
+    }
+    None
+}
+
 /// `place` for several versions. An edit of the whole song is heard for longer, as far as its track goes on.
 pub fn for_a_round(made: &[Edit], song: &Row, place: (i64, i64), most: i64) -> (i64, i64) {
     let whole: Vec<&str> = made.iter().filter(|edit| !py::yes(edit, "bars")).map(track_of).collect();
@@ -771,7 +950,7 @@ pub fn for_a_round(made: &[Edit], song: &Row, place: (i64, i64), most: i64) -> (
 }
 
 /// The bar from which the most tracks are heard. 0: nobody is.
-fn busiest(song: &Row) -> i64 {
+pub fn busiest(song: &Row) -> i64 {
     let playing = tracks(song).iter().filter(|t| py::truthy(get(t, "plays")));
     let every: Vec<(i64, i64)> = playing.flat_map(|t| pairs(get(t, "heard"))).collect();
     let begins: BTreeSet<i64> = every.iter().map(|(a, _)| *a).collect();

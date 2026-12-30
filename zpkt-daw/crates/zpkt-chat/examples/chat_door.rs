@@ -1,15 +1,19 @@
 //! For `tests/daw/test_chat_in_rust.py`: what Python asks of the chat's parts here, a line of JSON for each call, and a line
 //! back.
 
+use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, Write};
 
 use serde_json::{Value, json};
 use zpkt_base::project::text;
+use zpkt_base::rig::Rig;
+use zpkt_chat::chat::{Chat, Turn};
 use zpkt_chat::ears::Gone;
 use zpkt_chat::kinds::Kind;
 use zpkt_chat::sound::{cut, loud_bars};
-use zpkt_chat::{Wrong, checks, ears, hears, kinds, knobs, offline, words};
+use zpkt_chat::{Wrong, checks, ears, heard, hears, kinds, knobs, offline, order, play, solo, timeline, tracks, words};
+use zpkt_project::runs;
 use zpkt_words::orders::{Edit, pair_of};
 use zpkt_words::say_several::Song;
 use zpkt_words::{Project, Row};
@@ -117,6 +121,60 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
                 ears::hushed(&hush, edited.len())
             ])
         }
+        // what a message is, where no model is asked for it
+        "alone" => {
+            let state = state();
+            let names: Vec<String> = words::tracks(&state).iter().map(|t| text(t, "name").to_owned()).collect();
+            let given = order::given(&before, &names);
+            let bars = ears::pair(&asked["bars"]).unwrap_or((1, 4));
+            let what = heard::wanted(said, &before);
+            let meant = order::in_names(said, &given, asked["alone"].as_str().unwrap_or(""), &names);
+            json!([
+                play::wanted(said, &state),
+                what.map(|what| format!("{what:?}").to_lowercase()).unwrap_or_default(),
+                what.map(|what| heard::answer(what, &state, bars)),
+                heard::put_right(said, &state),
+                [solo::wanted(said, &state), solo::in_order(said)],
+                solo::bars_of(said, &state, 8),
+                solo::tracks_of(said, &state, bars, &given),
+                given,
+                meant.unwrap_or_else(|why| format!("NO {}", why.why)),
+                tracks::now_called(said, &state),
+                checks::options(said),
+                checks::of_all(said),
+                checks::all_on(said, &project(), &edits),
+                checks::all_off(said, &state, &state, &edits),
+                words::busiest(&state),
+            ])
+        }
+        "readings" => json!(words::readings(&texts(&asked["texts"]))),
+        "bars" => {
+            let own = state();
+            let made: Vec<Vec<Edit>> = asked["made"].as_array().into_iter().flatten().map(rows).collect();
+            let here = words::listened(&asked["here"], 24);
+            json!([
+                here,
+                here.map(|here| made.iter().map(|edits| words::heard_in(edits, &[&own], here)).collect::<Vec<_>>()),
+                words::for_all(&made, &[&own], here)
+            ])
+        }
+        // a message as the page sends it, with what the person listens to
+        "say" => {
+            let (rig, news) = (Rig::now()?, RefCell::<Vec<String>>::default());
+            let own = rig.clone();
+            let load = move || Ok(runs::find(&own, "Secret name")?);
+            let chat = Chat::new(rig, Box::new(load))?;
+            let tell = |what: &str, _: &Turn| news.borrow_mut().push(what.to_owned());
+            let turn = match asked["keep"].as_str() {
+                Some(name) => chat.keep(asked["id"].as_i64().unwrap_or(0), name, &tell)?,
+                None => chat.say(said, &tell, asked["versions"].as_u64().map(|n| n as usize), &asked["here"])?,
+            };
+            let news: Vec<String> = news.into_inner();
+            json!([turn.row(), news])
+        }
+        "asks" => json!(kinds::asks(&project(), &edits)),
+        "timeline" => json!(timeline::view(&project())),
+        "outline" => timeline::outline(said.as_ref(), 50)?,
         "said" => json!([hears::said_before(&texts(&asked["prompts"])), hears::left_here(&edits)]),
         "loud" => json!(loud_bars(said.as_ref(), asked["tempo"].as_f64().unwrap_or(120.0))),
         "edits" => {
