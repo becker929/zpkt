@@ -7,6 +7,7 @@
 # It opens the homepage, the chat, the rounds and the song's track view. Then it says two things to the chat about SONG: a
 # question that zpkt answers by itself, and "versions: the kick 1 dB down", which asks the model. A message with "versions:"
 # makes no edit, so the song stays as it is, and the script checks that. The model's answers cost about a cent.
+# It has Apple's decoder read the song's sound, since an iPhone plays nothing where that finds nothing.
 # All the while it notes every process with "python" in its command that wasn't there before.
 #
 # PASS or FAIL stands before each check. Exit 0 when all pass. `ZPKT` names another zpkt program.
@@ -15,7 +16,7 @@ set -u
 
 case "${1:-}" in
   "" | -h | --help)
-    sed -n '2,13p' "$0"
+    sed -n '2,14p' "$0"
     exit 2
     ;;
 esac
@@ -70,6 +71,29 @@ sed 's/^/      /' "$WORK/heard"
 [ $? -eq 0 ] && grep -q 'made yet' "$WORK/tried" && [ "$(grep -c '\.wav$' "$WORK/tried")" -ge 2 ] # the song now, and a version
 check "the model answers \"$ASKS\", and zpkt makes the sound" $?
 sed 's/^/      /' "$WORK/tried"
+
+# the song as the page plays it, read as an iPhone reads it: Apple's decoder once found no sample in a file that others play
+tries=0
+while page /daw/chat/now "song=$SONG" >"$WORK/code" && ! grep -q '"ready": *true' "$WORK/page" && [ "$tries" -lt 120 ]; do
+  tries=$((tries + 1))
+  sleep 0.5
+done
+mark="$(sed -n 's/.*"whole": *"\([^"]*\)".*/\1/p' "$WORK/page")"
+code="$(page "/daw/chat/sound/${mark:-none}.flac")"
+[ "$code" = 200 ] && head -c 4 "$WORK/page" | grep -q 'fLaC\|RIFF'
+good=$? # `$(wc)` below would change it
+check "the page sends the song's sound, $(wc -c <"$WORK/page" | tr -d ' ') bytes, $code" "$good"
+if command -v afconvert >/dev/null; then
+  if head -c 4 "$WORK/page" | grep -q RIFF; then kind=wav; else kind=flac; fi
+  mv "$WORK/page" "$WORK/sound.$kind"
+  afconvert -f WAVE -d LEI16 "$WORK/sound.$kind" "$WORK/read.wav" >"$WORK/code" 2>&1
+  loud="$(tail -c +4097 "$WORK/read.wav" 2>/dev/null | tr -d '\000' | head -c 10000 | wc -c | tr -d ' ')" # bytes that are no silence
+  [ "$loud" -ge 10000 ]
+  good=$?
+  check "Apple's decoder reads sound from it, $(wc -c 2>/dev/null <"$WORK/read.wav" | tr -d ' ') bytes" "$good"
+else
+  echo "NOTE  no afconvert here, so nobody knows whether an iPhone can read it"
+fi
 
 page /daw/chat/whole "song=$SONG" "had=$state" >"$WORK/code"
 [ -n "$state" ] && grep -q '"same": *true' "$WORK/page"

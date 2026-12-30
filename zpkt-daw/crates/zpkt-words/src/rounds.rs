@@ -219,22 +219,9 @@ fn phone_copy(from: &Path, to: &Path) -> Result<f64, No> {
     let rounded = |x: &f64| (x * 32768.0).round_ties_even() as i16;
     let packed: Vec<Vec<i16>> = sides.iter().map(|side| side.iter().map(rounded).collect()).collect();
     let sides: Vec<Vec<i16>> = sides.iter().map(|side| side.iter().map(cut).collect()).collect();
-    let (channels, frames) = (sides.len() as u32, sides.first().map_or(0, Vec::len));
-    let (rate, data) = (info.rate, channels * frames as u32 * 2);
+    let (rate, frames) = (info.rate, sides.first().map_or(0, Vec::len));
     std::fs::create_dir_all(to.parent().unwrap_or(to))?;
-    let mut wav = Vec::with_capacity(44 + data as usize);
-    wav.extend(b"RIFF");
-    wav.extend((36 + data).to_le_bytes());
-    wav.extend(b"WAVEfmt ");
-    for word in [16, 1 | (channels << 16), rate, rate * channels * 2, (channels * 2) | (16 << 16)] {
-        wav.extend(word.to_le_bytes());
-    }
-    wav.extend(b"data");
-    wav.extend(data.to_le_bytes());
-    for frame in 0..frames {
-        sides.iter().for_each(|side| wav.extend(side[frame].to_le_bytes()));
-    }
-    std::fs::write(to, wav)?;
+    std::fs::write(to, flac::plain(&sides, rate))?;
     std::fs::write(to.with_extension("flac"), flac::packed(&packed, rate))?;
     Ok(py::round(frames as f64 / f64::from(rate), 3))
 }

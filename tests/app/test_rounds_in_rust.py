@@ -93,6 +93,11 @@ class Two:
                 name = str(file.relative_to(self.folder / who))
                 if file.suffix == ".flac":  # packed in another way, and the same samples
                     data, rate = sf.read(str(file), dtype="int16", always_2d=True)
+                    sound = file.read_bytes()
+                    if (
+                        len(data) >= 4096
+                    ):  # the first frame says its length and rate as libFLAC says them: Apple's decoder needs it
+                        assert sound[sound.index(b"\xff\xf8", 38) + 2] == (0xCA if rate == 48_000 else 0xCB if rate == 96_000 else 0xC9)  # fmt: skip
                     out[name] = (rate, sf.info(str(file)).subtype, data.tobytes())
                 else:
                     out[name] = file.read_bytes() if file.suffix == ".wav" else self.plain(file.read_text())

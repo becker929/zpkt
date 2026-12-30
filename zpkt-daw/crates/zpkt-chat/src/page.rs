@@ -46,7 +46,7 @@ use zpkt_base::rig::Rig;
 use zpkt_project::runs;
 use zpkt_words::web::{Mount, Reply, Request};
 use zpkt_words::words::BAR;
-use zpkt_words::{No, Row, clock, files, py, rx};
+use zpkt_words::{No, Row, clock, files, flac, py, rx};
 
 use crate::chat::{Chat, Tell, Turn, Who, old_of};
 use crate::words::rows;
@@ -590,7 +590,8 @@ impl Page {
                 let Some(made) = made else {
                     return Ok(error(404, "This sound is not here any more. Reload the page"));
                 };
-                let mut reply = Reply::new(200, made, "audio/flac");
+                let kind = flac::kind(&made);
+                let mut reply = Reply::new(200, made, kind);
                 reply.cache = "private, max-age=86400, immutable";
                 return Ok(reply);
             }
