@@ -23,12 +23,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
 from zpkt.ableton_live.inlive.tracks import MONITOR_PREFIX
 from zpkt.ableton_live.transport import McpTransport
 from zpkt.app import effects
 from zpkt.app.bus import BadRequest, Bus, Command, Reply
+from zpkt.app.outline import outline
 
 RATE = 200  # outline values per second of file
 MAX_NOTES = 2000  # notes of one clip
@@ -114,7 +113,7 @@ class ClipView:
         with self._lock:
             if key in self._outlines:
                 return self._outlines[key]
-        got = outline(path)
+        got = outline(path, RATE)
         with self._lock:
             if len(self._outlines) > 64:
                 self._outlines.clear()
@@ -135,28 +134,6 @@ class ClipView:
         if not path.is_file():
             return 404, {"error": "the file is not on this Mac (moved or deleted)"}
         return 200, {"ok": True, "file": file, **self.outline(path)}
-
-
-def outline(path: Path, rate: int = RATE) -> dict[str, Any]:
-    """The loudest sample of each 1/rate s of the file (all channels), 0..255, and the file's length in seconds."""
-    import soundfile
-
-    with soundfile.SoundFile(str(path)) as f:
-        sr, frames = f.samplerate, f.frames
-        step = max(1, sr // rate)
-        out: list[int] = []
-        block = step * 4096
-        while True:
-            x = f.read(block, dtype="float32", always_2d=True)
-            if not len(x):
-                break
-            a = np.abs(x).max(axis=1)
-            n = len(a) // step * step
-            if n:
-                out.extend(np.minimum(255, np.round(a[:n].reshape(-1, step).max(axis=1) * 255)).astype(int).tolist())
-            if len(a) > n:
-                out.append(int(min(255, round(float(a[n:].max()) * 255))))
-    return {"rate": sr / step, "seconds": frames / sr, "peaks": out}
 
 
 def register(bus: Bus, view: ClipView) -> None:

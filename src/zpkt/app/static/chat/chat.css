@@ -1,8 +1,8 @@
 /* The chat page: a song, asked in words. Bone and black with one accent (acid lime), like the app's other pages.
    On a phone the newest card sits just above the text box, so a thumb reaches Before and After. */
-:root{color-scheme:light dark;--bg:#f1eee6;--panel:#fff;--ink:#111;--mute:#65645e;--line:#111;--hair:#d9d7d0;--well:#e6e3d9;--acc:#c6f432;--acc-ink:#111;--wash:#e9f8b4;--bad:#b3261e}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121212;--panel:#1c1c1c;--ink:#f2f2ee;--mute:#a3a29b;--line:#565656;--hair:#3d3d40;--well:#2a2a2c;--wash:#2e3a10;--bad:#ff7a70}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#121212;--panel:#1c1c1c;--ink:#f2f2ee;--mute:#a3a29b;--line:#565656;--hair:#3d3d40;--well:#2a2a2c;--wash:#2e3a10;--bad:#ff7a70}
+:root{color-scheme:light dark;--bg:#f1eee6;--panel:#fff;--ink:#111;--mute:#65645e;--line:#111;--hair:#d9d7d0;--well:#e6e3d9;--acc:#c6f432;--acc-ink:#111;--wash:#e9f8b4;--bad:#b3261e;--c1:#fff;--c2:#f8f7f3;--cl:#d9d7d0;--k3:#bcbbb4;--pin:#2f6fed;--shadow:none}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121212;--panel:#1c1c1c;--ink:#f2f2ee;--mute:#a3a29b;--line:#565656;--hair:#3d3d40;--well:#2a2a2c;--wash:#2e3a10;--bad:#ff7a70;--c1:#1c1c1c;--c2:#222224;--cl:#3d3d40;--k3:#0d0d0f;--pin:#6b9bff}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121212;--panel:#1c1c1c;--ink:#f2f2ee;--mute:#a3a29b;--line:#565656;--hair:#3d3d40;--well:#2a2a2c;--wash:#2e3a10;--bad:#ff7a70;--c1:#1c1c1c;--c2:#222224;--cl:#3d3d40;--k3:#0d0d0f;--pin:#6b9bff}
 :root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;overflow:hidden}
@@ -20,6 +20,19 @@ header .mid{display:flex;align-items:center;gap:10px;padding:4px 12px}
 #song{-webkit-appearance:none;appearance:none;color:var(--ink);font-size:16px;font-weight:700;border:0;background:none;min-height:44px;flex:1;text-overflow:ellipsis;padding:0;margin:0}
 #home{flex:none;width:44px;height:44px;margin-left:-12px;display:grid;place-items:center;color:var(--ink)}
 #about{color:var(--mute);font-size:13px;white-space:nowrap}
+
+/* the chat and the whole song: two tabs of one page. They lie over each other, so each one keeps its size, its place and
+   what was typed in it while the other is seen */
+#tabs{flex:none;background:var(--panel);border-bottom:1px solid var(--line)}
+#tabs .mid{display:flex}
+#tabs button{flex:1;min-height:44px;border:0;border-bottom:3px solid transparent;background:none;padding:3px 0 0;color:var(--mute);font-weight:600}
+#tabs button[aria-selected=true]{color:var(--ink);border-color:var(--ink)}
+#tabs button:focus-visible{outline-offset:-4px}
+.short #tabs{display:none}
+@media (max-height:480px){#app:has(#in:focus) #tabs{display:none}}
+#panes{flex:1;min-height:0;position:relative}
+#chat,#whole{position:absolute;inset:0;display:flex;flex-direction:column}
+#panes>[inert]{visibility:hidden}
 
 #thread{flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 #list{min-height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:12px}
@@ -116,3 +129,23 @@ dialog .top{display:flex;align-items:center}dialog h2{flex:1;margin:0;font-size:
 #vlist{list-style:none;margin:0;padding:0}
 #vlist li{display:flex;align-items:center;gap:10px;min-height:60px;border-top:1px solid var(--hair);padding:5px 0}
 #vlist div{flex:1;overflow-wrap:anywhere}#vlist b{display:block;font-size:15px}#vlist small{color:var(--mute);font-size:13px}
+
+/* the whole song (static/shell/timeline.css), with keys for a thumb */
+#whole{padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
+#wsays{position:absolute;inset:auto 24px 50%;margin:0;text-align:center;color:var(--bad)}
+#tltop{flex:none;display:flex;align-items:center;gap:4px;padding:4px;border-bottom:1px solid var(--hair)}
+#tltop #tlbar{flex:1;height:44px;padding:0 0 0 4px;border:0;gap:4px}
+#tltop #tlbar>b{font:inherit;font-size:13px}
+.hear{flex:none;width:52px;height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);display:grid;place-items:center;padding:0}
+.hear[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#tltop .zks{gap:4px}
+#tltop .zk,#tlclip .hk{width:44px;height:44px}
+#tlclip .cseg button{min-height:44px}
+#tlhead{top:53px}
+#whole .row>.ln{width:108px}
+@media (min-width:900px){#whole .row>.ln{width:140px}}
+#whole .trk>.ln{color:var(--ink)}
+#whole .trk.muted>.ln{color:var(--mute);opacity:.6}
+#tl.low .trk .rg span{display:none}
+#tl.low .trk .rg .cc{top:0;height:100%}
+#tl.low .trk .rg{border-radius:2px}

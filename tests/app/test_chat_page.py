@@ -31,6 +31,8 @@ def answer(body: dict[str, Any]) -> str:
     if "hit harder" in text:
         by = -1 - next(n for n, way in enumerate(chat_punch.WAYS) if text.endswith(way))
         return json.dumps({"do": "level", "track": "Kick", "by": by})
+    if "mute the pad" in text:
+        return json.dumps({"do": "mute", "track": "Pad"})
     if "bigger" in text:
         by = 3 + len(text) % 7 / 10  # each way is asked in other words, so each version is another
         return json.dumps({"do": "level", "track": "Kick", "by": round(by, 1), "bars": [9, 12]})
@@ -642,3 +644,119 @@ def test_a_sound_that_the_phone_cut_is_asked_for_again(app: Any, browser: Any) -
     pg.goto(app.url + PAGE)
     pg.locator(".play:enabled").wait_for()
     assert len(cut) > 1
+
+
+# ---- the whole song, in a tab beside the chat ----------------------------------------------------------------------------
+
+
+def test_the_whole_song_is_told_and_only_when_it_changed(app: Any) -> None:
+    assert raw(app, "GET", f"{PAGE}/whole?song={SONG.replace(' ', '%20')}", {})[0] == 401
+    path = f"/whole?song={SONG.replace(' ', '%20')}"
+    got = ask(app, path)
+    assert [t["name"] for t in got["tracks"]][:4] == ["Kick", "Hats", "Clap", "Pad"] and "private folder" not in str(
+        got
+    )
+    assert ask(app, f"{path}&had={got['rev']}") == {"same": True}
+    project = runs.find(SONG)
+    edits.change(project, "Hats.on=false")
+    project.save()
+    again = ask(app, f"{path}&had={got['rev']}")
+    assert again["rev"] != got["rev"] and again["tracks"][1]["hush"] == "it is muted"
+    mark = next(iter(got["clips"].values()))["file"]
+    drawn = ask(app, f"/outline/{mark}.json")
+    assert max(drawn["peaks"]) > 90 and drawn["seconds"] == pytest.approx(1.0)
+    assert ask(app, "/outline/nothing.json", code=404) and raw(app, "GET", f"{PAGE}/sound/{mark}.flac", page_of(app))[0] == 404  # fmt: skip
+
+
+def test_the_song_is_a_tab_beside_the_chat(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    wrong = list[str]()
+    pg.on("pageerror", lambda e: wrong.append(str(e)))
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    pg.get_by_role("button", name="Play", exact=True).click()
+    pg.wait_for_function("Player.playing")
+    box = pg.get_by_label("What should change?")
+    box.fill("hats 6 dB down in b")
+
+    pg.get_by_role("tab", name="Song").click()
+    row = lambda name: pg.locator("#tlrows .trk", has_text=name)  # noqa: E731
+    row("Kick").wait_for()
+    assert pg.locator("#tlrows .trk").count() == 4  # a bus has no clips of its own
+    pg.locator("#tlrows .cc path").first.wait_for()  # what plays is drawn
+    assert pg.evaluate("Player.playing") and not box.is_visible()  # the sound went on
+    pg.wait_for_function("Player.position() > 0.5")
+    assert pg.locator("#tlhead").is_visible()
+    small = "all => all.filter(b => b.offsetParent && (b.offsetHeight < 44 || b.offsetWidth < 44)).map(b => b.outerHTML)"  # fmt: skip
+    assert pg.locator("button").evaluate_all(small) == []
+    assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+    pg.get_by_role("button", name="Stop", exact=True).click()
+    pg.wait_for_function("!Player.playing")
+    area = row("Hats").locator(".tr").bounding_box()  # the hats rest in bars 9 to 12 of 24
+    pg.mouse.click(area["x"] + area["width"] * 9.5 / 24, area["y"] + area["height"] / 2)
+    pg.wait_for_function(
+        "Math.abs(Player.position() - 9.5) < 0.3"
+    )  # a bar is a second. It goes there, and stays silent
+    assert not pg.evaluate("Player.playing")
+    row("Pad").locator(".rg").first.click()
+    assert "Pad" in pg.locator("#tlclip .cn").inner_text()
+    pg.get_by_role("button", name="Back to the song").click()
+
+    project = runs.find(SONG)  # an edit that this page knows nothing of
+    edits.change(project, "Tops.on=false")
+    project.save()
+    pg.wait_for_function("document.querySelectorAll('#tlrows .trk.muted').length === 2")
+    row("Clap").locator(".rg").first.click()
+    assert "silent: Tops is muted" in pg.locator("#tlclip .cn").inner_text()
+
+    pg.get_by_role("tab", name="Chat").click()
+    assert box.input_value() == "hats 6 dB down in b" and box.is_visible()
+    assert wrong == []
+
+
+def test_the_song_tab_follows_an_edit_its_undo_and_a_version(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    seen = "([name, muted]) => [...document.querySelectorAll('#tlrows .trk')].some(t => t.innerText.includes(name) && t.classList.contains('muted') === muted)"  # fmt: skip
+    chat_, song = pg.get_by_role("tab", name="Chat"), pg.get_by_role("tab", name="Song")
+    app.page.talk(SONG).save("before")
+    box = pg.get_by_label("What should change?")
+    box.fill("mute the pad")
+    box.press("Enter")
+    pg.get_by_text("After is in the song").wait_for()
+    song.click()
+    pg.wait_for_function(seen, arg=["Pad", True])
+    chat_.click()
+    pg.get_by_role("button", name="Undo", exact=True).click()
+    pg.get_by_text("Before is in the song").wait_for()
+    song.click()
+    pg.wait_for_function(seen, arg=["Pad", False])
+    chat_.click()
+    pg.locator(".key[data-key=after]").click()
+    pg.get_by_role("button", name="Use After").click()
+    pg.get_by_text("After is in the song").wait_for()
+    song.click()
+    pg.wait_for_function(seen, arg=["Pad", True])
+    pg.get_by_role("button", name="Versions").click()
+    pg.get_by_role("button", name="Open before").click()
+    pg.wait_for_function(seen, arg=["Pad", False])  # the Song tab stays open, and shows the version
+
+
+@pytest.mark.parametrize("count", [30, 56])
+def test_a_song_of_many_tracks_can_be_read_on_a_phone(app: Any, browser: Any, count: int) -> None:
+    project = runs.find(SONG)
+    kick = project.track("Kick")
+    project.data["tracks"] += [
+        {**kick, "id": 100 + n, "name": f"mon {n}", "clips": kick["clips"][n % 20 :], "on": n % 3 > 0}
+        for n in range(count - 4)
+    ]
+    project.save()
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    pg.goto(app.url + PAGE)
+    pg.get_by_role("tab", name="Song").click()
+    pg.locator("#tlrows .trk").first.wait_for()
+    assert pg.locator("#tlrows .trk").count() == count  # also a track that is called as the monitors in Live are
+    # The names can be read. (The tracks are drawn anew as the pictures of their clips come in.)
+    pg.wait_for_function("(e => e && parseFloat(getComputedStyle(e).fontSize) >= 10 && e.offsetHeight >= 12)(document.querySelector('#tlrows .trk .ln'))")  # fmt: skip

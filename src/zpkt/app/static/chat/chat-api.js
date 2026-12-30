@@ -31,6 +31,8 @@ const ChatApi = (() => {
     save: (song, name) => ask("/save", { song, name }),
     putBack: (song, n) => ask("/put-back", { song, n }),
     follow,
+    whole: (song, had) => ask(`/whole?song=${encodeURIComponent(song)}&had=${had}`),
+    outline: mark => ask(`/outline/${mark}.json`),
     async now(song) {
       for (let tries = 0; ;) {
         try { const got = await ask(`/now?song=${encodeURIComponent(song)}`); if (got.ready) return got.whole; tries = 0; }
