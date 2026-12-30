@@ -30,6 +30,7 @@ pub mod play;
 pub mod punch;
 pub mod solo;
 pub mod sound;
+pub mod standing;
 pub mod timeline;
 pub mod tracks;
 pub mod words;
