@@ -786,6 +786,7 @@ the model: `lfm3`, `deepseek` or `claude`. A second model can be asked for the s
 - One change at a time touches the song. The plan of it is written down first, so a crash leaves song and log in agreement.
 - Each model hears what the others said and made, by name, as a report. It never reads that as its own words.
 - `tests/app/test_several_models_in_rust.py` has the rules, and a test that taps at random.
+- `tests/app/fuzz_several_models_in_rust.py` taps for much longer, with invented models. Run it by hand after a change here.
 - `scripts/chat_models.sh SONG` asks each model about the first track that is heard, on a Mac. It says which of them answers, and it leaves the song as it is.
 
 **Claude** (`zpkt-chat/src/claude.rs`) is Claude Code on this machine, with your plan. It is off until `daw_chat_claude` in
