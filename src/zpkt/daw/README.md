@@ -671,6 +671,7 @@ it cost. After $2 in a day it stops (`daw_chat_dollars`).
 - It takes nothing that compares tracks, takes something back, moves a knob or leaves something open. It says which.
 - If the checks doubt any of its edits, nothing is changed.
 - It starts with the first such message, if 3 GB of memory are free. It ends after 10 minutes, or when the internet is back.
+  When you ask it by its own button, it stays for the 10 minutes.
 - On 66 made-up messages of this kind 54 were right and 1 to 3 wrong. The word check was written on 38 of them.
 
 **It measures what only the sound can answer** (`chat_hears.py`, and `zpkt daw hear` in Rust). No model is asked, the song
@@ -779,6 +780,7 @@ the model: `lfm3`, `deepseek` or `claude`. A second model can be asked for the s
 - One change at a time touches the song. The plan of it is written down first, so a crash leaves song and log in agreement.
 - Each model hears what the others said and made, by name, as a report. It never reads that as its own words.
 - `tests/app/test_several_models_in_rust.py` has the rules, and a test that taps at random.
+- `scripts/chat_models.sh SONG` asks each model one thing on a Mac, and says which of them answers. It leaves the song as it is.
 
 **Claude** (`zpkt-chat/src/claude.rs`) is Claude Code on this machine, with your plan. It is off until `daw_chat_claude` in
 `rig.toml` names a model, such as `"sonnet"`. No key is used, and no dollars of the day's limit.

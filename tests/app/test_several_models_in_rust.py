@@ -7,7 +7,9 @@ import http.server
 import json
 import os
 import random
+import re
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -577,3 +579,21 @@ def test_taps_count_in_the_order_that_they_come(page: Page) -> None:
         take = page.end(sent)
         assert take["used"] == "after", take["note"]  # nothing changed under it, so it went in at once
         assert page.pick(take, "before")["take"]["used"] == "before"
+
+
+def test_the_script_for_the_mac_asks_each_model(page: Page) -> None:
+    """scripts/chat_models.sh. It says which model answers, and the song stays as it is."""
+    was, script = song(), Path(__file__).parents[2] / "scripts/chat_models.sh"
+
+    def runs_it(text: str) -> tuple[int, str, list[str]]:
+        done = subprocess.run(["bash", script, SONG, page.app.url, text], capture_output=True, text=True, timeout=90)
+        return done.returncode, done.stdout + done.stderr, re.findall(r"^(PASS|FAIL|NOTE)  (\w+)", done.stdout, re.M)
+
+    code, out, checks = runs_it("hats 2 dB down")
+    assert code == 0 and checks == [("PASS", who) for who in ("the", "claude", "deepseek", "lfm3", "the")], out
+    assert set(re.findall(r"\w+", out.partition('"by": [')[2].partition("]")[0])) == {"claude", "deepseek", "lfm3"}, out
+    assert song() == was
+    page.models.say |= {"claude": lambda _: "!Not logged in \u00b7 Please run /login", "deepseek": lambda _: "!500"}
+    code, out, checks = runs_it('"hats" 2 dB down')
+    assert code == 1 and dict(checks[1:4]) == {"NOTE": "claude", "FAIL": "deepseek", "PASS": "lfm3"}, out
+    assert "signed out on this Mac" in out and song() == was

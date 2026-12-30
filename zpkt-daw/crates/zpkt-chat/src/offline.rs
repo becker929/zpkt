@@ -8,11 +8,12 @@
 //! worse than none here.
 //!
 //! **The model is open only while it is needed** (`Server`): it starts with the first message that it may take, on a port of its
-//! own, and ends after `IDLE`, or when OpenRouter answers again.
+//! own, and ends after `IDLE`, or when OpenRouter answers again. One that a person asked by its button stays until `IDLE`.
 
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -92,6 +93,8 @@ pub struct Server {
     pub model: PathBuf,
     runner: String,
     ran: Mutex<Option<Ran>>,
+    /// A person asked it, and not the chat in place of another one.
+    picked: AtomicBool,
 }
 
 struct Ran {
@@ -139,7 +142,7 @@ fn on_the_path(name: &str) -> Option<PathBuf> {
 impl Server {
     /// `runner`: the rig's program of llama.cpp. Its server stands beside it.
     pub fn new(model: PathBuf, runner: String) -> Server {
-        Server { model, runner, ran: Mutex::default() }
+        Server { model, runner, ran: Mutex::default(), picked: AtomicBool::new(false) }
     }
 
     fn ran(&self) -> MutexGuard<'_, Option<Ran>> {
@@ -170,7 +173,10 @@ impl Server {
                 let mut held = own.ran();
                 match held.as_ref() {
                     Some(ran) if ran.last.elapsed() < IDLE => {}
-                    _ => return drop(held.take()),
+                    _ => {
+                        own.picked.store(false, Ordering::Relaxed);
+                        return drop(held.take());
+                    }
                 }
             }
         });
@@ -218,8 +224,17 @@ impl Server {
         Err(Wrong::new(format!("the small model was not ready after {} s", READY.as_secs())))
     }
 
+    /// The person asks it by its button, so an answer of another model doesn't close it: that took its own answer away.
+    pub fn pick(&self) {
+        self.picked.store(true, Ordering::Relaxed);
+    }
+
+    /// The internet is back, so it isn't needed in place of another model any more.
     pub fn close(&self) {
-        drop(self.ran().take());
+        let mut held = self.ran();
+        if !self.picked.load(Ordering::Relaxed) {
+            drop(held.take());
+        }
     }
 }
 

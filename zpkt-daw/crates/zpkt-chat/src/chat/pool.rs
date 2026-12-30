@@ -545,6 +545,7 @@ impl Chat {
             )
             .into());
         }
+        here.pick();
         if !here.open() {
             tell("starting", &self.turn(own.id).unwrap_or_default());
         }
