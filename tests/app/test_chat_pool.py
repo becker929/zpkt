@@ -311,7 +311,7 @@ def test_what_fails_or_is_stopped_ends_only_its_own_part(page: Page) -> None:
     was = song()
     page.models.say["claude"] = lambda _: "!Not logged in · Please run /login"
     out = page.say("claude", "hats down 3 dB")
-    assert "not signed in" in out["replies"][0]["failed"] and out["keys"] == [] and song() == was
+    assert "signed out" in out["replies"][0]["failed"] and out["keys"] == [] and song() == was
     take = page.say("deepseek", of=out["id"])
     assert [one["state"] for one in take["replies"]] == ["failed", "done"] and len(take["keys"]) == 2
     page.models.holds("claude")
@@ -356,6 +356,17 @@ def test_claude_gets_no_hands_and_no_key(page: Page) -> None:
     assert args[args.index("--model") + 1] == "sonnet" and "You edit a song" in args[args.index("--system-prompt") + 1]
     assert told["env"] == ["CLAUDE_BIN", "CLAUDE_CODE_OAUTH_TOKEN"] and told["files"] == []
     assert "private folder" not in told["text"] and SONG not in told["text"] and "/home" not in told["folder"]
+
+
+def test_a_token_that_has_ended_gives_way_to_claudes_own_sign_in(page: Page) -> None:
+    ended = "!OAuth token has expired"
+    page.models.say["claude"] = lambda told: ended if "CLAUDE_CODE_OAUTH_TOKEN" in told else level("Hats", -3)
+    take = page.say("claude", "hats down 3 dB")
+    assert take["used"] == "after" and len(page.models.told["claude"]) == 2
+    page.models.say["claude"] = lambda _: ended  # neither one is signed in: it says what to do, and the others go on
+    out = page.say("claude", "hats down 3 dB")["replies"][0]
+    assert "run `claude` and type /login" in out["failed"] and out["state"] == "failed"
+    assert page.say("deepseek", "kick down 3 dB")["replies"][0]["state"] == "done"
 
 
 def test_a_model_hears_of_the_others_by_name(page: Page) -> None:
