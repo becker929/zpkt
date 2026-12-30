@@ -14,7 +14,8 @@ use zpkt_chat::ears::Gone;
 use zpkt_chat::kinds::{Kind, Needed};
 use zpkt_chat::sound::{cut, loud_bars};
 use zpkt_chat::{
-    Wrong, beats, checks, ears, heard, hears, kinds, knobs, offline, order, play, solo, timeline, tracks, words,
+    Wrong, beats, checks, ears, heard, hears, kinds, knobs, offline, order, play, solo, standing, timeline, tracks,
+    words,
 };
 use zpkt_project::runs;
 use zpkt_words::orders::{Edit, pair_of};
@@ -170,6 +171,14 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
                     .collect::<Vec<_>>(),
                 beats::put_there(&before, &texts(&asked["lately"])),
                 edits.iter().map(|edit| Beats.checked(edit, edit)).collect::<Vec<_>>(),
+            ])
+        }
+        // the rules that stand after these messages, before the one that is asked now
+        "standing" => {
+            let rules = standing::after(&before, said, &state());
+            json!([
+                rules.iter().map(|rule| &rule.says).collect::<Vec<_>>(),
+                standing::told(&rules, &rows(&asked["seen"]))
             ])
         }
         "bars" => {

@@ -551,10 +551,14 @@ impl Chat {
         }
         let (edits, left) = offline::edits(base, &song, &own.message, here)?;
         let edits: Vec<Edit> = edits.iter().map(|edit| words::whole(edit, base)).collect();
+        let rules = self.rules(&own.message, state, sees); // it reads this message alone, so zpkt looks after them
+        if let Some(says) = standing::first_broken(&rules, &edits) {
+            return Err(Wrong::new(format!("You said \"{says}\", and this would do that")).into());
+        }
         tried(base, &edits)?;
         own.model = here.model.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         own.host = "this Mac".into();
-        let simple = offline::why_not(&song, &own.message).is_empty() && left.is_empty();
+        let simple = offline::why_not(&song, &own.message).is_empty() && left.is_empty() && rules.is_empty();
         own.left_out = left.into_iter().map(|part| doubt(part, "LFM3 left this open".into())).collect();
         own.took("answer", began);
         Ok((edits, simple))

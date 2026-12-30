@@ -767,6 +767,12 @@ kinds of edits come to Python first, and are ported in one go.
 - `zpkt daw chat` starts Python's chat wherever a Python can be started. With `daw_chat_rust = true` in `rig.toml`, or with
   `ZPKT_PYTHON=off`, the one in Rust answers.
 - Both read and write the same conversations and settings, and tell the model the same. So you can go back at any time.
+- It keeps the rules that you give in a conversation (`standing.rs`). Python's forgets them after eight messages.
+  - A rule is "from now on don't touch the vocals", "no fader ever goes above -6 dB", or "leave the kick alone".
+  - Each goes along with every later message, in your own words. The model does the rest and says what it left out.
+  - "You may touch the vocals again" ends that rule. "Forget that rule" ends the last one, and "forget all rules" each of them.
+  - An edit of a track that you put out of reach is marked with your words. LFM3 reads no earlier message, so there it isn't made.
+  - A new conversation has no rules, and an opened version begins one.
 - One part isn't ported: the wider view of the song (`chat_sees.py`). It is off unless `daw_chat_tells` names a part of it.
 
 **Several models answer one message** (`zpkt-chat/src/chat/pool.rs`). Only the page in Rust can do this. `ChatApi.send` names
@@ -780,7 +786,7 @@ the model: `lfm3`, `deepseek` or `claude`. A second model can be asked for the s
 - One change at a time touches the song. The plan of it is written down first, so a crash leaves song and log in agreement.
 - Each model hears what the others said and made, by name, as a report. It never reads that as its own words.
 - `tests/app/test_several_models_in_rust.py` has the rules, and a test that taps at random.
-- `scripts/chat_models.sh SONG` asks each model one thing on a Mac, and says which of them answers. It leaves the song as it is.
+- `scripts/chat_models.sh SONG` asks each model about the first track that is heard, on a Mac. It says which of them answers, and it leaves the song as it is.
 
 **Claude** (`zpkt-chat/src/claude.rs`) is Claude Code on this machine, with your plan. It is off until `daw_chat_claude` in
 `rig.toml` names a model, such as `"sonnet"`. No key is used, and no dollars of the day's limit.
