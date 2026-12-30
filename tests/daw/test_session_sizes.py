@@ -35,13 +35,35 @@ def test_a_run_finds_the_songs_of_the_rig(monkeypatch: pytest.MonkeyPatch, tmp_p
 
     monkeypatch.setattr(subprocess, "run", fake)
     monkeypatch.setenv("ZPKT_DATA_DIR", "/gone")
-    args = argparse.Namespace(rig={"ZPKT_DATA_DIR": "/mine"}, file=Path("f"), project="Song", only=None, quiet=5.0)
-    assert sizes.run("goals", "heard", args, frozenset({"knobs"}), 1.0, tmp_path / "none.json") == (0, 0.0312, [])
+    args = argparse.Namespace(
+        rig={"ZPKT_DATA_DIR": "/mine"}, file=Path("f"), project="Song", only=None, quiet=5.0, tmp=None
+    )
+    assert sizes.run("goals", "heard", args, frozenset({"knobs"}), 1.0, tmp_path / "none.json") == ("", 0.0312, [])
     assert (seen["ZPKT_DATA_DIR"], seen["ZPKT_DAW_CHAT_TELLS"], seen["project"]) == (
         "/mine",
         "here,knobs,sounds",
         "Song",
     )
+
+
+def test_a_run_that_says_nothing_of_its_cost_counts_as_dear(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    file, said = tmp_path / "off.json", (1, "Traceback\n")
+
+    def fake(argv: list[str], **_more: Any) -> subprocess.CompletedProcess[str]:
+        assert not file.exists()  # of an earlier test
+        file.write_text('[{"name": "one", "steps": []}]')
+        return subprocess.CompletedProcess(argv, *said)
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    args = argparse.Namespace(rig={}, file=Path("f"), project=None, only=None, quiet=5.0, tmp=None)
+    file.write_text("old")
+    run = lambda: sizes.run("replay", "off", args, frozenset(), 1.0, file)  # noqa: E731
+    kept = [{"name": "one", "steps": []}]
+    assert run() == ("a run ended with 1", sizes.ONE_RUN, kept)
+    said = (1, "BROKEN OFF by an error\n$0.0410, 9 s in all\n")
+    assert run() == ("a run ended with 1", 0.041, kept)
+    said = (0, "Stopped: only 3.0 GB are free on the disk of /x, and a run needs 6\n$0.0200\n")
+    assert run() == ("GB are free on the disk", 0.02, kept)
 
 
 def told(*verdicts: str) -> list[dict[str, Any]]:

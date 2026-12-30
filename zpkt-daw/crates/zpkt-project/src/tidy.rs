@@ -31,10 +31,16 @@ pub fn size(folder: &Path) -> u64 {
 
 /// Bring the project's cache and the fast folder under their budgets, and let old renders go.
 pub fn trim(rig: &Rig, project: &Project) -> Result<()> {
+    trim_caches(rig, project)?;
+    renders::trim(rig, &Places::read(&rig.home()), project)
+}
+
+/// Only the caches. While plug-ins are kept open this is done after every render: some make gigabytes, and the whole `trim`
+/// waits until nobody asks for anything, which can take hours.
+pub fn trim_caches(rig: &Rig, project: &Project) -> Result<()> {
     let places = Places::read(&rig.home());
     trim_cache(&places, project, CACHE_GB)?;
-    trim_fast(&places)?;
-    renders::trim(rig, &places, project)
+    trim_fast(&places).map(drop)
 }
 
 /// Delete the cache's least recently used files until it is under `budget_gb`. Answers the bytes freed.
