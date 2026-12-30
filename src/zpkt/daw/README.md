@@ -492,6 +492,7 @@ wasn't yet, so nothing is lost. These parts take care of that:
 In `zpkt daw chat` it is `save`, `save as kick up`, `saved` and `open 3`.
 
 `zpkt daw render SONG --version 3` renders a version and leaves the song as it is.
+`--state FILE` does so with an earlier `project.json` of the song, and may have edits on it (`--variant`).
 
 **Renders** pile up while you work: each edit that you hear leaves a file of the whole song. A render can only be
 made again where its song was saved as a version, or hasn't changed since. So save what you may want back.
