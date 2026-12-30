@@ -4,11 +4,11 @@ Delete this file before a pull request. The code is on the branches named below,
 
 ## Done
 - The render fault (#654) and loops, "track 18", an edit said twice, a move of nothing (#655): both in main.
-- #656, branch `chat-solo`: "unmute and solo X", a muted track alone, "unsolo", "Should I delete ...?" on the page.
-- #657, branch `player-goes-on`: a failure in zpkt's own code goes on in another process, and the log before the last one stays.
-- Branch `chat-knows-zpkt`, on top of `chat-solo`: the models hand back what zpkt does itself (`ITSELF` in `words.rs`).
+- #656, in main: "unmute and solo X", a muted track alone, "unsolo", "Should I delete ...?" on the page.
+- #657, in main: a failure in zpkt's own code goes on in another process, and the log before the last one stays.
+- #658, branch `chat-knows-zpkt`, merges by itself on green checks: the models hand back what zpkt does itself (`ITSELF` in `words.rs`).
   Also there: "unmute all other tracks" leaves alone what the message before it muted (`checks.rs is_no_other`).
-  Its tests are in `tests/app/test_the_chat_loops_in_rust.py`. Once #656 is in main, rebase it onto main and open its pull request.
+  Its tests are in `tests/app/test_the_chat_loops_in_rust.py`.
 - The Mac step: `daw/mac-next.txt` in the project's files. It names the pull requests that have to be in main.
 
 ## Still wanted
