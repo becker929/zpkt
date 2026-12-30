@@ -392,5 +392,6 @@ def test_the_script_for_the_mac_tells_whether_python_starts(app: Any, tmp_path: 
     bad = subprocess.run([*ask, "hats 6 dB down"], env={**env, "ZPKT": str(wrapped)}, capture_output=True, text=True, timeout=90)  # fmt: skip
     assert bad.returncode == 1 and "FAIL  no Python of zpkt started" in bad.stdout, bad.stdout
     assert "zpkt-tests-own" in bad.stdout.partition("started meanwhile:")[2]
+    assert 'PASS  the model answers "Kick 1 dB down"' in good, good  # the first one that is heard
     lost = subprocess.run([*ask[:2], "No such song", app.url], env=env, capture_output=True, text=True, timeout=90)
     assert lost.returncode == 1 and "FAIL  the song's track view answers" in lost.stdout, lost.stdout

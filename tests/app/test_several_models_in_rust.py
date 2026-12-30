@@ -253,6 +253,26 @@ def test_the_small_model_alone_and_what_it_cannot_do(page: Page) -> None:
     assert song() == was and take["used"] in ("now", "before")
 
 
+def test_a_rule_of_before_holds_for_every_model(page: Page) -> None:
+    """LFM3 reads one message alone, so zpkt looks after the rules for it."""
+    was = song()
+    page.models.say["deepseek"] = lambda _: "OK."
+    page.say("deepseek", "from now on never touch the hats")
+    for n in range(8):
+        page.say("deepseek", f"what about bar {n + 1}?")
+    take = page.say("lfm3", "hats down 2 dB")
+    assert 'You said "from now on never touch the hats"' in str(take["replies"]) and song() == was
+    assert "never touch the hats" not in str(page.models.told["lfm3"])
+    page.models.say["lfm3"] = lambda _: small("Pad", -2)
+    assert page.say("lfm3", "pad down 2 dB")["used"] == "now" and song() == was  # offered: it can't judge every rule
+    page.say("claude", "tops down a bit")
+    assert page.models.told["claude"][-1]["text"].count("from now on never touch the hats") == 1
+    page.models.say["lfm3"] = lambda _: small("Hats", -2)
+    page.say("deepseek", "you may touch the hats again")
+    page.say("lfm3", "hats down 2 dB")
+    assert song() != was
+
+
 def test_a_slow_model_holds_up_nobody(page: Page) -> None:
     page.models.holds("claude")
     slow = page.send("claude", "make the hats sit back")
@@ -585,8 +605,8 @@ def test_the_script_for_the_mac_asks_each_model(page: Page) -> None:
     """scripts/chat_models.sh. It says which model answers, and the song stays as it is."""
     was, script = song(), Path(__file__).parents[2] / "scripts/chat_models.sh"
 
-    def runs_it(text: str) -> tuple[int, str, list[str]]:
-        done = subprocess.run(["bash", script, SONG, page.app.url, text], capture_output=True, text=True, timeout=90)
+    def runs_it(*text: str) -> tuple[int, str, list[str]]:
+        done = subprocess.run(["bash", script, SONG, page.app.url, *text], capture_output=True, text=True, timeout=90)
         return done.returncode, done.stdout + done.stderr, re.findall(r"^(PASS|FAIL|NOTE)  (\w+)", done.stdout, re.M)
 
     code, out, checks = runs_it("hats 2 dB down")
@@ -597,3 +617,5 @@ def test_the_script_for_the_mac_asks_each_model(page: Page) -> None:
     code, out, checks = runs_it('"hats" 2 dB down')
     assert code == 1 and dict(checks[1:4]) == {"NOTE": "claude", "FAIL": "deepseek", "PASS": "lfm3"}, out
     assert "signed out on this Mac" in out and song() == was
+    code, out, _checks = runs_it()
+    assert "the message: Kick 1 dB down" in out and "Kick 1 dB down" in str(page.models.told["deepseek"][-1]), out

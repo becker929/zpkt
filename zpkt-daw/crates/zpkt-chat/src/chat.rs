@@ -63,7 +63,7 @@ use crate::offline::{self, Server};
 use crate::openrouter::{self, CAREFUL, Door, Failed, Mind, QUICK};
 use crate::sound::{Sound, cut};
 use crate::words::{self, Meaning, Said, in_plain, rows, track_of, tried};
-use crate::{Wrong, beats, called, checks, claude, ears, heard, hears, order, play, solo, tracks};
+use crate::{Wrong, beats, called, checks, claude, ears, heard, hears, order, play, solo, standing, tracks};
 
 pub use pool::{EVERY, Place, Who, old_of};
 
@@ -890,6 +890,13 @@ impl Chat {
         tracks::with_names_of_now(&self.book.conversation_before(sees.before), state)
     }
 
+    /// The rules that the person gave in this conversation, however long ago, and never took back.
+    fn rules(&self, message: &str, state: &Row, sees: &Sees) -> Vec<standing::Rule> {
+        let goes_on = |turn: &Row| id_of(turn) < sees.before && !py::yes(turn, "failed") && !py::yes(turn, "plays");
+        let turns: Vec<Row> = self.book.since_new().into_iter().filter(goes_on).collect();
+        standing::after(&tracks::with_names_of_now(&turns, state), message, state)
+    }
+
     /// The kinds of edits beside the plain ones that this message needs, mostly none.
     fn needed(&self, message: &str, state: &Row, sees: &Sees) -> Needed {
         Needed::by(message, state, &self.book.conversation_before(sees.before), &self.rig.daw_chat_tells)
@@ -906,6 +913,7 @@ impl Chat {
     ) -> (String, Vec<Vec<Said>>) {
         let before = self.before(state, sees);
         let (earlier, mut now) = words::question(message, &before, state, &self.rig.daw_chat_tells, sees.who);
+        now += &standing::told(&self.rules(message, state, sees), &before);
         let bars = state.get("bars").and_then(Value::as_i64).unwrap_or(1);
         now += &heard::also_asked(message, state, (1, bars));
         now += &needs.forms(message, project, state, &before);
@@ -1002,6 +1010,7 @@ impl Chat {
         {
             turn.took("answer", began);
             if !measured.is_empty() {
+                turn.doubts = self.against(&turn.message, &measured, &state, &sees);
                 self.make(turn, &measured, &self.load()?, tell, began, None)?;
                 self.measure_again(turn, tell);
             }
@@ -1522,6 +1531,9 @@ impl Chat {
         let no = |why: Wrong| Wrong::new(format!("No internet, and {}", why.why));
         let (edits, left) = offline::edits(asking.project, &song, &turn.message, here).map_err(no)?;
         let edits: Vec<Edit> = edits.iter().map(|edit| words::whole(edit, asking.project)).collect();
+        if let Some(says) = standing::first_broken(&self.rules(&turn.message, asking.state, asking.sees), &edits) {
+            return Err(no(Wrong::new(format!("you said \"{says}\""))));
+        }
         tried(asking.project, &edits).map_err(no)?;
         turn.model = here.model.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         turn.host = "this Mac".into();
@@ -1585,6 +1597,13 @@ impl Chat {
         Ok(texts)
     }
 
+    /// The edits that break a rule of before. They are made all the same, since the person sees it here and may take them back.
+    fn against(&self, message: &str, edits: &[Edit], state: &Row, sees: &Sees) -> Vec<Row> {
+        let rules = self.rules(message, state, sees);
+        let breaks = |edit| Some(doubt(in_plain(edit), format!("you said \"{}\"", standing::broken(&rules, edit)?)));
+        edits.iter().filter_map(breaks).collect()
+    }
+
     /// `asked`: the message, and whether the edits are one of several versions.
     fn doubts(
         &self,
@@ -1617,7 +1636,9 @@ impl Chat {
                 found.extend((!why.is_empty()).then_some((n, why)));
             }
         }
-        found.into_iter().map(|(n, why)| doubt(in_plain(&made[n].1), why)).collect()
+        let mut out = self.against(message, &edits, state, sees);
+        out.splice(0..0, found.into_iter().map(|(n, why)| doubt(in_plain(&made[n].1), why)));
+        out
     }
 
     /// The answers as edits that can be made one after the other, their other words, and what can't be made. Each edit has what

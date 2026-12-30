@@ -4,7 +4,8 @@
 #   scripts/chat_models.sh SONG                                   # the page is at http://127.0.0.1:8985
 #   scripts/chat_models.sh SONG http://127.0.0.1:9000 "hats 1 dB down"
 #
-# It sends one message about SONG to Claude, DeepSeek and LFM3, right after each other, as the page's buttons do. An answer among
+# It sends one message about SONG to Claude, DeepSeek and LFM3, right after each other, as the page's buttons do: "TRACK 1 dB
+# down", with the first track that is heard. `ZPKT` names another zpkt program, which says who that is. An answer among
 # several goes into the song only when a person picks it, so the song stays as it is. The script checks that. DeepSeek's answer
 # costs less than a cent, and Claude's counts toward your Claude plan.
 #
@@ -21,7 +22,8 @@ case "${1:-}" in
 esac
 SONG="$1"
 URL="${2:-http://127.0.0.1:8985}"
-TEXT="${3:-the kick 1 dB down}"
+TEXT="${3:-}"
+ZPKT="${ZPKT:-zpkt}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/zpkt-models.XXXXXX")" || exit 2
 trap 'rm -f "$WORK"/*; rmdir "$WORK"' EXIT
 FAILED=0
@@ -37,7 +39,15 @@ post() { curl -s -m 60 -b "$WORK/jar" -H "Origin: $URL" -H 'Content-Type: applic
 quoted() { printf '"%s"' "$(printf '%s' "$1" | sed 's/[\\"]/\\&/g')"; }
 number() { sed -n "s/.*\"$1\": *\\([0-9][0-9]*\\).*/\\1/p"; }
 free() { if command -v memory_pressure >/dev/null; then memory_pressure | tail -1; else echo "not known here"; fi; }
+first_heard() { # of "3 tracks are heard in bars 1 to 8: 1 Clap, 2 Hats (1 to 4) and 3 Pad." the first name
+  sed -n 's/^[^:]* heard [^:]*: \(1 \)\{0,1\}//p' | head -1 | sed 's/ (.*//; s/, 2 .*//; s/ and 2 .*//; s/\.$//'
+}
 song="$(quoted "$SONG")"
+if [ -z "$TEXT" ]; then
+  TRACK="$("$ZPKT" daw chat "$SONG" --quiet "which tracks are audible?" 2>&1 | first_heard)"
+  TEXT="${TRACK:-the kick} 1 dB down"
+fi
+echo "      the message: $TEXT"
 
 get -L "$URL/daw/chat" >/dev/null
 post /open "{\"song\":$song}" >"$WORK/open"

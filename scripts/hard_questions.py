@@ -6,6 +6,7 @@ in three wordings (scripts/data/hard_questions.json).
     uv run python -m scripts.hard_questions run --bad                    # with recorded wrong ones. The judge has to find each
     uv run python -m scripts.hard_questions plan                         # what asking would cost. Nothing is sent
     uv run python -m scripts.hard_questions run --ask deepseek sonnet --most 2 --out FOLDER         # asks both
+    uv run python -m scripts.hard_questions run --kinds limit --ask deepseek --rust zpkt            # the chat of that program, in Rust
     uv run python -m scripts.hard_questions again --of FOLDER            # the same answers of the models, with today's chat and marks. Free
     uv run python -m scripts.hard_questions table --of FOLDER FOLDER     # the tables of earlier runs again. Free
 
@@ -58,7 +59,9 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 import time
 import traceback
@@ -300,7 +303,11 @@ class Got:
 
 
 class Asker:
-    def __init__(self, held: Row, song: Path, door: Any, may: May, names: str = "then", view: str = "off") -> None:
+    def __init__(
+        self, held: Row, song: Path, door: Any, may: May, names: str = "then", view: str = "off", rust: str = ""
+    ) -> None:
+        """`rust`: the zpkt program whose chat answers. Without it Python's does."""
+        self.rust = rust
         self.held, self.song, self.may, self.which, self.view = held, song, may, names, view
         self.session = sessions.Session(lambda: Project.load(song), door, lambda: may(0.0))
         self.session.first = self.session.held
@@ -383,7 +390,7 @@ class Asker:
         got.offered = [
             {"name": row["name"], "says": row.get("says", ""), "lines": row["lines"]} for row in turn["versions"]
         ]
-        got.by_code = not kept.asked
+        got.by_code = not (turn["model"] if self.rust else kept.asked)
         got.helped = model == "deepseek" and openrouter.CAREFUL.name in turn["model"]
         if not judged:
             return got
@@ -403,8 +410,21 @@ class Asker:
         sessions.make_room(session.load(), session.needs)
         session.ready()
         was, here = session.held, session.here or {}
-        turn = asdict(session.talk.say(words, here=here))
+        turn = self._by_rust(words) if self.rust else asdict(session.talk.say(words, here=here))
         return turn, judge.After(turn, session.song(was), session.song(), session.run, (), here.get("bars", ()))
+
+    def _by_rust(self, words: str) -> Row:
+        """What the chat of the program answers on the same song, with the same conversation, key and limit. It goes on from the last
+        message, as a line in a terminal does, so it doesn't know what the person hears."""
+        self.session.talk._get_old()
+        asks = [self.rust, "daw", "chat", str(self.song), words, "--json", "--quiet"]
+        done = subprocess.run(asks, env={**os.environ, "ZPKT_PYTHON": "off", "ZPKT_DAW_RUST": "on"}, capture_output=True, text=True, timeout=300)  # fmt: skip
+        if not done.stdout.startswith("{"):  # it ends with 1 when it made nothing, and says why
+            raise RuntimeError(f"{self.rust} gave no answer: {(done.stderr or done.stdout)[-300:]}")
+        turn: Row = json.loads(done.stdout)
+        if turn["failed"]:  # for `settled`, which looks at the last question
+            self.session.talk._door.asked.append({"failed": turn["failed"], "turns": [], "rules": "", "song": ""})
+        return turn
 
 
 def settled(got: Got) -> Got:
@@ -580,6 +600,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--view", nargs="+", choices=tuple(VIEWS), default=["off"], help="how much of the song the model is told: " + "; ".join(f"{key}: {what}" for key, what in VIEWS.items()))  # fmt: skip
     p.add_argument("--of", nargs="+", type=Path, default=[], metavar="FOLDER", help="for `table` and `again`: the --out of earlier runs")  # fmt: skip
     p.add_argument("--ask", nargs="+", choices=tuple(MODELS), default=[], help="ask these models, which costs money")
+    p.add_argument("--rust", default="", metavar="PROGRAM", help="with --ask deepseek: this zpkt program answers, as the chat in Rust does")  # fmt: skip
     p.add_argument("--bad", action="store_true", help="without --ask: the recorded wrong answers")
     p.add_argument("--part", default="1/1", help="2/4: the second quarter of the questions, to run several at once")
     p.add_argument("--most", type=float, default=0.10, help="dollars in all, at which it stops")
@@ -627,7 +648,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 (song / PROJECT).write_bytes(first)
                 print(f"View {view!r}, {VIEWS[view]}. Besides the tracks it tells: {tells(view) or 'nothing'}")
                 door = Again() if again else openrouter.Door(_key()) if args.ask else sessions.Recorded()
-                asker = Asker(held, song, door, may, names, view)
+                asker = Asker(held, song, door, may, names, view, args.rust if args.ask else "")
                 asker.session.needs = sessions.FREE_GB if args.project else 0.0
                 each = [(q, n) for _time in range(args.times) for q in some for n in range(args.wordings if args.ask else 1)]  # fmt: skip
                 jobs = [partial(asker.ask, q, n, model, args.bad, args.what != "plan") for q, n in each for model in args.ask or ["recorded"]]  # fmt: skip
