@@ -763,7 +763,7 @@ mod tests {
         assert!(!refused(429, "").fatal);
         assert_eq!(refused(500, "{\"error\":{\"message\":\"boom\"}}").why, "it answered 500: boom");
 
-        let quick_body = body_of(&QUICK, "h", "r", "s", &[("user".into(), "hi".into())]);
+        let quick_body = body_of(&QUICK, "h", "r", "s", &[("user", "hi".into())]);
         assert!(quick_body["messages"][0]["content"][1].get("cache_control").is_none());
         let careful_body = body_of(&CAREFUL, "h", "r", "s", &[]);
         assert!(careful_body["messages"][0]["content"][1].get("cache_control").is_some());

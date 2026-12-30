@@ -1131,7 +1131,7 @@ fn edit_bar_span(edit: &Edit) -> Option<(String, i64, i64)> {
 
 /// Intersect `heard` bar spans with `[first, end]`.
 fn overlapping_heard_spans(heard: &[(i64, i64)], first: i64, end: i64) -> Vec<(i64, i64)> {
-    heard.iter().filter_map(|&(a, b)| (a <= end && first <= b).then(|| (a.max(first), b.min(end)))).collect()
+    heard.iter().filter(|&&(a, b)| a <= end && first <= b).map(|&(a, b)| (a.max(first), b.min(end))).collect()
 }
 
 /// Return the starting bar of the longest span in `spans` (defaulting to 1 if empty).
