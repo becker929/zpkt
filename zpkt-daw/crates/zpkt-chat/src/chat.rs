@@ -614,6 +614,18 @@ struct Listens {
     alone: String,
 }
 
+/// Why this move can't be made: the track plays nothing there. Made all the same, it would only clear the bars that it goes to.
+fn moves_nothing(song: &Project, edit: &Edit) -> Option<String> {
+    let (first, last) = edit.get("bars").and_then(ears::pair).filter(|_| py::said(edit, "do") == "move")?;
+    let track = song.track(track_of(edit)).ok()?;
+    let (begin, end) = ((first - 1) as f64 * BAR, last as f64 * BAR);
+    let at = |clip: &Value, side: &str| clip.get(side).and_then(Value::as_f64).unwrap_or_default();
+    let there = |clip: &Value| at(clip, "end") > begin && at(clip, "start") < end;
+    let clips = track.get("clips")?.as_array()?;
+    (!clips.iter().any(there))
+        .then(|| format!("{} has nothing in {} to move", track_of(edit), named(Some((first, last)))))
+}
+
 /// Why a message came to nothing.
 enum Stop {
     Failed(Failed),
@@ -1010,7 +1022,7 @@ impl Chat {
         if let Some(what) = heard::wanted(&turn.message, &self.book.conversation()) {
             return Ok(self.who(turn, what, &state, began)?);
         }
-        if let Some(place) = play::wanted(&turn.message, &state) {
+        if let Some(place) = play::wanted(&turn.message, &state, &self.hears(turn.id)) {
             return Ok(self.play(turn, place, began)?);
         }
         if versions.is_none() && solo::wanted(&turn.message, &state) {
@@ -1075,6 +1087,17 @@ impl Chat {
         Ok(())
     }
 
+    /// What the person hears while they write message `id`, and the bars that the message before it asked for.
+    fn hears(&self, id: i64) -> play::Now {
+        let turns = self.book.turns();
+        let last = turns.iter().rev().find(|row| id_of(row) < id && !py::yes(row, "taken_back"));
+        let asked = last.and_then(|row| {
+            let plays = row.get("plays")?;
+            Some((plays.get("from")?.as_i64()?, plays.get("to").and_then(Value::as_i64)))
+        });
+        play::Now { bars: locked(&self.listens).bars, asked }
+    }
+
     /// Bars of the song as it is. A page plays them itself, and `before` has them for who can't.
     fn play(self: &Arc<Chat>, turn: &mut Turn, place: (i64, Option<i64>), began: Instant) -> Result<(), Wrong> {
         let project = self.load()?;
@@ -1083,6 +1106,7 @@ impl Chat {
             turn.failed = format!("The song has bars 1 to {end}, so I can't play that.");
             return Ok(());
         }
+        let far = last;
         let last = last.map(|last| last.min(end).min(first - 1 + play::MOST));
         let bars = (first, last.unwrap_or(end.min(first - 1 + play::LONG)));
         turn.bars = Some(bars);
@@ -1097,6 +1121,11 @@ impl Chat {
             Some(_) => format!("{}, round and round.", py::capitalized(&named(turn.bars))),
             None => format!("From bar {first}."),
         };
+        if far.is_some_and(|far| far > end) && last == Some(end) {
+            turn.said.push_str(&format!(" The song ends at bar {end}."));
+        } else if far.is_some_and(|far| Some(far) != last) {
+            turn.said.push_str(&format!(" {} bars go round at most.", play::MOST));
+        }
         turn.before = self.write(turn.id, "before", now)?;
         turn.took("playing", began);
         Ok(())
@@ -1696,6 +1725,14 @@ impl Chat {
                 for mut edit in some {
                     if let Some(kind) = kind {
                         edit = kind.fits(edit, &mut |track| self.alone(track, &lines, &song, sees));
+                    }
+                    if out.made.iter().any(|(_, own)| *own == edit) {
+                        continue; // an answer said it twice. A second move would find nothing, and clear what the first one brought
+                    }
+                    if let Some(why) = moves_nothing(&now, &edit) {
+                        let edit = py::first(&py::dumps(&Value::Object(words::plainly(&edit))), 300).to_owned();
+                        out.wrong.push(Bad { edit, why, ..Bad::default() });
+                        continue;
                     }
                     match tried(&now, std::slice::from_ref(&edit)) {
                         Ok((next, its)) => {

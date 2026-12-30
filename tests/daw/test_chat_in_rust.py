@@ -1122,7 +1122,7 @@ TALKS: dict[str, tuple[Callable[[], Says], Steps, Callable[[Side], None] | None]
     "knobs that nobody allowed": (in_turn("No.", "", lines(level("Pad", -1)), "Fine."), [
         ["open the cutoff of the pad"], ["cutoff of the pad to 2 kHz"], ["less resonance on the pad"], ["--show", "drive of the velvet toy to 40%"], ["hats down 2 dB"]], with_a_plug_in),
     "bars to hear": (always(lines(level("Hats", -2))), [
-        ["play bars 5 to 8"], ["loop 1 to 90"], ["play from bar 9"], ["let me hear bar 30"], ["loop bars 8 to 5"], ["--json", "play the first two bars"],
+        ["play bars 5 to 8"], ["loop 1 to 24"], ["play from bar 9"], ["let me hear bar 30"], ["loop bars 8 to 5"], ["--json", "play the first two bars"],
         "hats down 2 dB\nplay from the start\nthe drop is bars 13 to 24, hats down 2 dB\nplay the drop\nplay from the drop", {"text": "loop 3 to 4", "here": MIDDLE}], None),
     "nothing to play": (always(""), [["play bar 1"], ["solo each track"]], without_a_file),
     "tracks alone": (always(lines(level("Clap", -1))), [
