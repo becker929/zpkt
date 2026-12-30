@@ -43,7 +43,7 @@ def sung(song: Project) -> Project:
     for at in ("0", "41.5 length=0.5", "80", "84"):
         beat, _, more = at.partition(" ")
         edits.change(song, f"Pad: audio {beat} {file} {more}".strip())
-    edits.change(song, "Pad.name=Vocals")
+    song.data["tracks"][3]["name"] = "Vocals"  # a line for that would need zpkt in Rust
     song.save()
     return song
 
@@ -256,8 +256,8 @@ def test_an_old_name_never_reaches_the_model(ask: Ask, sung: Project) -> None:
     """A track was renamed by a command, after a message. The model took its old name out of that, and edited nothing."""
     one, server = ask(lambda _b: lines(level("Vocals", -1)))
     one.say("vocals down 1 dB")
-    edits.change(sung := Project.load(sung.dir), "Vocals.name=Lead voice")
-    sung.data["tracks"][3]["was"] = "Vocals"
+    sung = Project.load(sung.dir)
+    sung.data["tracks"][3] |= {"name": "Lead voice", "was": "Vocals"}
     sung.save()
     turn = one.say("a bit less")  # it answers with the old name, and that is still the same track
     told = json.dumps(server.asked[-1]["messages"][1:])
