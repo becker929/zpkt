@@ -7,7 +7,11 @@
 //! /daw/chat/say             POST {song, text, here}: {job}. The work goes on when the page is closed. `here` is what you
 //!                           listen to: {bars: [first, last], at: the bar that plays, id and key: the card and its key that
 //!                           plays}. So the answer plays there, and "this" is the track that you hear alone
-//! /daw/chat/keep            POST {song, id, name, heard}: {job}. Another version of a message goes into the song
+//! /daw/chat/send            POST {song, to, text or of, key, here}: {job, id}. A message for one of the models, or that of turn `of`
+//!                           for one more. Any of them may be asked while others think (`crate::chat::pool`). `key` is the page's
+//!                           own name for the tap: the same one again gets the same job
+//! /daw/chat/stop            POST {song, id, to}: this answer isn't wanted any more
+//! /daw/chat/keep            POST {song, id, name, heard, key}: {job}. Another version of a message goes into the song
 //! /daw/chat/why             POST {song, id, why}: a word on a pick
 //! /daw/chat/versions        ?song=: the saved versions of a song, the newest first
 //! /daw/chat/save            POST {song, name}: the song as it is, as a version. The name may be empty
@@ -44,7 +48,7 @@ use zpkt_words::web::{Mount, Reply, Request};
 use zpkt_words::words::BAR;
 use zpkt_words::{No, Row, clock, files, py, rx};
 
-use crate::chat::{Chat, How, Tell, Turn};
+use crate::chat::{Chat, Tell, Turn, Who, old_of};
 use crate::words::rows;
 use crate::{Wrong, sound, timeline};
 
@@ -79,6 +83,12 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Job {
     song: String,
     text: String,
+    /// The page's name for the tap that began it.
+    key: String,
+    /// The turn that it is about.
+    turn: i64,
+    /// The model that is asked, if one is.
+    to: &'static str,
     news: Vec<Value>,
     done: bool,
 }
@@ -150,6 +160,7 @@ impl Page {
         }
         let (rig, name) = (self.rig.clone(), song.to_owned());
         let talk = Chat::new(self.rig.clone(), Box::new(move || Ok(runs::find(&rig, &name)?)))?;
+        talk.settle()?; // this page is the one that works on the song's chat
         now.talks.insert(song.to_owned(), talk.clone());
         Ok(talk)
     }
@@ -162,7 +173,10 @@ impl Page {
         let mut found: Vec<_> =
             runs::projects(&self.rig).into_iter().map(|(name, folder)| (changed(&folder), name)).collect();
         found.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-        json!({"on": self.rig.daw_chat, "songs": found.into_iter().map(|(_, name)| name).collect::<Vec<_>>()})
+        // `at_work`: an update of zpkt waits until nobody is asked any more
+        let at_work: usize = held(&self.now).talks.values().map(|talk| talk.at_work()).sum();
+        let songs = found.into_iter().map(|(_, name)| name).collect::<Vec<_>>();
+        json!({"on": self.rig.daw_chat, "songs": songs, "at_work": at_work})
     }
 
     fn open(&self, song: &str) -> Result<Value, Wrong> {
@@ -171,19 +185,23 @@ impl Page {
         if talk.on() {
             talk.get_ready()?;
         }
-        let going = held(&self.now)
+        let going: Vec<Value> = held(&self.now)
             .jobs
             .iter()
-            .rev()
-            .find(|(_, job)| job.song == song && !job.text.is_empty() && !job.done)
-            .map(|(id, job)| (*id, job.text.clone()));
-        let turns = talk.history();
+            .filter(|(_, job)| job.song == song && !job.done)
+            .map(|(id, job)| json!({"job": id, "id": job.turn, "to": job.to, "text": job.text}))
+            .collect();
+        let models: Vec<Value> = crate::chat::EVERY
+            .iter()
+            .map(|who| json!({"key": who.key(), "name": who.name(), "why": who.why_not(&self.rig)}))
+            .collect();
+        let turns = talk.lately();
         let takes: Vec<Value> =
             turns[turns.len().saturating_sub(LATELY)..].iter().map(|turn| self.take(turn)).collect();
         let bars = ((project.end_beat() / BAR).ceil() as i64).max(1);
         Ok(json!({
             "song": {"name": song, "tempo": project.tempo(), "bars": bars}, "on": talk.on(), "takes": takes,
-            "job": going.as_ref().map(|(id, _)| id), "text": going.as_ref().map_or("", |(_, text)| text),
+            "jobs": going, "models": models,
         }))
     }
 
@@ -193,7 +211,8 @@ impl Page {
         let held = |name: &str, or: Value| turn.get(name).cloned().unwrap_or(or);
         let (versions, edits, kept) = (rows(turn, "versions"), rows(turn, "edits"), said("kept"));
         let several = !versions.is_empty();
-        let old = if several { "now" } else { "before" };
+        let whole_turn = Turn::of(turn);
+        let old = if several { old_of(&whole_turn) } else { "before" };
         let mut files = vec![(old.to_owned(), said("before"))];
         if several {
             files.extend(versions.iter().map(|version| (py::said(version, "name"), py::said(version, "after"))));
@@ -216,11 +235,13 @@ impl Page {
             keys.extend(versions.iter().map(|version| {
                 let called = version.get("called").unwrap_or(&version["name"]);
                 json!({"key": version["name"], "name": called, "says": version["changed"],
-                       "means": py::said(version, "says"), "louder": version["louder"], "failed": py::yes(version, "no_sound")})
+                       "by": version.get("by"), "means": py::said(version, "says"), "louder": version["louder"], "failed": py::yes(version, "no_sound")})
             }));
         } else {
             let called = Some(said("called")).filter(|called| !called.is_empty()).unwrap_or_else(|| "After".into());
-            keys.push(json!({"key": "after", "name": called, "louder": held("louder", Value::Null)}));
+            keys.push(
+                json!({"key": "after", "name": called, "by": turn.get("by"), "louder": held("louder", Value::Null)}),
+            );
         }
         let solos = rows(turn, "solos");
         if !solos.is_empty() {
@@ -252,11 +273,39 @@ impl Page {
             "" => "after",
             kept => kept,
         };
+        // where one model answered, its words are the turn's. Else each has them for itself
+        let replies = rows(turn, "replies");
+        let sole = Some(&replies).filter(|all| all.len() == 1).and_then(|all| all.first());
+        let words = |name: &str| {
+            let (own, more) = (sole.map(|reply| py::said(reply, name)).unwrap_or_default(), said(name));
+            let more = if more == own { String::new() } else { more };
+            [own, more].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ")
+        };
+        let told: Vec<Value> = replies
+            .iter()
+            .map(|reply| {
+                json!({"by": reply["by"], "state": reply["state"], "said": py::said(reply, "said"), "failed": py::said(reply, "failed"),
+                       "left_out": lines(&rows(reply, "left_out")), "made": reply.get("made").cloned().unwrap_or_else(|| json!([])),
+                       "seconds": reply.get("seconds").and_then(|all| all.get("answer")), "model": py::said(reply, "model")})
+            })
+            .collect();
+        let left_out = [rows(turn, "left_out"), sole.map(|reply| rows(reply, "left_out")).unwrap_or_default()].concat();
+        let left_out: Vec<Row> = left_out.into_iter().fold(vec![], |mut all, row| {
+            all.extend((!all.contains(&row)).then_some(row));
+            all
+        });
+        let by = if said("model").is_empty() {
+            sole.map(|own| py::said(own, "model")).unwrap_or_default()
+        } else {
+            said("model")
+        };
         let some = !edits.is_empty() || py::yes(turn, "lines") || several || !solos.is_empty();
         json!({
             "id": held("id", json!(0)), "message": if typed.is_empty() { said("message") } else { typed }, "what": held("changed", json!([])),
-            "said": said("said"), "failed": said("failed"), "doubts": lines(&doubts),
-            "left_out": lines(&rows(turn, "left_out")), "no_sound": said("no_sound"), "silent": said("silent"),
+            "said": words("said"), "failed": words("failed"), "doubts": lines(&doubts),
+            // one for each model that was asked, `note` is zpkt's own word on the edits, and `rev` tells old news from new
+            "replies": told, "note": said("said"), "rev": held("rev", json!(0)), "land": held("land", held("id", json!(0))),
+            "left_out": lines(&left_out), "no_sound": said("no_sound"), "silent": said("silent"),
             // the tracks that a sound leaves out, and one line for a field that is long: {field: line}
             "missing": held("missing", json!([])), "short": held("short", json!({})),
             "blind": several, "used": used, "picked": !kept.is_empty(),
@@ -266,25 +315,22 @@ impl Page {
             // {"from", "to"}: bars that you asked to hear. The page plays them itself
             "plays": turn.get("plays").filter(|plays| zpkt_base::project::truthy(plays)), "keys": if some { keys } else { vec![] },
             "bars": held("bars", json!([])), "changed": changed.map(|(first, last)| [first, last]),
-            "sounds": marks(&files), "whole": marks(&whole), "seconds": held("seconds", json!({})), "by": said("model"),
+            "sounds": marks(&files), "whole": marks(&whole), "seconds": held("seconds", json!({})), "by": by,
         })
     }
 
     // ---- the work -------------------------------------------------------------------------------------------------------
 
-    fn begin(
-        self: &Arc<Page>,
-        song: &str,
-        text: &str,
-        work: impl FnOnce(Tell) -> Result<Turn, Wrong> + Send + 'static,
-    ) -> i64 {
+    fn begin(self: &Arc<Page>, job: Job, work: impl FnOnce(Tell) -> Result<Turn, Wrong> + Send + 'static) -> i64 {
         let id = {
             let mut now = held(&self.now);
-            now.last += 1;
+            // by the clock, so that no number is used again after a restart: a phone may still wait for an old one
+            now.last = (now.last + 1).max((clock::now() * 1000.0) as i64);
             let id = now.last;
-            now.jobs.insert(id, Job { song: song.into(), text: text.into(), ..Job::default() });
+            now.jobs.insert(id, job);
             while now.jobs.len() > JOBS {
-                now.jobs.pop_first();
+                let Some(done) = now.jobs.iter().find(|(_, job)| job.done).map(|(id, _)| *id) else { break };
+                now.jobs.remove(&done);
             }
             id
         };
@@ -310,22 +356,63 @@ impl Page {
         self.new.notify_all();
     }
 
-    fn say(self: &Arc<Page>, song: &str, text: &str, here: Value) -> Result<i64, Wrong> {
-        let talk = self.talk(song)?;
+    /// The job of this tap, if it was here already.
+    fn known(&self, key: &str) -> Option<(i64, i64)> {
+        let now = held(&self.now);
+        now.jobs.iter().find(|(_, job)| !key.is_empty() && job.key == key).map(|(id, job)| (*id, job.turn))
+    }
+
+    /// A message for one of the models. Answers the job and the turn. `first`: tell of it before anybody answers.
+    fn send(self: &Arc<Page>, asked: &Asked, first: bool) -> Result<(i64, i64), Wrong> {
+        if let Some(known) = self.known(&asked.key) {
+            return Ok(known);
+        }
+        let talk = self.talk(&asked.song)?;
         if !talk.on() {
             return Err(Wrong::new(OFF));
         }
-        if text.trim().is_empty() {
-            return Err(Wrong::new("say what to change"));
-        }
-        let words = text.to_owned();
-        Ok(self.begin(song, text, move |tell| talk.say(&words, tell, &How { here, named: true, ..How::default() })))
+        let place = talk.enter(&asked.text, asked.of, asked.to, &asked.key)?;
+        let (id, here) = (place.id, asked.here.clone());
+        let job = Job {
+            song: asked.song.clone(),
+            text: if asked.of.is_none() { asked.text.clone() } else { String::new() },
+            key: asked.key.clone(),
+            turn: id,
+            to: asked.to.key(),
+            ..Job::default()
+        };
+        let work = move |tell: Tell| {
+            if let Some(turn) = talk.turn(place.id).filter(|_| first) {
+                tell("asked", &turn);
+            }
+            talk.answered(&place, &here, &|what, turn| {
+                if first || what != "said" {
+                    tell(what, turn);
+                }
+            })
+        };
+        Ok((self.begin(job, work), id))
     }
 
-    fn keep(self: &Arc<Page>, song: &str, id: i64, name: String, heard: Vec<String>) -> Result<i64, Wrong> {
+    fn keep(
+        self: &Arc<Page>,
+        song: &str,
+        id: i64,
+        name: String,
+        heard: Vec<String>,
+        key: String,
+    ) -> Result<i64, Wrong> {
+        if let Some((job, _)) = self.known(&key) {
+            return Ok(job);
+        }
         let (talk, own) = (self.talk(song)?, self.clone());
-        Ok(self.begin(song, "", move |tell| {
-            let turn = talk.keep(id, &name, tell)?;
+        let job = Job { song: song.into(), key, turn: id, ..Job::default() };
+        let place = talk.tapped();
+        Ok(self.begin(job, move |tell| {
+            let turn = talk.pick(id, &name, place, tell)?;
+            if turn.kept != name {
+                return Ok(turn); // it has to be heard once more first
+            }
             let each = turn.versions.iter().map(|version| (py::said(version, "name"), version["edits"].clone()));
             let mut edits: Row = each.collect();
             if edits.is_empty() {
@@ -440,7 +527,9 @@ impl Page {
             }
             self.get(rest, asked)
         } else {
-            if asked.method != "POST" || !["/open", "/say", "/keep", "/why", "/save", "/put-back"].contains(&rest) {
+            if asked.method != "POST"
+                || !["/open", "/say", "/send", "/stop", "/keep", "/why", "/save", "/put-back"].contains(&rest)
+            {
                 return Reply::not_found();
             }
             if !asked.person() {
@@ -515,9 +604,24 @@ impl Page {
         let song = &said("song", usize::MAX)?;
         let told = match rest {
             "/open" => self.open(song)?,
+            // as it was with one model
             "/say" => {
+                let (text, here) = (said("text", 4000)?, asked.get("here").cloned().unwrap_or_default());
+                let (key, to) = (String::new(), Who::DeepSeek);
+                json!({"job": self.send(&Asked { song: song.clone(), text, of: None, to, key, here }, false)?.0})
+            }
+            "/send" => {
                 let here = asked.get("here").cloned().unwrap_or_default();
-                json!({"job": self.say(song, &said("text", 4000)?, here)?})
+                let to = Who::of(&said("to", 20)?).ok_or(Bad::Form)?;
+                let of = asked.get("of").and_then(py::int);
+                let text = if of.is_some() { String::new() } else { said("text", 4000)? };
+                let asked = Asked { song: song.clone(), text, of, to, key: said("key", 80)?, here };
+                let (job, id) = self.send(&asked, true)?;
+                json!({"job": job, "id": id})
+            }
+            "/stop" => {
+                self.talk(song)?.stop(whole("id")?, Who::of(&said("to", 20)?).ok_or(Bad::Form)?);
+                json!({"ok": true})
             }
             "/save" => {
                 let name = asked.get("name").filter(|name| zpkt_base::project::truthy(name));
@@ -527,7 +631,8 @@ impl Page {
             "/keep" => {
                 let heard = asked.get("heard").and_then(Value::as_array).into_iter().flatten().take(10);
                 let heard = heard.map(|one| py::first(&py::text_of(one), 10).to_owned()).collect();
-                json!({"job": self.keep(song, whole("id")?, said("name", 10)?, heard)?})
+                let key = said("key", 80).unwrap_or_default();
+                json!({"job": self.keep(song, whole("id")?, said("name", 10)?, heard, key)?})
             }
             _ => {
                 let (talk, id, why) = (self.talk(song)?, whole("id")?, said("why", 2000)?);
@@ -537,6 +642,17 @@ impl Page {
         };
         Ok(Reply::json(200, &told))
     }
+}
+
+/// A message for a model, as the page sends it.
+struct Asked {
+    song: String,
+    text: String,
+    /// The turn whose message it is, in place of `text`.
+    of: Option<i64>,
+    to: Who,
+    key: String,
+    here: Value,
 }
 
 /// Why a question gets no answer.

@@ -251,8 +251,12 @@ pub type Said = (&'static str, String);
 
 /// The earlier messages with what came of them, and then this one, which stands apart. `before`: "message", "edits" and
 /// "said" of each. `tells`: what may leave this machine (`daw_chat_tells`).
-pub fn question(message: &str, before: &[Row], song: &Row, tells: &[String]) -> (Vec<Said>, String) {
-    let came = |row: &Row| [("user", py::said(row, "message")), ("assistant", came_of(row, tells))];
+/// `who` answers: what others answered is a report to it.
+pub fn question(message: &str, before: &[Row], song: &Row, tells: &[String], who: &str) -> (Vec<Said>, String) {
+    let came = |row: &Row| match reported(row, tells, who) {
+        Some(report) => [("user", report), ("assistant", "(noted)".to_owned())],
+        None => [("user", py::said(row, "message")), ("assistant", came_of(row, tells))],
+    };
     let earlier = before.iter().flat_map(came);
     let places = places_of(message, song);
     let mut ears: Vec<String> = places.iter().map(|(name, (a, b))| format!("The {name} is bars {a} to {b}.")).collect();
@@ -352,6 +356,51 @@ pub fn rows(row: &Row, name: &str) -> Vec<Row> {
     row.get(name).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object).cloned().collect()
 }
 
+/// An earlier message that went to several models, or to another one than this. A model takes what stands as its own answer for its
+/// own words, so it hears of the others by name, in one report. None: this model alone answered.
+fn reported(row: &Row, tells: &[String], who: &str) -> Option<String> {
+    let replies = rows(row, "replies");
+    let own = |reply: &Row| [who, "zpkt"].contains(&py::said(reply, "by").as_str());
+    if replies.is_empty() || replies.iter().all(own) {
+        return None;
+    }
+    let of = |row: &Row| {
+        let by = row.get("by").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+        by.map(|by| if by == who { "you" } else { name_of(by) }).collect::<Vec<_>>().join(" and ")
+    };
+    let mut out = vec![format!(
+        "{}\n\n(Several models answer the person's messages. This is what came of that one, as a report. None of it is asked of you.",
+        py::said(row, "message")
+    )];
+    let (versions, kept) = (rows(row, "versions"), py::said(row, "kept"));
+    let called =
+        |row: &Row| Some(py::said(row, "called")).filter(|own| !own.is_empty()).unwrap_or_else(|| "a change".into());
+    for one in &versions {
+        out.push(format!("Offered by {}: \"{}\"\n{}", of(one), called(one), written(&rows(one, "edits"), tells)));
+    }
+    if versions.is_empty() && py::yes(row, "edits") {
+        out.push(format!("Made by {}: \"{}\"\n{}", of(row), called(row), written(&rows(row, "edits"), tells)));
+    }
+    for reply in replies.iter().filter(|reply| !py::yes(reply, "made") && py::yes(reply, "said")) {
+        let words = py::first(&py::spaced(&py::said(reply, "said")), 300).replace('"', "'");
+        let by = py::said(reply, "by");
+        out.push(format!("{} answered in words: \"{words}\"", if by == who { "You" } else { name_of(&by) }));
+    }
+    let own = versions.iter().find(|one| py::said(one, "name") == kept).map(called);
+    out.push(match own.or_else(|| (kept == "after").then(|| called(row))) {
+        Some(own) => format!("\"{own}\" is in the song.)"),
+        None => "None of it is in the song.)".into(),
+    });
+    Some(out.join("\n"))
+}
+
+fn name_of(by: &str) -> &str {
+    match crate::chat::Who::of(by) {
+        Some(who) => who.name(),
+        None => by,
+    }
+}
+
 /// The answer to an earlier message, and which of it is in the song, so that "like C, but less" is understood.
 fn came_of(row: &Row, tells: &[String]) -> String {
     let (kept, versions, edits) = (py::said(row, "kept"), rows(row, "versions"), rows(row, "edits"));
@@ -390,7 +439,8 @@ fn came_of(row: &Row, tells: &[String]) -> String {
         let why = why.map_or_else(String::new, |why| format!("\n(Nobody hears that. {why})"));
         return written(&edits) + &why;
     }
-    let said = [py::said(row, "said"), "(nothing was changed)".to_owned()];
+    let own = rows(row, "replies").first().map(|reply| py::said(reply, "said")).unwrap_or_default();
+    let said = [own, py::said(row, "said"), "(nothing was changed)".to_owned()];
     said.into_iter().find(|text| !text.is_empty()).unwrap_or_default()
 }
 
@@ -531,7 +581,18 @@ pub fn is_name(raw: &Edit) -> bool {
     raw.get("do").is_some_and(|does| does == "name")
 }
 
+/// Every version of an answer that gives several, each as an answer of its own.
+pub fn versions_in(text: &str) -> Vec<String> {
+    all_apart(text).into_iter().map(|(_, text)| text).collect()
+}
+
 fn apart(text: &str) -> Vec<(String, String)> {
+    let mut all = all_apart(text);
+    all.truncate(MOST_READINGS);
+    all
+}
+
+fn all_apart(text: &str) -> Vec<(String, String)> {
     let mut marks: Vec<(usize, usize, String, String)> = Vec::new();
     for found in rx!(r#"\{\s*"do"\s*:\s*"reading""#).all(text) {
         let mut some = serde_json::Deserializer::from_str(&text[found.start()..]).into_iter::<Value>();
@@ -548,7 +609,7 @@ fn apart(text: &str) -> Vec<(String, String)> {
     let one = |((_, end, says, own), until): ((usize, usize, String, String), usize)| {
         (says, format!("{}{own}\n{}", &text[..begin], text.get(end..until).unwrap_or_default()))
     };
-    marks.into_iter().zip(ends).map(one).take(MOST_READINGS).collect()
+    marks.into_iter().zip(ends).map(one).collect()
 }
 
 /// Some hosts break the names of fields: "hz drum" for "hz", "goal:" for "goal". A name that only begins with that of a field
