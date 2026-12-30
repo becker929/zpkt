@@ -27,10 +27,8 @@ pub type Place = (i64, Option<i64>);
 /// What the person hears while they write.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Now {
-    /// The bars that go round.
+    /// The bars that go round, or the four around the one that plays (`words::listened`).
     pub bars: Option<(i64, i64)>,
-    /// The one that plays, where that is known.
-    pub at: Option<i64>,
     /// The bars that were asked for last, if the message before this one only wanted to hear the song. Then "8 bars longer" is
     /// about that, and "no, what plays is 85 to 87" is a complaint.
     pub asked: Option<Place>,
@@ -44,14 +42,8 @@ impl Now {
     }
 
     /// Where so many bars begin, when nobody says where.
-    fn begin(&self, long: i64) -> i64 {
-        match (self.it(), self.at) {
-            (Some((first, last)), Some(at)) if self.asked.is_none() && last - first >= long => {
-                (at - 1).div_euclid(4) * 4 + 1 // somewhere in a long stretch: the four bars that are heard
-            }
-            (Some((first, _)), _) => first,
-            _ => 1,
-        }
+    fn begin(&self) -> i64 {
+        self.it().map_or(1, |(first, _)| first)
     }
 }
 
@@ -88,7 +80,7 @@ const ELSE: &str = "please can could would you we i id i'd want would like need 
 /// And what one may say that is about a loop, or about bars that were just asked for.
 const OF_A_LOOP: &str = "set update change switch adjust make move shift put extend expand lengthen widen stretch shorten narrow grow keep have \
     region range area selection window point points replay repeat repeating cycle be is as by long longer shorter instead rather actually \
-    beginning begin ending ends through onwards onward up which should will i'll i'm no not sorry meant mean said asked want wanted \
+    beginning begin ending ends through onwards onward up forward forwards ahead on should will i'll i'm no not sorry meant mean said asked want wanted \
     try do point first last next previous prior another other these those bars' off out time my your thanks hey yes yeah alright \
     continuously nonstop non stop repeatedly forever gonna going same current new to: between inclusive nice cool great";
 
@@ -107,8 +99,26 @@ fn number(digits: &str) -> i64 {
 }
 
 const ONES: [&str; 20] = [
-    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
-    "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
 ];
 const TENS: [&str; 8] = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 
@@ -121,8 +131,10 @@ pub fn tidied(message: &str) -> String {
     let text = rx!(r"(?i)\bun-?loop\b").sub(&text, |_| "stop looping".into());
     let text = rx!(r"(?i)\b(?:(?:up|through|thru)\s+(?:to|until|till)(?=\s+(?:bars?\s*)?\d)|thru|throu|throught|trough|thorugh|til|till|upto)\b")
         .sub(&text, |_| "to".into());
-    let (ones, tens) = (ONES[1..].join("|"), TENS.join("|"));
-    let said = rx!(format!(r"(?i)\b(?:(?P<ten>{tens})(?:[\s-]+(?P<unit>{}))?|(?P<one>{ones}))\b", ONES[1..10].join("|")));
+    let said = rx!({
+        let (ones, few, tens) = (ONES[1..].join("|"), ONES[1..10].join("|"), TENS.join("|"));
+        format!(r"(?i)\b(?:(?P<ten>{tens})(?:[\s-]+(?P<unit>{few}))?|(?P<one>{ones}))\b")
+    });
     let value = |word: Option<&str>, of: &[&str]| {
         word.and_then(|word| of.iter().position(|own| own.eq_ignore_ascii_case(word))).map_or(0, |at| at as i64)
     };
@@ -213,12 +225,12 @@ fn of_a_length(text: &str, now: &Now, end: i64, about: bool) -> Option<Place> {
     if !(starts().has(text) || about) || rx!(r"(?i)\bfirst\s+\d+\s*bars?\b").has(text) {
         return None;
     }
-    let (long, mut rest) = (number(one.at_name("n")), length().sub(text, |_| " ".into()));
+    let (long, mut rest) = (number(one.name("n").unwrap_or_default()), length().sub(text, |_| " ".into()));
     let from = rx!(r"(?i)\b(?:bars?\s*)?(?P<a>\d+)(?!\w|%|\.\d)").all(&rest);
     if from.len() > 1 || long < 1 {
         return None;
     }
-    let from = from.first().map(|m| number(m.at_name("a")));
+    let from = from.first().map(|m| number(m.name("a").unwrap_or_default()));
     rest = rx!(r"\b\d+\b").sub(&rest, |_| " ".into());
     let by = rx!(r"(?i)\b(?:longer|shorter)\b|\bby\b").has(&rest) || one.name("more").is_some();
     if !nothing_else(&rest) {
@@ -226,7 +238,8 @@ fn of_a_length(text: &str, now: &Now, end: i64, about: bool) -> Option<Place> {
     }
     if let Some(from) = from {
         // "the last 8 bars until 84" ends there
-        let until = rx!(r"(?i)\b(?:until|ending|ends|to|up to)\s+(?:at\s+|on\s+)?(?:bars?\s*)?\d").has(&length().sub(text, |_| " ".into()));
+        let until = rx!(r"(?i)\b(?:until|ending|ends|to|up to)\s+(?:at\s+|on\s+)?(?:bars?\s*)?\d")
+            .has(&length().sub(text, |_| " ".into()));
         let first = if until { from.saturating_sub(long - 1).max(1) } else { from };
         return Some((first, Some(first.saturating_add(long - 1))));
     }
@@ -234,7 +247,11 @@ fn of_a_length(text: &str, now: &Now, end: i64, about: bool) -> Option<Place> {
     let less = rx!(r"(?i)\b(?:shorten|shorter|narrow)\b").has(&rest);
     let which = one.name("which").unwrap_or_default().to_lowercase();
     if let Some((first, last)) = it {
-        if by && (less || one.name("more").is_some() || rx!(r"(?i)\b(?:extend|expand|lengthen|widen|stretch|grow|longer)\b").has(&rest)) {
+        if by
+            && (less
+                || one.name("more").is_some()
+                || rx!(r"(?i)\b(?:extend|expand|lengthen|widen|stretch|grow|longer)\b").has(&rest))
+        {
             let last = if less { last - long } else { last.saturating_add(long) };
             return Some((first, Some(last.max(first))));
         }
@@ -255,7 +272,7 @@ fn of_a_length(text: &str, now: &Now, end: i64, about: bool) -> Option<Place> {
     if matches!(which.as_str(), "last" | "final") {
         return Some(((end - long + 1).max(1), Some(end)));
     }
-    let first = now.begin(long);
+    let first = now.begin();
     Some((first, Some(first.saturating_add(long - 1))))
 }
 
@@ -271,12 +288,16 @@ fn of_a_loop(text: &str, song: &Row, now: &Now, end: i64, about: bool) -> Option
     let mut rest = place().sub(&text, |_| " ".into());
     if let ([(name, _)], []) = (sections.as_slice(), found.as_slice()) {
         let own = name.split_whitespace().map(escaped).collect::<Vec<_>>().join("|");
-        rest = Rx::new(format!(r"(?i)\b(?:{own})\b")).sub(&checks::section().sub(&rest, |_| " ".into()), |_| " ".into());
+        rest =
+            Rx::new(format!(r"(?i)\b(?:{own})\b")).sub(&checks::section().sub(&rest, |_| " ".into()), |_| " ".into());
     }
-    let bigger = rx!(r"(?i)\b(?:(?:twice|double|2 times|2x) (?:as long|the length|the size|it|the loop|that)|double|half (?:as long|the length|the size|of (?:it|that))|halve)\b");
+    let bigger = rx!(
+        r"(?i)\b(?:(?:twice|double|2 times|2x) (?:as long|the length|the size|it|the loop|that)|double|half (?:as long|the length|the size|of (?:it|that))|halve)\b"
+    );
     let much = bigger.find(&rest).map(|m| m.all().to_lowercase());
     rest = bigger.sub(&rest, |_| " ".into());
-    rest = rx!(r"(?i)\b(?:round and round|over and over|again and again|on repeat|to the end)\b").sub(&rest, |_| " ".into());
+    rest = rx!(r"(?i)\b(?:round and round|over and over|again and again|on repeat|to the end)\b")
+        .sub(&rest, |_| " ".into());
     if !nothing_else(&rest) || found.len() > 1 {
         return None;
     }
@@ -299,7 +320,7 @@ fn of_a_loop(text: &str, song: &Row, now: &Now, end: i64, about: bool) -> Option
         let first_bars = one.name("top").is_none();
         return Some((1, first_bars.then(|| many.unwrap_or(1))));
     }
-    let first = number(one.at_name("a"));
+    let first = number(one.name("a").unwrap_or_default());
     if let Some(last) = one.name("b") {
         return Some((first, Some(number(last))));
     }
@@ -313,7 +334,10 @@ fn of_a_loop(text: &str, song: &Row, now: &Now, end: i64, about: bool) -> Option
     }
     let long = it.map_or(SOME, |(first, last)| last - first + 1);
     // "end the loop at 76", "extend the loop to bar 84"
-    let ends = rx!(r"(?i)\b(?:end|ending|ends)\b[^\d]*$|\b(?:extend|expand|lengthen|widen|stretch|shorten|narrow|until)\b[^\d]*$").has(behind);
+    let ends = rx!(
+        r"(?i)\b(?:end|ending|ends)\b[^\d]*$|\b(?:extend|expand|lengthen|widen|stretch|shorten|narrow|until)\b[^\d]*$"
+    )
+    .has(behind);
     if let Some((begin, _)) = it.filter(|(begin, _)| ends && first >= *begin) {
         return Some((begin, Some(first)));
     }
@@ -322,7 +346,11 @@ fn of_a_loop(text: &str, song: &Row, now: &Now, end: i64, about: bool) -> Option
         return it.map(|(begin, _)| (begin, Some(begin.saturating_add(first - 1))));
     }
     // "start the loop at 69"
-    if let Some((_, last)) = it.filter(|(_, last)| rx!(r"(?i)\b(?:start|beginning|begin)\b\s*(?:point\s*)?(?:to|at)\b[^\d]*$").has(behind) && first <= *last && about) {
+    if let Some((_, last)) = it.filter(|(_, last)| {
+        rx!(r"(?i)\b(?:start|beginning|begin)\s+(?:(?:the|it|this|that|loop|point)\s+)*(?:to|at)\b[^\d]*$").has(behind)
+            && first <= *last
+            && about
+    }) {
         return Some((first, Some(last)));
     }
     if rx!(r"(?i)\b(?:from|at|starting|start|begin|beginning|to)\b[^\d]*$").has(behind) {
@@ -390,8 +418,8 @@ mod tests {
     /// The messages of December 29, 2026, 10:39 to 10:55 PM, in their order, and what each one means.
     #[test]
     fn that_night() {
-        let at = |first, last| Now { bars: Some((first, last)), at: Some(first), asked: None };
-        let asked = |first, last| Now { bars: Some((first, last)), at: Some(first), asked: Some((first, Some(last))) };
+        let at = |first, last| Now { bars: Some((first, last)), asked: None };
+        let asked = |first, last| Now { bars: Some((first, last)), asked: Some((first, Some(last))) };
         for (message, now, place) in [
             ("Loop the first 8 bars", at(9, 12), (1, 8)),
             ("Loop bars 1-8", at(9, 12), (1, 8)),
@@ -403,7 +431,7 @@ mod tests {
             ("Extend the looo to 32 bars long", asked(69, 84), (69, 100)),
             ("Loop 69 thru 76", at(85, 87), (69, 76)),
             ("Play the track looped from 69 to 76", at(85, 87), (69, 76)),
-            ("No what plays is 85 thru 87", Now { bars: Some((85, 87)), at: None, asked: Some((69, Some(76))) }, (69, 76)),
+            ("No what plays is 85 thru 87", Now { bars: Some((85, 87)), asked: Some((69, Some(76))) }, (69, 76)),
             ("Please loop 69 thru 76", at(85, 87), (69, 76)),
             ("Please update the playback region to 69 thru 76", at(85, 87), (69, 76)),
         ] {
@@ -413,7 +441,8 @@ mod tests {
 
     #[test]
     fn other_ways_to_ask_for_a_loop() {
-        let now = Now { bars: Some((17, 24)), at: Some(19), asked: Some((17, Some(24))) };
+        let now = Now { bars: Some((17, 24)), asked: Some((17, Some(24))) };
+        let mut wrong = Vec::new();
         for (message, first, last) in [
             ("loop bars 69 through 76", 69, Some(76)),
             ("loop from 69 till 76", 69, Some(76)),
@@ -480,13 +509,17 @@ mod tests {
             ("play it from bar 69 on", 69, None),
             ("it's still playing 85 to 87", 17, Some(24)),
         ] {
-            assert_eq!(after(message, now), Some((first, last)), "{message}");
+            let found = after(message, now);
+            if found != Some((first, last)) {
+                wrong.push(format!("{message}: {found:?}"));
+            }
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]
     fn what_is_an_edit_stays_one() {
-        let now = Now { bars: Some((17, 24)), at: Some(19), asked: None };
+        let now = Now { bars: Some((17, 24)), asked: None };
         for message in [
             "Loop bars 1 to 8 four times",
             "loop bars 1 to 8 4 times",

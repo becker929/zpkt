@@ -98,6 +98,35 @@ pub fn numbered(names: &[String]) -> String {
     ears::listed(&names.iter().zip(1..).map(|(name, n)| format!("{n} {name}")).collect::<Vec<_>>())
 }
 
+/// "Track 18", "tracks 3, 5 and 7" and "tracks 3 to 5" with the names that have these numbers in the list. A track whose own name is
+/// so stays itself.
+fn by_number(message: &str, listed: &[String], names: &[String]) -> Result<String, Wrong> {
+    let numbers = rx!(
+        r"(?i)\b(?:(?P<range>tracks)\s+#?(?P<from>\d{1,2})\s*(?:-|\x{2013}|to|thru|through)\s*#?(?P<to>\d{1,2})|(?:tracks?|numbers|nos?\.)\s*#?(?P<all>\d{1,2}(?:\s*(?:,\s*(?:and\s+)?|and\s+|&\s*|\s)#?\d{1,2})*))\b(?!\s*(?:bars?|beats?|db|%|k?hz|times|x)\b|\.\d)"
+    );
+    let own: Vec<_> =
+        names.iter().flat_map(|name| by_itself(name).all(message).iter().map(Hit::range).collect::<Vec<_>>()).collect();
+    let digits = |text: &str| -> Vec<usize> {
+        rx!(r"\d+").words(text).into_iter().filter_map(|n| py::digits(n).parse().ok()).collect()
+    };
+    numbers.try_sub(message, |m| {
+        if own.iter().any(|own| own.start < m.end() && m.start() < own.end) {
+            return Ok(m.all().to_owned());
+        }
+        let places = match (m.name("from"), m.name("to")) {
+            (Some(from), Some(to)) => {
+                let ends = digits(&format!("{from} {to}"));
+                (ends[0]..=ends[1]).collect()
+            }
+            _ => digits(m.name("all").unwrap_or_default()),
+        };
+        let its: Option<Vec<&String>> = places.iter().map(|n| listed.get(n.checked_sub(1)?)).collect();
+        let its = its.filter(|its| !its.is_empty());
+        its.map(|its| ears::listed(&its))
+            .ok_or_else(|| Wrong::new(format!("That list has {}: {}", listed.len(), numbered(listed))))
+    })
+}
+
 /// The message with names in place of words that count in the list. `alone`: the track that is heard alone now. It is wrong where
 /// the list is shorter than that.
 pub fn in_names(message: &str, listed: &[String], alone: &str, names: &[String]) -> Result<String, Wrong> {
@@ -137,6 +166,9 @@ pub fn in_names(message: &str, listed: &[String], alone: &str, names: &[String])
     };
     let mut message = message.to_owned();
     let takes_back = rx!(r"(?i)\b(?:undo|take (?:it |that )?back|revert|versions?|bars?|time)\b");
+    if long > 1 && !rx!(r"(?i)\b(?:undo|revert|versions?)\b").has(&message) {
+        message = by_number(&message, listed, names)?;
+    }
     if long > 1 && !takes_back.has(&message) {
         message = COUNTED.try_sub(&message, one)?;
     }
@@ -148,4 +180,32 @@ pub fn in_names(message: &str, listed: &[String], alone: &str, names: &[String])
         }
     }
     Ok(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_track_has_the_number_of_the_list() {
+        let names: Vec<String> =
+            ["Kick", "Hats", "Pad", "Vocals", "Track 2", "Clap"].iter().map(ToString::to_string).collect();
+        let listed: Vec<String> = ["Kick", "Hats", "Pad", "Vocals"].iter().map(ToString::to_string).collect();
+        for (message, meant) in [
+            ("Delete track 4", "Delete Vocals"),
+            ("delete track 4 please", "delete Vocals please"),
+            ("mute tracks 1, 3 and 4", "mute Kick, Pad and Vocals"),
+            ("unmute tracks 2 to 4", "unmute Hats, Pad and Vocals"),
+            ("solo track #3", "solo Pad"),
+            ("mute track 3 in bars 1 to 8", "mute Pad in bars 1 to 8"),
+            ("mute Track 2", "mute Track 2"),
+            ("undo track 3", "undo track 3"),
+            ("make an 8 track 2 bars long", "make an 8 track 2 bars long"),
+        ] {
+            assert_eq!(in_names(message, &listed, "", &names).ok().as_deref(), Some(meant), "{message}");
+        }
+        let far = in_names("delete track 9", &listed, "", &names).err().map(|why| why.why);
+        assert_eq!(far.as_deref(), Some("That list has 4: 1 Kick, 2 Hats, 3 Pad and 4 Vocals"));
+        assert_eq!(in_names("delete track 9", &[], "", &names).ok().as_deref(), Some("delete track 9"));
+    }
 }

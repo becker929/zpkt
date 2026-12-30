@@ -134,7 +134,7 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
             let what = heard::wanted(said, &before);
             let meant = order::in_names(said, &given, asked["alone"].as_str().unwrap_or(""), &names);
             json!([
-                play::wanted(said, &state),
+                play::wanted(said, &state, &play::Now::default()),
                 what.map(|what| format!("{what:?}").to_lowercase()).unwrap_or_default(),
                 what.map(|what| heard::answer(what, &state, bars, &texts(&asked["shut"]))),
                 heard::put_right(said, &state),
