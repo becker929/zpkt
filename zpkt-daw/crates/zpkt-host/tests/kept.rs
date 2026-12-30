@@ -306,21 +306,76 @@ fn a_crew_opens_its_chains_ahead_and_says_what_is_wrong() {
     assert!(why.0.contains("told to stop"), "{}", why.0);
 }
 
+/// The toy as a file of this name, so that the processes that hold it can be told from those of the other tests.
+fn alone(toy: &Toy, name: &str) -> Value {
+    let (mine, mut device) = (toy.blobs.join(name), toy.device.clone());
+    std::fs::copy(toy.device["path"].as_str().unwrap(), &mine).unwrap();
+    device["path"] = mine.to_str().unwrap().into();
+    device
+}
+
+/// How many processes have this file open, beside this one.
+fn holding(name: &str) -> usize {
+    let maps = std::fs::read_dir("/proc").unwrap().flatten().map(|row| row.path().join("maps"));
+    let me = Path::new("/proc").join(std::process::id().to_string()).join("maps");
+    maps.filter(|file| *file != me && std::fs::read_to_string(file).is_ok_and(|text| text.contains(name))).count()
+}
+
+/// Each mark is a process. After any edits and listens there is one for the plug-in and one for each mark that it knows of.
+#[test]
+fn no_mark_is_forgotten_however_often_the_song_is_edited() {
+    let toy = device(false, 0.4, 0.0, 2000);
+    let fx = KeptPlugin::new(&alone(&toy, "marks.so"), &toy.blobs, RATE as u32, 3, None).unwrap();
+    let sound = song();
+    let mut x = 1u64;
+    let mut dice = |n: usize| {
+        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (x >> 33) as usize % n
+    };
+    for _ in 0..12 {
+        let mut edited = sound.clone();
+        let from = dice(SONG_S - 4);
+        times(&mut edited, from, from + 1 + dice(3), [0.0, 0.5, 0.8][dice(3)]);
+        if dice(2) == 0 {
+            let begin = dice(30);
+            let one = Listening::new(fx.clone(), stretch(begin)).unwrap();
+            one.over.store((begin + 3) * RATE, Relaxed);
+            one.settles.store(dice(2) == 0, Relaxed);
+            heard(&one, &edited, begin, (begin + 2) * RATE);
+            heard(&one, &edited, begin, (begin + 4 + dice(5)) * RATE);
+            let _ = one.accept(); // it may not have settled
+        }
+        play(&fx, Some(&edited), &[], Way::default());
+        all_there(1 + fx.thin(usize::MAX).unwrap());
+    }
+    // It lets go of as many as it is told to, and goes on from what it has left.
+    for most in [3, 1, 0] {
+        assert_eq!(fx.keep(most).unwrap(), most);
+        all_there(1 + most);
+        let mut edited = sound.clone();
+        times(&mut edited, 30, 31, 0.5 / (1 + most) as f32);
+        let made = play(&fx, Some(&edited), &[], Way::default());
+        assert!(close(piece(&toy.fresh(Value::Null, 0, Some(&edited), &[])), piece(&made)));
+    }
+}
+
+/// So many processes are there, once those that ended are gone.
+fn all_there(right: usize) {
+    let began = std::time::Instant::now();
+    while holding("marks.so") != right {
+        assert!(began.elapsed() < Duration::from_secs(3), "{} processes, and {right} are known", holding("marks.so"));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[test]
 fn nothing_is_left_when_it_is_closed() {
     let toy = device(false, 0.1, 0.0, 1000);
-    let mine = toy.blobs.join("mine.so");
-    std::fs::copy(toy.device["path"].as_str().unwrap(), &mine).unwrap();
-    let mut device = toy.device.clone();
-    device["path"] = mine.to_str().unwrap().into();
-    let fx = KeptPlugin::new(&device, &toy.blobs, RATE as u32, 2, None).unwrap();
+    let fx = KeptPlugin::new(&alone(&toy, "mine.so"), &toy.blobs, RATE as u32, 2, None).unwrap();
     play(&fx, Some(&song()), &[], Way::default());
     drop(fx);
     std::thread::sleep(Duration::from_millis(50));
-    let maps = std::fs::read_dir("/proc").unwrap().flatten().map(|row| row.path().join("maps"));
-    let me = Path::new("/proc").join(std::process::id().to_string()).join("maps");
-    let holds = |file: &PathBuf| std::fs::read_to_string(file).is_ok_and(|text| text.contains("mine.so"));
-    assert_eq!(maps.filter(|file| *file != me && holds(file)).count(), 0);
+    assert_eq!(holding("mine.so"), 0);
 }
 
 #[test]

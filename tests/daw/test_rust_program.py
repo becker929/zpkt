@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -147,6 +148,53 @@ def test_after_an_undo_the_plug_ins_hear_the_song_as_it_is_again(tmp_path: Path)
     finally:
         subprocess.run([PROGRAM, "daw", "keep", "--stop"], env=env, capture_output=True)
         keeper.wait(timeout=20)
+
+
+def test_no_more_marks_are_kept_than_allowed(tmp_path: Path) -> None:
+    """Each mark in a song is a process. Every render with other plug-ins left its own, and nobody counted all of them: after four on
+    a Mac there were 286 (December 29, 2026)."""
+    from tests.daw import chat_song, toy
+
+    song = chat_song.a_song(tmp_path)
+    (tmp_path / "toy").mkdir()
+    built = toy.build(tmp_path / "toy")
+    on = song.put(b"<PluginDevice><On><Manual Value='true'/></On></PluginDevice>")
+    env = {**os.environ, "ZPKT_DATA_DIR": str(tmp_path / "data"), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off", "ZPKT_DAW_KEEP": "on",
+           "ZPKT_DAW_MARKS": "5"}  # fmt: skip
+    keeper = subprocess.Popen([PROGRAM, "daw", "keep"], env=env, stdout=subprocess.PIPE, text=True)
+    out = keeper.stdout
+    assert out is not None
+
+    def processes() -> int:
+        """Those that hold the plug-in: one for each that is open, and its marks."""
+        maps = [Path("/proc") / pid / "maps" for pid in os.listdir("/proc") if pid.isdigit()]
+        return sum(_holds(file, str(built)) for file in maps)
+
+    try:
+        for n in range(1, 4):
+            for track in song.data["tracks"][: 2 if n % 2 else 3]:  # other plug-ins each time
+                made = toy.device(built, song.dir / "blobs", feedback=n / 10 + track["id"] / 100)
+                track["devices"] = [{**made, "automated": False, "role": "audio", "print": "toy", "xml": on}]
+            song.save()
+            ran = subprocess.run([PROGRAM, "daw", "render", str(song.dir)], env=env, capture_output=True, text=True)
+            assert ran.returncode == 0, ran.stdout + ran.stderr
+            assert any(line.startswith("warm: ") for line in out)
+        assert next(line for line in out if " are kept, " in line).startswith("5 marks of ")
+        until = time.monotonic() + 10
+        while (many := processes()) > 8 + 5:  # seven plug-ins were opened, and one waits for new settings
+            assert time.monotonic() < until, many
+            time.sleep(0.1)
+        assert many > 5
+    finally:
+        subprocess.run([PROGRAM, "daw", "keep", "--stop"], env=env, capture_output=True)
+        keeper.wait(timeout=20)
+
+
+def _holds(file: Path, plug: str) -> bool:
+    try:
+        return plug in file.read_text()
+    except OSError:  # it has ended, or is another's
+        return False
 
 
 def test_a_cache_stays_small_while_plug_ins_are_kept_open(tmp_path: Path) -> None:

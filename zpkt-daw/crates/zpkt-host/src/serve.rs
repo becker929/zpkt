@@ -109,6 +109,7 @@ fn answer(
             Value::Null
         }
         "cold" => seat.cold().into(),
+        "keep" => seat.keep(read(what)?).into(),
         "thin" => seat.thin(read(what)?).into(),
         "accept" => seat.accept().map_or(Value::Null, Value::Object),
         _ => return Err(Error(format!("the plug-in's process knows no {word}")).into()),

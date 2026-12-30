@@ -389,6 +389,13 @@ impl KeptPlugin {
         Ok(self.ask(&mut inner, "thin", least.into(), None)?.0.as_u64().unwrap_or(0) as usize)
     }
 
+    /// Keep no more marks than this, those where an edit began first. Answers how many it has.
+    pub fn keep(&self, most: usize) -> Result<usize> {
+        let mut inner = locked(&self.inner);
+        self.open(&mut inner)?;
+        Ok(self.ask(&mut inner, "keep", most.into(), None)?.0.as_u64().unwrap_or(0) as usize)
+    }
+
     /// How far what it holds of its song is from a render in one piece (`seat::Seat::check`).
     pub fn check(&self, who: bool) -> Result<Value> {
         let mut inner = locked(&self.inner);
