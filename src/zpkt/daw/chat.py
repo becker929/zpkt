@@ -105,6 +105,7 @@ NAMES = "ABCDEFGH"  # of the versions, as many as a message may get
 USUAL = 3  # versions, where nothing says how many
 OLD = ("now", "before")  # the names of the song as it was, beside versions and beside a clear edit
 MADE = re.compile(r".*: \d+ edit\(s\)")  # what `zpkt daw set` says once the song is saved
+STOPPED = "zpkt was stopped before this could be played"
 UNDONE = "no edit was made for this part, and the model didn't say why"
 RATE = 44100
 
@@ -362,6 +363,9 @@ class Book:
         return out
 
 
+_spends = threading.Lock()
+
+
 class Spent:
     """What the chat has cost today, all songs together. It stops at `daw_chat_dollars`."""
 
@@ -376,9 +380,10 @@ class Spent:
         return 0.0
 
     def add(self, dollars: float) -> None:
-        tmp = self.file.with_name(f".{self.file.name}.{os.getpid()}")
-        tmp.write_text(json.dumps({"day": time.strftime("%Y-%m-%d"), "dollars": round(self.today() + dollars, 6)}))
-        os.replace(tmp, self.file)
+        with _spends:  # two songs may be worked on at once
+            tmp = self.file.with_name(f".{self.file.name}.{os.getpid()}")
+            tmp.write_text(json.dumps({"day": time.strftime("%Y-%m-%d"), "dollars": round(self.today() + dollars, 6)}))
+            os.replace(tmp, self.file)
 
 
 def _mark(data: bytes) -> str:
@@ -411,6 +416,7 @@ class Chat:
         small = self.rig.daw_chat_offline
         self._here = offline.Server(small, self.rig.edit_model_runner) if small else None
         self._ready: threading.Thread | None = None
+        self.at_work = 0  # the turn whose edits are made and whose sound is on its way
         self._heard_alone = dict[tuple[str, str, tuple[str, ...]], chat_kinds.Sound | None]()  # what `_alone` gave
 
     @property
@@ -418,8 +424,8 @@ class Chat:
         return self.rig.daw_chat
 
     def history(self) -> list[Row]:
-        """The turns of this conversation that stand, the oldest first."""
-        return self.book.since_new()
+        """The turns of this conversation that stand, the oldest first, without the one that is worked on."""
+        return [turn for turn in self.book.since_new() if turn["id"] != self.at_work]
 
     @property
     def door(self) -> openrouter.Door:
@@ -579,9 +585,10 @@ class Chat:
         except ProjectError as why:
             turn.failed = f"{why}. Nothing was changed"
         finally:
+            self.book.add(type="turn", **asdict(turn))
             if turn.dollars:
                 self.spent.add(turn.dollars)
-            self.book.add(type="turn", **asdict(turn))
+            self.at_work = 0
             if (self.dir / PROJECT).is_file():
                 self._begin_plays()  # for the next message
         return turn
@@ -1227,21 +1234,34 @@ class Chat:
                 return turn
             if any(stands(later) for later in turns[at:] if later["id"] != ident):
                 raise ProjectError("a later message changed the song. undo takes that one back first")
+            was = (self.dir / PROJECT).read_bytes()
             if stands(row):
                 self._take_out(row)
+                self.at_work = ident
+                self.book.add(type="turn", **{**asdict(turn), "kept": names[0]})  # as it is until the new one is in
+            out = (self.dir / PROJECT).read_bytes()
             version, made = held.get(name), False
             if name in OLD:
                 turn.song = self._known() or turn.song_before
                 if held:
                     turn.edits, turn.lines, turn.changed, turn.after, turn.doubts = [], [], [], "", []
             elif not self._again(turn, name, version):
-                self._make(turn, version["edits"] if version else row["edits"], self._load(), tell, began, version)
+                try:
+                    self._make(turn, version["edits"] if version else row["edits"], self._load(), tell, began, version)
+                except Exception:  # then the one that was in the song stays there
+                    self.at_work = 0
+                    with runs.alone(self.dir):
+                        if (self.dir / PROJECT).read_bytes() == out:
+                            self._put_back(was)
+                            self.book.add(type="turn", **asdict(_turn(row)))
+                    raise
                 made = True
             turn.kept = name
             if not made:
                 turn.seconds["edits"] = turn.seconds["whole"] = round(time.perf_counter() - began, 3)
                 tell("whole", asdict(turn))
             self.book.add(type="turn", **asdict(turn))
+            self.at_work = 0
             return turn
 
     def _again(self, turn: Turn, name: str, version: Row | None) -> bool:
@@ -1311,16 +1331,21 @@ class Chat:
         setting.start()
         saved.wait()
         new = (self.dir / PROJECT).read_bytes()
-        if (code and code[0]) or json.loads(new).get("edits", [])[-len(lines) :] != lines:
+        held, now_held = (json.loads(data).get("edits", []) for data in (old, new))
+        if (code and code[0]) or not _among(lines, held, now_held):
             setting.join()
             turn.edits, turn.lines, turn.changed, turn.kept = [], [], [], ""
-            if new != old:  # never half of a message
-                self._put_back(old)
+            with runs.alone(self.dir):  # never half of a message. What another program did meanwhile stays
+                if json.loads((self.dir / PROJECT).read_bytes()).get("edits", []) == [*held, *lines]:
+                    self._put_back(old)
             raise ProjectError("zpkt daw set did not make the edits: " + (" ".join(heard[-3:]) or "it said nothing"))
         (self.book.songs / f"{turn.id:06d}-{turn.kept}.json").write_bytes(new)
         turn.seconds["edits"] = round(time.perf_counter() - began, 3)
         if version:
             self._take_from(turn, {**version, "edits": edits, "lines": lines, "changed": turn.changed})
+        # The edit is in the song, so the book says so now. The sound takes seconds, and the app may be stopped meanwhile.
+        self.at_work = turn.id
+        self.book.add(type="turn", **{**asdict(turn), "no_sound": STOPPED})
         tell("edits", asdict(turn))
         place, stays = self._place(turn, edits, [now, then], then)
         if version and version["after"]:
@@ -1379,8 +1404,10 @@ class Chat:
 
     def _render(self, beat: float | None, hears: Hears, until: float = 0.0) -> tuple[str, str]:
         """The whole song's file, or why there is none. `beat`: the bars around it are heard first, `until` a beat. A track that can't be
-        played yet is left out, and the conversation's book notes it with the sound."""
+        played yet is left out, and the conversation's book notes it with the sound. Where the song was changed meanwhile, nobody
+        knows which one was heard, so nothing is noted."""
         said, file, without = list[str](), "", list[Row]()
+        of = _mark((self.dir / PROJECT).read_bytes())
 
         def hears_too(line: str) -> None:
             nonlocal file
@@ -1403,7 +1430,8 @@ class Chat:
         )
         if code or not file:
             return "", chat_ears.short("\n".join(said))
-        self.book.add(type="sound", of=_mark((self.dir / PROJECT).read_bytes()), file=file, without=without)
+        if of == _mark((self.dir / PROJECT).read_bytes()):
+            self.book.add(type="sound", of=of, file=file, without=without)
         return file, ""
 
     def _get_old(self) -> None:
@@ -1479,8 +1507,9 @@ class Chat:
     def get_ready(self) -> None:
         """Before the first message: the connection is opened and the song rendered, so its plug-ins are open too."""
         threading.Thread(target=self.door.warm, name="daw-chat-warm", daemon=True).start()
-        self._ready = threading.Thread(target=self._old_sound, name="daw-chat-ready", daemon=True)
-        self._ready.start()
+        ready = threading.Thread(target=self._old_sound, name="daw-chat-ready", daemon=True)
+        ready.start()
+        self._ready = ready  # a message that is worked on may wait for it, and only one that runs can be waited for
         self._begin_plays()
 
     def now(self) -> str:
@@ -1597,19 +1626,20 @@ class Chat:
         file = self.book.songs / f"{last['id']:06d}.json"
         if not file.is_file():
             raise ProjectError(f"only the last {UNDOS} steps can be taken back")
-        data, now = file.read_bytes(), self._load().data
-        old = json.loads(data)
-        held, mine = list(old.get("edits", [])), list(last["lines"])
-        edits = list(now.get("edits", []))
-        same_set = all(old.get(k) == now.get(k) for k in ("source", "version"))
-        if not same_set or edits[: len(held) + len(mine)] != held + mine:
-            raise ProjectError(
-                "the song was changed in another way since, so this step can't be taken out alone. "
-                "Say in words what should be as before"
-            )
-        since = edits[len(held) + len(mine) :]
-        before = (self.dir / PROJECT).read_bytes()
-        self._put_back(data)
+        with runs.alone(self.dir):
+            data, now = file.read_bytes(), self._load().data
+            old = json.loads(data)
+            held, mine = list(old.get("edits", [])), list(last["lines"])
+            edits = list(now.get("edits", []))
+            same_set = all(old.get(k) == now.get(k) for k in ("source", "version"))
+            if not same_set or edits[: len(held) + len(mine)] != held + mine:
+                raise ProjectError(
+                    "the song was changed in another way since, so this step can't be taken out alone. "
+                    "Say in words what should be as before"
+                )
+            since = edits[len(held) + len(mine) :]
+            before = (self.dir / PROJECT).read_bytes()
+            self._put_back(data)
         if since:  # what came after it, by another way, is made again
             heard = list[str]()
             if self.run(self._set(since, "make again what was changed since"), heard.append):
@@ -1632,7 +1662,8 @@ class Chat:
         back where the version has it."""
         with self._one:
             self._get_old()
-            return on_the_shelf.put_back(self._load(), key)
+            with runs.alone(self.dir):
+                return on_the_shelf.put_back(self._load(), key)
 
     def new(self) -> None:
         """The next message begins a conversation of its own. What was changed can still be undone."""
@@ -1652,6 +1683,12 @@ def _undone(message: str, edits: Sequence[Row], project: Project) -> list[Row]:
     song = chat_checks.song_of(chat_words.state(project))
     why = "you sent no edit for this part of the message, and no word about it. Send its edits, or say in one sentence why not"
     return [{"edit": part, "why": why, "never": False, "silent": True} for part in chat_checks.undone(song, message, edits)]  # fmt: skip
+
+
+def _among(lines: Sequence[str], held: Sequence[str], now: Sequence[str]) -> bool:
+    """Are these edits in the song, behind those that it held? Another program may have made some before or after them."""
+    new = now[len(held) :] if list(now[: len(held)]) == list(held) else []
+    return any(list(new[at : at + len(lines)]) == list(lines) for at in range(len(new) - len(lines) + 1))
 
 
 def _by(kind: chat_kinds.Kind, raw: Row, project: Project, song: Row) -> list[Row]:

@@ -10,21 +10,26 @@
 //! The progress page and `zpkt daw status` only read these files. So they show a run from any process, and a run whose
 //! process is gone without a word reads as "stopped".
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
-use std::io::Write;
+use std::fs::{File, OpenOptions};
+use std::io::{ErrorKind, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
-use zpkt_base::json::{FILE, Style, dumps};
+use zpkt_base::json::{FILE, Style, dumps, sha};
 use zpkt_base::project::{get, put_file, quoted};
 use zpkt_base::rig::{self, Rig};
 use zpkt_base::{Error, Project, Result};
 
+use crate::places::resolved;
 use crate::{lenient, py};
 
 type Work = Box<dyn FnOnce() + Send>;
@@ -106,6 +111,60 @@ pub fn find(rig: &Rig, key: &str) -> Result<Project> {
     let names: Vec<&str> = known.keys().map(String::as_str).collect();
     let names = if names.is_empty() { "(none: zpkt daw new NAME --tempo 128)".to_owned() } else { names.join(", ") };
     Err(Error(format!("no project {}; the projects are {names}", quoted(key))))
+}
+
+/// For another program that changes the song.
+const WAITS: Duration = Duration::from_secs(20);
+
+thread_local! {
+    /// The songs that this thread is changing.
+    static MINE: RefCell<HashSet<PathBuf>> = RefCell::default();
+}
+
+/// This program alone changes the song, for as long as it is held (`alone`).
+pub struct Alone {
+    /// None: the thread had it already.
+    mine: Option<(PathBuf, File)>,
+}
+
+impl Drop for Alone {
+    fn drop(&mut self) {
+        if let Some((file, _)) = &self.mine {
+            MINE.with_borrow_mut(|mine| mine.remove(file)); // the lock ends when its file is closed
+        }
+    }
+}
+
+/// One program at a time reads a song, changes it and saves it: the chat, an agent's `zpkt daw set`, the one in Python. Of two at
+/// once, the later one would write over what the other did. **Read the song while this is held**, else it may be an old one.
+///
+/// The lock is a file on this machine, `<data_dir>/daw/locks/<song>.lock`. It ends with the program, however that ends.
+pub fn alone(rig: &Rig, folder: &Path) -> Result<Alone> {
+    let name = &sha(resolved(folder).to_string_lossy().as_bytes())[..16];
+    let locks = rig.home().join("locks");
+    let file = locks.join(format!("{name}.lock"));
+    if MINE.with_borrow(|mine| mine.contains(&file)) {
+        return Ok(Alone { mine: None });
+    }
+    std::fs::create_dir_all(&locks)?;
+    let held = OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(&file)?;
+    let began = Instant::now();
+    // SAFETY: the file is open for as long as `held` lives.
+    while unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let why = std::io::Error::last_os_error();
+        match why.kind() {
+            ErrorKind::WouldBlock if began.elapsed() > WAITS => {
+                return Err(Error(format!(
+                    "another program has been changing this song for {} s, so it stays as it is. Try again",
+                    WAITS.as_secs()
+                )));
+            }
+            ErrorKind::WouldBlock | ErrorKind::Interrupted => std::thread::sleep(Duration::from_millis(5)),
+            _ => return Err(why.into()),
+        }
+    }
+    MINE.with_borrow_mut(|mine| mine.insert(file.clone()));
+    Ok(Alone { mine: Some((file, held)) })
 }
 
 /// Refuse a file that something damaged, rather than edit what is left of it.

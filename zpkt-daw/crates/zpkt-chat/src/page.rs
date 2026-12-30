@@ -143,7 +143,8 @@ impl Page {
     pub fn new(rig: Rig) -> Arc<Page> {
         Arc::new(Page {
             rig,
-            now: Mutex::default(),
+            // a page from before a restart asks for a job that is no other one now
+            now: Mutex::new(Now { last: (clock::now() * 1000.0) as i64, ..Now::default() }),
             new: Condvar::new(),
             sounds: Sounds::default(),
             files: Sounds::default(),

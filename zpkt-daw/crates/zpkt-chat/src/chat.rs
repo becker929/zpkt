@@ -40,7 +40,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -51,6 +51,7 @@ use sha2::{Digest, Sha256};
 use zpkt_base::project::{get, list, text};
 use zpkt_base::rig::Rig;
 use zpkt_project::places::resolved;
+use zpkt_project::runs;
 use zpkt_project::versions as on_the_shelf;
 use zpkt_words::orders::Edit;
 use zpkt_words::words::BAR;
@@ -84,6 +85,7 @@ const USUAL: usize = 3;
 /// The names of the song as it was, beside versions and beside a clear edit.
 pub const OLD: [&str; 2] = ["now", "before"];
 const PROJECT: &str = "project.json";
+const STOPPED: &str = "zpkt was stopped before this could be played";
 const UNDONE: &str = "no edit was made for this part, and the model didn't say why";
 /// How often the model may ask something of the song before it answers.
 const MOST_LOOKS: usize = 4;
@@ -554,6 +556,18 @@ impl Spent {
     }
 }
 
+/// The edits of a project's file.
+fn edits_in(data: &[u8]) -> Vec<String> {
+    let held: Value = serde_json::from_slice(data).unwrap_or_default();
+    list(&held, "edits").iter().filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// Are these edits in the song, behind those that it held? Another program may have made some before or after them.
+fn among(lines: &[String], held: &[String], now: &[String]) -> bool {
+    let new = now.strip_prefix(held).unwrap_or_default();
+    !lines.is_empty() && new.windows(lines.len()).any(|some| some == lines)
+}
+
 fn mark(data: &[u8]) -> String {
     Sha256::digest(data).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
 }
@@ -579,6 +593,8 @@ pub struct Chat {
     one: Mutex<()>,
     /// The render of the song as it is, which begins before anybody waits for it.
     ready: Mutex<Option<JoinHandle<()>>>,
+    /// The turn whose edits are made and whose sound is on its way. 0: none.
+    at_work: AtomicI64,
     /// What `alone` gave: for a song, a track and edits.
     alone: Mutex<Alone>,
     listens: Mutex<Listens>,
@@ -799,6 +815,7 @@ impl Chat {
             dir: project.dir,
             one: Mutex::default(),
             ready: Mutex::default(),
+            at_work: AtomicI64::new(0),
             alone: Mutex::default(),
             listens: Mutex::default(),
             asks: pool::Asks::default(),
@@ -816,9 +833,10 @@ impl Chat {
         (self.load)()
     }
 
-    /// The turns of this conversation that stand, the oldest first.
+    /// The turns of this conversation that stand, the oldest first, without the one that is worked on.
     pub fn history(&self) -> Vec<Row> {
-        self.book.since_new()
+        let at_work = self.at_work.load(Ordering::Relaxed);
+        self.book.since_new().into_iter().filter(|turn| id_of(turn) != at_work).collect()
     }
 
     /// The only way out, and only with the switch on.
@@ -953,11 +971,10 @@ impl Chat {
             }
             Err(Stop::Wrong(why)) => turn.failed = format!("{}. Nothing was changed", why.why),
         }
-        if turn.dollars > 0.0 {
-            self.spent.add(turn.dollars)?;
-        }
-        self.book.add("turn", turn.row())?;
-        Ok(turn)
+        let paid = if turn.dollars > 0.0 { self.spent.add(turn.dollars) } else { Ok(()) };
+        let told = self.book.add("turn", turn.row());
+        self.at_work.store(0, Ordering::Relaxed);
+        paid.and(told).map(|()| turn)
     }
 
     fn done(
@@ -1958,9 +1975,15 @@ impl Chat {
         if turns[at + 1..].iter().any(stands) {
             return Err(Wrong::new("a later message changed the song. undo takes that one back first"));
         }
+        let was = std::fs::read(self.dir.join(PROJECT))?;
         if stands(row) {
             self.take_out(row)?;
+            self.at_work.store(id, Ordering::Relaxed);
+            let mut out = turn.row();
+            out.insert("kept".into(), names[0].as_str().into()); // as it is until the new one is in
+            self.book.add("turn", out)?;
         }
+        let out = std::fs::read(self.dir.join(PROJECT))?;
         let version = offered.iter().find(|version| py::said(version, "name") == name);
         let mut made = false;
         if OLD.contains(&name.as_str()) {
@@ -1973,7 +1996,16 @@ impl Chat {
             }
         } else if !self.made_before(&mut turn, &name, version)? {
             let edits = version.map_or_else(|| turn.edits.clone(), |version| rows(version, "edits"));
-            self.make(&mut turn, &edits, &self.load()?, tell, began, version)?;
+            if let Err(why) = self.make(&mut turn, &edits, &self.load()?, tell, began, version) {
+                self.at_work.store(0, Ordering::Relaxed);
+                // then the one that was in the song stays there
+                let _alone = runs::alone(&self.rig, &self.dir)?;
+                if std::fs::read(self.dir.join(PROJECT))? == out {
+                    self.put_back(&was)?;
+                    self.book.add("turn", Turn::of(row).row())?;
+                }
+                return Err(why);
+            }
             made = true;
         }
         turn.kept = name;
@@ -1982,8 +2014,9 @@ impl Chat {
             turn.took("whole", began);
             tell("whole", &turn);
         }
-        self.book.add("turn", turn.row())?;
-        Ok(turn)
+        let told = self.book.add("turn", turn.row());
+        self.at_work.store(0, Ordering::Relaxed);
+        told.map(|()| turn)
     }
 
     /// What was made once is put back as it was, without a word to anybody, if the song before it is the same.
@@ -1992,10 +2025,12 @@ impl Chat {
         let (base, made) = (read(self.book.song(turn.id, "")), read(self.book.song(turn.id, name)));
         let now = std::fs::read(self.dir.join(PROJECT))?;
         let (Some(base), Some(made)) = (base.filter(|base| *base == now), made) else { return Ok(false) };
-        self.put_back(&made)?;
+        if !self.swap(&base, &made)? {
+            return Ok(false);
+        }
         let song = self.known();
         if song.is_empty() {
-            self.put_back(&base)?;
+            self.swap(&made, &base)?;
             return Ok(false);
         }
         turn.song = song;
@@ -2064,16 +2099,17 @@ impl Chat {
         let mut setting = self.runs(self.set(&lines, &turn.message));
         setting.until(|line| rx!(r"\A.*: \d+ edit\(s\)").has(line));
         let new = std::fs::read(self.dir.join(PROJECT))?;
-        let held: Value = serde_json::from_slice(&new).unwrap_or_default();
-        let held: Vec<&str> = list(&held, "edits").iter().filter_map(Value::as_str).collect();
-        if setting.code.is_some_and(|code| code != 0)
-            || !held.ends_with(&lines.iter().map(String::as_str).collect::<Vec<_>>())
-        {
+        let held = edits_in(&old);
+        if setting.code.is_some_and(|code| code != 0) || !among(&lines, &held, &edits_in(&new)) {
             setting.until(|_| false);
             (turn.edits, turn.lines, turn.changed) = (vec![], vec![], vec![]);
             turn.kept.clear();
-            if new != old {
-                self.put_back(&old)?; // never half of a message
+            {
+                // never half of a message. What another program did meanwhile stays
+                let _alone = runs::alone(&self.rig, &self.dir)?;
+                if edits_in(&std::fs::read(self.dir.join(PROJECT))?) == [held, lines].concat() {
+                    self.put_back(&old)?;
+                }
             }
             let last = setting.heard[setting.heard.len().saturating_sub(3)..].join(" ");
             let last = if last.is_empty() { "it said nothing" } else { &last };
@@ -2089,6 +2125,13 @@ impl Chat {
             turn.take_from(version);
             (turn.edits, turn.lines, turn.changed) = (edits, lines, changed);
         }
+        // The edit is in the song, so the book says so now. The sound takes seconds, and the app may be stopped meanwhile.
+        if turn.pool.is_none() {
+            self.at_work.store(turn.id, Ordering::Relaxed);
+            let mut row = turn.row();
+            row.insert("no_sound".into(), STOPPED.into());
+            self.book.add("turn", row)?;
+        } // else `stands_now` did
         tell("edits", turn);
         let (place, stays) = self.place_of(turn, edits, &[&now, &then], &then);
         if version.is_some_and(|version| py::yes(version, "after")) {
@@ -2123,6 +2166,7 @@ impl Chat {
     }
 
     /// The whole song's file, or why there is none. `beat`: the bars around it are heard first, until a beat where one is given.
+    /// The book notes the song's sound. Where the song was changed meanwhile, nobody knows which one was heard, so it doesn't.
     fn render(
         &self,
         beat: Option<(f64, Option<f64>)>,
@@ -2150,7 +2194,6 @@ impl Chat {
             return Err(ears::short(&said.join("\n")));
         }
         if mark() == of {
-            // the song may have changed meanwhile, and nobody knows which one this is then
             let _ = self.book.add_sound(&of, &file, &without); // else it is rendered once more
         }
         Ok(file)
@@ -2358,6 +2401,16 @@ impl Chat {
         Ok(zpkt_base::project::put_file(&self.dir.join(PROJECT), data)?)
     }
 
+    /// Puts this file in the place of that one. False: another program has changed the song since, and what it did stays.
+    fn swap(&self, was: &[u8], data: &[u8]) -> Result<bool, Wrong> {
+        let _alone = runs::alone(&self.rig, &self.dir)?;
+        let same = std::fs::read(self.dir.join(PROJECT))? == was;
+        if same {
+            self.put_back(data)?;
+        }
+        Ok(same)
+    }
+
     /// The song as it was before the last step that changed it. What was edited since by anything else stays.
     pub fn undo(&self) -> Result<Turn, Wrong> {
         let _one = locked(&self.one);
@@ -2374,6 +2427,7 @@ impl Chat {
 
     /// The song as it was before this step, and with what was changed since by anything else.
     fn take_out(&self, last: &Row) -> Result<(), Wrong> {
+        let alone = runs::alone(&self.rig, &self.dir)?;
         let data = std::fs::read(self.book.song(id_of(last), ""));
         let data = data.map_err(|_| Wrong::new(format!("only the last {UNDOS} steps can be taken back")))?;
         let now = self.load()?.data;
@@ -2391,6 +2445,7 @@ impl Chat {
         };
         let before = std::fs::read(self.dir.join(PROJECT))?;
         self.put_back(&data)?;
+        drop(alone);
         if !since.is_empty() {
             // what came after it, by another way, is made again
             let mut heard = Vec::new();
@@ -2422,6 +2477,7 @@ impl Chat {
     pub fn open(&self, key: &str) -> Result<Value, Wrong> {
         let _one = locked(&self.one);
         self.get_old();
+        let _alone = runs::alone(&self.rig, &self.dir)?;
         Ok(on_the_shelf::put_back(&self.load()?, key)?)
     }
 

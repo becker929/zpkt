@@ -259,9 +259,11 @@ def daw_edit(desk: Desk, cmd: Command) -> Reply:
     with ONE:
         project = the_project(desk, cmd.args)
         try:
-            edits.apply(project, lines)  # the whole batch is tried on a copy first: a bad line keeps nothing
-            before = edits.apply(project, [])
-            edits.keep(project, lines)
+            with runs.alone(project.dir):
+                project = the_project(desk, cmd.args)  # as it is now that nobody else changes it
+                edits.apply(project, lines)  # the whole batch is tried on a copy first: a bad line keeps nothing
+                before = edits.apply(project, [])
+                edits.keep(project, lines)
         except (ProjectError, KeyError, ValueError) as exc:
             return 422, {"ok": False, "error": str(exc.args[0] if exc.args else exc), "kept": 0}
         stands_in = stood_in.get(str(project.dir))

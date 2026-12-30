@@ -177,12 +177,14 @@ fn again(rig: &Rig, was: &Project, keep_edits: bool) -> Result<Project> {
 }
 
 fn set(rig: &Rig, args: &Args) -> Done {
+    let alone = runs::alone(rig, &find(rig, args.text("project").unwrap_or_default())?.dir)?;
     let mut project = current(rig, args.text("project").unwrap_or_default())?;
     if args.yes("clear") {
         project = again(rig, &project, false)?;
     }
     let lines = args.texts("edit");
     edits::keep(&mut project, lines)?;
+    drop(alone);
     for (track, _) in lines.iter().filter_map(|line| edits::arranges(line)).filter(|(_, verb)| *verb == "clips") {
         // "<track>: clips" asks what the track holds now.
         let rows: String = edits::listed(project.track(track)?).iter().map(|row| format!("\n  {row}")).collect();
@@ -226,8 +228,10 @@ fn all_versions(rig: &Rig, args: &Args) -> Done {
 }
 
 fn open(rig: &Rig, args: &Args) -> Done {
-    let project = find(rig, args.text("project").unwrap_or_default())?;
-    let done = versions::put_back(&project, args.text("version").unwrap_or_default())?;
+    let key = args.text("project").unwrap_or_default();
+    let alone = runs::alone(rig, &find(rig, key)?.dir)?;
+    let done = versions::put_back(&find(rig, key)?, args.text("version").unwrap_or_default())?;
+    drop(alone);
     if args.yes("as_json") {
         say(&dumps(&done, FILE));
         return Ok(0);

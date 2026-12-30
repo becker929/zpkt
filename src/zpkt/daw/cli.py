@@ -413,10 +413,11 @@ def _again(project: Project, keep_edits: bool = True) -> Project:
 
 
 def _set(args: argparse.Namespace) -> int:
-    project = _current(args.project)
-    if args.clear:
-        project = _again(project, keep_edits=False)
-    edits.keep(project, args.edit)
+    with runs.alone(runs.find(args.project).dir):
+        project = _current(args.project)
+        if args.clear:
+            project = _again(project, keep_edits=False)
+        edits.keep(project, args.edit)
     for line in args.edit:  # "<track>: clips" asks what the track holds now
         hit = edits.ARRANGE.match(line)
         if hit and hit["verb"] == "clips":
@@ -457,7 +458,8 @@ def _versions(args: argparse.Namespace) -> int:
 
 
 def _open(args: argparse.Namespace) -> int:
-    done = versions.put_back(runs.find(args.project), args.version)
+    with runs.alone(runs.find(args.project).dir):
+        done = versions.put_back(runs.find(args.project), args.version)
     if args.as_json:
         print(json.dumps(done, indent=1))
         return 0
