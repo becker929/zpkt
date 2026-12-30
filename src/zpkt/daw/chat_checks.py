@@ -311,6 +311,39 @@ def left_out(song: Song, text: str, edits: Sequence[Edit], roles: Collection[str
     return out
 
 
+NOT_IT = r"(?<!don't )(?<!do not )(?<!not )(?<!without )(?<!never )(?<!no )"
+FADER = re.compile(r"\b(?:db|fader|level|volume|louder|quieter|left|right|cent(?:er|re)|pan)\b", re.I)
+ASKED = (  # a word that says what to do, and the edits of which one does it
+    (
+        rf"{NOT_IT}\b(?:shift|nudge|slide|move)\b|\bstart(?:s|ing)? (?:\w+ ){{0,4}}?(?:on|at) (?:the )?(?:down-?beat|up-?beat|beat|bar)\b",
+        {"shift", "shift_back", "move", "copy", "repeat", "cut", "group", "ungroup"},
+    ),
+    (rf"{NOT_IT}\b(?:copy|duplicate|repeat|loop|replace)\b", {"copy", "repeat", "shift", "move", "cut"}),
+    (rf"{NOT_IT}\bmute\b", {"mute", "cut", "fade_out", "delete"}),
+    (rf"{NOT_IT}\bun-?mute\b", {"unmute"}),
+    (rf"{NOT_IT}\bpan\b", {"pan"}),
+    (rf"{NOT_IT}\bfade\b", {"fade", "fade_in", "fade_out"}),
+)  # fmt: skip
+CLAUSE = re.compile(r"(?<=[.!?;])\s+|\n+|,?\s+\b(?:and(?: also| then)?|also|then|but)\b\s+", re.I)
+
+
+def undone(song: Song, text: str, edits: Sequence[Edit]) -> list[str]:
+    """The parts of a message that say plainly what to do, and that no edit does: "unmute vocals. Also shift the two clips". On
+    December 29, 2026, the quick model made the first half of that, and said nothing of the other."""
+    if re.match(r"\s*(?:what|which|how|why|when|where|who|is|are|does|do|did)\b", text, re.I):
+        return []
+    made, out = {edit["do"] for edit in edits}, list[str]()
+    parts, bare = CLAUSE.split(text), CLAUSE.split(without_names(song, text, main=False))
+    for its, part in zip(
+        bare, parts if len(parts) == len(bare) else bare, strict=True
+    ):  # the one in the person's words
+        for n, (says, do) in enumerate(ASKED):
+            if re.search(says, its, re.I) and not made & do and not (n == 0 and FADER.search(its)):
+                out.append(re.sub(r"^(?:and|also|then|but)\s+", "", part.strip(" ,.;!"), flags=re.I))
+                break
+    return out
+
+
 def doubts(song: Song, text: str, made: Sequence[tuple[Edit, Edit]], before: Sequence[Row] = (),
            into: Mapping[str, str | None] | None = None, *, one_of: bool = False) -> list[tuple[Edit, str]]:  # fmt: skip
     """The edits that the message doesn't back up, each with why.
@@ -371,7 +404,7 @@ def _said(check: Callable[..., object], *about: Any) -> str:
 
 def _place(message: Message, edit: Edit, all_: Sequence[Edit], changed: Sequence[Edit]) -> str:
     """An edit of the whole song, though the message, or the one that it goes on from, is about a part of it."""
-    if edit.get("bars"):
+    if edit.get("bars") or edit.get("placed"):
         return ""
     if message.spots:
         some = any(e.get("bars") for e in all_)
@@ -386,7 +419,7 @@ def _place(message: Message, edit: Edit, all_: Sequence[Edit], changed: Sequence
 
 
 def _bars(message: Message, earlier: Sequence[Message], known: Sequence[tuple[int, ...]], edit: Edit) -> None:
-    if not edit.get("bars") or tuple(edit["bars"]) in known:
+    if not edit.get("bars") or edit.get("placed") or tuple(edit["bars"]) in known:
         return
     first, last = edit["bars"]
     for one in earlier:

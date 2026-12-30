@@ -20,6 +20,7 @@ from typing import Any
 
 from zpkt.daw import chat_ears, chat_hears, chat_kinds, orders, planlog, say, say_several, substitute
 from zpkt.daw.model import Project, ProjectError
+from zpkt.daw.words import BAR
 
 Row = dict[str, Any]
 Edit = dict[str, Any]
@@ -197,6 +198,75 @@ def question(message: str, before: Sequence[Row], song: Row | None = None) -> li
     return [*out, ("user", f"{message}\n({ears})" if ears else message)]
 
 
+MOST_CLIPS = 12  # clips that are told of one track
+MOST_TRACKS = 8  # tracks whose clips are told
+
+
+def short_beat(x: float) -> str:
+    return f"{round(x, 3):g}"
+
+
+def bar_and_beat(beat: float) -> tuple[int, float]:
+    """A beat of the song as bar and beat, both from 1."""
+    beat = round(beat, 3)
+    bar = int(beat // BAR)
+    return bar + 1, round(beat - bar * BAR + 1, 3)
+
+
+def clips_told(project: Project, name: str) -> str:
+    """Where the clips of a track begin and end: "Vox: [1,1] to [8,1.19], [69,1] to the end of bar 76". Of many the first and
+    the last ones."""
+    track = next(t for t in project.tracks if t["name"] == name)
+    some = [
+        (clip["start"], clip["end"])
+        for clip in sorted(track["clips"], key=lambda clip: clip["start"])
+        if not clip.get("off")
+    ]
+
+    def one(begin: float, end: float) -> str:
+        (bar, beat), (to, its) = bar_and_beat(begin), bar_and_beat(end)
+        until = f"the end of bar {to - 1}" if its == 1 else f"[{to},{short_beat(its)}]"
+        return f"[{bar},{short_beat(beat)}] to {until}"
+
+    if len(some) > MOST_CLIPS:
+        few = MOST_CLIPS // 2
+        told = [*(one(*c) for c in some[:few]), f"{len(some) - 2 * few} more", *(one(*c) for c in some[-few:])]
+    else:
+        told = [one(*c) for c in some]
+    return f"{name}: {', '.join(told) or 'no clips'}"
+
+
+def clips_of(message: str, project: Project, song: Row) -> str:
+    """Where the clips are, for the tracks that the message is about: those that it names, or else those of the last edit. If there
+    are neither, those that are heard with a clip in its bars."""
+    from zpkt.daw import chat_checks
+
+    kinds = {t["name"]: t["kind"] for t in song["tracks"]}
+    said = say_several.Message(chat_checks.song_of(song), message)
+    named = [  # "starting" is no slip for a track called Strings
+        name
+        for a, b, some in said.hits
+        for name in some
+        if kinds.get(name) in ("audio", "midi", "group") and not said.text[a:b].lower().startswith("start")
+    ]
+    names = list[str]()
+    for name in named or [name for name in song.get("lately") or [] if name in kinds]:
+        names += members(song, name) if kinds[name] == "group" else [name]
+    if not names and not re.search(r"\bclips?\b|\bcopies\b", message, re.I):
+        return ""  # all of a part of the song: the bars are enough for that
+    if not names:
+        spans = [(int(a), int(b)) for a, b in SPAN.findall(message)]
+        spans += [(int(a), int(a)) for a in re.findall(r"\b(?:bar|measure) (\d+)\b", message, re.I)]
+        first, last = next(((a, b) for a, b in spans if 1 <= a <= b), (1, song["bars"]))
+        names = [
+            t["name"] for t in song["tracks"] if t["heard"] and chat_ears.within(t.get("plays") or [], first, last)
+        ]
+    names = [name for name in dict.fromkeys(names) if kinds[name] in ("audio", "midi")]
+    lines = [clips_told(project, name) for name in names[:MOST_TRACKS]]
+    more = [f"and {len(names) - MOST_TRACKS} more tracks with clips"] if len(names) > MOST_TRACKS else []
+    return "\n".join(["THE CLIPS now, each from [bar, beat] to where it ends:", *(lines or ["none"]), *more])
+
+
 def _written(edits: Sequence[Edit]) -> str:
     return "\n".join(json.dumps(plainly(chat_kinds.told(edit)), ensure_ascii=False) for edit in edits)
 
@@ -342,22 +412,29 @@ def edits_of(raw: Edit, song: Row) -> list[Edit]:
         raise ProjectError(f"{why}") from None
 
 
-def _of_a_bus(edit: Edit, song: Row) -> list[Edit]:
-    """A bus has no clips. So where one is to be copied, moved or cut, it is done with each track that plays into it there."""
+def members(song: Row, bus: str) -> list[str]:
+    """The tracks that play into a bus, also by way of another one."""
     rows = {t["name"]: t for t in song["tracks"]}
-    if edit["do"] not in ("copy", "move", "cut") or rows.get(edit["track"], {}).get("kind") != "group":
-        return [edit]
 
     def inside(name: str | None) -> bool:
         seen = set[str]()
         while name and name in rows and name not in seen:
             seen.add(name)
-            if (name := rows[name].get("into")) == edit["track"]:
+            if (name := rows[name].get("into")) == bus:
                 return True
         return False
 
+    return [name for name in rows if inside(name)]
+
+
+def _of_a_bus(edit: Edit, song: Row) -> list[Edit]:
+    """A bus has no clips. So where one is to be copied, moved or cut, it is done with each track that plays into it there."""
+    rows = {t["name"]: t for t in song["tracks"]}
+    if edit["do"] not in ("copy", "move", "cut") or rows.get(edit["track"], {}).get("kind") != "group":
+        return [edit]
     first, last = edit.get("bars") or (1, song["bars"])
-    some = [name for name, t in rows.items() if chat_ears.within(t.get("plays") or [], first, last) and inside(name)]
+    inside = members(song, edit["track"])
+    some = [name for name in inside if chat_ears.within(rows[name].get("plays") or [], first, last)]
     return [{**edit, "track": name} for name in some] or [edit]
 
 
@@ -454,7 +531,8 @@ def _ends_of(tracks: list[Row], what: str, these: bool) -> list[Row]:
 def _named(name: str, song: Row) -> list[Row]:
     exact = [t for t in song["tracks"] if t["name"] == name][:1]
     near = [t for t in song["tracks"] if t["name"].strip().lower() == name.strip().lower()]
-    return exact or (near if len(near) == 1 else [])
+    was = [t for t in song["tracks"] if str(t.get("was") or "").strip().lower() == name.strip().lower()]
+    return exact or next((some for some in (near, was) if len(some) == 1), [])
 
 
 def _nobody(who: Any) -> str:

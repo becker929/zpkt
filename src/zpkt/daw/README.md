@@ -719,6 +719,14 @@ What to know:
   It holds for this song from then on, also in a new conversation, until you say other bars.
 - "Repeat the kick of bars 69 to 76 through the whole song" and "loop bars 17 to 24 of everything until bar 96" work
   (`chat_arrange.py`). So does "let Kick 2 play what Kick plays", for two tracks of the same kind.
+- Clips go to any beat (`chat_beats.py`): "start the vocals on beat 3", "the hats half a beat later".
+  - "Try beats 2, 3 and 4" gives you A, B and C beside the song as it is.
+  - "Shift them back" takes back the last move alone. What you edited since stays.
+  - A clip that lands on another one covers a piece of it, and the answer says so.
+  - For such a message the model hears where the clips of those tracks begin and end. It hears no names of clips.
+- When the model makes half of a message and says nothing of the rest, the stronger one gets the rest. What is still not done
+  is named (`chat_checks.undone`).
+- A track that was renamed since goes to the model by its new name, also in your earlier messages.
 - An EQ can be for some bars, as in "cut the mud on the bass in bars 33 to 48". Tempo can't be changed here yet.
 - An EQ and a copied clip are taken back by `undo`, and not by words.
 - `daw_chat_program` names another `zpkt` that makes the edits and the sound. Without it that is the program in Rust, if you have built it.
