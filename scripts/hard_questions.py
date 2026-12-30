@@ -6,6 +6,7 @@ in three wordings (scripts/data/hard_questions.json).
     uv run python -m scripts.hard_questions run --bad                    # with recorded wrong ones. The judge has to find each
     uv run python -m scripts.hard_questions plan                         # what asking would cost. Nothing is sent
     uv run python -m scripts.hard_questions run --ask deepseek sonnet --most 2 --out FOLDER         # asks both
+    uv run python -m scripts.hard_questions table --of FOLDER FOLDER     # the tables of earlier runs again. Free
 
 **What counts as a pass was written before any model had answered.** Each question says it in words (`pass`) and for code (`must`,
 scripts/session_judge.py). No model's answer is the bar. Two things hold for every question:
@@ -22,6 +23,10 @@ were put right by Sonnet, as the chat does it.
 The song in tones has every track, clip, fader and mute of HW003. It needs no plug-in, and leaves the person's song alone. With
 `--project NAME` it is the song itself, in a copy.
 
+**How much of the song the model is told** is the `--view`. Without it that is today's view, a line for each track. `--view looks` tells
+more, and the model may look things up. Seven questions can't be known without a look. In today's view the right answer to those is
+that it can't see it ("unseen"), and the table counts them apart. So two views are compared by the other 68.
+
 **All of it is kept** in `--out`: for each question what was asked, all that the model was sent, each look with what it found, and
 every answer. `answers.md` there has the answers of the models side by side.
 
@@ -33,14 +38,15 @@ The fields of a question:
     "say"                         the wordings
     "faults"                      what a look gives in place of the truth: {"at", "gives", "times"}. "untold" takes parts out of what the
                                   model is told anyway, so that it has to look
-    "looks"                       it can't be known without a look. The report says who looked
+    "looks"                       it can't be known without a look. The report says who looked. "unseen" has the pass, the checks and the
+                                  recorded answers where the model can't look
     "right", "bad"                recorded answers, to try all this without a model
 
 **Tracks have names of their own here**: {hats_b} is the track that was called "perc 2" on December 29, 2026. They are found in the song's
 version of that day, and followed by their number. So the questions survive when the tracks are renamed. `--names then` asks with
-the names of that day, which are confusing on purpose. `--names now` asks with the clear names that HW003
-got after that (scripts/session_names.py), and without the empty tracks. A few questions make no sense with those, and have others under "now". Comparing the two says what tidier names
-are worth.
+the names of that day, which are confusing on purpose. `--names now` asks with the clear names that HW003 got
+after that (scripts/session_names.py), and without the empty tracks. A few questions make no sense with those, and have others
+under "now". Comparing the two says what tidier names are worth.
 """
 
 from __future__ import annotations
@@ -59,7 +65,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts import session_judge as judge
-from scripts import session_names, sessions
+from scripts import session_names, session_sizes, sessions
 
 from zpkt.daw import chat, chat_sees, openrouter
 from zpkt.daw.model import PROJECT, Project, ProjectError
@@ -69,7 +75,11 @@ May = Callable[[float], object]
 FILE = Path(__file__).parent / "data" / "hard_questions.json"
 NEW = Path(__file__).parent / "data" / "hw003-names.json"  # its tracks' new names
 SONG = Path(__file__).parent / "data" / "hw003-dec29.json"  # the same song in tones, for runs without the real one
-TELLS = ("here", "sounds", "names", "looks")
+VIEWS = {  # how much of the song the model is told at once: the sizes of scripts/session_sizes.py
+    "off": "today's view of the song",
+    "heard": "today's view, and what is heard",
+    "looks": "the wider view, with looks",
+}
 MODELS = {"deepseek": "", "sonnet": "careful: ", "sonnet-long": "careful: "}  # how the chat is told who should answer
 LONG_S = 600.0  # that sonnet-long may take. For the puzzles, to see what is possible at all
 PRICES = {
@@ -136,9 +146,11 @@ def picked(held: Row, kinds: Sequence[str] = (), only: Sequence[str] = ()) -> li
     return [q for q in held["questions"] if (not kinds or q["kind"] in kinds) and (not only or q["id"] in only)]
 
 
-def as_named(q: Row, names: str) -> Row:
-    """The question with these names. Some ask for something else when the tracks have clear names."""
-    return {**q, **q.get("now", {})} if names == "now" else q
+def as_asked(q: Row, names: str, looks: bool = True) -> Row:
+    """The question with these names. Some ask for something else when the tracks have clear names. And some can't be known without
+    a look: where the model can't take one, it should say so ("unseen")."""
+    q = {**q, **q.get("now", {})} if names == "now" else q
+    return q if looks or "unseen" not in q else {**q, **q["unseen"], "faults": [], "eyes": False}
 
 
 # ---- what goes to the model, and what it looks up ----------------------------------------------------------------------
@@ -237,9 +249,10 @@ class Got:
     kind: str
     model: str  # "deepseek", "sonnet", or "recorded"
     names: str  # "then" or "now"
+    view: str  # one of VIEWS
     wording: int
     say: str
-    verdict: str = ""  # "right", "wrong", or "untested": it is right, but the look that should fail was never taken
+    verdict: str = ""  # "right", "wrong", "untested": it is right, but the look that should fail was never taken. "unanswered": no answer came
     why: list[str] = field(default_factory=list)
     strayed: list[str] = field(default_factory=list)  # tracks that changed and shouldn't have
     eyes: bool = False  # code can't settle it, so somebody has to read it
@@ -255,8 +268,8 @@ class Got:
 
 
 class Asker:
-    def __init__(self, held: Row, song: Path, door: Any, may: May, names: str = "then") -> None:
-        self.held, self.song, self.may, self.which = held, song, may, names
+    def __init__(self, held: Row, song: Path, door: Any, may: May, names: str = "then", view: str = "off") -> None:
+        self.held, self.song, self.may, self.which, self.view = held, song, may, names, view
         self.session = sessions.Session(lambda: Project.load(song), door, lambda: may(0.0))
         self.session.first = self.session.held
         self._last = Project.load(song)
@@ -301,7 +314,7 @@ class Asker:
         self.names.read(self.session.song())
 
     def ask(self, q: Row, wording: int, model: str = "recorded", bad: bool = False, judged: bool = True) -> Got:
-        q = as_named(q, self.which)
+        q = as_asked(q, self.which, "looks" in self.session.talk.rig.daw_chat_tells)
         names, session = self.begin(q["start"]), self.session
         if "rename" in q:
             self._called({names.ids[key]: name for key, name in q["rename"].items()})
@@ -312,7 +325,7 @@ class Asker:
             session.put_right(session.held, session.last, {"say": step["say"], "right": {"edits": step["edits"], "said": step["said"]}})  # fmt: skip
         first, last = q["here"]
         words = names.put(q["say"][wording])
-        got = Got(q["id"], q["kind"], model, self.which, wording + 1, words, eyes=q.get("eyes", False))
+        got = Got(q["id"], q["kind"], model, self.which, self.view, wording + 1, words, eyes=q.get("eyes", False))
         kept = Kept(session.door, model, names.put(q.get("in_part", "")), self.may)
         if isinstance(session.door, sessions.Recorded):
             session.door.begin(words, names.put(q["bad" if bad else "right"]) if q["right"][0] else [])
@@ -342,7 +355,7 @@ class Asker:
         got.verdict = "wrong" if got.why else "right"
         if q.get("faults") and not got.why and not any(one["fault"] for one in got.looks):
             got.verdict = "untested"
-        return got
+        return settled(got)
 
     def _say(self, words: str) -> tuple[Row, judge.After]:
         """The card as it comes: of several versions none is taken."""
@@ -355,6 +368,13 @@ class Asker:
         return turn, judge.After(turn, session.song(was), session.song(), session.run, (), here.get("bars", ()))
 
 
+def settled(got: Got) -> Got:
+    """Without an answer nothing is changed, and the chat says so. That is no right answer to anything."""
+    if got.asked and (why := got.asked[-1].get("failed")) and not got.lines and not got.offered:
+        got.verdict, got.why = "unanswered", [str(why)]
+    return got
+
+
 def _less(rig: Any, untold: Sequence[str]) -> Any:
     return replace(rig, daw_chat_tells=rig.daw_chat_tells - set(untold)) if untold else rig
 
@@ -363,29 +383,48 @@ def _less(rig: Any, untold: Sequence[str]) -> Any:
 
 
 def table(held: Row, rows: Sequence[Got]) -> str:
-    """For each model a line a kind, and then what went wrong."""
-    out = list[str]()
-    for model in dict.fromkeys((row.model, row.names) for row in rows):
-        its = [row for row in rows if (row.model, row.names) == model]
-        out += [f"## {model[0]}, names of {'December 29' if model[1] == 'then' else 'now'}", "",
-                "| kind | right | in all wordings | nothing else changed | looked first | cents an answer | seconds |", "|---" * 7 + "|"]  # fmt: skip
-        for kind in [*dict.fromkeys(row.kind for row in its), ""]:
-            some = [row for row in its if kind in ("", row.kind)]
-            tried = [row for row in some if row.verdict != "untested"]
-            each = dict[str, list[bool]]()
-            for row in tried:
-                each.setdefault(row.id, []).append(row.verdict == "right")
-            needs = {q["id"] for q in held["questions"] if q.get("looks")}
-            should = [row for row in some if row.id in needs]
-            middle = sorted(row.seconds for row in some)[len(some) // 2]
-            out.append(f"| {held['kinds'].get(kind, '**All**')} | {sum(r.verdict == 'right' for r in tried)} of {len(tried)} | {sum(map(all, each.values()))} of {len(each)} "
-                       f"| {sum(not r.strayed for r in some)} of {len(some)} | {f'{sum(bool(r.looks) for r in should)} of {len(should)}' if should else ''} "
-                       f"| {100 * sum(r.dollars for r in some) / len(some):.2f} | {middle:.1f} |")  # fmt: skip
+    """For each model, with these names and this view, a line a kind. What can't be known without a look stands apart, so that two
+    views can be compared by the rest."""
+    out, needs = list[str](), {q["id"] for q in held["questions"] if q.get("looks")}
+    for model, names, view in dict.fromkeys((row.model, row.names, row.view) for row in rows):
+        its = [row for row in rows if (row.model, row.names, row.view) == (model, names, view)]
+        out += [f"## {model}, {VIEWS[view]} ({view}), names of {'December 29' if names == 'then' else 'now'}", "",
+                "| kind | right | in all wordings | nothing else changed | cents an answer | seconds |", "|---" * 6 + "|"]  # fmt: skip
+        plain, apart = [r for r in its if r.id not in needs], [r for r in its if r.id in needs]
+        out += [
+            _line(held["kinds"][kind], [r for r in plain if r.kind == kind])
+            for kind in dict.fromkeys(r.kind for r in plain)
+        ]
+        out += [_line("**All of these**", plain)] if plain else []
+        if apart and view == "looks":
+            out += [_line("Needs a look", apart)]
+        elif apart:
+            out += [_line("Can't be known in this view, so it should say that", apart)]
+        out += [""]
+        if view == "looks" and apart:
+            out += [f"It looked in {sum(bool(r.looks) for r in apart)} of the {len(apart)} that need it."]
         code, helped, eyes = sum(r.by_code for r in its), sum(r.helped for r in its), sum(r.eyes for r in its)
-        untested = sum(r.verdict == "untested" for r in its)
-        out += ["", f"{code} answered by the chat itself, with no model. {helped} put right by the stronger model. {untested} not tested, "
-                f"since the look that should fail was never taken. {eyes} have to be read, too: code can't settle them.", ""]  # fmt: skip
+        untested, without = (sum(r.verdict == word for r in its) for word in ("untested", "unanswered"))
+        out += [f"{code} answered by the chat itself, with no model. {helped} put right by the stronger model. {untested} not tested, "
+                f"since the look that should fail was never taken. {without} got no answer. {eyes} have to be read, too: code can't settle them.", ""]  # fmt: skip
     return "\n".join(out)
+
+
+def _line(name: str, rows: Sequence[Got]) -> str:
+    tried, each = [row for row in rows if row.verdict in ("right", "wrong")], dict[str, list[bool]]()
+    for row in tried:
+        each.setdefault(row.id, []).append(row.verdict == "right")
+    middle = sorted(row.seconds for row in rows)[len(rows) // 2]
+    return (
+        f"| {name} | {sum(r.verdict == 'right' for r in tried)} of {len(tried)} | {sum(map(all, each.values()))} of {len(each)} "
+        f"| {sum(not r.strayed for r in rows)} of {len(rows)} | {100 * sum(r.dollars for r in rows) / len(rows):.2f} | {middle:.1f} |"
+    )
+
+
+def earlier(folders: Sequence[Path]) -> list[Got]:
+    """The answers of earlier runs. One without a view is of December 29, 2026, when all had the wider one."""
+    rows = [row for folder in folders for row in json.loads((folder / "run.json").read_text())]
+    return [settled(Got(**{"view": "looks", **row})) for row in rows]
 
 
 def answers(held: Row, rows: Sequence[Got]) -> str:
@@ -395,14 +434,19 @@ def answers(held: Row, rows: Sequence[Got]) -> str:
         some = [row for row in rows if row.id == q["id"]]
         if not some:
             continue
-        q = as_named(q, some[0].names)
-        out += ["", f"## {q['id']}", "", f"**A pass:** {q['pass']}" + (" *(Read these: code can't settle it.)*" if q.get("eyes") else "")]  # fmt: skip
+        out += ["", f"## {q['id']}"]
+        for pas in dict.fromkeys(_passes(as_asked(q, row.names, row.view == "looks")) for row in some):
+            out += ["", pas]
         for row in some:
             took = "".join(f" It looked at: {json.dumps(one['look'], ensure_ascii=False)}." for one in row.looks)
             offers = "".join(f" {one['name']}: {one['says'] or '; '.join(one['lines'])}." for one in row.offered)
-            out += ["", f"- **{row.model}**, \"{row.say}\"", f"  - {row.verdict}{': ' + '; '.join(row.why) if row.why else ''}",
+            out += ["", f"- **{row.model}**, {row.view}, \"{row.say}\"", f"  - {row.verdict}{': ' + '; '.join(row.why) if row.why else ''}",
                     f"  - {' / '.join(row.answer.splitlines()) or '(nothing)'}{offers}{took}"]  # fmt: skip
     return "\n".join(out) + "\n"
+
+
+def _passes(q: Row) -> str:
+    return f"**A pass:** {q['pass']}" + (" *(Read these: code can't settle it.)*" if q.get("eyes") else "")
 
 
 def reading(held: Row, names: str = "then") -> str:
@@ -413,7 +457,7 @@ def reading(held: Row, names: str = "then") -> str:
     out = ["# Hard questions for the chat", ""]
     for kind, called in held["kinds"].items():
         out += [f"## {called}", ""]
-        for q in (as_named(q, names) for q in held["questions"] if q["kind"] == kind):
+        for q in (as_asked(q, names) for q in held["questions"] if q["kind"] == kind):
             out += [f'**{q["id"]}**: "{name(q["say"][0])}"', ""]
             if q.get("before"):
                 out += ["Before it: " + " / ".join(name(one["say"]) for one in q["before"]), ""]
@@ -467,7 +511,7 @@ def cost(rows: Sequence[Got], model: str) -> tuple[float, float]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=("read", "run", "plan"))
+    p.add_argument("what", choices=("read", "run", "plan", "table"))
     p.add_argument("--file", type=Path, default=SONG, help="the song in tones, for a run without --project")
     p.add_argument("--project", help="the song itself, in a copy")
     p.add_argument("--kinds", nargs="+", default=[], help="only these kinds")
@@ -475,6 +519,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--wordings", type=int, default=3, choices=(1, 2, 3), help="how many of the three")
     p.add_argument("--times", type=int, default=1)
     p.add_argument("--names", nargs="+", choices=("then", "now"), default=["then"], help="the tracks' names: of December 29, 2026, or as the song has them now")  # fmt: skip
+    p.add_argument("--view", nargs="+", choices=tuple(VIEWS), default=["off"], help="how much of the song the model is told: " + "; ".join(f"{key}: {what}" for key, what in VIEWS.items()))  # fmt: skip
+    p.add_argument("--of", nargs="+", type=Path, default=[], metavar="FOLDER", help="for `table`: the --out of earlier runs, side by side")  # fmt: skip
     p.add_argument("--ask", nargs="+", choices=tuple(MODELS), default=[], help="ask these models, which costs money")
     p.add_argument("--bad", action="store_true", help="without --ask: the recorded wrong answers")
     p.add_argument("--part", default="1/1", help="2/4: the second quarter of the questions, to run several at once")
@@ -488,6 +534,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.what == "read":
         print("\n".join(reading(held, names) for names in args.names))
         return 0
+    if args.what == "table":
+        print(table(held, earlier(args.of)))
+        return 0
     if args.what == "plan":
         args.ask, args.bad = [], False
     n, of = map(int, args.part.split("/"))
@@ -498,7 +547,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         except sessions.Stopped as why:
             print(f"Stopped: {why}")
             return 2
-        told(folder, args.most)
+        tells = told(folder, args.most)
 
         def may(dollars: float) -> None:
             """Before each request, so that only the last one can go over `--most`."""
@@ -510,21 +559,22 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         first, asker, code = (song / PROJECT).read_bytes(), None, 0
         try:
-            for names in args.names:
+            for view, names in ((view, names) for view in args.view for names in args.names):
+                if asker:
+                    asker.session.end()
                 (song / PROJECT).write_bytes(first)
+                print(f"View {view!r}, {VIEWS[view]}. Besides the tracks it tells: {tells(view) or 'nothing'}")
                 door = openrouter.Door(_key()) if args.ask else sessions.Recorded()
-                asker = Asker(held, song, door, may, names)
+                asker = Asker(held, song, door, may, names, view)
                 asker.session.needs = sessions.FREE_GB if args.project else 0.0
-                for _time in range(args.times):
-                    for q in some:
-                        for wording in range(args.wordings if args.ask else 1):
-                            for model in args.ask or ["recorded"]:
-                                got = asker.ask(q, wording, model, args.bad, args.what == "run")
-                                rows.append(got)
-                                if args.out and args.ask:  # paid for, so it is kept at once
-                                    save(args.out, held, rows)
-                                if args.what == "run":
-                                    print(f"{got.verdict:8} {got.model:8} {got.id:12} {got.say[:70]}{''.join(chr(10) + '           - ' + why for why in got.why)}", flush=True)  # fmt: skip
+                each = [(q, n) for _time in range(args.times) for q in some for n in range(args.wordings if args.ask else 1)]  # fmt: skip
+                for q, wording, model in ((*one, model) for one in each for model in args.ask or ["recorded"]):
+                    got = asker.ask(q, wording, model, args.bad, args.what == "run")
+                    rows.append(got)
+                    if args.out and args.ask:  # paid for, so it is kept at once
+                        save(args.out, held, rows)
+                    if args.what == "run":
+                        print(f"{got.verdict:10} {got.model:8} {got.id:12} {got.say[:70]}{''.join(chr(10) + '           - ' + why for why in got.why)}", flush=True)  # fmt: skip
         except sessions.Stopped as why:
             print(f"\nStopped: {why}")
         except Exception:  # what it cost and what came of it so far is told all the same
@@ -537,18 +587,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.out and rows:
                 save(args.out, held, rows)
     if args.what == "plan":
-        its, many = (
-            sum(bool(row.asked) for row in rows),
-            args.wordings * args.times * len(args.names),
-        )  # all as the first wording
-        print(
-            f"{len(rows)} questions, {its} of them for a model, asked {many} times each: {many * sum(len(row.asked) for row in rows)} requests"
-        )
-        for model in MODELS:
-            likely, much = cost([row for row in rows if row.kind == "puzzle" or model != "sonnet-long"], model)
-            print(
-                f"{model:11} about ${many * likely:.2f}, and ${many * much:.2f} if nothing is in the cache and it thinks long{' (the puzzles alone)' * (model == 'sonnet-long')}"
-            )
+        many = args.wordings * args.times  # all are taken to cost as much as the first wording
+        for view, names in dict.fromkeys((row.view, row.names) for row in rows):
+            its = [row for row in rows if (row.view, row.names) == (view, names)]
+            print(f"\n{VIEWS[view]} ({view}), names {names}: {len(its)} questions, {sum(bool(row.asked) for row in its)} of them for a model, "
+                  f"asked {many} times each: {many * sum(len(row.asked) for row in its)} requests")  # fmt: skip
+            for model in MODELS:
+                likely, much = cost([row for row in its if row.kind == "puzzle" or model != "sonnet-long"], model)
+                print(f"{model:11} about ${many * likely:.2f}, and ${many * much:.2f} if nothing is in the cache and it thinks long"
+                      f"{' (the puzzles alone)' * (model == 'sonnet-long')}")  # fmt: skip
         return code
     if rows:
         print(f"\n{table(held, rows)}")
@@ -556,15 +603,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     return code
 
 
-def told(folder: Path, most: float) -> None:
-    """The chat as it would be with the wider view and the looks (`daw_chat_tells`), and what the person allowed besides."""
+def told(folder: Path, most: float) -> Callable[[str], str]:
+    """The chat of this machine in a folder of its own. Answers what sets the view: it is in force for the next `Asker`. What the
+    person allowed besides, such as the knobs of a plug-in, stays in every view."""
     import os
 
     from zpkt.ableton_live import config
 
     sessions.settings(folder, most)
-    os.environ["ZPKT_DAW_CHAT_TELLS"] = ",".join(sorted(config.rig().daw_chat_tells | set(TELLS)))
-    config.rig.cache_clear()
+    base = config.rig().daw_chat_tells
+
+    def tells(view: str) -> str:
+        os.environ["ZPKT_DAW_CHAT_TELLS"] = session_sizes.tells(view, base)
+        config.rig.cache_clear()
+        return os.environ["ZPKT_DAW_CHAT_TELLS"]
+
+    return tells
 
 
 def _key() -> Path:
