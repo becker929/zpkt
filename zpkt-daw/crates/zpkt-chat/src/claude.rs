@@ -24,8 +24,8 @@ use crate::words::Said;
 /// After this long it is ended. A quick answer takes a few seconds.
 const MOST: Duration = Duration::from_secs(90);
 const KEYCHAIN: &str = "zpkt-claude-oauth";
-const SIGNED_OUT: &str = "Claude Code is not signed in on this Mac. Run `claude` in Terminal and use /login, or put the token of \
-                          `claude setup-token` in the Keychain as zpkt-claude-oauth";
+const SIGNED_OUT: &str = "Claude is signed out on this Mac. Open Terminal there, run `claude` and type /login. The other \
+                          models still answer";
 
 pub static CLAUDE: Mind = Mind::here("Claude");
 
@@ -69,7 +69,7 @@ pub fn told(song: &str, turns: &[Said]) -> String {
     out + "\nTHE MESSAGE:\n" + now + "\n"
 }
 
-fn command(model: &str, rules: &str) -> Command {
+fn command(model: &str, rules: &str, token: Option<&str>) -> Command {
     let mut command = Command::new(program());
     command.args(["-p", "--output-format", "json", "--model", model, "--effort", "low", "--system-prompt", rules]);
     command.args(["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands"]);
@@ -82,7 +82,7 @@ fn command(model: &str, rules: &str) -> Command {
         }
     }
     command.env("NO_COLOR", "1");
-    if let Some(token) = token() {
+    if let Some(token) = token {
         command.env("CLAUDE_CODE_OAUTH_TOKEN", token);
     }
     command
@@ -99,13 +99,23 @@ impl Drop for Runs {
 
 /// One answer. `halt`: the person doesn't want it any more.
 pub fn ask(model: &str, rules: &str, song: &str, turns: &[Said], halt: &AtomicBool) -> Result<Answer, Failed> {
+    let said = told(song, turns);
+    let token = token();
+    let got = once(command(model, rules, token.as_deref()), said.clone(), halt);
+    match got {
+        // the token that is kept has ended, and Claude Code may have a sign-in of its own that is newer
+        Err(why) if token.is_some() && why.why == SIGNED_OUT => once(command(model, rules, None), said, halt),
+        got => got,
+    }
+}
+
+fn once(mut command: Command, said: String, halt: &AtomicBool) -> Result<Answer, Failed> {
     let empty = std::env::temp_dir().join("zpkt-chat-claude");
     let no = |why: std::io::Error| Failed::new(format!("Claude Code does not start: {why}"));
     std::fs::create_dir_all(&empty).map_err(no)?;
-    let mut command = command(model, rules);
     command.current_dir(&empty).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut runs = Runs(command.spawn().map_err(no)?);
-    let (said, began) = (told(song, turns), Instant::now());
+    let began = Instant::now();
     let stdin = runs.0.stdin.take();
     let gives = std::thread::spawn(move || stdin.map(|mut to| to.write_all(said.as_bytes()))); // it may end before it reads
     let stdout = runs.0.stdout.take();
@@ -135,7 +145,7 @@ fn read(heard: &[u8]) -> Result<Answer, Failed> {
     let whole = row.as_ref().is_some_and(|row| row["is_error"] == false && row["subtype"] == "success");
     if !whole {
         let out = rx!(
-            r"(?i)not logged in|please run /login|failed to authenticate|invalid (?:api key|bearer token)|oauth (?:session|token)"
+            r"(?i)not logged in|please run /login|failed to authenticate|invalid (?:api key|bearer token)|oauth (?:session|token)|sign-in may have ended|API Error: 401"
         );
         if out.has(&said) {
             return Err(Failed::new(SIGNED_OUT));
