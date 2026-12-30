@@ -23,8 +23,9 @@ use crate::{Sound, rack};
 
 /// So many plug-ins are kept open at most; the one not used for the longest is closed first.
 pub const SEATS: usize = 64;
-/// Nor do they leave more marks in a song than this, all together: each is a process.
-const MARKS: usize = 1000;
+/// Nor do they keep more marks in a song than this, all together, once nothing is rendered: each is a process. The plug-ins of a
+/// render that begins get as many, so for a moment there may be twice as many.
+const MARKS: usize = 300;
 /// So much of the machine's memory is left unused: one part in so many.
 const SPARE: u64 = 16;
 /// A plug-in that is open, before it holds anything of a song.
@@ -112,6 +113,28 @@ struct Held {
     most: HashMap<String, usize>,
     left_out: usize,
     warming: Vec<Arc<Loan>>,
+    /// Something was played since the marks were counted (`House::ease`).
+    played: bool,
+}
+
+/// How many marks each may keep, of plug-ins with so many, the one that was asked for last at the end. Those that nothing has
+/// asked for the longest let go of theirs first, but for a few, and of those too where that is not enough.
+fn kept(marks: &[usize], most: usize) -> Vec<usize> {
+    let mut kept = marks.to_vec();
+    let mut over = marks.iter().sum::<usize>().saturating_sub(most);
+    for least in [LEAST, 0] {
+        for one in &mut kept {
+            let goes = over.min(one.saturating_sub(least));
+            (*one, over) = (*one - goes, over - goes);
+        }
+    }
+    kept
+}
+
+/// So many marks at most. `ZPKT_DAW_MARKS` is for the tests.
+fn most_marks() -> usize {
+    let said = std::env::var("ZPKT_DAW_MARKS").ok().and_then(|text| text.trim().parse().ok());
+    said.unwrap_or(MARKS).min(processes() / 3)
 }
 
 impl Held {
@@ -140,7 +163,7 @@ impl Held {
 
     /// How many marks each plug-in may leave: a user may have only so many processes, and others need some too.
     fn marks(&self) -> usize {
-        (MARKS.min(processes() / 3) / self.count().max(1)).max(LEAST)
+        (most_marks() / self.count().max(1)).max(LEAST)
     }
 }
 
@@ -376,7 +399,7 @@ impl House {
         }
         let unused = memory::unused(memory::FRESH);
         let need = memory::total() / SPARE + new.len() as u64 * (SEAT_B + 16 * frames as u64);
-        let marks = (unused.saturating_sub(need) / 2 / MARK_B).min(MARKS.min(processes() / 3) as u64) as usize;
+        let marks = (unused.saturating_sub(need) / 2 / MARK_B).min(most_marks() as u64) as usize;
         let free = unused as f64 / f64::from(1 << 30);
         (self.say)(&format!("room for {marks} marks of {} plug-ins: nobody uses {free:.1} GB", new.len()));
         let slow: Vec<f64> = paces(&self.noted(), &new).into_iter().map(|pace| pace.powf(-0.5)).collect();
@@ -385,9 +408,10 @@ impl House {
         lock(&self.held).most.extend(most);
     }
 
-    /// Is memory short although nothing is played? Then every second mark goes. Answers how many are left.
+    /// Nothing is played: are there more marks than `MARKS`? Then the plug-ins that nothing has asked for the longest let go of
+    /// theirs. Is memory short all the same? Then every second mark goes. Answers how many are left, where any went.
     pub fn ease(&self) -> usize {
-        let mut left = 0;
+        let mut left = self.fewer(most_marks());
         for _ in 0..3 {
             let resting: Vec<Arc<KeptPlugin>> = {
                 let held = lock(&self.held);
@@ -399,6 +423,30 @@ impl House {
             }
             left = resting.iter().map(|fx| fx.thin(LEAST).unwrap_or(0)).sum();
         }
+        left
+    }
+
+    /// No more marks than this.
+    fn fewer(&self, most: usize) -> usize {
+        let mut resting: Vec<(Instant, Arc<KeptPlugin>)> = {
+            let mut held = lock(&self.held);
+            if !held.out.is_empty() || !std::mem::take(&mut held.played) {
+                return 0;
+            }
+            held.free.iter().filter(|one| one.fx.holds() > 0).map(|one| (one.at, one.fx.clone())).collect()
+        };
+        resting.sort_by_key(|one| one.0);
+        let marks: Vec<usize> = resting.iter().map(|(_, fx)| fx.thin(usize::MAX).unwrap_or(0)).collect();
+        let (all, kept) = (marks.iter().sum::<usize>(), kept(&marks, most));
+        if all <= most {
+            return 0;
+        }
+        let left = resting
+            .iter()
+            .zip(marks.iter().zip(&kept))
+            .map(|((_, fx), (had, most))| if most < had { fx.keep(*most).unwrap_or(0) } else { *had });
+        let left = left.sum();
+        (self.say)(&format!("{left} marks of {all} are kept, {most} at most"));
         left
     }
 
@@ -439,6 +487,7 @@ impl House {
             Some(fx)
         } else {
             held.free.push(Resting { fx, settings, place, at: Instant::now() });
+            held.played = true;
             None
         };
         self.stock(&mut held);
@@ -786,6 +835,15 @@ mod tests {
         assert_eq!(shared(&here, &here), 3);
         assert_eq!(shared(&here, &of(&["a", "x", "c"])), 2);
         assert_eq!(shared(&here, &of(&["a"])), -1);
+    }
+
+    #[test]
+    fn who_was_asked_for_last_keeps_its_marks() {
+        assert_eq!(kept(&[20, 20, 20], 60), [20, 20, 20]);
+        assert_eq!(kept(&[20, 20, 20], 45), [5, 20, 20]);
+        assert_eq!(kept(&[20, 2, 20, 20], 30), [3, 2, 5, 20]);
+        assert_eq!(kept(&[20, 2, 20, 20], 5), [0, 0, 2, 3]);
+        assert_eq!(kept(&[9; 64], 0), [0; 64]);
     }
 
     #[test]

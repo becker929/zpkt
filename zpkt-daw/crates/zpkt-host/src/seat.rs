@@ -926,6 +926,19 @@ impl Seat {
         self.marks.len()
     }
 
+    /// Keep no more marks than this: those where an edit began, the latest first, and of the others some all along the song.
+    pub fn keep(&mut self, most: usize) -> usize {
+        let hot: Vec<usize> =
+            self.hot.iter().rev().filter(|at| self.marks.contains_key(at)).copied().take(most).collect();
+        let plain: Vec<usize> = self.marks.keys().filter(|at| !hot.contains(at)).copied().collect();
+        let room = most - hot.len();
+        let stays = |k: usize| (k + 1) * room / plain.len() > k * room / plain.len();
+        let goes: Vec<usize> =
+            (0..plain.len()).filter(|k| room < plain.len() && !stays(*k)).map(|k| plain[k]).collect();
+        goes.into_iter().for_each(|at| self.dismiss(at));
+        self.marks.len()
+    }
+
     // ---- with copies -------------------------------------------------------------------------------------------------
 
     /// Send a copy off: from a mark, or from the plug-in as it was opened. It plays the song's notes and knobs, or
