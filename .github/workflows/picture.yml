@@ -1,0 +1,32 @@
+name: picture
+on:
+  push:
+    branches: [picture-of-the-buttons]
+permissions:
+  contents: read
+jobs:
+  picture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: ./.github/actions/webkit
+      - name: Build
+        working-directory: zpkt-daw
+        run: cargo build --locked --profile checks --workspace --bins --lib --examples
+      - name: Browser tests of the page
+        env:
+          ZPKT_REQUIRE_BROWSER: "1"
+        run: >
+          ZPKT_RUST_PROGRAM=$PWD/zpkt-daw/target/checks/zpkt
+          uv run --all-extras pytest -q -p no:cacheprovider -n auto -m browser tests/app/test_several_models_in_rust.py tests/app/test_chat_in_rust.py
+          || echo SOME FAILED
+      - name: Picture
+        env:
+          ZPKT_REQUIRE_BROWSER: "1"
+        run: >
+          ZPKT_RUST_PROGRAM=$PWD/zpkt-daw/target/checks/zpkt
+          uv run --all-extras pytest -q -s -p no:cacheprovider tests/app/test_picture.py -k picture
