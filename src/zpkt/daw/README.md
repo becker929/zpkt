@@ -1403,7 +1403,7 @@ songs are still rendered on the Mac.
 prints what it says. Every plug-in stays open there, up to 64 of them and as far as memory goes. A plug-in then
 renders only the part of the song that an edit changed. The jobs, the cache and the files are the same as without it.
 The keeper ends after 20 minutes without a render, or with `zpkt daw keep --stop`. It writes what it does to
-`keep.log` in zpkt's data folder. After a pull the next render starts a new one. `zpkt daw keep` in a terminal does
+`keep.log` in zpkt's data folder. After a pull the next render starts a new one, and the log of the one before is `keep-before.log`. `zpkt daw keep` in a terminal does
 the same in sight, until ctrl-C.
 
 A render goes on without it in three cases. It may go to Live (`--ableton-live`). It was asked to stay here

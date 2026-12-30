@@ -10,14 +10,14 @@ use std::time::{Duration, Instant};
 use zpkt_base::json::Map;
 use zpkt_base::plan::rack_devices;
 use zpkt_base::project::{get, list, number, text, yes};
-use zpkt_base::{Result, Value};
+use zpkt_base::{Error, Result, Value};
 use zpkt_host::book::{self, Book, SAME_DB};
 use zpkt_host::hosted::{self, Hosted, Native, Parallel, Play};
 use zpkt_host::kept::{KeptPlugin, Lent};
 use zpkt_host::memory;
 use zpkt_host::model::{known_as, no};
 
-use crate::pool::{Enough, Pool, Scratch, each, lock};
+use crate::pool::{Enough, Pool, Scratch, caught, each, lock};
 use crate::render::{Crew, Job, Jobs, Kind, Render, Say};
 use crate::{Sound, rack};
 
@@ -806,10 +806,14 @@ impl Crew for Hired {
         let (tell, answer) = channel();
         let (keepers, name, job) = (self.0.clone(), name.to_owned(), job.clone());
         self.0.pool.submit(move || {
-            let made = keepers.play(&name, &job).or_else(|_| {
-                // A plug-in that cannot be kept: once more, in a process of its own.
+            let made = caught(|| keepers.play(&name, &job)).or_else(|first| {
+                // A plug-in that cannot be kept, or a fault of zpkt's own: once more, in a process of its own.
+                if !keepers.enough.is_said() {
+                    (keepers.house.say)(&format!("{first}. So another process plays this chain"));
+                }
                 let answer = keepers.other().run(&name, &job)?;
-                answer.recv().unwrap_or_else(|_| no("a plug-in chain's worker died"))
+                let made = answer.recv().unwrap_or_else(|_| no("a plug-in chain's worker died"));
+                made.map_err(|why| Error(format!("{why} (and before that: {first})")))
             });
             let _ = tell.send(made);
         });

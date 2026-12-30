@@ -463,7 +463,9 @@ pub fn start(rig: &Rig) -> Result<()> {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
-    let log = std::fs::File::create(home.join("keep.log"))?;
+    let log = home.join("keep.log");
+    let _ = std::fs::rename(&log, home.join("keep-before.log")); // what went wrong in the one before is still to be read
+    let log = std::fs::File::create(log)?;
     let mut keep = Command::new(std::env::current_exe()?);
     keep.args(["daw", "keep", "--idle", &(IDLE.as_secs() / 60).to_string()])
         .current_dir(&home)

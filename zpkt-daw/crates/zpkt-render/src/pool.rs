@@ -5,11 +5,23 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use zpkt_base::{Error, Result};
+
 pub(crate) fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 type Work = Box<dyn FnOnce() + Send>;
+
+/// Do this. Where it fails in a way that nobody thought of, that is an error like any other, and it says what happened. The place in
+/// the code is on standard error, which `keep.log` has.
+pub fn caught<T>(work: impl FnOnce() -> Result<T>) -> Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|why| {
+        let text = why.downcast_ref::<String>().cloned();
+        let text = text.or_else(|| why.downcast_ref::<&str>().map(|text| (*text).to_owned()));
+        Err(Error(format!("zpkt's own code failed: {}", text.unwrap_or_default())))
+    })
+}
 
 /// So many threads at most. Dropped, it does what it was given and ends.
 pub struct Pool {
@@ -153,6 +165,14 @@ mod tests {
         }
         pool.close();
         assert_eq!(count.load(Ordering::SeqCst), 19);
+    }
+
+    #[test]
+    fn what_nobody_thought_of_is_an_error_that_says_why() {
+        assert_eq!(caught(|| Ok(1)).unwrap(), 1);
+        let none: [i32; 0] = [];
+        let why = caught(|| Ok(none[std::hint::black_box(3)])).unwrap_err().0;
+        assert!(why.starts_with("zpkt's own code failed: index out of bounds"), "{why}");
     }
 
     #[test]
