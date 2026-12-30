@@ -279,6 +279,21 @@ def _stretched(clip: AudioClip, at_s: float, frames: int, rate: int, faster: flo
     return out
 
 
+def _waits(clip: AudioClip, at: float) -> float | None:
+    """The beat of a warped clip at which its file begins, where the clip begins before it. None: it plays from its first
+    beat on. The clip starts at beat `at` of its own."""
+    begins = -clip["at_s"] * (clip["bpm"] or 0.0) / 60.0
+    return begins if begins > at + 1e-6 else None
+
+
+def waited(clip: AudioClip) -> bool:
+    """Does a pass of this clip begin before its file does? Until 30 December 2026 it was then heard wrong, so what the
+    cache has of such a clip is left behind."""
+    if not clip.get("warped") or not clip.get("free"):
+        return False
+    return _waits(clip, clip["from_s"] + (min(clip["rel"], 0.0) if clip["loop"] else 0.0)) is not None
+
+
 def free_clip(clip: AudioClip, rate: int, tempo: float, frames: int) -> np.ndarray:
     """`frames` frames of a clip the renderer plays without being exact to the sample (`importer`: "free"), from the
     first whole sample at or after its start, with the clip's gain: a clip at another pitch, or a warped one,
@@ -302,6 +317,14 @@ def free_clip(clip: AudioClip, rate: int, tempo: float, frames: int) -> np.ndarr
         until = frames if not clip["loop"] else min(frames, int(np.ceil((gone + left - late) * rate - 1e-6)))
         until = max(until, frame + 1)
         into = late + frame / rate - gone  # the pass has run this long at its first whole sample
+        begins = _waits(clip, at + into / beat)
+        if begins is not None:  # nothing is heard until the file begins
+            frame = min(until, frame + max(0, int(np.ceil(((begins - at) * beat - into) * rate - 1e-6))))
+            into = late + frame / rate - gone
+        if frame == until:
+            gone += left
+            at = clip["from_s"]
+            continue
         begin = clip["at_s"] + at * 60.0 / bpm + into * faster
         if clip.get("stretch"):
             stand_in = _sliced if clip["mode"] == 0 and clip["pitch"] == 0 else _stretched
@@ -587,7 +610,10 @@ class Render:
                 if c["end"] > self.start and c["start"] - (lead if butt else 0.0) < self.end
             ]
             if clips:
-                stamp = [[c, os.path.getmtime(c["file"]), os.path.getsize(c["file"])] for c in clips]
+                stamp = [
+                    [c, os.path.getmtime(c["file"]), os.path.getsize(c["file"]), *(["waits"] if waited(c) else [])]
+                    for c in clips
+                ]
                 as_imported = not track.get("clips_edited")  # the set's own clips: Live can play them itself
                 job = self._job("clips", [], track, clips=clips, as_imported=as_imported, identity=stamp)
                 parts.append((job, 1.0))

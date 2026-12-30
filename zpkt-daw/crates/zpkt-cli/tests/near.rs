@@ -92,8 +92,12 @@ fn heard(sound: &[f32]) -> Vec<f64> {
 
 /// A track with one clip of 16 beats, the clicks as fast as they are for 4 s, then half as fast.
 fn slower(project: &Project, folder: &Path, mode: i64, pitch: f64) -> Value {
+    marked(project, folder, (mode, pitch), &[(0.0, 0.0), (4.0, 8.0), (6.0, 16.0)])
+}
+
+/// The same with these markers: (second, beat).
+fn marked(project: &Project, folder: &Path, (mode, pitch): (i64, f64), marks: &[(f64, f64)]) -> Value {
     let file = clicks(folder, 12);
-    let marks = [(0.0, 0.0), (4.0, 8.0), (6.0, 16.0)];
     let marks: String =
         marks.iter().map(|(second, beat)| format!("<WarpMarker SecTime='{second}' BeatTime='{beat}'/>")).collect();
     let xml = format!(
@@ -128,6 +132,31 @@ fn a_clip_with_more_than_one_speed_keeps_its_time() {
     };
     std::thread::scope(|scope| {
         for (mode, pitch) in [(0, 0.0), (3, 0.0), (4, 0.0), (6, -3.0), (0, 5.0)] {
+            scope.spawn(move || check(mode, pitch));
+        }
+    });
+}
+
+#[test]
+fn a_clip_that_begins_before_its_file_waits_for_it() {
+    // The file begins at beat 2.2. Then its speed changes at every marker, up to three times as fast.
+    let marks = [(0.0, 2.2), (0.6, 3.0), (1.1, 5.0), (2.4, 6.6), (3.0, 7.8), (4.2, 9.0), (6.0, 15.0)];
+    let at = |second: f64| {
+        let next = marks.iter().position(|mark| mark.0 > second).unwrap();
+        let ((s0, b0), (s1, b1)) = (marks[next - 1], marks[next]);
+        (b0 + (second - s0) * (b1 - b0) / (s1 - s0)) / 2.0
+    };
+    let check = move |mode: i64, pitch: f64| {
+        let song = Song::new("waits", |project, folder| vec![marked(project, folder, (mode, pitch), &marks)]);
+        let found = heard(&song.render(&[]).0.unwrap());
+        assert_eq!(found.len(), 12, "mode {mode}, {pitch}: {found:?}");
+        for (click, found) in found.iter().enumerate() {
+            let want = at(0.25 + 0.5 * click as f64);
+            assert!((found - want).abs() < 0.02, "mode {mode}, {pitch}: {found} and not {want}");
+        }
+    };
+    std::thread::scope(|scope| {
+        for (mode, pitch) in [(0, 0.0), (3, 0.0), (4, 0.0), (6, -3.0)] {
             scope.spawn(move || check(mode, pitch));
         }
     });

@@ -11,7 +11,7 @@ import soundfile as sf
 
 from zpkt.daw import importer, plan, substitute
 from zpkt.daw.model import Project
-from zpkt.daw.render import Render, free_clip, onsets
+from zpkt.daw.render import Render, free_clip, onsets, waited
 
 RATE = 44100
 TEMPO = 120.0  # a beat is 22050 frames
@@ -94,6 +94,18 @@ def test_a_clip_with_its_fades_off_rings_for_a_millisecond_unless_another_starts
     assert heard["alone"][0] == 0.5 and heard["alone"][22049] == 0.5  # it starts and stays at full level
     assert 0.0 < heard["alone"][22050 + 30] < 0.5 and heard["alone"][22050 + 44] == 0.0
     assert heard["met"][22049] == 0.5 and heard["met"][22050] == 0.25  # no tail under the clip that follows
+
+
+def test_a_clip_that_begins_before_its_file_waits_for_it(tmp_path: Path) -> None:
+    file = tmp_path / "ramp.wav"
+    ramp = (np.arange(1, 4 * RATE + 1) / (4 * RATE)).astype(np.float32)
+    sf.write(file, ramp, RATE, subtype="FLOAT")
+    # the file begins on the clip's beat 1.5; the loop is the beats 0 to 3
+    looped = clip(file, warped=True, bpm=120.0, at_s=-0.75, loop=True, from_s=0.0, to_s=3.0, rel=1.0)
+    out = free_clip(looped, RATE, TEMPO, 5 * 22050)[0]
+    one = np.concatenate([np.zeros(33075), ramp[:33075]])  # one pass of the loop
+    np.testing.assert_allclose(out, np.concatenate([one[22050:], one])[: 5 * 22050], atol=1e-6)
+    assert waited(looped) and not waited(clip(file, warped=True, bpm=120.0, at_s=1.0, loop=True))
 
 
 def test_stretched_clips_get_a_stand_in_only_with_substitutes(tmp_path: Path) -> None:

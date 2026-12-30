@@ -282,6 +282,30 @@ fn second_at(marks: &[(f64, f64)], beat: f64) -> f64 {
     s0 + (beat - b0) * (s1 - s0) / (b1 - b0)
 }
 
+/// The beat of the clip at which the file begins, where the clip begins before it. None: it plays from its first beat on.
+/// The clip starts at beat `at` of its own.
+fn waits(clip: &Value, marks: Option<&[(f64, f64)]>, at: f64) -> Option<f64> {
+    let begins = if let Some(marks) = marks {
+        let after = marks.partition_point(|mark| mark.0 <= 0.0).clamp(1, marks.len() - 1);
+        let ((s0, b0), (s1, b1)) = (marks[after - 1], marks[after]);
+        b0 - s0 * (b1 - b0) / (s1 - s0)
+    } else {
+        -number(clip, "at_s") * number(clip, "bpm") / 60.0
+    };
+    (begins > at + 1e-6).then_some(begins)
+}
+
+/// Does a pass of this clip begin before its file does? Until 30 December 2026 it was then heard too early, so what the
+/// cache has of such a clip is left behind.
+pub fn waited(clip: &Value) -> bool {
+    if !yes(clip, "warped", false) || !yes(clip, "free", false) {
+        return false;
+    }
+    let (from, marks) = (number(clip, "from_s"), marks(clip));
+    let first = if yes(clip, "loop", false) { from + number(clip, "rel") } else { from };
+    waits(clip, marks.as_deref(), first.min(from)).is_some()
+}
+
 /// The warp markers of a clip that has more than one speed: (second of the file, beat of the clip).
 fn marks(clip: &Value) -> Option<Vec<(f64, f64)>> {
     let marks: Vec<(f64, f64)> = serde_json::from_value(get(clip, "marks").clone()).ok()?;
@@ -419,7 +443,17 @@ fn free_clip(clip: &Value, rate: u32, tempo: f64, frames: usize) -> Result<Sound
         let left = if looped { (number(clip, "to_s") - at) * beat } else { f64::INFINITY };
         let until = if looped { frames.min(((gone + left - late) * per_s - 1e-6).ceil() as usize) } else { frames };
         let until = until.max(frame + 1);
-        let into = late + frame as f64 / per_s - gone; // the pass has run this long at its first whole sample
+        let mut into = late + frame as f64 / per_s - gone; // the pass has run this long at its first whole sample
+        if let Some(begins) = waits(clip, marks.as_deref(), at + into / beat) {
+            // Nothing is heard until the file begins.
+            frame = until.min(frame + (((begins - at) * beat - into) * per_s - 1e-6).ceil().max(0.0) as usize);
+            into = late + frame as f64 / per_s - gone;
+        }
+        if frame == until {
+            gone += left;
+            at = from;
+            continue;
+        }
         let begin = number(clip, "at_s") + at * 60.0 / bpm + into * faster;
         let piece = if let Some(marks) = &marks {
             let seconds = (until - frame) as f64 / per_s;
