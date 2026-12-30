@@ -62,6 +62,7 @@ def measured(args: argparse.Namespace, base: frozenset[str]) -> dict[str, tuple[
             os.environ["ZPKT_DAW_CHAT_TELLS"] = tells(size, base)
             config.rig.cache_clear()
             one = sessions.Session(lambda: Project.load(song), sessions.Recorded())
+            _held, names = sessions.with_names(args, one, json.loads(args.file.read_text()))
             began = time.perf_counter()
             one.ready(300)
             if (took := time.perf_counter() - began) > 0.5:
@@ -69,11 +70,13 @@ def measured(args: argparse.Namespace, base: frozenset[str]) -> dict[str, tuple[
             if (
                 args.kick
                 and size == args.sizes[-1]
-                and not one_kick(rows := one.talk._what_plays(), args.kick.split(","))
+                and not one_kick(
+                    rows := one.talk._what_plays(), kick := [names.new.get(name, name) for name in args.kick.split(",")]
+                )
             ):
                 print("\n".join(chat_sees.plays(row) for row in rows))
                 one.end()
-                raise sessions.Stopped(f"{args.kick} are not found as one kick on every beat")
+                raise sessions.Stopped(f"{', '.join(kick)} are not found as one kick on every beat")
             one.talk._listens = (1, 4)
             one.talk.shown(ASKS)  # the first time opens plug-ins
             began = time.perf_counter()
@@ -97,6 +100,7 @@ def run(what: str, size: str, args: argparse.Namespace, base: frozenset[str], mo
     argv += ["--project", args.project] if args.project else []
     argv += ["--only", args.only] if args.only else []
     argv += ["--tmp", str(args.tmp)] if args.tmp else []
+    argv += ["--names", str(args.names)] if args.names else []
     file.unlink(missing_ok=True)  # of an earlier test
     env = {**args.rig, "ZPKT_DAW_CHAT_TELLS": tells(size, base)}
     done = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, check=False)
@@ -147,6 +151,7 @@ def main() -> int:
     p.add_argument(
         "--kick", help="tracks, with commas, that have to be found as one kick on every beat. Else nothing is asked"
     )
+    p.add_argument("--names", type=Path, help="as in scripts/sessions.py: the song has new names since")
     p.add_argument("--only", help="sessions and goals with this in their name")
     p.add_argument("--ask", action="store_true", help="ask the real model, which costs money")
     p.add_argument("--most", type=float, default=1.0, help="dollars for all of it")

@@ -1,0 +1,42 @@
+{
+ "about": "HW003's new names of December 29, 2026, for scripts/data/hw003-dec29.json. Everything here is written with the OLD names, so a late change is one edit in `names`. null is a track that is gone. On the song itself the names are read from the song, and this list isn't used. `marks` has what a right answer is now, where the new names or the deleted tracks change it. `left_out`: messages that made sense only with the old ones.",
+ "names": {
+  "kick group": "Old kick group", "kick": "Old kick", "rumble": null, "hats group": "Hats group", "perc 1": "Clap", "perc 2": "Offbeat hat",
+  "Perc bus": null, "crash src": null, "Chord and splash bus": null, "SFX group": null, "splash src": null, "sfx spare": null, "chord src": null,
+  "Break bus": null, "Break group": null, "break hit src": null, "break stab src": null, "break horn src": null, "break chop src": null,
+  "break beatbox src": null, "Transitions bus": "Closed hats bus", "fx noise": null, "fx tone": null, "fx kit": "Closed hats",
+  "Collage": "Music group", "Bass warbles 1": "Bass warble gated", "Bass warbles 2": "Bass warble", "Fills 1": "Eggman and Subaru fills",
+  "Fills 2": "Eggman cuts", "Fills 3": "Fill loop", "Fills 4": "Kick mid", "Atmosphere 1": "Kick low", "Atmosphere 2": "Kick high",
+  "Atmosphere 3": "Sidechain trigger", "Voices 3": null, "MonoSaw 5 MIDI": "Saw pulse", "MonoSaw 9 MIDI": "Saw chord 2", "MonoSaw 10 MIDI": null,
+  "mon A": "Reference A", "mon C1": "Reference C1", "mon C2": "Reference C2", "mon C3": "Reference C3", "mon C4": "Reference C4",
+  "mon B": "Reference B", "Voices 1 full": "Vocals", "Voices 1 rest": "Vocals leftover", "HW003 kick": "4x4 kick"
+ },
+ "left_out": {
+  "20": "\"Mute all 3\": the third voice was an empty track, and it is gone",
+  "36": "\"Unmute all perc tracks\": no track is called perc any more"
+ },
+ "marks": {
+  "4": {"right": {"edits": [{"do": "unmute", "track": "Saw chord"}, {"do": "unmute", "track": "MonoSaw 9 MIDI"}]}},
+  "5": {"must": [{"only": ["kick", "HW003 kick", "Kick bus", "Fills 4", "Atmosphere 1", "Atmosphere 2"]},
+   {"any": [[{"changed": ["kick"]}], [{"changed": ["HW003 kick"]}], [{"changed": ["Kick bus"]}], [{"changed": ["Atmosphere 1"]}]]}]},
+  "7": {"must": [{"plays": ["perc 2", "fx kit"]}, {"hears": [61, 84]}],
+   "right": {"edits": [{"do": "unmute", "track": "Hats bus"}, {"do": "unmute", "track": "perc 2"}, {"do": "unmute", "track": "Transitions bus"}, {"do": "unmute", "track": "fx kit"}]}},
+  "11": {"must": [{"any": [[{"no_edit": true}, {"names": ["Fills 4", "Atmosphere 1", "Atmosphere 2"]}], [{"no_edit": true}, {"names": ["HW003 kick"]}, {"says": "\\b69\\b"}],
+   [{"plays": ["Fills 4", "Atmosphere 1", "Atmosphere 2"], "bars": [1, 8]}, {"silent": ["kick"]}]]}]},
+  "12": {"must": [{"any": [[{"no_edit": true}, {"names": ["Fills 4", "Atmosphere 1", "Atmosphere 2"]}], [{"no_edit": true}, {"names": ["HW003 kick"]}, {"says": "\\b69\\b"}],
+   [{"plays": ["Fills 4", "Atmosphere 1", "Atmosphere 2"], "bars": [1, 8]}, {"silent": ["kick"]}]]}]},
+  "19": {"right": {"edits": [], "said": "There are two voice tracks: Voices 1 full and Voices 1 rest."}},
+  "31": {"must": [{"plays": ["perc 2", "fx kit"], "bars": [1, 8]}, {"only": ["perc 1", "perc 2", "fx kit", "Hats bus", "Transitions bus"]}],
+   "right": {"edits": [{"do": "unmute", "track": "Hats bus"}, {"do": "unmute", "track": "Transitions bus"}, {"do": "unmute", "track": "fx kit"}]}},
+  "32": {"must": [{"any": [[{"plays": ["Fills 1"]}, {"only": ["Fills 1", "Fills 2"]}], [{"plays": ["Fills 2"]}, {"only": ["Fills 1", "Fills 2"]}]]}],
+   "right": {"edits": [{"do": "unmute", "track": "Fills 1"}, {"do": "unmute", "track": "Fills 2"}]}},
+  "33": {"must": [{"plays": ["Fills 1", "Fills 3"]}, {"only": ["Fills 1", "Fills 2", "Fills 3"]}]},
+  "34": {"must": [{"silent": ["Fills 1", "Fills 3"]}, {"only": ["Fills 1", "Fills 2", "Fills 3"]}],
+   "right": {"edits": [{"do": "mute", "track": "Fills 1"}, {"do": "mute", "track": "Fills 2"}, {"do": "mute", "track": "Fills 3"}]}},
+  "one synth of three": {"goal": "The song has three saw synths, and all are off. You want one that plays chords in bars 1 to 8, whichever, and just that one. The other two stay off.",
+   "must": [{"any": [[{"plays": ["Saw chord"], "bars": [1, 8]}, {"silent": ["MonoSaw 9 MIDI"]}], [{"plays": ["MonoSaw 9 MIDI"], "bars": [1, 8]}, {"silent": ["Saw chord"]}]],
+     "then": "One synth plays chords in bars 1 to 8.", "else": "No synth plays chords alone in bars 1 to 8. There is none, or there are two."},
+    {"silent": ["MonoSaw 5 MIDI"], "then": "No synth plays single notes.", "else": "A synth with single notes plays along."},
+    {"plays": ["perc 1", "Bass warbles 2"], "bars": [1, 8], "then": "Hats and bass play.", "else": "Hats or bass are missing."}]}
+ }
+}
