@@ -26,6 +26,9 @@ pub const SEATS: usize = 64;
 /// Nor do they keep more marks in a song than this, all together, once nothing is rendered: each is a process. The plug-ins of a
 /// render that begins get as many, so for a moment there may be twice as many.
 const MARKS: usize = 300;
+/// Nor may they take more than one part in so many of the machine's memory: 204 marks of 16 GB. HW003 needs 113 of them (December
+/// 29, 2026), so the song has its own, and an earlier state of it most of its own. A small model beside it needs 1 to 2 GB too.
+const SHARE: u64 = 10;
 /// A plug-in that nothing asked for since so long before the last render is of an earlier song, or of an earlier state of this one:
 /// after each render all of the song's own are asked for (`House::warm`).
 const OLD: Duration = Duration::from_secs(10 * 60);
@@ -143,7 +146,12 @@ fn old(at: &[Instant]) -> Vec<bool> {
 /// So many marks at most. `ZPKT_DAW_MARKS` is for the tests.
 fn most_marks() -> usize {
     let said = std::env::var("ZPKT_DAW_MARKS").ok().and_then(|text| text.trim().parse().ok());
-    said.unwrap_or(MARKS).min(processes() / 3)
+    said.unwrap_or_else(|| marks_of(memory::total())).min(processes() / 3)
+}
+
+/// So many marks at most on a machine with so much memory.
+fn marks_of(memory: u64) -> usize {
+    MARKS.min((memory / SHARE / MARK_B) as usize)
 }
 
 impl Held {
@@ -871,6 +879,11 @@ mod tests {
         assert_eq!(kept(&[20, 2, 20, 20], 30), [3, 2, 5, 20]);
         assert_eq!(kept(&[20, 2, 20, 20], 5), [0, 0, 2, 3]);
         assert_eq!(kept(&[9; 64], 0), [0; 64]);
+    }
+
+    #[test]
+    fn a_small_machine_keeps_fewer_marks() {
+        assert_eq!([8, 16, 24, 64].map(|gb| marks_of(gb << 30)), [102, 204, 300, 300]);
     }
 
     #[test]
