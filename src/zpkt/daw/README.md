@@ -1435,8 +1435,9 @@ How one plug-in works:
   its tails and envelopes. Slow plug-ins get twice as many marks, fast ones half as many.
 - **Marks go by the memory that is there.** Each is a process of 2 to 25 MB. Half of what nobody uses is for them,
   and a sixteenth of the machine's memory is left alone. Where memory is short, every second mark goes.
-- **There are 300 marks at most, of all plug-ins together.** A render may leave more for a moment. Then the plug-ins that nothing
-  has asked for the longest let go of theirs. So some hundred processes called `zpkt --seat` are right, and 500 are not.
+- **There are 300 marks at most, of all plug-ins together**, and 204 on a machine with 16 GB. They take a tenth of its memory
+  at most. A render may leave more for a moment. Then the plug-ins that nothing
+  has asked for the longest let go of theirs. So 250 processes called `zpkt --seat` can be right, and 500 are not.
 - **A plug-in that the song has no more is closed.** That is when nothing asked for it in the 10 minutes before the last render.
 - **It holds the song twice.** Once as it goes in, once as it comes out. Room to play into is there only meanwhile.
 - **An edit starts at the last mark before it.** It ends where the new sound has been the old one again for a second.
