@@ -22,4 +22,6 @@ jobs:
           echo 'Dir::Cache::Archives "/tmp/webkit-debs";' | sudo tee /etc/apt/apt.conf.d/99webkit-debs > /dev/null
           mkdir -p /tmp/webkit-debs
           uv run --all-extras playwright install --with-deps webkit
-      - run: ZPKT_REQUIRE_BROWSER=1 uv run --all-extras pytest -q -s -p no:cacheprovider tests/app/test_look.py tests/app/test_chat_page.py tests/app/test_line_page.py tests/app/test_clip_score.py tests/app/test_lane_page.py tests/app/test_line_monkey.py tests/app/test_line_unsaved.py -n 3 --dist loadfile -m browser
+      - run: ZPKT_REQUIRE_BROWSER=1 uv run --all-extras pytest -q -s -p no:cacheprovider tests/app/test_look.py
+      - if: always()
+        run: ZPKT_REQUIRE_BROWSER=1 uv run --all-extras pytest -q -p no:cacheprovider tests/app/test_chat_page.py tests/app/test_line_page.py tests/app/test_clip_score.py tests/app/test_lane_page.py tests/app/test_line_monkey.py tests/app/test_line_unsaved.py -n 3 --dist loadfile -m browser
