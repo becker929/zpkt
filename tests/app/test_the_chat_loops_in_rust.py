@@ -95,3 +95,36 @@ def test_a_question_of_zpkt_is_seen(page: Page) -> None:  # noqa: F811
     assert "Should I" in take["replies"][-1]["said"] and song() == was, take
     page.say("deepseek", "yes")
     assert song() != was
+
+
+def test_a_model_gives_what_only_plays_back_to_zpkt(page: Page) -> None:  # noqa: F811
+    was = song()
+    page.models.say["deepseek"] = lambda _: '{"do":"zpkt","say":"loop bars 9 to 16"}'
+    take = page.say("deepseek", "I want to vibe with the second half of it")
+    assert take.get("then") == "loop bars 9 to 16", take
+    assert not take["failed"] and len(take["replies"]) == 1 and song() == was
+    assert "loop, bars 9 to 16" not in str(take) and "zpkt does that itself" in take["replies"][-1]["said"]
+    assert (
+        page.say("deepseek", take["then"])["plays"] == {"from": 9, "to": 16} and len(page.models.told["deepseek"]) == 3
+    )
+    page.models.say["deepseek"] = lambda _: '{"do":"zpkt","say":"delete Pad"}'
+    page.models.say["claude"] = page.models.say["deepseek"]
+    take = page.say("deepseek", "I want to vibe with the pad gone")
+    assert "then" not in take and song() == was  # it can only ever play
+
+
+def test_all_other_tracks_are_not_those_just_muted(page: Page) -> None:  # noqa: F811
+    page.models.say["deepseek"] = lambda _: json.dumps({"do": "mute", "track": "Pad"})
+    page.say("deepseek", "mute the pad")
+    both = [json.dumps({"do": "unmute", "track": name}) for name in ("Pad", "Hats")]
+    page.models.say["deepseek"] = lambda _: "\n".join([json.dumps({"do": "level", "track": "Hats", "by": -1}), *both])
+    page.say("deepseek", "hats down 1 dB, and unmute all other tracks")
+    made = "\n".join(lines())
+    assert "Hats.volume" in made and "Pad.on=true" not in made, made
+
+
+def test_a_plain_message_may_go_back_to_zpkt_too(page: Page) -> None:  # noqa: F811
+    """This one asks for no versions, so one answer is read, not three."""
+    page.models.say["deepseek"] = lambda _: '{"do":"zpkt","say":"solo the Pad"}'
+    take = page.say("deepseek", "is the Pad in tune with the others in bar 9?")
+    assert take.get("then") == "solo the Pad" and lines() == [], take

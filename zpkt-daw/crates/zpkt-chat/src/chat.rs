@@ -674,6 +674,8 @@ struct Read {
     seen: String,
     /// The model's name for it.
     called: String,
+    /// What the model leaves to zpkt itself, which only plays (`words::for_zpkt`).
+    then: String,
 }
 
 /// What a message goes by while it is answered.
@@ -1424,6 +1426,9 @@ impl Chat {
         }
         read.wrong.retain(|bad| !bad.silent); // `left_out` looks once more, at all that is made
         let mut made = as_said(&turn.message, std::mem::take(&mut read.made), project, state);
+        let lately = self::texts(state, "lately");
+        let lately: Vec<&str> = lately.iter().map(String::as_str).collect();
+        made.retain(|(_, edit)| !checks::is_no_other(&turn.message, edit, &lately));
         let edits = |made: &[(Edit, Edit)]| made.iter().map(|(_, edit)| edit.clone()).collect::<Vec<_>>();
         let on = checks::all_on(&turn.message, project, &edits(&made));
         for (does, more) in [("unmute", on), ("mute", vec![])] {
@@ -1445,8 +1450,15 @@ impl Chat {
         if !needs.shut.is_empty() {
             turn.said = format!("{} {}", turn.said, needs.notice()).trim().to_owned();
         }
+        if !read.then.is_empty() {
+            turn.more.entry("then").or_insert_with(|| read.then.clone().into());
+            turn.left_out.retain(|_| !edits.is_empty());
+        }
         let open = read.wrong.iter().any(|bad| !bad.never);
-        turn.unsure = edits.is_empty() && alone.is_empty() && gave_up(&read.said, open, read.wrong.is_empty());
+        turn.unsure = read.then.is_empty()
+            && edits.is_empty()
+            && alone.is_empty()
+            && gave_up(&read.said, open, read.wrong.is_empty());
         if !(edits.is_empty() && read.said.is_empty() && !read.wrong.is_empty()) && !alone.is_empty() {
             turn.said = format!("{} {alone}", turn.said).trim().to_owned();
         } else if edits.is_empty() && !read.said.is_empty() {
@@ -1569,6 +1581,7 @@ impl Chat {
         let still = if !new.wrong.is_empty() || !new.made.is_empty() { new.wrong } else { open };
         read.wrong = never.into_iter().chain(still).collect();
         read.made.extend(new.made);
+        read.then = if new.then.is_empty() { std::mem::take(&mut read.then) } else { new.then };
         Ok(())
     }
 
@@ -1724,6 +1737,15 @@ impl Chat {
             let unread = |edit| Bad { edit, why: "this could not be read".into(), ..Bad::default() };
             out.wrong.extend(broken.into_iter().map(unread));
             for raw in found.into_iter().filter(|raw| !words::is_name(raw)) {
+                if let Some(say) = words::for_zpkt(&raw) {
+                    // Only what zpkt surely takes as listening. Else it would come back to a model, or change the song
+                    if play::wanted(&say, &song, &play::Now::default()).is_some() || solo::wanted(&say, &song) {
+                        out.then = say;
+                    } else {
+                        out.wrong.push(Bad { edit: say, why: "zpkt can't play that".into(), ..Bad::default() });
+                    }
+                    continue;
+                }
                 let kind = needs.takes(&raw);
                 let looks = |kind: &&dyn Kind| raw["do"].as_str().is_some_and(|does| kind.looks().contains(&does));
                 let some = match kind {
@@ -1769,6 +1791,9 @@ impl Chat {
                     song = self.state(&now, sees); // there may be a new track now, or more bars
                 }
             }
+        }
+        if said.is_empty() && !out.then.is_empty() {
+            said.push(format!("zpkt does that itself: {}.", out.then));
         }
         (out.said, out.seen) = (said.join(" "), seen.join("\n"));
         out
@@ -1857,9 +1882,11 @@ impl Chat {
         };
         turn.took("answer", began);
         let (mut out, mut deaf, mut open) = (Vec::<Row>::new(), Vec::new(), false);
+        let mut then = String::new();
         for text in texts {
             let read = self.read(&[text], project, needs, vec![], sees);
             open |= read.wrong.iter().any(|bad| !bad.never);
+            then = if then.is_empty() { read.then } else { then };
             let edits: Vec<Edit> = read.made.iter().map(|(_, edit)| edit.clone()).collect();
             if turn.said.is_empty() && edits.is_empty() {
                 turn.said = read.said;
@@ -1890,6 +1917,11 @@ impl Chat {
         turn.unsure = out.is_empty() && (!deaf.is_empty() || gave_up(&turn.said, open, turn.left_out.is_empty()));
         if !out.is_empty() {
             turn.said.clear(); // of a version that isn't offered nobody has to hear
+            turn.left_out.clear();
+        } else if !then.is_empty() {
+            // nothing to choose from: it only wants to listen
+            turn.more.entry("then").or_insert_with(|| then.into());
+            turn.unsure = false;
             turn.left_out.clear();
         } else if !deaf.is_empty() {
             let deaf = once(deaf).join("; ");

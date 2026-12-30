@@ -230,6 +230,12 @@ pub fn all_on(asked: &str, project: &Project, edits: &[Edit]) -> Vec<Edit> {
     names.filter(|name| !done(name)).map(|name| does_to("unmute", name)).collect()
 }
 
+/// "Unmute all other tracks": the ones that the message before muted are not among these. `lately` has its tracks.
+pub fn is_no_other(asked: &str, edit: &Edit, lately: &[&str]) -> bool {
+    let other = rx!(r"(?i)\b(?:un-?mute|turn(?: back)? on|bring back)\b[^.;!?]*\b(?:others?|rest|everything else)\b");
+    does_so(edit, "unmute") && lately.contains(&track_of(edit)) && other.has(asked)
+}
+
 /// Is it about all tracks at once? Then it has one meaning.
 pub fn of_all(asked: &str) -> bool {
     all_are_on().has(asked) || mutes_all(asked)

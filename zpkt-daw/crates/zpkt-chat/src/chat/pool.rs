@@ -499,6 +499,9 @@ impl Chat {
             "dollars": own.dollars, "asked_before": own.asked_before, "looked": own.looked, "seconds": own.seconds,
             "state": if own.failed.is_empty() { "thinking" } else { "failed" },
         });
+        if let Some(then) = own.more.get("then").cloned() {
+            self.change(place.id, |turn| drop(turn.more.insert("then".into(), then))); // the page sends it, with no edit too
+        }
         let turn = self.reply(place, |reply| reply.extend(words.as_object().cloned().unwrap_or_default()));
         let (edits, offered) = got?;
         if place.halt.load(Ordering::Relaxed) {
