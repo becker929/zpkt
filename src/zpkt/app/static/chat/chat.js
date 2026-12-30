@@ -1,6 +1,8 @@
 // The chat page. You type, the edit is made, and its card plays the song before and after it at the same place.
 // A vague ask gets a card with versions beside the song as it is now. What each one does shows after the pick.
 // zpkt.app.chat_page gives the answers, and zpkt.daw.chat makes them.
+// Where the server names its models (zpkt-chat, in Rust), each one has a button, and a message can go to several of them at any
+// time. A turn is one message with all its answers: a text area for each model, and one card with the versions of all.
 "use strict";
 (() => {
   const $ = id => document.getElementById(id);
@@ -9,7 +11,10 @@
   const WIDE = 32, OLD = ["before", "now"];   // bars around the place; the names of the song without the edit
   const FEW = 2;   // lines of a text, and notes, that a card shows before "More": the player and the keys stay in sight
   const LOUD = new Map();   // the mark of a whole song: the bars that have sound, once zpkt has measured them
-  const S = { song: null, takes: [], open: null, busy: false, on: true };
+  const LETTER = { lfm3: "L", deepseek: "D", claude: "C", gemini: "G", zpkt: "z" };   // no maker's logo: their terms ask for a permission first
+  const ARROW = '<svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V4M4.5 9.5L10 4l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.6"/></svg>';
+  // models: null when the server knows only one. turns: every message, also one without a card. about: the one that a tap with nothing typed asks about
+  const S = { song: null, takes: [], turns: [], open: null, about: null, busy: false, going: 0, line: Promise.resolve(), on: true, models: null, to: "deepseek" };
 
   const bar = () => 240 / S.song.tempo;                             // seconds in a bar of four beats
   const inBars = ([a, b]) => a === b ? `Bar ${a}` : `Bars ${a} to ${b}`;
@@ -17,7 +22,7 @@
   const wide = t => [t.start, Math.min(S.song.bars, t.end || t.start + WIDE - 1)];   // `end`: you asked for these bars
   const stands = t => t.keys.length > 1 && !OLD.includes(t.used);
   const mute = t => !!t.no_sound && !Object.keys(t.sounds).length;   // there is no sound of what was done
-  const free = t => !S.takes.slice(S.takes.indexOf(t) + 1).some(stands);   // nothing later is in the song
+  const free = t => S.models ? !stands(t) || !S.takes.some(o => o !== t && stands(o) && o.land > t.land) : !S.takes.slice(S.takes.indexOf(t) + 1).some(stands);   // nothing later is in the song
 
   // ---- the sounds of a card
   function files(t) {   // {version: the file it plays} for the part that is shown
@@ -50,7 +55,7 @@
   // ---- one card
   const SIGN = { play: "M8 5v14l11-7z", stop: "M6 6h12v12H6z" };
   function card(t) {
-    const el = t.el = make("section", { className: "take", ariaLabel: t.message || "The song" });
+    t.words = ""; const el = t.el = make("section", { className: "take", ariaLabel: t.message || "The song" });
     const p = t.parts = { text: make("div", { className: "text" }), what: make("div"), took: make("small"), mute: button("No sound?", () => { p.beeps.hidden = false; p.beeps.textContent = "Three beeps"; Player.check(line => { p.beeps.textContent = `You should have heard three beeps. If not, send a picture of this line: ${line}`; if (t === S.takes.at(-1) || t.id === 0) down(); }); }, { className: "mute", hidden: true }), beeps: make("p", { className: "beeps", hidden: true, role: "status" }), doubt: make("div", { className: "doubt", hidden: true }), rest: button("More", () => { t.unfolded = !t.unfolded; draw(t); if (t === S.takes.at(-1)) down(); }, { className: "rest" }), place: make("div", { className: "place" }), wave: make("div", { className: "wave" }), cv: make("canvas"), head: make("div", { className: "head" }),
       quiet: make("div", { className: "quiet", hidden: true, role: "status" }), far: make("div", { className: "far", role: "group", ariaLabel: "How much plays" }), keys: make("div", { className: "keys", role: "group", ariaLabel: "Versions" }), tells: make("p", { className: "tells", hidden: true }), keep: make("div", { className: "keep" }), why: make("div", { hidden: true }) };
     p.play = button("", toggle, { className: "play" }); p.play.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="${SIGN.play}" fill="currentColor"/></svg>`;
@@ -64,14 +69,14 @@
     el.append(p.text, p.rest, p.place, p.beeps, p.quiet, p.keys, p.tells, p.keep, p.why);
     return el;
   }
-  const lines = t => t.id === 0 ? ["The song now"] : !t.blind ? t.what : !t.picked ? t.meant ? ["Which of these did you mean?", ...t.keys.slice(1).map(k => `${k.name}: ${k.means}`)] : [`${t.keys.length - 1} versions. Which one fits?`]
+  const lines = t => t.id === 0 ? ["The song now"] : !t.blind ? t.what : !t.picked ? t.meant ? ["Which of these did you mean?", ...t.keys.slice(1).map(k => `${k.name}: ${k.means}`)] : t.keys.length === 2 ? t.keys[1].says : [`${t.keys.length - 1} versions. Which one fits?`]
     : t.keys.find(k => k.key === t.used)?.says || ["None of the versions, so the song is as it was"];
 
   // What was done, and what to know about it. A long text folds, and "More" shows all of it.
   function words(t) {
     const p = t.parts, all = !!t.unfolded, brief = (field, whole) => !all && t.short[field] ? [t.short[field]] : whole;
     const done = t.blind || t.id === 0 ? lines(t) : brief("changed", lines(t)), after = (head, text) => text ? [`${head}. ${text}`] : [];
-    const notes = [...(mute(t) ? [...done, ...brief("no_sound", [t.no_sound])] : []), t.said, ...after("Not heard", brief("silent", [t.silent])[0]), ...t.doubts.map(d => `Check this. ${d}`), ...t.left_out.map(d => `Not done. ${d}`),
+    const notes = [...(mute(t) ? [...done, ...brief("no_sound", [t.no_sound])] : []), S.models ? t.note : t.said, ...after("Not heard", brief("silent", [t.silent])[0]), ...t.doubts.map(d => `Check this. ${d}`), ...t.left_out.filter(d => !t.replies.some(r => r.left_out.includes(d))).map(d => `Not done. ${d}`),
       ...(t.missing.length ? brief("missing", [`Left out of the sound: ${t.missing.join("; ")}`]) : []), ...(mute(t) ? [] : after("No sound", t.no_sound)), t.lost].filter(Boolean);
     const what = mute(t) ? [stands(t) ? "Done, but it can't be played yet" : "Taken back. It can't be played yet"] : done;
     const key = JSON.stringify([what, notes, all, innerWidth]); if (t.words === key) return;   // a tap on play builds nothing anew
@@ -96,12 +101,12 @@
     p.less.disabled = t.start <= 1; p.more.disabled = wide(t)[1] >= S.song.bars;
     p.far.hidden = t.solo; p.keys.classList.toggle("solo", t.solo); p.keys.classList.toggle("list", !t.solo && t.keys.length > 2);
     p.keys.hidden = t.keys.length < 2 || mute(t);   // one sound is no choice
-    if (p.keys.children.length !== t.keys.length) p.keys.replaceChildren(...t.keys.map(k => { const b = button("", () => choose(t, k.key), { className: "key" }); b.dataset.key = k.key; return b; }));
+    if ([...p.keys.children].map(b => b.dataset.key).join() !== t.keys.map(k => k.key).join()) p.keys.replaceChildren(...t.keys.map(k => { const b = button("", () => choose(t, k.key), { className: "key" }); b.dataset.key = k.key; return b; }));
     [...p.keys.children].forEach((b, n) => {
       const k = t.keys[n], used = t.used === k.key;
-      b.replaceChildren(make("span", { textContent: k.n ? `${k.n} ${k.name}` : k.name }), ...(used ? [make("i")] : []));
+      b.replaceChildren(make("span", { textContent: k.n ? `${k.n} ${k.name}` : k.name }), ...makers(t, k), ...(used ? [make("i")] : []));
       b.setAttribute("aria-pressed", !!t.live && on === k.key); b.disabled = !t.versions[k.key]; b.classList.toggle("failed", !!k.failed);
-      b.ariaLabel = k.name + (used ? ", in the song" : "");
+      b.ariaLabel = k.name + (makers(t, k).length ? ` by ${k.by.map(nameOf).join(" and ")}` : "") + (used ? ", in the song" : "");
     });
     if (t.seen !== on && t.live) { t.seen = on; show(p.keys, [...p.keys.children].find(b => b.dataset.key === on)); }
     const says = t.blind && (t.meant || t.picked) && !(t.picked && on === t.used) ? t.keys.find(k => k.key === on)?.says : null;
@@ -199,7 +204,18 @@
   function far(t, all) { if (t.far === all) return; Player.wake(); t.far = all; t.end = 0; if (all && !t.start) t.start = around(t.bars[0]); draw(t); sounds(t, files(t)[Player.on] ? Player.on : t.used); }
   function step(t, way) { Player.wake(); t.start = Math.max(1, Math.min(t.start + way * 16, S.song.bars - WIDE + 1)); t.end = 0; t.shown = null; draw(t); sounds(t, Player.on); }
   function back(t) { const old = t.keys[0].key; if (t.live && t.versions[old] && Player.playing) choose(t, old); return use(t, old); }   // you hear what is in the song
+  // With several models a pick can meet other news of its turn. It shows at once, and what the server says of it last holds.
+  async function pick(t, key) {
+    const song = S.song, mine = {}, before = S.line; let wrong = "", last = null, done;
+    t.picking = mine; t.wants = key; t.used = key; t.picked = t.tapped = true; draw(t);
+    S.line = new Promise(r => { done = r; }); await before;   // one after another, in the order of the taps
+    try { await ChatApi.pick(song.name, t.id, key, [...t.heard], n => { if (n.what === "failed") wrong = n.why; else { last = n.take; see(t, n.take, song); } }); } catch (e) { wrong = e.message; }
+    done(); if (S.song !== song || t.picking !== mine) return;
+    t.picking = null; [t.used, t.picked] = t.truth; t.tapped = !wrong && t.used === key; draw(t); box();
+    if (wrong) say(wrong, true); else if (last && last.used !== key && last.note) grow(t);
+  }
   async function use(t, key) {
+    if (S.models) return pick(t, key);
     const was = [t.used, t.picked, t.tapped]; t.used = key; t.picked = t.tapped = true; draw(t);
     let wrong = "";
     try { await ChatApi.keep(S.song.name, t.id, key, [...t.heard], n => { if (n.what === "failed") wrong = n.why; else merge(t, n.take); }); } catch (e) { wrong = e.message; }
@@ -218,9 +234,11 @@
   }
   function open(t, play = false) {
     const was = S.open; if (was === t) return;
-    S.open = t; if (was) { was.live = false; was.el.replaceWith(was.el = past(was)); }
+    S.open = t; if (was) { was.live = false; was.el.replaceWith(was.el = past(was)); if (was.box?.isConnected) was.box.after(was.el); }
+    if (t.id) S.about = t;
     const old = t.el; card(t); t.live = false; t.versions = {}; t.loopOf = ""; t.asks = t.begun = null;
-    if (old) old.replaceWith(t.el); else $("list").append(t.el);
+    if (old) old.replaceWith(t.el); else if (t.box && t !== S.turns.at(-1)) t.box.after(t.el); else $("list").append(t.el);
+    if (was) answers(was); answers(t); box();
     draw(t); if (t === S.takes.at(-1)) down(); else t.el.scrollIntoView({ block: "center" });
     if (t.id === 0) return whole(t);
     if (mute(t)) return unheard(t);
@@ -234,7 +252,7 @@
     try { const mark = await ChatApi.now(S.song.name); if (S.open !== t) return; if (!mark) { t.no_sound = "The song could not be rendered."; return draw(t); } t.whole = { now: mark }; draw(t); await sounds(t, "now", !!t.begun?.[1]); }
     catch (e) { t.lost = e.message; draw(t); }
   }
-  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], missing: [], short: {}, silent: "", no_sound: "", blind: false, meant: false, solo: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, end: 0, live: false });
+  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], replies: [], note: "", rev: 0, land: 0, missing: [], short: {}, silent: "", no_sound: "", blind: false, meant: false, solo: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, end: 0, live: false });
   const taken = take => ({ ...blank(), far: false, start: 0, end: 0, ...take, took: (take.seconds.playing || 0) * 1000 });
 
   function grow(t) { const list = $("thread"), low = list.scrollHeight - list.scrollTop - list.clientHeight < 40; draw(t); if (low) down(); }   // you were at its end, and stay there
@@ -242,17 +260,20 @@
   // More of an answer. The card shows it at once, and a sound that is new comes in where the music is.
   function merge(t, take) {
     const had = JSON.stringify([t.sounds, t.far && t.whole]), first = !Object.keys(t.sounds).length, used = t.used, hushed = mute(t);
-    Object.assign(t, take, { whole: { ...t.whole, ...take.whole } });
+    const kept = Object.fromEntries(Object.entries(t.whole).filter(([k]) => !S.models || t.sounds[k] === take.sounds[k]));   // it can be made anew
+    Object.assign(t, take, { whole: { ...kept, ...take.whole } }); t.truth = [take.used, take.picked];
     if (hushed && !mute(t)) t.far = false;   // it is made again, and may have a sound now
-    if (t.tapped && !take.picked) { t.used = used; t.picked = true; }   // your pick is on its way, and this was sent before it
+    if (S.models) { if (t.picking) { t.used = t.wants; t.picked = true; } }
+    else if (t.tapped && !take.picked) { t.used = used; t.picked = true; }   // your pick is on its way, and this was sent before it
     if (S.open !== t) { if (t.el?.className === "past") t.el.replaceWith(t.el = past(t)); return; }
     grow(t);
     if (mute(t)) { if (!t.live) unheard(t); return; }
     if (had === JSON.stringify([t.sounds, t.far && t.whole]) || t.far) return;
     const next = t.keys.slice(1).find(k => t.sounds[k.key])?.key;   // the first one that is new to you
-    const gone = t.begun && !t.sounds[t.begun[0]];   // two versions sounded the same, so it became one edit
+    const at = S.models && t.live ? Player.on : t.begun?.[0], gone = t.begun && !t.sounds[at];   // two versions sounded the same, so it became one edit
+    if (gone && S.models && t.keys.some(k => k.key === at)) return;   // it is made anew, and comes
     if (gone && !next) return;
-    if ((first || gone) && next) { t.heard.add(next); t.goes = !!take.in_order; t.at = null; sounds(t, next, true); }
+    if ((first || gone) && next) { t.heard.add(next); t.goes = !!take.in_order; t.at = null; sounds(t, next, first || !S.models || Player.playing || Player.wanted); }
     else if (t.live) sounds(t, t.sounds[Player.on] ? Player.on : t.used);
     else if (t.begun && t.sounds[t.begun[0]]) sounds(t, ...t.begun);   // the first one is still on its way, and these come along
   }
@@ -261,6 +282,91 @@
   function here() {
     const t = S.open; if (!S.listened || !t || !t.live) return null;
     return { bars: t.far ? wide(t) : t.keys.find(k => k.key === Player.on)?.bars || t.bars, id: t.id, key: Player.on, at: Math.floor(Player.position() / bar() + 0.001) + 1 };
+  }
+
+  // ---- several models: each has a text area in the turn, and all their versions are in its card
+  const nameOf = by => S.models?.find(m => m.key === by)?.name || by, letter = by => make("em", { className: `mk ${by}`, textContent: LETTER[by] || by[0], ariaHidden: "true" });
+  const makers = (t, k) => new Set(t.replies.map(r => r.by)).size > 1 ? (k.by || []).map(letter) : [];   // who made it, once there is more than one
+  const RANK = { thinking: "Thinking", starting: "Starting", stopped: "Stopped" };
+  function answers(t) {
+    if (!t.box) return;
+    const seen = S.open === t || t === S.turns.at(-1), rows = t.replies.map((r, n) => {
+      const made = r.made.map(key => t.keys.find(k => k.key === key)?.name).filter(Boolean), texts = [r.said, r.failed, ...r.left_out.map(d => `Not done. ${d}`)].filter(Boolean);
+      return { n, by: r.by, bad: !!r.failed, going: r.state === "thinking", state: RANK[r.state === "thinking" && t.starts === r.by ? "starting" : r.state] || made.join(", "), took: r.seconds ? `${r.seconds.toFixed(1)} s` : "", texts, all: !!t.whole_of?.has(n) };
+    }).filter(r => seen || r.going || r.texts.length);   // from before: only what has words
+    const key = JSON.stringify([rows, innerWidth]); if (t.told === key) return; t.told = key;
+    t.box.hidden = !rows.length;
+    t.box.replaceChildren(...rows.map(r => {
+      const more = button(r.all ? "Less" : "More", () => { (t.whole_of ||= new Set())[r.all ? "delete" : "add"](r.n); answers(t); }, { className: "rest", hidden: !r.all, ariaExpanded: r.all });
+      const texts = r.texts.map((w, n) => make("p", { textContent: w, className: r.all ? "" : "clip", hidden: !r.all && n >= FEW }));
+      const el = make("section", { className: "ans" + (r.going ? " thinks" : "") + (r.bad ? " bad" : ""), ariaLabel: `${nameOf(r.by)} says` },
+        make("div", { className: "who" }, letter(r.by), make("b", { textContent: nameOf(r.by) }), make("span", { textContent: r.state }), make("small", { textContent: r.took }),
+          r.going && t.id ? button("Stop", () => ChatApi.stop(S.song.name, t.id, r.by).catch(e => say(e.message, true)), { ariaLabel: `Stop ${nameOf(r.by)}` }) : null), ...texts, more);
+      el.dataset.by = r.by;
+      requestAnimationFrame(() => { if (!r.all) more.hidden = !texts.some(e => e.hidden || e.scrollHeight > e.clientHeight + 2); });
+      return el;
+    }));
+  }
+  function turn(take, own = {}) {   // a message, and the place for its answers
+    const t = Object.assign(taken({ seconds: {}, ...take }), { truth: [take.used, take.picked] }, own);
+    said(t.message); t.box = make("div", { className: "answers", hidden: true }); $("list").append(t.box); S.turns.push(t);
+    return t;
+  }
+  function see(t, take, song) {   // news of a turn. Those of two models can cross, so an older state is dropped
+    if (S.song !== song || take.rev < t.rev) return;
+    const low = $("thread").scrollHeight - $("thread").scrollTop - $("thread").clientHeight < 40;
+    if (t.el) merge(t, take);
+    else if (!take.keys.length) Object.assign(t, take);
+    else {
+      const after = S.takes.findIndex(o => o.id > take.id); S.takes.splice(after < 0 ? S.takes.length : after, 0, t);
+      if (t === S.turns.at(-1)) { Object.assign(t, take, { sounds: {} }); open(t); merge(t, take); }
+      else { Object.assign(t, take); t.truth = [take.used, take.picked]; t.el = past(t); t.box.after(t.el); }   // late: it plays nothing and opens nothing
+    }
+    answers(t); if (S.open && S.open !== t) draw(S.open); box(); if (low) down();
+  }
+  function went(by) { S.going += by; box(); }
+  function lost(t, to, why) {
+    const r = t.replies.findLast(r => r.by === to && r.state === "thinking"), row = { by: to, said: "", left_out: [], made: [], ...r, state: "failed", failed: why };
+    t.replies = r ? t.replies.map(o => o === r ? row : o) : [...t.replies, row]; answers(t); down();
+  }
+  async function hear(t, job, to, song) {
+    let take = null;
+    const on = n => {
+      if (S.song !== song) return;
+      if (n.what === "failed") return lost(t, to, n.why);
+      t.starts = n.what === "starting" ? to : ""; take = n.take; see(t, take, song); answers(t);
+    };
+    await ChatApi.follow(job, on);
+    if (S.song !== song || !take || t !== S.turns.at(-1)) return;
+    if (take.plays && t.replies.length < 2) listen(take.plays); else if (!t.el) stay();
+  }
+  async function tell(to, text, of = null) {   // a new message, or one more answer to an old one
+    Player.wake(); const song = S.song, at = here();
+    const t = of || turn({ message: text }, { id: 0, sent: performance.now() }); if (of) t.sent = 0;
+    t.replies = [...t.replies, { by: to, state: "thinking", said: "", failed: "", left_out: [], made: [], seconds: null }];
+    S.about = t; went(1); answers(t); if (S.open && S.open !== t) answers(S.open);
+    if (of && t !== S.turns.at(-1)) t.box.scrollIntoView({ block: "nearest" }); else down();
+    try {
+      const got = await ChatApi.send(song.name, to, of ? { of: t.id } : { text }, at);
+      if (S.song === song) { t.id = got.id; t.told = ""; answers(t); box(); await hear(t, got.job, to, song); }
+    } catch (e) { if (S.song === song) lost(t, to, e.message); }
+    if (S.song === song) went(-1);
+  }
+  function pills() {
+    $("send").hidden = !!S.models; $("to").hidden = !S.models; if (!S.models) return;
+    if (!S.models.some(m => m.key === S.to && !m.why)) S.to = S.models.find(m => !m.why)?.key || S.to;
+    $("to").replaceChildren(...S.models.map(m => { const b = button("", () => submit(m.key), { className: "to" }); b.dataset.to = m.key; b.append(letter(m.key)); b.insertAdjacentHTML("beforeend", ARROW); b.append(make("small", { textContent: m.name })); return b; }));
+  }
+  // With words typed a button sends them. With none it asks that model about the message whose card is open.
+  function aims() {
+    const typed = !!$("in").value.trim(), about = !typed && S.about?.id ? S.about : null;
+    $("ask").hidden = !about; $("ask").textContent = about ? `Or one more answer to “${about.message}”` : "";
+    [...$("to").children].forEach((b, n) => {
+      const m = S.models[n], goes = S.on && (typed || (about && !about.replies.some(r => r.by === m.key && r.state === "thinking")));
+      const thinks = !!S.about?.replies.some(r => r.by === m.key && r.state === "thinking");
+      b.classList.toggle("thinks", thinks); b.disabled = !m.why && !goes; b.setAttribute("aria-disabled", !!m.why); b.classList.toggle("first", m.key === S.to && !m.why);
+      b.title = m.why; b.ariaLabel = m.why ? `${m.name} can't answer. ${m.why}` : about ? `Ask ${m.name} too` : `Send to ${m.name}`;
+    });
   }
 
   // ---- a message
@@ -283,19 +389,23 @@
     S.busy = false; box();
   }
   function undo() {   // the last thing that is in the song goes out again
-    const t = S.takes.findLast(stands); if (!t) return say("There is nothing here to undo.");
+    const t = S.models ? S.takes.filter(stands).sort((a, b) => a.land - b.land).at(-1) : S.takes.findLast(stands); if (!t) return say("There is nothing here to undo.");
     open(t); back(t);
   }
-  function box() { $("send").disabled = S.busy || !S.on || !$("in").value.trim(); const i = $("in"); i.style.height = "52px"; if (i.scrollHeight > 54) i.style.height = i.scrollHeight + 3 + "px"; }
-  function submit() {
-    const v = $("in").value.trim(); if (!v || S.busy || !S.on) return;
+  function box() { $("send").disabled = S.busy || !S.on || !$("in").value.trim(); const i = $("in"); i.style.height = "52px"; if (i.scrollHeight > 54) i.style.height = i.scrollHeight + 3 + "px"; document.body.classList.toggle("works", S.busy || S.going > 0); if (S.models) aims(); }
+  function submit(to = S.to) {
+    const v = $("in").value.trim(), model = S.models?.find(m => m.key === to); if (S.busy || !S.on) return;
+    if (model?.why) { $("ask").hidden = false; $("ask").textContent = `${model.name} can't answer. ${model.why}`; return; }
+    if (model && v) { S.to = to; try { localStorage.setItem("zpkt.chat.to", to); } catch { /* the next visit starts with the usual one */ } }
+    if (!v) { if (model && S.about?.id && S.about.replies.every(r => r.by !== to || r.state !== "thinking")) tell(to, "", S.about); return; }
     $("in").value = ""; box(); if (matchMedia("(pointer: coarse)").matches) $("in").blur();
     if (/^undo[.!]?$/i.test(v)) { said(v); undo(); }
     else if (/^(?:play|stop|pause)(?: it| this| that)?(?: again)?[.!]?$/i.test(v)) { if ((v[0].toLowerCase() === "p" && v[1].toLowerCase() === "l") !== (Player.playing || Player.wanted)) toggle(); }
+    else if (model) tell(to, v);
     else send(v);
   }
-  $("in").oninput = box; $("send").onclick = submit;
-  $("in").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } };
+  $("in").oninput = box; $("send").onclick = () => submit();
+  $("in").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if ($("in").value.trim()) submit(); } };
 
   Player.changed = () => { $("again").hidden = !Player.asks; document.body.classList.toggle("asks", Player.asks); if (Player.playing) S.listened = true; if (S.open) draw(S.open); };
   addEventListener("keydown", e => {   // with nothing typed: space plays, the arrows switch
@@ -337,7 +447,7 @@
     $("versions").close(); await begin(S.song.name);
     say([`Opened ${called(v)}.`, got.saved && `The song from before is saved as "${called(got.saved)}".`, ...got.notes.map(n => `${n}.`)].filter(Boolean).join(" "));
   });
-  $("shelf").onclick = () => { if (!S.song) return; tells(""); $("vlist").replaceChildren(); $("versions").showModal(); $("versions").focus(); sheet(async () => { await shelf(); if (S.busy) tells("A message is worked on. Saving and opening wait for it."); }); };
+  $("shelf").onclick = () => { if (!S.song) return; tells(""); $("vlist").replaceChildren(); $("versions").showModal(); $("versions").focus(); sheet(async () => { await shelf(); if (S.busy) tells("A message is worked on. Saving and opening wait for it."); else if (S.going) tells("A message is worked on. Opening a version puts its answer aside."); }); };
   $("vsave").onsubmit = e => { e.preventDefault(); sheet(async () => {
     const got = await ChatApi.save(S.song.name, $("vname").value.trim()); $("vname").value = ""; await shelf();
     tells(got.new ? `Saved: ${called(got)}` : `Saved already: ${called(got)}`);
@@ -347,20 +457,29 @@
 
   // ---- a song
   async function begin(name) {
-    Player.stop(); Object.assign(S, { takes: [], open: null, busy: false, listened: false }); $("list").replaceChildren();
+    Player.stop(); Object.assign(S, { takes: [], turns: [], open: null, about: null, busy: false, going: 0, line: Promise.resolve(), listened: false }); $("list").replaceChildren();
     try {
-      const got = await ChatApi.open(name); S.song = got.song; S.on = got.on; Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
+      const got = await ChatApi.open(name); S.song = got.song; S.on = got.on; S.models = got.models || null; pills(); Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
       try { localStorage.setItem("zpkt.chat.song", name); } catch { /* it opens the newest one then */ }
       const takes = got.takes.filter(t => t.keys.length).map(taken), song = blank(), last = takes.at(-1);
       song.start = last?.bars.length ? around(last.bars[0]) : 1;
       if (last) { song.el = past(song); $("list").append(song.el); } else open(song);
-      for (const t of takes) { said(t.message); S.takes.push(t); if (t === last) open(t); else { t.el = past(t); $("list").append(t.el); } }
+      if (S.models) {
+        const now = S.song, at = takes.length ? last.id : 0;
+        for (const take of got.takes) { const t = turn(take); if (!t.keys.length) continue; S.takes.push(t); if (t.id === at) open(t); else { t.el = past(t); $("list").append(t.el); } }
+        S.about = S.turns.at(-1) || null; S.turns.forEach(answers); down();
+        for (const one of got.jobs) {
+          const t = S.turns.find(t => t.id === one.id) || turn({ message: one.text }, { id: one.id });
+          went(1); hear(t, one.job, one.to, now).catch(e => { if (S.song === now) lost(t, one.to, e.message); }).then(() => { if (S.song === now) went(-1); });
+        }
+      } else for (const t of takes) { said(t.message); S.takes.push(t); if (t === last) open(t); else { t.el = past(t); $("list").append(t.el); } }
       if (!got.on) say("The chat is off. Put daw_chat = true in ~/.config/zpkt/rig.toml and start the app again.");
-      box(); if (got.job) send(got.text || "…", got.job);
+      box(); if (!S.models && got.job) send(got.text || "…", got.job);
     } catch (e) { say(e.message, true); }
   }
   (async () => {
     try {
+      try { S.to = localStorage.getItem("zpkt.chat.to") || S.to; } catch { /* no memory here */ }
       const got = await ChatApi.songs(); let was = ""; try { was = localStorage.getItem("zpkt.chat.song") || ""; } catch { /* no memory here */ }
       if (!got.songs.length) return say("There are no songs yet: zpkt daw new NAME --tempo 128");
       const first = got.songs.includes(was) ? was : got.songs[0];

@@ -53,6 +53,8 @@ default:
                                                                 as "notes knobs" (zpkt.daw.chat_kinds)
     daw_chat_rust   ZPKT_DAW_CHAT_RUST   false                  true: `zpkt daw chat` is answered by the program in
                                                                 Rust, with no Python (zpkt-daw/crates/zpkt-chat)
+    daw_chat_claude  ZPKT_DAW_CHAT_CLAUDE  (none)               the model that Claude Code on this Mac answers the
+                                                                chat's page with, as "sonnet"; none: it isn't asked
 
 A front set without one of the prefixes means someone else is using Live, so the session guards
 stop rather than act on it. A key that is retired (RETIRED) is still accepted in the file, and ignored.
@@ -102,6 +104,7 @@ DEFAULTS = {
     "daw_chat_offline": "",
     "daw_chat_tells": "",
     "daw_chat_rust": False,
+    "daw_chat_claude": "",
 }
 # Folders an older checkout of the app used when no setting names one; kept only so an existing rig carries on.
 LEGACY_DIRS = {
@@ -142,6 +145,7 @@ class Rig:
     daw_chat_offline: Path | None = None  # zpkt.daw.offline
     daw_chat_tells: frozenset[str] = frozenset()  # the kinds of zpkt.daw.chat_kinds whose facts may leave
     daw_chat_rust: bool = False  # the program in Rust reads this one: `zpkt daw chat` with no Python
+    daw_chat_claude: str = ""  # and this one: what Claude Code answers its page with
 
     @property
     def projects(self) -> Path:
@@ -242,6 +246,7 @@ def load(env: Mapping[str, str] = os.environ, path: str | Path | None = None) ->
         daw_chat_offline=Path(values["daw_chat_offline"]).expanduser() if values["daw_chat_offline"] else None,
         daw_chat_tells=_names(values["daw_chat_tells"]),
         daw_chat_rust=_switch("daw_chat_rust", values["daw_chat_rust"]),
+        daw_chat_claude=str(values["daw_chat_claude"]),
     )
 
 
