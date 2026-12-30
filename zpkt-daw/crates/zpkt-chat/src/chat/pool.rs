@@ -572,7 +572,7 @@ impl Chat {
         let tells = |what: &str, turn: &Turn| tell(what, &self.publish(turn));
         if let Some(what) = heard::wanted(&own.message, &self.book.conversation_before(own.id)) {
             self.who(own, what, state, began)?;
-        } else if let Some(place) = play::wanted(&own.message, state) {
+        } else if let Some(place) = play::wanted(&own.message, state, &self.hears(own.id)) {
             self.play(own, place, began)?;
         } else if solo::wanted(&own.message, state) {
             self.solo(own, state, &tells, began)?;
@@ -759,6 +759,10 @@ impl Chat {
         if place.era != self.asks.era.load(Ordering::Relaxed) {
             return Err(Wrong::new(ASIDE));
         }
+        let moves = edits.iter().any(|edit| ["copy", "move", "repeat"].contains(&py::said(edit, "do").as_str()));
+        let hears = play::about_hearing(&own.message);
+        // To hear bars again changes nothing. So where clips move for such a message, or with a doubt, the person picks first.
+        let simple = simple && !(moves && (hears || !own.doubts.is_empty()));
         if offered.is_empty() && simple && self.may_make(place)? {
             return self.makes(place, &mut own, edits, base, tell, began);
         }
@@ -772,6 +776,13 @@ impl Chat {
             new.extend(row.as_object().cloned());
         }
         let keys = self.add_to_the_pool(place, new, base, tell)?;
+        if moves && hears && !keys.is_empty() {
+            self.reply(place, |reply| {
+                let said = py::said(reply, "said");
+                let how = "This would change the song, so it waits for your pick. Only to hear bars again, type \"loop bars 9 to 16\".";
+                reply.insert("said".into(), format!("{said} {how}").trim().into());
+            });
+        }
         drop(one); // from here on a pick needn't wait
         let _line = locked(&self.asks.line);
         self.heard_in_turn(place, &keys, (base, state, sees), tell, began)?;
