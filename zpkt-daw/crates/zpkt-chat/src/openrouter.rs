@@ -83,10 +83,12 @@ pub struct Failed {
     /// What each host said.
     pub tried: Vec<Value>,
     /// No other host can help, as when the key is not taken.
-    fatal: bool,
+    pub fatal: bool,
     pub dollars: f64,
     /// There is no way to OpenRouter at all.
     pub offline: bool,
+    /// The person decides what comes next, so no other model is asked in its place: the day's money is spent.
+    pub ends: bool,
 }
 
 impl Failed {

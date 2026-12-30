@@ -87,8 +87,9 @@ struct Job {
     key: String,
     /// The turn that it is about.
     turn: i64,
-    /// The model that is asked, if one is.
+    /// The model that is asked, if one is. Once one passed the message on, that is the next.
     to: &'static str,
+    passed: bool,
     news: Vec<Value>,
     done: bool,
 }
@@ -276,7 +277,8 @@ impl Page {
         };
         // where one model answered, its words are the turn's. Else each has them for itself
         let replies = rows(turn, "replies");
-        let sole = Some(&replies).filter(|all| all.len() == 1).and_then(|all| all.first());
+        let mut last = replies.iter().filter(|reply| !crate::words::passed(reply));
+        let sole = last.next().filter(|_| last.next().is_none());
         let words = |name: &str| {
             let (own, more) = (sole.map(|reply| py::said(reply, name)).unwrap_or_default(), said(name));
             let more = if more == own { String::new() } else { more };
@@ -286,6 +288,7 @@ impl Page {
             .iter()
             .map(|reply| {
                 json!({"by": reply["by"], "state": reply["state"], "said": py::said(reply, "said"), "failed": py::said(reply, "failed"),
+                       "passed": py::said(reply, "passed"),
                        "left_out": lines(&rows(reply, "left_out")), "made": reply.get("made").cloned().unwrap_or_else(|| json!([])),
                        "seconds": reply.get("seconds").and_then(|all| all.get("answer")), "model": py::said(reply, "model")})
             })
@@ -305,7 +308,7 @@ impl Page {
             "id": held("id", json!(0)), "message": if typed.is_empty() { said("message") } else { typed }, "what": held("changed", json!([])),
             "said": words("said"), "failed": words("failed"), "doubts": lines(&doubts),
             // one for each model that was asked, `note` is zpkt's own word on the edits, and `rev` tells old news from new
-            "replies": told, "note": said("said"), "rev": held("rev", json!(0)), "land": held("land", held("id", json!(0))),
+            "replies": told, "note": said("said"), "base": said("base"), "rev": held("rev", json!(0)), "land": held("land", held("id", json!(0))),
             "left_out": lines(&left_out), "no_sound": said("no_sound"), "silent": said("silent"),
             // the tracks that a sound leaves out, and one line for a field that is long: {field: line}
             "missing": held("missing", json!([])), "short": held("short", json!({})),
@@ -337,8 +340,12 @@ impl Page {
         };
         let own = self.clone();
         std::thread::spawn(move || {
-            let tell =
-                |what: &str, turn: &Turn| own.told(id, json!({"what": what, "take": own.take(&turn.row())}), false);
+            let tell = |what: &str, turn: &Turn| {
+                if what == "passed" {
+                    own.goes_on(id, turn);
+                }
+                own.told(id, json!({"what": what, "take": own.take(&turn.row())}), false);
+            };
             let last = match catch_unwind(AssertUnwindSafe(|| work(&tell))) {
                 Ok(Ok(turn)) => json!({"what": "done", "take": own.take(&turn.row())}),
                 Ok(Err(why)) => json!({"what": "failed", "why": why.why}),
@@ -357,6 +364,14 @@ impl Page {
         self.new.notify_all();
     }
 
+    /// The message went to the next model, and this job follows it.
+    fn goes_on(&self, id: i64, turn: &Turn) {
+        let to = turn.passed_to();
+        if let (Some(to), Some(job)) = (to, held(&self.now).jobs.get_mut(&id)) {
+            (job.to, job.passed) = (to.key(), true);
+        }
+    }
+
     /// The job of this tap, if it was here already.
     fn known(&self, key: &str) -> Option<(i64, i64)> {
         let now = held(&self.now);
@@ -367,6 +382,13 @@ impl Page {
     fn send(self: &Arc<Page>, asked: &Asked, first: bool) -> Result<(i64, i64), Wrong> {
         if let Some(known) = self.known(&asked.key) {
             return Ok(known);
+        }
+        // a tap on the model that the message is with by now, since another one passed it on
+        let same = |job: &Job| {
+            job.passed && !job.done && job.song == asked.song && Some(job.turn) == asked.of && job.to == asked.to.key()
+        };
+        if let Some((id, job)) = held(&self.now).jobs.iter().find(|(_, job)| same(job)) {
+            return Ok((*id, job.turn));
         }
         let talk = self.talk(&asked.song)?;
         if !talk.on() {
@@ -401,7 +423,7 @@ impl Page {
         id: i64,
         name: String,
         heard: Vec<String>,
-        key: String,
+        (base, key): (String, String),
     ) -> Result<i64, Wrong> {
         if let Some((job, _)) = self.known(&key) {
             return Ok(job);
@@ -410,7 +432,7 @@ impl Page {
         let job = Job { song: song.into(), key, turn: id, ..Job::default() };
         let place = talk.tapped();
         Ok(self.begin(job, move |tell| {
-            let turn = talk.pick(id, &name, place, tell)?;
+            let turn = talk.pick(id, &name, &base, place, tell)?;
             if turn.kept != name {
                 return Ok(turn); // it has to be heard once more first
             }
@@ -633,8 +655,8 @@ impl Page {
             "/keep" => {
                 let heard = asked.get("heard").and_then(Value::as_array).into_iter().flatten().take(10);
                 let heard = heard.map(|one| py::first(&py::text_of(one), 10).to_owned()).collect();
-                let key = said("key", 80).unwrap_or_default();
-                json!({"job": self.keep(song, whole("id")?, said("name", 10)?, heard, key)?})
+                let own = |name: &str| said(name, 80).unwrap_or_default();
+                json!({"job": self.keep(song, whole("id")?, said("name", 10)?, heard, (own("base"), own("key")))?})
             }
             _ => {
                 let (talk, id, why) = (self.talk(song)?, whole("id")?, said("why", 2000)?);
