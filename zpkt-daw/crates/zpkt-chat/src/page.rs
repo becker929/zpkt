@@ -114,7 +114,7 @@ impl Sounds {
             return String::new();
         };
         let at = i128::from(made.mtime()) * 1_000_000_000 + i128::from(made.mtime_nsec());
-        let mark = Sha256::digest(format!("{file}|{at}|{}", made.len()));
+        let mark = Sha256::digest(format!("{}|{file}|{at}|{}", flac::MARK, made.len()));
         let mark: String = mark.iter().take(12).map(|byte| format!("{byte:02x}")).collect();
         let mut all = held(&self.0);
         all.retain(|(own, _)| *own != mark);

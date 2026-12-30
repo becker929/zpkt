@@ -222,7 +222,7 @@ fn phone_copy(from: &Path, to: &Path) -> Result<f64, No> {
     let (rate, frames) = (info.rate, sides.first().map_or(0, Vec::len));
     std::fs::create_dir_all(to.parent().unwrap_or(to))?;
     std::fs::write(to, flac::plain(&sides, rate))?;
-    std::fs::write(to.with_extension("flac"), flac::packed(&packed, rate))?;
+    std::fs::write(to.with_extension("flac"), flac::sent(&packed, rate))?;
     Ok(py::round(frames as f64 / f64::from(rate), 3))
 }
 
@@ -370,7 +370,13 @@ fn page(asked: &Request) -> Result<Reply, No> {
     let sound = hit.map(|hit| (root.join(hit.at(1)), hit.at(2) == "flac"));
     let plain = |file: &Path| file.symlink_metadata().is_ok_and(|file| file.is_file());
     Ok(match sound.filter(|(file, _)| plain(file)) {
-        Some((file, packed)) => Reply::new(200, std::fs::read(file)?, if packed { "audio/flac" } else { "audio/wav" }),
+        Some((file, packed)) => match std::fs::read(file)? {
+            sound if packed && flac::is_silent_to_apple(&sound) => Reply::not_found(), // so the page takes the WAV
+            sound => {
+                let kind = flac::kind(&sound);
+                Reply::new(200, sound, kind)
+            }
+        },
         None => Reply::not_found(),
     })
 }

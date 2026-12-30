@@ -5,8 +5,9 @@
 #   scripts/chat_without_python.sh SONG http://127.0.0.1:9000 "the hats 1 dB down"
 #
 # It opens the homepage, the chat, the rounds and the song's track view. Then it says two things to the chat about SONG: a
-# question that zpkt answers by itself, and "versions: the kick 1 dB down", which asks the model. A message with "versions:"
-# makes no edit, so the song stays as it is, and the script checks that. The model's answers cost about a cent.
+# question that zpkt answers by itself, and "versions: TRACK 1 dB down", which asks the model. TRACK is the first one that is
+# heard, since a muted one has no versions to hear. A message with "versions:" makes no edit, so the song stays as it is, and the
+# script checks that. The model's answers cost about a cent.
 # It has Apple's decoder read the song's sound, since an iPhone plays nothing where that finds nothing.
 # All the while it notes every process with "python" in its command that wasn't there before.
 #
@@ -16,13 +17,13 @@ set -u
 
 case "${1:-}" in
   "" | -h | --help)
-    sed -n '2,14p' "$0"
+    sed -n '2,15p' "$0"
     exit 2
     ;;
 esac
 SONG="$1"
 URL="${2:-http://127.0.0.1:8985}"
-ASKS="${3:-the kick 1 dB down}"
+ASKS="${3:-}"
 ZPKT="${ZPKT:-zpkt}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/zpkt-chat.XXXXXX")" || exit 2
 FAILED=0
@@ -32,6 +33,9 @@ check() { # check WHAT, and the exit code of the test before it
     printf 'FAIL  %s\n' "$1"
     FAILED=1
   fi
+}
+first_heard() { # of "3 tracks are heard in bars 1 to 8: 1 Clap, 2 Hats (1 to 4) and 3 Pad." the first name
+  sed -n 's/^[^:]* heard [^:]*: \(1 \)\{0,1\}//p' | head -1 | sed 's/ (.*//; s/, 2 .*//; s/ and 2 .*//; s/\.$//'
 }
 pythons() { ps -axww -o pid= -o command= | grep -i '[p]ython' | grep -v chat_without_python; }
 
@@ -66,6 +70,10 @@ state="$(sed -n 's/.*"rev": *"\([^"]*\)".*/\1/p' "$WORK/page" 2>/dev/null)" # wh
 "$ZPKT" daw chat "$SONG" --quiet "which tracks are audible?" >"$WORK/heard" 2>&1
 check "the chat says which tracks are audible" $?
 sed 's/^/      /' "$WORK/heard"
+if [ -z "$ASKS" ]; then
+  TRACK="$(first_heard <"$WORK/heard")"
+  ASKS="${TRACK:-the kick} 1 dB down"
+fi
 
 "$ZPKT" daw chat "$SONG" --quiet "versions: $ASKS" >"$WORK/tried" 2>&1
 [ $? -eq 0 ] && grep -q 'made yet' "$WORK/tried" && [ "$(grep -c '\.wav$' "$WORK/tried")" -ge 2 ] # the song now, and a version

@@ -66,7 +66,7 @@ impl Sound {
     pub fn packed(&self) -> Vec<u8> {
         let whole = |x: &f32| (x.clamp(-1.0, 1.0) * 32767.0).round_ties_even() as i16;
         let sides: Vec<Vec<i16>> = self.sides.iter().map(|side| side.iter().map(whole).collect()).collect();
-        flac::packed(&sides, self.rate) // or `flac::plain`, a WAV of three times the size: the page plays either
+        flac::sent(&sides, self.rate)
     }
 
     fn power(&self) -> f64 {

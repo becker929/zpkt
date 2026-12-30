@@ -7,6 +7,17 @@
 
 const BLOCK: usize = 4096;
 
+/// The page gets a WAV instead, of three times the size: for a decoder that reads no FLAC of this file.
+const PLAIN: bool = false;
+/// It is part of a sound's address on the page, since a phone keeps what it got there for a day. So raise a number here whenever
+/// the bytes change that come out of the same samples.
+pub const MARK: &str = if PLAIN { "wav 1" } else { "flac 2" };
+
+/// The sound for a page, whichever way.
+pub fn sent(sides: &[Vec<i16>], rate: u32) -> Vec<u8> {
+    if PLAIN { plain(sides, rate) } else { packed(sides, rate) }
+}
+
 /// Bits, the highest first.
 #[derive(Default)]
 struct Bits {
@@ -88,6 +99,11 @@ pub fn plain(sides: &[Vec<i16>], rate: u32) -> Vec<u8> {
         sides.iter().for_each(|side| wav.extend(side[frame].to_le_bytes()));
     }
     wav
+}
+
+/// Written here before December 30, 2026: how large its frames are is not said.
+pub fn is_silent_to_apple(sound: &[u8]) -> bool {
+    sound.starts_with(b"fLaC") && sound.get(12..18).is_some_and(|sizes| sizes.iter().all(|byte| *byte == 0))
 }
 
 /// What a browser is told that these bytes are.
@@ -258,6 +274,9 @@ mod tests {
     fn a_plain_one_is_a_wav() {
         let made = plain(&tone(100), 48_000);
         assert_eq!((kind(&made), made.len()), ("audio/wav", 444));
-        assert_eq!(kind(&packed(&tone(100), 48_000)), "audio/flac");
+        let mut made = packed(&tone(100), 48_000);
+        assert!(kind(&made) == "audio/flac" && !is_silent_to_apple(&made));
+        made[12..18].fill(0);
+        assert!(is_silent_to_apple(&made));
     }
 }
