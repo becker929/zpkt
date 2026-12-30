@@ -15,6 +15,20 @@ pub fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
+/// Parses optional `data_dir` string from `rig.toml` content. Returns `None` on invalid TOML or non-string `data_dir`.
+fn parse_data_dir_from_toml(text: &str) -> Option<Option<String>> {
+    let table: toml::Table = text.parse().ok()?;
+    match table.get("data_dir") {
+        Some(dir) => Some(Some(dir.as_str()?.to_owned())),
+        None => Some(None),
+    }
+}
+
+/// Returns true if a `ZPKT_DAW_KEEP` value disables the plugin keeper.
+fn is_keep_off(said: &str) -> bool {
+    ["off", "0", "no", "false"].contains(&said.to_lowercase().as_str())
+}
+
 /// The rig's `data_dir`: from the environment, else from `rig.toml`, else the default.
 pub fn data_dir(env: Env) -> Option<PathBuf> {
     if let Some(dir) = env("ZPKT_DATA_DIR") {
@@ -24,9 +38,9 @@ pub fn data_dir(env: Env) -> Option<PathBuf> {
     if !file.exists() {
         return expanded(DATA_DIR, env);
     }
-    let table: toml::Table = std::fs::read_to_string(file).ok()?.parse().ok()?;
-    match table.get("data_dir") {
-        Some(dir) => expanded(dir.as_str()?, env),
+    let text = std::fs::read_to_string(file).ok()?;
+    match parse_data_dir_from_toml(&text)? {
+        Some(dir) => expanded(&dir, env),
         None => expanded(DATA_DIR, env),
     }
 }
@@ -39,7 +53,7 @@ pub fn temp_dir(env: Env) -> PathBuf {
 
 /// Is the process that keeps the plug-ins switched off?
 pub fn off(env: Env) -> bool {
-    env("ZPKT_DAW_KEEP").is_some_and(|said| ["off", "0", "no", "false"].contains(&said.to_lowercase().as_str()))
+    env("ZPKT_DAW_KEEP").is_some_and(|said| is_keep_off(&said))
 }
 
 fn expanded(path: &str, env: Env) -> Option<PathBuf> {
@@ -75,5 +89,41 @@ mod tests {
         std::fs::write(&toml, "live_port = 1\n").unwrap();
         assert_eq!(found(&[home, ("ZPKT_RIG_CONFIG", rig)]), Some("/home/me/Music/zpkt/data".into()));
         std::fs::remove_file(toml).unwrap();
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn range(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+        fn text(&mut self, max_len: usize) -> String {
+            const ALPHABET: &[u8] = b"~/abc0123= \"'\n_data_dirOFFfalse";
+            let len = self.range(max_len + 1);
+            (0..len).map(|_| ALPHABET[self.range(ALPHABET.len())] as char).collect()
+        }
+    }
+
+    #[test]
+    fn fuzz_settings_pure_core() {
+        let mut rng = Rng(0x7365_7474_696e_6773);
+        let env_with_home = |name: &str| (name == "HOME").then(|| "/home/me".to_owned());
+        let env_no_home = |_: &str| None;
+        for _ in 0..1000 {
+            let s = rng.text(48);
+            let _ = parse_data_dir_from_toml(&s);
+            let _ = is_keep_off(&s);
+            let _ = expanded(&s, &env_with_home);
+            if s.starts_with('~') {
+                assert!(expanded(&s, &env_no_home).is_none());
+            }
+        }
     }
 }

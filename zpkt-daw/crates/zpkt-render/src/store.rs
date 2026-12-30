@@ -58,7 +58,7 @@ impl Store {
     }
 
     fn file(&self, fp: &str, kind: &str) -> PathBuf {
-        self.cache.join(format!("{fp}.{kind}"))
+        cache_file_path(&self.cache, fp, kind)
     }
 
     /// Where the audio of `fp` is when it is only close to what a render of whole chains gives.
@@ -134,7 +134,7 @@ impl Store {
     }
 
     fn link(&self, fp: &str) -> Option<Value> {
-        let note: Value = serde_json::from_slice(&fs::read(self.file(fp, "link")).ok()?).ok()?;
+        let note = parse_link_note(&fs::read(self.file(fp, "link")).ok()?)?;
         self.have(text(&note, "after")).then_some(note)
     }
 
@@ -227,8 +227,7 @@ impl Store {
             }
             held.memory.insert(fp.to_owned(), sound);
             held.waiting.push(fp.to_owned());
-            let bytes = |fp: &String| held.memory.get(fp).map_or(0, |sound| sound[0].len() * 8);
-            held.waiting.iter().map(bytes).sum::<usize>() > HELD_BYTES
+            held_waiting_bytes(&held.waiting, &held.memory) > HELD_BYTES
         };
         if full {
             self.release();
@@ -258,10 +257,7 @@ impl Store {
             && let Some(note) = self.link(fp)
         {
             let mut sound = self.piece(text(&note, "after"), begin, end)?;
-            for (side, gain) in sound.iter_mut().zip(["left", "right"]) {
-                let gain = number(&note, gain) as f32;
-                side.iter_mut().for_each(|sample| *sample /= gain);
-            }
+            apply_link_gains(&mut sound, number(&note, "left"), number(&note, "right"))?;
             return Ok(sound);
         }
         match read(&file, begin, end) {
@@ -275,12 +271,60 @@ impl Store {
     pub fn discard(self: &Arc<Self>, fps: &HashSet<String>) -> Result<()> {
         self.settle_all()?;
         for entry in fs::read_dir(&self.cache)?.flatten() {
-            if entry.file_name().to_string_lossy().split_once('.').is_some_and(|(fp, _)| fps.contains(fp)) {
+            if should_discard_entry(&entry.file_name().to_string_lossy(), fps) {
                 let _ = fs::remove_file(entry.path());
             }
         }
         Ok(())
     }
+}
+
+/// Builds a cache entry path `<cache>/<fp>.<kind>`.
+fn cache_file_path(cache: &Path, fp: &str, kind: &str) -> PathBuf {
+    cache.join(format!("{fp}.{kind}"))
+}
+
+/// Parses a `.link` JSON payload.
+fn parse_link_note(bytes: &[u8]) -> Option<Value> {
+    serde_json::from_slice(bytes).ok()
+}
+
+/// Sums the stereo float32 byte size of all entries waiting to be written to the cache.
+fn held_waiting_bytes(waiting: &[String], memory: &HashMap<String, Arc<Sound>>) -> usize {
+    waiting
+        .iter()
+        .map(|fp| memory.get(fp).map_or(0, |sound| sound[0].len().saturating_mul(8)))
+        .fold(0usize, usize::saturating_add)
+}
+
+/// Divides left and right channels by their link gains, rejecting zero or non-finite gains.
+fn apply_link_gains(sound: &mut Sound, left: f64, right: f64) -> Result<()> {
+    let gains = [left as f32, right as f32];
+    if gains.iter().any(|g| !g.is_finite() || *g == 0.0) {
+        return Err(Error("invalid link gain".into()));
+    }
+    for (side, gain) in sound.iter_mut().zip(gains) {
+        side.iter_mut().for_each(|sample| *sample /= gain);
+    }
+    Ok(())
+}
+
+/// Returns true if a cache filename `<fp>.<ext>` belongs to a fingerprint in `fps`.
+fn should_discard_entry(file_name: &str, fps: &HashSet<String>) -> bool {
+    file_name.split_once('.').is_some_and(|(fp, _)| fps.contains(fp))
+}
+
+/// Normalizes 0..N channels into a stereo `Sound` of exact length `len` (duplicating mono, zero-padding).
+fn normalize_stereo_frames(mut sides: Vec<Vec<f32>>, len: usize) -> Sound {
+    sides.truncate(2);
+    let mut right = if sides.len() > 1 { sides.pop() } else { None };
+    let mut left = sides.pop().unwrap_or_default();
+    left.resize(len, 0.0);
+    if let Some(right) = &mut right {
+        right.resize(len, 0.0);
+    }
+    let right = right.unwrap_or_else(|| left.clone());
+    [left, right]
 }
 
 /// The file is there, and is used now: the cache gives up what was not used for the longest time.
@@ -293,9 +337,10 @@ fn used(file: &Path) -> bool {
 
 /// These frames of a sound, with silence after its end.
 pub fn cut(sound: &Sound, begin: usize, end: usize) -> Sound {
+    let len = end.saturating_sub(begin);
     sound.each_ref().map(|side| {
         let mut out = side.get(begin..end.min(side.len())).unwrap_or_default().to_vec();
-        out.resize(end - begin, 0.0);
+        out.resize(len, 0.0);
         out
     })
 }
@@ -303,14 +348,105 @@ pub fn cut(sound: &Sound, begin: usize, end: usize) -> Sound {
 /// Frames `begin` to `end` of a file of the cache: an array of ours, or a file that Live exported.
 pub fn read(file: &Path, begin: usize, end: usize) -> Result<Sound> {
     let wav = file.extension().is_some_and(|kind| kind == "wav");
-    let mut sides = if wav { audio::read(file, begin, end)?.0 } else { audio::read_npy(file, begin, end)? };
-    sides.truncate(2);
-    let mut right = if sides.len() > 1 { sides.pop() } else { None };
-    let mut left = sides.pop().unwrap_or_default();
-    left.resize(end - begin, 0.0);
-    if let Some(right) = &mut right {
-        right.resize(end - begin, 0.0);
+    let sides = if wav { audio::read(file, begin, end)?.0 } else { audio::read_npy(file, begin, end)? };
+    Ok(normalize_stereo_frames(sides, end.saturating_sub(begin)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cut_normalize_gains_and_discard_edge_cases() {
+        let sound: Sound = [vec![1.0, 2.0, 3.0], vec![4.0, 5.0, 6.0]];
+        // Inverted range end < begin must return empty instead of underflowing
+        assert_eq!(cut(&sound, 5, 2), [Vec::<f32>::new(), Vec::new()]);
+        assert_eq!(cut(&sound, 1, 5), [vec![2.0, 3.0, 0.0, 0.0], vec![5.0, 6.0, 0.0, 0.0]]);
+
+        // Mono input duplicates to right; empty input zero-fills stereo
+        assert_eq!(normalize_stereo_frames(vec![vec![0.5, 0.25]], 3), [vec![0.5, 0.25, 0.0], vec![0.5, 0.25, 0.0]]);
+        assert_eq!(normalize_stereo_frames(vec![], 2), [vec![0.0, 0.0], vec![0.0, 0.0]]);
+
+        // Link gains reject zero and non-finite divisors
+        let mut s = sound.clone();
+        assert!(apply_link_gains(&mut s, 0.0, 1.0).is_err());
+        assert!(apply_link_gains(&mut s, f64::NAN, 1.0).is_err());
+        assert!(apply_link_gains(&mut s, 2.0, 4.0).is_ok());
+        assert_eq!(s[0][0], 0.5);
+        assert_eq!(s[1][0], 1.0);
+
+        let fps = HashSet::from(["abc".to_owned()]);
+        assert!(should_discard_entry("abc.npy", &fps));
+        assert!(should_discard_entry("abc.near.npy", &fps));
+        assert!(!should_discard_entry("abcd.npy", &fps));
+        assert!(!should_discard_entry("abc", &fps));
+        assert_eq!(cache_file_path(Path::new("/c"), "abc", "npy"), PathBuf::from("/c/abc.npy"));
+        assert!(parse_link_note(b"{\"after\":\"x\"}").is_some());
+        assert!(parse_link_note(b"not json").is_none());
     }
-    let right = right.unwrap_or_else(|| left.clone());
-    Ok([left, right])
+
+    struct Rng(u64);
+    impl Rng {
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn range(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+        fn sample(&mut self) -> f32 {
+            ((self.next_u64() & 0xff) as f32 - 128.0) / 128.0
+        }
+    }
+
+    #[test]
+    fn fuzz_store_pure_core() {
+        let mut rng = Rng(0x7374_6f72_655f_6675);
+        let fps = HashSet::from(["fp1".to_owned(), "fp2".to_owned()]);
+        for _ in 0..1000 {
+            let len = rng.range(32);
+            let mut sound: Sound = [(0..len).map(|_| rng.sample()).collect(), (0..len).map(|_| rng.sample()).collect()];
+            let begin = rng.range(48);
+            let end = rng.range(48);
+            let sliced = cut(&sound, begin, end);
+            let expected_len = end.saturating_sub(begin);
+            assert_eq!(sliced[0].len(), expected_len);
+            assert_eq!(sliced[1].len(), expected_len);
+
+            let n_ch = rng.range(4);
+            let sides: Vec<Vec<f32>> = (0..n_ch).map(|_| (0..rng.range(24)).map(|_| rng.sample()).collect()).collect();
+            let norm = normalize_stereo_frames(sides, expected_len);
+            assert_eq!(norm[0].len(), expected_len);
+            assert_eq!(norm[1].len(), expected_len);
+
+            let g_l = match rng.range(6) {
+                0 => 0.0,
+                1 => f64::NAN,
+                2 => f64::INFINITY,
+                _ => 0.5 + (rng.range(10) as f64) * 0.25,
+            };
+            let g_r = match rng.range(6) {
+                0 => 0.0,
+                1 => f64::NAN,
+                2 => f64::NEG_INFINITY,
+                _ => 0.5 + (rng.range(10) as f64) * 0.25,
+            };
+            let res = apply_link_gains(&mut sound, g_l, g_r);
+            if !g_l.is_finite() || g_l == 0.0 || !g_r.is_finite() || g_r == 0.0 {
+                assert!(res.is_err());
+            } else {
+                assert!(res.is_ok());
+            }
+
+            let mut mem = HashMap::new();
+            mem.insert("fp1".to_owned(), Arc::new(sound));
+            let waiting = vec!["fp1".to_owned(), "missing".to_owned()];
+            assert_eq!(held_waiting_bytes(&waiting, &mem), len * 8);
+            let _ = should_discard_entry("fp1.near.npy", &fps);
+        }
+    }
 }

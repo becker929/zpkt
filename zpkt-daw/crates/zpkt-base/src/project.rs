@@ -53,7 +53,7 @@ type Whole = std::result::Result<(), String>;
 
 fn whole(data: &Value) -> Whole {
     says(data, "the song", &["tempo", "tracks"])?;
-    if data["tempo"].as_f64().is_none_or(|tempo| tempo <= 0.0) {
+    if data["tempo"].as_f64().is_none_or(|tempo| !tempo.is_finite() || tempo <= 0.0) {
         return Err("its tempo is no number above 0".into());
     }
     for (n, track) in held_list(data, "the song", "tracks")?.iter().enumerate() {
@@ -182,12 +182,7 @@ impl Project {
 
     /// Where a track is, by its id or its name.
     pub fn find(&self, key: &str) -> Result<usize> {
-        self.tracks().iter().position(|track| text(track, "name") == key || id(track).to_string() == key).ok_or_else(
-            || {
-                let names: Vec<&str> = self.tracks().iter().map(|track| text(track, "name")).collect();
-                Error(format!("no track {}: {}", quoted(key), names.join(", ")))
-            },
-        )
+        find_track_index(self.tracks(), key).map_err(Error)
     }
 
     pub fn track(&self, key: &str) -> Result<&Value> {
@@ -208,34 +203,57 @@ impl Project {
 
     /// The tracks that play into this one: a group's members, a bus's senders, everything routed to the main.
     pub fn feeders(&self, into: &Value) -> Vec<&Value> {
-        let bus = format!("track:{}", id(into));
-        self.tracks()
-            .iter()
-            .filter(|track| {
-                let out = text(track, "out");
-                id(track) != id(into)
-                    && text(track, "kind") != "main"
-                    && ((out == "main" && text(into, "kind") == "main")
-                        || (out == "group" && track["group"] == into["id"])
-                        || out == bus)
-            })
-            .collect()
+        track_feeders(self.tracks(), into)
     }
 
     /// Where the song ends: behind its last clip, and not before the length that somebody gave it (`beats`). A song with
     /// neither is `EMPTY` long.
     pub fn end_beat(&self) -> f64 {
-        let ends = self.tracks().iter().flat_map(|track| list(track, "clips")).map(|clip| number(clip, "end"));
-        let end = ends.fold(number(&self.data, "beats"), f64::max);
-        if end > 0.0 { end } else { EMPTY }
+        end_beat_of(&self.data)
     }
+}
+
+/// Find a track's index in `tracks` by exact name or stringified numeric id.
+fn find_track_index(tracks: &[Value], key: &str) -> std::result::Result<usize, String> {
+    tracks.iter().position(|track| text(track, "name") == key || id(track).to_string() == key).ok_or_else(|| {
+        let names: Vec<&str> = tracks.iter().map(|track| text(track, "name")).collect();
+        format!("no track {}: {}", quoted(key), names.join(", "))
+    })
+}
+
+/// All tracks in `tracks` that route audio into `into` (group members, bus senders, or main-routed tracks).
+fn track_feeders<'a>(tracks: &'a [Value], into: &Value) -> Vec<&'a Value> {
+    let bus = format!("track:{}", id(into));
+    tracks
+        .iter()
+        .filter(|track| {
+            let out = text(track, "out");
+            id(track) != id(into)
+                && text(track, "kind") != "main"
+                && ((out == "main" && text(into, "kind") == "main")
+                    || (out == "group" && track["group"] == into["id"])
+                    || out == bus)
+        })
+        .collect()
+}
+
+/// End beat of a project JSON document (max of explicit `beats` and all clip ends, defaulting to `EMPTY`).
+fn end_beat_of(data: &Value) -> f64 {
+    let ends = list(data, "tracks").iter().flat_map(|track| list(track, "clips")).map(|clip| number(clip, "end"));
+    let end = ends.fold(number(data, "beats"), f64::max);
+    if end.is_finite() && end > 0.0 { end } else { EMPTY }
+}
+
+/// Temporary sibling path used for atomic writes.
+fn tmp_path(file: &Path, pid: u32) -> PathBuf {
+    let mut name = file.file_name().unwrap_or_default().to_owned();
+    name.push(format!(".{pid}.tmp"));
+    file.with_file_name(name)
 }
 
 /// Write a file under a name of this process first, so that nobody ever reads half of it.
 pub fn put_file(file: &Path, data: &[u8]) -> Result<()> {
-    let mut name = file.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".{}.tmp", std::process::id()));
-    let tmp = file.with_file_name(name);
+    let tmp = tmp_path(file, std::process::id());
     std::fs::write(&tmp, data)?;
     Ok(std::fs::rename(tmp, file)?)
 }
@@ -331,5 +349,63 @@ mod tests {
             assert_eq!(whole(&bad), Err(said.into()));
         }
         assert_eq!(whole(&json!({"tempo": 0, "tracks": []})), Err("its tempo is no number above 0".into()));
+    }
+
+    #[test]
+    fn pure_project_helpers_handle_lookup_routing_and_paths() {
+        let tracks = vec![
+            json!({"id": 1, "name": "Kick", "kind": "audio", "out": "group", "group": 10, "clips": [{"end": 16.0}]}),
+            json!({"id": 10, "name": "Drums", "kind": "group", "out": "main", "group": -1, "clips": []}),
+            json!({"id": MAIN_ID, "name": "Main", "kind": "main", "out": "none", "group": -1, "clips": []}),
+        ];
+        assert_eq!(find_track_index(&tracks, "Kick"), Ok(0));
+        assert_eq!(find_track_index(&tracks, "10"), Ok(1));
+        assert!(find_track_index(&tracks, "Missing").is_err());
+
+        let group_feeders = track_feeders(&tracks, &tracks[1]);
+        assert_eq!(group_feeders.len(), 1);
+        assert_eq!(id(group_feeders[0]), 1);
+
+        let main_feeders = track_feeders(&tracks, &tracks[2]);
+        assert_eq!(main_feeders.len(), 1);
+        assert_eq!(id(main_feeders[0]), 10);
+
+        assert_eq!(end_beat_of(&json!({"tracks": tracks})), 16.0);
+        assert_eq!(end_beat_of(&json!({"tracks": []})), EMPTY);
+        assert_eq!(tmp_path(Path::new("/tmp/project.json"), 42), PathBuf::from("/tmp/project.json.42.tmp"));
+    }
+
+    #[test]
+    fn fuzz_project_pure_helpers() {
+        let mut rng = crate::fuzz::Rng::new(0x5a50_4b54_1999_0007);
+        for _ in 0..1_000 {
+            let s = rng.string(6);
+            let q = quoted(&s);
+            assert!(q.len() >= 2);
+            assert_eq!(q.chars().next(), q.chars().last());
+            assert!(!q.contains('\n') && !q.contains('\t'));
+
+            let v = match rng.usize(6) {
+                0 => Value::Null,
+                1 => json!(rng.bool()),
+                2 => json!(rng.usize(3)),
+                3 => json!(s),
+                4 => json!([1, 2]),
+                _ => json!({"a": 1}),
+            };
+            let _ = truthy(&v);
+            let _ = whole(&v);
+            let end = end_beat_of(&v);
+            assert!(end.is_finite() && end > 0.0);
+
+            let tracks = vec![
+                json!({"id": rng.usize(4) as i64, "name": rng.string(3), "kind": "audio", "out": "main", "group": -1}),
+                json!({"id": MAIN_ID, "name": "Main", "kind": "main", "out": "none", "group": -1}),
+            ];
+            let _ = find_track_index(&tracks, &rng.string(3));
+            let _ = track_feeders(&tracks, &tracks[1]);
+            let p = tmp_path(Path::new(&format!("/tmp/{}", rng.string(3))), rng.next_u64() as u32);
+            assert!(p.to_string_lossy().ends_with(".tmp"));
+        }
     }
 }

@@ -93,9 +93,25 @@ pub fn nearer(near: &Path, folder: &Path) -> bool {
     state().later.is_some() && apart().unwrap_or(false)
 }
 
+/// Formats a process-scoped temporary WAV path beside `file`.
+fn beside_path(file: &Path, pid: u32, word: &str) -> PathBuf {
+    file.with_extension(format!("{pid}{word}.tmp.wav"))
+}
+
 /// A name beside `file` that only this process uses.
 fn beside(file: &Path, word: &str) -> PathBuf {
-    file.with_extension(format!("{}{word}.tmp.wav", std::process::id()))
+    beside_path(file, std::process::id(), word)
+}
+
+/// Returns true if `path` is a finished `.wav` file (not an in-progress `.tmp.` file).
+fn is_wav_candidate(path: &Path) -> bool {
+    let name = path.to_string_lossy();
+    name.ends_with(".wav") && !name.contains(".tmp.")
+}
+
+/// Computes the hidden temporary sibling path used when exporting a WAV file.
+fn export_tmp_path(to: &Path) -> PathBuf {
+    to.with_file_name(format!(".{}.tmp", to.file_name().unwrap_or_default().to_string_lossy()))
 }
 
 fn sides(sound: &Sound) -> [&[f32]; 2] {
@@ -143,8 +159,7 @@ fn write_one(file: &Path, sound: &Arc<Sound>, rate: u32, what: &str, link: Optio
 /// from `near`, but for the one that the next is cloned from. It waits until edits no longer come one after another.
 pub fn follow(near: &Path, folder: &Path) {
     let found = fs::read_dir(near).into_iter().flatten().flatten().map(|entry| entry.path());
-    let wavs =
-        found.filter(|path| path.to_string_lossy().ends_with(".wav") && !path.to_string_lossy().contains(".tmp."));
+    let wavs = found.filter(|path| is_wav_candidate(path));
     for made in wavs.collect::<Vec<_>>() {
         let file = folder.join(made.file_name().unwrap_or_default());
         let _ = put_there(&made, &file);
@@ -233,9 +248,42 @@ fn stamp(file: &Path) -> std::io::Result<Stamp> {
 
 /// The first frame in which the two differ and the frame after the last; the same frame twice when none does.
 pub fn differ(one: &Sound, other: &Sound) -> (usize, usize) {
-    let first = one.iter().zip(other).filter_map(|(a, b)| a.iter().zip(b).position(|(a, b)| a != b)).min();
-    let last = one.iter().zip(other).filter_map(|(a, b)| a.iter().zip(b).rposition(|(a, b)| a != b)).max();
+    let mut first: Option<usize> = None;
+    let mut last: Option<usize> = None;
+    for (a, b) in one.iter().zip(other) {
+        let common = a.len().min(b.len());
+        let ch_first = a[..common]
+            .iter()
+            .zip(&b[..common])
+            .position(|(x, y)| x != y)
+            .or_else(|| (a.len() != b.len()).then_some(common));
+        let ch_last = if a.len() != b.len() {
+            Some(a.len().max(b.len()) - 1)
+        } else {
+            a.iter().zip(b).rposition(|(x, y)| x != y)
+        };
+        if let Some(f) = ch_first {
+            first = Some(first.map_or(f, |cur| cur.min(f)));
+        }
+        if let Some(l) = ch_last {
+            last = Some(last.map_or(l, |cur| cur.max(l)));
+        }
+    }
     first.zip(last).map_or((0, 0), |(first, last)| (first, last + 1))
+}
+
+/// Returns true if the changed frame range is small enough to patch in place rather than rewriting the full WAV.
+fn should_patch(frames: usize, first: usize, last: usize) -> bool {
+    (last.saturating_sub(first)) as f64 <= MOST * frames as f64
+}
+
+/// Validates a WAV header and file length against the expected stereo float32 frame count.
+fn validate_patch_layout(head: &[u8], file_len: u64, frames: usize) -> Option<(Option<u64>, u64)> {
+    let (peak, data) = chunks(head);
+    let data = data?;
+    let expected = (frames as u64).checked_mul(8)?;
+    let payload = file_len.checked_sub(data)?;
+    (payload == expected).then_some((peak, data))
 }
 
 fn changed_only(tmp: &Path, sound: &Sound, rate: u32, what: &str) -> bool {
@@ -249,7 +297,7 @@ fn changed_only(tmp: &Path, sound: &Sound, rate: u32, what: &str) -> bool {
         return false;
     }
     let (first, last) = differ(&was, sound);
-    if (last - first) as f64 > MOST * frames as f64 {
+    if !should_patch(frames, first, last) {
         return false;
     }
     let done = || -> std::io::Result<bool> {
@@ -262,9 +310,8 @@ fn changed_only(tmp: &Path, sound: &Sound, rate: u32, what: &str) -> bool {
         let mut out = OpenOptions::new().read(true).write(true).open(tmp)?;
         let mut head = Vec::new();
         (&mut out).take(4096).read_to_end(&mut head)?;
-        let (peak, data) = chunks(&head);
         let long = out.seek(SeekFrom::End(0))?;
-        let Some(data) = data.filter(|data| long - data == frames as u64 * 8) else {
+        let Some((peak, data)) = validate_patch_layout(&head, long, frames) else {
             return Err(std::io::Error::other("it is not laid out as it was written"));
         };
         out.seek(SeekFrom::Start(data + first as u64 * 8))?;
@@ -283,15 +330,25 @@ fn changed_only(tmp: &Path, sound: &Sound, rate: u32, what: &str) -> bool {
 
 /// Where the contents of a WAV file's PEAK chunk and of its data begin.
 fn chunks(head: &[u8]) -> (Option<u64>, Option<u64>) {
-    let (mut at, mut peak) = (12, None);
-    while head.starts_with(b"RIFF") && at + 8 <= head.len() {
-        let size = head[at + 4..at + 8].iter().rev().fold(0, |sum, byte| sum << 8 | usize::from(*byte));
+    if head.len() < 12 || &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
+        return (None, None);
+    }
+    let (mut at, mut peak) = (12usize, None);
+    while at.checked_add(8).is_some_and(|end| end <= head.len()) {
+        let size = u32::from_le_bytes([head[at + 4], head[at + 5], head[at + 6], head[at + 7]]) as usize;
         match &head[at..at + 4] {
             b"data" => return (peak, Some(at as u64 + 8)),
             b"PEAK" => peak = Some(at as u64 + 8),
             _ => {}
         }
-        at += 8 + size + size % 2;
+        let padded = match size.checked_add(size & 1).and_then(|n| n.checked_add(8)) {
+            Some(step) => step,
+            None => break,
+        };
+        match at.checked_add(padded) {
+            Some(next) => at = next,
+            None => break,
+        }
     }
     (None, None)
 }
@@ -302,7 +359,7 @@ pub fn put(made: &Path, to: &Path) -> Result<()> {
     if let Some(home) = to.parent() {
         fs::create_dir_all(home)?;
     }
-    let tmp = to.with_file_name(format!(".{}.tmp", to.file_name().unwrap_or_default().to_string_lossy()));
+    let tmp = export_tmp_path(to);
     let _ = fs::remove_file(&tmp);
     let from = fs::canonicalize(made)?;
     if !clone(&from, &tmp) {
@@ -332,5 +389,132 @@ pub fn clone(file: &Path, to: &Path) -> bool {
             let _ = fs::remove_file(to);
         }
         done
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_wav_head(extra_chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(b"WAVE");
+        for (tag, payload) in extra_chunks {
+            out.extend_from_slice(*tag);
+            out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            out.extend_from_slice(payload);
+            if payload.len() % 2 == 1 {
+                out.push(0);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn differ_and_patch_threshold_edge_cases() {
+        let a = [vec![0.0, 1.0, 2.0, 3.0], vec![0.0, 0.0, 0.0, 0.0]];
+        assert_eq!(differ(&a, &a), (0, 0));
+        let mut b = a.clone();
+        b[1][2] = 0.5;
+        assert_eq!(differ(&a, &b), (2, 3));
+        let shorter = [vec![0.0, 1.0], vec![0.0, 0.0]];
+        assert_eq!(differ(&a, &shorter), (2, 4));
+
+        assert!(should_patch(100, 10, 60));
+        assert!(!should_patch(100, 10, 61));
+        assert!(should_patch(0, 5, 2));
+    }
+
+    #[test]
+    fn chunks_and_layout_validation() {
+        let head = make_wav_head(&[(b"fmt ", &[0; 16]), (b"PEAK", &[0; 24]), (b"data", &[])]);
+        let (peak, data) = chunks(&head);
+        assert_eq!(peak, Some(12 + 8 + 16 + 8));
+        assert_eq!(data, Some(12 + 8 + 16 + 8 + 24 + 8));
+        let data_off = data.unwrap();
+        assert_eq!(validate_patch_layout(&head, data_off + 80, 10), Some((peak, data_off)));
+        assert_eq!(validate_patch_layout(&head, data_off - 1, 10), None);
+        assert_eq!(chunks(b"RIFF\x00\x00\x00\x00AVI data\x00\x00\x00\x00"), (None, None));
+        let mut bad = b"RIFF\x00\x00\x00\x00WAVEJUNK".to_vec();
+        bad.extend_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(chunks(&bad), (None, None));
+    }
+
+    #[test]
+    fn path_helpers() {
+        assert!(is_wav_candidate(Path::new("/tmp/song.wav")));
+        assert!(!is_wav_candidate(Path::new("/tmp/song.123.tmp.wav")));
+        assert!(!is_wav_candidate(Path::new("/tmp/song.mp3")));
+        assert_eq!(beside_path(Path::new("/tmp/song.wav"), 42, ".copy"), PathBuf::from("/tmp/song.42.copy.tmp.wav"));
+        assert_eq!(export_tmp_path(Path::new("/tmp/out.wav")), PathBuf::from("/tmp/.out.wav.tmp"));
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn range(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+        fn sample(&mut self) -> f32 {
+            match self.range(10) {
+                0 => 0.0,
+                1 => -0.0,
+                2 => f32::NAN,
+                3 => f32::INFINITY,
+                _ => ((self.next_u64() & 0xff) as f32 - 128.0) / 128.0,
+            }
+        }
+        fn bytes(&mut self, max_len: usize) -> Vec<u8> {
+            let len = self.range(max_len + 1);
+            (0..len).map(|_| self.next_u64() as u8).collect()
+        }
+    }
+
+    #[test]
+    fn fuzz_wav_pure_core() {
+        let mut rng = Rng(0x7761_765f_6675_7a7a);
+        for _ in 0..1000 {
+            let len_a = rng.range(24);
+            let len_b = rng.range(24);
+            let s1: Sound = [(0..len_a).map(|_| rng.sample()).collect(), (0..len_a).map(|_| rng.sample()).collect()];
+            let s2: Sound = [(0..len_b).map(|_| rng.sample()).collect(), (0..len_b).map(|_| rng.sample()).collect()];
+            let (f, l) = differ(&s1, &s2);
+            assert!(f <= l);
+            assert!(l <= len_a.max(len_b));
+            let _ = should_patch(len_a, f, l);
+
+            let mut raw = rng.bytes(96);
+            if rng.range(3) == 0 && raw.len() >= 12 {
+                raw[0..4].copy_from_slice(b"RIFF");
+                raw[8..12].copy_from_slice(b"WAVE");
+            }
+            let (peak, data) = chunks(&raw);
+            if let Some(p) = peak {
+                assert!(p <= raw.len() as u64);
+            }
+            if let Some(d) = data {
+                assert!(d <= raw.len() as u64);
+            }
+            let file_len = rng.next_u64() % 2048;
+            let frames = rng.range(256);
+            let _ = validate_patch_layout(&raw, file_len, frames);
+
+            let name = format!("/tmp/t{}.{}", rng.range(999), if rng.range(2) == 0 { "wav" } else { "tmp.wav" });
+            let p = Path::new(&name);
+            let _ = is_wav_candidate(p);
+            let b = beside_path(p, rng.next_u64() as u32, ".c");
+            assert!(!is_wav_candidate(&b));
+            let e = export_tmp_path(p);
+            assert!(e.file_name().unwrap().to_string_lossy().ends_with(".tmp"));
+        }
     }
 }

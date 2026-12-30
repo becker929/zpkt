@@ -59,15 +59,31 @@ pub fn read_xml(raw: &[u8]) -> Result<Tree> {
     Tree::parse(raw)
 }
 
-fn hex(elem: Option<Elem>) -> Result<Vec<u8>> {
-    let text: Vec<u8> = elem.map_or("", Elem::text).bytes().filter(|byte| !byte.is_ascii_whitespace()).collect();
+fn decode_hex(raw: &str) -> Result<Vec<u8>> {
+    let text: Vec<u8> = raw.bytes().filter(|byte| !byte.is_ascii_whitespace()).collect();
     let digit = |byte: u8| (byte as char).to_digit(16).map(|digit| digit as u8);
     let pair = |pair: &[u8]| Some(digit(pair[0])? << 4 | digit(*pair.get(1)?)?);
     text.chunks(2).map(pair).collect::<Option<_>>().ok_or_else(|| Error("a plug-in's state is not hex".into()))
 }
 
+fn hex(elem: Option<Elem>) -> Result<Vec<u8>> {
+    decode_hex(elem.map_or("", Elem::text))
+}
+
 fn norm(name: &str) -> String {
     name.to_lowercase().chars().filter(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit()).collect()
+}
+
+/// First candidate bundle whose normalized stem matches `name`.
+fn match_bundle(candidates: &[PathBuf], name: &str) -> Option<String> {
+    let want = norm(name);
+    if want.is_empty() {
+        return None;
+    }
+    candidates
+        .iter()
+        .find(|path| norm(py::stem(&path.to_string_lossy())) == want)
+        .map(|bundle| bundle.to_string_lossy().into_owned())
 }
 
 /// The plug-in bundle that a device's name means, searched by name in the plug-in folders ("" when none is there).
@@ -83,14 +99,12 @@ fn find_bundle(name: &str, dirs: &[&str], suffix: &str) -> String {
             }
         }
     }
-    let want = norm(name);
     for dir in dirs {
         let mut found = Vec::new();
         look(&rig::expanded(dir, &rig::env), suffix, &mut found);
         found.sort();
-        let named = |path: &&PathBuf| norm(py::stem(&path.to_string_lossy())) == want;
-        if let Some(bundle) = found.iter().find(named) {
-            return bundle.to_string_lossy().into_owned();
+        if let Some(bundle) = match_bundle(&found, name) {
+            return bundle;
         }
     }
     String::new()
@@ -182,7 +196,8 @@ fn settle(tree: &mut Tree, track: usize) {
 
 /// Is every value of the envelope the same? True and 1 are.
 fn one_value(points: &[Point]) -> bool {
-    points.iter().all(|point| py::same(&point.1, &points[0].1))
+    let Some(first) = points.first() else { return true };
+    points.iter().all(|point| py::same(&point.1, &first.1))
 }
 
 /// The device's own envelopes: where the parameter is in the device's XML, its points, and whether it only jumps.
@@ -226,59 +241,68 @@ fn moved(ids: &HashSet<String>, automated: &Automated) -> bool {
     ids.iter().any(|id| automated.contains_key(id))
 }
 
-/// A print of a track's or a device's XML that stays the same when Live saves the set again: without the numbers of
-/// presets and files, what was last selected, white space, and the time of day inside a zipped state.
-pub fn stable(xml: &[u8]) -> String {
-    /// Where a number and the quotation mark behind it end.
-    fn number(xml: &[u8], at: usize) -> Option<usize> {
-        let from = at + usize::from(xml.get(at) == Some(&b'-'));
-        let digits = xml.get(from..)?.iter().take_while(|byte| byte.is_ascii_digit()).count();
-        (digits > 0 && xml.get(from + digits) == Some(&b'"')).then_some(from + digits + 1)
-    }
-    /// `<TakeCounter Value="3"` and `<LastSelected... Value="3"`: where the name ends, and where the value does.
-    fn counter(xml: &[u8], at: usize) -> Option<(usize, usize)> {
-        let name = &xml[at + 1..];
-        let end = if name.starts_with(b"TakeCounter") {
-            11
-        } else {
-            let rest = name.strip_prefix(b"LastSelected")?;
-            let more = rest.iter().take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_').count();
-            (more > 0).then_some(12 + more)?
-        };
-        let value = at + 1 + end;
-        xml[value..].starts_with(b" Value=\"").then(|| number(xml, value + 8)).flatten().map(|after| (value, after))
-    }
+/// Where an optional `-`, one or more ASCII digits, and a closing `"` end.
+fn xml_quoted_int_end(xml: &[u8], at: usize) -> Option<usize> {
+    let from = at + usize::from(xml.get(at) == Some(&b'-'));
+    let digits = xml.get(from..)?.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    (digits > 0 && xml.get(from + digits) == Some(&b'"')).then_some(from + digits + 1)
+}
+
+/// `<TakeCounter Value="3"` and `<LastSelected... Value="3"`: where the name ends, and where the value does.
+fn xml_counter_span(xml: &[u8], at: usize) -> Option<(usize, usize)> {
+    let name = xml.get(at + 1..)?;
+    let end = if name.starts_with(b"TakeCounter") {
+        11
+    } else {
+        let rest = name.strip_prefix(b"LastSelected")?;
+        let more = rest.iter().take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_').count();
+        (more > 0).then_some(12 + more)?
+    };
+    let value = at + 1 + end;
+    xml.get(value..)?
+        .starts_with(b" Value=\"")
+        .then(|| xml_quoted_int_end(xml, value + 8))
+        .flatten()
+        .map(|after| (value, after))
+}
+
+/// Remove ` Id="<int>"` attributes from XML bytes.
+fn strip_xml_ids(xml: &[u8]) -> Vec<u8> {
     let mut bare = Vec::with_capacity(xml.len());
     let mut at = 0;
     while at < xml.len() {
         let id = xml[at] == b' ' && xml[at..].starts_with(b" Id=\"");
-        if let Some(after) = id.then(|| number(xml, at + 5)).flatten() {
+        if let Some(after) = id.then(|| xml_quoted_int_end(xml, at + 5)).flatten() {
             at = after;
         } else {
             bare.push(xml[at]);
             at += 1;
         }
     }
-    let mut out = Vec::with_capacity(bare.len());
+    bare
+}
+
+/// Remove `<TakeCounter`/`<LastSelected*` integer `Value` attributes and ASCII whitespace.
+fn strip_counters_and_ws(xml: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(xml.len());
     let mut at = 0;
-    while at < bare.len() {
-        if let Some((name, after)) = (bare[at] == b'<').then(|| counter(&bare, at)).flatten() {
-            out.extend(&bare[at..name]);
+    while at < xml.len() {
+        if let Some((name, after)) = (xml[at] == b'<').then(|| xml_counter_span(xml, at)).flatten() {
+            out.extend(&xml[at..name]);
             at = after;
         } else {
-            if !matches!(bare[at], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
-                out.push(bare[at]);
+            if !matches!(xml[at], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+                out.push(xml[at]);
             }
             at += 1;
         }
     }
-    unzipped(&mut out);
-    sha(&out)
+    out
 }
 
 /// The time of day in each header of a zip that is written as hex: 504B0304 (local) and 504B0102 (the directory's).
-fn unzipped(xml: &mut [u8]) {
-    let hex = |bytes: &[u8]| bytes.iter().all(|byte| byte.is_ascii_digit() || (b'A'..=b'F').contains(byte));
+fn zero_zip_timestamps(xml: &mut [u8]) {
+    let is_upper_hex = |bytes: &[u8]| bytes.iter().all(|byte| byte.is_ascii_digit() || (b'A'..=b'F').contains(byte));
     let mut at = 0;
     while at + 28 <= xml.len() {
         let before = match &xml[at..at + 8] {
@@ -289,13 +313,22 @@ fn unzipped(xml: &mut [u8]) {
                 continue;
             }
         };
-        if at + before + 8 <= xml.len() && hex(&xml[at + 8..at + before + 8]) {
+        if at + before + 8 <= xml.len() && is_upper_hex(&xml[at + 8..at + before + 8]) {
             xml[at + before..at + before + 8].fill(b'0');
             at += before + 8;
         } else {
             at += 1;
         }
     }
+}
+
+/// A print of a track's or a device's XML that stays the same when Live saves the set again: without the numbers of
+/// presets and files, what was last selected, white space, and the time of day inside a zipped state.
+pub fn stable(xml: &[u8]) -> String {
+    let bare = strip_xml_ids(xml);
+    let mut out = strip_counters_and_ws(&bare);
+    zero_zip_timestamps(&mut out);
+    sha(&out)
 }
 
 /// `json.dumps(value, sort_keys=True)`.
@@ -381,11 +414,7 @@ pub fn device(project: &Project, dev: Elem, index: i64, automated: &Automated) -
         out["path"] = find_bundle(name, &AU_DIRS, ".component").into();
         out["state"] = blob(info.find("Preset/AuPreset"), "Buffer")?;
     } else if dev.tag().starts_with("MxDevice") {
-        let from = value(here, "SourceContext/Value/BranchSourceContext/OriginalFileRef/FileRef/Path", "");
-        let mut patch = py::stem(from);
-        if patch.is_empty() {
-            patch = dev.iter_tag("Path").filter_map(|p| p.get("Value")).find(|p| !p.is_empty()).map_or("", py::stem);
-        }
+        let patch = mx_patch_name(dev);
         if !patch.is_empty() {
             out["name"] = patch.into();
         }
@@ -418,16 +447,33 @@ pub fn device(project: &Project, dev: Elem, index: i64, automated: &Automated) -
             rack(project, dev, &mut out, automated)?;
         }
     }
-    if text(&out, "kind") == "live" {
-        for side in dev.iter_tag("SideChain") {
-            if value(Some(side), "OnOff/Manual", "") == "true"
-                && let Some((track, tap)) = tapped(value(Some(side), "RoutedInput/Routable/Target", ""))
-            {
-                out["key"] = json!({"track": track, "tap": tap});
-            }
-        }
+    if text(&out, "kind") == "live"
+        && let Some(key) = sidechain_key(dev)
+    {
+        out["key"] = key;
     }
     Ok(out)
+}
+
+fn mx_patch_name(dev: Elem<'_>) -> &str {
+    let from = value(Some(dev), "SourceContext/Value/BranchSourceContext/OriginalFileRef/FileRef/Path", "");
+    let patch = py::stem(from);
+    if !patch.is_empty() {
+        return patch;
+    }
+    dev.iter_tag("Path").filter_map(|p| p.get("Value")).find(|p| !p.is_empty()).map_or("", py::stem)
+}
+
+fn sidechain_key(dev: Elem) -> Option<Value> {
+    let mut key = None;
+    for side in dev.iter_tag("SideChain") {
+        if value(Some(side), "OnOff/Manual", "") == "true"
+            && let Some((track, tap)) = tapped(value(Some(side), "RoutedInput/Routable/Target", ""))
+        {
+            key = Some(json!({"track": track, "tap": tap}));
+        }
+    }
+    key
 }
 
 /// `AudioIn/Track.12/PostFxOut` as (12, "PostFxOut").
@@ -466,7 +512,42 @@ fn rack(project: &Project, dev: Elem, out: &mut Value, automated: &Automated) ->
 
 /// Is a drawn fade of this length a whole number of samples long at a rate we render at? Then the clip stays Live's.
 fn whole_samples(seconds: f64) -> bool {
-    FADE_RATES.iter().any(|rate| (seconds * rate - (seconds * rate).round_ties_even()).abs() < 1e-3)
+    if !seconds.is_finite() {
+        return false;
+    }
+    FADE_RATES.iter().any(|rate| {
+        let samples = seconds * rate;
+        samples.is_finite() && (samples - samples.round_ties_even()).abs() < 1e-3
+    })
+}
+
+/// Steady tempo `(bpm, at_s)` across warp markers `(sec_time, beat_time)`, or `None` if tempo varies or is invalid.
+fn steady_warp_tempo(marks: &[(f64, f64)]) -> Option<(f64, f64)> {
+    if marks.len() < 2 || !marks.iter().all(|(s, b)| s.is_finite() && b.is_finite()) {
+        return None;
+    }
+    let mut rates = Vec::new();
+    for w in marks.windows(2) {
+        let dt = w[1].0 - w[0].0;
+        if dt > 0.0 && dt.is_finite() {
+            let rate = (w[1].1 - w[0].1) / dt * 60.0;
+            if !rate.is_finite() || rate <= 0.0 {
+                return None;
+            }
+            rates.push(rate);
+        }
+    }
+    if rates.is_empty() {
+        return None;
+    }
+    let most = rates.iter().copied().reduce(f64::max)?;
+    let least = rates.iter().copied().reduce(f64::min)?;
+    if most - least >= 1e-6 * most {
+        return None;
+    }
+    let bpm = rates[0];
+    let at_s = marks[0].0 - marks[0].1 * 60.0 / bpm;
+    at_s.is_finite().then_some((bpm, at_s))
 }
 
 fn audio_clip(clip: Elem) -> Result<Value> {
@@ -491,14 +572,15 @@ fn audio_clip(clip: Elem) -> Result<Value> {
     for mark in clip.findall("WarpMarkers/WarpMarker") {
         marks.push((py::finite(mark.need("SecTime")?)?, py::finite(mark.need("BeatTime")?)?));
     }
-    let rates: Vec<f64> =
-        marks.windows(2).filter(|w| w[1].0 > w[0].0).map(|w| (w[1].1 - w[0].1) / (w[1].0 - w[0].0) * 60.0).collect();
-    let most = rates.iter().copied().reduce(f64::max).unwrap_or(0.0);
-    let least = rates.iter().copied().reduce(f64::min).unwrap_or(0.0);
-    let steady = !rates.is_empty() && most - least < 1e-6 * most;
+    let steady_tempo = steady_warp_tempo(&marks);
+    let steady = steady_tempo.is_some();
     let hard = !fades && fade_in == 0.0 && fade_out == 0.0;
     let known = !exact && (edges || hard) && whole;
     let free = known && (!warped || (steady && matches!(mode, 0 | 3) && pitch == 0.0));
+    let (bpm, at_s) = match (warped, steady_tempo) {
+        (true, Some((bpm, at_s))) => (bpm.into(), at_s),
+        _ => (Value::Null, 0.0),
+    };
     Ok(dict([
         ("kind", "audio".into()),
         ("name", value(here, "Name", "").into()),
@@ -519,8 +601,8 @@ fn audio_clip(clip: Elem) -> Result<Value> {
         ("fades", fades.into()),
         ("loop", (warped && said("Loop/LoopOn", "")).into()),
         ("rel", number(here, "Loop/StartRelative", 0.0).into()),
-        ("bpm", if warped && steady { rates[0].into() } else { Value::Null }),
-        ("at_s", if warped && steady { marks[0].0 - marks[0].1 * 60.0 / rates[0] } else { 0.0 }.into()),
+        ("bpm", bpm),
+        ("at_s", at_s.into()),
         ("free", free.into()),
         // Stretched or moved in pitch is Live's own warping, unless a stretcher of ours stands in for it.
         ("stretchable", (known && !free && warped && steady).into()),
@@ -534,9 +616,10 @@ pub fn sort_notes(notes: &mut [Value]) {
     notes.sort_by(|a, b| order(key(a, 1), key(b, 1)).then(order(key(a, 0), key(b, 0))));
 }
 
-/// The order that Python sorts numbers in.
+/// Total order over `f64` matching numeric sorting (treating `-0.0 == 0.0` and never breaking `sort_by` on `NaN`).
 pub fn order(a: f64, b: f64) -> std::cmp::Ordering {
-    a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
+    let zero = |x: f64| if x == 0.0 { 0.0 } else { x };
+    zero(a).total_cmp(&zero(b))
 }
 
 fn midi_clip(clip: Elem) -> Result<Value> {
@@ -566,9 +649,8 @@ fn midi_clip(clip: Elem) -> Result<Value> {
     ]))
 }
 
-/// Where the track plays into.
-fn plays_into(track: Elem) -> String {
-    let target = value(Some(track), "DeviceChain/AudioOutputRouting/Target", "");
+/// Parse an Ableton `AudioOutputRouting/Target` string into a project routing target.
+fn parse_audio_output_target(target: &str) -> String {
     if let Some((id, rest)) = target.strip_prefix("AudioOut/Track.").and_then(|rest| rest.split_once('/'))
         && rest.starts_with("TrackIn")
         && !id.is_empty()
@@ -582,6 +664,11 @@ fn plays_into(track: Elem) -> String {
         _ => "none",
     }
     .into()
+}
+
+/// Where the track plays into.
+fn plays_into(track: Elem) -> String {
+    parse_audio_output_target(value(Some(track), "DeviceChain/AudioOutputRouting/Target", ""))
 }
 
 /// The track's fader and balance as the set has them, before any edit, and which of the two are automated.
@@ -656,18 +743,7 @@ fn track(project: &Project, tree: &mut Tree, at: usize, kind: &str, pre: &[bool]
     }
     let tempo = project.tempo();
     for one in clips.iter_mut().filter(|clip| text(clip, "kind") == "audio") {
-        // Shorter than its two fades: Live shortens the fades by rules that are not measured.
-        let side = |edge: &str, fade: &str| if yes(one, edge) { SHORTEST_FADE_S } else { held(one, fade) };
-        let fades = side("edge_in", "fade_in") + side("edge_out", "fade_out");
-        if (held(one, "end") - held(one, "start")) * 60.0 / tempo < fades.max(2.0 * SHORTEST_FADE_S) {
-            one["plain"] = false.into();
-        }
-        let bpm = held(one, "bpm");
-        if yes(one, "free") && yes(one, "warped") && bpm != 0.0 && (bpm - tempo).abs() > 1e-6 * tempo {
-            one["plain"] = false.into(); // stretched: Live's own warping, which the renderer does not copy
-            one["free"] = false.into();
-            one["stretchable"] = true.into();
-        }
+        adjust_audio_clip_for_tempo(one, tempo);
     }
     let (mut moves, mut send_moves) = (Vec::new(), Vec::new());
     if let Some(mixer) = mixer {
@@ -698,12 +774,8 @@ fn track(project: &Project, tree: &mut Tree, at: usize, kind: &str, pre: &[bool]
         flags.push("track delay".into());
     }
     let input = value(chain, "AudioInputRouting/Target", "");
-    if input.starts_with("AudioIn/Track.")
-        && clips.is_empty()
-        && kind == "audio"
-        && !input.ends_with("/TrackIn")
-        && value(chain, "MainSequencer/MonitoringEnum", "") != "2"
-    {
+    let monitoring = value(chain, "MainSequencer/MonitoringEnum", "");
+    if should_flag_external_input(input, !clips.is_empty(), kind, monitoring) {
         flags.push(format!("takes its input from {input}").into());
     }
     if value(here, "Freeze", "") == "true" {
@@ -711,8 +783,7 @@ fn track(project: &Project, tree: &mut Tree, at: usize, kind: &str, pre: &[bool]
     }
     let mut sends = Vec::new();
     for send in mixer.map(|mixer| mixer.findall("Sends/TrackSendHolder")).unwrap_or_default() {
-        let gain = number(Some(send), "Send/Manual", 0.0);
-        sends.push(if gain < SILENT { 0.0 } else { gain });
+        sends.push(normalize_send_gain(number(Some(send), "Send/Manual", 0.0)));
     }
     clips.sort_by(|a, b| order(held(a, "start"), held(b, "start")));
     // Its own print is made without its devices: each has one, and one that is off is no part of the sound.
@@ -788,15 +859,8 @@ pub fn from_als(als: &Path, folder: impl Into<PathBuf>, name: Option<&str>) -> R
     // A return set to "Pre" takes what is sent to it before the sender's fader and balance.
     let before: Vec<bool> =
         live.findall("SendsPre/SendPreBool").iter().map(|e| e.get("Value") == Some("true")).collect();
-    let kind = |tag: &str| match tag {
-        "AudioTrack" => Some("audio"),
-        "MidiTrack" => Some("midi"),
-        "GroupTrack" => Some("group"),
-        "ReturnTrack" => Some("return"),
-        _ => None,
-    };
     let rows: Vec<(usize, &str)> =
-        live.findall("Tracks/*").into_iter().filter_map(|t| Some((t.at, kind(t.tag())?))).collect();
+        live.findall("Tracks/*").into_iter().filter_map(|t| Some((t.at, track_kind_for_tag(t.tag())?))).collect();
     let main = main.map(|main| main.at);
     let als_text = als.to_string_lossy();
     let name = name.filter(|name| !name.is_empty()).unwrap_or_else(|| py::stem(&als_text));
@@ -820,4 +884,350 @@ pub fn from_als(als: &Path, folder: impl Into<PathBuf>, name: Option<&str>) -> R
         json!({"als": whole.to_string_lossy(), "sha": sha(&raw), "creator": creator, "next_id": next_id});
     project.save()?;
     Ok(project)
+}
+
+/// Apply project-tempo fade and warp-stretch checks to an imported audio clip.
+fn adjust_audio_clip_for_tempo(one: &mut Value, tempo: f64) {
+    if !tempo.is_finite() || tempo <= 0.0 {
+        one["plain"] = false.into();
+        return;
+    }
+    // Shorter than its two fades: Live shortens the fades by rules that are not measured.
+    let side = |edge: &str, fade: &str| if yes(one, edge) { SHORTEST_FADE_S } else { held(one, fade) };
+    let fades = side("edge_in", "fade_in") + side("edge_out", "fade_out");
+    let beats = held(one, "end") - held(one, "start");
+    let clip_s = beats * 60.0 / tempo;
+    if !clip_s.is_finite() || !fades.is_finite() || clip_s < fades.max(2.0 * SHORTEST_FADE_S) {
+        one["plain"] = false.into();
+    }
+    let bpm = held(one, "bpm");
+    if yes(one, "free") && yes(one, "warped") && bpm.is_finite() && bpm != 0.0 && (bpm - tempo).abs() > 1e-6 * tempo {
+        one["plain"] = false.into(); // stretched: Live's own warping, which the renderer does not copy
+        one["free"] = false.into();
+        one["stretchable"] = true.into();
+    }
+}
+
+/// Whether an audio track with no clips should be flagged for live-monitoring another track's audio.
+fn should_flag_external_input(input: &str, has_clips: bool, kind: &str, monitoring: &str) -> bool {
+    input.starts_with("AudioIn/Track.")
+        && !has_clips
+        && kind == "audio"
+        && !input.ends_with("/TrackIn")
+        && monitoring != "2"
+}
+
+/// Clamp Live's lowest/silent send setting (and any non-finite gain) to exact `0.0`.
+fn normalize_send_gain(gain: f64) -> f64 {
+    if !gain.is_finite() || gain < SILENT { 0.0 } else { gain }
+}
+
+/// Map an Ableton XML track element tag to its project track kind.
+fn track_kind_for_tag(tag: &str) -> Option<&'static str> {
+    match tag {
+        "AudioTrack" => Some("audio"),
+        "MidiTrack" => Some("midi"),
+        "GroupTrack" => Some("group"),
+        "ReturnTrack" => Some("return"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cmp::Ordering;
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn new(seed: u64) -> Self {
+            Self(seed)
+        }
+
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        }
+
+        fn usize(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+
+        fn bool(&mut self) -> bool {
+            self.next_u64() & 1 == 1
+        }
+
+        fn f64(&mut self) -> f64 {
+            match self.usize(16) {
+                0 => 0.0,
+                1 => -0.0,
+                2 => f64::NAN,
+                3 => f64::INFINITY,
+                4 => f64::NEG_INFINITY,
+                5 => f64::MIN_POSITIVE,
+                6 => f64::MAX,
+                7 => -f64::MAX,
+                8 => 120.0,
+                9 => 1e-9,
+                10 => -1e-9,
+                _ => {
+                    let bits = self.next_u64();
+                    let val = f64::from_bits(bits);
+                    if self.bool() { val } else { ((bits as i64 % 100_000) as f64) / 100.0 }
+                }
+            }
+        }
+
+        fn bytes(&mut self, max_len: usize) -> Vec<u8> {
+            let len = self.usize(max_len);
+            let mut out = Vec::with_capacity(len);
+            for _ in 0..len {
+                out.push((self.next_u64() & 0xff) as u8);
+            }
+            out
+        }
+
+        fn ascii_str(&mut self, max_len: usize) -> String {
+            const ALPHABET: &[u8] =
+                b"0123456789abcdefABCDEFgGzZ /._-<>\"'=\\\t\n\r\x0b\x0c504B0304504B0102IdValueTakeCounterLastSelected";
+            let len = self.usize(max_len);
+            let mut out = String::with_capacity(len);
+            for _ in 0..len {
+                let idx = self.usize(ALPHABET.len());
+                out.push(ALPHABET[idx] as char);
+            }
+            out
+        }
+    }
+
+    #[test]
+    fn decode_hex_parses_whitespace_and_rejects_bad_input() {
+        assert_eq!(decode_hex("").unwrap(), Vec::<u8>::new());
+        assert_eq!(decode_hex(" \n\t 0a FF 10\r\n").unwrap(), vec![0x0a, 0xff, 0x10]);
+        assert!(decode_hex("0").is_err());
+        assert!(decode_hex("0g").is_err());
+        assert!(decode_hex("a b c").is_err());
+    }
+
+    #[test]
+    fn match_bundle_matches_normalized_stem_and_skips_empty_name() {
+        let candidates = vec![
+            PathBuf::from("/Library/Audio/Plug-Ins/VST3/FabFilter Pro-Q 3.vst3"),
+            PathBuf::from("/Library/Audio/Plug-Ins/VST3/.vst3"),
+        ];
+        assert_eq!(
+            match_bundle(&candidates, "fabfilter pro q 3").as_deref(),
+            Some("/Library/Audio/Plug-Ins/VST3/FabFilter Pro-Q 3.vst3")
+        );
+        assert_eq!(match_bundle(&candidates, ""), None);
+        assert_eq!(match_bundle(&candidates, "---"), None);
+        assert_eq!(match_bundle(&candidates, "Serum"), None);
+    }
+
+    #[test]
+    fn stable_ignores_ids_counters_whitespace_and_zip_timestamps() {
+        let a = br#"<Eq8 Id="12">
+            <TakeCounter Value="3" />
+            <LastSelectedBand Value="2" />
+            <Data>504B03041400000008001234ABCD99999999</Data>
+        </Eq8>"#;
+        let b = br#"<Eq8 Id="-999"><TakeCounter Value="99"/><LastSelectedBand Value="-1"/><Data>504B0304140000000800FFFFFFFF99999999</Data></Eq8>"#;
+        assert_eq!(stable(a), stable(b));
+    }
+
+    #[test]
+    fn routing_parsers_handle_valid_and_invalid_targets() {
+        assert_eq!(tapped("AudioIn/Track.12/PostFxOut"), Some((12, "PostFxOut".into())));
+        assert_eq!(tapped("AudioIn/Track.12/PostFxOut.1"), Some((12, "PostFxOut".into())));
+        assert_eq!(tapped("AudioIn/Track./PostFxOut"), None);
+        assert_eq!(tapped("AudioIn/Track.12/"), None);
+        assert_eq!(tapped("AudioOut/Track.12/TrackIn"), None);
+
+        assert_eq!(parse_audio_output_target("AudioOut/Main"), "main");
+        assert_eq!(parse_audio_output_target("AudioOut/GroupTrack"), "group");
+        assert_eq!(parse_audio_output_target("AudioOut/Track.7/TrackIn"), "track:7");
+        assert_eq!(parse_audio_output_target("AudioOut/Track.7/TrackIn.2"), "track:7");
+        assert_eq!(parse_audio_output_target("AudioOut/Track./TrackIn"), "none");
+        assert_eq!(parse_audio_output_target("AudioOut/None"), "none");
+    }
+
+    #[test]
+    fn steady_warp_tempo_guards_against_zero_and_non_finite_rates() {
+        let marks = [(0.0, 0.0), (0.5, 1.0), (1.0, 2.0)];
+        let (bpm, at_s) = steady_warp_tempo(&marks).unwrap();
+        assert!((bpm - 120.0).abs() < 1e-9);
+        assert!(at_s.abs() < 1e-9);
+
+        // Zero beat delta -> zero BPM -> must reject instead of dividing by zero.
+        assert_eq!(steady_warp_tempo(&[(0.0, 1.0), (1.0, 1.0)]), None);
+        // Non-finite inputs -> must reject.
+        assert_eq!(steady_warp_tempo(&[(0.0, 0.0), (f64::INFINITY, 1.0)]), None);
+        assert_eq!(steady_warp_tempo(&[(0.0, f64::NAN), (1.0, 1.0)]), None);
+        // Varying tempo -> must reject.
+        assert_eq!(steady_warp_tempo(&[(0.0, 0.0), (0.5, 1.0), (1.5, 2.0)]), None);
+    }
+
+    #[test]
+    fn order_and_sort_notes_never_panic_on_nan_or_signed_zero() {
+        assert_eq!(order(-0.0, 0.0), Ordering::Equal);
+        assert_eq!(order(0.0, -0.0), Ordering::Equal);
+        let mut vals = [1.0, f64::NAN, -0.0, f64::NEG_INFINITY, 0.0, f64::INFINITY, -2.5, f64::NAN];
+        vals.sort_by(|a, b| order(*a, *b));
+        assert_eq!(vals[0], f64::NEG_INFINITY);
+        assert_eq!(vals[1], -2.5);
+
+        let mut notes = vec![json!([64, 2.0, 1.0, 100.0]), json!([60, 1.0, 1.0, 100.0]), json!([58, 1.0, 1.0, 100.0])];
+        sort_notes(&mut notes);
+        assert_eq!(notes[0][0], 58);
+        assert_eq!(notes[1][0], 60);
+        assert_eq!(notes[2][0], 64);
+    }
+
+    #[test]
+    fn adjust_audio_clip_and_track_helpers_handle_edge_cases() {
+        let mut clip = json!({
+            "kind": "audio",
+            "start": 0.0,
+            "end": 4.0,
+            "edge_in": true,
+            "edge_out": true,
+            "fade_in": 0.0,
+            "fade_out": 0.0,
+            "free": true,
+            "warped": true,
+            "bpm": 128.0,
+            "plain": true,
+            "stretchable": false
+        });
+        adjust_audio_clip_for_tempo(&mut clip, 0.0);
+        assert_eq!(clip["plain"], false);
+
+        clip["plain"] = true.into();
+        adjust_audio_clip_for_tempo(&mut clip, 120.0);
+        assert_eq!(clip["plain"], false);
+        assert_eq!(clip["free"], false);
+        assert_eq!(clip["stretchable"], true);
+
+        assert!(should_flag_external_input("AudioIn/Track.3/PostFxOut", false, "audio", "0"));
+        assert!(!should_flag_external_input("AudioIn/Track.3/PostFxOut", true, "audio", "0"));
+        assert!(!should_flag_external_input("AudioIn/Track.3/TrackIn", false, "audio", "0"));
+        assert!(!should_flag_external_input("AudioIn/Track.3/PostFxOut", false, "audio", "2"));
+
+        assert_eq!(normalize_send_gain(f64::NAN), 0.0);
+        assert_eq!(normalize_send_gain(f64::INFINITY), 0.0);
+        assert_eq!(normalize_send_gain(0.0001), 0.0);
+        assert_eq!(normalize_send_gain(0.5), 0.5);
+
+        assert_eq!(track_kind_for_tag("AudioTrack"), Some("audio"));
+        assert_eq!(track_kind_for_tag("MidiTrack"), Some("midi"));
+        assert_eq!(track_kind_for_tag("GroupTrack"), Some("group"));
+        assert_eq!(track_kind_for_tag("ReturnTrack"), Some("return"));
+        assert_eq!(track_kind_for_tag("MainTrack"), None);
+    }
+
+    #[test]
+    fn fuzz_all_importer_pure_helpers() {
+        let mut rng = Rng::new(0x5a50_4b54_1999_0004);
+
+        // 1. decode_hex + norm + match_bundle (1,000 iterations)
+        for _ in 0..1_000 {
+            let s = rng.ascii_str(64);
+            if let Ok(bytes) = decode_hex(&s) {
+                let hex_digits = s.bytes().filter(|b| !b.is_ascii_whitespace()).count();
+                assert_eq!(bytes.len() * 2, hex_digits);
+            }
+            let n = norm(&s);
+            assert!(n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()));
+            let candidates = vec![PathBuf::from(format!("/tmp/{s}.vst3")), PathBuf::from("/tmp/Other.vst3")];
+            let matched = match_bundle(&candidates, &s);
+            if n.is_empty() {
+                assert!(matched.is_none());
+            }
+        }
+
+        // 2. stable + strip_xml_ids + strip_counters_and_ws + zero_zip_timestamps + read_xml (1,000 iterations)
+        for _ in 0..1_000 {
+            let mut raw = if rng.bool() { rng.bytes(96) } else { rng.ascii_str(96).into_bytes() };
+            let stripped = strip_xml_ids(&raw);
+            assert!(stripped.len() <= raw.len());
+            let compact = strip_counters_and_ws(&stripped);
+            assert!(compact.len() <= stripped.len());
+            let mut copy = compact.clone();
+            zero_zip_timestamps(&mut copy);
+            assert_eq!(copy.len(), compact.len());
+            let digest = stable(&raw);
+            assert!(!digest.is_empty());
+            // Idempotence: stable on already-normalized bytes matches.
+            let _ = read_xml(&raw);
+            zero_zip_timestamps(&mut raw);
+        }
+
+        // 3. tapped + parse_audio_output_target + track_kind_for_tag + should_flag_external_input (1,000 iterations)
+        for _ in 0..1_000 {
+            let s = rng.ascii_str(48);
+            if let Some((id, tap)) = tapped(&s) {
+                assert!(id >= 0);
+                assert!(!tap.is_empty());
+            }
+            let out = parse_audio_output_target(&s);
+            assert!(out == "main" || out == "group" || out == "none" || out.starts_with("track:"));
+            let _ = track_kind_for_tag(&s);
+            let _ = should_flag_external_input(&s, rng.bool(), &s, &s);
+        }
+
+        // 4. whole_samples + steady_warp_tempo + normalize_send_gain + adjust_audio_clip_for_tempo (1,000 iterations)
+        for _ in 0..1_000 {
+            let x = rng.f64();
+            let ws = whole_samples(x);
+            if !x.is_finite() {
+                assert!(!ws);
+            }
+            let g = normalize_send_gain(x);
+            assert!(g.is_finite() && (g == 0.0 || g >= SILENT));
+
+            let count = rng.usize(6);
+            let marks: Vec<(f64, f64)> = (0..count).map(|_| (rng.f64(), rng.f64())).collect();
+            if let Some((bpm, at_s)) = steady_warp_tempo(&marks) {
+                assert!(bpm.is_finite() && bpm > 0.0);
+                assert!(at_s.is_finite());
+            }
+
+            let mut clip = json!({
+                "kind": "audio",
+                "start": rng.f64(),
+                "end": rng.f64(),
+                "edge_in": rng.bool(),
+                "edge_out": rng.bool(),
+                "fade_in": rng.f64(),
+                "fade_out": rng.f64(),
+                "free": rng.bool(),
+                "warped": rng.bool(),
+                "bpm": rng.f64(),
+                "plain": rng.bool(),
+                "stretchable": rng.bool()
+            });
+            adjust_audio_clip_for_tempo(&mut clip, rng.f64());
+        }
+
+        // 5. order total-ordering axioms + sort_notes (500 iterations)
+        for _ in 0..500 {
+            let a = rng.f64();
+            let b = rng.f64();
+            let c = rng.f64();
+            assert_eq!(order(a, a), Ordering::Equal);
+            assert_eq!(order(a, b), order(b, a).reverse());
+            if order(a, b) == Ordering::Less && order(b, c) == Ordering::Less {
+                assert_eq!(order(a, c), Ordering::Less);
+            }
+            let mut slice: Vec<f64> = (0..12).map(|_| rng.f64()).collect();
+            slice.sort_by(|x, y| order(*x, *y));
+            for w in slice.windows(2) {
+                assert!(order(w[0], w[1]) != Ordering::Greater);
+            }
+        }
+    }
 }

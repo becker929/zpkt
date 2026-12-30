@@ -12,7 +12,8 @@ fn sounding(events: &[Event], frame: i64) -> Vec<Midi> {
     let mut on = Vec::<Midi>::new();
     for (_at, data) in events.iter().take_while(|event| event.0 < frame) {
         let known = on.iter().position(|begun| begun[1] == data[1]);
-        match (data[0] == 0x90, known) {
+        let note_on = data[0] == 0x90 && data[2] > 0;
+        match (note_on, known) {
             (true, Some(k)) => on[k] = *data,
             (true, None) => on.push(*data),
             (false, Some(k)) => {
@@ -69,7 +70,10 @@ pub fn turned(changes: &[Change], before: &[Change], frame: i64, saved: &Saved) 
 
 /// `changes` for a plug-in that starts at `frame` and was told in its lead-in what holds there.
 pub fn come_in_with(changes: &[Change], frame: i64) -> Vec<Change> {
-    changes.iter().map(|(at, param, value)| (if *at <= frame { frame - 1 } else { *at }, *param, *value)).collect()
+    changes
+        .iter()
+        .map(|(at, param, value)| (if *at <= frame { frame.saturating_sub(1) } else { *at }, *param, *value))
+        .collect()
 }
 
 /// The first frame at which a parameter is told another value than before, and the last.
@@ -125,5 +129,74 @@ mod tests {
         assert_eq!(moved(&after, &[(0, 1, 0.5)], 1000), Some((200, 1000)));
         assert_eq!(moved(&[(0, 1, 0.5), (100, 1, 0.7), (300, 1, 0.5)], &[(0, 1, 0.5)], 1000), Some((100, 300)));
         assert_eq!(moved(&after, &after, 1000), None);
+    }
+
+    #[test]
+    fn velocity_zero_note_on_ends_note_and_come_in_with_handles_i64_min() {
+        let on = [0x90, 60, 100];
+        let vel_zero_off = [0x90, 60, 0];
+        assert!(sounding(&[(10, on), (20, vel_zero_off)], 30).is_empty());
+        assert_eq!(come_in_with(&[(i64::MIN, 1, 0.5), (0, 2, 0.8)], i64::MIN), [(i64::MIN, 1, 0.5), (0, 2, 0.8)]);
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn range(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+    }
+
+    #[test]
+    fn fuzz_score_pure_core() {
+        let mut rng = Rng(0x7363_6f72_6566_757a);
+        for _ in 0..1000 {
+            let gen_events = |rng: &mut Rng| -> Vec<Event> {
+                let mut evs: Vec<Event> = (0..rng.range(12))
+                    .map(|_| {
+                        let at = (rng.range(200) as i64) - 20;
+                        let status = if rng.range(2) == 0 { 0x90 } else { 0x80 };
+                        let pitch = 48 + rng.range(24) as u8;
+                        let vel = if rng.range(4) == 0 { 0 } else { 100 };
+                        (at, [status, pitch, vel])
+                    })
+                    .collect();
+                evs.sort_by_key(|e| e.0);
+                evs
+            };
+            let gen_changes = |rng: &mut Rng| -> Vec<Change> {
+                let mut chs: Vec<Change> = (0..rng.range(12))
+                    .map(|_| {
+                        let at = (rng.range(200) as i64) - 20;
+                        let param = rng.range(5) as i64;
+                        let val = (rng.range(11) as f64) / 10.0;
+                        (at, param, val)
+                    })
+                    .collect();
+                chs.sort_by_key(|c| c.0);
+                chs
+            };
+            let e1 = gen_events(&mut rng);
+            let e2 = gen_events(&mut rng);
+            let frame = (rng.range(200) as i64) - 20;
+            let _ = sounding(&e1, frame);
+            let _ = joined(&e1, &e2, frame);
+            let _ = changed(&e1, &e2);
+
+            let c1 = gen_changes(&mut rng);
+            let c2 = gen_changes(&mut rng);
+            let saved = Saved::from([(0, Some(0.0)), (1, Some(0.5)), (2, None)]);
+            let _ = told(&c1, frame);
+            let _ = turned(&c1, &c2, frame, &saved);
+            let _ = come_in_with(&c1, frame);
+            let _ = moved(&c1, &c2, 300);
+        }
     }
 }

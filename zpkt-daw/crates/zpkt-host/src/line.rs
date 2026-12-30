@@ -21,6 +21,9 @@ use crate::model::Sound;
 /// ends wake each other for every 8 KB.
 static ROOM: libc::c_int = 1 << 20;
 
+/// Maximum stereo sound frame count accepted from a wire message (~2 GiB of f32 stereo).
+const MAX_SOUND_FRAMES: u64 = 1 << 28;
+
 #[cfg(target_endian = "big")]
 compile_error!("the sound on the line has the lowest byte first");
 
@@ -33,6 +36,42 @@ fn raw(side: &[f32]) -> &[u8] {
 fn raw_mut(side: &mut [f32]) -> &mut [u8] {
     // SAFETY: as above, and any four bytes are a sample.
     unsafe { std::slice::from_raw_parts_mut(side.as_mut_ptr().cast(), size_of_val(side)) }
+}
+
+/// Encodes a JSON message (with optional `"sound"` frame count) into a length-prefixed wire frame.
+fn encode_message_frame(mut what: Value, frames: Option<usize>) -> std::io::Result<Vec<u8>> {
+    if let (Some(frames), Some(row)) = (frames, what.as_object_mut()) {
+        row.insert("sound".into(), frames.into());
+    }
+    let text = serde_json::to_vec(&what)?;
+    let len =
+        u32::try_from(text.len()).map_err(|_| std::io::Error::new(ErrorKind::InvalidInput, "message too large"))?;
+    let mut all = Vec::with_capacity(4 + text.len());
+    all.extend(len.to_le_bytes());
+    all.extend(text);
+    Ok(all)
+}
+
+/// Decodes a 4-byte little-endian frame length header.
+fn parse_frame_len(header: &[u8]) -> Option<usize> {
+    let bytes: [u8; 4] = header.try_into().ok()?;
+    Some(u32::from_le_bytes(bytes) as usize)
+}
+
+/// Decodes a JSON message payload and validates any attached `"sound"` frame count.
+fn parse_message_payload(text: &[u8]) -> Option<(Value, Option<usize>)> {
+    let what: Value = serde_json::from_slice(text).ok()?;
+    let frames = match what["sound"].as_u64() {
+        Some(n) if n <= MAX_SOUND_FRAMES => Some(n as usize),
+        Some(_) => return None,
+        None => None,
+    };
+    Some((what, frames))
+}
+
+/// Clamps a `Duration` to a non-negative `poll(2)` millisecond timeout.
+fn poll_timeout_ms(long: Duration) -> i32 {
+    long.as_millis().min(i32::MAX as u128) as i32
 }
 
 /// Who waits for a message sees at least this often whether it is still wanted.
@@ -51,14 +90,8 @@ pub enum Silent {
 }
 
 impl Line {
-    pub fn say(&mut self, mut what: Value, sound: Option<&Sound>) -> std::io::Result<()> {
-        if let (Some(sound), Some(row)) = (sound, what.as_object_mut()) {
-            row.insert("sound".into(), sound[0].len().into());
-        }
-        let text = serde_json::to_vec(&what)?;
-        let mut all = Vec::with_capacity(4 + text.len());
-        all.extend((text.len() as u32).to_le_bytes());
-        all.extend(text);
+    pub fn say(&mut self, what: Value, sound: Option<&Sound>) -> std::io::Result<()> {
+        let all = encode_message_frame(what, sound.map(|s| s[0].len()))?;
         self.0.write_all(&all)?;
         sound.into_iter().flatten().try_for_each(|side| self.0.write_all(raw(side)))
     }
@@ -66,11 +99,12 @@ impl Line {
     /// The next message. `woken`: did a signal come that ends the wait?
     pub fn hear(&mut self, woken: impl Fn() -> bool) -> std::result::Result<(Value, Option<Sound>), Silent> {
         let long = self.read(4, &woken)?;
-        let text = self.read(u32::from_le_bytes(long.try_into().unwrap_or_default()) as usize, &woken)?;
-        let what: Value = serde_json::from_slice(&text).map_err(|_| Silent::Over)?;
-        let Some(frames) = what["sound"].as_u64() else { return Ok((what, None)) };
+        let len = parse_frame_len(&long).ok_or(Silent::Over)?;
+        let text = self.read(len, &woken)?;
+        let (what, frames) = parse_message_payload(&text).ok_or(Silent::Over)?;
+        let Some(frames) = frames else { return Ok((what, None)) };
         let mut side = || -> std::result::Result<Vec<f32>, Silent> {
-            let mut side = vec![0f32; frames as usize];
+            let mut side = vec![0f32; frames];
             self.fill(raw_mut(&mut side), &woken)?;
             Ok(side)
         };
@@ -108,7 +142,7 @@ impl Line {
     pub fn waits(&self, long: Duration) -> bool {
         let mut asked = libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // SAFETY: one of them, and it is there for the call.
-        unsafe { libc::poll(&raw mut asked, 1, long.as_millis() as i32) > 0 }
+        unsafe { libc::poll(&raw mut asked, 1, poll_timeout_ms(long)) > 0 }
     }
 
     /// The end that this process was started with. Its standard input is nothing from then on.
@@ -169,4 +203,65 @@ pub fn done(what: impl Into<Value>) -> Value {
 
 pub fn failed(why: impl Into<String>) -> Value {
     json!({"failed": why.into()})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_encoding_decoding_and_timeout_clamping() {
+        let framed = encode_message_frame(json!({"ok": true}), Some(512)).unwrap();
+        let len = parse_frame_len(&framed[..4]).unwrap();
+        assert_eq!(len, framed.len() - 4);
+        let (val, frames) = parse_message_payload(&framed[4..]).unwrap();
+        assert_eq!(val["ok"], true);
+        assert_eq!(frames, Some(512));
+
+        assert_eq!(parse_frame_len(&[1, 2, 3]), None);
+        assert_eq!(parse_message_payload(br#"{"sound":999999999999}"#), None);
+        assert_eq!(parse_message_payload(b"not json"), None);
+
+        assert_eq!(poll_timeout_ms(Duration::from_millis(250)), 250);
+        assert_eq!(poll_timeout_ms(Duration::MAX), i32::MAX);
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn range(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+        fn coin(&mut self) -> bool {
+            self.next_u64() & 1 == 1
+        }
+    }
+
+    #[test]
+    fn fuzz_line_pure_core() {
+        let mut rng = Rng(0x6c69_6e65_6675_7a7a);
+        for _ in 0..1000 {
+            let frames = rng.coin().then_some(rng.range(65536));
+            let msg = json!({"k": rng.next_u64(), "s": format!("v{}", rng.range(100))});
+            let wire = encode_message_frame(msg, frames).unwrap();
+            let len = parse_frame_len(&wire[..4]).unwrap();
+            assert_eq!(len, wire.len() - 4);
+            let (_val, decoded_frames) = parse_message_payload(&wire[4..]).unwrap();
+            assert_eq!(decoded_frames, frames);
+
+            let bytes: Vec<u8> = (0..rng.range(32)).map(|_| rng.next_u64() as u8).collect();
+            let _ = parse_frame_len(&bytes);
+            let _ = parse_message_payload(&bytes);
+
+            let dur = Duration::from_millis(rng.next_u64());
+            assert!(poll_timeout_ms(dur) >= 0);
+        }
+    }
 }

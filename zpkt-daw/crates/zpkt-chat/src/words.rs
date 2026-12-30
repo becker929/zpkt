@@ -137,6 +137,28 @@ fn returns(song: &Row) -> Vec<&str> {
     tracks(song).iter().filter(|t| text(t, "kind") == "return").map(|t| text(t, "name")).collect()
 }
 
+/// Format a single track summary line for `told`.
+fn format_track_line(t: &Value, returns: &[&str]) -> String {
+    let level = get(t, "db").as_f64().map_or("silent".to_owned(), |db| format!("{} dB", py::g(db)));
+    let pan = get(t, "pan").as_f64().unwrap_or(0.0);
+    let side = if pan < 0.0 { "left" } else { "right" };
+    let side = if pan == 0.0 { String::new() } else { format!(", pan {:.0}% {side}", pan.abs() * 100.0) };
+    let sends = returns.iter().zip(list(t, "sends")).filter_map(|(name, db)| Some((name, sent(db)?)));
+    let sends: String = sends.map(|(name, db)| format!(", {name} {}", py::g(db))).collect();
+    let part = if text(t, "kind") == "group" { "group of tracks" } else { text(t, "role") };
+    let into = Some(text(t, "into")).filter(|into| !matches!(*into, "" | "main" | "none"));
+    let into = into.map_or_else(String::new, |into| format!(", in {into}"));
+    let what = [("volume", "its level moves"), ("pan", "its pan moves"), ("on", "muted in some bars")];
+    let moves = what.iter().filter(|(name, _)| list(t, "moves").iter().any(|own| own == name));
+    let moves: String = moves.map(|(_, says)| format!(", {says}")).collect();
+    let hush = text(t, "hush");
+    let there = pairs(get(t, if hush.is_empty() { "heard" } else { "plays" }));
+    let hush = if hush.is_empty() { String::new() } else { format!(", NOT HEARD ({hush})") };
+    let bars: Vec<String> = there.iter().take(SPANS).map(|(a, b)| format!("{a}-{b}")).collect();
+    let bars = if bars.is_empty() { String::new() } else { format!(", bars {}", bars.join(" ")) };
+    format!("{} ({part}): {level}{side}{sends}{into}{moves}{hush}{bars}", text(t, "name"))
+}
+
 /// The song in one line a track, so that no question is needed to look at it.
 pub fn told(song: &Row) -> String {
     let returns = returns(song);
@@ -149,24 +171,7 @@ pub fn told(song: &Row) -> String {
         "TRACKS:".to_owned(),
     ];
     for t in tracks(song).iter().filter(|t| !matches!(text(t, "kind"), "return" | "main")) {
-        let level = get(t, "db").as_f64().map_or("silent".to_owned(), |db| format!("{} dB", py::g(db)));
-        let pan = get(t, "pan").as_f64().unwrap_or(0.0);
-        let side = if pan < 0.0 { "left" } else { "right" };
-        let side = if pan == 0.0 { String::new() } else { format!(", pan {:.0}% {side}", pan.abs() * 100.0) };
-        let sends = returns.iter().zip(list(t, "sends")).filter_map(|(name, db)| Some((name, sent(db)?)));
-        let sends: String = sends.map(|(name, db)| format!(", {name} {}", py::g(db))).collect();
-        let part = if text(t, "kind") == "group" { "group of tracks" } else { text(t, "role") };
-        let into = Some(text(t, "into")).filter(|into| !matches!(*into, "" | "main" | "none"));
-        let into = into.map_or_else(String::new, |into| format!(", in {into}"));
-        let what = [("volume", "its level moves"), ("pan", "its pan moves"), ("on", "muted in some bars")];
-        let moves = what.iter().filter(|(name, _)| list(t, "moves").iter().any(|own| own == name));
-        let moves: String = moves.map(|(_, says)| format!(", {says}")).collect();
-        let hush = text(t, "hush");
-        let there = pairs(get(t, if hush.is_empty() { "heard" } else { "plays" }));
-        let hush = if hush.is_empty() { String::new() } else { format!(", NOT HEARD ({hush})") };
-        let bars: Vec<String> = there.iter().take(SPANS).map(|(a, b)| format!("{a}-{b}")).collect();
-        let bars = if bars.is_empty() { String::new() } else { format!(", bars {}", bars.join(" ")) };
-        out.push(format!("{} ({part}): {level}{side}{sends}{into}{moves}{hush}{bars}", text(t, "name")));
+        out.push(format_track_line(t, &returns));
     }
     out.join("\n")
 }
@@ -550,6 +555,23 @@ impl<'de> Deserialize<'de> for Held {
     }
 }
 
+/// Partition a parsed JSON value (either a single edit or `{"edits": [...]}`) into valid edits and broken fragments.
+fn collect_json_edits(value: Value, found: &mut Vec<Edit>, broken: &mut Vec<String>) {
+    let all = value.get("edits").and_then(Value::as_array).cloned().unwrap_or_else(|| vec![value]);
+    for one in all {
+        match one {
+            Value::Object(one) if one.contains_key("do") => found.push(one),
+            other => broken.push(py::first(&py::dumps(&other), 200).to_owned()),
+        }
+    }
+}
+
+/// Strip stray markdown code fences and bare JSON list delimiters from the non-JSON prose around edits.
+fn clean_prose(words: &str) -> String {
+    let cleaned = rx!(r"```\w*|(?<![^\s\[,])[\[\],]+(?![^\s\],])").sub(words, |_| " ".into());
+    py::spaced(&cleaned)
+}
+
 /// The edits of an answer, its other words, and the pieces that look like an edit and can't be read. Those are told: an edit
 /// that is lost in silence is worse than none.
 pub fn read(answer: &str) -> (Vec<Edit>, String, Vec<String>) {
@@ -563,18 +585,10 @@ pub fn read(answer: &str) -> (Vec<Edit>, String, Vec<String>) {
             continue;
         };
         at = start + some.byte_offset();
-        let all = value.get("edits").and_then(Value::as_array).cloned().unwrap_or_else(|| vec![value]);
-        for one in all {
-            match one {
-                Value::Object(one) if one.contains_key("do") => found.push(one),
-                other => broken.push(py::first(&py::dumps(&other), 200).to_owned()),
-            }
-        }
+        collect_json_edits(value, &mut found, &mut broken);
     }
     words += &answer[at..];
-    // of a list or a code block
-    let words = rx!(r"```\w*|(?<![^\s\[,])[\[\],]+(?![^\s\],])").sub(&words, |_| " ".into());
-    (found, py::spaced(&words), broken)
+    (found, clean_prose(&words), broken)
 }
 
 /// A meaning of a message: what it does, in the model's words, and the answers with its edits alone.
@@ -659,6 +673,37 @@ fn mended(raw: &Edit) -> Edit {
     out
 }
 
+/// Keep only the fields known for edit kind `does` that carry non-empty values.
+fn filter_known_fields(raw: &Edit, does: &str) -> Edit {
+    let (must, may) = orders::fields(does).unwrap_or_default();
+    let known = |name: &str| name == "do" || must.contains(&name) || may.contains(&name);
+    let said = |value: &Value| !value.is_null() && value != "" && value.as_array().is_none_or(|all| !all.is_empty());
+    raw.iter()
+        .filter(|(name, value)| known(name) && said(value))
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
+
+/// Normalize pan fields: positive `far` gets `%`, zero `far` becomes `"center"`, and `"center"` drops `far`/`unit`.
+fn normalize_pan_edit(one: &mut Edit) {
+    if let Some(far) = one.get("far").filter(|far| far.is_number()).cloned() {
+        if py::truthy(&far) {
+            one.insert("far".into(), away(&far));
+            one.insert("unit".into(), "%".into());
+        } else {
+            one.insert("side".into(), "center".into());
+        }
+    }
+    if one.get("side").is_some_and(|side| side == "center") {
+        one.shift_remove("far");
+        one.shift_remove("unit");
+    }
+}
+
+fn has_duplicate_track_name(song: &Row, name: &Value) -> bool {
+    tracks(song).iter().filter(|t| &t["name"] == name).count() > 1
+}
+
 /// What the model wrote as edits that are complete, one for each track that is meant.
 pub fn edits_of(raw: &Edit, song: &Row) -> Result<Vec<Edit>, Wrong> {
     let does = raw.get("do").unwrap_or(&Value::Null);
@@ -727,33 +772,18 @@ fn of_a_bus(edit: Edit, song: &Row) -> Vec<Edit> {
 
 fn complete(raw: &Edit, song: &Row) -> Result<Edit, Wrong> {
     let does = raw.get("do").and_then(Value::as_str).unwrap_or_default().to_owned();
-    let (must, may) = orders::fields(&does).unwrap_or_default(); // some models fill every field in, those of other edits too
-    let known = |name: &str| name == "do" || must.contains(&name) || may.contains(&name);
-    let said = |value: &Value| !value.is_null() && value != "" && value.as_array().is_none_or(|all| !all.is_empty());
-    let kept = raw.iter().filter(|(name, value)| known(name) && said(value));
-    let mut one: Edit = kept.map(|(name, value)| (name.clone(), value.clone())).collect();
+    let mut one = filter_known_fields(raw, &does);
     if does == "eq" && one.get("bars").and_then(pair) == Some((1, bars_of(song))) {
         one.shift_remove("bars"); // what rings on after the last bar has it too
     }
     if does == "pan" {
-        if let Some(far) = one.get("far").filter(|far| far.is_number()).cloned() {
-            if py::truthy(&far) {
-                one.insert("far".into(), away(&far));
-                one.insert("unit".into(), "%".into());
-            } else {
-                one.insert("side".into(), "center".into());
-            }
-        }
-        if one.get("side").is_some_and(|side| side == "center") {
-            one.shift_remove("far");
-            one.shift_remove("unit");
-        }
+        normalize_pan_edit(&mut one);
     }
     if does == "send" {
         one.insert("unit".into(), "db".into());
     }
     if let Some(name) = one.get("track")
-        && tracks(song).iter().filter(|t| &t["name"] == name).count() > 1
+        && has_duplicate_track_name(song, name)
     {
         let name = py::text_of(name);
         return Err(Wrong::new(format!("two tracks are called {name}, so nobody knows which one is meant")));
@@ -761,9 +791,9 @@ fn complete(raw: &Edit, song: &Row) -> Result<Edit, Wrong> {
     Ok(orders::checked(&Value::Object(one), song)?)
 }
 
-/// `abs` of a number: a whole one stays whole.
+/// `abs` of a number: a whole one stays whole, without overflowing on `i64::MIN`.
 fn away(x: &Value) -> Value {
-    x.as_i64().map_or_else(|| x.as_f64().unwrap_or(0.0).abs().into(), |x| x.abs().into())
+    x.as_i64().map_or_else(|| x.as_f64().unwrap_or(0.0).abs().into(), |x| x.unsigned_abs().into())
 }
 
 // ---- a rule in place of a track -----------------------------------------------------------------------------------------
@@ -826,79 +856,96 @@ fn plays(track: &Value, bars: &Value) -> Result<bool, Wrong> {
     Ok(ears::within(if py::truthy(own) { own } else { get(track, "heard") }, first, last))
 }
 
-/// The tracks that fit all that `who` says. A group is none of them: its members are, and it would count them twice.
-pub fn picked<'a>(who: &Row, song: &'a Row) -> Result<Vec<&'a Value>, Wrong> {
+/// Return any sorted rule keys in `who` that are not part of `RULE`.
+fn unknown_rule_keys(who: &Row) -> Vec<&str> {
     let wrong: BTreeSet<&str> = who.keys().map(String::as_str).filter(|key| !RULE.contains(key)).collect();
-    if !wrong.is_empty() {
-        let wrong: Vec<&str> = wrong.into_iter().collect();
-        return Err(Wrong::new(format!("tracks can't be picked by {}", wrong.join(", "))));
-    }
-    let returns = returns(song);
+    wrong.into_iter().collect()
+}
+
+/// Split `not_role`, `leave_out`, and `but_not` into `(excluded_names_or_roles, excluded_ends)`.
+fn split_exclusions(who: &Row) -> (Vec<&Value>, Vec<&Value>) {
     let (mut but, mut ends) = (many(who.get("not_role")), many(who.get("leave_out")));
     for one in many(who.get("but_not")) {
         // some write an end or a role in here
         let what = if one.is_object() { one.get("role") } else { Some(one) };
         if one == "quietest" || one == "loudest" { &mut ends } else { &mut but }.extend(many(what));
     }
-    let sent = |track: &Value, name: &Value| -> Result<bool, Wrong> {
-        let at = returns.iter().position(|own| name == own);
-        let at = at.ok_or_else(|| Wrong::new(format!("this song has no return {}", py::repr_of(name))))?;
-        Ok(list(track, "sends").get(at).and_then(self::sent).is_some())
-    };
-    let fits = |t: &Value| -> Result<bool, Wrong> {
-        let is = |own: &Value| *own == t["name"] || *own == t["role"];
-        let pan = get(t, "pan").as_f64().unwrap_or(0.0) * 100.0;
-        if !matches!(text(t, "kind"), "audio" | "midi")
-            || who.get("role").is_some_and(|role| py::truthy(role) && !many(Some(role)).contains(&&t["role"]))
-            || but.iter().any(|own| is(own))
-        {
+    (but, ends)
+}
+
+/// Check whether `track` sends audible signal to the named return track.
+fn track_matches_send(track: &Value, return_name: &Value, returns: &[&str]) -> Result<bool, Wrong> {
+    let at = returns
+        .iter()
+        .position(|own| return_name == own)
+        .ok_or_else(|| Wrong::new(format!("this song has no return {}", py::repr_of(return_name))))?;
+    Ok(list(track, "sends").get(at).and_then(sent).is_some())
+}
+
+/// Evaluate whether a single audio/midi track satisfies all per-track predicates in `who`.
+fn track_matches_rule(t: &Value, who: &Row, song: &Row, returns: &[&str], but: &[&Value]) -> Result<bool, Wrong> {
+    let is = |own: &Value| *own == t["name"] || *own == t["role"];
+    let pan = get(t, "pan").as_f64().unwrap_or(0.0) * 100.0;
+    if !matches!(text(t, "kind"), "audio" | "midi")
+        || who.get("role").is_some_and(|role| py::truthy(role) && !many(Some(role)).contains(&&t["role"]))
+        || but.iter().any(|own| is(own))
+    {
+        return Ok(false);
+    }
+    if let Some(bars) = who.get("plays_in")
+        && !plays(t, bars)?
+    {
+        return Ok(false);
+    }
+    if let Some(bars) = who.get("silent_in")
+        && plays(t, bars)?
+    {
+        return Ok(false);
+    }
+    if let Some(over) = who.get("left_over")
+        && pan >= -size(over)?.abs()
+    {
+        return Ok(false);
+    }
+    if let Some(over) = who.get("right_over")
+        && pan <= size(over)?.abs()
+    {
+        return Ok(false);
+    }
+    if let Some(than) = who.get("louder_than")
+        && db(t) <= loud(than, song)?
+    {
+        return Ok(false);
+    }
+    if let Some(than) = who.get("quieter_than")
+        && db(t) >= loud(than, song)?
+    {
+        return Ok(false);
+    }
+    for name in many(who.get("sends_to")) {
+        if !track_matches_send(t, name, returns)? {
             return Ok(false);
         }
-        if let Some(bars) = who.get("plays_in")
-            && !plays(t, bars)?
-        {
+    }
+    for name in many(who.get("not_sent_to")) {
+        if track_matches_send(t, name, returns)? {
             return Ok(false);
         }
-        if let Some(bars) = who.get("silent_in")
-            && plays(t, bars)?
-        {
-            return Ok(false);
-        }
-        if let Some(over) = who.get("left_over")
-            && pan >= -size(over)?.abs()
-        {
-            return Ok(false);
-        }
-        if let Some(over) = who.get("right_over")
-            && pan <= size(over)?.abs()
-        {
-            return Ok(false);
-        }
-        if let Some(than) = who.get("louder_than")
-            && db(t) <= loud(than, song)?
-        {
-            return Ok(false);
-        }
-        if let Some(than) = who.get("quieter_than")
-            && db(t) >= loud(than, song)?
-        {
-            return Ok(false);
-        }
-        for name in many(who.get("sends_to")) {
-            if !sent(t, name)? {
-                return Ok(false);
-            }
-        }
-        for name in many(who.get("not_sent_to")) {
-            if sent(t, name)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    };
+    }
+    Ok(true)
+}
+
+/// The tracks that fit all that `who` says. A group is none of them: its members are, and it would count them twice.
+pub fn picked<'a>(who: &Row, song: &'a Row) -> Result<Vec<&'a Value>, Wrong> {
+    let wrong = unknown_rule_keys(who);
+    if !wrong.is_empty() {
+        return Err(Wrong::new(format!("tracks can't be picked by {}", wrong.join(", "))));
+    }
+    let returns = returns(song);
+    let (but, ends) = split_exclusions(who);
     let mut out = Vec::new();
     for t in tracks(song) {
-        if fits(t)? {
+        if track_matches_rule(t, who, song, &returns, &but)? {
             out.push(t);
         }
     }
@@ -911,8 +958,8 @@ pub fn picked<'a>(who: &Row, song: &'a Row) -> Result<Vec<&'a Value>, Wrong> {
     }
 }
 
-/// Only the "loudest" or "2 quietest" of some tracks, or all but `these`.
-fn ends_of<'a>(tracks: Vec<&'a Value>, what: &Value, these: bool) -> Result<Vec<&'a Value>, Wrong> {
+/// Parse `"loudest"`, `"quietest"`, or `"<n> loudest|quietest"` into `(count, is_loudest)`.
+fn parse_end_spec(what: &Value) -> Result<(usize, bool), Wrong> {
     let what = what.as_str().ok_or_else(|| Wrong::new(format!("{} is no text", py::repr_of(what))))?;
     let (number, end) = what.rsplit_once(' ').unwrap_or(("", what));
     if !matches!(end, "quietest" | "loudest") {
@@ -920,10 +967,16 @@ fn ends_of<'a>(tracks: Vec<&'a Value>, what: &Value, these: bool) -> Result<Vec<
     }
     let number: usize = if number.is_empty() { Ok(1) } else { number.trim().parse() }
         .map_err(|_| Wrong::new(format!("invalid literal for int() with base 10: {}", py::repr(number))))?;
+    Ok((number, end == "loudest"))
+}
+
+/// Only the "loudest" or "2 quietest" of some tracks, or all but `these`.
+fn ends_of<'a>(tracks: Vec<&'a Value>, what: &Value, these: bool) -> Result<Vec<&'a Value>, Wrong> {
+    let (number, is_loudest) = parse_end_spec(what)?;
     let mut order: Vec<usize> = (0..tracks.len()).collect();
     order.sort_by(|a, b| {
         let (a, b) = (db(tracks[*a]), db(tracks[*b]));
-        if end == "loudest" { b.total_cmp(&a) } else { a.total_cmp(&b) }
+        if is_loudest { b.total_cmp(&a) } else { a.total_cmp(&b) }
     });
     order.truncate(number);
     Ok(tracks.into_iter().enumerate().filter(|(n, _)| order.contains(n) == these).map(|(_, t)| t).collect())
@@ -949,19 +1002,31 @@ fn nobody(who: &Value) -> String {
     }
 }
 
+/// Resolve an object `to` target (`{"same_as": ...}` or `{"halfway": [...]}`) into a plain dB value.
+fn resolve_target_level(goal: &Value, song: &Row) -> Result<Value, Wrong> {
+    let halfway = goal.get("halfway").filter(|names| py::truthy(names));
+    let names = halfway.map_or_else(|| vec![goal.get("same_as").unwrap_or(&Value::Null)], |all| many(Some(all)));
+    if names.is_empty() {
+        return Err(Wrong::new("target level names no tracks"));
+    }
+    let mut sum = 0.0;
+    for name in &names {
+        sum += loud(name, song)?;
+    }
+    let avg = sum / names.len() as f64;
+    if !avg.is_finite() {
+        return Err(Wrong::new("target level is not finite"));
+    }
+    Ok(py::round(avg, 2).into())
+}
+
 /// One edit for each track that is meant, with plain numbers.
 pub fn spread_out(edit: &Edit, song: &Row) -> Result<Vec<Edit>, Wrong> {
     let mut plain = edit.clone();
     plain.shift_remove("tracks");
     plain.shift_remove("far_by");
     if let Some(goal) = edit.get("to").filter(|goal| goal.is_object()) {
-        let halfway = goal.get("halfway").filter(|names| py::truthy(names));
-        let names = halfway.map_or_else(|| vec![goal.get("same_as").unwrap_or(&Value::Null)], |all| many(Some(all)));
-        let mut sum = 0.0;
-        for name in &names {
-            sum += loud(name, song)?;
-        }
-        plain.insert("to".into(), py::round(sum / names.len() as f64, 2).into());
+        plain.insert("to".into(), resolve_target_level(goal, song)?);
     }
     let name = edit.get("track").unwrap_or(&Value::Null);
     let who = match edit.get("tracks") {
@@ -1056,6 +1121,25 @@ pub fn whole(edit: &Edit, project: &Project) -> Edit {
     edit
 }
 
+/// Extract `(track_name, first_bar, last_bar)` for an edit with explicit `bars` (shifted to `goal` if present).
+fn edit_bar_span(edit: &Edit) -> Option<(String, i64, i64)> {
+    let (first, last) = edit.get("bars").and_then(pair)?;
+    let goal = edit.get("goal").and_then(Value::as_i64);
+    let (first, last) = goal.map_or((first, last), |goal| (goal, goal.saturating_add(last.saturating_sub(first))));
+    Some((track_of(edit).to_owned(), first, last))
+}
+
+/// Intersect `heard` bar spans with `[first, end]`.
+fn overlapping_heard_spans(heard: &[(i64, i64)], first: i64, end: i64) -> Vec<(i64, i64)> {
+    heard.iter().filter(|&&(a, b)| a <= end && first <= b).map(|&(a, b)| (a.max(first), b.min(end))).collect()
+}
+
+/// Return the starting bar of the longest span in `spans` (defaulting to 1 if empty).
+fn longest_span_start(spans: &[(i64, i64)]) -> i64 {
+    let longest = spans.iter().map(|&(a, b)| b.saturating_sub(a)).max().unwrap_or(0);
+    spans.iter().find(|&&(a, b)| b.saturating_sub(a) == longest).map_or(1, |&(a, _)| a)
+}
+
 /// The bars to listen to, first and last: from the first changed bar in which an edited track is heard. An edit of the whole
 /// song is heard where the last one was, if the track is heard there, so that a person hears "a bit less" at the same place.
 /// Else where it is heard for the longest.
@@ -1064,39 +1148,31 @@ pub fn place_of(made: &[Edit], song: &Row, last: Option<(i64, i64)>) -> (i64, i6
         let own = tracks(song).iter().rfind(|t| text(t, "name") == name);
         own.map(|t| pairs(get(t, "heard"))).unwrap_or_default()
     };
-    let bars = |edit: &Edit| edit.get("bars").and_then(pair);
-    let place = |edit: &Edit| {
-        let (first, last) = bars(edit)?;
-        let goal = edit.get("goal").and_then(Value::as_i64);
-        let (first, last) = goal.map_or((first, last), |goal| (goal, goal + last - first));
-        Some((track_of(edit).to_owned(), first, last))
-    };
-    let places: Vec<(String, i64, i64)> = made.iter().filter_map(place).collect();
-    let there = |(name, first, end): &(String, i64, i64)| {
-        let both = |(a, b): (i64, i64)| (a <= *end && *first <= b).then(|| (a.max(*first), b.min(*end)));
-        ears(name).into_iter().filter_map(both).collect::<Vec<_>>()
-    };
-    if let Some(found) = places.iter().flat_map(there).min() {
+    let places: Vec<(String, i64, i64)> = made.iter().filter_map(edit_bar_span).collect();
+    if let Some(found) =
+        places.iter().flat_map(|(name, first, end)| overlapping_heard_spans(&ears(name), *first, *end)).min()
+    {
         return found;
     }
-    let whole: Vec<(i64, i64)> =
-        made.iter().filter(|edit| bars(edit).is_none()).flat_map(|edit| ears(track_of(edit))).collect();
+    let whole: Vec<(i64, i64)> = made
+        .iter()
+        .filter(|edit| edit.get("bars").and_then(pair).is_none())
+        .flat_map(|edit| ears(track_of(edit)))
+        .collect();
     if let Some((last, _)) = last.filter(|(last, _)| whole.iter().any(|(a, b)| a <= last && last <= b)) {
-        return (last, last + 1);
+        return (last, last.saturating_add(1));
     }
     if !whole.is_empty() {
         let all = whole == [(1, bars_of(song))];
         let busiest = Some(busiest(song)).filter(|bar| all && *bar != 0);
-        let longest = whole.iter().map(|(a, b)| b - a).max().unwrap_or(0);
-        let longest = || whole.iter().find(|(a, b)| b - a == longest).map_or(1, |(a, _)| *a);
-        let first = busiest.unwrap_or_else(longest);
-        return (first, first + 1);
+        let first = busiest.unwrap_or_else(|| longest_span_start(&whole));
+        return (first, first.saturating_add(1));
     }
     if let Some((_, first, last)) = places.first() {
         return (*first, *last); // nobody hears it, and that is said
     }
     let first = last.map_or_else(|| busiest(song).max(1), |(first, _)| first);
-    (first, first + 1)
+    (first, first.saturating_add(1))
 }
 
 /// The bars that the person hears, as the page tells them: {"bars": [first, last] that go round, "at": the bar that plays}. Of a
@@ -1157,7 +1233,8 @@ pub fn for_a_round(made: &[Edit], song: &Row, place: (i64, i64), most: i64) -> (
     let own = tracks(song).iter().filter(|t| whole.contains(&text(t, "name")));
     let ends = own.flat_map(|t| pairs(get(t, "heard"))).filter(|(a, b)| *a <= place.0 && place.0 <= *b);
     let end = ends.map(|(_, b)| b).max().unwrap_or(0);
-    (place.0, place.1.max(end.min(place.0 + most - 1)))
+    let limit = place.0.saturating_add(most.saturating_sub(1));
+    (place.0, place.1.max(end.min(limit)))
 }
 
 /// The bar from which the most tracks are heard. 0: nobody is.
@@ -1187,4 +1264,203 @@ pub fn tried(project: &Project, made: &[Edit]) -> Result<(Project, Vec<String>),
         lines.extend(some);
     }
     Ok((project, lines))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn new(seed: u64) -> Self {
+            Self(seed)
+        }
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        }
+        fn usize(&mut self, bound: usize) -> usize {
+            if bound == 0 { 0 } else { (self.next_u64() as usize) % bound }
+        }
+        fn i64_edge(&mut self) -> i64 {
+            const EDGES: [i64; 10] = [i64::MIN, i64::MAX, -100, -1, 0, 1, 2, 16, 33, 64];
+            if self.usize(2) == 0 { EDGES[self.usize(EDGES.len())] } else { (self.next_u64() as i64) % 256 }
+        }
+        fn str_chunk(&mut self, max_tokens: usize) -> String {
+            const TOKENS: [&str; 28] = [
+                "",
+                " ",
+                "\n",
+                "{",
+                "}",
+                "[",
+                "]",
+                ",",
+                ":",
+                "\"",
+                "```json",
+                "```",
+                "do",
+                "level",
+                "pan",
+                "track",
+                "tracks",
+                "edits",
+                "not_role",
+                "role",
+                "loudest",
+                "quietest",
+                "2 loudest",
+                "-1 quietest",
+                "bars 1-16",
+                "drop 2 is 33 to 64",
+                "Kick",
+                "Snare",
+            ];
+            let n = self.usize(max_tokens + 1);
+            let mut out = String::new();
+            for _ in 0..n {
+                out.push_str(TOKENS[self.usize(TOKENS.len())]);
+            }
+            out
+        }
+    }
+
+    fn sample_song() -> Row {
+        serde_json::from_value(json!({
+            "tempo": 128.0,
+            "bars": 64,
+            "tracks": [
+                {"name": "Kick", "kind": "audio", "role": "kick", "db": -3.0, "pan": 0.0, "sends": [-60.0], "heard": [[1, 64]], "plays": [[1, 64]], "moves": []},
+                {"name": "Hat L", "kind": "audio", "role": "hat", "db": -12.0, "pan": -0.4, "sends": [-10.0], "heard": [[17, 48]], "plays": [[17, 48]], "moves": []},
+                {"name": "Hat R", "kind": "audio", "role": "hat", "db": -9.0, "pan": 0.5, "sends": [-100.0], "heard": [[17, 48]], "plays": [[17, 48]], "moves": []},
+                {"name": "Reverb", "kind": "return", "role": "return", "db": 0.0, "pan": 0.0, "sends": []},
+                {"name": "Main", "kind": "main", "role": "main", "db": 0.0, "pan": 0.0, "sends": []}
+            ]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn away_handles_i64_min_without_overflow() {
+        assert_eq!(away(&json!(i64::MIN)), json!(i64::MIN.unsigned_abs()));
+        assert_eq!(away(&json!(-25)), json!(25));
+        assert_eq!(away(&json!(-12.5)), json!(12.5));
+    }
+
+    #[test]
+    fn extreme_bar_numbers_never_overflow_place_of_or_for_a_round() {
+        let song = sample_song();
+        let edit: Edit = serde_json::from_value(json!({
+            "do": "copy",
+            "track": "Kick",
+            "bars": [i64::MIN, i64::MAX],
+            "goal": i64::MAX
+        }))
+        .unwrap();
+        let span = edit_bar_span(&edit).unwrap();
+        assert_eq!(span.0, "Kick");
+        let _ = place_of(std::slice::from_ref(&edit), &song, Some((i64::MAX, i64::MAX)));
+        let _ = for_a_round(&[edit], &song, (i64::MAX, i64::MAX), i64::MAX);
+    }
+
+    #[test]
+    fn picked_and_parse_end_spec_and_normalize_pan_work() {
+        let song = sample_song();
+        let rule: Row = serde_json::from_value(json!({
+            "role": "hat",
+            "sends_to": "Reverb"
+        }))
+        .unwrap();
+        let found = picked(&rule, &song).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0]["name"], "Hat L");
+
+        assert_eq!(parse_end_spec(&json!("loudest")).unwrap(), (1, true));
+        assert_eq!(parse_end_spec(&json!("2 quietest")).unwrap(), (2, false));
+        assert!(parse_end_spec(&json!("medium")).is_err());
+
+        let mut pan_edit: Edit = serde_json::from_value(json!({"do": "pan", "far": -30, "side": "left"})).unwrap();
+        normalize_pan_edit(&mut pan_edit);
+        assert_eq!(pan_edit["far"], json!(30));
+        assert_eq!(pan_edit["unit"], json!("%"));
+
+        let mut zero_pan: Edit = serde_json::from_value(json!({"do": "pan", "far": 0, "side": "left"})).unwrap();
+        normalize_pan_edit(&mut zero_pan);
+        assert_eq!(zero_pan["side"], json!("center"));
+        assert!(!zero_pan.contains_key("far"));
+    }
+
+    #[test]
+    fn fuzz_words_pure_helpers() {
+        let mut rng = Rng::new(0x57_4F_52_44);
+        let song = sample_song();
+        let returns = returns(&song);
+
+        for _ in 0..3_000 {
+            let text = rng.str_chunk(12);
+            let _ = read(&text);
+            let _ = clean_prose(&text);
+            let _ = places(&text);
+            let _ = parts_named(&text, rng.i64_edge());
+            let _ = sentences(&text);
+            let parts = parts_of(&text);
+            assert!(!parts.is_empty() && parts.len() <= MOST_PARTS);
+
+            // Fuzz parse_end_spec & away
+            let _ = parse_end_spec(&Value::String(text.clone()));
+            let _ = away(&json!(rng.i64_edge()));
+
+            // Fuzz bar span math with extreme i64 values
+            let mut edit = Edit::new();
+            edit.insert("do".into(), json!("copy"));
+            edit.insert("track".into(), json!("Kick"));
+            edit.insert("bars".into(), json!([rng.i64_edge(), rng.i64_edge()]));
+            if rng.usize(2) == 0 {
+                edit.insert("goal".into(), json!(rng.i64_edge()));
+            }
+            let _ = edit_bar_span(&edit);
+            let _ = place_of(std::slice::from_ref(&edit), &song, Some((rng.i64_edge(), rng.i64_edge())));
+            let _ = for_a_round(&[edit], &song, (rng.i64_edge(), rng.i64_edge()), rng.i64_edge());
+
+            let spans: Vec<(i64, i64)> = (0..rng.usize(6)).map(|_| (rng.i64_edge(), rng.i64_edge())).collect();
+            let _ = overlapping_heard_spans(&spans, rng.i64_edge(), rng.i64_edge());
+            let _ = longest_span_start(&spans);
+
+            // Fuzz rule helpers and track_matches_rule
+            let mut who = Row::new();
+            let rule_keys = ["role", "not_role", "but_not", "leave_out", "only", "left_over", "bogus"];
+            for _ in 0..rng.usize(4) {
+                let k = rule_keys[rng.usize(rule_keys.len())].to_owned();
+                let v = match rng.usize(4) {
+                    0 => json!(text),
+                    1 => json!(rng.i64_edge()),
+                    2 => json!(["hat", "loudest"]),
+                    _ => Value::Null,
+                };
+                who.insert(k, v);
+            }
+            let _ = unknown_rule_keys(&who);
+            let (but, _) = split_exclusions(&who);
+            for t in tracks(&song) {
+                let _ = format_track_line(t, &returns);
+                let _ = track_matches_rule(t, &who, &song, &returns, &but);
+            }
+            let _ = picked(&who, &song);
+
+            // Fuzz resolve_target_level & pan normalization
+            let goal = json!({"halfway": ["Kick", "Hat L"], "same_as": text});
+            let _ = resolve_target_level(&goal, &song);
+            let mut pan_edit = Edit::new();
+            pan_edit.insert("do".into(), json!("pan"));
+            pan_edit.insert("far".into(), json!(rng.i64_edge()));
+            pan_edit.insert("side".into(), json!(if rng.usize(2) == 0 { "center" } else { "left" }));
+            normalize_pan_edit(&mut pan_edit);
+            let _ = filter_known_fields(&pan_edit, "pan");
+        }
+    }
 }

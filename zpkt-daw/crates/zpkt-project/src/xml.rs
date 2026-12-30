@@ -35,11 +35,16 @@ impl PartialEq for Elem<'_> {
     }
 }
 
+/// Strips an optional leading UTF-8 byte order mark.
+fn strip_bom(xml: &str) -> &str {
+    xml.strip_prefix('\u{feff}').unwrap_or(xml)
+}
+
 impl Tree {
     pub fn parse(xml: &[u8]) -> Result<Tree> {
         let xml = std::str::from_utf8(xml).map_err(|why| Error(format!("not XML: {why}")))?;
         // expat takes a byte order mark in front.
-        let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
+        let xml = strip_bom(xml);
         let document = roxmltree::Document::parse(xml).map_err(|why| Error(format!("not XML: {why}")))?;
         let mut names = Names::default();
         let mut tree = Tree { nodes: Vec::new() };
@@ -84,7 +89,8 @@ impl Tree {
 
     /// `elem.set(name, value)`.
     pub fn set(&mut self, at: usize, name: &str, value: &str) {
-        let attrs = &mut self.nodes[at].attrs;
+        let Some(node) = self.nodes.get_mut(at) else { return };
+        let attrs = &mut node.attrs;
         match attrs.iter_mut().find(|(key, _)| &**key == name) {
             Some((_, held)) => value.clone_into(held),
             None => attrs.push((name.into(), value.to_owned())),
@@ -93,7 +99,8 @@ impl Tree {
 
     /// Take an element out of the one that holds it, with the text behind it.
     pub fn remove(&mut self, at: usize) {
-        if let Some(parent) = self.nodes[at].parent.take() {
+        let Some(node) = self.nodes.get_mut(at) else { return };
+        if let Some(parent) = node.parent.take() {
             self.nodes[parent].children.retain(|child| *child != at);
         }
     }
@@ -185,25 +192,11 @@ impl<'a> Elem<'a> {
     /// `elem.findall(path)` for a path that a person wrote, with everything ElementTree knows of a path without
     /// brackets: `.`, `..`, `//` and a `/` at the end. None: it takes no such path.
     pub fn findall_any(self, path: &str) -> Option<Vec<Elem<'a>>> {
-        if path.starts_with('/') {
-            return None;
-        }
-        let path = if path.ends_with('/') { format!("{path}*") } else { path.to_owned() };
+        let steps = parse_xpath_steps(path)?;
         let mut found = vec![self];
-        let mut deep = false;
-        for name in path.split('/') {
+        for (name, deep) in steps {
             let is = |elem: &Elem| name == "*" || elem.tag() == name;
-            if name.is_empty() {
-                if deep {
-                    return None; // three in a row
-                }
-                deep = true;
-                continue;
-            }
-            if deep && (name == "." || name == "..") {
-                return None;
-            }
-            found = match name {
+            found = match name.as_str() {
                 "." => found,
                 ".." => {
                     let mut seen = HashSet::new();
@@ -213,7 +206,6 @@ impl<'a> Elem<'a> {
                 _ if deep => found.iter().flat_map(|elem| elem.iter().skip(1)).filter(is).collect(),
                 _ => found.iter().flat_map(|elem| elem.children()).filter(is).collect(),
             };
-            deep = false;
         }
         Some(found)
     }
@@ -286,6 +278,34 @@ impl<'a> Elem<'a> {
     }
 }
 
+/// Parses a simplified ElementTree XPath expression into `(segment, is_descendant)` steps.
+fn parse_xpath_steps(path: &str) -> Option<Vec<(String, bool)>> {
+    if path.is_empty() || path.starts_with('/') {
+        return None;
+    }
+    let path = if path.ends_with('/') { format!("{path}*") } else { path.to_owned() };
+    let mut steps = Vec::new();
+    let mut deep = false;
+    for name in path.split('/') {
+        if name.is_empty() {
+            if deep {
+                return None; // three slashes in a row
+            }
+            deep = true;
+            continue;
+        }
+        if deep && (name == "." || name == "..") {
+            return None;
+        }
+        steps.push((name.to_owned(), deep));
+        deep = false;
+    }
+    if deep {
+        return None;
+    }
+    Some(steps)
+}
+
 fn ascii(out: &mut Vec<u8>, text: &str, escape: bool, attribute: bool) {
     let plain = |byte: &u8| byte.is_ascii() && !matches!(byte, b'&' | b'<' | b'>' | b'"' | b'\r' | b'\n' | b'\t');
     if text.as_bytes().iter().all(plain) {
@@ -322,4 +342,88 @@ pub fn number(elem: Option<Elem>, path: &str, default: f64) -> f64 {
 pub fn setting<'a>(elem: Elem<'a>, path: &str, default: &'a str) -> &'a str {
     let Some(found) = elem.find(path) else { return default };
     found.find("Manual").unwrap_or(found).get("Value").unwrap_or(default)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_bom_xpath_mutations_and_serialization() {
+        let raw = "\u{feff}<Root><Track Id=\"1\"><Gain><Manual Value=\"0.75\" /></Gain></Track><Track Id=\"2\"><Gain Value=\"0.5\" /></Track></Root>";
+        let mut tree = Tree::parse(raw.as_bytes()).unwrap();
+        assert_eq!(strip_bom("\u{feff}<a></a>"), "<a></a>");
+        assert_eq!(value(Some(tree.root()), "Track/Gain/Manual", "0"), "0.75");
+        assert_eq!(number(Some(tree.root()), "Track/Gain/Manual", 0.0), 0.75);
+        assert_eq!(setting(tree.root(), "Track/Gain", "0"), "0.75");
+
+        // XPath parsing & invalid paths
+        assert!(parse_xpath_steps("").is_none());
+        assert!(parse_xpath_steps("/Track").is_none());
+        assert!(parse_xpath_steps("a///b").is_none());
+        assert!(parse_xpath_steps("a//..").is_none());
+        assert_eq!(tree.root().findall_any(".//Gain").unwrap().len(), 2);
+        assert_eq!(tree.root().findall_any("Track/Gain/..").unwrap().len(), 2);
+        assert_eq!(tree.root().findall_any("Track/").unwrap().len(), 2);
+
+        // Out-of-bounds set/remove must be safe no-ops
+        tree.set(999, "K", "V");
+        tree.remove(999);
+
+        // Copied subtree & bytes_without
+        let second_track = tree.root().findall("Track")[1].at;
+        let without = String::from_utf8(tree.root().bytes_without(&[second_track])).unwrap();
+        assert!(without.contains("Id=\"1\""));
+        assert!(!without.contains("Id=\"2\""));
+        let copied = tree.elem(second_track).copied();
+        assert_eq!(copied.root().get("Id"), Some("2"));
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn range(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+        fn text(&mut self, max_len: usize) -> String {
+            const CHARS: &[char] = &['a', 'b', '1', '&', '<', '>', '"', '\r', '\n', '\t', ' ', '/', '.', '*', 'é', '♪'];
+            let len = self.range(max_len + 1);
+            (0..len).map(|_| CHARS[self.range(CHARS.len())]).collect()
+        }
+    }
+
+    #[test]
+    fn fuzz_xml_pure_core() {
+        let mut rng = Rng(0x786d_6c5f_6675_7a7a);
+        let base = Tree::parse(b"<R><A><B Value=\"1\" /></A><C /></R>").unwrap();
+        for _ in 0..1000 {
+            let s1 = rng.text(32);
+            let s2 = rng.text(32);
+
+            // Attribute & text escaping always produces valid ASCII XML that round-trips
+            let mut tree = base.clone();
+            tree.set(0, "Attr", &s1);
+            let bytes = tree.root().to_bytes();
+            assert!(bytes.is_ascii());
+            let reparsed = Tree::parse(&bytes).unwrap();
+            assert_eq!(reparsed.root().get("Attr"), Some(s1.as_str()));
+
+            // Arbitrary raw bytes and XPath strings never panic
+            let _ = Tree::parse(s1.as_bytes());
+            let _ = parse_xpath_steps(&s2);
+            let _ = base.root().findall_any(&s2);
+            let _ = base.root().find(&s2);
+            let _ = base.root().findall(&s2);
+            let _ = value(Some(base.root()), &s2, "def");
+            let _ = number(Some(base.root()), &s2, 0.0);
+            let _ = setting(base.root(), &s2, "def");
+        }
+    }
 }
