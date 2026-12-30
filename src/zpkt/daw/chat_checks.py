@@ -169,19 +169,23 @@ def all_on(text: str, project: Project, edits: Sequence[Edit]) -> list[Edit]:
 ALL_OFF = re.compile(
     rf"\bmute\s+(?:{ALL.pattern}|all|everyone)\s+(?:but|except(?:\s+for)?|besides|apart from|other than)\b", re.I
 )
+ALL_MUTED = re.compile(rf"\W*(?:(?:please|now|ok(?:ay)?|just|can you|could you)\W+)*mute\s+(?:{ALL.pattern}|all)(?:\W+(?:please|now))*\W*", re.I)  # fmt: skip
 
 
 def of_all(text: str) -> bool:
     """Is it about all tracks at once? Then it has one meaning."""
-    return bool(ALL_ON.search(text) or ALL_OFF.search(text))
+    return bool(ALL_ON.search(text) or ALL_OFF.search(text) or ALL_MUTED.fullmatch(text))
 
 
 HOW_MANY = re.compile(rf"\b(\d+|{'|'.join(COUNT)})\b", re.I)
 
 
 def all_off(text: str, state: Row, now: Row, edits: Sequence[Edit]) -> list[Edit]:
-    """A post hoc adapter for "mute all but the three saw tracks": the model once left the kick on. The mutes that are still missing.
-    `now`: the song with these edits. Only where it is certain what stays: as many as the message counts, or names in full."""
+    """A post hoc adapter for "mute all tracks", which a model once called impossible, and "mute all but the three saw tracks", where
+    one left the kick on. The mutes that are still missing. `now`: the song with these edits. Only where it is certain what
+    stays: nothing, as many as the message counts, or names in full."""
+    if ALL_MUTED.fullmatch(text):
+        return [{"do": "mute", "track": t["name"]} for t in now["tracks"] if t.get("plays") and t["heard"]]
     message = Message(song_of(state), text)
     if not (said := ALL_OFF.search(message.text)) or re.search(r"\bbars?\b", text, re.I) or not edits:
         return []
