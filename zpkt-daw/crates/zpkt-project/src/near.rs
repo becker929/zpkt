@@ -231,7 +231,8 @@ fn clips(project: &Project, track: &Value) -> Result<Vec<(usize, Value)>> {
 /// The warp markers of a clip: (second of the file, beat).
 type Marks = Vec<(f64, f64)>;
 
-/// The markers of each clip in the set, by its file and name. An edit cuts a clip and moves it, and they stay.
+/// The markers of each clip in the set, by its file and name. An edit cuts a clip and moves it, and they stay. Where time was taken
+/// out of the song, `began` says where the clip was (`time`).
 fn markers(track: &Tree) -> HashMap<(String, String), Vec<(f64, Marks)>> {
     let mut out: HashMap<_, Vec<_>> = HashMap::new();
     for clip in track.root().findall("DeviceChain/MainSequencer/Sample/ArrangerAutomation/Events/AudioClip") {
@@ -254,7 +255,7 @@ fn markers(track: &Tree) -> HashMap<(String, String), Vec<(f64, Marks)>> {
 /// The markers of this clip. Where the set has several of its name, those of the one that began nearest before it.
 fn its<'a>(marks: &'a HashMap<(String, String), Vec<(f64, Marks)>>, clip: &Value) -> Option<&'a Marks> {
     let all = marks.get(&(text(clip, "file").to_owned(), text(clip, "name").to_owned()))?;
-    let begins = number(clip, "start");
+    let begins = number(clip, if clip.get("began").is_some() { "began" } else { "start" });
     let far = |at: f64| if at <= begins + 1e-6 { begins - at } else { 1e9 + at - begins };
     let one = all.iter().filter(|(_, marks)| marks.len() > 1).min_by(|a, b| far(a.0).total_cmp(&far(b.0)))?;
     Some(&one.1)

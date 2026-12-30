@@ -23,6 +23,7 @@ pub mod runs;
 pub mod song;
 pub mod substitute;
 pub mod tidy;
+pub mod time;
 pub mod trust;
 pub mod turns;
 pub mod versions;
