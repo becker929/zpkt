@@ -585,7 +585,7 @@ You type what to change. A quick model answers with edits. They are made, and th
 **It is off**, because it sends words of yours away. `daw_chat = true` in `rig.toml` turns it on. The key for
 OpenRouter is read from `~/openrouter.txt` (`daw_chat_key`) at the moment it is needed. No log and no error holds it.
 
-**What leaves this machine** goes to OpenRouter, and from there to the company that runs the model:
+**What leaves this machine** goes to OpenRouter (or to Anthropic, when you ask Claude on the page), and from there to the company that runs the model:
 
 - the rules for the model, which are always the same,
 - the song's tempo, its length in bars, and the names of its tracks, returns and master,
@@ -761,6 +761,26 @@ kinds of edits come to Python first, and are ported in one go.
   `ZPKT_PYTHON=off`, the one in Rust answers.
 - Both read and write the same conversations and settings, and tell the model the same. So you can go back at any time.
 - One part isn't ported: the wider view of the song (`chat_sees.py`). It is off unless `daw_chat_tells` names a part of it.
+
+**Several models answer one message** (`zpkt-chat/src/chat/pool.rs`). Only the page in Rust can do this. `ChatApi.send` names
+the model: `lfm3`, `deepseek` or `claude`. A second model can be asked for the same message at any time.
+
+- All their versions stand in one list. Each has the name that its model gave it, and the page says who made it.
+- One model's clear edit goes into the song at once, as ever. With a second model, or a newer message, all are options.
+- Every version is made from the song as it was before the message. So a pick puts one in place of another.
+- When the song changed since, a pick makes the versions anew first. It says so, and you listen again before you pick.
+- A late answer changes only its own card. An answer to a conversation that ended is put aside.
+- One change at a time touches the song. The plan of it is written down first, so a crash leaves song and log in agreement.
+- Each model hears what the others said and made, by name, as a report. It never reads that as its own words.
+- `tests/app/test_chat_pool.py` has the rules, and a test that taps at random.
+
+**Claude** (`zpkt-chat/src/claude.rs`) is Claude Code on this machine, with your plan. It is off until `daw_chat_claude` in
+`rig.toml` names a model, such as `"sonnet"`. No key is used, and no dollars of the day's limit.
+
+- It gets the rules, the song's track list, the conversation and your message. These go to Anthropic, not to OpenRouter.
+- It gets no tools, none of your settings and an empty folder. So it can read no file and run nothing.
+- Claude Code adds the date, the kind of machine and the name of your account by itself.
+- `CLAUDE_BIN` names the program. Without it that is `~/.local/bin/claude`, or `claude` on the path.
 
 - `tests/daw/test_chat_in_rust.py` holds the two against each other: every sentence of the tests, the edits, and whole
   conversations with a made-up model. It steps aside while Python's files are newer than the ported ones.

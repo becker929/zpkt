@@ -93,7 +93,7 @@ fn answer(asked: &Value) -> Result<Value, Wrong> {
             json!([
                 checks::vague(&song, said),
                 checks::left_out(&song, said, &roles),
-                words::question(said, &before, &state, &texts(&asked["tells"])),
+                words::question(said, &before, &state, &texts(&asked["tells"]), ""),
                 words::parts_of(said),
                 words::sentences(said),
                 offline::why_not(&song, said),

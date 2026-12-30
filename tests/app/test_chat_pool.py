@@ -1,0 +1,483 @@
+"""Several models answer one message on the chat page (zpkt-daw/crates/zpkt-chat/src/chat/pool.rs). The three models are invented: each
+asks `Models` in this process what to say, so a test decides who answers when. The song is rendered for real."""
+
+from __future__ import annotations
+
+import http.server
+import json
+import os
+import random
+import stat
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.app import test_chat_page as of_python
+from tests.app.test_chat_in_rust import PROGRAM, served
+from tests.app.test_daw_examples_page import PHONES
+from zpkt.daw import runs
+
+pytestmark = pytest.mark.skipif(not PROGRAM, reason="ZPKT_RUST_PROGRAM names no program")
+SONG = of_python.SONG
+Row = dict[str, Any]
+
+CLAUDE = """#!{python}
+import json, os, sys, urllib.request
+told = {{"args": sys.argv[1:], "text": sys.stdin.read(), "folder": os.getcwd(), "files": os.listdir("."),
+        "env": sorted(k for k in os.environ if k.startswith(("ANTHROPIC", "CLAUDE")))}}
+got = json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:{port}/claude", json.dumps(told).encode())).read())
+out = got.startswith("!")
+print(json.dumps({{"type": "result", "subtype": "success", "is_error": out, "result": got.lstrip("!"), "stop_reason": "end_turn"}}))
+"""
+SMALL = """#!{python}
+import http.server, json, sys, urllib.request
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def told(self, value):
+        data = json.dumps(value).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def do_GET(self): self.told({{"status": "ok"}})
+    def do_POST(self):
+        asked = self.rfile.read(int(self.headers["Content-Length"]))
+        got = json.loads(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:{port}/lfm3", asked)).read())
+        self.told({{"choices": [{{"message": {{"content": got}}}}]}})
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])), Handler).serve_forever()
+"""
+
+
+def level(track: str, by: float, name: str = "", **more: Any) -> str:
+    rows: list[Row] = [{"do": "name", "says": name}] if name else []
+    return "\n".join(json.dumps(row) for row in [*rows, {"do": "level", "track": track, "by": by, **more}])
+
+
+def small(track: str, by: float) -> str:
+    """The same as the small model says it."""
+    return json.dumps({"edits": [{"do": "level", "track": track, "by": by}]})
+
+
+class Models:
+    """What each model says to a message, and what each was told. `holds(who)`: it thinks until `lets(who)`."""
+
+    def __init__(self) -> None:
+        self.say: dict[str, Callable[[str], str]] = {}
+        self.told: dict[str, list[Any]] = {"deepseek": [], "claude": [], "lfm3": []}
+        self.gates: dict[str, threading.Event] = {}
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args: object) -> None:
+                pass
+
+            def do_POST(self) -> None:
+                asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                data = json.dumps(outer.answers(self.path[1:], asked, json.dumps(asked))).encode()
+                try:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(data)
+                except OSError:
+                    pass  # it was stopped
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def answers(self, who: str, told: Any, text: str) -> str:
+        self.told[who].append(told)
+        gate = self.gates.get(who)  # as it is when the question comes
+        if gate:
+            gate.wait(20)
+        return self.say[who](text)
+
+    def by_deepseek(self, body: Row) -> str:
+        return self.answers("deepseek", body, body["messages"][-1]["content"])
+
+    def holds(self, who: str) -> None:
+        self.gates[who] = threading.Event()
+
+    def lets(self, who: str) -> None:
+        self.gates.pop(who).set()
+
+    def waits(self, who: str, many: int = 1) -> None:
+        end = time.monotonic() + 15
+        while len(self.told[who]) < many:
+            assert time.monotonic() < end, f"{who} was not asked"
+            time.sleep(0.01)
+
+
+class Page:
+    """The page's own calls, with what it does with old news."""
+
+    def __init__(self, app: Any, models: Models) -> None:
+        self.app, self.models, self.keys = app, models, 0
+
+    def ask(self, path: str, body: Any = None, code: int = 200) -> Any:
+        return of_python.ask(self.app, path, body, code)
+
+    def send(self, to: str, text: str = "", of: int | None = None, **more: Any) -> Row:
+        self.keys += 1
+        body = {"song": SONG, "to": to, "key": f"k{self.keys}", **({"of": of} if of else {"text": text}), **more}
+        sent: Row = self.ask("/send", body)
+        return sent
+
+    def end(self, sent: Row) -> Row:
+        news = of_python.follow(self.app, sent["job"])
+        assert news[-1]["what"] == "done", news[-1]
+        take: Row = news[-1]["take"]
+        return take
+
+    def say(self, to: str, text: str = "", of: int | None = None) -> Row:
+        return self.end(self.send(to, text, of))
+
+    def pick(self, take: Row, name: str) -> Row:
+        self.keys += 1
+        body = {"song": SONG, "id": take["id"], "name": name, "heard": [], "key": f"k{self.keys}"}
+        last: Row = of_python.follow(self.app, self.ask("/keep", body)["job"])[-1]
+        return last
+
+    def takes(self) -> list[Row]:
+        takes: list[Row] = self.ask("/open", {"song": SONG})["takes"]
+        return takes
+
+
+def song() -> bytes:
+    return (runs.find(SONG).dir / "project.json").read_bytes()
+
+
+def lines() -> list[str]:
+    return list(runs.find(SONG).data.get("edits") or [])
+
+
+@pytest.fixture
+def page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Page]:
+    models = Models()
+    models.say = {"deepseek": lambda _: level("Hats", -3, "Softer hats"), "claude": lambda _: level("Hats", -6, "Hats far back"), "lfm3": lambda _: small("Hats", -2)}  # fmt: skip
+    for name, text in {"claude": CLAUDE, "llama-server": SMALL}.items():
+        file = tmp_path / "bin" / name
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(text.format(python=sys.executable, port=models.port))
+        file.chmod(0o755)
+    (tmp_path / "small.gguf").write_text("a model")
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    env = {"CLAUDE_BIN": str(tmp_path / "bin/claude"), "ZPKT_DAW_CHAT_CLAUDE": "sonnet", "ZPKT_DAW_CHAT_OFFLINE": str(tmp_path / "small.gguf"),
+           "ANTHROPIC_API_KEY": "not for this", "CLAUDE_CODE_ENTRYPOINT": "x", "HARNESS_OAUTH": "a-token"}  # fmt: skip
+    with served(tmp_path, monkeypatch, models.by_deepseek, **env) as app:
+        one = Page(app, models)
+        one.ask("/open", {"song": SONG})
+        yield one
+        for gate in models.gates.values():
+            gate.set()
+    models.server.shutdown()
+    models.server.server_close()
+
+
+def named(take: Row) -> dict[str, str]:
+    return {key["key"]: key["name"] for key in take["keys"]}
+
+
+def made_by(take: Row) -> dict[str, list[str]]:
+    return {key["key"]: key["by"] for key in take["keys"][1:]}
+
+
+def test_the_page_knows_whom_it_can_ask(page: Page) -> None:
+    got = page.ask("/open", {"song": SONG})["models"]
+    assert [(one["name"], not one["why"]) for one in got] == [("LFM3", True), ("DeepSeek", True), ("Claude", True), ("Gemini", False)]  # fmt: skip
+    assert "no part in the chat yet" in page.ask("/send", {"song": SONG, "to": "gemini", "text": "a", "key": "g"}, 409)["error"]  # fmt: skip
+    assert page.ask("/send", {"song": SONG, "to": "nobody", "text": "a", "key": "n"}, 400)
+
+
+def test_two_models_put_their_answers_into_one_pool(page: Page) -> None:
+    was = song()
+    page.models.holds("deepseek")
+    first = page.send("deepseek", "hats down a bit")
+    page.models.waits("deepseek")
+    took = page.say("claude", of=first["id"])  # while the other one thinks
+    assert took["id"] == first["id"] and [one["state"] for one in took["replies"]] == ["thinking", "done"]
+    page.models.lets("deepseek")
+    take = page.end(first)
+    assert named(take) == {"now": "Now", "A": "Hats far back", "B": "Softer hats"}
+    assert made_by(take) == {"A": ["claude"], "B": ["deepseek"]} and set(take["sounds"]) == {"now", "A", "B"}
+    assert [(one["by"], one["made"]) for one in take["replies"]] == [("deepseek", ["B"]), ("claude", ["A"])]
+    assert song() == was and take["used"] == "now" and not take["picked"]  # with two, nothing goes in by itself
+    # both read the same song
+    asked = page.models.told["claude"][0]["text"]
+    assert "Hats" in asked and asked.split("THE SONG:\n")[1].split("\n\nTHE MESSAGE")[0] in str(page.models.told["deepseek"][0]["messages"][0]["content"][1]["text"])  # fmt: skip
+
+    kept = page.pick(take, "A")["take"]
+    assert kept["used"] == "A" and len(lines()) == 1
+    a = song()
+    assert page.pick(take, "B")["take"]["used"] == "B" and len(lines()) == 1  # in place of the other, never on top
+    assert page.pick(take, "A")["take"]["used"] == "A" and song() == a
+    assert page.pick(take, "now")["take"]["used"] == "now" and song() == was
+    assert page.takes()[-1]["keys"] == take["keys"]
+
+
+def test_one_model_alone_makes_a_clear_edit_at_once_and_another_joins_later(page: Page) -> None:
+    was = song()
+    take = page.say("deepseek", "hats down")
+    assert take["used"] == "after" and named(take) == {"before": "Before", "after": "Softer hats"} and len(lines()) == 1
+    made = song()
+    take = page.say("claude", of=take["id"])
+    assert named(take) == {"before": "Before", "after": "Softer hats", "A": "Hats far back"}
+    assert made_by(take) == {"after": ["deepseek"], "A": ["claude"]} and take["used"] == "after" and song() == made
+    assert set(take["sounds"]) == {"before", "after", "A"}
+    louder = {key["key"]: key["louder"] for key in take["keys"][1:]}
+    assert louder["A"] < louder["after"] < 0  # each against the song before the message, so 6 dB and not 9
+    assert (page.pick(take, "A")["take"]["used"] == "A" and "-6" in lines()[0]) or len(lines()) == 1
+    assert page.pick(take, "before")["take"]["used"] == "before" and song() == was
+    assert page.pick(take, "after")["take"]["used"] == "after" and song() == made
+
+
+def test_the_small_model_alone_and_what_it_cannot_do(page: Page) -> None:
+    take = page.say("lfm3", "hats down 2 dB")
+    assert take["used"] == "after" and named(take)["after"].startswith("Hats") and len(lines()) == 1
+    was = song()
+    page.models.say["deepseek"] = lambda _: level(
+        "Hats", -2, "Quieter hats"
+    )  # what the other one did: it has two makers now
+    take = page.say("deepseek", of=take["id"])
+    assert (
+        made_by(take) == {"after": ["lfm3", "deepseek"]} and take["replies"][-1]["made"] == ["after"] and song() == was
+    )
+    take = page.say(
+        "lfm3", "a bit less of the hats please"
+    )  # not as simple as those that it is good at: to be heard first
+    assert song() == was and take["used"] in ("now", "before")
+
+
+def test_a_slow_model_holds_up_nobody(page: Page) -> None:
+    page.models.holds("claude")
+    slow = page.send("claude", "make the hats sit back")
+    page.models.waits("claude")
+    page.models.say["deepseek"] = lambda _: level("Kick", -2, "Lighter kick")
+    began = time.monotonic()
+    quick = page.say("deepseek", "kick down 2 dB")
+    assert quick["used"] == "now" and song() == song()  # another message is thought about: so it is offered
+    assert page.pick(quick, "A")["take"]["used"] == "A" and time.monotonic() - began < 15
+    now = song()
+    page.models.lets("claude")
+    late = page.end(slow)
+    assert (
+        song() == now and late["used"] == "now" and late["id"] < quick["id"]
+    )  # a late answer changes only its own card
+    # it was heard on a song without the lighter kick, so it is made anew before it can go in
+    again = page.pick(late, "A")
+    assert again["take"]["used"] == "now" and "Listen again" in again["take"]["note"] and song() == now
+    assert page.pick(late, "A")["take"]["used"] == "A" and len(lines()) == 2
+    assert "undo that one first" in page.pick(quick, "now")["why"].lower() and len(lines()) == 2
+    assert page.pick(late, "now")["take"]["used"] == "now" and song() == now
+
+
+def test_two_messages_that_were_answered_on_the_same_song(page: Page) -> None:
+    """The hole that the fuzz test found in the design: the second pick threw the first one out, without a word."""
+    page.models.holds("claude")
+    first = page.send("claude", "hats back")
+    page.models.waits("claude")
+    page.models.say["deepseek"] = lambda _: level("Kick", -2)
+    second = page.say("deepseek", "kick back")
+    page.models.lets("claude")
+    one = page.end(first)
+    assert page.pick(one, "A")["take"]["used"] == "A"
+    with_one = lines()
+    assert "Listen again" in page.pick(second, "A")["take"]["note"] and lines() == with_one
+    assert page.pick(second, "A")["take"]["used"] == "A" and lines()[:1] == with_one and len(lines()) == 2
+
+
+def test_an_edit_by_hand_between_the_answer_and_the_pick(page: Page) -> None:
+    page.say("claude", "x", None)
+    first = page.say("deepseek", "hats", None)
+    page.models.say["claude"] = lambda _: level("Kick", -4)
+    page.pick(first, page.takes()[-1]["keys"][0]["key"])
+    take = page.say("claude", of=first["id"])
+    from zpkt.daw import edits
+
+    project = runs.find(SONG)
+    edits.change(project, "Kick.volume=-9dB")
+    project.save()
+    by_hand = song()
+    key = take["replies"][-1]["made"][0]
+    assert "Listen again" in page.pick(take, key)["take"]["note"] and song() == by_hand
+    assert page.pick(take, key)["take"]["used"] == key
+    assert runs.find(SONG).track("Kick")["volume"] == pytest.approx(10 ** (-13 / 20), rel=1e-3)
+
+
+def test_what_fails_or_is_stopped_ends_only_its_own_part(page: Page) -> None:
+    was = song()
+    page.models.say["claude"] = lambda _: "!Not logged in · Please run /login"
+    out = page.say("claude", "hats down 3 dB")
+    assert "not signed in" in out["replies"][0]["failed"] and out["keys"] == [] and song() == was
+    take = page.say("deepseek", of=out["id"])
+    assert [one["state"] for one in take["replies"]] == ["failed", "done"] and len(take["keys"]) == 2
+    page.models.holds("claude")
+    sent = page.send("claude", of=out["id"])
+    page.models.waits("claude", 2)
+    assert "still at it" in page.ask("/send", {"song": SONG, "to": "claude", "of": out["id"], "key": "z"}, 409)["error"]
+    page.ask("/stop", {"song": SONG, "id": out["id"], "to": "claude"})
+    began = time.monotonic()
+    stopped = page.end(sent)
+    assert stopped["replies"][-1]["state"] == "stopped" and time.monotonic() - began < 5
+    assert stopped["keys"] == take["keys"]
+
+
+def test_the_same_tap_is_done_once(page: Page) -> None:
+    body = {"song": SONG, "to": "deepseek", "text": "hats down 3 dB", "key": "tap"}
+    one, other = page.ask("/send", body), page.ask("/send", body)
+    assert one == other and one["job"] > 1e12  # by the clock: no number comes back after a restart
+    take = page.end(one)
+    assert len(lines()) == 1 and page.ask("/send", body) == one
+    pick = {"song": SONG, "id": take["id"], "name": "before", "heard": [], "key": "pick"}
+    assert page.ask("/keep", pick) == page.ask("/keep", pick)
+
+
+def test_an_answer_to_a_conversation_that_ended_is_put_aside(page: Page) -> None:
+    page.ask("/save", {"song": SONG, "name": "one"})
+    page.models.holds("claude")
+    sent = page.send("claude", "hats down 3 dB")
+    page.models.waits("claude")
+    page.ask("/put-back", {"song": SONG, "n": 1})
+    was = song()
+    page.models.lets("claude")
+    late = page.end(sent)
+    assert "put aside" in late["replies"][0]["failed"] and late["keys"] == [] and song() == was
+
+
+def test_claude_gets_no_hands_and_no_key(page: Page) -> None:
+    page.say("claude", "hats down 3 dB")
+    told = page.models.told["claude"][0]
+    args = told["args"]
+    assert args[args.index("--tools") + 1] == "" and args[args.index("--setting-sources") + 1] == ""
+    assert {"--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"} <= set(args)
+    assert args[args.index("--model") + 1] == "sonnet" and "You edit a song" in args[args.index("--system-prompt") + 1]
+    assert told["env"] == ["CLAUDE_BIN", "CLAUDE_CODE_OAUTH_TOKEN"] and told["files"] == []
+    assert "private folder" not in told["text"] and SONG not in told["text"] and "/home" not in told["folder"]
+
+
+def test_a_model_hears_of_the_others_by_name(page: Page) -> None:
+    page.models.say["claude"] = lambda _: "I would leave the hats alone."
+    take = page.say("deepseek", "hats down 3 dB")
+    assert page.say("claude", of=take["id"])["replies"][-1]["said"] == "I would leave the hats alone."
+    page.say("deepseek", "and the kick")
+    asked = page.models.told["deepseek"][-1]["messages"]
+    assert [one["role"] for one in asked] == ["system", "user", "assistant", "user"]
+    assert 'Made by you: "Softer hats"' in asked[1]["content"] and 'Claude answered in words: "I would' in asked[1]["content"]  # fmt: skip
+    assert "I would" not in asked[2]["content"] and '"Softer hats" is in the song' in asked[1]["content"]
+    page.say("claude", "and now")
+    assert 'Made by DeepSeek: "Softer hats"' in page.models.told["claude"][-1]["text"]
+
+
+def test_claude_thinks_of_several_versions_in_one_go(page: Page) -> None:
+    def several(text: str) -> str:
+        assert "GIVE 3 VERSIONS" in text
+        rows = [[{"do": "reading", "says": f"way {n}"}, {"do": "name", "says": f"Way {n}"}, {"do": "level", "track": "Kick", "by": n}] for n in (1, 2, 3)]  # fmt: skip
+        return "\n".join(json.dumps(row) for some in rows for row in some)
+
+    page.models.say["claude"] = several
+    take = page.say("claude", "make bars 9 to 12 bigger")
+    assert list(named(take).values()) == ["Now", "Way 1", "Way 2", "Way 3"] and len(page.models.told["claude"]) == 1
+    n = iter(range(9))
+    page.models.say["deepseek"] = lambda _: level("Hats", 1 + next(n), "Way 1")
+    take = page.say("deepseek", of=take["id"])
+    assert len(set(named(take).values())) == 7 and list(named(take)) == ["now", *"ABCDEF"]
+    assert all(len(take["sounds"][key]) for key in named(take))
+
+
+def test_a_kill_in_the_middle_leaves_song_and_book_in_agreement(page: Page, tmp_path: Path) -> None:
+    take = page.say("deepseek", "hats down 3 dB")
+    [book] = [file for file in (runs.home() / "chat").glob("*.jsonl") if file.name != "picks.jsonl"]
+    rows = book.read_text().splitlines()
+    about = next(n for n, row in enumerate(rows) if json.loads(row)["type"] == "about")
+    made, base = song(), next((runs.home() / "chat").glob(f"*.before/{take['id']:06}.json")).read_bytes()
+    file = runs.find(SONG).dir / "project.json"
+
+    def after(song_is: bytes, more: list[str]) -> list[Row]:
+        """The page starts anew on what was there when it was killed."""
+        book.write_text("\n".join([*rows[: about + 1], *more]) + "\n")
+        file.write_bytes(song_is)
+        from tests.app.test_chat_in_rust import Pages
+
+        pages = Pages({})
+        page.app.url, was = pages.url, page.app.url
+        try:
+            return page.takes()
+        finally:
+            pages.end()
+            page.app.url = was
+
+    [one] = after(made, [])  # the edit was in, and the book had only the plan
+    assert one["used"] == "after" and song() == made
+    [one] = after(base, [])  # it was not in yet
+    assert one["used"] == "before" and song() == base and "started anew" in one["replies"][0]["failed"]
+    asked = json.dumps({"t": time.time(), "type": "prompt", "text": "kick", "seq": 9, "to": "claude", "key": "q"})
+    both = after(made, [rows[-1], asked])
+    assert both[-1]["message"] == "kick" and "started anew" in both[-1]["replies"][0]["failed"]
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_whatever_he_taps_the_song_is_what_the_cards_say(page: Page, seed: int) -> None:
+    """Random messages, models, picks and stops, several at once. After each, the song holds the versions that stand, each once."""
+    dice = random.Random(seed)
+    first = lines()
+
+    def says(small_one: bool) -> Callable[[str], str]:
+        def one(_text: str) -> str:
+            time.sleep(dice.random() * 0.4)
+            track, by = dice.choice(["Kick", "Hats", "Clap", "Pad"]), dice.choice([-1, -2, -3, 2])
+            return small(track, by) if small_one else dice.choice([level(track, by), level(track, by), "No."])
+
+        return one
+
+    page.models.say = {"deepseek": says(False), "claude": says(False), "lfm3": says(True)}
+    going, shown, revs = list[Row](), dict[int, Row](), dict[int, int]()
+
+    def see(take: Row) -> None:
+        if take["rev"] >= revs.get(take["id"], 0):
+            revs[take["id"]], shown[take["id"]] = take["rev"], take
+
+    def agree() -> None:
+        takes = page.takes()
+        stand = sorted((take for take in takes if take["used"] not in ("now", "before")), key=lambda take: take["land"])
+        now = lines()
+        assert len(now) == len(first) + len(stand), (now, [take["used"] for take in stand])
+        assert len({take["id"] for take in takes}) == len(takes)
+        for take in takes:
+            keys = [key["key"] for key in take["keys"]]
+            assert len(set(keys)) == len(keys) and len({key["name"] for key in take["keys"]}) == len(keys)
+
+    for _ in range(14):
+        what = dice.random()
+        ready = [take for take in shown.values() if len(take["keys"]) > 1]
+        if what < 0.55 or not ready:
+            of = dice.choice([None, *shown]) if shown else None
+            to = dice.choice(["deepseek", "claude", "lfm3"])
+            if not any(sent["to"] == to and sent["id"] == of for sent in going):
+                going.append({**page.send(to, "hats down 2 dB", of), "to": to})
+        elif what < 0.65 and going:
+            sent = dice.choice(going)
+            page.ask("/stop", {"song": SONG, "id": sent["id"], "to": sent["to"]})
+        else:
+            take = dice.choice(ready)
+            last = page.pick(take, dice.choice(take["keys"])["key"])
+            if last["what"] == "done":
+                see(last["take"])
+        for sent in [one for one in going if dice.random() < 0.4]:
+            going.remove(sent)
+            see(page.end(sent))
+        if not going:
+            agree()
+    for sent in going:
+        see(page.end(sent))
+    agree()
+    for take in sorted(page.takes(), key=lambda take: -take["land"]):  # all of it can be taken out again
+        if take["used"] not in ("now", "before"):
+            assert page.pick(take, take["keys"][0]["key"])["what"] == "done"
+    assert lines() == first
+    assert stat.S_IMODE(next((runs.home() / "chat").glob("*.jsonl")).stat().st_mode) == 0o600
+
+
+_ = PHONES

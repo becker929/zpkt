@@ -4,7 +4,7 @@
 //! [`checks`] holds its edits against the message, [`ears`] knows what is heard where, and [`kinds`] is where a new kind of
 //! edit joins: [`arrange`], [`punch`], [`knobs`] and [`tracks`] are four. [`hears`] answers questions about the sound. Some messages need no model at
 //! all: [`play`], [`solo`] and [`heard`] say which. [`order`] knows who "the third" is. [`openrouter`] is the only way out of this
-//! machine, [`offline`] what is done without it. [`timeline`] is the song as the page draws it. [`home`] has the homepage, and
+//! machine beside [`claude`], which asks Claude Code. [`offline`] what is done without it. [`timeline`] is the song as the page draws it. [`home`] has the homepage, and
 //! starts zpkt's app when one of its pages is opened.
 //!
 //! Each does what the Python module of its name does (`zpkt.daw.chat`, `chat_words`, `chat_checks` and so on).
@@ -14,6 +14,7 @@ pub mod beats;
 pub mod called;
 pub mod chat;
 pub mod checks;
+pub mod claude;
 pub mod cli;
 pub mod ears;
 pub mod heard;
@@ -34,6 +35,9 @@ pub mod tracks;
 pub mod words;
 
 use zpkt_words::No;
+
+/// Why an answer didn't come that the person stopped.
+pub const STOPPED: &str = "you stopped it";
 
 /// Why something can't be done, in words for the person. `never`: this song or zpkt daw doesn't have it, so asking another
 /// model is no use.

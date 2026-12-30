@@ -50,6 +50,13 @@ pub struct Mind {
     marks: bool,
 }
 
+impl Mind {
+    /// One that no question to OpenRouter reaches: a program on this machine asks it.
+    pub const fn here(name: &'static str) -> Mind {
+        Mind { name, model: "", hosts: &[], first_s: 0.0, whole_s: 0.0, marks: false }
+    }
+}
+
 /// Chosen by scripts/time_agents.py on December 29, 2026: the quickest that was right, and the one that is right where that one
 /// fails. The hosts are in the order of what they took.
 pub static QUICK: Mind = Mind {
@@ -87,7 +94,7 @@ impl Failed {
         Failed { why: why.into(), ..Failed::default() }
     }
 
-    fn cost(why: impl Into<String>, dollars: f64) -> Failed {
+    pub fn cost(why: impl Into<String>, dollars: f64) -> Failed {
         Failed { dollars, ..Failed::new(why) }
     }
 }
