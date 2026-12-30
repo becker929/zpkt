@@ -263,7 +263,7 @@ window.zpktTimeline = (L, page) => {
   function audioView(c, color, px) {
     const w = c.end - c.start, first = Math.round(c.start / per()) + 1, g = barGrid(w, first, px);
     const pk = L.peaks.get(c.file), body = pk && !pk.then ? wave(c, c.start, c.end, px) : "";
-    return `<div class="cnums">${g.nums}</div><div class="cplot"><div class="cgrid wav" style="--c:${esc(color)}">${g.lines}<svg viewBox="0 0 ${w.toFixed(4)} 100" preserveAspectRatio="none">${body}</svg><i class="cph" hidden></i></div></div>`;
+    return `<div class="cnums bare">${g.nums}</div><div class="cplot"><div class="cgrid wav" style="--c:${esc(color)}">${g.lines}<svg viewBox="0 0 ${w.toFixed(4)} 100" preserveAspectRatio="none">${body}</svg><i class="cph" hidden></i></div></div>`;
   }
   function loadAbc() {
     if (!abcjs) abcjs = new Promise((ok, no) => {

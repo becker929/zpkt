@@ -97,6 +97,7 @@
 #tlclip .cseg button[aria-pressed="true"]{background:var(--acc);color:var(--acc-ink);font-weight:600}
 #tlclip .cb{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 8px 8px}
 #tlclip .cnums{flex:none;position:relative;height:14px;margin-left:52px;font:9px ui-monospace,Menlo,monospace;color:var(--mute)}
+#tlclip .cnums.bare{margin-left:0}  /* a sound has no keys at its left */
 #tlclip .cnums i{position:absolute;top:0;font-style:normal;padding-left:3px}
 #tlclip .cplot{flex:1;min-height:0;display:flex}
 #tlclip .ckeys{flex:none;width:52px;position:relative;font:9px ui-monospace,Menlo,monospace;color:var(--mute)}
