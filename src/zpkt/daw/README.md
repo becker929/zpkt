@@ -701,6 +701,12 @@ switch.
 - A, B and C play equally loud, since the louder one always seems better.
 - Only a tap on the page sends a message. No token does, so no agent can.
 - **Versions** at the top saves the song and opens an earlier version. What was there is saved first.
+- **Song**, the tab beside Chat, shows the whole song: every track with clips, and what plays in each clip. It is the view
+  of `/line/` (`static/shell/timeline.js`), and here it draws the project (`timeline.py`). Live has no part in it.
+  - What nobody hears is pale, also when the group that it plays into is muted. A tap on a clip opens it and says why.
+  - It follows every edit, undo and version within two seconds, also those that were made elsewhere.
+  - The sound goes on when you change tabs, and what you typed stays.
+  - A tap beside the clips goes to that place. A drag moves the song, and a pinch zooms.
 - Your picks and why are in `<data_dir>/daw/chat/picks.jsonl`, for you alone. Nothing learns from them yet.
 
 **The same in Rust** (`zpkt-daw/crates/zpkt-chat`) does what Python's did at the commit that its `ported.json` names. New

@@ -124,6 +124,7 @@
   function jump(t, to) {   // plays from that bar
     Player.wake(); t.start = Math.max(1, Math.min(to, S.song.bars - WIDE + 1)); t.end = 0; t.shown = null; t.from = to; draw(t); sounds(t, Player.on, true);
   }
+  Whole.play = from => { Player.wake(); listen({ from, to: 0 }); };   // from the Song tab, as if you had asked for it here
   // "Play from bar 9", "loop 1 to 8": the open card plays it, with its versions. One without the whole song makes room.
   function listen({ from, to }) {
     let t = S.open; const on = t && t.live && (t.whole[Player.on] ? Player.on : Object.keys(t.whole)[0]);
@@ -291,7 +292,7 @@
 
   Player.changed = () => { $("again").hidden = !Player.asks; document.body.classList.toggle("asks", Player.asks); if (Player.playing) S.listened = true; if (S.open) draw(S.open); };
   addEventListener("keydown", e => {   // with nothing typed: space plays, the arrows switch
-    if (e.metaKey || e.ctrlKey || e.altKey || $("versions").open || e.target.closest("input,select") || (e.target.closest("button") && e.key === " ") || $("in").value) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || $("versions").open || e.target.closest("input,select,[role=tab]") || (e.target.closest("button") && e.key === " ") || $("in").value) return;
     const t = S.open; if (!t || !t.live) return;
     if (e.key === " ") { e.preventDefault(); toggle(); }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -341,7 +342,7 @@
   async function begin(name) {
     Player.stop(); Object.assign(S, { takes: [], open: null, busy: false, listened: false }); $("list").replaceChildren();
     try {
-      const got = await ChatApi.open(name); S.song = got.song; S.on = got.on; $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
+      const got = await ChatApi.open(name); S.song = got.song; S.on = got.on; Whole.open(got.song); $("about").textContent = `${+got.song.tempo.toFixed(2)} bpm`;
       try { localStorage.setItem("zpkt.chat.song", name); } catch { /* it opens the newest one then */ }
       const takes = got.takes.filter(t => t.keys.length).map(taken), song = blank(), last = takes.at(-1);
       song.start = last?.bars.length ? around(last.bars[0]) : 1;

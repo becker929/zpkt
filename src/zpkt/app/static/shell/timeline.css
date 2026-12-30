@@ -1,0 +1,122 @@
+/* What timeline.js draws: the song as lanes under a ruler, and one clip in detail. The tokens are the page's (shell.css,
+   or the chat page's own). */
+.hk{flex:none;width:26px;height:26px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer;padding:0}
+.hk:disabled{opacity:.3;cursor:default}
+/* the timeline: a label column and the bars; everything inside is placed in % of the bars in view */
+#tl{flex:1;min-height:0;position:relative;margin:0 8px;background:var(--c1);border:1px solid var(--cl);border-radius:10px;box-shadow:var(--shadow);overflow:hidden;display:flex;flex-direction:column}
+#tlrows{flex:1;min-height:0;display:flex;flex-direction:column;padding:2px 0 6px}
+#tlbar{flex:none;display:flex;align-items:center;gap:8px;height:34px;padding:0 8px;border-bottom:1px solid var(--hair)}
+#tlbar>b{flex:1;min-width:0;font:400 11px ui-monospace,Menlo,monospace;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;align-items:stretch;min-height:0}
+.row>.ln{flex:none;width:72px;padding:0 6px 0 8px;font-size:10px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:4px;box-sizing:border-box}
+.row>.tr{flex:1;min-width:0;position:relative;margin-right:8px;overflow:hidden}
+/* the drawn layer: the view and a view's width each side; a pan moves it at once (line.js shift) */
+.tx{position:absolute;top:0;bottom:0;left:-100%;width:300%;transform-origin:33.3333% 0;will-change:transform}
+.ruler>.tr{overflow:visible;clip-path:inset(-20px 0 -3000px 0)}
+/* the tracks: all fit, or (zoomed) rows of --rh moved up and down */
+.trks{flex:1 1 0;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.trkin{flex:1;min-height:0;display:flex;flex-direction:column}
+#tl.vz .trkin{flex:none;will-change:transform}
+#tl.vz .trk{flex:none;height:var(--rh);max-height:none}
+.cd{display:inline-block;flex:none;width:6px;height:6px;border-radius:50%}
+
+/* the ruler: bar numbers, locators, marks, notes, pins of earlier commands */
+.ruler{height:34px;flex:none}
+.ruler.rp{height:48px}
+.ruler.rm{height:66px}
+.ruler .ln{font:11px ui-monospace,Menlo,monospace;color:var(--ink);flex-direction:column;align-items:flex-start;justify-content:space-between;padding-top:2px;padding-bottom:4px}
+.ruler .ln b{font-weight:400;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.zks{flex:none;display:flex;gap:8px}
+.zk{width:26px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
+.zk:disabled{opacity:.35;cursor:default}
+#tlrows{touch-action:none}
+.ruler .bn{position:absolute;top:2px;font:10px ui-monospace,Menlo,monospace;color:var(--mute);font-style:normal;transform:translateX(2px)}
+.ruler .gl{position:absolute;top:14px;bottom:-2000px;width:1px;background:var(--hair);opacity:.6;pointer-events:none}
+.ruler .sec{position:absolute;top:16px;height:7px;border-radius:2px;background:var(--well);box-shadow:inset 2px 0 0 var(--ink);overflow:visible}
+.ruler .sec span,.ruler .mk span{position:absolute;left:4px;top:-1px;font:9px ui-monospace,Menlo,monospace;color:var(--ink);white-space:nowrap;line-height:9px;transform:translateY(-100%)}
+.ruler .sec span{display:none}
+.ruler .mk{position:absolute;top:32px;height:9px;border-radius:2px;background:var(--acc);border:1px solid var(--accd);box-sizing:border-box}
+.ruler .mk span{top:10px;transform:none;line-height:10px;background:var(--c1);padding-right:2px}
+.ruler .mk.r1 span{top:20px}
+.ruler .mk.hide span,.ruler .nt.hide span{visibility:hidden}
+.ruler .mk.pin{background:var(--pin);border-color:var(--pind)}.ruler .mk.pin span{color:var(--ink)}
+.ruler .mk.bad{background:var(--bad);border-color:var(--bad)}
+.ruler .nt{position:absolute;top:31px;width:0;height:26px;border-left:2px solid var(--ink)}
+.ruler .nt span{position:absolute;left:3px;top:0;z-index:1;font:9px ui-monospace,Menlo,monospace;white-space:nowrap;background:var(--c1);padding:0 2px}
+.ruler .pn{position:absolute;top:34px;width:12px;height:12px;margin-left:-6px;border:0;padding:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ruler.rm .pn{top:54px}
+.ruler .pn::after{content:"";position:absolute;left:3px;top:3px;width:6px;height:6px;border-radius:50%;background:var(--mute)}
+.ruler .pn.last::after{background:var(--ink);box-shadow:0 0 0 2px var(--acc)}
+
+/* Live's tracks */
+.trk{flex:1 1 0;min-height:3px}
+.trk .tr{border-top:1px solid var(--c2)}
+.trk .rg{position:absolute;top:1px;bottom:1px;border-radius:4px;background:color-mix(in srgb,var(--c,#999) 28%,var(--c1));box-sizing:border-box;border:1px solid var(--line);overflow:hidden;font-style:normal;display:flex;flex-direction:column}
+.trk .rg.muted{opacity:.25}
+.trk .rg span{flex:none;display:block;font-size:9px;line-height:12px;height:12px;padding:0 3px;background:var(--c,#999);border-bottom:1px solid var(--line);color:#111;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.trk .rg.nn span{font-size:0}
+#tl.thin .trk .ln{font-size:0}
+#tl.thin .trk .rg span{display:none}
+#tl.thin .trk .ln .cd{width:5px;height:5px}
+/* what plays in a clip: the file's outline or the notes, over the clip's colour */
+.trk .rg .cc{position:absolute;top:13px;height:calc(100% - 13px);pointer-events:none;overflow:visible}
+#tl.thin .trk .rg .cc{top:0;height:100%}
+.trk .rg .cc path,.trk .rg .cc rect{fill:var(--ink);opacity:.75}
+.trk .rg span{position:relative}
+
+/* measured lanes: the level as a curve, a cell per bar (new solid, variation tint, repeat outline) with its letter */
+.mz{flex:none;height:64px;margin-top:6px}
+.mz .ln{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;color:var(--ink);white-space:normal;font-weight:600}
+.mz .ln small{font-weight:400;color:var(--mute);font:9px ui-monospace,Menlo,monospace}
+.mz svg{position:absolute;left:0;top:0;width:100%;height:44px;overflow:visible}
+.mz .cv{fill:none;stroke:var(--ink);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.mz .ar{fill:var(--accbg);stroke:none}
+.mz .cells{position:absolute;left:0;right:0;top:46px;height:16px}
+.mz .ce{position:absolute;top:0;height:16px;box-sizing:border-box;border-radius:2px;font:9px/16px ui-monospace,Menlo,monospace;text-align:center;overflow:hidden;color:var(--acc-ink)}
+.mz .ce.new{background:var(--acc);border:1px solid var(--accd)}
+.mz .ce.variation{background:var(--accbg);border:1px solid var(--accd)}
+.mz .ce.repeat{border:1px solid var(--k3);color:var(--mute)}
+.mz .ce.silent{border:0}
+.mz.wait .tr{background:repeating-linear-gradient(90deg,var(--c2) 0 8px,transparent 8px 16px)}
+
+/* Live's playhead through everything */
+#tlhead{position:absolute;top:35px;bottom:0;width:2px;background:var(--pin);pointer-events:none;display:none}
+
+/* one clip in detail, over the timeline: a head (back, name, Roll | Score), bar numbers, then the roll, the score or
+   the waveform, filling what is left */
+#tlclip{position:absolute;inset:0;z-index:12;background:var(--c1);display:flex;flex-direction:column;border-radius:10px;overflow:hidden}
+#tlclip[hidden]{display:none}
+#tlclip .ch{flex:none;display:flex;align-items:center;gap:8px;padding:6px 8px;min-height:32px}
+#tlclip .cn{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+#tlclip .cn b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+#tlclip .cn .cd{flex:none;width:10px;height:10px;border-radius:3px}
+#tlclip .cn small{font:10px ui-monospace,Menlo,monospace;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tlclip .cseg{flex:none;display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#tlclip .cseg button{height:24px;min-width:48px;padding:0 8px;border:0;background:var(--panel);color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+#tlclip .cseg button+button{border-left:1px solid var(--line)}
+#tlclip .cseg button[aria-pressed="true"]{background:var(--acc);color:var(--acc-ink);font-weight:600}
+#tlclip .cb{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 8px 8px}
+#tlclip .cnums{flex:none;position:relative;height:14px;margin-left:52px;font:9px ui-monospace,Menlo,monospace;color:var(--mute)}
+#tlclip .cnums.bare{margin-left:0}  /* a sound has no keys at its left */
+#tlclip .cnums i{position:absolute;top:0;font-style:normal;padding-left:3px}
+#tlclip .cplot{flex:1;min-height:0;display:flex}
+#tlclip .ckeys{flex:none;width:52px;position:relative;font:9px ui-monospace,Menlo,monospace;color:var(--mute)}
+#tlclip .ckeys.pads{font-family:inherit;font-size:10px}
+#tlclip .ckeys i{position:absolute;right:6px;left:0;transform:translateY(-50%);font-style:normal;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1}
+#tlclip .ckeys i.c{color:var(--ink)}
+#tlclip .cgrid{flex:1;min-width:0;position:relative;border:1px solid var(--cl);border-radius:4px;background:var(--c2);overflow:hidden}
+#tlclip .cgrid.wav{background:var(--c1)}
+#tlclip .cgrid>i{position:absolute;top:0;bottom:0;width:0;border-left:1px solid var(--hair);pointer-events:none}
+#tlclip .cgrid>i.br{border-left-color:var(--k3)}
+#tlclip .cgrid>i.bt{opacity:.6}
+#tlclip .cgrid svg{position:absolute;inset:0;width:100%;height:100%}
+#tlclip .cgrid .bk rect{fill:var(--well);opacity:.45}
+#tlclip .cgrid .nn rect{fill:var(--c,#999);stroke:rgba(0,0,0,.45);stroke-width:1px;vector-effect:non-scaling-stroke}
+#tlclip .cgrid.wav path{fill:var(--c,#999);stroke:rgba(0,0,0,.35);stroke-width:.5px;vector-effect:non-scaling-stroke}
+#tlclip .cgrid>.cph{border-left:2px solid var(--pin);z-index:1}
+#tlclip .cgrid>.cph[hidden]{display:none}
+#tlclip .cscore{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;background:var(--c1);color:var(--ink)}
+#tlclip .cwait{flex:1;background:repeating-linear-gradient(90deg,var(--c2) 0 8px,transparent 8px 16px)}
+.trk .rg[data-r]{cursor:pointer}
+.row .tr{cursor:pointer}
+@media (min-width:900px){.row>.ln{width:120px;font-size:11px}}
