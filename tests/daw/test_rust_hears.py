@@ -148,6 +148,53 @@ def test_what_a_muted_track_would_play_is_told_too(song: Project) -> None:
     assert (all_["bars"], set(all_["muted"]), all_["kind"]) == ([[5, 8]], names, "kick")
 
 
+def test_a_kick_that_is_split_into_bands_is_one_kick(song: Project) -> None:
+    """The kick of HW003: lows, mids and highs on three tracks with other names, routed into a track that is called a kick, while
+    another group holds them. The lows roll on between the beats. One track beside them is turned down, and plays a kick too."""
+    t = np.arange(8 * BAR) / RATE
+    beat = BAR / RATE / 4
+    at = t % beat
+    turn = 2 * np.pi * (45 * at + 5.5 * (1 - np.exp(-45 * at)))
+    click = 0.3 * np.random.default_rng(3).normal(0, 1, len(t)) * np.exp(-200 * at)
+    whole = np.tanh(6 * (np.sin(turn) * np.exp(-1.5 * at) + click))
+    power, hz = np.fft.rfft(whole), np.fft.rfftfreq(len(t), 1 / RATE)
+    low, mid, high = (
+        np.fft.irfft(power * ((hz >= a) & (hz < b)), len(t)) for a, b in ((0, 110), (110, 2500), (2500, RATE))
+    )
+    rolls = 0.35 + 0.65 * np.clip(np.sin(2 * np.pi * (4 * at / beat)), 0, 1)  # four swells in a beat
+    like = {**song.track("Kick"), "clips": [], "group": 60, "volume": 1.0, "sends": [0.0], "out": "track:51"}
+    song.data["tracks"][4:4] = [
+        {**like, "id": 61, "name": "Fills 4"}, {**like, "id": 62, "name": "Atmosphere 1"}, {**like, "id": 63, "name": "Atmosphere 2"},
+        {**like, "id": 64, "name": "Atmosphere 3", "out": "group"},
+        {**like, "id": 51, "name": "Song kick", "group": 50, "out": "group"},
+        {**like, "id": 50, "name": "Kick bus", "kind": "group", "group": -1, "out": "main"},
+        {**like, "id": 60, "name": "Collage", "kind": "group", "group": -1, "out": "main"},
+    ]  # fmt: skip
+    for name, sound in (
+        ("Fills 4", mid),
+        ("Atmosphere 1", low * rolls),
+        ("Atmosphere 2", high),
+        ("Atmosphere 3", 0.5 * whole),
+    ):
+        plays(song, name, 0.5 * sound)
+    song.track("Atmosphere 3")["volume"] = 10 ** (-70 / 20)
+    switched(song, Kick_bus=False, Song_kick=False, Fills_4=False)
+    was = (song.dir / "project.json").read_bytes()
+    argv = [PROGRAM, "daw", "parts", str(song.dir), "1-8"]
+    done = subprocess.run([*argv, "--json"], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    rows = json.loads(done.stdout.splitlines()[-1])["parts"]
+    (one,) = [row for row in rows if "Fills 4" in row["tracks"]]
+    assert set(one["tracks"]) == set(one["muted"]) == {"Fills 4", "Atmosphere 1", "Atmosphere 2"}
+    assert (one["kind"], one["beat"], one["bars"], one["into"]) == ("kick", "on every beat", [[1, 8]], "Song kick")
+    assert set(one["by"]) == {"Fills 4", "Song kick", "Kick bus"} and one["down"] == []
+    (other,) = [row for row in rows if "Atmosphere 3" in row["tracks"]]
+    assert (other["tracks"], other["by"], other["down"]) == (["Atmosphere 3"], [], ["Atmosphere 3"])
+    said = subprocess.run(argv, capture_output=True, text=True, timeout=60).stdout
+    assert "Atmosphere 3 is turned all the way down" in said and "Atmosphere 3 is muted" not in said
+    assert (song.dir / "project.json").read_bytes() == was
+
+
 def test_what_plays_is_told_without_a_track_that_cannot_be_played(tmp_path: Path) -> None:
     song = lacking_song(tmp_path / "song")
     done = subprocess.run(

@@ -67,3 +67,70 @@ fn a_long_sound_has_no_hits() {
     assert_eq!((found.kind, found.steps.len()), ("long notes", 0));
     assert!(plays(&[vec![0.0; n]], RATE, 2.0).is_none());
 }
+
+/// A kick that is driven hard, `beat` seconds each, and whose tail fills the beat: its lows, its mids and its highs.
+fn split_kick(bpm: f64, hz: f64, falls: f64, drive: f64) -> ([Vec<f64>; 3], f64) {
+    let (beat, n) = (60.0 / bpm, (960.0 / bpm * RATE) as usize);
+    let whole: Vec<f64> = (0..n)
+        .map(|n| {
+            let t = (n as f64 / RATE) % beat;
+            let turn = 2.0 * PI * (hz * t + 5.5 * (1.0 - (-45.0 * t).exp()));
+            (drive * (turn.sin() * (-falls * t).exp() + 0.3 * noise(t) * (-200.0 * t).exp())).tanh()
+        })
+        .collect();
+    let smooth = |sound: &[f64], hz: f64| {
+        let part = 1.0 - (-2.0 * PI * hz / RATE).exp();
+        (0..4).fold(sound.to_vec(), |sound, _| {
+            sound
+                .iter()
+                .scan(0.0, |held, sample| {
+                    *held += part * (sample - *held);
+                    Some(*held)
+                })
+                .collect()
+        })
+    };
+    let (low, below) = (smooth(&whole, 230.0), smooth(&whole, 5500.0));
+    let mid = below.iter().zip(&low).map(|(a, b)| a - b).collect();
+    let high = whole.iter().zip(&below).map(|(a, b)| a - b).collect();
+    ([low, mid, high], 4.0 * beat)
+}
+
+#[test]
+fn a_kick_whose_tail_fills_the_beat() {
+    for (bpm, hz, falls, drive) in [
+        (124.0, 45.0, 3.0, 1.0),
+        (130.0, 41.0, 0.5, 1.0),
+        (140.0, 52.0, 1.5, 6.0),
+        (150.0, 38.0, 5.0, 6.0),
+        (128.0, 45.0, 1.5, 6.0),
+    ] {
+        let ([low, mid, high], bar) = split_kick(bpm, hz, falls, drive);
+        let all: Vec<f64> = (0..low.len()).map(|n| low[n] + mid[n] + high[n]).collect();
+        let found = plays(&[all], RATE, bar).expect("it is no silence");
+        assert_eq!((found.beat().as_str(), found.kind), ("on every beat", "kick"), "{bpm} {hz} {falls} {drive}");
+        // The lows alone can go on without a gap, and hit nowhere. Then only the sum tells (`zpkt daw parts`).
+        for part in [mid, high] {
+            let found = plays(&[part], RATE, bar).expect("it is no silence");
+            let on = [0, 4, 8, 12].iter().filter(|step| found.strong.contains(step)).count();
+            assert!(on >= 3 && found.strong.len() <= 4, "{bpm} {hz} {falls} {drive}: {found:?}");
+        }
+    }
+}
+
+#[test]
+fn a_held_bass_is_no_kick() {
+    let bar = 240.0 / 124.0;
+    for (many, waves) in [(4.0, 1), (4.0, 12), (8.0, 12), (1.0, 12)] {
+        // notes that fill their time, plain or with overtones, and begin and end softly
+        let note = bar / many;
+        let sound: Vec<f64> = (0..(4.0 * bar * RATE) as usize)
+            .map(|n| {
+                let t = (n as f64 / RATE) % note;
+                let soft = (t / 0.008).min((note - t) / 0.008).min(1.0);
+                0.4 * soft * (1..=waves).map(|k| (2.0 * PI * 55.0 * f64::from(k) * t).sin() / f64::from(k)).sum::<f64>()
+            })
+            .collect();
+        assert_eq!(plays(&[sound], RATE, bar).expect("it is no silence").kind, "bass", "{many} {waves}");
+    }
+}
