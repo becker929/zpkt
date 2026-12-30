@@ -83,6 +83,7 @@ def test_a_copy_of_a_bus_is_a_copy_of_what_plays_into_it(song: Project) -> None:
         ("kick plays on every beat.", " But kick isn't heard: it is muted."),
         ("Fills 1 is already heard in bars 12 to 16.", " But Fills 1 is heard in bars 1 to 8 only."),
         ("Fills 1 is already heard in bars 5 to 6.", ""),
+        ("Audible now: Fills 1 and Air 10\u201312.", ""),  # these are no bars
         ("kick is muted, so it is not heard.", ""),
         ("Nothing to change.", ""),
     ],

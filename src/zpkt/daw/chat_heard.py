@@ -24,6 +24,7 @@ ELSE = frozenset(re.findall(r"\S+", (  # what such a question may say besides
 
 AGAIN = re.compile(r"\W*(?:(?:and|so|ok(?:ay)?)\W+)*(?:(?:which|what)(?: (?:ones?|are they|tracks?|are those))?|(?:name|list) them)\W*", re.I)  # fmt: skip
 HERE = re.compile(r"\b(?:here|there|these bars|this (?:part|section)|(?:that|do|can) i hear)\b", re.I)
+IN_BARS = re.compile(r"\bbars?\s+(\d+)\s*(?:-|\u2013|to)\s*(\d+)", re.I)
 CLAIMS = re.compile(r"\b(?:heard|audible|plays?|playing|sounds)\b", re.I)
 DOUBTS = re.compile(r"\b(?:not|no|nothing|nobody|never|muted|silent|off|if|once|until|would|will|could|can|may|where|when)\b|n't\b", re.I)  # fmt: skip
 
@@ -96,7 +97,7 @@ def put_right(said: str, song: Row) -> str:
     for part in chat_words.sentences(said):
         if not CLAIMS.search(part) or DOUBTS.search(part):
             continue
-        bars = [(int(a), int(b)) for a, b in chat_words.SPAN.findall(part)]
+        bars = [(int(a), int(b)) for a, b in IN_BARS.findall(part)]
         for track in song["tracks"]:
             if track["kind"] in ("return", "main") or not re.search(rf"(?<!\w){re.escape(track['name'])}(?!\w)", part):
                 continue
