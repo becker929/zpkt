@@ -116,7 +116,7 @@ class Talk:
             if not self.player.there:
                 _say(f"  now: {row['before'] or 'there is no sound of the song as it is'}")
         one = done[-1]
-        _say(f"{one['name']}: {'; '.join(one['changed'])}")
+        _say(f"{one['name']}: {f'{its}. ' if (its := one.get('says')) else ''}{'; '.join(one['changed'])}")
         for doubt in one["doubts"]:
             _say(f"  look at this: {doubt['edit']}, {doubt['why']}")
         if one["no_sound"]:

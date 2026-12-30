@@ -24,13 +24,13 @@
     const from = ((t.far ? t.start : t.bars[0]) - 1) * bar(), of = (mark, gain = 1) => ({ url: ChatApi.sound(mark, t.far ? wide(t) : null, S.song.tempo), from, gain });
     if (t.far) return Object.fromEntries(Object.entries(t.whole).map(([k, mark]) => [k, of(mark)]));
     const loud = Object.fromEntries(t.keys.map(k => [k.key, k.louder || 0])), least = t.blind ? Math.min(...Object.keys(t.sounds).map(k => loud[k])) : 0;
-    return Object.fromEntries(Object.entries(t.sounds).map(([k, mark]) => [k, of(mark, t.blind ? 10 ** ((least - loud[k]) / 20) : 1)]));
+    return Object.fromEntries(Object.entries(t.sounds).map(([k, mark]) => [k, of(mark, t.blind && !t.meant ? 10 ** ((least - loud[k]) / 20) : 1)]));
   }
   // Loads what isn't here, the version to hear first, and shows each as it comes. What plays goes on meanwhile.
   async function sounds(t, first, play = false) {
     t.begun = [first, play];
     const turn = t.turn = (t.turn || 0) + 1, want = files(t), hold = Object.values(want).map(f => f.url), far = t.far;
-    const same = t.live && Object.values(want)[0] && t.loopOf === `${Object.values(want)[0].from} ${far} ${t.end}`, here = same ? { ...t.versions } : {};
+    const same = t.live && Object.values(want)[0] && t.loopOf === `${Object.values(want)[0].from} ${far} ${t.end}`, here = same ? Object.fromEntries(Object.entries(t.versions).filter(([k]) => want[k])) : {};
     const one = async key => {
       const f = want[key];
       try { await Player.load(f.url); } catch (e) { if (t.turn === turn) { t.lost = e.message; draw(t); } return; }
@@ -64,7 +64,7 @@
     el.append(p.text, p.rest, p.place, p.beeps, p.quiet, p.keys, p.tells, p.keep, p.why);
     return el;
   }
-  const lines = t => t.id === 0 ? ["The song now"] : !t.blind ? t.what : !t.picked ? [`${t.keys.length - 1} versions. Which one fits?`]
+  const lines = t => t.id === 0 ? ["The song now"] : !t.blind ? t.what : !t.picked ? t.meant ? ["Which of these did you mean?", ...t.keys.slice(1).map(k => `${k.name}: ${k.means}`)] : [`${t.keys.length - 1} versions. Which one fits?`]
     : t.keys.find(k => k.key === t.used)?.says || ["None of the versions, so the song is as it was"];
 
   // What was done, and what to know about it. A long text folds, and "More" shows all of it.
@@ -76,7 +76,7 @@
     const what = mute(t) ? [stands(t) ? "Done, but it can't be played yet" : "Taken back. It can't be played yet"] : done;
     const key = JSON.stringify([what, notes, all, innerWidth]); if (t.words === key) return;   // a tap on play builds nothing anew
     t.words = key;
-    const fill = (box, tag, texts) => box.replaceChildren(...texts.map((w, n) => make(tag, { textContent: w, className: all ? "" : "clip", hidden: !all && n >= FEW })));
+    const fill = (box, tag, texts) => box.replaceChildren(...texts.map((w, n) => make(tag, { textContent: w, className: all ? "" : "clip", hidden: !all && !(t.meant && tag === "div") && n >= FEW })));
     fill(p.what, "div", what); fill(p.doubt, "p", notes); p.doubt.hidden = !notes.length; p.text.classList.toggle("all", all);
     const cut = [...p.text.querySelectorAll(".clip")].some(e => e.hidden || e.scrollHeight > e.clientHeight + 2) || Object.keys(t.short).length > 0;
     p.rest.hidden = !all && !cut; p.rest.textContent = all ? "Less" : "More"; p.rest.ariaExpanded = all;
@@ -103,7 +103,7 @@
       b.setAttribute("aria-pressed", !!t.live && on === k.key); b.disabled = !t.versions[k.key]; b.classList.toggle("failed", !!k.failed);
       b.ariaLabel = k.name + (used ? ", in the song" : "");
     });
-    const says = t.blind && t.picked && on !== t.used ? t.keys.find(k => k.key === on)?.says : null;
+    const says = t.blind && (t.meant || t.picked) && !(t.picked && on === t.used) ? t.keys.find(k => k.key === on)?.says : null;
     p.tells.hidden = !says?.length; p.tells.textContent = says?.length ? `${on}: ${says.join(". ")}` : "";
     quiet(t, on); keep(t, on); ends(t); wave(t);
   }
@@ -227,7 +227,7 @@
     try { const mark = await ChatApi.now(S.song.name); if (S.open !== t) return; if (!mark) { t.no_sound = "The song could not be rendered."; return draw(t); } t.whole = { now: mark }; draw(t); await sounds(t, "now", !!t.begun?.[1]); }
     catch (e) { t.lost = e.message; draw(t); }
   }
-  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], missing: [], short: {}, silent: "", no_sound: "", blind: false, solo: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, end: 0, live: false });
+  const blank = () => ({ id: 0, message: "", what: [], said: "", failed: "", doubts: [], left_out: [], missing: [], short: {}, silent: "", no_sound: "", blind: false, meant: false, solo: false, used: "now", picked: false, keys: [{ key: "now", name: "Now" }], bars: [], changed: null, sounds: {}, whole: {}, versions: {}, loop: [0, 1], heard: new Set(), far: true, start: 1, end: 0, live: false });
   const taken = take => ({ ...blank(), far: false, start: 0, end: 0, ...take, took: (take.seconds.playing || 0) * 1000 });
 
   function grow(t) { const list = $("thread"), low = list.scrollHeight - list.scrollTop - list.clientHeight < 40; draw(t); if (low) down(); }   // you were at its end, and stay there
@@ -243,7 +243,9 @@
     if (mute(t)) { if (!t.live) unheard(t); return; }
     if (had === JSON.stringify([t.sounds, t.far && t.whole]) || t.far) return;
     const next = t.keys.slice(1).find(k => t.sounds[k.key])?.key;   // the first one that is new to you
-    if (first && next) { t.heard.add(next); t.goes = !!take.in_order; t.at = null; sounds(t, next, true); }
+    const gone = t.begun && !t.sounds[t.begun[0]];   // two versions sounded the same, so it became one edit
+    if (gone && !next) return;
+    if ((first || gone) && next) { t.heard.add(next); t.goes = !!take.in_order; t.at = null; sounds(t, next, true); }
     else if (t.live) sounds(t, t.sounds[Player.on] ? Player.on : t.used);
     else if (t.begun && t.sounds[t.begun[0]]) sounds(t, ...t.begun);   // the first one is still on its way, and these come along
   }

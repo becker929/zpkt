@@ -36,6 +36,10 @@ def answer(body: dict[str, Any]) -> str:
     if "bigger" in text:
         by = 3 + len(text) % 7 / 10  # each way is asked in other words, so each version is another
         return json.dumps({"do": "level", "track": "Kick", "by": round(by, 1), "bars": [9, 12]})
+    if "drums" in text or "tops" in text:  # one message with two meanings. Those of the tops sound the same
+        some = [("Clap", "Hats"), ("Tops",)] if "tops" in text else [("Clap", "Hats"), ("Kick",)]
+        rows = [[{"do": "reading", "says": f"turn {' and '.join(who)} down"}, *({"do": "level", "track": t, "by": -4} for t in who)] for who in some]  # fmt: skip
+        return "\n".join(json.dumps(row) for rows_ in rows for row in rows_)
     if "loud" in text:
         return "The kick is at -4 dB."
     if "cowbell" in str(body["messages"][-3:]):  # also when it is asked to put that right
@@ -362,6 +366,39 @@ def test_an_edit_is_made_heard_and_taken_back_on_a_phone(app: Any, browser: Any,
     pg.reload()  # what was said is still there
     pg.locator(".key[data-key=A]:enabled").wait_for()
     assert pg.locator(".said").all_inner_texts() == ["hats 6 dB down in bars 17 to 20", "make bars 9 to 12 bigger", "seven ways to make the kick hit harder"]  # fmt: skip
+    assert wrong == []
+
+
+def test_each_meaning_of_a_message_has_its_name_before_the_pick(app: Any, browser: Any) -> None:
+    pg = browser.new_context(viewport=PHONES[0]).new_page()
+    wrong = list[str]()
+    pg.on("pageerror", lambda e: wrong.append(str(e)))
+    pg.goto(app.url + PAGE)
+    pg.locator(".play:enabled").wait_for()
+    box = pg.get_by_label("What should change?")
+    box.fill("the drums down 4 dB")
+    box.press("Enter")
+    pg.locator(".take .key[data-key=B]:enabled").wait_for()
+    what = pg.locator(".take .what > div").first
+    assert what.inner_text().split("\n") == [
+        "Which of these did you mean?",
+        "A: turn Clap and Hats down",
+        "B: turn Kick down",
+    ]
+    assert pg.evaluate("Player.on") == "A" and pg.locator(".take .key").count() == 3
+    pg.locator(".take .key[data-key=B]").click()
+    assert pg.locator(".tells").inner_text().startswith("B: Kick")  # what zpkt would do, in its own words
+    assert not runs.find(SONG).data.get("edits")
+    pg.get_by_role("button", name="Use B").click()
+    pg.get_by_text("B is in the song").wait_for()
+    assert "Kick" in what.inner_text() and "Which" not in what.inner_text()
+
+    box.fill("the tops down 4 dB")
+    pg.locator("#send:enabled").wait_for()
+    box.press("Enter")
+    pg.locator(".take .key[data-key=after]:enabled").wait_for()  # both sound the same, so it is one edit
+    pg.wait_for_function("Player.on === 'after'")
+    assert pg.locator(".take .key").all_inner_texts() == ["Before", "After"] and "Which" not in what.inner_text()
     assert wrong == []
 
 
