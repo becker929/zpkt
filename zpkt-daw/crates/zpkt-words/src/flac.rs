@@ -29,7 +29,11 @@ struct Bits {
 impl Bits {
     /// The `count` lowest bits of a value, 32 at most.
     fn put(&mut self, value: u64, count: u32) {
-        self.held = self.held << count | (value & ((1 << count) - 1));
+        if count == 0 {
+            return;
+        }
+        let mask = if count >= 64 { u64::MAX } else { (1u64 << count) - 1 };
+        self.held = (self.held << count) | (value & mask);
         self.count += count;
         while self.count >= 8 {
             self.count -= 8;
@@ -55,29 +59,50 @@ impl Bits {
     }
 }
 
-/// `sides`: left and right, or up to eight of the same length.
-pub fn packed(sides: &[Vec<i16>], rate: u32) -> Vec<u8> {
-    let frames = sides.first().map_or(0, Vec::len);
-    let blocks = (0..frames).step_by(BLOCK).enumerate().map(|(n, begin)| {
-        let end = frames.min(begin + BLOCK);
-        let block = sides.iter().map(|side| side[begin..end].iter().map(|x| i32::from(*x)).collect()).collect();
-        frame(n as u64, block, rate)
-    });
-    let blocks: Vec<Vec<u8>> = blocks.collect();
+/// Encodes the `fLaC` magic header and 34-byte STREAMINFO metadata block.
+fn streaminfo_block(channels: usize, frames: usize, rate: u32, min_frame: usize, max_frame: usize) -> Vec<u8> {
     let mut bits = Bits { out: b"fLaC".to_vec(), ..Bits::default() };
     bits.put(0x80, 8); // the only block of its kind before the sound
     bits.put(34, 24);
     bits.put(BLOCK as u64, 16);
     bits.put(BLOCK as u64, 16);
-    bits.put(blocks.iter().map(Vec::len).min().unwrap_or(0) as u64, 24);
-    bits.put(blocks.iter().map(Vec::len).max().unwrap_or(0) as u64, 24);
+    bits.put(min_frame as u64, 24);
+    bits.put(max_frame as u64, 24);
     bits.put(rate.into(), 20);
-    bits.put(sides.len() as u64 - 1, 3);
+    bits.put(channels.saturating_sub(1) as u64, 3);
     bits.put(15, 5);
     bits.put((frames as u64) >> 32, 4);
     bits.put(frames as u64 & 0xffff_ffff, 32);
     bits.zeros(128); // no sum of all samples
-    let mut out = bits.out;
+    bits.out
+}
+
+/// Converts stereo `(left, right)` samples into `(mid, side)` channels for FLAC mid-side coding.
+fn mid_side_channels(left: &[i32], right: &[i32]) -> (Vec<i32>, Vec<i32>) {
+    let middle: Vec<i32> = left.iter().zip(right).map(|(l, r)| (l + r) >> 1).collect();
+    let apart: Vec<i32> = left.iter().zip(right).map(|(l, r)| l - r).collect();
+    (middle, apart)
+}
+
+/// `sides`: left and right, or up to eight of the same length.
+pub fn packed(sides: &[Vec<i16>], rate: u32) -> Vec<u8> {
+    if sides.is_empty() || sides.len() > 8 {
+        return Vec::new();
+    }
+    let frames = sides.iter().map(Vec::len).min().unwrap_or(0);
+    let blocks: Vec<Vec<u8>> = (0..frames)
+        .step_by(BLOCK)
+        .enumerate()
+        .map(|(n, begin)| {
+            let end = frames.min(begin + BLOCK);
+            let block: Vec<Vec<i32>> =
+                sides.iter().map(|side| side[begin..end].iter().map(|x| i32::from(*x)).collect()).collect();
+            frame(n as u64, block, rate)
+        })
+        .collect();
+    let min_frame = blocks.iter().map(Vec::len).min().unwrap_or(0);
+    let max_frame = blocks.iter().map(Vec::len).max().unwrap_or(0);
+    let mut out = streaminfo_block(sides.len(), frames, rate, min_frame, max_frame);
     blocks.iter().for_each(|block| out.extend(block));
     out
 }
@@ -118,13 +143,15 @@ fn named(rate: u32) -> u64 {
 }
 
 fn frame(n: u64, mut block: Vec<Vec<i32>>, rate: u32) -> Vec<u8> {
-    let long = block[0].len();
+    let long = block.first().map_or(0, Vec::len);
+    if long == 0 {
+        return Vec::new();
+    }
     let mut kind = block.len() as u64 - 1;
     let mut plans: Vec<(Plan, u32)> = block.iter().map(|side| (Plan::of(side, 16), 16)).collect();
     if let [left, right] = block.as_slice() {
         // the middle and the difference, where that is shorter
-        let middle: Vec<i32> = left.iter().zip(right).map(|(l, r)| (l + r) >> 1).collect();
-        let apart: Vec<i32> = left.iter().zip(right).map(|(l, r)| l - r).collect();
+        let (middle, apart) = mid_side_channels(left, right);
         let other = vec![(Plan::of(&middle, 16), 16), (Plan::of(&apart, 17), 17)];
         let size = |plans: &[(Plan, u32)]| plans.iter().map(|(plan, _)| plan.bits).sum::<u64>();
         if size(&other) < size(&plans) {
@@ -190,6 +217,9 @@ fn folded(x: i32) -> u64 {
 
 impl Plan {
     fn of(side: &[i32], wide: u32) -> Plan {
+        if side.is_empty() {
+            return Plan { order: 0, left: vec![], parts: 0, rice: vec![], bits: 0 };
+        }
         let mut left = side.to_vec();
         let (mut best, mut least) = ((0, left.clone()), u64::MAX);
         for order in 0..=4.min(side.len() - 1) {
@@ -278,5 +308,92 @@ mod tests {
         assert!(kind(&made) == "audio/flac" && !is_silent_to_apple(&made));
         made[12..18].fill(0);
         assert!(is_silent_to_apple(&made));
+    }
+
+    #[test]
+    fn flac_header_edges_and_extremes() {
+        // Empty or >8 channels return empty without panicking
+        assert!(packed(&[], 44_100).is_empty());
+        assert!(packed(&vec![vec![0]; 9], 44_100).is_empty());
+        // Zero-frame stereo still writes valid 42-byte magic + STREAMINFO
+        let empty_frames = packed(&[vec![], vec![]], 48_000);
+        assert_eq!(empty_frames.len(), 42);
+        assert!(empty_frames.starts_with(b"fLaC"));
+        // Ragged channels clamp safely to shorter length
+        let ragged = packed(&[vec![100, -100, 200], vec![50]], 44_100);
+        assert!(ragged.starts_with(b"fLaC"));
+        assert!(ragged.len() > 42);
+        // Extreme alternating i16::MIN / i16::MAX stereo must not overflow
+        let extreme = vec![
+            vec![i16::MIN, i16::MAX, i16::MIN, i16::MAX, i16::MIN, i16::MAX],
+            vec![i16::MAX, i16::MIN, i16::MAX, i16::MIN, i16::MAX, i16::MIN],
+        ];
+        let encoded = packed(&extreme, 44_100);
+        assert!(encoded.starts_with(b"fLaC"));
+        assert_eq!(&encoded[42..44], &[0xff, 0xf8]);
+
+        assert_eq!(folded(0), 0);
+        assert_eq!(folded(-1), 1);
+        assert_eq!(folded(1), 2);
+        assert_eq!(folded(-2), 3);
+        assert_eq!(mid_side_channels(&[10, -10], &[6, -4]), (vec![8, -7], vec![4, -6]));
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn range(&mut self, max: usize) -> usize {
+            if max == 0 { 0 } else { (self.next_u64() as usize) % max }
+        }
+    }
+
+    #[test]
+    fn fuzz_flac_pure_core() {
+        let mut rng = Rng(0x666c_6163_5f66_757a);
+        for _ in 0..1000 {
+            let channels = rng.range(5); // 0..=4
+            let mut sides = Vec::with_capacity(channels);
+            for _ in 0..channels {
+                let len = rng.range(33);
+                let ch: Vec<i16> = (0..len)
+                    .map(|_| match rng.range(12) {
+                        0 => i16::MIN,
+                        1 => i16::MAX,
+                        2 => 0,
+                        _ => rng.next_u64() as i16,
+                    })
+                    .collect();
+                sides.push(ch);
+            }
+            let rate = [8_000, 44_100, 48_000, 96_000][rng.range(4)];
+            let out = packed(&sides, rate);
+            if channels == 0 {
+                assert!(out.is_empty());
+            } else {
+                assert!(out.starts_with(b"fLaC"));
+                assert!(out.len() >= 42);
+                let min_len = sides.iter().map(Vec::len).min().unwrap_or(0);
+                if min_len == 0 {
+                    assert_eq!(out.len(), 42);
+                } else {
+                    assert_eq!(&out[42..44], &[0xff, 0xf8]);
+                }
+            }
+
+            // UTF-8 coded frame counter & CRC checks
+            let mut bits = Bits::default();
+            let n = rng.next_u64() & ((1u64 << 36) - 1);
+            counted(&mut bits, n);
+            assert!(!bits.out.is_empty() && bits.out.len() <= 7);
+            let _ = check(&bits.out, 8, 0x07);
+            let _ = check(&bits.out, 16, 0x8005);
+        }
     }
 }
