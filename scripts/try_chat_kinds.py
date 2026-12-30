@@ -100,7 +100,8 @@ def main() -> None:
             turn, began = chat.Turn(case.says), time.perf_counter()
             needs = talk._needed(case.says, talk._state(project))
             try:
-                made = talk._answer(turn, talk.door, (openrouter.QUICK, openrouter.CAREFUL), project, needs, began)
+                minds = (openrouter.QUICK, openrouter.CAREFUL)
+                made, _none = talk._answer(turn, talk.door, minds, project, needs, began, False)
                 lines = chat_words.tried(project, made)[1]
             except openrouter.Failed as why:
                 print(why)
