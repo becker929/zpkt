@@ -57,7 +57,8 @@ What was there makes room.
 {{"do":"repeat","track":T,"bars":[56,56],"into":[104,128],"every":8}}  once at bar 104 and then every 8 bars, here also at 112, 120 and 128. \
 What is between stays
 "tracks" may be there in place of "track". "tracks":{{}} is every track, so a whole part of the song is repeated. The song ends with bar {song["bars"]}, \
-and gets longer when "into" goes on."""
+and gets longer when "into" goes on.
+A part that is looped or extended "to bar 96" goes on until that bar. So it is a "repeat", and no "copy"."""
 
     def edits(self, raw: Edit, project: Project, song: Row) -> list[Edit]:
         first, last = _span(raw["bars"], song["bars"], "bars")

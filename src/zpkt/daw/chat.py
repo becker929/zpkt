@@ -763,8 +763,11 @@ class Chat:
             turn.looked += [line.rstrip(":") for line in seen.splitlines() if re.match(rf"{LOOKED}.*:$", line)]
             texts = self._ask(turn, door, minds, rules, song, [asked])
             wrote, said, wrong, seen = self._read(texts, project, needs)
-        meant, far = needs.readings(turn.message, chat_words.readings(texts)), list[Row]()
+        own = chat_words.readings(texts)
+        meant, far = needs.readings(turn.message, own), list[Row]()
         texts = meant[0][1]
+        if texts != own[0][1]:  # a kind has put the answer right
+            wrote, said, wrong, seen = self._read(texts, project, needs)
         one = chat_checks.of_all(turn.message) or chat_checks.kinds_muted(turn.message, self._state(project))
         if several and len(meant) > 1 and not one:
             offered, best, far = self._meanings(turn, meant, project, needs)

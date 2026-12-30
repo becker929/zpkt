@@ -413,7 +413,9 @@ def test_clips_go_to_a_beat_alike(door: Door, songs: list[Project]) -> None:
         ][: 1 + n % 5]  # fmt: skip
         texts = [lines(*some) for some in (
             [shift(clip=[1, 1], to=[1, beat]) for beat in (2, 3, 4)], [says("é"), shift(by=1), shift(by=2)], [shift(by=1), shift(by=1)], [shift(by=1)], [shift(to="x"), shift(to=[1, 2])],
-            [{**shift(by=n), "track": name} for n in (0.5, -1, 8) for name in ("Pad", "Kíck")], [shift(by=n) for n in range(9)], [shift(by=1), level("Pad", 1)], [shift(by=1), shift(by=2, copy=True)])]  # fmt: skip
+            [{**shift(by=n), "track": name} for n in (0.5, -1, 8) for name in ("Pad", "Kíck")], [shift(by=n) for n in range(9)], [shift(by=1), level("Pad", 1)],
+            [shift(clip=[bar, 1], to=[1, n]) for n in (2, 3) for bar in (21, 22, 5)], [says("é"), shift(clip=9, to=5), shift(bars=[2, 3], to=5), shift(clip=[1, 2.5], to=5, copy=True), shift(to=5)],
+            [shift(to=[1, 2]), shift(clip=[3, 1], to=[1, 2]), shift(bars=[7, 8], to=[1, 2]), shift(clip=[4, 9], to=[1, 2]), shift(clip=[30, 1], to=[1, 2])], [shift(by=1), shift(by=2, copy=True)])]  # fmt: skip
         state = {**chat_words.state(own), "lately": lately, "moved": moved}
         some = [SHIFTS[n % len(SHIFTS)], {"do": ("mute", "unmute", "copy", "level")[n % 4], "track": "Pad"}]
         needs = chat_kinds.needed(text, state, before, ())
@@ -1132,6 +1134,10 @@ TALKS: dict[str, tuple[Callable[[], Says], Steps, Callable[[Side], None] | None]
         lines(says("a"), {**shift(clip=[1, 1], by=1), "track": "Pad"}, says("b"), {**shift(clip=[1, 1], by=2), "track": "Pad"}), lines({**shift(by=1), "track": "Pad"})), [
         {"text": "Try starting the pad on different beats in the first measure: 2, 3, 4", "here": START}, {"keep": "B", "id": 1}, ["the pad clips in bars 21 to 22 a beat later"], ["pad down 2 dB"], ["shift them back"], ["--show", "shift them back"], ["shift them back"],
         ["the pad clip at bar 21 a beat later"], ["shift it back"], ["move the pad from bars 21 to 22 to bar 5"], ["move that back"], ["shift them back"], ["pad on beat 2 or 3?"], ["--keep", "b"], ["--json", "a beat later"]], with_some_clips_on),
+    "clips that go to one place": (in_turn(
+        lines(*[one for n in (2, 3) for one in (says(f"beat {n}"), *({**shift(clip=[bar, 1], to=[1, n]), "track": "Pad"} for bar in (21, 22)))]),
+        lines(*[{**shift(clip=[bar, 1], to=[1, 2]), "track": "Pad"} for bar in (21, 22)]) + "\nBoth."), [
+        ["try the last two pad clips on beats 2 and 3 of bar 1"], ["--keep", "b"], ["--undo"], ["start the last two pad clips on beat 2"], ["--undo"]], with_some_clips_on),
     "half a message": (lambda: by_half, [["Unmute the pad. Also shift the two clips so that they both start on the downbeat"], ["--undo"], ["unmute the pad, and mute the clap"], ["--undo"], ["Unmute the pad. Also fade out the hats"], ["unmute all vocals and mute the pad"]], with_some_clips),
     "a name that went": (always(lines(level("Pad", -1))), [["pad down 1 dB"], ["rename pad to Lead voice"], ["a bit less"]], renamed_later),
     "several meanings": (always(THE_DRUM), [

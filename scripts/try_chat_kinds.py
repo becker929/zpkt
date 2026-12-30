@@ -15,6 +15,7 @@ import json
 import os
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,7 @@ DROP = "the drop is bars 41 to 72, the break is bars 73 to 88 and the second dro
 @dataclass
 class Case:
     says: str
-    want: tuple[str, ...] | list[tuple[str, ...]]  # edit lines, or several ways that are all right
+    want: tuple[Any, ...] | list[tuple[str, ...]]  # edit lines or whole edits, or several ways that are all right
     before: str = ""  # said long ago
     done: tuple[dict[str, Any], ...] = ()  # edits of the message before it, which are in the song
     versions: bool = False  # `want` has the versions that it should offer, in their order
@@ -51,7 +52,7 @@ CASES = [
     Case("the whole second drop once more right after it ends, until bar 160", [], DROP),
     Case("extend the outro of the pad: loop its bars 129 to 136 to bar 160", ("Pad: copy 512 544 to 576 until 640",)),
     # and plain ones, where the parts are known by name
-    Case("sub down 2 dB in the second drop", ("Sub.volume=-10dB",), DROP),
+    Case("sub down 2 dB in the second drop", ({"do": "level", "track": "Sub", "by": -2, "bars": [97, 128]},), DROP),
     Case("mute the pad and the drone in the break", ("Pad.on@ 0:on 288:off 352:on", "Drone.on@ 0:on 288:off 352:on"), DROP),
     Case("take the shaker out for the last 4 bars of the drop", [("Shaker: cut 272 288",), ("Shaker.on@ 0:on 272:off 288:on",)], DROP),
     Case("copy the piano from bars 73 to 80 to bar 105", ("Piano: copy 288 320 to 416",)),
@@ -69,6 +70,8 @@ CASES = [
     Case("Replace the first clip of the vox chop with its last one", [("Vox Chop: cut 160 288", "Vox Chop: copy 384 512 to 160"), ("Vox Chop: copy 384 512 to 160",)]),
     Case("Shift them back to where they were and leave them unmuted", ("Vox Shout: move 157 385 to 156",), done=({"do": "shift", "track": "Vox Shout", "from": 156.0, "until": 384.0, "beats": 1.0, "clips": 2, "bars": [40, 97]},)),
     Case("Shift the riser back to where it was", ()),
+    Case("Try starting the clips on different beats in the first measure: 2, 3, 4", [(f"Vox Shout: move 4 40 to {at}",) for at in (1, 2, 3)], versions=True,
+         done=({"do": "repeat", "track": "Vox Shout", "bars": [40, 40], "into": [2, 2], "goal": 2}, {"do": "repeat", "track": "Vox Shout", "bars": [96, 96], "into": [10, 10], "goal": 10})),
 ]  # fmt: skip
 
 
@@ -76,9 +79,25 @@ def look(project: Project, bars: int) -> list[Any]:
     """What a person would call the same song: which bars each track plays, its level and where it is switched on."""
     state = chat_words.state(project)
     return [
-        (t["name"], t["heard"], t["db"], t["pan"], t["sends"], t.get("into"), whole_clips(track))
+        (
+            t["name"],
+            t["heard"],
+            t["db"],
+            t["pan"],
+            t["sends"],
+            t.get("into"),
+            whole_clips(track),
+            (track.get("moves") or {}).get("volume"),
+        )
         for t, track in zip(state["tracks"], project.tracks, strict=True)
     ]
+
+
+def made_of(project: Project, way: Sequence[Any]) -> Project:
+    """The song with these edit lines or whole edits."""
+    for one in way:
+        project = edits.apply(project, [one]) if isinstance(one, str) else chat_words.tried(project, [one])[0]
+    return project
 
 
 def whole_clips(track: Any) -> list[list[float]]:
@@ -97,6 +116,7 @@ def main() -> None:
     parser.add_argument("what", choices=("plan", "run"))
     parser.add_argument("--most", type=float, default=0.05, help="dollars, at which it stops")
     parser.add_argument("--times", type=int, default=1)
+    parser.add_argument("--only", default="", help="only the messages with these words in them")
     asked = parser.parse_args()
     from zpkt.ableton_live import config
 
@@ -116,7 +136,7 @@ def main() -> None:
         project.dir.mkdir()
         project.save()
         spent, right, all_ = 0.0, 0, 0
-        for case in CASES * asked.times:
+        for case in [case for case in CASES if asked.only.lower() in case.says.lower()] * asked.times:
             now, made_before = chat_words.tried(project, case.done)
             talk = chat.Chat(lambda now=now: now, lambda *_: 1, openrouter.Door(key))
             talk.book.file.unlink(missing_ok=True)
@@ -144,12 +164,14 @@ def main() -> None:
             spent += turn.dollars
             ways = [case.want] if isinstance(case.want, tuple) else case.want
             got = [look(edits.apply(now, lines), mix["bars"]) for lines in each]
-            wanted = [look(edits.apply(now, way), mix["bars"]) for way in ways]
+            wanted = [look(made_of(now, way), mix["bars"]) for way in ways]
             fits = got == wanted if case.versions else got[0] in wanted
             right, all_ = right + (fits and bool(ways)), all_ + bool(ways)
             told = [row["says"] for row in offered] or [chat_words.in_plain(e) for e in made]
             mark = "look " if not ways else "right" if fits else "WRONG"
             print(f"{mark} {turn.seconds['answer']:.2f} s  {case.says}\n      {told}")  # fmt: skip
+            if not fits:  # what it did, so that a wrong mark is seen too
+                print(f"      made:   {each}\n      wanted: {ways}")
             for name in ("said", "doubts", "left_out", "failed"):
                 if value := getattr(turn, name):
                     print(f"      {name}: {value}")

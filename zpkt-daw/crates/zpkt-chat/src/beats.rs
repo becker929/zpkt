@@ -119,7 +119,13 @@ impl Kind for Beats {
 Which clips: "clip":[5,3] only the one that begins at bar 5, beat 3. "bars":[1,8] those that begin in these bars. Neither of them: all of T.
 "tracks" may be there in place of "track", also as a list of names. They move together. "copy":true leaves the clips where they are, and puts copies there.
 {back}
-When the message has several places to try, each is one meaning: write {{"do":"reading","says":"start on beat 2"}} before its edit, then the next. Each begins from the song as it is now."#
+"The clips" or "those clips" are those that your last edit put there. Without such an edit they are all of T.
+Several clips of a track move in one edit: "to" is the place of the first of them. Never send two edits that go to the same place.
+When the message has several places to try, each is one meaning, with a line before its edit. Each begins from the song as it is now:
+{{"do":"reading","says":"start on beat 2"}}
+{{"do":"shift","track":T,"to":[1,2]}}
+{{"do":"reading","says":"start on beat 3"}}
+{{"do":"shift","track":T,"to":[1,3]}}"#
         )
     }
 
@@ -260,6 +266,8 @@ When the message has several places to try, each is one meaning: write {{"do":"r
     /// A post hoc model adapter: "try beats 2, 3 and 4", answered with three moves of the same clips and no names. One after the
     /// other they would end at the last place. So each becomes a meaning.
     fn readings(&self, _message: &str, meant: Vec<Meaning>) -> Vec<Meaning> {
+        let meant: Vec<Meaning> =
+            meant.into_iter().map(|(says, texts)| (says, texts.iter().map(|text| together(text)).collect())).collect();
         let [(_, texts)] = meant.as_slice() else { return meant };
         let [one] = texts.as_slice() else { return meant };
         let (found, said, broken) = words::read(one);
@@ -499,6 +507,40 @@ fn stays(project: &Project, edit: &Edit) -> String {
 }
 
 // ---- several places -----------------------------------------------------------------------------------------------------
+
+/// The answer with one move for clips of a track that were sent to the same place one by one. The first of them goes there, and
+/// the others keep their distance.
+fn together(text: &str) -> String {
+    let (found, said, _broken) = words::read(text);
+    let many = found.len();
+    let rest = |raw: &Edit, without: &[&str]| -> Edit {
+        raw.iter().filter(|(k, _)| !without.contains(&k.as_str())).map(both).collect()
+    };
+    let bar_of = |clip: &Value| beat_of(clip).ok().map(|beat| (beat / BAR).floor() as i64 + 1);
+    let mut out: Vec<Edit> = Vec::new();
+    for raw in found {
+        let clip = raw.get("clip").filter(|clip| truthy(clip));
+        let bar = clip.filter(|_| is(&raw, "shift") && given(&raw, "to").is_some()).and_then(bar_of);
+        let (Some(bar), key) = (bar, rest(&raw, &["clip"])) else {
+            out.push(raw);
+            continue;
+        };
+        let places = |one: &Edit| one.get("clip").is_some_and(truthy) || one.get("bars").is_some_and(truthy);
+        let Some(twin) = out.iter_mut().find(|one| places(one) && rest(one, &["clip", "bars"]) == key) else {
+            out.push(raw);
+            continue;
+        };
+        let own = twin.shift_remove("clip").as_ref().filter(|clip| truthy(clip)).and_then(bar_of).map(|own| (own, own));
+        let (first, last) = own.or_else(|| twin.get("bars").and_then(pair)).unwrap_or((bar, bar));
+        twin.insert("bars".into(), json!([first.min(bar), last.max(bar)]));
+    }
+    if out.len() == many {
+        return text.to_owned();
+    }
+    let said = Some(said).filter(|said| !said.is_empty());
+    let edits = out.into_iter().map(|raw| json::dumps(&Value::Object(raw), PLAIN));
+    said.into_iter().chain(edits).collect::<Vec<_>>().join("\n")
+}
 
 /// A name for one of several places.
 fn says(raw: &Edit) -> String {
