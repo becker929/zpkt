@@ -772,7 +772,7 @@ the model: `lfm3`, `deepseek` or `claude`. A second model can be asked for the s
 - A late answer changes only its own card. An answer to a conversation that ended is put aside.
 - One change at a time touches the song. The plan of it is written down first, so a crash leaves song and log in agreement.
 - Each model hears what the others said and made, by name, as a report. It never reads that as its own words.
-- `tests/app/test_chat_pool.py` has the rules, and a test that taps at random.
+- `tests/app/test_several_models_in_rust.py` has the rules, and a test that taps at random.
 
 **Claude** (`zpkt-chat/src/claude.rs`) is Claude Code on this machine, with your plan. It is off until `daw_chat_claude` in
 `rig.toml` names a model, such as `"sonnet"`. No key is used, and no dollars of the day's limit.

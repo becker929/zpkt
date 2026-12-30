@@ -21,11 +21,19 @@ const ChatApi = (() => {
       if (got.done) return;
     }
   }
+  // One tap is one key, so a message that is sent again after a lost connection is still one message.
+  const tap = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  async function once(path, body) {
+    for (let tries = 0; ;) { try { return await ask(path, body); } catch (e) { if (!e.away || ++tries > 60) throw e; await pause(1000); } }
+  }
   return {
     songs: () => ask("/songs.json"),
     open: song => ask("/open", { song }),
     say: async (song, text, here, on) => follow((await ask("/say", { song, text, here })).job, on),
+    send: (song, to, what, here) => once("/send", { song, to, ...what, here, key: tap() }),   // {job, id} of its turn. `what`: {text} or {of: turn}
+    stop: (song, id, to) => ask("/stop", { song, id, to }),
     keep: async (song, id, name, heard, on) => follow((await ask("/keep", { song, id, name, heard })).job, on),
+    pick: async (song, id, name, heard, on) => follow((await once("/keep", { song, id, name, heard, key: tap() })).job, on),
     why: (song, id, why) => ask("/why", { song, id, why }),
     versions: async song => (await ask(`/versions?song=${encodeURIComponent(song)}`)).versions,
     save: (song, name) => ask("/save", { song, name }),

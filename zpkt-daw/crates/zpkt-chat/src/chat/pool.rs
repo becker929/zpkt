@@ -17,7 +17,7 @@
 //! **The song and the book agree, whenever the program is killed.** What is about to change is written down first, and `settle` looks
 //! at the last such line when the page starts.
 //!
-//! The rules came out of a fuzz test of this design. `tests/app/test_chat_pool.py` holds them.
+//! The rules came out of a fuzz test of this design. `tests/app/test_several_models_in_rust.py` holds them.
 
 use std::collections::BTreeMap;
 use std::sync::Condvar;
@@ -925,6 +925,9 @@ impl Chat {
         }
         let mut own = turn.clone();
         own.kept = name.into();
+        if own.said == LISTEN {
+            own.said.clear(); // that was done
+        }
         let done = self.swaps(&mut own, &row, name, old, version.as_ref(), stood && mine, &base, tell, began);
         if let Err(why) = done {
             // the one that was there stays
