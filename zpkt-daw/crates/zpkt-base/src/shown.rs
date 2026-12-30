@@ -325,12 +325,11 @@ mod tests {
 
             // parse_infinity & parse_decimal & number_at: returned byte offset is always a valid char boundary
             let sign = usize::from(norm.starts_with(['-', '+']));
-            for parsed in [parse_infinity(&norm, sign), parse_decimal(&norm, sign), number_at(&norm)] {
-                if let Some((val, end, step)) = parsed {
-                    assert!(end <= norm.len() && norm.is_char_boundary(end));
-                    assert!(!val.is_nan());
-                    assert!(step.is_finite() && step >= 0.0);
-                }
+            let found = [parse_infinity(&norm, sign), parse_decimal(&norm, sign), number_at(&norm)];
+            for (val, end, step) in found.into_iter().flatten() {
+                assert!(end <= norm.len() && norm.is_char_boundary(end));
+                assert!(!val.is_nan());
+                assert!(step.is_finite() && step >= 0.0);
             }
 
             // is_name_suffix & resolve_unit & unit: never panic

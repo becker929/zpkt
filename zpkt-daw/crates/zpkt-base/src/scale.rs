@@ -538,15 +538,13 @@ fn law(rows: &[(f64, f64, f64)]) -> Option<Law> {
     let fits = |of: &dyn Fn(f64) -> f64| {
         rows.iter().all(|(at, value, step)| (of(*at) - value).abs() <= step + 1e-9 * value.abs().max(1.0))
     };
-    if whole && fits(&|at| low + (high - low) * at) {
-        if let Some(valid) = validate_law(Law::Line(short(low), short(high))) {
-            return Some(valid);
-        }
+    let line = whole && fits(&|at| low + (high - low) * at);
+    if line && let Some(valid) = validate_law(Law::Line(short(low), short(high))) {
+        return Some(valid);
     }
-    if whole && low > 0.0 && high > 0.0 && fits(&|at| low * (high / low).powf(at)) {
-        if let Some(valid) = validate_law(Law::Times(short(low), short(high))) {
-            return Some(valid);
-        }
+    let times = whole && low > 0.0 && high > 0.0 && fits(&|at| low * (high / low).powf(at));
+    if times && let Some(valid) = validate_law(Law::Times(short(low), short(high))) {
+        return Some(valid);
     }
     validate_law(Law::Points(collapse_runs(&rows)))
 }

@@ -30,7 +30,7 @@ fn apply_fade_out(sides: &mut Sides, rate: u32) {
 }
 
 /// Quantizes floating-point channels in `[-1.0, 1.0]` to 16-bit signed PCM.
-fn quantize_pcm16(sides: &Sides) -> Vec<Vec<i16>> {
+fn quantize_pcm16(sides: &[Vec<f32>]) -> Vec<Vec<i16>> {
     let whole = |x: &f32| {
         if x.is_nan() { 0 } else { (x.clamp(-1.0, 1.0) * 32767.0).round_ties_even() as i16 }
     };
@@ -170,7 +170,7 @@ mod tests {
         assert_eq!(*ragged[0].last().unwrap(), 0.0);
         assert_eq!(*ragged[1].last().unwrap(), 0.0);
 
-        let pcm = quantize_pcm16(&vec![vec![-2.0, 0.0, 2.0, f32::NAN]]);
+        let pcm = quantize_pcm16(&[vec![-2.0, 0.0, 2.0, f32::NAN]]);
         assert_eq!(pcm, vec![vec![-32767, 0, 32767, 0]]);
 
         assert_eq!(beat_to_frame(4.0, 120.0, 44100), Some(88200));

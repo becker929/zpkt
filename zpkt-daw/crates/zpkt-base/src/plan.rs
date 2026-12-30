@@ -318,7 +318,7 @@ fn ranked(found: Vec<String>) -> Value {
             None => out.push((name, 1)),
         }
     }
-    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out.sort_by_key(|a| std::cmp::Reverse(a.1));
     out.into_iter().map(|(name, count)| (name, json!(count))).collect()
 }
 

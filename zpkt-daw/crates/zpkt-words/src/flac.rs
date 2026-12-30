@@ -314,7 +314,8 @@ mod tests {
     fn flac_header_edges_and_extremes() {
         // Empty or >8 channels return empty without panicking
         assert!(packed(&[], 44_100).is_empty());
-        assert!(packed(&vec![vec![0]; 9], 44_100).is_empty());
+        let nine: [Vec<i16>; 9] = std::array::from_fn(|_| vec![0]);
+        assert!(packed(&nine, 44_100).is_empty());
         // Zero-frame stereo still writes valid 42-byte magic + STREAMINFO
         let empty_frames = packed(&[vec![], vec![]], 48_000);
         assert_eq!(empty_frames.len(), 42);

@@ -738,10 +738,12 @@ mod tests {
     #[test]
     fn stream_state_accumulates_text_cost_and_errors() {
         let mut s = StreamState::new();
-        assert_eq!(s.apply_line(": keepalive").unwrap(), false);
-        assert_eq!(s.apply_line("data: {\"choices\":[{\"delta\":{\"content\":\"hi \"}}]}").unwrap(), true);
-        assert_eq!(s.apply_line("data: {\"choices\":[{\"delta\":{\"content\":\"there\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.002}}").unwrap(), false);
-        assert_eq!(s.apply_line("data: [DONE]").unwrap(), false);
+        assert!(!s.apply_line(": keepalive").unwrap());
+        assert!(s.apply_line("data: {\"choices\":[{\"delta\":{\"content\":\"hi \"}}]}").unwrap());
+        let done =
+            "data: {\"choices\":[{\"delta\":{\"content\":\"there\"},\"finish_reason\":\"stop\"}],\"usage\":{\"cost\":0.002}}";
+        assert!(!s.apply_line(done).unwrap());
+        assert!(!s.apply_line("data: [DONE]").unwrap());
         let heard = s.finish().unwrap();
         assert_eq!(heard.text, "hi there");
         assert!((heard.dollars - 0.002).abs() < 1e-12);
