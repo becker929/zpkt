@@ -147,3 +147,26 @@ def test_after_an_undo_the_plug_ins_hear_the_song_as_it_is_again(tmp_path: Path)
     finally:
         subprocess.run([PROGRAM, "daw", "keep", "--stop"], env=env, capture_output=True)
         keeper.wait(timeout=20)
+
+
+def test_a_cache_stays_small_while_plug_ins_are_kept_open(tmp_path: Path) -> None:
+    """The caches were trimmed only once nobody asked for anything. A test that asked without a pause filled a disk with 23 GB."""
+    from tests.daw import chat_song
+
+    song, home = chat_song.a_song(tmp_path), tmp_path / "data/daw"
+    home.mkdir(parents=True)
+    gb = 0.02
+    (home / "settings.json").write_text(json.dumps({"fast_dir": str(tmp_path / "fast"), "fast_gb": gb}))
+    env = {**os.environ, "ZPKT_DATA_DIR": str(tmp_path / "data"), "ZPKT_DAW_RUST": "on", "ZPKT_PYTHON": "off", "ZPKT_DAW_KEEP": "on"}  # fmt: skip
+    held, made = list[int](), 0
+    try:
+        for n in range(12):
+            its = [f"--variant=Kick.volume=-{n + 1}.{more}dB" for more in range(3)]
+            into = ["--into", str(tmp_path / f"into{n}")] if n % 2 else []
+            ran = subprocess.run([PROGRAM, "daw", "render", str(song.dir), *into, *its], env=env, capture_output=True, text=True)  # fmt: skip
+            assert ran.returncode == 0, ran.stderr
+            held.append(sum(file.stat().st_size for file in (tmp_path / "fast").rglob("cache/*.npy")))
+            made += 3 * 2 * 4 * 24 * 44100  # the master of each variant: 24 bars of a second
+    finally:
+        subprocess.run([PROGRAM, "daw", "keep", "--stop"], env=env, capture_output=True)
+    assert made > 4 * gb * 1e9 and max(held) <= 1.5 * gb * 1e9, held

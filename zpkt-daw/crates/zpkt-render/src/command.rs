@@ -437,6 +437,7 @@ fn made(
         run.result(
             answer.iter().filter(|(name, _)| *name != "files").map(|(name, value)| (name.as_str(), value.clone())),
         );
+        tidy::trim_caches(rig, &asked.project)?;
         if let Some(keeper) = keeper {
             keeper.prover.prove(proof_of_main(rig, asked, keeper, render.clone()));
         }
@@ -463,6 +464,7 @@ fn made(
         }
     }
     if let Some(keeper) = keeper {
+        tidy::trim_caches(rig, &asked.project)?; // before the proof begins, which may read what is there
         keeper.prover.prove(proof(rig, asked, &measured, keeper, render.clone()));
     } else if !done.exact {
         log("quick: an edit was joined to the sound of before; --exact renders the same whole");
