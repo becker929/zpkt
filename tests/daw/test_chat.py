@@ -138,7 +138,7 @@ def test_only_this_leaves(ask: Ask) -> None:
 
 
 def test_what_is_shown_is_what_is_sent(ask: Ask) -> None:
-    one, server = ask(lambda _b: lines(level("Kick", -1)))
+    one, server = ask(lambda _b: lines(level("Kick", -1), {"do": "mute", "track": "Clap", "bars": [9, 9]}))
     message = "kick down 1. Hats down 2! Mute the clap in bar 9."
     shown = one.shown(message)
     one.say(message)
