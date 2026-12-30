@@ -180,6 +180,7 @@ def _found(
     row = next(t for t in state["tracks"] if t["name"] == name)
     told = chat_words.told({**state, "tracks": [row, *(t for t in state["tracks"] if t["kind"] in ("return", "main"))]})
     out = [told.splitlines()[-1]] if row["kind"] not in ("return", "main") else []
+    out += [f"It was called {track['was']} before"] if "was" in track else []
     out += [f"Plays into it: {', '.join(t['name'] for t in state['tracks'] if t.get('into') == name)}"] if row["kind"] == "group" else []  # fmt: skip
     out += [plays(part) for part in parts if name in part["tracks"]]
     out += [f"Effects: {', '.join(d['name'] + ('' if d.get('on', True) else ' (off)') for d in track['devices'])}"] if track["devices"] else []  # fmt: skip
@@ -257,6 +258,7 @@ def find(word: str, project: Project, state: Row) -> str:
     out = list[str]()
     for track, row in zip(project.tracks, state["tracks"], strict=True):
         own = [f"the track {track['name']}"] if fits(track["name"]) else []
+        own += [f"it was called {track['was']}"] if fits(track.get("was", "")) else []
         some = {one.strip('"') for one in re.findall(r'"[^"]+"', clips(track, 1000)) if fits(one)}
         some |= {name for name in row.get("plugs") or [] if fits(name)}
         if own or some:

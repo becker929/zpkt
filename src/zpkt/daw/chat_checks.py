@@ -61,8 +61,9 @@ VAGUE = re.compile(  # what a person wants to hear, and not what to do
 )
 
 
+WHOLE_TRACKS = {"rename", "delete", "group", "ungroup"}  # of zpkt.daw.chat_tracks: they are about the empty ones too
 DOES = re.compile(  # what to do, plainly
-    r"\b(?:un)?mut(?:e|es|ed|ing)\b|\b(?:kill|remove|delete|solo|copy|paste|fade|pan|panned|swell|hp|lp|high-?pass|low-?pass|shelf|cut (?!through)"
+    r"\bre-?name\b|\bempty (?:tracks?|bus(?:es)?|groups?|channels?|ones)\b|\b(?:un)?mut(?:e|es|ed|ing)\b|\b(?:kill|remove|delete|solo|copy|paste|fade|pan|panned|swell|hp|lp|high-?pass|low-?pass|shelf|cut (?!through)"
     r"|take .{1,40}\bout|bring .{1,40}\bback)\b", re.I,
 )  # fmt: skip
 
@@ -212,7 +213,7 @@ def left_alone(state: Row, text: str, edits: Sequence[Edit]) -> tuple[list[str],
     rows, bare = {t["name"]: t for t in state["tracks"]}, text[: said.start()] + text[said.end() :]
     named = {name for name in rows if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", bare, re.I)}
     helpers, empty = list[str](), list[str]()
-    for name in dict.fromkeys(edit["track"] for edit in edits):
+    for name in dict.fromkeys(edit["track"] for edit in edits if edit["do"] not in WHOLE_TRACKS):
         row = rows.get(name)
         if row is None or name in named or row["kind"] in ("return", "main"):
             continue

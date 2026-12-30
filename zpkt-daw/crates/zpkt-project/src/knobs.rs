@@ -278,7 +278,7 @@ impl Heard {
 pub fn heard(project: &Project, track: &Value) -> Result<Vec<Heard>> {
     let mut out = Vec::new();
     for device in list(track, "devices") {
-        let stands = substitute::plugins_for(project, text(track, "name"), device)?;
+        let stands = substitute::plugins_for(project, track, device)?;
         if stands.is_empty() {
             let its = std::iter::once(device).chain(rack_devices(get(device, "rack")));
             out.extend(its.filter(|one| is_plugin(one)).map(|one| Heard { device: one.clone(), instead: None }));

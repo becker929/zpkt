@@ -29,7 +29,7 @@ from zpkt.daw.model import Project, ProjectError
 Row = dict[str, Any]
 Edit = dict[str, Any]
 Sound = tuple[np.ndarray, float]  # sides x samples, and the rate
-MODULES: tuple[str, ...] = ("chat_arrange", "chat_punch", "chat_knobs")  # of zpkt.daw, one for each kind
+MODULES: tuple[str, ...] = ("chat_arrange", "chat_punch", "chat_knobs", "chat_tracks")  # of zpkt.daw, one for each kind
 MORE = "For this message there are more edits than those above. The same rules hold for them."
 
 
@@ -81,6 +81,10 @@ class Kind:
 
     def doubt(self, message: str, raw: Edit, edit: Edit, project: Project) -> str:
         """Why the message doesn't say so, or "". Place, bars and names of tracks are held against it already."""
+        return ""
+
+    def asks(self, edit: Edit, project: Project) -> str:
+        """What the person has to say yes to before it is made, or "". For what they would miss."""
         return ""
 
     def told(self, edit: Edit) -> Edit:
@@ -162,6 +166,11 @@ def lines(project: Project, edit: Edit) -> list[str] | None:
     if wrong := next((line for line in made if ";" in line), None):
         raise ProjectError(f"an edit line can't have a ';' in it: {wrong[:80]!r}")
     return made
+
+
+def asks(project: Project, edits: Sequence[Edit]) -> str:
+    """What the person has to say yes to before these edits are made, or ""."""
+    return " ".join(why for edit in edits if (kind := of(edit)) and (why := kind.asks(edit, project)))
 
 
 def plain(edit: Edit) -> str | None:

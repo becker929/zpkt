@@ -43,6 +43,16 @@ A new track and a new device are a line each too (`parts.py`):
     Lead/+device from=Bass/2                   a copy of a device of another track (a hosted plug-in, or one of ours)
     Lead/+device utility gain=-6dB             a Utility; `eq hp=80 bell=1000,-3,2` an EQ Eight; at=0 for a place
 
+A track gets another name, goes into a group, or goes away. These are made in Rust (`zpkt-project/src/names.rs` has the rules):
+
+    Fills 4.name=Kick mid                      whatever plays, ducks or stands in for something still does
+    +names {"Kick":"Old kick","Kick 2":"Kick"}  several at once, so two can trade their names
+    +group Tops                                a new group. It takes the place of the first track that goes into it
+    Hats.group=Tops                            into a group, or out of it with `none`
+    -group Tops                                the group goes, and its tracks stay
+    -track Noise                               a track goes, or a group with all that is in it
+    -tracks ["Noise","Crash"]                  several. `-empty` is every track, bus and group that holds nothing
+
 A cut edge gets Live's default edge. Clips the renderer plays are heard at once; a track whose clips only Live can
 play (an instrument of Live's, a stretched clip) needs a trip to Live with a patch set, as its devices do.
 
@@ -63,7 +73,8 @@ from zpkt.daw import in_rust, parts
 from zpkt.daw.model import AudioClip, Clip, Device, MidiClip, Move, Project, ProjectError, Rack, Track, sha
 
 AS_IS = "as is"
-IN_RUST = re.compile(r"bars=")  # lines that only the program in Rust makes (zpkt.daw.in_rust)
+NAMES = r"""\+names\s*\{|\+group\s|-group\s[^/=@:;"\\]+$|-track\s[^/=@:;"\\]+$|-tracks\s*\[|-empty$|[^/@=]+\.\s*(?:name|group)\s*="""
+IN_RUST = re.compile(rf"bars=|{NAMES}")  # lines that only the program in Rust makes (zpkt.daw.in_rust)
 
 
 def _gain(text: str) -> float:

@@ -7,7 +7,7 @@ use zpkt_base::project::{dict, get, list, text, yes};
 use zpkt_base::{Error, Project, Result, rig};
 
 use crate::importer::sorted;
-use crate::{edits, knobs, turns};
+use crate::{edits, knobs, names, turns};
 
 pub const FILE: &str = "substitutes.json";
 const B64: &[u8; 64] = b".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+";
@@ -145,11 +145,11 @@ fn device(project: &Project, original: &Value, row: &Value, n: i64, one: &Value)
 
 /// The plug-ins that stand in for this device of the track, also those side by side in one place. A stand-in whose file is
 /// gone is left out, as in the song.
-pub(crate) fn plugins_for(project: &Project, track: &str, original: &Value) -> Result<Vec<Value>> {
+pub(crate) fn plugins_for(project: &Project, track: &Value, original: &Value) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     for row in table(project)? {
         let same = |key: &str| get(&row, key) == get(original, key);
-        if text(&row, "track") != track || !same("tag") || !same("index") {
+        if text(&row, "track") != names::set_name(track) || !same("tag") || !same("index") {
             continue;
         }
         let made: std::result::Result<Vec<Value>, Bad> =
@@ -197,7 +197,10 @@ pub fn applied_from(project: &Project, rows: &[Value], log: &mut dyn FnMut(&str)
     }
     for row in rows {
         let (name, tag, place) = (text(row, "track"), text(row, "tag"), get(row, "index"));
-        let track = edits::named(&variant, name);
+        if names::is_deleted(&variant, name) {
+            continue;
+        }
+        let track = names::in_set(&variant, name);
         let at = track.and_then(|track| {
             let devices = list(&variant.tracks()[track], "devices");
             let at = devices.iter().position(|device| &device["index"] == place)?;

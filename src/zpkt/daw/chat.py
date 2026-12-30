@@ -77,6 +77,7 @@ from zpkt.daw import (
     chat_play,
     chat_sees,
     chat_solo,
+    chat_tracks,
     chat_words,  # fmt: skip
     offline,
     openrouter,
@@ -606,7 +607,7 @@ class Chat:
         names = [t["name"] for t in song["tracks"]]
         listed = chat_order.given(self.book.conversation(), names)
         try:
-            words = chat_order.in_names(turn.message, listed, self._alone_now, names)
+            words = chat_order.in_names(chat_tracks.now_called(turn.message, song), listed, self._alone_now, names)
         except chat_order.NotThere as why:
             raise ProjectError(str(why)) from None
         if words != turn.message:
@@ -1208,6 +1209,9 @@ class Chat:
                 if edits
                 else "That changes nothing, so I wrote nothing."
             )
+            return
+        if not (version or turn.here or turn.kept) and (first := chat_kinds.asks(project, edits)):
+            turn.said, turn.offer = f"{turn.said} {first}".strip(), edits  # a "yes" makes them (`_measured`)
             return
         turn.edits, turn.lines = edits, lines
         now, then = self._state(project), chat_words.state(after)

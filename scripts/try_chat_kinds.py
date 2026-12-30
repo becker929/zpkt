@@ -53,13 +53,19 @@ CASES = [
     Case("mute the pad and the drone in the break", ("Pad.on@ 0:on 288:off 352:on", "Drone.on@ 0:on 288:off 352:on"), DROP),
     Case("take the shaker out for the last 4 bars of the drop", [("Shaker: cut 272 288",), ("Shaker.on@ 0:on 272:off 288:on",)], DROP),
     Case("copy the piano from bars 73 to 80 to bar 105", ("Piano: copy 288 320 to 416",)),
+    # and the tracks themselves (zpkt.daw.chat_tracks), which need `make rust`
+    Case("rename Fill 1 to Snare fill, and call the drone Low drone", ('+names {"Fill 1":"Snare fill","Drone":"Low drone"}',)),
+    Case("swap the names of Fill 1 and Fill 2", ('+names {"Fill 1":"Fill 2","Fill 2":"Fill 1"}',)),
+    Case("delete the siren and glitch tracks", ('-tracks ["Siren","Glitch"]',)),
+    Case("put all hats in a group called Hats, and turn that group down 2 dB", ("+group Hats", "Hat Closed.group=Hats", "Hat Open.group=Hats", "Hat Pedal.group=Hats", "Hats.volume=-2dB")),
+    Case("take the siren out in bars 41 to 48", [("Siren: cut 160 192",), ("Siren.on@ 0:on 160:off 192:on",)]),
 ]  # fmt: skip
 
 
 def look(project: Project, bars: int) -> list[Any]:
     """What a person would call the same song: which bars each track plays, its level and where it is switched on."""
     state = chat_words.state(project)
-    return [(t["name"], t["heard"], t["db"], t["pan"], t["sends"]) for t in state["tracks"]]
+    return [(t["name"], t["heard"], t["db"], t["pan"], t["sends"], t.get("into")) for t in state["tracks"]]
 
 
 def main() -> None:
