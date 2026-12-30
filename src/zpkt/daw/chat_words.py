@@ -25,6 +25,8 @@ Row = dict[str, Any]
 Edit = dict[str, Any]
 SILENT = -200.0  # dB: a fader that is all the way down, where levels are compared
 MOST_PARTS = 8  # questions that one message becomes
+MOST_READINGS = 4  # meanings of one message that are offered
+LONGEST = 80  # letters of the name of one
 APART_FROM = 3  # sentences: a message with fewer is as quick in one question
 
 FORMS = """The edits, each a JSON object ("by" is a change in dB, "to" a new value in dB; "bars" is [first, last], both included):
@@ -61,6 +63,11 @@ Edits that you have made stay made. The song is shown as it is now, with them in
 the song as it is now to what the person wants. "by" counts from now: "down 2 dB" is "by":-2, also when an earlier message said the same.
 "bars" after a track are those where it is heard. NOT HEARD: it makes no sound now, for the reason that is given. When the message is vague, choose
 tracks that are heard in the bars that it is about, and don't switch on what is muted. When nothing is heard there, make no edit and say so.
+Now and then a message has two or more meanings here that sound different: "unmute the kick", when one track is named kick and three
+others make the real kick, or "bring the vocals back", when they are muted and also turned down. Then choose nothing in silence. Send each
+meaning, 2 to 4 of them, your best guess first. Before the edits of each, write one line that says in a few words what it does, with the
+tracks: {{"do":"reading","says":"unmute the 4x4 kick, three tracks"}}. The person hears them and picks one. Where one meaning is plain, make only
+its edits and write no such line. That is nearly always so. Another amount, or another way to get the same, is no other meaning.
 When a message ends with "YOUR PART:", others do the other parts of it at this moment. Make only the edits of your part. Read the
 whole message first: when another part corrects yours or takes it back, make what is right in the end, or nothing.
 When a message ends with "YOUR WAY:", the person will hear several versions. Make one, and go about it in that way.
@@ -205,7 +212,8 @@ def _came_of(row: Row) -> str:
         back = "\n(The person took this back.)" if row["edits"] and kept == "before" else ""
         return chat_hears.left_here(row["edits"]) + back
     if versions := row.get("versions"):
-        each = "\n".join(f"Version {v['name']}:\n{_written(v['edits'])}" for v in versions)
+        named = [f"Version {v['name']}{f' ({its})' if (its := v.get('says')) else ''}" for v in versions]
+        each = "\n".join(f"{name}:\n{_written(v['edits'])}" for name, v in zip(named, versions, strict=True))
         made = f"The person took {kept}, and it is made." if kept not in ("", "now") else "None of them is made."
         return f"(Offered to choose from. {made})\n{each}"
     if row["edits"] and kept == "before":
@@ -268,6 +276,37 @@ def read(answer: str) -> tuple[list[Edit], str, list[str]]:
                 broken.append(json.dumps(one, ensure_ascii=False)[:200])
     words = re.sub(r"```\w*|(?<![^\s\[,])[\[\],]+(?![^\s\],])", " ", words + answer[at:])  # of a list or a code block
     return found, " ".join(words.split()), broken
+
+
+READING = re.compile(r"""\{\s*"do"\s*:\s*"reading\"""")
+
+
+def readings(texts: Sequence[str]) -> list[tuple[str, list[str]]]:
+    """What a message can mean, the best guess first: what each does, in the model's words, and the answers with its edits
+    alone. Mostly there is one, and it has no words. What stands before the first belongs to each. Where a long message was
+    asked about in parts, only one part is taken in several ways."""
+    each = [_apart(text) for text in texts]
+    at = next((n for n, some in enumerate(each) if len(some) > 1), 0)
+    first = [some[0][1] for some in each]
+    return [(says, [*first[:at], text, *first[at + 1 :]]) for says, text in (each[at] if each else [])] or [("", [])]
+
+
+def _apart(text: str) -> list[tuple[str, str]]:
+    decoder, marks = json.JSONDecoder(), list[tuple[int, int, str, str]]()
+    for found in READING.finditer(text):
+        try:
+            value, end = decoder.raw_decode(text, found.start())
+        except ValueError:
+            continue
+        its = "\n".join(json.dumps(edit) for edit in _many(value.get("edits") or []))  # some put the edits into it
+        marks.append((found.start(), end, " ".join(str(value.get("says") or "").split())[:LONGEST].rstrip(" ."), its))
+    if not marks:
+        return [("", text)]
+    ends = [*(start for start, *_ in marks[1:]), len(text)]
+    return [
+        (says, f"{text[: marks[0][0]]}{its}\n{text[end:until]}")
+        for (_start, end, says, its), until in zip(marks, ends, strict=True)
+    ][:MOST_READINGS]
 
 
 def _mended(raw: Edit) -> Edit:
@@ -533,6 +572,23 @@ def heard_in(made: Sequence[Edit], songs: Sequence[Row], here: tuple[int, int]) 
         if first <= last and any(chat_ears.within(heard, first, last) for heard in its):
             return True
     return False
+
+
+def for_all(
+    some: Sequence[Sequence[Edit]], songs: Sequence[Row], here: tuple[int, int] | None
+) -> tuple[int, int] | None:
+    """The bars in which each of these meanings is heard: those that the person hears, or else the four or eight in which each has
+    the most. None: there are no such bars. `songs`: before, and after each."""
+    if here and all(heard_in(edits, songs, here) for edits in some):
+        return here
+    last = max(song["bars"] for song in songs)
+    each = [[heard_in(edits, songs, (bar, bar)) for bar in range(1, last + 1)] for edits in some]
+    for long in (4, 8):
+        least = [min(sum(bars[at : at + long]) for bars in each) for at in range(max(1, last - long + 1))]
+        if (most := max(least)) >= long / 4:
+            first = least.index(most) + 1
+            return first, min(first + long - 1, last)
+    return None
 
 
 def for_a_round(made: Sequence[Edit], song: Row, place: tuple[int, int], most: int) -> tuple[int, int]:
