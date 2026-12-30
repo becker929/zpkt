@@ -240,10 +240,11 @@ pub fn put(held: Rows, fed: Piece, known: bool, least: f32) -> Option<(usize, us
     let old = held.whole();
     let other = |k: usize| {
         let (a, b) = (k * BLOCK, ((k + 1) * BLOCK).min(long));
-        let c = over.clamp(a, b);
+        let c = over.clamp(a, b); // a plug-in that answers late has room past the song's end: whole blocks of it, sometimes
+        let new = part(fed, a, c);
         old.iter()
-            .zip(fed)
-            .any(|(old, new)| differ(&old[a..c], &new[a.min(c)..c], least) || old[c..b].iter().any(|x| x.abs() > least))
+            .zip(new)
+            .any(|(old, new)| differ(&old[a..a + new.len()], new, least) || old[c..b].iter().any(|x| x.abs() > least))
     };
     let (first, last) = first_and_last(0..long.div_ceil(BLOCK), other)?;
     let (first, last) = (first * BLOCK, ((last + 1) * BLOCK).min(long));
